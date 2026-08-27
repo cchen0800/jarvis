@@ -108,6 +108,35 @@ he flips to the Mini's input and puts his face up. A wake within 45 s of one of
 his own TV actions is skipped, so a page, an app or a dashboard he just opened
 is never overwritten.
 
+## Live conversation (Gemini Live)
+
+`LIVE_ENABLED=1` changes what the wake word starts. Instead of the
+STT -> Claude -> TTS cascade, "hey jarvis" opens one Gemini Live
+speech-to-speech session (`homectl/live.py`): no wake word inside it, no turn
+limit, real barge-in, and the model hears tone rather than a transcript. Room
+commands arrive as function calls into the same homectl code the MCP server
+uses. The session closes after 45 s of quiet (`LIVE_IDLE_S`) with a 600 s hard
+ceiling, because cloud audio bills per token and an idle open session is pure
+waste.
+
+**Jarvis's voice moves to the phone for the duration, and this is the point.**
+Echo cancellation can only cancel audio the canceller itself is playing. With
+the mic on the phone and the voice on the TV, nothing holds both halves, so
+Jarvis hears himself, reads it as an interruption, and cuts his own sentence
+off. Every other assistant avoids this by putting the mic and the speaker in
+one box; this does the same. `ears.py` pushes the 24 kHz PCM down the phone's
+existing WebSocket and `web/jarvis.html` plays it through its AudioContext,
+where the browser's `echoCancellation` can finally see it.
+
+Announcements, the morning brief, and anything else nobody talks back to stay
+on the TV and the HomePod through `speech.py`. Barge-in only matters mid
+conversation, so only conversation pays the phone speaker's worse sound.
+
+Gotcha worth knowing: the SDK validates the Live config locally and is more
+permissive than the endpoint. `proactivity` and `enable_affective_dialog` are
+2.5-native-audio features and fail on this model. Probe fields, do not trust
+`model_fields`.
+
 ## Audio routing
 
 Music: Spotify -> Mini system output -> HomePod over AirPlay. Voice: rendered

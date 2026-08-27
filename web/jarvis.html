@@ -33,6 +33,7 @@
   body.capturing #orb { box-shadow: 0 0 80px 14px rgba(80, 255, 160, .45); animation: pulse 1.1s ease-in-out infinite; }
   body.thinking #orb  { box-shadow: 0 0 80px 14px rgba(180, 120, 255, .45); animation: spin-glow 1.6s linear infinite; }
   body.answer #orb    { box-shadow: 0 0 90px 18px rgba(255, 190, 80, .40); }
+  body.live #orb      { box-shadow: 0 0 100px 20px rgba(80, 220, 255, .50); animation: breathe 2.4s ease-in-out infinite; }
   @keyframes breathe  { 50% { transform: scale(1.035); box-shadow: 0 0 70px 10px rgba(70,120,255,.20); } }
   @keyframes pulse    { 50% { transform: scale(1.05); } }
   @keyframes spin-glow{ 50% { box-shadow: 0 0 100px 22px rgba(180,120,255,.6); } }
@@ -179,6 +180,39 @@ function wakeChime() {
   osc.stop(now + 0.075);
 }
 
+// Jarvis speaks out of this phone during a live conversation, not the TV.
+// That is the only way the browser's echo cancellation can hear him: it can
+// cancel audio it plays itself, and nothing else. Announcements still come
+// from the TV, where echo does not matter because nobody talks back to them.
+let playAt = 0, liveSources = [];
+
+function playPcm(raw) {
+  if (!ctx) return;
+  const i16 = new Int16Array(raw);
+  const f32 = new Float32Array(i16.length);
+  for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+  const buf = ctx.createBuffer(1, f32.length, 24000);
+  buf.getChannelData(0).set(f32);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  const now = ctx.currentTime;
+  // A small cushion absorbs network jitter. Too little and every chunk clicks;
+  // too much and he answers noticeably late.
+  if (playAt < now) playAt = now + 0.08;
+  src.start(playAt);
+  playAt += buf.duration;
+  liveSources.push(src);
+  src.onended = () => { liveSources = liveSources.filter(x => x !== src); };
+}
+
+function flushPcm() {
+  // Barge-in: everything scheduled is now a stale answer.
+  liveSources.forEach(s => { try { s.stop(); } catch (e) {} });
+  liveSources = [];
+  playAt = 0;
+}
+
 function connect() {
   ws = new WebSocket(WS_URL);
   ws.binaryType = "arraybuffer";
@@ -189,7 +223,9 @@ function connect() {
   ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };
   ws.onerror = () => ws.close();
   ws.onmessage = (ev) => {
+    if (ev.data instanceof ArrayBuffer) { playPcm(ev.data); return; }
     let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.jarvis === "flush") { flushPcm(); return; }
     if (m.role) {
       role = m.role;
       micName = m.mic_name || null;
@@ -201,6 +237,7 @@ function connect() {
       }
     }
     if (m.state === "idle") {
+      flushPcm();
       if (role === "viewer") setState("idle", micName ? `viewing · mic on ${micName}` : "viewing");
       else setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”");
     }
@@ -208,6 +245,7 @@ function connect() {
     if (m.state === "capturing") { setState("capturing", "listening"); }
     if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
     if (m.state === "answer")    { setState("answer", "answering"); showText(m.heard, m.text); }
+    if (m.state === "live")      { setState("live", "talking"); if (m.heard || m.text) showText(m.heard, m.text); }
   };
 }
 

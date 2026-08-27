@@ -306,6 +306,34 @@ class HTTPTools(Tools):
 
 # ------------------------------------------------------------- the speaker
 
+class CallbackSink:
+    """Hands Jarvis's audio to someone else instead of playing it here.
+
+    ears.py uses this to push the PCM down the phone's WebSocket, so Jarvis
+    speaks out of the same device that holds the microphone. That is the whole
+    trick: the browser can only cancel echo for audio it is playing itself, so
+    a voice coming from the TV is uncancellable no matter how good the phone's
+    AEC is. Announcements and briefs still go to the TV through speech.py;
+    only live conversation moves to the phone.
+    """
+
+    def __init__(self, on_audio, on_flush=None):
+        self.on_audio = on_audio
+        self.on_flush = on_flush or (lambda: None)
+
+    def start(self) -> None:
+        pass
+
+    def write(self, pcm: bytes) -> None:
+        self.on_audio(pcm)
+
+    def flush(self) -> None:
+        self.on_flush()
+
+    def stop(self) -> None:
+        self.flush()
+
+
 class Player:
     """24 kHz mono playback that can be cut off mid-word.
 
@@ -412,9 +440,9 @@ class LiveSession:
     """One conversation. Feed it microphone frames, it plays the answers."""
 
     def __init__(self, tools: Tools | None = None, device: str | None = None,
-                 on_event=None, extra_context: str = ""):
+                 on_event=None, extra_context: str = "", sink=None):
         self.tools = tools or Tools()
-        self.player = Player(device or config.ENV.get("SPEECH_DEVICE"))
+        self.sink = sink or Player(device or config.ENV.get("SPEECH_DEVICE"))
         self.on_event = on_event or (lambda kind, text: None)
         self.extra_context = extra_context
         self._audio_in: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
@@ -483,7 +511,7 @@ class LiveSession:
         from google.genai import types
 
         client = genai.Client(api_key=api_key())
-        self.player.start()
+        self.sink.start()
         started = time.time()
         try:
             async with client.aio.live.connect(model=MODEL,
@@ -508,7 +536,7 @@ class LiveSession:
                         t.cancel()
                     await asyncio.gather(send, recv, return_exceptions=True)
         finally:
-            self.player.stop()
+            self.sink.stop()
             self.on_event("close", "")
             log(f"session ended after {time.time() - started:.0f}s")
         return self.transcript
@@ -531,7 +559,7 @@ class LiveSession:
             # everything already buffered is now a stale answer.
             if content is not None and getattr(content, "interrupted", False):
                 if BARGE_IN:
-                    self.player.flush()
+                    self.sink.flush()
                 self._last_voice = time.time()
                 self.on_event("interrupted", "")
                 continue
@@ -539,12 +567,12 @@ class LiveSession:
             # Audio arrives either as msg.data or inside the model turn parts,
             # depending on SDK version. Take whichever shows up.
             if getattr(msg, "data", None):
-                self.player.write(msg.data)
+                self.sink.write(msg.data)
                 self._last_voice = time.time()
             elif content is not None and getattr(content, "model_turn", None):
                 for part in content.model_turn.parts or []:
                     if getattr(part, "inline_data", None):
-                        self.player.write(part.inline_data.data)
+                        self.sink.write(part.inline_data.data)
                         self._last_voice = time.time()
 
             if content is not None:
