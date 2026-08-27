@@ -70,7 +70,15 @@ def _key(name: str) -> None:
     # sleep, and the whole input-picker walk). `input` spawns a short-lived
     # Java process per key (~1 s) but actually delivers it, which is the only
     # thing that matters.
-    _adb("shell", "input", "keyevent", name)
+    #
+    # Best-effort: `input` can return nonzero with empty output on a momentary
+    # adb hiccup, and a single dropped key must not crash a whole wake or
+    # picker walk. Every caller either verifies by readback and retries, or
+    # (wake/sleep) polls the panel state, so a lost key is recoverable.
+    try:
+        _adb("shell", "input", "keyevent", name)
+    except Exception:
+        pass
 
 
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
