@@ -1,0 +1,131 @@
+"""Live settings, changed from the phone panel, applied without a restart.
+
+Values live in var/settings.json and take precedence over .env, which stays
+the place for secrets and machine facts. Everything reads through get() at the
+moment of use, so a new speed applies to the next spoken sentence and a new
+follow-up window applies to the next answer, with no daemon kickstart.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+
+from . import config
+
+FILE = config.APP_DIR / "var" / "settings.json"
+
+# One row per adjustable thing. `env` names the .env key that supplies the
+# default when Chris has never touched the setting.
+SCHEMA = [
+    {"name": "speech_speed", "label": "Speaking speed", "kind": "range",
+     "min": 0.7, "max": 1.2, "step": 0.01, "default": 1.12,
+     "env": "ELEVEN_SPEED", "format": "x",
+     "hint": "How fast Jarvis talks. The voice engine caps at 1.2."},
+    {"name": "voice_id", "label": "Voice", "kind": "voice", "default": "",
+     "env": "ELEVEN_VOICE_ID",
+     "hint": "Any voice saved in the ElevenLabs account."},
+    {"name": "engine", "label": "Voice engine", "kind": "choice",
+     "default": "elevenlabs", "env": "SPEECH_ENGINE",
+     "options": [["elevenlabs", "ElevenLabs"], ["kokoro", "Local, offline"],
+                 ["say", "macOS built-in"]],
+     "hint": "Falls back down this list on its own if one fails."},
+    {"name": "followup_s", "label": "Follow-up window", "kind": "range",
+     "min": 0, "max": 20, "step": 1, "default": 8.0,
+     "env": "EARS_FOLLOWUP_S", "format": "s",
+     "hint": "How long you can reply without the wake word. 0 turns it off."},
+    {"name": "wake_sensitivity", "label": "Wake sensitivity", "kind": "range",
+     "min": 0.2, "max": 0.8, "step": 0.05, "default": 0.5,
+     "hint": "Higher hears you from further away and false-triggers more."},
+    {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
+     "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
+     "hint": "Whether Jarvis speaks up on his own about texts and events."},
+]
+BY_NAME = {row["name"]: row for row in SCHEMA}
+
+_cache: dict = {}
+_mtime = -1.0
+_lock = threading.Lock()
+
+
+def _stored() -> dict:
+    """The saved overrides, re-read whenever the file changes on disk."""
+    global _cache, _mtime
+    with _lock:
+        try:
+            mtime = FILE.stat().st_mtime
+        except OSError:
+            _cache, _mtime = {}, -1.0
+            return _cache
+        if mtime != _mtime:
+            try:
+                _cache = json.loads(FILE.read_text())
+                _mtime = mtime
+            except Exception:
+                _cache = {}
+        return _cache
+
+
+def _coerce(row: dict, value):
+    kind = row["kind"]
+    if kind == "range":
+        value = float(value)
+        return max(row["min"], min(row["max"], value))
+    if kind == "toggle":
+        if isinstance(value, str):
+            value = value.strip().lower() not in ("off", "false", "0", "no")
+        return bool(value)
+    if kind == "choice":
+        allowed = [opt[0] for opt in row["options"]]
+        value = str(value)
+        if value not in allowed:
+            raise ValueError(f"{row['name']} must be one of {allowed}")
+        return value
+    return str(value)
+
+
+def get(name: str):
+    row = BY_NAME[name]
+    stored = _stored()
+    if name in stored:
+        try:
+            return _coerce(row, stored[name])
+        except Exception:
+            pass
+    env_key = row.get("env")
+    if env_key and config.ENV.get(env_key, "") != "":
+        try:
+            return _coerce(row, config.ENV[env_key])
+        except Exception:
+            pass
+    return row["default"]
+
+
+def all_values() -> dict:
+    return {row["name"]: get(row["name"]) for row in SCHEMA}
+
+
+def describe() -> dict:
+    """Schema plus current values, for the settings panel."""
+    return {"schema": SCHEMA, "values": all_values()}
+
+
+def update(changes: dict) -> dict:
+    """Validate and persist. Unknown names are refused, not silently dropped."""
+    unknown = [k for k in changes if k not in BY_NAME]
+    if unknown:
+        raise ValueError(f"unknown setting(s): {', '.join(unknown)}")
+    stored = dict(_stored())
+    for name, value in changes.items():
+        stored[name] = _coerce(BY_NAME[name], value)
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Write through a temp file so a half-written settings.json can never be
+    # read by the daemons that poll this file.
+    fd, tmp = tempfile.mkstemp(dir=str(FILE.parent), suffix=".tmp")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(stored, fh, indent=2)
+    os.replace(tmp, FILE)
+    global _mtime
+    _mtime = -1.0
+    return all_values()

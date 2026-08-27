@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config
+from homectl import config, settings
 
 import websockets
 
@@ -32,14 +32,21 @@ TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
 
 RATE = 16000
 CHUNK = 1280                  # 80 ms, openwakeword's preferred frame
-WAKE_THRESHOLD = 0.5
 PRE_ROLL_S = 0.4              # audio kept from just before the trigger
 SILENCE_END_S = 0.75           # this much quiet ends the utterance
 MIN_UTTER_S = 0.3
 MAX_UTTER_S = 14.0
 PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this long
-FOLLOWUP_S = float(config.ENV.get("EARS_FOLLOWUP_S", "8.0"))
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
+
+# Read at the moment of use, never cached in a module constant: Chris changes
+# these from the phone panel and they must apply without a daemon restart.
+def wake_threshold() -> float:
+    return 1.0 - float(settings.get("wake_sensitivity"))
+
+
+def followup_s() -> float:
+    return float(settings.get("followup_s"))
 
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
@@ -238,7 +245,7 @@ class Session:
             return
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
-        if score >= WAKE_THRESHOLD:
+        if score >= wake_threshold():
             log(f"wake ({score:.2f})")
             asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
             BRAIN.wake.reset()
@@ -332,9 +339,12 @@ class Session:
         # in on_chunk restores it), and the speaking flag keeps us deaf until
         # Jarvis's own voice has left the room.
         BRAIN.wake.reset()
-        self.prompt_until = max(time.time(), speaking_until()) + FOLLOWUP_S
+        window = followup_s()
+        if window > 0:
+            self.prompt_until = max(time.time(), speaking_until()) + window
         self.state = "idle"
-        await self.send(state="idle", listening="followup")
+        await self.send(state="idle",
+                        listening="followup" if window > 0 else None)
 
 
 _ACTIVE: list = []

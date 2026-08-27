@@ -41,6 +41,50 @@
     font-size: 22px; color: #9fc1ff; letter-spacing: .04em;
   }
   #start.hidden { display: none; }
+
+  #gear {
+    position: fixed; top: 14px; right: 16px; width: 44px; height: 44px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 21px; color: #56637a; background: none; border: 0;
+    cursor: pointer; z-index: 5;
+  }
+  #sheet {
+    position: fixed; inset: 0; z-index: 10; background: #080a11;
+    overflow-y: auto; padding: 22px 20px 64px;
+    transform: translateY(100%); transition: transform .28s ease;
+  }
+  #sheet.open { transform: translateY(0); }
+  #sheet h1 { font-size: 20px; font-weight: 600; color: #e6edf7;
+    margin-bottom: 4px; letter-spacing: .01em; }
+  #sheet .sub { font-size: 13px; color: #5d6a80; margin-bottom: 22px; }
+  .row { padding: 16px 0; border-top: 1px solid #171c28; }
+  .row:first-of-type { border-top: 0; }
+  .row label { display: flex; justify-content: space-between;
+    align-items: baseline; font-size: 16px; color: #dbe4f0; }
+  .row .val { font-variant-numeric: tabular-nums; color: #7fd6ff;
+    font-size: 15px; }
+  .row .hint { font-size: 12.5px; color: #55617a; margin-top: 5px;
+    line-height: 1.35; }
+  .row input[type=range] { width: 100%; margin-top: 12px; accent-color: #4aa8ff;
+    height: 26px; }
+  .row select { width: 100%; margin-top: 10px; padding: 11px 12px;
+    background: #101623; color: #dbe4f0; border: 1px solid #1e2637;
+    border-radius: 10px; font-size: 15px; }
+  .row .switch { width: 52px; height: 31px; border-radius: 16px;
+    background: #222b3c; position: relative; transition: background .2s;
+    flex: none; }
+  .row .switch.on { background: #2f7fd6; }
+  .row .switch::after { content: ""; position: absolute; top: 3px; left: 3px;
+    width: 25px; height: 25px; border-radius: 50%; background: #eaf1fb;
+    transition: transform .2s; }
+  .row .switch.on::after { transform: translateX(21px); }
+  .actions { display: flex; gap: 10px; margin-top: 26px; }
+  .actions button { flex: 1; padding: 14px; border-radius: 12px;
+    border: 1px solid #1e2637; background: #101623; color: #cfe0f5;
+    font-size: 15px; }
+  .actions button.primary { background: #1c4e86; border-color: #24619f;
+    color: #eaf3ff; }
+  #saved { font-size: 12.5px; color: #4f9d68; height: 15px; margin-top: 12px; }
 </style>
 </head>
 <body class="disconnected">
@@ -48,6 +92,17 @@
   <div id="status">connecting</div>
   <div id="text"></div>
   <div id="start">tap to wake the ears</div>
+  <button id="gear" aria-label="Settings">&#9881;</button>
+  <div id="sheet">
+    <h1>Jarvis</h1>
+    <div class="sub">Changes apply to the next thing he says.</div>
+    <div id="rows"></div>
+    <div class="actions">
+      <button id="preview">Hear it</button>
+      <button id="close" class="primary">Done</button>
+    </div>
+    <div id="saved"></div>
+  </div>
 
 <script>
 const orbBody = document.body;
@@ -180,6 +235,114 @@ async function keepAwake() {
     });
   } catch (e) { /* older iOS: rely on Guided Access */ }
 }
+
+// ---------- settings sheet ----------
+const TOKEN = "__TOKEN__";
+const sheet = document.getElementById("sheet");
+const rowsEl = document.getElementById("rows");
+const savedEl = document.getElementById("saved");
+let schema = [], values = {}, saveTimer = null;
+
+const api = (path, body) => fetch(path, {
+  method: body ? "POST" : "GET",
+  headers: { "Content-Type": "application/json",
+             Authorization: `Bearer ${TOKEN}` },
+  body: body ? JSON.stringify(body) : undefined,
+}).then(r => r.json());
+
+function fmt(row, v) {
+  if (row.format === "s") return `${Math.round(v)}s`;
+  if (row.format === "x") return `${(+v).toFixed(2)}x`;
+  return v;
+}
+
+function draw(voices) {
+  rowsEl.innerHTML = "";
+  for (const row of schema) {
+    const div = document.createElement("div");
+    div.className = "row";
+    const label = document.createElement("label");
+    label.textContent = row.label;
+    const val = document.createElement("span");
+    val.className = "val";
+    label.appendChild(val);
+    div.appendChild(label);
+
+    if (row.kind === "range") {
+      val.textContent = fmt(row, values[row.name]);
+      const input = document.createElement("input");
+      Object.assign(input, { type: "range", min: row.min, max: row.max,
+                             step: row.step, value: values[row.name] });
+      input.oninput = () => { val.textContent = fmt(row, input.value); };
+      input.onchange = () => save(row.name, parseFloat(input.value));
+      div.appendChild(input);
+    } else if (row.kind === "toggle") {
+      val.remove();
+      const sw = document.createElement("div");
+      sw.className = "switch" + (values[row.name] ? " on" : "");
+      sw.onclick = () => {
+        const next = !sw.classList.contains("on");
+        sw.classList.toggle("on", next);
+        save(row.name, next);
+      };
+      label.appendChild(sw);
+    } else {
+      val.remove();
+      const sel = document.createElement("select");
+      const opts = row.kind === "voice"
+        ? voices.map(v => [v.id, v.name])
+        : row.options;
+      for (const [value, text] of opts) {
+        const o = document.createElement("option");
+        o.value = value; o.textContent = text;
+        o.selected = String(values[row.name]) === String(value);
+        sel.appendChild(o);
+      }
+      if (row.kind === "voice" && !opts.length) {
+        const o = document.createElement("option");
+        o.textContent = "no voices found"; sel.appendChild(o);
+      }
+      sel.onchange = () => save(row.name, sel.value);
+      div.appendChild(sel);
+    }
+
+    if (row.hint) {
+      const h = document.createElement("div");
+      h.className = "hint"; h.textContent = row.hint;
+      div.appendChild(h);
+    }
+    rowsEl.appendChild(div);
+  }
+}
+
+function save(name, value) {
+  values[name] = value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      await api("/settings", { [name]: value });
+      savedEl.textContent = "saved";
+      setTimeout(() => { savedEl.textContent = ""; }, 1400);
+    } catch (e) { savedEl.textContent = "could not save"; }
+  }, 250);
+}
+
+async function openSheet() {
+  sheet.classList.add("open");
+  const [conf, voiceList] = await Promise.all([
+    api("/settings"), api("/settings/voices").catch(() => ({ voices: [] })),
+  ]);
+  schema = conf.schema; values = conf.values;
+  draw(voiceList.voices || []);
+}
+
+document.getElementById("gear").onclick = openSheet;
+document.getElementById("close").onclick = () => sheet.classList.remove("open");
+document.getElementById("preview").onclick = async (ev) => {
+  ev.target.textContent = "playing…";
+  try { await api("/settings/preview", {}); } catch (e) {}
+  ev.target.textContent = "Hear it";
+};
 
 startEl.addEventListener("click", () => startAudio().catch(e => {
   startEl.textContent = "mic failed: " + e.message;

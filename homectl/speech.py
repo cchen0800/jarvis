@@ -55,10 +55,11 @@ def _tmp_wav() -> Path:
 
 def _synth_kokoro(text: str) -> Path:
     import soundfile as sf
+    from . import settings
     audio, sr = _kokoro().create(
         text,
         voice=config.ENV.get("KOKORO_VOICE", "bm_george"),
-        speed=float(config.ENV.get("KOKORO_SPEED", "1.05")))
+        speed=float(settings.get("speech_speed")))
     path = _tmp_wav()
     sf.write(str(path), audio, sr)
     return path
@@ -102,16 +103,17 @@ def _synth_eleven(text: str, voice_id: str | None = None) -> Path:
     """Render one line with ElevenLabs. Asks for raw PCM (no decoder needed);
     if the account's plan refuses that format, falls back to mp3 and converts
     with afconvert, which ships with macOS."""
-    voice_id = voice_id or config.ENV.get("ELEVEN_VOICE_ID", "")
+    from . import settings
+    voice_id = voice_id or settings.get("voice_id")
     if not voice_id:
-        raise RuntimeError("ELEVEN_VOICE_ID missing from .env")
+        raise RuntimeError("no ElevenLabs voice chosen")
     body = {"text": text,
             "model_id": config.ENV.get("ELEVEN_MODEL", "eleven_flash_v2_5"),
             "voice_settings": {
                 "stability": float(config.ENV.get("ELEVEN_STABILITY", "0.4")),
                 "similarity_boost": float(
                     config.ENV.get("ELEVEN_SIMILARITY", "0.75")),
-                "speed": float(config.ENV.get("ELEVEN_SPEED", "1.0"))}}
+                "speed": float(settings.get("speech_speed"))}}
     path = _tmp_wav()
     try:
         raw = _eleven_request(f"/text-to-speech/{voice_id}", body,
@@ -140,7 +142,8 @@ def _synth_eleven(text: str, voice_id: str | None = None) -> Path:
 def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
     # Engines degrade rather than go silent: ElevenLabs (network, paid) falls
     # back to Kokoro (local), which falls back to the macOS voice.
-    engine = config.ENV.get("SPEECH_ENGINE", "")
+    from . import settings
+    engine = settings.get("engine")
     if not voice:
         if engine == "elevenlabs":
             try:
@@ -166,13 +169,12 @@ def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> 
 def _cached_audio(text: str, voice: str | None = None,
                   rate: int | None = None) -> Path:
     """Render once, then reuse the WAV so common acknowledgments start fast."""
-    # The engine and its voice are part of the key, or a cached macOS-voice
-    # ack would keep playing after the switch to Kokoro.
-    engine = (config.ENV.get("SPEECH_ENGINE", "")
-              + config.ENV.get("KOKORO_VOICE", "")
-              + config.ENV.get("ELEVEN_VOICE_ID", "")
-              + config.ENV.get("ELEVEN_SPEED", "")
-              + config.ENV.get("KOKORO_SPEED", ""))
+    # The engine, its voice, and the speed are part of the key, or a cached
+    # phrase would keep playing in the old voice after Chris changes one.
+    from . import settings
+    engine = (f"{settings.get('engine')}|{settings.get('voice_id')}"
+              f"|{settings.get('speech_speed'):.2f}"
+              f"|{config.ENV.get('KOKORO_VOICE', '')}")
     key = hashlib.sha256(
         f"{engine}\0{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
     path = SPEECH_CACHE / f"{key}.wav"

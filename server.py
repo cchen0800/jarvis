@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config,
                      express as express_mod,
-                     firetv, lights, presets, scenes, speech,
+                     firetv, lights, presets, scenes, settings, speech,
                      spotify, stage)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
@@ -612,6 +612,30 @@ def inbox(clear: bool = False) -> list[dict]:
     return items
 
 
+_VOICE_CACHE: dict = {"at": 0.0, "voices": []}
+
+
+def _voice_options() -> dict:
+    """The ElevenLabs library, cached: the picker asks on every panel open."""
+    import time as _time
+    if _time.time() - _VOICE_CACHE["at"] > 600:
+        try:
+            _VOICE_CACHE["voices"] = [
+                {"id": v["id"], "name": (v["name"] or "").split(" -")[0]}
+                for v in speech.eleven_voices()]
+            _VOICE_CACHE["at"] = _time.time()
+        except Exception as e:
+            return {"ok": False, "error": str(e),
+                    "voices": _VOICE_CACHE["voices"]}
+    return {"ok": True, "voices": _VOICE_CACHE["voices"]}
+
+
+def _settings_preview(body: dict) -> dict:
+    text = (body.get("text") or "").strip() or (
+        "Right, this is how I sound now. Say when it feels right.")
+    return speech.say(text)
+
+
 STAGE_URL = f"http://127.0.0.1:{PORT}/stage"
 
 
@@ -700,6 +724,8 @@ ROUTES = {
         "/health":   lambda q, b: {"ok": True, "service": "homectl"},
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
+        "/settings": lambda q, b: settings.describe(),
+        "/settings/voices": lambda q, b: _voice_options(),
         "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
         "/scenes":   lambda q, b: scenes.list_scenes(),
         "/speakers": lambda q, b: speech.speakers(),
@@ -733,6 +759,8 @@ ROUTES = {
         "/reactive/stop":   lambda q, b: audio.stop(),
         "/tv":       lambda q, b: _tv_action(b),
         "/tv/show":  lambda q, b: _stage_show(b),
+        "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
+        "/settings/preview": lambda q, b: _settings_preview(b),
         "/say":      lambda q, b: speech.say(
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
