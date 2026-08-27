@@ -814,7 +814,7 @@ async def local_mic() -> None:
 
     heard_sound = False
     silent_since = time.time()
-    if True:
+    while True:
         try:
             while True:
                 data = await q.get()
@@ -833,7 +833,8 @@ async def local_mic() -> None:
                                     role="viewer", reason="the Mini's own "
                                     "microphone took over")
                         _publish_clients()
-                        log(f"local mic: hearing sound; {name} is the ears now")
+                        log(f"local mic: hearing sound; "
+                            f"{session.device['name']} is the ears now")
                     elif time.time() - silent_since > 20:
                         silent_since = time.time()
                         log("local mic: SILENT. If this persists, macOS is "
@@ -842,10 +843,15 @@ async def local_mic() -> None:
                 if session.role == "ears":
                     await session.feed(data)
         except Exception as e:
-            log(f"local mic: feed loop died ({e}); recovering")
+            # The loop must outlive any single failure: the first version
+            # died here on a NameError with the mic already capturing and the
+            # phone already demoted, which left the room with no ears at all.
+            log(f"local mic: feed loop died ({e}); recovering in 2s")
+            heard_sound = False
             if session.role == "ears":
                 session.role = "pending"
                 _publish_clients()
+            await asyncio.sleep(2)
 
 
 async def main() -> None:
