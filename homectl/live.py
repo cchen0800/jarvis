@@ -65,6 +65,13 @@ VOICE_ROUTE = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower()
 # The instant "heard you" tone. On by default: Chris asked to be told his
 # request landed rather than waiting out the model's first second in silence.
 EARCON = config.ENV.get("LIVE_EARCON", "1") not in ("0", "false", "no")
+# How long the deep brain gets before the turn moves on without it.
+BRAIN_TIMEOUT_S = float(config.ENV.get("LIVE_BRAIN_TIMEOUT_S", "18"))
+# Music through the microphone reads as endless speech to the model's turn
+# detection, so a conversation opened over Spotify never ends its turn and
+# looks stuck. Pausing beats ducking: 20% of a track is still a continuous
+# voice in the room.
+PAUSE_MUSIC = config.ENV.get("LIVE_PAUSE_MUSIC", "1") not in ("0", "false", "no")
 
 
 def api_key() -> str:
@@ -294,8 +301,15 @@ class Tools:
             "http://127.0.0.1:18134/ask",
             data=json.dumps({"text": a.get("question", "")}).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=45) as r:
-            return json.loads(r.read()).get("answer", "")
+        # Every tool in a turn is awaited together, so a long timeout here
+        # freezes the whole exchange: a 45 s brain call once held a turn open
+        # for 45 s and looked like Jarvis had hung. Fail fast and say so.
+        try:
+            with urllib.request.urlopen(req, timeout=BRAIN_TIMEOUT_S) as r:
+                return json.loads(r.read()).get("answer", "")
+        except Exception:
+            return ("The deep brain did not answer in time. Tell Chris that, "
+                    "briefly, and answer from what you already know.")
 
     def _music(self, a: dict):
         from . import spotify as sp
@@ -342,10 +356,37 @@ class Tools:
             return firetv.close_page()
         return {"error": f"unknown action {action!r}"}
 
+    @staticmethod
+    def _stage_body(a: dict) -> dict:
+        """The tool takes one 'content' field because that is easy for a model
+        to get right. /tv/show wants the field that matches the kind. This
+        translates, and it is the only place that mapping lives: getting it
+        wrong made show_on_tv fail on BOTH transports, silently on one and
+        with a TypeError on the other."""
+        kind = (a.get("kind") or "text").strip().lower()
+        content = a.get("content", "") or ""
+        body = {"kind": kind}
+        if kind == "text":
+            body["title"] = a.get("title", "") or ""
+            body["body"] = content
+        elif kind == "html":
+            body["html"] = content
+        elif kind in ("image", "url"):
+            body["src"] = content
+        return body
+
     def _show_on_tv(self, a: dict):
-        from . import stage
-        return stage.show(a.get("kind", "text"), content=a.get("content", ""),
-                          title=a.get("title", ""))
+        # Through the server, not stage.show directly: /tv/show also wakes the
+        # TV and claims the input, which a bare state change does not.
+        import urllib.request
+        body = self._stage_body(a)
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
+            data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
 
     def _timer(self, a: dict):
         from . import timers
@@ -499,9 +540,7 @@ class HTTPTools(Tools):
                                          "value": a.get("value", "")})
 
     def _show_on_tv(self, a: dict):
-        return self._req("POST", "/tv/show", {
-            "kind": a.get("kind", "text"), "content": a.get("content", ""),
-            "title": a.get("title", "")})
+        return self._req("POST", "/tv/show", self._stage_body(a))
 
     def _room_state(self, a: dict):
         return self._req("GET", "/room")

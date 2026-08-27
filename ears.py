@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -53,6 +54,30 @@ def followup_s() -> float:
 
 # Live conversation. Off by default: flipping this changes where Jarvis's voice
 # comes from, which is a decision, not a default.
+# One conversation at a time, across every connected page. The phone
+# reconnecting mid-session used to make a second Session object with its own
+# live conversation: two sessions billing tokens, two ducks on Spotify, and
+# whichever finished last undid the other's cleanup.
+_LIVE_LOCK = threading.Lock()
+_LIVE_OWNER: object | None = None
+
+
+def claim_live(owner) -> bool:
+    global _LIVE_OWNER
+    with _LIVE_LOCK:
+        if _LIVE_OWNER is not None:
+            return False
+        _LIVE_OWNER = owner
+        return True
+
+
+def release_live(owner) -> None:
+    global _LIVE_OWNER
+    with _LIVE_LOCK:
+        if _LIVE_OWNER is owner:
+            _LIVE_OWNER = None
+
+
 def live_enabled() -> bool:
     return config.ENV.get("LIVE_ENABLED", "0") not in ("0", "false", "no")
 
@@ -212,6 +237,37 @@ async def broadcast(**payload) -> None:
 
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 LISTEN_FLAG = config.APP_DIR / "var" / "listening_until"
+
+
+def _pause_music() -> bool:
+    """Pause Spotify if it is playing. Returns whether to resume afterwards."""
+    try:
+        from homectl import spotify
+        if not spotify.TOKENS.exists():
+            return False
+        if not spotify.current().get("playing"):
+            return False
+        spotify.pause()
+        # The wake already ducked the volume. With the track stopped that
+        # serves nothing, and leaving it would resume the music quiet.
+        try:
+            DUCK.restore()
+        except Exception:
+            pass
+        log("paused music for the conversation")
+        return True
+    except Exception as e:
+        log(f"could not pause music: {e}")
+        return False
+
+
+def _resume_music() -> None:
+    try:
+        from homectl import spotify, config as _cfg
+        spotify.play(device=_cfg.ENV.get("SPOTIFY_DEVICE", ""))
+        log("resumed music")
+    except Exception as e:
+        log(f"could not resume music: {e}")
 
 
 def mark_listening(seconds: float) -> None:
@@ -426,10 +482,22 @@ class Session:
             log(f"live tool: {text}")
 
     async def run_live(self) -> None:
-        """One spoken conversation, start to finish, on the phone's speaker."""
+        """One spoken conversation, start to finish."""
         from homectl import live as live_mod
 
+        if not claim_live(self):
+            log("a conversation is already open; ignoring this wake")
+            return
+
         loop = asyncio.get_running_loop()
+        resume_music = False
+        if live_mod.PAUSE_MUSIC:
+            # Ducked music still reaches the microphone as continuous audio,
+            # and the model reads that as Chris never stopping talking.
+            try:
+                resume_music = await loop.run_in_executor(None, _pause_music)
+            except Exception:
+                resume_music = False
         pump = None
         try:
             context = live_mod.persona_context()
@@ -469,7 +537,8 @@ class Session:
         self.state = "live"
         mark_listening(20)
         await self.send(state="live")
-        loop.run_in_executor(None, DUCK.duck)
+        if not resume_music:
+            loop.run_in_executor(None, DUCK.duck)
         try:
             await session.run()
         except Exception as e:
@@ -484,6 +553,9 @@ class Session:
             self.live = None
             self.live_out = None
             mark_listening(0)
+            release_live(self)
+            if resume_music:
+                loop.run_in_executor(None, _resume_music)
             if pump is not None:
                 pump.cancel()
             loop.run_in_executor(None, DUCK.restore)
