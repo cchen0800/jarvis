@@ -1,5 +1,6 @@
 import Icon from './Icons'
 import Orb from './Orb'
+import FaceClip from './FaceClip'
 import { useEndpoint, failed } from './api'
 
 /* ===========================================================================
@@ -55,7 +56,7 @@ export function Home({ state }) {
     <>
       <Pod cls="pod-bare w2" style={{ justifyContent: 'center' }}>
         <div className="row" style={{ gap: 36 }}>
-          <Orb state={state} size={244} />
+          <FaceClip state={state} size={244} />
           <div className="col" style={{ gap: 20, minWidth: 0 }}>
             <div className="col" style={{ gap: 8 }}>
               <Eb>last said</Eb>
@@ -412,7 +413,7 @@ export function Voice({ state }) {
       </Pod>
 
       <Pod cls="pod-bare" style={{ alignItems: 'center', justifyContent: 'center', gap: 20 }}>
-        <Orb state={state} size={128} />
+        <FaceClip state={state} size={128} />
         <div className="col" style={{ alignItems: 'center', gap: 7 }}>
           <Eb>{state}</Eb>
           <span className="bd-s" style={{ textAlign: 'center', maxWidth: '24ch' }}>

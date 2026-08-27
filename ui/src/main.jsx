@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './os.css'
 import Shell, { NAV, SPRING } from './Shell'
 import { SCREENS } from './screens'
@@ -47,6 +47,13 @@ function App() {
 
   const { Comp, where } = SCREENS[screen]
 
+  /* The very first pod set appears without an entrance, for the same reason the
+     deck does: a page mounted while its tab is backgrounded never gets a frame
+     to animate on, and an entrance from opacity 0 would stick there. Every
+     screen change after the first animates normally. */
+  const first = useRef(true)
+  useEffect(() => { first.current = false }, [])
+
   return (
     <Shell screen={screen} state={state} where={where}>
       {/* the pods cross-fade as a set, staggered in reading order */}
@@ -58,7 +65,7 @@ function App() {
           never rather than pretty always, a keyed remount cannot deadlock. */}
       <motion.div key={screen} className="pods"
         style={screen === 'home' ? { gridTemplateRows: '366px minmax(0, 1fr)' } : undefined}
-        initial={{ opacity: 0, y: 14 }}
+        initial={first.current ? false : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...SPRING, opacity: { duration: 0.26, ease: EASE } }}>
         <Comp state={state} />

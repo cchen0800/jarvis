@@ -156,6 +156,41 @@ POST /tv/show {"kind": "os", "screen": "systems"}
 Valid names: `home rooms media money voice auto systems`. An unknown one falls
 back to Home rather than blanking. Number keys 1-7 do the same while building.
 
+### The face clips
+
+`tools/facegen.py` generates one clip per state with Kling v3 Pro on Fal and
+packs them into `web/face/`, which the server serves at `/face/<state>.mp4`.
+`FaceClip.jsx` plays them and falls back to the CSS orb whenever a clip is
+missing or will not decode, which is the reason that orb exists.
+
+```
+python3 tools/facegen.py gen --all --dry   # print the bill, call nothing
+python3 tools/facegen.py gen --all         # about $5 at $0.112/s
+python3 tools/facegen.py pack              # var/face -> web/face, web-sized
+```
+
+Four things learned the expensive way, all encoded in the tool:
+
+- **Prompt light, never material.** The first pass said "volumetric light
+  inside frosted glass" and Kling rendered actual glass: by second three the
+  orb had water caustics running across it and a bevelled 3D edge. The negative
+  prompt now bans glass, ice, water, caustics, refraction and bevels, and the
+  positive prompt asks for "a flat panel of pure emitted light".
+- **Never mention a mouth or a face.** Name either and the model tries to grow
+  one. Every prompt pins the squircle and the fifteen-stop ramp instead,
+  because a clip that invents its own palette cannot cross-fade with the CSS orb.
+- **The seed is generated, not screenshotted.** `facegen.py seed` reproduces the
+  CSS orb at 1024px with numpy, so the clips animate the shape actually on
+  screen. The file in `design/face/` is a different crop (a tall pill on a light
+  ground) and a browser capture comes back scaled.
+- **The loops are palindromes.** Kling has no loop flag and its last frame never
+  matches its first, so `pack` appends the reversed clip. `wake` and `sleep` are
+  left alone: they are transitions with a direction.
+
+The packed clips are committed (about 280KB each). The raw Kling output stays in
+`var/face/` at roughly 7MB a clip and is gitignored; regenerating it costs money,
+so keep it if you have it.
+
 ### Building it
 
 `web/os.html` is **generated** from `ui/` and committed. Do not edit it by

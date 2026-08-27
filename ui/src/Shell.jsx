@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import Icon from './Icons'
-import Orb from './Orb'
+import FaceClip from './FaceClip'
 import { clock, longDate } from './api'
 import petWork from './assets/pet-work.webp'
 
@@ -92,7 +92,13 @@ export default function Shell({ screen, state, where, children }) {
             the deck and the pet leave, the orb arrives alone and large. The
             gradient stays: it is the room, not an element: pulled back to
             52% by body.speaking in os.css. */}
-        <AnimatePresence>
+        {/* initial={false}: the deck must NOT animate in on first mount. A
+            kiosk can load this page while the tab is backgrounded, and a
+            hidden page gets no requestAnimationFrame, so an entrance from
+            opacity 0 freezes at 0 and the screen is simply blank until
+            something foregrounds it. Entering from a takeover still animates,
+            because by then the page has painted once. */}
+        <AnimatePresence initial={false}>
           {!speaking && (
             <motion.div key="deck" className="deck"
               initial={{ opacity: 0 }}
@@ -108,7 +114,7 @@ export default function Shell({ screen, state, where, children }) {
           )}
         </AnimatePresence>
 
-        <AnimatePresence>
+        <AnimatePresence initial={false}>
           {!speaking && (
             <motion.div key="pet" className="pet"
               initial={{ opacity: 0, y: 10 }}
@@ -135,7 +141,7 @@ export default function Shell({ screen, state, where, children }) {
                 animate={{ scale: 1, y: 0, opacity: 1 }}
                 exit={{ scale: 0.96, y: 10, opacity: 0 }}
                 transition={{ duration: 0.72, ease: EASE }}>
-                <Orb state="speaking" size={452} className="solo-orb" />
+                <FaceClip state="speaking" size={452} className="solo-orb" />
               </motion.div>
             </motion.div>
           )}

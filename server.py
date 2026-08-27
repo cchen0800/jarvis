@@ -1167,6 +1167,28 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/health"
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
 
+        # The face clips for /os, packed into web/face/ by tools/facegen.py.
+        # A prefix rule rather than six STATIC_FILES entries, and the name is
+        # matched against the known states so the path cannot walk anywhere:
+        # this route is unauthenticated, like the pages that use it.
+        if method == "GET" and path.startswith("/face/"):
+            name = path[len("/face/"):]
+            clip = config.APP_DIR / "web" / "face" / name
+            if name in {f"{s}.mp4" for s in
+                        ("idle", "listening", "thinking", "speaking",
+                         "wake", "sleep")} and clip.exists():
+                body = clip.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            # A missing clip is normal, not an error: the page falls back to the
+            # CSS orb, which is the whole reason that orb still exists.
+            return self._reply(404, {"ok": False, "error": f"no clip {name}"})
+
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")
             if asset.exists():
