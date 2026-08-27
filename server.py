@@ -840,7 +840,7 @@ def _screen_playing() -> dict:
     if not cur.get("track"):
         return {"playing": False}
     return {"playing": bool(cur.get("playing")), "track": cur.get("track"),
-            "artist": cur.get("artist")}
+            "artist": cur.get("artist"), "art": cur.get("art")}
 
 
 def _screen_money() -> dict:
