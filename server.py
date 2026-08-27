@@ -314,6 +314,7 @@ FAST_SPEECH_PREWARM = [
     "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
     "Skipped.", "Back one.", "Resumed.", "Cleared.", "Clock is up.",
+    "I'm up.",
     "Goodnight.",
 ]
 
@@ -336,6 +337,30 @@ def _wake_screen() -> dict:
     stage.show("face")
     _ensure_stage()          # wakes the TV, flips the input, stamps _tv_acted
     return out
+
+
+def _speaking_now() -> bool:
+    """True while Jarvis's own voice may still be in the room."""
+    try:
+        return time.time() < float((config.APP_DIR / "var" /
+                                    "speaking_until").read_text())
+    except Exception:
+        return False
+
+
+def _speak_opener() -> None:
+    """Compose the real greeting and say it once "I'm up." has left the room.
+    The brain takes a few seconds, which is exactly the gap that makes the
+    two-part answer sound like a person collecting their thoughts."""
+    text = _wake_greeting()
+    for _ in range(60):
+        if not _speaking_now():
+            break
+        time.sleep(0.25)
+    try:
+        speech.say(text)
+    except Exception as e:
+        print(f"wake opener: {e}", file=sys.stderr)
 
 
 def _wake_greeting() -> str:
@@ -466,7 +491,9 @@ def _fast_intent(question: str) -> str | None:
                              r"you there|are you there)(?: jarvis)?"
                              r"(?: please)?", q)):
         _wake_screen()
-        return _wake_greeting()
+        # "I'm up." is cached, so it lands now; the real opener follows it.
+        threading.Thread(target=_speak_opener, daemon=True).start()
+        return "I'm up."
 
     # --- the TV stage ---
     if _re.fullmatch(FAST_FILLER + r"(?:clear|clean|wipe) (?:the )?"

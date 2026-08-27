@@ -37,6 +37,8 @@ SILENCE_END_S = 0.75           # this much quiet ends the utterance
 MIN_UTTER_S = 0.3
 MAX_UTTER_S = 14.0
 PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this long
+FOLLOWUP_GRACE_S = 45.0       # a second thing Jarvis says this soon after an
+                              # answer re-opens the window: he is still talking
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
 
 # Read at the moment of use, never cached in a module constant: Chris changes
@@ -47,6 +49,12 @@ def wake_threshold() -> float:
 
 def followup_s() -> float:
     return float(settings.get("followup_s"))
+
+
+# Live conversation. Off by default: flipping this changes where Jarvis's voice
+# comes from, which is a decision, not a default.
+def live_enabled() -> bool:
+    return config.ENV.get("LIVE_ENABLED", "0") not in ("0", "false", "no")
 
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
@@ -221,7 +229,10 @@ class Session:
         self.utter_s = 0.0
         self.noise = 0.003          # rolling RMS noise floor (normalized)
         self.prompt_until = 0.0     # >now means capture without wake word
+        self.last_answer_at = 0.0   # when Jarvis last finished answering
         self.prompted = False       # this capture started without a wake word
+        self.live = None            # a running Gemini Live conversation
+        self.live_out: asyncio.Queue | None = None
 
     async def send_self(self, **payload) -> None:
         try:
@@ -270,12 +281,25 @@ class Session:
         _publish_clients()
 
     async def on_chunk(self, chunk: np.ndarray) -> None:
+        if self.live is not None:
+            # Straight through. No wake word, no silence detection, no deafness
+            # while Jarvis talks: the model does its own turn-taking, and the
+            # phone cancels its own echo now that it plays the voice itself.
+            self.live.feed(chunk.tobytes())
+            return
+
         if self.state in ("thinking",):
             return                    # deaf while answering; stops echo loops
 
         if self.state != "capturing" and time.time() < speaking_until():
             # The HomePod is still playing Jarvis's own voice (AirPlay lags
             # ~2 s behind afplay). Hearing it triggers false wakes/captures.
+            window = followup_s()
+            if window > 0 and time.time() - self.last_answer_at < FOLLOWUP_GRACE_S:
+                # A second thing he says this soon after an answer (the wake
+                # opener landing after "I'm up.") is still his turn, so the
+                # follow-up window starts again when this voice stops.
+                self.prompt_until = speaking_until() + window
             self.pre_roll = np.concatenate(
                 [self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
             return
@@ -305,7 +329,83 @@ class Session:
             asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
             BRAIN.wake.reset()
             await self.send(state="wake")
+            if live_enabled():
+                asyncio.get_running_loop().create_task(self.run_live())
+                return
             await self.begin_capture(prompted=False)
+
+    # ------------------------------------------------ live conversation mode
+
+    async def _pump_to_phone(self) -> None:
+        """Jarvis's voice, sent back down the microphone's own socket.
+
+        Ordering matters and ws.send is a coroutine, so audio goes through a
+        queue drained here rather than a task per chunk, which would interleave.
+        """
+        while True:
+            pcm = await self.live_out.get()
+            try:
+                await self.ws.send(pcm)
+            except Exception:
+                return
+
+    def _live_event(self, kind: str, text: str) -> None:
+        loop = asyncio.get_running_loop()
+        if kind == "heard":
+            loop.create_task(self.send(state="live", heard=text))
+        elif kind == "said":
+            loop.create_task(self.send(state="live", text=text))
+        elif kind == "tool":
+            log(f"live tool: {text}")
+
+    async def run_live(self) -> None:
+        """One spoken conversation, start to finish, on the phone's speaker."""
+        from homectl import live as live_mod
+
+        loop = asyncio.get_running_loop()
+        self.live_out = asyncio.Queue(maxsize=512)
+
+        def on_audio(pcm: bytes) -> None:
+            try:
+                self.live_out.put_nowait(pcm)
+            except asyncio.QueueFull:
+                pass          # the phone is behind; stale audio is worthless
+
+        def on_flush() -> None:
+            # Barge-in: drop what we have not sent, and tell the phone to drop
+            # what it has buffered but not yet played.
+            while True:
+                try:
+                    self.live_out.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+            loop.create_task(self.send_self(jarvis="flush"))
+
+        sink = live_mod.CallbackSink(on_audio, on_flush)
+        session = live_mod.LiveSession(sink=sink, on_event=self._live_event)
+        pump = loop.create_task(self._pump_to_phone())
+        self.live = session
+        self.state = "live"
+        await self.send(state="live")
+        loop.run_in_executor(None, DUCK.duck)
+        try:
+            await session.run()
+        except Exception as e:
+            log(f"live session failed: {e}")
+            try:
+                await loop.run_in_executor(
+                    None, lambda: _post("/say", {"text": "My voice just "
+                                                 "dropped out."}, 30))
+            except Exception:
+                pass
+        finally:
+            self.live = None
+            self.live_out = None
+            pump.cancel()
+            loop.run_in_executor(None, DUCK.restore)
+            BRAIN.wake.reset()
+            self.state = "idle"
+            await self.send(state="idle")
 
     async def begin_capture(self, prompted: bool) -> None:
         self.state = "capturing"
@@ -338,6 +438,7 @@ class Session:
             await self.send(state="answer", text="Yes?")
             await asyncio.get_running_loop().run_in_executor(
                 None, lambda: _post("/say", {"text": "Yes?"}, 30))
+            self.last_answer_at = time.time()
             self.prompt_until = max(time.time(),
                                     speaking_until()) + PROMPT_WINDOW_S
             self.state = "idle"
@@ -394,6 +495,7 @@ class Session:
         # in on_chunk restores it), and the speaking flag keeps us deaf until
         # Jarvis's own voice has left the room.
         BRAIN.wake.reset()
+        self.last_answer_at = time.time()
         window = followup_s()
         if window > 0:
             self.prompt_until = max(time.time(), speaking_until()) + window
