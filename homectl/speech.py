@@ -258,6 +258,18 @@ async def _play(path: Path, speaker: str, volume: float | None):
         atv.close()
 
 
+def stop_playback() -> None:
+    """Cut whatever is playing on the per-device path, mid-word. Barge-in for
+    the TV voice: sounddevice unblocks the play call the moment stop() runs.
+    The afplay fallback path cannot be cut; that is accepted for v1."""
+    try:
+        import sounddevice as sd
+        sd.stop()
+    except Exception:
+        pass
+    _mark_speaking(time.time() + 0.2)
+
+
 def _play_on_device(audio: Path, want: str) -> bool:
     """Play a WAV on a specific CoreAudio output (the TV over HDMI) without
     touching the system output, so music stays on the HomePod."""
@@ -412,8 +424,20 @@ class SentenceSpeaker:
             except Exception as e:
                 self.errors.append(str(e))
 
+    def cancel(self) -> None:
+        """Barge-in: drop every queued sentence and cut the one playing."""
+        self.cancelled = True
+        for q_ in (self._render_queue, self._play_queue):
+            while True:
+                try:
+                    q_.get_nowait()
+                except queue.Empty:
+                    break
+        self._render_queue.put(None)
+        stop_playback()
+
     def feed(self, delta: str) -> None:
-        if not delta:
+        if not delta or getattr(self, "cancelled", False):
             return
         self.streamed += delta
         self.buffer += delta
@@ -428,6 +452,11 @@ class SentenceSpeaker:
                 self._render_queue.put(sentence)
 
     def finish(self, final_text: str) -> dict:
+        if getattr(self, "cancelled", False):
+            self._render_thread.join(timeout=10)
+            self._play_thread.join(timeout=10)
+            return {"ok": False, "sentences": len(self.submitted),
+                    "errors": ["cancelled"]}
         final_text = final_text.strip()
         if not self.streamed:
             remainder = final_text

@@ -69,7 +69,8 @@ def display(kind: str, content: str = "", title: str = "") -> str:
 def music(action: str, value: str = "") -> str:
     """Spotify control (Premium, Web API). Actions: play (value: a search query
     like an artist, song, album, or mood); playlist (value: one of Chris's
-    playlist names, fuzzy matched); resume; pause; next; previous; volume
+    playlist names, fuzzy matched); podcast (value: a show or episode to
+    search for); resume; pause; next; previous; volume
     (value: 0-100); current (what is playing); devices; playlists."""
     from homectl import spotify as sp
     import os
@@ -78,6 +79,8 @@ def music(action: str, value: str = "") -> str:
         return _j(sp.play(query=value, device=dev))
     if action == "playlist":
         return _j(sp.play(playlist=value, device=dev))
+    if action == "podcast":
+        return _j(sp.play_show(value, device=dev))
     if action == "resume":
         return _j(sp.play(device=dev))
     if action == "pause":

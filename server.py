@@ -263,6 +263,8 @@ def _music_action(b: dict) -> dict:
         return spotify.play(query=value, device=dev)
     if act == "playlist":
         return spotify.play(playlist=value, device=dev)
+    if act == "podcast":
+        return spotify.play_show(value, device=dev)
     if act == "resume":
         return spotify.play(device=dev)
     if act == "pause":

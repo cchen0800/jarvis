@@ -265,6 +265,32 @@ def play(query: str = "", playlist: str = "", device: str = "") -> dict:
             "device": dev or "active"}
 
 
+def play_show(query: str, device: str = "") -> dict:
+    """Find a podcast and play it. A show match wins (Spotify resumes shows
+    where Chris left off); a lone episode match plays that episode."""
+    if not query.strip():
+        raise ValueError("Say which podcast.")
+    dev = _device_id(device or None)
+    q: dict = {"device_id": dev} if dev else {}
+    found = _call("GET", "/search", query={
+        "q": query, "type": "show,episode", "limit": 3})
+    shows = (found.get("shows") or {}).get("items") or []
+    episodes = (found.get("episodes") or {}).get("items") or []
+    shows = [x for x in shows if x]
+    episodes = [x for x in episodes if x]
+    if shows:
+        body = {"context_uri": shows[0]["uri"]}
+        name = shows[0]["name"]
+    elif episodes:
+        body = {"uris": [episodes[0]["uri"]]}
+        name = episodes[0]["name"]
+    else:
+        raise RuntimeError(f"No podcast found for {query!r}")
+    _call("PUT", "/me/player/play", body=body, query=q)
+    return {"ok": True, "playing": name, "kind": "podcast",
+            "device": dev or "active"}
+
+
 def pause() -> dict:
     _call("PUT", "/me/player/pause")
     return {"ok": True, "paused": True}

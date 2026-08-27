@@ -82,7 +82,8 @@ async def main() -> int:
         elif kind == "interrupted":
             print("\033[31m  -- cut off --\033[0m", flush=True)
 
-    session = live.LiveSession(tools=tools, device=args.out, on_event=on_event)
+    session = live.LiveSession(tools=tools, device=args.out, on_event=on_event,
+                               route="phone")
     loop = asyncio.get_running_loop()
 
     def mic(indata, frames, time_info, status) -> None:

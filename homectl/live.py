@@ -54,6 +54,14 @@ PREFIX_MS = int(config.ENV.get("LIVE_PREFIX_MS", "300"))
 # Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
 BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
 
+# Where Jarvis's voice comes out. "tv" (the standing decision, 2026-08-27):
+# Gemini's own audio is discarded and its transcript is spoken through the
+# ElevenLabs pipeline to the TV over HDMI. The room is half-duplex in this
+# mode: the microphone feeds nothing while the TV talks, and saying the wake
+# word cuts him off. "phone" keeps Gemini's native voice on the phone speaker,
+# where browser echo cancellation allows true talk-over; kept for testing.
+VOICE_ROUTE = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower()
+
 
 def api_key() -> str:
     key = config.ENV.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
@@ -71,7 +79,11 @@ def log(msg: str) -> None:
 # Kept deliberately small. A fast model picks the right tool far more reliably
 # from six choices than from sixteen, and the scene list is injected into the
 # prompt rather than fetched, which saves a round trip on the commonest command.
-TOOLS = [{"function_declarations": [
+TOOLS = [
+    # Grounded web search, run by Google inside the session. This is the news
+    # and facts lane; it needs no code on our side.
+    {"google_search": {}},
+    {"function_declarations": [
     {
         "name": "set_light",
         "description": "Change one light or every light. Use name 'all' for the "
@@ -108,12 +120,14 @@ TOOLS = [{"function_declarations": [
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["play", "playlist", "resume", "pause",
-                                    "next", "previous", "volume", "current"]},
+                           "enum": ["play", "playlist", "podcast", "resume",
+                                    "pause", "next", "previous", "volume",
+                                    "current"]},
                 "value": {"type": "string",
-                          "description": "play: a search query. playlist: one "
-                                         "of Chris's playlist names. volume: "
-                                         "0-100."},
+                          "description": "play: a search query for music. "
+                                         "playlist: one of Chris's playlist "
+                                         "names. podcast: a show or episode "
+                                         "to search for. volume: 0-100."},
             },
             "required": ["action"],
         },
@@ -150,6 +164,19 @@ TOOLS = [{"function_declarations": [
                 "title": {"type": "string"},
             },
             "required": ["kind"],
+        },
+    },
+    {
+        "name": "ask_brain",
+        "description": "Chris's deep memory and researcher: his life, work, "
+                       "money, health, people, projects, files, and any "
+                       "research deeper than a quick search. Slow (5 to 20 "
+                       "seconds), so say one short holding phrase before "
+                       "calling it. Pass a complete, specific question.",
+        "parameters": {
+            "type": "object",
+            "properties": {"question": {"type": "string"}},
+            "required": ["question"],
         },
     },
     {
@@ -194,6 +221,15 @@ class Tools:
             # concerned, so fall through rather than reporting "unknown scene".
             return presets.apply(name)
 
+    def _ask_brain(self, a: dict):
+        import urllib.request
+        req = urllib.request.Request(
+            "http://127.0.0.1:18134/ask",
+            data=json.dumps({"text": a.get("question", "")}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=45) as r:
+            return json.loads(r.read()).get("answer", "")
+
     def _music(self, a: dict):
         from . import spotify as sp
         action, value = a.get("action", ""), a.get("value", "") or ""
@@ -202,6 +238,8 @@ class Tools:
             return sp.play(query=value, device=dev)
         if action == "playlist":
             return sp.play(playlist=value, device=dev)
+        if action == "podcast":
+            return sp.play_show(value, device=dev)
         if action == "resume":
             return sp.play(device=dev)
         if action == "pause":
@@ -290,6 +328,11 @@ class HTTPTools(Tools):
     def _music(self, a: dict):
         return self._req("POST", "/music", {"action": a.get("action", ""),
                                             "value": a.get("value", "")})
+
+    def _ask_brain(self, a: dict):
+        out = self._req("POST", "/ask", {"text": a.get("question", ""),
+                                         "speak": False})
+        return out.get("answer", "")
 
     def _tv(self, a: dict):
         return self._req("POST", "/tv", {"action": a.get("action", ""),
@@ -407,6 +450,33 @@ class Player:
 
 # ------------------------------------------------------------- the session
 
+def _speaking_until() -> float:
+    try:
+        return float((config.APP_DIR / "var" / "speaking_until").read_text())
+    except Exception:
+        return 0.0
+
+
+def persona_context() -> str:
+    """What this session should know beyond the standing persona: who Chris
+    is (a daily brief the deep brain writes to var/persona.txt), the clock,
+    and the room facts worth having without a tool call."""
+    parts = []
+    try:
+        brief = (config.APP_DIR / "var" / "persona.txt").read_text().strip()
+        if brief:
+            parts.append(brief)
+    except Exception:
+        pass
+    parts.append("The time is " + time.strftime("%A %H:%M") + ".")
+    parts.append("Quiet hours are 23:00 to 08:00: keep the voice low-key and "
+                 "never raise volume at night.")
+    parts.append("Chris's finance dashboard (FinHub) lives at "
+                 "http://127.0.0.1:8770; show_on_tv with kind url puts it on "
+                 "the TV.")
+    return "\n".join(parts)
+
+
 PERSONA = """You are Jarvis, Chris's room agent. You live in his bedroom and
 you are talking out loud, so every word you write is heard, never read.
 
@@ -433,6 +503,12 @@ message, a booking, a purchase.
 Trust room_state over anything you remember from earlier in the conversation:
 he changes the lights with his phone too.
 
+For news, prices, sports, or anything current, search the web and answer from
+what you find, brief and spoken. For anything about Chris's own life, work,
+money, people, or files, call ask_brain with one specific question; say a
+short holding phrase first, since it takes a few seconds. Podcasts play
+through the music tool with action podcast.
+
 Never use markdown, lists, code, URLs, or emoji. This is speech."""
 
 
@@ -440,15 +516,59 @@ class LiveSession:
     """One conversation. Feed it microphone frames, it plays the answers."""
 
     def __init__(self, tools: Tools | None = None, device: str | None = None,
-                 on_event=None, extra_context: str = "", sink=None):
+                 on_event=None, extra_context: str = "", sink=None,
+                 route: str | None = None):
         self.tools = tools or Tools()
-        self.sink = sink or Player(device or config.ENV.get("SPEECH_DEVICE"))
+        # An explicit sink (the phone pump, the test harness) implies the
+        # caller plays Gemini's own audio. Otherwise the env decides, and
+        # "tv" discards that audio in favour of the ElevenLabs pipeline.
+        self.route = route or ("phone" if sink else VOICE_ROUTE)
+        if sink is None:
+            sink = (CallbackSink(lambda pcm: None) if self.route == "tv"
+                    else Player(device or config.ENV.get("SPEECH_DEVICE")))
+        self.sink = sink
         self.on_event = on_event or (lambda kind, text: None)
         self.extra_context = extra_context
         self._audio_in: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
         self._closing = False
         self._last_voice = time.time()
         self.transcript: list[tuple[str, str]] = []
+        self._tv_sp = None            # SentenceSpeaker for the turn in flight
+        self._tv_text = ""            # its accumulated transcript
+        self._tv_last_sp = None       # the one still playing after turn end
+
+    # ------------------------------------------------- the TV voice (route=tv)
+
+    def _tv_feed(self, delta: str) -> None:
+        from . import speech
+        if self._tv_sp is None:
+            self._tv_sp = speech.SentenceSpeaker()
+            self._tv_text = ""
+        self._tv_text += delta
+        self._tv_sp.feed(delta)
+
+    def _tv_turn_done(self) -> None:
+        sp, text = self._tv_sp, self._tv_text
+        self._tv_sp, self._tv_text = None, ""
+        if sp is None:
+            return
+        self._tv_last_sp = sp
+        # finish() blocks until playback ends, so it runs off the loop; the
+        # microphone gate is the speaking flag speech.py stamps, not this.
+        threading.Thread(target=sp.finish, args=(text,), daemon=True).start()
+
+    def interrupt(self) -> None:
+        """Chris said the wake word over the TV voice: stop talking now."""
+        for sp in (self._tv_sp, self._tv_last_sp):
+            if sp is not None:
+                try:
+                    sp.cancel()
+                except Exception:
+                    pass
+        self._tv_sp, self._tv_text = None, ""
+        self.sink.flush()
+        self._last_voice = time.time()
+        self.on_event("interrupted", "")
 
     def feed(self, pcm: bytes) -> None:
         """Push 16 kHz mono PCM. Safe to call from any thread."""
@@ -522,7 +642,8 @@ class LiveSession:
                 recv = asyncio.create_task(self._receive(session, types))
                 try:
                     while not self._closing:
-                        if time.time() - self._last_voice > IDLE_CLOSE_S:
+                        if (time.time() - self._last_voice > IDLE_CLOSE_S
+                                and time.time() > _speaking_until()):
                             log("idle; closing the session")
                             break
                         if time.time() - started > MAX_SESSION_S:
@@ -536,6 +657,12 @@ class LiveSession:
                         t.cancel()
                     await asyncio.gather(send, recv, return_exceptions=True)
         finally:
+            # A session that dies mid-turn still speaks what it had queued.
+            if self.route == "tv":
+                try:
+                    self._tv_turn_done()
+                except Exception:
+                    pass
             self.sink.stop()
             self.on_event("close", "")
             log(f"session ended after {time.time() - started:.0f}s")
@@ -579,12 +706,14 @@ class LiveSession:
             # Audio arrives either as msg.data or inside the model turn parts,
             # depending on SDK version. Take whichever shows up.
             if getattr(msg, "data", None):
-                self.sink.write(msg.data)
+                if self.route == "phone":
+                    self.sink.write(msg.data)
                 self._last_voice = time.time()
             elif content is not None and getattr(content, "model_turn", None):
                 for part in content.model_turn.parts or []:
                     if getattr(part, "inline_data", None):
-                        self.sink.write(part.inline_data.data)
+                        if self.route == "phone":
+                            self.sink.write(part.inline_data.data)
                         self._last_voice = time.time()
 
             if content is not None:
@@ -596,7 +725,12 @@ class LiveSession:
                     self.on_event("heard", heard.text)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
+                    if self.route == "tv":
+                        self._tv_feed(said.text)
                     self.on_event("said", said.text)
+                if self.route == "tv" and getattr(content, "turn_complete",
+                                                  False):
+                    self._tv_turn_done()
 
             call = getattr(msg, "tool_call", None) or (
                 getattr(content, "tool_call", None) if content else None)

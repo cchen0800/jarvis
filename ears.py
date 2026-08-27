@@ -56,6 +56,10 @@ def followup_s() -> float:
 def live_enabled() -> bool:
     return config.ENV.get("LIVE_ENABLED", "0") not in ("0", "false", "no")
 
+
+# Where the live voice comes out (the standing decision: the TV).
+LIVE_TV = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower() != "phone"
+
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
              "thanks", "thank you", "thanks jarvis", "all good", "we're good",
@@ -291,9 +295,18 @@ class Session:
 
     async def on_chunk(self, chunk: np.ndarray) -> None:
         if self.live is not None:
-            # Straight through. No wake word, no silence detection, no deafness
-            # while Jarvis talks: the model does its own turn-taking, and the
-            # phone cancels its own echo now that it plays the voice itself.
+            if LIVE_TV and time.time() < speaking_until():
+                # Half-duplex: the TV is talking and the mic would only hear
+                # Jarvis. Feed nothing, but keep scanning for the wake word,
+                # which is the barge-in: "jarvis" mid-sentence cuts him off.
+                score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+                if score >= wake_threshold():
+                    log(f"barge-in wake ({score:.2f})")
+                    BRAIN.wake.reset()
+                    self.live.interrupt()
+                return
+            # Straight through: the model does its own turn-taking. On the
+            # phone route it also plays the voice, and cancels its own echo.
             self.live.feed(chunk.tobytes())
             return
 
@@ -372,27 +385,41 @@ class Session:
         from homectl import live as live_mod
 
         loop = asyncio.get_running_loop()
-        self.live_out = asyncio.Queue(maxsize=512)
+        pump = None
+        try:
+            context = live_mod.persona_context()
+        except Exception:
+            context = ""
 
-        def on_audio(pcm: bytes) -> None:
-            try:
-                self.live_out.put_nowait(pcm)
-            except asyncio.QueueFull:
-                pass          # the phone is behind; stale audio is worthless
+        if LIVE_TV:
+            # The voice rides the ElevenLabs pipeline to the TV inside the
+            # session itself; nothing streams back to the phone.
+            session = live_mod.LiveSession(on_event=self._live_event,
+                                           extra_context=context, route="tv")
+        else:
+            self.live_out = asyncio.Queue(maxsize=512)
 
-        def on_flush() -> None:
-            # Barge-in: drop what we have not sent, and tell the phone to drop
-            # what it has buffered but not yet played.
-            while True:
+            def on_audio(pcm: bytes) -> None:
                 try:
-                    self.live_out.get_nowait()
-                except asyncio.QueueEmpty:
-                    break
-            loop.create_task(self.send_self(jarvis="flush"))
+                    self.live_out.put_nowait(pcm)
+                except asyncio.QueueFull:
+                    pass      # the phone is behind; stale audio is worthless
 
-        sink = live_mod.CallbackSink(on_audio, on_flush)
-        session = live_mod.LiveSession(sink=sink, on_event=self._live_event)
-        pump = loop.create_task(self._pump_to_phone())
+            def on_flush() -> None:
+                # Barge-in: drop what we have not sent, and tell the phone to
+                # drop what it has buffered but not yet played.
+                while True:
+                    try:
+                        self.live_out.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                loop.create_task(self.send_self(jarvis="flush"))
+
+            sink = live_mod.CallbackSink(on_audio, on_flush)
+            session = live_mod.LiveSession(sink=sink,
+                                           on_event=self._live_event,
+                                           extra_context=context)
+            pump = loop.create_task(self._pump_to_phone())
         self.live = session
         self.state = "live"
         await self.send(state="live")
@@ -410,7 +437,8 @@ class Session:
         finally:
             self.live = None
             self.live_out = None
-            pump.cancel()
+            if pump is not None:
+                pump.cancel()
             loop.run_in_executor(None, DUCK.restore)
             BRAIN.wake.reset()
             self.state = "idle"
