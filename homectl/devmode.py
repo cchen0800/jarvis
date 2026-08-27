@@ -147,6 +147,8 @@ def apply_light(name: str, on=None, brightness=None, color=None,
                 color_temp=None) -> dict:
     """Record a light change and report it in the real apply() shape."""
     from . import lights as _lights
+    if brightness is not None and int(brightness) <= 0:
+        on, brightness = False, None
     applied = []
     with _COND:
         light = _LIGHTS.get(name)
@@ -193,7 +195,10 @@ def light_state(name: str) -> dict:
 
 def tv(**changes) -> dict:
     with _COND:
-        _TV.update({k: v for k, v in changes.items() if v is not None})
+        # None is meaningful here: switching from an app back to HDMI clears
+        # the app, and closing a page clears the page. Callers omit fields they
+        # want preserved, so apply every field they explicitly supplied.
+        _TV.update(changes)
         _bump("tv", dict(changes))
         return dict(_TV)
 
@@ -243,7 +248,7 @@ def reset() -> dict:
     with _COND:
         for d in _LIGHTS.values():
             d.update(on=False, brightness=60, rgb=[255, 170, 90], kelvin=None)
-        _TV.update(power=False, input=None, app=None)
+        _TV.update(power=False, input=None, app=None, page=None)
         _MUSIC.update(playing=False, track=None, artist=None, art=None)
         _SAID.clear()
         _EVENTS.clear()
@@ -268,6 +273,8 @@ def adb(args: tuple) -> str:
             key = args[-1]
             if key == "KEYCODE_WAKEUP":
                 _TV["power"] = True
+            elif key == "KEYCODE_POWER":
+                _TV["power"] = not _TV["power"]
             elif key == "KEYCODE_SLEEP":
                 _TV["power"] = False
             elif key == "KEYCODE_HOME":

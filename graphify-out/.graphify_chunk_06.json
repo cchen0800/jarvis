@@ -1,0 +1,176 @@
+{
+  "nodes": [
+    {
+      "id": "os_pet_run_pet_run_asset",
+      "label": "Pet Run Asset",
+      "file_type": "image",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_faceless_running_figure",
+      "label": "Faceless Running Figure",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_dynamic_stride_pose",
+      "label": "Dynamic Stride Pose",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_peach_purple_gradient",
+      "label": "Peach-Purple Gradient",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_transparent_icon_background",
+      "label": "Transparent Icon Background",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_run_state_indicator",
+      "label": "Run State Indicator",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "os_pet_run_companion_avatar",
+      "label": "Companion Avatar",
+      "file_type": "concept",
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_faceless_running_figure",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_dynamic_stride_pose",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_peach_purple_gradient",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_transparent_icon_background",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_run_state_indicator",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.95,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_pet_run_asset",
+      "target": "os_pet_run_companion_avatar",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_faceless_running_figure",
+      "target": "os_pet_run_run_state_indicator",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_dynamic_stride_pose",
+      "target": "os_pet_run_run_state_indicator",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "os_pet_run_run_state_indicator",
+      "target": "os_pet_run_companion_avatar",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "design/os/pet-run.webp",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [],
+  "input_tokens": 0,
+  "output_tokens": 0
+}

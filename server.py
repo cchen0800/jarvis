@@ -467,8 +467,15 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
                       r"(?:lights? )?brightness ?(?:to |at )?(\d{1,3}) ?%?"
                       r"(?: please)?", q)
     if m:
-        lights.set_light("all", on=True, brightness=min(100, int(m.group(1))))
-        return f"Brightness {min(100, int(m.group(1)))}."
+        level = min(100, int(m.group(1)))
+        if level == 0:
+            # Govee's brightness range starts at one. In room language zero
+            # percent means dark, so make it a real power-off instead of
+            # silently turning every light on at one percent.
+            lights.set_light("all", on=False)
+            return "Lights off."
+        lights.set_light("all", on=True, brightness=level)
+        return f"Brightness {level}."
 
     m = _re.fullmatch(FAST_FILLER + r"(dim|brighten) " + the +
                       r"lights?(?: please)?", q)
@@ -579,6 +586,21 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         stage.show("face")
         _ensure_stage()
         return "Face on."
+
+    # Home is a navigation command, not an open-ended model turn. Publish the
+    # OS state synchronously so a TV that is already on repaints immediately;
+    # cold-wake/input/kiosk work continues in the background and never delays
+    # the acknowledgement.
+    if _re.fullmatch(
+            FAST_FILLER +
+            r"(?:(?:go|come|take me|bring me)(?: back)? home"
+            r"|(?:show|open|load|put up)(?: me)? (?:the )?"
+            r"(?:jarvis )?(?:home|home screen|ui|interface)"
+            r"|home)(?: on (?:the )?tv)?(?: please)?", q):
+        stage.show("os", {"screen": "home"})
+        _tv_acted()
+        threading.Thread(target=_ensure_stage, daemon=True).start()
+        return "Home."
 
     # --- music (Spotify Web API) ---
     dev = config.ENV.get("SPOTIFY_DEVICE", "")

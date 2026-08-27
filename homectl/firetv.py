@@ -162,6 +162,10 @@ def on() -> dict:
     """What "TV on" means in this room: wake the panel AND land it on the
     Mac Mini's input (HDMI 2), which is Jarvis's home screen. Waking a TV
     that then sits on some other socket is half the job."""
+    if devmode.faking("tv"):
+        devmode.tv(power=True, input=MINI_HW, app=None, page=HOME_URL)
+        return {"ok": True, "tv": "on", "home": "opened",
+                "input": "hdmi 2 (the Mac Mini)", "via": "sim"}
     woke = power(True)
     if not woke.get("ok"):
         return woke
@@ -232,44 +236,64 @@ def _settle(seconds: float = 2.5) -> None:
     time.sleep(7.0 if cold else seconds)
 
 
+# The order inputs appear in Amazon's on-screen picker, top to bottom. The
+# HDMI sockets come first; HDMI2 (the Mac Mini) is always the top item. The
+# walk drives focus to the top, then down to the wanted row.
+PICKER_ORDER = ["HW5", "HW6", "HW4"]     # HDMI2, HDMI3, HDMI1
+
+
 def switch_input(which: str = "mini") -> dict:
     """Put an HDMI input on screen, HDMI 2 (the Mac Mini) by default.
 
-    Fire the direct tune ONCE, then poll current_input() until the HDMI
-    session forms. The tune (am start on PassthroughPlayerActivity) prints a
-    TUNE_INPUT denial and exits nonzero, yet the player starts and the input
-    lands: the on-screen "Input Switched to HDMI2" toast and the tv_input
-    sessionStateMap both confirm it (verified 2026-08-27). So the command's
-    own result is ignored; the readback is the only truth. Re-firing the tune
-    rapidly stops the session from ever settling, which is why this fires once
-    and waits. The old KEYCODE_TV_INPUT picker walk is dead: that key no
-    longer opens a picker on this firmware. Never bring it back.
+    Walk Amazon's on-screen input picker: the direct-tune intent and every
+    other API need the TUNE_INPUT / LAUNCH_INPUTS permission, which adb is
+    denied (a cold `am start` on the passthrough player raises SecurityException
+    and does not switch). KEYCODE_TV_INPUT opens the picker with NO permission,
+    and the choice is walked with the D-pad. The picker is a system overlay, so
+    it never changes the resumed activity; current_input() reads the real HDMI
+    session and is the only truth.
+
+    The keys MUST reach the panel through the plain `input keyevent` injector
+    (which _key falls back to): on this firmware `cmd input` answers "No shell
+    command implementation." and drops the key, which is what silently broke
+    this walk before. Focus is driven to the top of the list (UP clamps there)
+    and then down to the target row, so it does not matter where the picker
+    opens focused.
     """
     target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
     if target is None:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
     label = f"hdmi {PORT[target]}" + (" (the Mac Mini)" if target == MINI_HW else "")
+    if devmode.faking("tv"):
+        devmode.tv(power=True, input=target, app="input")
+        return {"ok": True, "input": label, "via": "sim"}
+    row = PICKER_ORDER.index(target) if target in PICKER_ORDER else 0
     _key("KEYCODE_WAKEUP")
     _settle()
 
     if current_input() == target:
         return {"ok": True, "input": label, "via": "already there"}
 
-    # am start is denied-but-tunes; bypass _adb's failure detection so it is
-    # not mistaken for an unreachable TV.
-    subprocess.run([ADB, "-s", TV, "shell", "am", "start", "-n", PLAYER,
-                    "-d", PASSTHROUGH.format(hw=target)],
-                   capture_output=True, timeout=20)
-
-    for _ in range(20):          # up to ~10s for the HDMI session to form
-        time.sleep(0.5)
-        if current_input() == target:
-            return {"ok": True, "input": label, "via": "direct tune"}
+    for attempt in range(2):
+        _key("KEYCODE_TV_INPUT")          # opens the picker (no permission)
+        time.sleep(1.8)
+        for _ in range(6):                # clamp focus to the top row (HDMI2)
+            _key("KEYCODE_DPAD_UP")
+            time.sleep(0.25)
+        for _ in range(row):              # step down to the wanted row
+            _key("KEYCODE_DPAD_DOWN")
+            time.sleep(0.3)
+        _key("KEYCODE_DPAD_CENTER")
+        for _ in range(12):               # up to ~6s for the HDMI session
+            time.sleep(0.5)
+            if current_input() == target:
+                return {"ok": True, "input": label,
+                        "via": "picker" if attempt == 0 else "picker, retried"}
 
     landed = current_input()
     return {"ok": landed == target, "input": PORT.get(landed or "", landed),
             "wanted": label, "note": None if landed == target else
-            "tuned but the input session did not settle"}
+            "walked the picker but the input did not land"}
 
 
 def launch(app: str) -> dict:
@@ -312,6 +336,9 @@ def _launch_kiosk(url: str) -> None:
 
 def show_page(url: str) -> dict:
     """Flip the TV to the Mini's input and open a fullscreen browser there."""
+    if devmode.faking("tv"):
+        devmode.tv(power=True, input=MINI_HW, app="page", page=url)
+        return {"ok": True, "page": url, "simulated": True}
     switch_input("mini")
     _launch_kiosk(url)
     return {"ok": True, "page": url}

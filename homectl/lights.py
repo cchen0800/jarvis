@@ -93,6 +93,11 @@ def targets(name: str | None) -> list[dict]:
 def apply(light: dict, on: bool | None = None, brightness: int | None = None,
           color: str | None = None, color_temp: int | None = None) -> dict:
     """Push a change to one light. LAN is fire-and-forget; cloud reports errors."""
+    # Govee accepts brightness 1..100. Expose the room-scale contract users
+    # expect: zero is fully dark, so translate it to power-off instead of
+    # clamping it up to a visible one percent.
+    if brightness is not None and int(brightness) <= 0:
+        on, brightness = False, None
     if devmode.faking("lights"):
         return devmode.apply_light(light["name"], on=on, brightness=brightness,
                                    color=color, color_temp=color_temp)
