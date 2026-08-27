@@ -123,7 +123,9 @@
   #ear.talk .dot { animation-duration: 0.5s; }
   @keyframes earpulse { 50% { opacity: 0.28; transform: scale(0.82); } }
   @media (prefers-reduced-motion: reduce) { #ear .dot { animation: none; } }
-  body.hearing #tag { opacity: 0; }
+  /* The badge takes the wordmark's spot, so the wordmark gets out of the way
+     in BOTH states, not just while listening. */
+  body.hearing #tag, body.talking #tag { opacity: 0; }
 
   #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1vw;
     font-family: "JetBrains Mono", ui-monospace, monospace;
