@@ -64,6 +64,11 @@ PUSH_TO_TALK = config.ENV.get("LIVE_PUSH_TO_TALK", "0") == "1"
 # and they cannot arrive out of order.
 MIC_OPEN = object()
 MIC_CLOSE = object()
+
+# 16 kHz mono 16-bit is 32000 bytes a second, so this is 150 ms. Below it the
+# key was tapped rather than held, and an activity with no speech in it is
+# another way to earn a 1011.
+MIN_TURN_BYTES = 4800
 # Barge-in needs the microphone to hear only Chris. On open speakers it hears
 # Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
 BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
@@ -825,6 +830,9 @@ class LiveSession:
         self.extra_context = extra_context
         self._audio_in: asyncio.Queue = asyncio.Queue(maxsize=256)
         self._mic_open = not PUSH_TO_TALK
+        self._mic_started = not PUSH_TO_TALK
+        self._held: list[bytes] = []
+        self._held_bytes = 0
         self._closing = False
         self._last_voice = time.time()
         self.transcript: list[tuple[str, str]] = []
@@ -873,33 +881,71 @@ class LiveSession:
 
     def open_mic(self) -> None:
         """Start a turn. Everything spoken from here until close_mic() is one
-        thing Chris said."""
+        thing Chris said.
+
+        The activity is not announced yet. It is announced by feed() once real
+        audio has arrived, so tapping the key never opens an empty one."""
         if self._mic_open:
             return
         self._mic_open = True
-        self._enqueue(MIC_OPEN)
+        self._held, self._held_bytes = [], 0
 
     def close_mic(self) -> None:
         """End the turn and let him answer. No pause to wait out."""
         if not self._mic_open:
             return
         self._mic_open = False
-        self._enqueue(MIC_CLOSE)
+        if self._mic_started:
+            self._marker(MIC_CLOSE)
+            self._mic_started = False
+        # An activity that was never announced needs no end. Sending one would
+        # be an activity_end with no activity_start, which the API answers
+        # with a 1011 and a closed socket.
+        self._held, self._held_bytes = [], 0
 
     def mic_is_open(self) -> bool:
         return self._mic_open
 
-    def _enqueue(self, item) -> bool:
-        try:
-            self._audio_in.put_nowait(item)
-            return True
-        except asyncio.QueueFull:
-            return False
+    def _marker(self, item) -> None:
+        """Put a turn boundary on the queue. Never dropped.
+
+        A dropped marker is not a lost frame, it is a malformed conversation:
+        a MIC_OPEN lost to a full queue leaves the following MIC_CLOSE
+        arriving as an activity_end with nothing open, and the session dies
+        with a 1011. So make room rather than drop."""
+        for _ in range(4):
+            try:
+                self._audio_in.put_nowait(item)
+                return
+            except asyncio.QueueFull:
+                try:
+                    self._audio_in.get_nowait()   # oldest audio gives way
+                except Exception:
+                    return
 
     def feed(self, pcm: bytes) -> None:
         """Push 16 kHz mono PCM. Safe to call from any thread."""
-        if PUSH_TO_TALK and not self._mic_open:
-            return              # the key is up: this is room noise, not a turn
+        if PUSH_TO_TALK:
+            if not self._mic_open:
+                return          # the key is up: room noise, not a turn
+            if not self._mic_started:
+                # Hold the opening frames rather than announcing the activity
+                # on the first one. A tap of the key then costs nothing, and
+                # the held audio is released intact so the first syllable of a
+                # real turn is not clipped.
+                self._held.append(pcm)
+                self._held_bytes += len(pcm)
+                if self._held_bytes < MIN_TURN_BYTES:
+                    return
+                self._mic_started = True
+                self._marker(MIC_OPEN)
+                held, self._held, self._held_bytes = self._held, [], 0
+                for frame in held:
+                    self._push(frame)
+                return
+        self._push(pcm)
+
+    def _push(self, pcm: bytes) -> None:
         try:
             self._audio_in.put_nowait(pcm)
         except asyncio.QueueFull:

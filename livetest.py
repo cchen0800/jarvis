@@ -33,7 +33,28 @@ def banner(text: str) -> None:
     print(f"\n\033[36m{text}\033[0m", flush=True)
 
 
-async def push_to_talk(session, loop) -> None:
+# The status bar and the transcript share one terminal line, so both go
+# through here. \r alone leaves the tail of a longer previous line on screen,
+# which is why "... thinking ..." kept reading as "... thinking ... n done ***".
+BAR = {"on": False, "shown": False}
+
+
+def line(text: str) -> None:
+    """Print a transcript line, then put the status bar back under it."""
+    print("\033[2K\r" + text, flush=True)
+    if BAR["shown"]:
+        draw_bar()
+
+
+def draw_bar() -> None:
+    BAR["shown"] = True
+    print("\033[2K\r" + ("\033[32m>> SPEAKING - SPACE to send\033[0m"
+                        if BAR["on"] else
+                        "\033[90m-- idle - SPACE to talk, q to quit\033[0m"),
+          end="", flush=True)
+
+
+async def push_to_talk(live_now, loop) -> None:
     """SPACE opens the mic, SPACE closes it and lets him answer.
 
     A toggle rather than a true hold, because a POSIX terminal never reports
@@ -47,32 +68,39 @@ async def push_to_talk(session, loop) -> None:
     if not os.isatty(fd):
         print("push to talk needs a terminal; falling back to open mic",
               file=sys.stderr)
-        session.open_mic()
-        return
+        while True:                      # keep every new session open-miked
+            s = live_now["session"]
+            if s is not None and not s.mic_is_open():
+                s.open_mic()
+            await asyncio.sleep(0.3)
     old = termios.tcgetattr(fd)
     tty.setcbreak(fd)
-
-    def show(on: bool) -> None:
-        print(("\r\033[32m*** SPEAKING - press SPACE when done ***\033[0m   "
-               if on else
-               "\r\033[90m--- idle - press SPACE to talk ---\033[0m       "),
-              end="", flush=True)
-
+    last = 0.0
     try:
-        show(False)
+        draw_bar()
         while True:
             ch = await loop.run_in_executor(None, sys.stdin.read, 1)
             if not ch or ch in ("q", "\x03", "\x04"):
-                session.close()
+                live_now["quit"] = True
+                if live_now["session"]:
+                    live_now["session"].close()
                 return
-            if ch == " ":
-                if session.mic_is_open():
-                    session.close_mic()
-                    print("\r\033[90m... thinking ...\033[0m              ",
-                          flush=True)
-                else:
-                    session.open_mic()
-                    show(True)
+            if ch != " ":
+                continue
+            now = time.monotonic()
+            if now - last < 0.2:
+                continue            # a bounced key, not a second decision
+            last = now
+            session = live_now["session"]
+            if session is None:
+                continue
+            if session.mic_is_open():
+                session.close_mic()
+                BAR["on"] = False
+            else:
+                session.open_mic()
+                BAR["on"] = True
+            draw_bar()
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
         print()
@@ -129,21 +157,31 @@ async def main() -> int:
 
     def on_event(kind: str, text: str) -> None:
         if kind == "heard":
-            print(f"\033[90myou:\033[0m {text}", flush=True)
+            line(f"\033[90myou:\033[0m {text}")
         elif kind == "said":
-            print(f"\033[32mjarvis:\033[0m {text}", flush=True)
+            line(f"\033[32mjarvis:\033[0m {text}")
         elif kind == "tool":
-            print(f"\033[33m  ->  {text}\033[0m", flush=True)
+            line(f"\033[33m  ->  {text}\033[0m")
         elif kind == "interrupted":
-            print("\033[31m  -- cut off --\033[0m", flush=True)
+            line("\033[31m  -- cut off --\033[0m")
 
-    session = live.LiveSession(tools=tools, device=args.out, on_event=on_event,
-                               route="phone")
+    # One live session lasts minutes at best, and the API returns the odd
+    # 1011. The microphone and the keyboard outlive any single session, so
+    # they read the current one out of here rather than closing over it.
+    live_now = {"session": None, "quit": False}
+
+    def new_session():
+        live_now["session"] = live.LiveSession(
+            tools=tools, device=args.out, on_event=on_event, route="phone")
+        return live_now["session"]
+
     loop = asyncio.get_running_loop()
 
     def mic(indata, frames, time_info, status) -> None:
         # sounddevice calls this on its own thread, so hop back to the loop.
-        loop.call_soon_threadsafe(session.feed, bytes(indata))
+        s = live_now["session"]
+        if s is not None:
+            loop.call_soon_threadsafe(s.feed, bytes(indata))
 
     stream = sd.RawInputStream(samplerate=live.IN_RATE, channels=1,
                                dtype="int16", blocksize=1280, callback=mic)
@@ -152,27 +190,48 @@ async def main() -> int:
     async def deadline() -> None:
         while not args.seconds or time.time() - started < args.seconds:
             await asyncio.sleep(0.25)
-        session.close()
+        live_now["quit"] = True
+        if live_now["session"]:
+            live_now["session"].close()
 
     keys = None
     if args.push:
-        keys = asyncio.create_task(push_to_talk(session, loop))
+        keys = asyncio.create_task(push_to_talk(live_now, loop))
 
+    turns = 0
     with stream:
         banner("hold the floor with SPACE." if args.push
                else "listening. talk. Ctrl-C to stop.")
         watchdog = asyncio.create_task(deadline())
         try:
-            transcript = await session.run()
+            while not live_now["quit"]:
+                session = new_session()
+                try:
+                    turns += len(await session.run())
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:
+                    if live_now["quit"]:
+                        break
+                    line(f"\033[31mreconnecting after {type(e).__name__}: "
+                         f"{str(e)[:70]}\033[0m")
+                    await asyncio.sleep(1.0)
+                    continue
+                if live_now["quit"]:
+                    break
+                # A session that ended on its own (idle timeout, or the model
+                # closing the turn stream) is not a reason to stop talking.
+                await asyncio.sleep(0.3)
         except KeyboardInterrupt:
-            session.close()
-            transcript = session.transcript
+            live_now["quit"] = True
+            if live_now["session"]:
+                live_now["session"].close()
         finally:
             watchdog.cancel()
             if keys:
                 keys.cancel()
 
-    banner(f"{len(transcript)} turns")
+    banner(f"{turns} turns")
     return 0
 
 
