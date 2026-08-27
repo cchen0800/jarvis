@@ -1,7 +1,8 @@
 """Control the Insignia Fire TV (Fire OS) over ADB.
 
 The TV lives at FIRETV_ADDR (default 192.168.1.125:5555) with ADB debugging
-enabled and this Mac authorized. The Mac Mini is plugged into HDMI 1 (HW4).
+enabled and this Mac authorized. The Mac Mini is plugged into the port
+labelled HDMI 2, which Fire OS reports as the connected input HW4.
 
 macOS quirk: a detached adb server loses Local Network permission, so every
 call retries once through a fresh kill-server + connect. Slow path costs ~2 s.
@@ -15,8 +16,11 @@ from . import config
 
 ADB = "/opt/homebrew/bin/adb"
 TV = config.ENV.get("FIRETV_ADDR", "192.168.1.125:5555")
-MINI_HW = "HW4"                       # the Mac Mini's HDMI port
-HDMI = {"hdmi1": "HW4", "hdmi2": "HW5", "hdmi3": "HW6"}
+MINI_HW = "HW4"                       # the port labelled HDMI 2
+# Only HDMI 2 is verified: it is the port with something in it, and Fire OS
+# reports that one connected as HW4. The other two sit empty, so their ids are
+# an assumption, not a reading.
+HDMI = {"hdmi2": "HW4", "hdmi1": "HW5", "hdmi3": "HW6"}
 APPS = {
     "spotify": "com.spotify.tv.android",
     "netflix": "com.netflix.ninja",
@@ -64,7 +68,7 @@ def status() -> dict:
     awake = "Awake" in wake
     showing = "unknown"
     if "PassthroughPlayerActivity" in top or "inputpreference.player" in top:
-        showing = "hdmi input (the Mac Mini is HDMI 1)"
+        showing = "hdmi input (the Mac Mini is HDMI 2)"
     else:
         for app, pkg in APPS.items():
             if pkg in top:

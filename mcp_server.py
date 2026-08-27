@@ -101,7 +101,7 @@ def music(action: str, value: str = "") -> str:
 def tv(action: str, value: str = "") -> str:
     """Control the Insignia Fire TV over ADB. Actions: status; on; off; home;
     volume_up; volume_down; mute; input (value: mini|hdmi1|hdmi2|hdmi3, the
-    Mac Mini is hdmi1/mini); app (value: spotify|netflix|youtube|hulu|disney);
+    Mac Mini is hdmi2/mini); app (value: spotify|netflix|youtube|hulu|disney);
     page (value: a URL -> fullscreen browser on the TV via the Mini);
     page_close; brightness (value: the panel level 10-255, 102 is normal and
     10 is the dimmest the backlight goes; no value reads the current level)."""
