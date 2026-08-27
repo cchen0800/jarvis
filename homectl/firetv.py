@@ -158,42 +158,39 @@ def _showing_hdmi(hw: str | None = None) -> bool:
 
 
 def switch_input(which: str = "mini") -> dict:
-    """Put a named input on screen and prove it landed.
+    """Put the Mac Mini on screen. HDMI 2 every time, then prove it.
 
-    adb cannot tune directly (no TUNE_INPUT permission), so this opens the TV's
-    own input picker and walks it. The picker opens on the current input, so the
-    number of D-pad steps is the difference between the two socket numbers. A
-    wrong landing is not fatal: the next round reads where it ended up and
-    corrects, which also covers a picker that opens somewhere unexpected.
+    No arithmetic: open the TV's picker, walk hard left to the start of the
+    row, select, and read the live input back. HDMI 2 is the only HDMI socket
+    with anything in it, so the walk cannot land anywhere else; the read is
+    there to catch a picker that never opened, not to choose.
     """
-    if which in ("mini", "mac", "computer"):
-        target = MINI_HW
-    elif which in HDMI:
-        target = HDMI[which]
-    else:
+    target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
+    if target is None:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
-    _key("KEYCODE_WAKEUP")
+    steps = PORT[target] - PORT[MINI_HW]      # 0 for the Mini, the usual case
     label = f"hdmi {PORT[target]}" + (" (the Mac Mini)" if target == MINI_HW else "")
+    _key("KEYCODE_WAKEUP")
 
     for attempt in range(3):
-        now = current_input()
-        if now == target:
+        if current_input() == target:
             return {"ok": True, "input": label,
                     "via": "already there" if attempt == 0 else "input picker"}
-        _key("KEYCODE_TV_INPUT")             # opens the picker, never switches
+        _key("KEYCODE_TV_INPUT")               # opens the picker, never switches
         time.sleep(1.6)
-        steps = PORT[target] - PORT[now] if now else 1
+        for _ in range(6):                     # hard left: the row has no wrap
+            _key("KEYCODE_DPAD_LEFT")
+        time.sleep(0.6)
         for _ in range(abs(steps)):
             _key("KEYCODE_DPAD_RIGHT" if steps > 0 else "KEYCODE_DPAD_LEFT")
-            time.sleep(0.5)
+            time.sleep(0.4)
         _key("KEYCODE_DPAD_CENTER")
         time.sleep(3.0)
 
     landed = current_input()
-    if landed == target:
-        return {"ok": True, "input": label, "via": "input picker"}
-    return {"ok": False, "input": landed, "wanted": label,
-            "note": "walked the picker three times and it did not land"}
+    return {"ok": landed == target, "input": PORT.get(landed or "", landed),
+            "wanted": label,
+            "note": None if landed == target else "the picker would not land"}
 
 
 def launch(app: str) -> dict:
