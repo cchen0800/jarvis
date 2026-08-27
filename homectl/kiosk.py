@@ -316,3 +316,47 @@ def ws_for(target_id: str) -> str:
 
 async def attach(target_id: str) -> Session:
     return Session(ws_for(target_id))
+
+
+# --- the one tab Jarvis works in -------------------------------------------
+# Tracked here rather than per feature, so playing a video and reading a page
+# use the same tab instead of each opening their own and fighting for the
+# screen. Deliberately never "the first tab that is not the stage": a tab
+# Chris opened himself is his, and navigating it away once already cost him
+# an open inbox.
+
+# On disk, not in memory. A browsing session outlives the process driving it:
+# the server restarts on every deploy, and an in-memory id would orphan the
+# tab Jarvis was working in, leaving it on the TV with no way to reach it.
+_TAB_FILE = config.APP_DIR / "var" / "kiosk_tab"
+
+
+def mine() -> str:
+    """Jarvis's tab, if it is still open."""
+    try:
+        want = _TAB_FILE.read_text().strip()
+    except Exception:
+        return ""
+    if want and any(t.get("id") == want for t in pages()):
+        return want
+    forget_tab()
+    return ""
+
+
+async def agent_tab(activate: bool = True) -> str:
+    """Jarvis's tab, opened if he does not have one."""
+    tab = mine()
+    if not tab:
+        tab = await open_tab("about:blank", activate=activate)
+        try:
+            _TAB_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _TAB_FILE.write_text(tab)
+        except Exception:
+            pass
+    if activate:
+        await activate_tab(tab)
+    return tab
+
+
+def forget_tab() -> None:
+    _TAB_FILE.unlink(missing_ok=True)

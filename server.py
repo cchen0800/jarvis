@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
-                     devmode, finhub, sites,
+                     browse as browse_mod, devmode, finhub, sites,
                      timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
@@ -321,6 +321,32 @@ def _watch_action(b: dict) -> dict:
     else:
         out = sites.control(action)
     if out.get("ok") or out.get("showing"):
+        _tv_acted()
+    return out
+
+
+def _browse_action(b: dict) -> dict:
+    """Read and operate a page on the TV. The safety gates live in
+    homectl/browse.py, deliberately in code rather than in the prompt."""
+    action = (b.get("action") or "").strip().lower()
+    value = (b.get("value") or "").strip()
+    ref = (b.get("ref") or "").strip()
+    if action == "open":
+        out = browse_mod.open_url(value) if value else {"error": "no url"}
+    elif action == "read":
+        out = browse_mod.read()
+    elif action == "scroll":
+        out = browse_mod.read(scroll=value or "down")
+    elif action == "back":
+        out = browse_mod.back()
+    elif action == "click":
+        out = (browse_mod.click(ref, confirm=bool(b.get("confirm")))
+               if ref else {"error": "say which ref"})
+    elif action == "type":
+        out = browse_mod.type_text(value, ref=ref, enter=bool(b.get("enter")))
+    else:
+        out = {"error": f"unknown action {action!r}"}
+    if not out.get("error"):
         _tv_acted()
     return out
 
@@ -1052,6 +1078,7 @@ ROUTES = {
         "/tv":       lambda q, b: _tv_action(b),
         "/music":    lambda q, b: _music_action(b),
         "/watch":    lambda q, b: _watch_action(b),
+        "/browse":   lambda q, b: _browse_action(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),
