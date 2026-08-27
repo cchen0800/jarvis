@@ -213,6 +213,9 @@ def _tv_action(b: dict) -> dict:
         return firetv.show_page(b.get("value", ""))
     if act == "page_close":
         return firetv.close_page()
+    if act == "brightness":
+        val = b.get("value", "")
+        return firetv.brightness(int(val) if str(val).strip() else None)
     raise ValueError(f"Unknown tv action {act!r}")
 
 
@@ -221,7 +224,10 @@ FAST_FILLER = (r"(?:hey |ok |okay |please |jarvis |so |now |can you |could you "
 FAST_SCENES = {"deep work": "deep_work", "deepwork": "deep_work",
                "trading": "trading", "wind down": "wind_down",
                "winddown": "wind_down", "movie": "movie",
-               "workout": "workout", "sleep": "sleep"}
+               "workout": "workout", "sleep": "sleep",
+               "night": "night", "blackout": "night", "black out": "night",
+               "lights out": "night", "pitch black": "night",
+               "go dark": "night", "go completely black": "night"}
 FAST_SPEECH_PREWARM = [
     "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
@@ -569,12 +575,17 @@ def _stage_show(body: dict) -> dict:
         out = stage.show("face")
         _ensure_stage()
         return out
+    if kind in ("black", "blackout", "dark"):
+        out = stage.show("black")
+        _ensure_stage()
+        return out
     payload = {k: body[k] for k in ("title", "body", "html", "src")
                if body.get(k)}
     need = {"text": ("title", "body"), "html": ("html",),
             "image": ("src",), "url": ("src",)}.get(kind)
     if need is None:
-        raise ValueError(f"unknown kind {kind!r}; use text/html/image/url/clear")
+        raise ValueError(
+            f"unknown kind {kind!r}; use text/html/image/url/black/clear")
     if not any(payload.get(k) for k in need):
         raise ValueError(f"{kind} needs {' or '.join(need)}")
     out = stage.show(kind, payload)

@@ -1,7 +1,15 @@
-"""Named room scenes. A scene is a per-light look, applied together."""
+"""Named room scenes. A scene is a per-light look, applied together.
+
+A scene can also take over the TV: "stage" pushes a stage kind to the kiosk
+page, and "tv_brightness" moves the panel backlight. Leaving such a scene
+puts both back.
+"""
 from __future__ import annotations
 
-from . import config, lights
+import json
+import urllib.request
+
+from . import config, firetv, lights
 
 # Values are matched loosely against light names, so "*" means every light.
 SCENES: dict[str, dict] = {
@@ -30,7 +38,50 @@ SCENES: dict[str, dict] = {
         "desc": "everything off",
         "lights": {"*": {"on": False}},
     },
+    "night": {
+        "desc": "lights off, TV on but black and at its dimmest",
+        "lights": {"*": {"on": False}},
+        "stage": "black",
+        "tv_brightness": firetv.BRIGHT_MIN,
+    },
 }
+
+
+def _stage(kind: str) -> dict:
+    """Push a stage kind to the running server, which owns the stage state."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
+        data=json.dumps({"kind": kind}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())
+
+
+def _tv_part(name: str, st: dict) -> dict:
+    """Apply the TV half of a scene. The TV is never a reason for a scene to
+    fail, so every step here swallows its own error."""
+    spec, prev = SCENES[name], SCENES.get(st.get("scene") or "", {})
+    out: dict = {}
+    want = spec.get("tv_brightness")
+    try:
+        if want is not None:
+            if "tv_brightness_saved" not in st:
+                st["tv_brightness_saved"] = firetv.brightness()["brightness"]
+            out["brightness"] = firetv.brightness(want)
+        elif "tv_brightness_saved" in st:
+            out["brightness"] = firetv.brightness(st.pop("tv_brightness_saved"))
+    except Exception as e:
+        out["brightness"] = {"ok": False, "error": str(e)}
+    try:
+        if spec.get("stage"):
+            out["stage"] = _stage(spec["stage"])
+        elif prev.get("stage"):
+            out["stage"] = _stage("clear")
+    except Exception as e:
+        out["stage"] = {"ok": False, "error": str(e)}
+    return out
 
 
 def list_scenes() -> list[dict]:
@@ -51,10 +102,11 @@ def apply_scene(name: str) -> dict:
             continue
         results.append(lights.apply(light, **settings))
     st = config.read_state()
+    tv = _tv_part(name, st)          # reads the scene we are leaving, so run it first
     st["scene"] = name
     config.write_state(st)
     return {"ok": all(r["ok"] for r in results), "scene": name,
-            "desc": SCENES[name]["desc"], "results": results}
+            "desc": SCENES[name]["desc"], "results": results, "tv": tv}
 
 
 def current() -> str | None:

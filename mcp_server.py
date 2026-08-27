@@ -43,7 +43,8 @@ def display(kind: str, content: str = "", title: str = "") -> str:
     (content is a complete HTML fragment rendered fullscreen on a 4K TV in a
     dark room, scripts and CSS animation allowed, be bold), image (content is
     an image URL), url (content is a page URL to embed), clear (back to the
-    idle clock), face (Jarvis own animated 8-bit face, it moves while
+    idle clock), black (a completely black screen, nothing drawn, for night
+    mode), face (Jarvis own animated 8-bit face, it moves while
     speech plays). Prefer html for anything visual: art, dashboards, moods."""
     import json as _json
     import urllib.request
@@ -98,7 +99,8 @@ def tv(action: str, value: str = "") -> str:
     volume_up; volume_down; mute; input (value: mini|hdmi1|hdmi2|hdmi3, the
     Mac Mini is hdmi1/mini); app (value: spotify|netflix|youtube|hulu|disney);
     page (value: a URL -> fullscreen browser on the TV via the Mini);
-    page_close."""
+    page_close; brightness (value: the panel level 10-255, 102 is normal and
+    10 is the dimmest the backlight goes; no value reads the current level)."""
     from homectl import firetv
     if action == "status":
         return _j(firetv.status())
@@ -106,6 +108,8 @@ def tv(action: str, value: str = "") -> str:
         return _j(firetv.power(action == "on"))
     if action == "home":
         return _j(firetv.home())
+    if action == "brightness":
+        return _j(firetv.brightness(int(value) if value.strip() else None))
     if action in ("volume_up", "volume_down", "mute"):
         return _j(firetv.volume(action.replace("volume_", "")))
     if action == "input":
@@ -137,7 +141,9 @@ def list_scenes() -> str:
 @mcp.tool()
 def apply_scene(name: str) -> str:
     """Set the whole room to a named scene (deep_work, trading, wind_down,
-    movie, workout, sleep)."""
+    movie, workout, sleep, night). night is the blackout: every light off, the
+    TV left on but showing a black screen at its dimmest backlight. Any other
+    scene puts the panel and the screen back."""
     return _j(scenes.apply_scene(name))
 
 

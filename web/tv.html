@@ -35,6 +35,8 @@
       rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px,
       transparent 2px, transparent 5px); }
 
+  #black { background: #000; }
+
   #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1.1vw;
     letter-spacing: 0.35em; opacity: 0.25; z-index: 9; }
 </style>
@@ -50,6 +52,7 @@
     <div id="body"></div>
   </div>
   <div id="image" class="mode"><img alt=""></div>
+  <div id="black" class="mode"></div>
   <iframe id="frame" class="mode" sandbox="allow-scripts"></iframe>
   <div id="face" class="mode"><canvas id="px"></canvas><div class="scan"></div></div>
 
@@ -71,6 +74,8 @@
   function mode(id) {
     for (const el of document.querySelectorAll(".mode")) el.classList.remove("on");
     $(id).classList.add("on");
+    // Night mode means nothing lit at all, so the corner tag goes too.
+    $("tag").style.display = id === "black" ? "none" : "";
     faceActive(id === "face");
   }
 
@@ -175,6 +180,8 @@
       mode("frame");
     } else if (s.kind === "face") {
       mode("face");
+    } else if (s.kind === "black") {
+      mode("black");
     } else {
       mode("idle");
     }
