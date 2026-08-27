@@ -146,6 +146,22 @@ def power(on: bool) -> dict:
             "error": "the TV did not wake; it may need the remote once"}
 
 
+def on() -> dict:
+    """What "TV on" means in this room: wake the panel AND land it on the
+    Mac Mini's input (HDMI 2), which is Jarvis's home screen. Waking a TV
+    that then sits on some other socket is half the job."""
+    woke = power(True)
+    if not woke.get("ok"):
+        return woke
+    if current_input() == MINI_HW:
+        return {"ok": True, "tv": "on", "input": "hdmi 2 (the Mac Mini)",
+                "via": "already there"}
+    sw = switch_input("mini")
+    out = {"ok": bool(sw.get("ok")), "tv": "on"}
+    out.update({k: v for k, v in sw.items() if k != "ok"})
+    return out
+
+
 def home() -> dict:
     _key("KEYCODE_HOME")
     return {"ok": True}

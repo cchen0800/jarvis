@@ -240,8 +240,10 @@ def _tv_action(b: dict) -> dict:
         return firetv.status()
     if act in ("on", "input", "app", "page", "home"):
         _tv_acted()
-    if act in ("on", "off"):
-        return firetv.power(act == "on")
+    if act == "on":
+        return firetv.on()          # on = wake AND land on the Mini's input
+    if act == "off":
+        return firetv.power(False)
     if act == "home":
         return firetv.home()
     if act in ("volume_up", "volume_down", "mute"):
@@ -494,7 +496,12 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     m = _re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?(?:the )?tv "
                       r"(on|off)(?: please)?", q)
     if m:
-        firetv.power(m.group(1) == "on")
+        if m.group(1) == "on":
+            # Landing on the Mini's input can take ~10s on a cold panel;
+            # answer now, let it land.
+            threading.Thread(target=firetv.on, daemon=True).start()
+        else:
+            firetv.power(False)
         return f"TV {m.group(1)}."
 
     if _re.fullmatch(FAST_FILLER + r"(?:put on |open |launch |play |start )"

@@ -442,8 +442,10 @@ class Tools:
         action, value = a.get("action", ""), a.get("value", "") or ""
         if action == "status":
             return firetv.status()
-        if action in ("on", "off"):
-            return firetv.power(action == "on")
+        if action == "on":
+            return firetv.on()      # on = wake AND land on the Mini's input
+        if action == "off":
+            return firetv.power(False)
         if action == "home":
             return firetv.home()
         if action in ("volume_up", "volume_down", "mute"):
