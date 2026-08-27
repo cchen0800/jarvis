@@ -9,93 +9,141 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Jarvis">
-<meta name="theme-color" content="#05060a">
+<meta name="theme-color" content="#0e100f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-  :root { color-scheme: dark; }
+  /* The LeveragedLabs system, worn by the room. Two of the site's own
+     colorways: vellum for daylight, nightshift after dark. The colorway
+     rides <html data-colorway>, because setState() owns body.className. */
+  [data-colorway=vellum] { color-scheme: light;
+    --canvas: #f5f6f8; --surface: #ffffff; --surface-2: #e7eaf0;
+    --ink: #0d1424; --ink-2: #5b6579; --ink-3: #838c9d;
+    --accent: #1f3ae0; --accent-2: #4a63f0;
+    --accent-rgb: 31 58 224; --tint-1-rgb: 15 118 110;
+    --tint-2-rgb: 124 58 237; --tint-4-rgb: 190 18 60;
+    --ink-rgb: 13 20 36; --line: rgb(13 20 36 / .14); }
+  [data-colorway=nightshift] { color-scheme: dark;
+    --canvas: #0e100f; --surface: #191919; --surface-2: #212220;
+    --ink: #fffce1; --ink-2: #a8a89a; --ink-3: #63635a;
+    --accent: #0ae448; --accent-2: #abff84;
+    --accent-rgb: 10 228 72; --tint-1-rgb: 0 186 226;
+    --tint-2-rgb: 157 149 255; --tint-4-rgb: 241 0 203;
+    --ink-rgb: 255 252 225; --line: rgb(255 252 225 / .14); }
+  :root { --sans: "Inter Tight", -apple-system, "SF Pro", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --grad: linear-gradient(114.41deg, var(--accent) 20.74%, var(--accent-2) 65.5%);
+    --r-card: 8px; --r-pill: 100px; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; }
   body {
-    background: #05060a; color: #cfd8e3;
-    font-family: -apple-system, "SF Pro", system-ui, sans-serif;
+    background: var(--canvas); color: var(--ink);
+    font-family: var(--sans);
     display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 28px; padding: 24px;
     -webkit-user-select: none; user-select: none;
   }
+  /* One wash of colour behind everything, straight from the site. */
+  .backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden;
+    background: var(--canvas); }
+  .aurora { position: absolute; inset: 0; filter: blur(90px);
+    background:
+      radial-gradient(38% 34% at 12% 16%, rgb(var(--accent-rgb) / .16), rgb(var(--accent-rgb) / 0) 66%),
+      radial-gradient(34% 30% at 84% 12%, rgb(var(--tint-1-rgb) / .14), rgb(var(--tint-1-rgb) / 0) 66%),
+      radial-gradient(40% 36% at 74% 70%, rgb(var(--tint-2-rgb) / .15), rgb(var(--tint-2-rgb) / 0) 66%),
+      radial-gradient(44% 40% at 20% 90%, rgb(var(--tint-4-rgb) / .11), rgb(var(--tint-4-rgb) / 0) 68%); }
+
+  /* The orb wears the colorway gradient; the states keep Jarvis's own
+     signal hues, one language across lights, TV and phone. */
   #orb {
     width: 42vmin; height: 42vmin; border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #1c2a45, #0a0f1c 70%);
-    box-shadow: 0 0 60px 6px rgba(70, 120, 255, .12);
-    transition: box-shadow .4s ease, transform .4s ease;
+    background: var(--grad);
+    box-shadow: 0 0 60px 6px rgb(var(--accent-rgb) / .18);
+    transition: box-shadow .4s ease, transform .4s ease, filter .4s ease;
   }
-  body.disconnected #orb { box-shadow: 0 0 24px 2px rgba(120,120,120,.10); filter: grayscale(1); }
+  body.disconnected #orb { box-shadow: 0 0 24px 2px rgb(120 120 120 / .10);
+    filter: grayscale(1) brightness(.55); }
   body.idle #orb      { animation: breathe 4.2s ease-in-out infinite; }
   body.wake #orb      { box-shadow: 0 0 90px 18px rgba(80, 220, 255, .55); transform: scale(1.06); }
   body.capturing #orb { box-shadow: 0 0 80px 14px rgba(80, 255, 160, .45); animation: pulse 1.1s ease-in-out infinite; }
   body.thinking #orb  { box-shadow: 0 0 80px 14px rgba(180, 120, 255, .45); animation: spin-glow 1.6s linear infinite; }
   body.answer #orb    { box-shadow: 0 0 90px 18px rgba(255, 190, 80, .40); }
   body.live #orb      { box-shadow: 0 0 100px 20px rgba(80, 220, 255, .50); animation: breathe 2.4s ease-in-out infinite; }
-  @keyframes breathe  { 50% { transform: scale(1.035); box-shadow: 0 0 70px 10px rgba(70,120,255,.20); } }
+  @keyframes breathe  { 50% { transform: scale(1.035); box-shadow: 0 0 70px 10px rgb(var(--accent-rgb) / .28); } }
   @keyframes pulse    { 50% { transform: scale(1.05); } }
   @keyframes spin-glow{ 50% { box-shadow: 0 0 100px 22px rgba(180,120,255,.6); } }
-  #status { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #7a8699; }
-  #text { min-height: 5.5em; max-width: 34em; text-align: center; font-size: 19px; line-height: 1.45; }
-  #text .heard { color: #6f7d92; font-size: 15px; display: block; margin-bottom: .5em; }
+  @media (prefers-reduced-motion: reduce) {
+    body.idle #orb, body.live #orb, body.capturing #orb, body.thinking #orb { animation: none; }
+  }
+  #status { font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--ink-2); }
+  #text { min-height: 5.5em; max-width: 34em; text-align: center;
+    font-size: 19px; line-height: 1.45; color: var(--ink); }
+  #text .heard { color: var(--ink-3); font-size: 15px; display: block;
+    margin-bottom: .5em; }
   #start {
-    position: fixed; inset: 0; background: rgba(4,6,10,.94);
+    position: fixed; inset: 0; background: rgb(var(--ink-rgb) / .06);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
     display: flex; align-items: center; justify-content: center;
-    font-size: 22px; color: #9fc1ff; letter-spacing: .04em;
+    font-family: var(--mono); font-size: 16px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--ink);
   }
   #start.hidden { display: none; }
 
   #gear {
     position: fixed; top: 14px; right: 16px; width: 44px; height: 44px;
     display: flex; align-items: center; justify-content: center;
-    font-size: 21px; color: #56637a; background: none; border: 0;
+    font-size: 21px; color: var(--ink-3); background: none; border: 0;
     cursor: pointer; z-index: 5;
   }
   #sheet {
-    position: fixed; inset: 0; z-index: 10; background: #080a11;
+    position: fixed; inset: 0; z-index: 10; background: var(--canvas);
     overflow-y: auto; padding: 22px 20px 64px;
     transform: translateY(100%); transition: transform .28s ease;
   }
   #sheet.open { transform: translateY(0); }
-  #sheet h1 { font-size: 20px; font-weight: 600; color: #e6edf7;
-    margin-bottom: 4px; letter-spacing: .01em; }
-  #sheet .sub { font-size: 13px; color: #5d6a80; margin-bottom: 22px; }
-  .row { padding: 16px 0; border-top: 1px solid #171c28; }
+  #sheet h1 { font-size: 22px; font-weight: 600; color: var(--ink);
+    margin-bottom: 4px; letter-spacing: -0.01em; }
+  #sheet .sub { font-size: 13px; color: var(--ink-2); margin-bottom: 22px; }
+  .row { padding: 16px 0; border-top: 1px solid var(--line); }
   .row:first-of-type { border-top: 0; }
   .row label { display: flex; justify-content: space-between;
-    align-items: baseline; font-size: 16px; color: #dbe4f0; }
-  .row .val { font-variant-numeric: tabular-nums; color: #7fd6ff;
-    font-size: 15px; }
-  .row .hint { font-size: 12.5px; color: #55617a; margin-top: 5px;
+    align-items: baseline; font-size: 16px; color: var(--ink); }
+  .row .val { font-family: var(--mono); font-variant-numeric: tabular-nums;
+    color: var(--accent); font-size: 14px; }
+  .row .hint { font-size: 12.5px; color: var(--ink-2); margin-top: 5px;
     line-height: 1.35; }
-  .row input[type=range] { width: 100%; margin-top: 12px; accent-color: #4aa8ff;
-    height: 26px; }
+  .row input[type=range] { width: 100%; margin-top: 12px;
+    accent-color: var(--accent); height: 26px; }
   .row input[type=time] { width: 100%; margin-top: 10px; padding: 11px 12px;
-    font: inherit; font-variant-numeric: tabular-nums; color: #e8f0ff;
-    background: #101623; border: 1px solid #232c3d; border-radius: 10px; }
+    font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--r-card); }
   .row select { width: 100%; margin-top: 10px; padding: 11px 12px;
-    background: #101623; color: #dbe4f0; border: 1px solid #1e2637;
-    border-radius: 10px; font-size: 15px; }
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-radius: var(--r-card);
+    font-size: 15px; }
   .row .switch { width: 52px; height: 31px; border-radius: 16px;
-    background: #222b3c; position: relative; transition: background .2s;
+    background: var(--surface-2); position: relative; transition: background .2s;
     flex: none; }
-  .row .switch.on { background: #2f7fd6; }
+  .row .switch.on { background: var(--accent); }
   .row .switch::after { content: ""; position: absolute; top: 3px; left: 3px;
-    width: 25px; height: 25px; border-radius: 50%; background: #eaf1fb;
+    width: 25px; height: 25px; border-radius: 50%; background: var(--canvas);
     transition: transform .2s; }
   .row .switch.on::after { transform: translateX(21px); }
   .actions { display: flex; gap: 10px; margin-top: 26px; }
-  .actions button { flex: 1; padding: 14px; border-radius: 12px;
-    border: 1px solid #1e2637; background: #101623; color: #cfe0f5;
-    font-size: 15px; }
-  .actions button.primary { background: #1c4e86; border-color: #24619f;
-    color: #eaf3ff; }
-  #saved { font-size: 12.5px; color: #4f9d68; height: 15px; margin-top: 12px; }
+  .actions button { flex: 1; padding: 14px; border-radius: var(--r-pill);
+    border: 1px solid var(--line); background: var(--surface);
+    color: var(--ink); font-size: 15px; font-family: var(--sans); }
+  .actions button.primary { background: var(--accent);
+    border-color: var(--accent); color: var(--canvas); font-weight: 600; }
+  #saved { font-size: 12.5px; color: var(--accent); height: 15px;
+    margin-top: 12px; font-family: var(--mono); }
 </style>
 </head>
 <body class="disconnected">
+  <div class="backdrop" aria-hidden="true"><div class="aurora"></div></div>
   <div id="orb"></div>
   <div id="status">connecting</div>
   <div id="text"></div>
@@ -113,6 +161,18 @@
   </div>
 
 <script>
+// The site's colorway system, driven by the clock: vellum while the room is
+// awake, nightshift after dark. Re-checked each minute, so the panel dims
+// itself for the evening without a reload.
+(function () {
+  function setColorway() {
+    const h = new Date().getHours();
+    document.documentElement.dataset.colorway =
+      (h >= 8 && h < 20) ? "vellum" : "nightshift";
+  }
+  setColorway();
+  setInterval(setColorway, 60000);
+})();
 const orbBody = document.body;
 const statusEl = document.getElementById("status");
 const textEl = document.getElementById("text");

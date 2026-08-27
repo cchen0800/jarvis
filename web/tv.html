@@ -3,12 +3,16 @@
 <head>
 <meta charset="utf-8">
 <title>Jarvis Stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
   /* Wireframe only. The real design pass (gradients, motion) comes later. */
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; background: #000; color: #fff;
     overflow: hidden; cursor: none;
-    font-family: -apple-system, "SF Pro Display", Helvetica, sans-serif; }
+    font-family: "Inter Tight", -apple-system, "SF Pro Display", Helvetica, sans-serif; }
+  .mono-face { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
   .mode { position: absolute; inset: 0; display: none; }
   .mode.on { display: flex; }
 
@@ -19,6 +23,12 @@
   #active { --ink: #e8f4f8; --dim: rgba(232,244,248,0.42);
     --line: rgba(56,232,255,0.16); --cyan: #38e8ff;
     --up: #46e5a0; --down: #ff7b7b; background: #04070c; }
+  #active::before { content: ""; position: absolute; inset: 0;
+    filter: blur(90px); pointer-events: none;
+    background:
+      radial-gradient(38% 34% at 12% 16%, rgba(56,232,255,.07), transparent 66%),
+      radial-gradient(40% 36% at 74% 70%, rgba(70,120,255,.06), transparent 66%),
+      radial-gradient(44% 40% at 20% 90%, rgba(157,149,255,.05), transparent 68%); }
 
   #faceWrap { position: absolute; inset: 0; transition: inset 0.75s
     cubic-bezier(0.4, 0, 0.2, 1); }
@@ -33,8 +43,9 @@
     transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
   #clock { font-size: 7vw; font-weight: 700; letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1; }
-  #date { font-size: 1.5vw; opacity: 0.4; margin-top: 0.8vh;
-    letter-spacing: 0.02em; }
+  #date { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 1.2vw; opacity: 0.4; margin-top: 0.8vh;
+    letter-spacing: 0.06em; text-transform: uppercase; }
   #active[data-view="brief"] #clock { font-size: 4.4vw; }
   #active[data-view="brief"] #date { font-size: 1.2vw; }
 
@@ -48,7 +59,8 @@
   .tile { display: flex; flex-direction: column; justify-content: center;
     border-left: 2px solid var(--line); padding-left: 1.6vw; }
   .tile.span { grid-column: 1 / -1; }
-  .tile .k { font-size: 0.95vw; letter-spacing: 0.32em; text-transform: uppercase;
+  .tile .k { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.85vw; letter-spacing: 0.32em; text-transform: uppercase;
     color: var(--cyan); opacity: 0.65; }
   .tile .v { font-size: 3vw; font-weight: 600; letter-spacing: -0.02em;
     color: var(--ink); margin-top: 0.9vh; line-height: 1.05;
@@ -72,7 +84,8 @@
 
   #black { background: #000; }
 
-  #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1.1vw;
+  #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1vw;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
     letter-spacing: 0.35em; opacity: 0.25; z-index: 9; }
 </style>
 </head>
@@ -88,6 +101,8 @@
       <div class="tile" id="tPlay"><span class="k">Now playing</span>
         <span class="v">Nothing</span><span class="s"></span></div>
       <div class="tile" id="tMoney"><span class="k">Kalshi</span>
+        <span class="v">-</span><span class="s"></span></div>
+      <div class="tile" id="tFin"><span class="k">Net worth</span>
         <span class="v">-</span><span class="s"></span></div>
       <div class="tile" id="tRoom"><span class="k">Room</span>
         <span class="v">-</span><span class="s"></span></div>
@@ -175,6 +190,17 @@
         "s" + (today > 0 ? " up" : today < 0 ? " down" : "");
     }
 
+    const fin = d.fin || {};
+    if (fin.net_worth === null || fin.net_worth === undefined) {
+      tile("tFin", null);
+    } else {
+      const ch = Number(fin.change || 0);
+      tile("tFin", money(fin.net_worth),
+        (ch >= 0 ? "+" : "−") + money(Math.abs(ch)).slice(1) + " vs last month"
+        + (fin.unpaid ? " · " + fin.unpaid + " bills open" : ""));
+      $("tFin").querySelector(".s").className =
+        "s" + (ch > 0 ? " up" : ch < 0 ? " down" : "");
+    }
     tile("tRoom", (d.scene || "no scene").replace(/_/g, " "), "");
     tile("tHeld", d.held ? d.held + (d.held === 1 ? " message" : " messages") : null,
          "held for the morning");
@@ -184,8 +210,10 @@
 
   function signature(d) {
     const play = d.playing || {}, m = d.money || {}, w = d.word || {};
+    const f = d.fin || {};
     return [play.track || "", play.playing ? 1 : 0, d.scene || "",
-            m.today ?? "", w.at || "", d.held || 0].join("|");
+            m.today ?? "", w.at || "", d.held || 0,
+            f.net_worth ?? "", f.unpaid ?? ""].join("|");
   }
 
   async function pollScreen() {

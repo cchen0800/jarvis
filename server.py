@@ -809,7 +809,7 @@ def _ensure_stage() -> None:
 # The screen the TV holds when Jarvis has nothing else to show: his face, plus
 # the handful of numbers worth a glance. The page polls /screen for the data
 # and decides when to trade the face for the dashboard.
-SCREEN_TTL = {"playing": 15.0, "money": 60.0}
+SCREEN_TTL = {"playing": 15.0, "money": 60.0, "fin": 300.0}
 PNL_API = config.ENV.get("PNL_API", "http://127.0.0.1:5054/api/overview")
 _SCREEN_CACHE: dict[str, tuple[float, dict]] = {}
 
@@ -825,6 +825,14 @@ def _screen_cached(key: str, fn) -> dict:
         value = {"error": str(e)[:120]}
     _SCREEN_CACHE[key] = (time.time(), value)
     return value
+
+
+def _screen_fin() -> dict:
+    """FinHub for the board tile: three numbers, not the books."""
+    m = finhub.summary()
+    return {"net_worth": m["net_worth"],
+            "change": m.get("change_vs_last_month", 0),
+            "unpaid": len(m["unpaid_bills"])}
 
 
 def _screen_playing() -> dict:
@@ -849,6 +857,7 @@ def _screen_data() -> dict:
     return {"at": time.time(), "scene": scenes.current(),
             "playing": _screen_cached("playing", _screen_playing),
             "money": _screen_cached("money", _screen_money),
+            "fin": _screen_cached("fin", _screen_fin),
             "word": {"text": word.get("text", ""), "at": word.get("at"),
                      "kind": word.get("kind", "")},
             "held": len(ambient.held())}

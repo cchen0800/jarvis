@@ -153,13 +153,15 @@ TOOLS = [
     {
         "name": "show_on_tv",
         "description": "Put something on the TV. Wakes it and switches to the "
-                       "Mini. Prefer html for anything visual.",
+                       "Mini. Prefer html for anything visual. Kind dashboard "
+                       "is Chris's board: clock, music, Kalshi, net worth, "
+                       "the room, with my face in the corner.",
         "parameters": {
             "type": "object",
             "properties": {
                 "kind": {"type": "string",
                          "enum": ["idle", "text", "html", "image", "url",
-                                  "face", "black"]},
+                                  "face", "black", "dashboard"]},
                 "content": {"type": "string"},
                 "title": {"type": "string"},
             },
