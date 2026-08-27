@@ -145,15 +145,78 @@ def elevenlabs(now: float | None = None) -> dict:
            "percent": round(used / limit * 100, 1) if limit else None}
     if resets:
         left_days = max((resets - now) / 86400, 0.01)
-        period = 30.0
-        elapsed = max(period - left_days, 0.25)
-        projected = used / elapsed * period
-        out.update(resets_in_days=round(left_days, 1),
-                   projected_period=round(projected))
-        if limit:
-            out["projected_percent"] = round(projected / limit * 100)
-            out["will_exceed"] = projected > limit
+        period = 30.44                      # a monthly plan period
+        elapsed = period - left_days
+        out["resets_in_days"] = round(left_days, 1)
+        _snapshot(now, used)
+        rate = _burn_per_day(now)
+        if rate is None and elapsed >= 1.0:
+            rate = used / elapsed          # fall back to the period average
+        if rate is None:
+            # A period that reset hours ago tells you nothing: dividing 1800
+            # characters by a quarter of a day projected 540% of the plan.
+            out["projected_period"] = None
+            out["note"] = ("too early in this billing period to project; "
+                           "measuring daily use now")
+        else:
+            projected = used + rate * left_days
+            out.update(projected_period=round(projected),
+                       per_day=round(rate))
+            if limit:
+                out["projected_percent"] = round(projected / limit * 100)
+                out["will_exceed"] = projected > limit
     return out
+
+
+SNAPS = config.APP_DIR / "var" / "eleven_usage.jsonl"
+
+
+def _snapshot(now: float, used: int) -> None:
+    """Remember today's character count, at most once an hour, so the burn
+    rate can be measured from observed use instead of inferred from where we
+    happen to sit inside a billing period."""
+    try:
+        rows = _snaps()
+        if rows and now - rows[-1]["t"] < 3600 and used >= rows[-1]["used"]:
+            return
+        SNAPS.parent.mkdir(parents=True, exist_ok=True)
+        with SNAPS.open("a") as f:
+            f.write(json.dumps({"t": now, "used": used}) + "\n")
+    except Exception:
+        pass
+
+
+def _snaps() -> list[dict]:
+    try:
+        rows = []
+        for raw in SNAPS.read_text().splitlines()[-400:]:
+            try:
+                rows.append(json.loads(raw))
+            except Exception:
+                continue
+        return rows
+    except Exception:
+        return []
+
+
+def _burn_per_day(now: float) -> float | None:
+    """Characters per day, from the oldest snapshot that is still in this
+    billing period. None until there is a day of history to measure."""
+    rows = [r for r in _snaps() if now - r["t"] < 30 * 86400]
+    if len(rows) < 2:
+        return None
+    # A reset makes the count fall; only measure since the last one.
+    start = rows[0]
+    for a, b in zip(rows, rows[1:]):
+        if b["used"] < a["used"]:
+            start = b
+    days = (now - start["t"]) / 86400
+    if days < 1.0:
+        return None
+    latest = rows[-1]["used"]
+    if latest < start["used"]:
+        return None
+    return (latest - start["used"]) / days
 
 
 def summary(now: float | None = None) -> dict:
@@ -190,7 +253,11 @@ def render(data: dict | None = None) -> str:
                   + (f" ({e['percent']}%)" if e.get("percent") else "")]
         if e.get("projected_period") is not None:
             flag = "  OVER PLAN" if e.get("will_exceed") else ""
-            lines.append(f"  projected {e['projected_period']:,} by reset in "
+            lines.append(f"  {e.get('per_day', 0):,}/day, projected "
+                         f"{e['projected_period']:,} by reset in "
                          f"{e['resets_in_days']} days"
                          f" ({e.get('projected_percent')}%){flag}")
+        elif e.get("note"):
+            lines.append(f"  resets in {e.get('resets_in_days')} days; "
+                         f"{e['note']}")
     return "\n".join(lines)
