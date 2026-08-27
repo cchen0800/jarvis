@@ -215,13 +215,15 @@ def _settle(seconds: float = 2.5) -> None:
 
 
 def switch_input(which: str = "mini") -> dict:
-    """Put the Mac Mini on screen: HDMI 2 every time, confirmed by the TV.
+    """Put an HDMI input on screen, HDMI 2 (the Mac Mini) by default.
 
-    adb cannot tune an input directly (that needs TUNE_INPUT, which it is
-    denied), and Amazon's picker does not open on a dependable item, so guessing
-    the walk is what put the TV on HDMI 3. This closes the loop instead: select,
-    read the live input back, and if it is not HDMI 2 take one more step along
-    the row and select again. It stops the moment the TV says HDMI 2.
+    Direct tune: start Amazon's own PassthroughPlayerActivity with the
+    input's passthrough URI. `am start` PRINTS a TUNE_INPUT permission
+    denial, but the player starts and tunes anyway (verified 2026-08-27),
+    so the printed exception is noise; the loop trusts current_input(),
+    not the command's output. The old picker walk (KEYCODE_TV_INPUT plus
+    D-pad) died in a Fire OS update: the key no longer opens the picker,
+    so the walk was pressing SELECT on launcher tiles. Never bring it back.
     """
     target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
     if target is None:
@@ -230,22 +232,18 @@ def switch_input(which: str = "mini") -> dict:
     _key("KEYCODE_WAKEUP")
     _settle()
 
-    for step in range(6):
+    for attempt in range(3):
         if current_input() == target:
             return {"ok": True, "input": label,
-                    "via": "already there" if step == 0 else f"picker, {step} steps"}
-        _key("KEYCODE_TV_INPUT")            # opens the picker, never switches
-        time.sleep(1.8)
-        for _ in range(step):               # sweep the row one seat at a time
-            _key("KEYCODE_DPAD_RIGHT")
-            time.sleep(0.4)
-        _key("KEYCODE_DPAD_CENTER")
-        time.sleep(2.4)
+                    "via": "already there" if attempt == 0 else "direct tune"}
+        _adb("shell", "am", "start", "-n", PLAYER,
+             "-d", PASSTHROUGH.format(hw=target))
+        time.sleep(2.5)
 
     landed = current_input()
     return {"ok": landed == target, "input": PORT.get(landed or "", landed),
             "wanted": label, "note": None if landed == target else
-            "swept the whole picker row without reaching it"}
+            "direct tune did not land after three tries"}
 
 
 def launch(app: str) -> dict:
