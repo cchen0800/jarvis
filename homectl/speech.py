@@ -298,6 +298,49 @@ def _out_stream(dev: int):
     return stream
 
 
+_EARCON = {"pcm": None}
+
+
+def earcon(kind: str = "heard") -> None:
+    """A short tone straight into the open stream: the instant confirmation
+    that he heard you. No network, no TTS, no file read after the first call,
+    so it lands in about a millisecond while the model is still thinking."""
+    import numpy as np
+    if _EARCON["pcm"] is None:
+        # Two soft sine blips, quiet and short. Deliberately not a beep: it
+        # sits under the voice that follows rather than announcing itself.
+        def blip(freq, ms, amp):
+            n = int(_OUT_RATE * ms / 1000)
+            t = np.arange(n) / _OUT_RATE
+            env = np.minimum(1.0, np.minimum(np.arange(n), n - np.arange(n))
+                             / (0.012 * _OUT_RATE))
+            return np.sin(2 * np.pi * freq * t) * env * amp
+        gap = np.zeros(int(_OUT_RATE * 0.035))
+        tone = np.concatenate([blip(660, 70, 0.16), gap, blip(880, 90, 0.13)])
+        _EARCON["pcm"] = (tone * 32767).astype(np.int16).tobytes()
+    dev = config.ENV.get("SPEECH_DEVICE", "")
+    if not dev or not _tv_ready():
+        return
+    try:
+        idx = _resolve_output(dev)
+        if idx is None:
+            return
+        _out_stream(idx)
+        with _OUT["lock"]:
+            _OUT["buf"].extend(_EARCON["pcm"])
+    except Exception:
+        pass
+
+
+def _resolve_output(want: str):
+    import sounddevice as sd
+    want = want.strip().lower()
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_output_channels"] > 0 and want in d["name"].lower():
+            return i
+    return None
+
+
 def stop_playback() -> None:
     """Cut whatever is playing on the per-device path, mid-word. Dropping the
     buffer silences the persistent stream inside one block. The afplay
@@ -443,6 +486,11 @@ class SentenceSpeaker:
     """Queue complete streamed sentences while the model keeps generating."""
 
     _END = re.compile(r"[.!?][\"']?(?:\s+|$)")
+    # The first thing he says should leave as soon as it is a speakable
+    # phrase, not when the sentence finally lands a full stop. Waiting for
+    # punctuation on a long opening line cost most of a second of dead air.
+    _CLAUSE = re.compile(r"[,;:][\"']?\s+")
+    FIRST_MIN_WORDS = 3
 
     def __init__(self, speaker: str | None = None) -> None:
         self.speaker = speaker
@@ -510,6 +558,10 @@ class SentenceSpeaker:
         self.buffer += delta
         while True:
             match = self._END.search(self.buffer)
+            if not match and not self.submitted:
+                clause = self._CLAUSE.search(self.buffer)
+                if clause and len(self.buffer[:clause.end()].split()) >= self.FIRST_MIN_WORDS:
+                    match = clause
             if not match:
                 return
             sentence = self.buffer[:match.end()].strip()

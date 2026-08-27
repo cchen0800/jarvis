@@ -44,9 +44,10 @@ IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "45"))
 MAX_SESSION_S = float(config.ENV.get("LIVE_MAX_S", "600"))
 
 # How long Chris can pause mid-sentence before the model decides he is done.
-# The default is around half a second, which cuts him off every time he stops
-# to think. Chris talks in clauses, so this is deliberately generous.
-SILENCE_MS = int(config.ENV.get("LIVE_SILENCE_MS", "1200"))
+# This is a straight trade: every millisecond here is dead air in front of
+# every answer. 1200 ms was comfortable but made him wait; 600 ms keeps
+# END_SENSITIVITY_LOW doing the careful work while halving the lag.
+SILENCE_MS = int(config.ENV.get("LIVE_SILENCE_MS", "600"))
 # How much speech has to land before it counts as him starting a turn. Higher
 # means a cough, a door, or the TV is less likely to grab the floor.
 PREFIX_MS = int(config.ENV.get("LIVE_PREFIX_MS", "300"))
@@ -61,6 +62,9 @@ BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
 # word cuts him off. "phone" keeps Gemini's native voice on the phone speaker,
 # where browser echo cancellation allows true talk-over; kept for testing.
 VOICE_ROUTE = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower()
+# The instant "heard you" tone. On by default: Chris asked to be told his
+# request landed rather than waiting out the model's first second in silence.
+EARCON = config.ENV.get("LIVE_EARCON", "1") not in ("0", "false", "no")
 
 
 def api_key() -> str:
@@ -711,6 +715,7 @@ class LiveSession:
         self._tv_sp = None            # SentenceSpeaker for the turn in flight
         self._tv_text = ""            # its accumulated transcript
         self._tv_last_sp = None       # the one still playing after turn end
+        self._acked = False           # earcon already fired for this turn
 
     # ------------------------------------------------- the TV voice (route=tv)
 
@@ -914,6 +919,13 @@ class LiveSession:
                 if heard and heard.text:
                     self.transcript.append(("chris", heard.text))
                     self._last_voice = time.time()
+                    if self.route == "tv" and EARCON and not self._acked:
+                        # He is owed an answer NOW, and the model needs about
+                        # a second to start one. A tone costs a millisecond
+                        # and turns that gap from silence into acknowledgment.
+                        self._acked = True
+                        from . import speech
+                        speech.earcon()
                     self.on_event("heard", heard.text)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
@@ -923,6 +935,7 @@ class LiveSession:
                 if self.route == "tv" and getattr(content, "turn_complete",
                                                   False):
                     self._tv_turn_done()
+                    self._acked = False
 
             call = getattr(msg, "tool_call", None) or (
                 getattr(content, "tool_call", None) if content else None)
