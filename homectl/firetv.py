@@ -141,16 +141,16 @@ def power(on: bool) -> dict:
             return {"ok": True, "tv": "off", "via": "already off"}
         _key("KEYCODE_POWER")
         return {"ok": True, "tv": "off"}
+    # WAKEUP works on this firmware; KEYCODE_POWER is NOT a safe fallback
+    # here, because mScreenState lags a real wake by several seconds and a
+    # toggle sent during that lag turns the TV straight back off.
     _key("KEYCODE_WAKEUP")
-    # A wake key can be eaten (firmware quirks), so never claim "on" blind:
-    # poll for the panel actually lighting, and after a few dark seconds
-    # try the power toggle, gated by the same state read.
-    for i in range(16):
+    for i in range(24):
         if awake():
             return {"ok": True, "tv": "on"}
-        if i == 7:
-            _key("KEYCODE_POWER")
-        time.sleep(0.5)
+        if i == 15:
+            _key("KEYCODE_WAKEUP")     # once more, in case the first was eaten
+        time.sleep(0.75)
     return {"ok": False, "tv": "unknown",
             "error": "the TV did not wake; it may need the remote once"}
 
