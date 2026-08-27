@@ -56,6 +56,12 @@ def main() -> int:
     sp.add_argument("--device", help="input device name fragment, e.g. camo")
     sp.add_argument("--seconds", type=float, default=0, help="0 = until stopped")
 
+    sp = sub.add_parser("audio", help="where the Mini's sound comes out")
+    sp.add_argument("action", nargs="?", default="status",
+                    choices=["status", "tv", "speaker", "check"],
+                    help="check re-proves the trip home after granting "
+                         "Accessibility")
+
     sub.add_parser("speakers", help="list AirPlay speakers")
     sub.add_parser("usage", help="Govee cloud quota used today")
 
@@ -107,6 +113,18 @@ def main() -> int:
         elif a.cmd == "say":
             out = speech.announce(a.text, speaker=a.speaker, volume=a.volume,
                                   voice=a.voice, rate=a.rate)
+        elif a.cmd == "audio":
+            from homectl import audioout
+            if a.action == "tv":
+                out = audioout.to_tv()
+            elif a.action == "speaker":
+                out = audioout.to_speaker()
+            elif a.action == "check":
+                out = audioout.recheck()
+            else:
+                out = {"output": audioout.current(),
+                       "outputs": audioout.outputs(),
+                       "can_return": audioout.can_return()}
         elif a.cmd == "speakers":
             out = speech.speakers()
         elif a.cmd == "usage":

@@ -333,6 +333,13 @@ two views:
   tiles come forward: now playing, Kalshi equity and today's P&L, the room
   scene, anything held for the morning, and the last thing he said out loud.
 
+**"Home" means his screen, never Fire OS's app grid.** `firetv.home()` used to
+send `KEYCODE_HOME`, so "go home" or "back to your screen" landed on the Amazon
+launcher, and the model called it straight after a correct `watch stage` and
+undid it (measured 2026-08-27). It now restores the stage, in one place that
+all three dispatchers share. The launcher is still reachable as the `launcher`
+action, which nothing Chris says by voice means.
+
 `GET /screen` feeds the tiles. Spotify is cached 15 s and the read-only Kalshi
 P&L dashboard (`PNL_API`, default `127.0.0.1:5054/api/overview`) 60 s, so the
 page's 15 s poll costs nothing metered. Any change in that data brings the
@@ -504,6 +511,23 @@ where the browser's `echoCancellation` can finally see it.
 Announcements, the morning brief, and anything else nobody talks back to stay
 on the TV and the HomePod through `speech.py`. Barge-in only matters mid
 conversation, so only conversation pays the phone speaker's worse sound.
+
+**Barge-in defaults OFF on the `tv` route** (`LIVE_BARGE_IN`). The bedroom mic
+is a StreamCam in front of the TV, so it hears the TV too: every bit of room
+noise reads as Chris starting a turn, and the model interrupts itself forever.
+Measured 2026-08-27 with news playing, it answered the newsreader and re-fired
+`watch youtube` on its own. Interruption comes from the wake word instead,
+which is a deliberate act rather than any sound in the room. The `phone` route
+keeps it on, where browser echo cancellation makes it work.
+
+**A video mutes the uplink, not the ear.** `_pause_video()` runs once, when a
+session opens, so a video started *during* the session kept playing, and the
+mic fed it to Gemini as Chris never stopping. One session ran 215 s that way
+and could not reach its 45 s idle close. While the TV is playing, `ears.py`
+now feeds Gemini nothing and only scans for the wake word: "hey jarvis" over a
+video pauses it and hands the turn back. It is polled every 5 s rather than
+flagged, so a video that ends by itself, or one started with the remote,
+self-heals.
 
 Gotcha worth knowing: the SDK validates the Live config locally and is more
 permissive than the endpoint. `proactivity` and `enable_affective_dialog` are
@@ -826,6 +850,32 @@ ignored rather than undone.
 The clock-driven room mood in `ambient.py` is the one thing that still
 repaints over a chosen colour, and deliberately so: it holds off for
 `AMBIENT_MANUAL_GRACE_S` (2 hours) after anything Chris sets.
+
+**Sound comes from wherever the picture is** (`homectl/audioout.py`). Spotify
+and podcasts play on the HomePod; anything with a picture on the TV plays out
+of the TV. The kiosk browser is the reason this exists: that Chrome runs on the
+Mini and is only *displayed* over HDMI 2, so a YouTube video's audio followed
+the Mini's system output to the HomePod. The picture was on the TV and the
+sound was across the room. Chrome cannot route one tab, so the system output is
+the only lever. Two owners move it: `sites.py` claims the TV when the kiosk
+starts a video and hands it back when the stage returns, and `spotify.py`
+claims the speaker before it plays.
+
+**The one-way door, found the expensive way 2026-08-27.** macOS drops the
+AirPlay device out of CoreAudio the moment it stops being the active output.
+`SwitchAudioSource -a -t output` lists it while it is selected and not one
+second later, so the tool that moves the output to the TV cannot move it back:
+the HomePod is stranded until someone clicks it in System Settings. The HomePod
+is also absent from Spotify Connect (only the Mini, the Fire TV and two
+laptops), so the system output is the *only* way music reaches it.
+
+The way back is GUI scripting of the Sound pane, which lists AirPlay speakers
+whether or not they are connected. That needs **Accessibility** permission for
+whatever process runs it (JarvisAgent.app for the daemons). Because that
+permission can be revoked, `to_tv()` refuses to move anything until
+`can_return()` has proved the trip home works. No one-way doors: the fallback
+is video audio in the wrong room, never a broken speaker. Check it with
+`cli.py audio`, and re-prove it after granting with `cli.py audio check`.
 
 ## Setup on a new machine
 

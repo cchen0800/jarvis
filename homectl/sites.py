@@ -19,7 +19,7 @@ import asyncio
 import re
 import urllib.parse
 
-from . import kiosk, tvlock
+from . import audioout, kiosk, tvlock
 
 CONSENT = ('ytd-consent-bump-v2-lightbox, form[action*="consent"], '
            '[aria-label*="Accept all"], #onetrust-accept-btn-handler')
@@ -121,6 +121,12 @@ def youtube(query: str = "", video_id: str = "") -> dict:
     # out the whole timeout and then raised a connection error.
     if not kiosk.ensure_running():
         return tvlock.no_screen("youtube", "a video")
+    # Claim the TV speakers before the first frame, not after: this browser
+    # runs on the Mini, so its sound follows the Mini's system output, and
+    # that output is the HomePod. Without this the picture is on the TV and
+    # the audio is across the room. See homectl/audioout.py. Done out here
+    # because switching CoreAudio blocks, and the kiosk loop must not.
+    audioout.to_tv()
 
     async def go():
         tab = await kiosk.agent_tab()
@@ -151,6 +157,7 @@ def page(url: str) -> dict:
     # out the whole timeout and then raised a connection error.
     if not kiosk.ensure_running():
         return tvlock.no_screen("page", "the page")
+    audioout.to_tv()      # the picture is on the TV, so the sound is too
 
     async def go():
         tab = await kiosk.agent_tab()
@@ -169,6 +176,8 @@ def control(action: str, value: str = "") -> dict:
         return tvlock.refuse_screen(action)
     if not kiosk.present():
         return tvlock.no_screen(action, "what is playing")
+    if action == "play":
+        audioout.to_tv()      # a resumed video takes the TV speakers back
 
     async def go():
         tab = kiosk.mine()
@@ -216,6 +225,11 @@ def stage() -> dict:
     tab over to /os when Jarvis's face shows, so matching only "/stage" would
     treat the home screen as a stray and close it, leaving nothing on the TV.
     """
+    # Nothing with a picture is playing any more, so sound goes home to the
+    # HomePod. Doing it here (rather than on pause) means a paused video does
+    # not click the output back and forth.
+    audioout.to_speaker()
+
     async def go():
         closed, target = [], None
         for t in kiosk.pages():

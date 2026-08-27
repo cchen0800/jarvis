@@ -210,6 +210,23 @@ def music(**changes) -> dict:
         return dict(_MUSIC)
 
 
+# The simulated system output. Prod reads CoreAudio; dev just remembers, so
+# web/room.html can show which speaker the sound is coming out of.
+_AUDIO = {"where": "speaker", "output": "AirPlay"}
+
+
+def audio_out() -> str:
+    with _COND:
+        return _AUDIO["output"]
+
+
+def audio_claim(where: str, output: str) -> dict:
+    with _COND:
+        _AUDIO.update({"where": where, "output": output})
+        _bump("audio", {"where": where, "output": output})
+        return dict(_AUDIO)
+
+
 def said(text: str, via: str = "") -> None:
     with _COND:
         _SAID.append({"t": time.time(), "text": text, "via": via})
@@ -226,7 +243,7 @@ def _snap() -> dict:
         "version": _VERSION, "profile": PROFILE or "prod", "active": ACTIVE,
         "real": sorted(_REAL), "at": time.time(),
         "lights": [dict(d) for d in _LIGHTS.values()],
-        "tv": dict(_TV), "music": dict(_MUSIC),
+        "tv": dict(_TV), "music": dict(_MUSIC), "audio": dict(_AUDIO),
         "said": list(_SAID)[-12:], "events": list(_EVENTS)[-60:],
     }
 

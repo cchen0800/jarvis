@@ -752,6 +752,58 @@ def _pause_video() -> bool:
         return False
 
 
+# --- media holds the room -------------------------------------------------
+# The bug this fixes, measured 2026-08-27: _pause_video() runs once, when the
+# session opens. A video started *during* the session (Chris asks for the news
+# mid-conversation) keeps playing, the StreamCam hears it, and Gemini reads it
+# as Chris never stopping. One session ran 215 s, answered the newsreader, and
+# re-fired `watch youtube` on its own. Nothing was deaf; the session simply
+# could not reach its 45 s idle close.
+#
+# So while the TV is playing, the microphone feeds Gemini nothing. The session
+# then goes quiet, closes on time, and the wake word works again. Polled
+# rather than flagged so a video that ends by itself, or one Chris starts with
+# the remote, self-heals inside MEDIA_POLL_S.
+MEDIA_POLL_S = 5.0
+_MEDIA = {"playing": False, "at": 0.0, "checking": False}
+
+
+def _media_playing() -> bool:
+    """Last known answer, never a blocking call: the audio path cannot wait on
+    an HTTP round trip. Staleness is refreshed off-thread by _media_refresh."""
+    return bool(_MEDIA["playing"])
+
+
+def _media_refresh(loop) -> None:
+    """Kick a background poll when the cached answer has gone stale."""
+    if _MEDIA["checking"] or time.time() - _MEDIA["at"] < MEDIA_POLL_S:
+        return
+    _MEDIA["checking"] = True
+
+    def go():
+        try:
+            now = _post("/watch", {"action": "status"}, 8)
+            _MEDIA["playing"] = bool(now.get("playing"))
+        except Exception:
+            _MEDIA["playing"] = False
+        finally:
+            _MEDIA["at"] = time.time()
+            _MEDIA["checking"] = False
+
+    loop.run_in_executor(None, go)
+
+
+def _media_release() -> None:
+    """Chris talked over the video: pause it and stop gating him. Clearing the
+    cache here means his next words go through on this very chunk, instead of
+    waiting out a poll."""
+    _MEDIA.update({"playing": False, "at": time.time()})
+    try:
+        _post("/watch", {"action": "pause"}, 10)
+    except Exception:
+        pass
+
+
 def _pop_os() -> None:
     """Saying the wake word puts the OS on the TV, when the room allows. The
     taste rules (mid-video, other input, blackout, quiet hours) live in the
@@ -1189,6 +1241,11 @@ class Session:
                 if score >= wake_threshold():
                     log(f"named mid-session ({score:.2f}); listening again")
                     BRAIN.wake.reset()
+                    if _media_playing():
+                        # His name over a video means both: pause the thing
+                        # drowning him, then give him the floor.
+                        await asyncio.get_running_loop().run_in_executor(
+                            None, _media_release)
                     self.live.reopen("his name")
                     # The name is already spoken and gone; hand the model the
                     # pre-roll so a one-breath "Jarvis, lights off" survives.
@@ -1198,6 +1255,19 @@ class Session:
                 elif time.time() - self.gate_note > 20.0:
                     self.gate_note = time.time()
                     await self.send(state="live", listening="named")
+                return
+
+            _media_refresh(asyncio.get_running_loop())
+            if _media_playing():
+                # A video owns the room and he is mid-conversation. Feed
+                # nothing, but keep listening for the wake word: "hey jarvis"
+                # over a video pauses it and hands the turn back to Chris.
+                score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+                if score >= wake_threshold():
+                    log(f"wake over media ({score:.2f}); pausing it")
+                    BRAIN.wake.reset()
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, _media_release)
                 return
 
             # Straight through: the model does its own turn-taking. On the
@@ -1592,6 +1662,11 @@ class Session:
                 resume_video = await loop.run_in_executor(None, _pause_video)
             except Exception:
                 resume_video = False
+        # Whatever the pause did, the room starts this session unguarded: a
+        # stale True from a previous conversation would make Jarvis look deaf.
+        _MEDIA.update({"playing": False, "at": time.time()})
+        # not awaited: the conversation opens now, the screen catches up
+        loop.run_in_executor(None, _pop_os)
         pump = None
         try:
             context = live_mod.persona_context()

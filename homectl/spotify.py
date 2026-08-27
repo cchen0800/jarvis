@@ -225,6 +225,17 @@ def my_playlists() -> list[dict]:
     return out
 
 
+def _claim_speaker() -> None:
+    """Music and podcasts are the HomePod's job, so take the system output
+    back from the TV before playing. A video may have claimed it; see
+    homectl/audioout.py for the whole rule."""
+    try:
+        from . import audioout
+        audioout.to_speaker()
+    except Exception:
+        pass
+
+
 # Words that mean a mood rather than a title. Of 58 real music requests Chris
 # made, two named an artist and none named a song: the rest are "some rap",
 # "soft chill music", "some jazz". A mood wants a playlist, not one track.
@@ -283,6 +294,7 @@ def play(query: str = "", playlist: str = "", device: str = "",
     if devmode.faking("music"):
         return devmode.spotify_play(playlist or query or "",
                                     "playlist" if playlist else "search")
+    _claim_speaker()
     dev = _device_id(device or None)
     q: dict = {"device_id": dev} if dev else {}
     body: dict = {}
@@ -324,6 +336,7 @@ def play(query: str = "", playlist: str = "", device: str = "",
 def play_show(query: str, device: str = "") -> dict:
     if devmode.faking("music"):
         return devmode.spotify_play(query, "podcast")
+    _claim_speaker()
     """Find a podcast and play it. A show match wins (Spotify resumes shows
     where Chris left off); a lone episode match plays that episode."""
     if not query.strip():
@@ -352,6 +365,7 @@ def play_show(query: str, device: str = "") -> dict:
 def play_liked(device: str = "") -> dict:
     if devmode.faking("music"):
         return devmode.spotify_play("Liked Songs", "liked")
+    _claim_speaker()
     """Play Liked Songs.
 
     Spotify documents spotify:collection:tracks, but the Web API will not

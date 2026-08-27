@@ -164,9 +164,18 @@ DEFER_AFTER_S = float(config.ENV.get("LIVE_DEFER_AFTER_S", "0.9"))
 # key was tapped rather than held, and an activity with no speech in it is
 # another way to earn a 1011.
 MIN_TURN_BYTES = 4800
-# Barge-in needs the microphone to hear only Chris. On open speakers it hears
-# Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
-BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
+# Barge-in needs the microphone to hear only Chris. The bedroom mic is a
+# StreamCam in front of the TV, so it also hears the TV: every bit of room
+# noise reads as Chris starting a turn, and Gemini interrupts itself forever.
+# Measured 2026-08-27: with news playing, the model kept answering the news
+# and re-fired `watch youtube` on its own. So the tv route defaults OFF, and
+# interruption comes from the wake word instead (ears.py scans for it while
+# the TV talks, which is a deliberate act rather than any sound in the room).
+# The phone route keeps it on: browser echo cancellation makes it work there.
+BARGE_IN = config.ENV.get(
+    "LIVE_BARGE_IN",
+    "0" if config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower() == "tv"
+    else "1") not in ("0", "false", "no")
 
 # --- being addressed ---------------------------------------------------------
 #
@@ -450,7 +459,9 @@ TOOLS = [
                 "value": {"type": "string",
                           "description": "input: mini|hdmi1|hdmi2|hdmi3. "
                                          "app: spotify|netflix|youtube|hulu|"
-                                         "disney. page: a URL."},
+                                         "disney. page: a URL. launcher: the "
+                                         "Fire OS app grid, which Chris almost "
+                                         "never wants."},
             },
             "required": ["action"],
         },
