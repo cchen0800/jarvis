@@ -58,6 +58,13 @@
 
   .tile { display: flex; flex-direction: column; justify-content: center;
     border-left: 2px solid var(--line); padding-left: 1.6vw; }
+  /* Now playing carries its cover, so the tile reads as music at a glance. */
+  .tile.art { flex-direction: row; align-items: center; gap: 1.2vw; }
+  .tile.art .lines { min-width: 0; flex: 1; }
+  #cover { width: 7vw; height: 7vw; border-radius: 6px; object-fit: cover;
+    flex: none; display: none; background: #0a1620;
+    box-shadow: 0 0.6vw 2vw rgba(0,0,0,0.55); }
+  #cover.on { display: block; }
   .tile.span { grid-column: 1 / -1; }
   .tile .k { font-family: "JetBrains Mono", ui-monospace, monospace;
     font-size: 0.85vw; letter-spacing: 0.32em; text-transform: uppercase;
@@ -84,6 +91,22 @@
 
   #black { background: #000; }
 
+  /* Listening: a live cyan dot beside the wordmark. It is the answer to
+     "did he even hear me", so it sits where the eye already goes. */
+  #ear { position: absolute; top: 2vh; left: 2vw; z-index: 10;
+    display: none; align-items: center; gap: 0.7vw;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.95vw; letter-spacing: 0.3em; text-transform: uppercase;
+    color: #38e8ff; }
+  #ear.on { display: flex; }
+  #ear .dot { width: 0.8vw; height: 0.8vw; border-radius: 50%;
+    background: #38e8ff; box-shadow: 0 0 1.6vw 0.3vw rgba(56,232,255,0.55);
+    animation: earpulse 1.5s ease-in-out infinite; }
+  #ear.talk .dot { animation-duration: 0.5s; }
+  @keyframes earpulse { 50% { opacity: 0.28; transform: scale(0.82); } }
+  @media (prefers-reduced-motion: reduce) { #ear .dot { animation: none; } }
+  body.hearing #tag { opacity: 0; }
+
   #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1vw;
     font-family: "JetBrains Mono", ui-monospace, monospace;
     letter-spacing: 0.35em; opacity: 0.25; z-index: 9; }
@@ -91,6 +114,7 @@
 </head>
 <body>
   <div id="tag">JARVIS</div>
+  <div id="ear"><span class="dot"></span><span id="earText">Listening</span></div>
   <div id="active" class="mode on" data-view="presence">
     <div id="faceWrap"><canvas id="px"></canvas><div class="scan"></div></div>
     <div id="rail">
@@ -98,8 +122,11 @@
       <div id="date"></div>
     </div>
     <div id="grid">
-      <div class="tile" id="tPlay"><span class="k">Now playing</span>
-        <span class="v">Nothing</span><span class="s"></span></div>
+      <div class="tile art" id="tPlay">
+        <img id="cover" alt="">
+        <span class="lines"><span class="k">Now playing</span>
+          <span class="v">Nothing</span><span class="s"></span></span>
+      </div>
       <div class="tile" id="tMoney"><span class="k">Kalshi</span>
         <span class="v">-</span><span class="s"></span></div>
       <div class="tile" id="tFin"><span class="k">Net worth</span>
@@ -177,6 +204,15 @@
     const play = d.playing || {};
     tile("tPlay", play.track || "Nothing", play.track
       ? (play.artist || "") + (play.playing ? "" : "  (paused)") : "");
+    const cover = $("cover");
+    if (play.art) {
+      if (cover.dataset.src !== play.art) { cover.dataset.src = play.art; cover.src = play.art; }
+      cover.classList.add("on");
+    } else {
+      cover.classList.remove("on");
+      cover.removeAttribute("src");
+      delete cover.dataset.src;
+    }
 
     const m = d.money || {};
     if (m.equity === null || m.equity === undefined) {
@@ -211,7 +247,7 @@
   function signature(d) {
     const play = d.playing || {}, m = d.money || {}, w = d.word || {};
     const f = d.fin || {};
-    return [play.track || "", play.playing ? 1 : 0, d.scene || "",
+    return [play.track || "", play.art || "", play.playing ? 1 : 0, d.scene || "",
             m.today ?? "", w.at || "", d.held || 0,
             f.net_worth ?? "", f.unpaid ?? ""].join("|");
   }
@@ -239,27 +275,39 @@
 
   // ---------- the 8-bit face ----------
   const F = {
-    speaking: false, timer: null, raf: null,
+    speaking: false, raf: null,
     blinkAt: 0, blinkUntil: 0, look: 0, lookAt: 0,
     bars: [2, 4, 3, 5, 3, 4, 2], barsAt: 0,
   };
 
   function faceActive(on) {
-    if (on && !F.timer) {
-      F.timer = setInterval(pollSpeaking, 400);
+    // Only the canvas is expensive, so only the canvas stops. The state poll
+    // runs always: the listening badge has to be right on a text card or an
+    // embedded page too, not just on his face.
+    if (on && !F.raf) {
       F.raf = requestAnimationFrame(drawFace);
-    } else if (!on && F.timer) {
-      clearInterval(F.timer); F.timer = null;
-      cancelAnimationFrame(F.raf);
+    } else if (!on && F.raf) {
+      cancelAnimationFrame(F.raf); F.raf = null;
     }
   }
+  setInterval(pollSpeaking, 400);
 
   async function pollSpeaking() {
     try {
       const r = await fetch("/tv/state?wait=0",
         { headers: { Authorization: `Bearer ${TOKEN}` } });
-      F.speaking = !!(await r.json()).speaking;
+      const s = await r.json();
+      F.speaking = !!s.speaking;
+      setEar(!!s.listening, F.speaking);
     } catch (e) { /* keep last */ }
+  }
+
+  function setEar(listening, speaking) {
+    const ear = $("ear");
+    ear.classList.toggle("on", listening);
+    ear.classList.toggle("talk", listening && speaking);
+    $("earText").textContent = speaking ? "Speaking" : "Listening";
+    document.body.classList.toggle("hearing", listening);
   }
 
   function drawFace(t) {

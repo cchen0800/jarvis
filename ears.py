@@ -211,6 +211,17 @@ async def broadcast(**payload) -> None:
 
 
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
+LISTEN_FLAG = config.APP_DIR / "var" / "listening_until"
+
+
+def mark_listening(seconds: float) -> None:
+    """Tell the TV he is in a conversation. Re-stamped as the session runs, so
+    a crashed daemon expires the badge instead of stranding it on screen."""
+    try:
+        LISTEN_FLAG.parent.mkdir(parents=True, exist_ok=True)
+        LISTEN_FLAG.write_text(str(time.time() + seconds))
+    except Exception:
+        pass
 _flag_cache = [0.0, 0.0]      # [value, when it was last read]
 
 
@@ -405,6 +416,7 @@ class Session:
                 return
 
     def _live_event(self, kind: str, text: str) -> None:
+        mark_listening(20)
         loop = asyncio.get_running_loop()
         if kind == "heard":
             loop.create_task(self.send(state="live", heard=text))
@@ -455,6 +467,7 @@ class Session:
             pump = loop.create_task(self._pump_to_phone())
         self.live = session
         self.state = "live"
+        mark_listening(20)
         await self.send(state="live")
         loop.run_in_executor(None, DUCK.duck)
         try:
@@ -470,6 +483,7 @@ class Session:
         finally:
             self.live = None
             self.live_out = None
+            mark_listening(0)
             if pump is not None:
                 pump.cancel()
             loop.run_in_executor(None, DUCK.restore)

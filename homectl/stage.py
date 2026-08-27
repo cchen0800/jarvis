@@ -15,6 +15,9 @@ import time
 from . import config
 
 _FLAG = config.APP_DIR / "var" / "speaking_until"
+# ears.py stamps this while a conversation is open, so the TV can show that
+# Jarvis is listening rather than leaving Chris guessing whether he woke.
+_EARS = config.APP_DIR / "var" / "listening_until"
 
 _COND = threading.Condition()
 _STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time()}
@@ -26,6 +29,10 @@ def _snap() -> dict:
         out["speaking"] = time.time() < float(_FLAG.read_text())
     except Exception:
         out["speaking"] = False
+    try:
+        out["listening"] = time.time() < float(_EARS.read_text())
+    except Exception:
+        out["listening"] = False
     return out
 
 

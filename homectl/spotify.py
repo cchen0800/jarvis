@@ -228,8 +228,9 @@ def play(query: str = "", playlist: str = "", device: str = "") -> dict:
 
     if playlist:
         want = playlist.strip().lower()
-        if want in ("liked songs", "my liked songs", "likes"):
-            body = {"context_uri": "spotify:collection:tracks"}
+        if want in ("liked songs", "my liked songs", "likes", "liked",
+                    "my likes", "favorites", "my favorites"):
+            return play_liked(device=device)
         else:
             playlists = my_playlists()
             match = next(
@@ -291,6 +292,40 @@ def play_show(query: str, device: str = "") -> dict:
             "device": dev or "active"}
 
 
+def play_liked(device: str = "") -> dict:
+    """Play Liked Songs.
+
+    Spotify documents spotify:collection:tracks, but the Web API will not
+    resolve it as a playback context: the request succeeds and nothing plays,
+    which is exactly what Chris saw. The saved tracks have to be read and sent
+    as an explicit URI list instead. A random window plus a shuffle means
+    "play my liked songs" does not open on the same track every time.
+    """
+    import random
+    dev = _device_id(device or None)
+    q: dict = {"device_id": dev} if dev else {}
+    total = _call("GET", "/me/tracks", query={"limit": 1}).get("total", 0)
+    if not total:
+        raise RuntimeError("You have no liked songs saved")
+    window = min(50, total)
+    start = random.randint(0, max(0, total - window))
+    items = _call("GET", "/me/tracks",
+                  query={"limit": window, "offset": start}).get("items", [])
+    uris = [i["track"]["uri"] for i in items
+            if i.get("track") and i["track"].get("uri")]
+    if not uris:
+        raise RuntimeError("Could not read your liked songs")
+    random.shuffle(uris)
+    _call("PUT", "/me/player/play", body={"uris": uris}, query=q)
+    # Shuffle only sticks once something is playing, so it goes after.
+    try:
+        _call("PUT", "/me/player/shuffle", query={"state": "true", **q})
+    except Exception:
+        pass
+    return {"ok": True, "playing": "your liked songs", "shuffled": True,
+            "queued": len(uris), "of": total, "device": dev or "active"}
+
+
 def pause() -> dict:
     _call("PUT", "/me/player/pause")
     return {"ok": True, "paused": True}
@@ -324,7 +359,13 @@ def current() -> dict:
     if not data or not data.get("item"):
         return {"playing": False}
     item = data["item"]
+    album = item.get("album") or {}
+    images = album.get("images") or []
+    # Spotify returns images largest first; the middle one (~300 px) is plenty
+    # for a TV tile and a lot less to pull on every poll.
+    art = (images[len(images) // 2] if images else {}).get("url")
     return {"playing": data.get("is_playing", False),
             "track": item.get("name"),
             "artist": ", ".join(a["name"] for a in item.get("artists", [])),
-            "album": (item.get("album") or {}).get("name")}
+            "album": album.get("name"),
+            "art": art}
