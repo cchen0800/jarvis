@@ -5,6 +5,10 @@ through a phone's mic, thinks with Claude, talks through the TV, plays music
 on a HomePod, runs Govee lights, controls a Fire TV over ADB, and paints
 anything onto the TV screen. Built 2026-08-26.
 
+Repo: github.com/cchen0800/jarvis (private). Primary dev happens on the
+MacBook Air; `git push` backs up to GitHub and deploys to the Mini (bare repo
+`~/git/jarvis.git`, post-receive hook restarts the four daemons).
+
 Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 
 ## Components
