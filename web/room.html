@@ -110,9 +110,9 @@
   .bar { width: 11px; height: 130px; border-radius: 6px;
     border: 1px solid var(--line); background: var(--surface-2); }
 
-  /* the lamp and the bulb, down at bed height */
-  .lamp-l { bottom: 9%; left: 11%; }
-  .bulb-r { bottom: 9%; right: 11%; }
+  /* Bulbs and lamps, down at bed height. They are spaced by layoutFloor()
+     rather than pinned, so hiding one recentres the others. */
+  .floor-fx { bottom: 9%; transform: translateX(-50%); }
   .bulb { width: 58px; height: 58px; border-radius: 50%;
     border: 1px solid var(--line); background: var(--surface-2); }
   .stem { width: 8px; height: 26px; margin: -4px auto 0;
@@ -216,14 +216,10 @@
 const TOKEN = "__TOKEN__";
 const H = TOKEN && !TOKEN.startsWith("__") ? {Authorization: "Bearer " + TOKEN} : {};
 
-/* Where each fixture stands in the room. Anything unrecognised is dropped in
-   as a bulb along the back wall, so a new Govee light still shows up. */
-const PLACES = {
-  "Chris Light Bars":   {cls: "bars-pair", spots: ["bar-l", "bar-r"]},
-  "RGBIC TV Backlight": {cls: "strip"},
-  "Living room lamp":   {cls: "lamp", spot: "lamp-l"},
-  "Bedroom bulb":       {cls: "bulb", spot: "bulb-r"},
-};
+/* Where each fixture stands. Bars flank the TV; the strip blooms behind it;
+   everything else stands on the floor and is spaced by layoutFloor(). An
+   unrecognised light lands on the floor too, so a new Govee bulb still shows. */
+const WALL_SPOTS = {"Chris Light Bars": ["bar-l", "bar-r"]};
 
 const $ = (id) => document.getElementById(id);
 const scene = $("scene");
@@ -264,12 +260,10 @@ function describe(l) {
 }
 
 function makeFixture(light) {
-  const place = PLACES[light.name];
   const kind = light.kind || "bulb";
-
   if (kind === "strip") return {nodes: [$("tvgroup")], strip: true};
-  const spots = place && place.spots ? place.spots
-              : [place && place.spot ? place.spot : "bulb-r"];
+  const spots = WALL_SPOTS[light.name]
+             || (kind === "bars" ? ["bar-l", "bar-r"] : ["floor-fx"]);
   const nodes = spots.map((spot, i) => {
     const wrap = document.createElement("div");
     wrap.className = `fx ${spot}`;
@@ -289,8 +283,14 @@ function makeFixture(light) {
   return {nodes, strip: false};
 }
 
+function layoutFloor() {
+  const floor = [...scene.querySelectorAll(".fx.floor-fx")];
+  floor.forEach((el, i) => { el.style.left = `${(i + 1) / (floor.length + 1) * 100}%`; });
+}
+
 function renderLights(lights) {
   let mixR = 0, mixG = 0, mixB = 0, lit = 0;
+  const before = scene.querySelectorAll(".fx.floor-fx").length;
   for (const l of lights) {
     if (!built.has(l.name)) built.set(l.name, makeFixture(l));
     const fx = built.get(l.name);
@@ -313,6 +313,8 @@ function renderLights(lights) {
       mixB += (l.rgb[2] || 0) * p; lit += p;
     }
   }
+  if (scene.querySelectorAll(".fx.floor-fx").length !== before) layoutFloor();
+
   // The room's own ambient wash: every lit fixture averaged by contribution.
   const wash = $("wash");
   if (lit > 0) {

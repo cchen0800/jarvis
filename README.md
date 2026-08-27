@@ -74,6 +74,18 @@ deploy dev mode to the Mini. Anything hardware-shaped - HDMI audio to the TV,
 the Fire TV kiosk, the StreamCam, real echo behaviour - still has to be
 verified there after a push.
 
+## The bedroom, and nothing else
+
+Jarvis is a bedroom agent, but the Govee account holds lights in other rooms
+and he kept folding them into "all lights" and mentioning them unprompted.
+`config.DEFAULT_EXCLUDED_LIGHTS` hides those, and `lights.inventory()` is the
+one place that applies it. Everything downstream reads that list, so a hidden
+light is absent from scenes, from "everything off", from the room summary the
+brain is given, from the phone panel, and from anything he can say. Naming one
+out loud gets the reason back ("not in the bedroom") rather than a list of
+lights he does control. Override with `LIGHTS_EXCLUDE` in `.env`; an empty
+value gives him the whole account again.
+
 ## Night mode
 
 The `night` scene is the blackout: every light off, a black stage kind on the

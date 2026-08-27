@@ -77,6 +77,7 @@ def _seed() -> None:
             items = found
     except Exception:
         pass
+    items = [d for d in items if not config.light_hidden(d["name"])]
     for i, d in enumerate(items):
         _LIGHTS[d["name"]] = {
             "name": d["name"], "id": f"DEV:{i:02d}", "model": d["model"],

@@ -11,6 +11,14 @@ CACHE_FILE = APP_DIR / "var" / "devices.cache.json"
 STATE_FILE = APP_DIR / "var" / "state.json"
 
 DEFAULT_SPEAKER = "Main Bedroom"
+
+# Jarvis is a bedroom agent. The Govee account also holds lights in other
+# rooms, and he kept bringing them up and folding them into "all lights".
+# These are hidden from him entirely: they never reach inventory(), so they
+# are absent from scenes, from "everything off", from room state, and from
+# anything he can say. Override with LIGHTS_EXCLUDE in .env (empty restores
+# every light; names are matched loosely, the way spoken names are).
+DEFAULT_EXCLUDED_LIGHTS = ("Living room lamp",)
 DEFAULT_ANNOUNCE_VOLUME = 50.0   # speaker volume is restored after each announcement
 CLOUD_DAILY_BUDGET = 10000        # Govee's hard cap
 CLOUD_RESERVE = 2000              # leave headroom for Homebridge's own polling
@@ -33,6 +41,25 @@ def _load_env() -> dict:
 
 
 ENV = _load_env()
+
+
+def _norm_light(s: str) -> str:
+    return "".join(c for c in str(s).lower() if c.isalnum())
+
+
+def _excluded_lights() -> frozenset:
+    raw = ENV.get("LIGHTS_EXCLUDE")
+    names = (DEFAULT_EXCLUDED_LIGHTS if raw is None
+             else [n for n in raw.split(",") if n.strip()])
+    return frozenset(_norm_light(n) for n in names)
+
+
+EXCLUDED_LIGHTS = _excluded_lights()
+
+
+def light_hidden(name: str) -> bool:
+    """True for a light outside the bedroom, which Jarvis must not see."""
+    return _norm_light(name) in EXCLUDED_LIGHTS
 
 
 def api_key() -> str:

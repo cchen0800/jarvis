@@ -38,12 +38,19 @@ def _norm(s: str) -> str:
 
 
 def inventory(refresh: bool = False) -> list[dict]:
-    """Every known light, with the transport that will actually be used."""
+    """Every light Jarvis controls, with the transport that will be used.
+
+    Lights outside the bedroom are dropped here, and here only. Everything
+    downstream reads this list, so one filter keeps them out of scenes, out of
+    "all lights", out of room state, and out of anything he can say.
+    """
     if devmode.faking("lights"):
         return devmode.inventory()
     on_lan = lan.discover(refresh=refresh)
     out = []
     for d in cloud.devices(refresh=refresh):
+        if config.light_hidden(d["deviceName"]):
+            continue
         lan_info = on_lan.get(d["device"])
         out.append({
             "name": d["deviceName"],
@@ -57,6 +64,11 @@ def inventory(refresh: bool = False) -> list[dict]:
 
 
 def resolve(name: str, refresh: bool = False) -> dict:
+    if config.light_hidden(name):
+        # Say why, rather than "no light matches" followed by a list. Jarvis
+        # reads this back, and the reason is the useful half.
+        raise ValueError(f"{name} is not in the bedroom, so it is not one of "
+                         "the lights Jarvis controls.")
     items = inventory(refresh=refresh)
     want = _norm(name)
     exact = [d for d in items if _norm(d["name"]) == want]

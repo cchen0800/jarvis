@@ -135,6 +135,12 @@ def _load_room_snapshot() -> None:
         fetched_at = float(cached.get("fetched_at", 0))
         if not isinstance(value, str) or not value:
             return
+        if any(config.light_hidden(part.split(":")[0].strip())
+               for part in value.split(";")):
+            # Written before a light left Jarvis's purview. Serving it would
+            # have him describing a room he no longer controls for the first
+            # seconds after a restart; wait for the refresh instead.
+            return
         with _ROOM_SNAPSHOT_LOCK:
             _ROOM_SNAPSHOT_VALUE = value
             _ROOM_SNAPSHOT_AT = fetched_at
