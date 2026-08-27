@@ -190,7 +190,12 @@ def snapshot() -> dict:
             state = lights.get_state(target["name"])
         except Exception:
             continue
-        if not state.get("reachable", True) or not state.get("on"):
+        # A light that will not answer is left OUT of the preset, never written
+        # down as "off": recording a guess would make applying this look switch
+        # the light off on purpose the next time it is awake.
+        if not (state.get("reachable", True) and state.get("online", True)):
+            continue
+        if not state.get("on"):
             body[target["name"]] = {"on": False}
             continue
         entry: dict = {"on": True}

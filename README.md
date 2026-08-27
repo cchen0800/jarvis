@@ -23,9 +23,19 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
   (haiku). No-tool answers in ~2 s. Recycles after 30 min idle or 40 turns.
 - **mcp_server.py** - MCP tools for the brain: lights, scenes, say, tv,
   music (Spotify), display (put text/html/image/url/face on the TV).
-- **watcher.py** - Messages/event watcher (announcements, milestone 4).
+- **watcher.py** - Messages/call watcher. A burst becomes one spoken
+  announcement with the sender's real name, gated by `homectl/ambient.py`.
+- **homectl/ambient.py** - when Jarvis speaks first: quiet hours
+  (23:00-08:00, lights-only, words held for morning), the clock-driven
+  room mood, and the morning brief that waits for Chris to stir.
+- **homectl/presets.py** - the saved looks, in `var/presets.json`. Seeded
+  once from `scenes.SCENES`, Chris's from then on. `scenes.py` is now a
+  thin front over it. A saved look is speakable the moment it is saved.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
+- **web/index.html** - the phone panel: three tabs, per-light control
+  (on/off, brightness, colour, white temperature), saved looks, and chat.
+  It paints itself from one `GET /room` call.
 - **web/jarvis.html** - phone mic panel (orb UI). **web/tv.html** - the TV
   stage: idle clock, text cards, sandboxed raw HTML, images, embeds, and the
   8-bit face that animates while speech plays.
