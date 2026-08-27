@@ -252,6 +252,36 @@ def _tv_action(b: dict) -> dict:
     raise ValueError(f"Unknown tv action {act!r}")
 
 
+def _music_action(b: dict) -> dict:
+    """Spotify over HTTP, so every surface reaches it the same way. The MCP
+    tool and the voice fast lanes already had this; the live session needs it
+    over the wire when it runs off the Mini."""
+    act = b.get("action", "")
+    value = str(b.get("value", "") or "")
+    dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    if act == "play":
+        return spotify.play(query=value, device=dev)
+    if act == "playlist":
+        return spotify.play(playlist=value, device=dev)
+    if act == "resume":
+        return spotify.play(device=dev)
+    if act == "pause":
+        return spotify.pause()
+    if act == "next":
+        return spotify.skip()
+    if act == "previous":
+        return spotify.skip(back=True)
+    if act == "volume":
+        return spotify.set_volume(int(value or "50"))
+    if act == "current":
+        return spotify.current()
+    if act == "devices":
+        return spotify.devices()
+    if act == "playlists":
+        return spotify.my_playlists()
+    raise ValueError(f"Unknown music action {act!r}")
+
+
 BRIEF_RE = (r"(?:whats |what s |give me |read me |run |tell me |do )?"
             r"(?:my |the )?(?:morning |daily )?(?:brief|briefing|rundown)"
             r"(?: me)?(?: please)?")
@@ -284,6 +314,7 @@ FAST_SPEECH_PREWARM = [
     "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
     "Skipped.", "Back one.", "Resumed.", "Cleared.", "Clock is up.",
+    "Goodnight.",
 ]
 
 
@@ -372,6 +403,17 @@ def _fast_intent(question: str) -> str | None:
     if _re.fullmatch(FAST_FILLER + r"(?:mute|unmute) (?:the )?tv(?: please)?", q):
         firetv.volume("mute")
         return "TV muted or unmuted."
+
+    # "Goodnight Jarvis" is the whole shutdown in one phrase: lights out, black
+    # frame, TV into standby. It is the night preset, so editing that edits this.
+    if (_re.fullmatch(FAST_FILLER + r"(?:good ?night|night night|nighty night)"
+                      r"(?: jarvis)?(?: now)?(?: please)?", q)
+            or _re.fullmatch(FAST_FILLER + r"(?:(?:i|we) ?(?:m|am|are|re)? ?"
+                             r"(?:going |off )?(?:to )?(?:bed|sleep)"
+                             r"|(?:going|off) to (?:bed|sleep))"
+                             r"(?: now)?(?: jarvis)?(?: please)?", q)):
+        presets.apply("night")
+        return "Goodnight."
 
     for phrase, scene in _scene_phrases().items():
         if _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play )?(?:the )?" +
@@ -850,6 +892,7 @@ ROUTES = {
                                                      float(b.get("seconds", 0))),
         "/reactive/stop":   lambda q, b: audio.stop(),
         "/tv":       lambda q, b: _tv_action(b),
+        "/music":    lambda q, b: _music_action(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),

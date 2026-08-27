@@ -26,6 +26,11 @@ SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 QUIET_START = int(config.ENV.get("AMBIENT_QUIET_START", "23"))
 QUIET_END = int(config.ENV.get("AMBIENT_QUIET_END", "8"))
 BRIEF_HOUR = int(config.ENV.get("AMBIENT_BRIEF_HOUR", "8"))
+# The alarm: the one moment Jarvis is allowed to end night mode on his own.
+WAKE_HOUR = int(config.ENV.get("AMBIENT_WAKE_HOUR", str(BRIEF_HOUR)))
+WAKE_MINUTE = int(config.ENV.get("AMBIENT_WAKE_MINUTE", "0"))
+WAKE_SCENE = config.ENV.get("AMBIENT_WAKE_SCENE", "deep_work")
+WAKE_WINDOW_S = 2700.0    # a late tick (the Mini was down) must not wake him
 MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
 MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
 ANNOUNCE_ENABLED = config.ENV.get("AMBIENT_ANNOUNCE", "on").lower() != "off"
@@ -287,6 +292,46 @@ def brief_tick(now: float | None = None) -> dict | None:
     return deliver_brief(now)
 
 
+# ----------------------------------------------------------------- the alarm
+
+def wake_tick(now: float | None = None) -> dict | None:
+    """End night mode at the alarm: TV back on the Mini, lights back up.
+
+    This runs once a day and only while night mode is still in force, so it
+    never fights a room Chris already brought back himself.
+    """
+    now = now or time.time()
+    stamp = datetime.fromtimestamp(now)
+    today = stamp.strftime("%Y-%m-%d")
+    state = config.read_state()
+    if state.get("wake_done_on") == today:
+        return None
+    due = stamp.replace(hour=WAKE_HOUR, minute=WAKE_MINUTE,
+                        second=0, microsecond=0).timestamp()
+    if now < due:
+        return None
+    config.update_state(wake_done_on=today)
+    if now - due > WAKE_WINDOW_S:
+        return {"ok": True, "woke": False, "reason": "the alarm window passed"}
+    if state.get("scene") != "night":
+        return {"ok": True, "woke": False, "reason": "night mode was already over"}
+    out: dict = {"ok": True, "woke": True, "at": stamp.strftime("%H:%M")}
+    try:
+        out["tv"] = _post("/tv", {"action": "on"})
+        out["input"] = _post("/tv", {"action": "input", "value": "mini"})
+    except Exception as e:
+        out["tv_error"] = str(e)
+    try:
+        out["scene"] = _post("/presets/apply", {"name": WAKE_SCENE})
+    except Exception as e:
+        out["scene_error"] = str(e)
+    try:
+        out["screen"] = _post("/tv/show", {"kind": "dashboard"})
+    except Exception as e:
+        out["screen_error"] = str(e)
+    return out
+
+
 # ---------------------------------------------------------------------- tick
 
 _LAST_TICK = 0.0
@@ -308,6 +353,12 @@ def tick(now: float | None = None, force: bool = False) -> dict:
     except Exception as e:
         out["mood_error"] = str(e)
     try:
+        woke = wake_tick(now)
+        if woke:
+            out["wake"] = woke
+    except Exception as e:
+        out["wake_error"] = str(e)
+    try:
         brief = brief_tick(now)
         if brief:
             out["brief"] = brief
@@ -327,5 +378,8 @@ def status(now: float | None = None) -> dict:
             "mood_slot": slot[0] if slot else None,
             "mood_applied": state.get("mood_result"),
             "brief_hour": BRIEF_HOUR,
+            "wake_at": f"{WAKE_HOUR:02d}:{WAKE_MINUTE:02d}",
+            "wake_scene": WAKE_SCENE,
+            "wake_done_on": state.get("wake_done_on"),
             "brief_done_on": state.get("brief_done_on"),
             "held": len(held())}

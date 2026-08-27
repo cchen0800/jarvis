@@ -62,7 +62,10 @@ def _clean_tv(tv) -> dict:
     if tv.get("stage"):
         out["stage"] = str(tv["stage"]).strip().lower()[:20]
     if tv.get("brightness") is not None:
-        out["brightness"] = max(0, min(100, int(tv["brightness"])))
+        # The panel scale is 10-255 (firetv clamps it), not a 0-100 percentage.
+        out["brightness"] = max(0, min(255, int(tv["brightness"])))
+    if tv.get("standby"):
+        out["standby"] = True
     return out
 
 
@@ -116,6 +119,8 @@ def seed(force: bool = False) -> list[dict]:
             tv["stage"] = spec["stage"]
         if spec.get("tv_brightness") is not None:
             tv["brightness"] = spec["tv_brightness"]
+        if spec.get("tv") == "standby":
+            tv["standby"] = True
         seeded.append(clean({"name": name, "label": name.replace("_", " ").title(),
                              "desc": spec.get("desc", ""), "lights": spec["lights"],
                              "tv": tv, "builtin": True}))
@@ -232,11 +237,13 @@ def _settings_for(light_name: str, spec: dict) -> dict | None:
     return spec.get("*")
 
 
-def _stage(kind: str) -> dict:
-    """Push a stage kind to the running server, which owns the stage state."""
+def _stage(kind: str, wake: bool = True) -> dict:
+    """Push a stage kind to the running server, which owns the stage state.
+    wake=False repaints without waking a sleeping TV, which is what a preset
+    that ends in standby wants: the frame is already right when it comes back."""
     req = urllib.request.Request(
         f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
-        data=json.dumps({"kind": kind}).encode(),
+        data=json.dumps({"kind": kind, "wake": wake}).encode(),
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"},
         method="POST")
@@ -259,13 +266,20 @@ def _tv_part(preset: dict, state: dict) -> dict:
             out["brightness"] = firetv.brightness(state.pop("tv_brightness_saved"))
     except Exception as e:
         out["brightness"] = {"ok": False, "error": str(e)}
+    standby = bool(want.get("standby"))
     try:
         if want.get("stage"):
-            out["stage"] = _stage(want["stage"])
+            # Paint the frame before the TV sleeps, and never wake it to do so.
+            out["stage"] = _stage(want["stage"], wake=not standby)
         elif prev.get("stage"):
             out["stage"] = _stage("clear")
     except Exception as e:
         out["stage"] = {"ok": False, "error": str(e)}
+    try:
+        if standby:
+            out["power"] = firetv.power(False)
+    except Exception as e:
+        out["power"] = {"ok": False, "error": str(e)}
     return out
 
 
