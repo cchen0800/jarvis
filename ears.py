@@ -60,6 +60,13 @@ def live_enabled() -> bool:
 # Where the live voice comes out (the standing decision: the TV).
 LIVE_TV = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower() != "phone"
 
+# Below the threshold but above this, the wake word is worth a second opinion
+# from the transcriber rather than a silent drop.
+NEAR_MISS = 0.15
+NEAR_MISS_COOLDOWN_S = 1.2
+RECENT_S = 1.6                # rolling window the second opinion transcribes
+WAKE_WORDS = ("jarvis", "jarvus", "jervis", "javis")
+
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
              "thanks", "thank you", "thanks jarvis", "all good", "we're good",
@@ -235,6 +242,8 @@ class Session:
         self.prompt_until = 0.0     # >now means capture without wake word
         self.last_answer_at = 0.0   # when Jarvis last finished answering
         self.prompted = False       # this capture started without a wake word
+        self.last_check = 0.0       # last near-miss transcript check
+        self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
 
@@ -332,6 +341,9 @@ class Session:
 
         # idle: keep a pre-roll, update the noise floor, scan for the wake word
         self.pre_roll = np.concatenate([self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
+        # "hey jarvis" runs about 0.8 s, longer than the pre-roll, so the
+        # second-opinion transcript gets its own window.
+        self.recent = np.concatenate([self.recent, chunk])[-int(RECENT_S * RATE):]
         level = self.rms(chunk)
         self.noise = (1 - NOISE_ALPHA) * self.noise + NOISE_ALPHA * min(level, 0.02)
 
@@ -346,6 +358,27 @@ class Session:
             return
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+        if score < wake_threshold() and score >= NEAR_MISS:
+            # The model was unsure. Rather than drop it silently (which felt
+            # like "he ignored me"), ask Parakeet what the room actually said:
+            # warm STT costs ~0.06 s and only the literal word wakes him, so
+            # this catches misses without inviting false ones.
+            now = time.time()
+            if now - self.last_check > NEAR_MISS_COOLDOWN_S:
+                self.last_check = now
+                heard = ""
+                try:
+                    heard = (await BRAIN.transcribe(self.recent)).lower()
+                except Exception:
+                    pass
+                if any(w in heard for w in WAKE_WORDS):
+                    log(f"wake by transcript ({score:.2f}): {heard!r}")
+                    # If he said the name AND a command in one breath, the
+                    # command is already in this window; hand it straight on
+                    # rather than making him repeat it.
+                    score = 1.0
+                elif heard.strip():
+                    log(f"near miss ({score:.2f}): {heard!r}")
         if score >= wake_threshold():
             log(f"wake ({score:.2f})")
             asyncio.get_running_loop().run_in_executor(None, DUCK.duck)

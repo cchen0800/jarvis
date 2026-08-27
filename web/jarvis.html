@@ -314,6 +314,12 @@ function connect() {
 }
 
 function resampleTo16k(input, inRate) {
+  if (inRate === TARGET_RATE) {
+    const out = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++)
+      out[i] = Math.max(-32768, Math.min(32767, input[i] * 32768));
+    return out;
+  }
   const merged = new Float32Array(carry.length + input.length);
   merged.set(carry); merged.set(input, carry.length);
   const ratio = inRate / TARGET_RATE;
@@ -350,7 +356,19 @@ async function startAudio() {
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
   micStream = stream;
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  // The wake word model wants 16 kHz. Ask the browser for it directly: its
+  // own resampler is a real polyphase one. Hand-rolled decimation below is
+  // the fallback, and it needs the low-pass to be safe.
+  const AC = window.AudioContext || window.webkitAudioContext;
+  try {
+    ctx = new AC({ sampleRate: TARGET_RATE });
+  } catch (e) {
+    ctx = new AC();
+  }
+  if (ctx.sampleRate !== TARGET_RATE) {
+    try { await ctx.close(); } catch (e) {}
+    ctx = new AC();
+  }
   await ctx.resume();
 
   const workletCode = `
@@ -366,9 +384,13 @@ async function startAudio() {
   await ctx.audioWorklet.addModule(url);
 
   const src = ctx.createMediaStreamSource(stream);
+  const guard = ctx.createBiquadFilter();
+  guard.type = "lowpass";
+  guard.frequency.value = 7200;      // just under the 8 kHz Nyquist of 16 kHz
+  guard.Q.value = 0.707;
   const tap = new AudioWorkletNode(ctx, "tap");
   tap.port.onmessage = (ev) => pump(resampleTo16k(ev.data, ctx.sampleRate));
-  src.connect(tap);
+  src.connect(guard).connect(tap);
 
   connect();
   keepAwake();
