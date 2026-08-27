@@ -239,6 +239,14 @@ TOOLS = [
         },
     },
     {
+        "name": "running_cost",
+        "description": "What Jarvis himself costs to run: Gemini tokens and "
+                       "dollars this month, ElevenLabs characters against the "
+                       "plan, and the projection to month end. This is his own "
+                       "running cost, not Chris's personal finances.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "room_state",
         "description": "Read what the lights, TV and music are actually doing "
                        "right now. Use this before answering any question "
@@ -408,6 +416,10 @@ class Tools:
             return f"Log a ${amt:,.2f} payment from {a.get('person')}."
         return action
 
+    def _running_cost(self, a: dict):
+        from . import costs
+        return costs.summary()
+
     def _room_state(self, a: dict):
         from . import lights
         out = {"lights": lights.inventory()}
@@ -493,6 +505,9 @@ class HTTPTools(Tools):
 
     def _room_state(self, a: dict):
         return self._req("GET", "/room")
+
+    def _running_cost(self, a: dict):
+        return self._req("GET", "/costs")
 
 
 # ------------------------------------------------------------- the speaker
@@ -916,6 +931,10 @@ class LiveSession:
         seen = 0
         async for msg in session.receive():
             seen += 1
+            usage = getattr(msg, "usage_metadata", None)
+            if usage is not None:
+                from . import costs
+                costs.record(usage, MODEL, self.session_id)
             content = getattr(msg, "server_content", None)
 
             # Barge-in. The model tells us Chris started talking over it, and

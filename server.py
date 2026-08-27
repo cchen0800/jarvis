@@ -22,7 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import (ambient, attention, audio, cloud, config, convo, finhub,
+from homectl import (ambient, attention, audio, cloud, config, convo, costs,
+                     finhub,
                      timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
@@ -992,6 +993,7 @@ ROUTES = {
         "/room":     lambda q, b: _room(),
         "/presets":  lambda q, b: presets.all_presets(),
         "/timers":   lambda q, b: timers.list_timers(),
+        "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
             convo.problems(int(q.get("limit", "20")),
                            float(q.get("hours", "24")))

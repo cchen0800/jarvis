@@ -33,6 +33,8 @@ def main() -> int:
     sp.add_argument("--no-restore", action="store_true")
     sp.add_argument("--force", action="store_true")
 
+    sub.add_parser("costs", help="what Jarvis costs to run this month")
+
     sp = sub.add_parser("log", help="review what Jarvis heard, did and said")
     sp.add_argument("--limit", type=int, default=25)
     sp.add_argument("--hours", type=float, default=12)
@@ -85,6 +87,10 @@ def main() -> int:
                 out = audio.devices()
             else:
                 out = audio.status()
+        elif a.cmd == "costs":
+            from homectl import costs
+            print(costs.render())
+            return 0
         elif a.cmd == "log":
             from homectl import convo
             rows = (convo.problems(a.limit, a.hours) if a.problems
