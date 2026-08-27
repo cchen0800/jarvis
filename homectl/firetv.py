@@ -124,7 +124,9 @@ def awake() -> bool | None:
     try:
         line = _adb("shell", "dumpsys display | grep -m1 mScreenState")
         if "mScreenState" in line:
-            return "=ON" in line.replace(" ", "")
+            # Exact token: Fire OS also has OFF, DOZE, and ON_SUSPEND, and
+            # the transition out of ON lags the key by a few seconds.
+            return line.split("=", 1)[1].strip() == "ON"
         return "Awake" in _adb("shell", "dumpsys power | grep -m1 mWakefulness")
     except Exception:
         return None
