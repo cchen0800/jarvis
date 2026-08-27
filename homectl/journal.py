@@ -159,8 +159,14 @@ def distill(day: str | None = None) -> dict:
         return {"ok": True, "day": day, "turns": 0, "note": "quiet day"}
 
     text = "\n".join(turns)[-12000:]
-    body = ambient.brain(DISTILL_PROMPT.format(day=day, transcript=text),
-                         timeout=120)
+    # Two tries with a long leash. At 03:30 the brain's session is always
+    # cold, and a cold first ask pays the full CLI-and-MCP boot, which blew a
+    # 120s timeout on the very first real run. Nobody is waiting at this hour;
+    # patience is free.
+    prompt = DISTILL_PROMPT.format(day=day, transcript=text)
+    body = ambient.brain(prompt, timeout=300)
+    if not body.strip():
+        body = ambient.brain(prompt, timeout=300)
     if not body.strip():
         # The deep brain is down. Keep the raw material rather than nothing:
         # a journal of plain turns still beats a day that evaporated.
