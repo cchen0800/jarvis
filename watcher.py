@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import ambient, contacts, journal
+from homectl import ambient, contacts, journal, voicelight
 
 CHAT_DB = Path.home() / "Library" / "Messages" / "chat.db"
 CALL_DB = (Path.home() / "Library" / "Application Support" / "CallHistoryDB"
@@ -284,6 +284,8 @@ def main() -> int:
         f"{s.name}{'' if s.available() else ' (missing)'}" for s in sources))
     log(f"quiet hours {ambient.QUIET_START:02d}:00-{ambient.QUIET_END:02d}:00; "
         f"mood {'on' if ambient.MOOD_ENABLED else 'off'}")
+    # the TV lights follow his voice; own thread, own cadence (see voicelight)
+    voicelight.start()
 
     while True:
         now = time.time()
