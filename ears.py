@@ -261,6 +261,28 @@ def _pause_music() -> bool:
         return False
 
 
+def _pause_video() -> bool:
+    """Pause whatever the TV browser is playing, for the same reason music
+    pauses: with a session open the microphone hears the video's speech as
+    Chris's. Proven the funny way: an Acquired episode talked over an open
+    session and Jarvis muted it as asked. Returns whether to resume after."""
+    try:
+        now = _post("/watch", {"action": "status"}, 8)
+        if not now.get("playing"):
+            return False
+        out = _post("/watch", {"action": "pause"}, 10)
+        return bool(out.get("ok"))
+    except Exception:
+        return False
+
+
+def _resume_video() -> None:
+    try:
+        _post("/watch", {"action": "play"}, 10)
+    except Exception:
+        pass
+
+
 def _resume_music() -> None:
     try:
         from homectl import spotify, config as _cfg
@@ -496,13 +518,19 @@ class Session:
 
         loop = asyncio.get_running_loop()
         resume_music = False
+        resume_video = False
         if live_mod.PAUSE_MUSIC:
             # Ducked music still reaches the microphone as continuous audio,
-            # and the model reads that as Chris never stopping talking.
+            # and the model reads that as Chris never stopping talking. The
+            # TV video gets the same treatment for the same reason.
             try:
                 resume_music = await loop.run_in_executor(None, _pause_music)
             except Exception:
                 resume_music = False
+            try:
+                resume_video = await loop.run_in_executor(None, _pause_video)
+            except Exception:
+                resume_video = False
         pump = None
         try:
             context = live_mod.persona_context()
@@ -561,6 +589,8 @@ class Session:
             release_live(self)
             if resume_music:
                 loop.run_in_executor(None, _resume_music)
+            if resume_video:
+                loop.run_in_executor(None, _resume_video)
             if pump is not None:
                 pump.cancel()
             loop.run_in_executor(None, DUCK.restore)
