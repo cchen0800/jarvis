@@ -59,6 +59,26 @@ service over ADB, so there is no backlight slider below that.
 Any other scene restores the saved panel level and clears the stage back to
 the clock. None of them wake the TV: that stays a deliberate act.
 
+## The active screen
+
+The screen the TV holds when Jarvis has nothing else up. It is one screen with
+two views:
+
+- **presence** - his face owns the frame, the clock sits small top right.
+- **brief** - the face drops to a badge on the left, still animating, and the
+  tiles come forward: now playing, Kalshi equity and today's P&L, the room
+  scene, anything held for the morning, and the last thing he said out loud.
+
+`GET /screen` feeds the tiles. Spotify is cached 15 s and the read-only Kalshi
+P&L dashboard (`PNL_API`, default `127.0.0.1:5054/api/overview`) 60 s, so the
+page's 15 s poll costs nothing metered. Any change in that data brings the
+tiles forward for 25 s, then the screen relaxes back to presence. `display`
+with kind `dashboard` pins the tiles up; `clear` hands the screen back to him.
+
+Jarvis always knows what is on it: `_screen_line()` turns the stage state and
+the tile values into one sentence that rides with every question, so "what's
+on the screen?" is answered from truth, not memory.
+
 ## TV wake protocol
 
 The server polls the TV every 5 s over ADB. The moment it sees the TV go from
