@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config,
                      express as express_mod,
-                     firetv, lights, scenes, speech, spotify, stage)
+                     firetv, lights, presets, scenes, speech,
+                     spotify, stage)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
 PORT = int(config.ENV.get("HOMECTL_PORT", "18130"))
@@ -196,10 +197,41 @@ def _room_snapshot() -> str:
     return value or "Room state is refreshing."
 
 
+def _room() -> dict:
+    """Every light and how it looks right now, in one call. The phone panel
+    paints itself from this and nothing else."""
+    out = []
+    for target in lights.inventory():
+        entry = {"name": target["name"], "id": target["id"],
+                 "transport": target["transport"],
+                 "supports": target.get("supports", [])}
+        try:
+            state = lights.get_state(target["name"])
+        except Exception as e:
+            entry.update(reachable=False, error=str(e))
+            out.append(entry)
+            continue
+        entry["reachable"] = bool(state.get("reachable", True)
+                                  and state.get("online", True))
+        entry["on"] = bool(state.get("on"))
+        entry["brightness"] = state.get("brightness")
+        if state.get("colorTemInKelvin"):
+            entry["color_temp"] = state["colorTemInKelvin"]
+        colour = state.get("color") or {}
+        if colour:
+            entry["color"] = (f"{int(colour.get('r', 0)):02x}"
+                              f"{int(colour.get('g', 0)):02x}"
+                              f"{int(colour.get('b', 0)):02x}")
+        out.append(entry)
+    return {"lights": out, "scene": scenes.current(), "at": time.time()}
+
+
 def _tv_action(b: dict) -> dict:
     act = b.get("action", "status")
     if act == "status":
         return firetv.status()
+    if act in ("on", "input", "app", "page", "home"):
+        _tv_acted()
     if act in ("on", "off"):
         return firetv.power(act == "on")
     if act == "home":
@@ -579,6 +611,42 @@ def _ensure_stage() -> None:
             pass
     else:
         firetv.show_page(STAGE_URL)
+    _tv_acted()
+
+
+# --- the TV wake protocol ---
+# Whenever the TV comes on, by the remote or by anything else, Jarvis takes the
+# screen: flip to the Mini's input and put his face up. A wake that Jarvis
+# caused himself is left alone, so a dashboard, an app or a page he just opened
+# is never overwritten.
+TV_POLL_SECONDS = 5
+TV_ACT_GRACE = 45            # hands off this long after a Jarvis TV action
+_TV_ACT_AT = 0.0
+
+
+def _tv_acted() -> None:
+    """Mark the TV as Jarvis's own doing, so the watcher stays out of it."""
+    global _TV_ACT_AT
+    _TV_ACT_AT = time.time()
+
+
+def _tv_wake_worker() -> None:
+    was = None
+    while True:
+        time.sleep(TV_POLL_SECONDS)
+        now = firetv.awake()
+        if now is None:
+            was = None           # unreachable: rebuild the baseline on return
+            continue
+        edge = was is False and now
+        was = now
+        if not edge or time.time() - _TV_ACT_AT < TV_ACT_GRACE:
+            continue
+        try:
+            stage.show("face")
+            _ensure_stage()          # this marks the action as Jarvis's own
+        except Exception as e:
+            print(f"tv wake protocol: {e}", file=sys.stderr)
 
 
 def _stage_show(body: dict) -> dict:
@@ -627,6 +695,8 @@ ROUTES = {
         "/audio-devices": lambda q, b: audio.devices(),
         "/ambient":  lambda q, b: ambient.status(),
         "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
+        "/room":     lambda q, b: _room(),
+        "/presets":  lambda q, b: presets.all_presets(),
     },
     "POST": {
         "/set":      lambda q, b: lights.set_light(
@@ -654,6 +724,13 @@ ROUTES = {
                         b.get("text", ""), signal=b.get("signal", "alert"),
                         urgent=bool(b.get("urgent"))),
         "/brief":    lambda q, b: ambient.deliver_brief(),
+        "/presets/apply":   lambda q, b: presets.apply(b["name"]),
+        "/presets/capture": lambda q, b: presets.capture(
+                        b["label"], desc=b.get("desc", ""),
+                        name=b.get("name"), tv=b.get("tv")),
+        "/presets/save":    lambda q, b: presets.upsert(b),
+        "/presets/delete":  lambda q, b: presets.delete(b["name"]),
+        "/presets/reorder": lambda q, b: presets.reorder(b["names"]),
     },
 }
 
@@ -748,6 +825,7 @@ def main() -> int:
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     threading.Thread(target=speech.prewarm, args=(FAST_SPEECH_PREWARM,),
                      daemon=True).start()
+    threading.Thread(target=_tv_wake_worker, daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()
     return 0

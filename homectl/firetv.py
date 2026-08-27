@@ -77,6 +77,15 @@ def status() -> dict:
             "top": top.strip()[:160]}
 
 
+def awake() -> bool | None:
+    """True or False while the TV answers, None when it cannot be reached.
+    One cheap adb call, so the wake watcher can poll it often."""
+    try:
+        return "Awake" in _adb("shell", "dumpsys power | grep -m1 mWakefulness")
+    except Exception:
+        return None
+
+
 def power(on: bool) -> dict:
     _key("KEYCODE_WAKEUP" if on else "KEYCODE_SLEEP")
     return {"ok": True, "tv": "on" if on else "off"}

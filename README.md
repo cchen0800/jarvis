@@ -49,6 +49,14 @@ service over ADB, so there is no backlight slider below that.
 Any other scene restores the saved panel level and clears the stage back to
 the clock. None of them wake the TV: that stays a deliberate act.
 
+## TV wake protocol
+
+The server polls the TV every 5 s over ADB. The moment it sees the TV go from
+asleep to awake, by the remote or by anything else, Jarvis claims the screen:
+he flips to the Mini's input and puts his face up. A wake within 45 s of one of
+his own TV actions is skipped, so a page, an app or a dashboard he just opened
+is never overwritten.
+
 ## Audio routing
 
 Music: Spotify -> Mini system output -> HomePod over AirPlay. Voice: rendered
