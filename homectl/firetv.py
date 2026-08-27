@@ -64,16 +64,13 @@ def _adb(*args: str, retry: bool = True) -> str:
 
 
 def _key(name: str) -> None:
-    # `cmd input` talks to the already-running input service; plain `input`
-    # spawns a Java process for every keypress. Measured on this TV:
-    # 968 ms vs 97 ms for the same keyevent. Ten times snappier, same key.
-    # BUT while the panel is in standby the service answers "No shell command
-    # implementation." and injects nothing, with exit code 0, so a sleeping
-    # TV silently ate every wake key. Fall back to the slow injector, which
-    # still works from standby.
-    out = _adb("shell", "cmd", "input", "keyevent", name)
-    if "no shell command" in out.lower() or "error" in out.lower():
-        _adb("shell", "input", "keyevent", name)
+    # Plain `input keyevent` only. The faster `cmd input` path is DEAD on this
+    # firmware: it answers "No shell command implementation." on stderr with
+    # exit code 0 and injects nothing, so it silently ate every key (wake,
+    # sleep, and the whole input-picker walk). `input` spawns a short-lived
+    # Java process per key (~1 s) but actually delivers it, which is the only
+    # thing that matters.
+    _adb("shell", "input", "keyevent", name)
 
 
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
