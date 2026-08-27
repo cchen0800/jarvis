@@ -43,6 +43,37 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
 
+## Developing on the laptop
+
+`JARVIS_PROFILE=dev` runs the whole agent with no hardware. The brain, the
+tools, the prompts and the web pages are the real ones; only the last inch is
+faked. Lights, the Fire TV and Spotify record what they were asked to do, and
+`web/room.html` draws the result.
+
+```
+./dev.sh
+```
+
+- **`/room-sim`** - the simulated bedroom. Each Govee light is drawn in its
+  own shape (the bars either side of the TV, the backlight blooming behind
+  it, the lamp and the bulb at bed height) and glows at its actual colour and
+  brightness. Beside it: now playing, what Jarvis said, and a live event log.
+- **`homectl/devmode.py`** - the simulated room state, and the fake answers
+  for adb and the Spotify API. Long-polled at `GET /dev/room`, cleared by
+  `POST /dev/reset`.
+- **`JARVIS_DEV_REAL=lights`** (or `./dev.sh --real lights`) lets one
+  subsystem through to the real hardware while the rest stays simulated.
+
+Why it is sandboxed by default: the laptop and the Mini share a wifi, a Govee
+account and a Spotify account. An un-sandboxed local run is not a test, it is
+a second Jarvis in the same bedroom, doubling announcements and eating one
+daily cloud quota twice.
+
+The profile lives in `.env`, which is gitignored, so `git push` can never
+deploy dev mode to the Mini. Anything hardware-shaped - HDMI audio to the TV,
+the Fire TV kiosk, the StreamCam, real echo behaviour - still has to be
+verified there after a push.
+
 ## Night mode
 
 The `night` scene is the blackout: every light off, a black stage kind on the

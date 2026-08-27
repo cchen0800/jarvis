@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import time
 
-from . import cloud, config, lan
+from . import cloud, config, devmode, lan
 
 NAMED_COLOURS = {
     "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
@@ -39,6 +39,8 @@ def _norm(s: str) -> str:
 
 def inventory(refresh: bool = False) -> list[dict]:
     """Every known light, with the transport that will actually be used."""
+    if devmode.faking("lights"):
+        return devmode.inventory()
     on_lan = lan.discover(refresh=refresh)
     out = []
     for d in cloud.devices(refresh=refresh):
@@ -79,6 +81,9 @@ def targets(name: str | None) -> list[dict]:
 def apply(light: dict, on: bool | None = None, brightness: int | None = None,
           color: str | None = None, color_temp: int | None = None) -> dict:
     """Push a change to one light. LAN is fire-and-forget; cloud reports errors."""
+    if devmode.faking("lights"):
+        return devmode.apply_light(light["name"], on=on, brightness=brightness,
+                                   color=color, color_temp=color_temp)
     use_lan = light["transport"] == "lan"
     applied, errors = [], []
 
@@ -155,6 +160,8 @@ def set_light(name: str | None, **kw) -> dict:
 
 def get_state(name: str) -> dict:
     light = resolve(name)
+    if devmode.faking("lights"):
+        return devmode.light_state(light["name"])
 
     # A LAN device must be read over LAN. Govee's cloud never sees LAN commands,
     # so its /devices/state keeps reporting the last cloud-set value forever.

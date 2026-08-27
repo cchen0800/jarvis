@@ -18,7 +18,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import config
+from . import config, devmode
 
 ADB = "/opt/homebrew/bin/adb"
 TV = config.ENV.get("FIRETV_ADDR", "192.168.1.125:5555")
@@ -44,6 +44,8 @@ BRIGHT_MIN = 10
 
 
 def _adb(*args: str, retry: bool = True) -> str:
+    if devmode.faking("tv"):
+        return devmode.adb(args)
     p = subprocess.run([ADB, "-s", TV, *args],
                        capture_output=True, text=True, timeout=20)
     blob = (p.stdout or "") + (p.stderr or "")

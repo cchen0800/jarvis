@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en" data-colorway="nightshift">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Room Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* The LeveragedLabs system again, so the dev room and the real room look
+     like one product. Nightshift by default: this is a bedroom. */
+  [data-colorway=nightshift] { color-scheme: dark;
+    --canvas: #0e100f; --surface: #191919; --surface-2: #212220;
+    --ink: #fffce1; --ink-2: #a8a89a; --ink-3: #63635a;
+    --accent: #0ae448; --accent-2: #abff84;
+    --accent-rgb: 10 228 72; --ink-rgb: 255 252 225;
+    --warn-rgb: 241 176 0; --line: rgb(255 252 225 / .14); }
+  [data-colorway=vellum] { color-scheme: light;
+    --canvas: #f5f6f8; --surface: #ffffff; --surface-2: #e7eaf0;
+    --ink: #0d1424; --ink-2: #5b6579; --ink-3: #838c9d;
+    --accent: #1f3ae0; --accent-2: #4a63f0;
+    --accent-rgb: 31 58 224; --ink-rgb: 13 20 36;
+    --warn-rgb: 190 120 0; --line: rgb(13 20 36 / .14); }
+  :root { --sans: "Inter Tight", -apple-system, "SF Pro", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --r-card: 8px; --r-pill: 100px; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { background: var(--canvas); color: var(--ink); font-family: var(--sans);
+    display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ---- chrome ---- */
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 12px 18px; border-bottom: 1px solid var(--line);
+    background: var(--surface); }
+  .mark { font-weight: 600; letter-spacing: -.01em; font-size: 15px; }
+  .mark span { color: var(--ink-3); font-weight: 400; }
+  .pill { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+    text-transform: uppercase; padding: 4px 10px; border-radius: var(--r-pill);
+    border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+  .pill.live { border-color: rgb(var(--accent-rgb) / .5);
+    color: var(--accent); background: rgb(var(--accent-rgb) / .08); }
+  .pill.hot { border-color: rgb(var(--warn-rgb) / .5);
+    color: rgb(var(--warn-rgb)); background: rgb(var(--warn-rgb) / .08); }
+  .spacer { flex: 1 1 auto; }
+  button { font: inherit; font-family: var(--mono); font-size: 11px;
+    letter-spacing: .1em; text-transform: uppercase; cursor: pointer;
+    padding: 6px 13px; border-radius: var(--r-pill); color: var(--ink-2);
+    background: transparent; border: 1px solid var(--line); }
+  button:hover { color: var(--ink); border-color: var(--ink-3); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  main { flex: 1 1 auto; display: grid; gap: 1px; min-height: 0;
+    grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr);
+    background: var(--line); }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 1fr auto;
+      overflow-y: auto; }
+    body { overflow: auto; }
+  }
+
+  /* ---- the room ---- */
+  #room { position: relative; background: var(--canvas); overflow: hidden;
+    display: grid; place-items: center; min-height: 380px; }
+  /* Ambient wash: the mixed colour of every light that is on, so the room
+     itself changes temperature the way the real one does. */
+  #wash { position: absolute; inset: 0; z-index: 0; transition: background .5s ease; }
+  .floor { position: absolute; left: 0; right: 0; bottom: 0; height: 26%;
+    border-top: 1px solid var(--line); z-index: 1;
+    background: linear-gradient(to bottom, rgb(var(--ink-rgb) / .04), transparent); }
+
+  .scene { position: relative; z-index: 2; width: min(100%, 780px);
+    aspect-ratio: 16 / 10; display: grid; place-items: center; }
+
+  /* Every fixture sits absolutely, in roughly its real place in the bedroom. */
+  .fx { position: absolute; display: flex; flex-direction: column;
+    align-items: center; gap: 10px; }
+  .fx .label { font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-3); text-align: center;
+    white-space: nowrap; transition: color .3s ease; }
+  .fx.on .label { color: var(--ink-2); }
+  .fx .lamp { transition: background .35s ease, box-shadow .35s ease,
+    opacity .35s ease, border-color .35s ease; }
+
+  /* the TV, and the strip behind it */
+  .tv-group { top: 8%; left: 50%; transform: translateX(-50%); }
+  .tv-wrap { position: relative; display: grid; place-items: center; }
+  .tv { position: relative; z-index: 1; width: 300px; aspect-ratio: 16 / 9;
+    border-radius: 6px; border: 1px solid var(--line); background: #0a0a09;
+    display: grid; place-items: center; overflow: hidden;
+    transition: box-shadow .4s ease, border-color .4s ease; }
+  .tv.awake { border-color: rgb(var(--ink-rgb) / .3);
+    background: #14161a; box-shadow: inset 0 0 40px rgb(var(--ink-rgb) / .05); }
+  .tv .screen { font-family: var(--mono); font-size: 11px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--ink-3); text-align: center;
+    padding: 0 12px; line-height: 1.6; }
+  .tv.awake .screen { color: var(--ink-2); }
+  /* The backlight sits behind the panel and spills past its edges, which is
+     the whole point of a bias light. It must not live inside .tv: that box
+     clips its children and paints an opaque screen over them. */
+  .strip { position: absolute; left: 50%; top: 50%; z-index: 0;
+    transform: translate(-50%, -50%); width: 336px; height: 194px;
+    border-radius: 16px; }
+
+  /* the two light bars, flanking the TV */
+  .bar-l { top: 12%; left: 6%; }
+  .bar-r { top: 12%; right: 6%; }
+  .bars { display: flex; gap: 7px; }
+  .bar { width: 11px; height: 130px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface-2); }
+
+  /* the lamp and the bulb, down at bed height */
+  .lamp-l { bottom: 9%; left: 11%; }
+  .bulb-r { bottom: 9%; right: 11%; }
+  .bulb { width: 58px; height: 58px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--surface-2); }
+  .stem { width: 8px; height: 26px; margin: -4px auto 0;
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-top: none; border-radius: 0 0 3px 3px; }
+
+  /* readout under each fixture */
+  .meta { font-family: var(--mono); font-size: 9.5px; color: var(--ink-3);
+    letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+
+  /* ---- side panels ---- */
+  aside { background: var(--canvas); display: flex; flex-direction: column;
+    min-height: 0; }
+  .panel { border-bottom: 1px solid var(--line); padding: 14px 16px; }
+  .panel:last-child { flex: 1 1 auto; min-height: 0; display: flex;
+    flex-direction: column; border-bottom: none; }
+  h2 { font-family: var(--mono); font-size: 10px; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--ink-3); font-weight: 500;
+    margin-bottom: 10px; }
+  .np { display: flex; align-items: center; gap: 12px; }
+  .art { width: 46px; height: 46px; border-radius: 5px; flex: 0 0 auto;
+    background: var(--surface-2); border: 1px solid var(--line);
+    display: grid; place-items: center; font-family: var(--mono);
+    font-size: 9px; color: var(--ink-3); overflow: hidden; }
+  .art img { width: 100%; height: 100%; object-fit: cover; }
+  .np .t { font-size: 14px; font-weight: 500; }
+  .np .a { font-size: 12px; color: var(--ink-2); }
+  .quiet { color: var(--ink-3); font-size: 13px; }
+
+  .said { display: flex; flex-direction: column; gap: 7px; }
+  .said p { font-size: 13.5px; line-height: 1.45; color: var(--ink);
+    padding-left: 10px; border-left: 2px solid rgb(var(--accent-rgb) / .45); }
+  .said p:not(:first-child) { color: var(--ink-2);
+    border-left-color: var(--line); }
+
+  #log { flex: 1 1 auto; overflow-y: auto; font-family: var(--mono);
+    font-size: 11px; line-height: 1.75; min-height: 120px; }
+  #log div { display: flex; gap: 9px; }
+  #log .ts { color: var(--ink-3); flex: 0 0 auto;
+    font-variant-numeric: tabular-nums; }
+  #log .k { flex: 0 0 52px; text-transform: uppercase; letter-spacing: .07em;
+    font-size: 9.5px; padding-top: 2px; color: var(--ink-3); }
+  #log .k.light { color: var(--accent); }
+  #log .k.say   { color: rgb(var(--warn-rgb)); }
+  #log .d { color: var(--ink-2); word-break: break-word; }
+
+  .off-note { padding: 40px 24px; text-align: center; color: var(--ink-2);
+    font-size: 14px; line-height: 1.6; max-width: 30em; margin: auto; }
+  .off-note code { font-family: var(--mono); font-size: 12.5px;
+    background: var(--surface-2); padding: 2px 6px; border-radius: 4px;
+    color: var(--ink); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="mark">Jarvis <span>/ room simulator</span></div>
+  <div class="pill" id="profile">connecting</div>
+  <div class="pill" id="realparts" hidden></div>
+  <div class="spacer"></div>
+  <div class="pill" id="conn">&mdash;</div>
+  <button id="theme">Vellum</button>
+  <button id="reset">Reset room</button>
+</header>
+
+<main>
+  <section id="room">
+    <div id="wash"></div>
+    <div class="floor"></div>
+    <div class="scene" id="scene">
+      <div class="fx tv-group" id="tvgroup">
+        <div class="tv-wrap">
+          <div class="strip lamp" id="strip"></div>
+          <div class="tv" id="tv">
+            <div class="screen" id="tvscreen">TV off</div>
+          </div>
+        </div>
+        <div class="label" id="striplabel">RGBIC TV Backlight</div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel">
+      <h2>Now playing</h2>
+      <div id="np" class="quiet">Nothing playing</div>
+    </div>
+    <div class="panel">
+      <h2>Jarvis said</h2>
+      <div id="said" class="quiet">Nothing yet</div>
+    </div>
+    <div class="panel">
+      <h2>Room events</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const TOKEN = "__TOKEN__";
+const H = TOKEN && !TOKEN.startsWith("__") ? {Authorization: "Bearer " + TOKEN} : {};
+
+/* Where each fixture stands in the room. Anything unrecognised is dropped in
+   as a bulb along the back wall, so a new Govee light still shows up. */
+const PLACES = {
+  "Chris Light Bars":   {cls: "bars-pair", spots: ["bar-l", "bar-r"]},
+  "RGBIC TV Backlight": {cls: "strip"},
+  "Living room lamp":   {cls: "lamp", spot: "lamp-l"},
+  "Bedroom bulb":       {cls: "bulb", spot: "bulb-r"},
+};
+
+const $ = (id) => document.getElementById(id);
+const scene = $("scene");
+const built = new Map();
+
+/* Brightness is not linear to the eye. Squaring it keeps a 20% light looking
+   like a 20% light instead of washing the whole room out. */
+const perceived = (b) => Math.pow(Math.max(0, Math.min(100, b || 0)) / 100, 1.7);
+
+function paint(el, light) {
+  const [r, g, b] = light.rgb || [255, 255, 255];
+  const rgb = `${r} ${g} ${b}`;
+  const nodes = el.querySelectorAll(".lamp");
+  if (!light.on) {
+    nodes.forEach(n => {
+      n.style.background = "var(--surface-2)";
+      n.style.boxShadow = "none";
+      n.style.opacity = ".55";
+      n.style.borderColor = "var(--line)";
+    });
+    return;
+  }
+  const p = perceived(light.brightness);
+  const glow = 18 + p * 78;
+  const spread = 2 + p * 20;
+  nodes.forEach(n => {
+    n.style.background = `rgb(${rgb} / ${(0.35 + p * 0.65).toFixed(2)})`;
+    n.style.boxShadow = `0 0 ${glow.toFixed(0)}px ${spread.toFixed(0)}px rgb(${rgb} / ${(0.16 + p * 0.5).toFixed(2)})`;
+    n.style.opacity = "1";
+    n.style.borderColor = `rgb(${rgb} / ${(0.3 + p * 0.5).toFixed(2)})`;
+  });
+}
+
+function describe(l) {
+  if (!l.on) return "off";
+  return l.kelvin ? `${l.brightness}% · ${l.kelvin}K`
+                  : `${l.brightness}% · rgb(${(l.rgb || []).join(",")})`;
+}
+
+function makeFixture(light) {
+  const place = PLACES[light.name];
+  const kind = light.kind || "bulb";
+
+  if (kind === "strip") return {nodes: [$("tvgroup")], strip: true};
+  const spots = place && place.spots ? place.spots
+              : [place && place.spot ? place.spot : "bulb-r"];
+  const nodes = spots.map((spot, i) => {
+    const wrap = document.createElement("div");
+    wrap.className = `fx ${spot}`;
+    let body;
+    if (kind === "bars") {
+      // One bar per spot: the pair is the two spots, not two bars each.
+      body = `<div class="bars"><div class="bar lamp"></div></div>`;
+    } else {
+      body = `<div><div class="bulb lamp"></div><div class="stem"></div></div>`;
+    }
+    wrap.innerHTML = body +
+      `<div class="label">${light.name}${spots.length > 1 ? " " + (i + 1) : ""}</div>` +
+      `<div class="meta"></div>`;
+    scene.appendChild(wrap);
+    return wrap;
+  });
+  return {nodes, strip: false};
+}
+
+function renderLights(lights) {
+  let mixR = 0, mixG = 0, mixB = 0, lit = 0;
+  for (const l of lights) {
+    if (!built.has(l.name)) built.set(l.name, makeFixture(l));
+    const fx = built.get(l.name);
+
+    if (fx.strip) {
+      paint($("tvgroup"), l);
+      $("striplabel").textContent = `${l.name} · ${describe(l)}`;
+      $("tvgroup").classList.toggle("on", l.on);
+    } else {
+      for (const n of fx.nodes) {
+        paint(n, l);
+        n.classList.toggle("on", l.on);
+        const m = n.querySelector(".meta");
+        if (m) m.textContent = describe(l);
+      }
+    }
+    if (l.on) {
+      const p = perceived(l.brightness);
+      mixR += (l.rgb[0] || 0) * p; mixG += (l.rgb[1] || 0) * p;
+      mixB += (l.rgb[2] || 0) * p; lit += p;
+    }
+  }
+  // The room's own ambient wash: every lit fixture averaged by contribution.
+  const wash = $("wash");
+  if (lit > 0) {
+    const r = Math.round(mixR / lit), g = Math.round(mixG / lit), b = Math.round(mixB / lit);
+    const a = Math.min(0.3, 0.07 + lit * 0.075);
+    wash.style.background =
+      `radial-gradient(70% 60% at 50% 30%, rgb(${r} ${g} ${b} / ${a.toFixed(3)}), transparent 75%)`;
+  } else {
+    wash.style.background = "transparent";
+  }
+}
+
+function renderTV(tv) {
+  const el = $("tv");
+  el.classList.toggle("awake", !!tv.power);
+  const lines = [];
+  if (!tv.power) lines.push("TV off");
+  else lines.push(tv.app || (tv.input ? "hdmi " + tv.input : "fire tv home"));
+  if (tv.power) lines.push(`panel ${tv.brightness}`);
+  $("tvscreen").innerHTML = lines.join("<br>");
+}
+
+function renderMusic(m) {
+  const el = $("np");
+  if (!m.playing) { el.className = "quiet"; el.textContent = "Nothing playing"; return; }
+  el.className = "np";
+  el.innerHTML =
+    `<div class="art">${m.art ? `<img alt="" src="${m.art}">` : "SIM"}</div>` +
+    `<div><div class="t"></div><div class="a"></div></div>`;
+  el.querySelector(".t").textContent = m.track || "unknown";
+  el.querySelector(".a").textContent =
+    (m.artist || "") + (m.volume != null ? `  ·  vol ${m.volume}` : "");
+}
+
+function renderSaid(said) {
+  const el = $("said");
+  if (!said.length) { el.className = "quiet"; el.textContent = "Nothing yet"; return; }
+  el.className = "said";
+  el.innerHTML = "";
+  for (const s of said.slice().reverse().slice(0, 5)) {
+    const p = document.createElement("p");
+    p.textContent = s.text;
+    el.appendChild(p);
+  }
+}
+
+const clock = (t) =>
+  new Date(t * 1000).toLocaleTimeString([], {hour12: false});
+
+function renderLog(events) {
+  const el = $("log");
+  el.innerHTML = "";
+  for (const e of events.slice().reverse()) {
+    const row = document.createElement("div");
+    const detail = {...e}; delete detail.t; delete detail.kind;
+    const text = e.kind === "say" ? (e.text || "")
+      : Object.entries(detail)
+          .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(" ") : v}`)
+          .join("  ");
+    row.innerHTML = `<span class="ts"></span><span class="k ${e.kind}"></span><span class="d"></span>`;
+    row.querySelector(".ts").textContent = clock(e.t);
+    row.querySelector(".k").textContent = e.kind;
+    row.querySelector(".d").textContent = text;
+    el.appendChild(row);
+  }
+}
+
+function renderProfile(d) {
+  const p = $("profile");
+  p.textContent = d.active ? "dev · simulated room" : "prod · real hardware";
+  p.className = "pill " + (d.active ? "live" : "hot");
+  const real = $("realparts");
+  if (d.real && d.real.length) {
+    real.hidden = false;
+    real.className = "pill hot";
+    real.textContent = "real: " + d.real.join(", ");
+  } else { real.hidden = true; }
+}
+
+let since = 0, failures = 0;
+
+async function poll() {
+  try {
+    const res = await fetch(`/dev/room?since=${since}&wait=25`, {headers: H});
+    if (!res.ok) throw new Error(res.status);
+    const d = await res.json();
+    failures = 0;
+    $("conn").textContent = "connected";
+    $("conn").className = "pill live";
+    if (d.version !== since) {
+      since = d.version;
+      renderProfile(d);
+      renderLights(d.lights || []);
+      renderTV(d.tv || {});
+      renderMusic(d.music || {});
+      renderSaid(d.said || []);
+      renderLog(d.events || []);
+    }
+    poll();
+  } catch (e) {
+    failures++;
+    $("conn").textContent = "reconnecting";
+    $("conn").className = "pill hot";
+    setTimeout(poll, Math.min(8000, 500 * failures));
+  }
+}
+
+$("reset").onclick = async () => {
+  await fetch("/dev/reset", {method: "POST", headers: H});
+};
+$("theme").onclick = () => {
+  const now = document.documentElement.dataset.colorway;
+  const next = now === "nightshift" ? "vellum" : "nightshift";
+  document.documentElement.dataset.colorway = next;
+  $("theme").textContent = next === "nightshift" ? "Vellum" : "Nightshift";
+  try { localStorage.setItem("roomsim-colorway", next); } catch (e) {}
+};
+try {
+  const saved = localStorage.getItem("roomsim-colorway");
+  if (saved) {
+    document.documentElement.dataset.colorway = saved;
+    $("theme").textContent = saved === "nightshift" ? "Vellum" : "Nightshift";
+  }
+} catch (e) {}
+
+poll();
+</script>
+</body>
+</html>

@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from . import config
+from . import config, devmode
 
 CLIENT_ID = config.ENV.get("SPOTIFY_CLIENT_ID", "")
 REDIRECT = "http://127.0.0.1:8988/callback"
@@ -173,6 +173,8 @@ def _call(method: str, path: str, body: dict | None = None,
 
 
 def devices() -> list[dict]:
+    if devmode.faking("music"):
+        return [{"id": "dev", "name": "sim speaker", "is_active": True}]
     return [{"name": d["name"], "id": d["id"], "active": d["is_active"],
              "type": d["type"], "volume": d.get("volume_percent")}
             for d in _call("GET", "/me/player/devices").get("devices", [])]
@@ -204,6 +206,8 @@ def _device_id(name: str | None) -> str | None:
 
 
 def my_playlists() -> list[dict]:
+    if devmode.faking("music"):
+        return [dict(p) for p in devmode.FAKE_PLAYLISTS]
     out, offset = [], 0
     while True:
         data = _call("GET", "/me/playlists",
@@ -222,6 +226,9 @@ def my_playlists() -> list[dict]:
 
 def play(query: str = "", playlist: str = "", device: str = "") -> dict:
     """Play a playlist by name, or search-and-play anything, or just resume."""
+    if devmode.faking("music"):
+        return devmode.spotify_play(playlist or query or "",
+                                    "playlist" if playlist else "search")
     dev = _device_id(device or None)
     q: dict = {"device_id": dev} if dev else {}
     body: dict = {}
@@ -267,6 +274,8 @@ def play(query: str = "", playlist: str = "", device: str = "") -> dict:
 
 
 def play_show(query: str, device: str = "") -> dict:
+    if devmode.faking("music"):
+        return devmode.spotify_play(query, "podcast")
     """Find a podcast and play it. A show match wins (Spotify resumes shows
     where Chris left off); a lone episode match plays that episode."""
     if not query.strip():
@@ -293,6 +302,8 @@ def play_show(query: str, device: str = "") -> dict:
 
 
 def play_liked(device: str = "") -> dict:
+    if devmode.faking("music"):
+        return devmode.spotify_play("Liked Songs", "liked")
     """Play Liked Songs.
 
     Spotify documents spotify:collection:tracks, but the Web API will not
@@ -327,16 +338,22 @@ def play_liked(device: str = "") -> dict:
 
 
 def pause() -> dict:
+    if devmode.faking("music"):
+        return {"ok": True, **devmode.music(playing=False)}
     _call("PUT", "/me/player/pause")
     return {"ok": True, "paused": True}
 
 
 def skip(back: bool = False) -> dict:
+    if devmode.faking("music"):
+        return devmode.spotify_play("skip-back" if back else "skip", "skip")
     _call("POST", "/me/player/previous" if back else "/me/player/next")
     return {"ok": True}
 
 
 def set_volume(percent: int) -> dict:
+    if devmode.faking("music"):
+        return {"ok": True, **devmode.music(volume=max(0, min(100, int(percent))))}
     percent = max(0, min(100, int(percent)))
     _call("PUT", "/me/player/volume",
           query={"volume_percent": percent})
@@ -345,6 +362,10 @@ def set_volume(percent: int) -> dict:
 
 def player_state() -> dict:
     """One call: is anything playing, on what device, at what volume."""
+    if devmode.faking("music"):
+        m = devmode.snapshot()["music"]
+        return {"playing": m["playing"], "volume": m["volume"],
+                "device": "sim speaker"}
     data = _call("GET", "/me/player")
     if not data:
         return {"playing": False, "volume": None}
@@ -355,6 +376,8 @@ def player_state() -> dict:
 
 
 def current() -> dict:
+    if devmode.faking("music"):
+        return devmode.spotify_current()
     data = _call("GET", "/me/player/currently-playing")
     if not data or not data.get("item"):
         return {"playing": False}

@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
-                     finhub,
+                     devmode, finhub,
                      timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
@@ -971,7 +971,10 @@ def _stage_show(body: dict) -> dict:
 
 ROUTES = {
     "GET": {
-        "/health":   lambda q, b: {"ok": True, "service": "homectl"},
+        "/health":   lambda q, b: {"ok": True, "service": "homectl",
+                                   "profile": devmode.PROFILE or "prod"},
+        "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
+                                               float(q.get("wait", "0"))),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
@@ -1004,6 +1007,7 @@ ROUTES = {
                                    else finhub.summary()),
     },
     "POST": {
+        "/dev/reset": lambda q, b: devmode.reset(),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -1051,7 +1055,7 @@ ROUTES = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging
@@ -1084,7 +1088,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _authorised(self, path: str) -> bool:
-        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage")
+        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/room-sim")
                 or path in STATIC_FILES or not TOKEN):
             return True
         sent = self.headers.get("Authorization", "")
@@ -1111,9 +1115,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
-        if method == "GET" and path in ("/app", "/", "/mic", "/jarvis", "/stage"):
+        if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
+                                        "/stage", "/room-sim"):
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
-                    "/stage": "tv.html"}.get(path, "index.html")
+                    "/stage": "tv.html", "/room-sim": "room.html"}.get(
+                        path, "index.html")
             if self._serve_app(page):
                 return
             return self._reply(404, {"ok": False, "error": f"web/{page} missing"})

@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config
+from . import config, devmode
 
 _QUIET_VOICE_DEFAULT = None   # macOS system voice
 
@@ -338,6 +338,10 @@ def _resolve_output(want: str):
     for i, d in enumerate(sd.query_devices()):
         if d["max_output_channels"] > 0 and want in d["name"].lower():
             return i
+    if devmode.faking("tv"):
+        # No TV on this machine. Use its own speakers so the pipeline, the
+        # rate and the timing stay exactly the ones the Mini will run.
+        return _default_output()
     return None
 
 
@@ -369,6 +373,8 @@ def _play_on_device(audio: Path, want: str) -> bool:
             if d["max_output_channels"] > 0 and want in d["name"].lower():
                 dev = i
                 break
+        if dev is None and devmode.faking("tv"):
+            dev = _default_output()
         if dev is None:
             return False
         with wave.open(str(audio), "rb") as w:
@@ -406,9 +412,22 @@ def _play_on_device(audio: Path, want: str) -> bool:
         return False
 
 
+def _default_output():
+    """This machine's selected output. The simulated room speaks through it,
+    so the whole TV pipeline runs unchanged with no TV attached."""
+    try:
+        import sounddevice as sd
+        idx = sd.default.device[1]
+        return idx if idx is not None and idx >= 0 else None
+    except Exception:
+        return None
+
+
 def _tv_ready() -> bool:
     """The TV renders the Mini's HDMI audio only while it shows the Mini's
     input. Anything else (other input, TV off, adb down) means fall back."""
+    if devmode.faking("tv"):
+        return True      # the simulated TV is always showing the Mini
     try:
         from . import firetv
         # The Mini's input specifically: any-hdmi used to pass while the TV sat
@@ -421,6 +440,8 @@ def _tv_ready() -> bool:
 def _play_system_audio(audio: Path, text: str) -> dict:
     """Play a rendered WAV on the TV, or the selected system output."""
     resumed = False
+    if devmode.ACTIVE:
+        devmode.said(text, via="tv" if devmode.faking("tv") else "real")
     dev = config.ENV.get("SPEECH_DEVICE", "")
     if dev and _tv_ready():
         _mark_speaking(time.time() + 120)
@@ -433,7 +454,8 @@ def _play_system_audio(audio: Path, text: str) -> dict:
             return {"ok": True, "speaker": dev, "said": text}
     try:
         from . import spotify
-        if spotify.TOKENS.exists() and spotify.current().get("playing"):
+        if (not devmode.faking("music") and spotify.TOKENS.exists()
+                and spotify.current().get("playing")):
             spotify.pause()
             resumed = True
     except Exception:
@@ -600,6 +622,11 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
         voice: str | None = None, rate: int | None = None) -> dict:
     if not text or not text.strip():
         raise ValueError("Nothing to say.")
+    if devmode.faking("speaker") and config.ENV.get("SPEECH_ROUTE", "") != "system":
+        # No HomePod on this machine: render it locally instead of scanning
+        # the network for an AirPlay target that is not here.
+        devmode.said(text, via="sim-speaker")
+        return _say_system(text, voice, rate)
     if config.ENV.get("SPEECH_ROUTE", "") == "system":
         return _say_system(text, voice, rate)
     speaker = speaker or config.DEFAULT_SPEAKER
