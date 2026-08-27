@@ -65,6 +65,15 @@ PUSH_TO_TALK = config.ENV.get("LIVE_PUSH_TO_TALK", "0") == "1"
 MIC_OPEN = object()
 MIC_CLOSE = object()
 
+# How long a tool may hold the turn open before Jarvis says something.
+#
+# Deliberately a race rather than a list of slow tools. A list has to be
+# guessed and kept right; a deadline is measured every time. A light is 0.05 s
+# and stays inline with no change in behaviour. Putting a video on the TV is
+# four seconds warm and nine cold, and four seconds of silence reads as broken
+# while four seconds after "putting it on now" reads as instant.
+DEFER_AFTER_S = float(config.ENV.get("LIVE_DEFER_AFTER_S", "0.9"))
+
 # 16 kHz mono 16-bit is 32000 bytes a second, so this is 150 ms. Below it the
 # key was tapped rather than held, and an activity with no speech in it is
 # another way to earn a 1011.
@@ -1168,6 +1177,56 @@ class LiveSession:
             if not n:
                 await asyncio.sleep(0.05)
 
+    async def _run_tool(self, fc, loop):
+        """Run one tool. Return (reply_now, still_running_or_None).
+
+        A tool that beats the deadline answers normally. One that does not
+        gets an immediate "started" so Jarvis can speak, and keeps running:
+        asyncio.shield stops the timeout from cancelling the work itself."""
+        job = loop.run_in_executor(None, self.tools.run, fc.name,
+                                   dict(fc.args or {}))
+        try:
+            return await asyncio.wait_for(asyncio.shield(job),
+                                          DEFER_AFTER_S), None
+        except asyncio.TimeoutError:
+            log(f"{fc.name} is slow; answering now and reporting when it lands")
+            # A sound, not a promise. The model is asked to speak, but it does
+            # not always take the invitation, and silence is the thing being
+            # fixed here. The earcon fires whatever the model decides.
+            if self.route == "tv" and EARCON:
+                try:
+                    from . import speech
+                    speech.earcon("working")
+                except Exception:
+                    pass
+            return ({"started": True,
+                     "say_now": "SPEAK NOW, before the result exists. Say in "
+                                "under six words that you are on it. Never "
+                                "guess what happened: the real result arrives "
+                                "shortly and you report it then."},
+                    job)
+
+    async def _finish_later(self, session, types, name: str, job) -> None:
+        """Carry a slow tool's result back as a spontaneous line."""
+        try:
+            out = await job
+        except Exception as e:
+            out = {"error": f"{type(e).__name__}: {e}"}
+        if self._closing:
+            return
+        blob = json.dumps(out, default=str)[:1200]
+        log(f"{name} finished in the background; delivering its result")
+        try:
+            await session.send_client_content(
+                turns=types.Content(role="user", parts=[types.Part(
+                    text=f"[background: {name} finished] {blob}\n"
+                         "This is a tool result, not Chris speaking. Say what "
+                         "happened in one short sentence. If it failed, say "
+                         "so plainly.")]),
+                turn_complete=True)
+        except Exception as e:
+            log(f"could not deliver {name} result: {e}")
+
     async def _turn(self, session, types, loop) -> int:
         seen = 0
         async for msg in session.receive():
@@ -1239,11 +1298,10 @@ class LiveSession:
                 # four-second relay. Each runs off the event loop because
                 # Govee and ADB block for a second or more.
                 t_tool = time.time()
-                outs = await asyncio.gather(*[
-                    loop.run_in_executor(None, self.tools.run, fc.name,
-                                         dict(fc.args or {}))
-                    for fc in calls])
+                pairs = await asyncio.gather(*[
+                    self._run_tool(fc, loop) for fc in calls])
                 took = time.time() - t_tool
+                outs = [out for out, _ in pairs]
                 for fc, out in zip(calls, outs):
                     self._turn_log().tool(fc.name, dict(fc.args or {}),
                                           out, took)
@@ -1251,4 +1309,8 @@ class LiveSession:
                                                   response=out)
                            for fc, out in zip(calls, outs)]
                 await session.send_tool_response(function_responses=replies)
+                for fc, (_, pending) in zip(calls, pairs):
+                    if pending is not None:
+                        asyncio.create_task(
+                            self._finish_later(session, types, fc.name, pending))
         return seen
