@@ -11,14 +11,63 @@ import struct
 import threading
 import time
 
+from . import config
+
 MCAST = "239.255.255.250"
+QUIET_ENOUGH = 0.6          # no new light for this long ends the scan early
 SCAN_PORT = 4001
 LISTEN_PORT = 4002
 CONTROL_PORT = 4003
 
 _cache: dict[str, dict] = {}
 _cache_at = 0.0
-CACHE_TTL = 300
+# A light's IP does not move on a home LAN with reserved leases, but the scan
+# to find it costs three seconds. Serving a stale map instantly and refreshing
+# behind the request is the difference between a command that feels instant
+# and one that waits three seconds because nobody spoke for five minutes.
+CACHE_TTL = 6 * 3600        # how long a map may be SERVED
+REFRESH_AFTER = 600         # how old before a background rescan is kicked off
+CACHE_FILE = config.APP_DIR / "var" / "lan.cache.json"
+_refreshing = threading.Lock()
+
+
+def _load_cache() -> None:
+    """Warm the map from disk, so a daemon restart is not a three second wait."""
+    global _cache, _cache_at
+    if _cache:
+        return
+    try:
+        blob = json.loads(CACHE_FILE.read_text())
+        if time.time() - blob.get("at", 0) < CACHE_TTL:
+            _cache, _cache_at = blob.get("map") or {}, blob["at"]
+    except Exception:
+        pass
+
+
+def _save_cache() -> None:
+    try:
+        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": _cache_at, "map": _cache}))
+        tmp.replace(CACHE_FILE)
+    except Exception:
+        pass
+
+
+def _rescan_soon() -> None:
+    """Refresh the map off the request path. Only one at a time."""
+    if not _refreshing.acquire(blocking=False):
+        return
+
+    def work() -> None:
+        try:
+            discover(refresh=True)
+        except Exception:
+            pass
+        finally:
+            _refreshing.release()
+
+    threading.Thread(target=work, daemon=True, name="lan-rescan").start()
 
 
 def _socket() -> socket.socket:
@@ -42,8 +91,12 @@ def _socket() -> socket.socket:
 def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
     """Map of device id -> {ip, sku}. Cached, since scanning costs a few seconds."""
     global _cache, _cache_at
-    if not refresh and _cache and time.time() - _cache_at < CACHE_TTL:
-        return _cache
+    if not refresh:
+        _load_cache()
+        if _cache and time.time() - _cache_at < CACHE_TTL:
+            if time.time() - _cache_at > REFRESH_AFTER:
+                _rescan_soon()      # returns the old map now, fresh one later
+            return _cache
 
     msg = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
     found: dict[str, dict] = {}
@@ -51,6 +104,7 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
     try:
         deadline = time.time() + timeout
         next_send = 0.0
+        last_new = time.time()
         while time.time() < deadline:
             if time.time() >= next_send:
                 s.sendto(msg, (MCAST, SCAN_PORT))
@@ -58,10 +112,16 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
             try:
                 data, addr = s.recvfrom(4096)
             except socket.timeout:
+                # Everything that was going to answer has answered: a full
+                # three second window is only needed when the room is silent.
+                if found and time.time() - last_new > QUIET_ENOUGH:
+                    break
                 continue
             try:
                 d = json.loads(data.decode()).get("msg", {}).get("data", {})
                 if d.get("device"):
+                    if d["device"] not in found:
+                        last_new = time.time()
                     found[d["device"]] = {"ip": d.get("ip", addr[0]), "sku": d.get("sku", "?")}
             except (ValueError, KeyError):
                 continue
@@ -70,6 +130,7 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
 
     if found or refresh:
         _cache, _cache_at = found, time.time()
+        _save_cache()
     return found
 
 

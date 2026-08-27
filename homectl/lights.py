@@ -138,7 +138,16 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
 
 
 def set_light(name: str | None, **kw) -> dict:
-    results = [apply(t, **kw) for t in targets(name)]
+    picked = targets(name)
+    if len(picked) == 1:
+        results = [apply(picked[0], **kw)]
+    else:
+        # "all" used to walk the room one light at a time, so the slowest
+        # light (the cloud one, which pays a probe and a control call) set the
+        # pace for every other. They are independent devices; treat them so.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(picked)) as pool:
+            results = list(pool.map(lambda t: apply(t, **kw), picked))
     # Chris moving a light by hand pauses the ambient mood schedule.
     config.update_state(last_manual_at=time.time())
     return {"ok": all(r["ok"] for r in results), "results": results}
