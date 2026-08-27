@@ -169,6 +169,28 @@ class Duck:
 
 DUCK = Duck()
 
+CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
+_SESSIONS: list = []
+
+
+def _publish_clients() -> None:
+    """Write who is connected so the settings panel can list the devices."""
+    try:
+        CLIENTS_FILE.write_text(json.dumps({"devices": [
+            {"id": s.device["id"], "name": s.device["name"], "role": s.role,
+             "seen": round(time.time())}
+            for s in _SESSIONS if s.device]}))
+    except Exception:
+        pass
+
+
+async def broadcast(**payload) -> None:
+    """Send room state to every connected phone, not just the microphone, so a
+    second phone can watch the conversation without joining it."""
+    for sess in list(_SESSIONS):
+        await sess.send_self(**payload)
+
+
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 _flag_cache = [0.0, 0.0]      # [value, when it was last read]
 
@@ -189,6 +211,8 @@ def speaking_until() -> float:
 class Session:
     def __init__(self, ws) -> None:
         self.ws = ws
+        self.device: dict | None = None
+        self.role = "pending"
         self.buf = np.zeros(0, dtype=np.int16)
         self.pre_roll = np.zeros(0, dtype=np.int16)
         self.state = "idle"
@@ -199,20 +223,51 @@ class Session:
         self.prompt_until = 0.0     # >now means capture without wake word
         self.prompted = False       # this capture started without a wake word
 
-    async def send(self, **payload) -> None:
+    async def send_self(self, **payload) -> None:
         try:
             await self.ws.send(json.dumps(payload))
         except Exception:
             pass
 
+    async def send(self, **payload) -> None:
+        """State goes to every phone; only handshakes use send_self."""
+        await broadcast(**payload)
+
     def rms(self, chunk: np.ndarray) -> float:
         return float(np.sqrt(np.mean((chunk.astype(np.float32) / 32768.0) ** 2)))
 
     async def feed(self, data: bytes) -> None:
+        if self.role == "viewer":
+            return                    # a viewer's audio is never listened to
         self.buf = np.concatenate([self.buf, np.frombuffer(data, dtype=np.int16)])
         while len(self.buf) >= CHUNK:
             chunk, self.buf = self.buf[:CHUNK], self.buf[CHUNK:]
             await self.on_chunk(chunk)
+
+    async def hello(self, device: dict) -> None:
+        """Claim a role. The designated phone is the ears; anyone else views."""
+        self.device = {"id": str(device.get("id", ""))[:64] or "unknown",
+                       "name": str(device.get("name", ""))[:40] or "phone"}
+        mic = str(settings.get("mic_device") or "")
+        if mic and self.device["id"] != mic:
+            self.role = "viewer"
+        else:
+            self.role = "ears"
+            # Only another microphone displaces the microphone; viewers never do.
+            for other in list(_SESSIONS):
+                if other is not self and other.role == "ears":
+                    other.role = "viewer"
+                    await other.send_self(role="viewer", reason="replaced")
+                    try:
+                        await other.ws.close(code=4000, reason="mic moved")
+                    except Exception:
+                        pass
+        mic_name = next((s.device["name"] for s in _SESSIONS
+                         if s.device and s.device["id"] == mic), None)
+        log(f"{self.device['name']} joined as {self.role}")
+        await self.send_self(role=self.role, mic_name=mic_name,
+                            device_id=self.device["id"])
+        _publish_clients()
 
     async def on_chunk(self, chunk: np.ndarray) -> None:
         if self.state in ("thinking",):
@@ -347,34 +402,39 @@ class Session:
                         listening="followup" if window > 0 else None)
 
 
-_ACTIVE: list = []
-
-
 async def handle(ws) -> None:
     peer = getattr(ws, "remote_address", ("?",))[0]
     log(f"client connected: {peer}")
-    # One microphone, one session. A reconnect replaces any zombie socket a
-    # backgrounded Safari left behind, so states always reach the live page.
-    while _ACTIVE:
-        old_ws = _ACTIVE.pop()
-        try:
-            await old_ws.close(code=4000, reason="replaced by new connection")
-        except Exception:
-            pass
-    _ACTIVE.append(ws)
     session = Session(ws)
-    await session.send(state="idle", hello="jarvis-ears")
+    _SESSIONS.append(session)
+    # A page that never says hello (an old cached build) is trusted with the
+    # microphone only while no phone has been designated.
+    if not str(settings.get("mic_device") or ""):
+        session.role = "ears"
+    else:
+        session.role = "viewer"
+    await session.send_self(state="idle", hello="jarvis-ears",
+                            role=session.role)
     try:
         async for msg in ws:
             if isinstance(msg, bytes):
                 await session.feed(msg)
-            # JSON control messages are accepted but unused for now
+                continue
+            try:
+                payload = json.loads(msg)
+            except Exception:
+                continue
+            if isinstance(payload, dict) and isinstance(
+                    payload.get("hello"), dict):
+                await session.hello(payload["hello"])
     except websockets.ConnectionClosed:
         pass
     finally:
-        if ws in _ACTIVE:
-            _ACTIVE.remove(ws)
-        asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
+        if session in _SESSIONS:
+            _SESSIONS.remove(session)
+        _publish_clients()
+        if session.role == "ears":
+            asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
         log(f"client gone: {peer}")
 
 

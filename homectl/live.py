@@ -1,0 +1,549 @@
+"""Gemini Live: a speech-to-speech front end for the room.
+
+The old path is a cascade: microphone -> Parakeet -> text -> Claude -> Kokoro
+-> speaker. Every step after Parakeet is blind to *how* Chris said something,
+because tone, pace and hesitation die the moment audio becomes text. This
+module replaces that middle with one model that hears the audio and answers in
+audio, so barge-in, tone and natural turn-taking come for free.
+
+The local wake word stays. Streaming an idle bedroom to a cloud model costs
+about $216 a month and hears nothing, so a session opens only after "hey
+jarvis" and closes after a quiet stretch. Inside the session there is no wake
+word and no turn limit: it is a real conversation.
+
+Room commands arrive as function calls and run against the same homectl code
+the rest of Jarvis uses, so there is one implementation of "turn the lights
+blue", not two.
+
+Audio in is 16 kHz mono PCM, the same frames ears.py already gets from the
+phone. Audio out is 24 kHz mono PCM, played here on the TV over HDMI.
+
+Echo is the open hardware problem. The phone microphone hears the TV speaker,
+and no software here cancels that. Wear headphones when testing from a laptop.
+The room fix is to play Jarvis's voice out of the phone itself, where the
+browser's own echo cancellation can reach it.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+import time
+
+from . import config
+
+MODEL = config.ENV.get("LIVE_MODEL") or "gemini-3.1-flash-live-preview"
+VOICE = config.ENV.get("LIVE_VOICE") or "Charon"
+IN_RATE = 16000
+OUT_RATE = 24000
+# Close the session after this much silence. Long enough to think mid-sentence,
+# short enough that a forgotten session does not bill all afternoon.
+IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "45"))
+# Hard ceiling on one session, so a stuck microphone cannot run up a bill.
+MAX_SESSION_S = float(config.ENV.get("LIVE_MAX_S", "600"))
+
+
+def api_key() -> str:
+    key = config.ENV.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY missing. Put it in ~/apps/homectl/.env")
+    return key
+
+
+def log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} live: {msg}", flush=True)
+
+
+# --------------------------------------------------------------- the tools
+
+# Kept deliberately small. A fast model picks the right tool far more reliably
+# from six choices than from sixteen, and the scene list is injected into the
+# prompt rather than fetched, which saves a round trip on the commonest command.
+TOOLS = [{"function_declarations": [
+    {
+        "name": "set_light",
+        "description": "Change one light or every light. Use name 'all' for the "
+                       "whole room.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string",
+                         "description": "Light name, or 'all' for every light."},
+                "on": {"type": "boolean"},
+                "brightness": {"type": "integer", "description": "1-100."},
+                "color": {"type": "string",
+                          "description": "A colour name (red, warm, cyan), "
+                                         "#RRGGBB, or 'R,G,B'."},
+                "color_temp": {"type": "integer",
+                               "description": "Kelvin, roughly 2000-9000."},
+            },
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "apply_scene",
+        "description": "Set the whole room to a named scene or saved preset.",
+        "parameters": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+        },
+    },
+    {
+        "name": "music",
+        "description": "Spotify control.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["play", "playlist", "resume", "pause",
+                                    "next", "previous", "volume", "current"]},
+                "value": {"type": "string",
+                          "description": "play: a search query. playlist: one "
+                                         "of Chris's playlist names. volume: "
+                                         "0-100."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "tv",
+        "description": "Control the Fire TV.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["status", "on", "off", "home", "volume_up",
+                                    "volume_down", "mute", "input", "app",
+                                    "page", "page_close"]},
+                "value": {"type": "string",
+                          "description": "input: mini|hdmi1|hdmi2|hdmi3. "
+                                         "app: spotify|netflix|youtube|hulu|"
+                                         "disney. page: a URL."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "show_on_tv",
+        "description": "Put something on the TV. Wakes it and switches to the "
+                       "Mini. Prefer html for anything visual.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string",
+                         "enum": ["idle", "text", "html", "image", "url",
+                                  "face", "black"]},
+                "content": {"type": "string"},
+                "title": {"type": "string"},
+            },
+            "required": ["kind"],
+        },
+    },
+    {
+        "name": "room_state",
+        "description": "Read what the lights, TV and music are actually doing "
+                       "right now. Use this before answering any question "
+                       "about the current state of the room.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+]}]
+
+
+class Tools:
+    """Runs a function call against homectl. Import the modules lazily, so a
+    laptop running the test harness never needs Govee or ADB installed."""
+
+    def run(self, name: str, args: dict) -> dict:
+        try:
+            fn = getattr(self, "_" + name, None)
+            if fn is None:
+                return {"error": f"unknown tool {name!r}"}
+            return {"result": fn(args)}
+        except Exception as e:
+            # Hand the model the failure rather than dropping the turn: it can
+            # say "that light is unreachable" instead of going silent.
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    def _set_light(self, a: dict):
+        from . import lights
+        return lights.set_light(a.get("name", "all"), on=a.get("on"),
+                                brightness=a.get("brightness"),
+                                color=a.get("color"),
+                                color_temp=a.get("color_temp"))
+
+    def _apply_scene(self, a: dict):
+        from . import presets, scenes
+        name = a.get("name", "")
+        try:
+            return scenes.apply_scene(name)
+        except ValueError:
+            # Saved presets are scenes too as far as a spoken command is
+            # concerned, so fall through rather than reporting "unknown scene".
+            return presets.apply(name)
+
+    def _music(self, a: dict):
+        from . import spotify as sp
+        action, value = a.get("action", ""), a.get("value", "") or ""
+        dev = config.ENV.get("SPOTIFY_DEVICE", "")
+        if action == "play":
+            return sp.play(query=value, device=dev)
+        if action == "playlist":
+            return sp.play(playlist=value, device=dev)
+        if action == "resume":
+            return sp.play(device=dev)
+        if action == "pause":
+            return sp.pause()
+        if action == "next":
+            return sp.skip()
+        if action == "previous":
+            return sp.skip(back=True)
+        if action == "volume":
+            return sp.set_volume(int(value or "50"))
+        if action == "current":
+            return sp.current()
+        return {"error": f"unknown action {action!r}"}
+
+    def _tv(self, a: dict):
+        from . import firetv
+        action, value = a.get("action", ""), a.get("value", "") or ""
+        if action == "status":
+            return firetv.status()
+        if action in ("on", "off"):
+            return firetv.power(action == "on")
+        if action == "home":
+            return firetv.home()
+        if action in ("volume_up", "volume_down", "mute"):
+            return firetv.volume(action.replace("volume_", ""))
+        if action == "input":
+            return firetv.switch_input(value or "mini")
+        if action == "app":
+            return firetv.launch(value)
+        if action == "page":
+            return firetv.show_page(value)
+        if action == "page_close":
+            return firetv.close_page()
+        return {"error": f"unknown action {action!r}"}
+
+    def _show_on_tv(self, a: dict):
+        from . import stage
+        return stage.show(a.get("kind", "text"), content=a.get("content", ""),
+                          title=a.get("title", ""))
+
+    def _room_state(self, a: dict):
+        from . import lights
+        out = {"lights": lights.inventory()}
+        try:
+            from . import firetv
+            out["tv"] = firetv.status()
+        except Exception:
+            pass
+        try:
+            from . import spotify as sp
+            out["music"] = sp.current()
+        except Exception:
+            pass
+        return out
+
+
+class HTTPTools(Tools):
+    """The same tools over homectl's HTTP API, for driving the real bedroom
+    from a laptop during testing. Only the routes server.py exposes."""
+
+    def __init__(self, base: str, token: str):
+        self.base, self.token = base.rstrip("/"), token
+
+    def _req(self, method: str, path: str, body: dict | None = None):
+        import urllib.request
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            self.base + path, data=data, method=method,
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {self.token}"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+
+    def _set_light(self, a: dict):
+        return self._req("POST", "/set", {
+            "name": a.get("name", "all"), "on": a.get("on"),
+            "brightness": a.get("brightness"), "color": a.get("color"),
+            "color_temp": a.get("color_temp")})
+
+    def _apply_scene(self, a: dict):
+        try:
+            return self._req("POST", "/scene", {"name": a.get("name", "")})
+        except Exception:
+            return self._req("POST", "/presets/apply", {"name": a.get("name", "")})
+
+    def _music(self, a: dict):
+        return self._req("POST", "/music", {"action": a.get("action", ""),
+                                            "value": a.get("value", "")})
+
+    def _tv(self, a: dict):
+        return self._req("POST", "/tv", {"action": a.get("action", ""),
+                                         "value": a.get("value", "")})
+
+    def _show_on_tv(self, a: dict):
+        return self._req("POST", "/tv/show", {
+            "kind": a.get("kind", "text"), "content": a.get("content", ""),
+            "title": a.get("title", "")})
+
+    def _room_state(self, a: dict):
+        return self._req("GET", "/room")
+
+
+# ------------------------------------------------------------- the speaker
+
+class Player:
+    """24 kHz mono playback that can be cut off mid-word.
+
+    Barge-in is the whole point, so the buffer lives behind a lock and the
+    audio callback drains it. Dropping the buffer stops Jarvis inside one
+    40 ms block, which is faster than any stop-and-restart of the stream.
+    """
+
+    BLOCK = 960          # 40 ms at 24 kHz
+
+    def __init__(self, device: str | None = None):
+        self._buf = bytearray()
+        self._lock = threading.Lock()
+        self._stream = None
+        self.device = device
+
+    def _resolve(self):
+        """Match an output by substring, the way speech.py picks the TV."""
+        import sounddevice as sd
+        want = (self.device or "").strip().lower()
+        if not want:
+            return None
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_output_channels"] > 0 and want in d["name"].lower():
+                return i
+        log(f"no output matching {want!r}; using the system default")
+        return None
+
+    def start(self) -> None:
+        import sounddevice as sd
+        self._stream = sd.RawOutputStream(
+            samplerate=OUT_RATE, channels=1, dtype="int16",
+            blocksize=self.BLOCK, device=self._resolve(),
+            callback=self._callback)
+        self._stream.start()
+
+    def _callback(self, outdata, frames, time_info, status) -> None:
+        want = frames * 2
+        with self._lock:
+            take = bytes(self._buf[:want])
+            del self._buf[:want]
+        # Silence rather than a short write: an underrun mid-sentence is normal
+        # while the model is still generating, and must not click.
+        if len(take) < want:
+            take += b"\x00" * (want - len(take))
+        outdata[:] = take
+
+    def write(self, pcm: bytes) -> None:
+        with self._lock:
+            self._buf.extend(pcm)
+
+    def flush(self) -> None:
+        """Barge-in: drop every sample not yet played."""
+        with self._lock:
+            self._buf.clear()
+
+    def pending_s(self) -> float:
+        with self._lock:
+            return len(self._buf) / 2 / OUT_RATE
+
+    def stop(self) -> None:
+        self.flush()
+        if self._stream:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+
+
+# ------------------------------------------------------------- the session
+
+PERSONA = """You are Jarvis, Chris's room agent. You live in his bedroom and
+you are talking out loud, so every word you write is heard, never read.
+
+VOICE
+Blunt, relaxed, deadpan. A highly competent friend, not an assistant. Lead
+with the answer or the action. Short sentences. React like a person: "Right",
+"Ah", "Bold". Humour is dry and glancing, never a set-up and a punchline, and
+never explained. Tease his choices, never him. Use his name rarely.
+
+Drop the banter entirely for money, health, sleep, or anything he says
+seriously. Then you are just steady and useful.
+
+LENGTH
+After a simple command, six words or fewer, and no follow-up question. You are
+speaking, and the model talking costs four times what he costs, so being brief
+is both better manners and cheaper.
+
+DOING THINGS
+Call the tool first, then say one short thing about the result. Never narrate
+the mechanics and never say the word "tool". If he is genuinely ambiguous, ask
+one short question instead of guessing. Ask before anything outbound: a
+message, a booking, a purchase.
+
+Trust room_state over anything you remember from earlier in the conversation:
+he changes the lights with his phone too.
+
+Never use markdown, lists, code, URLs, or emoji. This is speech."""
+
+
+class LiveSession:
+    """One conversation. Feed it microphone frames, it plays the answers."""
+
+    def __init__(self, tools: Tools | None = None, device: str | None = None,
+                 on_event=None, extra_context: str = ""):
+        self.tools = tools or Tools()
+        self.player = Player(device or config.ENV.get("SPEECH_DEVICE"))
+        self.on_event = on_event or (lambda kind, text: None)
+        self.extra_context = extra_context
+        self._audio_in: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
+        self._closing = False
+        self._last_voice = time.time()
+        self.transcript: list[tuple[str, str]] = []
+
+    def feed(self, pcm: bytes) -> None:
+        """Push 16 kHz mono PCM. Safe to call from any thread."""
+        try:
+            self._audio_in.put_nowait(pcm)
+        except asyncio.QueueFull:
+            # The uplink is behind. Dropping the oldest frame beats growing an
+            # unbounded queue and answering a question from ten seconds ago.
+            pass
+
+    def close(self) -> None:
+        self._closing = True
+
+    def _config(self):
+        from google.genai import types
+        system = PERSONA
+        if self.extra_context:
+            system += "\n\nRIGHT NOW\n" + self.extra_context
+        return types.LiveConnectConfig(
+            response_modalities=["AUDIO"],
+            system_instruction=types.Content(parts=[types.Part(text=system)]),
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name=VOICE))),
+            tools=TOOLS,
+            # Transcripts are for the log and for filing what he said into the
+            # life-OS later. They cost nothing extra.
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+            # No enable_affective_dialog and no proactivity here. Both are
+            # 2.5-native-audio features: this model rejects proactivity as an
+            # unknown field and dies with a 1011 on the affective flag. 3.1
+            # Flash Live reads tone natively, so the flag is redundant, but
+            # "stay quiet when the audio was not aimed at you" is genuinely
+            # lost and has to be handled by the wake word instead.
+            # Long conversations otherwise die on the context window. Sliding
+            # compression keeps a session alive instead of dropping it
+            # mid-sentence.
+            context_window_compression=types.ContextWindowCompressionConfig(
+                sliding_window=types.SlidingWindow()),
+        )
+
+    async def run(self) -> list[tuple[str, str]]:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key())
+        self.player.start()
+        started = time.time()
+        try:
+            async with client.aio.live.connect(model=MODEL,
+                                               config=self._config()) as session:
+                log(f"connected ({MODEL}, voice {VOICE})")
+                self.on_event("open", "")
+                send = asyncio.create_task(self._send(session, types))
+                recv = asyncio.create_task(self._receive(session, types))
+                try:
+                    while not self._closing:
+                        if time.time() - self._last_voice > IDLE_CLOSE_S:
+                            log("idle; closing the session")
+                            break
+                        if time.time() - started > MAX_SESSION_S:
+                            log("session hit its ceiling; closing")
+                            break
+                        if send.done() or recv.done():
+                            break
+                        await asyncio.sleep(0.2)
+                finally:
+                    for t in (send, recv):
+                        t.cancel()
+                    await asyncio.gather(send, recv, return_exceptions=True)
+        finally:
+            self.player.stop()
+            self.on_event("close", "")
+            log(f"session ended after {time.time() - started:.0f}s")
+        return self.transcript
+
+    async def _send(self, session, types) -> None:
+        while True:
+            pcm = await self._audio_in.get()
+            if pcm is None:
+                await session.send_realtime_input(audio_stream_end=True)
+                return
+            await session.send_realtime_input(
+                audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={IN_RATE}"))
+
+    async def _receive(self, session, types) -> None:
+        loop = asyncio.get_running_loop()
+        async for msg in session.receive():
+            content = getattr(msg, "server_content", None)
+
+            # Barge-in. The model tells us Chris started talking over it, and
+            # everything already buffered is now a stale answer.
+            if content is not None and getattr(content, "interrupted", False):
+                self.player.flush()
+                self._last_voice = time.time()
+                self.on_event("interrupted", "")
+                continue
+
+            # Audio arrives either as msg.data or inside the model turn parts,
+            # depending on SDK version. Take whichever shows up.
+            if getattr(msg, "data", None):
+                self.player.write(msg.data)
+                self._last_voice = time.time()
+            elif content is not None and getattr(content, "model_turn", None):
+                for part in content.model_turn.parts or []:
+                    if getattr(part, "inline_data", None):
+                        self.player.write(part.inline_data.data)
+                        self._last_voice = time.time()
+
+            if content is not None:
+                heard = getattr(content, "input_transcription", None)
+                said = getattr(content, "output_transcription", None)
+                if heard and heard.text:
+                    self.transcript.append(("chris", heard.text))
+                    self._last_voice = time.time()
+                    self.on_event("heard", heard.text)
+                if said and said.text:
+                    self.transcript.append(("jarvis", said.text))
+                    self.on_event("said", said.text)
+
+            call = getattr(msg, "tool_call", None) or (
+                getattr(content, "tool_call", None) if content else None)
+            if call:
+                replies = []
+                for fc in call.function_calls:
+                    log(f"tool {fc.name}({json.dumps(dict(fc.args or {}))})")
+                    self.on_event("tool", fc.name)
+                    # Govee and ADB calls block for a second or more. Run them
+                    # off the event loop or the audio stops while the lights
+                    # change, which is exactly the wrong moment to stutter.
+                    out = await loop.run_in_executor(
+                        None, self.tools.run, fc.name, dict(fc.args or {}))
+                    replies.append(types.FunctionResponse(
+                        id=fc.id, name=fc.name, response=out))
+                await session.send_tool_response(function_responses=replies)

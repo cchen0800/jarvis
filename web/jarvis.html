@@ -6,6 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Jarvis</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#05060a">
 <style>
   :root { color-scheme: dark; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -117,6 +121,29 @@ const WS_URL = location.protocol === "https:"
   ? `wss://${location.host}/ears`
   : `ws://${location.hostname}:18132`;
 
+// This phone's identity, stable across reloads. The Mini decides which one
+// holds the microphone; every other phone opens as a viewer.
+const DEVICE = (() => {
+  let id = localStorage.getItem("jarvis_device_id");
+  if (!id) {
+    id = (crypto.randomUUID ? crypto.randomUUID()
+                            : String(Date.now()) + Math.random()).slice(0, 36);
+    localStorage.setItem("jarvis_device_id", id);
+  }
+  let name = localStorage.getItem("jarvis_device_name");
+  if (!name) {
+    const ua = navigator.userAgent;
+    const base = /iPad/.test(ua) ? "iPad"
+      : /iPhone/.test(ua) ? "iPhone"
+      : /Android/.test(ua) ? "Android"
+      : /Macintosh/.test(ua) ? "Mac" : "Browser";
+    name = `${base} ${id.slice(0, 4)}`;
+    localStorage.setItem("jarvis_device_name", name);
+  }
+  return { id, name };
+})();
+let role = "pending", micName = null, micStream = null;
+
 const TARGET_RATE = 16000;
 const SEND_SAMPLES = 1280;                 // 80 ms per packet
 let ws = null, ctx = null, started = false;
@@ -155,12 +182,28 @@ function wakeChime() {
 function connect() {
   ws = new WebSocket(WS_URL);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => setState("idle", "listening for “hey jarvis”");
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ hello: DEVICE }));
+    setState("idle", "listening for “hey jarvis”");
+  };
   ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };
   ws.onerror = () => ws.close();
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.state === "idle")      { setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”"); }
+    if (m.role) {
+      role = m.role;
+      micName = m.mic_name || null;
+      if (role === "viewer") {
+        // Release the microphone: this phone is only watching.
+        if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+        setState("idle", micName ? `viewing · mic on ${micName}` : "viewing");
+        return;
+      }
+    }
+    if (m.state === "idle") {
+      if (role === "viewer") setState("idle", micName ? `viewing · mic on ${micName}` : "viewing");
+      else setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”");
+    }
     if (m.state === "wake")      { setState("wake", "yes?"); showText("", ""); wakeChime(); }
     if (m.state === "capturing") { setState("capturing", "listening"); }
     if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
@@ -189,7 +232,8 @@ function pump(int16) {
   merged.set(outBuf); merged.set(int16, outBuf.length);
   let off = 0;
   while (merged.length - off >= SEND_SAMPLES) {
-    if (ws && ws.readyState === 1) ws.send(merged.slice(off, off + SEND_SAMPLES).buffer);
+    if (ws && ws.readyState === 1 && role !== "viewer")
+      ws.send(merged.slice(off, off + SEND_SAMPLES).buffer);
     off += SEND_SAMPLES;
   }
   outBuf = merged.slice(off);
@@ -203,6 +247,7 @@ async function startAudio() {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
+  micStream = stream;
   ctx = new (window.AudioContext || window.webkitAudioContext)();
   await ctx.resume();
 
@@ -295,6 +340,25 @@ function draw(voices) {
       Object.assign(input, { type: "time", value: values[row.name] });
       input.onchange = () => { if (input.value) save(row.name, input.value); };
       div.appendChild(input);
+    } else if (row.kind === "device") {
+      const current = (window.__devices || []).find(d => d.id === values[row.name]);
+      const isThis = values[row.name] === DEVICE.id;
+      val.textContent = isThis ? "this phone"
+        : (current ? current.name : (values[row.name] ? "another phone" : "whoever connects"));
+      if (!isThis) {
+        const btn = document.createElement("button");
+        btn.textContent = "Use this phone as the microphone";
+        btn.style.cssText = "width:100%;margin-top:11px;padding:13px;border-radius:11px;"
+          + "border:1px solid #24619f;background:#1c4e86;color:#eaf3ff;font-size:15px";
+        btn.onclick = async () => {
+          btn.textContent = "switching…";
+          await api("/devices/mic", { id: DEVICE.id });
+          values[row.name] = DEVICE.id;
+          savedEl.textContent = "microphone moved to this phone, reloading";
+          setTimeout(() => location.reload(), 900);
+        };
+        div.appendChild(btn);
+      }
     } else {
       val.remove();
       const sel = document.createElement("select");
@@ -338,10 +402,12 @@ function save(name, value) {
 
 async function openSheet() {
   sheet.classList.add("open");
-  const [conf, voiceList] = await Promise.all([
+  const [conf, voiceList, devs] = await Promise.all([
     api("/settings"), api("/settings/voices").catch(() => ({ voices: [] })),
+    api("/devices").catch(() => ({ devices: [] })),
   ]);
   schema = conf.schema; values = conf.values;
+  window.__devices = devs.devices || [];
   draw(voiceList.voices || []);
 }
 

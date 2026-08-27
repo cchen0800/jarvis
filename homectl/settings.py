@@ -49,6 +49,10 @@ SCHEMA = [
      "options": [["weekdays", "Weekdays"], ["every", "Every day"],
                  ["weekends", "Weekends"], ["never", "Never"]],
      "hint": "Weekdays means Monday to Friday."},
+    {"name": "mic_device", "label": "Microphone", "kind": "device",
+     "default": "",
+     "hint": "Only this phone streams audio. Every other phone opens as a "
+             "viewer and cannot take the microphone."},
     {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
      "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
      "hint": "Whether Jarvis speaks up on his own about texts and events."},

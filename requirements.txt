@@ -94,3 +94,6 @@ zeroconf==0.150.0
 
 # local TTS (SPEECH_ENGINE=kokoro); model files: see README setup
 kokoro-onnx
+
+# Gemini Live speech-to-speech (homectl/live.py, livetest.py)
+google-genai>=1.0.0

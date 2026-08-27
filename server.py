@@ -656,6 +656,34 @@ def inbox(clear: bool = False) -> list[dict]:
     return items
 
 
+# Served without a token so the home-screen install can fetch them.
+STATIC_FILES = {
+    "/manifest.webmanifest": "application/manifest+json",
+    "/icon-180.png": "image/png",
+    "/icon-192.png": "image/png",
+    "/icon-512.png": "image/png",
+}
+EARS_CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
+
+
+def _devices() -> dict:
+    """Which phones are connected right now, and which one holds the mic.
+    ears.py owns the connection list; this only reads what it published."""
+    try:
+        devices = json.loads(EARS_CLIENTS_FILE.read_text()).get("devices", [])
+    except Exception:
+        devices = []
+    return {"ok": True, "mic": settings.get("mic_device"), "devices": devices}
+
+
+def _set_mic(body: dict) -> dict:
+    device_id = str(body.get("id", "")).strip()
+    if not device_id:
+        raise ValueError("id is required")
+    settings.update({"mic_device": device_id})
+    return {"ok": True, "mic": device_id}
+
+
 _VOICE_CACHE: dict = {"at": 0.0, "voices": []}
 
 
@@ -859,6 +887,7 @@ ROUTES = {
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
         "/settings/voices": lambda q, b: _voice_options(),
+        "/devices": lambda q, b: _devices(),
         "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
         "/scenes":   lambda q, b: scenes.list_scenes(),
         "/speakers": lambda q, b: speech.speakers(),
@@ -896,6 +925,7 @@ ROUTES = {
         "/tv/show":  lambda q, b: _stage_show(b),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),
+        "/devices/mic": lambda q, b: _set_mic(b),
         "/say":      lambda q, b: speech.say(
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
@@ -944,7 +974,8 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _authorised(self, path: str) -> bool:
-        if path in ("/health", "/app", "/mic", "/jarvis", "/stage") or not TOKEN:
+        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage")
+                or path in STATIC_FILES or not TOKEN):
             return True
         sent = self.headers.get("Authorization", "")
         if sent.startswith("Bearer "):
@@ -956,6 +987,19 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/health"
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+
+        if method == "GET" and path in STATIC_FILES:
+            asset = config.APP_DIR / "web" / path.lstrip("/")
+            if asset.exists():
+                body = asset.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", STATIC_FILES[path])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis", "/stage"):
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
