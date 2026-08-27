@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><title>audit</title>
+<style>body{margin:0;background:#111}iframe{width:1440px;height:900px;border:0;display:block}</style>
+<div id="w"></div>
+<script>
+const NAMES = ["Main","Rooms","Media","Money","Voice","Automations","Systems",
+               "Presence","Speaking","Face","Pet","Motion","Kit"];
+const w = document.getElementById('w');
+for (const n of NAMES) {
+  const f = document.createElement('iframe');
+  f.src = n + '.html'; f.dataset.name = n; w.appendChild(f);
+}
+window.audit = function () {
+  const out = [];
+  for (const f of document.querySelectorAll('iframe')) {
+    const d = f.contentDocument;
+    if (!d) { out.push({name: f.dataset.name, err: 'no doc'}); continue; }
+    const st = d.querySelector('.stage'), dk = d.querySelector('.deck');
+    const r = { name: f.dataset.name, bad: [] };
+    if (!st) { r.err = 'no .stage'; out.push(r); continue; }
+    // does anything spill out of the frame?
+    // .sky bleeds past the frame on purpose and .stage clips it, so it is not
+    // an overflow. Measure everything else against the frame.
+    for (const e of st.children) {
+      if (e.classList.contains('sky') || e.classList.contains('grain')) continue;
+      const b = e.getBoundingClientRect(), f = st.getBoundingClientRect();
+      const over = Math.round(Math.max(0, b.bottom - f.bottom, f.top - b.top,
+                                          b.right - f.right, f.left - b.left));
+      if (over > 2) r.bad.push((e.className.split(' ')[0] || 'child') + ' outside frame +' + over);
+    }
+    if (dk && dk.scrollHeight > dk.clientHeight + 2) r.bad.push('deck +' + (dk.scrollHeight - dk.clientHeight));
+    // does any pod clip its own content?
+    d.querySelectorAll('.pod').forEach((p, i) => {
+      if (p.querySelector('.face')) return;   // the bloom bleeds by design
+      const vy = p.scrollHeight - p.clientHeight, vx = p.scrollWidth - p.clientWidth;
+      if (vy > 2 || vx > 2) r.bad.push('pod' + i + (vy > 2 ? ' y+' + vy : '') + (vx > 2 ? ' x+' + vx : ''));
+    });
+    // any text smaller than 11px is unreadable on a TV
+    const small = new Set();
+    d.querySelectorAll('.stage *').forEach(e => {
+      if (!e.childNodes.length) return;
+      let txt = false;
+      for (const c of e.childNodes) if (c.nodeType === 3 && c.textContent.trim()) txt = true;
+      if (!txt) return;
+      const fs = parseFloat(getComputedStyle(e).fontSize);
+      if (fs && fs < 10.4) small.add(fs + 'px:' + e.textContent.trim().slice(0, 18));
+    });
+    if (small.size) r.tiny = [...small].slice(0, 4);
+    out.push(r);
+  }
+  return out;
+};
+</script>

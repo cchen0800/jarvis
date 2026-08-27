@@ -1,0 +1,169 @@
+{
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "The OS"
+    },
+    {
+      "id": "page-2",
+      "name": "Speaking, the face, the pet, the kit"
+    }
+  ],
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Home"
+    },
+    {
+      "file": "Rooms.dc.html",
+      "x": 1560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Rooms"
+    },
+    {
+      "file": "Media.dc.html",
+      "x": 3120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Media"
+    },
+    {
+      "file": "Money.dc.html",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Money"
+    },
+    {
+      "file": "Voice.dc.html",
+      "x": 1560,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Voice"
+    },
+    {
+      "file": "Automations.dc.html",
+      "x": 3120,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Automations"
+    },
+    {
+      "file": "Systems.dc.html",
+      "x": 1560,
+      "y": 2120,
+      "w": 1440,
+      "h": 900,
+      "page": "page-1",
+      "title": "Systems"
+    },
+    {
+      "file": "Speaking.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "Speaking \u2014 the takeover"
+    },
+    {
+      "file": "Presence.dc.html",
+      "x": 1560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "Presence \u2014 nobody driving"
+    },
+    {
+      "file": "Face.dc.html",
+      "x": 3120,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "The mouth, in six layers"
+    },
+    {
+      "file": "Pet.dc.html",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "The pet"
+    },
+    {
+      "file": "Motion.dc.html",
+      "x": 1560,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "Motion \u2192 Framer Motion"
+    },
+    {
+      "file": "Kit.dc.html",
+      "x": 3120,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-2",
+      "title": "Kit"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "the-takeover",
+      "page": "page-2",
+      "x": 0,
+      "y": -470,
+      "w": 1900,
+      "text": "WHEN HE SPEAKS, HE IS THE ONLY THING ON THE SCREEN.\n\nThe first board is the state you asked for. The deck, the wayfinder and the pet all clear out, the gradient pulls back to just over half, and the orb comes up alone at 486px. Nothing competes with him while he is talking.\n\nIt is a real transition, not two separate screens: the deck fades over 400ms while the orb rises from scale .94 and 16px under, over 720ms on a cubic-bezier(.22, 1, .36, 1) \u2014 so it lands like a held breath rather than a cut. Flip Home's Face tweak, or Presence's, from listening to speaking and you will see it play. The Motion board carries the Framer Motion version.\n\nTHE ORB IS GRAINIER NOW, and grainiest here. Six layers instead of four: bloom, glow, HAZE (a blurred copy just outside the skin, which is what stops the silhouette reading as a vector cut-out), skin (now blurred 1.2px so the edge is diffuse the way a photographed gradient is), GRIT (film grain at two scales, 200px and 90px, drifting on four steps so it behaves like film and not like a dead texture), and the rim. Grain sits at 42% normally, 50% while he talks, and 64% on the takeover \u2014 a 550px object with nothing beside it needs it, or clean gradient at that size reads as plastic.\n\nTwo other things I matched to your file while I was in there: the bloom leans left, because in the original the spill is off-centre; and the halo lost some brightness, because mine had an even white ring all the way round where yours is faint cyan at the top and strong orange at the foot."
+    },
+    {
+      "id": "face-and-fal",
+      "page": "page-2",
+      "x": 2000,
+      "y": -470,
+      "w": 1000,
+      "text": "THE REST OF THIS PAGE.\n\nPRESENCE is the opposite state: nobody is driving the screen, so it holds the orb, the time, and two quiet lines. Its Face tweak takes over the same way.\n\nTHE MOUTH lists all six layers and the fifteen ramp stops with their hex values, sampled off the file you gave me, plus the four states side by side. It is the one board that deliberately does NOT take over, because its job is to show all four at once.\n\nTHE PET is your own figure out of leveragedxlabs-site/public/ \u2014 four poses and what each one means.\n\nMOTION is every CSS loop in these boards with its exact Framer Motion equivalent beside it. The one that matters: the face's four fake speaking loops collapse into a single motion value driven by the real audio envelope, so the mouth moves WITH the words instead of near them.\n\nON FAL: you have a key in ~/LeveragedLabs/.env and fal_client is installed in the reelforge venv. The shape that works is a small library generated once, offline \u2014 idle, listening, thinking, speaking, wake, sleep \u2014 cached in var/face/ and cross-faded off the flags stage.py already exposes. Per-sentence generation does not fit: image-to-video runs 30 seconds to a few minutes and bills per call, while Jarvis answers in about two. Say the word and I will generate the set. The CSS orb is the floor underneath those clips, not a stand-in for them."
+    },
+    {
+      "id": "what-this-is",
+      "page": "page-1",
+      "x": 0,
+      "y": -470,
+      "w": 1900,
+      "text": "JARVIS AS AN OS. NO CHROME.\n\nNo sidebar, no top bar, no status bar. Every screen is the same two things: a gradient, and a centred deck of glass pods floating on it. The deck is 1080 x 736 inside a 1440 x 900 frame \u2014 a 12.5% inset all round, so nothing touches the edge, it reads as 'in the centre' from across the room, and TV overscan can never eat a corner. The gradient fills everything the pods do not, and the pods are glass on purpose: the whole point of the background is that it comes through them.\n\nThere is no nav because on a TV the voice IS the nav. The small centred row of pills at the bottom is a wayfinder, not a menu: it tells you where you are, and the current one is the only one that gets a label. Seven destinations, and they are the seven things this repo already runs \u2014 lights/scenes/presets feed Rooms, spotify/firetv/sites feed Media, finhub feeds Money, convo/live/speech/ears feed Voice, timers/attention/ambient feed Automations, lan/cloud/costs feed Systems.\n\nAll of it clears the moment he speaks. See page two.\n\nThree references, one system. THE MOUTH gives every colour: the canvas #090822 is its bottom stop, so the screen is the shape's own shadow and the face dissolves into the OS. LEVERAGEDXLABS gives the bones \u2014 your type scale, 4px spacing, 100px pills, the 114.41deg / 20.74% / 65.5% action gradient, the four-tint taxonomy, the five-mass drifting aurora, and no box-shadow anywhere. GSAP gives the discipline \u2014 cream ink and never pure white, every control an outlined pill, one gradient-stroked pill per screen as the only chromatic escalation, and { curly bracket } eyebrows on every block."
+    },
+    {
+      "id": "read-me-first",
+      "page": "page-1",
+      "x": 2000,
+      "y": -470,
+      "w": 1000,
+      "text": "THREE THINGS TO KNOW.\n\n1. Home has two live tweaks above the frame: Background (dawn / day / dusk / night) and Face (idle / listening / thinking / speaking). Set Face to speaking and the whole board hands itself over to the orb.\n\n2. Dashed pills are gaps, not decoration. Where a real number lives in FinHub and not in this repo, the board says so rather than inventing a figure. Money has three of them on purpose.\n\n3. Everything animates for real. The gradient drifts on five loops of 68, 84, 76, 92 and 58 seconds that never line up, so no frame ever repeats. The orb's grain drifts on its own four steps. The pet works on a 5.4s loop that shares no period with the face. Give the boards a few seconds before you judge them \u2014 a screenshot of this design is not the design.\n\nThe pet sits bottom right on every screen, outside the deck, on the gradient. He leaves when Jarvis speaks."
+    }
+  ],
+  "launch": {
+    "view": "canvas",
+    "page": "page-2"
+  }
+}

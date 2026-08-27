@@ -1,0 +1,49 @@
+{
+  "pages": [
+    { "id": "page-1", "name": "The OS" },
+    { "id": "page-2", "name": "The room" }
+  ],
+  "artboards": [
+    { "file": "Main.dc.html",        "x": 0,    "y": 0,    "w": 1280, "h": 720, "page": "page-1", "title": "Home" },
+    { "file": "Rooms.dc.html",       "x": 1400, "y": 0,    "w": 1280, "h": 720, "page": "page-1", "title": "Rooms" },
+    { "file": "Media.dc.html",       "x": 2800, "y": 0,    "w": 1280, "h": 720, "page": "page-1", "title": "Media" },
+    { "file": "Money.dc.html",       "x": 0,    "y": 920,  "w": 1280, "h": 720, "page": "page-1", "title": "Money" },
+    { "file": "Messages.dc.html",    "x": 1400, "y": 920,  "w": 1280, "h": 720, "page": "page-1", "title": "Messages" },
+    { "file": "Automations.dc.html", "x": 2800, "y": 920,  "w": 1280, "h": 720, "page": "page-1", "title": "Automations" },
+    { "file": "Systems.dc.html",     "x": 1400, "y": 1840, "w": 1280, "h": 720, "page": "page-1", "title": "Systems" },
+
+    { "file": "Presence.dc.html",     "x": 0,    "y": 0,   "w": 1280, "h": 720, "page": "page-2", "title": "Presence" },
+    { "file": "Conversation.dc.html", "x": 1400, "y": 0,   "w": 1280, "h": 720, "page": "page-2", "title": "Conversation" },
+    { "file": "MorningBrief.dc.html", "x": 2800, "y": 0,   "w": 1280, "h": 720, "page": "page-2", "title": "Morning brief" },
+    { "file": "Ambient.dc.html",      "x": 0,    "y": 920, "w": 1280, "h": 720, "page": "page-2", "title": "Ambient" },
+    { "file": "Night.dc.html",        "x": 1400, "y": 920, "w": 1280, "h": 720, "page": "page-2", "title": "Night" },
+    { "file": "Source.dc.html",       "x": 2800, "y": 920, "w": 1280, "h": 720, "page": "page-2", "title": "The face, as supplied" }
+  ],
+  "annotations": [
+    {
+      "id": "the-os",
+      "page": "page-1",
+      "x": 0, "y": -380, "w": 1900,
+      "text": "JARVIS AS AN OS.\n\nOne shell: rail on the left, clock top right, status bar along the bottom. Seven destinations, and they are the seven things you actually run — Home, Rooms, Media, Money, Messages, Automations, Systems. No page exists unless something in the repo already feeds it.\n\nHome has a Background tweak above the frame: dawn, day, dusk, night. That is the revolving background. It drifts on four loops of different lengths that never line up, so the frame never repeats, and every colour in it is sampled from your gradient.\n\nOn the Mini this same layer can cross-fade real stills or Fal loops instead. The CSS version is what works with no network."
+    },
+    {
+      "id": "density-warning",
+      "page": "page-1",
+      "x": 2000, "y": -380, "w": 1080,
+      "text": "ONE THING TO PUSH BACK ON.\n\nYour reference is a lean-in desktop layout: small labels, a text field, six quick actions in a row. Your screen is a TV about ten feet from the bed, and the input is your voice.\n\nThese boards are 1280x720 standing in for 1920x1080, so everything here scales by 1.5. Body text at 14px here is 21px on the TV. That is readable but not comfortable from bed.\n\nMy suggestion: keep this density for the phone panel and a desktop window, and let the TV use the lean-back screens on the next page. Same shell, two densities. Say the word and I will cut a TV-density pass of Home."
+    },
+    {
+      "id": "the-room",
+      "page": "page-2",
+      "x": 0, "y": -380, "w": 1900,
+      "text": "THE LEAN-BACK STATES.\n\nThese are what the TV holds when nobody is driving it. No rail, no panels, nothing to click.\n\nPresence is the face and the time, and it has a State tweak: idle, listening, speaking. Conversation and Morning brief keep the rail because you are actually in them. Ambient is the room just being a room at 2am — half the contrast of everything else. Night is the blackout that gets painted before the TV goes to standby.\n\nThe face is rebuilt in CSS from your file's exact colour ramp, so it breathes, drifts and reacts in real time. A JPEG cannot do that, and neither can a video that has to be generated first."
+    },
+    {
+      "id": "fal-plan",
+      "page": "page-2",
+      "x": 2000, "y": -380, "w": 1080,
+      "text": "ON FAL.\n\nGenerating a talking clip per sentence does not work: image-to-video runs 30 seconds to a few minutes and bills per call, while Jarvis answers in about two. You would get a dead screen and a metered bill on every reply.\n\nWhat does work: generate a small library once, offline. Idle breathe, listening, speaking, thinking, plus wake and sleep transitions. Store them in var/face/. The TV page cross-fades between them off the speaking and listening flags stage.py already exposes, exactly the way it drives the CSS face now.\n\nSo the CSS face is not a stand-in for the Fal version. It is the fallback that keeps working when the clips are missing, the Mini is cold, or you want a mood that was never generated."
+    }
+  ],
+  "launch": { "view": "canvas", "page": "page-1" }
+}

@@ -8,3 +8,4 @@ var/
 __pycache__/
 JarvisAgent.app/
 .DS_Store
+node_modules/
