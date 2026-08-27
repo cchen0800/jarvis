@@ -309,7 +309,7 @@ function connect() {
     if (m.state === "capturing") { setState("capturing", "listening"); }
     if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
     if (m.state === "answer")    { setState("answer", "answering"); showText(m.heard, m.text); }
-    if (m.state === "live")      { setState("live", "talking"); if (m.heard || m.text) showText(m.heard, m.text); }
+    if (m.state === "live")      { setState("live", "listening \u00b7 just talk"); if (m.heard || m.text) showText(m.heard, m.text); }
   };
 }
 

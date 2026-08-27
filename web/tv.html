@@ -94,16 +94,31 @@
 
   #black { background: #000; }
 
+  /* The state has to be readable across a dark room from bed, so it is the
+     whole screen edge rather than a corner detail. Listening breathes slowly;
+     speaking runs brighter and quicker, in time with his voice. */
+  #aura { position: fixed; inset: 0; z-index: 40; pointer-events: none;
+    opacity: 0; transition: opacity 0.45s ease;
+    box-shadow: inset 0 0 14vh 2.5vh rgba(56,232,255,0.42); }
+  body.hearing #aura { opacity: 1; animation: aura 2.6s ease-in-out infinite; }
+  body.talking #aura { opacity: 1;
+    box-shadow: inset 0 0 18vh 3.5vh rgba(56,232,255,0.62);
+    animation: aura 0.9s ease-in-out infinite; }
+  @keyframes aura { 50% { opacity: 0.36; } }
+  @media (prefers-reduced-motion: reduce) { body.hearing #aura,
+    body.talking #aura { animation: none; } }
+
   /* Listening: a live cyan dot beside the wordmark. It is the answer to
      "did he even hear me", so it sits where the eye already goes. */
-  #ear { position: absolute; top: 2vh; left: 2vw; z-index: 10;
-    display: none; align-items: center; gap: 0.7vw;
+  #ear { position: absolute; top: 2vh; left: 2vw; z-index: 50;
+    display: none; align-items: center; gap: 1vw;
     font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 0.95vw; letter-spacing: 0.3em; text-transform: uppercase;
-    color: #38e8ff; }
+    font-size: 1.6vw; font-weight: 500; letter-spacing: 0.3em;
+    text-transform: uppercase; color: #38e8ff;
+    text-shadow: 0 0 2vw rgba(56,232,255,0.6); }
   #ear.on { display: flex; }
-  #ear .dot { width: 0.8vw; height: 0.8vw; border-radius: 50%;
-    background: #38e8ff; box-shadow: 0 0 1.6vw 0.3vw rgba(56,232,255,0.55);
+  #ear .dot { width: 1.5vw; height: 1.5vw; border-radius: 50%;
+    background: #38e8ff; box-shadow: 0 0 3vw 0.6vw rgba(56,232,255,0.7);
     animation: earpulse 1.5s ease-in-out infinite; }
   #ear.talk .dot { animation-duration: 0.5s; }
   @keyframes earpulse { 50% { opacity: 0.28; transform: scale(0.82); } }
@@ -117,6 +132,7 @@
 </head>
 <body>
   <div id="tag">JARVIS</div>
+  <div id="aura"></div>
   <div id="ear"><span class="dot"></span><span id="earText">Listening</span></div>
   <div id="active" class="mode on" data-view="presence">
     <div id="faceWrap"><canvas id="px"></canvas><div class="scan"></div></div>
@@ -310,7 +326,8 @@
     ear.classList.toggle("on", listening);
     ear.classList.toggle("talk", listening && speaking);
     $("earText").textContent = speaking ? "Speaking" : "Listening";
-    document.body.classList.toggle("hearing", listening);
+    document.body.classList.toggle("hearing", listening && !speaking);
+    document.body.classList.toggle("talking", listening && speaking);
   }
 
   function drawFace(t) {
@@ -338,14 +355,19 @@
       ctx.fillRect((cx + x) * C, (cy + y + bob) * C, w * C, h * C);
     };
     const CYAN = "#38e8ff", DEEP = "#0e2f3c", DARK = "#04141c";
+    // Listening widens the eyes a little: the face itself answers "is he
+    // paying attention", not just the badge.
+    const alert = document.body.classList.contains("hearing")
+                  || document.body.classList.contains("talking");
 
     // eyes: 5x6 blocks, 8 cells left/right of center
     for (const side of [-1, 1]) {
       const ex = side * 8 - 2;
       if (blink) { px(ex, -3, 5, 1, CYAN, true); continue; }
-      px(ex, -6, 5, 6, DEEP, false);
-      px(ex, -6, 5, 1, CYAN, true); px(ex, -1, 5, 1, CYAN, true);
-      px(ex, -6, 1, 6, CYAN, true); px(ex + 4, -6, 1, 6, CYAN, true);
+      const top = alert ? -7 : -6, tall = alert ? 7 : 6;
+      px(ex, top, 5, tall, DEEP, false);
+      px(ex, top, 5, 1, CYAN, true); px(ex, top + tall - 1, 5, 1, CYAN, true);
+      px(ex, top, 1, tall, CYAN, true); px(ex + 4, top, 1, tall, CYAN, true);
       px(ex + 1.5 + F.look * 0.5, -4.5, 2, 3, CYAN, true);    // pupil
     }
 

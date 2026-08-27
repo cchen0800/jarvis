@@ -33,6 +33,12 @@ def main() -> int:
     sp.add_argument("--no-restore", action="store_true")
     sp.add_argument("--force", action="store_true")
 
+    sp = sub.add_parser("log", help="review what Jarvis heard, did and said")
+    sp.add_argument("--limit", type=int, default=25)
+    sp.add_argument("--hours", type=float, default=12)
+    sp.add_argument("--problems", action="store_true",
+                    help="only turns that look wrong")
+
     sp = sub.add_parser("say", help="speak on a HomePod")
     sp.add_argument("text")
     sp.add_argument("--speaker")
@@ -79,6 +85,19 @@ def main() -> int:
                 out = audio.devices()
             else:
                 out = audio.status()
+        elif a.cmd == "log":
+            from homectl import convo
+            rows = (convo.problems(a.limit, a.hours) if a.problems
+                    else convo.read(a.limit, a.hours))
+            if not rows:
+                print("nothing logged in that window")
+                return 0
+            print(convo.render(rows))
+            if not a.problems:
+                bad = [r for r in rows if r.get("flags")]
+                print(f"\n{len(rows)} entries, {len(bad)} worth a look "
+                      f"(homectl log --problems)")
+            return 0
         elif a.cmd == "say":
             out = speech.say(a.text, speaker=a.speaker, volume=a.volume,
                              voice=a.voice, rate=a.rate)

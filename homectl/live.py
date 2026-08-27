@@ -617,14 +617,18 @@ def persona_context() -> str:
     except Exception:
         pass
     try:
-        lines = (config.APP_DIR / "var" / "live_log.jsonl").read_text()
+        from . import convo
         today = time.strftime("%Y-%m-%d")
         recent = []
-        for raw in lines.splitlines()[-40:]:
-            row = json.loads(raw)
-            if time.strftime("%Y-%m-%d", time.localtime(row["t"])) == today:
-                who = "chris" if row["who"] == "chris" else "you"
-                recent.append(f"{who}: {row['text'][:140]}")
+        for row in convo.read(30, since_hours=14):
+            if row.get("kind") != "turn":
+                continue
+            if time.strftime("%Y-%m-%d", time.localtime(row["t"])) != today:
+                continue
+            if row.get("heard"):
+                recent.append(f"chris: {row['heard'][:140]}")
+            if row.get("said"):
+                recent.append(f"you: {row['said'][:140]}")
         if recent:
             parts.append("EARLIER TODAY (your memory of it, newest last):\n"
                          + "\n".join(recent[-12:]))
@@ -716,6 +720,8 @@ class LiveSession:
         self._tv_text = ""            # its accumulated transcript
         self._tv_last_sp = None       # the one still playing after turn end
         self._acked = False           # earcon already fired for this turn
+        self._turn = None             # the conversation.jsonl turn in flight
+        self.session_id = f"{int(time.time())}"
 
     # ------------------------------------------------- the TV voice (route=tv)
 
@@ -748,6 +754,9 @@ class LiveSession:
         self._tv_sp, self._tv_text = None, ""
         self.sink.flush()
         self._last_voice = time.time()
+        if self._turn is not None:
+            # Chris cutting him off is the loudest signal that a turn missed.
+            self._turn.barged = True
         self.on_event("interrupted", "")
 
     def feed(self, pcm: bytes) -> None:
@@ -817,6 +826,9 @@ class LiveSession:
             async with client.aio.live.connect(model=MODEL,
                                                config=self._config()) as session:
                 log(f"connected ({MODEL}, voice {VOICE})")
+                from . import convo
+                convo.session_event(self.session_id, "open", model=MODEL,
+                                    route=self.route)
                 self.on_event("open", "")
                 send = asyncio.create_task(self._send(session, types))
                 recv = asyncio.create_task(self._receive(session, types))
@@ -837,7 +849,11 @@ class LiveSession:
                         t.cancel()
                     await asyncio.gather(send, recv, return_exceptions=True)
         finally:
-            self._log_conversation()
+            self._flush_turn()
+            from . import convo
+            convo.session_event(self.session_id, "close",
+                                seconds=round(time.time() - started, 1),
+                                turns=len(self.transcript))
             # A session that dies mid-turn still speaks what it had queued.
             if self.route == "tv":
                 try:
@@ -849,21 +865,17 @@ class LiveSession:
             log(f"session ended after {time.time() - started:.0f}s")
         return self.transcript
 
-    def _log_conversation(self) -> None:
-        """Append this conversation to the day log, so the next session can
-        pick up where this one left off. Local file, nothing leaves the Mini
-        except as context in the next session's prompt."""
-        if not self.transcript:
-            return
-        try:
-            path = config.APP_DIR / "var" / "live_log.jsonl"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a") as f:
-                for who, text in self.transcript:
-                    f.write(json.dumps({"t": time.time(), "who": who,
-                                        "text": text.strip()}) + "\n")
-        except Exception:
-            pass
+    def _turn_log(self):
+        """The turn being assembled, created on first use."""
+        from . import convo
+        if self._turn is None:
+            self._turn = convo.Turn(self.session_id)
+        return self._turn
+
+    def _flush_turn(self) -> None:
+        if self._turn is not None:
+            self._turn.write()
+            self._turn = None
 
     async def _send(self, session, types) -> None:
         while True:
@@ -918,6 +930,7 @@ class LiveSession:
                 said = getattr(content, "output_transcription", None)
                 if heard and heard.text:
                     self.transcript.append(("chris", heard.text))
+                    self._turn_log().hear(heard.text)
                     self._last_voice = time.time()
                     if self.route == "tv" and EARCON and not self._acked:
                         # He is owed an answer NOW, and the model needs about
@@ -929,6 +942,7 @@ class LiveSession:
                     self.on_event("heard", heard.text)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
+                    self._turn_log().say(said.text)
                     if self.route == "tv":
                         self._tv_feed(said.text)
                     self.on_event("said", said.text)
@@ -936,6 +950,7 @@ class LiveSession:
                                                   False):
                     self._tv_turn_done()
                     self._acked = False
+                    self._flush_turn()
 
             call = getattr(msg, "tool_call", None) or (
                 getattr(content, "tool_call", None) if content else None)
@@ -948,10 +963,15 @@ class LiveSession:
                 # jazz, and show the clock" is three tools in parallel, not a
                 # four-second relay. Each runs off the event loop because
                 # Govee and ADB block for a second or more.
+                t_tool = time.time()
                 outs = await asyncio.gather(*[
                     loop.run_in_executor(None, self.tools.run, fc.name,
                                          dict(fc.args or {}))
                     for fc in calls])
+                took = time.time() - t_tool
+                for fc, out in zip(calls, outs):
+                    self._turn_log().tool(fc.name, dict(fc.args or {}),
+                                          out, took)
                 replies = [types.FunctionResponse(id=fc.id, name=fc.name,
                                                   response=out)
                            for fc, out in zip(calls, outs)]
