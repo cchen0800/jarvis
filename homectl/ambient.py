@@ -201,6 +201,12 @@ def mood_tick(now: float | None = None) -> dict | None:
 
 # --------------------------------------------------------------------- brief
 
+def brain(prompt: str, timeout: float = 60.0) -> str:
+    """Ask the warm brain something on Jarvis's own behalf, not Chris's.
+    Returns "" when the brain is down, so every caller needs a fallback."""
+    return _brain(prompt, timeout)
+
+
 def _brain(prompt: str, timeout: float = 60.0) -> str:
     """Ask the warm brain directly. Returns "" when it is down."""
     try:

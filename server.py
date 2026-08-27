@@ -318,6 +318,42 @@ FAST_SPEECH_PREWARM = [
 ]
 
 
+def _wake_screen() -> dict:
+    """Turn Jarvis on: TV awake, Mini input, his face, panel back to normal.
+
+    Night mode pins the panel at its floor, so an explicit "turn on" also hands
+    the saved level back; the lights and the scene are left exactly as they are.
+    """
+    out: dict = {}
+    state = config.read_state()
+    saved = state.pop("tv_brightness_saved", None)
+    if saved is not None:
+        config.write_state(state)
+        try:
+            out["brightness"] = firetv.brightness(saved)
+        except Exception as e:
+            out["brightness"] = {"ok": False, "error": str(e)}
+    stage.show("face")
+    _ensure_stage()          # wakes the TV, flips the input, stamps _tv_acted
+    return out
+
+
+def _wake_greeting() -> str:
+    """Jarvis opening a conversation instead of answering one. His reply is
+    spoken, which opens the follow-up window, so Chris can just talk back."""
+    try:
+        room = _room_snapshot() + " " + _screen_line()
+    except Exception:
+        room = ""
+    text = ambient.brain(
+        "Chris just turned you on in the bedroom and your face is up on the "
+        "TV. Open the conversation yourself: greet him in at most two short "
+        "spoken sentences, work in anything he would actually want right now, "
+        "and end with one question worth answering. No lists, no markdown. "
+        "(Room right now: " + room + ")", timeout=25.0)
+    return text or "I'm up. What are we doing?"
+
+
 def _fast_intent(question: str) -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
     or None to fall through to Claude. The caller speaks a cached acknowledgment."""
@@ -422,6 +458,15 @@ def _fast_intent(question: str) -> str | None:
             out = presets.apply(scene)
             # Say the look's own label, not whichever synonym he happened to use.
             return f"{out.get('label') or phrase.capitalize()}."
+
+    # "Jarvis, turn on": the screen comes up and he opens the conversation.
+    if (_re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(?:yourself )?on"
+                      r"(?: yourself)?(?: jarvis)?(?: please)?", q)
+            or _re.fullmatch(FAST_FILLER + r"(?:wake up|wake|you up|are you up|"
+                             r"you there|are you there)(?: jarvis)?"
+                             r"(?: please)?", q)):
+        _wake_screen()
+        return _wake_greeting()
 
     # --- the TV stage ---
     if _re.fullmatch(FAST_FILLER + r"(?:clear|clean|wipe) (?:the )?"
