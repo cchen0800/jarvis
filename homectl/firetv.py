@@ -135,17 +135,18 @@ def awake() -> bool | None:
 
 
 def power(on: bool) -> dict:
+    # Both keys are idempotent (SLEEP stays asleep, WAKEUP stays awake), which
+    # is why they are used instead of KEYCODE_POWER: POWER is a TOGGLE, and any
+    # double-delivery (e.g. _key's cmd-input-then-input fallback) cancels out.
+    # Both need the plain `input keyevent` path, which _key falls back to when
+    # `cmd input` answers "No shell command implementation." on this firmware.
     if not on:
-        # KEYCODE_SLEEP is ignored by this firmware (2026-08-27 update);
-        # KEYCODE_POWER works but is a TOGGLE, so only send it to a panel
-        # that is actually on, or "off" would wake a dark TV.
-        if awake() is False:
-            return {"ok": True, "tv": "off", "via": "already off"}
-        _key("KEYCODE_POWER")
-        return {"ok": True, "tv": "off"}
-    # WAKEUP works on this firmware; KEYCODE_POWER is NOT a safe fallback
-    # here, because mScreenState lags a real wake by several seconds and a
-    # toggle sent during that lag turns the TV straight back off.
+        _key("KEYCODE_SLEEP")
+        for _ in range(8):          # confirm the panel actually went dark
+            if awake() is False:
+                return {"ok": True, "tv": "off"}
+            time.sleep(0.5)
+        return {"ok": True, "tv": "off", "note": "sleep sent; panel slow to confirm"}
     _key("KEYCODE_WAKEUP")
     for i in range(24):
         if awake():

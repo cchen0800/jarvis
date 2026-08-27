@@ -1,0 +1,155 @@
+{
+  "nodes": [
+    {
+      "id": "face_jarvis_orb_jarvis_orb",
+      "label": "Jarvis Orb",
+      "file_type": "image",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "face_jarvis_orb_capsule_silhouette",
+      "label": "Rounded Capsule Silhouette",
+      "file_type": "concept",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "face_jarvis_orb_warm_to_cool_gradient",
+      "label": "Warm-to-Cool Vertical Gradient",
+      "file_type": "concept",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "face_jarvis_orb_diffuse_glow",
+      "label": "Diffuse Edge Glow",
+      "file_type": "concept",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "face_jarvis_orb_neutral_textured_backdrop",
+      "label": "Neutral Textured Backdrop",
+      "file_type": "concept",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "face_jarvis_orb_ambient_assistant_face",
+      "label": "Ambient Assistant Face",
+      "file_type": "concept",
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "face_jarvis_orb_jarvis_orb",
+      "target": "face_jarvis_orb_capsule_silhouette",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_jarvis_orb",
+      "target": "face_jarvis_orb_warm_to_cool_gradient",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_jarvis_orb",
+      "target": "face_jarvis_orb_diffuse_glow",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_jarvis_orb",
+      "target": "face_jarvis_orb_neutral_textured_backdrop",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_jarvis_orb",
+      "target": "face_jarvis_orb_ambient_assistant_face",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_capsule_silhouette",
+      "target": "face_jarvis_orb_ambient_assistant_face",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_warm_to_cool_gradient",
+      "target": "face_jarvis_orb_ambient_assistant_face",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "face_jarvis_orb_diffuse_glow",
+      "target": "face_jarvis_orb_ambient_assistant_face",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "design/face/jarvis-orb.jpg",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [],
+  "input_tokens": 0,
+  "output_tokens": 0
+}
