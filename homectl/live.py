@@ -162,6 +162,29 @@ TOOLS = [
         },
     },
     {
+        "name": "watch",
+        "description": (
+            "Play video or open a web page on the TV and operate it, so Chris "
+            "never picks up a remote. youtube: search and play. page: open any "
+            "URL (mail.google.com, photos.google.com). play/pause/forward/back/"
+            "mute/fullscreen/captions: control whatever is on screen. stage: "
+            "close it all and give the TV back to me. Never open mail or "
+            "photos unless Chris asks for them in that turn."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["youtube", "page", "play", "pause",
+                                    "forward", "back", "mute", "fullscreen",
+                                    "captions", "status", "stage"]},
+                "value": {"type": "string",
+                          "description": "youtube: what to search for. "
+                                         "page: the URL."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "show_on_tv",
         "description": "Put something on the TV. Wakes it and switches to the "
                        "Mini. Prefer html for anything visual. Kind dashboard "
@@ -356,6 +379,23 @@ class Tools:
             return firetv.close_page()
         return {"error": f"unknown action {action!r}"}
 
+    def _watch(self, a: dict):
+        from . import sites
+        action, value = a.get("action", ""), (a.get("value") or "").strip()
+        if action == "youtube":
+            if not value:
+                return {"error": "say what to play"}
+            return sites.youtube(value)
+        if action == "page":
+            if not value:
+                return {"error": "say which page"}
+            return sites.page(value)
+        if action == "stage":
+            return sites.stage()
+        if action == "status":
+            return sites.now()
+        return sites.control(action)
+
     @staticmethod
     def _stage_body(a: dict) -> dict:
         """The tool takes one 'content' field because that is easy for a model
@@ -538,6 +578,10 @@ class HTTPTools(Tools):
     def _tv(self, a: dict):
         return self._req("POST", "/tv", {"action": a.get("action", ""),
                                          "value": a.get("value", "")})
+
+    def _watch(self, a: dict):
+        return self._req("POST", "/watch", {"action": a.get("action", ""),
+                                            "value": a.get("value", "")})
 
     def _show_on_tv(self, a: dict):
         return self._req("POST", "/tv/show", self._stage_body(a))

@@ -111,13 +111,31 @@ async def status(s) -> dict:
 
 # --- the public, synchronous surface ---------------------------------------
 
-def _tab_for(url: str) -> str:
-    """Reuse the media tab if one is open, so repeated asks do not stack up
-    tabs behind the stage."""
-    for t in kiosk.pages():
-        if kiosk.STAGE_MARK not in t.get("url", "") and t.get("url") != "about:blank":
-            return t["id"]
+# The tab Jarvis opened for media, so repeated asks reuse it rather than
+# stacking tabs behind the stage.
+_MEDIA_TAB = ""
+
+
+def _mine() -> str:
+    """The media tab, if it is still open.
+
+    Deliberately not "the first tab that is not the stage". That version
+    navigated away a Gmail tab Chris had open, because any tab he opened
+    himself looked like a tab to reuse. Jarvis only ever reuses a tab he
+    opened."""
+    if _MEDIA_TAB and any(t.get("id") == _MEDIA_TAB for t in kiosk.pages()):
+        return _MEDIA_TAB
     return ""
+
+
+async def _media_tab() -> str:
+    global _MEDIA_TAB
+    tab = _mine()
+    if not tab:
+        tab = await kiosk.open_tab("about:blank", activate=True)
+        _MEDIA_TAB = tab
+    await kiosk.activate_tab(tab)
+    return tab
 
 
 def youtube(query: str = "", video_id: str = "") -> dict:
@@ -125,9 +143,7 @@ def youtube(query: str = "", video_id: str = "") -> dict:
     kiosk.ensure_running()
 
     async def go():
-        existing = _tab_for("")
-        tab = existing or await kiosk.open_tab("about:blank", activate=True)
-        await kiosk.activate_tab(tab)
+        tab = await _media_tab()
         async with await kiosk.attach(tab) as s:
             await s.front()
             vid, name = video_id, ""
@@ -152,8 +168,7 @@ def page(url: str) -> dict:
     kiosk.ensure_running()
 
     async def go():
-        tab = _tab_for(url) or await kiosk.open_tab("about:blank", activate=True)
-        await kiosk.activate_tab(tab)
+        tab = await _media_tab()
         async with await kiosk.attach(tab) as s:
             await s.front()
             await s.navigate(url)
@@ -166,7 +181,7 @@ def page(url: str) -> dict:
 def control(action: str, value: str = "") -> dict:
     """Play, pause, seek, mute, or leave, on whatever is on screen."""
     async def go():
-        tab = _tab_for("")
+        tab = _mine()
         if not tab:
             return {"ok": False, "error": "nothing is open on the TV"}
         async with await kiosk.attach(tab) as s:
@@ -186,17 +201,31 @@ def control(action: str, value: str = "") -> dict:
     return kiosk.run(go(), timeout=40)
 
 
+def now() -> dict:
+    """What the TV is showing, read only. Asking must never press a key."""
+    async def go():
+        tab = _mine()
+        if not tab:
+            return {"playing": False, "showing": "the stage"}
+        async with await kiosk.attach(tab) as s:
+            return {"showing": await s.evaluate("document.title"),
+                    "url": await s.url(), **(await status(s))}
+
+    return kiosk.run(go(), timeout=30)
+
+
 def stage() -> dict:
     """Give the TV back to Jarvis: close what is open, show the stage."""
     async def go():
-        closed = []
-        target = None
+        global _MEDIA_TAB
+        closed, target = [], None
         for t in kiosk.pages():
             if kiosk.STAGE_MARK in t.get("url", ""):
                 target = t["id"]
             else:
                 await kiosk.close_tab(t["id"])
                 closed.append(t.get("title") or t.get("url", "")[:40])
+        _MEDIA_TAB = ""
         if target:
             await kiosk.activate_tab(target)
         return {"ok": True, "closed": closed, "stage": bool(target)}

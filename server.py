@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
-                     devmode, finhub,
+                     devmode, finhub, sites,
                      timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
@@ -303,6 +303,26 @@ FAST_SCENE_ALIASES = {"deepwork": "deep_work", "winddown": "wind_down",
                       "blackout": "night", "black out": "night",
                       "lights out": "night", "pitch black": "night",
                       "go dark": "night", "go completely black": "night"}
+
+
+def _watch_action(b: dict) -> dict:
+    """Video and web pages on the TV, driven through the browser that is
+    already on screen. See homectl/kiosk.py for why it is not relaunched."""
+    action = (b.get("action") or "").strip().lower()
+    value = (b.get("value") or "").strip()
+    if action == "youtube":
+        out = sites.youtube(value)
+    elif action == "page":
+        out = sites.page(value)
+    elif action == "stage":
+        out = sites.stage()
+    elif action == "status":
+        out = sites.now()
+    else:
+        out = sites.control(action)
+    if out.get("ok") or out.get("showing"):
+        _tv_acted()
+    return out
 
 
 def _scene_phrases() -> dict:
@@ -1031,6 +1051,7 @@ ROUTES = {
         "/reactive/stop":   lambda q, b: audio.stop(),
         "/tv":       lambda q, b: _tv_action(b),
         "/music":    lambda q, b: _music_action(b),
+        "/watch":    lambda q, b: _watch_action(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),
