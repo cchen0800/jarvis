@@ -349,7 +349,12 @@ class Session:
             settings.update({"mic_device": self.device["id"]})
             mic = self.device["id"]
             log(f"{self.device['name']} pinned as the microphone (dock URL)")
-        if mic and self.device["id"] != mic:
+        if any(getattr(o, "device", None) and o.device.get("id") == "local-mic"
+               and o.role == "ears" for o in _SESSIONS):
+            # The Mini's own microphone holds the room; even the dock phone
+            # only watches. Unplugging the USB mic hands the role back.
+            self.role = "viewer"
+        elif mic and self.device["id"] != mic:
             self.role = "viewer"
         else:
             self.role = "ears"
@@ -361,7 +366,7 @@ class Session:
                     try:
                         await other.ws.close(code=4000, reason="mic moved")
                     except Exception:
-                        pass
+                        pass          # a ws-less local session just demotes
         mic_name = next((s.device["name"] for s in _SESSIONS
                          if s.device and s.device["id"] == mic), None)
         log(f"{self.device['name']} joined as {self.role}")
@@ -667,7 +672,10 @@ async def handle(ws) -> None:
     _SESSIONS.append(session)
     # A page that never says hello (an old cached build) is trusted with the
     # microphone only while no phone has been designated.
-    if not str(settings.get("mic_device") or ""):
+    if any(getattr(o, "device", None) and o.device.get("id") == "local-mic"
+           and o.role == "ears" for o in _SESSIONS):
+        session.role = "viewer"   # the Mini's own microphone holds the room
+    elif not str(settings.get("mic_device") or ""):
         session.role = "ears"
     else:
         session.role = "viewer"
@@ -712,9 +720,118 @@ def _restore_leftover_duck() -> None:
         DUCK_STATE.unlink(missing_ok=True)
 
 
+# --- the local microphone: the ear on the Mini itself ------------------------
+# EARS_MIC=local captures from a USB mic (the Logitech StreamCam) instead of
+# the phone, which deletes the whole fragile layer: no browser page to keep
+# open, no wake lock, no WebSocket hop. The phone pages keep working as
+# viewers, and they inherit the microphone back automatically if the local
+# ear goes silent, so a yanked USB cable degrades to yesterday's setup rather
+# than to a deaf room.
+
+EARS_MIC = config.ENV.get("EARS_MIC", "").strip().lower()
+EARS_MIC_NAME = config.ENV.get("EARS_MIC_NAME", "streamcam").strip().lower()
+
+
+class LocalSession(Session):
+    """A Session whose audio comes from CoreAudio rather than a phone.
+
+    ws is None: send_self() already swallows every send failure, and
+    broadcast() still reaches the real phones, so state keeps flowing to
+    anything watching."""
+
+    def __init__(self) -> None:
+        super().__init__(ws=None)
+        self.device = {"id": "local-mic", "name": f"Mini mic ({EARS_MIC_NAME})"}
+        self.role = "pending"     # earned on first sound, not assumed
+
+
+def _pick_input(want: str):
+    import sounddevice as sd
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] > 0 and want in d["name"].lower():
+            return i, d["name"]
+    return None, None
+
+
+async def local_mic() -> None:
+    import sounddevice as sd
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+    session = LocalSession()
+    _SESSIONS.append(session)
+    _publish_clients()
+
+    def cb(indata, frames, time_info, status) -> None:
+        try:
+            loop.call_soon_threadsafe(q.put_nowait, bytes(indata))
+        except Exception:
+            pass
+
+    heard_sound = False
+    while True:
+        idx, name = _pick_input(EARS_MIC_NAME)
+        if idx is None:
+            log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
+                "phone keeps the microphone. Retrying in 30s.")
+            await asyncio.sleep(30)
+            continue
+        try:
+            # 16 kHz straight from CoreAudio: its converter is anti-aliased,
+            # which the phone page's JS resampler originally was not.
+            stream = sd.RawInputStream(samplerate=RATE, channels=1,
+                                       dtype="int16", blocksize=CHUNK,
+                                       device=idx, callback=cb)
+            stream.start()
+        except Exception as e:
+            log(f"local mic: {name} would not open ({e}); retrying in 30s")
+            await asyncio.sleep(30)
+            continue
+        log(f"local mic: capturing from {name}")
+        silent_since = time.time()
+        try:
+            while True:
+                data = await q.get()
+                if not heard_sound:
+                    # macOS answers a denied microphone with perfect silence,
+                    # not an error. Do not take the ears role until real sound
+                    # proves the permission is granted; until then the phone
+                    # keeps working exactly as before.
+                    if np.abs(np.frombuffer(data, dtype=np.int16)).max() > 0:
+                        heard_sound = True
+                        session.role = "ears"
+                        for other in _SESSIONS:
+                            if other is not session and other.role == "ears":
+                                other.role = "viewer"
+                                await other.send_self(
+                                    role="viewer", reason="the Mini's own "
+                                    "microphone took over")
+                        _publish_clients()
+                        log(f"local mic: hearing sound; {name} is the ears now")
+                    elif time.time() - silent_since > 20:
+                        silent_since = time.time()
+                        log("local mic: SILENT. If this persists, macOS is "
+                            "denying the microphone: System Settings > "
+                            "Privacy & Security > Microphone > Jarvis Agent.")
+                if session.role == "ears":
+                    await session.feed(data)
+        except Exception as e:
+            log(f"local mic: capture died ({e}); reopening in 5s")
+            try:
+                stream.close()
+            except Exception:
+                pass
+            heard_sound = False
+            if session.role == "ears":
+                session.role = "pending"
+                _publish_clients()
+            await asyncio.sleep(5)
+
+
 async def main() -> None:
     _restore_leftover_duck()
     BRAIN.load()
+    if EARS_MIC == "local":
+        asyncio.get_event_loop().create_task(local_mic())
     async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 20):
         log(f"ears listening on :{PORT}")
         await asyncio.Future()
