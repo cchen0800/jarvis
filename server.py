@@ -306,6 +306,34 @@ FAST_SCENE_ALIASES = {"deepwork": "deep_work", "winddown": "wind_down",
                       "lights out": "night", "pitch black": "night",
                       "go dark": "night", "go completely black": "night"}
 
+_LEVEL_UNITS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+_LEVEL_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+               "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_LEVEL_WORD_RE = (
+    r"one hundred|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    r"(?: (?:one|two|three|four|five|six|seven|eight|nine))?"
+    r"|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    r"|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+)
+
+
+def _brightness_level(value: str) -> int:
+    if value.isdigit():
+        return min(100, int(value))
+    if value == "one hundred":
+        return 100
+    words = value.split()
+    if words[0] in _LEVEL_TENS:
+        return _LEVEL_TENS[words[0]] + (_LEVEL_UNITS.get(words[1], 0)
+                                        if len(words) > 1 else 0)
+    return _LEVEL_UNITS[value]
+
 
 def _watch_action(b: dict) -> dict:
     """Video and web pages on the TV, driven through the browser that is
@@ -372,7 +400,7 @@ FAST_SPEECH_PREWARM = [
     "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
     "Skipped.", "Back one.", "Resumed.", "Cleared.", "Clock is up.",
-    "I'm up.",
+    "Home.", "I'm up.",
     "Goodnight.",
 ]
 
@@ -463,11 +491,15 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         lights.set_light("all", on=True, color=m.group(1))
         return f"{m.group(1).capitalize()}."
 
-    m = _re.fullmatch(FAST_FILLER + r"(?:set |change )?" + the +
-                      r"(?:lights? )?brightness ?(?:to |at )?(\d{1,3}) ?%?"
-                      r"(?: please)?", q)
+    m = _re.fullmatch(
+        FAST_FILLER + r"(?:set |change )?" + the +
+        r"(?:lights? brightness ?(?:to |at )?"
+        r"|lights? (?:to |at )"
+        r"|brightness ?(?:to |at )?)(\d{1,3}|" + _LEVEL_WORD_RE + r") ?"
+        r"(?:%|percent)?"
+        r"(?: please)?", q)
     if m:
-        level = min(100, int(m.group(1)))
+        level = _brightness_level(m.group(1))
         if level == 0:
             # Govee's brightness range starts at one. In room language zero
             # percent means dark, so make it a real power-off instead of

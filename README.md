@@ -72,6 +72,20 @@ account and a Spotify account. An un-sandboxed local run is not a test, it is
 a second Jarvis in the same bedroom, doubling announcements and eating one
 daily cloud quota twice.
 
+## QA
+
+Run the safe component contracts before touching the room:
+
+```
+./qa.py
+```
+
+The runner forces the dev profile and covers voice fast lanes, every integer
+light brightness from 0 through 100, TV power/input behavior, stage delivery,
+and the Home dispatch latency budget. Then run [QA.md](QA.md) on the Mini for
+the wake word, real light readback, TV panel/input, audio and across-the-room
+visual checks that software cannot honestly simulate.
+
 The profile lives in `.env`, which is gitignored, so `git push` can never
 deploy dev mode to the Mini. Anything hardware-shaped - HDMI audio to the TV,
 the Fire TV kiosk, the StreamCam, real echo behaviour - still has to be

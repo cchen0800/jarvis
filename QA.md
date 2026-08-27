@@ -13,6 +13,30 @@ Mark each line `P` (pass), `F` (fail) or `-` (skipped). Write what actually
 happened next to every `F`. A vague "didn't work" costs a whole debug session
 later.
 
+Run `./qa.py` before this checklist. It is forced into the simulated profile
+even on the Mini and cannot touch the real room. It exhaustively checks the
+0-100 light contract, fast voice intents, TV power/input simulation, stage
+delivery and latency. This file verifies the last physical inch that a
+simulator cannot.
+
+### Pass limits
+
+"Instant" has to be a number or it cannot regress. Time from the end of the
+spoken phrase unless a check says otherwise:
+
+| Moment | Pass | Hard fail |
+|--------|------|-----------|
+| Wake indication on phone/TV | <= 1.0 s | > 1.5 s |
+| Fast command acknowledgement begins | <= 0.5 s | > 1.0 s |
+| Fast light visibly begins changing | <= 1.0 s LAN / 2.0 s cloud | > 3.0 s |
+| `Jarvis, go home` while TV is awake | UI visible <= 1.0 s | > 2.0 s |
+| General warm-brain answer begins | <= 2.5 s | > 4.0 s |
+| Cold TV wake begins / Home usable | <= 1.0 s / 15 s | no wake / wrong input |
+
+Use a phone stopwatch for this pass; use the daemon timing logs when a result
+is close to a boundary. Run latency checks five times and record all five. One
+failure is a failure—"usually fast" is not the contract.
+
 ---
 
 ## 1. Hearing him
@@ -35,6 +59,11 @@ later.
 
 - [ ] "Turn on the lights." All bedroom lights come on.
 - [ ] "Turn off the lights." All of them go off.
+- [ ] Set all lights to 0%, 1%, 10%, 25%, 50%, 75%, 99% and 100% in that
+      order. Zero is fully off; every other value is on and matches the phone
+      panel. No step sticks at the previous value and 100% is actually full.
+- [ ] Repeat 0%, 1% and 100% on each individual bedroom light. Only the named
+      light moves.
 - [ ] "Dim the lights." Brightness drops, colour holds.
 - [ ] "Set the lamp to twenty percent." Only the lamp moves.
 - [ ] "Make the lights red." The room goes red.
@@ -88,6 +117,8 @@ later.
 - [ ] "Turn off the TV." It goes into standby and stays there.
 - [ ] "Turn on the TV" again immediately. It comes back. It does not light and
       then re-sleep itself.
+- [ ] Repeat off -> on -> off five times. Every cycle ends in the requested
+      state; no command acts as an accidental toggle.
 - [ ] Wake the TV with the remote. Within a few seconds he claims the screen:
       the Mini's input, his face up.
 - [ ] Ask him to open something on the TV, then leave it alone for a minute.
@@ -110,6 +141,13 @@ later.
       His mouth moves with the words, not on a loop.
 - [ ] Ask for a screen by name: home, rooms, media, money, voice, systems. Each
       one lands.
+- [ ] From any non-home screen say exactly "Jarvis, go home." The Home UI is
+      visibly up within 1.0 s and stays there. Repeat five times; it never
+      routes to a conversational answer.
+- [ ] Put the TV in standby and say "Jarvis, go home." The acknowledgement
+      begins within 0.5 s, the panel begins waking within 1.0 s, and Home is
+      usable within 15 s on the Mini's input. Cold panel boot time does not
+      count as voice latency, but a wrong input or blank kiosk fails.
 - [ ] Ask for a screen that does not exist. He falls back to home rather than
       blanking the TV.
 
@@ -176,6 +214,6 @@ later.
 
 ## Results
 
-| Date | Run by | Passed | Failed | Notes |
-|------|--------|--------|--------|-------|
-|      |        |        |        |       |
+| Date | Run by | Passed | Failed | Wake p95 | Fast p95 | Warm p95 | Notes |
+|------|--------|--------|--------|----------|----------|----------|-------|
+|      |        |        |        |          |          |          |       |

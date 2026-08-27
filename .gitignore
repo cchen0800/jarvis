@@ -9,6 +9,7 @@ __pycache__/
 JarvisAgent.app/
 .DS_Store
 node_modules/
+graphify-out/
 
 # generated design artifacts. The SOURCE is the .dc.html artboards, the build
 # scripts and canvas.json; the seeded canvases are ~3MB each (the whole editor
