@@ -37,6 +37,8 @@ PASSTHROUGH = ("content://android.media.tv/passthrough_input/"
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
 KIOSK_MARK = "var/kiosk"              # pkill pattern for the TV browser
+HOME_PATH = "/stage"                 # his home page: the face, pops to the OS
+HOME_URL = f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}{HOME_PATH}"
 # Fire OS exposes the panel level as a 0-255 setting, but clamps anything
 # under 10 up to 10. 102 is this TV's normal level.
 BRIGHT_NORMAL = 102
@@ -162,12 +164,18 @@ def on() -> dict:
     woke = power(True)
     if not woke.get("ok"):
         return woke
-    if current_input() == MINI_HW:
-        return {"ok": True, "tv": "on", "input": "hdmi 2 (the Mac Mini)",
-                "via": "already there"}
     sw = switch_input("mini")
-    out = {"ok": bool(sw.get("ok")), "tv": "on"}
-    out.update({k: v for k, v in sw.items() if k != "ok"})
+    # The input can be on HDMI 2 yet show black, because the browser that
+    # draws his home page is not running. Make sure it is. Never relaunch a
+    # kiosk that is already on the stage or the OS: that would blank a screen
+    # he is using.
+    if _kiosk_home_running():
+        home = "already up"
+    else:
+        _launch_kiosk(HOME_URL)
+        home = "opened"
+    out = {"ok": bool(sw.get("ok")), "tv": "on", "home": home}
+    out.update({k: v for k, v in sw.items() if k not in ("ok",)})
     return out
 
 
@@ -226,13 +234,15 @@ def _settle(seconds: float = 2.5) -> None:
 def switch_input(which: str = "mini") -> dict:
     """Put an HDMI input on screen, HDMI 2 (the Mac Mini) by default.
 
-    Direct tune: start Amazon's own PassthroughPlayerActivity with the
-    input's passthrough URI. `am start` PRINTS a TUNE_INPUT permission
-    denial, but the player starts and tunes anyway (verified 2026-08-27),
-    so the printed exception is noise; the loop trusts current_input(),
-    not the command's output. The old picker walk (KEYCODE_TV_INPUT plus
-    D-pad) died in a Fire OS update: the key no longer opens the picker,
-    so the walk was pressing SELECT on launcher tiles. Never bring it back.
+    Fire the direct tune ONCE, then poll current_input() until the HDMI
+    session forms. The tune (am start on PassthroughPlayerActivity) prints a
+    TUNE_INPUT denial and exits nonzero, yet the player starts and the input
+    lands: the on-screen "Input Switched to HDMI2" toast and the tv_input
+    sessionStateMap both confirm it (verified 2026-08-27). So the command's
+    own result is ignored; the readback is the only truth. Re-firing the tune
+    rapidly stops the session from ever settling, which is why this fires once
+    and waits. The old KEYCODE_TV_INPUT picker walk is dead: that key no
+    longer opens a picker on this firmware. Never bring it back.
     """
     target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
     if target is None:
@@ -241,23 +251,24 @@ def switch_input(which: str = "mini") -> dict:
     _key("KEYCODE_WAKEUP")
     _settle()
 
-    for attempt in range(3):
+    if current_input() == target:
+        return {"ok": True, "input": label, "via": "already there"}
+
+    # am start is denied-but-tunes; bypass _adb's failure detection so it is
+    # not mistaken for an unreachable TV.
+    subprocess.run([ADB, "-s", TV, "shell", "am", "start", "-n", PLAYER,
+                    "-d", PASSTHROUGH.format(hw=target)],
+                   capture_output=True, timeout=20)
+
+    for _ in range(20):          # up to ~10s for the HDMI session to form
+        time.sleep(0.5)
         if current_input() == target:
-            return {"ok": True, "input": label,
-                    "via": "already there" if attempt == 0 else "direct tune"}
-        # am start prints a TUNE_INPUT denial AND exits nonzero, yet the
-        # player starts and tunes anyway, so this call must bypass _adb's
-        # failure detection (which would kill-server and raise on it). The
-        # current_input() readback above is the only truth that counts.
-        subprocess.run([ADB, "-s", TV, "shell", "am", "start", "-n", PLAYER,
-                        "-d", PASSTHROUGH.format(hw=target)],
-                       capture_output=True, timeout=20)
-        time.sleep(2.5)
+            return {"ok": True, "input": label, "via": "direct tune"}
 
     landed = current_input()
     return {"ok": landed == target, "input": PORT.get(landed or "", landed),
             "wanted": label, "note": None if landed == target else
-            "direct tune did not land after three tries"}
+            "tuned but the input session did not settle"}
 
 
 def launch(app: str) -> dict:
@@ -269,11 +280,18 @@ def launch(app: str) -> dict:
     return {"ok": True, "launched": app}
 
 
-def show_page(url: str) -> dict:
-    """Flip the TV to the Mini's input and open a fullscreen browser there."""
-    switch_input("mini")
-    # Chrome needs real time to release its profile lock; relaunching too
-    # early hands the URL to the dying instance and nothing changes.
+def _kiosk_home_running() -> bool:
+    """True when the kiosk browser is already showing his home page (the
+    stage) or the OS. Used to avoid blanking a screen he is looking at."""
+    out = subprocess.run(["pgrep", "-fl", KIOSK_MARK],
+                         capture_output=True, text=True).stdout or ""
+    return "/stage" in out or "/os" in out
+
+
+def _launch_kiosk(url: str) -> None:
+    """Open the fullscreen kiosk browser at url, killing any prior instance
+    first. Chrome needs real time to release its profile lock; relaunching
+    too early hands the URL to the dying instance and nothing changes."""
     subprocess.run(["pkill", "-f", KIOSK_MARK], capture_output=True)
     for _ in range(12):
         if subprocess.run(["pgrep", "-f", KIOSK_MARK],
@@ -289,6 +307,12 @@ def show_page(url: str) -> dict:
          f"--user-data-dir={config.APP_DIR}/{KIOSK_MARK}",
          "--no-first-run", "--disable-session-crashed-bubble", url],
         capture_output=True, timeout=15)
+
+
+def show_page(url: str) -> dict:
+    """Flip the TV to the Mini's input and open a fullscreen browser there."""
+    switch_input("mini")
+    _launch_kiosk(url)
     return {"ok": True, "page": url}
 
 

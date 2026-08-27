@@ -1,0 +1,181 @@
+# Jarvis QA — user side
+
+A black-box pass. Everything here is something Chris says or touches, and an
+outcome he can see or hear from the bed. No endpoints, no logs, no code. If a
+check needs a terminal to judge, it does not belong in this file.
+
+**Run it on the Mini, on the real hardware.** Dev mode fakes the last inch,
+which is the inch this file tests. Budget 30 minutes. Do the sections in
+order: night mode and the alarm leave the room in a state the later sections
+assume is undone.
+
+Mark each line `P` (pass), `F` (fail) or `-` (skipped). Write what actually
+happened next to every `F`. A vague "didn't work" costs a whole debug session
+later.
+
+---
+
+## 1. Hearing him
+
+- [ ] Say "hey jarvis" at normal speaking volume from the bed. The orb reacts
+      within a second.
+- [ ] Say "hey jarvis" from the doorway. He still wakes.
+- [ ] Say "hey jarvis" while music is playing. The music ducks, he hears the
+      command, the music comes back up.
+- [ ] Say "hey jarvis" and then nothing. He gives up quietly and does not
+      hang open.
+- [ ] Talk to someone else in the room for a minute without the wake word. He
+      never wakes on his own.
+- [ ] While he is mid-sentence, say "hey jarvis" again. He does not hear his
+      own voice as a command.
+- [ ] Say a full command in one breath: "hey jarvis, turn the lights off."
+      No pause needed between the wake word and the command.
+
+## 2. Lights
+
+- [ ] "Turn on the lights." All bedroom lights come on.
+- [ ] "Turn off the lights." All of them go off.
+- [ ] "Dim the lights." Brightness drops, colour holds.
+- [ ] "Set the lamp to twenty percent." Only the lamp moves.
+- [ ] "Make the lights red." The room goes red.
+- [ ] "Make it warmer." White temperature drops, the room does not turn amber
+      through the colour channel.
+- [ ] "Turn off the bar lights." Only the bars either side of the TV go off.
+- [ ] Name a light in another room out loud. He says it is not in the bedroom.
+      He does not list the lights he does control, and he does not turn
+      anything on.
+- [ ] "What lights are on?" The answer matches the room. Nothing from another
+      room is named.
+
+## 3. Saved looks
+
+- [ ] "Deep work." The saved look applies. The TV does not wake.
+- [ ] Open the phone panel, change a light, save it over an existing look.
+- [ ] Say the name of the look you just saved. It applies with the change.
+- [ ] Save a brand new look on the phone with a name you have never said
+      before. Say it out loud immediately. It applies without a restart.
+- [ ] "What scene am I in?" He names the current look.
+
+## 4. Goodnight
+
+- [ ] "Goodnight Jarvis." Every light goes out, the TV goes black then into
+      standby, and he says goodnight once.
+- [ ] Repeat with "night night", "off to bed", "I'm going to sleep". Same
+      result each time.
+- [ ] Look at the TV in the dark after standby. The panel is black, not a
+      glowing dark grey.
+- [ ] During night hours, ask him something. He answers with light only, or
+      holds it for morning. He does not speak into the dark room.
+- [ ] Wake the TV by remote during night mode. It does not blast the room
+      back to full brightness.
+
+## 5. The alarm
+
+- [ ] On the phone panel, set the alarm for two minutes from now, today's day
+      checked, alarm on.
+- [ ] Wait. At the minute, the TV comes on, lands on the Mini's input, the
+      wake look applies, and the tiles are up.
+- [ ] Turn the alarm off on the panel. Set it for two minutes out again. It
+      does not fire.
+- [ ] Set the alarm for a day that is not today. It does not fire today.
+- [ ] After the alarm has fired once, put the room back into night mode. The
+      alarm does not fire a second time the same day.
+
+## 6. The TV
+
+- [ ] "Turn on the TV" with the TV asleep. The panel lights and lands on the
+      Mini's input, not on whatever app was last open.
+- [ ] "Turn off the TV." It goes into standby and stays there.
+- [ ] "Turn on the TV" again immediately. It comes back. It does not light and
+      then re-sleep itself.
+- [ ] Wake the TV with the remote. Within a few seconds he claims the screen:
+      the Mini's input, his face up.
+- [ ] Ask him to open something on the TV, then leave it alone for a minute.
+      He does not overwrite what he just opened.
+- [ ] Switch the TV to another input by remote. Ask him a question. He answers
+      through the HomePod instead of the TV.
+
+## 7. The screen
+
+- [ ] With nothing going on, look at the TV. His face owns the frame, the
+      clock sits small in the corner.
+- [ ] Start a song. The tiles come forward, then the screen relaxes back to
+      his face after about half a minute.
+- [ ] "What's on the screen?" The answer matches what is actually up.
+- [ ] "Put the dashboard up." The tiles pin and stay pinned.
+- [ ] "Clear the screen." His face comes back.
+- [ ] Ask him to show you something written down. It lands on the TV, readable
+      from the bed, nothing cut off at the edges.
+- [ ] While he speaks, watch the screen. The deck clears and the orb is alone.
+      His mouth moves with the words, not on a loop.
+- [ ] Ask for a screen by name: home, rooms, media, money, voice, systems. Each
+      one lands.
+- [ ] Ask for a screen that does not exist. He falls back to home rather than
+      blanking the TV.
+
+## 8. Music
+
+- [ ] "Play something." Music starts on the HomePod.
+- [ ] "Play <a specific album>." The right thing plays.
+- [ ] "Skip." "Pause." "Turn it up." Each lands.
+- [ ] "What's playing?" He names the actual track.
+- [ ] With music going, ask him a question. The music ducks, he answers, it
+      comes back.
+- [ ] "Stop the music." It stops and stays stopped.
+
+## 9. Talking to him
+
+- [ ] Ask something with no room in it ("how tall is the Chrysler building").
+      The answer comes back in about two seconds.
+- [ ] Ask a follow-up with a pronoun ("when was it built"). He keeps the
+      thread.
+- [ ] Ask him to do two things in one sentence ("turn the lights down and play
+      something quiet"). Both happen.
+- [ ] Ask him something he cannot do. He says so plainly and does not invent a
+      result.
+- [ ] Leave him alone for an hour, then ask a question. The first answer is
+      still quick.
+
+## 10. Announcements
+
+- [ ] Have someone text you three times in a row. You get one spoken
+      announcement, not three, and it uses the sender's real name.
+- [ ] Text yourself during night hours. Nothing is spoken.
+- [ ] The next morning, the held message shows up in the brief.
+- [ ] Take a call. He announces it without stepping on the ringtone.
+
+## 11. Conversation mode
+
+*Only if live conversation is switched on.*
+
+- [ ] "Hey jarvis." His voice comes out of the phone, not the TV.
+- [ ] Talk back without saying the wake word again. He hears you.
+- [ ] Interrupt him mid-sentence. He stops immediately.
+- [ ] Ask him to do a room thing mid-conversation. It happens.
+- [ ] Stop talking. He closes the session on his own after a quiet stretch.
+- [ ] After it closes, "hey jarvis" opens a fresh one.
+- [ ] An announcement arriving during all this still comes out of the TV and
+      the HomePod, not the phone.
+
+## 12. The phone panel
+
+- [ ] Open it cold. It paints the real room: the right lights, the right
+      states, the right saved looks.
+- [ ] Change a light on the panel. The room follows immediately.
+- [ ] Change a light by voice. The panel catches up without a reload.
+- [ ] Chat with him from the panel. The answer arrives there.
+- [ ] Every tab loads. Nothing is blank, nothing overflows the phone screen.
+
+## 13. Cold start
+
+- [ ] Restart the Mini. Without touching anything else: the wake word works,
+      the TV screen paints, the panel loads, and music still plays.
+- [ ] Unplug the TV and plug it back in. He recovers the screen on his own.
+
+---
+
+## Results
+
+| Date | Run by | Passed | Failed | Notes |
+|------|--------|--------|--------|-------|
+|      |        |        |        |       |
