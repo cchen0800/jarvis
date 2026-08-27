@@ -33,6 +33,15 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
 
+## Night mode
+
+The `night` scene is the blackout: every light off, a black stage kind on the
+TV (nothing drawn at all), and the Fire TV panel dropped to its dimmest. The
+panel level is the Fire OS setting `system screen_brightness`, reachable over
+ADB; 102 is this TV's normal level and Fire OS clamps anything under 10 up to
+10, so 10 is the floor. Any other scene restores the saved level and clears
+the stage back to the clock.
+
 ## Audio routing
 
 Music: Spotify -> Mini system output -> HomePod over AirPlay. Voice: rendered
