@@ -65,7 +65,13 @@ def _key(name: str) -> None:
     # `cmd input` talks to the already-running input service; plain `input`
     # spawns a Java process for every keypress. Measured on this TV:
     # 968 ms vs 97 ms for the same keyevent. Ten times snappier, same key.
-    _adb("shell", "cmd", "input", "keyevent", name)
+    # BUT while the panel is in standby the service answers "No shell command
+    # implementation." and injects nothing, with exit code 0, so a sleeping
+    # TV silently ate every wake key. Fall back to the slow injector, which
+    # still works from standby.
+    out = _adb("shell", "cmd", "input", "keyevent", name)
+    if "no shell command" in out.lower() or "error" in out.lower():
+        _adb("shell", "input", "keyevent", name)
 
 
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
@@ -121,7 +127,16 @@ def awake() -> bool | None:
 
 def power(on: bool) -> dict:
     _key("KEYCODE_WAKEUP" if on else "KEYCODE_SLEEP")
-    return {"ok": True, "tv": "on" if on else "off"}
+    if not on:
+        return {"ok": True, "tv": "off"}
+    # A wake key can be eaten (standby quirks), so never claim "on" blind:
+    # poll the TV for the panel actually lighting.
+    for _ in range(8):
+        if awake():
+            return {"ok": True, "tv": "on"}
+        time.sleep(0.5)
+    return {"ok": False, "tv": "unknown",
+            "error": "the TV did not wake; it may need the remote once"}
 
 
 def home() -> dict:
