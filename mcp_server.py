@@ -43,9 +43,13 @@ def display(kind: str, content: str = "", title: str = "") -> str:
     (content is a complete HTML fragment rendered fullscreen on a 4K TV in a
     dark room, scripts and CSS animation allowed, be bold), image (content is
     an image URL), url (content is a page URL to embed), clear (back to the
-    idle clock), black (a completely black screen, nothing drawn, for night
-    mode), face (Jarvis own animated 8-bit face, it moves while
-    speech plays). Prefer html for anything visual: art, dashboards, moods."""
+    active screen), dashboard (the active screen with the info tiles forward:
+    time, now playing, Kalshi equity, room scene, last thing said), black (a
+    completely black screen, nothing drawn, for night mode), face (the active
+    screen with his face owning the frame; it moves while speech plays).
+    Prefer html for anything visual: art, moods, one-off views. The active
+    screen is the default and shows his face, so clear is how you hand the
+    screen back to him."""
     import json as _json
     import urllib.request
     from homectl import config as _cfg

@@ -483,7 +483,8 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     # synthesized and spoken while Claude is still generating the rest.
     try:
         live = ("\n\n(Recent room snapshot, trust this over conversation "
-                "memory: " + _room_snapshot() + ". If the question asks for "
+                "memory: " + _room_snapshot() + " " + _screen_line() +
+                " If the question asks for "
                 "current room state, use the home tools for a live read.)")
     except Exception:
         live = ""
@@ -554,7 +555,8 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
         # original system prompt, so per-turn truth must ride with the question.
         try:
             live = ("\n\n(Recent room snapshot, trust this over conversation "
-                    "memory: " + _room_snapshot() + ". If the question asks for "
+                    "memory: " + _room_snapshot() + " " + _screen_line() +
+                    " If the question asks for "
                     "current room state, use the home tools for a live read.)")
         except Exception:
             live = ""
@@ -655,6 +657,90 @@ def _ensure_stage() -> None:
     _tv_acted()
 
 
+# --- the active screen ---
+# The screen the TV holds when Jarvis has nothing else to show: his face, plus
+# the handful of numbers worth a glance. The page polls /screen for the data
+# and decides when to trade the face for the dashboard.
+SCREEN_TTL = {"playing": 15.0, "money": 60.0}
+PNL_API = config.ENV.get("PNL_API", "http://127.0.0.1:5054/api/overview")
+_SCREEN_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def _screen_cached(key: str, fn) -> dict:
+    """Poll-friendly cache: the TV asks often, the sources are metered."""
+    hit = _SCREEN_CACHE.get(key)
+    if hit and time.time() - hit[0] < SCREEN_TTL[key]:
+        return hit[1]
+    try:
+        value = fn()
+    except Exception as e:
+        value = {"error": str(e)[:120]}
+    _SCREEN_CACHE[key] = (time.time(), value)
+    return value
+
+
+def _screen_playing() -> dict:
+    cur = spotify.current()
+    if not cur.get("track"):
+        return {"playing": False}
+    return {"playing": bool(cur.get("playing")), "track": cur.get("track"),
+            "artist": cur.get("artist")}
+
+
+def _screen_money() -> dict:
+    """Read-only equity and today's P&L from the Kalshi P&L dashboard."""
+    with urllib.request.urlopen(PNL_API, timeout=5) as r:
+        data = json.loads(r.read().decode())
+    return {"equity": data.get("total_equity_usd"),
+            "today": data.get("today_pnl_usd")}
+
+
+def _screen_data() -> dict:
+    st = config.read_state()
+    word = st.get("last_announce") or {}
+    return {"at": time.time(), "scene": scenes.current(),
+            "playing": _screen_cached("playing", _screen_playing),
+            "money": _screen_cached("money", _screen_money),
+            "word": {"text": word.get("text", ""), "at": word.get("at"),
+                     "kind": word.get("kind", "")},
+            "held": len(ambient.held())}
+
+
+def _screen_line() -> str:
+    """One sentence telling Jarvis what is on the TV right now. This rides with
+    every question, so he never has to guess what Chris can see."""
+    shown = stage.state()
+    kind = shown.get("kind")
+    payload = shown.get("payload") or {}
+    if kind == "black":
+        return "The TV is asleep behind a black screen (night mode)."
+    if kind == "text":
+        return f"The TV shows your text card titled {payload.get('title', 'untitled')!r}."
+    if kind == "html":
+        return "The TV shows a visual you built with the display tool."
+    if kind == "image":
+        return "The TV shows an image you put up."
+    if kind == "url":
+        return f"The TV shows the embedded page {payload.get('src', '')}."
+    d = _screen_data()
+    bits = ["The TV shows the dashboard with your face in the corner"
+            if kind == "dashboard" else
+            "The TV shows your face on the active screen"]
+    if d["scene"]:
+        bits.append(f"the {d['scene'].replace('_', ' ')} scene")
+    play = d["playing"]
+    if play.get("track"):
+        verb = "playing" if play.get("playing") else "paused on"
+        bits.append(f"{verb} {play['track']} by {play.get('artist', 'someone')}")
+    money = d["money"]
+    if money.get("equity") is not None:
+        bits.append(f"Kalshi equity ${money['equity']:,.2f}, "
+                    f"${money.get('today', 0):+,.2f} today")
+    if d["word"].get("text"):
+        bits.append(f"and the last thing you said out loud: {d['word']['text'][:90]}")
+    return ", ".join(bits) + "."
+
+
 # --- the TV wake protocol ---
 # Whenever the TV comes on, by the remote or by anything else, Jarvis takes the
 # screen: flip to the Mini's input and put his face up. A wake that Jarvis
@@ -698,6 +784,10 @@ def _stage_show(body: dict) -> dict:
         out = stage.show("face")
         _ensure_stage()
         return out
+    if kind in ("dashboard", "dash"):
+        out = stage.show("dashboard")
+        _ensure_stage()
+        return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
         # wake=false paints the frame without waking a sleeping TV, which is
@@ -711,7 +801,8 @@ def _stage_show(body: dict) -> dict:
             "image": ("src",), "url": ("src",)}.get(kind)
     if need is None:
         raise ValueError(
-            f"unknown kind {kind!r}; use text/html/image/url/black/clear")
+            f"unknown kind {kind!r}; "
+            "use text/html/image/url/dashboard/black/clear")
     if not any(payload.get(k) for k in need):
         raise ValueError(f"{kind} needs {' or '.join(need)}")
     out = stage.show(kind, payload)
@@ -736,6 +827,7 @@ ROUTES = {
         "/reactive": lambda q, b: audio.status(),
         "/tv":       lambda q, b: firetv.status(),
         "/audio-devices": lambda q, b: audio.devices(),
+        "/screen":   lambda q, b: _screen_data(),
         "/ambient":  lambda q, b: ambient.status(),
         "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
         "/room":     lambda q, b: _room(),

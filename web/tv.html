@@ -12,10 +12,51 @@
   .mode { position: absolute; inset: 0; display: none; }
   .mode.on { display: flex; }
 
-  #idle { flex-direction: column; align-items: center; justify-content: center; }
-  #clock { font-size: 16vw; font-weight: 700; letter-spacing: -0.03em;
-    font-variant-numeric: tabular-nums; }
-  #date { font-size: 2.6vw; opacity: 0.45; margin-top: 1vh; }
+  /* ---------- the active screen ----------
+     One screen, two views. presence: the face owns the frame and only the
+     clock keeps it company. brief: the face drops to a corner badge, still
+     animating, and the tiles take the room. It trades back on its own. */
+  #active { --ink: #e8f4f8; --dim: rgba(232,244,248,0.42);
+    --line: rgba(56,232,255,0.16); --cyan: #38e8ff;
+    --up: #46e5a0; --down: #ff7b7b; background: #04070c; }
+
+  #faceWrap { position: absolute; inset: 0; transition: inset 0.75s
+    cubic-bezier(0.4, 0, 0.2, 1); }
+  #faceWrap canvas { width: 100%; height: 100%; }
+  #faceWrap .scan { position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg,
+      rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px,
+      transparent 2px, transparent 5px); }
+  #active[data-view="brief"] #faceWrap { inset: 58% 78% 8% 4%; }
+
+  #rail { position: absolute; top: 6vh; right: 4vw; text-align: right;
+    transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
+  #clock { font-size: 7vw; font-weight: 700; letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1; }
+  #date { font-size: 1.5vw; opacity: 0.4; margin-top: 0.8vh;
+    letter-spacing: 0.02em; }
+  #active[data-view="brief"] #clock { font-size: 4.4vw; }
+  #active[data-view="brief"] #date { font-size: 1.2vw; }
+
+  #grid { position: absolute; inset: 26vh 4vw 8vh 26vw; display: grid;
+    grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 2.2vh 3vw;
+    opacity: 0; transform: translateY(3vh); pointer-events: none;
+    transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.4, 0, 0.2, 1); }
+  #active[data-view="brief"] #grid { opacity: 1; transform: none; }
+
+  .tile { display: flex; flex-direction: column; justify-content: center;
+    border-left: 2px solid var(--line); padding-left: 1.6vw; }
+  .tile.span { grid-column: 1 / -1; }
+  .tile .k { font-size: 0.95vw; letter-spacing: 0.32em; text-transform: uppercase;
+    color: var(--cyan); opacity: 0.65; }
+  .tile .v { font-size: 3vw; font-weight: 600; letter-spacing: -0.02em;
+    color: var(--ink); margin-top: 0.9vh; line-height: 1.05;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .s { font-size: 1.3vw; color: var(--dim); margin-top: 0.6vh;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.span .v { font-size: 1.9vw; font-weight: 400; white-space: normal;
+    line-height: 1.35; max-height: 5.4vw; }
+  .up { color: var(--up); } .down { color: var(--down); }
 
   #text { flex-direction: column; justify-content: center; padding: 7vw; }
   #title { font-size: 5.5vw; font-weight: 700; letter-spacing: -0.02em;
@@ -28,13 +69,6 @@
 
   #frame { border: 0; width: 100%; height: 100%; background: #000; }
 
-  #face { background: #05070d; }
-  #face canvas { width: 100%; height: 100%; }
-  #face .scan { position: absolute; inset: 0; pointer-events: none;
-    background: repeating-linear-gradient(0deg,
-      rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px,
-      transparent 2px, transparent 5px); }
-
   #black { background: #000; }
 
   #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1.1vw;
@@ -43,9 +77,24 @@
 </head>
 <body>
   <div id="tag">JARVIS</div>
-  <div id="idle" class="mode on">
-    <div id="clock">--:--</div>
-    <div id="date"></div>
+  <div id="active" class="mode on" data-view="presence">
+    <div id="faceWrap"><canvas id="px"></canvas><div class="scan"></div></div>
+    <div id="rail">
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+    </div>
+    <div id="grid">
+      <div class="tile" id="tPlay"><span class="k">Now playing</span>
+        <span class="v">Nothing</span><span class="s"></span></div>
+      <div class="tile" id="tMoney"><span class="k">Kalshi</span>
+        <span class="v">-</span><span class="s"></span></div>
+      <div class="tile" id="tRoom"><span class="k">Room</span>
+        <span class="v">-</span><span class="s"></span></div>
+      <div class="tile" id="tHeld"><span class="k">Waiting</span>
+        <span class="v">-</span><span class="s"></span></div>
+      <div class="tile span" id="tWord"><span class="k">Last word</span>
+        <span class="v"></span></div>
+    </div>
   </div>
   <div id="text" class="mode">
     <div id="title"></div>
@@ -54,7 +103,6 @@
   <div id="image" class="mode"><img alt=""></div>
   <div id="black" class="mode"></div>
   <iframe id="frame" class="mode" sandbox="allow-scripts"></iframe>
-  <div id="face" class="mode"><canvas id="px"></canvas><div class="scan"></div></div>
 
 <script>
   const TOKEN = "__TOKEN__";
@@ -76,8 +124,89 @@
     $(id).classList.add("on");
     // Night mode means nothing lit at all, so the corner tag goes too.
     $("tag").style.display = id === "black" ? "none" : "";
-    faceActive(id === "face");
+    faceActive(id === "active");
   }
+
+  // ---------- the active screen ----------
+  const BRIEF_HOLD_MS = 25000;      // how long the tiles hold the frame
+  const SCREEN_POLL_MS = 15000;
+  const A = { sig: null, until: 0, locked: false };
+
+  function view(name) {
+    $("active").dataset.view = name;
+  }
+
+  function brief(hold = BRIEF_HOLD_MS) {
+    A.until = Date.now() + hold;
+    view("brief");
+  }
+
+  function money(n) {
+    return n === null || n === undefined ? null :
+      "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2,
+                                                maximumFractionDigits: 2 });
+  }
+
+  function tile(id, value, sub, cls) {
+    const el = $(id);
+    const v = el.querySelector(".v");
+    v.textContent = value;
+    v.className = "v" + (cls ? " " + cls : "");
+    const s = el.querySelector(".s");
+    if (s) s.textContent = sub || "";
+    el.style.display = value === null ? "none" : "";
+  }
+
+  function paint(d) {
+    const play = d.playing || {};
+    tile("tPlay", play.track || "Nothing", play.track
+      ? (play.artist || "") + (play.playing ? "" : "  (paused)") : "");
+
+    const m = d.money || {};
+    if (m.equity === null || m.equity === undefined) {
+      tile("tMoney", null);
+    } else {
+      const today = Number(m.today || 0);
+      tile("tMoney", money(m.equity),
+        (today >= 0 ? "+" : "") + money(Math.abs(today)).slice(1) + " today",
+        today > 0 ? "up" : today < 0 ? "down" : "");
+      $("tMoney").querySelector(".s").className =
+        "s" + (today > 0 ? " up" : today < 0 ? " down" : "");
+    }
+
+    tile("tRoom", (d.scene || "no scene").replace(/_/g, " "), "");
+    tile("tHeld", d.held ? d.held + (d.held === 1 ? " message" : " messages") : null,
+         "held for the morning");
+    const word = (d.word || {}).text || "";
+    tile("tWord", word || null, "");
+  }
+
+  function signature(d) {
+    const play = d.playing || {}, m = d.money || {}, w = d.word || {};
+    return [play.track || "", play.playing ? 1 : 0, d.scene || "",
+            m.today ?? "", w.at || "", d.held || 0].join("|");
+  }
+
+  async function pollScreen() {
+    try {
+      const r = await fetch("/screen",
+        { headers: { Authorization: `Bearer ${TOKEN}` } });
+      const d = await r.json();
+      paint(d);
+      const sig = signature(d);
+      // Anything new is worth reading, so the tiles come forward by themselves.
+      if (A.sig !== null && sig !== A.sig && !A.locked) brief();
+      A.sig = sig;
+    } catch (e) { /* keep the last paint */ }
+  }
+
+  function relax() {
+    if (!A.locked && A.until && Date.now() > A.until) {
+      A.until = 0;
+      view("presence");
+    }
+  }
+  pollScreen(); setInterval(pollScreen, SCREEN_POLL_MS); setInterval(relax, 1000);
 
   // ---------- the 8-bit face ----------
   const F = {
@@ -178,12 +307,19 @@
       f.removeAttribute("srcdoc");
       f.src = p.src || "";
       mode("frame");
-    } else if (s.kind === "face") {
-      mode("face");
     } else if (s.kind === "black") {
       mode("black");
+    } else if (s.kind === "dashboard") {
+      A.locked = true;
+      view("brief");
+      mode("active");
+      pollScreen();
     } else {
-      mode("idle");
+      // idle and face are the same screen now: his face, tiles on demand.
+      A.locked = false;
+      if (s.kind === "face") { A.until = 0; view("presence"); }
+      mode("active");
+      pollScreen();
     }
   }
 

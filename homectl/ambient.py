@@ -103,6 +103,11 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
     ask for by voice) are not routine and still speak.
     """
     text = (text or "").strip()
+    if text:
+        # The active screen shows the last thing the room heard, so record it
+        # whether it gets spoken now or held for the morning.
+        config.update_state(last_announce={"text": text, "kind": signal or "event",
+                                          "at": time.time()})
     pulsed = None
     if signal:
         try:
