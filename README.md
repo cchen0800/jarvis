@@ -79,6 +79,23 @@ Jarvis always knows what is on it: `_screen_line()` turns the stage state and
 the tile values into one sentence that rides with every question, so "what's
 on the screen?" is answered from truth, not memory.
 
+## Goodnight and the alarm
+
+"Goodnight Jarvis" (also "night night", "off to bed", "I'm going to sleep")
+runs the night preset from the fast lane: lights out, black frame, TV into
+standby, and a cached "Goodnight." back. It is the preset, so editing night on
+the phone edits what goodnight does.
+
+`ambient.wake_tick` is the other end. At the alarm it ends night mode: TV on
+and back to the Mini's input, `AMBIENT_WAKE_SCENE` applied, tiles up. It runs
+once a day, only while night mode is still in force, and skips if the tick is
+more than 45 minutes late (the Mini was down, and nothing should wake him at
+noon). Settings: `AMBIENT_WAKE_HOUR` (default `AMBIENT_BRIEF_HOUR`, 8),
+`AMBIENT_WAKE_MINUTE`, `AMBIENT_WAKE_SCENE` (default `deep_work`).
+
+The morning brief still waits for Chris to stir. The alarm is the one thing
+allowed to start the day on its own.
+
 ## TV wake protocol
 
 The server polls the TV every 5 s over ADB. The moment it sees the TV go from
