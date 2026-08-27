@@ -90,8 +90,12 @@ the phone edits what goodnight does.
 and back to the Mini's input, `AMBIENT_WAKE_SCENE` applied, tiles up. It runs
 once a day, only while night mode is still in force, and skips if the tick is
 more than 45 minutes late (the Mini was down, and nothing should wake him at
-noon). Settings: `AMBIENT_WAKE_HOUR` (default `AMBIENT_BRIEF_HOUR`, 8),
-`AMBIENT_WAKE_MINUTE`, `AMBIENT_WAKE_SCENE` (default `deep_work`).
+noon).
+
+The alarm lives in the phone panel's settings sheet: **Morning alarm** on or
+off, **Alarm time** (default 08:30) and **Alarm days** (default weekdays, so
+nothing fires on Saturday or Sunday). Only the scene it wakes into is still a
+machine fact, `AMBIENT_WAKE_SCENE`, default `deep_work`.
 
 The morning brief still waits for Chris to stir. The alarm is the one thing
 allowed to start the day on its own.

@@ -38,6 +38,17 @@ SCHEMA = [
     {"name": "wake_sensitivity", "label": "Wake sensitivity", "kind": "range",
      "min": 0.2, "max": 0.8, "step": 0.05, "default": 0.5,
      "hint": "Higher hears you from further away and false-triggers more."},
+    {"name": "alarm", "label": "Morning alarm", "kind": "toggle",
+     "default": True,
+     "hint": "Ends night mode on its own: TV back on the Mini, lights up."},
+    {"name": "alarm_time", "label": "Alarm time", "kind": "time",
+     "default": "08:30",
+     "hint": "Local time. Nothing happens if the room is already awake."},
+    {"name": "alarm_days", "label": "Alarm days", "kind": "choice",
+     "default": "weekdays",
+     "options": [["weekdays", "Weekdays"], ["every", "Every day"],
+                 ["weekends", "Weekends"], ["never", "Never"]],
+     "hint": "Weekdays means Monday to Friday."},
     {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
      "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
      "hint": "Whether Jarvis speaks up on his own about texts and events."},
@@ -76,6 +87,15 @@ def _coerce(row: dict, value):
         if isinstance(value, str):
             value = value.strip().lower() not in ("off", "false", "0", "no")
         return bool(value)
+    if kind == "time":
+        text = str(value).strip()
+        parts = text.split(":")
+        if len(parts) != 2 or not all(p.isdigit() for p in parts):
+            raise ValueError(f"{row['name']} must look like 08:30")
+        hour, minute = int(parts[0]), int(parts[1])
+        if not (0 <= hour < 24 and 0 <= minute < 60):
+            raise ValueError(f"{row['name']} must be a real time of day")
+        return f"{hour:02d}:{minute:02d}"
     if kind == "choice":
         allowed = [opt[0] for opt in row["options"]]
         value = str(value)

@@ -18,7 +18,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import config, express, lights, scenes, speech
+from . import config, express, lights, scenes, settings, speech
 
 HELD_FILE = config.APP_DIR / "var" / "held.jsonl"
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
@@ -27,10 +27,12 @@ QUIET_START = int(config.ENV.get("AMBIENT_QUIET_START", "23"))
 QUIET_END = int(config.ENV.get("AMBIENT_QUIET_END", "8"))
 BRIEF_HOUR = int(config.ENV.get("AMBIENT_BRIEF_HOUR", "8"))
 # The alarm: the one moment Jarvis is allowed to end night mode on his own.
-WAKE_HOUR = int(config.ENV.get("AMBIENT_WAKE_HOUR", str(BRIEF_HOUR)))
-WAKE_MINUTE = int(config.ENV.get("AMBIENT_WAKE_MINUTE", "0"))
+# Time, days and on/off live in settings so Chris can change them from the
+# phone. Only the scene it wakes into stays a machine fact.
 WAKE_SCENE = config.ENV.get("AMBIENT_WAKE_SCENE", "deep_work")
 WAKE_WINDOW_S = 2700.0    # a late tick (the Mini was down) must not wake him
+ALARM_DAYS = {"weekdays": (0, 1, 2, 3, 4), "weekends": (5, 6),
+              "every": (0, 1, 2, 3, 4, 5, 6), "never": ()}
 MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
 MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
 ANNOUNCE_ENABLED = config.ENV.get("AMBIENT_ANNOUNCE", "on").lower() != "off"
@@ -294,6 +296,14 @@ def brief_tick(now: float | None = None) -> dict | None:
 
 # ----------------------------------------------------------------- the alarm
 
+def alarm() -> dict:
+    """The alarm as the phone panel has it set."""
+    hour, minute = (int(part) for part in settings.get("alarm_time").split(":"))
+    days = settings.get("alarm_days")
+    return {"on": bool(settings.get("alarm")), "hour": hour, "minute": minute,
+            "days": days, "weekdays": ALARM_DAYS.get(days, ())}
+
+
 def wake_tick(now: float | None = None) -> dict | None:
     """End night mode at the alarm: TV back on the Mini, lights back up.
 
@@ -306,7 +316,10 @@ def wake_tick(now: float | None = None) -> dict | None:
     state = config.read_state()
     if state.get("wake_done_on") == today:
         return None
-    due = stamp.replace(hour=WAKE_HOUR, minute=WAKE_MINUTE,
+    clock = alarm()
+    if not clock["on"] or stamp.weekday() not in clock["weekdays"]:
+        return None          # no stamp: tomorrow decides for itself
+    due = stamp.replace(hour=clock["hour"], minute=clock["minute"],
                         second=0, microsecond=0).timestamp()
     if now < due:
         return None
@@ -378,7 +391,7 @@ def status(now: float | None = None) -> dict:
             "mood_slot": slot[0] if slot else None,
             "mood_applied": state.get("mood_result"),
             "brief_hour": BRIEF_HOUR,
-            "wake_at": f"{WAKE_HOUR:02d}:{WAKE_MINUTE:02d}",
+            "alarm": alarm(),
             "wake_scene": WAKE_SCENE,
             "wake_done_on": state.get("wake_done_on"),
             "brief_done_on": state.get("brief_done_on"),

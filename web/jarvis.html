@@ -67,6 +67,9 @@
     line-height: 1.35; }
   .row input[type=range] { width: 100%; margin-top: 12px; accent-color: #4aa8ff;
     height: 26px; }
+  .row input[type=time] { width: 100%; margin-top: 10px; padding: 11px 12px;
+    font: inherit; font-variant-numeric: tabular-nums; color: #e8f0ff;
+    background: #101623; border: 1px solid #232c3d; border-radius: 10px; }
   .row select { width: 100%; margin-top: 10px; padding: 11px 12px;
     background: #101623; color: #dbe4f0; border: 1px solid #1e2637;
     border-radius: 10px; font-size: 15px; }
@@ -286,6 +289,12 @@ function draw(voices) {
         save(row.name, next);
       };
       label.appendChild(sw);
+    } else if (row.kind === "time") {
+      val.remove();
+      const input = document.createElement("input");
+      Object.assign(input, { type: "time", value: values[row.name] });
+      input.onchange = () => { if (input.value) save(row.name, input.value); };
+      div.appendChild(input);
     } else {
       val.remove();
       const sel = document.createElement("select");
