@@ -62,7 +62,10 @@ def _adb(*args: str, retry: bool = True) -> str:
 
 
 def _key(name: str) -> None:
-    _adb("shell", "input", "keyevent", name)
+    # `cmd input` talks to the already-running input service; plain `input`
+    # spawns a Java process for every keypress. Measured on this TV:
+    # 968 ms vs 97 ms for the same keyevent. Ten times snappier, same key.
+    _adb("shell", "cmd", "input", "keyevent", name)
 
 
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
