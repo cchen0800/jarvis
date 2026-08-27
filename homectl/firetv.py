@@ -157,15 +157,18 @@ def _showing_hdmi(hw: str | None = None) -> bool:
     return current_input() == hw if hw else True
 
 
-def _settle(seconds: float = 3.0) -> None:
+def _settle(seconds: float = 2.5) -> None:
     """Wait for the TV to be awake and interactive. Keys sent to a TV that is
     still coming out of standby land on whatever happens to have focus, which
-    is how the picker used to end up on the wrong socket."""
+    is how the picker used to end up on the wrong socket. A cold wake needs
+    noticeably longer than a TV that was already on, and paying that here is
+    far cheaper than sweeping the picker row afterwards."""
+    cold = awake() is False
     for _ in range(12):
         if awake():
             break
         time.sleep(0.5)
-    time.sleep(seconds)
+    time.sleep(7.0 if cold else seconds)
 
 
 def switch_input(which: str = "mini") -> dict:
@@ -194,7 +197,7 @@ def switch_input(which: str = "mini") -> dict:
             _key("KEYCODE_DPAD_RIGHT")
             time.sleep(0.4)
         _key("KEYCODE_DPAD_CENTER")
-        time.sleep(2.8)
+        time.sleep(2.4)
 
     landed = current_input()
     return {"ok": landed == target, "input": PORT.get(landed or "", landed),

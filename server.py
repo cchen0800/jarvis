@@ -335,7 +335,10 @@ def _wake_screen() -> dict:
         except Exception as e:
             out["brightness"] = {"ok": False, "error": str(e)}
     stage.show("face")
-    _ensure_stage()          # wakes the TV, flips the input, stamps _tv_acted
+    # The stage state is already right, so the TV work (wake, picker, kiosk)
+    # runs off-thread: "I'm up." must not wait on a 4K panel booting.
+    _tv_acted()              # stamped now, so the wake watcher stays out of it
+    threading.Thread(target=_ensure_stage, daemon=True).start()
     return out
 
 
