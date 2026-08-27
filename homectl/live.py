@@ -552,7 +552,19 @@ class LiveSession:
 
     async def _receive(self, session, types) -> None:
         loop = asyncio.get_running_loop()
+        # receive() ends when a TURN ends, not when the session does. Without
+        # this outer loop Jarvis answers once and the conversation dies, which
+        # looked exactly like the microphone had stopped working.
+        while not self._closing:
+            n = await self._turn(session, types, loop)
+            # A turn that yields nothing would otherwise spin the event loop.
+            if not n:
+                await asyncio.sleep(0.05)
+
+    async def _turn(self, session, types, loop) -> int:
+        seen = 0
         async for msg in session.receive():
+            seen += 1
             content = getattr(msg, "server_content", None)
 
             # Barge-in. The model tells us Chris started talking over it, and
@@ -601,3 +613,4 @@ class LiveSession:
                     replies.append(types.FunctionResponse(
                         id=fc.id, name=fc.name, response=out))
                 await session.send_tool_response(function_responses=replies)
+        return seen
