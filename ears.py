@@ -754,40 +754,67 @@ def _pick_input(want: str):
 
 
 async def local_mic() -> None:
-    import sounddevice as sd
+    """Drain frames the capture thread produces and feed the session.
+
+    Everything that can block lives on the thread, never here. This function
+    once did `import sounddevice` inline, and that import stalled inside the
+    macOS permission machinery with the event loop held: the websocket server
+    never bound, so a hung PERMISSION PROMPT took the phones down with it.
+    The ear must degrade to yesterday's setup, not to a deaf room."""
     loop = asyncio.get_running_loop()
     q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
     session = LocalSession()
     _SESSIONS.append(session)
     _publish_clients()
 
-    def cb(indata, frames, time_info, status) -> None:
+    def capture_thread() -> None:
+        log("local mic: thread up; loading CoreAudio")
         try:
-            loop.call_soon_threadsafe(q.put_nowait, bytes(indata))
-        except Exception:
+            import sounddevice as sd    # may block on the TCC prompt: fine here
+        except Exception as e:
+            log(f"local mic: sounddevice unavailable ({e}); thread exiting")
+            return
+        while True:
+            idx, name = _pick_input(EARS_MIC_NAME)
+            if idx is None:
+                log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
+                    "phone keeps the microphone. Retrying in 30s.")
+                time.sleep(30)
+                continue
+            try:
+                # 16 kHz straight from CoreAudio: its converter is
+                # anti-aliased, which the phone page's JS resampler was not.
+                stream = sd.RawInputStream(
+                    samplerate=RATE, channels=1, dtype="int16",
+                    blocksize=CHUNK, device=idx,
+                    callback=lambda indata, *a: loop.call_soon_threadsafe(
+                        _offer, bytes(indata)))
+                stream.start()
+            except Exception as e:
+                log(f"local mic: {name} would not open ({e}); retrying in 30s")
+                time.sleep(30)
+                continue
+            log(f"local mic: capturing from {name}")
+            while stream.active:
+                time.sleep(2)
+            log("local mic: stream stopped; reopening")
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    def _offer(data: bytes) -> None:
+        try:
+            q.put_nowait(data)
+        except asyncio.QueueFull:
             pass
 
+    threading.Thread(target=capture_thread, daemon=True,
+                     name="local-mic").start()
+
     heard_sound = False
-    while True:
-        idx, name = _pick_input(EARS_MIC_NAME)
-        if idx is None:
-            log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
-                "phone keeps the microphone. Retrying in 30s.")
-            await asyncio.sleep(30)
-            continue
-        try:
-            # 16 kHz straight from CoreAudio: its converter is anti-aliased,
-            # which the phone page's JS resampler originally was not.
-            stream = sd.RawInputStream(samplerate=RATE, channels=1,
-                                       dtype="int16", blocksize=CHUNK,
-                                       device=idx, callback=cb)
-            stream.start()
-        except Exception as e:
-            log(f"local mic: {name} would not open ({e}); retrying in 30s")
-            await asyncio.sleep(30)
-            continue
-        log(f"local mic: capturing from {name}")
-        silent_since = time.time()
+    silent_since = time.time()
+    if True:
         try:
             while True:
                 data = await q.get()
@@ -815,23 +842,17 @@ async def local_mic() -> None:
                 if session.role == "ears":
                     await session.feed(data)
         except Exception as e:
-            log(f"local mic: capture died ({e}); reopening in 5s")
-            try:
-                stream.close()
-            except Exception:
-                pass
-            heard_sound = False
+            log(f"local mic: feed loop died ({e}); recovering")
             if session.role == "ears":
                 session.role = "pending"
                 _publish_clients()
-            await asyncio.sleep(5)
 
 
 async def main() -> None:
     _restore_leftover_duck()
     BRAIN.load()
     if EARS_MIC == "local":
-        asyncio.get_event_loop().create_task(local_mic())
+        asyncio.create_task(local_mic())
     async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 20):
         log(f"ears listening on :{PORT}")
         await asyncio.Future()
