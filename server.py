@@ -379,7 +379,7 @@ def _wake_greeting() -> str:
     return text or "I'm up. What are we doing?"
 
 
-def _fast_intent(question: str) -> str | None:
+def _fast_intent(question: str, speak: bool = True) -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
     or None to fall through to Claude. The caller speaks a cached acknowledgment."""
     import re as _re
@@ -492,7 +492,8 @@ def _fast_intent(question: str) -> str | None:
                              r"(?: please)?", q)):
         _wake_screen()
         # "I'm up." is cached, so it lands now; the real opener follows it.
-        threading.Thread(target=_speak_opener, daemon=True).start()
+        if speak:
+            threading.Thread(target=_speak_opener, daemon=True).start()
         return "I'm up."
 
     # --- the TV stage ---
@@ -578,7 +579,7 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     # a valid credential from an expired one without calling it. So cap the wait
     # and remember the failure briefly, or every voice query pays the full timeout.
     try:
-        fast = _fast_intent(question)
+        fast = _fast_intent(question, speak=speak)
     except Exception as e:
         fast = f"That did not work: {e}"
     if fast is not None:
@@ -1020,8 +1021,15 @@ ROUTES = {
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
+    QUIET_PATHS = ("/tv/state", "/screen")
+
     def log_message(self, fmt, *args):
-        sys.stderr.write(f"{self.log_date_time_string()} {fmt % args}\n")
+        # The stage polls a couple of paths several times a second. Logging
+        # those buries everything worth reading.
+        line = fmt % args
+        if any(f" {path}" in line for path in self.QUIET_PATHS):
+            return
+        sys.stderr.write(f"{self.log_date_time_string()} {line}\n")
 
     def _reply(self, code: int, payload) -> None:
         body = json.dumps(payload, indent=2, default=str).encode()
