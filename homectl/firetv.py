@@ -118,8 +118,13 @@ def status() -> dict:
 
 def awake() -> bool | None:
     """True or False while the TV answers, None when it cannot be reached.
-    One cheap adb call, so the wake watcher can poll it often."""
+    One cheap adb call, so the wake watcher can poll it often. Reads the
+    panel (mScreenState), not mWakefulness: wakefulness stays "Awake" for a
+    while after the screen goes dark, which made a sleeping TV look on."""
     try:
+        line = _adb("shell", "dumpsys display | grep -m1 mScreenState")
+        if "mScreenState" in line:
+            return "=ON" in line.replace(" ", "")
         return "Awake" in _adb("shell", "dumpsys power | grep -m1 mWakefulness")
     except Exception:
         return None
