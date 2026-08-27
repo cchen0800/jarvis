@@ -276,6 +276,19 @@ def _pause_video() -> bool:
         return False
 
 
+def _pop_os() -> None:
+    """Saying the wake word puts the OS on the TV, when the room allows. The
+    taste rules (mid-video, other input, blackout, quiet hours) live in the
+    server's /tv/pop; this fires and forgets because the TV wake takes
+    seconds and the conversation must not wait on it."""
+    try:
+        out = _post("/tv/pop", {}, 15)
+        if out.get("popped"):
+            log("popped the OS onto the TV")
+    except Exception:
+        pass
+
+
 def _resume_video() -> None:
     try:
         _post("/watch", {"action": "play"}, 10)
@@ -531,6 +544,8 @@ class Session:
                 resume_video = await loop.run_in_executor(None, _pause_video)
             except Exception:
                 resume_video = False
+        # not awaited: the conversation opens now, the screen catches up
+        loop.run_in_executor(None, _pop_os)
         pump = None
         try:
             context = live_mod.persona_context()

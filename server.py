@@ -987,6 +987,35 @@ def _tv_wake_worker() -> None:
             print(f"tv wake protocol: {e}", file=sys.stderr)
 
 
+def _tv_pop() -> dict:
+    """The wake word claims the screen with the OS. The taste rules live here,
+    in code: a tab Jarvis opened keeps the screen (the conversation is likely
+    about it), a screen watching another input or a Fire TV app is Chris's to
+    keep, a blackout stays black, and quiet hours never light the room.
+    ears.py fires this on session open and does not wait: the ADB wake takes
+    seconds and the conversation must not."""
+    try:
+        from homectl import kiosk
+        if kiosk.mine():
+            return {"popped": False, "why": "a tab is open on the TV"}
+    except Exception:
+        pass
+    kind = (stage.state() or {}).get("kind")
+    if kind == "black":
+        return {"popped": False, "why": "the screen is blacked out"}
+    if ambient.is_quiet():
+        return {"popped": False, "why": "quiet hours"}
+    try:
+        if firetv.awake() and firetv.current_input() != firetv.MINI_HW:
+            return {"popped": False, "why": "the TV is showing something else"}
+    except Exception:
+        pass
+    if kind != "os":
+        stage.show("os", {"screen": "home"})
+    _ensure_stage()
+    return {"popped": True, "was": kind}
+
+
 def _stage_show(body: dict) -> dict:
     kind = (body.get("kind") or "text").strip().lower()
     if kind in ("clear", "idle"):
@@ -1091,6 +1120,7 @@ ROUTES = {
         "/remember": lambda q, b: journal.remember(b.get("fact", b.get("text", ""))),
         "/journal/distill": lambda q, b: journal.distill(b.get("day")),
         "/tv/show":  lambda q, b: _stage_show(b),
+        "/tv/pop":   lambda q, b: _tv_pop(),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
