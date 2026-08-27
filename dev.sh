@@ -5,7 +5,8 @@
 # TV and Spotify are faked, and web/room.html draws what they were asked to
 # do. Nothing here touches the bedroom.
 #
-#   ./dev.sh            server + room simulator
+#   ./dev.sh                 server + room simulator
+#   ./dev.sh talk            + a live conversation, no wake word needed
 #   ./dev.sh --real lights   drive the actual Govee lights as well
 set -e
 cd "$(dirname "$0")"
@@ -34,4 +35,17 @@ echo "phone panel     http://localhost:$PORT/app"
 echo "TV stage        http://localhost:$PORT/stage"
 echo
 open "http://localhost:$PORT/room-sim" 2>/dev/null || true
+
+if [[ "$1" == "talk" ]]; then
+  # The server holds the room and the pages; the live session holds the
+  # conversation. Both are needed, so start the server behind the talk.
+  $PY server.py > var/dev-server.log 2>&1 &
+  trap "kill $! 2>/dev/null" EXIT
+  sleep 2
+  echo "Wear headphones: this laptop has no echo cancellation, so on"
+  echo "speakers Jarvis hears himself and cuts himself off."
+  echo
+  exec $PY livetest.py
+fi
+
 exec $PY server.py
