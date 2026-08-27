@@ -148,10 +148,16 @@ async def main() -> int:
                   "--token.", file=sys.stderr)
             return 2
         tools = live.HTTPTools(args.homectl, args.token)
-        banner(f"tools -> {args.homectl}")
+        # Which room this session moves is the one thing that must never be
+        # ambiguous: the same command shape drives a drawing or a bedroom.
+        if "127.0.0.1" in args.homectl or "localhost" in args.homectl:
+            banner(f"SIMULATED ROOM - nothing physical moves ({args.homectl})")
+        else:
+            banner("*** REAL BEDROOM *** - this moves actual lights, music "
+                   f"and the TV\n    {args.homectl}")
     else:
         tools = live.Tools()
-        banner("tools -> this machine")
+        banner("SIMULATED ROOM - in this process, nothing physical moves")
 
     import sounddevice as sd
 

@@ -6,9 +6,10 @@
 # do. Nothing here touches the bedroom.
 #
 #   ./dev.sh                 server + room simulator
-#   ./dev.sh talk            push to talk: SPACE starts and ends your turn
-#   ./dev.sh talk open       always listening, the way the Mini runs
-#   ./dev.sh --real lights   drive the actual Govee lights as well
+#   ./dev.sh talk            push to talk, against the SIMULATED room
+#   ./dev.sh talk open       always listening, still simulated
+#   ./dev.sh talk real       push to talk, against the REAL BEDROOM on the Mini
+#   ./dev.sh --real lights   local server, but drive the actual Govee lights
 set -e
 cd "$(dirname "$0")"
 
@@ -50,6 +51,11 @@ if [[ "$1" == "talk" ]]; then
   TOKEN=$(grep '^HOMECTL_TOKEN=' .env | cut -d= -f2)
   REMOTE=(--remote --homectl "http://127.0.0.1:$PORT" --token "$TOKEN")
 
+  if [[ "$2" == "real" ]]; then
+    # Tools go to the Mini over the tailnet, so this moves actual lights,
+    # actual music, and the actual TV. livetest prints the warning.
+    exec $PY livetest.py --push --remote
+  fi
   if [[ "$2" == "open" ]]; then
     echo "Always listening. Wear headphones: this laptop has no echo"
     echo "cancellation, so on speakers Jarvis hears himself and cuts himself off."
