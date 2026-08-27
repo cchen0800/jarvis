@@ -1,8 +1,14 @@
 """Control the Insignia Fire TV (Fire OS) over ADB.
 
 The TV lives at FIRETV_ADDR (default 192.168.1.125:5555) with ADB debugging
-enabled and this Mac authorized. The Mac Mini is plugged into the port
-labelled HDMI 2, which Fire OS reports as the connected input HW4.
+enabled and this Mac authorized. The Mac Mini is plugged into HDMI 2, which
+Fire OS calls HW5 (dumpsys tv_input maps HW4/HW5/HW6 to hdmi_port 1/2/3).
+
+Selecting an input is the awkward part: a direct tune intent needs the
+com.amazon.tv.permission.TUNE_INPUT permission, which adb does not have, so
+KEYCODE_TV_INPUT opens Amazon's on-screen picker and the choice has to be
+walked with the D-pad. current_input() reads which input is actually on
+screen, so every switch is verified instead of assumed.
 
 macOS quirk: a detached adb server loses Local Network permission, so every
 call retries once through a fresh kill-server + connect. Slow path costs ~2 s.
@@ -16,11 +22,9 @@ from . import config
 
 ADB = "/opt/homebrew/bin/adb"
 TV = config.ENV.get("FIRETV_ADDR", "192.168.1.125:5555")
-MINI_HW = "HW4"                       # the port labelled HDMI 2
-# Only HDMI 2 is verified: it is the port with something in it, and Fire OS
-# reports that one connected as HW4. The other two sit empty, so their ids are
-# an assumption, not a reading.
-HDMI = {"hdmi2": "HW4", "hdmi1": "HW5", "hdmi3": "HW6"}
+MINI_HW = "HW5"                       # HDMI 2, where the Mac Mini lives
+HDMI = {"hdmi1": "HW4", "hdmi2": "HW5", "hdmi3": "HW6"}
+PORT = {"HW4": 1, "HW5": 2, "HW6": 3}   # Fire OS id -> the socket's own label
 APPS = {
     "spotify": "com.spotify.tv.android",
     "netflix": "com.netflix.ninja",
@@ -59,6 +63,23 @@ def _key(name: str) -> None:
     _adb("shell", "input", "keyevent", name)
 
 
+_SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
+                  '| grep -m1 "inputId:"')
+
+
+def current_input() -> str | None:
+    """Which input is on screen right now, as a Fire OS id like HW5, or None
+    when a Fire TV app owns the screen instead of an input."""
+    try:
+        line = _adb("shell", _SESSION_INPUT)
+    except Exception:
+        return None
+    for hw in PORT:
+        if hw in line:
+            return hw
+    return None
+
+
 def status() -> dict:
     try:
         wake = _adb("shell", "dumpsys power | grep -m1 mWakefulness")
@@ -68,7 +89,10 @@ def status() -> dict:
     awake = "Awake" in wake
     showing = "unknown"
     if "PassthroughPlayerActivity" in top or "inputpreference.player" in top:
-        showing = "hdmi input (the Mac Mini is HDMI 2)"
+        hw = current_input()
+        port = PORT.get(hw or "")
+        showing = (f"hdmi {port}" + (" (the Mac Mini)" if hw == MINI_HW else "")
+                   if port else "an hdmi input")
     else:
         for app, pkg in APPS.items():
             if pkg in top:
@@ -119,34 +143,57 @@ def volume(action: str) -> dict:
     return {"ok": True, "volume": action}
 
 
-def _showing_hdmi() -> bool:
+def _showing_hdmi(hw: str | None = None) -> bool:
+    """True when an HDMI input is on screen. Pass hw to demand that one: the
+    old any-input check happily reported success on the wrong socket."""
     try:
         top = _adb("shell",
                    "dumpsys activity activities | grep -m1 ResumedActivity")
-        return ("inputpreference.player" in top
-                or "PassthroughPlayerActivity" in top)
+        if ("inputpreference.player" not in top
+                and "PassthroughPlayerActivity" not in top):
+            return False
     except Exception:
         return False
+    return current_input() == hw if hw else True
 
 
 def switch_input(which: str = "mini") -> dict:
-    """Switch to an HDMI input. Direct launch is blocked by Android security,
-    so this uses the TV's input toggle (returns to the last-used HDMI input,
-    which in this room is essentially always the Mac Mini) and verifies."""
-    if which not in ("mini", "mac", "computer") and which not in HDMI:
+    """Put a named input on screen and prove it landed.
+
+    adb cannot tune directly (no TUNE_INPUT permission), so this opens the TV's
+    own input picker and walks it. The picker opens on the current input, so the
+    number of D-pad steps is the difference between the two socket numbers. A
+    wrong landing is not fatal: the next round reads where it ended up and
+    corrects, which also covers a picker that opens somewhere unexpected.
+    """
+    if which in ("mini", "mac", "computer"):
+        target = MINI_HW
+    elif which in HDMI:
+        target = HDMI[which]
+    else:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
     _key("KEYCODE_WAKEUP")
-    if _showing_hdmi():
-        return {"ok": True, "input": "already on hdmi"}
-    # ONE press only: the button is a hard toggle to the last-used input, so a
-    # second press undoes the first (that bug shipped once; do not reintroduce it).
-    _key("KEYCODE_TV_INPUT")
-    for _ in range(3):
+    label = f"hdmi {PORT[target]}" + (" (the Mac Mini)" if target == MINI_HW else "")
+
+    for attempt in range(3):
+        now = current_input()
+        if now == target:
+            return {"ok": True, "input": label,
+                    "via": "already there" if attempt == 0 else "input picker"}
+        _key("KEYCODE_TV_INPUT")             # opens the picker, never switches
         time.sleep(1.6)
-        if _showing_hdmi():
-            return {"ok": True, "input": "last-used hdmi (the Mac Mini)",
-                    "via": "input toggle"}
-    return {"ok": False, "note": "toggle sent but could not confirm the switch"}
+        steps = PORT[target] - PORT[now] if now else 1
+        for _ in range(abs(steps)):
+            _key("KEYCODE_DPAD_RIGHT" if steps > 0 else "KEYCODE_DPAD_LEFT")
+            time.sleep(0.5)
+        _key("KEYCODE_DPAD_CENTER")
+        time.sleep(3.0)
+
+    landed = current_input()
+    if landed == target:
+        return {"ok": True, "input": label, "via": "input picker"}
+    return {"ok": False, "input": landed, "wanted": label,
+            "note": "walked the picker three times and it did not land"}
 
 
 def launch(app: str) -> dict:

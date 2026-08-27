@@ -289,7 +289,9 @@ def _tv_ready() -> bool:
     input. Anything else (other input, TV off, adb down) means fall back."""
     try:
         from . import firetv
-        return firetv._showing_hdmi()
+        # The Mini's input specifically: any-hdmi used to pass while the TV sat
+        # on an empty socket, and voice went nowhere.
+        return firetv._showing_hdmi(firetv.MINI_HW)
     except Exception:
         return False
 
