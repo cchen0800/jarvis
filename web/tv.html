@@ -392,6 +392,14 @@
   // ---------- render ----------
   function render(s) {
     const p = s.payload || {};
+    if (s.kind === "os") {
+      // The OS lives at /os (built from ui/), a different page, not a mode of
+      // this one. Hand the tab over; /os hands it back the same way when a
+      // kind it cannot render arrives. replace(), so the kiosk tab's history
+      // does not grow with every swap.
+      location.replace("/os");
+      return;
+    }
     if (s.kind === "text") {
       $("title").textContent = p.title || "";
       $("body").textContent = p.body || "";

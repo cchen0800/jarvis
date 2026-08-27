@@ -22,6 +22,21 @@ function App() {
   const fromStage = stage.kind === 'os' ? stage.payload?.screen : null
   const screen = (SCREENS[override] && override) || (SCREENS[fromStage] && fromStage) || 'home'
 
+  /* Yield the tab when something else claims the TV. tv.html renders every
+     other kind (text, image, html, black, the face), and it jumps here the
+     same way on kind "os", so the kiosk flows between the two pages and no
+     show_on_tv kind is ever silently swallowed. Only a version newer than
+     the one this page mounted on counts: the snapshot that was already
+     standing must not bounce a dev tab that was opened by hand. */
+  const mountedAt = useRef(null)
+  useEffect(() => {
+    if (stage.version === 0) return
+    if (mountedAt.current === null) { mountedAt.current = stage.version }
+    else if (stage.version > mountedAt.current && stage.kind !== 'os') {
+      window.location.replace('/stage')
+    }
+  }, [stage.version, stage.kind])
+
   useEffect(() => { setOverride(null) }, [fromStage])
 
   useEffect(() => {
