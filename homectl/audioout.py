@@ -144,7 +144,7 @@ def to_speaker() -> dict:
     fast = claim("speaker")          # works only while AirPlay is still listed
     if fast.get("ok"):
         return fast
-    ok, out = _pick_speaker_in_gui()
+    ok, out = _sound_pane("pick")
     landed = ""
     for _ in range(16):              # the HomePod takes a moment to reconnect
         time.sleep(0.5)
@@ -156,27 +156,74 @@ def to_speaker() -> dict:
 
 
 # --- the trip home ---------------------------------------------------------
-# System Settings' Sound pane lists AirPlay speakers whether or not they are
-# connected, which is exactly what CoreAudio will not do. Clicking the row
-# reconnects the HomePod and it reappears as an output device.
+# System Settings' Sound pane can list AirPlay speakers that CoreAudio has
+# already dropped, so clicking the row is the way back. Two hard-won details:
+#
+# 1. The pane's content is NOT in the accessibility tree until its sidebar row
+#    is selected. `reveal anchor` alone leaves the right-hand side empty, which
+#    reads exactly like "the speaker is not listed" (2026-08-27).
+# 2. A row is selected by setting `selected`, not by clicking its static text.
+#    The text has no actions and clicking it does nothing.
+#
+# JXA rather than AppleScript because this needs recursion: System Settings is
+# SwiftUI and `entire contents` returns an empty list on its windows.
 
-_PICK = r"""
-tell application "System Settings"
-  activate
-  reveal anchor "output" of pane id "com.apple.Sound-Settings.extension"
-end tell
-delay 1.2
-tell application "System Events" to tell process "System Settings"
-  set deadline to 0
-  repeat until (exists window 1) or deadline > 40
-    delay 0.25
-    set deadline to deadline + 1
-  end repeat
-  set hits to (every static text of window 1 whose value is "%NAME%")
-  if hits is {} then error "no row named %NAME% in the Sound pane"
-  click item 1 of hits
-  delay 0.6
-end tell
+_PICK_JS = r"""
+const se = Application('System Events')
+const proc = se.processes['System Settings']
+if (proc.windows.length === 0) { throw new Error('System Settings has no window') }
+const win = proc.windows[0]
+
+// The right-hand pane is not in the tree until Sound is the selected row.
+try {
+  const side = win.groups[0].splitterGroups[0].groups[0].scrollAreas[0].outlines[0]
+  for (const r of side.rows()) {
+    let v = ''
+    try { v = String(r.uiElements[0].staticTexts[0].value()) } catch (e) {}
+    if (v === 'Sound') { r.selected = true; break }
+  }
+} catch (e) {}
+delay(2.5)
+
+const want = %WANT%
+const mode = %MODE%
+let target = null
+const seen = []
+function label(row) {
+  let found = ''
+  const dig = (el, d) => {
+    if (d > 3 || found) return
+    let kids = []
+    try { kids = el.uiElements() } catch (e) { return }
+    for (const k of kids) {
+      let v = ''
+      try { v = String(k.value() || '') } catch (e) {}
+      if (v.trim() && !found) { found = v.trim(); return }
+      dig(k, d + 1)
+    }
+  }
+  dig(row, 0)
+  return found
+}
+function walk(el, depth) {
+  if (target || depth > 14) return
+  let kids = []
+  try { kids = el.uiElements() } catch (e) { return }
+  for (const k of kids) {
+    let cls = ''
+    try { cls = k.class() } catch (e) {}
+    if (cls === 'row') {
+      const l = label(k)
+      if (l) seen.push(l)
+      if (l === want) { target = k; return }
+    }
+    walk(k, depth + 1)
+  }
+}
+walk(win, 0)
+if (!target) { 'MISSING|' + seen.join(',') }
+else if (mode === 'check') { 'PRESENT' }
+else { target.selected = true; 'SELECTED' }
 """
 
 
@@ -184,55 +231,62 @@ end tell
 _RETURN: dict = {"checked": False, "ok": False, "error": ""}
 
 
-def _osascript(script: str) -> tuple[bool, str]:
-    p = subprocess.run(["osascript", "-e", script],
-                       capture_output=True, text=True, timeout=60)
+def _osascript(script: str, lang: str = "AppleScript") -> tuple[bool, str]:
+    p = subprocess.run(["osascript", "-l", lang, "-e", script],
+                       capture_output=True, text=True, timeout=90)
     return p.returncode == 0, ((p.stdout or "") + (p.stderr or "")).strip()
 
 
-def _pick_speaker_in_gui() -> tuple[bool, str]:
-    return _osascript(_PICK.replace("%NAME%", SPEAKER_UI))
+def _sound_pane(mode: str) -> tuple[bool, str]:
+    """mode "check" asks whether the speaker's row exists; "pick" selects it."""
+    import json
+    script = (_PICK_JS
+              .replace("%WANT%", json.dumps(SPEAKER_UI))
+              .replace("%MODE%", json.dumps(mode)))
+    ok, out = _osascript(script, lang="JavaScript")
+    return ok, out
+
+
+def accessible() -> bool:
+    """Whether this process may script the UI at all. It must be this probe:
+    `get name of every process` succeeds WITHOUT Accessibility and reported a
+    false pass on the first try (2026-08-27), which would have let to_tv()
+    strand the HomePod on the very thing the guard exists to prevent."""
+    ok, out = _osascript(
+        'tell application "System Events" to return UI elements enabled')
+    return ok and out.strip().lower() == "true"
 
 
 def can_return() -> dict:
-    """Prove the trip home works before any trip out. Cached for the process:
-    Accessibility is granted once and does not flap, and the check costs a
-    window open."""
+    """Prove the trip home works before any trip out.
+
+    Permission alone is NOT proof, which was the first version's mistake. The
+    Sound pane only lists an AirPlay speaker while macOS is discovering it, and
+    the HomePod has been observed present one minute and gone the next while
+    still answering pings. So this checks the row is actually there, and
+    to_tv() refuses when it is not. Cached per process; call recheck() after
+    granting a permission or waking the speaker.
+    """
     if devmode.faking("audio"):
         return {"ok": True, "via": "dev"}
     if _RETURN.get("checked"):
         return dict(_RETURN)
-    have = current()
-    on_speaker = bool(have) and SPEAKER_OUT.strip().lower() in have.strip().lower()
-    if not on_speaker:
-        # Already off the speaker, so the only useful proof is doing it.
-        ok, out = _pick_speaker_in_gui()
-        landed = ""
-        for _ in range(16):
-            time.sleep(0.5)
-            landed = current()
-            if SPEAKER_OUT.strip().lower() in landed.strip().lower():
-                break
-        ok = SPEAKER_OUT.strip().lower() in (landed or "").strip().lower()
-        _RETURN.update({"checked": True, "ok": ok,
-                        "error": "" if ok else out or "the Sound pane did not take"})
+    if not accessible():
+        _RETURN.update({"checked": True, "ok": False,
+                        "error": "Accessibility is not granted for this "
+                                 "process, so the Sound pane cannot be used"})
         return dict(_RETURN)
-    # On the speaker now, so nothing needs moving. Prove the permission
-    # instead. It must be THIS probe: `get name of every process` succeeds
-    # without Accessibility and reported a false pass on the first try
-    # (2026-08-27), which would have let to_tv() strand the HomePod anyway.
-    ok, out = _osascript(
-        'tell application "System Events" to return UI elements enabled')
-    ok = ok and out.strip().lower() == "true"
-    _RETURN.update({"checked": True, "ok": ok,
-                    "error": "" if ok else
-                    "Accessibility is not granted for this process, so the "
-                    "HomePod could not be selected again: " + out})
+    ok, out = _sound_pane("check")
+    present = ok and out.startswith("PRESENT")
+    _RETURN.update({
+        "checked": True, "ok": present,
+        "error": "" if present else
+        f"the Sound pane does not list {SPEAKER_UI!r}, so sound could not be "
+        f"handed back: {out}"})
     return dict(_RETURN)
 
 
-
 def recheck() -> dict:
-    """Forget the cached proof, for after Accessibility is granted."""
+    """Forget the cached proof, for after a permission or a woken speaker."""
     _RETURN.update({"checked": False, "ok": False, "error": ""})
     return can_return()
