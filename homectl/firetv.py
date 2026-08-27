@@ -157,40 +157,49 @@ def _showing_hdmi(hw: str | None = None) -> bool:
     return current_input() == hw if hw else True
 
 
-def switch_input(which: str = "mini") -> dict:
-    """Put the Mac Mini on screen. HDMI 2 every time, then prove it.
+def _settle(seconds: float = 3.0) -> None:
+    """Wait for the TV to be awake and interactive. Keys sent to a TV that is
+    still coming out of standby land on whatever happens to have focus, which
+    is how the picker used to end up on the wrong socket."""
+    for _ in range(12):
+        if awake():
+            break
+        time.sleep(0.5)
+    time.sleep(seconds)
 
-    No arithmetic: open the TV's picker, walk hard left to the start of the
-    row, select, and read the live input back. HDMI 2 is the only HDMI socket
-    with anything in it, so the walk cannot land anywhere else; the read is
-    there to catch a picker that never opened, not to choose.
+
+def switch_input(which: str = "mini") -> dict:
+    """Put the Mac Mini on screen: HDMI 2 every time, confirmed by the TV.
+
+    adb cannot tune an input directly (that needs TUNE_INPUT, which it is
+    denied), and Amazon's picker does not open on a dependable item, so guessing
+    the walk is what put the TV on HDMI 3. This closes the loop instead: select,
+    read the live input back, and if it is not HDMI 2 take one more step along
+    the row and select again. It stops the moment the TV says HDMI 2.
     """
     target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
     if target is None:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
-    steps = PORT[target] - PORT[MINI_HW]      # 0 for the Mini, the usual case
     label = f"hdmi {PORT[target]}" + (" (the Mac Mini)" if target == MINI_HW else "")
     _key("KEYCODE_WAKEUP")
+    _settle()
 
-    for attempt in range(3):
+    for step in range(6):
         if current_input() == target:
             return {"ok": True, "input": label,
-                    "via": "already there" if attempt == 0 else "input picker"}
-        _key("KEYCODE_TV_INPUT")               # opens the picker, never switches
-        time.sleep(1.6)
-        for _ in range(6):                     # hard left: the row has no wrap
-            _key("KEYCODE_DPAD_LEFT")
-        time.sleep(0.6)
-        for _ in range(abs(steps)):
-            _key("KEYCODE_DPAD_RIGHT" if steps > 0 else "KEYCODE_DPAD_LEFT")
+                    "via": "already there" if step == 0 else f"picker, {step} steps"}
+        _key("KEYCODE_TV_INPUT")            # opens the picker, never switches
+        time.sleep(1.8)
+        for _ in range(step):               # sweep the row one seat at a time
+            _key("KEYCODE_DPAD_RIGHT")
             time.sleep(0.4)
         _key("KEYCODE_DPAD_CENTER")
-        time.sleep(3.0)
+        time.sleep(2.8)
 
     landed = current_input()
     return {"ok": landed == target, "input": PORT.get(landed or "", landed),
-            "wanted": label,
-            "note": None if landed == target else "the picker would not land"}
+            "wanted": label, "note": None if landed == target else
+            "swept the whole picker row without reaching it"}
 
 
 def launch(app: str) -> dict:
