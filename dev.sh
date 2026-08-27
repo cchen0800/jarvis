@@ -6,7 +6,8 @@
 # do. Nothing here touches the bedroom.
 #
 #   ./dev.sh                 server + room simulator
-#   ./dev.sh talk            + a live conversation, no wake word needed
+#   ./dev.sh talk            push to talk: SPACE starts and ends your turn
+#   ./dev.sh talk open       always listening, the way the Mini runs
 #   ./dev.sh --real lights   drive the actual Govee lights as well
 set -e
 cd "$(dirname "$0")"
@@ -42,10 +43,23 @@ if [[ "$1" == "talk" ]]; then
   $PY server.py > var/dev-server.log 2>&1 &
   trap "kill $! 2>/dev/null" EXIT
   sleep 2
-  echo "Wear headphones: this laptop has no echo cancellation, so on"
-  echo "speakers Jarvis hears himself and cuts himself off."
+
+  # Tools go over HTTP to that server, not in-process. The simulated room
+  # lives in the server's memory, so an in-process tool call would change a
+  # room nobody is drawing and the simulator would sit there unmoved.
+  TOKEN=$(grep '^HOMECTL_TOKEN=' .env | cut -d= -f2)
+  REMOTE=(--remote --homectl "http://127.0.0.1:$PORT" --token "$TOKEN")
+
+  if [[ "$2" == "open" ]]; then
+    echo "Always listening. Wear headphones: this laptop has no echo"
+    echo "cancellation, so on speakers Jarvis hears himself and cuts himself off."
+    echo
+    exec $PY livetest.py "${REMOTE[@]}"
+  fi
+  echo "Push to talk. SPACE starts your turn, SPACE ends it, q quits."
+  echo "Watch the room simulator react as you speak."
   echo
-  exec $PY livetest.py
+  exec $PY livetest.py --push "${REMOTE[@]}"
 fi
 
 exec $PY server.py

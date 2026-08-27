@@ -51,6 +51,19 @@ SILENCE_MS = int(config.ENV.get("LIVE_SILENCE_MS", "600"))
 # How much speech has to land before it counts as him starting a turn. Higher
 # means a cough, a door, or the TV is less likely to grab the floor.
 PREFIX_MS = int(config.ENV.get("LIVE_PREFIX_MS", "300"))
+
+# Push to talk. The model's own voice detection decides turn boundaries by
+# listening for a pause, which needs a quiet room and costs SILENCE_MS of
+# waiting on every turn. Holding a key says exactly when a turn starts and
+# ends, so there is no pause to wait out and nothing else in the room can
+# start a turn. On a laptop with no echo cancellation that is the difference
+# between a usable session and one where Jarvis interrupts himself.
+PUSH_TO_TALK = config.ENV.get("LIVE_PUSH_TO_TALK", "0") == "1"
+
+# Queue markers, so one queue carries both the audio and the turn boundaries
+# and they cannot arrive out of order.
+MIC_OPEN = object()
+MIC_CLOSE = object()
 # Barge-in needs the microphone to hear only Chris. On open speakers it hears
 # Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
 BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
@@ -810,7 +823,8 @@ class LiveSession:
         self.sink = sink
         self.on_event = on_event or (lambda kind, text: None)
         self.extra_context = extra_context
-        self._audio_in: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
+        self._audio_in: asyncio.Queue = asyncio.Queue(maxsize=256)
+        self._mic_open = not PUSH_TO_TALK
         self._closing = False
         self._last_voice = time.time()
         self.transcript: list[tuple[str, str]] = []
@@ -857,8 +871,35 @@ class LiveSession:
             self._turn_row.barged = True
         self.on_event("interrupted", "")
 
+    def open_mic(self) -> None:
+        """Start a turn. Everything spoken from here until close_mic() is one
+        thing Chris said."""
+        if self._mic_open:
+            return
+        self._mic_open = True
+        self._enqueue(MIC_OPEN)
+
+    def close_mic(self) -> None:
+        """End the turn and let him answer. No pause to wait out."""
+        if not self._mic_open:
+            return
+        self._mic_open = False
+        self._enqueue(MIC_CLOSE)
+
+    def mic_is_open(self) -> bool:
+        return self._mic_open
+
+    def _enqueue(self, item) -> bool:
+        try:
+            self._audio_in.put_nowait(item)
+            return True
+        except asyncio.QueueFull:
+            return False
+
     def feed(self, pcm: bytes) -> None:
         """Push 16 kHz mono PCM. Safe to call from any thread."""
+        if PUSH_TO_TALK and not self._mic_open:
+            return              # the key is up: this is room noise, not a turn
         try:
             self._audio_in.put_nowait(pcm)
         except asyncio.QueueFull:
@@ -896,13 +937,16 @@ class LiveSession:
             # pause instead of pouncing on a breath, which is the whole
             # difference between a conversation and being talked over.
             realtime_input_config=types.RealtimeInputConfig(
-                automatic_activity_detection=types.AutomaticActivityDetection(
-                    start_of_speech_sensitivity=(
-                        types.StartSensitivity.START_SENSITIVITY_LOW),
-                    end_of_speech_sensitivity=(
-                        types.EndSensitivity.END_SENSITIVITY_LOW),
-                    prefix_padding_ms=PREFIX_MS,
-                    silence_duration_ms=SILENCE_MS),
+                automatic_activity_detection=(
+                    types.AutomaticActivityDetection(disabled=True)
+                    if PUSH_TO_TALK else
+                    types.AutomaticActivityDetection(
+                        start_of_speech_sensitivity=(
+                            types.StartSensitivity.START_SENSITIVITY_LOW),
+                        end_of_speech_sensitivity=(
+                            types.EndSensitivity.END_SENSITIVITY_LOW),
+                        prefix_padding_ms=PREFIX_MS,
+                        silence_duration_ms=SILENCE_MS)),
                 activity_handling=(
                     types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS
                     if BARGE_IN else types.ActivityHandling.NO_INTERRUPTION)),
@@ -996,6 +1040,14 @@ class LiveSession:
             if pcm is None:
                 await session.send_realtime_input(audio_stream_end=True)
                 return
+            if pcm is MIC_OPEN:
+                await session.send_realtime_input(
+                    activity_start=types.ActivityStart())
+                continue
+            if pcm is MIC_CLOSE:
+                await session.send_realtime_input(
+                    activity_end=types.ActivityEnd())
+                continue
             await session.send_realtime_input(
                 audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={IN_RATE}"))
 
