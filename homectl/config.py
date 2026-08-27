@@ -49,6 +49,15 @@ def read_state() -> dict:
         return {}
 
 
+def update_state(**changes) -> dict:
+    """Read-modify-write the shared state. Several daemons write this file, so
+    always re-read immediately before writing rather than holding a copy."""
+    state = read_state()
+    state.update(changes)
+    write_state(state)
+    return state
+
+
 def write_state(state: dict) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = STATE_FILE.with_suffix(".tmp")

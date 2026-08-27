@@ -1,0 +1,316 @@
+"""Ambient behaviour: when Jarvis speaks first, and how the room drifts.
+
+Three rules live here.
+
+  Quiet hours  Jarvis never starts audio between 23:00 and 08:00. It pulses
+               the lights instead and holds the words until morning.
+  announce()   every unprompted message passes through this one gate.
+  Mood         the room follows the clock, unless Chris moved it himself.
+
+Nothing here answers a question. A question Chris asks is answered out loud at
+any hour. Only speech that Chris did not ask for is gated.
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+from . import config, express, lights, scenes, speech
+
+HELD_FILE = config.APP_DIR / "var" / "held.jsonl"
+SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
+
+QUIET_START = int(config.ENV.get("AMBIENT_QUIET_START", "23"))
+QUIET_END = int(config.ENV.get("AMBIENT_QUIET_END", "8"))
+BRIEF_HOUR = int(config.ENV.get("AMBIENT_BRIEF_HOUR", "8"))
+MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
+MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
+
+MOOD_WINDOW_S = 3600.0    # give up on a mood slot an hour after its boundary
+MOOD_EVERY_S = 60.0       # how often the schedule is even considered
+BRIEF_SETTLE_S = 6.0      # let the room go quiet before the brief starts
+HELD_KEEP = 40            # cap the overnight log
+
+# Hour of the day -> the look the room drifts to. The schedule only adjusts a
+# room that is already lit, so a dark bedroom is never woken by the clock.
+MOOD_SLOTS = ((8, "deep_work"), (18, "evening"), (22, "wind_down"))
+
+
+# ---------------------------------------------------------------- quiet hours
+
+def is_quiet(now: float | None = None) -> bool:
+    """True while unprompted speech is banned."""
+    if QUIET_START == QUIET_END:
+        return False
+    hour = datetime.fromtimestamp(now or time.time()).hour
+    if QUIET_START < QUIET_END:
+        return QUIET_START <= hour < QUIET_END
+    return hour >= QUIET_START or hour < QUIET_END
+
+
+def _speaking() -> bool:
+    try:
+        return time.time() < float(SPEAK_FLAG.read_text())
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------------- holding
+
+def hold(text: str, kind: str = "event") -> None:
+    """Park something the room could not say out loud, for the morning brief."""
+    try:
+        HELD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with HELD_FILE.open("a") as fh:
+            fh.write(json.dumps({"at": time.time(), "kind": kind,
+                                 "text": text}) + "\n")
+    except Exception:
+        pass
+
+
+def held(clear: bool = False) -> list[dict]:
+    """Everything held while Jarvis was quiet, oldest first."""
+    try:
+        rows = [json.loads(line) for line in
+                HELD_FILE.read_text().splitlines() if line.strip()]
+    except Exception:
+        rows = []
+    rows = rows[-HELD_KEEP:]
+    if clear:
+        try:
+            HELD_FILE.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return rows
+
+
+# ------------------------------------------------------------------ announce
+
+def announce(text: str, signal: str = "message", urgent: bool = False,
+             speak: bool = True, speaker: str | None = None) -> dict:
+    """Say something Chris did not ask for.
+
+    The room always pulses. The words wait for morning during quiet hours,
+    unless the caller marks them urgent.
+    """
+    text = (text or "").strip()
+    pulsed = None
+    if signal:
+        try:
+            pulsed = express.signal(signal)
+        except Exception as e:
+            pulsed = {"ok": False, "error": str(e)}
+    if not text or not speak:
+        return {"ok": True, "spoken": False, "reason": "signal only",
+                "signal": pulsed}
+    if is_quiet() and not urgent:
+        hold(text, kind=signal or "event")
+        return {"ok": True, "spoken": False, "reason": "quiet hours",
+                "held": True, "text": text, "signal": pulsed}
+    try:
+        spoken = speech.say(text, speaker=speaker)
+    except Exception as e:
+        hold(text, kind=signal or "event")
+        return {"ok": False, "spoken": False, "error": str(e), "held": True,
+                "text": text, "signal": pulsed}
+    return {"ok": True, "spoken": True, "text": text, "signal": pulsed,
+            "said": spoken}
+
+
+# ---------------------------------------------------------------------- mood
+
+def _slot_for(now: float) -> tuple[str, float] | None:
+    """The mood slot in force right now, and the moment it started."""
+    local = datetime.fromtimestamp(now)
+    current = None
+    for hour, scene in MOOD_SLOTS:
+        boundary = local.replace(hour=hour, minute=0, second=0,
+                                 microsecond=0).timestamp()
+        if boundary <= now and (current is None or boundary > current[1]):
+            current = (scene, boundary)
+    return current
+
+
+def _room_is_lit() -> bool:
+    """The schedule adjusts a room in use. It never turns lights on by itself."""
+    try:
+        inventory = lights.inventory()
+    except Exception:
+        return False
+    for target in inventory:
+        try:
+            if lights.get_state(target["name"]).get("on"):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def mood_tick(now: float | None = None) -> dict | None:
+    """Move the room to the look the clock asks for. Returns what it did."""
+    now = now or time.time()
+    if not MOOD_ENABLED:
+        return None
+    slot = _slot_for(now)
+    if slot is None:
+        return None
+    scene, boundary = slot
+    tag = f"{scene}@{int(boundary)}"
+    state = config.read_state()
+    if state.get("mood_slot") == tag:
+        return None
+    if now - boundary > MOOD_WINDOW_S:
+        config.update_state(mood_slot=tag, mood_result="missed")
+        return None
+    if state.get("last_manual_at", 0) > now - MANUAL_GRACE_S:
+        return None                      # Chris is driving; try again in a minute
+    if not _room_is_lit():
+        return None                      # dark room, leave it dark
+    prior_manual = state.get("last_manual_at", 0)
+    result = scenes.apply_scene(scene)
+    # apply_scene stamps last_manual_at. This change was the clock, not Chris,
+    # so put his own last touch back.
+    config.update_state(mood_slot=tag, mood_result="applied",
+                        last_manual_at=prior_manual)
+    return {"scene": scene, "result": result}
+
+
+# --------------------------------------------------------------------- brief
+
+def _brain(prompt: str, timeout: float = 60.0) -> str:
+    """Ask the warm brain directly. Returns "" when it is down."""
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:18134/ask",
+            data=json.dumps({"text": prompt}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return (json.load(r).get("answer") or "").strip()
+    except Exception:
+        return ""
+
+
+def _post(path: str, body: dict, timeout: float = 15.0) -> dict:
+    """Reach the room server, which owns the TV stage."""
+    port = config.ENV.get("HOMECTL_PORT", "18130")
+    token = config.ENV.get("HOMECTL_TOKEN", "")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {token}"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def compose_brief(now: float | None = None) -> str:
+    """Write the morning brief, folding in whatever the night held back."""
+    now = now or time.time()
+    overnight = held(clear=True)
+    when = datetime.fromtimestamp(now).strftime("%A, %B %-d")
+    prompt = (
+        f"Give Chris his morning brief out loud. Today is {when}. "
+        "Read INDEX.md and only the context branches that matter today. "
+        "Cover anything time-sensitive, then name one thing to focus on. "
+        "At most four short sentences of plain spoken English. "
+        "No markdown, no lists, no dates you cannot verify.")
+    if overnight:
+        lines = "; ".join(row["text"] for row in overnight[-6:])
+        prompt += f" While he was asleep the room held these back: {lines}. "
+        prompt += "Mention them first, briefly."
+    answer = _brain(prompt)
+    if answer:
+        return answer
+    if overnight:
+        return ("Good morning. While you were asleep: "
+                + "; ".join(row["text"] for row in overnight[-4:]))
+    return f"Good morning. It is {when}. My brain is not answering right now."
+
+
+def deliver_brief(now: float | None = None) -> dict:
+    """Speak the brief, and put it on the TV if the TV is already on the Mini."""
+    now = now or time.time()
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    config.update_state(brief_done_on=today, brief_done_at=now)
+    text = compose_brief(now)
+    shown = None
+    try:
+        from . import firetv
+        if firetv._showing_hdmi():
+            shown = _post("/tv/show", {"kind": "text", "title": "Morning brief",
+                                       "body": text})
+    except Exception:
+        shown = None
+    spoken = announce(text, signal="", urgent=True)
+    return {"ok": True, "brief": text, "spoken": spoken, "shown": shown}
+
+
+def brief_tick(now: float | None = None) -> dict | None:
+    """Arm the brief at the brief hour, then wait for Chris to stir.
+
+    The clock alone cannot tell whether he is awake, so the brief fires on his
+    first light change or first question of the day. Nothing wakes him.
+    """
+    now = now or time.time()
+    stamp = datetime.fromtimestamp(now)
+    today = stamp.strftime("%Y-%m-%d")
+    state = config.read_state()
+    if state.get("brief_done_on") == today:
+        return None
+    if stamp.hour < BRIEF_HOUR or is_quiet(now):
+        return None
+    if state.get("brief_armed_on") != today:
+        config.update_state(brief_armed_on=today, brief_armed_at=now)
+        return None
+    armed_at = state.get("brief_armed_at", now)
+    stirred = max(state.get("last_manual_at", 0), state.get("last_voice_at", 0))
+    if stirred <= armed_at:
+        return None
+    if _speaking() or now - stirred < BRIEF_SETTLE_S:
+        return None
+    return deliver_brief(now)
+
+
+# ---------------------------------------------------------------------- tick
+
+_LAST_TICK = 0.0
+
+
+def tick(now: float | None = None, force: bool = False) -> dict:
+    """One pass of the ambient rules. The watcher calls this every few seconds;
+    the schedule itself is only considered once a minute."""
+    global _LAST_TICK
+    now = now or time.time()
+    if not force and now - _LAST_TICK < MOOD_EVERY_S:
+        return {}
+    _LAST_TICK = now
+    out = {}
+    try:
+        mood = mood_tick(now)
+        if mood:
+            out["mood"] = mood
+    except Exception as e:
+        out["mood_error"] = str(e)
+    try:
+        brief = brief_tick(now)
+        if brief:
+            out["brief"] = brief
+    except Exception as e:
+        out["brief_error"] = str(e)
+    return out
+
+
+def status(now: float | None = None) -> dict:
+    now = now or time.time()
+    state = config.read_state()
+    slot = _slot_for(now)
+    return {"quiet_hours": is_quiet(now),
+            "quiet_window": f"{QUIET_START:02d}:00-{QUIET_END:02d}:00",
+            "mood_enabled": MOOD_ENABLED,
+            "mood_slot": slot[0] if slot else None,
+            "mood_applied": state.get("mood_result"),
+            "brief_hour": BRIEF_HOUR,
+            "brief_done_on": state.get("brief_done_on"),
+            "held": len(held())}

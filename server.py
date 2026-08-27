@@ -22,7 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import (attention, audio, cloud, config, express as express_mod,
+from homectl import (ambient, attention, audio, cloud, config,
+                     express as express_mod,
                      firetv, lights, scenes, speech, spotify, stage)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
@@ -219,6 +220,10 @@ def _tv_action(b: dict) -> dict:
     raise ValueError(f"Unknown tv action {act!r}")
 
 
+BRIEF_RE = (r"(?:whats |what s |give me |read me |run |tell me |do )?"
+            r"(?:my |the )?(?:morning |daily )?(?:brief|briefing|rundown)"
+            r"(?: me)?(?: please)?")
+
 FAST_FILLER = (r"(?:hey |ok |okay |please |jarvis |so |now |can you |could you "
                r"|can we |would you |lets |let s )*")
 FAST_SCENES = {"deep work": "deep_work", "deepwork": "deep_work",
@@ -397,6 +402,15 @@ def _fast_intent(question: str) -> str | None:
 def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     """Answer a spoken question. Uses Claude on the Mini when available,
     otherwise queues it for whichever agent session picks it up next."""
+    import re as _re
+    # The ambient brief waits for Chris to stir, so every voice turn is a stir.
+    config.update_state(last_voice_at=time.time())
+    plain = _re.sub(r"\s+", " ", _re.sub(r"[^a-z0-9% ]", " ",
+                                         question.lower())).strip()
+    if _re.fullmatch(FAST_FILLER + BRIEF_RE, plain):
+        out = ambient.deliver_brief()
+        return {"ok": True, "source": "brief", "question": question,
+                "answer": out["brief"], "spoken": out.get("spoken")}
     # A stale login makes claude hang rather than fail, and no pre-check can tell
     # a valid credential from an expired one without calling it. So cap the wait
     # and remember the failure briefly, or every voice query pays the full timeout.
@@ -608,6 +622,8 @@ ROUTES = {
         "/reactive": lambda q, b: audio.status(),
         "/tv":       lambda q, b: firetv.status(),
         "/audio-devices": lambda q, b: audio.devices(),
+        "/ambient":  lambda q, b: ambient.status(),
+        "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
     },
     "POST": {
         "/set":      lambda q, b: lights.set_light(
@@ -631,6 +647,10 @@ ROUTES = {
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker")),
+        "/announce": lambda q, b: ambient.announce(
+                        b.get("text", ""), signal=b.get("signal", "alert"),
+                        urgent=bool(b.get("urgent"))),
+        "/brief":    lambda q, b: ambient.deliver_brief(),
     },
 }
 

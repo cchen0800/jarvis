@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import re
+import time
 
-from . import cloud, lan
+from . import cloud, config, lan
 
 NAMED_COLOURS = {
     "red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
@@ -138,6 +139,8 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
 
 def set_light(name: str | None, **kw) -> dict:
     results = [apply(t, **kw) for t in targets(name)]
+    # Chris moving a light by hand pauses the ambient mood schedule.
+    config.update_state(last_manual_at=time.time())
     return {"ok": all(r["ok"] for r in results), "results": results}
 
 

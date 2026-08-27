@@ -7,6 +7,7 @@ puts both back.
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
 
 from . import config, firetv, lights
@@ -33,6 +34,10 @@ SCENES: dict[str, dict] = {
     "workout": {
         "desc": "bright and cold, high energy",
         "lights": {"*": {"on": True, "brightness": 100, "color_temp": 6000}},
+    },
+    "evening": {
+        "desc": "warm and easy, the day winding out",
+        "lights": {"*": {"on": True, "brightness": 55, "color_temp": 2700}},
     },
     "sleep": {
         "desc": "everything off",
@@ -104,6 +109,7 @@ def apply_scene(name: str) -> dict:
     st = config.read_state()
     tv = _tv_part(name, st)          # reads the scene we are leaving, so run it first
     st["scene"] = name
+    st["last_manual_at"] = time.time()
     config.write_state(st)
     return {"ok": all(r["ok"] for r in results), "scene": name,
             "desc": SCENES[name]["desc"], "results": results, "tv": tv}

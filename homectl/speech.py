@@ -64,12 +64,94 @@ def _synth_kokoro(text: str) -> Path:
     return path
 
 
-def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
-    if config.ENV.get("SPEECH_ENGINE", "") == "kokoro" and not voice:
+ELEVEN_API = "https://api.elevenlabs.io/v1"
+
+
+def _eleven_request(path: str, body: dict | None = None,
+                    query: dict | None = None, timeout: float = 25.0) -> bytes:
+    import urllib.parse
+    import urllib.request
+    key = config.ENV.get("ELEVENLABS_API_KEY", "")
+    if not key:
+        raise RuntimeError("ELEVENLABS_API_KEY missing from .env")
+    url = ELEVEN_API + path + ("?" + urllib.parse.urlencode(query)
+                               if query else "")
+    import json as _json
+    req = urllib.request.Request(
+        url, data=_json.dumps(body).encode() if body is not None else None,
+        headers={"xi-api-key": key, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def eleven_voices() -> list[dict]:
+    """The account's voice library, for auditioning."""
+    import json as _json
+    data = _json.loads(_eleven_request("/voices"))
+    out = []
+    for v in data.get("voices", []):
+        labels = v.get("labels") or {}
+        out.append({"name": v.get("name"), "id": v.get("voice_id"),
+                    "accent": labels.get("accent"), "age": labels.get("age"),
+                    "gender": labels.get("gender"),
+                    "use": labels.get("use_case") or labels.get("description")})
+    return out
+
+
+def _synth_eleven(text: str, voice_id: str | None = None) -> Path:
+    """Render one line with ElevenLabs. Asks for raw PCM (no decoder needed);
+    if the account's plan refuses that format, falls back to mp3 and converts
+    with afconvert, which ships with macOS."""
+    voice_id = voice_id or config.ENV.get("ELEVEN_VOICE_ID", "")
+    if not voice_id:
+        raise RuntimeError("ELEVEN_VOICE_ID missing from .env")
+    body = {"text": text,
+            "model_id": config.ENV.get("ELEVEN_MODEL", "eleven_flash_v2_5"),
+            "voice_settings": {
+                "stability": float(config.ENV.get("ELEVEN_STABILITY", "0.4")),
+                "similarity_boost": float(
+                    config.ENV.get("ELEVEN_SIMILARITY", "0.75")),
+                "speed": float(config.ENV.get("ELEVEN_SPEED", "1.0"))}}
+    path = _tmp_wav()
+    try:
+        raw = _eleven_request(f"/text-to-speech/{voice_id}", body,
+                              {"output_format": "pcm_24000"})
+        import wave
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(24000)
+            w.writeframes(raw)
+        return path
+    except Exception:
+        mp3 = _eleven_request(f"/text-to-speech/{voice_id}", body,
+                              {"output_format": "mp3_44100_128"})
+        src = path.with_suffix(".mp3")
+        src.write_bytes(mp3)
         try:
-            return _synth_kokoro(text)
-        except Exception:
-            pass                      # fall through to the macOS voice
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@44100",
+                            str(src), str(path)],
+                           check=True, capture_output=True, timeout=30)
+        finally:
+            src.unlink(missing_ok=True)
+        return path
+
+
+def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
+    # Engines degrade rather than go silent: ElevenLabs (network, paid) falls
+    # back to Kokoro (local), which falls back to the macOS voice.
+    engine = config.ENV.get("SPEECH_ENGINE", "")
+    if not voice:
+        if engine == "elevenlabs":
+            try:
+                return _synth_eleven(text)
+            except Exception:
+                pass
+        if engine in ("elevenlabs", "kokoro"):
+            try:
+                return _synth_kokoro(text)
+            except Exception:
+                pass
     path = _tmp_wav()
     cmd = ["say", "--file-format=WAVE", "--data-format=LEI16@44100", "-o", str(path)]
     if voice:
@@ -87,7 +169,8 @@ def _cached_audio(text: str, voice: str | None = None,
     # The engine and its voice are part of the key, or a cached macOS-voice
     # ack would keep playing after the switch to Kokoro.
     engine = (config.ENV.get("SPEECH_ENGINE", "")
-              + config.ENV.get("KOKORO_VOICE", ""))
+              + config.ENV.get("KOKORO_VOICE", "")
+              + config.ENV.get("ELEVEN_VOICE_ID", ""))
     key = hashlib.sha256(
         f"{engine}\0{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
     path = SPEECH_CACHE / f"{key}.wav"
