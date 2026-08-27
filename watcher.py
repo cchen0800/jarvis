@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import ambient, contacts
+from homectl import ambient, contacts, journal
 
 CHAT_DB = Path.home() / "Library" / "Messages" / "chat.db"
 CALL_DB = (Path.home() / "Library" / "Application Support" / "CallHistoryDB"
@@ -307,6 +307,14 @@ def main() -> int:
                 log(f"ambient: {did}")
         except Exception as e:
             log(f"ambient tick failed: {e}")
+        try:
+            # The nightly journal: distill yesterday's conversation into the
+            # second brain and refresh the persona Jarvis wakes up with.
+            did = journal.tick(now)
+            if did:
+                log(f"journal: {did}")
+        except Exception as e:
+            log(f"journal tick failed: {e}")
         time.sleep(POLL_SECONDS)
 
 

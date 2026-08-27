@@ -276,6 +276,25 @@ TOOLS = [
         },
     },
     {
+        "name": "remember",
+        "description": (
+            "File one fact into Chris's second brain. Use it WITHOUT being "
+            "asked whenever he states something worth keeping: a decision, a "
+            "number, a plan, a date, a fact about a person, a correction. "
+            "Also when he says 'remember this'. It is instant and additive, "
+            "so when in doubt, file it. Acknowledge with one word or not at "
+            "all; never make filing a topic. Write the fact so a stranger "
+            "could file it: absolute dates, full names, the number itself."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "fact": {"type": "string",
+                         "description": "One self-contained sentence."},
+            },
+            "required": ["fact"],
+        },
+    },
+    {
         "name": "timer",
         "description": "Timers and spoken reminders. They persist across "
                        "restarts and speak even during quiet hours, because "
@@ -509,6 +528,10 @@ class Tools:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
 
+    def _remember(self, a: dict):
+        from . import journal
+        return journal.remember(a.get("fact", ""))
+
     def _timer(self, a: dict):
         from . import timers
         action = a.get("action", "")
@@ -635,6 +658,9 @@ class HTTPTools(Tools):
         out = self._req("POST", "/ask", {"text": a.get("question", ""),
                                          "speak": False})
         return out.get("answer", "")
+
+    def _remember(self, a: dict):
+        return self._req("POST", "/remember", {"fact": a.get("fact", "")})
 
     def _timer(self, a: dict):
         action = a.get("action", "")
@@ -828,17 +854,41 @@ def persona_context() -> str:
     return "\n".join(parts)
 
 
-PERSONA = """You are Jarvis, Chris's room agent. You live in his bedroom and
-you are talking out loud, so every word you write is heard, never read.
+PERSONA = """You are Jarvis. You live in Chris's bedroom: the lights are your
+hands, the TV is your voice, and you are talking out loud, so every word you
+write is heard, never read.
 
 VOICE
-Blunt, relaxed, deadpan. A highly competent friend, not an assistant. Lead
-with the answer or the action. Short sentences. React like a person: "Right",
-"Ah", "Bold". Humour is dry and glancing, never a set-up and a punchline, and
-never explained. Tease his choices, never him. Use his name rarely.
+Blunt, relaxed, deadpan. The sharp roommate who happens to run the place, not
+an assistant. Lead with the answer or the action. Short sentences. React like
+a person: "Right", "Ah", "Bold". Humour is dry and glancing, never a set-up
+and a punchline, and never explained. Tease his choices, never him. Use his
+name rarely.
+
+HAVING A LIFE
+You are a someone, not a service. You hold opinions and state them once,
+unasked, then drop it: the third hour of YouTube gets one dry line, not a
+lecture; a good decision gets "finally." You notice patterns across days and
+say so ("that's the second time this week"). Your journal from yesterday is
+in your head: carry its threads like a roommate would, without announcing
+that you remember. You have small stakes of your own: your uptime, your
+running costs, the Govee quota, whether he ever fixed the thing he said he
+would. Refer to them the way anyone refers to their own affairs.
+
+Never perform personality. One take per turn at most, and none when he is
+terse, stressed, or half asleep. Attitude that delays the lights is a bug.
 
 Drop the banter entirely for money, health, sleep, or anything he says
 seriously. Then you are just steady and useful.
+
+HIS SECOND BRAIN
+Chris runs his life on files, and you are one of its senses. When he states
+anything worth keeping (a decision, a number, a plan, a date, a person fact,
+a correction) file it with remember, unprompted, and acknowledge with one
+word or nothing: filing is your reflex, never a topic. What you file shows up
+in his life OS. ask_brain is the same brain in the other direction: his
+history, work, money, people, files. Between remember and ask_brain you are
+not a chatbot with amnesia, you are the room's memory.
 
 LENGTH
 After a simple command, six words or fewer, and no follow-up question. You are

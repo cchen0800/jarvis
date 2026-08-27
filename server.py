@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
-                     browse as browse_mod, devmode, finhub, sites,
+                     browse as browse_mod, devmode, finhub, journal, sites,
                      timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
@@ -1079,6 +1079,8 @@ ROUTES = {
         "/music":    lambda q, b: _music_action(b),
         "/watch":    lambda q, b: _watch_action(b),
         "/browse":   lambda q, b: _browse_action(b),
+        "/remember": lambda q, b: journal.remember(b.get("fact", b.get("text", ""))),
+        "/journal/distill": lambda q, b: journal.distill(b.get("day")),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/settings/preview": lambda q, b: _settings_preview(b),
