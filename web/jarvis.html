@@ -118,6 +118,8 @@ const statusEl = document.getElementById("status");
 const textEl = document.getElementById("text");
 const startEl = document.getElementById("start");
 
+const IS_DOCK = new URLSearchParams(location.search).has("mic");
+
 const WS_URL = location.protocol === "https:"
   ? `wss://${location.host}/ears`
   : `ws://${location.hostname}:18132`;
@@ -217,7 +219,9 @@ function connect() {
   ws = new WebSocket(WS_URL);
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
-    ws.send(JSON.stringify({ hello: DEVICE }));
+    // ?mic=1 marks the docked phone. It is the one bookmark that owns the
+    // microphone, so a reinstall cannot hand it to another page.
+    ws.send(JSON.stringify({ hello: { ...DEVICE, mic: IS_DOCK } }));
     setState("idle", "listening for “hey jarvis”");
   };
   ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };

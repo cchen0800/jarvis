@@ -260,6 +260,15 @@ class Session:
         self.device = {"id": str(device.get("id", ""))[:64] or "unknown",
                        "name": str(device.get("name", ""))[:40] or "phone"}
         mic = str(settings.get("mic_device") or "")
+        # The dock URL is the real identity. A browser id lives in localStorage
+        # and dies with a cache wipe or a reinstall, which is how the docked
+        # phone silently lost the microphone to whatever connected next. A page
+        # opened at /jarvis?mic=1 is the dock, so it claims the microphone and
+        # re-pins itself. Everything else, the panel's iframe included, views.
+        if bool(device.get("mic")) and self.device["id"] != mic:
+            settings.update({"mic_device": self.device["id"]})
+            mic = self.device["id"]
+            log(f"{self.device['name']} pinned as the microphone (dock URL)")
         if mic and self.device["id"] != mic:
             self.role = "viewer"
         else:
