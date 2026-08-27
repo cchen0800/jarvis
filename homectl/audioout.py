@@ -217,13 +217,17 @@ def can_return() -> dict:
         _RETURN.update({"checked": True, "ok": ok,
                         "error": "" if ok else out or "the Sound pane did not take"})
         return dict(_RETURN)
-    # On the speaker now: the row must at least be findable. Reading the pane
-    # needs the same permission the click does, so this is a real check.
+    # On the speaker now, so nothing needs moving. Prove the permission
+    # instead. It must be THIS probe: `get name of every process` succeeds
+    # without Accessibility and reported a false pass on the first try
+    # (2026-08-27), which would have let to_tv() strand the HomePod anyway.
     ok, out = _osascript(
-        'tell application "System Events" to get name of every process')
+        'tell application "System Events" to return UI elements enabled')
+    ok = ok and out.strip().lower() == "true"
     _RETURN.update({"checked": True, "ok": ok,
                     "error": "" if ok else
-                    "Accessibility is not granted: " + out})
+                    "Accessibility is not granted for this process, so the "
+                    "HomePod could not be selected again: " + out})
     return dict(_RETURN)
 
 
