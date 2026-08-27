@@ -36,11 +36,18 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 ## Night mode
 
 The `night` scene is the blackout: every light off, a black stage kind on the
-TV (nothing drawn at all), and the Fire TV panel dropped to its dimmest. The
-panel level is the Fire OS setting `system screen_brightness`, reachable over
-ADB; 102 is this TV's normal level and Fire OS clamps anything under 10 up to
-10, so 10 is the floor. Any other scene restores the saved level and clears
-the stage back to the clock.
+TV (nothing drawn at all), the panel dropped to its dimmest, and then the TV
+into standby, which is the only way the backlight reaches zero. The frame is
+painted before the TV sleeps and the stage push does not wake it, so black is
+what shows when the TV comes back.
+
+The panel level is the Fire OS setting `system screen_brightness` over ADB;
+102 is this TV's normal level and the power manager clamps anything under 10
+up to 10, so 10 is the software floor. This TV exposes no vendor picture
+service over ADB, so there is no backlight slider below that.
+
+Any other scene restores the saved panel level and clears the stage back to
+the clock. None of them wake the TV: that stays a deliberate act.
 
 ## Audio routing
 

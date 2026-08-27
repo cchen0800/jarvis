@@ -1,8 +1,9 @@
 """Named room scenes. A scene is a per-light look, applied together.
 
 A scene can also take over the TV: "stage" pushes a stage kind to the kiosk
-page, and "tv_brightness" moves the panel backlight. Leaving such a scene
-puts both back.
+page, "tv_brightness" moves the panel backlight, and "tv": "standby" drops the
+TV into standby. Leaving such a scene puts the stage and the backlight back,
+but never wakes the TV: that stays Chris's call.
 """
 from __future__ import annotations
 
@@ -44,19 +45,22 @@ SCENES: dict[str, dict] = {
         "lights": {"*": {"on": False}},
     },
     "night": {
-        "desc": "lights off, TV on but black and at its dimmest",
+        "desc": "lights off, TV in standby over a black screen",
         "lights": {"*": {"on": False}},
         "stage": "black",
+        "tv": "standby",
         "tv_brightness": firetv.BRIGHT_MIN,
     },
 }
 
 
-def _stage(kind: str) -> dict:
-    """Push a stage kind to the running server, which owns the stage state."""
+def _stage(kind: str, wake: bool = True) -> dict:
+    """Push a stage kind to the running server, which owns the stage state.
+    wake=False leaves a sleeping TV asleep: the frame is still repainted, so
+    that is what shows when the TV comes back."""
     req = urllib.request.Request(
         f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
-        data=json.dumps({"kind": kind}).encode(),
+        data=json.dumps({"kind": kind, "wake": wake}).encode(),
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"},
         method="POST")
@@ -79,13 +83,20 @@ def _tv_part(name: str, st: dict) -> dict:
             out["brightness"] = firetv.brightness(st.pop("tv_brightness_saved"))
     except Exception as e:
         out["brightness"] = {"ok": False, "error": str(e)}
+    standby = spec.get("tv") == "standby"
     try:
         if spec.get("stage"):
-            out["stage"] = _stage(spec["stage"])
+            # Paint the frame before the TV sleeps, and never wake it to do so.
+            out["stage"] = _stage(spec["stage"], wake=not standby)
         elif prev.get("stage"):
             out["stage"] = _stage("clear")
     except Exception as e:
         out["stage"] = {"ok": False, "error": str(e)}
+    try:
+        if standby:
+            out["power"] = firetv.power(False)
+    except Exception as e:
+        out["power"] = {"ok": False, "error": str(e)}
     return out
 
 

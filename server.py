@@ -591,7 +591,10 @@ def _stage_show(body: dict) -> dict:
         return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
-        _ensure_stage()
+        # wake=false paints the frame without waking a sleeping TV, which is
+        # what night mode wants: black underneath, panel in standby.
+        if body.get("wake", True):
+            _ensure_stage()
         return out
     payload = {k: body[k] for k in ("title", "body", "html", "src")
                if body.get(k)}

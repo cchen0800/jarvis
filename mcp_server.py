@@ -141,9 +141,10 @@ def list_scenes() -> str:
 @mcp.tool()
 def apply_scene(name: str) -> str:
     """Set the whole room to a named scene (deep_work, trading, wind_down,
-    movie, workout, sleep, night). night is the blackout: every light off, the
-    TV left on but showing a black screen at its dimmest backlight. Any other
-    scene puts the panel and the screen back."""
+    movie, workout, sleep, night). night is the blackout: every light off and
+    the TV in standby over a black frame, so the room goes fully dark. Any
+    other scene restores the panel level and the idle clock, but never wakes
+    the TV; use the tv tool for that."""
     return _j(scenes.apply_scene(name))
 
 
