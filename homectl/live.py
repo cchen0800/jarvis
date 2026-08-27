@@ -720,7 +720,7 @@ class LiveSession:
         self._tv_text = ""            # its accumulated transcript
         self._tv_last_sp = None       # the one still playing after turn end
         self._acked = False           # earcon already fired for this turn
-        self._turn = None             # the conversation.jsonl turn in flight
+        self._turn_row = None         # the conversation.jsonl turn in flight
         self.session_id = f"{int(time.time())}"
 
     # ------------------------------------------------- the TV voice (route=tv)
@@ -754,9 +754,9 @@ class LiveSession:
         self._tv_sp, self._tv_text = None, ""
         self.sink.flush()
         self._last_voice = time.time()
-        if self._turn is not None:
+        if self._turn_row is not None:
             # Chris cutting him off is the loudest signal that a turn missed.
-            self._turn.barged = True
+            self._turn_row.barged = True
         self.on_event("interrupted", "")
 
     def feed(self, pcm: bytes) -> None:
@@ -847,7 +847,22 @@ class LiveSession:
                 finally:
                     for t in (send, recv):
                         t.cancel()
-                    await asyncio.gather(send, recv, return_exceptions=True)
+                    done = await asyncio.gather(send, recv,
+                                                return_exceptions=True)
+                    # A dead pump used to look identical to a quiet session,
+                    # which is how a shadowed method survived a deploy. Say so.
+                    for name, outcome in zip(("send", "receive"), done):
+                        if isinstance(outcome, Exception) and not isinstance(
+                                outcome, asyncio.CancelledError):
+                            log(f"{name} loop died: "
+                                f"{type(outcome).__name__}: {outcome}")
+                            try:
+                                from . import convo
+                                convo.session_event(
+                                    self.session_id, "error", where=name,
+                                    error=f"{type(outcome).__name__}: {outcome}")
+                            except Exception:
+                                pass
         finally:
             self._flush_turn()
             from . import convo
@@ -868,14 +883,14 @@ class LiveSession:
     def _turn_log(self):
         """The turn being assembled, created on first use."""
         from . import convo
-        if self._turn is None:
-            self._turn = convo.Turn(self.session_id)
-        return self._turn
+        if self._turn_row is None:
+            self._turn_row = convo.Turn(self.session_id)
+        return self._turn_row
 
     def _flush_turn(self) -> None:
-        if self._turn is not None:
-            self._turn.write()
-            self._turn = None
+        if self._turn_row is not None:
+            self._turn_row.write()
+            self._turn_row = None
 
     async def _send(self, session, types) -> None:
         while True:
