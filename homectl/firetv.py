@@ -133,14 +133,23 @@ def awake() -> bool | None:
 
 
 def power(on: bool) -> dict:
-    _key("KEYCODE_WAKEUP" if on else "KEYCODE_SLEEP")
     if not on:
+        # KEYCODE_SLEEP is ignored by this firmware (2026-08-27 update);
+        # KEYCODE_POWER works but is a TOGGLE, so only send it to a panel
+        # that is actually on, or "off" would wake a dark TV.
+        if awake() is False:
+            return {"ok": True, "tv": "off", "via": "already off"}
+        _key("KEYCODE_POWER")
         return {"ok": True, "tv": "off"}
-    # A wake key can be eaten (standby quirks), so never claim "on" blind:
-    # poll the TV for the panel actually lighting.
-    for _ in range(8):
+    _key("KEYCODE_WAKEUP")
+    # A wake key can be eaten (firmware quirks), so never claim "on" blind:
+    # poll for the panel actually lighting, and after a few dark seconds
+    # try the power toggle, gated by the same state read.
+    for i in range(16):
         if awake():
             return {"ok": True, "tv": "on"}
+        if i == 7:
+            _key("KEYCODE_POWER")
         time.sleep(0.5)
     return {"ok": False, "tv": "unknown",
             "error": "the TV did not wake; it may need the remote once"}
