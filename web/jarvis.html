@@ -79,6 +79,21 @@ function showText(heard, answer) {
   if (answer) textEl.appendChild(document.createTextNode(answer));
 }
 
+function wakeChime() {
+  if (!ctx || ctx.state !== "running") return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(660, now);
+  osc.frequency.exponentialRampToValueAtTime(880, now + 0.055);
+  gain.gain.setValueAtTime(0.035, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.075);
+}
+
 function connect() {
   ws = new WebSocket(WS_URL);
   ws.binaryType = "arraybuffer";
@@ -88,7 +103,7 @@ function connect() {
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.state === "idle")      { setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”"); }
-    if (m.state === "wake")      { setState("wake", "yes?"); showText("", ""); }
+    if (m.state === "wake")      { setState("wake", "yes?"); showText("", ""); wakeChime(); }
     if (m.state === "capturing") { setState("capturing", "listening"); }
     if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
     if (m.state === "answer")    { setState("answer", "answering"); showText(m.heard, m.text); }

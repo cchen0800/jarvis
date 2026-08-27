@@ -272,8 +272,11 @@ class Session:
             return
 
         loop = asyncio.get_running_loop()
+        await self.send(state="thinking")
+        stt_started = time.perf_counter()
         text = await BRAIN.transcribe(pcm)
-        log(f"heard: {text!r}")
+        stt_s = time.perf_counter() - stt_started
+        log(f"heard in {stt_s:.3f}s: {text!r}")
         await self.send(state="thinking", heard=text)
         if not text or len(text) < 2:
             loop.run_in_executor(None, DUCK.restore)
@@ -282,8 +285,11 @@ class Session:
             return
 
         try:
+            ask_started = time.perf_counter()
             result = await loop.run_in_executor(
                 None, lambda: _post("/ask", {"text": text, "speak": True}, 120))
+            log(f"answer returned in {time.perf_counter() - ask_started:.3f}s "
+                f"via {result.get('source', 'unknown')}")
             answer = result.get("answer", "")
         except Exception as e:
             log(f"ask failed: {e}")

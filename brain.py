@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import queue
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable
 
 PORT = 18134
 IDLE_RESET_S = 1800
@@ -42,7 +44,8 @@ SYSTEM = (
     "tools to control the room. To show anything on the TV, use the display "
     "tool for a text card, image, URL, or raw HTML. Never read source code to "
     "figure out how a tool works or narrate tool mechanics; call it directly. "
-    "Ask before any outbound message, booking, or purchase. Your replies are "
+    "When a tool is needed, call it before emitting any spoken text. Ask before "
+    "any outbound message, booking, or purchase. Your replies are "
     "heard, not read: normally use at most two short sentences of plain spoken "
     "English unless Chris asks for detail. No markdown, lists, code, URLs, or "
     "emoji. Never call the say tool; your final text is spoken automatically. "
@@ -72,6 +75,7 @@ class Brain:
             permission_mode="bypassPermissions",
             cwd="/Users/chris/context",
             max_turns=10,
+            include_partial_messages=True,
         )
 
     async def _ensure(self) -> None:
@@ -99,8 +103,9 @@ class Brain:
                 pass
         self.client = None
 
-    async def ask(self, text: str) -> str:
-        from claude_agent_sdk import AssistantMessage, TextBlock
+    async def ask(self, text: str,
+                  on_delta: Callable[[str], None] | None = None) -> str:
+        from claude_agent_sdk import AssistantMessage, StreamEvent, TextBlock
         async with self.lock:
             await self._ensure()
             self.last_used = time.time()
@@ -111,7 +116,14 @@ class Brain:
                     await self.client.query(text)
                     last = ""
                     async for msg in self.client.receive_response():
-                        if isinstance(msg, AssistantMessage):
+                        if isinstance(msg, StreamEvent) and on_delta:
+                            event = msg.event
+                            delta = event.get("delta") or {}
+                            if (event.get("type") == "content_block_delta"
+                                    and delta.get("type") == "text_delta"
+                                    and delta.get("text")):
+                                on_delta(delta["text"])
+                        elif isinstance(msg, AssistantMessage):
                             txt = " ".join(
                                 b.text for b in msg.content
                                 if isinstance(b, TextBlock)).strip()
@@ -144,6 +156,51 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _request_text(self) -> str:
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 < n <= MAX_BODY_BYTES:
+            raise ValueError("request body must be between 1 byte and 64 KiB")
+        payload = json.loads(self.rfile.read(n))
+        if not isinstance(payload, dict):
+            raise ValueError("request body must be a JSON object")
+        text = payload.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text must be a non-empty string")
+        return text.strip()
+
+    def _stream(self, text: str) -> None:
+        events: queue.Queue[tuple[str, str]] = queue.Queue()
+
+        def on_delta(delta: str) -> None:
+            events.put(("delta", delta))
+
+        async def run() -> None:
+            try:
+                answer = await BRAIN.ask(text, on_delta=on_delta)
+                events.put(("final", answer))
+            except Exception as e:
+                events.put(("error", str(e)))
+
+        asyncio.run_coroutine_threadsafe(run(), LOOP)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        while True:
+            kind, value = events.get()
+            line = json.dumps({"type": kind,
+                               "text" if kind == "delta" else
+                               "answer" if kind == "final" else
+                               "error": value}).encode() + b"\n"
+            try:
+                self.wfile.write(line)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            if kind in ("final", "error"):
+                return
+
     def do_GET(self) -> None:
         if self.path.rstrip("/") in ("", "/health"):
             self._send(200, {"ok": True, "service": "jarvis-brain",
@@ -155,20 +212,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False})
 
     def do_POST(self) -> None:
-        if self.path.rstrip("/") != "/ask":
+        path = self.path.rstrip("/")
+        if path not in ("/ask", "/ask-stream"):
             self._send(404, {"ok": False})
             return
         try:
-            n = int(self.headers.get("Content-Length", 0))
-            if not 0 < n <= MAX_BODY_BYTES:
-                raise ValueError("request body must be between 1 byte and 64 KiB")
-            payload = json.loads(self.rfile.read(n))
-            if not isinstance(payload, dict):
-                raise ValueError("request body must be a JSON object")
-            text = payload.get("text")
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError("text must be a non-empty string")
-            text = text.strip()
+            text = self._request_text()
+            if path == "/ask-stream":
+                self._stream(text)
+                return
             fut = asyncio.run_coroutine_threadsafe(BRAIN.ask(text), LOOP)
             answer = fut.result(timeout=ANSWER_TIMEOUT_S + 5)
             self._send(200, {"ok": True, "answer": answer})

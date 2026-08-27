@@ -29,6 +29,14 @@ HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reac
 PORT = int(config.ENV.get("HOMECTL_PORT", "18130"))
 TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
 QUEUE_FILE = config.APP_DIR / "var" / "inbox.jsonl"
+ROOM_SNAPSHOT_FILE = config.APP_DIR / "var" / "room_snapshot.json"
+ROOM_SNAPSHOT_MAX_AGE = 10.0
+
+_ROOM_SNAPSHOT_LOCK = threading.Lock()
+_ROOM_SNAPSHOT_VALUE = ""
+_ROOM_SNAPSHOT_AT = 0.0
+_ROOM_SNAPSHOT_REFRESHING = False
+_ROOM_SNAPSHOT_PENDING = False
 
 
 CLAUDE_CANDIDATES = (
@@ -93,9 +101,8 @@ def _nearest_colour(rgb: dict) -> str:
     return f"{best} ({r},{g},{b})"
 
 
-def _room_snapshot() -> str:
-    """One line of live room truth, injected into every ask so the model never
-    answers from stale conversation memory (fast-lane commands bypass it)."""
+def _room_snapshot_uncached() -> str:
+    """Read one line of room truth from the lights themselves."""
     parts = []
     for t in lights.inventory():
         try:
@@ -113,6 +120,79 @@ def _room_snapshot() -> str:
             parts.append(f"{t['name']}: on, {_nearest_colour(st.get('color') or {})}, "
                          f"{st.get('brightness')}%")
     return "; ".join(parts)
+
+
+def _load_room_snapshot() -> None:
+    """Restore the last good snapshot so a service restart stays responsive."""
+    global _ROOM_SNAPSHOT_VALUE, _ROOM_SNAPSHOT_AT
+    try:
+        cached = json.loads(ROOM_SNAPSHOT_FILE.read_text())
+        value = cached.get("value")
+        fetched_at = float(cached.get("fetched_at", 0))
+        if not isinstance(value, str) or not value:
+            return
+        with _ROOM_SNAPSHOT_LOCK:
+            _ROOM_SNAPSHOT_VALUE = value
+            _ROOM_SNAPSHOT_AT = fetched_at
+    except Exception:
+        pass
+
+
+def _save_room_snapshot(value: str, fetched_at: float) -> None:
+    try:
+        ROOM_SNAPSHOT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ROOM_SNAPSHOT_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"value": value, "fetched_at": fetched_at}))
+        tmp.replace(ROOM_SNAPSHOT_FILE)
+    except Exception:
+        # A cache write failure should never make a voice request fail.
+        pass
+
+
+def _room_snapshot_worker() -> None:
+    """Refresh once, then repeat only if a change landed during the read."""
+    global _ROOM_SNAPSHOT_VALUE, _ROOM_SNAPSHOT_AT
+    global _ROOM_SNAPSHOT_REFRESHING, _ROOM_SNAPSHOT_PENDING
+    while True:
+        try:
+            value = _room_snapshot_uncached()
+            if value:
+                fetched_at = time.time()
+                with _ROOM_SNAPSHOT_LOCK:
+                    _ROOM_SNAPSHOT_VALUE = value
+                    _ROOM_SNAPSHOT_AT = fetched_at
+                _save_room_snapshot(value, fetched_at)
+        except Exception as e:
+            print(f"room snapshot refresh failed: {e}", file=sys.stderr)
+
+        with _ROOM_SNAPSHOT_LOCK:
+            if _ROOM_SNAPSHOT_PENDING:
+                _ROOM_SNAPSHOT_PENDING = False
+                continue
+            _ROOM_SNAPSHOT_REFRESHING = False
+            return
+
+
+def _schedule_room_snapshot_refresh(force: bool = False) -> None:
+    """Start one quota-safe refresh; coalesce overlapping requests."""
+    global _ROOM_SNAPSHOT_REFRESHING, _ROOM_SNAPSHOT_PENDING
+    with _ROOM_SNAPSHOT_LOCK:
+        if _ROOM_SNAPSHOT_REFRESHING:
+            if force:
+                _ROOM_SNAPSHOT_PENDING = True
+            return
+        _ROOM_SNAPSHOT_REFRESHING = True
+    threading.Thread(target=_room_snapshot_worker, daemon=True).start()
+
+
+def _room_snapshot() -> str:
+    """Return cached room truth immediately and refresh stale data off-thread."""
+    with _ROOM_SNAPSHOT_LOCK:
+        value = _ROOM_SNAPSHOT_VALUE
+        fetched_at = _ROOM_SNAPSHOT_AT
+    if not value or time.time() - fetched_at > ROOM_SNAPSHOT_MAX_AGE:
+        _schedule_room_snapshot_refresh()
+    return value or "Room state is refreshing."
 
 
 def _tv_action(b: dict) -> dict:
@@ -142,12 +222,16 @@ FAST_SCENES = {"deep work": "deep_work", "deepwork": "deep_work",
                "trading": "trading", "wind down": "wind_down",
                "winddown": "wind_down", "movie": "movie",
                "workout": "workout", "sleep": "sleep"}
+FAST_SPEECH_PREWARM = [
+    "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
+    "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
+    "Skipped.", "Back one.", "Resumed.", "Cleared.", "Clock is up.",
+]
 
 
 def _fast_intent(question: str) -> str | None:
     """Execute unambiguous room commands directly. Returns the short answer,
-    or None to fall through to Claude. Silence is deliberate: the room
-    changing is the confirmation, so the fast lane never speaks."""
+    or None to fall through to Claude. The caller speaks a cached acknowledgment."""
     import re as _re
     q = _re.sub(r"[^a-z0-9% ]", " ", question.lower())
     q = _re.sub(r"\s+", " ", q).strip()
@@ -315,8 +399,10 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     except Exception as e:
         fast = f"That did not work: {e}"
     if fast is not None:
+        _schedule_room_snapshot_refresh(force=True)
+        spoken = speech.say_cached(fast, speaker=speaker) if speak else None
         return {"ok": True, "source": "fast-path", "question": question,
-                "answer": fast, "spoken": None}
+                "answer": fast, "spoken": spoken}
 
     ASK_TIMEOUT = 75
     COOLDOWN = 600
@@ -324,26 +410,57 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     # morning should not colour tonight's question.
     CONTINUE_WINDOW = 1800
 
-    # Warm brain first: a persistent SDK session on 18134 skips CLI boot.
+    # Warm brain first: stream partial text so the first sentence can be
+    # synthesized and spoken while Claude is still generating the rest.
     try:
-        live = ("\n\n(Live room state right now, trust this over any "
-                "memory: " + _room_snapshot() + ")")
+        live = ("\n\n(Recent room snapshot, trust this over conversation "
+                "memory: " + _room_snapshot() + ". If the question asks for "
+                "current room state, use the home tools for a live read.)")
     except Exception:
         live = ""
     try:
         req = urllib.request.Request(
-            "http://127.0.0.1:18134/ask",
+            "http://127.0.0.1:18134/ask-stream",
             data=json.dumps({"text": question + live}).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
+        streamer = speech.SentenceSpeaker(speaker=speaker) if speak else None
+        answer = ""
+        first_delta = None
+        stream_started = time.perf_counter()
         with urllib.request.urlopen(req, timeout=ASK_TIMEOUT) as r:
-            warm = json.loads(r.read())
-        answer = (warm.get("answer") or "").strip()
-        if warm.get("ok") and answer:
-            spoken = speech.say(answer, speaker=speaker) if speak else None
+            for raw in r:
+                event = json.loads(raw)
+                kind = event.get("type")
+                if kind == "delta":
+                    if first_delta is None:
+                        first_delta = time.perf_counter() - stream_started
+                    if streamer:
+                        streamer.feed(event.get("text", ""))
+                elif kind == "final":
+                    answer = (event.get("answer") or "").strip()
+                elif kind == "error":
+                    raise RuntimeError(event.get("error") or "brain stream failed")
+        if answer:
+            # A tool call may have changed the room while Claude was answering.
+            _schedule_room_snapshot_refresh(force=True)
+            spoken = streamer.finish(answer) if streamer else None
+            elapsed = time.perf_counter() - stream_started
+            print(f"warm stream first={first_delta!r}s total={elapsed:.2f}s",
+                  file=sys.stderr)
             return {"ok": True, "source": "warm-brain", "question": question,
                     "answer": answer, "spoken": spoken}
-    except Exception:
-        pass                      # brain down; fall through to cold claude -p
+        if streamer:
+            streamer.finish("")
+    except Exception as e:
+        partial = streamer.streamed.strip() if 'streamer' in locals() and streamer else ""
+        if 'streamer' in locals() and streamer:
+            spoken = streamer.finish(partial)
+            if partial:
+                return {"ok": True, "source": "warm-brain-partial",
+                        "question": question, "answer": partial,
+                        "spoken": spoken, "warning": str(e)}
+        # Brain down or old version without streaming: fall through to cold CLI.
+        pass
 
     st = config.read_state()
     broken_at = st.get("claude_unavailable_at", 0)
@@ -367,8 +484,9 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
         # In the user turn, not the system prompt: --continue keeps the
         # original system prompt, so per-turn truth must ride with the question.
         try:
-            live = "\n\n(Live room state right now, trust this over any " \
-                   "memory: " + _room_snapshot() + ")"
+            live = ("\n\n(Recent room snapshot, trust this over conversation "
+                    "memory: " + _room_snapshot() + ". If the question asks for "
+                    "current room state, use the home tools for a live read.)")
         except Exception:
             live = ""
         cmd = [binary, "-p", question + live,
@@ -591,7 +709,11 @@ def main() -> int:
     if not TOKEN:
         print("WARNING: HOMECTL_TOKEN is not set, so the API is unauthenticated.",
               file=sys.stderr)
+    _load_room_snapshot()
+    _schedule_room_snapshot_refresh(force=True)
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    threading.Thread(target=speech.prewarm, args=(FAST_SPEECH_PREWARM,),
+                     daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()
     return 0

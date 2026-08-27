@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
+import queue
+import re
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -17,6 +21,7 @@ _QUIET_VOICE_DEFAULT = None   # macOS system voice
 # every route pads the end stamp with SPEAK_TAIL_S.
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 SPEAK_TAIL_S = float(config.ENV.get("SPEAK_TAIL_S", "2.5"))
+SPEECH_CACHE = config.APP_DIR / "var" / "speech_cache"
 
 
 def _mark_speaking(until: float) -> None:
@@ -27,7 +32,8 @@ def _mark_speaking(until: float) -> None:
 
 
 def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
-    path = Path(tempfile.gettempdir()) / f"homectl-{os.getpid()}-{abs(hash(text)) % 99999}.wav"
+    path = Path(tempfile.gettempdir()) / (
+        f"homectl-{os.getpid()}-{threading.get_ident()}-{time.time_ns()}.wav")
     cmd = ["say", "--file-format=WAVE", "--data-format=LEI16@44100", "-o", str(path)]
     if voice:
         cmd += ["-v", voice]
@@ -36,6 +42,27 @@ def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> 
     cmd.append(text)
     subprocess.run(cmd, check=True, capture_output=True, timeout=90)
     return path
+
+
+def _cached_audio(text: str, voice: str | None = None,
+                  rate: int | None = None) -> Path:
+    """Render once, then reuse the WAV so common acknowledgments start fast."""
+    key = hashlib.sha256(
+        f"{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
+    path = SPEECH_CACHE / f"{key}.wav"
+    if path.exists():
+        return path
+    SPEECH_CACHE.mkdir(parents=True, exist_ok=True)
+    rendered = synthesize(text, voice, rate)
+    try:
+        try:
+            rendered.replace(path)
+        except OSError:
+            if not path.exists():
+                raise
+        return path
+    finally:
+        rendered.unlink(missing_ok=True)
 
 
 _SPEAKER_IPS: dict[str, str] = {}
@@ -139,43 +166,156 @@ def _tv_ready() -> bool:
         return False
 
 
+def _play_system_audio(audio: Path, text: str) -> dict:
+    """Play a rendered WAV on the TV, or the selected system output."""
+    resumed = False
+    dev = config.ENV.get("SPEECH_DEVICE", "")
+    if dev and _tv_ready():
+        _mark_speaking(time.time() + 120)
+        try:
+            played = _play_on_device(audio, dev)
+        finally:
+            _mark_speaking(time.time() + float(
+                config.ENV.get("SPEAK_TAIL_LOCAL_S", "0.7")))
+        if played:
+            return {"ok": True, "speaker": dev, "said": text}
+    try:
+        from . import spotify
+        if spotify.TOKENS.exists() and spotify.current().get("playing"):
+            spotify.pause()
+            resumed = True
+    except Exception:
+        resumed = False
+    _mark_speaking(time.time() + 120)
+    try:
+        subprocess.run(["afplay", str(audio)], check=True, timeout=120)
+    finally:
+        _mark_speaking(time.time() + SPEAK_TAIL_S)
+    if resumed:
+        try:
+            from . import spotify
+            spotify.play()
+        except Exception:
+            pass
+    return {"ok": True, "speaker": "system output", "said": text}
+
+
 def _say_system(text: str, voice: str | None, rate: int | None) -> dict:
     """Play through the Mini's system output (the HomePod once it is selected
     in Sound settings). Ducks Spotify around the announcement. No pyatv."""
     audio = synthesize(text, voice or _QUIET_VOICE_DEFAULT, rate)
-    resumed = False
     try:
-        dev = config.ENV.get("SPEECH_DEVICE", "")
-        if dev and _tv_ready():
-            _mark_speaking(time.time() + 120)
-            try:
-                played = _play_on_device(audio, dev)
-            finally:
-                _mark_speaking(time.time() + float(
-                    config.ENV.get("SPEAK_TAIL_LOCAL_S", "0.7")))
-            if played:
-                return {"ok": True, "speaker": dev, "said": text}
-        try:
-            from . import spotify
-            if spotify.TOKENS.exists() and spotify.current().get("playing"):
-                spotify.pause()
-                resumed = True
-        except Exception:
-            resumed = False
-        _mark_speaking(time.time() + 120)
-        try:
-            subprocess.run(["afplay", str(audio)], check=True, timeout=120)
-        finally:
-            _mark_speaking(time.time() + SPEAK_TAIL_S)
-        if resumed:
-            try:
-                from . import spotify
-                spotify.play()
-            except Exception:
-                pass
-        return {"ok": True, "speaker": "system output", "said": text}
+        return _play_system_audio(audio, text)
     finally:
         audio.unlink(missing_ok=True)
+
+
+def say_cached(text: str, speaker: str | None = None,
+               voice: str | None = None, rate: int | None = None) -> dict:
+    """Speak a short repeated phrase without paying macOS TTS startup again."""
+    if config.ENV.get("SPEECH_ROUTE", "") != "system":
+        return say(text, speaker=speaker, voice=voice, rate=rate)
+    audio = _cached_audio(text, voice or _QUIET_VOICE_DEFAULT, rate)
+    return _play_system_audio(audio, text)
+
+
+def prewarm(texts: list[str]) -> None:
+    """Populate the short-phrase cache in the background at service start."""
+    if config.ENV.get("SPEECH_ROUTE", "") != "system":
+        return
+    for text in dict.fromkeys(t.strip() for t in texts if t.strip()):
+        try:
+            _cached_audio(text, _QUIET_VOICE_DEFAULT, None)
+        except Exception:
+            pass
+
+
+class SentenceSpeaker:
+    """Queue complete streamed sentences while the model keeps generating."""
+
+    _END = re.compile(r"[.!?][\"']?(?:\s+|$)")
+
+    def __init__(self, speaker: str | None = None) -> None:
+        self.speaker = speaker
+        self.buffer = ""
+        self.streamed = ""
+        self.submitted: list[str] = []
+        self.errors: list[str] = []
+        self._render_queue: queue.Queue[str | None] = queue.Queue()
+        self._play_queue: queue.Queue[tuple[str, Path | None] | None] = queue.Queue()
+        self._render_thread = threading.Thread(
+            target=self._render_worker, daemon=True)
+        self._play_thread = threading.Thread(
+            target=self._play_worker, daemon=True)
+        self._render_thread.start()
+        self._play_thread.start()
+
+    def _render_worker(self) -> None:
+        while True:
+            sentence = self._render_queue.get()
+            if sentence is None:
+                self._play_queue.put(None)
+                return
+            try:
+                if config.ENV.get("SPEECH_ROUTE", "") == "system":
+                    audio = synthesize(sentence, _QUIET_VOICE_DEFAULT, None)
+                else:
+                    audio = None
+                self._play_queue.put((sentence, audio))
+            except Exception as e:
+                self.errors.append(str(e))
+
+    def _play_worker(self) -> None:
+        while True:
+            item = self._play_queue.get()
+            if item is None:
+                return
+            sentence, audio = item
+            try:
+                if audio:
+                    try:
+                        _play_system_audio(audio, sentence)
+                    finally:
+                        audio.unlink(missing_ok=True)
+                else:
+                    say(sentence, speaker=self.speaker)
+            except Exception as e:
+                self.errors.append(str(e))
+
+    def feed(self, delta: str) -> None:
+        if not delta:
+            return
+        self.streamed += delta
+        self.buffer += delta
+        while True:
+            match = self._END.search(self.buffer)
+            if not match:
+                return
+            sentence = self.buffer[:match.end()].strip()
+            self.buffer = self.buffer[match.end():]
+            if sentence:
+                self.submitted.append(sentence)
+                self._render_queue.put(sentence)
+
+    def finish(self, final_text: str) -> dict:
+        final_text = final_text.strip()
+        if not self.streamed:
+            remainder = final_text
+        elif final_text == self.streamed.strip():
+            remainder = self.buffer.strip()
+        else:
+            # The final SDK message is authoritative. If no sentence has begun,
+            # discard preview deltas; otherwise finish only their unsent tail.
+            remainder = (final_text if not self.submitted else self.buffer.strip())
+        if remainder:
+            self.submitted.append(remainder)
+            self._render_queue.put(remainder)
+        self._render_queue.put(None)
+        self._render_thread.join(timeout=120)
+        self._play_thread.join(timeout=120)
+        return {"ok": not self.errors,
+                "sentences": len(self.submitted),
+                "errors": self.errors}
 
 
 def say(text: str, speaker: str | None = None, volume: float | None = None,
