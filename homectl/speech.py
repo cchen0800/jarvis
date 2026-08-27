@@ -31,9 +31,46 @@ def _mark_speaking(until: float) -> None:
         pass
 
 
-def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
-    path = Path(tempfile.gettempdir()) / (
+_KOKORO = None
+_KOKORO_LOCK = threading.Lock()
+
+
+def _kokoro():
+    """Load the local Kokoro TTS once and keep it warm (onnxruntime, ~0.7 s
+    load, then faster than realtime). Model files live in var/models/."""
+    global _KOKORO
+    with _KOKORO_LOCK:
+        if _KOKORO is None:
+            from kokoro_onnx import Kokoro
+            models = config.APP_DIR / "var" / "models"
+            _KOKORO = Kokoro(str(models / "kokoro-v1.0.onnx"),
+                             str(models / "voices-v1.0.bin"))
+        return _KOKORO
+
+
+def _tmp_wav() -> Path:
+    return Path(tempfile.gettempdir()) / (
         f"homectl-{os.getpid()}-{threading.get_ident()}-{time.time_ns()}.wav")
+
+
+def _synth_kokoro(text: str) -> Path:
+    import soundfile as sf
+    audio, sr = _kokoro().create(
+        text,
+        voice=config.ENV.get("KOKORO_VOICE", "bm_george"),
+        speed=float(config.ENV.get("KOKORO_SPEED", "1.05")))
+    path = _tmp_wav()
+    sf.write(str(path), audio, sr)
+    return path
+
+
+def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> Path:
+    if config.ENV.get("SPEECH_ENGINE", "") == "kokoro" and not voice:
+        try:
+            return _synth_kokoro(text)
+        except Exception:
+            pass                      # fall through to the macOS voice
+    path = _tmp_wav()
     cmd = ["say", "--file-format=WAVE", "--data-format=LEI16@44100", "-o", str(path)]
     if voice:
         cmd += ["-v", voice]
@@ -47,8 +84,12 @@ def synthesize(text: str, voice: str | None = None, rate: int | None = None) -> 
 def _cached_audio(text: str, voice: str | None = None,
                   rate: int | None = None) -> Path:
     """Render once, then reuse the WAV so common acknowledgments start fast."""
+    # The engine and its voice are part of the key, or a cached macOS-voice
+    # ack would keep playing after the switch to Kokoro.
+    engine = (config.ENV.get("SPEECH_ENGINE", "")
+              + config.ENV.get("KOKORO_VOICE", ""))
     key = hashlib.sha256(
-        f"{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
+        f"{engine}\0{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
     path = SPEECH_CACHE / f"{key}.wav"
     if path.exists():
         return path

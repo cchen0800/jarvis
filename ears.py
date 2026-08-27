@@ -38,7 +38,16 @@ SILENCE_END_S = 0.75           # this much quiet ends the utterance
 MIN_UTTER_S = 0.3
 MAX_UTTER_S = 14.0
 PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this long
+FOLLOWUP_S = float(config.ENV.get("EARS_FOLLOWUP_S", "8.0"))
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
+
+# Said alone in an open follow-up window, these end the conversation quietly.
+END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
+             "thanks", "thank you", "thanks jarvis", "all good", "we're good",
+             "good night", "goodnight"}
+# Single words that are real replies, not stray room noise.
+SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "why", "how",
+                 "what", "when", "continue", "more"}
 
 
 def log(msg: str) -> None:
@@ -181,6 +190,7 @@ class Session:
         self.utter_s = 0.0
         self.noise = 0.003          # rolling RMS noise floor (normalized)
         self.prompt_until = 0.0     # >now means capture without wake word
+        self.prompted = False       # this capture started without a wake word
 
     async def send(self, **payload) -> None:
         try:
@@ -237,6 +247,7 @@ class Session:
 
     async def begin_capture(self, prompted: bool) -> None:
         self.state = "capturing"
+        self.prompted = prompted
         self.utter = [self.pre_roll.copy()] if prompted else []
         self.silence_s = 0.0
         self.utter_s = 0.0
@@ -284,6 +295,22 @@ class Session:
             await self.send(state="idle")
             return
 
+        norm = text.lower().strip(" .,!?")
+        if self.prompted and norm in END_WORDS:
+            # Conversation over; end it like a person would: quietly.
+            loop.run_in_executor(None, DUCK.restore)
+            self.state = "idle"
+            await self.send(state="idle")
+            return
+        if (self.prompted and len(norm.split()) == 1
+                and norm not in SHORT_REPLIES):
+            # One stray word in an open mic window is almost always room noise.
+            log(f"ignoring stray follow-up {text!r}")
+            self.prompt_until = time.time() + 3.0
+            self.state = "idle"
+            await self.send(state="idle", listening="followup")
+            return
+
         try:
             ask_started = time.perf_counter()
             result = await loop.run_in_executor(
@@ -300,11 +327,14 @@ class Session:
             except Exception:
                 pass
         await self.send(state="answer", heard=text, text=answer)
-        loop.run_in_executor(None, DUCK.restore)
-        await asyncio.sleep(1.0)     # let the room go quiet before re-arming
+        # Conversation mode: keep the mic hot so Chris can reply without the
+        # wake word. The duck holds until the window expires (the expiry branch
+        # in on_chunk restores it), and the speaking flag keeps us deaf until
+        # Jarvis's own voice has left the room.
         BRAIN.wake.reset()
+        self.prompt_until = max(time.time(), speaking_until()) + FOLLOWUP_S
         self.state = "idle"
-        await self.send(state="idle")
+        await self.send(state="idle", listening="followup")
 
 
 _ACTIVE: list = []

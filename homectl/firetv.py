@@ -29,6 +29,10 @@ PASSTHROUGH = ("content://android.media.tv/passthrough_input/"
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
 KIOSK_MARK = "var/kiosk"              # pkill pattern for the TV browser
+# Fire OS exposes the panel level as a 0-255 setting, but clamps anything
+# under 10 up to 10. 102 is this TV's normal level.
+BRIGHT_NORMAL = 102
+BRIGHT_MIN = 10
 
 
 def _adb(*args: str, retry: bool = True) -> str:
@@ -81,6 +85,18 @@ def power(on: bool) -> dict:
 def home() -> dict:
     _key("KEYCODE_HOME")
     return {"ok": True}
+
+
+def brightness(value: int | None = None) -> dict:
+    """Read or set the panel brightness. The usable range is 10-255; Fire OS
+    clamps lower values to 10, which is the darkest the backlight goes."""
+    if value is None:
+        raw = _adb("shell", "settings get system screen_brightness").strip()
+        return {"ok": True, "brightness": int(raw) if raw.isdigit() else BRIGHT_NORMAL}
+    level = max(BRIGHT_MIN, min(255, int(value)))
+    _adb("shell", f"settings put system screen_brightness {level}")
+    return {"ok": True, "brightness": level,
+            "floor": level == BRIGHT_MIN}
 
 
 def volume(action: str) -> dict:

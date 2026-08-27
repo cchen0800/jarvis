@@ -91,3 +91,6 @@ uvicorn==0.52.4
 websockets==17.1
 yarl==1.24.5
 zeroconf==0.150.0
+
+# local TTS (SPEECH_ENGINE=kokoro); model files: see README setup
+kokoro-onnx

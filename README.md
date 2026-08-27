@@ -51,6 +51,9 @@ ducking) when the TV is off or on another input.
 3. Copy `launchd/*.plist` to `~/Library/LaunchAgents` and `launchctl load`.
 4. One-time: `cli.py spotify-auth` (PKCE, tokens land in `var/`), pair the
    Fire TV over ADB (developer mode), pick the HomePod as system output.
+5. Voice (`SPEECH_ENGINE=kokoro`): download `kokoro-v1.0.onnx` and
+   `voices-v1.0.bin` from the kokoro-onnx GitHub releases into `var/models/`.
+   Falls back to the macOS `say` voice if missing.
 
 The full plan of record, decisions, and the expensive gotchas live in the
 owner's context OS (`~/context/jarvis.md`, `HANDOFF-jarvis.md`), not here.
