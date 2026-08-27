@@ -28,6 +28,7 @@ QUIET_END = int(config.ENV.get("AMBIENT_QUIET_END", "8"))
 BRIEF_HOUR = int(config.ENV.get("AMBIENT_BRIEF_HOUR", "8"))
 MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
 MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
+ANNOUNCE_ENABLED = config.ENV.get("AMBIENT_ANNOUNCE", "on").lower() != "off"
 
 MOOD_WINDOW_S = 3600.0    # give up on a mood slot an hour after its boundary
 MOOD_EVERY_S = 60.0       # how often the schedule is even considered
@@ -95,6 +96,11 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
 
     The room always pulses. The words wait for morning during quiet hours,
     unless the caller marks them urgent.
+
+    AMBIENT_ANNOUNCE=off mutes routine event announcements entirely: the room
+    still pulses, exactly as it did before ambient existed, and nothing is
+    held for later. Urgent callers (the morning brief, which Chris can also
+    ask for by voice) are not routine and still speak.
     """
     text = (text or "").strip()
     pulsed = None
@@ -106,6 +112,9 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
     if not text or not speak:
         return {"ok": True, "spoken": False, "reason": "signal only",
                 "signal": pulsed}
+    if not ANNOUNCE_ENABLED and not urgent:
+        return {"ok": True, "spoken": False, "reason": "announcements are off",
+                "text": text, "signal": pulsed}
     if is_quiet() and not urgent:
         hold(text, kind=signal or "event")
         return {"ok": True, "spoken": False, "reason": "quiet hours",
@@ -306,7 +315,8 @@ def status(now: float | None = None) -> dict:
     now = now or time.time()
     state = config.read_state()
     slot = _slot_for(now)
-    return {"quiet_hours": is_quiet(now),
+    return {"announce_enabled": ANNOUNCE_ENABLED,
+            "quiet_hours": is_quiet(now),
             "quiet_window": f"{QUIET_START:02d}:00-{QUIET_END:02d}:00",
             "mood_enabled": MOOD_ENABLED,
             "mood_slot": slot[0] if slot else None,
