@@ -245,8 +245,13 @@ def switch_input(which: str = "mini") -> dict:
         if current_input() == target:
             return {"ok": True, "input": label,
                     "via": "already there" if attempt == 0 else "direct tune"}
-        _adb("shell", "am", "start", "-n", PLAYER,
-             "-d", PASSTHROUGH.format(hw=target))
+        # am start prints a TUNE_INPUT denial AND exits nonzero, yet the
+        # player starts and tunes anyway, so this call must bypass _adb's
+        # failure detection (which would kill-server and raise on it). The
+        # current_input() readback above is the only truth that counts.
+        subprocess.run([ADB, "-s", TV, "shell", "am", "start", "-n", PLAYER,
+                        "-d", PASSTHROUGH.format(hw=target)],
+                       capture_output=True, timeout=20)
         time.sleep(2.5)
 
     landed = current_input()
