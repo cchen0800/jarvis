@@ -170,7 +170,9 @@ def _cached_audio(text: str, voice: str | None = None,
     # ack would keep playing after the switch to Kokoro.
     engine = (config.ENV.get("SPEECH_ENGINE", "")
               + config.ENV.get("KOKORO_VOICE", "")
-              + config.ENV.get("ELEVEN_VOICE_ID", ""))
+              + config.ENV.get("ELEVEN_VOICE_ID", "")
+              + config.ENV.get("ELEVEN_SPEED", "")
+              + config.ENV.get("KOKORO_SPEED", ""))
     key = hashlib.sha256(
         f"{engine}\0{voice or ''}\0{rate or ''}\0{text}".encode()).hexdigest()[:24]
     path = SPEECH_CACHE / f"{key}.wav"
