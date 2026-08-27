@@ -258,10 +258,52 @@ async def _play(path: Path, speaker: str, volume: float | None):
         atv.close()
 
 
+# ---------------------------------------------------------- persistent output
+# One stream per device, opened once and kept open. Opening a fresh stream per
+# sentence made HDMI pop at every boundary ("crackly"): the TV mutes and
+# unmutes around each stream start. A live stream that plays zeros between
+# sentences never gives it the chance.
+
+_OUT = {"stream": None, "dev": None, "buf": bytearray(),
+        "lock": threading.Lock()}
+_OUT_RATE = 48000
+_FADE = int(_OUT_RATE * 0.004)          # 4 ms edge ramps kill residual clicks
+
+
+def _out_callback(outdata, frames, time_info, status) -> None:
+    want = frames * 2
+    with _OUT["lock"]:
+        take = bytes(_OUT["buf"][:want])
+        del _OUT["buf"][:want]
+    if len(take) < want:
+        take += b"\x00" * (want - len(take))
+    outdata[:] = take
+
+
+def _out_stream(dev: int):
+    """The open stream for this device, building it on first use."""
+    import sounddevice as sd
+    if _OUT["stream"] is not None and _OUT["dev"] == dev:
+        return _OUT["stream"]
+    if _OUT["stream"] is not None:
+        try:
+            _OUT["stream"].close()
+        except Exception:
+            pass
+    stream = sd.RawOutputStream(samplerate=_OUT_RATE, channels=1,
+                                dtype="int16", device=dev,
+                                callback=_out_callback)
+    stream.start()
+    _OUT.update(stream=stream, dev=dev)
+    return stream
+
+
 def stop_playback() -> None:
-    """Cut whatever is playing on the per-device path, mid-word. Barge-in for
-    the TV voice: sounddevice unblocks the play call the moment stop() runs.
-    The afplay fallback path cannot be cut; that is accepted for v1."""
+    """Cut whatever is playing on the per-device path, mid-word. Dropping the
+    buffer silences the persistent stream inside one block. The afplay
+    fallback path cannot be cut; that is accepted."""
+    with _OUT["lock"]:
+        _OUT["buf"].clear()
     try:
         import sounddevice as sd
         sd.stop()
@@ -288,9 +330,34 @@ def _play_on_device(audio: Path, want: str) -> bool:
             return False
         with wave.open(str(audio), "rb") as w:
             frames = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+            rate = w.getframerate()
             if w.getnchannels() > 1:
-                frames = frames.reshape(-1, w.getnchannels())
-            sd.play(frames, w.getframerate(), device=dev, blocking=True)
+                frames = frames.reshape(-1, w.getnchannels()).mean(axis=1)
+        # Everything joins the one running stream at one rate, so the engines
+        # (ElevenLabs 24 kHz, macOS 44.1 kHz) can differ without a reopen.
+        if rate != _OUT_RATE and len(frames):
+            n = int(len(frames) * _OUT_RATE / rate)
+            frames = np.interp(np.linspace(0, len(frames) - 1, n),
+                               np.arange(len(frames)),
+                               frames.astype(np.float32))
+        pcm = np.asarray(frames, dtype=np.float32)
+        if len(pcm) > 2 * _FADE:
+            ramp = np.linspace(0.0, 1.0, _FADE, dtype=np.float32)
+            pcm[:_FADE] *= ramp
+            pcm[-_FADE:] *= ramp[::-1]
+        clip = np.clip(pcm, -32767, 32767).astype(np.int16).tobytes()
+        _out_stream(dev)
+        with _OUT["lock"]:
+            _OUT["buf"].extend(clip)
+        # Block like sd.play did, so SentenceSpeaker keeps its pacing. A
+        # cleared buffer (barge-in) ends the wait early.
+        while True:
+            with _OUT["lock"]:
+                left = len(_OUT["buf"])
+            if left == 0:
+                break
+            time.sleep(0.03)
+        time.sleep(0.05)
         return True
     except Exception:
         return False
