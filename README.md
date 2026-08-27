@@ -1,0 +1,52 @@
+# Jarvis (homectl)
+
+A voice agent that lives in a bedroom on a Mac Mini. It hears a wake word
+through a phone's mic, thinks with Claude, talks through the TV, plays music
+on a HomePod, runs Govee lights, controls a Fire TV over ADB, and paints
+anything onto the TV screen. Built 2026-08-26.
+
+Exposure is Tailscale-only. No public URL, ever (there will be a camera).
+
+## Components
+
+- **server.py** (`:18130`) - the room API. Regex fast lanes run plain
+  commands (lights, scenes, music, TV) with no model call. Everything else
+  goes to the warm brain. Owns the TV stage state.
+- **ears.py** (`:18132`) - wake word ("hey jarvis", openwakeword) + local
+  STT (Parakeet on MLX). The phone page streams 16 kHz PCM over a WebSocket.
+  Ducks Spotify while listening; deaf while Jarvis's own voice plays.
+- **brain.py** (`127.0.0.1:18134`) - one warm Claude Agent SDK session
+  (haiku). No-tool answers in ~2 s. Recycles after 30 min idle or 40 turns.
+- **mcp_server.py** - MCP tools for the brain: lights, scenes, say, tv,
+  music (Spotify), display (put text/html/image/url/face on the TV).
+- **watcher.py** - Messages/event watcher (announcements, milestone 4).
+- **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
+  `firetv` `stage` `config` and friends.
+- **web/jarvis.html** - phone mic panel (orb UI). **web/tv.html** - the TV
+  stage: idle clock, text cards, sandboxed raw HTML, images, embeds, and the
+  8-bit face that animates while speech plays.
+- **launchd/** - the four LaunchAgent plists (server, ears, brain, watcher).
+- **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
+  local DevTools port (9223). This is how the agent verifies the TV.
+
+## Audio routing
+
+Music: Spotify -> Mini system output -> HomePod over AirPlay. Voice: rendered
+per-device to the TV over HDMI (instant), because AirPlay buffers ~2 s and
+that lag cannot be removed. Speech falls back to the HomePod (with music
+ducking) when the TV is off or on another input.
+
+## Setup on a new machine
+
+1. `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+   (or install by hand; see imports). Copy `.env.example` to `.env`.
+2. macOS TCC needs a real signed binary, not a venv symlink: build a
+   JarvisAgent.app wrapping a COPY of the python binary, ad-hoc sign it, and
+   grant it Local Network + Full Disk Access. The LaunchAgents run it with
+   PYTHONPATH pointed at the venv's site-packages.
+3. Copy `launchd/*.plist` to `~/Library/LaunchAgents` and `launchctl load`.
+4. One-time: `cli.py spotify-auth` (PKCE, tokens land in `var/`), pair the
+   Fire TV over ADB (developer mode), pick the HomePod as system output.
+
+The full plan of record, decisions, and the expensive gotchas live in the
+owner's context OS (`~/context/jarvis.md`, `HANDOFF-jarvis.md`), not here.

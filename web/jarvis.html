@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Jarvis</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: #05060a; color: #cfd8e3;
+    font-family: -apple-system, "SF Pro", system-ui, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 28px; padding: 24px;
+    -webkit-user-select: none; user-select: none;
+  }
+  #orb {
+    width: 42vmin; height: 42vmin; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #1c2a45, #0a0f1c 70%);
+    box-shadow: 0 0 60px 6px rgba(70, 120, 255, .12);
+    transition: box-shadow .4s ease, transform .4s ease;
+  }
+  body.disconnected #orb { box-shadow: 0 0 24px 2px rgba(120,120,120,.10); filter: grayscale(1); }
+  body.idle #orb      { animation: breathe 4.2s ease-in-out infinite; }
+  body.wake #orb      { box-shadow: 0 0 90px 18px rgba(80, 220, 255, .55); transform: scale(1.06); }
+  body.capturing #orb { box-shadow: 0 0 80px 14px rgba(80, 255, 160, .45); animation: pulse 1.1s ease-in-out infinite; }
+  body.thinking #orb  { box-shadow: 0 0 80px 14px rgba(180, 120, 255, .45); animation: spin-glow 1.6s linear infinite; }
+  body.answer #orb    { box-shadow: 0 0 90px 18px rgba(255, 190, 80, .40); }
+  @keyframes breathe  { 50% { transform: scale(1.035); box-shadow: 0 0 70px 10px rgba(70,120,255,.20); } }
+  @keyframes pulse    { 50% { transform: scale(1.05); } }
+  @keyframes spin-glow{ 50% { box-shadow: 0 0 100px 22px rgba(180,120,255,.6); } }
+  #status { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #7a8699; }
+  #text { min-height: 5.5em; max-width: 34em; text-align: center; font-size: 19px; line-height: 1.45; }
+  #text .heard { color: #6f7d92; font-size: 15px; display: block; margin-bottom: .5em; }
+  #start {
+    position: fixed; inset: 0; background: rgba(4,6,10,.94);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; color: #9fc1ff; letter-spacing: .04em;
+  }
+  #start.hidden { display: none; }
+</style>
+</head>
+<body class="disconnected">
+  <div id="orb"></div>
+  <div id="status">connecting</div>
+  <div id="text"></div>
+  <div id="start">tap to wake the ears</div>
+
+<script>
+const orbBody = document.body;
+const statusEl = document.getElementById("status");
+const textEl = document.getElementById("text");
+const startEl = document.getElementById("start");
+
+const WS_URL = location.protocol === "https:"
+  ? `wss://${location.host}/ears`
+  : `ws://${location.hostname}:18132`;
+
+const TARGET_RATE = 16000;
+const SEND_SAMPLES = 1280;                 // 80 ms per packet
+let ws = null, ctx = null, started = false;
+let carry = new Float32Array(0);
+
+function setState(s, label) {
+  orbBody.className = s;
+  statusEl.textContent = label || s;
+}
+
+function showText(heard, answer) {
+  textEl.innerHTML = "";
+  if (heard) {
+    const h = document.createElement("span");
+    h.className = "heard"; h.textContent = "“" + heard + "”";
+    textEl.appendChild(h);
+  }
+  if (answer) textEl.appendChild(document.createTextNode(answer));
+}
+
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => setState("idle", "listening for “hey jarvis”");
+  ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.state === "idle")      { setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”"); }
+    if (m.state === "wake")      { setState("wake", "yes?"); showText("", ""); }
+    if (m.state === "capturing") { setState("capturing", "listening"); }
+    if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
+    if (m.state === "answer")    { setState("answer", "answering"); showText(m.heard, m.text); }
+  };
+}
+
+function resampleTo16k(input, inRate) {
+  const merged = new Float32Array(carry.length + input.length);
+  merged.set(carry); merged.set(input, carry.length);
+  const ratio = inRate / TARGET_RATE;
+  const outLen = Math.floor(merged.length / ratio);
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio, lo = Math.floor(pos), hi = Math.min(lo + 1, merged.length - 1);
+    const s = merged[lo] + (merged[hi] - merged[lo]) * (pos - lo);
+    out[i] = Math.max(-32768, Math.min(32767, s * 32768));
+  }
+  carry = merged.slice(Math.floor(outLen * ratio));
+  return out;
+}
+
+let outBuf = new Int16Array(0);
+function pump(int16) {
+  const merged = new Int16Array(outBuf.length + int16.length);
+  merged.set(outBuf); merged.set(int16, outBuf.length);
+  let off = 0;
+  while (merged.length - off >= SEND_SAMPLES) {
+    if (ws && ws.readyState === 1) ws.send(merged.slice(off, off + SEND_SAMPLES).buffer);
+    off += SEND_SAMPLES;
+  }
+  outBuf = merged.slice(off);
+}
+
+async function startAudio() {
+  if (started) return;
+  started = true;
+  startEl.classList.add("hidden");
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+  });
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume();
+
+  const workletCode = `
+    class Tap extends AudioWorkletProcessor {
+      process(inputs) {
+        const ch = inputs[0][0];
+        if (ch) this.port.postMessage(ch.slice(0));
+        return true;
+      }
+    }
+    registerProcessor("tap", Tap);`;
+  const url = URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+
+  const src = ctx.createMediaStreamSource(stream);
+  const tap = new AudioWorkletNode(ctx, "tap");
+  tap.port.onmessage = (ev) => pump(resampleTo16k(ev.data, ctx.sampleRate));
+  src.connect(tap);
+
+  connect();
+  keepAwake();
+}
+
+async function keepAwake() {
+  try {
+    let lock = await navigator.wakeLock.request("screen");
+    document.addEventListener("visibilitychange", async () => {
+      if (document.visibilityState === "visible") {
+        lock = await navigator.wakeLock.request("screen");
+        if (ctx && ctx.state !== "running") await ctx.resume();
+      }
+    });
+  } catch (e) { /* older iOS: rely on Guided Access */ }
+}
+
+startEl.addEventListener("click", () => startAudio().catch(e => {
+  startEl.textContent = "mic failed: " + e.message;
+  startEl.classList.remove("hidden");
+  started = false;
+}));
+</script>
+</body>
+</html>

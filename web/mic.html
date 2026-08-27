@@ -1,0 +1,170 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Room Mic</title>
+<style>
+  :root{--bg:#07090e;--panel:#141822;--line:#232a38;--ink:#e8ecf4;--dim:#8b95a8;--ok:#39d98a}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden}
+  body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;
+       display:flex;flex-direction:column;align-items:center;justify-content:center;
+       padding:24px;text-align:center;
+       padding-top:calc(24px + env(safe-area-inset-top));
+       padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  h1{font-size:19px;margin:0 0 4px;font-weight:600;letter-spacing:.3px}
+  p{color:var(--dim);font-size:14px;margin:0 0 22px;max-width:30ch}
+  #viz{width:min(78vw,300px);height:min(78vw,300px);border-radius:50%;
+       background:radial-gradient(circle at 50% 50%,#1b2333,#0b0f17);
+       border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+       transition:transform .06s linear, box-shadow .12s linear;margin-bottom:22px}
+  #lvl{font-variant-numeric:tabular-nums;font-size:34px;font-weight:600}
+  #bands{display:flex;gap:6px;height:52px;align-items:flex-end;margin-bottom:20px}
+  .band{width:30px;background:var(--line);border-radius:4px 4px 0 0;transition:height .06s linear}
+  #b0{background:#ff4d5e}#b1{background:#39d98a}#b2{background:#4da3ff}
+  button{background:var(--ok);color:#04140c;border:0;border-radius:14px;
+         padding:15px 30px;font-size:17px;font-weight:600}
+  button.off{background:#2a3040;color:var(--ink)}
+  #status{margin-top:16px;font-size:13px;color:var(--dim);min-height:2.6em;max-width:34ch}
+</style>
+
+<h1>Room Mic</h1>
+<p>Turns this phone into the microphone that drives your lights. Keep this page open.</p>
+
+<div id="viz"><span id="lvl">--</span></div>
+<div id="bands">
+  <div class="band" id="b0" style="height:6px"></div>
+  <div class="band" id="b1" style="height:6px"></div>
+  <div class="band" id="b2" style="height:6px"></div>
+</div>
+
+<button id="go">Start listening</button>
+<div id="status">Idle</div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const RATE_HZ = 20;
+// Bass / mid / high, in Hz. Matches the server-side mapping.
+const BANDS = [[20,250],[250,2000],[2000,12000]];
+
+const viz = document.getElementById('viz');
+const lvlEl = document.getElementById('lvl');
+const statusEl = document.getElementById('status');
+const goBtn = document.getElementById('go');
+const bars = [0,1,2].map(i => document.getElementById('b'+i));
+
+let audioCtx, analyser, stream, ws, timer, wakeLock, running = false;
+let peak = 0.02;
+
+function say(msg){ statusEl.textContent = msg; }
+
+function wsURL(){
+  // Behind Caddy the page is https, so the socket must be wss on the same
+  // origin. Straight off the Mini over http it is a direct port.
+  if (location.protocol === 'https:')
+    return `wss://${location.host}/mic-ws?token=${encodeURIComponent(TOKEN)}`;
+  return `ws://${location.hostname}:18131/?token=${encodeURIComponent(TOKEN)}`;
+}
+
+function connect(){
+  return new Promise((resolve, reject) => {
+    ws = new WebSocket(wsURL());
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('socket failed'));
+    ws.onclose = e => {
+      if (running){
+        say('Reconnecting…');
+        setTimeout(() => connect().catch(() => say('Lost the Mini. Tap stop then start.')), 1200);
+      }
+    };
+  });
+}
+
+async function keepAwake(){
+  try { wakeLock = await navigator.wakeLock.request('screen'); }
+  catch(e){ /* older iOS: the screen may sleep and pause capture */ }
+}
+
+async function start(){
+  try {
+    say('Asking for the microphone…');
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+    });
+  } catch(e){
+    say('Microphone refused: ' + e.name + '. iOS only allows this over https.');
+    return;
+  }
+
+  try { await connect(); }
+  catch(e){ say('Could not reach the Mini.'); stream.getTracks().forEach(t=>t.stop()); return; }
+
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.5;
+  audioCtx.createMediaStreamSource(stream).connect(analyser);
+
+  const freq = new Float32Array(analyser.frequencyBinCount);
+  const time = new Float32Array(analyser.fftSize);
+  const hz = audioCtx.sampleRate / analyser.fftSize;
+
+  running = true;
+  goBtn.textContent = 'Stop';
+  goBtn.className = 'off';
+  keepAwake();
+  say('Listening. Lights are following the room.');
+
+  timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(time);
+    let sum = 0;
+    for (let i=0;i<time.length;i++) sum += time[i]*time[i];
+    const rms = Math.sqrt(sum/time.length);
+
+    // Decaying rolling peak, so it self-calibrates to any volume.
+    peak = Math.max(rms, peak*0.9985, 0.005);
+    const level = Math.min(1, rms/peak);
+
+    analyser.getFloatFrequencyData(freq);   // dBFS
+    const bands = BANDS.map(([lo,hi]) => {
+      let acc = 0, n = 0;
+      for (let i=Math.floor(lo/hz); i<Math.min(Math.floor(hi/hz), freq.length); i++){
+        acc += Math.pow(10, freq[i]/20); n++;
+      }
+      return n ? acc/n : 0;
+    });
+
+    if (ws && ws.readyState === 1)
+      ws.send(JSON.stringify({level, bands, t: Date.now()}));
+
+    lvlEl.textContent = Math.round(level*100);
+    viz.style.transform = `scale(${1 + level*0.16})`;
+    viz.style.boxShadow = `0 0 ${10 + level*60}px rgba(77,163,255,${0.15 + level*0.5})`;
+    const top = Math.max(...bands) || 1;
+    bands.forEach((b,i) => bars[i].style.height = (6 + (b/top)*46) + 'px');
+  }, 1000/RATE_HZ);
+}
+
+function stop(){
+  running = false;
+  clearInterval(timer);
+  if (ws) { ws.close(); ws = null; }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  goBtn.textContent = 'Start listening';
+  goBtn.className = '';
+  lvlEl.textContent = '--';
+  viz.style.transform = 'scale(1)';
+  viz.style.boxShadow = 'none';
+  bars.forEach(b => b.style.height = '6px');
+  say('Stopped. Your lights are back to how they were.');
+}
+
+goBtn.addEventListener('click', () => running ? stop() : start());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && running && wakeLock === null) keepAwake();
+});
+</script>

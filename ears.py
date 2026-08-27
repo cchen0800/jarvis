@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Jarvis's ears.
+
+A phone page (web/jarvis.html) streams raw microphone audio here as 16 kHz
+mono Int16 frames over a WebSocket. This daemon listens for the wake word
+("hey jarvis"), records until the speaker goes quiet, transcribes locally
+with Parakeet, and hands the text to homectl's /ask, which thinks and then
+answers out loud on the HomePod.
+
+States sent to the phone as JSON: idle, wake, capturing, thinking, answer.
+The phone never does any speech processing; it is a dumb microphone with a UI.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from homectl import config
+
+import websockets
+
+PORT = int(config.ENV.get("EARS_PORT", "18132"))
+HOMECTL = f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}"
+TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
+
+RATE = 16000
+CHUNK = 1280                  # 80 ms, openwakeword's preferred frame
+WAKE_THRESHOLD = 0.5
+PRE_ROLL_S = 0.4              # audio kept from just before the trigger
+SILENCE_END_S = 0.75           # this much quiet ends the utterance
+MIN_UTTER_S = 0.3
+MAX_UTTER_S = 14.0
+PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this long
+NOISE_ALPHA = 0.05            # rolling noise-floor update speed
+
+
+def log(msg: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+def _post(path: str, payload: dict, timeout: float) -> dict:
+    req = urllib.request.Request(
+        HOMECTL + path,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {TOKEN}"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+class Brain:
+    """Lazily loaded speech models, shared across connections.
+
+    MLX binds its compute stream to the thread that created the model, so ALL
+    Parakeet work (loading and transcribing) must happen on one dedicated
+    thread. Everything funnels through self.exec.
+    """
+
+    def __init__(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        self.exec = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx")
+        self.wake = None
+        self.stt = None
+
+    def load(self) -> None:
+        from openwakeword.model import Model
+        self.wake = Model(wakeword_models=["hey_jarvis"],
+                          inference_framework="onnx")
+        self.exec.submit(self._load_stt).result()
+        log("models loaded")
+
+    def _load_stt(self) -> None:
+        from parakeet_mlx import from_pretrained
+        self.stt = from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")
+
+    def _transcribe_sync(self, pcm: np.ndarray) -> str:
+        import mlx.core as mx
+        from parakeet_mlx.audio import get_logmel
+        audio = mx.array(pcm.astype(np.float32) / 32768.0)
+        mel = get_logmel(audio, self.stt.preprocessor_config)
+        return self.stt.generate(mel)[0].text.strip()
+
+    async def transcribe(self, pcm: np.ndarray) -> str:
+        return await asyncio.get_running_loop().run_in_executor(
+            self.exec, self._transcribe_sync, pcm)
+
+
+BRAIN = Brain()
+
+DUCK_FLOOR = 10
+DUCK_STATE = config.APP_DIR / "var" / "duck_prev"
+
+
+class Duck:
+    """Turn Spotify down while Jarvis listens and thinks, then back up.
+
+    Ducks to ~25% of the pre-wake volume. Restore is skipped if the volume
+    moved in between (the command itself was a volume change)."""
+
+    def __init__(self) -> None:
+        self.prev = None
+        self.low = None
+
+    def duck(self) -> None:
+        if self.prev is not None:
+            return
+        try:
+            from homectl import spotify
+            if not spotify.TOKENS.exists():
+                return
+            st = spotify.player_state()
+            vol = st.get("volume")
+            if not st.get("playing") or vol is None:
+                return
+            low = max(DUCK_FLOOR, round(vol * 0.25))
+            if vol <= low:
+                return
+            spotify.set_volume(low)
+            self.prev, self.low = vol, low
+            try:
+                DUCK_STATE.write_text(f"{vol} {low}")
+            except Exception:
+                pass
+            log(f"ducked spotify {vol} -> {low}")
+        except Exception as e:
+            log(f"duck failed: {e}")
+
+    def restore(self) -> None:
+        prev, low = self.prev, self.low
+        self.prev = self.low = None
+        DUCK_STATE.unlink(missing_ok=True)
+        if prev is None:
+            return
+        try:
+            from homectl import spotify
+            vol = spotify.player_state().get("volume")
+            if vol is not None and abs(vol - low) > 3:
+                log(f"skip volume restore, it moved to {vol}")
+                return
+            spotify.set_volume(prev)
+            log(f"restored spotify volume to {prev}")
+        except Exception as e:
+            log(f"restore failed: {e}")
+
+
+DUCK = Duck()
+
+SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
+_flag_cache = [0.0, 0.0]      # [value, when it was last read]
+
+
+def speaking_until() -> float:
+    """Epoch until which Jarvis's own voice may still be in the room.
+    speech.py writes it; cached here so we do not stat the file 12x/second."""
+    now = time.time()
+    if now - _flag_cache[1] > 0.2:
+        try:
+            _flag_cache[0] = float(SPEAK_FLAG.read_text())
+        except Exception:
+            _flag_cache[0] = 0.0
+        _flag_cache[1] = now
+    return _flag_cache[0]
+
+
+class Session:
+    def __init__(self, ws) -> None:
+        self.ws = ws
+        self.buf = np.zeros(0, dtype=np.int16)
+        self.pre_roll = np.zeros(0, dtype=np.int16)
+        self.state = "idle"
+        self.utter: list[np.ndarray] = []
+        self.silence_s = 0.0
+        self.utter_s = 0.0
+        self.noise = 0.003          # rolling RMS noise floor (normalized)
+        self.prompt_until = 0.0     # >now means capture without wake word
+
+    async def send(self, **payload) -> None:
+        try:
+            await self.ws.send(json.dumps(payload))
+        except Exception:
+            pass
+
+    def rms(self, chunk: np.ndarray) -> float:
+        return float(np.sqrt(np.mean((chunk.astype(np.float32) / 32768.0) ** 2)))
+
+    async def feed(self, data: bytes) -> None:
+        self.buf = np.concatenate([self.buf, np.frombuffer(data, dtype=np.int16)])
+        while len(self.buf) >= CHUNK:
+            chunk, self.buf = self.buf[:CHUNK], self.buf[CHUNK:]
+            await self.on_chunk(chunk)
+
+    async def on_chunk(self, chunk: np.ndarray) -> None:
+        if self.state in ("thinking",):
+            return                    # deaf while answering; stops echo loops
+
+        if self.state != "capturing" and time.time() < speaking_until():
+            # The HomePod is still playing Jarvis's own voice (AirPlay lags
+            # ~2 s behind afplay). Hearing it triggers false wakes/captures.
+            self.pre_roll = np.concatenate(
+                [self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
+            return
+
+        if self.state == "capturing":
+            await self.capture(chunk)
+            return
+
+        # idle: keep a pre-roll, update the noise floor, scan for the wake word
+        self.pre_roll = np.concatenate([self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
+        level = self.rms(chunk)
+        self.noise = (1 - NOISE_ALPHA) * self.noise + NOISE_ALPHA * min(level, 0.02)
+
+        if self.prompt_until and time.time() >= self.prompt_until:
+            self.prompt_until = 0.0
+            asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
+
+        if time.time() < self.prompt_until:
+            if level > max(3.0 * self.noise, 0.008):
+                await self.begin_capture(prompted=True)
+                await self.capture(chunk)
+            return
+
+        score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+        if score >= WAKE_THRESHOLD:
+            log(f"wake ({score:.2f})")
+            asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
+            BRAIN.wake.reset()
+            await self.send(state="wake")
+            await self.begin_capture(prompted=False)
+
+    async def begin_capture(self, prompted: bool) -> None:
+        self.state = "capturing"
+        self.utter = [self.pre_roll.copy()] if prompted else []
+        self.silence_s = 0.0
+        self.utter_s = 0.0
+        self.prompt_until = 0.0
+        await self.send(state="capturing")
+
+    async def capture(self, chunk: np.ndarray) -> None:
+        self.utter.append(chunk)
+        dur = CHUNK / RATE
+        self.utter_s += dur
+        quiet = self.rms(chunk) < max(2.5 * self.noise, 0.006)
+        self.silence_s = self.silence_s + dur if quiet else 0.0
+
+        if self.utter_s >= MAX_UTTER_S or (
+                self.silence_s >= SILENCE_END_S and self.utter_s > self.silence_s):
+            await self.finish_utterance()
+
+    async def finish_utterance(self) -> None:
+        pcm = np.concatenate(self.utter)
+        self.utter = []
+        voiced_s = self.utter_s - self.silence_s
+        self.state = "thinking"
+
+        if voiced_s < MIN_UTTER_S:
+            # A bare "hey jarvis": answer, then listen again without the wake word.
+            await self.send(state="answer", text="Yes?")
+            await asyncio.get_running_loop().run_in_executor(
+                None, lambda: _post("/say", {"text": "Yes?"}, 30))
+            self.prompt_until = max(time.time(),
+                                    speaking_until()) + PROMPT_WINDOW_S
+            self.state = "idle"
+            await self.send(state="idle", listening="prompted")
+            return
+
+        loop = asyncio.get_running_loop()
+        text = await BRAIN.transcribe(pcm)
+        log(f"heard: {text!r}")
+        await self.send(state="thinking", heard=text)
+        if not text or len(text) < 2:
+            loop.run_in_executor(None, DUCK.restore)
+            self.state = "idle"
+            await self.send(state="idle")
+            return
+
+        try:
+            result = await loop.run_in_executor(
+                None, lambda: _post("/ask", {"text": text, "speak": True}, 120))
+            answer = result.get("answer", "")
+        except Exception as e:
+            log(f"ask failed: {e}")
+            answer = "Something went wrong reaching my brain."
+            try:
+                await loop.run_in_executor(
+                    None, lambda: _post("/say", {"text": answer}, 30))
+            except Exception:
+                pass
+        await self.send(state="answer", heard=text, text=answer)
+        loop.run_in_executor(None, DUCK.restore)
+        await asyncio.sleep(1.0)     # let the room go quiet before re-arming
+        BRAIN.wake.reset()
+        self.state = "idle"
+        await self.send(state="idle")
+
+
+_ACTIVE: list = []
+
+
+async def handle(ws) -> None:
+    peer = getattr(ws, "remote_address", ("?",))[0]
+    log(f"client connected: {peer}")
+    # One microphone, one session. A reconnect replaces any zombie socket a
+    # backgrounded Safari left behind, so states always reach the live page.
+    while _ACTIVE:
+        old_ws = _ACTIVE.pop()
+        try:
+            await old_ws.close(code=4000, reason="replaced by new connection")
+        except Exception:
+            pass
+    _ACTIVE.append(ws)
+    session = Session(ws)
+    await session.send(state="idle", hello="jarvis-ears")
+    try:
+        async for msg in ws:
+            if isinstance(msg, bytes):
+                await session.feed(msg)
+            # JSON control messages are accepted but unused for now
+    except websockets.ConnectionClosed:
+        pass
+    finally:
+        if ws in _ACTIVE:
+            _ACTIVE.remove(ws)
+        asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
+        log(f"client gone: {peer}")
+
+
+def _restore_leftover_duck() -> None:
+    """A restart mid-interaction used to strand Spotify at duck volume while
+    the HomePod showed max (that bug shipped once). Undo any leftover duck."""
+    if not DUCK_STATE.exists():
+        return
+    try:
+        prev, low = (int(x) for x in DUCK_STATE.read_text().split())
+        DUCK.prev, DUCK.low = prev, low
+        DUCK.restore()
+    except Exception as e:
+        log(f"leftover duck cleanup failed: {e}")
+        DUCK_STATE.unlink(missing_ok=True)
+
+
+async def main() -> None:
+    _restore_leftover_duck()
+    BRAIN.load()
+    async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 20):
+        log(f"ears listening on :{PORT}")
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

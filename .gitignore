@@ -1,0 +1,10 @@
+# secrets and machine state: never commit these
+.env
+var/
+*.log
+
+# local runtime, rebuilt per machine
+.venv/
+__pycache__/
+JarvisAgent.app/
+.DS_Store

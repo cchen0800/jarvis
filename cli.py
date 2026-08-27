@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Command line for homectl. Also the entry point Shortcuts and hooks call."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from homectl import audio, cloud, express, lights, scenes, speech
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="homectl", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("lights", help="list lights and their transport")
+    sp = sub.add_parser("state", help="read one light's state"); sp.add_argument("name")
+
+    sp = sub.add_parser("set", help="change a light ('all' for every light)")
+    sp.add_argument("name")
+    sp.add_argument("--on", dest="on", action="store_true")
+    sp.add_argument("--off", dest="off", action="store_true")
+    sp.add_argument("--brightness", type=int)
+    sp.add_argument("--color")
+    sp.add_argument("--temp", type=int, dest="color_temp")
+
+    sp = sub.add_parser("scene", help="apply a named scene"); sp.add_argument("name", nargs="?")
+    sub.add_parser("scenes", help="list scenes")
+
+    sp = sub.add_parser("express", help="show an agent state in the room")
+    sp.add_argument("state")
+    sp.add_argument("--hold", type=float, default=2.5)
+    sp.add_argument("--no-restore", action="store_true")
+    sp.add_argument("--force", action="store_true")
+
+    sp = sub.add_parser("say", help="speak on a HomePod")
+    sp.add_argument("text")
+    sp.add_argument("--speaker")
+    sp.add_argument("--volume", type=float)
+    sp.add_argument("--voice")
+    sp.add_argument("--rate", type=int)
+
+    sp = sub.add_parser("signal", help="pulse the room to announce something")
+    sp.add_argument("kind")
+
+    sp = sub.add_parser("reactive", help="make the lights react to sound")
+    sp.add_argument("action", choices=["start", "stop", "status", "devices"])
+    sp.add_argument("--device", help="input device name fragment, e.g. camo")
+    sp.add_argument("--seconds", type=float, default=0, help="0 = until stopped")
+
+    sub.add_parser("speakers", help="list AirPlay speakers")
+    sub.add_parser("usage", help="Govee cloud quota used today")
+
+    a = p.parse_args()
+    try:
+        if a.cmd == "lights":
+            out = lights.inventory()
+        elif a.cmd == "state":
+            out = lights.get_state(a.name)
+        elif a.cmd == "set":
+            on = True if a.on else False if a.off else None
+            out = lights.set_light(a.name, on=on, brightness=a.brightness,
+                                   color=a.color, color_temp=a.color_temp)
+        elif a.cmd == "scene":
+            out = scenes.apply_scene(a.name) if a.name else {"current": scenes.current()}
+        elif a.cmd == "scenes":
+            out = scenes.list_scenes()
+        elif a.cmd == "express":
+            out = express.express(a.state, hold=a.hold, restore=not a.no_restore,
+                                  force=a.force)
+        elif a.cmd == "signal":
+            out = express.signal(a.kind)
+        elif a.cmd == "reactive":
+            if a.action == "start":
+                out = audio.start(a.device, a.seconds)
+            elif a.action == "stop":
+                out = audio.stop()
+            elif a.action == "devices":
+                out = audio.devices()
+            else:
+                out = audio.status()
+        elif a.cmd == "say":
+            out = speech.say(a.text, speaker=a.speaker, volume=a.volume,
+                             voice=a.voice, rate=a.rate)
+        elif a.cmd == "speakers":
+            out = speech.speakers()
+        elif a.cmd == "usage":
+            out = cloud.usage_today()
+        else:
+            p.error("unknown command")
+        print(json.dumps(out, indent=2))
+        return 0
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": str(e)}, indent=2), file=sys.stdout)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

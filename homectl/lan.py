@@ -1,0 +1,158 @@
+"""Govee LAN control: local, instant, and not rate limited.
+
+Needs 'LAN Control' switched on per device in the Govee app. Devices that do not
+support it simply never answer the scan, and the caller falls back to cloud.
+"""
+from __future__ import annotations
+
+import json
+import socket
+import struct
+import threading
+import time
+
+MCAST = "239.255.255.250"
+SCAN_PORT = 4001
+LISTEN_PORT = 4002
+CONTROL_PORT = 4003
+
+_cache: dict[str, dict] = {}
+_cache_at = 0.0
+CACHE_TTL = 300
+
+
+def _socket() -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    except OSError:
+        pass
+    s.bind(("0.0.0.0", LISTEN_PORT))
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                     struct.pack("4sl", socket.inet_aton(MCAST), socket.INADDR_ANY))
+    except OSError:
+        pass
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 4)
+    s.settimeout(0.5)
+    return s
+
+
+def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
+    """Map of device id -> {ip, sku}. Cached, since scanning costs a few seconds."""
+    global _cache, _cache_at
+    if not refresh and _cache and time.time() - _cache_at < CACHE_TTL:
+        return _cache
+
+    msg = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
+    found: dict[str, dict] = {}
+    s = _socket()
+    try:
+        deadline = time.time() + timeout
+        next_send = 0.0
+        while time.time() < deadline:
+            if time.time() >= next_send:
+                s.sendto(msg, (MCAST, SCAN_PORT))
+                next_send = time.time() + 1.0
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            try:
+                d = json.loads(data.decode()).get("msg", {}).get("data", {})
+                if d.get("device"):
+                    found[d["device"]] = {"ip": d.get("ip", addr[0]), "sku": d.get("sku", "?")}
+            except (ValueError, KeyError):
+                continue
+    finally:
+        s.close()
+
+    if found or refresh:
+        _cache, _cache_at = found, time.time()
+    return found
+
+
+# One reusable send socket. Creating and closing a socket per packet capped
+# animation at about 5 fps, which is far too choppy for sound-reactive lighting.
+_send_sock: socket.socket | None = None
+_send_lock = threading.Lock()
+
+
+def _sender() -> socket.socket:
+    global _send_sock
+    if _send_sock is None:
+        _send_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        _send_sock.setblocking(False)
+    return _send_sock
+
+
+def _send(ip: str, payload: dict, repeat: int = 2) -> None:
+    """LAN control is fire-and-forget UDP, so a dropped packet is a silently
+    ignored command. Discrete changes are sent twice; the devices are idempotent.
+    Animation frames pass repeat=1, since a missed frame is invisible."""
+    blob = json.dumps({"msg": payload}, separators=(",", ":")).encode()
+    with _send_lock:
+        sock = _sender()
+        for i in range(max(1, repeat)):
+            try:
+                sock.sendto(blob, (ip, CONTROL_PORT))
+            except BlockingIOError:
+                return          # kernel buffer full: drop this frame, not a crash
+            except OSError:
+                return          # unreachable right now; discovery will re-resolve
+            if i + 1 < repeat:
+                time.sleep(0.04)
+
+
+def turn(ip: str, on: bool, repeat: int = 2) -> None:
+    _send(ip, {"cmd": "turn", "data": {"value": 1 if on else 0}}, repeat=repeat)
+
+
+def brightness(ip: str, pct: int, repeat: int = 2) -> None:
+    _send(ip, {"cmd": "brightness", "data": {"value": max(1, min(100, int(pct)))}},
+          repeat=repeat)
+
+
+def color(ip: str, r: int, g: int, b: int, repeat: int = 2) -> None:
+    _send(ip, {"cmd": "colorwc",
+               "data": {"color": {"r": int(r), "g": int(g), "b": int(b)},
+                        "colorTemInKelvin": 0}},
+          repeat=repeat)
+
+
+def color_temp(ip: str, kelvin: int, repeat: int = 2) -> None:
+    _send(ip, {"cmd": "colorwc",
+               "data": {"color": {"r": 0, "g": 0, "b": 0},
+                        "colorTemInKelvin": int(kelvin)}},
+          repeat=repeat)
+
+
+def status(ip: str, timeout: float = 1.5) -> dict | None:
+    """Ask a LAN device for its real state.
+
+    Cloud state reads do NOT reflect LAN-set values: Govee's servers never see a
+    LAN command, so /devices/state keeps returning whatever was last set through
+    the cloud. For LAN devices this is the only accurate read.
+    """
+    s = _socket()
+    try:
+        s.sendto(json.dumps({"msg": {"cmd": "devStatus", "data": {}}}).encode(),
+                 (ip, CONTROL_PORT))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            if addr[0] != ip:
+                continue
+            try:
+                msg = json.loads(data.decode()).get("msg", {})
+                if msg.get("cmd") == "devStatus":
+                    return msg.get("data", {})
+            except ValueError:
+                continue
+    finally:
+        s.close()
+    return None

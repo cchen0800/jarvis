@@ -1,0 +1,198 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Jarvis Stage</title>
+<style>
+  /* Wireframe only. The real design pass (gradients, motion) comes later. */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: #000; color: #fff;
+    overflow: hidden; cursor: none;
+    font-family: -apple-system, "SF Pro Display", Helvetica, sans-serif; }
+  .mode { position: absolute; inset: 0; display: none; }
+  .mode.on { display: flex; }
+
+  #idle { flex-direction: column; align-items: center; justify-content: center; }
+  #clock { font-size: 16vw; font-weight: 700; letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums; }
+  #date { font-size: 2.6vw; opacity: 0.45; margin-top: 1vh; }
+
+  #text { flex-direction: column; justify-content: center; padding: 7vw; }
+  #title { font-size: 5.5vw; font-weight: 700; letter-spacing: -0.02em;
+    line-height: 1.1; }
+  #body { font-size: 2.8vw; opacity: 0.8; margin-top: 3vh; line-height: 1.4;
+    white-space: pre-wrap; max-height: 55vh; overflow: hidden; }
+
+  #image { align-items: center; justify-content: center; }
+  #image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+  #frame { border: 0; width: 100%; height: 100%; background: #000; }
+
+  #face { background: #05070d; }
+  #face canvas { width: 100%; height: 100%; }
+  #face .scan { position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg,
+      rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px,
+      transparent 2px, transparent 5px); }
+
+  #tag { position: absolute; top: 2.2vh; left: 2vw; font-size: 1.1vw;
+    letter-spacing: 0.35em; opacity: 0.25; z-index: 9; }
+</style>
+</head>
+<body>
+  <div id="tag">JARVIS</div>
+  <div id="idle" class="mode on">
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+  </div>
+  <div id="text" class="mode">
+    <div id="title"></div>
+    <div id="body"></div>
+  </div>
+  <div id="image" class="mode"><img alt=""></div>
+  <iframe id="frame" class="mode" sandbox="allow-scripts"></iframe>
+  <div id="face" class="mode"><canvas id="px"></canvas><div class="scan"></div></div>
+
+<script>
+  const TOKEN = "__TOKEN__";
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let version = 0;
+
+  function tick() {
+    const now = new Date();
+    $("clock").textContent = now.toLocaleTimeString("en-US",
+      { hour: "numeric", minute: "2-digit" }).replace(/ [AP]M/, "");
+    $("date").textContent = now.toLocaleDateString("en-US",
+      { weekday: "long", month: "long", day: "numeric" });
+  }
+  tick(); setInterval(tick, 5000);
+
+  function mode(id) {
+    for (const el of document.querySelectorAll(".mode")) el.classList.remove("on");
+    $(id).classList.add("on");
+    faceActive(id === "face");
+  }
+
+  // ---------- the 8-bit face ----------
+  const F = {
+    speaking: false, timer: null, raf: null,
+    blinkAt: 0, blinkUntil: 0, look: 0, lookAt: 0,
+    bars: [2, 4, 3, 5, 3, 4, 2], barsAt: 0,
+  };
+
+  function faceActive(on) {
+    if (on && !F.timer) {
+      F.timer = setInterval(pollSpeaking, 400);
+      F.raf = requestAnimationFrame(drawFace);
+    } else if (!on && F.timer) {
+      clearInterval(F.timer); F.timer = null;
+      cancelAnimationFrame(F.raf);
+    }
+  }
+
+  async function pollSpeaking() {
+    try {
+      const r = await fetch("/tv/state?wait=0",
+        { headers: { Authorization: `Bearer ${TOKEN}` } });
+      F.speaking = !!(await r.json()).speaking;
+    } catch (e) { /* keep last */ }
+  }
+
+  function drawFace(t) {
+    const cv = $("px");
+    if (cv.width !== cv.clientWidth) { cv.width = cv.clientWidth; cv.height = cv.clientHeight; }
+    const ctx = cv.getContext("2d");
+    const C = Math.floor(Math.min(cv.width, cv.height) / 36);   // cell size
+    const cx = Math.floor(cv.width / 2 / C), cy = Math.floor(cv.height / 2 / C);
+    const now = performance.now();
+    ctx.clearRect(0, 0, cv.width, cv.height);
+
+    // whole-cell bob keeps it chunky, not smooth: that is the 8-bit feel
+    const bob = Math.round(Math.sin(now / 1400) * 0.6);
+
+    // blink scheduling
+    if (now > F.blinkAt) { F.blinkUntil = now + 130; F.blinkAt = now + 2400 + Math.random() * 3600; }
+    const blink = now < F.blinkUntil;
+
+    // occasional glance
+    if (now > F.lookAt) { F.look = [-1, 0, 0, 1][Math.floor(Math.random() * 4)]; F.lookAt = now + 2800 + Math.random() * 3000; }
+
+    const px = (x, y, w, h, col, glow) => {
+      ctx.shadowColor = col; ctx.shadowBlur = glow ? C * 0.9 : 0;
+      ctx.fillStyle = col;
+      ctx.fillRect((cx + x) * C, (cy + y + bob) * C, w * C, h * C);
+    };
+    const CYAN = "#38e8ff", DEEP = "#0e2f3c", DARK = "#04141c";
+
+    // eyes: 5x6 blocks, 8 cells left/right of center
+    for (const side of [-1, 1]) {
+      const ex = side * 8 - 2;
+      if (blink) { px(ex, -3, 5, 1, CYAN, true); continue; }
+      px(ex, -6, 5, 6, DEEP, false);
+      px(ex, -6, 5, 1, CYAN, true); px(ex, -1, 5, 1, CYAN, true);
+      px(ex, -6, 1, 6, CYAN, true); px(ex + 4, -6, 1, 6, CYAN, true);
+      px(ex + 1.5 + F.look * 0.5, -4.5, 2, 3, CYAN, true);    // pupil
+    }
+
+    // mouth: equalizer bars while speaking, calm line otherwise
+    if (F.speaking) {
+      if (now - F.barsAt > 90) {
+        F.barsAt = now;
+        F.bars = F.bars.map((_, i) => 1 + Math.floor(Math.random() *
+          (i === 3 ? 6 : i % 3 === 0 ? 3 : 5)));
+      }
+      F.bars.forEach((h, i) => px((i - 3) * 2 - 0.5, 5 - h / 2, 1.4, h, CYAN, true));
+    } else {
+      const breathe = Math.sin(now / 900) > 0.4 ? 1.4 : 1;
+      px(-4, 5, 8, breathe, CYAN, true);
+      px(-5, 4.6, 1, 1, DARK, false); px(4, 4.6, 1, 1, DARK, false);
+    }
+    F.raf = requestAnimationFrame(drawFace);
+  }
+
+  // ---------- render ----------
+  function render(s) {
+    const p = s.payload || {};
+    if (s.kind === "text") {
+      $("title").textContent = p.title || "";
+      $("body").textContent = p.body || "";
+      mode("text");
+    } else if (s.kind === "image") {
+      $("image").querySelector("img").src = p.src || "";
+      mode("image");
+    } else if (s.kind === "html") {
+      const f = $("frame");
+      f.setAttribute("sandbox", "allow-scripts");
+      f.removeAttribute("src");
+      f.srcdoc = p.html || "";
+      mode("frame");
+    } else if (s.kind === "url") {
+      const f = $("frame");
+      f.removeAttribute("sandbox");   // many sites refuse sandboxed frames
+      f.removeAttribute("srcdoc");
+      f.src = p.src || "";
+      mode("frame");
+    } else if (s.kind === "face") {
+      mode("face");
+    } else {
+      mode("idle");
+    }
+  }
+
+  async function loop() {
+    while (true) {
+      try {
+        const r = await fetch(`/tv/state?since=${version}&wait=25`,
+          { headers: { Authorization: `Bearer ${TOKEN}` } });
+        const s = await r.json();
+        if (s.version !== version) { version = s.version; render(s); }
+      } catch (e) {
+        await sleep(2000);
+      }
+    }
+  }
+  loop();
+</script>
+</body>
+</html>

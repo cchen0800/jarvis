@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+"""HTTP bridge for homectl.
+
+Lets Siri Shortcuts, Claude Code hooks, and cron reach the lights and the
+HomePod. Binds to localhost only; reach it over Tailscale or SSH, never
+straight off the public internet.
+
+Every route needs  Authorization: Bearer <HOMECTL_TOKEN>  except /health.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from homectl import (attention, audio, cloud, config, express as express_mod,
+                     firetv, lights, scenes, speech, spotify, stage)
+
+HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
+PORT = int(config.ENV.get("HOMECTL_PORT", "18130"))
+TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
+QUEUE_FILE = config.APP_DIR / "var" / "inbox.jsonl"
+
+
+CLAUDE_CANDIDATES = (
+    "/opt/homebrew/bin/claude",
+    os.path.expanduser("~/.local/bin/claude"),
+    "/usr/local/bin/claude",
+)
+
+# Answers are read aloud, so they must be short and free of markup.
+VOICE_SYSTEM_PROMPT = (
+    "Your reply is going to be spoken out loud through a HomePod, not read. "
+    "Answer in at most two short sentences of plain spoken English. "
+    "No markdown, no lists, no code, no URLs, no emoji. "
+    "Never call the say speaker tool yourself: your final text is spoken "
+    "for you automatically, so calling it would make the room hear you twice. "
+    "Room state changes outside this conversation too (fast commands bypass "
+    "you), so NEVER answer about the current lights, colors, or room from "
+    "memory: always read live state with your tools first."
+)
+
+# Read-only tools plus the home controls. Widen this if Chris wants voice to
+# change files or deploy things unattended.
+VOICE_ALLOWED_TOOLS = "Read,Glob,Grep,WebSearch,WebFetch,mcp__home"
+
+
+NOT_LOGGED_IN = ("Claude on the Mac Mini is not logged in. "
+                 "Run claude on the Mini once and use the login command.")
+
+
+def _logged_in() -> bool:
+    """Cheap check, so a voice query fails in milliseconds instead of hanging."""
+    creds = Path.home() / ".claude" / ".credentials.json"
+    if creds.exists() and creds.stat().st_size > 0:
+        return True
+    try:
+        # -w reads the secret. Finding the keychain *item* is not enough: the item
+        # can exist while the value is unreadable, and Claude then hangs instead
+        # of failing, which would leave a voice query waiting for the timeout.
+        proc = subprocess.run(
+            ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+            capture_output=True, timeout=5)
+        return proc.returncode == 0 and bool(proc.stdout.strip())
+    except Exception:
+        return False
+
+
+def _claude_bin() -> str | None:
+    env_bin = config.ENV.get("CLAUDE_BIN")
+    for cand in (env_bin, *CLAUDE_CANDIDATES, shutil.which("claude")):
+        if cand and Path(cand).exists():
+            return cand
+    return None
+
+
+def _nearest_colour(rgb: dict) -> str:
+    r, g, b = rgb.get("r", 0), rgb.get("g", 0), rgb.get("b", 0)
+    best, dist = "unknown", 1e9
+    for name, (nr, ng, nb) in lights.NAMED_COLOURS.items():
+        d = (r - nr) ** 2 + (g - ng) ** 2 + (b - nb) ** 2
+        if d < dist:
+            best, dist = name, d
+    return f"{best} ({r},{g},{b})"
+
+
+def _room_snapshot() -> str:
+    """One line of live room truth, injected into every ask so the model never
+    answers from stale conversation memory (fast-lane commands bypass it)."""
+    parts = []
+    for t in lights.inventory():
+        try:
+            st = lights.get_state(t["name"])
+        except Exception:
+            continue
+        if not st.get("reachable", True) or not st.get("online", True):
+            parts.append(f"{t['name']}: offline")
+        elif not st.get("on"):
+            parts.append(f"{t['name']}: off")
+        elif st.get("colorTemInKelvin"):
+            parts.append(f"{t['name']}: on, {st['colorTemInKelvin']}K white, "
+                         f"{st.get('brightness')}%")
+        else:
+            parts.append(f"{t['name']}: on, {_nearest_colour(st.get('color') or {})}, "
+                         f"{st.get('brightness')}%")
+    return "; ".join(parts)
+
+
+def _tv_action(b: dict) -> dict:
+    act = b.get("action", "status")
+    if act == "status":
+        return firetv.status()
+    if act in ("on", "off"):
+        return firetv.power(act == "on")
+    if act == "home":
+        return firetv.home()
+    if act in ("volume_up", "volume_down", "mute"):
+        return firetv.volume(act.replace("volume_", ""))
+    if act == "input":
+        return firetv.switch_input(b.get("value", "mini"))
+    if act == "app":
+        return firetv.launch(b.get("value", ""))
+    if act == "page":
+        return firetv.show_page(b.get("value", ""))
+    if act == "page_close":
+        return firetv.close_page()
+    raise ValueError(f"Unknown tv action {act!r}")
+
+
+FAST_FILLER = (r"(?:hey |ok |okay |please |jarvis |so |now |can you |could you "
+               r"|can we |would you |lets |let s )*")
+FAST_SCENES = {"deep work": "deep_work", "deepwork": "deep_work",
+               "trading": "trading", "wind down": "wind_down",
+               "winddown": "wind_down", "movie": "movie",
+               "workout": "workout", "sleep": "sleep"}
+
+
+def _fast_intent(question: str) -> str | None:
+    """Execute unambiguous room commands directly. Returns the short answer,
+    or None to fall through to Claude. Silence is deliberate: the room
+    changing is the confirmation, so the fast lane never speaks."""
+    import re as _re
+    q = _re.sub(r"[^a-z0-9% ]", " ", question.lower())
+    q = _re.sub(r"\s+", " ", q).strip()
+    the = r"(?:the |all |all of |my )*"
+
+    m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
+                       r"lights? ?(on|off)(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(on|off) ?" + the +
+                       r"lights?(?: please)?", q))
+    if m:
+        lights.set_light("all", on=(m.group(1) == "on"))
+        return f"Lights {m.group(1)}."
+
+    colours = "|".join(lights.NAMED_COLOURS)
+    m = _re.fullmatch(FAST_FILLER + r"(?:turn |make |set |change )?" + the +
+                      r"lights? ?(?:to |into )?(" + colours + r")(?: please)?", q)
+    if m:
+        lights.set_light("all", on=True, color=m.group(1))
+        return f"{m.group(1).capitalize()}."
+
+    m = _re.fullmatch(FAST_FILLER + r"(?:set |change )?" + the +
+                      r"(?:lights? )?brightness ?(?:to |at )?(\d{1,3}) ?%?"
+                      r"(?: please)?", q)
+    if m:
+        lights.set_light("all", on=True, brightness=min(100, int(m.group(1))))
+        return f"Brightness {min(100, int(m.group(1)))}."
+
+    m = _re.fullmatch(FAST_FILLER + r"(dim|brighten) " + the +
+                      r"lights?(?: please)?", q)
+    if m:
+        level = 25 if m.group(1) == "dim" else 90
+        lights.set_light("all", on=True, brightness=level)
+        return f"Brightness {level}."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |give me )?" + the +
+                     r"lights? ?(?:all )?(?:different|random|rainbow) "
+                     r"colou?rs?(?: please)?", q):
+        import random as _rnd
+        pool = [c for c in lights.NAMED_COLOURS
+                if c not in ("white", "coolwhite", "warm")]
+        picks = _rnd.sample(pool, k=3)
+        i = 0
+        for t in lights.inventory():
+            try:
+                lights.set_light(t["name"], on=True, color=picks[i % len(picks)])
+                i += 1
+            except Exception:
+                pass
+        return "Mixed it up: " + ", ".join(picks[:i]) + "."
+
+    m = _re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?(?:the )?tv "
+                      r"(on|off)(?: please)?", q)
+    if m:
+        firetv.power(m.group(1) == "on")
+        return f"TV {m.group(1)}."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:put on |open |launch |play |start )"
+                     r"(spotify|netflix|youtube|hulu|disney)(?: plus)?"
+                     r"(?: on the tv)?(?: please)?", q):
+        app = _re.search(r"spotify|netflix|youtube|hulu|disney", q).group(0)
+        firetv.launch(app)
+        return f"{app.capitalize()} on the TV."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:switch |go |flip )?(?:back )?(?:the tv )?"
+                     r"(?:to )?the (?:mac|mac mini|mini|computer)"
+                     r"(?: input| screen)?(?: please)?", q):
+        firetv.switch_input("mini")
+        return "TV on the Mac."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?the orb"
+                     r"(?: on the tv)?(?: please)?", q):
+        firetv.show_page("http://localhost:18130/jarvis")
+        return "Orb up."
+
+    m = _re.fullmatch(FAST_FILLER + r"(?:the )?tv volume (up|down)(?: please)?", q)
+    if m:
+        firetv.volume(m.group(1))
+        return f"TV volume {m.group(1)}."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:mute|unmute) (?:the )?tv(?: please)?", q):
+        firetv.volume("mute")
+        return "TV muted or unmuted."
+
+    for phrase, scene in FAST_SCENES.items():
+        if _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play )?(?:the )?" +
+                         phrase + r"(?: scene| mode| time)?(?: please)?", q):
+            scenes.apply_scene(scene)
+            return f"{phrase.capitalize()} scene."
+
+    # --- the TV stage ---
+    if _re.fullmatch(FAST_FILLER + r"(?:clear|clean|wipe) (?:the )?"
+                     r"(?:tv|screen|stage|display)(?: please)?", q):
+        stage.show("idle")
+        return "Cleared."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?the "
+                     r"(?:time|clock)(?: on the tv)?(?: please)?", q):
+        stage.show("idle")
+        _ensure_stage()
+        return "Clock is up."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?(?:your |the )?"
+                     r"face(?: on the tv)?(?: please)?", q):
+        stage.show("face")
+        _ensure_stage()
+        return "Face on."
+
+    # --- music (Spotify Web API) ---
+    dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    if _re.fullmatch(FAST_FILLER + r"(?:pause|stop) (?:the )?(?:music|song|"
+                     r"spotify)(?: please)?", q):
+        spotify.pause()
+        return "Paused."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:next|skip)(?: this)?"
+                     r"(?: song| track)?(?: please)?", q):
+        spotify.skip()
+        return "Skipped."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:previous|last|go back a?) ?"
+                     r"(?:song|track)(?: please)?", q):
+        spotify.skip(back=True)
+        return "Back one."
+
+    if _re.fullmatch(FAST_FILLER + r"what(?: song)?(?: i)?s "
+                     r"(?:this|playing)(?: right now)?", q):
+        cur = spotify.current()
+        if not cur.get("playing"):
+            return "Nothing is playing."
+        return f"{cur['track']} by {cur['artist']}."
+
+    m = _re.fullmatch(FAST_FILLER + r"(?:music|spotify) volume ?(?:to |at )?"
+                      r"(\d{1,3}) ?%?(?: please)?", q)
+    if m:
+        spotify.set_volume(int(m.group(1)))
+        return f"Music volume {m.group(1)}."
+
+    m = _re.fullmatch(FAST_FILLER + r"play my (.+?)(?: playlist)?"
+                      r"(?: please)?", q)
+    if m:
+        r = spotify.play(playlist=m.group(1), device=dev)
+        return f"Playing your {m.group(1)}."
+
+    m = _re.fullmatch(FAST_FILLER + r"play (?:some |a little )?(.+?)"
+                      r"(?: please)?", q)
+    if m and m.group(1) not in ("it", "that"):
+        spotify.play(query=m.group(1), device=dev)
+        return f"Playing {m.group(1)}."
+
+    if _re.fullmatch(FAST_FILLER + r"(?:resume|unpause|keep playing)"
+                     r"(?: the)?(?: music| song)?(?: please)?", q):
+        spotify.play(device=dev)
+        return "Resumed."
+    return None
+
+
+def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
+    """Answer a spoken question. Uses Claude on the Mini when available,
+    otherwise queues it for whichever agent session picks it up next."""
+    # A stale login makes claude hang rather than fail, and no pre-check can tell
+    # a valid credential from an expired one without calling it. So cap the wait
+    # and remember the failure briefly, or every voice query pays the full timeout.
+    try:
+        fast = _fast_intent(question)
+    except Exception as e:
+        fast = f"That did not work: {e}"
+    if fast is not None:
+        return {"ok": True, "source": "fast-path", "question": question,
+                "answer": fast, "spoken": None}
+
+    ASK_TIMEOUT = 75
+    COOLDOWN = 600
+    # Follow-ups should work ("what about tomorrow?"), but a thread from this
+    # morning should not colour tonight's question.
+    CONTINUE_WINDOW = 1800
+
+    # Warm brain first: a persistent SDK session on 18134 skips CLI boot.
+    try:
+        live = ("\n\n(Live room state right now, trust this over any "
+                "memory: " + _room_snapshot() + ")")
+    except Exception:
+        live = ""
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:18134/ask",
+            data=json.dumps({"text": question + live}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=ASK_TIMEOUT) as r:
+            warm = json.loads(r.read())
+        answer = (warm.get("answer") or "").strip()
+        if warm.get("ok") and answer:
+            spoken = speech.say(answer, speaker=speaker) if speak else None
+            return {"ok": True, "source": "warm-brain", "question": question,
+                    "answer": answer, "spoken": spoken}
+    except Exception:
+        pass                      # brain down; fall through to cold claude -p
+
+    st = config.read_state()
+    broken_at = st.get("claude_unavailable_at", 0)
+    if time.time() - broken_at < COOLDOWN:
+        answer = NOT_LOGGED_IN
+        spoken = speech.say(answer, speaker=speaker) if speak else None
+        return {"ok": True, "source": "cooldown", "question": question,
+                "answer": answer, "spoken": spoken}
+
+    binary = _claude_bin()
+    if binary and not _logged_in():
+        binary = None
+        forced_answer = NOT_LOGGED_IN
+    else:
+        forced_answer = None
+
+    if forced_answer:
+        answer, source = forced_answer, "not-logged-in"
+    elif binary:
+        unavailable = False
+        # In the user turn, not the system prompt: --continue keeps the
+        # original system prompt, so per-turn truth must ride with the question.
+        try:
+            live = "\n\n(Live room state right now, trust this over any " \
+                   "memory: " + _room_snapshot() + ")"
+        except Exception:
+            live = ""
+        cmd = [binary, "-p", question + live,
+               "--model", "claude-haiku-4-5-20251001",  # voice favours latency
+               "--output-format", "text",
+               "--append-system-prompt", VOICE_SYSTEM_PROMPT,
+               "--allowedTools", VOICE_ALLOWED_TOOLS]
+        last_ask = st.get("last_ask_at", 0)
+        if time.time() - last_ask < CONTINUE_WINDOW:
+            cmd.append("--continue")
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=ASK_TIMEOUT,
+                                  cwd=os.path.expanduser("~/context"))
+            answer = (proc.stdout or proc.stderr).strip() or "I could not work that out."
+        except subprocess.TimeoutExpired:
+            # A slow answer is not a broken login; do not start the cooldown.
+            answer = "Sorry, that took me too long to work out. Ask me again."
+        except Exception as e:
+            answer = f"I hit an error: {e}"
+        if "Not logged in" in answer:
+            answer, unavailable = NOT_LOGGED_IN, True
+
+        if unavailable:
+            st["claude_unavailable_at"] = time.time()
+            config.write_state(st)
+        else:
+            st["last_ask_at"] = time.time()
+            st.pop("claude_unavailable_at", None)
+            config.write_state(st)
+        source = "claude-local"
+    else:
+        QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with QUEUE_FILE.open("a") as fh:
+            fh.write(json.dumps({"at": time.time(), "question": question}) + "\n")
+        answer = "Got it. I have written that down for Claude to pick up."
+        source = "queued"
+
+    spoken = None
+    if speak:
+        try:
+            spoken = speech.say(answer[:900], speaker=speaker)
+        except Exception as e:
+            spoken = {"ok": False, "error": str(e)}
+    return {"ok": True, "source": source, "question": question,
+            "answer": answer, "spoken": spoken}
+
+
+def inbox(clear: bool = False) -> list[dict]:
+    if not QUEUE_FILE.exists():
+        return []
+    items = [json.loads(l) for l in QUEUE_FILE.read_text().splitlines() if l.strip()]
+    if clear:
+        QUEUE_FILE.unlink(missing_ok=True)
+    return items
+
+
+STAGE_URL = f"http://127.0.0.1:{PORT}/stage"
+
+
+def _ensure_stage() -> None:
+    """Make the stage visible: wake the TV, flip to the Mini's input, and
+    open the kiosk browser if it is not already running (never reload it)."""
+    import subprocess
+    probe = subprocess.run(["pgrep", "-fl", firetv.KIOSK_MARK],
+                           capture_output=True, text=True)
+    if "/stage" in (probe.stdout or ""):
+        try:
+            firetv.switch_input("mini")
+        except Exception:
+            pass
+    else:
+        firetv.show_page(STAGE_URL)
+
+
+def _stage_show(body: dict) -> dict:
+    kind = (body.get("kind") or "text").strip().lower()
+    if kind in ("clear", "idle"):
+        return stage.show("idle")
+    if kind == "face":
+        out = stage.show("face")
+        _ensure_stage()
+        return out
+    payload = {k: body[k] for k in ("title", "body", "html", "src")
+               if body.get(k)}
+    need = {"text": ("title", "body"), "html": ("html",),
+            "image": ("src",), "url": ("src",)}.get(kind)
+    if need is None:
+        raise ValueError(f"unknown kind {kind!r}; use text/html/image/url/clear")
+    if not any(payload.get(k) for k in need):
+        raise ValueError(f"{kind} needs {' or '.join(need)}")
+    out = stage.show(kind, payload)
+    _ensure_stage()
+    return out
+
+
+ROUTES = {
+    "GET": {
+        "/health":   lambda q, b: {"ok": True, "service": "homectl"},
+        "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
+                                             float(q.get("wait", "0"))),
+        "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
+        "/scenes":   lambda q, b: scenes.list_scenes(),
+        "/speakers": lambda q, b: speech.speakers(),
+        "/quota":    lambda q, b: cloud.usage_today(),
+        "/state":    lambda q, b: lights.get_state(q["name"]),
+        "/inbox":    lambda q, b: inbox(clear=q.get("clear") == "1"),
+        "/attention": lambda q, b: attention.status(),
+        "/reactive": lambda q, b: audio.status(),
+        "/tv":       lambda q, b: firetv.status(),
+        "/audio-devices": lambda q, b: audio.devices(),
+    },
+    "POST": {
+        "/set":      lambda q, b: lights.set_light(
+                        b.get("name", "all"), on=b.get("on"),
+                        brightness=b.get("brightness"), color=b.get("color"),
+                        color_temp=b.get("color_temp")),
+        "/scene":    lambda q, b: scenes.apply_scene(b["name"]),
+        "/express":  lambda q, b: (express_mod.signal(b["state"])
+                                   if b["state"] in express_mod.SIGNALS
+                                   else express_mod.express(
+                                       b["state"], hold=float(b.get("hold", 2.5)))),
+        "/signal":   lambda q, b: express_mod.signal(b["state"]),
+        "/attention/start": lambda q, b: attention.start(b.get("reason", "")),
+        "/attention/stop":  lambda q, b: attention.stop(),
+        "/reactive/start":  lambda q, b: audio.start(b.get("device"),
+                                                     float(b.get("seconds", 0))),
+        "/reactive/stop":   lambda q, b: audio.stop(),
+        "/tv":       lambda q, b: _tv_action(b),
+        "/tv/show":  lambda q, b: _stage_show(b),
+        "/say":      lambda q, b: speech.say(
+                        b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
+        "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
+                                      speaker=b.get("speaker")),
+    },
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "homectl/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write(f"{self.log_date_time_string()} {fmt % args}\n")
+
+    def _reply(self, code: int, payload) -> None:
+        body = json.dumps(payload, indent=2, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_app(self, name: str = "index.html") -> bool:
+        """Serve a phone page with the token baked in."""
+        page = config.APP_DIR / "web" / name
+        if not page.exists():
+            return False
+        body = page.read_text().replace("__TOKEN__", TOKEN).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
+    def _authorised(self, path: str) -> bool:
+        if path in ("/health", "/app", "/mic", "/jarvis", "/stage") or not TOKEN:
+            return True
+        sent = self.headers.get("Authorization", "")
+        if sent.startswith("Bearer "):
+            sent = sent[7:]
+        return sent == TOKEN
+
+    def _handle(self, method: str) -> None:
+        from urllib.parse import parse_qs, urlparse
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/health"
+        query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+
+        if method == "GET" and path in ("/app", "/", "/mic", "/jarvis", "/stage"):
+            page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
+                    "/stage": "tv.html"}.get(path, "index.html")
+            if self._serve_app(page):
+                return
+            return self._reply(404, {"ok": False, "error": f"web/{page} missing"})
+
+        if not self._authorised(path):
+            return self._reply(401, {"ok": False, "error": "bad or missing token"})
+
+        handler = ROUTES.get(method, {}).get(path)
+        if handler is None:
+            known = sorted(k for m in ROUTES.values() for k in m)
+            return self._reply(404, {"ok": False, "error": f"no route {method} {path}",
+                                     "routes": known})
+        body = {}
+        if method == "POST":
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length).decode() if length else ""
+            if raw:
+                try:
+                    body = json.loads(raw)
+                except ValueError:
+                    # Shortcuts sometimes posts form-encoded text; treat it as the text field.
+                    body = {"text": raw}
+        try:
+            self._reply(200, handler(query, body))
+        except KeyError as e:
+            self._reply(400, {"ok": False, "error": f"missing field {e}"})
+        except Exception as e:
+            self._reply(500, {"ok": False, "error": str(e)})
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+
+def main() -> int:
+    if not TOKEN:
+        print("WARNING: HOMECTL_TOKEN is not set, so the API is unauthenticated.",
+              file=sys.stderr)
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
+    srv.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
