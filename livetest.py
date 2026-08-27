@@ -115,6 +115,9 @@ async def main() -> int:
                     or config.ENV.get("HOMECTL_TOKEN", ""))
     ap.add_argument("--out", default=None,
                     help="output device name substring (default: system)")
+    ap.add_argument("--mic", default=None,
+                    help="input device name substring, e.g. c920 "
+                         "(default: whatever macOS calls the system input)")
     ap.add_argument("--seconds", type=float, default=0,
                     help="stop after this long (0 = until Ctrl-C)")
     ap.add_argument("--no-barge-in", action="store_true",
@@ -189,8 +192,27 @@ async def main() -> int:
         if s is not None:
             loop.call_soon_threadsafe(s.feed, bytes(indata))
 
+    # Naming the input matters more than naming the output. The system input
+    # follows whatever paired last, so a USB webcam sitting on the desk loses
+    # the turn to an iPhone in another room and the test hears nothing.
+    mic_device = None
+    if args.mic:
+        want = args.mic.lower()
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_input_channels"] > 0 and want in d["name"].lower():
+                mic_device, mic_name = i, d["name"]
+                break
+        if mic_device is None:
+            have = ", ".join(d["name"] for d in sd.query_devices()
+                             if d["max_input_channels"] > 0)
+            print(f"no input matching {args.mic!r}. Have: {have}",
+                  file=sys.stderr)
+            return 2
+        banner(f"microphone: {mic_name}")
+
     stream = sd.RawInputStream(samplerate=live.IN_RATE, channels=1,
-                               dtype="int16", blocksize=1280, callback=mic)
+                               dtype="int16", blocksize=1280,
+                               device=mic_device, callback=mic)
     started = time.time()
 
     async def deadline() -> None:

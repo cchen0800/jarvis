@@ -7,6 +7,8 @@
 #
 #   ./dev.sh                 server + room simulator
 #   ./dev.sh talk            push to talk, against the SIMULATED room
+#   JARVIS_MIC=c920 ./dev.sh talk   talk through the webcam instead of the
+#                            system input
 #   ./dev.sh talk open       always listening, still simulated
 #   ./dev.sh talk real       push to talk, against the REAL BEDROOM on the Mini
 #   ./dev.sh --real lights   local server, but drive the actual Govee lights
@@ -22,6 +24,11 @@ if [[ "$1" == "--real" ]]; then
 fi
 
 export JARVIS_PROFILE=dev
+
+# The laptop has several inputs and the system one follows whatever paired
+# last, so name the microphone rather than trust the default.
+MIC=()
+[[ -n "$JARVIS_MIC" ]] && MIC=(--mic "$JARVIS_MIC")
 PORT=$(grep -E '^HOMECTL_PORT=' .env 2>/dev/null | cut -d= -f2)
 PORT=${PORT:-18130}
 
@@ -54,18 +61,18 @@ if [[ "$1" == "talk" ]]; then
   if [[ "$2" == "real" ]]; then
     # Tools go to the Mini over the tailnet, so this moves actual lights,
     # actual music, and the actual TV. livetest prints the warning.
-    exec $PY livetest.py --push --remote
+    exec $PY livetest.py --push --remote "${MIC[@]}"
   fi
   if [[ "$2" == "open" ]]; then
     echo "Always listening. Wear headphones: this laptop has no echo"
     echo "cancellation, so on speakers Jarvis hears himself and cuts himself off."
     echo
-    exec $PY livetest.py "${REMOTE[@]}"
+    exec $PY livetest.py "${REMOTE[@]}" "${MIC[@]}"
   fi
   echo "Push to talk. SPACE starts your turn, SPACE ends it, q quits."
   echo "Watch the room simulator react as you speak."
   echo
-  exec $PY livetest.py --push "${REMOTE[@]}"
+  exec $PY livetest.py --push "${REMOTE[@]}" "${MIC[@]}"
 fi
 
 exec $PY server.py
