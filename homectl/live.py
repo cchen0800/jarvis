@@ -180,6 +180,59 @@ TOOLS = [
         },
     },
     {
+        "name": "timer",
+        "description": "Timers and spoken reminders. They persist across "
+                       "restarts and speak even during quiet hours, because "
+                       "Chris asked for them.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["set", "list", "cancel"]},
+                "minutes": {"type": "number",
+                            "description": "Countdown length, for set."},
+                "at": {"type": "string",
+                       "description": "Clock time HH:MM 24h, for set. A past "
+                                      "time means tomorrow."},
+                "label": {"type": "string",
+                          "description": "What to say when it fires, e.g. "
+                                         "'the pasta'."},
+                "which": {"type": "string",
+                          "description": "For cancel: a label, an id, or "
+                                         "'all'."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "finances",
+        "description": "Chris's FinHub: balances, bills, and who owes whom. "
+                       "Reads are instant. Writes are two-step: call once "
+                       "without confirm to get a preview, read it back to "
+                       "Chris, and only after his spoken yes call again with "
+                       "confirm true. Never invent numbers.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["summary", "details", "set_balance",
+                                    "pay_bill", "unpay_bill", "owes_add",
+                                    "owes_paid"]},
+                "account": {"type": "string"},
+                "bill": {"type": "string"},
+                "person": {"type": "string"},
+                "amount": {"type": "number"},
+                "direction": {"type": "string", "enum": ["in", "out"],
+                              "description": "owes_add: 'in' means they owe "
+                                             "Chris, 'out' means Chris owes."},
+                "description": {"type": "string"},
+                "confirm": {"type": "boolean",
+                            "description": "True only after Chris said yes "
+                                           "to the read-back."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "room_state",
         "description": "Read what the lights, TV and music are actually doing "
                        "right now. Use this before answering any question "
@@ -280,6 +333,75 @@ class Tools:
         return stage.show(a.get("kind", "text"), content=a.get("content", ""),
                           title=a.get("title", ""))
 
+    def _timer(self, a: dict):
+        from . import timers
+        action = a.get("action", "")
+        if action == "set":
+            return timers.set_timer(minutes=a.get("minutes"),
+                                    at=a.get("at"), label=a.get("label", ""))
+        if action == "list":
+            return timers.list_timers()
+        if action == "cancel":
+            return timers.cancel(a.get("which", "all"))
+        return {"error": f"unknown action {action!r}"}
+
+    # Money writes are gated here, in code, not just in the prompt: without
+    # confirm=true nothing is written, whatever the model decides to do.
+    FINANCE_WRITES = ("set_balance", "pay_bill", "unpay_bill",
+                      "owes_add", "owes_paid")
+
+    def _finances(self, a: dict):
+        from . import finhub
+        action = a.get("action", "")
+        if action == "summary":
+            return finhub.summary()
+        if action == "details":
+            return finhub.details()
+        if action not in self.FINANCE_WRITES:
+            return {"error": f"unknown action {action!r}"}
+        if not a.get("confirm"):
+            return {"needs_confirm": True,
+                    "read_this_back": self._finance_preview(a),
+                    "note": "Nothing was written. Read the preview to Chris, "
+                            "and call again with confirm=true only after he "
+                            "says yes."}
+        if action == "set_balance":
+            return finhub.set_balance(a.get("account", ""),
+                                      float(a.get("amount", 0)))
+        if action == "pay_bill":
+            return finhub.set_bill_paid(a.get("bill", ""), True)
+        if action == "unpay_bill":
+            return finhub.set_bill_paid(a.get("bill", ""), False)
+        if action == "owes_add":
+            return finhub.owes_add(a.get("person", ""),
+                                   float(a.get("amount", 0)),
+                                   a.get("direction", "in"),
+                                   a.get("description", ""))
+        if action == "owes_paid":
+            return finhub.owes_paid(a.get("person", ""),
+                                    float(a.get("amount", 0)))
+        return {"error": f"unknown action {action!r}"}
+
+    @staticmethod
+    def _finance_preview(a: dict) -> str:
+        action = a.get("action", "")
+        amt = float(a.get("amount") or 0)
+        if action == "set_balance":
+            return f"Set {a.get('account')} to ${amt:,.2f} for this month."
+        if action == "pay_bill":
+            return f"Mark the {a.get('bill')} bill paid this month."
+        if action == "unpay_bill":
+            return f"Mark the {a.get('bill')} bill unpaid this month."
+        if action == "owes_add":
+            who = a.get("person", "someone")
+            what = a.get("description") or "no description"
+            if a.get("direction", "in") == "in":
+                return f"Log that {who} owes Chris ${amt:,.2f} ({what})."
+            return f"Log that Chris owes {who} ${amt:,.2f} ({what})."
+        if action == "owes_paid":
+            return f"Log a ${amt:,.2f} payment from {a.get('person')}."
+        return action
+
     def _room_state(self, a: dict):
         from . import lights
         out = {"lights": lights.inventory()}
@@ -333,6 +455,26 @@ class HTTPTools(Tools):
         out = self._req("POST", "/ask", {"text": a.get("question", ""),
                                          "speak": False})
         return out.get("answer", "")
+
+    def _timer(self, a: dict):
+        action = a.get("action", "")
+        if action == "set":
+            return self._req("POST", "/timers/set",
+                             {"minutes": a.get("minutes"), "at": a.get("at"),
+                              "label": a.get("label", "")})
+        if action == "cancel":
+            return self._req("POST", "/timers/cancel",
+                             {"which": a.get("which", "all")})
+        return self._req("GET", "/timers")
+
+    def _finances(self, a: dict):
+        # Reads ride HTTP; writes reuse Tools' confirm gate so the two
+        # transports cannot drift on safety.
+        if a.get("action") == "summary":
+            return self._req("GET", "/finances")
+        if a.get("action") == "details":
+            return self._req("GET", "/finances?full=1")
+        return Tools._finances(self, a)
 
     def _tv(self, a: dict):
         return self._req("POST", "/tv", {"action": a.get("action", ""),
@@ -468,6 +610,20 @@ def persona_context() -> str:
             parts.append(brief)
     except Exception:
         pass
+    try:
+        lines = (config.APP_DIR / "var" / "live_log.jsonl").read_text()
+        today = time.strftime("%Y-%m-%d")
+        recent = []
+        for raw in lines.splitlines()[-40:]:
+            row = json.loads(raw)
+            if time.strftime("%Y-%m-%d", time.localtime(row["t"])) == today:
+                who = "chris" if row["who"] == "chris" else "you"
+                recent.append(f"{who}: {row['text'][:140]}")
+        if recent:
+            parts.append("EARLIER TODAY (your memory of it, newest last):\n"
+                         + "\n".join(recent[-12:]))
+    except Exception:
+        pass
     parts.append("The time is " + time.strftime("%A %H:%M") + ".")
     parts.append("Quiet hours are 23:00 to 08:00: keep the voice low-key and "
                  "never raise volume at night.")
@@ -505,9 +661,26 @@ he changes the lights with his phone too.
 
 For news, prices, sports, or anything current, search the web and answer from
 what you find, brief and spoken. For anything about Chris's own life, work,
-money, people, or files, call ask_brain with one specific question; say a
-short holding phrase first, since it takes a few seconds. Podcasts play
-through the music tool with action podcast.
+people, or files, call ask_brain with one specific question; say a short
+holding phrase first, since it takes a few seconds. Podcasts play through the
+music tool with action podcast.
+
+When one request needs several actions, make all the tool calls together in
+one turn: "movie night and pause the music" is two calls at once, not a
+relay. You are at your best when one sentence from Chris sets the whole room.
+
+His money: the finances tool reads FinHub directly, so use it for balances,
+bills, and who owes whom, and answer with analysis of his own numbers. Writes
+are sacred: the tool hands you a read_this_back line, you say it to him, and
+only his clear yes lets you call again with confirm true. If he corrects a
+number, start over. You are not a licensed advisor and you say so if he asks
+for investment advice.
+
+Timers and reminders are the timer tool. They fire even at night, because he
+asked for them.
+
+EARLIER TODAY in your context is your own memory of past conversations
+today. Use it naturally ("like you said this morning"), never recite it.
 
 Never use markdown, lists, code, URLs, or emoji. This is speech."""
 
@@ -657,6 +830,7 @@ class LiveSession:
                         t.cancel()
                     await asyncio.gather(send, recv, return_exceptions=True)
         finally:
+            self._log_conversation()
             # A session that dies mid-turn still speaks what it had queued.
             if self.route == "tv":
                 try:
@@ -667,6 +841,22 @@ class LiveSession:
             self.on_event("close", "")
             log(f"session ended after {time.time() - started:.0f}s")
         return self.transcript
+
+    def _log_conversation(self) -> None:
+        """Append this conversation to the day log, so the next session can
+        pick up where this one left off. Local file, nothing leaves the Mini
+        except as context in the next session's prompt."""
+        if not self.transcript:
+            return
+        try:
+            path = config.APP_DIR / "var" / "live_log.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a") as f:
+                for who, text in self.transcript:
+                    f.write(json.dumps({"t": time.time(), "who": who,
+                                        "text": text.strip()}) + "\n")
+        except Exception:
+            pass
 
     async def _send(self, session, types) -> None:
         while True:
@@ -735,16 +925,20 @@ class LiveSession:
             call = getattr(msg, "tool_call", None) or (
                 getattr(content, "tool_call", None) if content else None)
             if call:
-                replies = []
-                for fc in call.function_calls:
+                calls = list(call.function_calls)
+                for fc in calls:
                     log(f"tool {fc.name}({json.dumps(dict(fc.args or {}))})")
                     self.on_event("tool", fc.name)
-                    # Govee and ADB calls block for a second or more. Run them
-                    # off the event loop or the audio stops while the lights
-                    # change, which is exactly the wrong moment to stutter.
-                    out = await loop.run_in_executor(
-                        None, self.tools.run, fc.name, dict(fc.args or {}))
-                    replies.append(types.FunctionResponse(
-                        id=fc.id, name=fc.name, response=out))
+                # All of a turn's calls run at once: "dim the lights, put on
+                # jazz, and show the clock" is three tools in parallel, not a
+                # four-second relay. Each runs off the event loop because
+                # Govee and ADB block for a second or more.
+                outs = await asyncio.gather(*[
+                    loop.run_in_executor(None, self.tools.run, fc.name,
+                                         dict(fc.args or {}))
+                    for fc in calls])
+                replies = [types.FunctionResponse(id=fc.id, name=fc.name,
+                                                  response=out)
+                           for fc, out in zip(calls, outs)]
                 await session.send_tool_response(function_responses=replies)
         return seen

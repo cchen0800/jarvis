@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import (ambient, attention, audio, cloud, config,
+from homectl import (ambient, attention, audio, cloud, config, finhub, timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
                      spotify, stage)
@@ -981,6 +981,9 @@ ROUTES = {
         "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
         "/room":     lambda q, b: _room(),
         "/presets":  lambda q, b: presets.all_presets(),
+        "/timers":   lambda q, b: timers.list_timers(),
+        "/finances": lambda q, b: (finhub.details() if q.get("full") == "1"
+                                   else finhub.summary()),
     },
     "POST": {
         "/set":      lambda q, b: lights.set_light(
@@ -1019,6 +1022,10 @@ ROUTES = {
         "/presets/save":    lambda q, b: presets.upsert(b),
         "/presets/delete":  lambda q, b: presets.delete(b["name"]),
         "/presets/reorder": lambda q, b: presets.reorder(b["names"]),
+        "/timers/set":    lambda q, b: timers.set_timer(
+                        minutes=b.get("minutes"), at=b.get("at"),
+                        label=b.get("label", "")),
+        "/timers/cancel": lambda q, b: timers.cancel(b.get("which", "all")),
     },
 }
 
@@ -1129,6 +1136,7 @@ def main() -> int:
     if not TOKEN:
         print("WARNING: HOMECTL_TOKEN is not set, so the API is unauthenticated.",
               file=sys.stderr)
+    timers.start_watcher()
     _load_room_snapshot()
     _schedule_room_snapshot_refresh(force=True)
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
