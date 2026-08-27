@@ -44,7 +44,20 @@ async def main() -> int:
                     help="output device name substring (default: system)")
     ap.add_argument("--seconds", type=float, default=0,
                     help="stop after this long (0 = until Ctrl-C)")
+    ap.add_argument("--no-barge-in", action="store_true",
+                    help="testing on speakers: stop him hearing himself and "
+                         "cutting himself off")
+    ap.add_argument("--pause", type=int, default=0,
+                    help="ms of silence before your turn ends "
+                         f"(default {live.SILENCE_MS})")
     args = ap.parse_args()
+
+    if args.no_barge_in:
+        live.BARGE_IN = False
+    if args.pause:
+        live.SILENCE_MS = args.pause
+    banner(f"pause allowance {live.SILENCE_MS} ms | "
+           f"barge-in {'on' if live.BARGE_IN else 'off'}")
 
     if args.remote:
         if not args.token:

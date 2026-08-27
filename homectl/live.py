@@ -43,6 +43,17 @@ IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "45"))
 # Hard ceiling on one session, so a stuck microphone cannot run up a bill.
 MAX_SESSION_S = float(config.ENV.get("LIVE_MAX_S", "600"))
 
+# How long Chris can pause mid-sentence before the model decides he is done.
+# The default is around half a second, which cuts him off every time he stops
+# to think. Chris talks in clauses, so this is deliberately generous.
+SILENCE_MS = int(config.ENV.get("LIVE_SILENCE_MS", "1200"))
+# How much speech has to land before it counts as him starting a turn. Higher
+# means a cough, a door, or the TV is less likely to grab the floor.
+PREFIX_MS = int(config.ENV.get("LIVE_PREFIX_MS", "300"))
+# Barge-in needs the microphone to hear only Chris. On open speakers it hears
+# Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
+BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
+
 
 def api_key() -> str:
     key = config.ENV.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
@@ -446,6 +457,20 @@ class LiveSession:
             # Flash Live reads tone natively, so the flag is redundant, but
             # "stay quiet when the audio was not aimed at you" is genuinely
             # lost and has to be handled by the wake word instead.
+            # Turn-taking. LOW on both ends means the model waits for a real
+            # pause instead of pouncing on a breath, which is the whole
+            # difference between a conversation and being talked over.
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=(
+                        types.StartSensitivity.START_SENSITIVITY_LOW),
+                    end_of_speech_sensitivity=(
+                        types.EndSensitivity.END_SENSITIVITY_LOW),
+                    prefix_padding_ms=PREFIX_MS,
+                    silence_duration_ms=SILENCE_MS),
+                activity_handling=(
+                    types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS
+                    if BARGE_IN else types.ActivityHandling.NO_INTERRUPTION)),
             # Long conversations otherwise die on the context window. Sliding
             # compression keeps a session alive instead of dropping it
             # mid-sentence.
@@ -505,7 +530,8 @@ class LiveSession:
             # Barge-in. The model tells us Chris started talking over it, and
             # everything already buffered is now a stale answer.
             if content is not None and getattr(content, "interrupted", False):
-                self.player.flush()
+                if BARGE_IN:
+                    self.player.flush()
                 self._last_voice = time.time()
                 self.on_event("interrupted", "")
                 continue

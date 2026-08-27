@@ -413,8 +413,10 @@ async def handle(ws) -> None:
         session.role = "ears"
     else:
         session.role = "viewer"
-    await session.send_self(state="idle", hello="jarvis-ears",
-                            role=session.role)
+    # Deliberately no role here: the provisional value is a server-side audio
+    # gate for pages that never say hello. Telling the client would make a
+    # designated phone stop its microphone before its hello is answered.
+    await session.send_self(state="idle", hello="jarvis-ears")
     try:
         async for msg in ws:
             if isinstance(msg, bytes):
