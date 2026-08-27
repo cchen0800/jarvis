@@ -258,13 +258,28 @@ BRIEF_RE = (r"(?:whats |what s |give me |read me |run |tell me |do )?"
 
 FAST_FILLER = (r"(?:hey |ok |okay |please |jarvis |so |now |can you |could you "
                r"|can we |would you |lets |let s )*")
-FAST_SCENES = {"deep work": "deep_work", "deepwork": "deep_work",
-               "trading": "trading", "wind down": "wind_down",
-               "winddown": "wind_down", "movie": "movie",
-               "workout": "workout", "sleep": "sleep",
-               "night": "night", "blackout": "night", "black out": "night",
-               "lights out": "night", "pitch black": "night",
-               "go dark": "night", "go completely black": "night"}
+# Spoken names that are not a preset's own name.
+FAST_SCENE_ALIASES = {"deepwork": "deep_work", "winddown": "wind_down",
+                      "blackout": "night", "black out": "night",
+                      "lights out": "night", "pitch black": "night",
+                      "go dark": "night", "go completely black": "night"}
+
+
+def _scene_phrases() -> dict:
+    """Every saved look is speakable by its own name, so a preset Chris makes
+    on his phone becomes a voice command the moment he saves it."""
+    phrases = {}
+    try:
+        for preset in presets.all_presets():
+            phrases.setdefault(preset["name"].replace("_", " "), preset["name"])
+            label = preset["label"].strip().lower()
+            if len(label) >= 3:
+                phrases.setdefault(label, preset["name"])
+    except Exception:
+        pass
+    for phrase, name in FAST_SCENE_ALIASES.items():
+        phrases.setdefault(phrase, name)
+    return phrases
 FAST_SPEECH_PREWARM = [
     "Lights on.", "Lights off.", "Blue.", "Green.", "Pink.", "White.",
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
@@ -358,11 +373,13 @@ def _fast_intent(question: str) -> str | None:
         firetv.volume("mute")
         return "TV muted or unmuted."
 
-    for phrase, scene in FAST_SCENES.items():
+    for phrase, scene in _scene_phrases().items():
         if _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play )?(?:the )?" +
-                         phrase + r"(?: scene| mode| time)?(?: please)?", q):
-            scenes.apply_scene(scene)
-            return f"{phrase.capitalize()} scene."
+                         _re.escape(phrase) + r"(?: scene| mode| look| time)?"
+                         r"(?: please)?", q):
+            out = presets.apply(scene)
+            # Say the look's own label, not whichever synonym he happened to use.
+            return f"{out.get('label') or phrase.capitalize()}."
 
     # --- the TV stage ---
     if _re.fullmatch(FAST_FILLER + r"(?:clear|clean|wipe) (?:the )?"

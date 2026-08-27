@@ -7,90 +7,194 @@
 <title>Jarvis</title>
 <style>
   :root{
-    --bg:#0b0d12; --panel:#141822; --line:#232a38; --ink:#e8ecf4;
-    --dim:#8b95a8; --accent:#4da3ff; --ok:#39d98a; --warn:#ffb020;
+    --bg:#0b0d12; --panel:#141822; --panel2:#1a2030; --line:#232a38; --ink:#e8ecf4;
+    --dim:#8b95a8; --accent:#4da3ff; --ok:#39d98a; --warn:#ffb020; --bad:#ff4d5e;
+    --tap:44px;
   }
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%}
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overscroll-behavior:none}
   body{
-    background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system,system-ui,sans-serif;
+    background:var(--bg); color:var(--ink);
+    font:16px/1.5 -apple-system,system-ui,sans-serif;
     display:flex; flex-direction:column;
-    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
   header{
-    padding:14px 16px 10px; border-bottom:1px solid var(--line);
-    display:flex; align-items:center; gap:10px;
+    padding:12px 16px 10px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:10px; flex:none;
   }
   header h1{margin:0; font-size:17px; letter-spacing:.3px; font-weight:600}
   #dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
-  #dot.up{background:var(--ok)} #dot.down{background:#ff4d5e}
-  #quick{display:flex;gap:8px;overflow-x:auto;padding:10px 16px;border-bottom:1px solid var(--line)}
-  #quick button{
-    flex:none; background:var(--panel); color:var(--ink); border:1px solid var(--line);
-    border-radius:999px; padding:7px 13px; font-size:14px;
-  }
-  #quick button:active{background:#1d2432}
-  #log{flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px}
+  #dot.up{background:var(--ok)} #dot.down{background:var(--bad)}
+  #now{margin-left:auto;color:var(--dim);font-size:13px;text-align:right}
+
+  main{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch}
+  #lightList{display:flex; flex-direction:column; gap:12px}
+  section{padding:14px 16px 24px; display:flex; flex-direction:column; gap:12px}
+  section[hidden]{display:none}
+
+  /* ---------- light cards ---------- */
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px}
+  .card.off{opacity:.62}
+  .card.master{background:var(--panel2)}
+  .head{display:flex; align-items:center; gap:11px}
+  .swatch{width:26px;height:26px;border-radius:9px;flex:none;
+          border:1px solid rgba(255,255,255,.18); background:#333}
+  .name{font-weight:600; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .via{font-size:11px;color:var(--dim);margin-left:6px;font-weight:400}
+  .power{margin-left:auto; flex:none; min-width:64px; height:var(--tap);
+         border-radius:12px; border:1px solid var(--line); background:#10141d;
+         color:var(--dim); font-size:14px; font-weight:600}
+  .power[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#06121f}
+  .ctl{display:block; margin-top:12px}
+  .ctl .lab{display:flex; justify-content:space-between; font-size:13px; color:var(--dim);
+            margin-bottom:2px}
+  input[type=range]{width:100%; height:var(--tap); margin:0; background:transparent;
+                    -webkit-appearance:none}
+  input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:999px;
+    background:#2a3242}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;
+    border-radius:50%; background:#fff; margin-top:-8px; box-shadow:0 1px 4px #0008}
+  .bri::-webkit-slider-runnable-track{background:linear-gradient(90deg,#1d2432,#e8ecf4)}
+  .cct::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ffb46b,#fff,#cfe4ff)}
+  /* One scrolling row, not a wrapping grid: four light cards must still fit
+     on a phone screen without a marathon scroll. Targets stay 44pt wide. */
+  .swatches{display:flex; gap:8px; margin-top:12px; overflow-x:auto;
+    scrollbar-width:none; padding-bottom:2px}
+  .swatches::-webkit-scrollbar{display:none}
+  .swatches button, .swatches label{
+    width:var(--tap); height:34px; flex:none; border-radius:10px;
+    border:1px solid rgba(255,255,255,.16); padding:0; display:block}
+  .swatches label{position:relative; overflow:hidden;
+    background:conic-gradient(#f44,#fb4,#ff4,#4f6,#4cf,#46f,#a4f,#f44); }
+  .swatches label input{position:absolute; inset:0; opacity:0; width:100%; height:100%}
+  .offline{font-size:13px;color:var(--warn);margin-top:8px}
+
+  /* ---------- presets ---------- */
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .preset{text-align:left; background:var(--panel); border:1px solid var(--line);
+          cursor:pointer;
+          border-radius:16px; padding:11px 12px 12px; color:var(--ink);
+          min-height:92px; display:flex; flex-direction:column; gap:6px; position:relative}
+  .preset.live{border-color:var(--accent)}
+  .preset.busy{opacity:.5}
+  .strip{display:flex; gap:3px; height:16px}
+  .strip i{flex:1; border-radius:4px; border:1px solid rgba(255,255,255,.12)}
+  .plabel{font-weight:600; font-size:14px; line-height:1.25}
+  .pdesc{font-size:11.5px; color:var(--dim); line-height:1.35;
+         display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+  .kill{position:absolute; top:-7px; right:-7px; width:26px; height:26px; border-radius:50%;
+        background:var(--bad); color:#fff; border:2px solid var(--bg); font-size:15px;
+        line-height:1; padding:0; font-weight:700}
+  .rowbtns{display:flex; gap:10px}
+  button.primary{flex:1; height:52px; border:0; border-radius:14px; background:var(--accent);
+                 color:#06121f; font-size:16px; font-weight:600}
+  button.ghost{height:52px; padding:0 18px; border-radius:14px; background:var(--panel);
+               border:1px solid var(--line); color:var(--dim); font-size:15px}
+  .hint{font-size:12.5px; color:var(--dim); text-align:center; margin:0}
+
+  /* ---------- sheet ---------- */
+  #sheet{position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; z-index:20}
+  #sheet.open{display:flex}
+  #sheet .inner{width:100%; background:var(--panel); border-radius:20px 20px 0 0;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom)); display:flex;
+    flex-direction:column; gap:11px; border-top:1px solid var(--line)}
+  #sheet h2{margin:0; font-size:16px}
+  #sheet input{background:#10141d; border:1px solid var(--line); color:var(--ink);
+    border-radius:12px; padding:13px 14px; font-size:16px; width:100%}
+  #sheet input:focus{outline:none; border-color:var(--accent)}
+
+  /* ---------- talk ---------- */
+  #log{display:flex; flex-direction:column; gap:10px; min-height:40vh}
   .msg{max-width:86%; padding:10px 13px; border-radius:15px; white-space:pre-wrap; word-wrap:break-word}
   .me{align-self:flex-end; background:var(--accent); color:#06121f; border-bottom-right-radius:5px}
   .ai{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:5px}
   .sys{align-self:center; color:var(--dim); font-size:13px; text-align:center}
   .err{align-self:flex-start; background:#2a1519; border:1px solid #5b2630; color:#ffc2c9}
-  form{display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); background:var(--bg)}
-  input{
-    flex:1; background:var(--panel); border:1px solid var(--line); color:var(--ink);
-    border-radius:12px; padding:12px 14px; font-size:16px;
-  }
-  input:focus{outline:none; border-color:var(--accent)}
-  button.send{background:var(--accent); color:#06121f; border:0; border-radius:12px; padding:0 18px; font-weight:600}
+  #f{display:flex; gap:8px}
+  #q{flex:1; background:var(--panel); border:1px solid var(--line); color:var(--ink);
+     border-radius:12px; padding:13px 14px; font-size:16px}
+  #q:focus{outline:none; border-color:var(--accent)}
+  #go{background:var(--accent); color:#06121f; border:0; border-radius:12px; padding:0 18px;
+      font-weight:600; min-width:60px}
+  #opts{display:flex; gap:16px; font-size:13px; color:var(--dim)}
+  #opts label{display:flex; align-items:center; gap:6px}
   button:disabled{opacity:.5}
-  #opts{display:flex;gap:14px;padding:0 16px 10px;font-size:13px;color:var(--dim)}
-  label{display:flex;align-items:center;gap:6px}
+
+  /* ---------- bottom nav: thumb reach ---------- */
+  nav{flex:none; display:flex; border-top:1px solid var(--line); background:#0d1017;
+      padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1; height:56px; background:none; border:0; color:var(--dim);
+             font-size:13px; font-weight:600; letter-spacing:.2px}
+  nav button.on{color:var(--accent)}
+  #toast{position:fixed; left:50%; bottom:76px; transform:translateX(-50%);
+    background:#1c2230; border:1px solid var(--line); color:var(--ink); font-size:13.5px;
+    padding:9px 15px; border-radius:999px; opacity:0; transition:opacity .2s; z-index:30;
+    pointer-events:none; max-width:88vw}
+  #toast.show{opacity:1}
 </style>
 
 <header>
   <span id="dot"></span>
   <h1>Jarvis</h1>
-  <span style="margin-left:auto;color:var(--dim);font-size:13px" id="quota"></span>
+  <span id="now"></span>
 </header>
 
-<div id="quick">
-  <button data-scene="deep_work">Deep work</button>
-  <button data-scene="wind_down">Wind down</button>
-  <button data-scene="movie">Movie</button>
-  <button data-scene="sleep">Lights off</button>
-  <button data-scene="night">Night</button>
-  <button data-set='{"name":"all","on":true}'>All on</button>
-  <button data-signal="message">Test pulse</button>
-</div>
+<main>
+  <section id="view-lights">
+    <div id="lightList"></div>
+  </section>
 
-<div id="log">
-  <div class="sys">Tap the mic on your keyboard to talk instead of type.</div>
-</div>
+  <section id="view-presets" hidden>
+    <div class="grid" id="presetGrid"></div>
+    <div class="rowbtns">
+      <button class="primary" id="capture">Save this look</button>
+      <button class="ghost" id="editMode">Edit</button>
+    </div>
+    <p class="hint">A saved look stores every light exactly as it is right now.
+      Jarvis reads the description to decide when to use it.</p>
+  </section>
 
-<div id="opts">
-  <label><input type="checkbox" id="hp"> Answer on HomePod</label>
-  <label><input type="checkbox" id="tts" checked> Read aloud here</label>
-</div>
+  <section id="view-talk" hidden>
+    <div id="opts">
+      <label><input type="checkbox" id="hp"> Answer on HomePod</label>
+      <label><input type="checkbox" id="tts" checked> Read aloud here</label>
+    </div>
+    <form id="f">
+      <input id="q" placeholder="Ask or tell me something" autocomplete="off" enterkeyhint="send">
+      <button id="go">Go</button>
+    </form>
+    <div id="log">
+      <div class="sys">Tap the mic on your keyboard to talk instead of type.</div>
+    </div>
+  </section>
+</main>
 
-<form id="f">
-  <input id="q" placeholder="Ask or tell me something" autocomplete="off" enterkeyhint="send">
-  <button class="send" id="go">Go</button>
-</form>
+<nav>
+  <button data-view="lights" class="on">Lights</button>
+  <button data-view="presets">Looks</button>
+  <button data-view="talk">Talk</button>
+</nav>
+
+<div id="sheet"><form class="inner" id="sheetForm">
+  <h2 id="sheetTitle">Save this look</h2>
+  <input id="sheetLabel" placeholder="Name it, like Reading" maxlength="40" enterkeyhint="done">
+  <input id="sheetDesc" placeholder="When should Jarvis pick this?" maxlength="160">
+  <div class="rowbtns">
+    <button type="button" class="ghost" id="sheetCancel">Cancel</button>
+    <button type="submit" class="primary" id="sheetSave">Save</button>
+  </div>
+</form></div>
+
+<div id="toast"></div>
 
 <script>
 const TOKEN = "__TOKEN__";
-const log = document.getElementById('log');
-const dot = document.getElementById('dot');
+const QUICK = ["ff2d2d","ff7a00","ffb020","ffe000","8cff28","00e070","00968c",
+               "00dcff","2d7dff","9628f0","ff5aa0","ffffff","ffaa5a"];
 
-function add(text, cls){
-  const d = document.createElement('div');
-  d.className = 'msg ' + cls;
-  d.textContent = text;
-  log.appendChild(d);
-  log.scrollTop = log.scrollHeight;
-  return d;
-}
+const $ = s => document.querySelector(s);
+let room = {lights: []}, looks = [], editing = false, refreshTimer = null;
 
 async function api(path, body){
   const opt = {headers:{'Authorization':'Bearer '+TOKEN}};
@@ -101,8 +205,269 @@ async function api(path, body){
   return r.json();
 }
 
+let toastTimer = null;
+function toast(text){
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// A white temperature, drawn as the colour the eye actually sees.
+function kelvinHex(k){
+  const t = Math.max(1000, Math.min(12000, k)) / 100;
+  let r, g, b;
+  if (t <= 66){ r = 255; g = 99.47 * Math.log(t) - 161.12; }
+  else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); }
+  if (t >= 66) b = 255;
+  else if (t <= 19) b = 0;
+  else b = 138.52 * Math.log(t - 10) - 305.04;
+  const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
+  return [r, g, b].map(clamp).map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function lookColour(entry){
+  if (!entry || entry.on === false) return '#1b2130';
+  if (entry.color) return '#' + entry.color;
+  if (entry.color_temp) return '#' + kelvinHex(entry.color_temp);
+  return '#e8ecf4';
+}
+
+/* ------------------------------------------------------------- lights view */
+
+function cardFor(light){
+  const on = !!light.on;
+  const temp = light.color_temp;
+  const colour = light.reachable === false ? '#3a2020'
+               : !on ? '#1b2130'
+               : temp ? '#' + kelvinHex(temp)
+               : light.color ? '#' + light.color : '#e8ecf4';
+  const el = document.createElement('div');
+  el.className = 'card' + (on ? '' : ' off');
+  el.dataset.name = light.name;
+  el.innerHTML = `
+    <div class="head">
+      <span class="swatch" style="background:${colour}"></span>
+      <span class="name">${light.name}<span class="via">${light.transport || ''}</span></span>
+      <button class="power" aria-pressed="${on}">${on ? 'On' : 'Off'}</button>
+    </div>
+    <label class="ctl">
+      <span class="lab"><span>Brightness</span><output>${light.brightness ?? '--'}%</output></span>
+      <input type="range" class="bri" min="1" max="100" value="${light.brightness ?? 60}">
+    </label>
+    <div class="swatches">
+      ${QUICK.map(c => `<button data-colour="${c}" style="background:#${c}"></button>`).join('')}
+      <label><input type="color" class="pick" value="${/^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff'}"></label>
+    </div>
+    <label class="ctl">
+      <span class="lab"><span>White</span><output>${temp ? temp + 'K' : 'colour'}</output></span>
+      <input type="range" class="cct" min="2000" max="9000" step="100" value="${temp || 4000}">
+    </label>
+    ${light.reachable === false ? '<p class="offline">This light is not answering.</p>' : ''}`;
+  return el;
+}
+
+function masterCard(){
+  const anyOn = room.lights.some(l => l.on);
+  const el = document.createElement('div');
+  el.className = 'card master';
+  el.dataset.name = 'all';
+  el.innerHTML = `
+    <div class="head">
+      <span class="name">All lights</span>
+      <button class="power" aria-pressed="${anyOn}">${anyOn ? 'On' : 'Off'}</button>
+    </div>
+    <label class="ctl">
+      <span class="lab"><span>Brightness</span><output>set all</output></span>
+      <input type="range" class="bri" min="1" max="100" value="60">
+    </label>
+    <div class="swatches">
+      ${QUICK.map(c => `<button data-colour="${c}" style="background:#${c}"></button>`).join('')}
+      <label><input type="color" class="pick" value="#ffffff"></label>
+    </div>
+    <label class="ctl">
+      <span class="lab"><span>White</span><output>set all</output></span>
+      <input type="range" class="cct" min="2000" max="9000" step="100" value="4000">
+    </label>`;
+  return el;
+}
+
+function paintLights(){
+  const list = $('#lightList');
+  list.textContent = '';
+  list.appendChild(masterCard());
+  room.lights.forEach(l => list.appendChild(cardFor(l)));
+  $('#now').textContent = room.scene ? room.scene.replace(/_/g, ' ') : '';
+}
+
+async function send(name, patch, note){
+  try {
+    await api('/set', Object.assign({name}, patch));
+    if (note) toast(note);
+    scheduleRefresh();
+  } catch(e){ toast('Failed: ' + e.message); }
+}
+
+function scheduleRefresh(delay){
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(loadRoom, delay || 900);
+}
+
+async function loadRoom(){
+  try {
+    room = await api('/room');
+    $('#dot').className = 'up';
+    if (!$('#view-lights').hidden) paintLights();
+    if (!$('#view-presets').hidden) paintLooks();
+  } catch(e){ $('#dot').className = 'down'; }
+}
+
+$('#lightList').addEventListener('click', e => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  const name = card.dataset.name;
+  const power = e.target.closest('.power');
+  if (power){
+    const on = power.getAttribute('aria-pressed') !== 'true';
+    power.setAttribute('aria-pressed', on);
+    power.textContent = on ? 'On' : 'Off';
+    card.classList.toggle('off', !on);
+    return send(name, {on}, null);
+  }
+  const swatch = e.target.closest('[data-colour]');
+  if (swatch) return send(name, {on: true, color: swatch.dataset.colour}, null);
+});
+
+$('#lightList').addEventListener('input', e => {
+  const out = e.target.closest('.ctl')?.querySelector('output');
+  if (!out) return;
+  if (e.target.classList.contains('bri')) out.textContent = e.target.value + '%';
+  if (e.target.classList.contains('cct')) out.textContent = e.target.value + 'K';
+});
+
+// Commit on release, not on every pixel: each change is a real command.
+$('#lightList').addEventListener('change', e => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  const name = card.dataset.name;
+  if (e.target.classList.contains('bri'))
+    return send(name, {on: true, brightness: +e.target.value});
+  if (e.target.classList.contains('cct'))
+    return send(name, {on: true, color_temp: +e.target.value});
+  if (e.target.classList.contains('pick'))
+    return send(name, {on: true, color: e.target.value.replace('#','')});
+});
+
+/* ------------------------------------------------------------ presets view */
+
+function paintLooks(){
+  const grid = $('#presetGrid');
+  grid.textContent = '';
+  looks.forEach(p => {
+    const entries = Object.values(p.lights).slice(0, 4);
+    const el = document.createElement('div');
+    el.setAttribute('role', 'button');
+    el.className = 'preset' + (room.scene === p.name ? ' live' : '');
+    el.dataset.name = p.name;
+    el.innerHTML = `
+      <span class="strip">${entries.map(v =>
+        `<i style="background:${lookColour(v)}"></i>`).join('')}</span>
+      <span class="plabel">${p.label}</span>
+      <span class="pdesc">${p.desc || 'No description yet'}</span>
+      ${editing ? '<button class="kill" data-kill="'+p.name+'">&times;</button>' : ''}`;
+    grid.appendChild(el);
+  });
+  if (!looks.length) grid.innerHTML = '<p class="hint">No looks saved yet.</p>';
+}
+
+async function loadLooks(){
+  try { looks = await api('/presets'); paintLooks(); }
+  catch(e){ toast('Could not load looks'); }
+}
+
+$('#presetGrid').addEventListener('click', async e => {
+  const kill = e.target.closest('[data-kill]');
+  if (kill){
+    e.stopPropagation();
+    const name = kill.dataset.kill;
+    if (!confirm('Delete "' + name.replace(/_/g,' ') + '"?')) return;
+    try { await api('/presets/delete', {name}); toast('Deleted'); await loadLooks(); }
+    catch(err){ toast('Failed: ' + err.message); }
+    return;
+  }
+  const card = e.target.closest('.preset');
+  if (!card) return;
+  if (editing) return openSheet(looks.find(p => p.name === card.dataset.name));
+  card.classList.add('busy');
+  try {
+    const r = await api('/presets/apply', {name: card.dataset.name});
+    toast(r.ok ? r.label : 'Applied, but a light did not answer');
+    scheduleRefresh(600);
+    room.scene = card.dataset.name;
+    paintLooks();
+  } catch(err){ toast('Failed: ' + err.message); }
+  finally { card.classList.remove('busy'); }
+});
+
+$('#editMode').addEventListener('click', () => {
+  editing = !editing;
+  $('#editMode').textContent = editing ? 'Done' : 'Edit';
+  paintLooks();
+});
+
+/* ------------------------------------------------------------------ sheet */
+
+let sheetTarget = null;
+
+function openSheet(preset){
+  sheetTarget = preset || null;
+  $('#sheetTitle').textContent = preset ? 'Edit this look' : 'Save this look';
+  $('#sheetLabel').value = preset ? preset.label : '';
+  $('#sheetDesc').value = preset ? preset.desc : '';
+  $('#sheet').classList.add('open');
+  setTimeout(() => $('#sheetLabel').focus(), 50);
+}
+
+function closeSheet(){ $('#sheet').classList.remove('open'); sheetTarget = null; }
+$('#sheetCancel').addEventListener('click', closeSheet);
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+$('#capture').addEventListener('click', () => openSheet(null));
+
+$('#sheetForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const label = $('#sheetLabel').value.trim();
+  const desc = $('#sheetDesc').value.trim();
+  if (!label) return toast('Give it a name');
+  $('#sheetSave').disabled = true;
+  try {
+    if (sheetTarget){
+      // Editing only renames: the lights stay as they were saved.
+      await api('/presets/save', Object.assign({}, sheetTarget, {label, desc}));
+      toast('Updated');
+    } else {
+      await api('/presets/capture', {label, desc});
+      toast('Saved "' + label + '"');
+    }
+    closeSheet();
+    await loadLooks();
+  } catch(err){ toast('Failed: ' + err.message); }
+  finally { $('#sheetSave').disabled = false; }
+});
+
+/* ------------------------------------------------------------------- talk */
+
+function add(text, cls){
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  $('#log').appendChild(d);
+  $('#log').scrollTop = $('#log').scrollHeight;
+  return d;
+}
+
 function speak(text){
-  if (!document.getElementById('tts').checked) return;
+  if (!$('#tts').checked) return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -111,51 +476,38 @@ function speak(text){
   } catch(e){}
 }
 
-async function health(){
-  try {
-    await api('/health');
-    dot.className = 'up';
-    const q = await api('/quota');
-    document.getElementById('quota').textContent = q.remaining + ' cloud calls left';
-  } catch(e){ dot.className = 'down'; }
-}
-
-document.getElementById('f').addEventListener('submit', async e => {
+$('#f').addEventListener('submit', async e => {
   e.preventDefault();
-  const input = document.getElementById('q');
-  const text = input.value.trim();
+  const text = $('#q').value.trim();
   if (!text) return;
-  input.value = '';
+  $('#q').value = '';
   add(text, 'me');
   const pending = add('…', 'ai');
-  document.getElementById('go').disabled = true;
+  $('#go').disabled = true;
   try {
-    const r = await api('/ask', {text, speak: document.getElementById('hp').checked});
+    const r = await api('/ask', {text, speak: $('#hp').checked});
     pending.textContent = r.answer;
-    if (!document.getElementById('hp').checked) speak(r.answer);
+    if (!$('#hp').checked) speak(r.answer);
+    scheduleRefresh(1200);
   } catch(err){
     pending.className = 'msg err';
     pending.textContent = 'Could not reach the Mini: ' + err.message;
-  } finally {
-    document.getElementById('go').disabled = false;
-  }
+  } finally { $('#go').disabled = false; }
 });
 
-document.getElementById('quick').addEventListener('click', async e => {
+/* -------------------------------------------------------------------- nav */
+
+document.querySelector('nav').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  b.disabled = true;
-  try {
-    let r;
-    if (b.dataset.scene)       r = await api('/scene',  {name: b.dataset.scene});
-    else if (b.dataset.signal) r = await api('/express',{state: b.dataset.signal});
-    else if (b.dataset.set)    r = await api('/set',    JSON.parse(b.dataset.set));
-    add((b.textContent) + ': ' + (r.ok ? 'done' : 'failed'), 'sys');
-  } catch(err){
-    add(b.textContent + ' failed: ' + err.message, 'sys');
-  } finally { b.disabled = false; }
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  ['lights','presets','talk'].forEach(v =>
+    $('#view-' + v).hidden = (v !== b.dataset.view));
+  if (b.dataset.view === 'lights') paintLights();
+  if (b.dataset.view === 'presets'){ paintLooks(); loadLooks(); }
 });
 
-health();
-setInterval(health, 30000);
+loadRoom();
+loadLooks();
+setInterval(() => { if (!document.hidden) loadRoom(); }, 20000);
 </script>

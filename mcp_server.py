@@ -134,17 +134,21 @@ def set_light(name: str, on: bool | None = None, brightness: int | None = None,
 
 @mcp.tool()
 def list_scenes() -> str:
-    """List the named room scenes."""
+    """List the saved room looks. Chris makes these himself from his phone,
+    so read them fresh rather than assuming: each one has a name, a label, and
+    a desc saying when it suits. Pick by desc when he asks for a feeling
+    ("make it cosy") rather than a name."""
     return _j(scenes.list_scenes())
 
 
 @mcp.tool()
 def apply_scene(name: str) -> str:
-    """Set the whole room to a named scene (deep_work, trading, wind_down,
-    movie, workout, sleep, night). night is the blackout: every light off and
-    the TV in standby over a black frame, so the room goes fully dark. Any
-    other scene restores the panel level and the idle clock, but never wakes
-    the TV; use the tv tool for that."""
+    """Set the whole room to one saved look, by its name from list_scenes.
+    The set of looks is Chris's, not fixed, so call list_scenes first unless
+    he named one exactly. night is the blackout: every light off and the TV in
+    standby over a black frame, so the room goes fully dark. Any other look
+    restores the panel level and the idle clock, but never wakes the TV; use
+    the tv tool for that."""
     return _j(scenes.apply_scene(name))
 
 
