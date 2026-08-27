@@ -12,7 +12,7 @@ Where a real number lives in FinHub and not in here, it is a .blank, not a guess
 from build import write, screen, ic, face, pet
 
 # ===========================================================================
-# 1. HOME — the mouth is the anchor. Everything else is a pod around it.
+# 1. HOME: the mouth is the anchor. Everything else is a pod around it.
 # ===========================================================================
 HOME_PODS = f'''      <div class="pod pod-bare w2" style="justify-content:center">
         <div class="row" style="gap:36px;align-items:center">
@@ -101,7 +101,7 @@ write("Main", H["body"],
   }''')
 
 # ===========================================================================
-# 2. ROOMS — lights, scenes, presets. Bedroom only: that is the rule.
+# 2. ROOMS: lights, scenes, presets. Bedroom only: that is the rule.
 # ===========================================================================
 LIGHTS = [("Bed left", 12, True), ("Bed right", 12, True),
           ("Desk", 34, True), ("Closet", 0, False)]
@@ -156,7 +156,7 @@ R = screen("rooms", "bedroom", "Idle", ROOMS_PODS, sky_cls="sky-night")
 write("Rooms", R["body"], stage_cls=R["stage_cls"])
 
 # ===========================================================================
-# 3. MEDIA — spotify, firetv, the kiosk sites
+# 3. MEDIA: spotify, firetv, the kiosk sites
 # ===========================================================================
 QUEUE = [("Re: Stacks", "Bon Iver", "6:41"),
          ("The Night We Met", "Lord Huron", "3:28"),
@@ -235,7 +235,7 @@ M = screen("media", "media", "Idle", MEDIA_PODS)
 write("Media", M["body"], stage_cls=M["stage_cls"])
 
 # ===========================================================================
-# 4. MONEY — finhub + kalshi. Real shape, bracketed numbers.
+# 4. MONEY: finhub + kalshi. Real shape, bracketed numbers.
 # ===========================================================================
 SPARK = [22, 30, 26, 38, 34, 46, 41, 52, 48, 60, 55, 68, 62, 74, 70, 82, 78, 88, 84, 96]
 spark = "".join(f'<i class="{"hi" if i > 14 else ""}" style="height:{v}%"></i>'
@@ -299,7 +299,7 @@ MO = screen("money", "money", "Idle", MONEY_PODS)
 write("Money", MO["body"], stage_cls=MO["stage_cls"])
 
 # ===========================================================================
-# 5. VOICE — the conversation. convo/live/speech/ears.
+# 5. VOICE: the conversation. convo/live/speech/ears.
 # ===========================================================================
 TURNS = [
     ("you", "9:38", "what&rsquo;s the knee feeling like on the plan this week"),
@@ -365,7 +365,7 @@ write("Voice", V["body"], stage_cls=V["stage_cls"],
 ''')
 
 # ===========================================================================
-# 6. AUTOMATIONS — timers, attention, ambient
+# 6. AUTOMATIONS: timers, attention, ambient
 # ===========================================================================
 RULES = [
     ("Wind down", "Sunset plus 90 minutes", "Bedroom to 12%, quiet playlist", True),
@@ -429,7 +429,7 @@ A = screen("auto", "automations", "Idle", AUTO_PODS)
 write("Automations", A["body"], stage_cls=A["stage_cls"])
 
 # ===========================================================================
-# 7. SYSTEMS — lan, cloud, costs, devmode
+# 7. SYSTEMS: lan, cloud, costs, devmode
 # ===========================================================================
 SVC = [("homectl", "the server", "up", "14d"),
        ("ears", "wake word + push to talk", "up", "14d"),

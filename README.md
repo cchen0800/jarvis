@@ -39,6 +39,9 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 - **web/jarvis.html** - phone mic panel (orb UI). **web/tv.html** - the TV
   stage: idle clock, text cards, sandboxed raw HTML, images, embeds, and the
   8-bit face that animates while speech plays.
+- **web/os.html** - the OS at `/os`: the orb, and a centred deck of glass pods
+  on a drifting gradient. Seven screens, all fed by endpoints this server
+  already serves. **It is a build artifact** - see *The OS* below.
 - **launchd/** - the four LaunchAgent plists (server, ears, brain, watcher).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
@@ -121,6 +124,53 @@ with kind `dashboard` pins the tiles up; `clear` hands the screen back to him.
 Jarvis always knows what is on it: `_screen_line()` turns the stage state and
 the tile values into one sentence that rides with every question, so "what's
 on the screen?" is answered from truth, not memory.
+
+## The OS
+
+`/os` is the lean-back screen: no sidebar, no top bar, no status bar. A
+gradient, and a deck of glass pods centred with a 12.5% inset so nothing
+touches the edge and TV overscan cannot eat a corner. The design it implements
+lives in `design/os/`.
+
+**When Jarvis speaks, the orb is the only thing on the screen.** The deck and
+the pet clear out, the gradient pulls back, and the orb comes up alone at
+452px. That is the whole point of the screen, so the plumbing behind it matters:
+
+- `speaking` and `listening` come off `/tv/state`, polled every **400ms**.
+  `stage.py` reads those two flags from files in `_snap()` but does not bump
+  `version`, so the version-gated long-poll alone noticed him talking up to
+  **25 seconds** late. `web/tv.html` already solved this the same way.
+- The jaw is driven per frame from a modelled speech envelope, not a fixed
+  loop, so the mouth never falls into a visible rhythm. It is **synthesised**:
+  Jarvis speaks through the HomePod from `speech.py`, so the browser never
+  receives the waveform and there is no analyser to read. `Orb.jsx` takes an
+  `analyser` prop as the seam if that ever changes.
+
+Switch screens from anywhere - this is how a spoken answer can put Money on
+the TV as part of replying:
+
+```
+POST /tv/show {"kind": "os", "screen": "systems"}
+```
+
+Valid names: `home rooms media money voice auto systems`. An unknown one falls
+back to Home rather than blanking. Number keys 1-7 do the same while building.
+
+### Building it
+
+`web/os.html` is **generated** from `ui/` and committed. Do not edit it by
+hand. The Mini has no node on it and every other page in `web/` is a single
+file the server can bake the token into, so the artifact is committed and the
+deploy stays a plain rsync:
+
+```
+cd ui && npm install && npm run build
+```
+
+That writes `web/os.html` - one self-contained file, React and Framer Motion
+inlined, the pet plate as a data URI, nothing fetched at runtime. The entry is
+`ui/os.html`, named that on purpose: Vite names its output after its entry, and
+an entry called `index.html` overwrites `web/index.html`, the phone panel.
 
 ## Goodnight and the alarm
 

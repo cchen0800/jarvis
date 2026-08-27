@@ -8,7 +8,7 @@ and drop the wayfinder. Everything else keeps the TV composition.
 from build import write, screen, sky, head, ic, face, pet, solo
 
 # ===========================================================================
-# 8. FACE — the mouth, its four layers, its four states, its exact ramp
+# 8. FACE: the mouth, its four layers, its four states, its exact ramp
 # ===========================================================================
 # every stop is a sample off the file Chris supplied
 RAMP = [("#1782c6"), ("#1a8ed2"), ("#2c96d6"), ("#3f9ed9"), ("#6fa8d8"),
@@ -86,7 +86,7 @@ write("Face", F["body"],
   }''')
 
 # ===========================================================================
-# 9. PRESENCE — the lean-back state. Nobody is driving the screen.
+# 9. PRESENCE: the lean-back state. Nobody is driving the screen.
 # ===========================================================================
 PRESENCE = f'''{sky()}
   <div class="deck" style="align-items:center;justify-content:center;gap:44px">
@@ -134,7 +134,7 @@ write("Presence", PRESENCE, stage_cls="sky-dusk t-self {{cls}}",
   }''')
 
 # ===========================================================================
-# 10. PET — the little guy. Same figure as the site, same gradient as the mouth.
+# 10. PET: the little guy. Same figure as the site, same gradient as the mouth.
 # ===========================================================================
 POSES = [("work", "Working", "The default. He leans in and settles on a 5.4s loop that "
                              "shares no period with the face.", "always"),
@@ -180,7 +180,7 @@ write("Pet", P["body"], stage_cls=P["stage_cls"],
 ''')
 
 # ===========================================================================
-# 11. MOTION — the sheet that turns these CSS loops into Framer Motion
+# 11. MOTION: the sheet that turns these CSS loops into Framer Motion
 # ===========================================================================
 MOTION = [
     ("Idle breathe", "the face rises and swells",
@@ -268,7 +268,7 @@ MOTION_BODY = f'''{sky()}
 write("Motion", MOTION_BODY, stage_cls="sheet sky-night t-soft")
 
 # ===========================================================================
-# 12. KIT — the tokens, so the other eleven are buildable
+# 12. KIT: the tokens, so the other eleven are buildable
 # ===========================================================================
 SW = [("canvas", "#090822", "the mouth&rsquo;s foot"),
       ("pod", "#0c0a22", "glass, 40%"),
@@ -366,7 +366,7 @@ KIT_BODY = f'''{sky()}
 write("Kit", KIT_BODY, stage_cls="sheet sky-day t-data")
 
 # ===========================================================================
-# 13. SPEAKING — the takeover, as its own board so it can be seen without
+# 13. SPEAKING: the takeover, as its own board so it can be seen without
 #     flipping a tweak. The orb, the gradient, and nothing else.
 # ===========================================================================
 SPEAKING = f'''{sky()}

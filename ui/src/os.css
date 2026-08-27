@@ -1,5 +1,5 @@
 /* ===========================================================================
-   JARVIS OS — the implementation of design/os/.
+   JARVIS OS: the implementation of design/os/.
 
    Same system, three sources: the MOUTH gives every colour (the canvas is its
    bottom stop, so the screen is the shape's own shadow), LEVERAGEDXLABS gives
@@ -10,7 +10,7 @@
 
    ONE DIFFERENCE FROM THE BOARDS, and it is deliberate. The boards are a fixed
    1440x900. This runs on a 1920x1080 TV, so the DECK is a fixed 1600x900 frame
-   scaled to fit with a transform — that keeps every measurement in the design
+   scaled to fit with a transform: that keeps every measurement in the design
    exactly as drawn instead of re-deriving a fluid type scale and hoping. The
    GRADIENT is not in that frame: it lives on the body and fills the real
    viewport, so no aspect ratio ever shows a letterbox behind it.
@@ -40,8 +40,8 @@
   --line:       rgb(255 252 225 / .15);
   --line-quiet: rgb(255 252 225 / .08);
   --line-loud:  rgb(255 252 225 / .32);
-  --pod:        rgb(12 10 34 / .40);
-  --pod-2:      rgb(12 10 34 / .26);
+  --pod:        rgb(9 8 30 / .56);
+  --pod-2:      rgb(9 8 30 / .40);
 
   --up: #9ce8b4;  --dn: #f07a52;
 
@@ -75,17 +75,18 @@ a { color: var(--pink); text-decoration: none; }
    filter, on purpose: a 66% falloff is this soft already, and a blur on a
    viewport-sized layer costs half the frame budget. */
 .sky { position: fixed; inset: -25% -20%; z-index: 0; pointer-events: none;
+  --sky: .45; opacity: var(--sky);
   transition: opacity 620ms ease; }
 .sky i { position: absolute; inset: 0; display: block; will-change: transform; }
-.sky .a1 { background: radial-gradient(40% 36% at 14% 18%, rgb(var(--s1) / .55) 0%, rgb(var(--s1) / 0) 66%);
+.sky .a1 { background: radial-gradient(40% 36% at 14% 18%, rgb(var(--s1) / .40) 0%, rgb(var(--s1) / 0) 66%);
            animation: sky1 68s ease-in-out infinite alternate; }
-.sky .a2 { background: radial-gradient(36% 32% at 84% 14%, rgb(var(--s2) / .50) 0%, rgb(var(--s2) / 0) 66%);
+.sky .a2 { background: radial-gradient(36% 32% at 84% 14%, rgb(var(--s2) / .36) 0%, rgb(var(--s2) / 0) 66%);
            animation: sky2 84s ease-in-out infinite alternate; }
-.sky .a3 { background: radial-gradient(42% 38% at 76% 74%, rgb(var(--s3) / .52) 0%, rgb(var(--s3) / 0) 66%);
+.sky .a3 { background: radial-gradient(42% 38% at 76% 74%, rgb(var(--s3) / .38) 0%, rgb(var(--s3) / 0) 66%);
            animation: sky3 76s ease-in-out infinite alternate; }
-.sky .a4 { background: radial-gradient(46% 42% at 20% 88%, rgb(var(--s4) / .44) 0%, rgb(var(--s4) / 0) 68%);
+.sky .a4 { background: radial-gradient(46% 42% at 20% 88%, rgb(var(--s4) / .30) 0%, rgb(var(--s4) / 0) 68%);
            animation: sky4 92s ease-in-out infinite alternate; }
-.sky .a5 { background: radial-gradient(52% 46% at 50% 46%, rgb(var(--s2) / .20) 0%, rgb(var(--s2) / 0) 70%);
+.sky .a5 { background: radial-gradient(52% 46% at 50% 46%, rgb(var(--s2) / .13) 0%, rgb(var(--s2) / 0) 70%);
            animation: sky5 58s ease-in-out infinite alternate; }
 @keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
 @keyframes sky2 { to { transform: translate(-6%, 6%)  scale(.84)  rotate(-7deg); } }
@@ -93,10 +94,10 @@ a { color: var(--pink); text-decoration: none; }
 @keyframes sky4 { to { transform: translate(5%, -6%)  scale(1.24) rotate(-9deg); } }
 @keyframes sky5 { to { transform: scale(1.14); opacity: .6; } }
 
-/* mood presets — every one sampled off the mouth. api.js picks by hour. */
+/* mood presets: every one sampled off the mouth. api.js picks by hour. */
 body            { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
-body.sky-dawn   { --s1: 230 74 34;  --s2: 248 220 217; --s3: 185 184 216; --s4: 240 122 82; }
-body.sky-day    { --s1: 26 142 210; --s2: 185 184 216; --s3: 247 230 229; --s4: 11 107 168; }
+body.sky-dawn   { --s1: 230 74 34;  --s2: 214 160 168; --s3: 185 184 216; --s4: 208 100 68; }
+body.sky-day    { --s1: 26 142 210; --s2: 143 156 214; --s3: 185 184 216; --s4: 11 107 168; }
 body.sky-dusk   { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
 body.sky-night  { --s1: 15 70 101;  --s2: 26 24 38;   --s3: 11 107 168;  --s4: 9 8 34; }
 body.sky-night .sky i { opacity: .5; }
@@ -120,7 +121,6 @@ body.sky-night .sky i { opacity: .5; }
 .deck {
   position: absolute; left: 200px; right: 200px; top: 82px; bottom: 82px;
   display: flex; flex-direction: column; gap: 22px;
-  transition: opacity 400ms ease, transform 520ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .head { display: flex; align-items: flex-start; gap: 20px; flex: 0 0 auto; }
@@ -134,16 +134,16 @@ body.sky-night .sky i { opacity: .5; }
 /* the wayfinder. No sidebar: on a TV the voice is the navigation, so this only
    says where you are. The current one is the only one with a label. */
 .way { flex: 0 0 auto; display: flex; justify-content: center; gap: 6px; }
-.way a { display: flex; align-items: center; gap: 8px; padding: 8px 15px;
+.way > span { display: flex; align-items: center; gap: 8px; padding: 8px 15px;
   border-radius: 100px; font-size: 13.5px; color: var(--ink-3);
   border: 1px solid transparent; }
-.way a.on { color: var(--ink); border-color: var(--line);
+.way > span.on { color: var(--ink); border-color: var(--line);
   background: rgb(255 252 225 / .05); }
-.way a.on svg { color: var(--tint); opacity: 1; }
+.way > span.on svg { color: var(--tint); opacity: 1; }
 .way svg { width: 16px; height: 16px; opacity: .8; }
 
 /* === the pod. The only surface in the system. Glass, hairline, 14px, no
-       shadow — the gradient has to come through it. ====================== */
+       shadow: the gradient has to come through it. ====================== */
 .pod {
   position: relative;
   background: var(--pod);
@@ -165,7 +165,7 @@ body.sky-night .sky i { opacity: .5; }
 .h2 { grid-row: span 2; }
 .rule { height: 1px; background: var(--line-quiet); border: 0; }
 
-/* === type — his scale, stepped up for a screen across the room ========== */
+/* === type: his scale, stepped up for a screen across the room ========== */
 .eb {
   font-family: var(--mono); font-size: 11.5px; font-weight: 400;
   letter-spacing: .13em; text-transform: uppercase; color: var(--tint);
@@ -187,7 +187,7 @@ body.sky-night .sky i { opacity: .5; }
 .num  { font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .dn { color: var(--dn); }
 
-/* === controls — every one a pill ======================================== */
+/* === controls: every one a pill ======================================== */
 .pill {
   position: relative; isolation: isolate; display: inline-flex; align-items: center;
   gap: 9px; border-radius: 100px; padding: 12px 20px; font-size: 15px;
@@ -259,7 +259,7 @@ body.sky-night .sky i { opacity: .5; }
 .t-soft { --tint: var(--t-soft); } .t-data { --tint: var(--t-data); }
 
 /* ===========================================================================
-   THE MOUTH — six layers, in paint order.
+   THE MOUTH: six layers, in paint order.
      bloom  the coral light escaping the bottom edge
      glow   the wide halo
      haze   the airbrushed edge, a blurred copy just outside the skin
@@ -280,7 +280,7 @@ body.sky-night .sky i { opacity: .5; }
     #f07a52 88%,   #e64a22 94%,   #cf3d19 100%);
   /* 112%, not more: the whole ramp stays in frame, so the shape always reads
      blue at the top and coral at the foot the way the supplied file does. The
-     ramp travel is a 7% breath, not a sweep — sweeping it left the orb showing
+     ramp travel is a 7% breath, not a sweep: sweeping it left the orb showing
      only the pale middle for most of the loop. */
   background-size: 100% 112%;
   background-position: 50% 22%;
@@ -372,7 +372,7 @@ body.sky-night .sky i { opacity: .5; }
 @keyframes swim { to { transform: scale(1.16) translateY(4px); opacity: .78; } }
 
 /* Speaking. The boards fake the jaw with four fixed CSS loops. Here Orb.jsx
-   drives it per frame off a modelled envelope, so it never repeats — see the
+   drives it per frame off a modelled envelope, so it never repeats: see the
    note at the top of that file for why the envelope is synthesised and where a
    real one would plug in. What stays in CSS is everything that IS a loop: the
    halo pulse and the grain. */
@@ -390,10 +390,12 @@ body.sky-night .sky i { opacity: .5; }
    =========================================================================== */
 .solo { position: absolute; inset: 0; z-index: 7;
   display: grid; place-items: center; pointer-events: none; }
-body.speaking .sky { opacity: .52; }
+.solo .breathe { --wp: 2.2s; }
+.solo .grit { opacity: .64 !important; }
+body.speaking .sky { --sky: .24; }
 
 /* ===========================================================================
-   THE PET — his own figure out of leveragedxlabs-site/public/. He lives
+   THE PET: his own figure out of leveragedxlabs-site/public/. He lives
    outside the deck, on the gradient, working. Same gradient as the mouth,
    because he always was.
    =========================================================================== */

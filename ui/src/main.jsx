@@ -1,0 +1,70 @@
+import { createRoot } from 'react-dom/client'
+import { motion } from 'framer-motion'
+import { useEffect, useState } from 'react'
+import './os.css'
+import Shell, { NAV, SPRING } from './Shell'
+import { SCREENS } from './screens'
+import { useStage, faceState, mood } from './api'
+
+const EASE = [0.22, 1, 0.36, 1]
+
+function App() {
+  const stage = useStage()
+  const state = faceState(stage)
+
+  /* Which screen. There is no sidebar to click, so it comes from two places:
+
+     1. The server. POST /tv/show {"kind":"os","payload":{"screen":"money"}}
+        already works with no server change: Jarvis's brain can switch the
+        screen as part of answering, which is the point of a voice OS.
+     2. The number keys, for driving it from a keyboard while building. */
+  const [override, setOverride] = useState(null)
+  const fromStage = stage.kind === 'os' ? stage.payload?.screen : null
+  const screen = (SCREENS[override] && override) || (SCREENS[fromStage] && fromStage) || 'home'
+
+  useEffect(() => { setOverride(null) }, [fromStage])
+
+  useEffect(() => {
+    const key = (e) => {
+      const i = Number(e.key)
+      if (i >= 1 && i <= NAV.length) setOverride(NAV[i - 1].id)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+
+  /* The gradient's mood follows the real hour, so the room's colour is the
+     room's colour and nobody sets it. body carries it because the gradient is
+     fixed to the viewport, outside the scaled frame. */
+  useEffect(() => {
+    const paint = () => {
+      document.body.className = `sky-${mood()}${state === 'speaking' ? ' speaking' : ''}`
+    }
+    paint()
+    const id = setInterval(paint, 60000)
+    return () => clearInterval(id)
+  }, [state])
+
+  const { Comp, where } = SCREENS[screen]
+
+  return (
+    <Shell screen={screen} state={state} where={where}>
+      {/* the pods cross-fade as a set, staggered in reading order */}
+      {/* A keyed remount, not a presence transition. mode="wait" holds the
+          new screen back until the old one's exit finishes, and if that exit is
+          ever interrupted the deck sits on the previous screen while the header
+          and wayfinder have already moved on: I watched it show the Media
+          header over the Systems pods. On an appliance that has to be wrong
+          never rather than pretty always, a keyed remount cannot deadlock. */}
+      <motion.div key={screen} className="pods"
+        style={screen === 'home' ? { gridTemplateRows: '366px minmax(0, 1fr)' } : undefined}
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...SPRING, opacity: { duration: 0.26, ease: EASE } }}>
+        <Comp state={state} />
+      </motion.div>
+    </Shell>
+  )
+}
+
+createRoot(document.getElementById('root')).render(<App />)

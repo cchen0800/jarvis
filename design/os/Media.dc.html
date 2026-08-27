@@ -12,7 +12,7 @@
        measured, both ways, on an otherwise identical board. The stack below
        leads with his brand face if the machine has it and falls back to SF Pro
        Display, which is the same tight neo-grotesque with near-identical
-       metrics — so the layout holds either way, and PNG/PDF export (which
+       metrics: so the layout holds either way, and PNG/PDF export (which
        cannot embed a webfont anyway) matches the screen. -->
   <style>
     body { margin: 0; }
@@ -130,7 +130,7 @@
 
 <style>
 /* ===========================================================================
-   JARVIS OS — one design system, composed from three sources.
+   JARVIS OS: one design system, composed from three sources.
 
    1. THE MOUTH (the file Chris supplied). Its vertical colour ramp is the
       entire accent palette. Nothing here invents a colour: every hue is a
@@ -154,7 +154,7 @@
    12.5% and the gradient is what fills the rest.
 
    Motion is CSS because an artboard cannot import a library. Every keyframe
-   maps 1:1 onto a Framer Motion transition — the Motion board carries the
+   maps 1:1 onto a Framer Motion transition: the Motion board carries the
    translation, value for value.
    =========================================================================== */
 
@@ -226,7 +226,7 @@
    wash behind content, it is the room the content sits in. A fifth mass sits
    dead centre, under the deck, so the pods float on light rather than on
    black. Four periods of 68 / 84 / 76 / 92s never line up, so no frame
-   repeats. No blur filter, on purpose — he measured a 90px blur on a
+   repeats. No blur filter, on purpose: he measured a 90px blur on a
    viewport layer at half the frame budget, and a 66% falloff is this soft
    already. */
 .sky { position: absolute; inset: -25% -20%; z-index: 0; pointer-events: none; }
@@ -248,7 +248,7 @@
 @keyframes sky4 { to { transform: translate(5%, -6%)  scale(1.24) rotate(-9deg); } }
 @keyframes sky5 { to { transform: scale(1.14); opacity: .6; } }
 
-/* mood presets — every one sampled off the mouth */
+/* mood presets: every one sampled off the mouth */
 .stage    { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
 .sky-dawn { --s1: 230 74 34;  --s2: 248 220 217; --s3: 185 184 216; --s4: 240 122 82; }
 .sky-day  { --s1: 26 142 210; --s2: 185 184 216; --s3: 247 230 229; --s4: 11 107 168; }
@@ -263,7 +263,7 @@
    care about source order. */
 svg { width: 18px; height: 18px; flex: 0 0 auto; }
 
-/* film grain — the same treatment as the figure plates on his site */
+/* film grain: the same treatment as the figure plates on his site */
 .grain {
   position: absolute; inset: 0; z-index: 9; pointer-events: none;
   opacity: .05; mix-blend-mode: overlay;
@@ -271,7 +271,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 }
 
 /* ===========================================================================
-   THE DECK — the centred block. Nothing lives outside it except the gradient
+   THE DECK: the centred block. Nothing lives outside it except the gradient
    and the pet. 1080 of 1440 wide, 736 of 900 tall: a 12.5% inset all round,
    which clears TV overscan with room to spare and reads as "in the centre"
    from across the room.
@@ -307,7 +307,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .way a:not(.on) span { display: none; }
 
 /* ===========================================================================
-   THE POD — the only surface in the system. Glass, hairline, 14px, no shadow.
+   THE POD: the only surface in the system. Glass, hairline, 14px, no shadow.
    =========================================================================== */
 .pod {
   position: relative;
@@ -325,7 +325,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 /* the tint rail on the leading edge. One or two per screen, never all. */
 .pod-t::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px;
   width: 2px; border-radius: 2px; background: var(--tint); opacity: .8; }
-/* a pod with no chrome at all — the mouth sits in one of these */
+/* a pod with no chrome at all: the mouth sits in one of these */
 .pod-bare { background: transparent; border: 0; backdrop-filter: none;
   -webkit-backdrop-filter: none; padding: 0; }
 .w2 { grid-column: span 2; }
@@ -340,7 +340,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 
      bloom  the coral light escaping the bottom edge
      glow   the wide halo
-     haze   the airbrushed edge — the same ramp, scaled and blurred over itself
+     haze   the airbrushed edge: the same ramp, scaled and blurred over itself
      skin   the squircle, softly blurred so the edge is diffuse, not cut
      grit   film grain, masked to the shape, drifting on four steps
      rim    the specular along the top-left arc
@@ -379,7 +379,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
    silhouette without softening the ramp inside it. */
 .face .skin { filter: blur(1.2px); }
 
-/* the coral light spilling out of the bottom edge — the loudest thing about
+/* the coral light spilling out of the bottom edge: the loudest thing about
    the supplied file, and the reason it reads as a mouth. Off-centre on
    purpose: in the original the spill leans left. */
 .face .bloom {
@@ -437,7 +437,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
    corners breathe independently, the way a liquid body would.
 
    Applied to skin, grit and rim ONLY. glow and haze are blurred 48px and 20px,
-   so their corner shape is invisible — warping them would re-rasterise two big
+   so their corner shape is invisible: warping them would re-rasterise two big
    blurs every frame and buy nothing. Every layer that DOES warp shares one
    --wp duration, or the grain mask and the rim slide off the skin. */
 @keyframes warp {
@@ -489,7 +489,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
    alone and large. This is the moment he has your attention, so nothing
    competes for it.
 
-   The transitions are real — they play when the Face tweak changes — and the
+   The transitions are real: they play when the Face tweak changes: and the
    Motion board carries the Framer Motion equivalent.
    =========================================================================== */
 .solo {
@@ -521,13 +521,13 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
   transition: opacity 400ms ease, transform 520ms cubic-bezier(.22, 1, .36, 1); }
 .s-speak .deck { opacity: 0; transform: scale(.985); pointer-events: none; }
 .s-speak .pet-corner { opacity: 0; transform: translateY(10px); }
-/* the gradient is the room, not an element, so it stays — pulled back far
+/* the gradient is the room, not an element, so it stays: pulled back far
    enough that the orb is unmistakably the subject. */
 .sky { transition: opacity 620ms ease; }
 .s-speak .sky { opacity: .52; }
 
 /* ===========================================================================
-   THE PET — his own figure, from ~/leveragedxlabs-site/public/. On the site he
+   THE PET: his own figure, from ~/leveragedxlabs-site/public/. On the site he
    presses a tablet and makes the dome bloom. Here he lives OUTSIDE the deck,
    on the gradient, working. He is the same gradient as the mouth because he
    always was.
@@ -553,7 +553,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
   z-index: 4; opacity: .88; }
 
 /* ===========================================================================
-   TYPE — his scale, stepped up for a screen across the room. The boards are
+   TYPE: his scale, stepped up for a screen across the room. The boards are
    1440x900 standing in for 1920x1080, so everything here reads 1.33x bigger
    on the actual TV.
    =========================================================================== */
@@ -583,7 +583,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .up { color: var(--up); } .dn { color: var(--dn); }
 
 /* ===========================================================================
-   CONTROLS — every one a pill
+   CONTROLS: every one a pill
    =========================================================================== */
 .pill {
   position: relative; isolation: isolate; display: inline-flex; align-items: center;
@@ -624,7 +624,7 @@ svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .dot-live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
 @keyframes alive { 50% { opacity: .3; } }
 
-/* a hairline-separated list — the pods' workhorse */
+/* a hairline-separated list: the pods' workhorse */
 .list { display: flex; flex-direction: column; }
 .list > * { display: flex; align-items: center; gap: 12px; padding: 12px 0;
   border-bottom: 1px solid var(--line-quiet); }

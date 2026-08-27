@@ -69,14 +69,7 @@ function Way({ active }) {
   return (
     <div className="way">
       {NAV.map((n) => (
-        <span key={n.id} className={n.id === active ? 'on' : undefined}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8, padding: '8px 15px',
-            borderRadius: 100, fontSize: 13.5,
-            color: n.id === active ? 'var(--ink)' : 'var(--ink-3)',
-            border: `1px solid ${n.id === active ? 'var(--line)' : 'transparent'}`,
-            background: n.id === active ? 'rgb(255 252 225 / .05)' : 'transparent',
-          }}>
+        <span key={n.id} className={n.id === active ? 'on' : undefined}>
           <Icon name={n.icon} />
           {n.id === active && <span>{n.label}</span>}
         </span>
@@ -97,7 +90,7 @@ export default function Shell({ screen, state, where, children }) {
       <div className="frame" style={{ '--k': k }}>
         {/* THE TAKEOVER. When he speaks he is the only thing on the screen:
             the deck and the pet leave, the orb arrives alone and large. The
-            gradient stays — it is the room, not an element — pulled back to
+            gradient stays: it is the room, not an element: pulled back to
             52% by body.speaking in os.css. */}
         <AnimatePresence>
           {!speaking && (
@@ -107,7 +100,9 @@ export default function Shell({ screen, state, where, children }) {
               exit={{ opacity: 0, scale: 0.985 }}
               transition={{ duration: 0.4, ease: 'easeOut' }}>
               <Head where={where} state={state} />
-              <div className="pods">{children}</div>
+              {/* main.jsx supplies the .pods grid itself, so the screen swap
+                  can animate the whole set as one element */}
+              {children}
               <Way active={screen} />
             </motion.div>
           )}

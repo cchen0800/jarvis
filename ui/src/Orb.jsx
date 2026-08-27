@@ -5,7 +5,7 @@ import { useRef } from 'react'
    THE MOUTH
 
    Six layers, in paint order: bloom, glow, haze, skin, grit, rim. The CSS in
-   os.css owns everything that is a loop — the ramp travel, the corner warp, the
+   os.css owns everything that is a loop: the ramp travel, the corner warp, the
    grain drift, the halo pulse. This file owns the one thing that is NOT a loop:
    the jaw.
 
@@ -15,7 +15,7 @@ import { useRef } from 'react'
    Mini, and all the server publishes is `speaking_until`, a timestamp. The TV
    browser never receives the waveform, so there is no AnalyserNode to read.
 
-   So the envelope below is SYNTHESISED — but modelled, not faked with a sine.
+   So the envelope below is SYNTHESISED: but modelled, not faked with a sine.
    It runs at syllable rate with a fast attack and a slower decay, and it takes
    real pauses between phrases. That beats the boards' four fixed CSS loops on
    the thing that actually matters: it never repeats, so the mouth never falls
@@ -28,7 +28,7 @@ import { useRef } from 'react'
    =========================================================================== */
 
 const ATTACK = 0.55      // toward a louder target, per frame at 60fps
-const DECAY = 0.14       // toward a quieter one — slower, the way a voice falls
+const DECAY = 0.14       // toward a quieter one: slower, the way a voice falls
 const OPEN = 0.075       // scaleY at full amplitude: 1.075. A little, not a lot.
 
 function rms(analyser, buf) {

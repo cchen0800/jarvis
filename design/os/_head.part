@@ -12,7 +12,7 @@
        measured, both ways, on an otherwise identical board. The stack below
        leads with his brand face if the machine has it and falls back to SF Pro
        Display, which is the same tight neo-grotesque with near-identical
-       metrics — so the layout holds either way, and PNG/PDF export (which
+       metrics: so the layout holds either way, and PNG/PDF export (which
        cannot embed a webfont anyway) matches the screen. -->
   <style>
     body { margin: 0; }

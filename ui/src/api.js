@@ -9,7 +9,16 @@ const AUTH = { Authorization: `Bearer ${TOKEN}` }
 
 export async function get(path, signal) {
   const r = await fetch(path, { headers: AUTH, signal })
-  if (!r.ok) throw new Error(`${path} -> ${r.status}`)
+  /* A failing endpoint here still sends a useful JSON body: /finances answers
+     500 with {"ok":false,"error":"unable to open database file"} and /speakers
+     with the missing pyatv import. Throwing that away left every broken pod
+     saying "No response" when the server had told us exactly what was wrong,
+     so a JSON error body is returned as data and failed() picks it up. */
+  if (!r.ok) {
+    const body = await r.json().catch(() => null)
+    if (body && typeof body === 'object') return body
+    throw new Error(`${path} -> ${r.status}`)
+  }
   return r.json()
 }
 
@@ -23,7 +32,7 @@ export async function post(path, body) {
   return r.json()
 }
 
-/* Several endpoints answer {ok:false, error} rather than throwing — /finances
+/* Several endpoints answer {ok:false, error} rather than throwing: /finances
    with no database, /speakers with no pyatv. That is not a bug to hide: the
    pods render a labelled gap for it, so the screen says "not wired up" instead
    of inventing a number. */
@@ -55,16 +64,25 @@ export function useEndpoint(path, ms = 15000) {
   return [data, err]
 }
 
-/* The TV's shared state, on the same long-poll web/tv.html uses: the request
-   hangs up to 25s and returns the moment the version moves, so `speaking`
-   flips within a frame or two of Jarvis actually starting to talk. That
-   latency is the whole reason the orb is worth building — a 1s poll would
-   have the mouth open after the first word. */
+/* The TV's shared state, on the same two loops web/tv.html uses: and it takes
+   BOTH, which is not obvious:
+
+   1. A long-poll on ?since=&wait=25 for the content. It returns the moment the
+      version moves, which is what a screen change needs.
+   2. A 400ms poll on ?wait=0 for `speaking` and `listening`.
+
+   The second one is load-bearing. stage.py reads those two flags off files in
+   _snap() but does NOT bump `version` when they change, so a version-gated
+   long-poll would only notice Jarvis had started talking when the 25s request
+   finally timed out. On the long-poll alone the orb opened its mouth up to
+   twenty-five seconds late. 400ms is what tv.html settled on and it is well
+   inside the orb's own attack, so the takeover still reads as instant. */
 export function useStage() {
-  const [stage, setStage] = useState({
-    version: 0, kind: 'idle', payload: {}, speaking: false, listening: false,
-  })
+  const [content, setContent] = useState({ version: 0, kind: 'idle', payload: {} })
+  const [flags, setFlags] = useState({ speaking: false, listening: false })
   const version = useRef(0)
+
+  // 1. the content long-poll
   useEffect(() => {
     let alive = true
     const ctl = new AbortController()
@@ -74,7 +92,7 @@ export function useStage() {
           const s = await get(`/tv/state?since=${version.current}&wait=25`, ctl.signal)
           if (!alive) break
           version.current = s.version
-          setStage(s)
+          setContent({ version: s.version, kind: s.kind, payload: s.payload })
         } catch (e) {
           if (!alive || e.name === 'AbortError') break
           // the server restarted or the wifi blinked; back off and re-attach
@@ -84,7 +102,23 @@ export function useStage() {
     })()
     return () => { alive = false; ctl.abort() }
   }, [])
-  return stage
+
+  // 2. the fast flag poll
+  useEffect(() => {
+    let alive = true
+    const ctl = new AbortController()
+    const tick = async () => {
+      try {
+        const s = await get('/tv/state?wait=0', ctl.signal)
+        if (alive) setFlags({ speaking: !!s.speaking, listening: !!s.listening })
+      } catch { /* keep the last known state rather than blinking the face */ }
+    }
+    tick()
+    const id = setInterval(tick, 400)
+    return () => { alive = false; clearInterval(id); ctl.abort() }
+  }, [])
+
+  return { ...content, ...flags }
 }
 
 /* idle | listening | thinking | speaking.

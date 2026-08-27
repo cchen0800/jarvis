@@ -999,6 +999,15 @@ def _stage_show(body: dict) -> dict:
         out = stage.show("dashboard")
         _ensure_stage()
         return out
+    if kind == "os":
+        # The OS at web/os.html (built from ui/). The payload names which of its
+        # seven screens to show, so answering "how much have I spent" can put
+        # Systems on the TV as part of the reply. An unknown or missing name is
+        # not an error: the page falls back to Home rather than going blank.
+        screen = (body.get("screen") or body.get("payload", {}).get("screen") or "home")
+        out = stage.show("os", {"screen": str(screen).strip().lower()})
+        _ensure_stage()
+        return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
         # wake=false paints the frame without waking a sleeping TV, which is
@@ -1013,7 +1022,7 @@ def _stage_show(body: dict) -> dict:
     if need is None:
         raise ValueError(
             f"unknown kind {kind!r}; "
-            "use text/html/image/url/dashboard/black/clear")
+            "use text/html/image/url/os/dashboard/black/clear")
     if not any(payload.get(k) for k in need):
         raise ValueError(f"{kind} needs {' or '.join(need)}")
     out = stage.show(kind, payload)
@@ -1144,7 +1153,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _authorised(self, path: str) -> bool:
-        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/room-sim")
+        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/room-sim", "/os")
                 or path in STATIC_FILES or not TOKEN):
             return True
         sent = self.headers.get("Authorization", "")
@@ -1172,9 +1181,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
-                                        "/stage", "/room-sim"):
+                                        "/stage", "/room-sim", "/os"):
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
-                    "/stage": "tv.html", "/room-sim": "room.html"}.get(
+                    "/stage": "tv.html", "/room-sim": "room.html",
+                    # The OS: the design in design/os/, built from ui/ into one
+                    # self-contained file. Same deal as the others: no build
+                    # step on the Mini, the token is baked in below.
+                    "/os": "os.html"}.get(
                         path, "index.html")
             if self._serve_app(page):
                 return

@@ -113,7 +113,7 @@ def screen(active, where, state, pods, time="9:42", date="Thursday, 27 August",
     """A complete TV screen: gradient, centred deck, wayfinder, the pet.
 
     takeover=False for the boards that document the states rather than being in
-    one — otherwise a hidden 512px orb animates there for nothing.
+    one: otherwise a hidden 512px orb animates there for nothing.
     """
     return dict(
         stage_cls=f"{sky_cls} t-{TINT[active]} {stage}".strip(),

@@ -9,3 +9,12 @@ __pycache__/
 JarvisAgent.app/
 .DS_Store
 node_modules/
+
+# generated design artifacts. The SOURCE is the .dc.html artboards, the build
+# scripts and canvas.json; the seeded canvases are ~3MB each (the whole editor
+# is inlined) and are rebuilt with seed-canvas.mjs. _preview/ and probe-*.html
+# are throwaway harnesses for measuring the boards.
+design/os/_preview/
+design/os/probe-*.html
+design/os/jarvis-os.html
+design/screens/jarvis-screen-set.html

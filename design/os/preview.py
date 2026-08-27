@@ -4,7 +4,7 @@
 The artboards are static HTML plus CSS; the only Design-Component parts are the
 <helmet>, the <x-dc> wrapper and the {{holes}}. Strip the first two, fill the
 holes with the defaults the logic would return, and what is left renders in any
-browser — which is what lets overflow be measured instead of eyeballed.
+browser: which is what lets overflow be measured instead of eyeballed.
 """
 import pathlib
 import re
