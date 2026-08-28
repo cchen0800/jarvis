@@ -23,6 +23,19 @@ def _j(value) -> str:
     return json.dumps(value, indent=2, default=str)
 
 
+def _homectl_post(path: str, body: dict, timeout: float = 30) -> str:
+    import urllib.request
+    from homectl import config as _cfg
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{_cfg.ENV.get('HOMECTL_PORT', '18130')}{path}",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {_cfg.ENV.get('HOMECTL_TOKEN', '')}"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode()
+
+
 @mcp.tool()
 def list_lights() -> str:
     """List every light, with the transport used to reach it (lan is instant and
@@ -50,19 +63,17 @@ def display(kind: str, content: str = "", title: str = "") -> str:
     Prefer html for anything visual: art, moods, one-off views. The active
     screen is the default and shows his face, so clear is how you hand the
     screen back to him."""
-    import json as _json
-    import urllib.request
-    from homectl import config as _cfg
     body = {"kind": kind, "title": title}
     body[{"html": "html", "image": "src", "url": "src"}.get(kind, "body")] = content
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{_cfg.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
-        data=_json.dumps(body).encode(),
-        headers={"Content-Type": "application/json",
-                 "Authorization": f"Bearer {_cfg.ENV.get('HOMECTL_TOKEN', '')}"},
-        method="POST")
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode()
+    return _homectl_post("/tv/show", body)
+
+
+@mcp.tool()
+def go_home() -> str:
+    """Immediately wake the bedroom TV, select the Mac Mini on HDMI 2, and
+    load Jarvis Home. Use this whenever Chris says "go home" or asks for
+    Jarvis's Home UI; do not substitute the Fire TV/Insignia home screen."""
+    return _homectl_post("/home", {}, timeout=5)
 
 
 @mcp.tool()
@@ -102,14 +113,14 @@ def music(action: str, value: str = "") -> str:
 
 @mcp.tool()
 def tv(action: str, value: str = "") -> str:
-    """Control the bedroom TV over ADB. Actions: status; on; off; home (Jarvis
-    Home: wake the panel, select the Mac Mini on HDMI 2, and load Jarvis UI);
-    fire_home (the Insignia/Fire OS launcher); volume_up; volume_down; mute;
-    input (value: mini|hdmi1|hdmi2|hdmi3, the Mac Mini is hdmi2/mini); app
-    (value: spotify|netflix|youtube|hulu|disney); page (value: a URL ->
-    fullscreen browser on the TV via the Mini); page_close; brightness (value:
-    the panel level 10-255, 102 is normal and 10 is the dimmest the backlight
-    goes; no value reads the current level)."""
+    """Control the bedroom TV over ADB. Actions: status; on; off; fire_home
+    (the Insignia/Fire OS launcher); volume_up; volume_down; mute; input (value:
+    mini|hdmi1|hdmi2|hdmi3, the Mac Mini is hdmi2/mini); app (value:
+    spotify|netflix|youtube|hulu|disney); page (value: a URL -> fullscreen
+    browser on the TV via the Mini); page_close; brightness (value: the panel
+    level 10-255, 102 is normal and 10 is the dimmest the backlight goes; no
+    value reads the current level). Use go_home for Jarvis Home. The legacy
+    home action is accepted but routes to that same immediate function."""
     from homectl import firetv
     if action == "status":
         return _j(firetv.status())
@@ -118,7 +129,7 @@ def tv(action: str, value: str = "") -> str:
     if action == "off":
         return _j(firetv.power(False))
     if action == "home":
-        return _j(firetv.jarvis_home())
+        return _homectl_post("/home", {}, timeout=5)
     if action == "fire_home":
         return _j(firetv.home())
     if action == "brightness":

@@ -24,6 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from homectl import config, settings
+from homectl.voice_intents import is_go_home_command
 
 import websockets
 
@@ -465,6 +466,7 @@ class Session:
             return
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+        fast_home = False
         if score < wake_threshold() and score >= NEAR_MISS:
             # The model was unsure. Rather than drop it silently (which felt
             # like "he ignored me"), ask Parakeet what the room actually said:
@@ -478,7 +480,14 @@ class Session:
                     heard = (await BRAIN.transcribe(self.recent)).lower()
                 except Exception:
                     pass
-                if any(w in heard for w in WAKE_WORDS):
+                if is_go_home_command(heard):
+                    # A wake-model near miss plus an explicit command is
+                    # enough evidence to act. This preserves one-breath
+                    # commands even when STT mangles "Jarvis" itself.
+                    log(f"wake command by transcript ({score:.2f}): {heard!r}")
+                    fast_home = True
+                    score = 1.0
+                elif any(w in heard for w in WAKE_WORDS):
                     log(f"wake by transcript ({score:.2f}): {heard!r}")
                     # If he said the name AND a command in one breath, the
                     # command is already in this window; hand it straight on
@@ -488,9 +497,20 @@ class Session:
                     log(f"near miss ({score:.2f}): {heard!r}")
         if score >= wake_threshold():
             log(f"wake ({score:.2f})")
-            asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
             BRAIN.wake.reset()
             await self.send(state="wake")
+            if fast_home:
+                try:
+                    out = await asyncio.get_running_loop().run_in_executor(
+                        None, _post, "/home", {}, 5)
+                    log(f"fast command go_home dispatched: {out}")
+                except Exception as e:
+                    log(f"fast command go_home failed: {e}")
+                self.pre_roll = np.empty(0, dtype=np.int16)
+                self.recent = np.empty(0, dtype=np.int16)
+                await self.send(state="idle")
+                return
+            asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
             if live_enabled():
                 asyncio.get_running_loop().create_task(self.run_live())
                 return

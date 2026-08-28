@@ -238,14 +238,14 @@ def _tv_action(b: dict) -> dict:
     act = b.get("action", "status")
     if act == "status":
         return firetv.status()
-    if act in ("on", "input", "app", "page", "home", "fire_home"):
+    if act == "home":
+        return _go_home_action()
+    if act in ("on", "input", "app", "page", "fire_home"):
         _tv_acted()
     if act == "on":
         return firetv.on()          # on = wake AND land on the Mini's input
     if act == "off":
         return firetv.power(False)
-    if act == "home":
-        return firetv.jarvis_home()
     if act == "fire_home":
         return firetv.home()
     if act in ("volume_up", "volume_down", "mute"):
@@ -262,6 +262,15 @@ def _tv_action(b: dict) -> dict:
         val = b.get("value", "")
         return firetv.brightness(int(val) if str(val).strip() else None)
     raise ValueError(f"Unknown tv action {act!r}")
+
+
+def _go_home_action() -> dict:
+    """Publish Jarvis Home now; wake the panel and select HDMI 2 off-thread."""
+    shown = stage.show("os", {"screen": "home"})
+    _tv_acted()
+    threading.Thread(target=_ensure_stage, daemon=True).start()
+    return {"ok": True, "screen": "home",
+            "stage_version": shown["version"], "started": True}
 
 
 def _music_action(b: dict) -> dict:
@@ -631,9 +640,7 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
             r"|(?:show|open|load|put up)(?: me)? (?:the )?"
             r"(?:jarvis )?(?:home|home screen|ui|interface)"
             r"|home)(?: on (?:the )?tv)?(?: please)?", q):
-        stage.show("os", {"screen": "home"})
-        _tv_acted()
-        threading.Thread(target=_ensure_stage, daemon=True).start()
+        _go_home_action()
         return "Home."
 
     # --- music (Spotify Web API) ---
@@ -1176,6 +1183,7 @@ ROUTES = {
         "/reactive/start":  lambda q, b: audio.start(b.get("device"),
                                                      float(b.get("seconds", 0))),
         "/reactive/stop":   lambda q, b: audio.stop(),
+        "/home":     lambda q, b: _go_home_action(),
         "/tv":       lambda q, b: _tv_action(b),
         "/music":    lambda q, b: _music_action(b),
         "/watch":    lambda q, b: _watch_action(b),

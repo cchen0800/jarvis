@@ -8,6 +8,7 @@ from unittest.mock import patch
 from tests import support  # must precede server/actuator imports
 import server
 from homectl import firetv, live, stage
+from homectl.voice_intents import is_go_home_command
 
 
 class VoiceFastPathContractTests(unittest.TestCase):
@@ -87,13 +88,28 @@ class VoiceFastPathContractTests(unittest.TestCase):
     def test_unrelated_home_word_does_not_trigger_navigation(self) -> None:
         self.assertIsNone(server._fast_intent("how far is home", speak=False))
 
-    def test_live_tv_home_means_jarvis_home_not_fire_os_home(self) -> None:
+    def test_live_go_home_is_a_dedicated_immediate_tool(self) -> None:
         tools = live.Tools()
-        with (patch.object(firetv, "jarvis_home", return_value={"ok": True}) as jarvis,
-              patch.object(firetv, "home") as fire_home):
-            self.assertEqual(tools._tv({"action": "home"}), {"ok": True})
-        jarvis.assert_called_once_with()
-        fire_home.assert_not_called()
+        expected = {"ok": True, "screen": "home"}
+        with patch.object(tools, "_server_post",
+                          return_value=expected) as post:
+            self.assertEqual(tools.run("go_home", {}), {"result": expected})
+        post.assert_called_once_with("/home", {}, timeout=5)
+
+    def test_live_tv_schema_cannot_confuse_home_with_fire_home(self) -> None:
+        declarations = live.TOOLS[1]["function_declarations"]
+        by_name = {item["name"]: item for item in declarations}
+        self.assertIn("go_home", by_name)
+        actions = by_name["tv"]["parameters"]["properties"]["action"]["enum"]
+        self.assertNotIn("home", actions)
+        self.assertIn("fire_home", actions)
+
+    def test_legacy_live_tv_home_routes_to_the_dedicated_action(self) -> None:
+        tools = live.Tools()
+        expected = {"ok": True, "screen": "home"}
+        with patch.object(tools, "_go_home", return_value=expected) as go_home:
+            self.assertEqual(tools._tv({"action": "home"}), expected)
+        go_home.assert_called_once_with({})
 
     def test_fire_tv_launcher_requires_the_explicit_fire_home_action(self) -> None:
         tools = live.Tools()
@@ -105,13 +121,31 @@ class VoiceFastPathContractTests(unittest.TestCase):
 
     def test_room_api_tv_home_uses_the_same_jarvis_home_contract(self) -> None:
         expected = {"ok": True, "screen": "home"}
-        with (patch.object(server, "_tv_acted"),
-              patch.object(firetv, "jarvis_home",
-                           return_value=expected) as jarvis,
-              patch.object(firetv, "home") as fire_home):
+        with patch.object(server, "_go_home_action",
+                          return_value=expected) as go_home:
             self.assertEqual(server._tv_action({"action": "home"}), expected)
-        jarvis.assert_called_once_with()
-        fire_home.assert_not_called()
+        go_home.assert_called_once_with()
+
+    def test_go_home_action_publishes_before_starting_tv_work(self) -> None:
+        events = []
+        shown = {"version": 42}
+        with (patch.object(server.stage, "show",
+                           side_effect=lambda *a: events.append("show") or shown),
+              patch.object(server, "_tv_acted",
+                           side_effect=lambda: events.append("acted")),
+              patch.object(server.threading, "Thread") as thread_cls):
+            thread_cls.return_value.start.side_effect = lambda: events.append("start")
+            out = server._go_home_action()
+        self.assertEqual(events, ["show", "acted", "start"])
+        self.assertEqual(out, {"ok": True, "screen": "home",
+                               "stage_version": 42, "started": True})
+        thread_cls.assert_called_once_with(target=server._ensure_stage, daemon=True)
+
+    def test_one_breath_home_survives_a_mangled_wake_word(self) -> None:
+        self.assertTrue(is_go_home_command("trevor burrus, go home."))
+        self.assertTrue(is_go_home_command("Jarvis, take me back home"))
+        self.assertTrue(is_go_home_command("open the Jarvis home screen"))
+        self.assertFalse(is_go_home_command("how far is home"))
 
 
 if __name__ == "__main__":

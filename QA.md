@@ -144,6 +144,9 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] From any non-home screen say exactly "Jarvis, go home." The Home UI is
       visibly up within 1.0 s and stays there. Repeat five times; it never
       routes to a conversational answer.
+- [ ] Say "Jarvis, go home" quickly in one breath five times. Every attempt
+      dispatches `go_home` directly; the ears log says either `tool go_home`
+      or `fast command go_home dispatched`, never an empty live session.
 - [ ] From the Insignia/Fire TV launcher say "Jarvis, go home." The panel
       switches to HDMI 2 and loads Jarvis Home; it does not press the Fire TV
       HOME key and remain on the Insignia launcher.

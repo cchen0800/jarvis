@@ -56,6 +56,9 @@ class SystemWiringContractTests(unittest.TestCase):
         self.assertFalse({p.split("?", 1)[0] for p in get_paths} - known_get)
         self.assertFalse({p.split("?", 1)[0] for p in post_paths} - known_post)
 
+    def test_dedicated_home_endpoint_is_registered(self) -> None:
+        self.assertIn("/home", server.ROUTES["POST"])
+
     def test_os_screen_registry_matches_the_voice_contract(self) -> None:
         source = (ROOT / "ui" / "src" / "screens.jsx").read_text()
         block = source.split("export const SCREENS = {", 1)[1].split("}\n", 1)[0]

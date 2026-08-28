@@ -171,17 +171,25 @@ TOOLS = [
         },
     },
     {
+        "name": "go_home",
+        "description": (
+            "Immediately call this when Chris says go home, take me home, "
+            "show Jarvis Home, or asks for Jarvis's UI. It wakes the TV, "
+            "selects the Mac Mini on HDMI 2, and loads Jarvis Home. Never "
+            "merely describe this action."),
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "tv",
         "description": (
-            "Control the bedroom TV. home means Jarvis Home: wake the panel, "
-            "switch to the Mac Mini on HDMI 2, and load Jarvis's Home UI. "
-            "Use fire_home only when Chris explicitly asks for the Fire TV "
-            "or Insignia home screen."),
+            "Control the bedroom TV. Use go_home, not this tool, for Jarvis "
+            "Home. Use fire_home only when Chris explicitly asks for the "
+            "Fire TV or Insignia home screen."),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["status", "on", "off", "home", "fire_home",
+                           "enum": ["status", "on", "off", "fire_home",
                                     "volume_up", "volume_down", "mute", "input",
                                     "app", "page", "page_close"]},
                 "value": {"type": "string",
@@ -451,7 +459,7 @@ class Tools:
         if action == "off":
             return firetv.power(False)
         if action == "home":
-            return firetv.jarvis_home()
+            return self._go_home({})
         if action == "fire_home":
             return firetv.home()
         if action in ("volume_up", "volume_down", "mute"):
@@ -465,6 +473,21 @@ class Tools:
         if action == "page_close":
             return firetv.close_page()
         return {"error": f"unknown action {action!r}"}
+
+    def _server_post(self, path: str, body: dict, timeout: float = 30):
+        import urllib.request
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}{path}",
+            data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+
+    def _go_home(self, a: dict):
+        # The server publishes Home before returning and performs slow panel
+        # wake/input/kiosk work off-thread, so this tool never holds up speech.
+        return self._server_post("/home", {}, timeout=5)
 
     def _browse(self, a: dict):
         from . import browse
@@ -526,15 +549,7 @@ class Tools:
     def _show_on_tv(self, a: dict):
         # Through the server, not stage.show directly: /tv/show also wakes the
         # TV and claims the input, which a bare state change does not.
-        import urllib.request
-        body = self._stage_body(a)
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}/tv/show",
-            data=json.dumps(body).encode(), method="POST",
-            headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())
+        return self._server_post("/tv/show", self._stage_body(a))
 
     def _remember(self, a: dict):
         from . import journal
@@ -693,6 +708,9 @@ class HTTPTools(Tools):
     def _tv(self, a: dict):
         return self._req("POST", "/tv", {"action": a.get("action", ""),
                                          "value": a.get("value", "")})
+
+    def _go_home(self, a: dict):
+        return self._req("POST", "/home", {})
 
     def _browse(self, a: dict):
         return self._req("POST", "/browse", {
@@ -932,6 +950,9 @@ Call the tool first, then say one short thing about the result. Never narrate
 the mechanics and never say the word "tool". If he is genuinely ambiguous, ask
 one short question instead of guessing. Ask before anything outbound: a
 message, a booking, a purchase.
+
+When Chris says "go home", call go_home immediately. Never answer without
+calling it, and never substitute the Fire TV home screen.
 
 Trust room_state over anything you remember from earlier in the conversation:
 he changes the lights with his phone too.
