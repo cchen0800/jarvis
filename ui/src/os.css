@@ -418,20 +418,55 @@ body.sky-night .sky i { opacity: .5; }
 
 /* ===========================================================================
    CONVERSATION FOCUS
-   Calling Jarvis no longer replaces the OS with an empty orb-only view. The
-   current screen stays exactly where it was, softened behind one clear face
-   for the whole listening → thinking → speaking turn.
+
+   Calling Jarvis adds no orb and moves nothing. The deck keeps every pixel
+   where it was, and the face the current screen already draws is the one that
+   lights up. Two painted layers do it, both siblings of the deck:
+
+     .focus-veil  the blur and the dim, with a soft hole cut over that face
+     .focus-lift  a warm bloom screened onto the face inside the hole
+
+   The hole is a MASK, and that is the whole point. A mask re-parents nothing
+   and re-lays-out nothing, so the orb cannot shift by a pixel while it is the
+   subject. Shell.jsx measures the face and passes its centre and radius in as
+   --hx/--hy/--h0/--h1, in the frame's own 1600x900 coordinates.
+
+   Both layers stay mounted and come in on the s-* state class. visibility
+   hidden paints neither the blur nor the bloom, so idle costs nothing, and a
+   transition that never gets an animation frame still lands on the right
+   value: see the note in Shell.jsx for why that matters on a TV.
    =========================================================================== */
-.conversation-focus { position: absolute; inset: 0; z-index: 7; isolation: isolate;
-  display: grid; place-items: center; pointer-events: none; }
-.conversation-focus::before { content: ''; position: absolute; inset: -2px; z-index: -1;
-  background: rgb(9 8 34 / .38);
-  backdrop-filter: blur(11px) saturate(.72);
-  -webkit-backdrop-filter: blur(11px) saturate(.72); }
-.conversation-focus > div { position: relative; z-index: 1; }
-.conversation-focus .focus-orb { filter: drop-shadow(0 0 44px rgb(247 230 229 / .15)); }
-.conversation-focus .breathe { --wp: 2.6s; }
-.conversation-focus .grit { opacity: .60 !important; }
+.focus-veil, .focus-lift {
+  opacity: 0; visibility: hidden;
+  transition: opacity 360ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 360ms;
+}
+.focus-lift { transition-duration: 460ms, 0s; transition-delay: 0s, 460ms; }
+.s-listen .focus-veil, .s-think .focus-veil, .s-speak .focus-veil,
+.s-listen .focus-lift, .s-think .focus-lift, .s-speak .focus-lift {
+  opacity: 1; visibility: visible; transition-delay: 0s, 0s;
+}
+.focus-veil {
+  position: absolute; inset: -2px; z-index: 7; pointer-events: none;
+  background: rgb(9 8 34 / .50);
+  backdrop-filter: blur(10px) saturate(.7);
+  -webkit-backdrop-filter: blur(10px) saturate(.7);
+  /* The 2px puts the hole back on frame coordinates: this element starts 2px
+     outside the frame, because a backdrop-filter leaves a hairline of
+     unfiltered pixels along its own edge. */
+  --hole: radial-gradient(circle at calc(var(--hx) + 2px) calc(var(--hy) + 2px),
+    transparent var(--h0), #000 var(--h1));
+  mask-image: var(--hole);
+  -webkit-mask-image: var(--hole);
+}
+
+.focus-lift {
+  position: absolute; z-index: 8; pointer-events: none;
+  transform: translate(-50%, -50%);
+  border-radius: 50%; mix-blend-mode: screen;
+  background: radial-gradient(closest-side,
+    rgb(248 220 217 / .18), rgb(240 122 82 / .076) 54%, transparent 78%);
+}
+
 body.speaking .sky { --sky: .36; }
 
 /* ===========================================================================

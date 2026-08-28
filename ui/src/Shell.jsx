@@ -1,7 +1,7 @@
-import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { motion } from 'framer-motion'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icons'
-import FaceClip from './FaceClip'
+import { FocusAnchorContext } from './focus'
 import { clock, longDate } from './api'
 import petWork from './assets/pet-work.webp'
 
@@ -80,52 +80,90 @@ function Way({ active }) {
 
 export default function Shell({ screen, state, where, children }) {
   const k = useScale()
-  const engaged = state === 'listening' || state === 'thinking' || state === 'speaking'
   const tint = (NAV.find((n) => n.id === screen) || NAV[0]).tint
 
+  /* The screen registers the face it already draws. See focus.js. */
+  const frame = useRef(null)
+  const [anchor, setAnchor] = useState(null)
+  const register = useCallback((el) => setAnchor(el ?? null), [])
+
+  /* Measure that face in FRAME coordinates. The frame is a fixed 1600x900 box
+     under a scale transform, so a viewport rectangle divided by that scale
+     lands back on the numbers the CSS is written in. This runs whether or not
+     Jarvis is up, so the hole is already cut when a turn opens: re-measuring
+     on the way in would show one frame of veil over the orb. It re-runs on a
+     screen change, on a resize, and on every step of the turn, which is cheap
+     and covers any reflow the pods do while he is talking. */
+  const [hole, setHole] = useState(null)
+  useLayoutEffect(() => {
+    if (!anchor || !frame.current) { setHole(null); return }
+    const f = frame.current.getBoundingClientRect()
+    const a = anchor.getBoundingClientRect()
+    const s = f.width / 1600 || 1
+    setHole({
+      x: (a.left + a.width / 2 - f.left) / s,
+      y: (a.top + a.height / 2 - f.top) / s,
+      r: Math.max(a.width, a.height) / 2 / s,
+    })
+  }, [anchor, k, state])
+
   return (
-    <div className={`t-${tint} s-${state === 'listening' ? 'listen'
-      : state === 'thinking' ? 'think' : state === 'speaking' ? 'speak' : 'idle'}`}>
-      <Sky />
-      <div className="frame" style={{ '--k': k }}>
-        {/* The OS never leaves during a conversation. The focus layer below
-            softens this deck in place, so listening, thinking and speaking
-            feel like states of the current screen rather than a page change. */}
-        <motion.div className="deck" initial={false} animate={{ opacity: 1, scale: 1 }}>
-          <Head where={where} state={state} />
-          {/* main.jsx supplies the .pods grid itself, so the screen swap
-              can animate the whole set as one element */}
-          {children}
-          <Way active={screen} />
-        </motion.div>
+    <FocusAnchorContext.Provider value={register}>
+      <div className={`t-${tint} s-${state === 'listening' ? 'listen'
+        : state === 'thinking' ? 'think' : state === 'speaking' ? 'speak' : 'idle'}`}>
+        <Sky />
+        <div className="frame" ref={frame} style={{ '--k': k }}>
+          {/* The OS never leaves during a conversation. The focus layer below
+              softens this deck in place, so listening, thinking and speaking
+              feel like states of the current screen rather than a page change. */}
+          <motion.div className="deck" initial={false} animate={{ opacity: 1, scale: 1 }}>
+            <Head where={where} state={state} />
+            {/* main.jsx supplies the .pods grid itself, so the screen swap
+                can animate the whole set as one element */}
+            {children}
+            <Way active={screen} />
+          </motion.div>
 
-        <motion.div className="pet"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 0.88, y: 0 }}
-          transition={{ duration: 0.52, ease: EASE }}>
-          <img src={petWork} alt="" />
-          <span className="desk" />
-        </motion.div>
+          <motion.div className="pet"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 0.88, y: 0 }}
+            transition={{ duration: 0.52, ease: EASE }}>
+            <img src={petWork} alt="" />
+            <span className="desk" />
+          </motion.div>
 
-        <AnimatePresence>
-          {engaged && (
-            <motion.div key="conversation-focus" className="conversation-focus"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.34, ease: EASE }}>
-              <motion.div
-                initial={{ scale: 0.92, y: 10, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
-                exit={{ scale: 0.96, y: 6, opacity: 0 }}
-                transition={{ duration: 0.5, ease: EASE }}>
-                <FaceClip state={state} size={360} className="focus-orb" />
-              </motion.div>
-            </motion.div>
+          {/* THE FOCUS LAYER. It carries no orb of its own. It is a veil with
+              a soft hole cut over the face the screen already draws, plus a
+              warm bloom screened onto that face. Both are painted, not laid
+              out, so the deck below keeps every pixel exactly where it was.
+
+              Both sit here as siblings of the deck rather than inside a
+              wrapper, and that is load bearing: any wrapper that fades would
+              become a blending group, and the bloom would stop reaching the
+              orb underneath it.
+
+              They also stay mounted and let CSS carry them in and out on the
+              s-* state class, rather than mounting on a Framer entrance. A
+              backgrounded tab gets no animation frame, so an entrance from
+              opacity 0 sticks there and an exit never completes: the OS would
+              sit fogged with nobody talking. A CSS transition that never gets
+              a frame still lands on the right value. Hidden costs nothing
+              either, since visibility: hidden paints neither the blur nor the
+              bloom. */}
+          {anchor && hole && (
+            <>
+              <div className="focus-veil" style={{
+                '--hx': `${hole.x}px`, '--hy': `${hole.y}px`,
+                '--h0': `${hole.r}px`, '--h1': `${hole.r * 1.55}px`,
+              }} />
+              <div className="focus-lift" style={{
+                left: hole.x, top: hole.y, width: hole.r * 3, height: hole.r * 3,
+              }} />
+            </>
           )}
-        </AnimatePresence>
+        </div>
+        <div className="grain" />
       </div>
-      <div className="grain" />
-    </div>
+    </FocusAnchorContext.Provider>
   )
 }

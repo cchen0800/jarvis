@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Orb from './Orb'
+import { useFocusAnchor } from './focus'
 
 /* ===========================================================================
    THE FACE, AS FAL CLIPS
@@ -32,7 +33,10 @@ import Orb from './Orb'
 
 const STATES = ['idle', 'listening', 'thinking', 'speaking']
 
-export default function FaceClip({ state = 'idle', size = 256, className = '' }) {
+/* `anchor` claims this face as the one the focus layer keeps sharp while
+   Jarvis is up. See focus.js. Only the screen's primary face sets it. */
+export default function FaceClip({ state = 'idle', size = 256, className = '', anchor = false }) {
+  const focus = useFocusAnchor()
   const refs = useRef({})
   // null = not tried yet, true = decodes, false = missing or refused
   const [ok, setOk] = useState({})
@@ -74,7 +78,7 @@ export default function FaceClip({ state = 'idle', size = 256, className = '' })
   const usable = ok[active] === true
 
   return (
-    <div className={`clipface ${className}`}
+    <div ref={anchor ? focus : undefined} className={`clipface ${className}`}
       style={{ width: size, height: size * 1.132, position: 'relative' }}>
       {/* The CSS orb stays mounted underneath rather than being swapped in on
           failure. A clip that stalls mid-play would otherwise leave a hole for

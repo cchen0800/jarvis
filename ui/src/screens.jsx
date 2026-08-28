@@ -81,7 +81,7 @@ export function Home({ state }) {
     <>
       <Pod cls="home-hero w2">
         <div className="home-hero-main">
-          <FaceClip state={state} size={174} />
+          <FaceClip state={state} size={174} anchor />
           <div className="home-hero-copy">
             <Eb>right now</Eb>
             <div className="home-greeting">Good {daypart()}.</div>
@@ -440,7 +440,7 @@ export function Voice({ state }) {
       </Pod>
 
       <Pod cls="pod-bare" style={{ alignItems: 'center', justifyContent: 'center', gap: 20 }}>
-        <FaceClip state={state} size={128} />
+        <FaceClip state={state} size={128} anchor />
         <div className="col" style={{ alignItems: 'center', gap: 7 }}>
           <Eb>{state}</Eb>
           <span className="bd-s" style={{ textAlign: 'center', maxWidth: '24ch' }}>
