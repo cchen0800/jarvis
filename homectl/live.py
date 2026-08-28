@@ -1072,6 +1072,7 @@ class LiveSession:
         self._heard_buf = ""          # the current utterance, for overrides
         self._heard_at = 0.0          # when the last transcript chunk arrived
         self._home_fired = 0.0        # debounce the go-home override
+        self._end_at = 0.0            # utterance looked like an end phrase since
         self.session_id = f"{int(time.time())}"
 
     # ------------------------------------------------- the TV voice (route=tv)
@@ -1253,6 +1254,16 @@ class LiveSession:
                 recv = asyncio.create_task(self._receive(session, types))
                 try:
                     while not self._closing:
+                        # "All good" / "never mind" settled: end it like a
+                        # person would. The 0.8 s wait lets a fragment like
+                        # "stop" grow into "stop the music" and clear itself.
+                        if self._end_at and time.time() - self._end_at > 0.8:
+                            log("end phrase settled; closing the session")
+                            try:
+                                self.interrupt()
+                            except Exception:
+                                pass
+                            break
                         if (time.time() - self._last_voice > IDLE_CLOSE_S
                                 and time.time() > _speaking_until()):
                             log("idle; closing the session")
@@ -1406,18 +1417,15 @@ class LiveSession:
         norm = re.sub(r"[^\w\s']", " ", self._heard_buf.lower())
         norm = re.sub(r"\s+", " ", norm).strip()
 
-        # End the conversation on a standalone "all good" / "never mind".
-        if _is_end_phrase(norm):
-            log(f"heard {norm!r}; ending the conversation")
-            self._heard_buf = ""
-            try:
-                self.interrupt()      # stop any answer already in flight
-            except Exception:
-                pass
-            self.close()
-            return
+        # End the conversation on a standalone "all good" / "never mind". Do
+        # NOT close on this fragment: the transcript streams, and "stop" would
+        # fire before "the music" arrives. Mark it pending instead; the run
+        # loop closes only once the utterance settles still reading as an end
+        # phrase, so "stop the music" cancels itself on the next fragment.
+        self._end_at = now if _is_end_phrase(norm) else 0.0
 
-        # Force Jarvis Home, whatever tool the model picks.
+        # Force Jarvis Home, whatever tool the model picks. (Safe to fire on a
+        # fragment: no home phrase is the prefix of an ordinary command.)
         if GO_HOME_RE.search(norm) and now - self._home_fired > 6:
             self._home_fired = now
             self._heard_buf = ""
