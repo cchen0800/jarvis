@@ -23,8 +23,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
-                     browse as browse_mod, devmode, finhub, journal, sites,
-                     timers,
+                     browse as browse_mod, devmode, finhub, journal, kiosk,
+                     sites, timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
                      spotify, stage)
@@ -265,12 +265,29 @@ def _tv_action(b: dict) -> dict:
 
 
 def _go_home_action() -> dict:
-    """Publish Jarvis Home now; wake the panel and select HDMI 2 off-thread."""
+    """Publish Jarvis Home now; wake, select HDMI 2, and force the browser
+    home off-thread.
+
+    Publishing state alone is not enough: if the kiosk tab has navigated to a
+    full page (a YouTube video), that tab no longer polls /tv/state, so it
+    never sees "home". _home_offthread drives the browser directly, closing
+    the video and bringing the home tab back in front.
+    """
     shown = stage.show("os", {"screen": "home"})
     _tv_acted()
-    threading.Thread(target=_ensure_stage, daemon=True).start()
+    threading.Thread(target=_home_offthread, daemon=True).start()
     return {"ok": True, "screen": "home",
             "stage_version": shown["version"], "started": True}
+
+
+def _home_offthread() -> None:
+    """Wake + HDMI 2 + force the OS home tab in front. Order matters: the
+    panel and input first (so there is something to look at), then the tab."""
+    _ensure_stage()
+    try:
+        kiosk.go_home(f"http://127.0.0.1:{PORT}/os")
+    except Exception as e:
+        print(f"go_home: {e}", file=sys.stderr)
 
 
 def _music_action(b: dict) -> dict:
@@ -914,18 +931,21 @@ STAGE_URL = f"http://127.0.0.1:{PORT}/stage"
 
 
 def _ensure_stage() -> None:
-    """Make the stage visible: wake the TV, flip to the Mini's input, and
-    open the kiosk browser if it is not already running (never reload it)."""
-    import subprocess
-    probe = subprocess.run(["pgrep", "-fl", firetv.KIOSK_MARK],
-                           capture_output=True, text=True)
-    if "/stage" in (probe.stdout or ""):
-        try:
-            firetv.switch_input("mini")
-        except Exception:
-            pass
-    else:
-        firetv.show_page(STAGE_URL)
+    """Make the TV show the Mini: wake the panel, flip to HDMI 2, and make
+    sure the kiosk browser is up. Never closes tabs and never relaunches a
+    live browser: this runs on the wake word too, and must not kill a video
+    Chris is watching. Use kiosk.alive(), not the Chrome process cmdline: the
+    cmdline still shows the launch URL after the tab has navigated away, which
+    used to fool this into thinking the browser was gone (or present)."""
+    try:
+        firetv.switch_input("mini")
+    except Exception:
+        pass
+    try:
+        if not kiosk.alive():
+            firetv.show_page(STAGE_URL)
+    except Exception:
+        pass
     _tv_acted()
 
 

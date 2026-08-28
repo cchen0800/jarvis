@@ -37,8 +37,19 @@ PORT = int(config.ENV.get("KIOSK_CDP_PORT", "9223"))
 BASE = f"http://127.0.0.1:{PORT}"
 PROFILE = config.APP_DIR / "var" / "kiosk"
 STAGE_MARK = "/stage"
+OS_MARK = "/os"
+# A "home" tab is the stage OR the OS: the stage hands its tab over to /os
+# (location.replace) whenever Jarvis's face/home screen shows, so after that
+# handover the home tab's URL is /os, not /stage. Anything that recognises
+# "the tab to return to" must match both, or it treats the home screen as a
+# stray video tab and closes it.
+HOME_MARKS = (STAGE_MARK, OS_MARK)
 CHROME = config.ENV.get(
     "CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def _is_home(url: str) -> bool:
+    return any(m in (url or "") for m in HOME_MARKS)
 
 
 class KioskError(RuntimeError):
@@ -360,3 +371,51 @@ async def agent_tab(activate: bool = True) -> str:
 
 def forget_tab() -> None:
     _TAB_FILE.unlink(missing_ok=True)
+
+
+def go_home(home_url: str) -> dict:
+    """Force the OS home in front, wherever the browser wandered.
+
+    "Go home" cannot just publish stage state: a tab that navigated to a
+    full page (a YouTube video, any site) no longer polls /tv/state, so it
+    never sees the new state. This drives the browser directly instead.
+
+    - Browser down: launch it at home.
+    - A home tab exists (/stage or /os): bring it to the front and close the
+      other tabs (the video Chris was watching), so home is all that is left.
+    - No home tab left (the only tab was navigated away): navigate it home.
+
+    Always forgets Jarvis's tracked working tab, so the next video opens a
+    fresh tab instead of reusing one that is now closed or showing home.
+    """
+    if not alive():
+        ensure_running(home_url)
+        forget_tab()
+        return {"ok": True, "via": "launched"}
+
+    ps = pages()
+    home = next((t for t in ps if _is_home(t.get("url", ""))), None)
+
+    async def go():
+        if home:
+            for t in ps:
+                if t.get("id") != home["id"]:
+                    try:
+                        await close_tab(t["id"])
+                    except Exception:
+                        pass
+            await activate_tab(home["id"])
+            return "activated"
+        target = ps[0]["id"] if ps else await open_tab(home_url)
+        for t in ps[1:]:
+            try:
+                await close_tab(t["id"])
+            except Exception:
+                pass
+        async with await attach(target) as s:
+            await s.navigate(home_url)
+        return "navigated"
+
+    via = run(go(), timeout=30)
+    forget_tab()
+    return {"ok": True, "via": via}

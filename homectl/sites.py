@@ -190,11 +190,16 @@ def now() -> dict:
 
 
 def stage() -> dict:
-    """Give the TV back to Jarvis: close what is open, show the stage."""
+    """Give the TV back to Jarvis: close what is open, show the home screen.
+
+    The home tab is the stage OR the OS (kiosk._is_home): the stage hands its
+    tab over to /os when Jarvis's face shows, so matching only "/stage" would
+    treat the home screen as a stray and close it, leaving nothing on the TV.
+    """
     async def go():
         closed, target = [], None
         for t in kiosk.pages():
-            if kiosk.STAGE_MARK in t.get("url", ""):
+            if kiosk._is_home(t.get("url", "")):
                 target = t["id"]
             else:
                 await kiosk.close_tab(t["id"])
