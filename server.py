@@ -290,13 +290,18 @@ def _go_home_action() -> dict:
 
 
 def _home_offthread() -> None:
-    """Wake + HDMI 2 + force the OS home tab in front. Order matters: the
-    panel and input first (so there is something to look at), then the tab."""
-    _ensure_stage()
+    """Force the OS home tab in front, then wake + HDMI 2.
+
+    Browser first: closing the video and showing home over CDP is instant,
+    and that is what "go home" means to Chris. The panel wake and input
+    switch can be slow (a cold picker walk is ~20 s), and usually there is
+    nothing to do anyway because he is already watching on HDMI 2. Doing the
+    slow hardware step first left the video up for 20 s and read as broken."""
     try:
         kiosk.go_home(f"http://127.0.0.1:{PORT}/os")
     except Exception as e:
         print(f"go_home: {e}", file=sys.stderr)
+    _ensure_stage()
 
 
 def _music_action(b: dict) -> dict:
