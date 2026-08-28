@@ -234,3 +234,36 @@ class StageContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TVActionLatencyContractTests(unittest.TestCase):
+    """Turning on a dark panel is ~20 s of hardware time. No caller should
+    sit blocked on it unless it explicitly asks to."""
+
+    def setUp(self) -> None:
+        devmode.reset()
+
+    def test_tv_on_returns_before_the_hardware_finishes(self) -> None:
+        import server
+        with patch.object(server.threading, "Thread") as thread_cls:
+            result = server._tv_action({"action": "on"})
+        thread_cls.assert_called_once_with(target=firetv.on, daemon=True)
+        thread_cls.return_value.start.assert_called_once()
+        self.assertTrue(result["landing"])
+
+    def test_a_caller_that_needs_the_answer_can_still_wait(self) -> None:
+        import server
+        with patch.object(server.threading, "Thread") as thread_cls:
+            result = server._tv_action({"action": "on", "wait": True})
+        thread_cls.assert_not_called()
+        self.assertNotIn("landing", result)
+        self.assertEqual(devmode.snapshot()["tv"]["input"], firetv.MINI_HW)
+
+    def test_tv_off_stays_synchronous(self) -> None:
+        """Off is one key and confirms in about a second, and Chris expects
+        the room dark when the answer comes back."""
+        import server
+        firetv.power(True)
+        result = server._tv_action({"action": "off"})
+        self.assertTrue(result["ok"])
+        self.assertFalse(devmode.snapshot()["tv"]["power"])

@@ -704,8 +704,16 @@ async function loadMusicNow(){
 // TV
 $('#pc-tv').addEventListener('click', async e => {
   const b = e.target.closest('[data-tv]'); if (!b) return;
-  await act('/tv', {action:b.dataset.tv, value:b.dataset.val || ''},
-            b.textContent.trim());
+  const r = await act('/tv', {action:b.dataset.tv, value:b.dataset.val || ''},
+                      b.textContent.trim());
+  // "on" returns the moment the work starts: waking a dark panel and walking
+  // the input picker is ~20s of hardware time. Say so, and re-read until it
+  // lands, rather than showing a stale "off" next to a TV that is waking.
+  if (r && r.landing){
+    $('#tvStatus').innerHTML = '<b>TV:</b> waking and switching to the Mini…';
+    [3000, 8000, 15000, 22000].forEach(ms => setTimeout(loadTvStatus, ms));
+    return;
+  }
   loadTvStatus();
 });
 $('#tvBri').addEventListener('change', e => {

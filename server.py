@@ -243,7 +243,16 @@ def _tv_action(b: dict) -> dict:
     if act in ("on", "input", "app", "page", "fire_home"):
         _tv_acted()
     if act == "on":
-        return firetv.on()          # on = wake AND land on the Mini's input
+        # Waking a dark panel and walking the input picker is ~20 s of
+        # hardware time that no caller can shorten. The voice lane has always
+        # answered first and let it land; the phone panel and the tv tool now
+        # do the same, so a button press feels instant instead of hanging.
+        # Pass wait=true when the answer actually depends on where it landed.
+        if b.get("wait"):
+            return firetv.on()
+        threading.Thread(target=firetv.on, daemon=True).start()
+        return {"ok": True, "tv": "on", "landing": True,
+                "note": "waking and switching to the Mini in the background"}
     if act == "off":
         return firetv.power(False)
     if act == "fire_home":

@@ -332,10 +332,14 @@ def switch_input(which: str = "mini") -> dict:
     # a redundant wake key and a 2.5 s settle, so the overwhelmingly common
     # case (the TV is on and already on this input) paid ~3.9 s to discover it
     # had nothing to do.
-    if awake() and current_input() == target:
+    lit = awake()
+    if lit and current_input() == target:
         return {"ok": True, "input": label, "via": "already there"}
 
-    _key("KEYCODE_WAKEUP")
+    # Only wake a panel that is actually dark. on() calls power(True) first,
+    # so this key was pure cost (~1.3 s) on every turn-on.
+    if not lit:
+        _key("KEYCODE_WAKEUP")
     _settle()
 
     if current_input() == target:
