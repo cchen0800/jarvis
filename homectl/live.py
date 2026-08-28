@@ -50,6 +50,45 @@ GO_HOME_RE = re.compile(
     r"|\bget\s+(?:off|out\s+of)\s+(?:the\s+)?(?:video|youtube)\b",
     re.I)
 
+# "All good", "never mind": Chris ending the conversation. The Parakeet
+# follow-up path has END_WORDS for exactly this, but the live (Gemini) session
+# never consulted it, so these just streamed to the model and it answered
+# instead of letting go. This closes the session when the utterance IS one of
+# these, allowing only leading filler and a trailing address ("all good
+# jarvis"), so the phrase buried in a real sentence ("are the lights all
+# good") does not end the conversation.
+END_PHRASES = {
+    "all good", "we're good", "were good", "we are good", "i'm good",
+    "im good", "i am good", "never mind", "nevermind", "that's all",
+    "thats all", "that is all", "that's it", "thats it", "that's everything",
+    "thats everything", "stop", "you can stop", "you can go", "forget it",
+    "dismissed", "good night", "goodnight", "thanks", "thank you",
+    "thanks jarvis", "thank you jarvis", "that'll be all", "thatll be all",
+}
+_END_LEAD = {"okay", "ok", "alright", "alrighty", "well", "um", "uh", "so",
+             "hey", "jarvis", "yeah", "yep", "cool", "right", "actually"}
+_END_TAIL = {"jarvis", "please", "buddy", "man", "dude", "then", "bud", "now"}
+
+
+def _is_end_phrase(norm: str) -> bool:
+    """True when the WHOLE utterance is an end phrase, allowing only a leading
+    filler and a trailing address. Strips only known filler, never arbitrary
+    words, so a command like "stop the music" is not mistaken for "stop"."""
+    words = norm.split()
+    while words and words[0] in _END_LEAD:
+        words.pop(0)
+    while words and words[-1] in _END_TAIL:
+        words.pop()
+    cand = " ".join(words)
+    if cand in END_PHRASES:
+        return True
+    # A trailing "thanks"/"thank you" after another end phrase still ends it:
+    # "all good thanks".
+    for suff in (" thanks", " thank you"):
+        if cand.endswith(suff) and cand[:-len(suff)].strip() in END_PHRASES:
+            return True
+    return False
+
 MODEL = config.ENV.get("LIVE_MODEL") or "gemini-3.1-flash-live-preview"
 VOICE = config.ENV.get("LIVE_VOICE") or "Charon"
 IN_RATE = 16000
@@ -1030,7 +1069,8 @@ class LiveSession:
         self._tv_last_sp = None       # the one still playing after turn end
         self._acked = False           # earcon already fired for this turn
         self._turn_row = None         # the conversation.jsonl turn in flight
-        self._heard_buf = ""          # recent input transcript, for overrides
+        self._heard_buf = ""          # the current utterance, for overrides
+        self._heard_at = 0.0          # when the last transcript chunk arrived
         self._home_fired = 0.0        # debounce the go-home override
         self.session_id = f"{int(time.time())}"
 
@@ -1349,24 +1389,43 @@ class LiveSession:
         except Exception as e:
             log(f"could not deliver {name} result: {e}")
 
-    def _home_override(self, text: str, loop) -> None:
-        """Force Jarvis Home when Chris says so, whatever tool the model picks.
+    def _on_heard(self, text: str, loop) -> None:
+        """Deterministic overrides on Chris's own words, whatever the model
+        decides to do with them: go home, and end the conversation.
 
-        The transcript streams in fragments, so match a rolling tail, not one
-        chunk. Debounced, and fired off the event loop because the home action
-        wakes the panel and drives the browser."""
-        self._heard_buf = (self._heard_buf + " " + text)[-160:]
-        if not GO_HOME_RE.search(self._heard_buf):
+        The transcript streams in fragments, so a rolling buffer holds the
+        current utterance. It resets after a >2 s gap and whenever Jarvis
+        speaks (a turn boundary), so one utterance's words never bleed into
+        the next and false-trigger."""
+        now = time.time()
+        if now - self._heard_at > 2.0:
+            self._heard_buf = ""
+        self._heard_at = now
+        self._heard_buf = (self._heard_buf + " " + text).strip()[-160:]
+
+        norm = re.sub(r"[^\w\s']", " ", self._heard_buf.lower())
+        norm = re.sub(r"\s+", " ", norm).strip()
+
+        # End the conversation on a standalone "all good" / "never mind".
+        if _is_end_phrase(norm):
+            log(f"heard {norm!r}; ending the conversation")
+            self._heard_buf = ""
+            try:
+                self.interrupt()      # stop any answer already in flight
+            except Exception:
+                pass
+            self.close()
             return
-        if time.time() - self._home_fired < 6:
-            return
-        self._home_fired = time.time()
-        self._heard_buf = ""
-        log("heard 'go home'; forcing Jarvis Home past the model")
-        try:
-            loop.run_in_executor(None, self.tools.run, "go_home", {})
-        except Exception as e:
-            log(f"home override failed: {e}")
+
+        # Force Jarvis Home, whatever tool the model picks.
+        if GO_HOME_RE.search(norm) and now - self._home_fired > 6:
+            self._home_fired = now
+            self._heard_buf = ""
+            log("heard 'go home'; forcing Jarvis Home past the model")
+            try:
+                loop.run_in_executor(None, self.tools.run, "go_home", {})
+            except Exception as e:
+                log(f"home override failed: {e}")
 
     async def _turn(self, session, types, loop) -> int:
         seen = 0
@@ -1415,10 +1474,13 @@ class LiveSession:
                         from . import speech
                         speech.earcon()
                     self.on_event("heard", heard.text)
-                    self._home_override(heard.text, loop)
+                    self._on_heard(heard.text, loop)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
                     self._turn_log().say(said.text)
+                    # Jarvis speaking is a turn boundary: drop Chris's buffered
+                    # words so the next utterance starts clean.
+                    self._heard_buf = ""
                     if self.route == "tv":
                         self._tv_feed(said.text)
                     self.on_event("said", said.text)
