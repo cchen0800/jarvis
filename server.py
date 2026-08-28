@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
+                     dashboard,
                      browse as browse_mod, devmode, finhub, journal, kiosk,
                      sites, timers,
                      express as express_mod,
@@ -1337,6 +1338,7 @@ ROUTES = {
         "/audio-devices": lambda q, b: audio.devices(),
         "/screen":   lambda q, b: _screen_data(),
         "/ambient":  lambda q, b: ambient.status(),
+        "/dashboard": lambda q, b: dashboard.snapshot(),
         "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
         "/room":     lambda q, b: _room(),
         "/presets":  lambda q, b: presets.all_presets(),
@@ -1401,6 +1403,10 @@ ROUTES = {
                         minutes=b.get("minutes"), at=b.get("at"),
                         label=b.get("label", "")),
         "/timers/cancel": lambda q, b: timers.cancel(b.get("which", "all")),
+        "/dashboard/tasks/add": lambda q, b: dashboard.add_task(
+                        b.get("text", b.get("task", ""))),
+        "/dashboard/tasks/done": lambda q, b: dashboard.complete_task(
+                        b.get("which", b.get("task", ""))),
     },
 }
 

@@ -437,6 +437,24 @@ TOOLS = [
         },
     },
     {
+        "name": "home_task",
+        "description": "Manage the short to-do list shown on the bedroom TV. "
+                       "Only add an item when Chris explicitly says to put it "
+                       "on the dashboard or home screen, because anyone who "
+                       "walks into the room can read it. Never put finances, "
+                       "messages, relationships, health details, client work, "
+                       "or other sensitive information there.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "list", "complete"]},
+                "text": {"type": "string", "description": "Room-safe task text for add."},
+                "which": {"type": "string", "description": "Task words, number, or id for complete."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "finances",
         "description": "Chris's FinHub: balances, bills, and who owes whom. "
                        "Reads are instant. Writes are two-step: call once "
@@ -673,6 +691,17 @@ class Tools:
             return timers.cancel(a.get("which", "all"))
         return {"error": f"unknown action {action!r}"}
 
+    def _home_task(self, a: dict):
+        from . import dashboard
+        action = a.get("action", "")
+        if action == "add":
+            return dashboard.add_task(a.get("text", ""))
+        if action == "list":
+            return dashboard.tasks()
+        if action == "complete":
+            return dashboard.complete_task(a.get("which", ""))
+        return {"error": f"unknown action {action!r}"}
+
     # Money writes are gated here, in code, not just in the prompt: without
     # confirm=true nothing is written, whatever the model decides to do.
     FINANCE_WRITES = ("set_balance", "pay_bill", "unpay_bill",
@@ -801,6 +830,16 @@ class HTTPTools(Tools):
             return self._req("POST", "/timers/cancel",
                              {"which": a.get("which", "all")})
         return self._req("GET", "/timers")
+
+    def _home_task(self, a: dict):
+        action = a.get("action", "")
+        if action == "add":
+            return self._req("POST", "/dashboard/tasks/add",
+                             {"text": a.get("text", "")})
+        if action == "complete":
+            return self._req("POST", "/dashboard/tasks/done",
+                             {"which": a.get("which", "")})
+        return self._req("GET", "/dashboard")
 
     def _finances(self, a: dict):
         # Reads ride HTTP; writes reuse Tools' confirm gate so the two

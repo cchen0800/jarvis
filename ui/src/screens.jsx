@@ -63,11 +63,11 @@ export function Home({ state }) {
   const [ambient] = useEndpoint('/ambient', 15000)
   const [timers] = useEndpoint('/timers', 3000)
   const [health] = useEndpoint('/health', 15000)
+  const [dashboard] = useEndpoint('/dashboard', 120000)
 
   const lights = room?.lights ?? []
   const on = lights.filter((l) => l.on)
   const avg = on.length ? Math.round(on.reduce((a, l) => a + (l.brightness ?? 0), 0) / on.length) : 0
-  const word = screen?.word?.text
   const playing = screen?.playing
   const track = playing?.title ?? playing?.track ?? playing?.name
   const timerList = Array.isArray(timers) ? timers : []
@@ -76,87 +76,90 @@ export function Home({ state }) {
   const held = screen?.held ?? ambient?.held ?? 0
   const scene = sceneLabel(room?.scene)
   const reachable = lights.length > 0 && lights.every((l) => l.reachable !== false)
+  const tasks = dashboard?.tasks ?? []
+  const news = dashboard?.news ?? []
+
+  const reminder = nextTimer
+    ? { title: nextTimer.label || 'Timer', detail: `In ${durationLabel(nextTimer.in_minutes)} · ${nextTimer.fires}` }
+    : held
+      ? { title: `${held} update${held === 1 ? '' : 's'} waiting`, detail: 'I’ll bring them up when the room is quiet.' }
+      : !briefDone
+        ? { title: 'Morning brief ahead', detail: ambient?.brief_hour != null ? `Ready after ${ambient.brief_hour}:00.` : 'Waiting for your day to start.' }
+        : { title: 'Nothing needs you', detail: 'I’ll surface the next thing when timing matters.' }
+
+  const presence = state === 'listening' ? 'I’m listening.'
+    : state === 'thinking' ? 'Give me a second.'
+      : state === 'speaking' ? 'Here’s what I found.'
+        : 'I’m here when you need me.'
 
   return (
     <>
-      <Pod cls="home-hero w2">
-        <div className="home-hero-main">
-          <FaceClip state={state} size={174} anchor />
-          <div className="home-hero-copy">
-            <Eb>right now</Eb>
-            <div className="home-greeting">Good {daypart()}.</div>
-            <div className="home-summary">
-              The bedroom is {scene ? `in ${scene}` : 'waiting for a scene'}.
-              {' '}{on.length ? `${on.length} light${on.length === 1 ? '' : 's'} on at ${avg}%.` : 'The lights are off.'}
+      <Pod cls="home-rail home-rail-left pod-q">
+        <div className="row"><Eb>on deck</Eb><Sp /><span className="mono">{tasks.length || 'no'} open</span></div>
+        <div className="home-task-list">
+          {tasks.length ? tasks.slice(0, 4).map((task, index) => (
+            <div className="home-task" key={task.id}>
+              <span className="home-task-index num">{String(index + 1).padStart(2, '0')}</span>
+              <span>{task.text}</span>
             </div>
-            <span className="pill"><Icon name="spark" /> Ask me what’s next</span>
-          </div>
+          )) : (
+            <div className="home-empty">
+              <span className="home-empty-mark">+</span>
+              <div>
+                <div className="home-rail-title">Your visible list is clear.</div>
+                <span className="bd-s">Say “put ___ on my home screen.”</span>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="home-status-strip">
-          <div><span className={`dot ${health?.ok ? 'dot-live' : ''}`} />
-            <span className="mono">Jarvis {health?.ok ? 'ready' : 'checking in'}</span></div>
-          <div><Icon name="sun" /><span className="mono">Brief {briefDone ? 'done' : 'ahead'}</span></div>
-          <div><Icon name="bell" /><span className="mono">{held || 'No'} held update{held === 1 ? '' : 's'}</span></div>
+        <Sp />
+        <div className="rule" />
+        <div className="home-rail-section">
+          <span className="home-kicker"><Icon name="bell" /> Smart reminder</span>
+          <div className="home-reminder-title">{reminder.title}</div>
+          <span className="bd-s">{reminder.detail}</span>
         </div>
+        <div className="home-privacy"><Icon name="eye" /> Only things you choose to show appear here.</div>
       </Pod>
 
-      <Pod cls="home-today pod-t" tint="live">
-        <div className="row"><Eb>today</Eb><Sp /><span className="mono">what’s next</span></div>
-        <div className="home-agenda">
-          <div className="home-agenda-row">
-            <span className="home-agenda-icon"><Icon name="clock" /></span>
-            <div className="col">
-              <span className="home-agenda-title">{nextTimer?.label || (nextTimer ? 'Timer' : 'No timers')}</span>
-              <span className="bd-s">{nextTimer
-                ? `In ${durationLabel(nextTimer.in_minutes)} · ${nextTimer.fires}`
-                : 'Nothing counting down.'}</span>
-            </div>
-          </div>
-          <div className="home-agenda-row">
-            <span className="home-agenda-icon"><Icon name="sun" /></span>
-            <div className="col">
-              <span className="home-agenda-title">Morning brief</span>
-              <span className="bd-s">{briefDone ? 'Delivered today.'
-                : ambient?.brief_hour != null ? `Waiting for you after ${ambient.brief_hour}:00.` : 'Not scheduled.'}</span>
-            </div>
-          </div>
-          <div className="home-agenda-row">
-            <span className="home-agenda-icon"><Icon name="bell" /></span>
-            <div className="col">
-              <span className="home-agenda-title">Held updates</span>
-              <span className="bd-s">{held ? `${held} waiting for a quiet moment.` : 'You’re all caught up.'}</span>
-            </div>
-          </div>
+      <div className="home-core">
+        <div className="home-core-label"><span className={`dot ${health?.ok ? 'dot-live' : ''}`} /> Jarvis</div>
+        <FaceClip state={state} size={250} anchor />
+        <div className="home-greeting">Good {daypart()}, Chris.</div>
+        <div className="home-north-star">Build leverage. Keep the day yours.</div>
+        <div className="home-presence">{presence}</div>
+        <div className="home-core-status">
+          <span>{scene ?? 'Bedroom'}</span><i />
+          <span>{on.length ? `${on.length} light${on.length === 1 ? '' : 's'} · ${avg}%` : 'Lights off'}</span><i />
+          <span>{playing?.playing ? (track ?? 'Playing') : 'Quiet'}</span>
         </div>
-      </Pod>
+      </div>
 
-      <Pod cls="home-room pod-t" tint="live">
-        <div className="row"><Eb>the room</Eb><Sp />{on.length > 0 && <span className="dot dot-live" />}</div>
-        <div className="home-card-value">{scene ?? 'No scene'}</div>
-        <span className="bd-s">{on.length} of {lights.length} lights on{on.length ? ` · ${avg}%` : ''}</span>
-        <Meter pct={avg} />
+      <Pod cls="home-rail home-rail-right pod-q">
+        <div className="row"><Eb>the signal</Eb><Sp /><span className="mono">not the scroll</span></div>
+        <div className="home-news-list">
+          {news.length ? news.slice(0, 4).map((item) => (
+            <div className="home-news" key={`${item.source}-${item.title}`}>
+              <div className="home-news-meta">
+                <span>{item.topic}</span><i />
+                <span>{item.source}</span>
+              </div>
+              <div className="home-news-title">{item.title}</div>
+              <span className="mono num">{item.published_at ? ago(item.published_at) : 'recent'}</span>
+            </div>
+          )) : (
+            <div className="home-empty home-empty-news">
+              <span className="home-empty-mark"><Icon name="spark" /></span>
+              <div>
+                <div className="home-rail-title">News is quiet right now.</div>
+                <span className="bd-s">I’ll keep checking AI, markets, and Los Angeles.</span>
+              </div>
+            </div>
+          )}
+        </div>
         <Sp />
-        <div className="row"><span className="mono">{reachable ? 'all reachable' : lights.length ? 'check devices' : 'no reading'}</span><Sp />
-          <span className="mono num">{room?.at ? ago(room.at) : '-'}</span></div>
-      </Pod>
-
-      <Pod cls="home-media pod-t" tint="soft">
-        <div className="row"><Eb>now playing</Eb><Sp /><Icon name="speaker" /></div>
-        <div className="home-card-value">{playing?.playing ? (track ?? 'Playing') : 'Quiet'}</div>
-        <span className="bd-s">{playing?.playing
-          ? (playing.artist ?? playing.speaker ?? 'Playing in the bedroom')
-          : 'Nothing is playing in the bedroom.'}</span>
-        <Sp />
-        <div className="row"><span className={`dot ${playing?.playing ? 'dot-live' : ''}`} />
-          <span className="mono">{playing?.playing ? 'live' : 'available'}</span></div>
-      </Pod>
-
-      <Pod cls="home-latest pod-q">
-        <div className="row"><Eb>latest from jarvis</Eb><Sp />
-          <span className="mono num">{word ? ago(screen.word.at) : ''}</span></div>
-        <div className="home-quote">{word ? `“${word}”` : 'Nothing to catch up on.'}</div>
-        <Sp />
-        <span className="bd-s">{word ? 'The last thing Jarvis said out loud.' : 'Updates will appear here when they matter.'}</span>
+        <div className="home-privacy"><span className={`dot ${reachable ? 'dot-live' : ''}`} />
+          {dashboard?.news_updated_at ? `Updated ${ago(dashboard.news_updated_at)}` : reachable ? 'Room systems ready' : 'Checking the room'}</div>
       </Pod>
     </>
   )

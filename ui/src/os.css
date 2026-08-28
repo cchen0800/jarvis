@@ -258,40 +258,62 @@ body.sky-night .sky i { opacity: .5; }
 .t-self { --tint: var(--t-self); } .t-live { --tint: var(--t-live); }
 .t-soft { --tint: var(--t-soft); } .t-data { --tint: var(--t-data); }
 
-/* === home: the useful glance =============================================
-   Home answers three questions from across the room: what is true now, what
-   is coming today, and what did Jarvis most recently say. Costs, diagnostics,
-   and configuration still live in their purpose-built screens. */
-.home-pods { grid-template-rows: 348px minmax(0, 1fr); }
-.home-hero { padding: 22px 24px 0; overflow: hidden; gap: 0; }
-.home-hero-main { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; gap: 34px; }
-.home-hero-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.home-greeting { font-size: 48px; line-height: 1; letter-spacing: -.026em; font-weight: 600; }
-.home-summary { max-width: 31ch; color: var(--ink-2); font-size: 19px; line-height: 1.42; }
-.home-hero-copy .pill { margin-top: 2px; }
-.home-status-strip { min-height: 56px; margin: 0 -24px; padding: 0 24px; border-top: 1px solid var(--line-quiet);
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
-.home-status-strip > div { min-width: 0; display: flex; align-items: center; gap: 9px; }
-.home-status-strip > div + div { border-left: 1px solid var(--line-quiet); padding-left: 18px; }
-.home-status-strip svg { width: 15px; height: 15px; color: var(--ink-3); }
-.home-status-strip .mono { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* === home: Jarvis at the center ==========================================
+   The room is shared, so Home is a privacy-safe ambient command center. The
+   face owns the visual hierarchy; useful information lives in quiet rails. */
+.home-pods {
+  grid-template-columns: minmax(0, .88fr) minmax(380px, 1.24fr) minmax(0, .88fr);
+  grid-template-rows: minmax(0, 1fr); align-items: stretch;
+}
+.home-rail { padding: 22px; gap: 20px; overflow: hidden; }
+.home-rail-section { display: flex; flex-direction: column; gap: 8px; }
+.home-kicker { display: flex; align-items: center; gap: 8px; color: var(--ink-3);
+  font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.home-kicker svg { width: 15px; height: 15px; color: var(--tint); }
+.home-rail-title { max-width: 19ch; color: var(--ink); font-size: 23px; line-height: 1.16;
+  letter-spacing: -.018em; font-weight: 520; }
+.home-reminder-title { color: var(--ink); font-size: 18px; line-height: 1.2; letter-spacing: -.012em; }
+.home-privacy { display: flex; align-items: center; gap: 9px; color: var(--ink-3);
+  font-family: var(--mono); font-size: 10px; line-height: 1.4; letter-spacing: .07em; text-transform: uppercase; }
+.home-privacy svg { width: 14px; height: 14px; }
 
-.home-today { gap: 16px; }
-.home-agenda { display: flex; flex-direction: column; flex: 1 1 auto; }
-.home-agenda-row { flex: 1 1 0; min-height: 0; display: flex; align-items: center; gap: 13px;
-  border-top: 1px solid var(--line-quiet); }
-.home-agenda-row:first-child { border-top: 0; }
-.home-agenda-icon { width: 35px; height: 35px; flex: 0 0 35px; display: grid; place-items: center;
-  border-radius: 50%; color: var(--tint); background: rgb(255 252 225 / .055); border: 1px solid var(--line-quiet); }
-.home-agenda-icon svg { width: 16px; height: 16px; }
-.home-agenda-title { font-size: 15.5px; line-height: 1.25; color: var(--ink); }
-.home-agenda-row .bd-s { font-size: 13px; color: var(--ink-3); }
+.home-task-list, .home-news-list { display: flex; flex-direction: column; min-height: 0; }
+.home-task { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 9px;
+  padding: 14px 0; border-bottom: 1px solid var(--line-quiet); color: var(--ink); font-size: 16px; line-height: 1.32; }
+.home-task:first-child { padding-top: 2px; }
+.home-task:last-child { border-bottom: 0; }
+.home-task-index { padding-top: 2px; color: var(--ink-4); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; }
+.home-empty { display: flex; align-items: center; gap: 15px; padding-top: 8px; }
+.home-empty-mark { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; color: var(--tint); font-size: 22px; font-weight: 300; }
+.home-empty-mark svg { width: 16px; height: 16px; }
 
-.home-room, .home-media, .home-latest { min-height: 0; }
-.home-card-value { font-size: 28px; line-height: 1.1; letter-spacing: -.018em; font-weight: 550;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.home-quote { font-size: 23px; line-height: 1.3; letter-spacing: -.012em; color: var(--ink); display: -webkit-box;
-  -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home-core { position: relative; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; min-width: 0; padding: 8px 0 18px; text-align: center; }
+.home-core::before { content: ''; position: absolute; z-index: -1; width: 430px; height: 430px;
+  border-radius: 50%; background: radial-gradient(circle, rgb(156 232 180 / .075), transparent 68%); }
+.home-core-label { display: flex; align-items: center; gap: 9px; margin-bottom: 10px;
+  color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; }
+.home-core .face { flex: 0 0 auto; }
+.home-greeting { margin-top: 16px; font-size: 40px; line-height: 1; letter-spacing: -.03em; font-weight: 580; }
+.home-north-star { margin-top: 12px; color: var(--ink); font-size: 17px; line-height: 1.3; }
+.home-presence { margin-top: 5px; color: var(--ink-3); font-size: 14px; }
+.home-core-status { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%;
+  margin-top: 18px; color: var(--ink-3); font-family: var(--mono); font-size: 10px;
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.home-core-status i { display: block; width: 3px; height: 3px; border-radius: 50%; background: var(--ink-4); }
+
+.home-news { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 13px 0 14px;
+  border-bottom: 1px solid var(--line-quiet); }
+.home-news:first-child { padding-top: 1px; }
+.home-news:last-child { border-bottom: 0; }
+.home-news-meta { display: flex; align-items: center; gap: 7px; color: var(--tint); font-family: var(--mono);
+  font-size: 9px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+.home-news-meta span { overflow: hidden; text-overflow: ellipsis; }
+.home-news-meta i { display: block; width: 3px; height: 3px; flex: 0 0 3px; border-radius: 50%; background: var(--ink-4); }
+.home-news-title { color: var(--ink); font-size: 15px; line-height: 1.3; letter-spacing: -.008em;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-news .mono { font-size: 9px; }
 
 /* ===========================================================================
    THE MOUTH: six layers, in paint order.
