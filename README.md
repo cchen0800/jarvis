@@ -135,9 +135,13 @@ page's 15 s poll costs nothing metered. Any change in that data brings the
 tiles forward for 25 s, then the screen relaxes back to presence. `display`
 with kind `dashboard` pins the tiles up; `clear` hands the screen back to him.
 
-Jarvis always knows what is on it: `_screen_line()` turns the stage state and
-the tile values into one sentence that rides with every question, so "what's
-on the screen?" is answered from truth, not memory.
+Jarvis always knows what is on it: `_screen_line()` turns the panel's own
+power and input, the stage state, and the tile values into one sentence that
+rides with every question, so "what's on the screen?" is answered from truth,
+not memory. A dark panel or a TV parked on another input says so plainly,
+and the stage is then reported as what Chris *would* see, never as what he
+does. Power and input come from the wake watcher's poll, which is free but
+lags a power or input change by up to `TV_POLL_SECONDS`.
 
 ## The OS
 

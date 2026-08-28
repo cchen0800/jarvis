@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from tests import support  # must precede server/actuator imports
 import server
-from homectl import firetv, live, stage
+from homectl import devmode, firetv, live, stage
 from homectl.voice_intents import is_go_home_command
 
 
@@ -146,6 +146,67 @@ class VoiceFastPathContractTests(unittest.TestCase):
         self.assertTrue(is_go_home_command("Jarvis, take me back home"))
         self.assertTrue(is_go_home_command("open the Jarvis home screen"))
         self.assertFalse(is_go_home_command("how far is home"))
+
+
+class ScreenTruthContractTests(unittest.TestCase):
+    """The line that rides with every question must describe the panel Chris
+    is looking at, not just the stage the Mini is painting into it."""
+
+    def setUp(self) -> None:
+        devmode.reset()
+        stage.show("text", {"title": "Rent", "body": "due friday"})
+
+    def test_a_dark_panel_is_never_described_as_showing_the_stage(self) -> None:
+        firetv.power(False)
+        server._tv_observe()
+        line = server._screen_line()
+        self.assertIn("off", line)
+        self.assertNotIn("The TV is on", line)
+        self.assertIn("Rent", line)          # the stage is still reported
+
+    def test_night_mode_reads_as_one_state_not_two(self) -> None:
+        stage.show("black")
+        firetv.power(False)
+        server._tv_observe()
+        self.assertEqual(server._screen_line(),
+                         "The TV is off and blacked out for night mode.")
+
+    def test_a_live_mini_input_names_the_stage(self) -> None:
+        firetv.on()
+        stage.show("text", {"title": "Rent", "body": "due friday"})
+        server._tv_observe()
+        line = server._screen_line()
+        self.assertIn("The TV is on and showing the Mac Mini", line)
+        self.assertIn("Rent", line)
+
+    def test_another_input_says_chris_cannot_see_the_stage(self) -> None:
+        firetv.on()
+        firetv.switch_input("hdmi1")
+        server._tv_observe()
+        line = server._screen_line()
+        self.assertIn("HDMI 1", line)
+        self.assertIn("cannot see your stage", line)
+
+    def test_an_unreachable_tv_reports_unknown_rather_than_guessing(self) -> None:
+        with patch.object(server.firetv, "awake", return_value=None):
+            server._tv_observe()
+        line = server._screen_line()
+        self.assertIn("unknown", line)
+        self.assertNotIn("The TV is on", line)
+
+    def test_a_stale_poll_expires_instead_of_freezing_on_old_news(self) -> None:
+        firetv.on()
+        server._tv_observe()
+        server._TV_SEEN.update(at=time.time() - server.TV_SEEN_MAX_AGE - 1)
+        self.assertIn("unknown", server._screen_line())
+
+    def test_the_wake_watcher_is_what_keeps_the_cache_warm(self) -> None:
+        firetv.power(False)
+        server._TV_SEEN.update(awake=None, input=None, at=0.0)
+        with patch.object(server.time, "sleep", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                server._tv_wake_worker()
+        self.assertIs(server._tv_seen()["awake"], False)
 
 
 if __name__ == "__main__":

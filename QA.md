@@ -125,6 +125,11 @@ failure is a failure—"usually fast" is not the contract.
       He does not overwrite what he just opened.
 - [ ] Switch the TV to another input by remote. Ask him a question. He answers
       through the HomePod instead of the TV.
+- [ ] With the TV off, ask "what's on the TV?" He says it is off. He does not
+      describe the stage as if you could see it.
+- [ ] With the TV on the Mini, ask again. He names what is actually up there.
+- [ ] On another input, ask again. He says the TV is on that input and that
+      you cannot see his screen.
 
 ## 7. The screen
 

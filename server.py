@@ -987,26 +987,80 @@ def _screen_data() -> dict:
             "held": len(ambient.held())}
 
 
+# --- what the panel itself is doing ----------------------------------------
+# The stage says what is drawn. This says whether Chris can see any of it: a
+# black panel or another input makes the whole stage invisible to him. The
+# wake watcher below already polls the TV every few seconds, so the voice path
+# reads that last poll instead of paying a second of adb on every question.
+# The cost is lag: for a few seconds after a power or input change, this still
+# describes the TV as it was.
+TV_SEEN_MAX_AGE = 30
+_TV_SEEN: dict = {"awake": None, "input": None, "at": 0.0}
+_TV_SEEN_LOCK = threading.Lock()
+
+
+def _tv_observe() -> bool | None:
+    """Read the panel, plus its input while it is on, into the cache."""
+    awake = firetv.awake()
+    hw = firetv.current_input() if awake else None
+    with _TV_SEEN_LOCK:
+        _TV_SEEN.update(awake=awake, input=hw, at=time.time())
+    return awake
+
+
+def _tv_seen() -> dict:
+    """The last poll. Power reads unknown when no poll has landed lately,
+    which is honest: a dead watcher must not freeze Jarvis on old news."""
+    with _TV_SEEN_LOCK:
+        seen = dict(_TV_SEEN)
+    if time.time() - seen["at"] > TV_SEEN_MAX_AGE:
+        seen.update(awake=None, input=None)
+    return seen
+
+
 def _screen_line() -> str:
-    """One sentence telling Jarvis what is on the TV right now. This rides with
-    every question, so he never has to guess what Chris can see."""
+    """One sentence telling Jarvis what the TV is doing right now: whether the
+    panel is on, which input it shows, and what is on the stage. This rides
+    with every question, so he never has to guess what Chris can see."""
+    seen = _tv_seen()
+    awake = seen["awake"]
+    hw = seen["input"]
+    stage_kind = (stage.state() or {}).get("kind")
+    if awake is False:
+        if stage_kind == "black":
+            return "The TV is off and blacked out for night mode."
+        return ("The TV panel is off, so Chris sees nothing on it; your stage "
+                f"holds {_stage_line()}.")
+    if awake is None:
+        return ("The TV is not answering over adb, so its power and input are "
+                f"unknown; your stage holds {_stage_line()}.")
+    if hw != firetv.MINI_HW:
+        where = (f"HDMI {firetv.PORT[hw]}" if hw in firetv.PORT
+                 else "a Fire TV app")
+        return (f"The TV is on but showing {where}, not the Mac Mini, so "
+                f"Chris cannot see your stage; it holds {_stage_line()}.")
+    return f"The TV is on and showing the Mac Mini: {_stage_line()}."
+
+
+def _stage_line() -> str:
+    """What is drawn on the stage, as a phrase, whether or not anyone sees it."""
     shown = stage.state()
     kind = shown.get("kind")
     payload = shown.get("payload") or {}
     if kind == "black":
-        return "The TV is asleep behind a black screen (night mode)."
+        return "a completely black screen (night mode)"
     if kind == "text":
-        return f"The TV shows your text card titled {payload.get('title', 'untitled')!r}."
+        return f"your text card titled {payload.get('title', 'untitled')!r}"
     if kind == "html":
-        return "The TV shows a visual you built with the display tool."
+        return "a visual you built with the display tool"
     if kind == "image":
-        return "The TV shows an image you put up."
+        return "an image you put up"
     if kind == "url":
-        return f"The TV shows the embedded page {payload.get('src', '')}."
+        return f"the embedded page {payload.get('src', '')}"
     d = _screen_data()
-    bits = ["The TV shows the dashboard with your face in the corner"
+    bits = ["the dashboard with your face in the corner"
             if kind == "dashboard" else
-            "The TV shows your face on the active screen"]
+            "your face on the active screen"]
     if d["scene"]:
         bits.append(f"the {d['scene'].replace('_', ' ')} scene")
     play = d["playing"]
@@ -1019,7 +1073,7 @@ def _screen_line() -> str:
                     f"${money.get('today', 0):+,.2f} today")
     if d["word"].get("text"):
         bits.append(f"and the last thing you said out loud: {d['word']['text'][:90]}")
-    return ", ".join(bits) + "."
+    return ", ".join(bits)
 
 
 # --- the TV wake protocol ---
@@ -1040,9 +1094,10 @@ def _tv_acted() -> None:
 
 def _tv_wake_worker() -> None:
     was = None
+    _tv_observe()                # warm the cache before the first poll lands
     while True:
         time.sleep(TV_POLL_SECONDS)
-        now = firetv.awake()
+        now = _tv_observe()
         if now is None:
             was = None           # unreachable: rebuild the baseline on return
             continue
