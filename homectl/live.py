@@ -28,10 +28,27 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 import time
 
 from . import config
+
+# "Go home" and "close the video" spoken mid-conversation. Gemini, deep in a
+# video-watching context, keeps mis-selecting the watch controls (play, mute)
+# or the Fire TV launcher instead of go_home, so the screen never comes home.
+# This matches Chris's own words in the input transcript and fires go_home
+# directly, whatever the model decides. All these phrases mean the same thing:
+# put the home screen back.
+GO_HOME_RE = re.compile(
+    r"\bgo(?:ing)?\s+(?:back\s+)?home\b"
+    r"|\b(?:take|bring|get)\s+me\s+home\b"
+    r"|\b(?:back|return)\s+(?:to\s+)?(?:the\s+)?home(?:\s+screen)?\b"
+    r"|\bhome\s+screen\b"
+    r"|\bjarvis(?:'?s)?\s+home\b"
+    r"|\b(?:close|exit|leave|kill)\s+(?:the\s+)?(?:video|youtube)\b"
+    r"|\bget\s+(?:off|out\s+of)\s+(?:the\s+)?(?:video|youtube)\b",
+    re.I)
 
 MODEL = config.ENV.get("LIVE_MODEL") or "gemini-3.1-flash-live-preview"
 VOICE = config.ENV.get("LIVE_VOICE") or "Charon"
@@ -1013,6 +1030,8 @@ class LiveSession:
         self._tv_last_sp = None       # the one still playing after turn end
         self._acked = False           # earcon already fired for this turn
         self._turn_row = None         # the conversation.jsonl turn in flight
+        self._heard_buf = ""          # recent input transcript, for overrides
+        self._home_fired = 0.0        # debounce the go-home override
         self.session_id = f"{int(time.time())}"
 
     # ------------------------------------------------- the TV voice (route=tv)
@@ -1330,6 +1349,25 @@ class LiveSession:
         except Exception as e:
             log(f"could not deliver {name} result: {e}")
 
+    def _home_override(self, text: str, loop) -> None:
+        """Force Jarvis Home when Chris says so, whatever tool the model picks.
+
+        The transcript streams in fragments, so match a rolling tail, not one
+        chunk. Debounced, and fired off the event loop because the home action
+        wakes the panel and drives the browser."""
+        self._heard_buf = (self._heard_buf + " " + text)[-160:]
+        if not GO_HOME_RE.search(self._heard_buf):
+            return
+        if time.time() - self._home_fired < 6:
+            return
+        self._home_fired = time.time()
+        self._heard_buf = ""
+        log("heard 'go home'; forcing Jarvis Home past the model")
+        try:
+            loop.run_in_executor(None, self.tools.run, "go_home", {})
+        except Exception as e:
+            log(f"home override failed: {e}")
+
     async def _turn(self, session, types, loop) -> int:
         seen = 0
         async for msg in session.receive():
@@ -1377,6 +1415,7 @@ class LiveSession:
                         from . import speech
                         speech.earcon()
                     self.on_event("heard", heard.text)
+                    self._home_override(heard.text, loop)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
                     self._turn_log().say(said.text)
