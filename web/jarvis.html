@@ -309,7 +309,15 @@ function connect() {
     if (m.state === "capturing") { setState("capturing", "listening"); }
     if (m.state === "thinking")  { setState("thinking", "thinking"); showText(m.heard, ""); }
     if (m.state === "answer")    { setState("answer", "answering"); showText(m.heard, m.text); }
-    if (m.state === "live")      { setState("live", "listening \u00b7 just talk"); if (m.heard || m.text) showText(m.heard, m.text); }
+    if (m.state === "live") {
+      // "named" means the session is open but he is not being addressed: the
+      // audio is not leaving this phone. Say which, or the orb looks the same
+      // whether or not the room is reaching him.
+      setState("live", m.listening === "named"
+        ? "open \u00b7 say \u201cJarvis\u201d" : "listening \u00b7 just talk");
+      if (m.heard || m.text) showText(m.heard, m.text);
+    }
+    if (m.state === "off")       { setState("idle", "off \u00b7 turn him on in the panel"); showText("", ""); }
   };
 }
 

@@ -298,6 +298,21 @@ option { background: #14122c; color: var(--ink); }
 .dock.off .dst { color: var(--ink-3); }
 .dock:active { opacity: .78; }
 
+/* === the off switch ===================================================== *
+ * Top right, on every tab, one tap. It is the loudest control in the app on
+ * purpose: the thing Chris reaches for is the thing that makes Jarvis stop. */
+.pwr { width: 34px; height: 34px; margin: -6px -4px -6px 2px; border-radius: 100px;
+       display: inline-flex; align-items: center; justify-content: center;
+       border: 1px solid var(--line-loud); background: transparent;
+       color: var(--ink-2); -webkit-tap-highlight-color: transparent; }
+.pwr svg { width: 17px; height: 17px; }
+.pwr:active { opacity: .6; }
+.pwr[aria-pressed="false"] { border-color: rgb(255 143 122 / .55); color: var(--bad);
+                             background: rgb(255 143 122 / .12); }
+/* Off has to be unmistakable across the room, so the whole panel says it. */
+.plate.sleeping .body { opacity: .45; }
+.plate.sleeping .dock { border-style: dashed; }
+
 /* === the tab bar: four cells, nothing under 44px ======================== */
 .tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, 1fr);
   border-top: 1px solid var(--line-quiet); padding-bottom: var(--bot); }
@@ -495,6 +510,10 @@ option { background: #14122c; color: var(--ink); }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
            stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;color:var(--ink-3)"><use href="#i-wifi"/></svg>
       <span class="mono" id="barState">connecting</span>
+      <button class="pwr" id="power" aria-pressed="true" aria-label="Turn Jarvis off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+             stroke-linecap="round" stroke-linejoin="round"><use href="#i-power"/></svg>
+      </button>
     </span>
   </div>
 
@@ -688,6 +707,13 @@ option { background: #14122c; color: var(--ink); }
     <!-- ============================================ SETUP: his voice and ears -->
     <section class="view" id="view-setup" hidden>
       <div id="setupRows"></div>
+      <div class="pod pod-t t-data" id="pc-voices">
+        <div class="row"><span class="eb">voices he knows</span><span class="sp"></span>
+          <span class="mono" id="voiceClips">&mdash;</span></div>
+        <div class="list" id="voiceList"></div>
+        <span class="bd-s" id="voiceHint">Every voice the room produces gets a
+          fingerprint, on the Mini, so he can tell when you are not alone.</span>
+      </div>
       <div class="pod pod-q" id="pc-system">
         <span class="eb" style="color:var(--ink-3)">system</span>
         <div class="chips">
@@ -1333,6 +1359,7 @@ $("#pc-system").addEventListener("click", async e => {
 const GROUPS = [
   {eb: "his voice", tint: "t-self", names: ["engine", "voice_id", "speech_speed"]},
   {eb: "his ears",  tint: "t-data", names: ["wake_sensitivity", "followup_s", "mic_device"]},
+  {eb: "butting in", tint: "t-self", names: ["address_mode", "engage_s"]},
   {eb: "mornings",  tint: "t-live", names: ["alarm", "alarm_time", "alarm_days", "announce"]},
 ];
 let schema = [], values = {}, voices = [], devices = [], saveTimer = null;
@@ -1427,6 +1454,40 @@ function paintSetup(){
   host.querySelectorAll('input[type=range]').forEach(paintRange);
 }
 
+/* ------------------------------------------------------------- the voices */
+async function loadVoices(){
+  let v;
+  try { v = await api("/voices"); } catch { return; }
+  $("#voiceClips").textContent = (v.count || 0) + " wake clips";
+  const host = $("#voiceList");
+  host.textContent = "";
+  if (!(v.speakers || []).length){
+    host.innerHTML = '<div><span class="blank">nobody has spoken yet</span></div>';
+    return;
+  }
+  v.speakers.forEach(sp => {
+    const here = (v.present || []).includes(sp.id);
+    const row = document.createElement("div");
+    row.dataset.vid = sp.id;
+    row.innerHTML =
+      '<span class="dot ' + (here ? "" : "dot-off") + '"></span>' +
+      '<span class="bd-s" style="flex:1 1 auto;min-width:0">' +
+        esc(sp.name || "unnamed voice") + "</span>" +
+      '<span class="mono num">' + (sp.turns || 0) + "</span>" +
+      '<button class="pill pill-s pill-q" data-vname>Name</button>';
+    host.appendChild(row);
+  });
+}
+
+$("#voiceList").addEventListener("click", async e => {
+  const row = e.target.closest("[data-vid]");
+  if (!row || !e.target.closest("[data-vname]")) return;
+  const name = prompt("Who is this voice?");
+  if (name === null) return;
+  try { await api("/voices", {id: row.dataset.vid, name}); loadVoices(); }
+  catch (err){ toast("Could not save that name"); }
+});
+
 async function loadSetup(){
   const [conf, vs, devs] = await Promise.all([
     api("/settings").catch(() => null),
@@ -1439,6 +1500,7 @@ async function loadSetup(){
   voices = (vs && vs.voices) || [];
   devices = (devs && devs.devices) || [];
   paintSetup();
+  loadVoices();
 }
 
 function saveSetting(name, value){
@@ -1497,14 +1559,40 @@ const STATES = {
   listen: ["listening", "go ahead",                  "s-listen"],
   think:  ["thinking",  "working on it",             "s-think"],
   speak:  ["answering", "he is talking",             "s-speak"],
+  sleep:  ["off",       "tap the power button",      "s-gone"],
 };
-let faceState = "gone", lastWord = "";
+let faceState = "gone", lastWord = "", powerOn = true;
 
 function setOnline(v){
   online = v;
-  $("#barState").textContent = v ? "on the mini" : "no link";
+  $("#barState").textContent = v ? (powerOn ? "on the mini" : "off") : "no link";
   if (!v) applyFace("gone");
 }
+
+/* --------------------------------------------------------- the off switch */
+function paintPower(on){
+  powerOn = on !== false;
+  $("#power").setAttribute("aria-pressed", String(powerOn));
+  $("#power").setAttribute("aria-label", powerOn ? "Turn Jarvis off" : "Turn Jarvis on");
+  document.querySelector(".plate").classList.toggle("sleeping", !powerOn);
+  if (online) $("#barState").textContent = powerOn ? "on the mini" : "off";
+  // Answer the tap now. pollFace corrects this within a second anyway, but a
+  // dock that still says "off" after you switched him on reads as a dead tap.
+  applyFace(powerOn ? "idle" : "sleep");
+}
+
+$("#power").addEventListener("click", async () => {
+  const next = !powerOn;
+  paintPower(next);                       // answer the tap before the network
+  try {
+    const out = await api("/power", {on: next, by: "phone"});
+    paintPower(out.power.on);
+    toast(out.power.on ? "Jarvis is listening" : "Jarvis is off");
+  } catch (e){
+    paintPower(!next);
+    toast("Could not reach the Mini");
+  }
+});
 
 function applyFace(next, sub){
   if (next === faceState && !sub) return;
@@ -1527,6 +1615,8 @@ async function pollFace(){
   try {
     const s = await api("/tv/state?wait=0");
     setOnline(true);
+    if (typeof s.power_on === "boolean") paintPower(s.power_on);
+    if (!powerOn){ applyFace("sleep"); return; }
     const next = s.speaking ? "speak" : s.listening ? "listen"
       : s.kind === "thinking" ? "think" : "idle";
     // While he speaks, the dock says what he is saying rather than repeating

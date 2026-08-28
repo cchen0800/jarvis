@@ -110,7 +110,8 @@ export default function Shell({ screen, state, where, children }) {
   return (
     <FocusAnchorContext.Provider value={register}>
       <div className={`t-${tint} s-${state === 'listening' ? 'listen'
-        : state === 'thinking' ? 'think' : state === 'speaking' ? 'speak' : 'idle'}`}>
+        : state === 'thinking' ? 'think' : state === 'speaking' ? 'speak' : 'idle'}`
+        + (state === 'off' ? ' sleeping' : '')}>
         <Sky />
         <div className="frame" ref={frame} style={{ '--k': k }}>
           {/* The OS never leaves during a conversation. The focus layer below

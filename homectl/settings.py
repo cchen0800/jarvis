@@ -38,6 +38,18 @@ SCHEMA = [
     {"name": "wake_sensitivity", "label": "Wake sensitivity", "kind": "range",
      "min": 0.2, "max": 0.8, "step": 0.05, "default": 0.5,
      "hint": "Higher hears you from further away and false-triggers more."},
+    {"name": "address_mode", "label": "When he may answer", "kind": "choice",
+     "default": "smart", "env": "JARVIS_ADDRESS_MODE",
+     "options": [["smart", "Say his name, then talk"],
+                 ["strict", "Say his name every time"],
+                 ["always", "Anything said in the room"]],
+     "hint": "Smart gives you a reply window after he speaks, and demands "
+             "his name again once a second person is in the room."},
+    {"name": "engage_s", "label": "Reply window", "kind": "range",
+     "min": 0, "max": 30, "step": 1, "default": 12.0,
+     "env": "LIVE_ENGAGE_S", "format": "s",
+     "hint": "How long you can reply without saying his name again. "
+             "Anything the room says after this he does not even hear."},
     {"name": "alarm", "label": "Morning alarm", "kind": "toggle",
      "default": True,
      "hint": "Ends night mode on its own: TV back on the Mini, lights up."},

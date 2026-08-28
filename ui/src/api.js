@@ -79,7 +79,8 @@ export function useEndpoint(path, ms = 15000) {
    inside the orb's own attack, so the takeover still reads as instant. */
 export function useStage() {
   const [content, setContent] = useState({ version: 0, kind: 'idle', payload: {} })
-  const [flags, setFlags] = useState({ speaking: false, listening: false })
+  const [flags, setFlags] = useState({ speaking: false, listening: false,
+                                       powerOn: true })
   const version = useRef(0)
 
   // 1. the content long-poll
@@ -110,7 +111,8 @@ export function useStage() {
     const tick = async () => {
       try {
         const s = await get('/tv/state?wait=0', ctl.signal)
-        if (alive) setFlags({ speaking: !!s.speaking, listening: !!s.listening })
+        if (alive) setFlags({ speaking: !!s.speaking, listening: !!s.listening,
+                              powerOn: s.power_on !== false })
       } catch { /* keep the last known state rather than blinking the face */ }
     }
     tick()
@@ -128,6 +130,9 @@ export function useStage() {
    is exactly when a face should look busy. Without it the orb snaps from
    listening to idle and back, and reads as if it dropped the question. */
 export function faceState(stage) {
+  // Off wins over everything. A live-looking orb on the TV while the switch
+  // is off is the screen lying about whether the room can hear.
+  if (stage.powerOn === false) return 'off'
   if (stage.speaking) return 'speaking'
   if (stage.listening) return 'listening'
   if (stage.kind === 'thinking') return 'thinking'

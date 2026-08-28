@@ -33,6 +33,14 @@ def _snap() -> dict:
         out["listening"] = time.time() < float(_EARS.read_text())
     except Exception:
         out["listening"] = False
+    # The power switch rides the same poll as speaking and listening, and for
+    # the same reason: the version-gated long-poll would otherwise show a
+    # screen that is still awake up to 25 seconds after Chris switched him off.
+    try:
+        from . import standby
+        out["power_on"] = standby.is_on()
+    except Exception:
+        out["power_on"] = True
     return out
 
 

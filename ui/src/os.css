@@ -492,3 +492,10 @@ body.speaking .sky { --sky: .36; }
   .sky i, .face .skin, .face .glow, .face .haze, .face .grit, .face .rim,
   .breathe, .pet img, .pet .desk, .lvl i, .dot-live { animation: none !important; }
 }
+
+/* === off =================================================================== *
+ * The switch is off, so the screen says so from across the room: the deck
+ * recedes and the pet stops working. Not a black screen: Chris still wants the
+ * clock, and a dark TV is indistinguishable from a broken one. */
+.sleeping .deck { opacity: .34; filter: saturate(.35); transition: opacity .5s ease; }
+.sleeping .pet { opacity: .12 !important; }

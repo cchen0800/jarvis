@@ -72,8 +72,7 @@ def _free_port() -> int:
 
 def boot_server() -> "http.server.ThreadingHTTPServer":
     port = _free_port()
-    # display() reads this to build its POST URL; server.Handler auth is open
-    # when HOMECTL_TOKEN is unset, which it is under the dev profile.
+    # display() reads this to build its POST URL.
     config.ENV["HOMECTL_PORT"] = str(port)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), server.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -85,10 +84,18 @@ def call_display(kind: str, content: str = "", title: str = "") -> dict:
     body = {"kind": kind, "title": title}
     body[{"html": "html", "image": "src", "url": "src"}.get(kind, "body")] = content
     port = config.ENV.get("HOMECTL_PORT", "18130")
+    # Send the token. The old comment here said auth is open under the dev
+    # profile, which is only true on a machine whose .env has no
+    # HOMECTL_TOKEN in it. Chris's laptop has one, so every display action
+    # failed 401 and ./qa.py was red for a reason that was not about Jarvis.
+    headers = {"Content-Type": "application/json"}
+    token = config.ENV.get("HOMECTL_TOKEN", "")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/tv/show",
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"}, method="POST")
+        headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read().decode())
 

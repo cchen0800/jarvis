@@ -139,6 +139,52 @@ MIN_TURN_BYTES = 4800
 # Jarvis too, so he interrupts himself forever. Set LIVE_BARGE_IN=0 there.
 BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
 
+# --- being addressed ---------------------------------------------------------
+#
+# The complaint this exists to fix: two people talking in the bedroom, and
+# Jarvis answering them. Inside a live session there is no wake word, the model
+# hears every word the room says, and it replies to all of it. Worse, every
+# reply pushed the idle timer out again, so a conversation between two humans
+# could hold a billing session open to its 600-second ceiling while he talked
+# over both of them.
+#
+# The fix is a gate on the microphone, not an instruction to the model. Room
+# audio only reaches Gemini while Jarvis is ENGAGED. He is engaged when the
+# wake word just fired, while somebody is mid-sentence to him, and for a reply
+# window after he finishes speaking. Outside that, ears.py feeds the session
+# nothing and scans locally for the name instead, so he is not being polite
+# about staying out of the conversation, he genuinely cannot hear it.
+#
+# Costs nothing extra and saves a great deal: silence is not billed.
+
+# Deliberately short. This is only the pause between "hey Jarvis" and the thing
+# Chris actually wants; the first word of his request extends it. Held at
+# thirty seconds, saying the name and then getting distracted left the gate
+# open across half a minute of room conversation, which is the bug itself.
+ENGAGE_ON_WAKE_S = 12.0
+HOLD_WHILE_HEARD_S = 8.0  # a transcript fragment means he is still talking
+STRICT_TAIL_S = 2.5       # strict mode: only the pipeline's own settling time
+QUESTION_GRACE_S = 14.0   # he asked something; an answer is owed a window
+
+
+def address_mode() -> str:
+    """Read at the moment of use: Chris flips this from the phone panel."""
+    from . import settings
+    try:
+        mode = str(settings.get("address_mode"))
+    except Exception:
+        mode = "smart"
+    return mode if mode in ("smart", "strict", "always") else "smart"
+
+
+def engage_seconds() -> float:
+    from . import settings
+    try:
+        return float(settings.get("engage_s"))
+    except Exception:
+        return 12.0
+
+
 # Where Jarvis's voice comes out. "tv" (the standing decision, 2026-08-27):
 # Gemini's own audio is discarded and its transcript is spoken through the
 # ElevenLabs pipeline to the TV over HDMI. The room is half-duplex in this
@@ -895,11 +941,25 @@ class Player:
 
 # ------------------------------------------------------------- the session
 
+_SPEAK_CACHE = [0.0, 0.0]      # [value, when it was last read]
+
+
 def _speaking_until() -> float:
-    try:
-        return float((config.APP_DIR / "var" / "speaking_until").read_text())
-    except Exception:
-        return 0.0
+    """Epoch until which Jarvis's own voice may still be in the room.
+
+    Cached for 200 ms: the addressing gate asks this for every 80 ms frame,
+    and re-reading a file twelve times a second to answer the same question
+    is a syscall for nothing.
+    """
+    now = time.time()
+    if now - _SPEAK_CACHE[1] > 0.2:
+        try:
+            _SPEAK_CACHE[0] = float(
+                (config.APP_DIR / "var" / "speaking_until").read_text())
+        except Exception:
+            _SPEAK_CACHE[0] = 0.0
+        _SPEAK_CACHE[1] = now
+    return _SPEAK_CACHE[0]
 
 
 def persona_context() -> str:
@@ -929,6 +989,13 @@ def persona_context() -> str:
         if recent:
             parts.append("EARLIER TODAY (your memory of it, newest last):\n"
                          + "\n".join(recent[-12:]))
+    except Exception:
+        pass
+    try:
+        from . import voices
+        who = voices.context_line()
+        if who:
+            parts.append(who)
     except Exception:
         pass
     parts.append("The time is " + time.strftime("%A %H:%M") + ".")
@@ -1037,6 +1104,17 @@ for investment advice.
 Timers and reminders are the timer tool. They fire even at night, because he
 asked for them.
 
+WHO YOU ARE TALKING TO
+Chris's bedroom has other people in it. You are in exactly one conversation:
+the one with the person who said your name. Anything else the room says is
+theirs, and you stay out of it. If two people are talking and neither has
+addressed you, say nothing at all, not even to be helpful. When you are told
+who is in the room, use it: talk to the person in front of you, and do not
+assume a voice you do not know is Chris.
+
+When somebody says "exit", "never mind", "that's all" or "go away", you are
+done. Do not answer, do not sign off, do not ask if they are sure. Stop.
+
 EARLIER TODAY in your context is your own memory of past conversations
 today. Use it naturally ("like you said this morning"), never recite it.
 
@@ -1078,6 +1156,12 @@ class LiveSession:
         self._home_fired = 0.0        # debounce the go-home override
         self._end_at = 0.0            # utterance looked like an end phrase since
         self.session_id = f"{int(time.time())}"
+        # Being addressed. The wake word that opened this session counts, so
+        # the first thing Chris says is heard without saying the name twice.
+        self._engaged_until = time.time() + ENGAGE_ON_WAKE_S
+        self._engaged_tail = ENGAGE_ON_WAKE_S   # window measured from his last word
+        self._asked = False           # his last turn ended in a question
+        self.ended_by_phrase = False  # "exit": Chris closed this, not the clock
 
     # ------------------------------------------------- the TV voice (route=tv)
 
@@ -1099,6 +1183,73 @@ class LiveSession:
         # microphone gate is the speaking flag speech.py stamps, not this.
         threading.Thread(target=sp.finish, args=(text,), daemon=True).start()
 
+    # ------------------------------------------------------- being addressed
+
+    def engaged(self) -> bool:
+        """True while room audio should reach the model.
+
+        ears.py asks this for every 80 ms frame. When it is False the audio is
+        dropped on the floor and the local wake word is scored instead, so the
+        only thing that can restart the conversation is his name.
+        """
+        if address_mode() == "always":
+            return True
+        now = time.time()
+        if now < self._engaged_until:
+            return True
+        # His own voice may still be leaving the room. turn_complete fires
+        # when the MODEL finished generating, and on the TV route the sentence
+        # player is only starting then: a ten-second answer ate the whole
+        # reply window before Chris had heard the end of it. So the window is
+        # also measured from the moment the room goes quiet.
+        return now < _speaking_until() + self._engaged_tail
+
+    def engage(self, seconds: float, why: str = "") -> None:
+        """Open the gate for a while. Never shortens an open window."""
+        was = self.engaged()
+        until = max(time.time(), _speaking_until()) + max(0.0, seconds)
+        self._engaged_until = max(self._engaged_until, until)
+        if not was and seconds > 0:
+            log(f"listening again ({why})")
+
+    def reopen(self, why: str = "name") -> None:
+        """He was named while the gate was shut. Take the turn."""
+        self._engaged_until = time.time() + ENGAGE_ON_WAKE_S
+        self._engaged_tail = ENGAGE_ON_WAKE_S
+        self._last_voice = time.time()
+        log(f"re-engaged by {why}")
+        self.on_event("engaged", why)
+
+    def reply_window(self) -> float:
+        """How long Chris may reply without saying the name again.
+
+        Three things move this. The mode Chris chose. Whether Jarvis just
+        asked a question, which he is owed an answer to whatever the mode.
+        And whether there is a second voice in the room: two people are
+        talking to each other, so the name goes back to being mandatory.
+        """
+        mode = address_mode()
+        if mode == "always":
+            return 3600.0
+        if self._asked:
+            return max(QUESTION_GRACE_S, engage_seconds())
+        if mode == "strict":
+            return STRICT_TAIL_S
+        try:
+            from . import voices
+            if voices.crowded():
+                return STRICT_TAIL_S
+        except Exception:
+            pass
+        return engage_seconds()
+
+    def _end_of_turn(self) -> None:
+        """Jarvis stopped talking. Hand the floor back, for a while."""
+        window = self.reply_window()
+        self._engaged_tail = window
+        self._engaged_until = max(time.time(), _speaking_until()) + window
+        self._asked = False
+
     def interrupt(self) -> None:
         """Chris said the wake word over the TV voice: stop talking now."""
         for sp in (self._tv_sp, self._tv_last_sp):
@@ -1110,6 +1261,7 @@ class LiveSession:
         self._tv_sp, self._tv_text = None, ""
         self.sink.flush()
         self._last_voice = time.time()
+        self.engage(HOLD_WHILE_HEARD_S, "he cut in")
         if self._turn_row is not None:
             # Chris cutting him off is the loudest signal that a turn missed.
             self._turn_row.barged = True
@@ -1263,8 +1415,14 @@ class LiveSession:
                         # "stop" grow into "stop the music" and clear itself.
                         if self._end_at and time.time() - self._end_at > 0.8:
                             log("end phrase settled; closing the session")
+                            self.ended_by_phrase = True
                             try:
                                 self.interrupt()
+                            except Exception:
+                                pass
+                            try:
+                                from . import speech
+                                speech.stop_playback()
                             except Exception:
                                 pass
                             break
@@ -1478,6 +1636,9 @@ class LiveSession:
                     self.transcript.append(("chris", heard.text))
                     self._turn_log().hear(heard.text)
                     self._last_voice = time.time()
+                    # He is mid-sentence. Whatever the mode, do not shut the
+                    # gate between his own two clauses.
+                    self.engage(HOLD_WHILE_HEARD_S, "mid-sentence")
                     if self.route == "tv" and EARCON and not self._acked:
                         # He is owed an answer NOW, and the model needs about
                         # a second to start one. A tone costs a millisecond
@@ -1499,14 +1660,24 @@ class LiveSession:
                         # Jarvis speaking is a turn boundary: drop Chris's
                         # buffered words so the next utterance starts clean.
                         self._heard_buf = ""
+                        # A question is a request for an answer, so it earns a
+                        # reply window even in strict mode. Without this he
+                        # could ask "which lamp?" and then stop listening.
+                        if said.text.rstrip().endswith("?"):
+                            self._asked = True
+                        elif said.text.strip():
+                            self._asked = False
                         if self.route == "tv":
                             self._tv_feed(said.text)
                     self.on_event("said", said.text)
-                if self.route == "tv" and getattr(content, "turn_complete",
-                                                  False):
-                    self._tv_turn_done()
+                if getattr(content, "turn_complete", False):
+                    if self.route == "tv":
+                        self._tv_turn_done()
                     self._acked = False
                     self._flush_turn()
+                    # He has said his piece. The room gets the floor back for
+                    # the reply window, and then he stops hearing it.
+                    self._end_of_turn()
 
             call = getattr(msg, "tool_call", None) or (
                 getattr(content, "tool_call", None) if content else None)

@@ -25,6 +25,10 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
   music (Spotify), display (put text/html/image/url/face on the TV).
 - **watcher.py** - Messages/call watcher. A burst becomes one spoken
   announcement with the sender's real name, gated by `homectl/ambient.py`.
+- **homectl/standby.py** - the off switch. One fact everything that can make
+  noise on its own reads first. See *Being addressed, and the off switch*.
+- **homectl/voices.py** - who is talking. A local voice fingerprint per
+  utterance, so Jarvis knows when Chris is not alone and tightens up.
 - **homectl/ambient.py** - when Jarvis speaks first: quiet hours
   (23:00-08:00, lights-only, words held for morning), the clock-driven
   room mood, and the morning brief that waits for Chris to stir.
@@ -261,10 +265,13 @@ is never overwritten.
 
 `LIVE_ENABLED=1` changes what the wake word starts. Instead of the
 STT -> Claude -> TTS cascade, "hey jarvis" opens one Gemini Live
-speech-to-speech session (`homectl/live.py`): no wake word inside it, no turn
-limit, real barge-in, and the model hears tone rather than a transcript. Room
-commands arrive as function calls into the same homectl code the MCP server
-uses. The session closes after 45 s of quiet (`LIVE_IDLE_S`) with a 600 s hard
+speech-to-speech session (`homectl/live.py`): no turn limit, real barge-in,
+and the model hears tone rather than a transcript. There *is* a wake word
+inside it now, as a gate on the microphone rather than a trigger - see
+*Being addressed, and the off switch*.
+
+Room commands arrive as function calls into the same homectl code the MCP
+server uses. The session closes after 45 s of quiet (`LIVE_IDLE_S`) with a 600 s hard
 ceiling, because cloud audio bills per token and an idle open session is pure
 waste.
 
@@ -366,6 +373,126 @@ stale state, not a screen Chris is using. Quiet hours and an explicit blackout
 hold either way. An unreachable TV counts as unknown, not busy. `_POP_LOCK`
 keeps two wakes from walking the input picker at once, which is how the TV used
 to land on the wrong socket.
+
+## Being addressed, and the off switch
+
+Chris's complaint, in his words: "we're having conversations in the room and
+Jarvis just keeps butting in". Three separate things had to be true for that,
+and each one has its own fix.
+
+### The gate
+
+Inside a Gemini Live session there is no wake word: the model hears every word
+the room says and answers all of it. Worse, every reply pushed `_last_voice`
+out again, so two people talking to each other could hold a billing session
+open to its 600 s ceiling while Jarvis talked over both of them.
+
+The fix is a gate on the microphone, not an instruction to the model. Room
+audio reaches Gemini only while Jarvis is **engaged**, and `ears.py` asks
+`LiveSession.engaged()` for every 80 ms frame. Outside it the audio is dropped
+on the floor and the local wake model is scored instead. He is not being polite
+about staying out of the conversation; he genuinely cannot hear it, there is
+nothing to answer, and silence is not billed.
+
+He is engaged when the wake word just fired (12 s, so a pause between "hey
+Jarvis" and the request survives), while a transcript fragment says he is
+mid-sentence, and for a **reply window** after his own voice leaves the room.
+`address_mode` in the phone panel decides that window:
+
+- **`smart`** (default) - `engage_s` seconds, 12 by default. Normal
+  back-and-forth works: "and tomorrow?" needs no name.
+- **`strict`** - 2.5 s, the pipeline's own settling time. Every turn needs the
+  name. One question he asked himself still earns a full window, so "which
+  lamp?" is answerable.
+- **`always`** - the old behaviour, for when he is alone and wants it.
+
+**Smart collapses to strict on its own the moment a second voice is in the
+room.** That is the case Chris was complaining about, and it needs no setting.
+
+The window is measured from when his voice *stops*, not from `turn_complete`:
+that fires when the model finished generating, and on the TV route the sentence
+player has not started yet, so a ten-second answer used to eat the whole window
+before Chris had heard the end of it.
+
+Saying "Jarvis" through a shut gate reopens it, and the 0.4 s pre-roll goes
+with it, so a one-breath "Jarvis, lights off" survives. The session stays open
+throughout, so re-engaging keeps the conversation's context rather than paying
+to start a new one.
+
+### Knowing who is in the room
+
+`homectl/voices.py` fingerprints every stretch of speech the room produces,
+addressed to Jarvis or not. Thirteen MFCCs, mean and standard deviation over
+the voiced frames, unit length, compared by cosine. It is numpy only (librosa
+would drag numba into the ears process), it stays on the Mini, it is
+milliseconds per utterance, and it is never billed.
+
+It answers one question: **is Chris alone?** A confident match nudges that
+speaker's centroid, so a voice is learned over time rather than enrolled once.
+The busiest voice is presumed to be Chris until the panel names it. Every
+threshold is set so the failure mode is "a voice I do not know", which makes
+Jarvis quieter, never chattier. Be honest about what it is not: a cepstral
+fingerprint, not a speaker-verification network. It separates two adults in a
+bedroom and it will confuse a cold with a whisper.
+
+Two guards worth keeping:
+
+- **Never fingerprint Jarvis.** On the phone voice route his own audio returns
+  through this microphone; one enrolment of it would put a permanent second
+  person in the room and gag him for good.
+- **Measure voice, not samples.** The minimum utterance length counts voiced
+  frames. Counting the trailing silence let a quarter-second cough clear the
+  bar and enrol as a person.
+
+`GET /voices` lists them; the setup tab names them. `voices.context_line()`
+rides into the live session, so he is told who he is talking to.
+
+### Learning the wake word
+
+`openwakeword` runs a second gate trained on clips of one person saying the
+wake word: the "learn my voice" every phone assistant has, and the only real
+cure for a room that wakes on the television. Nothing here used to write audio
+to disk, so there was no training set. Every wake now leaves its clip in
+`var/wake_clips/` (48 KB each, capped at 400).
+
+```
+tools/train_verifier.py list     # what you have to work with
+tools/train_verifier.py train    # -> var/wake_verifier.pkl
+tools/train_verifier.py off      # back to the plain model
+```
+
+Sorting is the whole job and only Chris can do it: move the clips that are not
+him into `var/wake_clips/other/`. `ears.py` picks the verifier up on its next
+restart and says so in the log; a pickle that will not load falls back to the
+plain model rather than leaving the room deaf.
+
+### "Exit"
+
+"Exit", "never mind", "that's all", "go away" and their friends end the
+conversation *wherever* they are said, not only inside a follow-up window, and
+they cut his voice off mid-word rather than letting him sign off. Then
+`EXIT_QUIET_S` (6 s) of real quiet: the transcript second opinion is generous
+by design, and the sentence right after "exit" is usually the conversation
+Chris turned back to, which is exactly what used to re-wake him. Only a clean,
+confident wake score gets through, and it clears the dismissal at once.
+
+The wider `END_WORDS` set stays follow-up-only. "Stop" said straight after the
+wake word means stop the music far more often than it means dismiss.
+
+### The switch
+
+`homectl/standby.py` is one file, one fact: is Jarvis on duty? The power button
+sits top right in the phone panel on every tab, and `power_on` rides
+`/tv/state` beside `speaking` and `listening` so the OS screen learns about it
+on the 400 ms poll rather than 25 seconds later on the version-gated long poll.
+
+Off is hard, and deliberately different from the quiet after "exit". The wake
+model is not scored, nothing is announced, not even the light pulse, nothing is
+held for the morning, the ambient clock stops (no mood, no alarm, no brief),
+and a session in flight is closed. **Only the app turns him back on**, because
+the point of an off switch you can shout at is that it does not work. A corrupt
+`var/power.json` reads as ON: a truncated write must never leave the room deaf
+with no way to say so out loud.
 
 ## Colours
 

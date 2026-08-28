@@ -1,0 +1,253 @@
+"""The room's audio must not reach the cloud model unless Jarvis is addressed.
+
+This is the contract behind the whole complaint. Everything else is policy:
+which mode, how long a window, whose voice. This file is about the wire. When
+the gate is shut, `LiveSession.feed` is never called, so there is physically
+nothing for Gemini to answer and no audio token is billed for listening to two
+people talk to each other.
+
+Deliberately at the ears' own level, feeding real 80 ms frames through
+`on_chunk`, because the bug lived in that function and not in the policy.
+"""
+from __future__ import annotations
+
+import asyncio
+import unittest
+
+import numpy as np
+
+from tests import support  # dev profile before any actuator import  # noqa: F401
+from homectl import standby, voices
+
+import ears
+
+
+class _Wake:
+    """The wake model, scripted. predict() returns whatever is queued next."""
+
+    def __init__(self, scores=()) -> None:
+        self.scores = list(scores)
+        self.resets = 0
+
+    def predict(self, chunk):
+        return {"hey_jarvis": self.scores.pop(0) if self.scores else 0.0}
+
+    def reset(self):
+        self.resets += 1
+
+
+class _Live:
+    """A LiveSession stand-in that records what it was actually fed."""
+
+    def __init__(self, engaged: bool) -> None:
+        self._engaged = engaged
+        self.fed = 0
+        self.reopened = []
+        self.interrupts = 0
+        self.closed = False
+
+    def engaged(self):
+        return self._engaged
+
+    def feed(self, pcm):
+        self.fed += len(pcm)
+
+    def reopen(self, why=""):
+        self.reopened.append(why)
+        self._engaged = True
+
+    def interrupt(self):
+        self.interrupts += 1
+
+    def close(self):
+        self.closed = True
+
+
+SPEECH = (np.sin(np.arange(ears.CHUNK) * 0.31) * 6000).astype(np.int16)
+HUSH = np.zeros(ears.CHUNK, dtype=np.int16)
+
+
+class GateTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.wake_before = ears.BRAIN.wake
+        self.speak_before = ears.speaking_until
+        self.power_file = standby.FILE
+        standby.FILE = standby.FILE.with_name("power.gate-test.json")
+        standby.FILE.unlink(missing_ok=True)
+        standby._mtime, standby._cache = -1.0, None
+        ears.speaking_until = lambda: 0.0
+        # A wake writes its clip to disk. Send it somewhere disposable: a test
+        # run must not seed the training set the real verifier is built from.
+        self.clip_dir = voices.CLIP_DIR
+        voices.CLIP_DIR = voices.CLIP_DIR.with_name("wake_clips.test")
+        self.sess = ears.Session(ws=None)
+        self.sess.role = "ears"
+        ears._SESSIONS.append(self.sess)
+
+    def tearDown(self) -> None:
+        ears.BRAIN.wake = self.wake_before
+        ears.speaking_until = self.speak_before
+        standby.FILE.unlink(missing_ok=True)
+        standby.FILE = self.power_file
+        standby._mtime, standby._cache = -1.0, None
+        import shutil
+        shutil.rmtree(voices.CLIP_DIR, ignore_errors=True)
+        voices.CLIP_DIR = self.clip_dir
+        if self.sess in ears._SESSIONS:
+            ears._SESSIONS.remove(self.sess)
+
+    async def test_an_engaged_session_gets_every_frame(self) -> None:
+        ears.BRAIN.wake = _Wake()
+        self.sess.live = _Live(engaged=True)
+        for _ in range(5):
+            await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.fed, 5 * ears.CHUNK * 2)
+
+    async def test_a_shut_gate_sends_the_room_nothing_at_all(self) -> None:
+        """Chris and someone else talking, with a session still open. Not one
+        byte leaves the Mini, so there is nothing to butt in on."""
+        ears.BRAIN.wake = _Wake()
+        self.sess.live = _Live(engaged=False)
+        for _ in range(40):
+            await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.fed, 0)
+        self.assertEqual(self.sess.live.reopened, [])
+
+    async def test_the_name_reopens_the_gate_and_hands_over_the_pre_roll(self) -> None:
+        """The name is already spoken and gone by the time the model scores
+        it, so the pre-roll goes with the re-open. Without that a one-breath
+        "Jarvis, lights off" arrives at the model as "lights off" at best and
+        as nothing at all at worst."""
+        ears.BRAIN.wake = _Wake([0.0] * 6 + [0.99])
+        self.sess.live = _Live(engaged=False)
+        for _ in range(7):
+            await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.reopened, ["his name"])
+        self.assertGreater(self.sess.live.fed, 0)
+        self.assertEqual(len(self.sess.pre_roll), 0)
+
+    async def test_the_name_over_his_own_voice_cuts_him_off(self) -> None:
+        ears.speaking_until = lambda: 9e9
+        ears.BRAIN.wake = _Wake([0.99])
+        self.sess.live = _Live(engaged=True)
+        await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.interrupts, 1)
+        self.assertEqual(self.sess.live.fed, 0)
+
+    async def test_the_switch_being_off_closes_a_session_in_flight(self) -> None:
+        ears.BRAIN.wake = _Wake([0.99] * 10)
+        self.sess.live = _Live(engaged=True)
+        standby.set_power(False, by="test")
+        for _ in range(3):
+            await self.sess.on_chunk(SPEECH)
+        self.assertTrue(self.sess.live.closed)
+        self.assertEqual(self.sess.live.fed, 0)
+
+    async def test_the_switch_being_off_ignores_the_wake_word(self) -> None:
+        """Off is not "he politely declines". The model is never scored."""
+        wake = _Wake([0.99] * 20)
+        ears.BRAIN.wake = wake
+        standby.set_power(False, by="test")
+        for _ in range(10):
+            await self.sess.on_chunk(SPEECH)
+        self.assertEqual(len(wake.scores), 20, "the wake model was consulted")
+        self.assertEqual(self.sess.state, "idle")
+
+    async def test_a_dismissal_blocks_the_generous_transcript_wake(self) -> None:
+        """After "exit", a near miss that the transcript would normally
+        rescue is dropped. The sentence right after a dismissal is the
+        conversation Chris turned back to, and that is what used to re-wake
+        him inside a second."""
+        wake = _Wake([ears.NEAR_MISS + 0.01] * 4)
+        ears.BRAIN.wake = wake
+        self.sess.sleep_until = ears.time.time() + 5
+        calls = []
+        real, ears.BRAIN.transcribe = ears.BRAIN.transcribe, None
+
+        async def never(_pcm):
+            calls.append(_pcm)
+            return "jarvis"
+        ears.BRAIN.transcribe = never
+        try:
+            for _ in range(4):
+                await self.sess.on_chunk(SPEECH)
+        finally:
+            ears.BRAIN.transcribe = real
+        self.assertEqual(calls, [], "the transcriber was asked anyway")
+        self.assertEqual(self.sess.state, "idle")
+
+    async def test_a_clean_wake_still_gets_through_a_dismissal(self) -> None:
+        """"Exit" must not lock him out. Saying the name properly wins."""
+        ears.BRAIN.wake = _Wake([0.99])
+        self.sess.sleep_until = ears.time.time() + 5
+        cascade, ears.live_enabled = ears.live_enabled, lambda: False
+        try:
+            await self.sess.on_chunk(SPEECH)
+        finally:
+            ears.live_enabled = cascade
+        self.assertEqual(self.sess.state, "capturing")
+        self.assertEqual(self.sess.sleep_until, 0.0)
+
+
+class OverhearTests(unittest.IsolatedAsyncioTestCase):
+    """Knowing how many people are in the room is free and stays on the Mini."""
+
+    def setUp(self) -> None:
+        self.speak_before = ears.speaking_until
+        ears.speaking_until = lambda: 0.0        # he is not talking
+
+    def tearDown(self) -> None:
+        ears.speaking_until = self.speak_before
+
+    async def test_jarvis_never_fingerprints_his_own_voice(self) -> None:
+        """On the phone voice route his audio comes back through this
+        microphone. One enrolment of it puts a permanent second person in the
+        room, and the crowded rule then gags him for good."""
+        ears.speaking_until = lambda: ears.time.time() + 30
+        sess = ears.Session(ws=None)
+        sess.noise = 0.001
+        seen = []
+        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        for _ in range(40):
+            sess.overhear(SPEECH, 0.2)
+        for _ in range(10):
+            sess.overhear(HUSH, 0.0)
+        self.assertEqual(seen, [])
+
+    async def test_a_finished_room_utterance_is_handed_to_the_fingerprint(self) -> None:
+        sess = ears.Session(ws=None)
+        sess.noise = 0.001
+        seen = []
+        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        loop = asyncio.get_running_loop()
+        real = loop.run_in_executor
+
+        def inline(_ex, fn, *a):
+            done = loop.create_future()
+            done.set_result(fn(*a))
+            return done
+        loop.run_in_executor = inline
+        try:
+            for _ in range(30):                    # ~2.4 s of speech
+                sess.overhear(SPEECH, 0.2)
+            for _ in range(10):                    # then it goes quiet
+                sess.overhear(HUSH, 0.0)
+        finally:
+            loop.run_in_executor = real
+        self.assertEqual(len(seen), 1)
+        self.assertGreater(seen[0], ears.ROOM_UTTER_MIN_S * ears.RATE)
+
+    async def test_a_cough_is_too_short_to_say_anything_about_anybody(self) -> None:
+        sess = ears.Session(ws=None)
+        sess.noise = 0.001
+        seen = []
+        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        for _ in range(3):
+            sess.overhear(SPEECH, 0.2)
+        for _ in range(10):
+            sess.overhear(HUSH, 0.0)
+        self.assertEqual(seen, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

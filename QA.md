@@ -217,7 +217,42 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] Chat with him from the panel. The answer arrives there.
 - [ ] Every tab loads. Nothing is blank, nothing overflows the phone screen.
 
-## 13. Cold start
+## 13. Butting in
+
+This is the section that matters. It needs a second person in the room, and it
+cannot be faked in the simulator: the whole point is two real voices.
+
+- [ ] Wake him, ask one thing, let him answer. Then talk to the other person
+      for a full minute without saying his name. **He says nothing.**
+- [ ] Watch `ears.log` while you do it. After the reply window it says
+      `listening again` only when you name him, and nothing streams in between.
+- [ ] Say "Jarvis" mid-conversation. He takes the turn straight away, and a
+      one-breath "Jarvis, lights off" works without repeating the command.
+- [ ] Set **When he may answer** to "Say his name every time". Ask something,
+      then immediately ask a follow-up without the name. He ignores it.
+- [ ] Set it back to "Say his name, then talk". Ask something, then a
+      follow-up inside 12 seconds with no name. He answers.
+- [ ] `GET /voices` lists two voices after a minute of you both talking, and
+      `crowded` is true.
+- [ ] Name your own voice in the setup tab. It sticks across more turns.
+
+## 14. Off, and exit
+
+- [ ] Say "exit" mid-conversation. He stops **mid-word**, says nothing more,
+      and stays out while you keep talking for thirty seconds.
+- [ ] Say "hey Jarvis" after that. He comes straight back.
+- [ ] Say "Jarvis, stop the music" with music playing. It stops the music. It
+      does not read as a dismissal.
+- [ ] Tap the power button in the phone panel. The panel dims, the bar says
+      "off", and the OS on the TV says "off" within a second.
+- [ ] While off: say "hey Jarvis" a few times. Nothing happens, and `ears.log`
+      logs no wake at all.
+- [ ] While off: send yourself a text. No announcement and **no light pulse**.
+- [ ] Tap it back on. His face returns and the wake word works immediately.
+- [ ] Turn announcements off in the setup tab, then send yourself a text.
+      Silence. (This used to be a dead switch.)
+
+## 15. Cold start
 
 - [ ] Restart the Mini. Without touching anything else: the wake word works,
       the TV screen paints, the panel loads, and music still plays.

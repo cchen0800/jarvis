@@ -27,7 +27,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      sites, timers,
                      express as express_mod,
                      firetv, lights, presets, scenes, settings, speech,
-                     spotify, stage)
+                     spotify, stage, standby, voices)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
 PORT = int(config.ENV.get("HOMECTL_PORT", "18130"))
@@ -909,6 +909,52 @@ STATIC_FILES = {
 EARS_CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
 
 
+def _power_action(body: dict) -> dict:
+    """The off switch, from the phone or the OS screen.
+
+    Off is hard and it is deliberate: the wake word is not scored, nothing is
+    announced, the alarm does not fire, and a conversation in flight is closed.
+    Only this route turns him back on, because an off switch you can shout at
+    is not an off switch.
+    """
+    want = body.get("on")
+    if want is None:
+        row = standby.toggle(by=str(body.get("by", "app"))[:32])
+    else:
+        row = standby.set_power(bool(want), by=str(body.get("by", "app"))[:32])
+    if row["on"]:
+        # Coming back should look like coming back. His face returns to the
+        # screen; the lights and the scene are left exactly as they are.
+        try:
+            stage.show("face")
+        except Exception:
+            pass
+    else:
+        try:
+            speech.stop_playback()
+        except Exception:
+            pass
+    return {"ok": True, "power": row}
+
+
+def _power_state() -> dict:
+    row = standby.state()
+    row["announcements"] = ambient.announce_enabled()
+    return row
+
+
+def _voice_action(body: dict) -> dict:
+    """Name or forget a voice Jarvis has learned."""
+    sid = str(body.get("id", ""))
+    if body.get("forget"):
+        return voices.forget(sid)
+    if "name" in body:
+        return voices.label(sid, body.get("name", ""))
+    if "note" in body:
+        return voices.note(sid, body.get("note", ""))
+    raise ValueError("say name, note or forget")
+
+
 def _devices() -> dict:
     """Which phones are connected right now, and which one holds the mic.
     ears.py owns the connection list; this only reads what it published."""
@@ -1275,6 +1321,8 @@ ROUTES = {
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
+        "/power":    lambda q, b: _power_state(),
+        "/voices":   lambda q, b: dict(voices.roster(), **voices.clips()),
         "/settings/voices": lambda q, b: _voice_options(),
         "/devices": lambda q, b: _devices(),
         "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
@@ -1330,6 +1378,8 @@ ROUTES = {
         "/tv/show":  lambda q, b: _stage_show(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
+        "/power":     lambda q, b: _power_action(b),
+        "/voices":    lambda q, b: _voice_action(b),
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
         "/say":      lambda q, b: speech.say(

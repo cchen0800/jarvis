@@ -35,7 +35,23 @@ ALARM_DAYS = {"weekdays": (0, 1, 2, 3, 4), "weekends": (5, 6),
               "every": (0, 1, 2, 3, 4, 5, 6), "never": ()}
 MANUAL_GRACE_S = float(config.ENV.get("AMBIENT_MANUAL_GRACE_S", "7200"))
 MOOD_ENABLED = config.ENV.get("AMBIENT_MOOD", "on").lower() != "off"
-ANNOUNCE_ENABLED = config.ENV.get("AMBIENT_ANNOUNCE", "on").lower() != "off"
+
+
+def announce_enabled() -> bool:
+    """Read at the moment of use, never cached.
+
+    This used to be a module constant off .env, so the "Spoken announcements"
+    toggle in the phone panel wrote a setting nothing ever read: Chris turned
+    Jarvis's announcements off, the panel said off, and he kept talking. The
+    setting falls back to AMBIENT_ANNOUNCE when it has never been touched.
+    """
+    from . import settings, standby
+    if standby.is_off():
+        return False
+    try:
+        return bool(settings.get("announce"))
+    except Exception:
+        return config.ENV.get("AMBIENT_ANNOUNCE", "on").lower() != "off"
 
 MOOD_WINDOW_S = 3600.0    # give up on a mood slot an hour after its boundary
 MOOD_EVERY_S = 60.0       # how often the schedule is even considered
@@ -109,6 +125,13 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
     held for later. Urgent callers (the morning brief, which Chris can also
     ask for by voice) are not routine and still speak.
     """
+    from . import standby
+    if standby.is_off():
+        # Off is off. Not even the light pulse: an unprompted flash on every
+        # text is the room asking for attention, which is the thing the switch
+        # exists to stop. Nothing is held for the morning either.
+        return {"ok": True, "spoken": False, "reason": "Jarvis is off",
+                "text": text}
     text = (text or "").strip()
     if text:
         # The active screen shows the last thing the room heard, so record it
@@ -124,7 +147,7 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
     if not text or not speak:
         return {"ok": True, "spoken": False, "reason": "signal only",
                 "signal": pulsed}
-    if not ANNOUNCE_ENABLED and not urgent:
+    if not announce_enabled() and not urgent:
         return {"ok": True, "spoken": False, "reason": "announcements are off",
                 "text": text, "signal": pulsed}
     if is_quiet() and not urgent:
@@ -365,6 +388,11 @@ def tick(now: float | None = None, force: bool = False) -> dict:
         return {}
     _LAST_TICK = now
     out = {}
+    from . import standby
+    if standby.is_off():
+        # Off is off: no mood repaint, no alarm, no morning brief. The room
+        # keeps whatever look it has and waits for the switch.
+        return {"off": True}
     try:
         mood = mood_tick(now)
         if mood:
@@ -390,7 +418,9 @@ def status(now: float | None = None) -> dict:
     now = now or time.time()
     state = config.read_state()
     slot = _slot_for(now)
-    return {"announce_enabled": ANNOUNCE_ENABLED,
+    from . import standby
+    return {"announce_enabled": announce_enabled(),
+            "power": standby.state(),
             "quiet_hours": is_quiet(now),
             "quiet_window": f"{QUIET_START:02d}:00-{QUIET_END:02d}:00",
             "mood_enabled": MOOD_ENABLED,

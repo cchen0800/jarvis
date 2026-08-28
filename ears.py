@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, settings
+from homectl import config, settings, standby, voices
 from homectl.voice_intents import heard_the_name, is_go_home_command
 
 import websockets
@@ -98,10 +98,43 @@ RECENT_S = 1.6                # rolling window the second opinion transcribes
 # Parakeet actually renders the name in this room.
 WAKE_WORDS = ("jarvis", "jarvus", "jervis", "javis")
 
+# The speaker verifier, when one has been trained. See tools/train_verifier.py.
+VERIFIER = config.APP_DIR / "var" / "wake_verifier.pkl"
+VERIFIER_THRESHOLD = float(config.ENV.get("WAKE_VERIFIER_THRESHOLD", "0.15"))
+
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
              "thanks", "thank you", "thanks jarvis", "all good", "we're good",
-             "good night", "goodnight"}
+             "good night", "goodnight", "exit", "exit out", "you can exit",
+             "dismissed", "go away", "leave", "you can leave", "forget it",
+             "that's it", "thats it", "we're done", "were done", "done"}
+
+# These mean "go away" and nothing else, so they end the conversation whether
+# they follow the wake word or land in an open follow-up window. The wider
+# END_WORDS set above stays follow-up-only, because "stop" said straight after
+# the wake word means stop the music far more often than it means dismiss.
+DISMISS_WORDS = {"exit", "exit out", "you can exit", "never mind", "nevermind",
+                 "that's all", "thats all", "that is all", "dismissed",
+                 "go away", "leave", "you can leave", "forget it",
+                 "we're done", "were done", "we are done", "that's it",
+                 "thats it", "all good", "we're good", "shut up",
+                 "be quiet", "quiet", "stop talking", "nothing"}
+
+# After an end phrase, this long before anything but a clean, confident wake
+# can start him again. "Exit" has to mean it: the transcript second opinion is
+# generous by design, and the sentence right after "exit" is usually the
+# conversation Chris turned back to, which is exactly what used to re-wake him.
+EXIT_QUIET_S = 6.0
+
+# --- knowing how many people are in the room --------------------------------
+# Every stretch of speech the room produces gets a local fingerprint, whether
+# or not it was aimed at Jarvis. Nothing leaves the Mini and nothing is billed:
+# it is a few milliseconds of numpy per utterance. It buys the one fact the
+# addressing rules need, which is whether Chris is alone.
+ROOM_UTTER_MIN_S = 0.7        # shorter than this says nothing about a voice
+ROOM_UTTER_MAX_S = 4.0        # long enough to fingerprint, no more
+ROOM_GAP_S = 0.5              # this much quiet ends a room utterance
+
 # Single words that are real replies, not stray room noise.
 SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "why", "how",
                  "what", "when", "continue", "more"}
@@ -153,8 +186,26 @@ class Brain:
         it arrives.
         """
         from openwakeword.model import Model
-        self.wake = Model(wakeword_models=["hey_jarvis"],
-                          inference_framework="onnx")
+        # "Learn my voice". openwakeword can run a second gate trained on
+        # clips of one person saying the wake word, which is the only real
+        # cure for a room that wakes on the television. tools/train_verifier.py
+        # builds it from var/wake_clips/; until it exists this is the plain
+        # speaker-independent model, exactly as before.
+        extra: dict = {}
+        if VERIFIER.exists():
+            extra = {"custom_verifier_models": {"hey_jarvis": str(VERIFIER)},
+                     "custom_verifier_threshold": VERIFIER_THRESHOLD}
+        try:
+            self.wake = Model(wakeword_models=["hey_jarvis"],
+                              inference_framework="onnx", **extra)
+            if extra:
+                log(f"wake model ready with Chris's verifier "
+                    f"(threshold {VERIFIER_THRESHOLD})")
+        except Exception as e:
+            # A bad verifier pickle must never leave the room deaf.
+            log(f"verifier refused to load ({e}); plain wake model")
+            self.wake = Model(wakeword_models=["hey_jarvis"],
+                              inference_framework="onnx")
         log("wake model ready; listening")
         self.exec.submit(self._load_stt)
 
@@ -390,6 +441,12 @@ class Session:
         self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
+        self.sleep_until = 0.0      # "exit": stay out until a clean wake
+        self.room = np.zeros(0, dtype=np.int16)     # a room utterance forming
+        self.room_quiet = 0.0       # quiet since it last had speech in it
+        self.room_voiced = 0.0      # seconds of actual voice inside it
+        self.live_recent = np.zeros(0, dtype=np.int16)   # what went to the model
+        self.gate_note = 0.0        # last time the shut gate reported itself
 
     async def send_self(self, **payload) -> None:
         try:
@@ -451,7 +508,75 @@ class Session:
                             device_id=self.device["id"])
         _publish_clients()
 
+    def overhear(self, chunk: np.ndarray, level: float) -> None:
+        """Fingerprint speech the room produced without addressing Jarvis.
+
+        This is how he knows Chris is not alone. It runs on audio he is
+        deliberately not listening to, stays entirely on the Mini, and its only
+        output is "how many different voices lately", which the addressing
+        rules read to decide whether his name is mandatory.
+        """
+        if time.time() < speaking_until():
+            # Never fingerprint Jarvis. On the phone voice route his own audio
+            # comes back through this microphone, and one enrolment of it
+            # would put a permanent second person in the room, which gags him
+            # for good. The idle path already returns before here; the live
+            # path only does so on the TV route, so the guard belongs here.
+            self.room = np.zeros(0, dtype=np.int16)
+            self.room_quiet = self.room_voiced = 0.0
+            return
+        speaking = level > max(3.0 * self.noise, 0.008)
+        dur = CHUNK / RATE
+        if speaking:
+            self.room_quiet = 0.0
+            if self.room_voiced < ROOM_UTTER_MAX_S:
+                self.room = np.concatenate([self.room, chunk])
+                self.room_voiced += dur
+            return
+        if self.room_voiced == 0.0:
+            return
+        self.room_quiet += dur
+        if self.room_quiet < ROOM_GAP_S:
+            self.room = np.concatenate([self.room, chunk])
+            return
+        pcm, voiced = self.room, self.room_voiced
+        self.room = np.zeros(0, dtype=np.int16)
+        self.room_quiet = self.room_voiced = 0.0
+        # Measured in VOICE, not in samples. Counting the trailing silence let
+        # a quarter-second cough clear a 0.7 s bar and enrol as a person, and
+        # a phantom person in the room is exactly what gags Jarvis for no
+        # reason: the crowded rule would have made his name mandatory.
+        if voiced < ROOM_UTTER_MIN_S:
+            return
+        # Off the event loop: the fingerprint is milliseconds but it writes a
+        # file, and nothing about knowing the room may ever delay hearing it.
+        asyncio.get_running_loop().run_in_executor(
+            None, self._overheard, pcm)
+
+    @staticmethod
+    def _overheard(pcm: np.ndarray) -> None:
+        try:
+            voices.observe(pcm)
+        except Exception:
+            pass
+
     async def on_chunk(self, chunk: np.ndarray) -> None:
+        if standby.is_off():
+            # The switch is off. Nothing is scored, nothing is transcribed,
+            # nothing is billed. A session still open when it flipped is shut
+            # here rather than left to time out talking.
+            if self.live is not None:
+                try:
+                    self.live.close()
+                except Exception:
+                    pass
+            if self.state != "idle":
+                self.state = "idle"
+                self.utter = []
+                self.prompt_until = 0.0
+                await self.send(state="off")
+            return
+
         if self.live is not None:
             if LIVE_TV and time.time() < speaking_until():
                 # Half-duplex: the TV is talking and the mic would only hear
@@ -463,8 +588,37 @@ class Session:
                     BRAIN.wake.reset()
                     self.live.interrupt()
                 return
+
+            if not self.live.engaged():
+                # The session is open but Jarvis is not being addressed. This
+                # is the fix for the room conversation he kept answering: the
+                # audio is not sent, so there is nothing for the model to
+                # reply to. Only his name reopens the floor.
+                level = self.rms(chunk)
+                self.noise = ((1 - NOISE_ALPHA) * self.noise
+                              + NOISE_ALPHA * min(level, 0.02))
+                self.overhear(chunk, level)
+                self.pre_roll = np.concatenate(
+                    [self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
+                score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+                if score >= wake_threshold():
+                    log(f"named mid-session ({score:.2f}); listening again")
+                    BRAIN.wake.reset()
+                    self.live.reopen("his name")
+                    # The name is already spoken and gone; hand the model the
+                    # pre-roll so a one-breath "Jarvis, lights off" survives.
+                    self.live.feed(self.pre_roll.tobytes())
+                    self.pre_roll = np.empty(0, dtype=np.int16)
+                    await self.send(state="live")
+                elif time.time() - self.gate_note > 20.0:
+                    self.gate_note = time.time()
+                    await self.send(state="live", listening="named")
+                return
+
             # Straight through: the model does its own turn-taking. On the
             # phone route it also plays the voice, and cancels its own echo.
+            self.live_recent = np.concatenate(
+                [self.live_recent, chunk])[-int(4.0 * RATE):]
             self.live.feed(chunk.tobytes())
             return
 
@@ -495,6 +649,8 @@ class Session:
         self.recent = np.concatenate([self.recent, chunk])[-int(RECENT_S * RATE):]
         level = self.rms(chunk)
         self.noise = (1 - NOISE_ALPHA) * self.noise + NOISE_ALPHA * min(level, 0.02)
+        # Every idle frame is also a chance to learn who is in the room.
+        self.overhear(chunk, level)
 
         if self.prompt_until and time.time() >= self.prompt_until:
             self.prompt_until = 0.0
@@ -524,7 +680,13 @@ class Session:
                     f"(fires at {wake_threshold():.2f})")
             self.last_room, self.best_score, self.loudest = now, 0.0, 0.0
 
+        dismissed = time.time() < self.sleep_until
         fast_home = False
+        if dismissed and score < wake_threshold():
+            # He said "exit". The transcript second opinion is deliberately
+            # generous, and the sentence right after a dismissal is almost
+            # always the conversation he turned back to. Only a clean wake.
+            return
         if score < wake_threshold() and score >= NEAR_MISS:
             # The model was unsure. Rather than drop it silently (which felt
             # like "he ignored me"), ask Parakeet what the room actually said:
@@ -558,6 +720,12 @@ class Session:
             log(f"wake ({score:.2f}) at {dbfs(level)} over a "
                 f"{dbfs(self.noise)} room")
             BRAIN.wake.reset()
+            self.sleep_until = 0.0
+            # Keep the audio that fired it. This is the training set for the
+            # custom verifier, which is the only real cure for a room that
+            # wakes on the television. Free: 1.5 s is 48 KB and it is capped.
+            asyncio.get_running_loop().run_in_executor(
+                None, voices.save_clip, self.recent.copy(), "wake")
             await self.send(state="wake")
             if fast_home:
                 try:
@@ -601,6 +769,12 @@ class Session:
         loop = asyncio.get_running_loop()
         if kind == "heard":
             loop.create_task(self.send(state="live", heard=text))
+            # Whoever just spoke to him, learn them. This is the same store
+            # the room listener writes, so a voice enrolled while Chris and a
+            # friend talked is recognised the moment it addresses Jarvis.
+            pcm, self.live_recent = self.live_recent, np.zeros(0, np.int16)
+            if len(pcm):
+                loop.run_in_executor(None, self._heard_voice, pcm, text)
         elif kind == "said":
             loop.create_task(self.send(state="live", text=text))
         elif kind == "tool":
@@ -693,8 +867,23 @@ class Session:
                 pump.cancel()
             loop.run_in_executor(None, DUCK.restore)
             BRAIN.wake.reset()
+            if getattr(session, "ended_by_phrase", False):
+                # He said "exit". Nothing but a clean, confident wake word
+                # gets him back, and not for a few seconds even then.
+                self.sleep_until = time.time() + EXIT_QUIET_S
+                self.prompt_until = 0.0
+                log("dismissed; staying out until he says the name")
             self.state = "idle"
             await self.send(state="idle")
+
+    @staticmethod
+    def _heard_voice(pcm: np.ndarray, text: str) -> None:
+        try:
+            who = voices.observe(pcm, text)
+            if who.get("new"):
+                log(f"a voice I have not heard before ({who['speaker']})")
+        except Exception as e:
+            log(f"voice fingerprint failed: {e}")
 
     async def begin_capture(self, prompted: bool) -> None:
         self.state = "capturing"
@@ -757,11 +946,24 @@ class Session:
             return
 
         norm = text.lower().strip(" .,!?")
-        if self.prompted and norm in END_WORDS:
-            # Conversation over; end it like a person would: quietly.
+        # Learn the voice that just spoke to him, and note it against the
+        # transcript. The fingerprint is local and costs a few milliseconds.
+        loop.run_in_executor(None, self._heard_voice, pcm, text)
+        if norm in DISMISS_WORDS or (self.prompted and norm in END_WORDS):
+            # Conversation over; end it like a person would: quietly. And
+            # stay out: the follow-up window closes and the generous
+            # transcript wake is off until he says the name properly.
+            log(f"dismissed by {text!r}")
+            self.prompt_until = 0.0
+            self.sleep_until = time.time() + EXIT_QUIET_S
+            try:
+                from homectl import speech
+                loop.run_in_executor(None, speech.stop_playback)
+            except Exception:
+                pass
             loop.run_in_executor(None, DUCK.restore)
             self.state = "idle"
-            await self.send(state="idle")
+            await self.send(state="idle", listening=None)
             return
         if (self.prompted and len(norm.split()) == 1
                 and norm not in SHORT_REPLIES):
