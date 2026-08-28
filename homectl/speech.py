@@ -265,9 +265,28 @@ async def _play(path: Path, speaker: str, volume: float | None):
 # sentences never gives it the chance.
 
 _OUT = {"stream": None, "dev": None, "buf": bytearray(),
-        "lock": threading.Lock()}
+        "lock": threading.Lock(), "last": 0.0}
 _OUT_RATE = 48000
 _FADE = int(_OUT_RATE * 0.004)          # 4 ms edge ramps kill residual clicks
+# Every open and close of the stream goes through this. earcon() and the
+# sentence player are different threads and used to race here: each opened a
+# stream while the other's was still running, and two live streams drain the
+# one shared buffer. Each device then gets alternate slices of the same line,
+# which is what the voice coming out of the Mini and the TV at once, both of
+# them static, actually was.
+_STREAM_LOCK = threading.RLock()
+# CoreAudio gains and loses the Mini's HDMI output as the TV wakes and sleeps.
+# Set by tv_route_changed(); cleared by _refresh_devices().
+_DEVICES_STALE = [False]
+# How long a silent stream may hold its device. The stream is persistent so
+# that HDMI does not pop between sentences, but held forever it also outlives
+# the TV: Chris powers the panel off with the remote, CoreAudio tears the
+# device down under a stream nobody closed, and the noise that comes back when
+# he powers it on is that corpse. Nothing calls tv_route_changed() for a remote
+# press, so the only reliable release is time. Far longer than a pause between
+# sentences, far shorter than a TV goes dark for.
+_OUT_IDLE_S = float(config.ENV.get("SPEECH_STREAM_IDLE_S", "45"))
+_REAPER = [None]
 
 
 def _out_callback(outdata, frames, time_info, status) -> None:
@@ -280,22 +299,96 @@ def _out_callback(outdata, frames, time_info, status) -> None:
     outdata[:] = take
 
 
+def _close_stream() -> None:
+    """Drop the open stream and make sure it is really dead.
+
+    Order matters. The reference goes first, so nothing can hand the dying
+    stream out; abort() then cuts the callback synchronously instead of
+    draining; and a close() that raises still leaves the slot empty. The old
+    code closed best-effort and kept the reference, so a close that failed
+    (the TV's HDMI device vanishes the moment the panel sleeps) left a live
+    stream pulling from the shared buffer beside its replacement.
+
+    The buffer goes too: samples rendered for one device must not replay on
+    the next one."""
+    with _STREAM_LOCK:
+        stream, _OUT["stream"], _OUT["dev"] = _OUT["stream"], None, None
+        if stream is None:
+            return
+        for step in (stream.abort, stream.close):
+            try:
+                step()
+            except Exception:
+                pass
+        with _OUT["lock"]:
+            _OUT["buf"].clear()
+
+
+def _refresh_devices() -> None:
+    """Re-read CoreAudio's device list after the TV's power or input moved.
+
+    PortAudio builds its device table once, at init, and never looks again.
+    The Mini's HDMI output appears when the TV wakes and disappears when it
+    sleeps, so a daemon up since boot keeps handing out an index for a device
+    that is gone. Opening a stream on it is what turned the voice to static.
+
+    Re-initialising invalidates every stream in the process, so this only runs
+    with our own stream closed and the light visualiser idle."""
+    if not _DEVICES_STALE[0]:
+        return
+    with _STREAM_LOCK:
+        if not _DEVICES_STALE[0]:
+            return
+        _DEVICES_STALE[0] = False
+        try:
+            from . import audio
+            if audio.status().get("running"):
+                return          # the visualiser owns an input stream
+        except Exception:
+            pass
+        _close_stream()
+        try:
+            import sounddevice as sd
+            sd._terminate()
+            sd._initialize()
+        except Exception:
+            pass
+
+
+def _reap_idle_stream() -> None:
+    """Close the stream once it has been silent for _OUT_IDLE_S."""
+    while True:
+        time.sleep(1.0)
+        with _STREAM_LOCK:
+            if _OUT["stream"] is None:
+                _REAPER[0] = None
+                return
+            idle = time.time() - _OUT["last"] > _OUT_IDLE_S
+            with _OUT["lock"]:
+                idle = idle and not _OUT["buf"]
+            if idle:
+                _close_stream()
+                _REAPER[0] = None
+                return
+
+
 def _out_stream(dev: int):
     """The open stream for this device, building it on first use."""
     import sounddevice as sd
-    if _OUT["stream"] is not None and _OUT["dev"] == dev:
-        return _OUT["stream"]
-    if _OUT["stream"] is not None:
-        try:
-            _OUT["stream"].close()
-        except Exception:
-            pass
-    stream = sd.RawOutputStream(samplerate=_OUT_RATE, channels=1,
-                                dtype="int16", device=dev,
-                                callback=_out_callback)
-    stream.start()
-    _OUT.update(stream=stream, dev=dev)
-    return stream
+    with _STREAM_LOCK:
+        _OUT["last"] = time.time()
+        if _OUT["stream"] is not None and _OUT["dev"] == dev:
+            return _OUT["stream"]
+        _close_stream()
+        stream = sd.RawOutputStream(samplerate=_OUT_RATE, channels=1,
+                                    dtype="int16", device=dev,
+                                    callback=_out_callback)
+        stream.start()
+        _OUT.update(stream=stream, dev=dev)
+        if _REAPER[0] is None and _OUT_IDLE_S > 0:
+            _REAPER[0] = threading.Thread(target=_reap_idle_stream, daemon=True)
+            _REAPER[0].start()
+        return stream
 
 
 _EARCON = {"pcm": None}
@@ -319,12 +412,17 @@ def earcon(kind: str = "heard") -> None:
         tone = np.concatenate([blip(660, 70, 0.16), gap, blip(880, 90, 0.13)])
         _EARCON["pcm"] = (tone * 32767).astype(np.int16).tobytes()
     try:
-        idx, _ = _output_target()
-        if idx is None:
-            return
-        _out_stream(idx)
-        with _OUT["lock"]:
-            _OUT["buf"].extend(_EARCON["pcm"])
+        with _STREAM_LOCK:
+            # Join the stream that is already open rather than picking a
+            # target. This runs on the wake-word thread, so choosing again
+            # here could move the device under a line that is mid-play.
+            if _OUT["stream"] is None:
+                idx, _ = _output_target()
+                if idx is None:
+                    return
+                _out_stream(idx)
+            with _OUT["lock"]:
+                _OUT["buf"].extend(_EARCON["pcm"])
     except Exception:
         pass
 
@@ -392,6 +490,7 @@ def _output_target() -> tuple[int | None, str]:
     where Chris is looking. The moment it is not, the voice moves to the
     Mac's own speaker rather than to whatever Sound settings happen to point
     at, which used to be the HomePod or the sleeping TV, i.e. silence."""
+    _refresh_devices()
     tv = config.ENV.get("SPEECH_DEVICE", "")
     if tv and _tv_ready():
         idx = _resolve_output(tv)
@@ -457,6 +556,9 @@ def _play_on_device(audio: Path, dev: int) -> bool:
         time.sleep(0.05)
         return True
     except Exception:
+        # Drop whatever was queued. The caller retries this line on another
+        # device, and half of it must not still be playing here when it does.
+        _close_stream()
         return False
 
 
@@ -475,12 +577,22 @@ def _default_output():
 # SentenceSpeaker asks once per sentence, which put a whole second of dead air
 # between clauses. The answer cannot change inside one answer, so cache it.
 _TV_READY_TTL = float(config.ENV.get("TV_READY_TTL_S", "4.0"))
-_TV_READY = [0.0, False]          # [checked at, answer]
+# How many probes have to disagree with the standing answer before the voice
+# moves. Only applies to a change homectl did not make itself.
+_TV_CONFIRM = int(config.ENV.get("TV_READY_CONFIRM", "2"))
+# [checked at, answer, trust the next probe, disagreeing probes so far]
+_TV_READY = [0.0, False, True, 0]
 
 
 def _tv_ready(fresh: bool = False) -> bool:
     """The TV renders the Mini's HDMI audio only while it shows the Mini's
-    input. Anything else (other input, TV off, adb down) means fall back."""
+    input. Anything else (other input, TV off, adb down) means fall back.
+
+    An unprompted change of answer has to be said twice. When Chris powers the
+    panel on with the remote, adb answers unreliably for several seconds while
+    it reconnects, and every flip moved the voice to a different device. A
+    change homectl made itself calls tv_route_changed(), which trusts the next
+    probe outright, so a deliberate input switch is still immediate."""
     if devmode.faking("tv"):
         return True      # the simulated TV is always showing the Mini
     now = time.time()
@@ -493,14 +605,22 @@ def _tv_ready(fresh: bool = False) -> bool:
         ready = firetv._showing_hdmi(firetv.MINI_HW)
     except Exception:
         ready = False
-    _TV_READY[0], _TV_READY[1] = time.time(), ready
-    return ready
+    _TV_READY[3] = 0 if ready == _TV_READY[1] else _TV_READY[3] + 1
+    if _TV_READY[2] or _TV_READY[3] >= _TV_CONFIRM:
+        answer, _TV_READY[3] = ready, 0
+    else:
+        answer = _TV_READY[1]
+    _TV_READY[0], _TV_READY[1], _TV_READY[2] = time.time(), answer, False
+    return answer
 
 
 def tv_route_changed() -> None:
     """Anything that switches the TV's input or power calls this, so the next
-    line asks the panel again instead of trusting a stale answer."""
-    _TV_READY[0] = 0.0
+    line asks the panel again instead of trusting a stale answer, and takes
+    that answer at face value. The device list is stale too: the Mini's HDMI
+    output comes and goes with the panel."""
+    _TV_READY[0], _TV_READY[2], _TV_READY[3] = 0.0, True, 0
+    _DEVICES_STALE[0] = True
 
 
 def _play_system_audio(audio: Path, text: str) -> dict:
@@ -514,6 +634,15 @@ def _play_system_audio(audio: Path, text: str) -> dict:
         _mark_speaking(time.time() + 120)
         try:
             played = _play_on_device(audio, dev)
+            if not played:
+                # The TV's HDMI output can be gone by the time we open it.
+                # Say the line on the Mac's own speaker rather than falling
+                # through to afplay, which targets the system output, i.e.
+                # the same dead TV.
+                near = _near_output()
+                if near is not None and near != dev:
+                    dev, name = near, _device_label(near)
+                    played = _play_on_device(audio, dev)
         finally:
             _mark_speaking(time.time() + float(
                 config.ENV.get("SPEAK_TAIL_LOCAL_S", "0.7")))

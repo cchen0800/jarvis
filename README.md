@@ -306,6 +306,37 @@ costs two adb calls and `SentenceSpeaker` asks once per sentence, which used to
 put a second of dead air between clauses. Every `firetv._key()` expires the
 cache, so a power or input change is seen on the next line.
 
+### One voice, one speaker
+
+Chris turned the TV off (voice moved to the Mini, correct), turned it back on,
+and got static out of the Mini and the TV at once. Four things had to be true
+for that, and all four are now fixed:
+
+1. **Two streams on one buffer.** `_out_stream()` swapped devices with no lock
+   and closed the old stream best-effort. `earcon()` and the sentence player
+   are different threads, and a `close()` on a device the TV took with it
+   raises, so a live stream stayed beside its replacement. Both drained the one
+   shared buffer, so each device played alternate slices of the same line: half
+   the samples each, which is what the static was. `_STREAM_LOCK` serialises
+   every open and close, and `_close_stream()` drops the reference first,
+   `abort()`s, and clears the buffer.
+2. **A stale device table.** PortAudio reads CoreAudio's devices once, at init.
+   The Mini's HDMI output appears when the TV wakes and disappears when it
+   sleeps, so a daemon up since boot hands out an index for a device that is
+   gone. `tv_route_changed()` now marks the table stale and `_refresh_devices()`
+   re-inits PortAudio, with our stream closed and the visualiser idle.
+3. **A stream that outlived the TV.** The stream is persistent so HDMI does not
+   pop between sentences, but held forever it is still open when the panel goes
+   dark. Nothing signals a remote press, so the only reliable release is time:
+   `SPEECH_STREAM_IDLE_S` (45 s of silence) closes it.
+4. **A flapping readback.** adb answers unreliably for seconds after the panel
+   wakes, and every flip moved the voice. An answer homectl did not ask for now
+   has to be said `TV_READY_CONFIRM` (2) times before the voice follows it; a
+   change homectl made itself calls `tv_route_changed()` and is trusted at once.
+
+A line the TV refuses is retried on the Mac's own speaker before `afplay`,
+because `afplay` targets the system output, which is the same dead TV.
+
 ## The wake word and the screen
 
 Saying "hey jarvis" fires `POST /tv/pop` (`server._tv_pop`), from the wake

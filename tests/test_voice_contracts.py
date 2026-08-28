@@ -318,9 +318,48 @@ class _FakeSoundDevice:
 
     def __init__(self, names) -> None:
         self._names = list(names)
+        self.opened: list["_FakeStream"] = []
+        self.inits = 0
+        self.close_raises = False
 
     def query_devices(self):
         return [{"name": n, "max_output_channels": 2} for n in self._names]
+
+    def RawOutputStream(self, **kw):
+        stream = _FakeStream(kw.get("device"), self.close_raises)
+        self.opened.append(stream)
+        return stream
+
+    def _terminate(self):
+        pass
+
+    def _initialize(self):
+        self.inits += 1
+
+    @property
+    def live(self):
+        """The streams still able to pull from the shared buffer."""
+        return [s for s in self.opened if s.running]
+
+
+class _FakeStream:
+    """An output stream that reports whether it is still draining."""
+
+    def __init__(self, device, close_raises: bool) -> None:
+        self.device = device
+        self.running = False
+        self._close_raises = close_raises
+
+    def start(self) -> None:
+        self.running = True
+
+    def abort(self) -> None:
+        self.running = False
+
+    def close(self) -> None:
+        if self._close_raises:
+            raise OSError("device disappeared with the TV")
+        self.running = False
 
 
 class VoiceOutputRoutingContractTests(unittest.TestCase):
@@ -399,6 +438,118 @@ class VoiceOutputRoutingContractTests(unittest.TestCase):
             firetv._key("KEYCODE_WAKEUP")     # the input may have just moved
             self.speech._tv_ready()
         self.assertEqual(probe.call_count, 2)
+
+
+class OneVoiceOneSpeakerContractTests(unittest.TestCase):
+    """Chris turned the TV off, heard the voice on the Mini, turned the TV
+    back on, and got static out of both at once. Two output streams were
+    alive on the one shared buffer, each playing alternate slices of the same
+    line. Exactly one stream may ever be draining."""
+
+    def setUp(self) -> None:
+        devmode.reset()
+        from homectl import speech
+        self.speech = speech
+        speech._close_stream()
+        speech.tv_route_changed()
+        speech._DEVICES_STALE[0] = False
+        self._sd = _FakeSoundDevice(["INSIGNIA-TV", "Mac mini speakers"])
+        patcher = patch.dict("sys.modules", {"sounddevice": self._sd})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(speech._close_stream)
+
+    def test_moving_to_the_tv_kills_the_stream_on_the_mac(self) -> None:
+        self.speech._out_stream(1)
+        self.speech._out_stream(0)
+        self.assertEqual([s.device for s in self._sd.live], [0])
+
+    def test_a_close_that_fails_still_leaves_one_stream(self) -> None:
+        # The TV's HDMI device vanishes when the panel sleeps, so close()
+        # raising is the normal case, not the odd one. The old code swallowed
+        # it and kept the dead stream's reference, leaving it running.
+        self._sd.close_raises = True
+        self.speech._out_stream(1)
+        self.speech._out_stream(0)
+        self.assertEqual([s.device for s in self._sd.live], [0])
+
+    def test_a_swap_never_replays_the_old_devices_samples(self) -> None:
+        self.speech._out_stream(1)
+        with self.speech._OUT["lock"]:
+            self.speech._OUT["buf"].extend(b"\x01\x02" * 100)
+        self.speech._out_stream(0)
+        with self.speech._OUT["lock"]:
+            self.assertEqual(len(self.speech._OUT["buf"]), 0)
+
+    def test_racing_threads_open_one_stream_between_them(self) -> None:
+        # earcon() runs on the wake-word thread while the sentence player is
+        # on its own. Both used to open a stream and both stayed alive.
+        import threading
+        start = threading.Barrier(6)
+
+        def open_one(dev):
+            start.wait()
+            self.speech._out_stream(dev)
+
+        threads = [threading.Thread(target=open_one, args=(i % 2,))
+                   for i in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(self._sd.live), 1)
+
+    def test_the_earcon_joins_the_open_stream_instead_of_choosing(self) -> None:
+        # Picking a target here could move the device under a line already
+        # playing, which is the swap that made the static.
+        self.speech._out_stream(0)
+        self.speech.earcon()
+        self.assertEqual([s.device for s in self._sd.live], [0])
+
+    def test_the_device_list_is_re_read_after_the_tv_moves(self) -> None:
+        # PortAudio builds its device table once, at init. The Mini's HDMI
+        # output comes and goes with the panel, so an index cached from boot
+        # can name a device that is gone; opening it is what plays noise.
+        self.speech._out_stream(0)
+        self.speech.tv_route_changed()
+        self.speech._refresh_devices()
+        self.assertEqual(self._sd.inits, 1)
+        self.assertEqual(self._sd.live, [])
+
+    def test_a_silent_stream_lets_go_of_the_device(self) -> None:
+        # Held forever, the stream outlives the TV: the panel goes off, the
+        # device is torn down under it, and what comes back is noise. Chris
+        # uses the remote, which signals nothing, so time is the only release.
+        self.speech._out_stream(0)
+        self.speech._OUT["last"] = 0.0        # silent since the epoch
+        deadline = time.time() + 4
+        while self._sd.live and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(self._sd.live, [])
+
+    def test_a_line_still_playing_is_never_reaped(self) -> None:
+        self.speech._out_stream(0)
+        self.speech._OUT["last"] = 0.0
+        with self.speech._OUT["lock"]:
+            self.speech._OUT["buf"].extend(b"\x01\x02" * 100)
+        time.sleep(2.5)
+        self.assertEqual([s.device for s in self._sd.live], [0])
+        with self.speech._OUT["lock"]:
+            self.speech._OUT["buf"].clear()
+
+    def test_an_unprompted_tv_answer_has_to_be_said_twice(self) -> None:
+        # adb answers unreliably for seconds after Chris powers the panel on
+        # with the remote. One flip used to move the voice mid-answer.
+        faking = patch.object(self.speech.devmode, "faking",
+                              side_effect=lambda what: what != "tv")
+        faking.start()
+        self.addCleanup(faking.stop)
+        with patch("homectl.firetv._showing_hdmi", return_value=False):
+            self.speech.tv_route_changed()
+            self.assertFalse(self.speech._tv_ready())
+        with patch("homectl.firetv._showing_hdmi", return_value=True):
+            self.assertFalse(self.speech._tv_ready(fresh=True))
+            self.assertTrue(self.speech._tv_ready(fresh=True))
 
 
 class ColourIsLawContractTests(unittest.TestCase):
