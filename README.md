@@ -320,6 +320,22 @@ hold either way. An unreachable TV counts as unknown, not busy. `_POP_LOCK`
 keeps two wakes from walking the input picker at once, which is how the TV used
 to land on the wrong socket.
 
+## Colours
+
+Whatever Chris calls a colour is a colour. `lights.parse_colour` takes, in
+order: the room's own table (17 names tuned for these bulbs, so "yellow" is
+255,210,0 rather than CSS's sickly 255,255,0), everyday words CSS never had
+(mint, burgundy, terracotta, lilac), all 148 CSS names, `#RRGGBB`, and `R,G,B`
+separated by commas *or spaces*. A leading modifier is applied to whatever
+follows it: `dark red`, `pale sky blue`, `bright neon green`. Words that name
+nothing are ignored rather than refused, so "a nice blue" is blue.
+
+The voice fast lane hands it the whole phrase instead of matching against a
+list of words baked into the regex. That list was the original 17, so "make
+the lights turquoise" used to fall through to the model and come back as a
+coin flip. Anything `parse_colour` refuses still falls through to the
+brightness rules and then the model, so "set the lights to 50" is unaffected.
+
 ## Borrowed lights
 
 `voicelight.py`, `attention.py` and `express.py` all do the same thing: take
@@ -333,16 +349,22 @@ claim registry for exactly this:
   and what it asked for. `set_light()` and `presets.apply()` claim.
 - **`lights.apply()` never claims.** It is the animation path: orb frames, the
   attention ramp, express effects.
-- **`_restore(saved, since=...)`** skips any light claimed after `since`, and
-  `set_light(..., claim_look=False)` marks the hand-back as not a command.
+- **`_snapshot` stamps the claim onto the saved look**, and `_restore` skips
+  any light whose claim has moved since. No borrower has to remember to opt
+  in, so the guarantee holds for all four of them. `set_light(...,
+  claim_look=False)` marks the hand-back itself as not a command.
 - **voicelight drops a claimed light mid-frame**, stops painting it, and
   re-asserts `lights.claimed_look()` in case a sweep frame landed on top of the
   command in the previous 100 ms.
 
-Without this, "make the lights yellow" said during a conversation turned the
-lights yellow and then reverted them about a second after Jarvis stopped
-talking, because the hand-back was older than the command. Only the two
-`VOICE_LIGHTS` reverted, which is why it looked like the command was ignored.
+Without this, a colour set during a conversation reverted about a second after
+Jarvis stopped talking, because the hand-back was older than the command. Only
+the two `VOICE_LIGHTS` reverted, which is why it looked like the command was
+ignored rather than undone.
+
+The clock-driven room mood in `ambient.py` is the one thing that still
+repaints over a chosen colour, and deliberately so: it holds off for
+`AMBIENT_MANUAL_GRACE_S` (2 hours) after anything Chris sets.
 
 ## Setup on a new machine
 

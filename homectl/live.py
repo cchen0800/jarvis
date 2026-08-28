@@ -190,8 +190,11 @@ TOOLS = [
                 "on": {"type": "boolean"},
                 "brightness": {"type": "integer", "description": "1-100."},
                 "color": {"type": "string",
-                          "description": "A colour name (red, warm, cyan), "
-                                         "#RRGGBB, or 'R,G,B'."},
+                          "description": "Any colour name (every CSS name plus "
+                                         "room words like warm, mint, burgundy), "
+                                         "'dark red'/'pale sky blue', #RRGGBB, "
+                                         "or 'R,G,B'. Pass the words Chris "
+                                         "used; do not convert to hex."},
                 "color_temp": {"type": "integer",
                                "description": "Kelvin, roughly 2000-9000."},
             },

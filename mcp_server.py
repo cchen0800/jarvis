@@ -150,8 +150,11 @@ def tv(action: str, value: str = "") -> str:
 @mcp.tool()
 def set_light(name: str, on: bool | None = None, brightness: int | None = None,
               color: str | None = None, color_temp: int | None = None) -> str:
-    """Change a light. Use 'all' for every light. Colour takes a name (red, warm,
-    cyan...), #RRGGBB, or 'R,G,B'. color_temp is kelvin, roughly 2000-9000."""
+    """Change a light. Use 'all' for every light. Colour takes any colour name
+    (every CSS name plus room words like warm, mint, burgundy, terracotta),
+    a modifier and a name ('dark red', 'pale sky blue'), #RRGGBB, or 'R,G,B'.
+    Pass the words Chris used; do not translate them to hex first.
+    color_temp is kelvin, roughly 2000-9000."""
     return _j(lights.set_light(name, on=on, brightness=brightness,
                                color=color, color_temp=color_temp))
 

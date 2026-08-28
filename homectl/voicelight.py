@@ -120,7 +120,6 @@ def _run() -> None:
     saved: dict = {}
     targets: list[dict] = []
     began = 0.0
-    held_from = 0.0
     idle_since: float | None = None
     last_state = ""
 
@@ -134,9 +133,8 @@ def _run() -> None:
             idle_since = idle_since or time.time()
             if time.time() - idle_since < GRACE_S:
                 continue
-            express._restore(saved, since=held_from)
+            express._restore(saved)
             taken, saved, targets, last_state = False, {}, [], ""
-            held_from = 0.0
             continue
 
         idle_since = None
@@ -147,10 +145,6 @@ def _run() -> None:
             targets = _targets()
             if not targets:
                 continue
-            # Read the clock before the snapshot, not after: the snapshot walks
-            # the room over the network, and a command that lands during it must
-            # still count as newer than what we captured.
-            held_from = time.time()
             saved = express._snapshot([t["name"] for t in targets])
             for t in targets:
                 try:
@@ -164,7 +158,8 @@ def _run() -> None:
         # Chris took a light back. Let him have it: stop painting it, and drop
         # it from the snapshot so the hand-back never undoes what he asked for.
         claimed = [t for t in targets
-                   if lights.claimed_at(t["name"]) > held_from]
+                   if lights.claimed_at(t["name"])
+                   > saved.get(t["name"], {}).get("_claimed_at", 0.0)]
         if claimed:
             names = {t["name"] for t in claimed}
             targets = [t for t in targets if t["name"] not in names]
@@ -194,7 +189,7 @@ def _run() -> None:
         last_state = state
 
     if taken:
-        express._restore(saved, since=held_from)
+        express._restore(saved)
 
 
 def start() -> None:

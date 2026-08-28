@@ -390,3 +390,59 @@ class VoiceOutputRoutingContractTests(unittest.TestCase):
             firetv._key("KEYCODE_WAKEUP")     # the input may have just moved
             self.speech._tv_ready()
         self.assertEqual(probe.call_count, 2)
+
+
+class ColourIsLawContractTests(unittest.TestCase):
+    """A colour Chris names is the law: the fast lane understands it, and
+    nothing that borrows the lights is allowed to undo it."""
+
+    SPOKEN = {
+        "make all the lights yellow": (255, 210, 0),
+        "make the lights turquoise": (64, 224, 208),
+        "turn all the lights dark red": (139, 0, 0),
+        "set the lights to warm white": (255, 170, 90),
+        "make all the lights hot pink": (255, 105, 180),
+        "jarvis make all the lights mint": (152, 255, 190),
+        "make the lights burgundy please": (128, 0, 32),
+        "make the lights a nice blue": (0, 0, 255),
+    }
+
+    def setUp(self) -> None:
+        devmode.reset()
+
+    def _bars(self):
+        from homectl import lights
+        c = lights.get_state("Chris Light Bars")["color"]
+        return (c["r"], c["g"], c["b"])
+
+    def test_every_spoken_colour_reaches_the_bulbs(self) -> None:
+        for phrase, rgb in self.SPOKEN.items():
+            with self.subTest(phrase=phrase):
+                self.assertIsNotNone(server._fast_intent(phrase, speak=False),
+                                     "fell through to the model")
+                self.assertEqual(self._bars(), rgb)
+
+    def test_a_number_is_still_brightness_not_a_colour(self) -> None:
+        # The colour rule runs first and is now permissive, so it has to hand
+        # anything that is not a colour back to the rules below it.
+        for phrase, answer in (("set the lights to 50", "Brightness 50."),
+                               ("set the lights to 50 percent", "Brightness 50."),
+                               ("dim the lights", "Brightness 25."),
+                               ("turn the lights off", "Lights off.")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(server._fast_intent(phrase, speak=False), answer)
+
+    def test_every_borrower_hands_back_around_a_spoken_colour(self) -> None:
+        # voicelight, attention, express and the sound-reactive mode all share
+        # _snapshot/_restore. Whichever is holding the lights, the colour wins.
+        from homectl import express, lights
+        for phrase, rgb in self.SPOKEN.items():
+            with self.subTest(phrase=phrase):
+                devmode.reset()
+                lights.set_light("all", on=True, color="warm",
+                                 brightness=60, claim_look=False)
+                saved = express._snapshot(["Chris Light Bars"])
+                server._fast_intent(phrase, speak=False)
+                express._restore(saved)
+                self.assertEqual(self._bars(), rgb,
+                                 "the hand-back undid a colour Chris chose")

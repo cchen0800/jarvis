@@ -36,28 +36,38 @@ FLASH_STATES = ("success", "error")
 
 
 def _snapshot(names: list[str]) -> dict:
-    """Remember the look we are about to overwrite, so we can put it back."""
+    """Remember the look we are about to overwrite, so we can put it back.
+
+    The claim stamp rides along with it. That is what lets _restore tell "the
+    look I borrowed" from "the look Chris chose while I was holding it",
+    without every borrower having to remember to pass a timestamp."""
     saved = {}
     for n in names:
         try:
-            saved[n] = lights.get_state(n)
+            st = lights.get_state(n)
+            st["_claimed_at"] = lights.claimed_at(n)
+            saved[n] = st
         except Exception:
             pass
     return saved
 
 
-def _restore(saved: dict, since: float = 0.0) -> None:
+def _restore(saved: dict) -> None:
     """Put back a borrowed look.
 
-    Pass `since` (when the snapshot was taken) and any light a room command
-    has touched since then is left alone. That light is no longer ours to give
-    back: Chris chose its colour while we were holding it, and restoring the
-    snapshot over the top is how a mid-conversation "make the lights yellow"
-    used to revert a second after he said it."""
+    A light a room command touched since the snapshot is left alone. It is no
+    longer ours to give back: Chris chose that colour while we were holding
+    the light, and painting the old look over the top is how "make the lights
+    yellow" used to revert a second after he said it. Whatever he sets is the
+    law, and it outranks every borrowed look in here.
+
+    This is checked per light, against the stamp _snapshot recorded, so it
+    holds for every borrower automatically: the voice lights, the attention
+    ramp, express effects and the sound-reactive mode."""
     for name, st in saved.items():
         if not st.get("reachable"):
             continue
-        if since and lights.claimed_at(name) > since:
+        if lights.claimed_at(name) > st.get("_claimed_at", 0.0):
             continue
         try:
             if not st.get("on"):

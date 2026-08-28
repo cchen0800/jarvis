@@ -339,18 +339,16 @@ class BorrowedLightContractTests(unittest.TestCase):
         self.assertEqual(lights.claimed_at(self.bars), 0.0)
 
     def test_a_colour_set_while_borrowed_survives_the_hand_back(self) -> None:
-        held_from = time.time()
         saved = self.express._snapshot([self.bars])
         lights.set_light(self.bars, on=True, color="yellow")
-        self.express._restore(saved, since=held_from)
+        self.express._restore(saved)
         self.assertEqual(self._colour(), self.YELLOW)
 
     def test_an_untouched_light_is_still_handed_back(self) -> None:
-        held_from = time.time()
         saved = self.express._snapshot([self.bars])
         light = lights.resolve(self.bars)
         lights.apply(light, on=True, color="0,255,0")     # an orb frame
-        self.express._restore(saved, since=held_from)
+        self.express._restore(saved)
         self.assertEqual(self._colour(), self.WARM)
 
     def test_a_scene_counts_as_a_chosen_look(self) -> None:
@@ -365,7 +363,6 @@ class BorrowedLightContractTests(unittest.TestCase):
         # light afterwards, so the release has to re-assert what he asked for.
         vl = self.voicelight
         light = lights.resolve(self.bars)
-        held_from = time.time()
         saved = self.express._snapshot([self.bars])
         lights.set_light(self.bars, on=True, color="yellow")
         lights.apply(light, on=True, color="240,122,82")   # a late orb frame
@@ -374,7 +371,7 @@ class BorrowedLightContractTests(unittest.TestCase):
         look = lights.claimed_look(self.bars)
         self.assertTrue(look, "the command's look was not remembered")
         lights.apply(light, **look)
-        self.express._restore(saved, since=held_from)
+        self.express._restore(saved)
         self.assertEqual(self._colour(), self.YELLOW)
 
     def test_the_remembered_look_keeps_brightness_too(self) -> None:
@@ -402,3 +399,52 @@ class BorrowedLightContractTests(unittest.TestCase):
         finally:
             vl.stop()
             time.sleep(0.3)
+
+
+class ColourVocabularyContractTests(unittest.TestCase):
+    """Whatever Chris calls a colour is a colour. The old table was 17 words,
+    so anything outside it fell through to the model and came back a coin
+    flip: understood once, refused the next time."""
+
+    def test_the_room_table_outranks_the_css_name(self) -> None:
+        # CSS yellow is 255,255,0, which reads sickly green on these bulbs.
+        self.assertEqual(lights.parse_colour("yellow"), (255, 210, 0))
+        self.assertEqual(lights.parse_colour("warm"), (255, 170, 90))
+
+    def test_everyday_colour_words_all_resolve(self) -> None:
+        for word in ("turquoise", "gold", "lavender", "maroon", "indigo",
+                     "salmon", "navy", "olive", "mint", "peach", "burgundy",
+                     "mustard", "emerald", "terracotta", "lilac", "charcoal"):
+            with self.subTest(word=word):
+                self.assertEqual(len(lights.parse_colour(word)), 3)
+
+    def test_two_word_colours_survive_punctuation_stripping(self) -> None:
+        self.assertEqual(lights.parse_colour("sky blue"), (135, 206, 235))
+        self.assertEqual(lights.parse_colour("hot pink"), (255, 105, 180))
+
+    def test_modifiers_shift_a_colour_the_right_way(self) -> None:
+        base = lights.parse_colour("red")
+        self.assertLess(sum(lights.parse_colour("dark red")), sum(base))
+        self.assertGreater(sum(lights.parse_colour("pale red")), sum(base))
+
+    def test_white_phrases_land_on_the_tuned_whites(self) -> None:
+        self.assertEqual(lights.parse_colour("warm white"),
+                         lights.NAMED_COLOURS["warm"])
+        self.assertEqual(lights.parse_colour("cool white"),
+                         lights.NAMED_COLOURS["coolwhite"])
+
+    def test_filler_words_do_not_stop_a_colour_resolving(self) -> None:
+        self.assertEqual(lights.parse_colour("a nice blue"), (0, 0, 255))
+        self.assertEqual(lights.parse_colour("the color red"), (255, 0, 0))
+
+    def test_rgb_survives_the_voice_lane_stripping_commas(self) -> None:
+        # _fast_intent replaces punctuation with spaces before parsing.
+        self.assertEqual(lights.parse_colour("255 0 120"), (255, 0, 120))
+        self.assertEqual(lights.parse_colour("255,0,120"), (255, 0, 120))
+
+    def test_things_that_are_not_colours_are_still_refused(self) -> None:
+        # These must fall through to the brightness rules and the model.
+        for word in ("50", "50 percent", "banana", "brighter", "loud", ""):
+            with self.subTest(word=word):
+                with self.assertRaises(ValueError):
+                    lights.parse_colour(word)

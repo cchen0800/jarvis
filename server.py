@@ -526,12 +526,22 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         lights.set_light("all", on=(m.group(1) == "on"))
         return f"Lights {m.group(1)}."
 
-    colours = "|".join(lights.NAMED_COLOURS)
+    # The colour is whatever he said, handed to parse_colour rather than picked
+    # from a list of words baked into this regex. That list was 17 names, so
+    # "make the lights turquoise" fell through to the model and came back as a
+    # coin flip. Anything parse_colour cannot read falls through to the rules
+    # below (brightness, dim/brighten) and then to the model, as before.
     m = _re.fullmatch(FAST_FILLER + r"(?:turn |make |set |change )?" + the +
-                      r"lights? ?(?:to |into )?(" + colours + r")(?: please)?", q)
+                      r"lights? ?(?:to |into )?([a-z0-9# ,]+?)(?: please)?", q)
     if m:
-        lights.set_light("all", on=True, color=m.group(1))
-        return f"{m.group(1).capitalize()}."
+        want = m.group(1).strip()
+        try:
+            lights.parse_colour(want)
+        except ValueError:
+            want = None
+        if want:
+            lights.set_light("all", on=True, color=want)
+            return f"{want.capitalize()}."
 
     m = _re.fullmatch(
         FAST_FILLER + r"(?:set |change )?" + the +
