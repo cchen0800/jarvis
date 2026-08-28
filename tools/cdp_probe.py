@@ -19,8 +19,12 @@ EXPR = """JSON.stringify({
 async def main():
     targets = json.loads(urllib.request.urlopen(
         "http://127.0.0.1:9223/json", timeout=5).read())
+    # Either page is home: the OS is what the TV lands on, and it hands off to
+    # /stage whenever a text card, image or the face is shown. Matching only
+    # /stage made this probe fail to find a TV that was working fine.
     page = next(t for t in targets
-                if t["type"] == "page" and "/stage" in t["url"])
+                if t["type"] == "page"
+                and any(m in t["url"] for m in ("/os", "/stage")))
     async with websockets.connect(page["webSocketDebuggerUrl"],
                                   max_size=50 * 2**20) as ws:
         await ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
