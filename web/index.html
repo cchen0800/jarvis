@@ -775,7 +775,7 @@ option { background: #14122c; color: var(--ink); }
       <button class="pill pill-s pill-q" id="optHp" aria-pressed="false">Answer on the TV</button>
       <button class="pill pill-s pill-q" id="optTts" aria-pressed="true">Read aloud here</button>
       <span class="sp"></span>
-      <a class="pill pill-s pill-q" href="/jarvis" id="handsFree">
+      <a class="pill pill-s pill-q" href="/jarvis?borrow=1" id="handsFree">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Hands free</a>
     </div>
@@ -1409,9 +1409,15 @@ function settingRow(row){
     '</div>';
 
   if (row.kind === "toggle" || row.kind === "device"){
-    wrap.innerHTML = head + (row.kind === "device" && v !== DEVICE
-      ? '<button class="pill pill-q" data-usemic style="width:100%">' +
-        'Use this phone as the microphone</button>' : "");
+    // Two different things, and the difference is how long they last.
+    // Borrowing is a loan that ends when the app closes; pinning changes
+    // where the microphone lives.
+    wrap.innerHTML = head + (row.kind === "device"
+      ? '<a class="pill pill-q" href="/jarvis?borrow=1" data-borrowmic ' +
+        'style="width:100%">Borrow the mic on this phone</a>' +
+        (v !== DEVICE
+          ? '<button class="pill pill-q" data-usemic style="width:100%;' +
+            'margin-top:8px">Keep it here for good</button>' : "") : "");
     return wrap;
   }
 
@@ -1436,6 +1442,9 @@ function deviceLabel(v){
   const d = devices.find(x => x.id === v);
   return d ? d.name : (v ? "another phone" : "whoever connects");
 }
+
+/* A borrowed microphone is a loan, so the button is a link: it opens the
+   hands-free page, and the loan lives and dies with that page. */
 
 function paintSetup(){
   const host = $("#setupRows");

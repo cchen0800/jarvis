@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import support  # must precede actuator imports
-from homectl import devmode, firetv, lights, stage
+from homectl import devmode, firetv, lights, microle, stage
 
 
 class LightContractTests(unittest.TestCase):
@@ -528,3 +528,96 @@ class ClaimsCrossDaemonContractTests(unittest.TestCase):
             "lights.set_light('Bedroom bulb', on=True, color='red')\n")
         self.assertGreater(lights.claimed_at("Chris Light Bars"), 0.0)
         self.assertGreater(lights.claimed_at("Bedroom bulb"), 0.0)
+
+
+class MicrophoneRoleContractTests(unittest.TestCase):
+    """One room, one open microphone, and a loan that always ends.
+
+    These pin homectl/microle.py rather than ears.py, because the rule is
+    what matters and it must be testable without numpy, websockets or a
+    sound card. Every one of these was a way the room could end up with two
+    live microphones, or with none.
+    """
+
+    DOCK = "dock-phone"
+    GUEST = "guest-phone"
+
+    def claim(self, id_, borrowing=False, ready=True):
+        return {"id": id_, "borrowing": borrowing, "ready": ready}
+
+    def test_the_pinned_phone_is_the_ears_and_others_only_watch(self) -> None:
+        seen = microle.holder(
+            [self.claim(self.DOCK), self.claim(self.GUEST)], self.DOCK)
+        self.assertEqual(seen, self.DOCK)
+
+    def test_any_phone_can_borrow_the_microphone_from_the_pinned_one(self) -> None:
+        seen = microle.holder(
+            [self.claim(self.DOCK), self.claim(self.GUEST, borrowing=True)],
+            self.DOCK)
+        self.assertEqual(seen, self.GUEST, "a tap must beat the standing pin")
+
+    def test_giving_it_back_returns_the_microphone_to_the_pinned_phone(self) -> None:
+        """The whole point of a temporary microphone: nobody has to remember."""
+        seen = microle.holder(
+            [self.claim(self.DOCK), self.claim(self.GUEST, borrowing=False)],
+            self.DOCK)
+        self.assertEqual(seen, self.DOCK)
+
+    def test_a_borrower_that_hung_up_leaves_no_trace(self) -> None:
+        """Closing the app removes the claim, and that is the only release
+        the phone is required to perform."""
+        seen = microle.holder([self.claim(self.DOCK)], self.DOCK)
+        self.assertEqual(seen, self.DOCK)
+
+    def test_the_newest_borrower_wins_so_two_phones_never_both_listen(self) -> None:
+        seen = microle.holder(
+            [self.claim("first", borrowing=True),
+             self.claim("second", borrowing=True)], self.DOCK)
+        self.assertEqual(seen, "second")
+
+    def test_exactly_one_phone_can_ever_hold_the_microphone(self) -> None:
+        crowd = [self.claim(self.DOCK), self.claim(self.GUEST, borrowing=True),
+                 self.claim("third"), self.claim("fourth", borrowing=True)]
+        winner = microle.holder(crowd, self.DOCK)
+        holders = [c for c in crowd if c["id"] == winner]
+        self.assertEqual(len(holders), 1)
+
+    def test_the_minis_own_microphone_holds_the_room_over_the_pinned_phone(self) -> None:
+        seen = microle.holder(
+            [self.claim(self.DOCK), self.claim(microle.LOCAL_ID)], self.DOCK)
+        self.assertEqual(seen, microle.LOCAL_ID)
+
+    def test_a_borrowing_phone_still_beats_the_minis_own_microphone(self) -> None:
+        """Chris taps the button standing in the doorway. The USB mic in the
+        bedroom must not out-argue him, and the loan ends on its own."""
+        seen = microle.holder(
+            [self.claim(microle.LOCAL_ID), self.claim(self.GUEST, borrowing=True)],
+            self.DOCK)
+        self.assertEqual(seen, self.GUEST)
+
+    def test_a_silent_local_microphone_never_takes_the_room(self) -> None:
+        """macOS answers a denied microphone with perfect silence, so an
+        unproven local mic must not displace a working phone."""
+        seen = microle.holder(
+            [self.claim(self.DOCK), self.claim(microle.LOCAL_ID, ready=False)],
+            self.DOCK)
+        self.assertEqual(seen, self.DOCK)
+
+    def test_a_pin_naming_an_absent_phone_leaves_nobody_listening(self) -> None:
+        """Better a deaf room than a bedroom microphone handed to whichever
+        page happens to be open."""
+        self.assertIsNone(microle.holder([self.claim(self.GUEST)], self.DOCK))
+
+    def test_a_borrower_is_heard_even_when_the_pinned_phone_is_away(self) -> None:
+        seen = microle.holder(
+            [self.claim(self.GUEST, borrowing=True)], self.DOCK)
+        self.assertEqual(seen, self.GUEST)
+
+    def test_with_nothing_pinned_the_first_phone_to_connect_is_the_ears(self) -> None:
+        """A fresh install has to work before anyone configures anything."""
+        seen = microle.holder([self.claim("first"), self.claim("second")], "")
+        self.assertEqual(seen, "first")
+
+    def test_an_empty_room_has_no_ears(self) -> None:
+        self.assertIsNone(microle.holder([], self.DOCK))
+        self.assertIsNone(microle.holder([], ""))

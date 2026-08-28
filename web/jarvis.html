@@ -179,6 +179,9 @@ const textEl = document.getElementById("text");
 const startEl = document.getElementById("start");
 
 const IS_DOCK = new URLSearchParams(location.search).has("mic");
+// ?borrow=1 is any other phone taking the microphone for a while. The
+// claim lasts exactly as long as this page is open and in front.
+const IS_BORROW = new URLSearchParams(location.search).has("borrow");
 
 const WS_URL = location.protocol === "https:"
   ? `wss://${location.host}/ears`
@@ -206,6 +209,7 @@ const DEVICE = (() => {
   return { id, name };
 })();
 let role = "pending", micName = null, micStream = null;
+let srcNode = null, guardNode = null, tapNode = null;
 
 const TARGET_RATE = 16000;
 const SEND_SAMPLES = 1280;                 // 80 ms per packet
@@ -281,7 +285,7 @@ function connect() {
   ws.onopen = () => {
     // ?mic=1 marks the docked phone. It is the one bookmark that owns the
     // microphone, so a reinstall cannot hand it to another page.
-    ws.send(JSON.stringify({ hello: { ...DEVICE, mic: IS_DOCK } }));
+    ws.send(JSON.stringify({ hello: { ...DEVICE, mic: IS_DOCK, borrow: IS_BORROW } }));
     setState("idle", "listening for “hey jarvis”");
   };
   ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };
@@ -291,19 +295,28 @@ function connect() {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.jarvis === "flush") { flushPcm(); return; }
     if (m.role) {
+      const was = role;
       role = m.role;
       micName = m.mic_name || null;
       if (role === "viewer") {
-        // Release the microphone: this phone is only watching.
-        if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+        // Only watching: let the microphone go.
+        closeMic();
         setState("idle", micName ? `viewing · mic on ${micName}` : "viewing");
         return;
+      }
+      if (was === "viewer" && started) {
+        // The microphone came back, because a borrower closed their app or
+        // gave it up. This page already holds the permission, so reopening
+        // needs no second tap.
+        openMic().catch(() => setState("idle", "tap to take the mic back"));
       }
     }
     if (m.state === "idle") {
       flushPcm();
       if (role === "viewer") setState("idle", micName ? `viewing · mic on ${micName}` : "viewing");
-      else setState("idle", m.listening === "prompted" ? "yes — go ahead" : "listening for “hey jarvis”");
+      else if (m.listening === "prompted") setState("idle", "yes — go ahead");
+      else setState("idle", IS_BORROW ? "listening · you have the mic"
+                                      : "listening for “hey jarvis”");
     }
     if (m.state === "wake")      { setState("wake", "yes?"); showText("", ""); wakeChime(); }
     if (m.state === "capturing") { setState("capturing", "listening"); }
@@ -355,15 +368,46 @@ function pump(int16) {
   outBuf = merged.slice(off);
 }
 
+// The microphone can now come and go while the page stays open, because any
+// phone can borrow it and hand it back. openMic is safe to call again.
+async function openMic() {
+  if (micStream) {
+    micStream.getAudioTracks().forEach(t => (t.enabled = true));
+    return;
+  }
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+  });
+  if (srcNode) srcNode.disconnect();
+  srcNode = ctx.createMediaStreamSource(micStream);
+  srcNode.connect(guardNode);
+}
+
+function closeMic() {
+  if (!micStream) return;
+  if (IS_DOCK) {
+    // The dock is the room's own microphone and only ever lends it out, so
+    // keep the track alive and mute it. Reopening costs a tap on iOS, and a
+    // docked phone has nobody there to tap it.
+    micStream.getAudioTracks().forEach(t => (t.enabled = false));
+    return;
+  }
+  micStream.getTracks().forEach(t => t.stop());
+  if (srcNode) { srcNode.disconnect(); srcNode = null; }
+  micStream = null;
+}
+
 async function startAudio() {
   if (started) return;
   started = true;
   startEl.classList.add("hidden");
 
-  const stream = await navigator.mediaDevices.getUserMedia({
+  // Ask for the microphone first, inside the tap that got us here. iOS grants
+  // it only to a user gesture, and building the audio graph first spends one.
+  micStream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
   });
-  micStream = stream;
+
   // The wake word model wants 16 kHz. Ask the browser for it directly: its
   // own resampler is a real polyphase one. Hand-rolled decimation below is
   // the fallback, and it needs the low-pass to be safe.
@@ -391,14 +435,15 @@ async function startAudio() {
   const url = URL.createObjectURL(new Blob([workletCode], { type: "application/javascript" }));
   await ctx.audioWorklet.addModule(url);
 
-  const src = ctx.createMediaStreamSource(stream);
-  const guard = ctx.createBiquadFilter();
-  guard.type = "lowpass";
-  guard.frequency.value = 7200;      // just under the 8 kHz Nyquist of 16 kHz
-  guard.Q.value = 0.707;
-  const tap = new AudioWorkletNode(ctx, "tap");
-  tap.port.onmessage = (ev) => pump(resampleTo16k(ev.data, ctx.sampleRate));
-  src.connect(guard).connect(tap);
+  guardNode = ctx.createBiquadFilter();
+  guardNode.type = "lowpass";
+  guardNode.frequency.value = 7200;  // just under the 8 kHz Nyquist of 16 kHz
+  guardNode.Q.value = 0.707;
+  tapNode = new AudioWorkletNode(ctx, "tap");
+  tapNode.port.onmessage = (ev) => pump(resampleTo16k(ev.data, ctx.sampleRate));
+  guardNode.connect(tapNode);
+  srcNode = ctx.createMediaStreamSource(micStream);
+  srcNode.connect(guardNode);
 
   connect();
   keepAwake();
@@ -550,6 +595,21 @@ document.getElementById("preview").onclick = async (ev) => {
   try { await api("/settings/preview", {}); } catch (e) {}
   ev.target.textContent = "Hear it";
 };
+
+// A borrowed microphone lasts exactly as long as this page is in front. Going
+// to another app, locking the phone, or closing the tab all land here, and the
+// microphone goes back to the pinned phone with nobody having to remember.
+if (IS_BORROW) {
+  const tell = (what) => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ mic: what }));
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { tell("take"); return; }
+    tell("release");
+    closeMic();
+  });
+  addEventListener("pagehide", () => tell("release"));
+}
 
 startEl.addEventListener("click", () => startAudio().catch(e => {
   startEl.textContent = "mic failed: " + e.message;

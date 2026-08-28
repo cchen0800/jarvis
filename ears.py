@@ -13,6 +13,7 @@ The phone never does any speech processing; it is a dumb microphone with a UI.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import sys
 import threading
@@ -23,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, settings, standby, voices
+from homectl import config, microle, settings, standby, voices
 from homectl.voice_intents import heard_the_name, is_go_home_command
 
 import websockets
@@ -301,6 +302,55 @@ CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
 _SESSIONS: list = []
 
 
+def _claim_id(sess) -> str:
+    """A session's name in the arbitration. A page that has not said hello yet
+    still needs one, or it could not be told apart from the next page."""
+    return sess.device["id"] if sess.device else f"anon-{sess.sid}"
+
+
+def _claims() -> list[dict]:
+    return [{"id": _claim_id(s), "borrowing": s.borrowing, "ready": s.ready}
+            for s in _SESSIONS]
+
+
+async def _reassign(force=None) -> None:
+    """Work out who holds the microphone, and tell anyone whose role changed.
+
+    Every path that can change the answer ends here: a phone says hello, a
+    phone borrows or gives back, a phone disconnects, the Mini's own mic
+    proves itself. One function decides, so two of them cannot disagree and
+    leave the room with two open microphones or none.
+    """
+    winner = microle.holder(_claims(), str(settings.get("mic_device") or ""))
+    by_id = {}
+    for sess in _SESSIONS:
+        by_id[_claim_id(sess)] = sess     # a repeated id means the newest wins
+    ears = by_id.get(winner) if winner else None
+    mic_name = ears.device["name"] if ears and ears.device else None
+
+    for sess in list(_SESSIONS):
+        if sess is ears:
+            want = "ears"
+        elif not sess.ready:
+            # A microphone that cannot hear has not earned a role. Calling it
+            # a viewer would say it is watching, and it is not: it is waiting
+            # to prove itself.
+            want = "pending"
+        else:
+            want = "viewer"
+        changed = sess.role != want
+        sess.role = want
+        # A page that has not said hello yet gets the audio gate but no
+        # message. Telling it would make a designated phone stop its
+        # microphone before its own hello is answered.
+        if sess.device is None:
+            continue
+        if changed or sess is force:
+            await sess.send_self(role=want, mic_name=mic_name,
+                                 device_id=_claim_id(sess))
+    _publish_clients()
+
+
 def _publish_clients() -> None:
     """Write who is connected so the settings panel can list the devices."""
     try:
@@ -419,11 +469,17 @@ def speaking_until() -> float:
     return _flag_cache[0]
 
 
+_SEQ = itertools.count(1)
+
+
 class Session:
     def __init__(self, ws) -> None:
         self.ws = ws
+        self.sid = next(_SEQ)
         self.device: dict | None = None
         self.role = "pending"
+        self.borrowing = False    # holds the microphone only while its page is open
+        self.ready = True         # False until a microphone proves it can hear
         self.buf = np.zeros(0, dtype=np.int16)
         self.pre_roll = np.zeros(0, dtype=np.int16)
         self.state = "idle"
@@ -470,43 +526,37 @@ class Session:
             await self.on_chunk(chunk)
 
     async def hello(self, device: dict) -> None:
-        """Claim a role. The designated phone is the ears; anyone else views."""
+        """Claim a role. homectl/microle.py holds the rule; this only reads
+        the page's URL and hands the answer back."""
         self.device = {"id": str(device.get("id", ""))[:64] or "unknown",
                        "name": str(device.get("name", ""))[:40] or "phone"}
-        mic = str(settings.get("mic_device") or "")
+        # A page opened at /jarvis?borrow=1 wants the microphone for as long
+        # as it stays open. It never touches the pin, so the arrangement it
+        # interrupts is still there when it lets go.
+        self.borrowing = bool(device.get("borrow"))
         # The dock URL is the real identity. A browser id lives in localStorage
         # and dies with a cache wipe or a reinstall, which is how the docked
         # phone silently lost the microphone to whatever connected next. A page
         # opened at /jarvis?mic=1 is the dock, so it claims the microphone and
         # re-pins itself. Everything else, the panel's iframe included, views.
-        if bool(device.get("mic")) and self.device["id"] != mic:
+        if bool(device.get("mic")) and self.device["id"] != str(
+                settings.get("mic_device") or ""):
             settings.update({"mic_device": self.device["id"]})
-            mic = self.device["id"]
             log(f"{self.device['name']} pinned as the microphone (dock URL)")
-        if any(getattr(o, "device", None) and o.device.get("id") == "local-mic"
-               and o.role == "ears" for o in _SESSIONS):
-            # The Mini's own microphone holds the room; even the dock phone
-            # only watches. Unplugging the USB mic hands the role back.
-            self.role = "viewer"
-        elif mic and self.device["id"] != mic:
-            self.role = "viewer"
-        else:
-            self.role = "ears"
-            # Only another microphone displaces the microphone; viewers never do.
-            for other in list(_SESSIONS):
-                if other is not self and other.role == "ears":
-                    other.role = "viewer"
-                    await other.send_self(role="viewer", reason="replaced")
-                    try:
-                        await other.ws.close(code=4000, reason="mic moved")
-                    except Exception:
-                        pass          # a ws-less local session just demotes
-        mic_name = next((s.device["name"] for s in _SESSIONS
-                         if s.device and s.device["id"] == mic), None)
-        log(f"{self.device['name']} joined as {self.role}")
-        await self.send_self(role=self.role, mic_name=mic_name,
-                            device_id=self.device["id"])
-        _publish_clients()
+        await _reassign(force=self)
+        log(f"{self.device['name']} joined as {self.role}"
+            + (", borrowing" if self.borrowing else ""))
+
+    async def set_borrowing(self, want: bool) -> None:
+        """Take the microphone, or give it back. The page calls this when it
+        is hidden or shown, so walking away from the app returns the room to
+        its own microphone without anyone remembering to."""
+        if self.borrowing == want:
+            return
+        self.borrowing = want
+        name = self.device["name"] if self.device else "a phone"
+        log(f"{name} {'borrowed' if want else 'gave back'} the microphone")
+        await _reassign(force=self)
 
     def overhear(self, chunk: np.ndarray, level: float) -> None:
         """Fingerprint speech the room produced without addressing Jarvis.
@@ -1010,17 +1060,11 @@ async def handle(ws) -> None:
     session = Session(ws)
     _SESSIONS.append(session)
     # A page that never says hello (an old cached build) is trusted with the
-    # microphone only while no phone has been designated.
-    if any(getattr(o, "device", None) and o.device.get("id") == "local-mic"
-           and o.role == "ears" for o in _SESSIONS):
-        session.role = "viewer"   # the Mini's own microphone holds the room
-    elif not str(settings.get("mic_device") or ""):
-        session.role = "ears"
-    else:
-        session.role = "viewer"
-    # Deliberately no role here: the provisional value is a server-side audio
-    # gate for pages that never say hello. Telling the client would make a
-    # designated phone stop its microphone before its hello is answered.
+    # microphone only while nothing else claims it. _reassign gives it the
+    # server-side audio gate and deliberately sends it no role, because
+    # telling a designated phone it is a viewer would stop its microphone
+    # before its own hello is answered.
+    await _reassign()
     await session.send_self(state="idle", hello="jarvis-ears")
     try:
         async for msg in ws:
@@ -1034,13 +1078,20 @@ async def handle(ws) -> None:
             if isinstance(payload, dict) and isinstance(
                     payload.get("hello"), dict):
                 await session.hello(payload["hello"])
+            elif isinstance(payload, dict) and payload.get("mic") in (
+                    "take", "release"):
+                await session.set_borrowing(payload["mic"] == "take")
     except websockets.ConnectionClosed:
         pass
     finally:
+        was_ears = session.role == "ears"
         if session in _SESSIONS:
             _SESSIONS.remove(session)
-        _publish_clients()
-        if session.role == "ears":
+        # The microphone goes home here. A borrower that closed the app, went
+        # to another one, or locked the phone reaches this line, which is what
+        # makes the loan temporary without anyone handing it back.
+        await _reassign()
+        if was_ears:
             asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
         log(f"client gone: {peer}")
 
@@ -1082,6 +1133,7 @@ class LocalSession(Session):
         super().__init__(ws=None)
         self.device = {"id": "local-mic", "name": f"Mini mic ({EARS_MIC_NAME})"}
         self.role = "pending"     # earned on first sound, not assumed
+        self.ready = False        # macOS answers a denied mic with silence
 
 
 def _pick_input(want: str):
@@ -1106,21 +1158,18 @@ async def _hand_back(session) -> None:
 
     A phone already connected is sitting there as a viewer, and hello() only
     runs on connect, so nothing else in this daemon can promote it. Without
-    this the room simply stayed deaf with a working phone in it."""
-    session.role = "pending"
-    mic = str(settings.get("mic_device") or "")
-    pick = next((s for s in _SESSIONS if s is not session and s.ws is not None
-                 and s.device and s.device["id"] == mic), None)
-    pick = pick or next((s for s in _SESSIONS if s is not session
-                         and s.ws is not None and s.device), None)
-    if pick is None:
+    this the room simply stayed deaf with a working phone in it.
+
+    Dropping `ready` is the whole move. microle then reads the room with the
+    local ear out of the running, and the microphone falls to whoever should
+    have it next, which is the same rule every other path here uses."""
+    session.ready = False
+    await _reassign()
+    ears = next((s for s in _SESSIONS if s.role == "ears"), None)
+    if ears is None or not ears.device:
         log("local mic: silent, and no phone is connected to take over")
-    elif pick.role != "ears":
-        pick.role = "ears"
-        await pick.send_self(role="ears",
-                             reason="the Mini's microphone went silent")
-        log(f"local mic: silent; {pick.device['name']} has the microphone")
-    _publish_clients()
+    else:
+        log(f"local mic: silent; {ears.device['name']} has the microphone")
 
 
 async def local_mic() -> None:
@@ -1224,16 +1273,10 @@ async def _drain(q, session) -> None:
                     # keeps working exactly as before.
                     if np.abs(np.frombuffer(data, dtype=np.int16)).max() > 0:
                         heard_sound = True
-                        session.role = "ears"
-                        for other in _SESSIONS:
-                            if other is not session and other.role == "ears":
-                                other.role = "viewer"
-                                await other.send_self(
-                                    role="viewer", reason="the Mini's own "
-                                    "microphone took over")
-                        _publish_clients()
-                        log(f"local mic: hearing sound; "
-                            f"{session.device['name']} is the ears now")
+                        session.ready = True
+                        await _reassign()
+                        log(f"local mic: hearing sound; it is ready, and the "
+                            f"room is on {session.role}")
                         silent_since = time.time()
                     elif time.time() - silent_since > 20:
                         silent_since = time.time()
@@ -1248,9 +1291,8 @@ async def _drain(q, session) -> None:
             # phone already demoted, which left the room with no ears at all.
             log(f"local mic: feed loop died ({e}); recovering in 2s")
             heard_sound = False
-            if session.role == "ears":
-                session.role = "pending"
-                _publish_clients()
+            session.ready = False
+            await _reassign()
             await asyncio.sleep(2)
 
 
