@@ -132,15 +132,37 @@ class Brain:
         self.stt = None
 
     def load(self) -> None:
+        """Get the ears open as fast as possible.
+
+        The wake model loads in under a second; Parakeet takes several and
+        checks HuggingFace over the network on the way. Waiting for both meant
+        Jarvis was deaf for that whole window on every restart, and a slow or
+        unreachable HF made it worse. Only the wake model gates listening now.
+        Parakeet loads behind it and is needed for the near-miss second
+        opinion and for transcription, both of which degrade gracefully until
+        it arrives.
+        """
         from openwakeword.model import Model
         self.wake = Model(wakeword_models=["hey_jarvis"],
                           inference_framework="onnx")
-        self.exec.submit(self._load_stt).result()
-        log("models loaded")
+        log("wake model ready; listening")
+        self.exec.submit(self._load_stt)
 
     def _load_stt(self) -> None:
         from parakeet_mlx import from_pretrained
-        self.stt = from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")
+        try:
+            self.stt = from_pretrained("mlx-community/parakeet-tdt-0.6b-v2")
+            log("models loaded")
+        except Exception as e:
+            # Never take the ears down with it: the wake word is the thing
+            # that must always work, and it does not need this model.
+            log(f"speech-to-text failed to load ({e}); wake word still live")
+
+    def ready(self) -> bool:
+        """True once transcription is usable. The near-miss second opinion and
+        the utterance path check this rather than blocking on a model that may
+        still be loading, or may have failed to load at all."""
+        return self.stt is not None
 
     def _transcribe_sync(self, pcm: np.ndarray) -> str:
         import mlx.core as mx
@@ -473,7 +495,7 @@ class Session:
             # warm STT costs ~0.06 s and only the literal word wakes him, so
             # this catches misses without inviting false ones.
             now = time.time()
-            if now - self.last_check > NEAR_MISS_COOLDOWN_S:
+            if now - self.last_check > NEAR_MISS_COOLDOWN_S and BRAIN.ready():
                 self.last_check = now
                 heard = ""
                 try:
@@ -673,6 +695,15 @@ class Session:
 
         loop = asyncio.get_running_loop()
         await self.send(state="thinking")
+        if not BRAIN.ready():
+            # Woken in the first seconds after a restart, before Parakeet
+            # finished loading. Say so out loud rather than dying on a model
+            # that is not there yet: he heard his name, which is the promise.
+            log("woken before speech-to-text was ready; asking for a repeat")
+            loop.run_in_executor(None, DUCK.restore)
+            self.state = "idle"
+            await self.send(state="idle", heard="")
+            return
         stt_started = time.perf_counter()
         text = await BRAIN.transcribe(pcm)
         stt_s = time.perf_counter() - stt_started
