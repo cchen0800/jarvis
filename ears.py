@@ -42,6 +42,8 @@ PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this 
 FOLLOWUP_GRACE_S = 45.0       # a second thing Jarvis says this soon after an
                               # answer re-opens the window: he is still talking
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
+ROOM_LOG_S = 10.0             # how often a loud room reports itself
+ROOM_LOUD = 0.01              # above this the room is playing something
 
 # Read at the moment of use, never cached in a module constant: Chris changes
 # these from the phone panel and they must apply without a daemon restart.
@@ -107,6 +109,11 @@ SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "why", "how",
 
 def log(msg: str) -> None:
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+def dbfs(level: float) -> str:
+    """A level as decibels, which is the only scale loudness reads on."""
+    return f"{20 * np.log10(max(level, 1e-6)):.0f} dBFS"
 
 
 def _post(path: str, payload: dict, timeout: float) -> dict:
@@ -377,6 +384,9 @@ class Session:
         self.last_answer_at = 0.0   # when Jarvis last finished answering
         self.prompted = False       # this capture started without a wake word
         self.last_check = 0.0       # last near-miss transcript check
+        self.best_score = 0.0       # best wake score since the last room line
+        self.loudest = 0.0          # loudest frame since the last room line
+        self.last_room = 0.0        # when the room last reported itself
         self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
@@ -497,6 +507,23 @@ class Session:
             return
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
+
+        # A loud room says so, with the best score it produced. Without this a
+        # miss under NEAR_MISS leaves no trace at all, so "he cannot hear me
+        # over the TV" and "he never heard me speak" look identical in the
+        # log. The level and the floor together are the signal-to-noise.
+        self.best_score = max(self.best_score, score)
+        self.loudest = max(self.loudest, level)
+        now = time.time()
+        if self.last_room == 0.0:
+            self.last_room = now
+        elif now - self.last_room > ROOM_LOG_S:
+            if self.loudest > ROOM_LOUD:
+                log(f"room: loudest {dbfs(self.loudest)}, floor "
+                    f"{dbfs(self.noise)}, best wake {self.best_score:.2f} "
+                    f"(fires at {wake_threshold():.2f})")
+            self.last_room, self.best_score, self.loudest = now, 0.0, 0.0
+
         fast_home = False
         if score < wake_threshold() and score >= NEAR_MISS:
             # The model was unsure. Rather than drop it silently (which felt
@@ -525,9 +552,11 @@ class Session:
                     # rather than making him repeat it.
                     score = 1.0
                 elif heard.strip():
-                    log(f"near miss ({score:.2f}): {heard!r}")
+                    log(f"near miss ({score:.2f}) at {dbfs(level)} over a "
+                        f"{dbfs(self.noise)} room: {heard!r}")
         if score >= wake_threshold():
-            log(f"wake ({score:.2f})")
+            log(f"wake ({score:.2f}) at {dbfs(level)} over a "
+                f"{dbfs(self.noise)} room")
             BRAIN.wake.reset()
             await self.send(state="wake")
             if fast_home:
