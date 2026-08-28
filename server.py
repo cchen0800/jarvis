@@ -238,13 +238,15 @@ def _tv_action(b: dict) -> dict:
     act = b.get("action", "status")
     if act == "status":
         return firetv.status()
-    if act in ("on", "input", "app", "page", "home"):
+    if act in ("on", "input", "app", "page", "home", "fire_home"):
         _tv_acted()
     if act == "on":
         return firetv.on()          # on = wake AND land on the Mini's input
     if act == "off":
         return firetv.power(False)
     if act == "home":
+        return firetv.jarvis_home()
+    if act == "fire_home":
         return firetv.home()
     if act in ("volume_up", "volume_down", "mute"):
         return firetv.volume(act.replace("volume_", ""))

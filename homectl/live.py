@@ -172,14 +172,18 @@ TOOLS = [
     },
     {
         "name": "tv",
-        "description": "Control the Fire TV.",
+        "description": (
+            "Control the bedroom TV. home means Jarvis Home: wake the panel, "
+            "switch to the Mac Mini on HDMI 2, and load Jarvis's Home UI. "
+            "Use fire_home only when Chris explicitly asks for the Fire TV "
+            "or Insignia home screen."),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["status", "on", "off", "home", "volume_up",
-                                    "volume_down", "mute", "input", "app",
-                                    "page", "page_close"]},
+                           "enum": ["status", "on", "off", "home", "fire_home",
+                                    "volume_up", "volume_down", "mute", "input",
+                                    "app", "page", "page_close"]},
                 "value": {"type": "string",
                           "description": "input: mini|hdmi1|hdmi2|hdmi3. "
                                          "app: spotify|netflix|youtube|hulu|"
@@ -447,6 +451,8 @@ class Tools:
         if action == "off":
             return firetv.power(False)
         if action == "home":
+            return firetv.jarvis_home()
+        if action == "fire_home":
             return firetv.home()
         if action in ("volume_up", "volume_down", "mute"):
             return firetv.volume(action.replace("volume_", ""))

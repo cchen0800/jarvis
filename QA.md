@@ -144,6 +144,11 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] From any non-home screen say exactly "Jarvis, go home." The Home UI is
       visibly up within 1.0 s and stays there. Repeat five times; it never
       routes to a conversational answer.
+- [ ] From the Insignia/Fire TV launcher say "Jarvis, go home." The panel
+      switches to HDMI 2 and loads Jarvis Home; it does not press the Fire TV
+      HOME key and remain on the Insignia launcher.
+- [ ] Say "Open the Fire TV home screen." The Insignia launcher opens. This
+      explicit wording is the only voice path where Fire OS home is correct.
 - [ ] Put the TV in standby and say "Jarvis, go home." The acknowledgement
       begins within 0.5 s, the panel begins waking within 1.0 s, and Home is
       usable within 15 s on the Mini's input. Cold panel boot time does not

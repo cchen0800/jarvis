@@ -102,18 +102,24 @@ def music(action: str, value: str = "") -> str:
 
 @mcp.tool()
 def tv(action: str, value: str = "") -> str:
-    """Control the Insignia Fire TV over ADB. Actions: status; on; off; home;
-    volume_up; volume_down; mute; input (value: mini|hdmi1|hdmi2|hdmi3, the
-    Mac Mini is hdmi2/mini); app (value: spotify|netflix|youtube|hulu|disney);
-    page (value: a URL -> fullscreen browser on the TV via the Mini);
-    page_close; brightness (value: the panel level 10-255, 102 is normal and
-    10 is the dimmest the backlight goes; no value reads the current level)."""
+    """Control the bedroom TV over ADB. Actions: status; on; off; home (Jarvis
+    Home: wake the panel, select the Mac Mini on HDMI 2, and load Jarvis UI);
+    fire_home (the Insignia/Fire OS launcher); volume_up; volume_down; mute;
+    input (value: mini|hdmi1|hdmi2|hdmi3, the Mac Mini is hdmi2/mini); app
+    (value: spotify|netflix|youtube|hulu|disney); page (value: a URL ->
+    fullscreen browser on the TV via the Mini); page_close; brightness (value:
+    the panel level 10-255, 102 is normal and 10 is the dimmest the backlight
+    goes; no value reads the current level)."""
     from homectl import firetv
     if action == "status":
         return _j(firetv.status())
-    if action in ("on", "off"):
-        return _j(firetv.power(action == "on"))
+    if action == "on":
+        return _j(firetv.on())
+    if action == "off":
+        return _j(firetv.power(False))
     if action == "home":
+        return _j(firetv.jarvis_home())
+    if action == "fire_home":
         return _j(firetv.home())
     if action == "brightness":
         return _j(firetv.brightness(int(value) if value.strip() else None))

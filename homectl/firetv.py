@@ -190,8 +190,28 @@ def on() -> dict:
 
 
 def home() -> dict:
+    """Open the Fire OS/Insignia launcher, not Jarvis's Home screen."""
     _key("KEYCODE_HOME")
     return {"ok": True}
+
+
+def jarvis_home() -> dict:
+    """Put Jarvis Home on screen and select the Mini's HDMI input.
+
+    Voice tools use ``home`` to mean Jarvis's own home.  Keep the Fire OS
+    launcher available through :func:`home`, but never route the unqualified
+    room command there: that strands Chris outside Jarvis's UI.
+    """
+    from . import stage
+
+    shown = stage.show("os", {"screen": "home"})
+    tv = on()
+    return {
+        "ok": bool(tv.get("ok")),
+        "screen": "home",
+        "stage_version": shown["version"],
+        "tv": tv,
+    }
 
 
 def brightness(value: int | None = None) -> dict:

@@ -69,6 +69,24 @@ class FireTVContractTests(unittest.TestCase):
         self.assertEqual(tv["input"], firetv.MINI_HW)
         self.assertEqual(tv["page"], firetv.HOME_URL)
 
+    def test_jarvis_home_selects_hdmi_and_publishes_the_home_ui(self) -> None:
+        before = stage.state()["version"]
+        result = firetv.jarvis_home()
+        tv = devmode.snapshot()["tv"]
+        shown = stage.state()
+        self.assertTrue(result["ok"])
+        self.assertTrue(tv["power"])
+        self.assertEqual(tv["input"], firetv.MINI_HW)
+        self.assertEqual(tv["page"], firetv.HOME_URL)
+        self.assertGreater(shown["version"], before)
+        self.assertEqual(shown["kind"], "os")
+        self.assertEqual(shown["payload"], {"screen": "home"})
+
+    def test_fire_home_remains_an_explicit_launcher_action(self) -> None:
+        with patch.object(firetv, "_key") as key:
+            self.assertTrue(firetv.home()["ok"])
+        key.assert_called_once_with("KEYCODE_HOME")
+
     def test_panel_brightness_is_clamped_to_its_real_range(self) -> None:
         self.assertEqual(firetv.brightness(0)["brightness"], firetv.BRIGHT_MIN)
         self.assertEqual(firetv.brightness(999)["brightness"], 255)

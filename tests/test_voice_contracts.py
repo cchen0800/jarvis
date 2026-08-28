@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from tests import support  # must precede server/actuator imports
 import server
-from homectl import stage
+from homectl import firetv, live, stage
 
 
 class VoiceFastPathContractTests(unittest.TestCase):
@@ -86,6 +86,32 @@ class VoiceFastPathContractTests(unittest.TestCase):
 
     def test_unrelated_home_word_does_not_trigger_navigation(self) -> None:
         self.assertIsNone(server._fast_intent("how far is home", speak=False))
+
+    def test_live_tv_home_means_jarvis_home_not_fire_os_home(self) -> None:
+        tools = live.Tools()
+        with (patch.object(firetv, "jarvis_home", return_value={"ok": True}) as jarvis,
+              patch.object(firetv, "home") as fire_home):
+            self.assertEqual(tools._tv({"action": "home"}), {"ok": True})
+        jarvis.assert_called_once_with()
+        fire_home.assert_not_called()
+
+    def test_fire_tv_launcher_requires_the_explicit_fire_home_action(self) -> None:
+        tools = live.Tools()
+        with (patch.object(firetv, "jarvis_home") as jarvis,
+              patch.object(firetv, "home", return_value={"ok": True}) as fire_home):
+            self.assertEqual(tools._tv({"action": "fire_home"}), {"ok": True})
+        fire_home.assert_called_once_with()
+        jarvis.assert_not_called()
+
+    def test_room_api_tv_home_uses_the_same_jarvis_home_contract(self) -> None:
+        expected = {"ok": True, "screen": "home"}
+        with (patch.object(server, "_tv_acted"),
+              patch.object(firetv, "jarvis_home",
+                           return_value=expected) as jarvis,
+              patch.object(firetv, "home") as fire_home):
+            self.assertEqual(server._tv_action({"action": "home"}), expected)
+        jarvis.assert_called_once_with()
+        fire_home.assert_not_called()
 
 
 if __name__ == "__main__":
