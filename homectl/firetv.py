@@ -81,6 +81,28 @@ def _key(name: str) -> None:
         pass
 
 
+def _keys(*names: str) -> None:
+    """Send several keys through ONE `input` call.
+
+    The cost of a key here is the Java process Fire OS spawns for `input`,
+    about 1.3 s, not the adb round trip. `input keyevent A B C` spawns that
+    process once and delivers all three, so extra keys cost ~0.3 s each. A
+    six-key picker walk drops from ~7.8 s to ~2.8 s.
+
+    Best-effort, exactly like _key: every caller verifies by readback.
+    """
+    if not names:
+        return
+    if devmode.faking("tv"):
+        for name in names:
+            _key(name)
+        return
+    try:
+        _adb("shell", "input", "keyevent", *names)
+    except Exception:
+        pass
+
+
 _SESSION_INPUT = ('dumpsys tv_input | sed -n "/sessionStateMap/,\\$p" '
                   '| grep -m1 "inputId:"')
 
@@ -145,20 +167,31 @@ def power(on: bool) -> dict:
     # double-delivery (e.g. _key's cmd-input-then-input fallback) cancels out.
     # Both need the plain `input keyevent` path, which _key falls back to when
     # `cmd input` answers "No shell command implementation." on this firmware.
+    #
+    # Read before you write. A dumpsys readback costs ~0.1 s; `input keyevent`
+    # costs ~1.3 s because Fire OS spawns a Java process for it. So the panel
+    # is asked what it is doing before it is told to change: a TV that is
+    # already in the wanted state costs a tenth of a second instead of a key.
     if not on:
+        if awake() is False:
+            return {"ok": True, "tv": "off", "via": "already off"}
         _key("KEYCODE_SLEEP")
         for _ in range(8):          # confirm the panel actually went dark
             if awake() is False:
                 return {"ok": True, "tv": "off"}
             time.sleep(0.5)
         return {"ok": True, "tv": "off", "note": "sleep sent; panel slow to confirm"}
+    if awake():
+        return {"ok": True, "tv": "on", "via": "already on"}
     _key("KEYCODE_WAKEUP")
-    for i in range(24):
+    # Poll tightly: the readback is cheap, so a long sleep here is pure added
+    # latency between the panel lighting and Jarvis saying so.
+    for i in range(45):
         if awake():
             return {"ok": True, "tv": "on"}
-        if i == 15:
+        if i == 22:
             _key("KEYCODE_WAKEUP")     # once more, in case the first was eaten
-        time.sleep(0.75)
+        time.sleep(0.3)
     return {"ok": False, "tv": "unknown",
             "error": "the TV did not wake; it may need the remote once"}
 
@@ -293,6 +326,15 @@ def switch_input(which: str = "mini") -> dict:
         devmode.tv(power=True, input=target, app="input")
         return {"ok": True, "input": label, "via": "sim"}
     row = PICKER_ORDER.index(target) if target in PICKER_ORDER else 0
+
+    # Ask before acting. Two cheap readbacks (~0.2 s together) decide whether
+    # any of the expensive work below is needed at all. This used to sit after
+    # a redundant wake key and a 2.5 s settle, so the overwhelmingly common
+    # case (the TV is on and already on this input) paid ~3.9 s to discover it
+    # had nothing to do.
+    if awake() and current_input() == target:
+        return {"ok": True, "input": label, "via": "already there"}
+
     _key("KEYCODE_WAKEUP")
     _settle()
 
@@ -302,12 +344,19 @@ def switch_input(which: str = "mini") -> dict:
     for attempt in range(2):
         _key("KEYCODE_TV_INPUT")          # opens the picker (no permission)
         time.sleep(1.8)
-        for _ in range(6):                # clamp focus to the top row (HDMI2)
-            _key("KEYCODE_DPAD_UP")
-            time.sleep(0.25)
-        for _ in range(row):              # step down to the wanted row
-            _key("KEYCODE_DPAD_DOWN")
-            time.sleep(0.3)
+        # Attempt 0 batches the walk into one `input` call: Fire OS spawns one
+        # Java process for the lot (~0.3 s per extra key instead of ~1.3 s).
+        # Attempt 1 falls back to the proven one-key-at-a-time walk with its
+        # pauses, in case this picker drops keys that arrive back to back.
+        # Either way current_input() below is the only thing that decides
+        # success, so the fast path can never quietly land on the wrong socket.
+        walk = ["KEYCODE_DPAD_UP"] * 6 + ["KEYCODE_DPAD_DOWN"] * row
+        if attempt == 0:
+            _keys(*walk)
+        else:
+            for key in walk:
+                _key(key)
+                time.sleep(0.3)
         _key("KEYCODE_DPAD_CENTER")
         for _ in range(12):               # up to ~6s for the HDMI session
             time.sleep(0.5)
