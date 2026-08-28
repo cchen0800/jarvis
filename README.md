@@ -494,6 +494,35 @@ the point of an off switch you can shout at is that it does not work. A corrupt
 `var/power.json` reads as ON: a truncated write must never leave the room deaf
 with no way to say so out loud.
 
+## The room only flashes about what it may speak
+
+`ambient.announce()` used to pulse the lights before it checked whether it was
+allowed to say anything, so a muted room still lit up. One day's watcher log
+held **76 events, every one suppressed as words, and every one still turned all
+three bedroom lights on**, pulsed them cyan and turned them off: a spam text at
+22:52, Dad at 02:26. Across a dark bedroom that reads as "the lights randomly
+turn on", and it is worse than the announcement it stood in for, because
+nothing explains it.
+
+The permission is now one decision, taken before anything lights up: **if the
+room may not say it out loud, it may not flash about it either.** Quiet hours
+still hold the words for the morning brief. Urgent callers - the brief itself,
+a timer Chris set - speak and pulse whatever the hour, because he asked for
+those. `POST /signal` and `POST /express` are unaffected: a button Chris
+presses is not an announcement.
+
+`express.signal()` also serialises on `_PULSE_LOCK`. Two overlapping pulses is
+not two flashes, it is a light left on: the second one snapshots the first
+one's lit state and then faithfully restores it. A call (8 pulses, 2.8 s)
+landing on a message did exactly that, and the watcher runs a worker thread per
+burst per source.
+
+**Watch the interaction with `announce`.** `AMBIENT_ANNOUNCE` in `.env` only
+supplies the default; a value stored in `var/settings.json` wins. Fixing the
+dead panel toggle therefore un-muted a room whose `.env` said `off`, because a
+stale `"announce": true` was sitting in the settings file. If the room starts
+talking after a deploy, read the setting, not the env.
+
 ## Colours
 
 Whatever Chris calls a colour is a colour. `lights.parse_colour` takes, in

@@ -250,7 +250,14 @@ cannot be faked in the simulator: the whole point is two real voices.
 - [ ] While off: send yourself a text. No announcement and **no light pulse**.
 - [ ] Tap it back on. His face returns and the wake word works immediately.
 - [ ] Turn announcements off in the setup tab, then send yourself a text.
-      Silence. (This used to be a dead switch.)
+      Silence, **and the lights do not move**. (This used to be a dead switch,
+      and the room flashed on every text regardless.)
+- [ ] Send yourself a text during quiet hours. The room stays dark, and the
+      message turns up in the morning brief.
+- [ ] Set a one-minute timer at night. It speaks and pulses: urgent is what
+      Chris asked for himself.
+- [ ] Press a signal button in the panel. It still pulses. A button Chris
+      presses is not an announcement.
 
 ## 15. Cold start
 

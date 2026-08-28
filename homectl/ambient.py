@@ -117,27 +117,48 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
              speak: bool = True, speaker: str | None = None) -> dict:
     """Say something Chris did not ask for.
 
-    The room always pulses. The words wait for morning during quiet hours,
-    unless the caller marks them urgent.
+    **The pulse follows the same permission as the words.** If the room may not
+    tell him about this out loud, it may not flash about it either.
 
-    AMBIENT_ANNOUNCE=off mutes routine event announcements entirely: the room
-    still pulses, exactly as it did before ambient existed, and nothing is
-    held for later. Urgent callers (the morning brief, which Chris can also
-    ask for by voice) are not routine and still speak.
+    That is a reversal, and it was earned. The pulse used to fire before any of
+    the checks below, so a muted room still lit up: one day's watcher log held
+    76 events, every one of them suppressed as words, and every one of them
+    still turned all three bedroom lights on, pulsed them cyan and turned them
+    off again. Spam at 22:52, Dad at 02:26. From across the room that is
+    "the lights randomly turn on", and it is worse than the announcement it
+    was standing in for, because there is nothing to explain it.
+
+    Two overlapping pulses could also leave a light on for good: the second
+    one snapshots the first one's lit state and faithfully restores it. That
+    is fixed in express.signal, but not flashing at all is the better fix.
+
+    Quiet hours still hold the words for the morning brief. Urgent callers
+    (the brief itself, a timer Chris set) speak and pulse whatever the hour,
+    because he asked for those.
     """
     from . import standby
+    text = (text or "").strip()
     if standby.is_off():
-        # Off is off. Not even the light pulse: an unprompted flash on every
-        # text is the room asking for attention, which is the thing the switch
-        # exists to stop. Nothing is held for the morning either.
+        # Off is off: no words, no pulse, and nothing held for the morning.
         return {"ok": True, "spoken": False, "reason": "Jarvis is off",
                 "text": text}
-    text = (text or "").strip()
     if text:
         # The active screen shows the last thing the room heard, so record it
         # whether it gets spoken now or held for the morning.
         config.update_state(last_announce={"text": text, "kind": signal or "event",
                                           "at": time.time()})
+
+    # May the room mention this at all? Answered BEFORE anything lights up.
+    if not urgent:
+        if not announce_enabled():
+            return {"ok": True, "spoken": False,
+                    "reason": "announcements are off", "text": text}
+        if is_quiet():
+            if text:
+                hold(text, kind=signal or "event")
+            return {"ok": True, "spoken": False, "reason": "quiet hours",
+                    "held": bool(text), "text": text}
+
     pulsed = None
     if signal:
         try:
@@ -146,14 +167,7 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
             pulsed = {"ok": False, "error": str(e)}
     if not text or not speak:
         return {"ok": True, "spoken": False, "reason": "signal only",
-                "signal": pulsed}
-    if not announce_enabled() and not urgent:
-        return {"ok": True, "spoken": False, "reason": "announcements are off",
                 "text": text, "signal": pulsed}
-    if is_quiet() and not urgent:
-        hold(text, kind=signal or "event")
-        return {"ok": True, "spoken": False, "reason": "quiet hours",
-                "held": True, "text": text, "signal": pulsed}
     try:
         spoken = speech.say(text, speaker=speaker)
     except Exception as e:

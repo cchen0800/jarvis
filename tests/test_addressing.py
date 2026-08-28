@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import time
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -122,6 +123,110 @@ class AnnounceToggleTests(unittest.TestCase):
             # urgent is the morning brief and anything Chris asked for.
             out = ambient.announce("", signal="alert", urgent=True)
             self.assertTrue(out["ok"])
+
+
+class QuietPulseTests(unittest.TestCase):
+    """A muted room must not flash either.
+
+    One day's watcher log held 76 events. Every one was suppressed as words,
+    and every one still turned all three bedroom lights on, pulsed them cyan
+    and turned them off: spam at 22:52, Dad at 02:26. From across the room
+    that is "the lights randomly turn on", and it is worse than the
+    announcement it stood in for, because nothing explains it.
+    """
+
+    def setUp(self) -> None:
+        self.before = settings.get("announce")
+        self.pulses = []
+        self.real = ambient.express.signal
+        ambient.express.signal = lambda kind, *a, **k: (
+            self.pulses.append(kind) or {"ok": True, "signal": kind})
+
+    def tearDown(self) -> None:
+        ambient.express.signal = self.real
+        settings.update({"announce": self.before})
+
+    def test_announcements_off_does_not_flash_the_room(self) -> None:
+        with power():
+            settings.update({"announce": False})
+            ambient.announce("Megan texted you.", signal="message")
+            self.assertEqual(self.pulses, [])
+
+    def test_quiet_hours_holds_the_words_and_stays_dark(self) -> None:
+        night = time.mktime(time.strptime("2026-08-28 02:26", "%Y-%m-%d %H:%M"))
+        with power():
+            settings.update({"announce": True})
+            with unittest.mock.patch.object(ambient, "is_quiet",
+                                            lambda now=None: True):
+                out = ambient.announce("Dad texted you.", signal="message")
+            self.assertEqual(self.pulses, [])
+            self.assertEqual(out["reason"], "quiet hours")
+            self.assertTrue(out["held"], "the words must still wait for morning")
+        # And 02:26 really is inside the window, not just the patch saying so.
+        self.assertTrue(ambient.is_quiet(night))
+
+    def test_the_switch_being_off_stays_dark(self) -> None:
+        with power():
+            standby.set_power(False, by="test")
+            ambient.announce("A text landed.", signal="message")
+            self.assertEqual(self.pulses, [])
+
+    def test_a_timer_still_flashes_at_three_in_the_morning(self) -> None:
+        """Urgent is what Chris asked for himself. It speaks and it pulses."""
+        with power():
+            settings.update({"announce": False})
+            with unittest.mock.patch.object(ambient, "is_quiet",
+                                            lambda now=None: True):
+                with unittest.mock.patch.object(ambient.speech, "say",
+                                                lambda *a, **k: {"ok": True}):
+                    out = ambient.announce("Your timer is up.", signal="alert",
+                                           urgent=True)
+            self.assertEqual(self.pulses, ["alert"])
+            self.assertTrue(out["spoken"])
+
+    def test_a_spoken_announcement_still_flashes(self) -> None:
+        with power():
+            settings.update({"announce": True})
+            with unittest.mock.patch.object(ambient, "is_quiet",
+                                            lambda now=None: False):
+                with unittest.mock.patch.object(ambient.speech, "say",
+                                                lambda *a, **k: {"ok": True}):
+                    out = ambient.announce("Megan texted you.", signal="message")
+            self.assertEqual(self.pulses, ["message"])
+            self.assertTrue(out["spoken"])
+
+
+class PulseSerialisationTests(unittest.TestCase):
+    """Two overlapping pulses is not two flashes, it is a light left on: the
+    second snapshots the first one's lit state and faithfully restores it."""
+
+    def test_two_pulses_never_run_at_once(self) -> None:
+        import threading
+        from homectl import express
+        overlap, inside = [], []
+        lock = threading.Lock()
+
+        def fake(kind, restore):
+            with lock:
+                inside.append(kind)
+                if len(inside) > 1:
+                    overlap.append(kind)
+            time.sleep(0.05)
+            with lock:
+                inside.remove(kind)
+            return {"ok": True, "signal": kind}
+
+        real, express._signal = express._signal, fake
+        try:
+            threads = [threading.Thread(target=express.signal, args=("message",))
+                       for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        finally:
+            express._signal = real
+        self.assertEqual(overlap, [])
 
 
 # ----------------------------------------------------------------- the gate

@@ -5,9 +5,18 @@ so ambient signalling never leaves the room in a strange colour.
 """
 from __future__ import annotations
 
+import threading
 import time
 
 from . import config, lan, lights
+
+# One pulse at a time. Two overlapping signals is not two flashes, it is a
+# light left on: the second one snapshots the first one's LIT state, and then
+# faithfully restores it when it finishes. Two texts thirty seconds apart do
+# not collide, but a call (8 pulses, 2.8 s) landing on a message does, and the
+# watcher runs a worker thread per burst per source. Serialising is free: a
+# queued pulse is a pulse a second later, which is what a person would do.
+_PULSE_LOCK = threading.Lock()
 
 # name -> (colour, brightness, description)
 STATES: dict[str, dict] = {
@@ -168,6 +177,11 @@ def signal(kind: str, restore: bool = True) -> dict:
     """
     if kind not in SIGNALS:
         raise ValueError(f"Unknown signal {kind!r}. Known: {', '.join(SIGNALS)}")
+    with _PULSE_LOCK:
+        return _signal(kind, restore)
+
+
+def _signal(kind: str, restore: bool) -> dict:
     spec = SIGNALS[kind]
     targets = _ambient_targets()
     if not targets:
