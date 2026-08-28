@@ -882,14 +882,22 @@ async def local_mic() -> None:
         except Exception as e:
             log(f"local mic: sounddevice unavailable ({e}); thread exiting")
             return
+        # Nothing below may end this loop. The StreamCam is the room's ears,
+        # and a thread that exits leaves it deaf until the daemon is
+        # restarted. That is exactly what happened: PortAudio raised
+        # `Invalid stream pointer` out of `stream.active` when something else
+        # in this process re-initialised it, the exception escaped, and the
+        # mic stayed dead. Every step is inside the try now, and the only way
+        # out is a reopen.
         while True:
-            idx, name = _pick_input(EARS_MIC_NAME)
-            if idx is None:
-                log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
-                    "phone keeps the microphone. Retrying in 30s.")
-                time.sleep(30)
-                continue
+            stream = None
             try:
+                idx, name = _pick_input(EARS_MIC_NAME)
+                if idx is None:
+                    log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
+                        "phone keeps the microphone. Retrying in 30s.")
+                    time.sleep(30)
+                    continue
                 # 16 kHz straight from CoreAudio: its converter is
                 # anti-aliased, which the phone page's JS resampler was not.
                 stream = sd.RawInputStream(
@@ -898,18 +906,21 @@ async def local_mic() -> None:
                     callback=lambda indata, *a: loop.call_soon_threadsafe(
                         _offer, bytes(indata)))
                 stream.start()
+                log(f"local mic: capturing from {name}")
+                while stream.active:
+                    time.sleep(2)
+                log("local mic: stream stopped; reopening")
+                time.sleep(1)          # never spin on a device that will not hold
             except Exception as e:
-                log(f"local mic: {name} would not open ({e}); retrying in 30s")
-                time.sleep(30)
-                continue
-            log(f"local mic: capturing from {name}")
-            while stream.active:
-                time.sleep(2)
-            log("local mic: stream stopped; reopening")
-            try:
-                stream.close()
-            except Exception:
-                pass
+                log(f"local mic: capture failed ({type(e).__name__}: {e}); "
+                    "reopening in 3s")
+                time.sleep(3)
+            finally:
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     def _offer(data: bytes) -> None:
         try:

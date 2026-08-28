@@ -275,7 +275,7 @@ _FADE = int(_OUT_RATE * 0.004)          # 4 ms edge ramps kill residual clicks
 # which is what the voice coming out of the Mini and the TV at once, both of
 # them static, actually was.
 _STREAM_LOCK = threading.RLock()
-# CoreAudio gains and loses the Mini's HDMI output as the TV wakes and sleeps.
+# The TV's power or input moved, so the open stream is on the wrong device.
 # Set by tv_route_changed(); cleared by _refresh_devices().
 _DEVICES_STALE = [False]
 # How long a silent stream may hold its device. The stream is persistent so
@@ -325,34 +325,24 @@ def _close_stream() -> None:
 
 
 def _refresh_devices() -> None:
-    """Re-read CoreAudio's device list after the TV's power or input moved.
+    """Let go of the output device after the TV's power or input moved.
 
-    PortAudio builds its device table once, at init, and never looks again.
-    The Mini's HDMI output appears when the TV wakes and disappears when it
-    sleeps, so a daemon up since boot keeps handing out an index for a device
-    that is gone. Opening a stream on it is what turned the voice to static.
-
-    Re-initialising invalidates every stream in the process, so this only runs
-    with our own stream closed and the light visualiser idle."""
+    Closing is all we do. The obvious next step is re-initialising PortAudio,
+    because it reads CoreAudio's device table once and never looks again, so
+    an index cached from boot can name an output the sleeping TV took away.
+    We tried that and it cost the room its ears: Pa_Terminate invalidates
+    EVERY stream in the process, and ears.py holds the StreamCam open in the
+    same process as this code. Turning the TV off killed the microphone with
+    `Invalid stream pointer`. There is no safe process-wide re-init while
+    anything else is capturing, so a stale table is the lesser problem: the
+    voice falls back to the Mac's own speaker and says the line."""
     if not _DEVICES_STALE[0]:
         return
     with _STREAM_LOCK:
         if not _DEVICES_STALE[0]:
             return
         _DEVICES_STALE[0] = False
-        try:
-            from . import audio
-            if audio.status().get("running"):
-                return          # the visualiser owns an input stream
-        except Exception:
-            pass
         _close_stream()
-        try:
-            import sounddevice as sd
-            sd._terminate()
-            sd._initialize()
-        except Exception:
-            pass
 
 
 def _reap_idle_stream() -> None:

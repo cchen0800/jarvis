@@ -320,11 +320,17 @@ for that, and all four are now fixed:
    the samples each, which is what the static was. `_STREAM_LOCK` serialises
    every open and close, and `_close_stream()` drops the reference first,
    `abort()`s, and clears the buffer.
-2. **A stale device table.** PortAudio reads CoreAudio's devices once, at init.
-   The Mini's HDMI output appears when the TV wakes and disappears when it
-   sleeps, so a daemon up since boot hands out an index for a device that is
-   gone. `tv_route_changed()` now marks the table stale and `_refresh_devices()`
-   re-inits PortAudio, with our stream closed and the visualiser idle.
+2. **A stream on the wrong device.** `tv_route_changed()` now closes the open
+   stream, so the next line opens fresh on whatever the panel is actually
+   doing. **Closing is all it does.** The obvious next step is re-initialising
+   PortAudio, which reads CoreAudio's device table once and never looks again,
+   so an index cached from boot can name an output the sleeping TV took away.
+   That was tried and it cost the room its ears: `Pa_Terminate` invalidates
+   EVERY stream in the process, and `ears.py` holds the StreamCam open in the
+   same process as `speech.py`. Turning the TV off killed the microphone with
+   `Invalid stream pointer`. There is no safe process-wide re-init while
+   anything else is capturing, so a stale table stays the lesser problem: the
+   voice falls back to the Mac's own speaker and says the line.
 3. **A stream that outlived the TV.** The stream is persistent so HDMI does not
    pop between sentences, but held forever it is still open when the panel goes
    dark. Nothing signals a remote press, so the only reliable release is time:
@@ -336,6 +342,16 @@ for that, and all four are now fixed:
 
 A line the TV refuses is retried on the Mac's own speaker before `afplay`,
 because `afplay` targets the system output, which is the same dead TV.
+
+### The StreamCam is always on
+
+The Mini's own microphone is the room's ears, and `ears.py`'s `capture_thread`
+is the only thing holding it. A thread that exits leaves the room deaf until
+the daemon restarts, so **nothing may end that loop**. It used to run
+`stream.active` and `stream.close()` outside any `try`, and a PortAudio error
+there (see point 2 above) escaped and killed the thread. Every step is inside
+the `try` now: a failure logs, waits, and reopens. The only way out is a
+reopen.
 
 ## The wake word and the screen
 

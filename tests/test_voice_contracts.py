@@ -506,15 +506,22 @@ class OneVoiceOneSpeakerContractTests(unittest.TestCase):
         self.speech.earcon()
         self.assertEqual([s.device for s in self._sd.live], [0])
 
-    def test_the_device_list_is_re_read_after_the_tv_moves(self) -> None:
-        # PortAudio builds its device table once, at init. The Mini's HDMI
-        # output comes and goes with the panel, so an index cached from boot
-        # can name a device that is gone; opening it is what plays noise.
+    def test_the_output_device_is_let_go_when_the_tv_moves(self) -> None:
         self.speech._out_stream(0)
         self.speech.tv_route_changed()
         self.speech._refresh_devices()
-        self.assertEqual(self._sd.inits, 1)
         self.assertEqual(self._sd.live, [])
+
+    def test_letting_go_never_re_initialises_portaudio(self) -> None:
+        # Pa_Terminate invalidates EVERY stream in the process, and ears.py
+        # holds the StreamCam open in this one. Re-initialising here to
+        # refresh the device table killed the microphone with `Invalid stream
+        # pointer` the moment Chris turned the TV off. A stale device table is
+        # the lesser problem: the voice falls back to the Mac's own speaker.
+        self.speech._out_stream(0)
+        self.speech.tv_route_changed()
+        self.speech._refresh_devices()
+        self.assertEqual(self._sd.inits, 0)
 
     def test_a_silent_stream_lets_go_of_the_device(self) -> None:
         # Held forever, the stream outlives the TV: the panel goes off, the
