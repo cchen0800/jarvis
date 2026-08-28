@@ -33,9 +33,12 @@ Exposure is Tailscale-only. No public URL, ever (there will be a camera).
   thin front over it. A saved look is speakable the moment it is saved.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
-- **web/index.html** - the phone panel: three tabs, per-light control
-  (on/off, brightness, colour, white temperature), saved looks, and chat.
-  It paints itself from one `GET /room` call.
+- **web/index.html** - the phone panel: five tabs. Lights (per-light on/off,
+  brightness, colour, white temperature), Looks (saved scenes), Panel, Talk,
+  and Mic. Lights paints itself from one `GET /room` call. Panel is a manual
+  control board: one button for every tool Jarvis can call (TV power, input,
+  apps, volume, brightness; music; screen; signals; cloud quota and speakers),
+  hitting the same HTTP routes his own tools use.
 - **web/jarvis.html** - phone mic panel (orb UI). **web/tv.html** - the TV
   stage: idle clock, text cards, sandboxed raw HTML, images, embeds, and the
   8-bit face that animates while speech plays.

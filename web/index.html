@@ -104,6 +104,31 @@
     border-radius:12px; padding:13px 14px; font-size:16px; width:100%}
   #sheet input:focus{outline:none; border-color:var(--accent)}
 
+  /* ---------- control panel ---------- */
+  /* Every tool Jarvis can call, reachable by thumb. Grouped cards, chip rows
+     that scroll rather than wrap, and one status line per group. */
+  .pcard{background:var(--panel); border:1px solid var(--line); border-radius:16px;
+         padding:14px; display:flex; flex-direction:column; gap:11px}
+  .pcard h3{margin:0; font-size:13px; letter-spacing:.4px; text-transform:uppercase;
+            color:var(--dim); font-weight:700}
+  .chips{display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding-bottom:2px}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:none; height:var(--tap); padding:0 15px; border-radius:12px;
+        border:1px solid var(--line); background:#10141d; color:var(--ink);
+        font-size:14px; font-weight:600; white-space:nowrap}
+  .chip:active{background:var(--panel2)}
+  .chip.go{background:var(--accent); border-color:var(--accent); color:#06121f}
+  .chip.bad{background:#2a1519; border-color:#5b2630; color:#ffc2c9}
+  .chip.wide{flex:1; min-width:0; text-align:center}
+  .prow{display:flex; gap:8px}
+  .prow input[type=text]{flex:1; min-width:0; background:#10141d; border:1px solid var(--line);
+    color:var(--ink); border-radius:12px; padding:0 13px; height:var(--tap); font-size:15px}
+  .prow input[type=text]:focus{outline:none; border-color:var(--accent)}
+  .preadout{font-size:12.5px; color:var(--dim); line-height:1.4; min-height:1.4em;
+            word-break:break-word}
+  .preadout b{color:var(--ink); font-weight:600}
+  #view-panel .ctl{margin-top:0}
+
   /* ---------- talk ---------- */
   #log{display:flex; flex-direction:column; gap:10px; min-height:40vh}
   .msg{max-width:86%; padding:10px 13px; border-radius:15px; white-space:pre-wrap; word-wrap:break-word}
@@ -161,6 +186,113 @@
       Jarvis reads the description to decide when to use it.</p>
   </section>
 
+  <section id="view-panel" hidden>
+    <div class="pcard" id="pc-tv">
+      <h3>TV</h3>
+      <div class="chips">
+        <button class="chip go" data-tv="on">On</button>
+        <button class="chip bad" data-tv="off">Off</button>
+        <button class="chip" data-tv="home">Home</button>
+        <button class="chip" data-tv="page_close">Close page</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-tv="input" data-val="mini">Mini</button>
+        <button class="chip" data-tv="input" data-val="hdmi1">HDMI 1</button>
+        <button class="chip" data-tv="input" data-val="hdmi2">HDMI 2</button>
+        <button class="chip" data-tv="input" data-val="hdmi3">HDMI 3</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-tv="app" data-val="spotify">Spotify</button>
+        <button class="chip" data-tv="app" data-val="netflix">Netflix</button>
+        <button class="chip" data-tv="app" data-val="youtube">YouTube</button>
+        <button class="chip" data-tv="app" data-val="hulu">Hulu</button>
+        <button class="chip" data-tv="app" data-val="disney">Disney+</button>
+      </div>
+      <div class="chips">
+        <button class="chip wide" data-tv="volume_down">Vol −</button>
+        <button class="chip wide" data-tv="mute">Mute</button>
+        <button class="chip wide" data-tv="volume_up">Vol +</button>
+      </div>
+      <label class="ctl">
+        <div class="lab"><span>Panel brightness</span><span id="tvBriVal">—</span></div>
+        <input type="range" class="bri" id="tvBri" min="10" max="255" step="1">
+      </label>
+      <div class="preadout" id="tvStatus">Reading the TV…</div>
+    </div>
+
+    <div class="pcard" id="pc-music">
+      <h3>Music</h3>
+      <div class="prow">
+        <input type="text" id="mQ" placeholder="Artist, song, album, or mood" enterkeyhint="go">
+        <button class="chip go" data-music="play" data-from="mQ">Play</button>
+      </div>
+      <div class="prow">
+        <input type="text" id="mPl" placeholder="Playlist name" enterkeyhint="go">
+        <button class="chip" data-music="playlist" data-from="mPl">Go</button>
+      </div>
+      <div class="chips">
+        <button class="chip wide" data-music="previous">Prev</button>
+        <button class="chip wide" data-music="resume">Play</button>
+        <button class="chip wide" data-music="pause">Pause</button>
+        <button class="chip wide" data-music="next">Next</button>
+      </div>
+      <label class="ctl">
+        <div class="lab"><span>Volume</span><span id="mVolVal">—</span></div>
+        <input type="range" id="mVol" min="0" max="100" step="1">
+      </label>
+      <div class="preadout" id="mNow">Nothing playing.</div>
+    </div>
+
+    <div class="pcard" id="pc-screen">
+      <h3>Screen</h3>
+      <div class="chips">
+        <button class="chip" data-disp="dashboard">Dashboard</button>
+        <button class="chip" data-disp="face">Face</button>
+        <button class="chip" data-disp="black">Black</button>
+        <button class="chip" data-disp="clear">Clear</button>
+      </div>
+      <div class="prow">
+        <input type="text" id="dTitle" placeholder="Card title" enterkeyhint="next">
+      </div>
+      <div class="prow">
+        <input type="text" id="dText" placeholder="Text to put on the TV" enterkeyhint="go">
+        <button class="chip go" data-disp="text">Show</button>
+      </div>
+      <div class="prow">
+        <input type="text" id="dUrl" placeholder="Image or page URL" enterkeyhint="go">
+        <button class="chip" data-disp="url-or-image">Open</button>
+      </div>
+    </div>
+
+    <div class="pcard" id="pc-signal">
+      <h3>Signals</h3>
+      <div class="chips">
+        <button class="chip" data-ex="working">Working</button>
+        <button class="chip" data-ex="thinking">Thinking</button>
+        <button class="chip" data-ex="needs_you">Needs you</button>
+        <button class="chip" data-ex="listening">Listening</button>
+        <button class="chip" data-ex="idle">Idle</button>
+      </div>
+      <div class="chips">
+        <button class="chip" data-ex="success">Success</button>
+        <button class="chip" data-ex="error">Error</button>
+        <button class="chip" data-ex="message">Message</button>
+        <button class="chip" data-ex="call">Call</button>
+        <button class="chip" data-ex="alert">Alert</button>
+      </div>
+    </div>
+
+    <div class="pcard" id="pc-system">
+      <h3>System</h3>
+      <div class="chips">
+        <button class="chip wide" data-sys="quota">Cloud quota</button>
+        <button class="chip wide" data-sys="speakers">Speakers</button>
+        <button class="chip wide" data-sys="refresh">Refresh</button>
+      </div>
+      <div class="preadout" id="sysOut">Govee cloud budget and AirPlay speakers.</div>
+    </div>
+  </section>
+
   <section id="view-talk" hidden>
     <div id="opts">
       <label><input type="checkbox" id="hp"> Answer on HomePod</label>
@@ -182,6 +314,7 @@
 <nav>
   <button data-view="lights" class="on">Lights</button>
   <button data-view="presets">Looks</button>
+  <button data-view="panel">Panel</button>
   <button data-view="talk">Talk</button>
   <button data-view="mic">Mic</button>
 </nav>
@@ -512,15 +645,136 @@ document.querySelector('nav').addEventListener('click', e => {
   if (!b) return;
   const view = b.dataset.view;
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  ['lights','presets','talk','mic'].forEach(v =>
+  ['lights','presets','panel','talk','mic'].forEach(v =>
     $('#view-' + v).hidden = (v !== view));
   if (view === 'lights') paintLights();
   if (view === 'presets'){ paintLooks(); loadLooks(); }
+  if (view === 'panel') loadPanel();
   // Load the orb only when asked, and drop it on the way out so the mic is
   // released rather than left listening behind another tab.
   const frame = $('#micFrame');
   if (view === 'mic'){ if (!frame.src) frame.src = '/jarvis'; }
   else if (frame.src) frame.removeAttribute('src');
+});
+
+/* ------------------------------------------------------------ control panel */
+/* Every button here maps one-to-one to a tool Jarvis can call, over the same
+   HTTP routes his own tools use. Fire the action, then re-read the group so
+   the readout reflects the room, not the tap. */
+
+async function act(path, body, ok){
+  try { const r = await api(path, body); if (ok) toast(ok); return r; }
+  catch (e){ toast('Failed: ' + e.message); throw e; }
+}
+
+async function loadPanel(){
+  loadTvStatus();
+  loadMusicNow();
+}
+
+async function loadTvStatus(){
+  try {
+    const s = await api('/tv');            // GET -> firetv.status()
+    const bits = [s.reachable === false ? 'unreachable'
+                  : (s.awake ? 'on' : 'off')];
+    if (s.showing && s.showing !== 'unknown') bits.push(s.showing);
+    $('#tvStatus').innerHTML = '<b>TV:</b> ' + bits.join(', ') + '.';
+  } catch { $('#tvStatus').textContent = 'TV status unavailable.'; }
+  try {
+    const b = await api('/tv', {action:'brightness'});  // no value -> read
+    if (typeof b.brightness === 'number'){
+      $('#tvBri').value = b.brightness; $('#tvBriVal').textContent = b.brightness;
+    }
+  } catch {}
+}
+
+async function loadMusicNow(){
+  try {
+    const c = await api('/music', {action:'current'});
+    if (c && c.track){
+      $('#mNow').innerHTML = (c.playing ? '<b>Playing</b> ' : '<b>Paused</b> ')
+        + c.track + (c.artist ? ' — ' + c.artist : '');
+    } else { $('#mNow').textContent = 'Nothing playing.'; }
+    if (typeof c.volume === 'number'){
+      $('#mVol').value = c.volume; $('#mVolVal').textContent = c.volume + '%';
+    }
+  } catch { $('#mNow').textContent = 'Spotify unavailable.'; }
+}
+
+// TV
+$('#pc-tv').addEventListener('click', async e => {
+  const b = e.target.closest('[data-tv]'); if (!b) return;
+  await act('/tv', {action:b.dataset.tv, value:b.dataset.val || ''},
+            b.textContent.trim());
+  loadTvStatus();
+});
+$('#tvBri').addEventListener('change', e => {
+  $('#tvBriVal').textContent = e.target.value;
+  act('/tv', {action:'brightness', value:e.target.value}, 'Brightness set');
+});
+$('#tvBri').addEventListener('input', e => $('#tvBriVal').textContent = e.target.value);
+
+// Music
+$('#pc-music').addEventListener('click', async e => {
+  const b = e.target.closest('[data-music]'); if (!b) return;
+  const value = b.dataset.from ? $('#' + b.dataset.from).value.trim() : '';
+  if (b.dataset.from && !value){ toast('Type something first'); return; }
+  await act('/music', {action:b.dataset.music, value}, b.textContent.trim());
+  loadMusicNow();
+});
+$('#mVol').addEventListener('change', e => {
+  $('#mVolVal').textContent = e.target.value + '%';
+  act('/music', {action:'volume', value:e.target.value}, 'Volume set');
+});
+$('#mVol').addEventListener('input', e => $('#mVolVal').textContent = e.target.value + '%');
+['mQ','mPl'].forEach(id => $('#' + id).addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault();
+    const btn = $('#pc-music [data-from="' + id + '"]'); btn && btn.click(); }
+}));
+
+// Screen (display)
+$('#pc-screen').addEventListener('click', async e => {
+  const b = e.target.closest('[data-disp]'); if (!b) return;
+  const kind = b.dataset.disp;
+  if (kind === 'text'){
+    const body = $('#dText').value.trim();
+    if (!body){ toast('Type something first'); return; }
+    await act('/tv/show', {kind:'text', title:$('#dTitle').value.trim() || 'Note', body},
+              'On the TV'); return;
+  }
+  if (kind === 'url-or-image'){
+    const src = $('#dUrl').value.trim();
+    if (!src){ toast('Paste a URL first'); return; }
+    const isImg = /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(src);
+    await act('/tv/show', {kind:isImg ? 'image' : 'url', src}, 'On the TV'); return;
+  }
+  await act('/tv/show', {kind}, b.textContent.trim());
+});
+
+// Signals (express)
+$('#pc-signal').addEventListener('click', e => {
+  const b = e.target.closest('[data-ex]'); if (!b) return;
+  act('/express', {state:b.dataset.ex}, b.textContent.trim());
+});
+
+// System
+$('#pc-system').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sys]'); if (!b) return;
+  const out = $('#sysOut');
+  if (b.dataset.sys === 'refresh'){ loadPanel(); toast('Refreshed'); return; }
+  out.textContent = 'Reading…';
+  try {
+    if (b.dataset.sys === 'quota'){
+      const q = await api('/quota');
+      out.innerHTML = '<b>Govee cloud:</b> ' + (q.count ?? 0) + ' of ' + q.limit
+        + ' used today, ' + q.remaining + ' left.';
+    } else {
+      const s = await api('/speakers');
+      out.innerHTML = s.length
+        ? '<b>Speakers:</b> ' + s.map(x => x.name).join(', ') + '.'
+        : 'No AirPlay speakers found.';
+    }
+  } catch (err){ out.textContent = 'Unavailable: ' + err.message; }
 });
 
 loadRoom();
