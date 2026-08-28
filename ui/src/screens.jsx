@@ -36,6 +36,23 @@ function ago(t) {
 
 const money = (n) => (n == null ? null : `$${Number(n).toFixed(2)}`)
 const sceneLabel = (s) => (s ? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : null)
+const daypart = (d = new Date()) => {
+  const h = d.getHours()
+  if (h < 12) return 'morning'
+  if (h < 18) return 'afternoon'
+  return 'evening'
+}
+const localDay = (d = new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'),
+  String(d.getDate()).padStart(2, '0')].join('-')
+const durationLabel = (minutes) => {
+  if (minutes == null) return null
+  const n = Math.max(0, Number(minutes))
+  if (n < 1) return 'under a minute'
+  if (n < 60) return `${Math.ceil(n)} min`
+  const hours = Math.floor(n / 60)
+  const mins = Math.round(n % 60)
+  return `${hours}h${mins ? ` ${mins}m` : ''}`
+}
 
 /* --------------------------------------------------------------------------
    HOME: the orb is the anchor, everything else is a pod around it
@@ -43,93 +60,103 @@ const sceneLabel = (s) => (s ? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.to
 export function Home({ state }) {
   const [room] = useEndpoint('/room', 8000)
   const [screen] = useEndpoint('/screen', 8000)
-  const [costs] = useEndpoint('/costs', 60000)
+  const [ambient] = useEndpoint('/ambient', 15000)
+  const [timers] = useEndpoint('/timers', 3000)
+  const [health] = useEndpoint('/health', 15000)
 
   const lights = room?.lights ?? []
   const on = lights.filter((l) => l.on)
   const avg = on.length ? Math.round(on.reduce((a, l) => a + (l.brightness ?? 0), 0) / on.length) : 0
   const word = screen?.word?.text
   const playing = screen?.playing
-  const g = costs?.gemini
+  const track = playing?.title ?? playing?.track ?? playing?.name
+  const timerList = Array.isArray(timers) ? timers : []
+  const nextTimer = timerList[0]
+  const briefDone = ambient?.brief_done_on === localDay()
+  const held = screen?.held ?? ambient?.held ?? 0
+  const scene = sceneLabel(room?.scene)
+  const reachable = lights.length > 0 && lights.every((l) => l.reachable !== false)
 
   return (
     <>
-      <Pod cls="pod-bare w2" style={{ justifyContent: 'center' }}>
-        <div className="row" style={{ gap: 36 }}>
-          <FaceClip state={state} size={244} />
-          <div className="col" style={{ gap: 20, minWidth: 0 }}>
-            <div className="col" style={{ gap: 8 }}>
-              <Eb>last said</Eb>
-              <span className="bd-s" style={{ color: 'var(--ink-3)', maxWidth: '34ch' }}>
-                {word ? `${ago(screen.word.at) ?? ''} · “${word}”` : 'Nothing yet today.'}
-              </span>
+      <Pod cls="home-hero w2">
+        <div className="home-hero-main">
+          <FaceClip state={state} size={174} />
+          <div className="home-hero-copy">
+            <Eb>right now</Eb>
+            <div className="home-greeting">Good {daypart()}.</div>
+            <div className="home-summary">
+              The bedroom is {scene ? `in ${scene}` : 'waiting for a scene'}.
+              {' '}{on.length ? `${on.length} light${on.length === 1 ? '' : 's'} on at ${avg}%.` : 'The lights are off.'}
             </div>
-            <div className="dsp">
-              {sceneLabel(room?.scene) ?? 'Jarvis'}
-              <br />
-              {on.length ? `${on.length} light${on.length > 1 ? 's' : ''} at ${avg}%.` : 'Lights off.'}
+            <span className="pill"><Icon name="spark" /> Ask me what’s next</span>
+          </div>
+        </div>
+        <div className="home-status-strip">
+          <div><span className={`dot ${health?.ok ? 'dot-live' : ''}`} />
+            <span className="mono">Jarvis {health?.ok ? 'ready' : 'checking in'}</span></div>
+          <div><Icon name="sun" /><span className="mono">Brief {briefDone ? 'done' : 'ahead'}</span></div>
+          <div><Icon name="bell" /><span className="mono">{held || 'No'} held update{held === 1 ? '' : 's'}</span></div>
+        </div>
+      </Pod>
+
+      <Pod cls="home-today pod-t" tint="live">
+        <div className="row"><Eb>today</Eb><Sp /><span className="mono">what’s next</span></div>
+        <div className="home-agenda">
+          <div className="home-agenda-row">
+            <span className="home-agenda-icon"><Icon name="clock" /></span>
+            <div className="col">
+              <span className="home-agenda-title">{nextTimer?.label || (nextTimer ? 'Timer' : 'No timers')}</span>
+              <span className="bd-s">{nextTimer
+                ? `In ${durationLabel(nextTimer.in_minutes)} · ${nextTimer.fires}`
+                : 'Nothing counting down.'}</span>
             </div>
-            <span className="pill">Say “Jarvis”</span>
+          </div>
+          <div className="home-agenda-row">
+            <span className="home-agenda-icon"><Icon name="sun" /></span>
+            <div className="col">
+              <span className="home-agenda-title">Morning brief</span>
+              <span className="bd-s">{briefDone ? 'Delivered today.'
+                : ambient?.brief_hour != null ? `Waiting for you after ${ambient.brief_hour}:00.` : 'Not scheduled.'}</span>
+            </div>
+          </div>
+          <div className="home-agenda-row">
+            <span className="home-agenda-icon"><Icon name="bell" /></span>
+            <div className="col">
+              <span className="home-agenda-title">Held updates</span>
+              <span className="bd-s">{held ? `${held} waiting for a quiet moment.` : 'You’re all caught up.'}</span>
+            </div>
           </div>
         </div>
       </Pod>
 
-      <Pod cls="pod-t" tint="live">
-        <div className="row"><Eb>bedroom</Eb><Sp />
-          {on.length > 0 && <span className="dot dot-live" />}</div>
-        <div className="row" style={{ alignItems: 'baseline', gap: 14 }}>
-          <span className="stat num">{on.length}<span style={{ fontSize: 22, color: 'var(--ink-3)' }}>/{lights.length}</span></span>
-          <span className="bd-s">lights on</span>
-        </div>
+      <Pod cls="home-room pod-t" tint="live">
+        <div className="row"><Eb>the room</Eb><Sp />{on.length > 0 && <span className="dot dot-live" />}</div>
+        <div className="home-card-value">{scene ?? 'No scene'}</div>
+        <span className="bd-s">{on.length} of {lights.length} lights on{on.length ? ` · ${avg}%` : ''}</span>
         <Meter pct={avg} />
-        <div className="row"><span className="mono">brightness</span><Sp />
-          <span className="mono num">{avg}%</span></div>
         <Sp />
-        <div className="list" style={{ borderTop: '1px solid var(--line-quiet)', paddingTop: 2 }}>
-          <div><span className="bd-s" style={{ flex: 1 }}>{sceneLabel(room?.scene) ?? '-'}</span>
-            <span className="mono">scene</span></div>
-        </div>
+        <div className="row"><span className="mono">{reachable ? 'all reachable' : lights.length ? 'check devices' : 'no reading'}</span><Sp />
+          <span className="mono num">{room?.at ? ago(room.at) : '-'}</span></div>
       </Pod>
 
-      <Pod cls="pod-t" tint="soft">
-        <div className="row"><Eb>playing</Eb><Sp /><Icon name="speaker" /></div>
-        {playing?.playing ? (
-          <>
-            <div className="col" style={{ gap: 3 }}>
-              <span className="hd-s">{playing.title ?? playing.name ?? 'Playing'}</span>
-              <span className="bd-s">{playing.artist ?? playing.speaker ?? ''}</span>
-            </div>
-            <Sp />
-          </>
-        ) : (
-          <>
-            <span className="sub" style={{ color: 'var(--ink-3)' }}>Nothing playing</span>
-            <Sp />
-            <span className="bd-s">Ask for music and it lands here.</span>
-          </>
-        )}
-      </Pod>
-
-      <Pod>
-        <Eb>this month</Eb>
-        <span className="stat num">{g?.turns ?? 0}</span>
-        <span className="bd-s">turns · {g?.model?.replace('-preview', '') ?? 'Gemini Live'}</span>
+      <Pod cls="home-media pod-t" tint="soft">
+        <div className="row"><Eb>now playing</Eb><Sp /><Icon name="speaker" /></div>
+        <div className="home-card-value">{playing?.playing ? (track ?? 'Playing') : 'Quiet'}</div>
+        <span className="bd-s">{playing?.playing
+          ? (playing.artist ?? playing.speaker ?? 'Playing in the bedroom')
+          : 'Nothing is playing in the bedroom.'}</span>
         <Sp />
-        <Meter pct={g && g.projected_month ? Math.min(100, (g.spent / g.projected_month) * 100) : 0} tint="data" />
-        <div className="row"><span className="mono">spent</span><Sp />
-          <span className="mono num">{money(g?.spent) ?? '-'}
-            {g?.projected_month != null && (
-              <span style={{ color: 'var(--ink-4)' }}> / {money(g.projected_month)}</span>
-            )}</span></div>
+        <div className="row"><span className={`dot ${playing?.playing ? 'dot-live' : ''}`} />
+          <span className="mono">{playing?.playing ? 'live' : 'available'}</span></div>
       </Pod>
 
-      <Pod cls="pod-q" style={{ gap: 12 }}>
-        <Eb>say the word</Eb>
-        <div className="col" style={{ gap: 9, alignItems: 'flex-start' }}>
-          <span className="pill pill-q"><Icon name="moon" /> Good night</span>
-          <span className="pill pill-q"><Icon name="tv" /> Put it on the TV</span>
-          <span className="pill pill-g"><Icon name="clock" /> Set a timer</span>
-        </div>
+      <Pod cls="home-latest pod-q">
+        <div className="row"><Eb>latest from jarvis</Eb><Sp />
+          <span className="mono num">{word ? ago(screen.word.at) : ''}</span></div>
+        <div className="home-quote">{word ? `“${word}”` : 'Nothing to catch up on.'}</div>
+        <Sp />
+        <span className="bd-s">{word ? 'The last thing Jarvis said out loud.' : 'Updates will appear here when they matter.'}</span>
       </Pod>
     </>
   )

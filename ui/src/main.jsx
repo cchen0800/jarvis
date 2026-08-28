@@ -78,8 +78,7 @@ function App() {
           and wayfinder have already moved on: I watched it show the Media
           header over the Systems pods. On an appliance that has to be wrong
           never rather than pretty always, a keyed remount cannot deadlock. */}
-      <motion.div key={screen} className="pods"
-        style={screen === 'home' ? { gridTemplateRows: '366px minmax(0, 1fr)' } : undefined}
+      <motion.div key={screen} className={`pods${screen === 'home' ? ' home-pods' : ''}`}
         initial={first.current ? false : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...SPRING, opacity: { duration: 0.26, ease: EASE } }}>
