@@ -331,11 +331,18 @@ def launch(app: str) -> dict:
 
 
 def _kiosk_home_running() -> bool:
-    """True when the kiosk browser is already showing his home page (the
-    stage) or the OS. Used to avoid blanking a screen he is looking at."""
-    out = subprocess.run(["pgrep", "-fl", KIOSK_MARK],
-                         capture_output=True, text=True).stdout or ""
-    return "/stage" in out or "/os" in out
+    """True when the kiosk browser is up AND a tab is actually on his home
+    page (the stage or the OS). Reads the browser over CDP, never the Chrome
+    process cmdline: the cmdline keeps the launch URL after a tab navigates
+    away, so a process check calls a browser sitting on a dead chrome://
+    screen (or on youtube) 'home' and on() then leaves a blank or a video up.
+    Only reused when a real home tab is live, so on() relaunches otherwise."""
+    from . import kiosk
+    try:
+        return kiosk.alive() and any(
+            kiosk._is_home(t.get("url", "")) for t in kiosk.pages())
+    except Exception:
+        return False
 
 
 def _launch_kiosk(url: str) -> None:
