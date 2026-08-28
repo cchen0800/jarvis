@@ -267,3 +267,32 @@ class TVActionLatencyContractTests(unittest.TestCase):
         result = server._tv_action({"action": "off"})
         self.assertTrue(result["ok"])
         self.assertFalse(devmode.snapshot()["tv"]["power"])
+
+
+class HomeScreenContractTests(unittest.TestCase):
+    """Every way into the room lands on the same screen. Turning the TV on
+    used to open the old /stage page while "go home" opened the OS, so which
+    Jarvis Chris got depended on how he asked."""
+
+    def setUp(self) -> None:
+        devmode.reset()
+
+    def test_home_is_the_os_not_the_old_stage_page(self) -> None:
+        self.assertEqual(firetv.HOME_PATH, "/os")
+
+    def test_turning_the_tv_on_opens_the_os(self) -> None:
+        firetv.on()
+        self.assertTrue(devmode.snapshot()["tv"]["page"].endswith("/os"))
+
+    def test_the_server_and_firetv_agree_on_one_home_url(self) -> None:
+        """Two copies of the URL is what let them drift apart."""
+        import server
+        self.assertEqual(server.STAGE_URL, firetv.HOME_URL)
+
+    def test_the_kiosk_still_counts_both_pages_as_home(self) -> None:
+        """/os hands off to /stage whenever a text card or image is shown, so
+        a browser sitting on either one is home and must not be relaunched."""
+        from homectl import kiosk
+        self.assertTrue(kiosk._is_home("http://127.0.0.1:18130/os"))
+        self.assertTrue(kiosk._is_home("http://127.0.0.1:18130/stage"))
+        self.assertFalse(kiosk._is_home("https://youtube.com/watch?v=x"))

@@ -37,7 +37,12 @@ PASSTHROUGH = ("content://android.media.tv/passthrough_input/"
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
 KIOSK_MARK = "var/kiosk"              # pkill pattern for the TV browser
-HOME_PATH = "/stage"                 # his home page: the face, pops to the OS
+# His home page is the OS, the same screen "go home" lands on. Turning the TV
+# on used to open /stage instead, so the two ways into the room disagreed and
+# a cold turn-on showed the old UI. /os yields to /stage by itself the moment
+# any non-os kind is published (a text card, an image, the face), so nothing
+# display can do is lost by landing here.
+HOME_PATH = "/os"
 HOME_URL = f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}{HOME_PATH}"
 # Fire OS exposes the panel level as a 0-255 setting, but clamps anything
 # under 10 up to 10. 102 is this TV's normal level.

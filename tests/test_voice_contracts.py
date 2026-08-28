@@ -139,7 +139,22 @@ class VoiceFastPathContractTests(unittest.TestCase):
         self.assertEqual(events, ["show", "acted", "start"])
         self.assertEqual(out, {"ok": True, "screen": "home",
                                "stage_version": 42, "started": True})
-        thread_cls.assert_called_once_with(target=server._ensure_stage, daemon=True)
+        # The off-thread half is _home_offthread, not _ensure_stage alone:
+        # publishing state does not reach a kiosk tab that has navigated away
+        # to a full page, so the browser has to be driven home as well.
+        thread_cls.assert_called_once_with(target=server._home_offthread,
+                                           daemon=True)
+
+    def test_home_offthread_fixes_the_panel_before_the_browser(self) -> None:
+        """Order matters: panel and input first, so there is something to look
+        at, then the tab. This is the work the assertion above hands off."""
+        order = []
+        with (patch.object(server, "_ensure_stage",
+                           side_effect=lambda: order.append("panel")),
+              patch.object(server.kiosk, "go_home",
+                           side_effect=lambda url: order.append(f"tab:{url}"))):
+            server._home_offthread()
+        self.assertEqual(order, ["panel", f"tab:http://127.0.0.1:{server.PORT}/os"])
 
     def test_one_breath_home_survives_a_mangled_wake_word(self) -> None:
         self.assertTrue(is_go_home_command("trevor burrus, go home."))

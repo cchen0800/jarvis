@@ -936,7 +936,10 @@ def _settings_preview(body: dict) -> dict:
     return speech.say(text)
 
 
-STAGE_URL = f"http://127.0.0.1:{PORT}/stage"
+# One definition of "home", firetv's. A second copy here is what let the two
+# ways into the room drift apart: "go home" opened the OS while a cold turn-on
+# opened the old stage page.
+STAGE_URL = firetv.HOME_URL
 
 
 def _ensure_stage() -> None:
