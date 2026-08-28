@@ -145,16 +145,29 @@ class VoiceFastPathContractTests(unittest.TestCase):
         thread_cls.assert_called_once_with(target=server._home_offthread,
                                            daemon=True)
 
-    def test_home_offthread_fixes_the_panel_before_the_browser(self) -> None:
-        """Order matters: panel and input first, so there is something to look
-        at, then the tab. This is the work the assertion above hands off."""
+    def test_home_offthread_shows_the_tab_before_the_slow_hardware(self) -> None:
+        """Order matters, and it is browser first. Swapping the tab over CDP is
+        instant and is what "go home" means to Chris; the panel wake and input
+        switch can take ~20 s on a cold picker walk, and usually have nothing
+        to do. Doing the hardware first left the video up and read as broken."""
         order = []
         with (patch.object(server, "_ensure_stage",
                            side_effect=lambda: order.append("panel")),
               patch.object(server.kiosk, "go_home",
                            side_effect=lambda url: order.append(f"tab:{url}"))):
             server._home_offthread()
-        self.assertEqual(order, ["panel", f"tab:http://127.0.0.1:{server.PORT}/os"])
+        self.assertEqual(order, [f"tab:http://127.0.0.1:{server.PORT}/os", "panel"])
+
+    def test_home_still_fixes_the_panel_even_if_the_browser_step_fails(self) -> None:
+        """The kiosk can be down or CDP can refuse. The wake and input switch
+        must still run, or "go home" leaves a dark TV on the wrong input."""
+        order = []
+        with (patch.object(server, "_ensure_stage",
+                           side_effect=lambda: order.append("panel")),
+              patch.object(server.kiosk, "go_home",
+                           side_effect=RuntimeError("kiosk down"))):
+            server._home_offthread()
+        self.assertEqual(order, ["panel"])
 
     def test_one_breath_home_survives_a_mangled_wake_word(self) -> None:
         self.assertTrue(is_go_home_command("trevor burrus, go home."))
