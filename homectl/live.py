@@ -64,6 +64,7 @@ END_PHRASES = {
     "thats everything", "stop", "you can stop", "you can go", "forget it",
     "dismissed", "good night", "goodnight", "thanks", "thank you",
     "thanks jarvis", "thank you jarvis", "that'll be all", "thatll be all",
+    "exit", "exit out", "you can exit", "leave", "you can leave", "go away",
 }
 _END_LEAD = {"okay", "ok", "alright", "alrighty", "well", "um", "uh", "so",
              "hey", "jarvis", "yeah", "yep", "cool", "right", "actually"}
@@ -1489,11 +1490,17 @@ class LiveSession:
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
                     self._turn_log().say(said.text)
-                    # Jarvis speaking is a turn boundary: drop Chris's buffered
-                    # words so the next utterance starts clean.
-                    self._heard_buf = ""
-                    if self.route == "tv":
-                        self._tv_feed(said.text)
+                    if self._end_at:
+                        # An end phrase is pending: swallow this reply so "all
+                        # good" exits in silence. Keep _end_at and the buffer so
+                        # the run loop still closes; just never speak it.
+                        pass
+                    else:
+                        # Jarvis speaking is a turn boundary: drop Chris's
+                        # buffered words so the next utterance starts clean.
+                        self._heard_buf = ""
+                        if self.route == "tv":
+                            self._tv_feed(said.text)
                     self.on_event("said", said.text)
                 if self.route == "tv" and getattr(content, "turn_complete",
                                                   False):
