@@ -257,7 +257,7 @@ def reset() -> dict:
     # lights.py and outlives the simulated devices, so a stale claim would
     # otherwise survive a reset and stop the next run handing a light back.
     from . import lights as _lights
-    _lights._CLAIMED.clear()
+    _lights.clear_claims()
     with _COND:
         return _snap()
 

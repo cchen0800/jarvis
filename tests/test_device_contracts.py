@@ -448,3 +448,83 @@ class ColourVocabularyContractTests(unittest.TestCase):
             with self.subTest(word=word):
                 with self.assertRaises(ValueError):
                     lights.parse_colour(word)
+
+
+class ClaimsCrossDaemonContractTests(unittest.TestCase):
+    """The claim registry has to be readable from another process.
+
+    voicelight runs inside the watcher daemon; the command that sets a light
+    runs in the server (voice fast lane, phone) or the brain (MCP tool). While
+    the registry was a module-level dict, the claim was written in one process
+    and read in another, so it was always absent and the whole mechanism did
+    nothing in production: "make all lights blue" turned the bulb blue and
+    left the two lights at the TV cycling Jarvis's colours. Every earlier test
+    passed because pytest runs it all in one process.
+    """
+
+    def setUp(self) -> None:
+        devmode.reset()
+        self.addCleanup(lights.clear_claims)
+
+    def _in_a_fresh_process(self, code: str) -> str:
+        import subprocess
+        import sys
+        from homectl import config
+        return subprocess.run(
+            [sys.executable, "-c", "import os\n"
+             "os.environ['JARVIS_PROFILE'] = 'dev'\n" + code],
+            capture_output=True, text=True, timeout=60,
+            cwd=str(config.APP_DIR)).stdout.strip()
+
+    def test_a_claim_written_here_is_visible_in_another_process(self) -> None:
+        lights.set_light("Chris Light Bars", on=True, color="blue")
+        seen = self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "print(lights.claimed_at('Chris Light Bars'))")
+        self.assertNotEqual(seen, "0.0",
+                            "the claim did not survive the process boundary")
+        self.assertGreater(float(seen), 0.0)
+
+    def test_the_look_survives_the_process_boundary_too(self) -> None:
+        # voicelight re-asserts this look when it lets a light go, so it has
+        # to cross the boundary as well, not just the timestamp.
+        lights.set_light("Chris Light Bars", on=True, color="blue",
+                         brightness=40)
+        seen = self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "print(sorted(lights.claimed_look('Chris Light Bars').items()))")
+        self.assertIn("'color', 'blue'", seen)
+        self.assertIn("'brightness', 40", seen)
+
+    def test_a_claim_written_elsewhere_is_visible_here(self) -> None:
+        self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "lights.set_light('Chris Light Bars', on=True, color='blue')\n"
+            "print('done')")
+        self.assertGreater(lights.claimed_at("Chris Light Bars"), 0.0)
+
+    def test_a_hand_back_in_another_process_still_claims_nothing(self) -> None:
+        seen = self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "lights.set_light('Chris Light Bars', on=True, color='blue',\n"
+            "                 claim_look=False)\n"
+            "print(lights.claimed_at('Chris Light Bars'))")
+        self.assertEqual(seen, "0.0")
+        self.assertEqual(lights.claimed_at("Chris Light Bars"), 0.0)
+
+    def test_the_cache_notices_a_write_by_someone_else(self) -> None:
+        lights.set_light("Chris Light Bars", on=True, color="blue")
+        first = lights.claimed_at("Chris Light Bars")
+        self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "lights.set_light('Chris Light Bars', on=True, color='red')\n")
+        self.assertGreater(lights.claimed_at("Chris Light Bars"), first,
+                           "a stale cache hid another daemon's claim")
+
+    def test_one_daemons_claim_does_not_erase_anothers(self) -> None:
+        lights.set_light("Chris Light Bars", on=True, color="blue")
+        self._in_a_fresh_process(
+            "from homectl import lights\n"
+            "lights.set_light('Bedroom bulb', on=True, color='red')\n")
+        self.assertGreater(lights.claimed_at("Chris Light Bars"), 0.0)
+        self.assertGreater(lights.claimed_at("Bedroom bulb"), 0.0)

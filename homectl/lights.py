@@ -1,6 +1,8 @@
 """One light API over two transports: LAN when available, cloud otherwise."""
 from __future__ import annotations
 
+import json
+import os
 import re
 import threading
 import time
@@ -192,11 +194,40 @@ def _norm(s: str) -> str:
 #
 # This is what tells a borrowed look from a chosen one. voicelight, attention
 # and express all snapshot the lights, paint over them, and put the old look
-# back. Without this registry that hand-back also undoes any colour Chris
-# asked for mid-conversation, which is why "make the lights yellow" used to
-# flick yellow and then snap back to whatever they were before he spoke.
-_CLAIMED: dict[str, tuple[float, dict]] = {}
+# back. Without it that hand-back also undoes any colour Chris asked for
+# mid-conversation, so "make all the lights blue" turned the bulb blue and
+# left the two lights at the TV cycling Jarvis's own colours.
+#
+# It MUST be a file, not a dict. voicelight runs inside the watcher daemon,
+# while the command that sets a light runs in the server (voice fast lane, the
+# phone) or the brain (MCP tool). Those are separate processes with separate
+# memory, so an in-process registry is invisible to the exact subsystem that
+# has to read it, and the whole mechanism silently does nothing. Same reason
+# speaking_until is a file.
+CLAIMS_FILE = config.APP_DIR / "var" / "light_claims.json"
 _CLAIMED_LOCK = threading.Lock()
+# Re-parsed only when the file changes: voicelight asks ~20 times a second.
+_CLAIMS_CACHE: dict = {"stamp": None, "data": {}}
+
+
+def _claims_on_disk() -> dict:
+    try:
+        st = CLAIMS_FILE.stat()
+    except OSError:
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _CLAIMED_LOCK:
+        if stamp == _CLAIMS_CACHE["stamp"]:
+            return _CLAIMS_CACHE["data"]
+    try:
+        data = json.loads(CLAIMS_FILE.read_text())
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    with _CLAIMED_LOCK:
+        _CLAIMS_CACHE.update(stamp=stamp, data=data)
+    return data
 
 
 def claim(names, look: dict | None = None) -> None:
@@ -204,23 +235,54 @@ def claim(names, look: dict | None = None) -> None:
     for. Animation must not call this."""
     now = time.time()
     look = {k: v for k, v in (look or {}).items() if v is not None}
+    keys = [_norm(str(n)) for n in names]
+    if not keys:
+        return
     with _CLAIMED_LOCK:
-        for n in names:
-            _CLAIMED[_norm(str(n))] = (now, dict(look))
+        data = {}
+        try:
+            loaded = json.loads(CLAIMS_FILE.read_text())
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            pass
+        for key in keys:
+            data[key] = {"at": now, "look": look}
+        try:
+            CLAIMS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            # A pid in the temp name: four daemons write this file, and a
+            # shared temp path would let one clobber another mid-write.
+            tmp = CLAIMS_FILE.with_name(f"{CLAIMS_FILE.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(data))
+            tmp.replace(CLAIMS_FILE)
+        except Exception:
+            return
+        _CLAIMS_CACHE.update(stamp=None, data={})     # force the next re-read
 
 
 def claimed_at(name: str) -> float:
     """When a room command last set this light. 0.0 if one never has."""
-    with _CLAIMED_LOCK:
-        return _CLAIMED.get(_norm(str(name)), (0.0, {}))[0]
+    entry = _claims_on_disk().get(_norm(str(name))) or {}
+    try:
+        return float(entry.get("at", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def claimed_look(name: str) -> dict:
     """What that command asked for, so a borrower letting go can re-assert it.
     An animation frame can land on top of the command in the moment between
     the two, and the light must end where Chris put it, not mid-sweep."""
+    entry = _claims_on_disk().get(_norm(str(name))) or {}
+    look = entry.get("look")
+    return dict(look) if isinstance(look, dict) else {}
+
+
+def clear_claims() -> None:
+    """Forget every claim. For the simulated room and the tests."""
     with _CLAIMED_LOCK:
-        return dict(_CLAIMED.get(_norm(str(name)), (0.0, {}))[1])
+        CLAIMS_FILE.unlink(missing_ok=True)
+        _CLAIMS_CACHE.update(stamp=None, data={})
 
 
 def inventory(refresh: bool = False) -> list[dict]:
