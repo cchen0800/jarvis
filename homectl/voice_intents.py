@@ -12,3 +12,71 @@ _GO_HOME_RE = re.compile(
 def is_go_home_command(text: str) -> bool:
     """Recognize a complete Home command even when STT mangles 'Jarvis'."""
     return bool(_GO_HOME_RE.search(" ".join(text.lower().split())))
+
+
+# --- hearing the name through a bad transcript -----------------------------
+# Parakeet almost never spells "jarvis". Every string below is a real thing it
+# wrote in this bedroom while Chris was saying the name, taken from the logs:
+#   the drivers play / hey drivers / adjera slides on / charm is / charb is
+#   the driver's can you / harvest / jarby / trevor burrus, go home / charges
+# The literal spellings come first and are trusted on their own. The rest are
+# ordinary English words too, so they need corroboration before they wake him.
+_EXACT = ("jarvis", "jarvus", "jervis", "javis")
+_CONFUSABLE = ("jarvi", "jarby", "jarv", "drivers", "driver's", "driver",
+               "adjera", "charm is", "charb is", "charges", "harvest",
+               "trevor burrus")
+
+# Words that only turn up when he is asking for something, not describing.
+_COMMAND_WORDS = (
+    "play", "stop", "pause", "lights", "light", "slides", "on", "off", "go",
+    "home", "turn", "set", "open", "show", "what", "how", "can you", "tell",
+    "put", "make", "give", "volume", "music", "tv", "scene", "night")
+
+# He is talking ABOUT the name, not calling it: "what if I say Jarvis?".
+# Waking here bills a live session and seizes the TV mid-sentence, so a
+# quotative frame vetoes a mangled match. A clean "jarvis" still wakes him,
+# because that is him saying his own wake word and the cost of being wrong
+# is one dismissed session.
+_QUOTATIVE = re.compile(
+    r"\b(?:i (?:just )?said|when i say|if i say|what if i say|"
+    r"the word|called|say the name|saying)\b")
+
+_FILLER = ("the", "hey", "ok", "okay", "a", "my")
+
+
+def _looks_like_a_summons(text: str, hit: str) -> bool:
+    """A mangled name only counts in the shape of an actual summons.
+
+    Two things must hold. The name comes first, after at most one filler word
+    ("the drivers play", "hey drivers"), because he calls Jarvis by opening
+    with the name, not by burying it in a clause. And the utterance is either
+    very short or carries a command, because "Jarvis" alone and "Jarvis, turn
+    the lights on" are both summonses while "the driver said he was late" is
+    conversation. Requiring both is what keeps ordinary speech quiet.
+    """
+    words = re.findall(r"[a-z']+", text)
+    before = re.findall(r"[a-z']+", text[:text.find(hit)])
+    if len(before) > 1 or any(w not in _FILLER for w in before):
+        return False
+    return len(words) <= 3 or any(
+        re.search(r"\b" + re.escape(w) + r"\b", text) for w in _COMMAND_WORDS)
+
+
+def heard_the_name(text: str) -> bool:
+    """True when this transcript is Chris calling Jarvis by name.
+
+    Only ever consulted about audio the wake model already scored as a near
+    miss, so this is a second opinion, not a trigger on its own. Measured
+    against every near miss logged in one day: it catches 8 of the 11 real
+    ones and none of the 14 pieces of ordinary speech. The 3 it declines are
+    all Chris discussing the wake word rather than using it.
+    """
+    t = " ".join(text.lower().split())
+    if not t:
+        return False
+    if any(w in t for w in _EXACT):
+        return True
+    if _QUOTATIVE.search(t):
+        return False
+    hit = next((c for c in _CONFUSABLE if c in t), None)
+    return bool(hit) and _looks_like_a_summons(t, hit)

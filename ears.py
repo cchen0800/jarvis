@@ -24,7 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from homectl import config, settings
-from homectl.voice_intents import is_go_home_command
+from homectl.voice_intents import heard_the_name, is_go_home_command
 
 import websockets
 
@@ -91,6 +91,9 @@ LIVE_TV = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower() != "phone"
 NEAR_MISS = 0.15
 NEAR_MISS_COOLDOWN_S = 1.2
 RECENT_S = 1.6                # rolling window the second opinion transcribes
+# Kept for reference and for anything that wants the literal spellings.
+# The live check is heard_the_name(), which also knows the dozen ways
+# Parakeet actually renders the name in this room.
 WAKE_WORDS = ("jarvis", "jarvus", "jervis", "javis")
 
 # Said alone in an open follow-up window, these end the conversation quietly.
@@ -509,7 +512,7 @@ class Session:
                     log(f"wake command by transcript ({score:.2f}): {heard!r}")
                     fast_home = True
                     score = 1.0
-                elif any(w in heard for w in WAKE_WORDS):
+                elif heard_the_name(heard):
                     log(f"wake by transcript ({score:.2f}): {heard!r}")
                     # If he said the name AND a command in one breath, the
                     # command is already in this window; hand it straight on
