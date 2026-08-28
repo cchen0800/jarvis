@@ -328,7 +328,9 @@ class VoiceOutputRoutingContractTests(unittest.TestCase):
     Mac's own speaker the rest of the time, and never silence because Sound
     settings happen to point at a sleeping TV or an idle HomePod."""
 
-    DEVICES = ("INSIGNIA-TV", "Mac mini Speakers", "Main Bedroom")
+    # The real name on the Mini. macOS localises it, which is exactly what
+    # the English-only default used to miss.
+    DEVICES = ("INSIGNIA-TV", "Mac mini\u7684\u63da\u8072\u5668", "Main Bedroom")
 
     def setUp(self) -> None:
         devmode.reset()
@@ -359,8 +361,15 @@ class VoiceOutputRoutingContractTests(unittest.TestCase):
 
     def test_a_tv_that_is_off_hands_the_voice_to_the_mac(self) -> None:
         idx, name = self._target(tv_ready=False)
-        self.assertEqual(self.DEVICES[idx], "Mac mini Speakers")
-        self.assertEqual(name, "Mac mini Speakers")
+        self.assertEqual(self.DEVICES[idx], self.DEVICES[1])
+        self.assertEqual(name, self.DEVICES[1])
+
+    def test_an_english_only_name_would_have_missed_the_real_device(self) -> None:
+        """Pins why the default matches the model name and not "Mac mini
+        Speakers": the device is localised, and the English name is not a
+        substring of it."""
+        self.assertNotIn("mac mini speakers", self.DEVICES[1].lower())
+        self.assertIn("mac mini", self.DEVICES[1].lower())
 
     def test_the_homepod_is_never_the_fallback(self) -> None:
         # "Main Bedroom" is the HomePod. Music lives there; the voice must not

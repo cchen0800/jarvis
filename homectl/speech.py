@@ -333,9 +333,12 @@ def earcon(kind: str = "heard") -> None:
 # Two outputs, in order of preference: the TV while it is really showing the
 # Mini, and otherwise the Mac's own speaker. The room is never silent because
 # one of them happens to be off.
+# Match on the model name alone, not "Mac mini Speakers". macOS localises the
+# device: on the Mini it is "Mac mini的揚聲器", so every English name missed it
+# and the voice fell through to afplay on whatever Sound settings pointed at.
+# The model name is the one part that survives the locale.
 NEAR_DEVICES = config.ENV.get(
-    "SPEECH_DEVICE_NEAR",
-    "Mac mini Speakers,Mac Studio Speakers,MacBook Air Speakers,Built-in Output")
+    "SPEECH_DEVICE_NEAR", "Mac mini,Mac Studio,MacBook,iMac,Built-in Output")
 
 
 def _find_output(want: str):
