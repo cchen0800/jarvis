@@ -861,6 +861,37 @@ def _pick_input(want: str):
     return None, None
 
 
+MIC_POLL_S = 5.0              # how often the drain loop looks up from the queue
+MIC_STALL_S = 20.0            # no frames for this long means the ear is gone
+
+
+async def _hand_back(session) -> None:
+    """Lend the microphone to a phone, because the local ear went silent.
+
+    capture_thread reopens forever now, so this only covers the case it
+    cannot fix: the StreamCam unplugged, or macOS refusing it. The camera
+    stays the dedicated microphone and the first frame it produces takes the
+    role straight back.
+
+    A phone already connected is sitting there as a viewer, and hello() only
+    runs on connect, so nothing else in this daemon can promote it. Without
+    this the room simply stayed deaf with a working phone in it."""
+    session.role = "pending"
+    mic = str(settings.get("mic_device") or "")
+    pick = next((s for s in _SESSIONS if s is not session and s.ws is not None
+                 and s.device and s.device["id"] == mic), None)
+    pick = pick or next((s for s in _SESSIONS if s is not session
+                         and s.ws is not None and s.device), None)
+    if pick is None:
+        log("local mic: silent, and no phone is connected to take over")
+    elif pick.role != "ears":
+        pick.role = "ears"
+        await pick.send_self(role="ears",
+                             reason="the Mini's microphone went silent")
+        log(f"local mic: silent; {pick.device['name']} has the microphone")
+    _publish_clients()
+
+
 async def local_mic() -> None:
     """Drain frames the capture thread produces and feed the session.
 
@@ -931,12 +962,30 @@ async def local_mic() -> None:
     threading.Thread(target=capture_thread, daemon=True,
                      name="local-mic").start()
 
+    await _drain(q, session)
+
+
+async def _drain(q, session) -> None:
+    """Feed the session whatever the capture thread produces."""
     heard_sound = False
     silent_since = time.time()
+    last_frame = time.time()
     while True:
         try:
             while True:
-                data = await q.get()
+                try:
+                    data = await asyncio.wait_for(q.get(), timeout=MIC_POLL_S)
+                except asyncio.TimeoutError:
+                    # No frames at all. capture_thread is already reopening;
+                    # this only decides when to stop claiming the Mini can
+                    # still hear, so a phone in the room takes over instead
+                    # of everyone waiting on an ear that is not coming back.
+                    if (session.role == "ears"
+                            and time.time() - last_frame > MIC_STALL_S):
+                        await _hand_back(session)
+                        heard_sound = False
+                    continue
+                last_frame = time.time()
                 if not heard_sound:
                     # macOS answers a denied microphone with perfect silence,
                     # not an error. Do not take the ears role until real sound
@@ -954,6 +1003,7 @@ async def local_mic() -> None:
                         _publish_clients()
                         log(f"local mic: hearing sound; "
                             f"{session.device['name']} is the ears now")
+                        silent_since = time.time()
                     elif time.time() - silent_since > 20:
                         silent_since = time.time()
                         log("local mic: SILENT. If this persists, macOS is "
