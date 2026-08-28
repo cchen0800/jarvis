@@ -644,12 +644,16 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
         audio.unlink(missing_ok=True)
 
 
-async def _scan(loop):
+async def _scan():
     import pyatv
-    found = await pyatv.scan(loop, timeout=6)
+    # The loop pyatv scans on must be the one this coroutine is running on.
+    # Handing it a freshly built loop while asyncio.run drove a different one
+    # made every scan die with "attached to a different loop", so listing
+    # speakers has been failing outright, not slowly.
+    found = await pyatv.scan(asyncio.get_running_loop(), timeout=6)
     return [{"name": c.name, "address": str(c.address),
              "model": str(c.device_info.model)} for c in found]
 
 
 def speakers() -> list[dict]:
-    return asyncio.run(_scan(asyncio.get_event_loop_policy().new_event_loop()))
+    return asyncio.run(_scan())
