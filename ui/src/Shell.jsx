@@ -80,7 +80,7 @@ function Way({ active }) {
 
 export default function Shell({ screen, state, where, children }) {
   const k = useScale()
-  const speaking = state === 'speaking'
+  const engaged = state === 'listening' || state === 'thinking' || state === 'speaking'
   const tint = (NAV.find((n) => n.id === screen) || NAV[0]).tint
 
   return (
@@ -88,60 +88,38 @@ export default function Shell({ screen, state, where, children }) {
       : state === 'thinking' ? 'think' : state === 'speaking' ? 'speak' : 'idle'}`}>
       <Sky />
       <div className="frame" style={{ '--k': k }}>
-        {/* THE TAKEOVER. When he speaks he is the only thing on the screen:
-            the deck and the pet leave, the orb arrives alone and large. The
-            gradient stays: it is the room, not an element: pulled back to
-            52% by body.speaking in os.css. */}
-        {/* initial={false}: the deck must NOT animate in on first mount. A
-            kiosk can load this page while the tab is backgrounded, and a
-            hidden page gets no requestAnimationFrame, so an entrance from
-            opacity 0 freezes at 0 and the screen is simply blank until
-            something foregrounds it. Entering from a takeover still animates,
-            because by then the page has painted once. */}
-        <AnimatePresence initial={false}>
-          {!speaking && (
-            <motion.div key="deck" className="deck"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.985 }}
-              transition={{ duration: 0.4, ease: 'easeOut' }}>
-              <Head where={where} state={state} />
-              {/* main.jsx supplies the .pods grid itself, so the screen swap
-                  can animate the whole set as one element */}
-              {children}
-              <Way active={screen} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* The OS never leaves during a conversation. The focus layer below
+            softens this deck in place, so listening, thinking and speaking
+            feel like states of the current screen rather than a page change. */}
+        <motion.div className="deck" initial={false} animate={{ opacity: 1, scale: 1 }}>
+          <Head where={where} state={state} />
+          {/* main.jsx supplies the .pods grid itself, so the screen swap
+              can animate the whole set as one element */}
+          {children}
+          <Way active={screen} />
+        </motion.div>
 
-        <AnimatePresence initial={false}>
-          {!speaking && (
-            <motion.div key="pet" className="pet"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 0.88, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              transition={{ duration: 0.52, ease: EASE }}>
-              <img src={petWork} alt="" />
-              <span className="desk" />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <motion.div className="pet"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 0.88, y: 0 }}
+          transition={{ duration: 0.52, ease: EASE }}>
+          <img src={petWork} alt="" />
+          <span className="desk" />
+        </motion.div>
 
         <AnimatePresence>
-          {speaking && (
-            <motion.div key="solo" className="solo"
+          {engaged && (
+            <motion.div key="conversation-focus" className="conversation-focus"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.5, ease: EASE }}>
-              {/* it arrives from slightly under and small, the way a held
-                  breath lands */}
+              transition={{ duration: 0.34, ease: EASE }}>
               <motion.div
-                initial={{ scale: 0.94, y: 16, opacity: 0 }}
+                initial={{ scale: 0.92, y: 10, opacity: 0 }}
                 animate={{ scale: 1, y: 0, opacity: 1 }}
-                exit={{ scale: 0.96, y: 10, opacity: 0 }}
-                transition={{ duration: 0.72, ease: EASE }}>
-                <FaceClip state="speaking" size={452} className="solo-orb" />
+                exit={{ scale: 0.96, y: 6, opacity: 0 }}
+                transition={{ duration: 0.5, ease: EASE }}>
+                <FaceClip state={state} size={360} className="focus-orb" />
               </motion.div>
             </motion.div>
           )}

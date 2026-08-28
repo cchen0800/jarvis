@@ -417,17 +417,22 @@ body.sky-night .sky i { opacity: .5; }
 .s-speak .face .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
 
 /* ===========================================================================
-   THE SPEAKING TAKEOVER
-   When Jarvis talks he is the only thing on the screen: the deck, the
-   wayfinder and the pet clear out, the gradient pulls back, and the orb comes
-   up alone and large. Framer Motion drives the arrival in Shell.jsx; these are
-   the parts that are not animated per-frame.
+   CONVERSATION FOCUS
+   Calling Jarvis no longer replaces the OS with an empty orb-only view. The
+   current screen stays exactly where it was, softened behind one clear face
+   for the whole listening → thinking → speaking turn.
    =========================================================================== */
-.solo { position: absolute; inset: 0; z-index: 7;
+.conversation-focus { position: absolute; inset: 0; z-index: 7; isolation: isolate;
   display: grid; place-items: center; pointer-events: none; }
-.solo .breathe { --wp: 2.2s; }
-.solo .grit { opacity: .64 !important; }
-body.speaking .sky { --sky: .24; }
+.conversation-focus::before { content: ''; position: absolute; inset: -2px; z-index: -1;
+  background: rgb(9 8 34 / .38);
+  backdrop-filter: blur(11px) saturate(.72);
+  -webkit-backdrop-filter: blur(11px) saturate(.72); }
+.conversation-focus > div { position: relative; z-index: 1; }
+.conversation-focus .focus-orb { filter: drop-shadow(0 0 44px rgb(247 230 229 / .15)); }
+.conversation-focus .breathe { --wp: 2.6s; }
+.conversation-focus .grit { opacity: .60 !important; }
+body.speaking .sky { --sky: .36; }
 
 /* ===========================================================================
    THE PET: his own figure out of leveragedxlabs-site/public/. He lives
