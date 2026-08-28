@@ -1293,6 +1293,23 @@ ROUTES = {
 }
 
 
+# A client that walks away mid-response. The stage, the phone and the room
+# simulator all sit on long polls, so this is the single most common way a
+# request ends here. It is not an error and it never reaches the log.
+GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+class QuietHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that does not print a traceback when a client
+    disconnects. Without this, every locked phone screen wrote a two-deep
+    stack trace into homectl.log and buried the real errors."""
+
+    def handle_error(self, request, client_address) -> None:
+        if issubclass(sys.exc_info()[0] or Exception, GONE):
+            return
+        super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
@@ -1308,11 +1325,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _reply(self, code: int, payload) -> None:
         body = json.dumps(payload, indent=2, default=str).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except GONE:
+            # The phone locked, the stage reloaded, or a long-poll was
+            # abandoned. There is no one left to reply to, so writing is not
+            # an error and must not become one for the caller.
+            self.close_connection = True
 
     def _serve_app(self, name: str = "index.html") -> bool:
         """Serve a phone page with the token baked in."""
@@ -1411,6 +1434,11 @@ class Handler(BaseHTTPRequestHandler):
                     body = {"text": raw}
         try:
             self._reply(200, handler(query, body))
+        except GONE:
+            # The client hung up while the handler was still working. Nothing
+            # to report and nothing to log: this is the normal end of a
+            # long-poll, not a failure of the request.
+            self.close_connection = True
         except KeyError as e:
             self._reply(400, {"ok": False, "error": f"missing field {e}"})
         except Exception as e:
@@ -1430,7 +1458,7 @@ def main() -> int:
     timers.start_watcher()
     _load_room_snapshot()
     _schedule_room_snapshot_refresh(force=True)
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    srv = QuietHTTPServer((HOST, PORT), Handler)
     threading.Thread(target=speech.prewarm, args=(FAST_SPEECH_PREWARM,),
                      daemon=True).start()
     threading.Thread(target=_tv_wake_worker, daemon=True).start()
