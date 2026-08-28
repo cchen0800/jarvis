@@ -68,6 +68,18 @@ def _adb(*args: str, retry: bool = True) -> str:
     return p.stdout or ""
 
 
+def _route_changed() -> None:
+    """Tell speech.py to re-ask the panel. The voice picks the TV or the Mac's
+    own speaker from what the TV is showing, so any key that could move the
+    screen has to expire that answer. Called from _key, which is the one
+    funnel every power and input change goes through."""
+    try:
+        from . import speech
+        speech.tv_route_changed()
+    except Exception:
+        pass
+
+
 def _key(name: str) -> None:
     # Plain `input keyevent` only. The faster `cmd input` path is DEAD on this
     # firmware: it answers "No shell command implementation." on stderr with
@@ -84,6 +96,10 @@ def _key(name: str) -> None:
         _adb("shell", "input", "keyevent", name)
     except Exception:
         pass
+    finally:
+        # After the key, not before: a readback taken mid-walk must not get
+        # cached as the answer for the seconds after the walk lands.
+        _route_changed()
 
 
 def _keys(*names: str) -> None:

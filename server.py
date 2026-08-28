@@ -1149,33 +1149,68 @@ def _tv_wake_worker() -> None:
             print(f"tv wake protocol: {e}", file=sys.stderr)
 
 
+_POP_LOCK = threading.Lock()
+
+
 def _tv_pop() -> dict:
     """The wake word claims the screen with the OS. The taste rules live here,
     in code: a tab Jarvis opened keeps the screen (the conversation is likely
     about it), a screen watching another input or a Fire TV app is Chris's to
     keep, a blackout stays black, and quiet hours never light the room.
     ears.py fires this on session open and does not wait: the ADB wake takes
-    seconds and the conversation must not."""
-    try:
-        from homectl import kiosk
-        if kiosk.mine():
-            return {"popped": False, "why": "a tab is open on the TV"}
-    except Exception:
-        pass
-    kind = (stage.state() or {}).get("kind")
-    if kind == "black":
-        return {"popped": False, "why": "the screen is blacked out"}
+    seconds and the conversation must not.
+
+    A DARK panel is the exception to the screen-stealing rules. Chris says the
+    name most often with the TV off, and Home is where he interacts with
+    Jarvis, so a wake word then means "bring the screen back". The tab and the
+    other input are stale state behind a black panel, not a screen he is
+    using. Quiet hours and a blackout still hold either way: both are
+    deliberate "keep the room dark" instructions about the room, not about who
+    owns the screen."""
     if ambient.is_quiet():
         return {"popped": False, "why": "quiet hours"}
+    if (stage.state() or {}).get("kind") == "black":
+        return {"popped": False, "why": "the screen is blacked out"}
+    # One walk at a time. Two overlapping input-picker walks trade D-pad keys
+    # and land the TV on the wrong socket, which is exactly the flakiness this
+    # is meant to remove. A second wake mid-walk needs nothing done anyway.
+    if not _POP_LOCK.acquire(blocking=False):
+        return {"popped": False, "why": "already claiming the screen"}
     try:
-        if firetv.awake() and firetv.current_input() != firetv.MINI_HW:
-            return {"popped": False, "why": "the TV is showing something else"}
-    except Exception:
-        pass
-    if kind != "os":
-        stage.show("os", {"screen": "home"})
-    _ensure_stage()
-    return {"popped": True, "was": kind}
+        try:
+            lit = firetv.awake()      # True, False, or None when unreachable
+        except Exception:
+            lit = None
+        dark = lit is False
+        # Only a panel we KNOW is lit can be a screen Chris is using. An
+        # unreachable TV answers None, and guessing "it is busy" from that
+        # would leave the wake word doing nothing whenever adb hiccups.
+        if lit:
+            try:
+                from homectl import kiosk
+                if kiosk.mine():
+                    return {"popped": False, "why": "a tab is open on the TV"}
+            except Exception:
+                pass
+            try:
+                if firetv.current_input() != firetv.MINI_HW:
+                    return {"popped": False,
+                            "why": "the TV is showing something else"}
+            except Exception:
+                pass
+        kind = (stage.state() or {}).get("kind")
+        if kind != "os":
+            stage.show("os", {"screen": "home"})
+        if dark:
+            # firetv.on() is the whole job: wake the panel, land HDMI 2, and
+            # make sure the kiosk browser is actually drawing the page.
+            firetv.on()
+            _tv_acted()
+        else:
+            _ensure_stage()
+        return {"popped": True, "was": kind, "woke": dark}
+    finally:
+        _POP_LOCK.release()
 
 
 def _stage_show(body: dict) -> dict:

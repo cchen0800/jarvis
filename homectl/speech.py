@@ -318,11 +318,8 @@ def earcon(kind: str = "heard") -> None:
         gap = np.zeros(int(_OUT_RATE * 0.035))
         tone = np.concatenate([blip(660, 70, 0.16), gap, blip(880, 90, 0.13)])
         _EARCON["pcm"] = (tone * 32767).astype(np.int16).tobytes()
-    dev = config.ENV.get("SPEECH_DEVICE", "")
-    if not dev or not _tv_ready():
-        return
     try:
-        idx = _resolve_output(dev)
+        idx, _ = _output_target()
         if idx is None:
             return
         _out_stream(idx)
@@ -332,17 +329,75 @@ def earcon(kind: str = "heard") -> None:
         pass
 
 
-def _resolve_output(want: str):
+# ------------------------------------------------------------ where voice goes
+# Two outputs, in order of preference: the TV while it is really showing the
+# Mini, and otherwise the Mac's own speaker. The room is never silent because
+# one of them happens to be off.
+NEAR_DEVICES = config.ENV.get(
+    "SPEECH_DEVICE_NEAR",
+    "Mac mini Speakers,Mac Studio Speakers,MacBook Air Speakers,Built-in Output")
+
+
+def _find_output(want: str):
+    """Index of the first output device whose name contains want."""
     import sounddevice as sd
     want = want.strip().lower()
+    if not want:
+        return None
     for i, d in enumerate(sd.query_devices()):
         if d["max_output_channels"] > 0 and want in d["name"].lower():
             return i
+    return None
+
+
+def _resolve_output(want: str):
+    idx = _find_output(want)
+    if idx is not None:
+        return idx
     if devmode.faking("tv"):
         # No TV on this machine. Use its own speakers so the pipeline, the
         # rate and the timing stay exactly the ones the Mini will run.
         return _default_output()
     return None
+
+
+def _near_output():
+    """The Mac's own speaker: the output that works with the TV off. Tries
+    each configured name in turn, because the built-in device is called
+    something different on every model."""
+    for want in NEAR_DEVICES.split(","):
+        idx = _find_output(want)
+        if idx is not None:
+            return idx
+    if devmode.faking("tv"):
+        return _default_output()
+    return None
+
+
+def _device_label(idx: int) -> str:
+    try:
+        import sounddevice as sd
+        return str(sd.query_devices()[idx]["name"])
+    except Exception:
+        return f"output {idx}"
+
+
+def _output_target() -> tuple[int | None, str]:
+    """The output this line belongs on, and the name to report.
+
+    The TV wins whenever it is awake on the Mini's input, because that is
+    where Chris is looking. The moment it is not, the voice moves to the
+    Mac's own speaker rather than to whatever Sound settings happen to point
+    at, which used to be the HomePod or the sleeping TV, i.e. silence."""
+    tv = config.ENV.get("SPEECH_DEVICE", "")
+    if tv and _tv_ready():
+        idx = _resolve_output(tv)
+        if idx is not None:
+            return idx, tv
+    idx = _near_output()
+    if idx is not None:
+        return idx, _device_label(idx)
+    return None, ""
 
 
 def stop_playback() -> None:
@@ -359,24 +414,14 @@ def stop_playback() -> None:
     _mark_speaking(time.time() + 0.2)
 
 
-def _play_on_device(audio: Path, want: str) -> bool:
-    """Play a WAV on a specific CoreAudio output (the TV over HDMI) without
-    touching the system output, so music stays on the HomePod."""
+def _play_on_device(audio: Path, dev: int) -> bool:
+    """Play a WAV on one specific CoreAudio output (the TV over HDMI, or the
+    Mac's own speaker) without touching the system output, so music stays on
+    the HomePod."""
     try:
         import wave
 
         import numpy as np
-        import sounddevice as sd
-        want = want.strip().lower()
-        dev = None
-        for i, d in enumerate(sd.query_devices()):
-            if d["max_output_channels"] > 0 and want in d["name"].lower():
-                dev = i
-                break
-        if dev is None and devmode.faking("tv"):
-            dev = _default_output()
-        if dev is None:
-            return False
         with wave.open(str(audio), "rb") as w:
             frames = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
             rate = w.getframerate()
@@ -423,27 +468,46 @@ def _default_output():
         return None
 
 
-def _tv_ready() -> bool:
+# Asking the TV what it is showing costs two adb calls (~1 s on the slow path).
+# SentenceSpeaker asks once per sentence, which put a whole second of dead air
+# between clauses. The answer cannot change inside one answer, so cache it.
+_TV_READY_TTL = float(config.ENV.get("TV_READY_TTL_S", "4.0"))
+_TV_READY = [0.0, False]          # [checked at, answer]
+
+
+def _tv_ready(fresh: bool = False) -> bool:
     """The TV renders the Mini's HDMI audio only while it shows the Mini's
     input. Anything else (other input, TV off, adb down) means fall back."""
     if devmode.faking("tv"):
         return True      # the simulated TV is always showing the Mini
+    now = time.time()
+    if not fresh and now - _TV_READY[0] < _TV_READY_TTL:
+        return _TV_READY[1]
     try:
         from . import firetv
         # The Mini's input specifically: any-hdmi used to pass while the TV sat
         # on an empty socket, and voice went nowhere.
-        return firetv._showing_hdmi(firetv.MINI_HW)
+        ready = firetv._showing_hdmi(firetv.MINI_HW)
     except Exception:
-        return False
+        ready = False
+    _TV_READY[0], _TV_READY[1] = time.time(), ready
+    return ready
+
+
+def tv_route_changed() -> None:
+    """Anything that switches the TV's input or power calls this, so the next
+    line asks the panel again instead of trusting a stale answer."""
+    _TV_READY[0] = 0.0
 
 
 def _play_system_audio(audio: Path, text: str) -> dict:
-    """Play a rendered WAV on the TV, or the selected system output."""
+    """Play a rendered WAV on the TV when it is showing the Mini, and on the
+    Mac's own speaker when it is not."""
     resumed = False
     if devmode.ACTIVE:
         devmode.said(text, via="tv" if devmode.faking("tv") else "real")
-    dev = config.ENV.get("SPEECH_DEVICE", "")
-    if dev and _tv_ready():
+    dev, name = _output_target()
+    if dev is not None:
         _mark_speaking(time.time() + 120)
         try:
             played = _play_on_device(audio, dev)
@@ -451,7 +515,7 @@ def _play_system_audio(audio: Path, text: str) -> dict:
             _mark_speaking(time.time() + float(
                 config.ENV.get("SPEAK_TAIL_LOCAL_S", "0.7")))
         if played:
-            return {"ok": True, "speaker": dev, "said": text}
+            return {"ok": True, "speaker": name, "said": text}
     try:
         from . import spotify
         if (not devmode.faking("music") and spotify.TOKENS.exists()

@@ -290,8 +290,35 @@ permissive than the endpoint. `proactivity` and `enable_affective_dialog` are
 
 Music: Spotify -> Mini system output -> HomePod over AirPlay. Voice: rendered
 per-device to the TV over HDMI (instant), because AirPlay buffers ~2 s and
-that lag cannot be removed. Speech falls back to the HomePod (with music
-ducking) when the TV is off or on another input.
+that lag cannot be removed.
+
+Voice picks its output in `speech._output_target()`, in this order:
+
+1. **The TV**, whenever the panel is awake on the Mini's input (`SPEECH_DEVICE`).
+2. **The Mac's own speaker** the rest of the time (`SPEECH_DEVICE_NEAR`, first
+   matching name wins). This is the fix for the old silent fallback: the voice
+   used to go to whatever Sound settings pointed at, which is the HomePod or
+   the sleeping TV, so an answer with the TV off could land nowhere.
+3. `afplay` on the system output, last resort, with music ducking.
+
+`_tv_ready()` caches the panel readback for `TV_READY_TTL_S` (4 s). Asking
+costs two adb calls and `SentenceSpeaker` asks once per sentence, which used to
+put a second of dead air between clauses. Every `firetv._key()` expires the
+cache, so a power or input change is seen on the next line.
+
+## The wake word and the screen
+
+Saying "hey jarvis" fires `POST /tv/pop` (`server._tv_pop`), from the wake
+handler in `ears.py`, on every wake, live mode or not. It claims the screen
+with the OS at Home, which is where Chris interacts with Jarvis.
+
+A **dark panel is always claimed**: it wakes, lands HDMI 2, and shows Home. The
+taste rules that keep Jarvis off the screen (a tab he opened, another input)
+only apply to a panel we know is lit, because behind a black screen they are
+stale state, not a screen Chris is using. Quiet hours and an explicit blackout
+hold either way. An unreachable TV counts as unknown, not busy. `_POP_LOCK`
+keeps two wakes from walking the input picker at once, which is how the TV used
+to land on the wrong socket.
 
 ## Setup on a new machine
 

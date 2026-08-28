@@ -308,11 +308,17 @@ def _pop_os() -> None:
     server's /tv/pop; this fires and forgets because the TV wake takes
     seconds and the conversation must not wait on it."""
     try:
-        out = _post("/tv/pop", {}, 15)
+        # Generous: waking a dark panel and walking the input picker costs
+        # ~25 s, and the old 15 s timeout expired on every cold TV, so the log
+        # never said whether the screen actually came back.
+        out = _post("/tv/pop", {}, 60)
         if out.get("popped"):
-            log("popped the OS onto the TV")
-    except Exception:
-        pass
+            log("popped the OS onto the TV"
+                + (" (woke it)" if out.get("woke") else ""))
+        else:
+            log(f"left the TV alone: {out.get('why')}")
+    except Exception as e:
+        log(f"tv pop failed: {e}")
 
 
 def _resume_video() -> None:
@@ -535,9 +541,14 @@ class Session:
                 self.recent = np.empty(0, dtype=np.int16)
                 await self.send(state="idle")
                 return
-            asyncio.get_running_loop().run_in_executor(None, DUCK.duck)
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, DUCK.duck)
+            # Not awaited, and not inside run_live: the screen has to come
+            # back whether or not this wake becomes a live conversation. The
+            # ADB wake takes seconds; the conversation must not wait on it.
+            loop.run_in_executor(None, _pop_os)
             if live_enabled():
-                asyncio.get_running_loop().create_task(self.run_live())
+                loop.create_task(self.run_live())
                 return
             await self.begin_capture(prompted=False)
 
@@ -589,8 +600,6 @@ class Session:
                 resume_video = await loop.run_in_executor(None, _pause_video)
             except Exception:
                 resume_video = False
-        # not awaited: the conversation opens now, the screen catches up
-        loop.run_in_executor(None, _pop_os)
         pump = None
         try:
             context = live_mod.persona_context()

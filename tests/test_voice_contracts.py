@@ -239,3 +239,154 @@ class ScreenTruthContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WakeClaimsTheScreenContractTests(unittest.TestCase):
+    """Chris says the name most often with the TV off, and Home is where he
+    interacts with Jarvis. A wake word then has to bring the screen back."""
+
+    def setUp(self) -> None:
+        devmode.reset()
+        stage.show("idle")
+
+    def _pop(self, **patches):
+        with patch.object(server.ambient, "is_quiet", return_value=False):
+            with patch("homectl.kiosk.mine",
+                       return_value=patches.get("tab", "")):
+                return server._tv_pop()
+
+    def test_a_dark_tv_wakes_to_home(self) -> None:
+        firetv.power(False)
+        out = self._pop()
+        self.assertTrue(out["popped"])
+        self.assertTrue(out["woke"])
+        self.assertEqual(stage.state()["kind"], "os")
+        self.assertEqual(stage.state()["payload"], {"screen": "home"})
+        tv = devmode.snapshot()["tv"]
+        self.assertTrue(tv["power"])
+        self.assertEqual(tv["input"], firetv.MINI_HW)
+
+    def test_a_stale_tab_never_strands_a_dark_tv(self) -> None:
+        # The kiosk browser outlives the panel, so a page Jarvis opened hours
+        # ago used to veto every wake for as long as the tab stayed open.
+        firetv.power(False)
+        out = self._pop(tab="tab-42")
+        self.assertTrue(out["popped"], out)
+
+    def test_a_tab_he_is_reading_still_keeps_a_lit_screen(self) -> None:
+        firetv.on()
+        out = self._pop(tab="tab-42")
+        self.assertFalse(out["popped"])
+        self.assertEqual(out["why"], "a tab is open on the TV")
+
+    def test_another_input_still_keeps_a_lit_screen(self) -> None:
+        firetv.on()
+        firetv.switch_input("hdmi1")
+        out = self._pop()
+        self.assertFalse(out["popped"])
+        self.assertEqual(out["why"], "the TV is showing something else")
+
+    def test_an_unreachable_tv_is_unknown_not_busy(self) -> None:
+        with patch.object(server.firetv, "awake", return_value=None):
+            out = self._pop()
+        self.assertTrue(out["popped"], out)
+
+    def test_a_blackout_stays_black_even_with_the_tv_off(self) -> None:
+        firetv.power(False)
+        stage.show("black")
+        self.assertEqual(self._pop()["why"], "the screen is blacked out")
+
+    def test_quiet_hours_never_light_the_room(self) -> None:
+        firetv.power(False)
+        with patch.object(server.ambient, "is_quiet", return_value=True):
+            self.assertEqual(server._tv_pop()["why"], "quiet hours")
+
+    def test_two_overlapping_wakes_only_walk_the_tv_once(self) -> None:
+        # Two picker walks at once trade D-pad keys and land the wrong socket.
+        firetv.power(False)
+        server._POP_LOCK.acquire()
+        try:
+            self.assertEqual(self._pop()["why"], "already claiming the screen")
+        finally:
+            server._POP_LOCK.release()
+
+
+class _FakeSoundDevice:
+    """Just enough of sounddevice to exercise the output picker. The real
+    module is not installed on the laptop, and the routing decision is pure
+    name matching, so the device table is all the contract needs."""
+
+    def __init__(self, names) -> None:
+        self._names = list(names)
+
+    def query_devices(self):
+        return [{"name": n, "max_output_channels": 2} for n in self._names]
+
+
+class VoiceOutputRoutingContractTests(unittest.TestCase):
+    """Where the voice comes out. The TV while it is showing the Mini, the
+    Mac's own speaker the rest of the time, and never silence because Sound
+    settings happen to point at a sleeping TV or an idle HomePod."""
+
+    DEVICES = ("INSIGNIA-TV", "Mac mini Speakers", "Main Bedroom")
+
+    def setUp(self) -> None:
+        devmode.reset()
+        from homectl import speech
+        self.speech = speech
+        speech.tv_route_changed()
+        self._sd = _FakeSoundDevice(self.DEVICES)
+        patcher = patch.dict("sys.modules", {"sounddevice": self._sd})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # devmode fakes the TV as always-ready; these tests are about the
+        # real decision, so drive _tv_ready directly.
+        faking = patch.object(self.speech.devmode, "faking",
+                              side_effect=lambda what: what != "tv")
+        faking.start()
+        self.addCleanup(faking.stop)
+
+    def _target(self, tv_ready: bool):
+        with patch.object(self.speech, "_tv_ready", return_value=tv_ready):
+            with patch.dict(self.speech.config.ENV,
+                            {"SPEECH_DEVICE": "INSIGNIA-TV"}):
+                return self.speech._output_target()
+
+    def test_a_live_tv_gets_the_voice(self) -> None:
+        idx, name = self._target(tv_ready=True)
+        self.assertEqual(self.DEVICES[idx], "INSIGNIA-TV")
+        self.assertEqual(name, "INSIGNIA-TV")
+
+    def test_a_tv_that_is_off_hands_the_voice_to_the_mac(self) -> None:
+        idx, name = self._target(tv_ready=False)
+        self.assertEqual(self.DEVICES[idx], "Mac mini Speakers")
+        self.assertEqual(name, "Mac mini Speakers")
+
+    def test_the_homepod_is_never_the_fallback(self) -> None:
+        # "Main Bedroom" is the HomePod. Music lives there; the voice must not
+        # wander onto it just because the TV went dark.
+        _, name = self._target(tv_ready=False)
+        self.assertNotEqual(name, "Main Bedroom")
+
+    def test_a_mac_with_no_named_speaker_falls_through_to_afplay(self) -> None:
+        self._sd._names = ["INSIGNIA-TV", "Main Bedroom"]
+        idx, name = self._target(tv_ready=False)
+        self.assertIsNone(idx)
+        self.assertEqual(name, "")
+
+    def test_the_tv_answer_is_cached_between_sentences(self) -> None:
+        # Asking the panel costs two adb calls. SentenceSpeaker asks once per
+        # sentence, which used to put a second of dead air between clauses.
+        with patch("homectl.firetv._showing_hdmi", return_value=True) as probe:
+            self.speech.tv_route_changed()
+            for _ in range(5):
+                self.assertTrue(self.speech._tv_ready())
+        self.assertEqual(probe.call_count, 1)
+
+    def test_a_key_sent_to_the_tv_expires_that_cache(self) -> None:
+        with patch("homectl.firetv._showing_hdmi", return_value=True) as probe:
+            self.speech.tv_route_changed()
+            self.speech._tv_ready()
+            firetv._key("KEYCODE_WAKEUP")     # the input may have just moved
+            self.speech._tv_ready()
+        self.assertEqual(probe.call_count, 2)
