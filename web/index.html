@@ -3,359 +3,836 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#090822">
+<meta name="color-scheme" content="dark">
 <title>Jarvis</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <style>
-  :root{
-    --bg:#0b0d12; --panel:#141822; --panel2:#1a2030; --line:#232a38; --ink:#e8ecf4;
-    --dim:#8b95a8; --accent:#4da3ff; --ok:#39d98a; --warn:#ffb020; --bad:#ff4d5e;
-    --tap:44px;
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;overscroll-behavior:none}
-  body{
-    background:var(--bg); color:var(--ink);
-    font:16px/1.5 -apple-system,system-ui,sans-serif;
-    display:flex; flex-direction:column;
-    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
-  }
-  header{
-    padding:12px 16px 10px; border-bottom:1px solid var(--line);
-    display:flex; align-items:center; gap:10px; flex:none;
-  }
-  header h1{margin:0; font-size:17px; letter-spacing:.3px; font-weight:600}
-  #dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
-  #dot.up{background:var(--ok)} #dot.down{background:var(--bad)}
-  #now{margin-left:auto;color:var(--dim);font-size:13px;text-align:right}
+/* ===========================================================================
+   JARVIS IN THE HAND. One app: the glance, the room, the TV, and him.
 
-  main{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch}
-  #lightList{display:flex; flex-direction:column; gap:12px}
-  section{padding:14px 16px 24px; display:flex; flex-direction:column; gap:12px}
-  section[hidden]{display:none}
+   The system is not new. Every colour, hairline and radius comes from
+   ui/src/os.css, which is the TV, so a glance at the TV and a glance at the
+   phone are the same glance. design/phone/ holds the boards this implements.
 
-  /* ---------- light cards ---------- */
-  .card{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px}
-  .card.off{opacity:.62}
-  .card.master{background:var(--panel2)}
-  .head{display:flex; align-items:center; gap:11px}
-  .swatch{width:26px;height:26px;border-radius:9px;flex:none;
-          border:1px solid rgba(255,255,255,.18); background:#333}
-  .name{font-weight:600; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .via{font-size:11px;color:var(--dim);margin-left:6px;font-weight:400}
-  .power{margin-left:auto; flex:none; min-width:64px; height:var(--tap);
-         border-radius:12px; border:1px solid var(--line); background:#10141d;
-         color:var(--dim); font-size:14px; font-weight:600}
-  .power[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:#06121f}
-  .ctl{display:block; margin-top:12px}
-  .ctl .lab{display:flex; justify-content:space-between; font-size:13px; color:var(--dim);
-            margin-bottom:2px}
-  input[type=range]{width:100%; height:var(--tap); margin:0; background:transparent;
-                    -webkit-appearance:none}
-  input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:999px;
-    background:#2a3242}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;
-    border-radius:50%; background:#fff; margin-top:-8px; box-shadow:0 1px 4px #0008}
-  .bri::-webkit-slider-runnable-track{background:linear-gradient(90deg,#1d2432,#e8ecf4)}
-  .cct::-webkit-slider-runnable-track{background:linear-gradient(90deg,#ffb46b,#fff,#cfe4ff)}
-  /* One scrolling row, not a wrapping grid: four light cards must still fit
-     on a phone screen without a marathon scroll. Targets stay 44pt wide. */
-  .swatches{display:flex; gap:8px; margin-top:12px; overflow-x:auto;
-    scrollbar-width:none; padding-bottom:2px}
-  .swatches::-webkit-scrollbar{display:none}
-  .swatches button, .swatches label{
-    width:var(--tap); height:34px; flex:none; border-radius:10px;
-    border:1px solid rgba(255,255,255,.16); padding:0; display:block}
-  .swatches label{position:relative; overflow:hidden;
-    background:conic-gradient(#f44,#fb4,#ff4,#4f6,#4cf,#46f,#a4f,#f44); }
-  .swatches label input{position:absolute; inset:0; opacity:0; width:100%; height:100%}
-  .offline{font-size:13px;color:var(--warn);margin-top:8px}
+   WHAT CHANGES FOR A PHONE, and only these four things:
+     1. THE ORB IS CHROME. It lives in a 44px dock above the tabs, always
+        visible, always saying what he is doing, and only goes big (236px) on
+        the Talk takeover when he is actually being talked to.
+     2. THE TYPE SCALE STEPS DOWN. The TV is read across a room at 60/40/30/17;
+        this is read at arm's length, so 32/24/19/16 with a 10.5px eyebrow.
+     3. EVERYTHING IS TOUCHABLE. Nothing is under 44px: scene cards are 52,
+        tab cells 62 tall, and every slider carries a 44px grab pad over a
+        4px track.
+     4. THE SCREEN HAS EDGES. The TV deck is inset 12.5% to clear overscan.
+        Here content runs to a 20px gutter, and the safe-area insets are left
+        EMPTY: the phone paints its own status bar and home indicator there.
+   =========================================================================== */
 
-  /* ---------- presets ---------- */
-  .grid{display:grid; grid-template-columns:1fr 1fr; gap:10px}
-  .preset{text-align:left; background:var(--panel); border:1px solid var(--line);
-          cursor:pointer;
-          border-radius:16px; padding:11px 12px 12px; color:var(--ink);
-          min-height:92px; display:flex; flex-direction:column; gap:6px; position:relative}
-  .preset.live{border-color:var(--accent)}
-  .preset.busy{opacity:.5}
-  .strip{display:flex; gap:3px; height:16px}
-  .strip i{flex:1; border-radius:4px; border:1px solid rgba(255,255,255,.12)}
-  .plabel{font-weight:600; font-size:14px; line-height:1.25}
-  .pdesc{font-size:11.5px; color:var(--dim); line-height:1.35;
-         display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
-  .kill{position:absolute; top:-7px; right:-7px; width:26px; height:26px; border-radius:50%;
-        background:var(--bad); color:#fff; border:2px solid var(--bg); font-size:15px;
-        line-height:1; padding:0; font-weight:700}
-  .rowbtns{display:flex; gap:10px}
-  button.primary{flex:1; height:52px; border:0; border-radius:14px; background:var(--accent);
-                 color:#06121f; font-size:16px; font-weight:600}
-  button.ghost{height:52px; padding:0 18px; border-radius:14px; background:var(--panel);
-               border:1px solid var(--line); color:var(--dim); font-size:15px}
-  .hint{font-size:12.5px; color:var(--dim); text-align:center; margin:0}
+:root {
+  --canvas: #090822;
 
-  /* ---------- sheet ---------- */
-  #sheet{position:fixed; inset:0; background:#000a; display:none; align-items:flex-end; z-index:20}
-  #sheet.open{display:flex}
-  #sheet .inner{width:100%; background:var(--panel); border-radius:20px 20px 0 0;
-    padding:18px 16px calc(18px + env(safe-area-inset-bottom)); display:flex;
-    flex-direction:column; gap:11px; border-top:1px solid var(--line)}
-  #sheet h2{margin:0; font-size:16px}
-  #sheet input{background:#10141d; border:1px solid var(--line); color:var(--ink);
-    border-radius:12px; padding:13px 14px; font-size:16px; width:100%}
-  #sheet input:focus{outline:none; border-color:var(--accent)}
+  --ink:   #fffce1;                /* cream, from his dark colorway. never #fff */
+  --ink-2: rgb(255 252 225 / .60);
+  --ink-3: rgb(255 252 225 / .36);
+  --ink-4: rgb(255 252 225 / .20);
 
-  /* ---------- control panel ---------- */
-  /* Every tool Jarvis can call, reachable by thumb. Grouped cards, chip rows
-     that scroll rather than wrap, and one status line per group. */
-  .pcard{background:var(--panel); border:1px solid var(--line); border-radius:16px;
-         padding:14px; display:flex; flex-direction:column; gap:11px}
-  .pcard h3{margin:0; font-size:13px; letter-spacing:.4px; text-transform:uppercase;
-            color:var(--dim); font-weight:700}
-  .chips{display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding-bottom:2px}
-  .chips::-webkit-scrollbar{display:none}
-  .chip{flex:none; height:var(--tap); padding:0 15px; border-radius:12px;
-        border:1px solid var(--line); background:#10141d; color:var(--ink);
-        font-size:14px; font-weight:600; white-space:nowrap}
-  .chip:active{background:var(--panel2)}
-  .chip.go{background:var(--accent); border-color:var(--accent); color:#06121f}
-  .chip.bad{background:#2a1519; border-color:#5b2630; color:#ffc2c9}
-  .chip.wide{flex:1; min-width:0; text-align:center}
-  .prow{display:flex; gap:8px}
-  .prow input[type=text]{flex:1; min-width:0; background:#10141d; border:1px solid var(--line);
-    color:var(--ink); border-radius:12px; padding:0 13px; height:var(--tap); font-size:15px}
-  .prow input[type=text]:focus{outline:none; border-color:var(--accent)}
-  .preadout{font-size:12.5px; color:var(--dim); line-height:1.4; min-height:1.4em;
-            word-break:break-word}
-  .preadout b{color:var(--ink); font-weight:600}
-  #view-panel .ctl{margin-top:0}
+  /* the mouth's ramp, sampled top to bottom */
+  --azure: #1a8ed2;  --azure-d: #0b6ba8; --deep: #0f4665;
+  --peri:  #b9b8d8;  --blush: #f7e6e5;   --pink: #f8dcd9;
+  --coral: #f07a52;  --flame: #e64a22;
 
-  /* ---------- talk ---------- */
-  #log{display:flex; flex-direction:column; gap:10px; min-height:40vh}
-  .msg{max-width:86%; padding:10px 13px; border-radius:15px; white-space:pre-wrap; word-wrap:break-word}
-  .me{align-self:flex-end; background:var(--accent); color:#06121f; border-bottom-right-radius:5px}
-  .ai{align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:5px}
-  .sys{align-self:center; color:var(--dim); font-size:13px; text-align:center}
-  .err{align-self:flex-start; background:#2a1519; border:1px solid #5b2630; color:#ffc2c9}
-  #f{display:flex; gap:8px}
-  #q{flex:1; background:var(--panel); border:1px solid var(--line); color:var(--ink);
-     border-radius:12px; padding:13px 14px; font-size:16px}
-  #q:focus{outline:none; border-color:var(--accent)}
-  #go{background:var(--accent); color:#06121f; border:0; border-radius:12px; padding:0 18px;
-      font-weight:600; min-width:60px}
-  #opts{display:flex; gap:16px; font-size:13px; color:var(--dim)}
-  #opts label{display:flex; align-items:center; gap:6px}
-  button:disabled{opacity:.5}
+  --grad: linear-gradient(114.41deg, #e64a22 20.74%, #f8dcd9 65.5%);
 
-  /* ---------- mic ---------- */
-  /* The orb lives at /jarvis for the docked phone. Here it is the same page in
-     a same-origin frame, so there is one mic implementation, not two. */
-  #view-mic{padding:0; height:100%; gap:0}
-  #view-mic iframe{flex:1; width:100%; border:0; display:block}
+  /* the taxonomy, four tints by KIND, all off the ramp */
+  --t-live: #f07a52;  --t-data: #1a8ed2;
+  --t-soft: #b9b8d8;  --t-self: #f8dcd9;
+  --tint: var(--t-self);
 
-  /* ---------- bottom nav: thumb reach ---------- */
-  nav{flex:none; display:flex; border-top:1px solid var(--line); background:#0d1017;
-      padding-bottom:env(safe-area-inset-bottom)}
-  nav button{flex:1; height:56px; background:none; border:0; color:var(--dim);
-             font-size:13px; font-weight:600; letter-spacing:.2px}
-  nav button.on{color:var(--accent)}
-  #toast{position:fixed; left:50%; bottom:76px; transform:translateX(-50%);
-    background:#1c2230; border:1px solid var(--line); color:var(--ink); font-size:13.5px;
-    padding:9px 15px; border-radius:999px; opacity:0; transition:opacity .2s; z-index:30;
-    pointer-events:none; max-width:88vw}
-  #toast.show{opacity:1}
+  --line:       rgb(255 252 225 / .15);
+  --line-quiet: rgb(255 252 225 / .08);
+  --line-loud:  rgb(255 252 225 / .32);
+  --pod:        rgb(9 8 30 / .56);
+  --pod-2:      rgb(9 8 30 / .40);
+
+  --up: #9ce8b4;  --dn: #f07a52;
+  --bad: #ff8f7a;
+
+  --sans: "Inter Tight", -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --sp: 1;      /* speech clock. 1 = idle. lower = faster. */
+  --wp: 19s;    /* corner-warp clock, shared by every layer that warps */
+
+  --top: env(safe-area-inset-top);
+  --bot: env(safe-area-inset-bottom);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0;
+  -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overscroll-behavior: none; }
+body {
+  background: var(--canvas); color: var(--ink);
+  font-family: var(--sans); font-size: 16px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+}
+button, input, select { font: inherit; color: inherit; background: none; border: 0; }
+svg { width: 20px; height: 20px; flex: 0 0 auto; }
+[hidden] { display: none !important; }
+
+/* === the gradient background ==============================================
+   Five masses on periods of 68 / 84 / 76 / 92 / 58s that never line up, so no
+   frame repeats. No blur filter: a 66% falloff is this soft already, and a
+   blur on a viewport-sized layer costs half a phone's frame budget. */
+.sky { position: fixed; inset: -22% -18%; z-index: 0; pointer-events: none;
+  opacity: .5; transition: opacity 620ms ease; }
+.sky i { position: absolute; inset: 0; display: block; will-change: transform; }
+.sky .a1 { background: radial-gradient(40% 30% at 16% 14%, rgb(var(--s1) / .42) 0%, rgb(var(--s1) / 0) 66%);
+           animation: sky1 68s ease-in-out infinite alternate; }
+.sky .a2 { background: radial-gradient(36% 26% at 84% 12%, rgb(var(--s2) / .38) 0%, rgb(var(--s2) / 0) 66%);
+           animation: sky2 84s ease-in-out infinite alternate; }
+.sky .a3 { background: radial-gradient(44% 32% at 78% 62%, rgb(var(--s3) / .34) 0%, rgb(var(--s3) / 0) 66%);
+           animation: sky3 76s ease-in-out infinite alternate; }
+.sky .a4 { background: radial-gradient(48% 34% at 18% 86%, rgb(var(--s4) / .32) 0%, rgb(var(--s4) / 0) 68%);
+           animation: sky4 92s ease-in-out infinite alternate; }
+.sky .a5 { background: radial-gradient(56% 40% at 50% 44%, rgb(var(--s2) / .12) 0%, rgb(var(--s2) / 0) 70%);
+           animation: sky5 58s ease-in-out infinite alternate; }
+@keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
+@keyframes sky2 { to { transform: translate(-6%, 6%)  scale(.84)  rotate(-7deg); } }
+@keyframes sky3 { to { transform: translate(-8%, -4%) scale(1.16) rotate(6deg);  } }
+@keyframes sky4 { to { transform: translate(5%, -6%)  scale(1.24) rotate(-9deg); } }
+@keyframes sky5 { to { transform: scale(1.14); opacity: .6; } }
+
+/* mood presets, sampled off the mouth. The clock picks, as api.js does. */
+body           { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
+body.m-dawn    { --s1: 230 74 34;  --s2: 214 160 168; --s3: 185 184 216; --s4: 208 100 68; }
+body.m-day     { --s1: 26 142 210; --s2: 143 156 214; --s3: 185 184 216; --s4: 11 107 168; }
+body.m-dusk    { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
+body.m-night   { --s1: 15 70 101;  --s2: 26 24 38;   --s3: 11 107 168;  --s4: 9 8 34; }
+body.m-night .sky { opacity: .38; }
+
+.grain { position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+/* === the plate ============================================================
+   The safe-area bands are left empty: the phone paints its own status bar and
+   home indicator there, and a drawn copy would sit under the real one. */
+.plate { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; }
+.notch { height: calc(var(--top) + 10px); flex: 0 0 auto; }
+
+.bar { min-height: 46px; flex: 0 0 auto; padding: 0 20px; display: flex;
+  align-items: center; gap: 10px; }
+.bar .ttl { font-size: 21px; font-weight: 600; letter-spacing: -.022em; }
+
+.body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; padding: 0 20px 4px; }
+.view { display: flex; flex-direction: column; gap: 12px; padding-bottom: 6px; }
+
+/* === the pod. Glass, hairline, 14px, no shadow: the gradient comes through. */
+.pod { position: relative; background: var(--pod); border: 1px solid var(--line);
+  border-radius: 14px; padding: 15px 16px;
+  backdrop-filter: blur(26px) saturate(1.25);
+  -webkit-backdrop-filter: blur(26px) saturate(1.25);
+  display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+.pod-q { background: var(--pod-2); border-color: var(--line-quiet); }
+.pod-t::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px;
+  width: 2px; border-radius: 2px; background: var(--tint); opacity: .8; }
+.rule { height: 1px; background: var(--line-quiet); border: 0; }
+
+/* === type: the TV scale, stepped down for arm's length ================== */
+.eb { font-family: var(--mono); font-size: 10.5px; font-weight: 400;
+  letter-spacing: .13em; text-transform: uppercase; color: var(--tint);
+  display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.eb::before { content: '{'; opacity: .5; }
+.eb::after  { content: '}'; opacity: .5; }
+
+.dsp  { font-size: 32px; line-height: 1.02; letter-spacing: -.028em; font-weight: 600; }
+.hd   { font-size: 24px; line-height: 1.1;  letter-spacing: -.02em;  font-weight: 600; }
+.hd-s { font-size: 19px; line-height: 1.2;  letter-spacing: -.015em; font-weight: 500; }
+.bd   { font-size: 16px; line-height: 1.42; color: var(--ink-2); }
+.bd-s { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
+.mono { font-family: var(--mono); font-size: 10.5px; letter-spacing: .11em;
+        text-transform: uppercase; color: var(--ink-3); }
+.num  { font-variant-numeric: tabular-nums; }
+/* A numeric readout beside a control. Mono, but NOT uppercased: "1.12x" and
+   "8s" are units, and .mono would shout them as 1.12X and 8S. */
+.val  { font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+        font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.up { color: var(--up); } .dn { color: var(--dn); }
+.t-self { --tint: var(--t-self); } .t-live { --tint: var(--t-live); }
+.t-soft { --tint: var(--t-soft); } .t-data { --tint: var(--t-data); }
+
+/* === controls: every one a pill, every one at least 44px ================ */
+.pill { position: relative; isolation: isolate; display: inline-flex;
+  align-items: center; justify-content: center; gap: 8px; border-radius: 100px;
+  min-height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600;
+  line-height: 1.05; letter-spacing: -.01em; color: var(--ink);
+  border: 1px solid transparent; width: fit-content; white-space: nowrap;
+  cursor: pointer; }
+/* the one gradient-stroked pill per screen: a masked ::before, so it stays
+   see-through over the gradient instead of punching a hole in it */
+.pill::before { content: ''; position: absolute; inset: 0; border-radius: inherit;
+  padding: 1.5px; background: var(--grad);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude; }
+.pill-q { border: 1px solid var(--line-loud); color: var(--ink-2); }
+.pill-q::before { display: none; }
+.pill-g { border-color: transparent; color: var(--ink-3); font-weight: 400; }
+.pill-g::before { display: none; }
+.pill-i { padding: 0; width: 44px; }
+.pill-bad { border-color: rgb(255 143 122 / .40); color: var(--bad); }
+.pill svg { width: 17px; height: 17px; }
+.pill:disabled { opacity: .45; }
+.pill:active { opacity: .72; }
+.pill-s { min-height: 36px; padding: 0 14px; font-size: 13px; font-weight: 500; }
+
+/* a labelled gap where content is owed. Never filled with invention. */
+.blank { display: inline-flex; align-items: center; border: 1px dashed var(--line-loud);
+  border-radius: 100px; padding: 5px 12px; font-family: var(--mono); font-size: 10px;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+
+/* a row of pills that scrolls sideways rather than wrapping: four controls
+   must stay reachable without turning the pod into a paragraph */
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -16px; padding: 2px 16px; }
+.chips::-webkit-scrollbar { display: none; }
+.chips > * { flex: 0 0 auto; }
+.chips .wide { flex: 1 1 0; min-width: 76px; }
+
+/* === small parts ======================================================== */
+.row { display: flex; align-items: center; gap: 10px; }
+.col { display: flex; flex-direction: column; }
+.sp  { flex: 1 1 auto; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tint); flex: 0 0 auto; }
+.dot-live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
+.dot-off { background: var(--ink-4); }
+.dot-bad { background: var(--bad); }
+@keyframes alive { 50% { opacity: .3; } }
+
+.list { display: flex; flex-direction: column; }
+.list > * { display: flex; align-items: center; gap: 11px; padding: 11px 0;
+  border-bottom: 1px solid var(--line-quiet); }
+.list > *:first-child { padding-top: 0; }
+.list > *:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.meter { height: 3px; border-radius: 100px; background: rgb(255 252 225 / .12);
+  overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 100px; background: var(--tint);
+  transition: width 400ms cubic-bezier(.22, 1, .36, 1); }
+
+.lvl { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
+.lvl i { width: 3px; border-radius: 2px; background: var(--pink);
+  animation: lv .68s ease-in-out infinite alternate; }
+.lvl i:nth-child(1) { height: 6px;  animation-delay: -.42s; animation-duration: .61s; }
+.lvl i:nth-child(2) { height: 13px; animation-delay: -.16s; animation-duration: .79s; }
+.lvl i:nth-child(3) { height: 9px;  animation-delay: -.60s; animation-duration: .53s; }
+.lvl i:nth-child(4) { height: 16px; animation-delay: -.30s; animation-duration: .71s; }
+.lvl i:nth-child(5) { height: 7px;  animation-delay: -.05s; animation-duration: .89s; }
+@keyframes lv { to { height: 18px; } }
+.s-listen .lvl i { background: var(--azure); }
+.s-speak  .lvl i { background: var(--coral); }
+
+/* === a real range input, wearing the design ============================= */
+/* The track is 4px so it reads as a hairline; the input itself is 44px tall,
+   which is the grab pad. --p is the filled fraction, repainted on input. */
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%;
+  height: 44px; background: transparent; display: block; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 100px;
+  background: linear-gradient(90deg, var(--tint) var(--p, 50%),
+    rgb(255 252 225 / .12) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
+  height: 24px; border-radius: 50%; background: var(--ink); margin-top: -10px; }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 100px;
+  background: linear-gradient(90deg, var(--tint) var(--p, 50%),
+    rgb(255 252 225 / .12) var(--p, 50%)); }
+input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border: 0;
+  border-radius: 50%; background: var(--ink); }
+.ctl { display: block; }
+.ctl .lab { display: flex; align-items: baseline; gap: 10px; }
+.ctl .lab .sp { flex: 1 1 auto; }
+
+/* === the toggle. 52 x 32, the whole row is the target. ================== */
+.tgl { width: 52px; height: 32px; border-radius: 100px; flex: 0 0 auto;
+  background: rgb(255 252 225 / .14); border: 1px solid var(--line);
+  position: relative; cursor: pointer; }
+.tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px;
+  height: 24px; border-radius: 50%; background: var(--ink-3);
+  transition: transform 180ms cubic-bezier(.22, 1, .36, 1); }
+.tgl[aria-pressed="true"] { background: var(--grad); border-color: transparent; }
+.tgl[aria-pressed="true"]::after { background: var(--canvas); transform: translateX(20px); }
+
+/* text fields: the one place that is a box rather than a pill, because a
+   caret needs a corner to sit in */
+.fld { width: 100%; min-height: 44px; padding: 0 14px; border-radius: 11px;
+  background: rgb(255 252 225 / .05); border: 1px solid var(--line);
+  color: var(--ink); font-size: 15px; -webkit-user-select: text; user-select: text; }
+.fld::placeholder { color: var(--ink-3); }
+.fld:focus { outline: none; border-color: var(--line-loud); }
+select.fld { -webkit-appearance: none; appearance: none; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23fffce1' stroke-width='1.6'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; }
+option { background: #14122c; color: var(--ink); }
+
+/* === the voice dock: the orb, always there, always saying what he does === */
+.dock { flex: 0 0 auto; height: 60px; margin: 10px 16px 0; border-radius: 100px;
+  background: var(--pod); border: 1px solid var(--line);
+  backdrop-filter: blur(26px) saturate(1.25);
+  -webkit-backdrop-filter: blur(26px) saturate(1.25);
+  display: flex; align-items: center; gap: 11px; padding: 0 16px 0 8px;
+  width: calc(100% - 32px); cursor: pointer; text-align: left; }
+.dock .col { min-width: 0; flex: 1 1 auto; gap: 2px; }
+.dock .dst { font-family: var(--mono); font-size: 10px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--tint); }
+.dock .dsb { font-size: 13.5px; color: var(--ink-2); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.dock.off { border-style: dashed; border-color: var(--line-quiet); }
+.dock.off .dst { color: var(--ink-3); }
+.dock:active { opacity: .78; }
+
+/* === the tab bar: four cells, nothing under 44px ======================== */
+.tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, 1fr);
+  border-top: 1px solid var(--line-quiet); padding-bottom: var(--bot); }
+.tab { height: 62px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 5px; color: var(--ink-3); cursor: pointer; }
+.tab span { font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em;
+  text-transform: uppercase; }
+.tab svg { width: 21px; height: 21px; }
+.tab.on { color: var(--ink); }
+.tab.on svg { color: var(--tint); }
+
+/* ===========================================================================
+   THE MOUTH, one component at any size. On the TV these radii and blurs are
+   hard pixels tuned to a 550px orb. Here every one is a fraction of --d, so
+   the same six layers read correctly at 44px in the dock and 236px on Talk.
+     bloom  the coral light escaping the bottom edge
+     glow   the wide halo
+     haze   the airbrushed edge, a blurred copy just outside the skin
+     skin   the squircle, blurred so the edge is diffuse
+     grit   film grain at two scales, masked to the shape
+     rim    the specular along the top-left arc
+   =========================================================================== */
+.orb { position: relative; width: var(--d); height: var(--d); flex: 0 0 auto; }
+.orb .skin, .orb .glow, .orb .haze {
+  position: absolute; inset: 0; border-radius: 31% / 27%;
+  background: linear-gradient(180deg,
+    #1782c6  0%,   #1a8ed2  7%,   #2c96d6 16%,  #3f9ed9 26%,
+    #6fa8d8 35%,   #9db2d9 42%,   #b9b8d8 48%,  #ded3dc 55%,
+    #f2e3e4 61%,   #f7e6e5 67%,   #f8dcd9 74%,  #f6b9a6 81%,
+    #f07a52 88%,   #e64a22 94%,   #cf3d19 100%);
+  background-size: 100% 112%; background-position: 50% 22%; }
+.orb .glow { filter: blur(calc(var(--d) * .09));  opacity: .58; transform: scale(1.08); }
+.orb .haze { filter: blur(calc(var(--d) * .037)); opacity: .30; transform: scale(1.02);
+  mix-blend-mode: screen; }
+.orb .skin { filter: blur(calc(var(--d) * .0022)); }
+
+/* off-centre on purpose: in the original the spill leans left */
+.orb .bloom { position: absolute; left: -34%; right: -30%; bottom: -26%; height: 66%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side at 46% 50%, rgb(238 84 36 / 1),
+    rgb(219 60 24 / .42) 44%, rgb(198 46 16 / 0) 78%);
+  filter: blur(calc(var(--d) * .051)); mix-blend-mode: screen; z-index: -1; }
+
+.orb .grit { position: absolute; inset: 0; border-radius: 31% / 27%;
+  pointer-events: none; mix-blend-mode: overlay; opacity: .42;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='4'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23c)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E");
+  background-size: calc(var(--d) * .364) calc(var(--d) * .364),
+                   calc(var(--d) * .164) calc(var(--d) * .164);
+  animation: grit 3.2s steps(4) infinite, warp var(--wp) ease-in-out infinite; }
+@keyframes grit {
+  0%   { background-position:   0px   0px,   0px   0px; }
+  25%  { background-position: -37px  19px,  23px -14px; }
+  50%  { background-position:  21px -31px, -17px  26px; }
+  75%  { background-position: -14px -22px,  31px  11px; }
+  100% { background-position:   0px   0px,   0px   0px; }
+}
+.orb .rim { position: absolute; inset: 0; border-radius: 31% / 27%;
+  padding: max(1px, calc(var(--d) * .0027));
+  background: linear-gradient(158deg, rgb(255 255 255 / .52) 0%,
+    rgb(255 255 255 / .04) 17%, transparent 38%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  pointer-events: none; animation: warp var(--wp) ease-in-out infinite; }
+
+.orb .glow, .orb .haze { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate; }
+.orb .skin { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate,
+                        warp var(--wp) ease-in-out infinite; }
+@keyframes ramp { to { background-position: 50% 78%; } }
+
+/* Eight radii on six stops, so the silhouette is never twice the same shape.
+   Skin, grit and rim only: glow and haze are blurred past any corner shape. */
+@keyframes warp {
+  0%, 100% { border-radius: 31% 31% 31% 31% / 27% 27% 27% 27%; }
+  17%      { border-radius: 36% 29% 33% 30% / 30% 25% 26% 29%; }
+  34%      { border-radius: 30% 36% 29% 35% / 25% 29% 31% 26%; }
+  51%      { border-radius: 34% 30% 36% 29% / 29% 31% 25% 27%; }
+  68%      { border-radius: 29% 33% 31% 35% / 26% 26% 30% 30%; }
+  85%      { border-radius: 33% 31% 30% 32% / 31% 28% 27% 26%; }
+}
+
+.breathe { position: relative; display: block; width: var(--d); height: var(--d);
+  animation: breathe calc(9s * var(--sp)) ease-in-out infinite; }
+.breathe > .orb { position: absolute; inset: 0; width: auto; height: auto; }
+@keyframes breathe { 50% { transform: translateY(calc(var(--d) * -.011)) scale(1.026); } }
+
+.s-listen { --sp: 1.9; --wp: 13s; }
+.s-listen .orb .glow { opacity: .90; transform: scale(1.05); }
+.s-think  { --sp: .34; --wp: 5.5s; }
+.s-think  .orb .glow { animation: swim 1.6s ease-in-out infinite alternate; }
+@keyframes swim { to { transform: scale(1.16) translateY(4px); opacity: .78; } }
+.s-speak  { --sp: .22; --wp: 2.7s; }
+.s-speak  .orb .glow { opacity: .96; animation: gpulse .33s ease-in-out infinite alternate; }
+@keyframes gpulse { to { transform: scale(1.20); opacity: .70; } }
+.s-speak  .orb .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
+.s-wake   { --sp: .8; --wp: 9s; }
+.s-wake   .orb .glow { opacity: .95; transform: scale(1.10); }
+/* Nothing on the other end: the mouth is still there, but the colour is gone
+   out of it. The same read the TV gives when the Mini stops answering. */
+.s-gone .orb { filter: grayscale(1) brightness(.5); }
+.s-gone .orb .grit { animation: none; }
+
+/* ===========================================================================
+   THE TALK TAKEOVER. The dock's 44px mouth becomes 236px and nothing else is
+   on the screen, the same move the TV makes when he speaks.
+   =========================================================================== */
+#talk { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
+  background: var(--canvas); transform: translateY(100%);
+  transition: transform 320ms cubic-bezier(.22, 1, .36, 1); }
+#talk.open { transform: translateY(0); }
+#talk .sheetbg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+#talk > *:not(.sheetbg) { position: relative; z-index: 1; }
+#talkOrb { display: grid; place-items: center; padding: 6px 0 14px; flex: 0 0 auto;
+  transition: padding 320ms ease; }
+#talk.busy #talkOrb { padding: 2px 0 10px; }
+#log { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 0 24px 12px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 88%; font-size: 16px; line-height: 1.4; -webkit-user-select: text;
+  user-select: text; white-space: pre-wrap; word-wrap: break-word; }
+.msg.me { align-self: flex-end; padding: 11px 15px; border-radius: 15px 15px 5px 15px;
+  background: rgb(255 252 225 / .08); border: 1px solid var(--line); }
+.msg.ai { align-self: flex-start; font-size: 19px; line-height: 1.36;
+  letter-spacing: -.012em; text-wrap: pretty; }
+.msg.sys { align-self: center; text-align: center; font-family: var(--mono);
+  font-size: 10.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--ink-3); }
+.msg.err { align-self: flex-start; color: var(--bad); font-size: 15px; }
+#compose { flex: 0 0 auto; padding: 0 20px calc(var(--bot) + 12px);
+  display: flex; flex-direction: column; gap: 10px; }
+#compose .opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#compose .opts .sp { min-width: 0; }
+#compose form { display: flex; gap: 9px; align-items: flex-end; }
+
+/* ===========================================================================
+   The name sheet (saving a look) and the toast.
+   =========================================================================== */
+#sheet { position: fixed; inset: 0; z-index: 30; background: rgb(4 3 14 / .62);
+  display: none; align-items: flex-end; -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px); }
+#sheet.open { display: flex; }
+#sheet form { width: 100%; background: #14122c; border-top: 1px solid var(--line);
+  border-radius: 18px 18px 0 0; padding: 20px 20px calc(var(--bot) + 20px);
+  display: flex; flex-direction: column; gap: 12px; }
+#toast { position: fixed; left: 50%; bottom: calc(var(--bot) + 84px);
+  transform: translateX(-50%); z-index: 40; max-width: 86vw;
+  background: rgb(20 18 44 / .94); border: 1px solid var(--line); color: var(--ink);
+  font-size: 13.5px; padding: 10px 16px; border-radius: 100px; opacity: 0;
+  transition: opacity 200ms ease; pointer-events: none;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+#toast.show { opacity: 1; }
+
+/* ===========================================================================
+   Nobody can ask a docked phone for reduced motion, but a browser can carry
+   the preference in. Hold the ramp, still the bars, stop the drift.
+   =========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .sky i, .orb .skin, .orb .glow, .orb .haze, .orb .grit, .orb .rim,
+  .breathe, .lvl i, .dot-live { animation: none !important; }
+  #talk { transition: none; }
+}
 </style>
 
-<header>
-  <span id="dot"></span>
-  <h1>Jarvis</h1>
-  <span id="now"></span>
-</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="i-home"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></g>
+<g id="i-bulb"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 1 3.6 10.8c-.6.5-.9 1-1 1.7H9.4c-.1-.7-.4-1.2-1-1.7A6 6 0 0 1 12 3z"/></g>
+<g id="i-tv"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></g>
+<g id="i-gear"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></g>
+<g id="i-clock"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.2 2"/></g>
+<g id="i-sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></g>
+<g id="i-bell"><path d="M6 9a6 6 0 0 1 12 0c0 4 1.4 5.5 1.4 5.5H4.6S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></g>
+<g id="i-spark"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></g>
+<g id="i-chev"><path d="M9 6l6 6-6 6"/></g>
+<g id="i-x"><path d="M6 6l12 12M18 6 6 18"/></g>
+<g id="i-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 12a6.5 6.5 0 0 0 13 0"/><path d="M12 18.5V21"/></g>
+<g id="i-cast"><path d="M3 19h.01"/><path d="M3 15.5A5.5 5.5 0 0 1 8.5 21"/><path d="M3 11a10 10 0 0 1 10 10"/><rect x="3" y="4" width="18" height="10" rx="2"/></g>
+<g id="i-wifi"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10.5 10.5 0 0 1 14 0"/><path d="M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/></g>
+<g id="i-power"><path d="M12 3v9"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/></g>
+<g id="i-send"><path d="M4 12h14"/><path d="M12 6l6 6-6 6"/></g>
+<g id="i-plus"><path d="M12 5v14M5 12h14"/></g>
+<g id="i-speaker"><rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 7h.01"/></g>
+</defs></svg>
 
-<main>
-  <section id="view-lights">
-    <div id="lightList"></div>
-  </section>
+<div class="sky" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i><i class="a4"></i><i class="a5"></i></div>
+<div class="grain" aria-hidden="true"></div>
 
-  <section id="view-presets" hidden>
-    <div class="grid" id="presetGrid"></div>
-    <div class="rowbtns">
-      <button class="primary" id="capture">Save this look</button>
-      <button class="ghost" id="editMode">Edit</button>
-    </div>
-    <p class="hint">A saved look stores every light exactly as it is right now.
-      Jarvis reads the description to decide when to use it.</p>
-  </section>
+<div class="plate">
+  <div class="notch"></div>
 
-  <section id="view-panel" hidden>
-    <div class="pcard" id="pc-tv">
-      <h3>TV</h3>
-      <div class="chips">
-        <button class="chip go" data-tv="on">On</button>
-        <button class="chip bad" data-tv="off">Off</button>
-        <button class="chip" data-tv="home">Home</button>
-        <button class="chip" data-tv="page_close">Close page</button>
-      </div>
-      <div class="chips">
-        <button class="chip" data-tv="input" data-val="mini">Mini</button>
-        <button class="chip" data-tv="input" data-val="hdmi1">HDMI 1</button>
-        <button class="chip" data-tv="input" data-val="hdmi2">HDMI 2</button>
-        <button class="chip" data-tv="input" data-val="hdmi3">HDMI 3</button>
-      </div>
-      <div class="chips">
-        <button class="chip" data-tv="app" data-val="spotify">Spotify</button>
-        <button class="chip" data-tv="app" data-val="netflix">Netflix</button>
-        <button class="chip" data-tv="app" data-val="youtube">YouTube</button>
-        <button class="chip" data-tv="app" data-val="hulu">Hulu</button>
-        <button class="chip" data-tv="app" data-val="disney">Disney+</button>
-      </div>
-      <div class="chips">
-        <button class="chip wide" data-tv="volume_down">Vol −</button>
-        <button class="chip wide" data-tv="mute">Mute</button>
-        <button class="chip wide" data-tv="volume_up">Vol +</button>
-      </div>
-      <label class="ctl">
-        <div class="lab"><span>Panel brightness</span><span id="tvBriVal">—</span></div>
-        <input type="range" class="bri" id="tvBri" min="10" max="255" step="1">
-      </label>
-      <div class="preadout" id="tvStatus">Reading the TV…</div>
-    </div>
+  <div class="bar">
+    <span class="ttl" id="barTitle">Jarvis</span>
+    <span class="sp"></span>
+    <span id="barRight" class="row" style="gap:7px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;color:var(--ink-3)"><use href="#i-wifi"/></svg>
+      <span class="mono" id="barState">connecting</span>
+    </span>
+  </div>
 
-    <div class="pcard" id="pc-music">
-      <h3>Music</h3>
-      <div class="prow">
-        <input type="text" id="mQ" placeholder="Artist, song, album, or mood" enterkeyhint="go">
-        <button class="chip go" data-music="play" data-from="mQ">Play</button>
-      </div>
-      <div class="prow">
-        <input type="text" id="mPl" placeholder="Playlist name" enterkeyhint="go">
-        <button class="chip" data-music="playlist" data-from="mPl">Go</button>
-      </div>
-      <div class="chips">
-        <button class="chip wide" data-music="previous">Prev</button>
-        <button class="chip wide" data-music="resume">Play</button>
-        <button class="chip wide" data-music="pause">Pause</button>
-        <button class="chip wide" data-music="next">Next</button>
-      </div>
-      <label class="ctl">
-        <div class="lab"><span>Volume</span><span id="mVolVal">—</span></div>
-        <input type="range" id="mVol" min="0" max="100" step="1">
-      </label>
-      <div class="preadout" id="mNow">Nothing playing.</div>
-    </div>
+  <div class="body" id="scroller">
 
-    <div class="pcard" id="pc-screen">
-      <h3>Screen</h3>
-      <div class="chips">
-        <button class="chip" data-disp="dashboard">Dashboard</button>
-        <button class="chip" data-disp="face">Face</button>
-        <button class="chip" data-disp="black">Black</button>
-        <button class="chip" data-disp="clear">Clear</button>
+    <!-- ==================================================== NOW: the glance -->
+    <section class="view" id="view-now">
+      <div class="col" style="gap:9px;padding:2px 0 0">
+        <span class="eb">right now</span>
+        <span class="dsp" id="nowGreeting">Hello.</span>
+        <span class="bd" style="font-size:15px" id="nowSummary">Reading the room&hellip;</span>
       </div>
-      <div class="prow">
-        <input type="text" id="dTitle" placeholder="Card title" enterkeyhint="next">
-      </div>
-      <div class="prow">
-        <input type="text" id="dText" placeholder="Text to put on the TV" enterkeyhint="go">
-        <button class="chip go" data-disp="text">Show</button>
-      </div>
-      <div class="prow">
-        <input type="text" id="dUrl" placeholder="Image or page URL" enterkeyhint="go">
-        <button class="chip" data-disp="url-or-image">Open</button>
-      </div>
-    </div>
 
-    <div class="pcard" id="pc-signal">
-      <h3>Signals</h3>
-      <div class="chips">
-        <button class="chip" data-ex="working">Working</button>
-        <button class="chip" data-ex="thinking">Thinking</button>
-        <button class="chip" data-ex="needs_you">Needs you</button>
-        <button class="chip" data-ex="listening">Listening</button>
-        <button class="chip" data-ex="idle">Idle</button>
-      </div>
-      <div class="chips">
-        <button class="chip" data-ex="success">Success</button>
-        <button class="chip" data-ex="error">Error</button>
-        <button class="chip" data-ex="message">Message</button>
-        <button class="chip" data-ex="call">Call</button>
-        <button class="chip" data-ex="alert">Alert</button>
-      </div>
-    </div>
+      <div class="grid2" style="gap:12px">
+        <button class="pod pod-t t-live" id="nowRoom" style="text-align:left;cursor:pointer">
+          <div class="row"><span class="eb">the room</span><span class="sp"></span>
+            <span class="dot dot-off" id="nowRoomDot"></span></div>
+          <span class="hd-s" id="nowScene">&mdash;</span>
+          <span class="bd-s" id="nowLights">&nbsp;</span>
+          <div class="meter"><i id="nowMeter" style="width:0%"></i></div>
+          <span class="sp"></span>
+          <span class="mono" id="nowRoomFoot">&nbsp;</span>
+        </button>
 
-    <div class="pcard" id="pc-system">
-      <h3>System</h3>
-      <div class="chips">
-        <button class="chip wide" data-sys="quota">Cloud quota</button>
-        <button class="chip wide" data-sys="speakers">Speakers</button>
-        <button class="chip wide" data-sys="refresh">Refresh</button>
+        <button class="pod pod-t t-soft" id="nowScreen" style="text-align:left;cursor:pointer">
+          <div class="row"><span class="eb">on screen</span><span class="sp"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-tv"/></svg></div>
+          <span class="hd-s" id="nowTv">&mdash;</span>
+          <span class="bd-s" id="nowTvSub">&nbsp;</span>
+          <span class="sp"></span>
+          <div class="row"><span class="dot dot-off" id="nowTvDot"></span>
+            <span class="mono" id="nowTvFoot">&nbsp;</span></div>
+        </button>
       </div>
-      <div class="preadout" id="sysOut">Govee cloud budget and AirPlay speakers.</div>
-    </div>
-  </section>
 
-  <section id="view-talk" hidden>
-    <div id="opts">
-      <label><input type="checkbox" id="hp"> Answer on HomePod</label>
-      <label><input type="checkbox" id="tts" checked> Read aloud here</label>
+      <div class="pod pod-t t-live">
+        <div class="row"><span class="eb">today</span><span class="sp"></span>
+          <span class="mono">what&rsquo;s next</span></div>
+        <div class="col" style="gap:10px" id="nowAgenda"></div>
+      </div>
+
+      <div class="pod pod-q">
+        <div class="row"><span class="eb" style="color:var(--ink-3)">latest from jarvis</span>
+          <span class="sp"></span><span class="mono num" id="nowWordAt"></span></div>
+        <span style="font-size:17px;line-height:1.32;letter-spacing:-.012em" id="nowWord">
+          Nothing to catch up on.</span>
+      </div>
+    </section>
+
+    <!-- =========================================== ROOM: the looks and lights -->
+    <section class="view" id="view-room" hidden>
+      <div class="pod pod-t t-live">
+        <div class="row"><span class="eb">looks</span><span class="sp"></span>
+          <span class="mono" id="roomScene">&mdash;</span></div>
+        <div class="grid2" id="lookGrid"></div>
+        <div class="row" style="gap:9px">
+          <button class="pill" id="capture" style="flex:1 1 auto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg>
+            Save this look</button>
+          <button class="pill pill-q" id="editMode">Edit</button>
+        </div>
+        <span class="bd-s" style="font-size:12.5px">A saved look stores every light
+          exactly as it is now. Jarvis reads the description to decide when to use it.</span>
+      </div>
+
+      <div class="pod">
+        <div class="row"><span class="eb">lights</span><span class="sp"></span>
+          <span class="mono" id="lightCount">&mdash;</span></div>
+        <div class="list" id="lightList"></div>
+      </div>
+    </section>
+
+    <!-- ================================== SCREEN: the TV, the music, the room -->
+    <section class="view" id="view-screen" hidden>
+      <div class="pod pod-t t-soft" id="pc-tv">
+        <div class="row"><span class="eb">on screen</span><span class="sp"></span>
+          <span class="row" style="gap:6px"><span class="dot dot-off" id="tvDot"></span>
+            <span class="mono" id="tvState">reading</span></span></div>
+        <span class="bd-s" id="tvStatus">Reading the TV&hellip;</span>
+        <div class="chips">
+          <button class="pill pill-s" data-tv="on">Wake it</button>
+          <button class="pill pill-s pill-q pill-bad" data-tv="off">Off</button>
+          <button class="pill pill-s pill-q" data-tv="home">Home</button>
+          <button class="pill pill-s pill-q" data-tv="page_close">Close page</button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-tv="input" data-val="mini">The Mini</button>
+          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi1">HDMI 1</button>
+          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi2">HDMI 2</button>
+          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi3">HDMI 3</button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-tv="app" data-val="spotify">Spotify</button>
+          <button class="pill pill-s pill-q" data-tv="app" data-val="netflix">Netflix</button>
+          <button class="pill pill-s pill-q" data-tv="app" data-val="youtube">YouTube</button>
+          <button class="pill pill-s pill-q" data-tv="app" data-val="hulu">Hulu</button>
+          <button class="pill pill-s pill-q" data-tv="app" data-val="disney">Disney+</button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q wide" data-tv="volume_down">Vol &minus;</button>
+          <button class="pill pill-s pill-q wide" data-tv="mute">Mute</button>
+          <button class="pill pill-s pill-q wide" data-tv="volume_up">Vol +</button>
+        </div>
+        <label class="ctl t-data">
+          <span class="lab"><span class="bd-s">Panel brightness</span><span class="sp"></span>
+            <span class="val" id="tvBriVal">&mdash;</span></span>
+          <input type="range" id="tvBri" min="10" max="255" step="1" value="102">
+        </label>
+      </div>
+
+      <div class="pod pod-t t-soft" id="pc-music">
+        <div class="row"><span class="eb">music</span><span class="sp"></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round" stroke-linejoin="round"
+               style="width:15px;height:15px;color:var(--ink-3)"><use href="#i-speaker"/></svg></div>
+        <span class="bd-s" id="mNow">Nothing playing.</span>
+        <div class="row" style="gap:8px">
+          <input type="text" class="fld" id="mQ" placeholder="Artist, song, album or mood"
+                 enterkeyhint="go" autocomplete="off">
+          <button class="pill pill-i" data-music="play" data-from="mQ" aria-label="Play">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+        </div>
+        <div class="row" style="gap:8px">
+          <input type="text" class="fld" id="mPl" placeholder="Playlist name"
+                 enterkeyhint="go" autocomplete="off">
+          <button class="pill pill-i pill-q" data-music="playlist" data-from="mPl" aria-label="Play playlist">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q wide" data-music="previous">Prev</button>
+          <button class="pill pill-s pill-q wide" data-music="resume">Play</button>
+          <button class="pill pill-s pill-q wide" data-music="pause">Pause</button>
+          <button class="pill pill-s pill-q wide" data-music="next">Next</button>
+        </div>
+        <label class="ctl t-soft">
+          <span class="lab"><span class="bd-s">Volume</span><span class="sp"></span>
+            <span class="val" id="mVolVal">&mdash;</span></span>
+          <input type="range" id="mVol" min="0" max="100" step="1" value="40">
+        </label>
+      </div>
+
+      <div class="pod" id="pc-screen">
+        <div class="row"><span class="eb">put it on the tv</span><span class="sp"></span>
+          <span class="mono">the stage</span></div>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-disp="dashboard">Dashboard</button>
+          <button class="pill pill-s pill-q" data-disp="face">Face</button>
+          <button class="pill pill-s pill-q" data-disp="black">Black</button>
+          <button class="pill pill-s pill-q" data-disp="clear">Clear</button>
+        </div>
+        <input type="text" class="fld" id="dTitle" placeholder="Card title" enterkeyhint="next" autocomplete="off">
+        <div class="row" style="gap:8px">
+          <input type="text" class="fld" id="dText" placeholder="Text to put on the TV"
+                 enterkeyhint="go" autocomplete="off">
+          <button class="pill pill-i" data-disp="text" aria-label="Show text">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+        </div>
+        <div class="row" style="gap:8px">
+          <input type="text" class="fld" id="dUrl" placeholder="Image or page URL"
+                 enterkeyhint="go" autocomplete="off" inputmode="url">
+          <button class="pill pill-i pill-q" data-disp="url-or-image" aria-label="Open URL">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+        </div>
+      </div>
+
+      <div class="pod pod-q" id="pc-signal">
+        <span class="eb" style="color:var(--ink-3)">signals</span>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-ex="working">Working</button>
+          <button class="pill pill-s pill-q" data-ex="thinking">Thinking</button>
+          <button class="pill pill-s pill-q" data-ex="needs_you">Needs you</button>
+          <button class="pill pill-s pill-q" data-ex="listening">Listening</button>
+          <button class="pill pill-s pill-q" data-ex="idle">Idle</button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-ex="success">Success</button>
+          <button class="pill pill-s pill-q" data-ex="error">Error</button>
+          <button class="pill pill-s pill-q" data-ex="message">Message</button>
+          <button class="pill pill-s pill-q" data-ex="call">Call</button>
+          <button class="pill pill-s pill-q" data-ex="alert">Alert</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================ SETUP: his voice and ears -->
+    <section class="view" id="view-setup" hidden>
+      <div id="setupRows"></div>
+      <div class="pod pod-q" id="pc-system">
+        <span class="eb" style="color:var(--ink-3)">system</span>
+        <div class="chips">
+          <button class="pill pill-s pill-q wide" data-sys="quota">Cloud quota</button>
+          <button class="pill pill-s pill-q wide" data-sys="speakers">Speakers</button>
+          <button class="pill pill-s pill-q wide" data-sys="refresh">Refresh</button>
+        </div>
+        <span class="bd-s" id="sysOut">Govee cloud budget and AirPlay speakers.</span>
+      </div>
+    </section>
+  </div>
+
+  <button class="dock off" id="dock">
+    <span class="breathe" id="dockOrbWrap" style="--d:44px">
+      <span class="orb"><i class="bloom"></i><i class="glow"></i><i class="haze"></i>
+        <i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span>
+    <span class="col">
+      <span class="dst" id="dockState">no link</span>
+      <span class="dsb" id="dockSub">reaching the Mini&hellip;</span>
+    </span>
+    <span class="lvl" id="dockLvl" hidden><i></i><i></i><i></i><i></i><i></i></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+         stroke-linecap="round" stroke-linejoin="round"
+         style="width:17px;height:17px;color:var(--ink-3)"><use href="#i-chev"/></svg>
+  </button>
+
+  <nav class="tabs">
+    <button class="tab on" data-view="now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-home"/></svg><span>Now</span></button>
+    <button class="tab" data-view="room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-bulb"/></svg><span>Room</span></button>
+    <button class="tab" data-view="screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-tv"/></svg><span>Screen</span></button>
+    <button class="tab" data-view="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gear"/></svg><span>Setup</span></button>
+  </nav>
+</div>
+
+<!-- ====================================================== the Talk takeover -->
+<div id="talk" aria-hidden="true">
+  <div class="sheetbg"><div class="sky"><i class="a1"></i><i class="a2"></i><i class="a3"></i>
+    <i class="a4"></i><i class="a5"></i></div><div class="grain"></div></div>
+  <div class="notch"></div>
+  <div class="bar">
+    <span class="eb" id="talkState">talk</span>
+    <span class="sp"></span>
+    <button class="pill pill-q pill-i" id="talkClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="talkOrb">
+    <span class="breathe" id="talkOrbWrap" style="--d:216px">
+      <span class="orb"><i class="bloom"></i><i class="glow"></i><i class="haze"></i>
+        <i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span>
+  </div>
+  <div id="log"></div>
+  <div id="compose">
+    <div class="opts">
+      <button class="pill pill-s pill-q" id="optHp" aria-pressed="false">Answer on the TV</button>
+      <button class="pill pill-s pill-q" id="optTts" aria-pressed="true">Read aloud here</button>
+      <span class="sp"></span>
+      <a class="pill pill-s pill-q" href="/jarvis" id="handsFree">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Hands free</a>
     </div>
     <form id="f">
-      <input id="q" placeholder="Ask or tell me something" autocomplete="off" enterkeyhint="send">
-      <button id="go">Go</button>
+      <input class="fld" id="q" placeholder="Ask or tell him something"
+             autocomplete="off" enterkeyhint="send">
+      <button class="pill pill-i" id="go" aria-label="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
     </form>
-    <div id="log">
-      <div class="sys">Tap the mic on your keyboard to talk instead of type.</div>
-    </div>
-  </section>
-  <section id="view-mic" hidden>
-    <iframe id="micFrame" title="Talk to Jarvis" allow="microphone"></iframe>
-  </section>
-</main>
+  </div>
+</div>
 
-<nav>
-  <button data-view="lights" class="on">Lights</button>
-  <button data-view="presets">Looks</button>
-  <button data-view="panel">Panel</button>
-  <button data-view="talk">Talk</button>
-  <button data-view="mic">Mic</button>
-</nav>
-
-<div id="sheet"><form class="inner" id="sheetForm">
-  <h2 id="sheetTitle">Save this look</h2>
-  <input id="sheetLabel" placeholder="Name it, like Reading" maxlength="40" enterkeyhint="done">
-  <input id="sheetDesc" placeholder="When should Jarvis pick this?" maxlength="160">
-  <div class="rowbtns">
-    <button type="button" class="ghost" id="sheetCancel">Cancel</button>
-    <button type="submit" class="primary" id="sheetSave">Save</button>
+<div id="sheet"><form id="sheetForm">
+  <span class="eb">name this look</span>
+  <input class="fld" id="sheetLabel" placeholder="Name it, like Reading" maxlength="40" enterkeyhint="next">
+  <input class="fld" id="sheetDesc" placeholder="When should Jarvis pick this?" maxlength="160" enterkeyhint="done">
+  <div class="row" style="gap:9px">
+    <button type="button" class="pill pill-q" id="sheetCancel" style="flex:1 1 0">Cancel</button>
+    <button type="submit" class="pill" id="sheetSave" style="flex:1 1 0">Save</button>
   </div>
 </form></div>
 
 <div id="toast"></div>
 
 <script>
+/* ===========================================================================
+   One app over the routes Jarvis's own tools use. Nothing here invents a
+   number: where the Mini has no answer, the screen says so rather than
+   showing a plausible one.
+   =========================================================================== */
 const TOKEN = "__TOKEN__";
 const QUICK = ["ff2d2d","ff7a00","ffb020","ffe000","8cff28","00e070","00968c",
                "00dcff","2d7dff","9628f0","ff5aa0","ffffff","ffaa5a"];
-
 const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
 let room = {lights: []}, looks = [], editing = false, refreshTimer = null;
+let view = "now", online = false;
 
 async function api(path, body){
-  const opt = {headers:{'Authorization':'Bearer '+TOKEN}};
-  if (body){ opt.method='POST'; opt.headers['Content-Type']='application/json';
+  const opt = {headers: {"Authorization": "Bearer " + TOKEN}};
+  if (body){ opt.method = "POST"; opt.headers["Content-Type"] = "application/json";
              opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
 
 let toastTimer = null;
 function toast(text){
-  const t = $('#toast');
+  const t = $("#toast");
   t.textContent = text;
-  t.classList.add('show');
+  t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
 }
+
+/* The gradient's mood follows the actual hour, so the room's colour is the
+   room's colour and nobody has to set it. Same slots as ui/src/api.js. */
+function paintMood(){
+  const h = new Date().getHours();
+  const m = h < 5 ? "night" : h < 9 ? "dawn" : h < 17 ? "day" : h < 21 ? "dusk" : "night";
+  document.body.className = "m-" + m;
+}
+paintMood();
+setInterval(paintMood, 300000);
+
+function ago(t){
+  if (!t) return "";
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+const title = s => s ? String(s).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : "";
+const daypart = () => { const h = new Date().getHours();
+  return h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"; };
+const localDay = (d = new Date()) => [d.getFullYear(),
+  String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 
 // A white temperature, drawn as the colour the eye actually sees.
 function kelvinHex(k){
@@ -363,254 +840,715 @@ function kelvinHex(k){
   let r, g, b;
   if (t <= 66){ r = 255; g = 99.47 * Math.log(t) - 161.12; }
   else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); }
-  if (t >= 66) b = 255;
-  else if (t <= 19) b = 0;
+  if (t >= 66) b = 255; else if (t <= 19) b = 0;
   else b = 138.52 * Math.log(t - 10) - 305.04;
   const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
-  return [r, g, b].map(clamp).map(v => v.toString(16).padStart(2, '0')).join('');
+  return [r, g, b].map(clamp).map(v => v.toString(16).padStart(2, "0")).join("");
 }
-
+function lightColour(l){
+  if (l.reachable === false) return "#3a2020";
+  if (!l.on) return "rgb(255 252 225 / .14)";
+  if (l.color_temp) return "#" + kelvinHex(l.color_temp);
+  if (l.color) return "#" + l.color;
+  return "#fffce1";
+}
 function lookColour(entry){
-  if (!entry || entry.on === false) return '#1b2130';
-  if (entry.color) return '#' + entry.color;
-  if (entry.color_temp) return '#' + kelvinHex(entry.color_temp);
-  return '#e8ecf4';
+  if (!entry || entry.on === false) return "rgb(255 252 225 / .12)";
+  if (entry.color) return "#" + entry.color;
+  if (entry.color_temp) return "#" + kelvinHex(entry.color_temp);
+  return "#fffce1";
 }
 
-/* ------------------------------------------------------------- lights view */
+/* A range wears its own fill: --p is the filled fraction, repainted on input
+   so the track shows the value without a second element to keep in sync. */
+function paintRange(el){
+  const min = +el.min || 0, max = +el.max || 100;
+  el.style.setProperty("--p", ((el.value - min) / (max - min) * 100) + "%");
+}
+document.addEventListener("input", e => {
+  if (e.target.type === "range") paintRange(e.target);
+}, true);
 
-function cardFor(light){
-  const on = !!light.on;
-  const temp = light.color_temp;
-  const colour = light.reachable === false ? '#3a2020'
-               : !on ? '#1b2130'
-               : temp ? '#' + kelvinHex(temp)
-               : light.color ? '#' + light.color : '#e8ecf4';
-  const el = document.createElement('div');
-  el.className = 'card' + (on ? '' : ' off');
-  el.dataset.name = light.name;
-  el.innerHTML = `
-    <div class="head">
-      <span class="swatch" style="background:${colour}"></span>
-      <span class="name">${light.name}<span class="via">${light.transport || ''}</span></span>
-      <button class="power" aria-pressed="${on}">${on ? 'On' : 'Off'}</button>
-    </div>
-    <label class="ctl">
-      <span class="lab"><span>Brightness</span><output>${light.brightness ?? '--'}%</output></span>
-      <input type="range" class="bri" min="1" max="100" value="${light.brightness ?? 60}">
-    </label>
-    <div class="swatches">
-      ${QUICK.map(c => `<button data-colour="${c}" style="background:#${c}"></button>`).join('')}
-      <label><input type="color" class="pick" value="${/^#[0-9a-f]{6}$/i.test(colour) ? colour : '#ffffff'}"></label>
-    </div>
-    <label class="ctl">
-      <span class="lab"><span>White</span><output>${temp ? temp + 'K' : 'colour'}</output></span>
-      <input type="range" class="cct" min="2000" max="9000" step="100" value="${temp || 4000}">
-    </label>
-    ${light.reachable === false ? '<p class="offline">This light is not answering.</p>' : ''}`;
-  return el;
+/* ------------------------------------------------------------------- icons */
+const ic = (name, size, colour) =>
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+  'stroke-linecap="round" stroke-linejoin="round" style="width:' + (size || 20) + 'px;height:' +
+  (size || 20) + 'px' + (colour ? ";color:" + colour : "") + '"><use href="#i-' + name + '"/></svg>';
+
+/* ===========================================================================
+   NOW: the glance. Room, TV, what is coming, and the last thing he said.
+   =========================================================================== */
+let screenData = null, tvData = null, ambientData = null, timerData = [];
+
+function paintNow(){
+  $("#nowGreeting").textContent = "Good " + daypart() + ".";
+
+  const lights = room.lights || [];
+  const on = lights.filter(l => l.on);
+  const avg = on.length ? Math.round(on.reduce((a, l) => a + (l.brightness || 0), 0) / on.length) : 0;
+  const scene = title(room.scene);
+
+  const bits = [];
+  bits.push("The bedroom is " + (scene ? "in " + scene : "waiting for a look") + ".");
+  bits.push(on.length ? on.length + (on.length === 1 ? " light" : " lights") + " at " + avg + "%."
+                      : "The lights are off.");
+  if (tvData && tvData.reachable !== false)
+    bits.push("The TV is " + (tvData.awake ? "showing " + (tvData.showing || "something") : "off") + ".");
+  $("#nowSummary").textContent = bits.join(" ");
+
+  $("#nowScene").textContent = scene || "No look";
+  $("#nowLights").textContent = lights.length
+    ? on.length + " of " + lights.length + " lights on" : "No lights reported";
+  $("#nowMeter").style.width = avg + "%";
+  $("#nowRoomDot").className = "dot " + (on.length ? "dot-live" : "dot-off");
+  $("#nowRoomFoot").textContent = room.at ? "read " + ago(room.at) : "";
+
+  if (!tvData) { $("#nowTv").textContent = "—"; $("#nowTvSub").textContent = ""; }
+  else if (tvData.reachable === false){
+    $("#nowTv").textContent = "Unreachable";
+    $("#nowTvSub").textContent = "The TV is not answering adb.";
+  } else {
+    $("#nowTv").textContent = tvData.awake ? title(tvData.showing) || "Awake" : "Asleep";
+    $("#nowTvSub").textContent = tvData.awake ? "Fire TV · 4K" : "Tap Screen to wake it";
+  }
+  $("#nowTvDot").className = "dot " + (tvData && tvData.awake ? "dot-live"
+    : tvData && tvData.reachable === false ? "dot-bad" : "dot-off");
+  $("#nowTvFoot").textContent = tvData ? (tvData.reachable === false ? "no answer"
+    : tvData.awake ? "awake" : "standby") : "reading";
+
+  // the agenda: only rows that are actually true right now
+  const rows = [];
+  const next = timerData[0];
+  if (next) rows.push(["clock", next.label || "Timer",
+    "In " + (next.in_minutes < 1 ? "under a minute"
+      : Math.ceil(next.in_minutes) + " min") + " · " + next.fires]);
+  const briefDone = ambientData && ambientData.brief_done_on === localDay();
+  rows.push(["sun", "Morning brief", briefDone ? "Delivered today."
+    : ambientData && ambientData.brief_hour != null
+      ? "Waiting for you after " + ambientData.brief_hour + ":00." : "Not scheduled."]);
+  const held = screenData ? screenData.held : 0;
+  rows.push(["bell", "Held updates", held
+    ? held + " waiting for a quiet moment." : "You’re all caught up."]);
+
+  $("#nowAgenda").innerHTML = rows.slice(0, 3).map(([icon, t, sub]) =>
+    '<div class="row" style="gap:11px">' +
+      '<span style="width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;' +
+      'border-radius:50%;color:var(--tint);background:rgb(255 252 225 / .055);' +
+      'border:1px solid var(--line-quiet)">' + ic(icon, 16) + '</span>' +
+      '<span class="col" style="gap:2px;min-width:0">' +
+        '<span style="font-size:15.5px;line-height:1.2">' + esc(t) + '</span>' +
+        '<span class="bd-s" style="color:var(--ink-3)">' + esc(sub) + '</span></span></div>').join("");
+
+  const word = screenData && screenData.word;
+  $("#nowWord").textContent = word && word.text ? "“" + word.text + "”"
+    : "Nothing to catch up on.";
+  $("#nowWordAt").textContent = word && word.text ? ago(word.at) : "";
 }
 
-function masterCard(){
-  const anyOn = room.lights.some(l => l.on);
-  const el = document.createElement('div');
-  el.className = 'card master';
-  el.dataset.name = 'all';
-  el.innerHTML = `
-    <div class="head">
-      <span class="name">All lights</span>
-      <button class="power" aria-pressed="${anyOn}">${anyOn ? 'On' : 'Off'}</button>
-    </div>
-    <label class="ctl">
-      <span class="lab"><span>Brightness</span><output>set all</output></span>
-      <input type="range" class="bri" min="1" max="100" value="60">
-    </label>
-    <div class="swatches">
-      ${QUICK.map(c => `<button data-colour="${c}" style="background:#${c}"></button>`).join('')}
-      <label><input type="color" class="pick" value="#ffffff"></label>
-    </div>
-    <label class="ctl">
-      <span class="lab"><span>White</span><output>set all</output></span>
-      <input type="range" class="cct" min="2000" max="9000" step="100" value="4000">
-    </label>`;
+async function loadNow(){
+  const [scr, tv, amb, tim] = await Promise.all([
+    api("/screen").catch(() => null),
+    api("/tv").catch(() => null),
+    api("/ambient").catch(() => null),
+    api("/timers").catch(() => []),
+  ]);
+  screenData = scr; tvData = tv; ambientData = amb;
+  timerData = Array.isArray(tim) ? tim : [];
+  paintNow();
+}
+
+/* ===========================================================================
+   ROOM: the looks and the lights.
+
+   A light is a compact row until you tap it. That keeps four devices on one
+   screen, which the old full-height cards did not, and still gives every
+   control the old panel had: power, brightness, thirteen colours, the picker
+   and the white temperature.
+   =========================================================================== */
+let openLight = null;
+
+function lightRow(l){
+  const name = l.name;
+  const isOpen = openLight === name;
+  const master = name === "all";
+  const on = master ? (room.lights || []).some(x => x.on) : !!l.on;
+  const pct = master ? 60 : (l.brightness == null ? 0 : l.brightness);
+  const temp = master ? 4000 : l.color_temp;
+  const el = document.createElement("div");
+  el.className = "col";
+  el.style.cssText = "gap:0;align-items:stretch";
+  el.dataset.name = name;
+  el.innerHTML =
+    '<div class="row light-head" style="gap:11px;min-height:44px">' +
+      '<span class="dot" style="background:' + (master ? "var(--tint)" : lightColour(l)) + '"></span>' +
+      '<span class="col" style="flex:1 1 auto;gap:6px;min-width:0">' +
+        '<span class="row"><span style="font-size:15px;white-space:nowrap;overflow:hidden;' +
+          'text-overflow:ellipsis">' + esc(master ? "All lights" : name) + '</span>' +
+          '<span class="sp"></span>' +
+          '<span class="val">' + (master ? "set all" : on ? pct + "%" : "off") + '</span></span>' +
+        '<div class="meter"><i style="width:' + (on ? pct : 0) + '%"></i></div></span>' +
+      (l.reachable === false
+        ? '<span class="mono" style="color:var(--bad)">no answer</span>'
+        : '<button class="tgl" data-power aria-pressed="' + on + '" aria-label="Power"></button>') +
+    '</div>' +
+    (isOpen ?
+      '<div class="col" style="gap:8px;padding:12px 0 4px">' +
+        '<label class="ctl"><span class="lab"><span class="bd-s">Brightness</span>' +
+          '<span class="sp"></span><span class="val" data-out="bri">' + pct + '%</span></span>' +
+          '<input type="range" class="bri" min="1" max="100" value="' + (pct || 60) + '"></label>' +
+        '<div class="chips" style="margin:0;padding:2px 0">' +
+          QUICK.map(c => '<button data-colour="' + c + '" aria-label="Colour" style="width:44px;' +
+            'height:34px;border-radius:10px;border:1px solid var(--line);background:#' + c + '"></button>').join("") +
+          '<label style="width:44px;height:34px;border-radius:10px;border:1px solid var(--line);' +
+            'position:relative;overflow:hidden;flex:0 0 auto;background:conic-gradient(#f44,#fb4,#ff4,#4f6,#4cf,#46f,#a4f,#f44)">' +
+            '<input type="color" class="pick" value="#ffffff" style="position:absolute;inset:0;' +
+            'opacity:0;width:100%;height:100%"></label>' +
+        '</div>' +
+        '<label class="ctl"><span class="lab"><span class="bd-s">White</span>' +
+          '<span class="sp"></span><span class="val" data-out="cct">' +
+          (temp ? temp + "K" : "colour") + '</span></span>' +
+          '<input type="range" class="cct" min="2000" max="9000" step="100" value="' +
+          (temp || 4000) + '"></label>' +
+      '</div>' : "");
   return el;
 }
 
 function paintLights(){
-  const list = $('#lightList');
-  list.textContent = '';
-  list.appendChild(masterCard());
-  room.lights.forEach(l => list.appendChild(cardFor(l)));
-  $('#now').textContent = room.scene ? room.scene.replace(/_/g, ' ') : '';
+  const list = $("#lightList");
+  list.textContent = "";
+  list.appendChild(lightRow({name: "all"}));
+  (room.lights || []).forEach(l => list.appendChild(lightRow(l)));
+  list.querySelectorAll('input[type=range]').forEach(paintRange);
+  const lights = room.lights || [];
+  const bad = lights.filter(l => l.reachable === false).length;
+  $("#lightCount").textContent = lights.length
+    ? (lights[0].transport || "govee") + " · " + lights.length + " device" +
+      (lights.length === 1 ? "" : "s") + (bad ? " · " + bad + " quiet" : "")
+    : "none reported";
+  $("#roomScene").textContent = room.scene ? title(room.scene) : "no look set";
 }
 
 async function send(name, patch, note){
   try {
-    await api('/set', Object.assign({name}, patch));
+    await api("/set", Object.assign({name}, patch));
     if (note) toast(note);
     scheduleRefresh();
-  } catch(e){ toast('Failed: ' + e.message); }
+  } catch(e){ toast("Failed: " + e.message); }
 }
-
 function scheduleRefresh(delay){
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(loadRoom, delay || 900);
 }
 
-async function loadRoom(){
-  try {
-    room = await api('/room');
-    $('#dot').className = 'up';
-    if (!$('#view-lights').hidden) paintLights();
-    if (!$('#view-presets').hidden) paintLooks();
-  } catch(e){ $('#dot').className = 'down'; }
-}
+$("#lightList").addEventListener("click", e => {
+  const wrap = e.target.closest("[data-name]");
+  if (!wrap) return;
+  const name = wrap.dataset.name;
 
-$('#lightList').addEventListener('click', e => {
-  const card = e.target.closest('.card');
-  if (!card) return;
-  const name = card.dataset.name;
-  const power = e.target.closest('.power');
+  const power = e.target.closest("[data-power]");
   if (power){
-    const on = power.getAttribute('aria-pressed') !== 'true';
-    power.setAttribute('aria-pressed', on);
-    power.textContent = on ? 'On' : 'Off';
-    card.classList.toggle('off', !on);
+    const on = power.getAttribute("aria-pressed") !== "true";
+    power.setAttribute("aria-pressed", on);
     return send(name, {on}, null);
   }
-  const swatch = e.target.closest('[data-colour]');
+  const swatch = e.target.closest("[data-colour]");
   if (swatch) return send(name, {on: true, color: swatch.dataset.colour}, null);
+  if (e.target.closest("input") || e.target.closest("label")) return;
+
+  // Tapping the row opens it. One at a time: two open cards do not fit.
+  openLight = openLight === name ? null : name;
+  paintLights();
 });
 
-$('#lightList').addEventListener('input', e => {
-  const out = e.target.closest('.ctl')?.querySelector('output');
-  if (!out) return;
-  if (e.target.classList.contains('bri')) out.textContent = e.target.value + '%';
-  if (e.target.classList.contains('cct')) out.textContent = e.target.value + 'K';
+$("#lightList").addEventListener("input", e => {
+  const lab = e.target.closest(".ctl");
+  if (!lab) return;
+  if (e.target.classList.contains("bri")) lab.querySelector('[data-out]').textContent = e.target.value + "%";
+  if (e.target.classList.contains("cct")) lab.querySelector('[data-out]').textContent = e.target.value + "K";
 });
 
 // Commit on release, not on every pixel: each change is a real command.
-$('#lightList').addEventListener('change', e => {
-  const card = e.target.closest('.card');
-  if (!card) return;
-  const name = card.dataset.name;
-  if (e.target.classList.contains('bri'))
+$("#lightList").addEventListener("change", e => {
+  const wrap = e.target.closest("[data-name]");
+  if (!wrap) return;
+  const name = wrap.dataset.name;
+  if (e.target.classList.contains("bri"))
     return send(name, {on: true, brightness: +e.target.value});
-  if (e.target.classList.contains('cct'))
+  if (e.target.classList.contains("cct"))
     return send(name, {on: true, color_temp: +e.target.value});
-  if (e.target.classList.contains('pick'))
-    return send(name, {on: true, color: e.target.value.replace('#','')});
+  if (e.target.classList.contains("pick"))
+    return send(name, {on: true, color: e.target.value.replace("#", "")});
 });
 
-/* ------------------------------------------------------------ presets view */
+async function loadRoom(){
+  try {
+    room = await api("/room");
+    setOnline(true);
+    if (view === "room") { paintLights(); paintLooks(); }
+    if (view === "now") paintNow();
+  } catch(e){ setOnline(false); }
+}
+
+/* ------------------------------------------------------------------- looks */
 
 function paintLooks(){
-  const grid = $('#presetGrid');
-  grid.textContent = '';
+  const grid = $("#lookGrid");
+  grid.textContent = "";
+  if (!looks.length){
+    grid.innerHTML = '<span class="bd-s" style="grid-column:1/-1">No looks saved yet.</span>';
+    return;
+  }
   looks.forEach(p => {
-    const entries = Object.values(p.lights).slice(0, 4);
-    const el = document.createElement('div');
-    el.setAttribute('role', 'button');
-    el.className = 'preset' + (room.scene === p.name ? ' live' : '');
-    el.dataset.name = p.name;
-    el.innerHTML = `
-      <span class="strip">${entries.map(v =>
-        `<i style="background:${lookColour(v)}"></i>`).join('')}</span>
-      <span class="plabel">${p.label}</span>
-      <span class="pdesc">${p.desc || 'No description yet'}</span>
-      ${editing ? '<button class="kill" data-kill="'+p.name+'">&times;</button>' : ''}`;
-    grid.appendChild(el);
+    const live = room.scene === p.name;
+    const strip = Object.values(p.lights || {}).slice(0, 4).map(v =>
+      '<i style="flex:1;height:100%;border-radius:3px;background:' + lookColour(v) + '"></i>').join("");
+    const b = document.createElement("button");
+    b.className = "pill " + (live ? "" : "pill-q");
+    b.dataset.name = p.name;
+    b.style.cssText = "min-height:64px;width:auto;flex-direction:column;align-items:stretch;" +
+      "justify-content:center;gap:5px;padding:9px 12px;border-radius:12px;position:relative";
+    b.innerHTML =
+      '<span style="display:flex;gap:3px;height:10px">' + strip + '</span>' +
+      '<span style="font-size:14.5px;font-weight:600;text-align:left;color:' +
+        (live ? "var(--ink)" : "var(--ink-2)") + '">' + esc(p.label) + '</span>' +
+      '<span class="bd-s" style="font-size:11px;color:var(--ink-3);text-align:left;' +
+        'white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;' +
+        '-webkit-box-orient:vertical;overflow:hidden">' + esc(p.desc || "No description yet") + '</span>' +
+      (editing ? '<span data-kill="' + esc(p.name) + '" style="position:absolute;top:-7px;' +
+        'right:-7px;width:26px;height:26px;border-radius:50%;background:var(--flame);' +
+        'color:#fffce1;border:2px solid var(--canvas);font-size:15px;line-height:22px;' +
+        'text-align:center;font-weight:700">&times;</span>' : "");
+    grid.appendChild(b);
   });
-  if (!looks.length) grid.innerHTML = '<p class="hint">No looks saved yet.</p>';
 }
 
 async function loadLooks(){
-  try { looks = await api('/presets'); paintLooks(); }
-  catch(e){ toast('Could not load looks'); }
+  try { looks = await api("/presets"); paintLooks(); }
+  catch(e){ toast("Could not load looks"); }
 }
 
-$('#presetGrid').addEventListener('click', async e => {
-  const kill = e.target.closest('[data-kill]');
+$("#lookGrid").addEventListener("click", async e => {
+  const kill = e.target.closest("[data-kill]");
   if (kill){
     e.stopPropagation();
     const name = kill.dataset.kill;
-    if (!confirm('Delete "' + name.replace(/_/g,' ') + '"?')) return;
-    try { await api('/presets/delete', {name}); toast('Deleted'); await loadLooks(); }
-    catch(err){ toast('Failed: ' + err.message); }
+    if (!confirm('Delete "' + name.replace(/_/g, " ") + '"?')) return;
+    try { await api("/presets/delete", {name}); toast("Deleted"); await loadLooks(); }
+    catch(err){ toast("Failed: " + err.message); }
     return;
   }
-  const card = e.target.closest('.preset');
+  const card = e.target.closest("[data-name]");
   if (!card) return;
   if (editing) return openSheet(looks.find(p => p.name === card.dataset.name));
-  card.classList.add('busy');
+  card.style.opacity = ".5";
   try {
-    const r = await api('/presets/apply', {name: card.dataset.name});
-    toast(r.ok ? r.label : 'Applied, but a light did not answer');
-    scheduleRefresh(600);
+    const r = await api("/presets/apply", {name: card.dataset.name});
+    toast(r.ok ? r.label : "Applied, but a light did not answer");
     room.scene = card.dataset.name;
     paintLooks();
-  } catch(err){ toast('Failed: ' + err.message); }
-  finally { card.classList.remove('busy'); }
+    scheduleRefresh(600);
+  } catch(err){ toast("Failed: " + err.message); }
+  finally { card.style.opacity = ""; }
 });
 
-$('#editMode').addEventListener('click', () => {
+$("#editMode").addEventListener("click", () => {
   editing = !editing;
-  $('#editMode').textContent = editing ? 'Done' : 'Edit';
+  $("#editMode").textContent = editing ? "Done" : "Edit";
   paintLooks();
 });
 
-/* ------------------------------------------------------------------ sheet */
-
+/* ------------------------------------------------------------------- sheet */
 let sheetTarget = null;
-
 function openSheet(preset){
   sheetTarget = preset || null;
-  $('#sheetTitle').textContent = preset ? 'Edit this look' : 'Save this look';
-  $('#sheetLabel').value = preset ? preset.label : '';
-  $('#sheetDesc').value = preset ? preset.desc : '';
-  $('#sheet').classList.add('open');
-  setTimeout(() => $('#sheetLabel').focus(), 50);
+  $("#sheetLabel").value = preset ? preset.label : "";
+  $("#sheetDesc").value = preset ? preset.desc : "";
+  $("#sheet").classList.add("open");
+  setTimeout(() => $("#sheetLabel").focus(), 60);
 }
+function closeSheet(){ $("#sheet").classList.remove("open"); sheetTarget = null; }
+$("#sheetCancel").addEventListener("click", closeSheet);
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+$("#capture").addEventListener("click", () => openSheet(null));
 
-function closeSheet(){ $('#sheet').classList.remove('open'); sheetTarget = null; }
-$('#sheetCancel').addEventListener('click', closeSheet);
-$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
-$('#capture').addEventListener('click', () => openSheet(null));
-
-$('#sheetForm').addEventListener('submit', async e => {
+$("#sheetForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const label = $('#sheetLabel').value.trim();
-  const desc = $('#sheetDesc').value.trim();
-  if (!label) return toast('Give it a name');
-  $('#sheetSave').disabled = true;
+  const label = $("#sheetLabel").value.trim();
+  const desc = $("#sheetDesc").value.trim();
+  if (!label) return toast("Give it a name");
+  $("#sheetSave").disabled = true;
   try {
     if (sheetTarget){
       // Editing only renames: the lights stay as they were saved.
-      await api('/presets/save', Object.assign({}, sheetTarget, {label, desc}));
-      toast('Updated');
+      await api("/presets/save", Object.assign({}, sheetTarget, {label, desc}));
+      toast("Updated");
     } else {
-      await api('/presets/capture', {label, desc});
+      await api("/presets/capture", {label, desc});
       toast('Saved "' + label + '"');
     }
     closeSheet();
     await loadLooks();
-  } catch(err){ toast('Failed: ' + err.message); }
-  finally { $('#sheetSave').disabled = false; }
+  } catch(err){ toast("Failed: " + err.message); }
+  finally { $("#sheetSave").disabled = false; }
 });
 
-/* ------------------------------------------------------------------- talk */
-
-function add(text, cls){
-  const d = document.createElement('div');
-  d.className = 'msg ' + cls;
-  d.textContent = text;
-  $('#log').appendChild(d);
-  $('#log').scrollTop = $('#log').scrollHeight;
-  return d;
+/* ===========================================================================
+   SCREEN: the TV, the music, the stage, the signals.
+   Every button maps one-to-one to a tool Jarvis can call, over the same HTTP
+   routes his own tools use. Fire the action, then re-read the group, so the
+   readout reflects the room rather than the tap.
+   =========================================================================== */
+async function act(path, body, ok){
+  try { const r = await api(path, body); if (ok) toast(ok); return r; }
+  catch (e){ toast("Failed: " + e.message); throw e; }
 }
 
+async function loadTvStatus(){
+  try {
+    const s = await api("/tv");                       // GET -> firetv.status()
+    tvData = s;
+    const bits = [s.reachable === false ? "unreachable" : (s.awake ? "on" : "off")];
+    if (s.showing && s.showing !== "unknown") bits.push(s.showing);
+    $("#tvStatus").textContent = "The TV is " + bits.join(", ") + ".";
+    $("#tvState").textContent = s.reachable === false ? "no answer"
+      : s.awake ? "awake" : "standby";
+    $("#tvDot").className = "dot " + (s.reachable === false ? "dot-bad"
+      : s.awake ? "dot-live" : "dot-off");
+  } catch {
+    $("#tvStatus").textContent = "TV status unavailable.";
+    $("#tvState").textContent = "no answer";
+    $("#tvDot").className = "dot dot-bad";
+  }
+  try {
+    const b = await api("/tv", {action: "brightness"});   // no value -> read
+    if (typeof b.brightness === "number"){
+      $("#tvBri").value = b.brightness;
+      $("#tvBriVal").textContent = b.brightness + " / 255";
+      paintRange($("#tvBri"));
+    }
+  } catch {}
+}
+
+async function loadMusicNow(){
+  try {
+    const c = await api("/music", {action: "current"});
+    $("#mNow").textContent = c && c.track
+      ? (c.playing ? "Playing " : "Paused on ") + c.track + (c.artist ? " — " + c.artist : "")
+      : "Nothing playing.";
+    if (c && typeof c.volume === "number"){
+      $("#mVol").value = c.volume;
+      $("#mVolVal").textContent = c.volume + "%";
+      paintRange($("#mVol"));
+    }
+  } catch { $("#mNow").textContent = "Spotify unavailable."; }
+}
+
+function loadPanel(){ loadTvStatus(); loadMusicNow(); }
+
+$("#pc-tv").addEventListener("click", async e => {
+  const b = e.target.closest("[data-tv]"); if (!b) return;
+  const r = await act("/tv", {action: b.dataset.tv, value: b.dataset.val || ""},
+                      b.textContent.trim());
+  // "on" returns the moment the work starts: waking a dark panel and walking
+  // the input picker is ~20s of hardware time. Say so, and re-read until it
+  // lands, rather than showing a stale "off" next to a TV that is waking.
+  if (r && r.landing){
+    $("#tvStatus").textContent = "Waking and switching to the Mini…";
+    $("#tvState").textContent = "waking";
+    [3000, 8000, 15000, 22000].forEach(ms => setTimeout(loadTvStatus, ms));
+    return;
+  }
+  loadTvStatus();
+});
+$("#tvBri").addEventListener("input", e => $("#tvBriVal").textContent = e.target.value + " / 255");
+$("#tvBri").addEventListener("change", e =>
+  act("/tv", {action: "brightness", value: e.target.value}, "Brightness set"));
+
+$("#pc-music").addEventListener("click", async e => {
+  const b = e.target.closest("[data-music]"); if (!b) return;
+  const value = b.dataset.from ? $("#" + b.dataset.from).value.trim() : "";
+  if (b.dataset.from && !value){ toast("Type something first"); return; }
+  await act("/music", {action: b.dataset.music, value},
+            b.dataset.from ? "Asked for it" : b.textContent.trim());
+  loadMusicNow();
+});
+$("#mVol").addEventListener("input", e => $("#mVolVal").textContent = e.target.value + "%");
+$("#mVol").addEventListener("change", e =>
+  act("/music", {action: "volume", value: e.target.value}, "Volume set"));
+["mQ", "mPl"].forEach(id => $("#" + id).addEventListener("keydown", e => {
+  if (e.key === "Enter"){ e.preventDefault();
+    const btn = $('#pc-music [data-from="' + id + '"]'); if (btn) btn.click(); }
+}));
+
+$("#pc-screen").addEventListener("click", async e => {
+  const b = e.target.closest("[data-disp]"); if (!b) return;
+  const kind = b.dataset.disp;
+  if (kind === "text"){
+    const body = $("#dText").value.trim();
+    if (!body){ toast("Type something first"); return; }
+    await act("/tv/show", {kind: "text", title: $("#dTitle").value.trim() || "Note", body},
+              "On the TV");
+    return;
+  }
+  if (kind === "url-or-image"){
+    const src = $("#dUrl").value.trim();
+    if (!src){ toast("Paste a URL first"); return; }
+    const isImg = /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(src);
+    await act("/tv/show", {kind: isImg ? "image" : "url", src}, "On the TV");
+    return;
+  }
+  await act("/tv/show", {kind}, b.textContent.trim());
+});
+
+$("#pc-signal").addEventListener("click", e => {
+  const b = e.target.closest("[data-ex]"); if (!b) return;
+  act("/express", {state: b.dataset.ex}, b.textContent.trim());
+});
+
+$("#pc-system").addEventListener("click", async e => {
+  const b = e.target.closest("[data-sys]"); if (!b) return;
+  const out = $("#sysOut");
+  if (b.dataset.sys === "refresh"){ loadPanel(); loadSetup(); toast("Refreshed"); return; }
+  out.textContent = "Reading…";
+  try {
+    if (b.dataset.sys === "quota"){
+      const q = await api("/quota");
+      out.textContent = "Govee cloud: " + (q.count || 0) + " of " + q.limit
+        + " used today, " + q.remaining + " left.";
+    } else {
+      const s = await api("/speakers");
+      const rows = Array.isArray(s) ? s : (s && s.speakers) || [];
+      out.textContent = rows.length
+        ? "Speakers: " + rows.map(x => x.name || x).join(", ") + "."
+        : (s && s.error ? "Speakers unavailable: " + s.error : "No AirPlay speakers found.");
+    }
+  } catch (err){ out.textContent = "Unavailable: " + err.message; }
+});
+
+/* ===========================================================================
+   SETUP: the schema in homectl/settings.py, in his words, at 44px a row.
+   The rows are drawn from the server so a new setting appears here without a
+   change to this page.
+   =========================================================================== */
+const GROUPS = [
+  {eb: "his voice", tint: "t-self", names: ["engine", "voice_id", "speech_speed"]},
+  {eb: "his ears",  tint: "t-data", names: ["wake_sensitivity", "followup_s", "mic_device"]},
+  {eb: "mornings",  tint: "t-live", names: ["alarm", "alarm_time", "alarm_days", "announce"]},
+];
+let schema = [], values = {}, voices = [], devices = [], saveTimer = null;
+
+const DEVICE = (() => {
+  let id = localStorage.getItem("jarvis_device_id");
+  if (!id){
+    id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).slice(0, 36);
+    localStorage.setItem("jarvis_device_id", id);
+  }
+  return id;
+})();
+
+function fmt(row, v){
+  if (row.format === "s") return Math.round(v) + "s";
+  if (row.format === "x") return (+v).toFixed(2) + "x";
+  return v;
+}
+
+function settingRow(row){
+  const v = values[row.name];
+  const wrap = document.createElement("div");
+  wrap.dataset.name = row.name;
+
+  if (row.kind === "range"){
+    wrap.className = "ctl";
+    wrap.innerHTML = '<span class="lab"><span class="bd-s">' + esc(row.label) + '</span>' +
+      '<span class="sp"></span><span class="val" data-out style="color:var(--tint)">' +
+      fmt(row, v) + '</span></span>' +
+      '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step +
+      '" value="' + v + '">';
+    return wrap;
+  }
+
+  wrap.className = "col";
+  wrap.style.cssText = "gap:6px";
+  const head = '<div class="row" style="min-height:44px">' +
+    '<span class="col" style="gap:1px;min-width:0;flex:1 1 auto">' +
+      '<span style="font-size:15px">' + esc(row.label) + '</span>' +
+      '<span class="bd-s" style="color:var(--ink-3);font-size:12.5px">' +
+        esc(row.hint || "") + '</span></span>' +
+    (row.kind === "toggle"
+      ? '<button class="tgl" data-toggle aria-pressed="' + (!!v) + '" aria-label="' +
+        esc(row.label) + '"></button>'
+      : row.kind === "device"
+        ? '<span class="val" data-out>' + esc(deviceLabel(v)) + '</span>' : "") +
+    '</div>';
+
+  if (row.kind === "toggle" || row.kind === "device"){
+    wrap.innerHTML = head + (row.kind === "device" && v !== DEVICE
+      ? '<button class="pill pill-q" data-usemic style="width:100%">' +
+        'Use this phone as the microphone</button>' : "");
+    return wrap;
+  }
+
+  if (row.kind === "time"){
+    wrap.innerHTML = head + '<input type="time" class="fld" value="' + esc(v) + '">';
+    return wrap;
+  }
+
+  const opts = row.kind === "voice"
+    ? voices.map(x => [x.id, x.name])
+    : (row.options || []);
+  wrap.innerHTML = head + '<select class="fld">' +
+    (opts.length ? opts.map(([val, text]) =>
+      '<option value="' + esc(val) + '"' +
+      (String(v) === String(val) ? " selected" : "") + '>' + esc(text) + "</option>").join("")
+      : '<option>no voices found</option>') + "</select>";
+  return wrap;
+}
+
+function deviceLabel(v){
+  if (v === DEVICE) return "this phone";
+  const d = devices.find(x => x.id === v);
+  return d ? d.name : (v ? "another phone" : "whoever connects");
+}
+
+function paintSetup(){
+  const host = $("#setupRows");
+  host.textContent = "";
+  const byName = Object.fromEntries(schema.map(r => [r.name, r]));
+  GROUPS.forEach(g => {
+    const rows = g.names.map(n => byName[n]).filter(Boolean);
+    if (!rows.length) return;
+    const pod = document.createElement("div");
+    pod.className = "pod pod-t " + g.tint;
+    pod.style.cssText = "padding:12px 16px;gap:9px;margin-bottom:12px";
+    pod.innerHTML = '<span class="eb">' + g.eb + "</span>";
+    rows.forEach(r => pod.appendChild(settingRow(r)));
+    host.appendChild(pod);
+  });
+  host.querySelectorAll('input[type=range]').forEach(paintRange);
+}
+
+async function loadSetup(){
+  const [conf, vs, devs] = await Promise.all([
+    api("/settings").catch(() => null),
+    api("/settings/voices").catch(() => ({voices: []})),
+    api("/devices").catch(() => ({devices: []})),
+  ]);
+  if (!conf) { $("#setupRows").innerHTML =
+    '<div class="pod pod-q"><span class="blank">settings unavailable</span></div>'; return; }
+  schema = conf.schema; values = conf.values;
+  voices = (vs && vs.voices) || [];
+  devices = (devs && devs.devices) || [];
+  paintSetup();
+}
+
+function saveSetting(name, value){
+  values[name] = value;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try { await api("/settings", {[name]: value}); toast("Saved"); }
+    catch (e){ toast("Could not save"); }
+  }, 250);
+}
+
+$("#setupRows").addEventListener("input", e => {
+  const wrap = e.target.closest("[data-name]"); if (!wrap) return;
+  const row = schema.find(r => r.name === wrap.dataset.name);
+  const out = wrap.querySelector("[data-out]");
+  if (row && out && e.target.type === "range") out.textContent = fmt(row, e.target.value);
+});
+$("#setupRows").addEventListener("change", e => {
+  const wrap = e.target.closest("[data-name]"); if (!wrap) return;
+  const name = wrap.dataset.name;
+  if (e.target.type === "range") return saveSetting(name, parseFloat(e.target.value));
+  if (e.target.type === "time"){ if (e.target.value) saveSetting(name, e.target.value); return; }
+  if (e.target.tagName === "SELECT") return saveSetting(name, e.target.value);
+});
+$("#setupRows").addEventListener("click", async e => {
+  const wrap = e.target.closest("[data-name]"); if (!wrap) return;
+  const tgl = e.target.closest("[data-toggle]");
+  if (tgl){
+    const next = tgl.getAttribute("aria-pressed") !== "true";
+    tgl.setAttribute("aria-pressed", next);
+    return saveSetting(wrap.dataset.name, next);
+  }
+  if (e.target.closest("[data-usemic]")){
+    try {
+      await api("/devices/mic", {id: DEVICE});
+      toast("Microphone moved to this phone");
+      loadSetup();
+    } catch (err){ toast("Failed: " + err.message); }
+  }
+});
+
+/* ===========================================================================
+   THE DOCK. It mirrors what Jarvis is doing; it does not hold the microphone.
+
+   The mic lives at /jarvis and only there, so exactly one page per phone ever
+   opens the audio worklet and the ears websocket. This dock reads the two
+   flags the TV reads, off /tv/state?wait=0, which stage.py updates without
+   bumping `version`: a version-gated long poll would only notice he had
+   started talking when the 25s request timed out, so the OS polls this fast
+   and small instead. Tapping the dock opens Talk; "Hands free" goes to
+   /jarvis, which is where the microphone actually is.
+   =========================================================================== */
+const STATES = {
+  gone:   ["no link",   "reaching the Mini…",        "s-gone"],
+  idle:   ["listening", "for “hey jarvis”",          ""],
+  listen: ["listening", "go ahead",                  "s-listen"],
+  think:  ["thinking",  "working on it",             "s-think"],
+  speak:  ["answering", "he is talking",             "s-speak"],
+};
+let faceState = "gone", lastWord = "";
+
+function setOnline(v){
+  online = v;
+  $("#barState").textContent = v ? "on the mini" : "no link";
+  if (!v) applyFace("gone");
+}
+
+function applyFace(next, sub){
+  if (next === faceState && !sub) return;
+  faceState = next;
+  const [eb, defSub, cls] = STATES[next];
+  const dock = $("#dock");
+  dock.classList.toggle("off", next === "gone");
+  $("#dockOrbWrap").className = "breathe " + cls;
+  $("#talkOrbWrap").className = "breathe " + cls;
+  dock.className = "dock " + cls + (next === "gone" ? " off" : "");
+  $("#dockState").textContent = eb;
+  $("#dockSub").textContent = sub || defSub;
+  $("#talkState").textContent = next === "gone" ? "talk" : eb;
+  $("#dockLvl").hidden = !(next === "listen" || next === "speak");
+  $("#talk").classList.toggle("busy", next === "speak" || next === "listen");
+}
+
+async function pollFace(){
+  if (document.hidden) return;
+  try {
+    const s = await api("/tv/state?wait=0");
+    setOnline(true);
+    const next = s.speaking ? "speak" : s.listening ? "listen"
+      : s.kind === "thinking" ? "think" : "idle";
+    // While he speaks, the dock says what he is saying rather than repeating
+    // the state word: the last announce is the only line the server exposes.
+    let sub = null;
+    if (next === "speak" && lastWord) sub = lastWord;
+    if (next === "idle" && lastWord) sub = "last: " + lastWord;
+    applyFace(next, sub);
+  } catch { setOnline(false); }
+}
+
+/* ------------------------------------------------------------------- talk */
+function addMsg(text, cls){
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;
+  $("#log").appendChild(d);
+  $("#log").scrollTop = $("#log").scrollHeight;
+  return d;
+}
 function speak(text){
-  if (!$('#tts').checked) return;
+  if ($("#optTts").getAttribute("aria-pressed") !== "true") return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -619,173 +1557,91 @@ function speak(text){
   } catch(e){}
 }
 
-$('#f').addEventListener('submit', async e => {
+function openTalk(){
+  $("#talk").classList.add("open");
+  $("#talk").setAttribute("aria-hidden", "false");
+  if (!$("#log").children.length && lastWord) addMsg("“" + lastWord + "”", "ai");
+  setTimeout(() => $("#q").focus({preventScroll: true}), 340);
+}
+function closeTalk(){
+  $("#talk").classList.remove("open");
+  $("#talk").setAttribute("aria-hidden", "true");
+  $("#q").blur();
+}
+$("#dock").addEventListener("click", openTalk);
+$("#talkClose").addEventListener("click", closeTalk);
+[["#optHp", false], ["#optTts", true]].forEach(([sel]) =>
+  $(sel).addEventListener("click", e => {
+    const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+    e.currentTarget.setAttribute("aria-pressed", on);
+    e.currentTarget.classList.toggle("pill-q", !on);
+  }));
+$("#optTts").classList.remove("pill-q");
+
+$("#f").addEventListener("submit", async e => {
   e.preventDefault();
-  const text = $('#q').value.trim();
+  const text = $("#q").value.trim();
   if (!text) return;
-  $('#q').value = '';
-  add(text, 'me');
-  const pending = add('…', 'ai');
-  $('#go').disabled = true;
+  $("#q").value = "";
+  addMsg(text, "me");
+  const pending = addMsg("…", "ai");
+  $("#go").disabled = true;
+  const onTv = $("#optHp").getAttribute("aria-pressed") === "true";
   try {
-    const r = await api('/ask', {text, speak: $('#hp').checked});
+    const r = await api("/ask", {text, speak: onTv});
     pending.textContent = r.answer;
-    if (!$('#hp').checked) speak(r.answer);
+    if (!onTv) speak(r.answer);
     scheduleRefresh(1200);
+    loadNow();
   } catch(err){
-    pending.className = 'msg err';
-    pending.textContent = 'Could not reach the Mini: ' + err.message;
-  } finally { $('#go').disabled = false; }
+    pending.className = "msg err";
+    pending.textContent = "Could not reach the Mini: " + err.message;
+  } finally { $("#go").disabled = false; }
 });
 
-/* -------------------------------------------------------------------- nav */
+/* --------------------------------------------------------------------- nav */
+const VIEWS = ["now", "room", "screen", "setup"];
+const TITLES = {now: "Jarvis", room: "The bedroom", screen: "The TV", setup: "Setup"};
+let loaded = {};
 
-document.querySelector('nav').addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  const view = b.dataset.view;
-  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-  ['lights','presets','panel','talk','mic'].forEach(v =>
-    $('#view-' + v).hidden = (v !== view));
-  if (view === 'lights') paintLights();
-  if (view === 'presets'){ paintLooks(); loadLooks(); }
-  if (view === 'panel') loadPanel();
-  // Load the orb only when asked, and drop it on the way out so the mic is
-  // released rather than left listening behind another tab.
-  const frame = $('#micFrame');
-  if (view === 'mic'){ if (!frame.src) frame.src = '/jarvis'; }
-  else if (frame.src) frame.removeAttribute('src');
-});
-
-/* ------------------------------------------------------------ control panel */
-/* Every button here maps one-to-one to a tool Jarvis can call, over the same
-   HTTP routes his own tools use. Fire the action, then re-read the group so
-   the readout reflects the room, not the tap. */
-
-async function act(path, body, ok){
-  try { const r = await api(path, body); if (ok) toast(ok); return r; }
-  catch (e){ toast('Failed: ' + e.message); throw e; }
+function show(next){
+  view = next;
+  VIEWS.forEach(v => $("#view-" + v).hidden = (v !== next));
+  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.view === next));
+  $("#barTitle").textContent = TITLES[next];
+  $("#scroller").scrollTop = 0;
+  if (next === "now") loadNow();
+  if (next === "room"){ paintLights(); paintLooks(); loadLooks(); }
+  if (next === "screen") loadPanel();
+  if (next === "setup" && !loaded.setup){ loaded.setup = true; loadSetup(); }
 }
-
-async function loadPanel(){
-  loadTvStatus();
-  loadMusicNow();
-}
-
-async function loadTvStatus(){
-  try {
-    const s = await api('/tv');            // GET -> firetv.status()
-    const bits = [s.reachable === false ? 'unreachable'
-                  : (s.awake ? 'on' : 'off')];
-    if (s.showing && s.showing !== 'unknown') bits.push(s.showing);
-    $('#tvStatus').innerHTML = '<b>TV:</b> ' + bits.join(', ') + '.';
-  } catch { $('#tvStatus').textContent = 'TV status unavailable.'; }
-  try {
-    const b = await api('/tv', {action:'brightness'});  // no value -> read
-    if (typeof b.brightness === 'number'){
-      $('#tvBri').value = b.brightness; $('#tvBriVal').textContent = b.brightness;
-    }
-  } catch {}
-}
-
-async function loadMusicNow(){
-  try {
-    const c = await api('/music', {action:'current'});
-    if (c && c.track){
-      $('#mNow').innerHTML = (c.playing ? '<b>Playing</b> ' : '<b>Paused</b> ')
-        + c.track + (c.artist ? ' — ' + c.artist : '');
-    } else { $('#mNow').textContent = 'Nothing playing.'; }
-    if (typeof c.volume === 'number'){
-      $('#mVol').value = c.volume; $('#mVolVal').textContent = c.volume + '%';
-    }
-  } catch { $('#mNow').textContent = 'Spotify unavailable.'; }
-}
-
-// TV
-$('#pc-tv').addEventListener('click', async e => {
-  const b = e.target.closest('[data-tv]'); if (!b) return;
-  const r = await act('/tv', {action:b.dataset.tv, value:b.dataset.val || ''},
-                      b.textContent.trim());
-  // "on" returns the moment the work starts: waking a dark panel and walking
-  // the input picker is ~20s of hardware time. Say so, and re-read until it
-  // lands, rather than showing a stale "off" next to a TV that is waking.
-  if (r && r.landing){
-    $('#tvStatus').innerHTML = '<b>TV:</b> waking and switching to the Mini…';
-    [3000, 8000, 15000, 22000].forEach(ms => setTimeout(loadTvStatus, ms));
-    return;
-  }
-  loadTvStatus();
+document.querySelector(".tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tab"); if (b) show(b.dataset.view);
 });
-$('#tvBri').addEventListener('change', e => {
-  $('#tvBriVal').textContent = e.target.value;
-  act('/tv', {action:'brightness', value:e.target.value}, 'Brightness set');
-});
-$('#tvBri').addEventListener('input', e => $('#tvBriVal').textContent = e.target.value);
+$("#nowRoom").addEventListener("click", () => show("room"));
+$("#nowScreen").addEventListener("click", () => show("screen"));
 
-// Music
-$('#pc-music').addEventListener('click', async e => {
-  const b = e.target.closest('[data-music]'); if (!b) return;
-  const value = b.dataset.from ? $('#' + b.dataset.from).value.trim() : '';
-  if (b.dataset.from && !value){ toast('Type something first'); return; }
-  await act('/music', {action:b.dataset.music, value}, b.textContent.trim());
-  loadMusicNow();
-});
-$('#mVol').addEventListener('change', e => {
-  $('#mVolVal').textContent = e.target.value + '%';
-  act('/music', {action:'volume', value:e.target.value}, 'Volume set');
-});
-$('#mVol').addEventListener('input', e => $('#mVolVal').textContent = e.target.value + '%');
-['mQ','mPl'].forEach(id => $('#' + id).addEventListener('keydown', e => {
-  if (e.key === 'Enter'){ e.preventDefault();
-    const btn = $('#pc-music [data-from="' + id + '"]'); btn && btn.click(); }
-}));
-
-// Screen (display)
-$('#pc-screen').addEventListener('click', async e => {
-  const b = e.target.closest('[data-disp]'); if (!b) return;
-  const kind = b.dataset.disp;
-  if (kind === 'text'){
-    const body = $('#dText').value.trim();
-    if (!body){ toast('Type something first'); return; }
-    await act('/tv/show', {kind:'text', title:$('#dTitle').value.trim() || 'Note', body},
-              'On the TV'); return;
-  }
-  if (kind === 'url-or-image'){
-    const src = $('#dUrl').value.trim();
-    if (!src){ toast('Paste a URL first'); return; }
-    const isImg = /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(src);
-    await act('/tv/show', {kind:isImg ? 'image' : 'url', src}, 'On the TV'); return;
-  }
-  await act('/tv/show', {kind}, b.textContent.trim());
-});
-
-// Signals (express)
-$('#pc-signal').addEventListener('click', e => {
-  const b = e.target.closest('[data-ex]'); if (!b) return;
-  act('/express', {state:b.dataset.ex}, b.textContent.trim());
-});
-
-// System
-$('#pc-system').addEventListener('click', async e => {
-  const b = e.target.closest('[data-sys]'); if (!b) return;
-  const out = $('#sysOut');
-  if (b.dataset.sys === 'refresh'){ loadPanel(); toast('Refreshed'); return; }
-  out.textContent = 'Reading…';
-  try {
-    if (b.dataset.sys === 'quota'){
-      const q = await api('/quota');
-      out.innerHTML = '<b>Govee cloud:</b> ' + (q.count ?? 0) + ' of ' + q.limit
-        + ' used today, ' + q.remaining + ' left.';
-    } else {
-      const s = await api('/speakers');
-      out.innerHTML = s.length
-        ? '<b>Speakers:</b> ' + s.map(x => x.name).join(', ') + '.'
-        : 'No AirPlay speakers found.';
-    }
-  } catch (err){ out.textContent = 'Unavailable: ' + err.message; }
-});
-
+/* -------------------------------------------------------------------- boot */
 loadRoom();
 loadLooks();
+loadNow().then(() => {
+  const w = screenData && screenData.word;
+  if (w && w.text) lastWord = w.text;
+});
+pollFace();
+
+// The face flags are cheap and need to be fast; everything else is a screen
+// across a room, not a trading terminal.
+setInterval(() => { if (!document.hidden) pollFace(); }, 900);
 setInterval(() => { if (!document.hidden) loadRoom(); }, 20000);
+setInterval(() => {
+  if (document.hidden || view !== "now") return;
+  loadNow().then(() => {
+    const w = screenData && screenData.word;
+    if (w && w.text) lastWord = w.text;
+  });
+}, 15000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden){ pollFace(); loadRoom(); if (view === "now") loadNow(); }
+});
 </script>

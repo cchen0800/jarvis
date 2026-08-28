@@ -1,0 +1,34 @@
+{
+  "pages": [
+    { "id": "page-1", "name": "The app" },
+    { "id": "page-2", "name": "The dock and the kit" }
+  ],
+  "artboards": [
+    { "file": "Main.dc.html",   "x": 0,    "y": 0, "w": 390, "h": 844, "page": "page-1", "title": "Now" },
+    { "file": "Talk.dc.html",   "x": 490,  "y": 0, "w": 390, "h": 844, "page": "page-1", "title": "Talk: the takeover" },
+    { "file": "Room.dc.html",   "x": 980,  "y": 0, "w": 390, "h": 844, "page": "page-1", "title": "Room" },
+    { "file": "Screen.dc.html", "x": 1470, "y": 0, "w": 390, "h": 844, "page": "page-1", "title": "Screen" },
+    { "file": "Setup.dc.html",  "x": 1960, "y": 0, "w": 390, "h": 844, "page": "page-1", "title": "Setup" },
+    { "file": "States.dc.html", "x": 0,    "y": 0, "w": 1120, "h": 700, "page": "page-2", "title": "The dock, in every state" },
+    { "file": "Kit.dc.html",    "x": 1220, "y": 0, "w": 1120, "h": 880, "page": "page-2", "title": "Kit" }
+  ],
+  "annotations": [
+    {
+      "id": "what-this-is",
+      "page": "page-1",
+      "x": 0,
+      "y": -430,
+      "w": 1360,
+      "text": "ONE APP. THE TALK SCREEN, THE ROOM, THE TV, AND HIM.\n\nToday /jarvis is one flat circle, a status word, a transcript, and a gear. It can only talk. Everything else about the room lives on the TV, which you cannot touch. This puts all of it in your hand, in the OS's own system: the same cream ink on the same #090822, the same glass pods, the same { curly } eyebrows, the same four tints, the same six-layer mouth. A glance at the TV and a glance at the phone are now the same glance.\n\nFOUR TABS AND A DOCK. Now / Room / Screen / Setup, and above them a voice dock that never leaves: the mouth at 44px, what he is doing, and the live level when he is listening. Tap it and it becomes the Talk board, where the mouth is 236px and nothing else is on the screen. That is the same takeover the TV does when he speaks, moved into a phone gesture.\n\nNOTHING HERE IS INVENTED. The two lights are the real Govee devices out of homectl/devmode.py, the third is the bedroom bulb; the living room lamp is the one Jarvis is not allowed to see. The eight scenes are the eight in homectl/scenes.py with their own descriptions. The five apps are the five firetv.py knows. Every Setup row is a row of the schema in homectl/settings.py, in his words.\n\nTHE TOP 58PX AND THE BOTTOM 30PX ARE DELIBERATELY EMPTY. The phone paints its own status bar and home indicator there. Drawing our own would double them up."
+    },
+    {
+      "id": "dock-and-kit",
+      "page": "page-2",
+      "x": 0,
+      "y": -330,
+      "w": 1120,
+      "text": "TWO REFERENCE SHEETS.\n\nTHE DOCK is the interface most of the day, so the first sheet is every state ears.py can put it in, with the copy it shows and why the state exists. Disconnected keeps the mouth and takes the colour out of it, which is the read the TV already gives.\n\nTHE KIT is only what a phone changes: the type scale steps down from a room away to 300mm, no control goes under 44px, the frame runs to a 20px gutter instead of the TV's 12.5% overscan inset, and the mouth's blurs became fractions of its diameter so one component works at 44px and at 236px. Colour, hairlines, radii, the taxonomy and the gradient pill are the TV's, untouched.\n\nGive the boards a few seconds. The gradient drifts on five loops of 68, 84, 76, 92 and 58 seconds that never line up, and the mouth's grain drifts on its own four steps."
+    }
+  ],
+  "launch": { "view": "canvas", "page": "page-1" }
+}
