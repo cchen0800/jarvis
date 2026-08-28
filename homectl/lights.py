@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 
 from . import cloud, config, devmode, lan
@@ -35,6 +36,43 @@ def parse_colour(value: str) -> tuple[int, int, int]:
 
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+# ------------------------------------------------------------------- claims
+# When a deliberate room command last set each light: a thing Chris said, a
+# tool call, a scene. Animation frames go through apply() and never stamp it.
+#
+# This is what tells a borrowed look from a chosen one. voicelight, attention
+# and express all snapshot the lights, paint over them, and put the old look
+# back. Without this registry that hand-back also undoes any colour Chris
+# asked for mid-conversation, which is why "make the lights yellow" used to
+# flick yellow and then snap back to whatever they were before he spoke.
+_CLAIMED: dict[str, tuple[float, dict]] = {}
+_CLAIMED_LOCK = threading.Lock()
+
+
+def claim(names, look: dict | None = None) -> None:
+    """Mark these lights as deliberately set, now, and remember the look asked
+    for. Animation must not call this."""
+    now = time.time()
+    look = {k: v for k, v in (look or {}).items() if v is not None}
+    with _CLAIMED_LOCK:
+        for n in names:
+            _CLAIMED[_norm(str(n))] = (now, dict(look))
+
+
+def claimed_at(name: str) -> float:
+    """When a room command last set this light. 0.0 if one never has."""
+    with _CLAIMED_LOCK:
+        return _CLAIMED.get(_norm(str(name)), (0.0, {}))[0]
+
+
+def claimed_look(name: str) -> dict:
+    """What that command asked for, so a borrower letting go can re-assert it.
+    An animation frame can land on top of the command in the moment between
+    the two, and the light must end where Chris put it, not mid-sweep."""
+    with _CLAIMED_LOCK:
+        return dict(_CLAIMED.get(_norm(str(name)), (0.0, {}))[1])
 
 
 def inventory(refresh: bool = False) -> list[dict]:
@@ -159,7 +197,10 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
             "applied": applied, "errors": errors, "ok": not errors}
 
 
-def set_light(name: str | None, **kw) -> dict:
+def set_light(name: str | None, claim_look: bool = True, **kw) -> dict:
+    """Set one light or every light. claim_look=False marks this as a hand-back
+    rather than a command: express._restore passes it so putting a borrowed
+    look back does not read as Chris choosing that look."""
     picked = targets(name)
     if len(picked) == 1:
         results = [apply(picked[0], **kw)]
@@ -170,8 +211,10 @@ def set_light(name: str | None, **kw) -> dict:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=len(picked)) as pool:
             results = list(pool.map(lambda t: apply(t, **kw), picked))
-    # Chris moving a light by hand pauses the ambient mood schedule.
-    config.update_state(last_manual_at=time.time())
+    if claim_look:
+        claim((t["name"] for t in picked), look=kw)
+        # Chris moving a light by hand pauses the ambient mood schedule.
+        config.update_state(last_manual_at=time.time())
     return {"ok": all(r["ok"] for r in results), "results": results}
 
 

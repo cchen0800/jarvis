@@ -291,6 +291,10 @@ def apply(name: str) -> dict:
         if settings is None:
             continue
         results.append(lights.apply(light, **settings))
+        # apply() is the animation path and does not claim. A scene IS a look
+        # Chris chose, so claim it here: otherwise "make it night" said during
+        # a conversation gets undone when the voice lights hand back.
+        lights.claim([light["name"]], look=settings)
     state = config.read_state()
     tv = _tv_part(preset, state)     # reads the preset we are leaving, so run it first
     state["scene"] = preset["name"]

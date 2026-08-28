@@ -296,3 +296,109 @@ class HomeScreenContractTests(unittest.TestCase):
         self.assertTrue(kiosk._is_home("http://127.0.0.1:18130/os"))
         self.assertTrue(kiosk._is_home("http://127.0.0.1:18130/stage"))
         self.assertFalse(kiosk._is_home("https://youtube.com/watch?v=x"))
+
+
+class BorrowedLightContractTests(unittest.TestCase):
+    """voicelight, attention and express all borrow the lights and give them
+    back. A colour Chris asks for while they are holding one is his, and the
+    hand-back must not undo it: that is why "make the lights yellow" used to
+    flick yellow and snap back a second later."""
+
+    YELLOW = {"r": 255, "g": 210, "b": 0}
+    WARM = {"r": 255, "g": 170, "b": 90}
+
+    def setUp(self) -> None:
+        from homectl import express, voicelight
+        devmode.reset()
+        self.express, self.voicelight = express, voicelight
+        # The room starts warm, and nothing is claimed yet: devmode.reset()
+        # clears the registry, and the baseline is set as a hand-back so this
+        # setUp's own command does not read as a look Chris chose.
+        lights.set_light("all", on=True, color="warm", brightness=60,
+                         claim_look=False)
+        self.bars = voicelight.DEFAULT_LIGHTS.split(",")[0]
+
+    def _colour(self, name=None):
+        return lights.get_state(name or self.bars).get("color")
+
+    def test_a_command_marks_the_light_as_chosen(self) -> None:
+        before = time.time()
+        lights.set_light(self.bars, on=True, color="yellow")
+        self.assertGreater(lights.claimed_at(self.bars), before)
+
+    def test_an_animation_frame_never_marks_a_light(self) -> None:
+        # _paint is the per-frame path. If it claimed, every light would look
+        # chosen and nothing would ever be handed back.
+        light = lights.resolve(self.bars)
+        lights.apply(light, on=True, color="0,255,0")
+        self.assertEqual(lights.claimed_at(self.bars), 0.0)
+
+    def test_a_hand_back_never_marks_a_light(self) -> None:
+        saved = self.express._snapshot([self.bars])
+        self.express._restore(saved)
+        self.assertEqual(lights.claimed_at(self.bars), 0.0)
+
+    def test_a_colour_set_while_borrowed_survives_the_hand_back(self) -> None:
+        held_from = time.time()
+        saved = self.express._snapshot([self.bars])
+        lights.set_light(self.bars, on=True, color="yellow")
+        self.express._restore(saved, since=held_from)
+        self.assertEqual(self._colour(), self.YELLOW)
+
+    def test_an_untouched_light_is_still_handed_back(self) -> None:
+        held_from = time.time()
+        saved = self.express._snapshot([self.bars])
+        light = lights.resolve(self.bars)
+        lights.apply(light, on=True, color="0,255,0")     # an orb frame
+        self.express._restore(saved, since=held_from)
+        self.assertEqual(self._colour(), self.WARM)
+
+    def test_a_scene_counts_as_a_chosen_look(self) -> None:
+        from homectl import presets
+        before = time.time()
+        presets.apply(presets.all_presets()[0]["name"])
+        self.assertGreater(lights.claimed_at(self.bars), before)
+
+    def test_a_frame_landing_after_the_command_is_undone(self) -> None:
+        # The race: voicelight is already painting when the command lands, so
+        # one sweep frame lands on top of the yellow. Nothing restores that
+        # light afterwards, so the release has to re-assert what he asked for.
+        vl = self.voicelight
+        light = lights.resolve(self.bars)
+        held_from = time.time()
+        saved = self.express._snapshot([self.bars])
+        lights.set_light(self.bars, on=True, color="yellow")
+        lights.apply(light, on=True, color="240,122,82")   # a late orb frame
+        self.assertNotEqual(self._colour(), self.YELLOW)
+        # One pass of the release branch voicelight runs each frame.
+        look = lights.claimed_look(self.bars)
+        self.assertTrue(look, "the command's look was not remembered")
+        lights.apply(light, **look)
+        self.express._restore(saved, since=held_from)
+        self.assertEqual(self._colour(), self.YELLOW)
+
+    def test_the_remembered_look_keeps_brightness_too(self) -> None:
+        lights.set_light(self.bars, on=True, color="yellow", brightness=35)
+        self.assertEqual(lights.claimed_look(self.bars),
+                         {"on": True, "color": "yellow", "brightness": 35})
+
+    def test_voicelight_drops_a_light_the_moment_chris_takes_it(self) -> None:
+        vl = self.voicelight
+        vl.LISTEN_FLAG.parent.mkdir(parents=True, exist_ok=True)
+        vl.SPEAK_FLAG.write_text("0")
+        vl.LISTEN_FLAG.write_text(str(time.time() + 5))
+        vl.start()
+        try:
+            time.sleep(0.5)                       # it takes over and snapshots
+            self.assertNotEqual(self._colour(), self.WARM)   # painting the orb
+            lights.set_light("all", on=True, color="yellow")
+            time.sleep(0.5)                       # several frames go by
+            self.assertEqual(self._colour(), self.YELLOW,
+                             "the orb kept painting a light Chris had taken")
+            vl.LISTEN_FLAG.write_text("0")
+            time.sleep(1.8)                       # GRACE_S, then the hand-back
+            self.assertEqual(self._colour(), self.YELLOW,
+                             "the hand-back undid the colour Chris asked for")
+        finally:
+            vl.stop()
+            time.sleep(0.3)

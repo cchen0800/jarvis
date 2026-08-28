@@ -46,13 +46,22 @@ def _snapshot(names: list[str]) -> dict:
     return saved
 
 
-def _restore(saved: dict) -> None:
+def _restore(saved: dict, since: float = 0.0) -> None:
+    """Put back a borrowed look.
+
+    Pass `since` (when the snapshot was taken) and any light a room command
+    has touched since then is left alone. That light is no longer ours to give
+    back: Chris chose its colour while we were holding it, and restoring the
+    snapshot over the top is how a mid-conversation "make the lights yellow"
+    used to revert a second after he said it."""
     for name, st in saved.items():
         if not st.get("reachable"):
             continue
+        if since and lights.claimed_at(name) > since:
+            continue
         try:
             if not st.get("on"):
-                lights.set_light(name, on=False)
+                lights.set_light(name, on=False, claim_look=False)
                 continue
             kw = {"on": True}
             if st.get("brightness"):
@@ -67,7 +76,7 @@ def _restore(saved: dict) -> None:
                 kw["color_temp"] = st["colorTemInKelvin"]
             else:
                 kw["color_temp"] = 4000
-            lights.set_light(name, **kw)
+            lights.set_light(name, claim_look=False, **kw)
         except Exception:
             pass
 

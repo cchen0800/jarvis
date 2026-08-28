@@ -253,6 +253,12 @@ def reset() -> dict:
         _SAID.clear()
         _EVENTS.clear()
         _bump("reset", {})
+    # A dark room with nothing chosen in it. The claim registry lives in
+    # lights.py and outlives the simulated devices, so a stale claim would
+    # otherwise survive a reset and stop the next run handing a light back.
+    from . import lights as _lights
+    _lights._CLAIMED.clear()
+    with _COND:
         return _snap()
 
 

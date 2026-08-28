@@ -18,6 +18,10 @@ Ground rules, all inherited from attention.py and express.py:
   in minutes.
 - The previous look is snapshotted before the first frame and restored after
   the last, colour-temperature mode included.
+- A light Chris changes mid-conversation is dropped on the spot: it stops
+  taking frames and never gets the snapshot back. Holding it would mean
+  "make the lights yellow" flicks yellow and then reverts, because the
+  hand-back is older than the command. lights.claimed_at() is the signal.
 - attention.py outranks this. If the room is escalating "I need you", a
   conversation does not repaint it.
 
@@ -116,6 +120,7 @@ def _run() -> None:
     saved: dict = {}
     targets: list[dict] = []
     began = 0.0
+    held_from = 0.0
     idle_since: float | None = None
     last_state = ""
 
@@ -129,8 +134,9 @@ def _run() -> None:
             idle_since = idle_since or time.time()
             if time.time() - idle_since < GRACE_S:
                 continue
-            express._restore(saved)
+            express._restore(saved, since=held_from)
             taken, saved, targets, last_state = False, {}, [], ""
+            held_from = 0.0
             continue
 
         idle_since = None
@@ -141,6 +147,10 @@ def _run() -> None:
             targets = _targets()
             if not targets:
                 continue
+            # Read the clock before the snapshot, not after: the snapshot walks
+            # the room over the network, and a command that lands during it must
+            # still count as newer than what we captured.
+            held_from = time.time()
             saved = express._snapshot([t["name"] for t in targets])
             for t in targets:
                 try:
@@ -150,6 +160,25 @@ def _run() -> None:
                     pass
             began = time.time()
             taken = True
+
+        # Chris took a light back. Let him have it: stop painting it, and drop
+        # it from the snapshot so the hand-back never undoes what he asked for.
+        claimed = [t for t in targets
+                   if lights.claimed_at(t["name"]) > held_from]
+        if claimed:
+            names = {t["name"] for t in claimed}
+            targets = [t for t in targets if t["name"] not in names]
+            for t in claimed:
+                saved.pop(t["name"], None)
+                # A sweep frame can land on top of his command in the 100 ms
+                # before we notice, which would strand the light mid-ramp with
+                # nothing left to restore it. Re-assert what he asked for.
+                look = lights.claimed_look(t["name"])
+                if look:
+                    try:
+                        lights.apply(t, **look)
+                    except Exception:
+                        pass
 
         now = time.time() - began
         if state == "speaking":
@@ -165,7 +194,7 @@ def _run() -> None:
         last_state = state
 
     if taken:
-        express._restore(saved)
+        express._restore(saved, since=held_from)
 
 
 def start() -> None:

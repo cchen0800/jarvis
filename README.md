@@ -320,6 +320,30 @@ hold either way. An unreachable TV counts as unknown, not busy. `_POP_LOCK`
 keeps two wakes from walking the input picker at once, which is how the TV used
 to land on the wrong socket.
 
+## Borrowed lights
+
+`voicelight.py`, `attention.py` and `express.py` all do the same thing: take
+the room's look, paint over it for a while, then put it back. `express._snapshot`
+records the look, `express._restore` gives it back.
+
+The catch is a command given while a light is borrowed. `lights.py` keeps a
+claim registry for exactly this:
+
+- **`lights.claim(names, look)`** records when a *deliberate* change happened
+  and what it asked for. `set_light()` and `presets.apply()` claim.
+- **`lights.apply()` never claims.** It is the animation path: orb frames, the
+  attention ramp, express effects.
+- **`_restore(saved, since=...)`** skips any light claimed after `since`, and
+  `set_light(..., claim_look=False)` marks the hand-back as not a command.
+- **voicelight drops a claimed light mid-frame**, stops painting it, and
+  re-asserts `lights.claimed_look()` in case a sweep frame landed on top of the
+  command in the previous 100 ms.
+
+Without this, "make the lights yellow" said during a conversation turned the
+lights yellow and then reverted them about a second after Jarvis stopped
+talking, because the hand-back was older than the command. Only the two
+`VOICE_LIGHTS` reverted, which is why it looked like the command was ignored.
+
 ## Setup on a new machine
 
 1. `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`
