@@ -158,11 +158,15 @@ def browse(url: str, size: str = "card", at: str = "bottom-right") -> str:
     live score, a listing, a video, anything Chris asked to *see*. This is a
     real browser, not an embed, so sites that refuse to be framed still work.
 
-    **Default to card. Only go bigger when Chris asks.** A page appearing in
-    the corner is an offer he can ignore; a page taking the whole screen is an
-    interruption, and he did not ask to be interrupted. He will say "full
-    screen", "bigger", or "let me read that" when he wants more, and
-    `move_panel` grows it without reloading.
+    **Opening a page never takes the whole screen.** `wide` and `full` are
+    quietly reduced to `half` here, by the room, not by you. This is a rule
+    Chris set: a page in the corner is an offer he can ignore, and a page
+    filling the television is an interruption in a bedroom where someone else
+    may be watching something.
+
+    "On the screen" is where it goes, not how big it is. If he wants it
+    bigger he will say so, and `move_panel` grows it without reloading, which
+    also looks better than opening at full size.
 
     url   must start with http:// or https://
     size  tiny, card, half, wide, or full.
@@ -192,10 +196,35 @@ def move_panel(size: str = "card", at: str = "bottom-right") -> str:
     out of the way of something, to draw attention, or to grow a page once
     Chris starts reading it.
 
-    Same vocabulary as `browse`: size is tiny/card/half/wide/full, and `at` is
-    one of the nine positions. Nothing happens if no panel is open.
+    Same vocabulary as `browse`, and the same ceiling: `wide` and `full` are
+    reduced to `half` here. To fill the screen use `fill_screen`, which asks
+    you to say which of Chris's words earned it.
+
+    Nothing happens if no panel is open.
     """
     return _homectl_post("/tv/show", {"kind": "move", "size": size, "at": at})
+
+
+@mcp.tool()
+def fill_screen(because: str) -> str:
+    """Let the browser panel take the whole television.
+
+    The only way to fill the screen, and it exists to be hard to reach by
+    accident. Everything else tops out at half the screen, because a page
+    filling a bedroom television is an interruption, and someone other than
+    Chris may be watching it.
+
+    because  the words Chris actually used that asked for this. "full screen",
+             "make it bigger", "I can't read that", "fill the screen". If you
+             cannot point at something he said, he did not ask, and this is
+             the wrong tool: use `move_panel` instead.
+
+    A video Chris asked to watch counts; that is the screen doing its job
+    rather than interrupting him. Reaching for this because a page "looks
+    better big" does not.
+    """
+    return _homectl_post("/tv/show", {"kind": "move", "size": "full",
+                                      "because": because})
 
 
 @mcp.tool()

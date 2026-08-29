@@ -1513,7 +1513,18 @@ def _stage_show(body: dict) -> dict:
     if kind in ("move", "panel_move"):
         # Move an open panel without reloading it. Called repeatedly, this is
         # how Burse makes the browser drift around the screen.
-        out = stage.show("panel", dict(_panel_place(body),
+        place = _panel_place(body)
+        # Growing has the same ceiling as opening. Clamping only the open let
+        # the model open small and immediately grow, which it did on every
+        # phrasing tried, including right after quoting the rule back. The
+        # ceiling lifts only when the caller says whose words earned it, which
+        # is both a strong cue and an audit trail in the log.
+        because = str(body.get("because") or "").strip()
+        if place["size"] in ("wide", "full") and not because:
+            place["size"] = "half"
+        elif because:
+            print(f"panel filled because: {because[:120]!r}", file=sys.stderr)
+        out = stage.show("panel", dict(place,
                                        src=(stage.state().get("payload") or {}).get("src", "")))
         settle()
         return out
@@ -1525,7 +1536,16 @@ def _stage_show(body: dict) -> dict:
                   or body.get("payload", {}).get("src") or "").strip()
         if not src.lower().startswith(("http://", "https://")):
             raise ValueError("panel needs an http or https src")
-        out = stage.show("panel", dict(_panel_place(body), src=src))
+        place = _panel_place(body)
+        # Opening a page can never take the whole television. Twice the model
+        # was told to default to a corner and twice it opened full screen on
+        # "put the news up on the screen", because "on the screen" reads as
+        # "fill it". A rule Chris stated is enforced here rather than asked
+        # for in a docstring. Growing is still one move_panel away, so this
+        # costs an animation and buys back the room.
+        if place["size"] in ("wide", "full"):
+            place["size"] = "half"
+        out = stage.show("panel", dict(place, src=src))
         settle()
         return out
     if kind in ("symbol", "emote", "react"):
