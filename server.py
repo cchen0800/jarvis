@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import urllib.request
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -283,7 +284,9 @@ def _go_home_action() -> dict:
     never sees "home". _home_offthread drives the browser directly, closing
     the video and bringing the home tab back in front.
     """
-    shown = stage.show("os", {"screen": "home"})
+    # asked, but not wake: the hardware half runs off-thread below, because
+    # publishing home has to be instant and a cold picker walk is not.
+    shown = _stage_home(asked=True)
     _tv_acted()
     threading.Thread(target=_home_offthread, daemon=True).start()
     return {"ok": True, "screen": "home",
@@ -1069,6 +1072,59 @@ def _screen_money() -> dict:
             "today": data.get("today_pnl_usd")}
 
 
+def _stage_home(wake: bool = False, asked: bool = False) -> dict:
+    """Go home: put the room's own ambient screen back.
+
+    This is the one definition of home, and everything that means "stop showing
+    that" comes through here: Chris asking, Burse deciding he is done, and a
+    lease running out on its own. Home is the ambient deck built from what the
+    room already knows, so going home is never a blank screen.
+
+    In quiet hours home is the clock instead, because a deck cycling at three
+    in the morning is a light source and a screen going home on its own should
+    never light up a dark bedroom.
+
+    Unless somebody asked. `asked` means a person is behind this: Chris said
+    go home, or Burse is answering him. Then he is awake and looking at the
+    screen, and handing him a clock because of the hour is just wrong. A lease
+    running out is not somebody asking.
+
+    `asked` and `wake` are deliberately separate. Waking the panel and walking
+    the input picker can take twenty seconds; deciding what home looks like
+    costs nothing. Only the caller that can afford the wait asks for it.
+    """
+    cards = []
+    if asked or not ambient.is_quiet():
+        try:
+            cards = ambient.ambient_cards(_screen_data(), time.time())
+        except Exception as e:
+            print(f"home: {e}", file=sys.stderr)
+    if cards:
+        out = stage.show("cards", {
+            "title": datetime.fromtimestamp(time.time()).strftime("%A"),
+            "dwell": 20, "cards": cards, "ambient": True})
+    else:
+        out = stage.show("idle")
+    if wake:
+        _ensure_stage()
+    return out
+
+
+def _lease_sweeper() -> None:
+    """Send the screen home when whatever is on it has outlived its lease.
+
+    Without this every screen Burse paints is permanent, because the ambient
+    painter deliberately refuses to overwrite his work. A page opened at nine
+    was still up at three, and nobody asked for that."""
+    while True:
+        time.sleep(5)
+        try:
+            if stage.expired():
+                _stage_home()
+        except Exception as e:
+            print(f"lease sweeper: {e}", file=sys.stderr)
+
+
 def _screen_data() -> dict:
     st = config.read_state()
     word = st.get("last_announce") or {}
@@ -1270,6 +1326,57 @@ def _tv_pop() -> dict:
         _POP_LOCK.release()
 
 
+SIZES = ("tiny", "card", "half", "wide", "full")
+ANCHORS = ("top-left", "top", "top-right", "left", "center", "right",
+           "bottom-left", "bottom", "bottom-right")
+SHAPES = ("circle", "box", "underline", "arrow", "point")
+
+
+def _frac(body: dict, key: str):
+    """A 0..1 fraction, or None. Burse never sends pixels: the same words have
+    to land right on a 1080p TV and on a laptop simulator."""
+    try:
+        v = float(body[key])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return max(0.0, min(1.0, v))
+
+
+def _panel_place(body: dict) -> dict:
+    place = {"size": "card", "at": "bottom-right"}
+    size = str(body.get("size") or "").strip().lower()
+    if size in SIZES:
+        place["size"] = size
+    at = str(body.get("at") or body.get("where") or "").strip().lower()
+    if at in ANCHORS:
+        place["at"] = at
+    free = {k: _frac(body, k) for k in ("x", "y", "w", "h")}
+    if all(v is not None for v in free.values()):
+        place.update(free)
+    return place
+
+
+def _stage_mark(body: dict) -> dict:
+    """Draw a mark on top of whatever is showing."""
+    shape = str(body.get("shape") or "circle").strip().lower()
+    if shape not in SHAPES:
+        shape = "circle"
+    out = {"shape": shape,
+           "hold": max(1, min(30, int(body.get("hold") or 6))),
+           "label": str(body.get("label") or "").strip()[:80]}
+    text = str(body.get("text") or "").strip()
+    if text:
+        # Let the page find it. Burse cannot see the screen, so a coordinate
+        # he invents is a guess, and a phrase he read is not.
+        out["text"] = text[:120]
+    else:
+        free = {k: _frac(body, k) for k in ("x", "y", "w", "h")}
+        if any(v is None for v in free.values()):
+            raise ValueError("mark needs text, or all of x/y/w/h as 0-1 fractions")
+        out.update(free)
+    return stage.mark(out)
+
+
 def _stage_show(body: dict) -> dict:
     kind = (body.get("kind") or "text").strip().lower()
 
@@ -1279,13 +1386,20 @@ def _stage_show(body: dict) -> dict:
     # something, and wrong when a developer is testing the page from a laptop
     # or a browser elsewhere. Default stays True so nothing changes for Burse.
     wake = bool(body.get("wake", True))
+    # Burse can hold the screen longer than the default for this kind, or ask
+    # for it to stay until something replaces it. Capped: "forever" has to be
+    # deliberate, and an hour is already a long time to leave a room alone.
+    ttl: float | None = -1.0
+    if "ttl" in body or "hold" in body:
+        raw = body.get("ttl", body.get("hold"))
+        ttl = None if raw in (0, "0", None, False) else max(10.0, min(3600.0, float(raw)))
 
     def settle() -> None:
         if wake:
             _ensure_stage()
 
-    if kind in ("clear", "idle"):
-        return stage.show("idle")
+    if kind in ("clear", "idle", "home"):
+        return _stage_home(wake=wake)
     if kind == "face":
         out = stage.show("face")
         settle()
@@ -1341,6 +1455,13 @@ def _stage_show(body: dict) -> dict:
         })
         settle()
         return out
+    if kind in ("move", "panel_move"):
+        # Move an open panel without reloading it. Called repeatedly, this is
+        # how Burse makes the browser drift around the screen.
+        out = stage.show("panel", dict(_panel_place(body),
+                                       src=(stage.state().get("payload") or {}).get("src", "")))
+        settle()
+        return out
     if kind in ("panel", "browser", "browse"):
         # The browser panel. BurseStage.app draws a real web view over the
         # stage at this size; anything else falls back to an iframe. Burse
@@ -1349,10 +1470,7 @@ def _stage_show(body: dict) -> dict:
                   or body.get("payload", {}).get("src") or "").strip()
         if not src.lower().startswith(("http://", "https://")):
             raise ValueError("panel needs an http or https src")
-        size = str(body.get("size") or "card").strip().lower()
-        if size not in ("card", "half", "full"):
-            size = "card"
-        out = stage.show("panel", {"src": src, "size": size})
+        out = stage.show("panel", dict(_panel_place(body), src=src))
         settle()
         return out
     if kind in ("symbol", "emote", "react"):
@@ -1458,6 +1576,10 @@ ROUTES = {
         "/browse":   lambda q, b: _browse_action(b),
         "/remember": lambda q, b: journal.remember(b.get("fact", b.get("text", ""))),
         "/journal/distill": lambda q, b: journal.distill(b.get("day")),
+        "/tv/home":  lambda q, b: _stage_home(wake=bool(b.get("wake")),
+                                              asked=bool(b.get("asked",
+                                                               b.get("wake")))),
+        "/tv/mark":  lambda q, b: _stage_mark(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
@@ -1666,6 +1788,7 @@ def main() -> int:
     threading.Thread(target=speech.prewarm, args=(FAST_SPEECH_PREWARM,),
                      daemon=True).start()
     threading.Thread(target=_tv_wake_worker, daemon=True).start()
+    threading.Thread(target=_lease_sweeper, daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()
     return 0

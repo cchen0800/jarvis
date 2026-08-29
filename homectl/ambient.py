@@ -389,9 +389,10 @@ def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
         return None
 
     try:
-        _post("/tv/show", {"kind": "cards", "wake": False, "ambient": True,
-                           "title": datetime.fromtimestamp(now).strftime("%A"),
-                           "dwell": SCREEN_DWELL_S, "cards": cards})
+        # One definition of home, and it lives in the server. This used to
+        # build its own deck, which meant two places could disagree about what
+        # the room looks like when nothing is happening.
+        _post("/tv/home", {"wake": False})
     except Exception as e:
         return {"error": f"stage refused: {e}"}
     return {"cards": len(cards)}

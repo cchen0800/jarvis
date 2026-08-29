@@ -115,6 +115,29 @@
   .m-drift { animation: drift .50s var(--ease) both; }
   .m-pulse { animation: pulse .90s var(--ease) infinite; }
 
+  /* marks */
+  #ink {
+    position: fixed; inset: 0; width: 100vw; height: 100vh;
+    pointer-events: none; overflow: visible; z-index: 10;
+  }
+  #ink * {
+    fill: none; stroke: #ffd60a; stroke-width: 4;
+    stroke-linecap: round; stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 5px rgba(0,0,0,.6));
+  }
+  #ink .dot { fill: #ffd60a; }
+  /* A dark outline under the fill, because a mark lands on whatever page is
+     there and yellow on white is unreadable. paint-order puts the stroke
+     behind rather than over the letters. */
+  #ink text {
+    fill: #ffd60a; font-size: 22px; text-anchor: middle;
+    stroke: rgba(0,0,0,.85); stroke-width: 5; paint-order: stroke fill;
+  }
+  @keyframes inkDraw { from { stroke-dashoffset: 1200; } to { stroke-dashoffset: 0; } }
+  #ink .draw { stroke-dasharray: 1200; animation: inkDraw .45s var(--ease) both; }
+  #ink .gone { opacity: 0; transition: opacity .35s var(--ease); }
+
   @media (prefers-reduced-motion: reduce) {
     #glyph { animation: none !important; }
   }
@@ -213,6 +236,11 @@
 
   <section class="view" id="v-black"></section>
 </div>
+
+<!-- Marks. BurseStage.app draws these natively, above the browser panel,
+     which a page cannot reach. This SVG is the fallback so the same call is
+     visible in a plain browser and in the laptop simulator. -->
+<svg id="ink" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
 
 <script>
 const TOKEN = "__TOKEN__";
@@ -353,6 +381,68 @@ function symbol(p) {
   }, hold);
 }
 
+/* --- marks -------------------------------------------------------------- */
+/* Native when the app is hosting us, SVG when it is not. Same call either way,
+   so a doodle written for the TV is visible in the simulator. */
+
+const SVGNS = "http://www.w3.org/2000/svg";
+let lastMark = 0;
+
+function inkFallback(m) {
+  /* x/y/w/h are fractions with a top-left origin, matching the native side.
+     The viewBox is 1000x1000 and does not preserve ratio, so a fraction maps
+     straight onto it and stays correct at any window size. */
+  const X = (m.x ?? 0.35) * 1000, Y = (m.y ?? 0.4) * 1000;
+  const W = (m.w ?? 0.3) * 1000, H = (m.h ?? 0.2) * 1000;
+  const pad = 14;
+  const x = X - pad, y = Y - pad, w = W + pad * 2, h = H + pad * 2;
+  const el = (name, attrs) => {
+    const n = document.createElementNS(SVGNS, name);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  let node;
+  switch (m.shape) {
+    case "box":
+      node = el("rect", { x, y, width: w, height: h, rx: 10 }); break;
+    case "underline":
+      node = el("path", { d: `M${x} ${y + h} Q${x + w / 2} ${y + h + 16} ${x + w} ${y + h - 4}` });
+      break;
+    case "arrow":
+      node = el("path", { d: `M${x - 150} ${y + h + 90} Q${x - 90} ${y + h / 2} ${x - 8} ${y + h / 2}` +
+                             ` M${x - 30} ${y + h / 2 - 14} L${x - 8} ${y + h / 2} L${x - 26} ${y + h / 2 + 20}` });
+      break;
+    case "point":
+      node = el("circle", { cx: x + w / 2, cy: y + h + 24, r: 12 });
+      node.classList.add("dot"); break;
+    default:
+      node = el("ellipse", { cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2 });
+  }
+  node.classList.add("draw");
+  $("ink").appendChild(node);
+
+  let text = null;
+  if (m.label) {
+    text = el("text", { x: x + w / 2, y: y - 14 });
+    text.textContent = m.label;
+    $("ink").appendChild(text);
+  }
+  const hold = Math.max(1, Math.min(30, Number(m.hold) || 6)) * 1000;
+  setTimeout(() => {
+    for (const n of [node, text]) if (n) n.classList.add("gone");
+    setTimeout(() => { for (const n of [node, text]) n?.remove(); }, 400);
+  }, hold);
+}
+
+function mark(m) {
+  /* The native layer can find an element by its text; the fallback cannot,
+     so a text-targeted mark simply does not draw in a plain browser rather
+     than drawing in the wrong place. */
+  if (NATIVE) return native({ action: "doodle", ...m });
+  if (m.text) return;
+  inkFallback(m);
+}
+
 /* --- render ------------------------------------------------------------- */
 
 function paint(s) {
@@ -360,8 +450,10 @@ function paint(s) {
   // A card-sized panel is meant to sit ON the stage, not replace it. Keeping
   // whatever was showing is the whole point of the size; half and full take
   // the screen, so the page steps aside for those.
-  const behind = s.kind === "panel" && (p.size || "card") === "card"
-                 && current && current !== "panel";
+  // Only the small sizes sit on the stage. Half and up take the screen, so
+  // the page steps aside for those.
+  const behind = s.kind === "panel" && ["tiny", "card"].includes(p.size || "card")
+                 && !p.w && current && current !== "panel";
   if (s.kind !== "cards" && !behind) deckStop();
   // Leaving the panel has to tear down the native layer. It draws over the
   // whole window, so a panel left up would hide every kind that follows.
@@ -376,10 +468,11 @@ function paint(s) {
     case "black":     return view("black");
     case "panel": {
       const src = p.src || p.url || "";
-      const size = ["card", "half", "full"].includes(p.size) ? p.size : "card";
-      native({ action: "panel", src, size });
+      const size = p.size || "card";
+      native({ action: "panel", src, size, at: p.at,
+               x: p.x, y: p.y, w: p.w, h: p.h });
       panelUp = true;
-      $("panelNote").textContent = `browser panel · ${size} · ${src}`;
+      $("panelNote").textContent = `browser panel · ${size} · ${p.at || ""} · ${src}`;
       if (!NATIVE) $("panelFrame").src = src;
       if (behind) return;
       return view("panel");
@@ -405,11 +498,25 @@ function paint(s) {
   }
 }
 
-function render(s, changed) {
+let lastSig = "";
+
+function render(s) {
   $("voice").textContent = s.listening ? "listening"
                          : s.speaking  ? "speaking" : "";
 
-  if (s.power_on === false) { deckStop(); clearTimeout(symTimer); return view("black"); }
+  // Marks ride alongside the state and must fire once, not on every wake.
+  if (s.mark && s.mark.id !== lastMark) { lastMark = s.mark.id; mark(s.mark); }
+
+  if (s.power_on === false) {
+    deckStop(); clearTimeout(symTimer); lastSig = ""; return view("black");
+  }
+
+  // Compare content, not the version counter. A mark bumps the version so the
+  // long-poll wakes, and repainting on that would restart a running deck from
+  // card one every time Burse pointed at something.
+  const sig = s.kind + "|" + JSON.stringify(s.payload || {});
+  const changed = sig !== lastSig;
+  lastSig = sig;
 
   if (s.kind === "symbol") { if (changed) symbol(s.payload || {}); return; }
 
@@ -429,9 +536,8 @@ async function poll() {
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
       $("link").textContent = "live";
-      const changed = s.version !== version;
       version = s.version;
-      render(s, changed);
+      render(s);
     } catch (e) {
       $("link").textContent = "offline";
       await new Promise((f) => setTimeout(f, 2000));

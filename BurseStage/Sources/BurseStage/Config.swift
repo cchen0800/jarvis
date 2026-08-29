@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Settings the appliance reads at launch.
 ///
@@ -36,8 +36,25 @@ enum Config {
     static var micDeviceID: String { env("BURSE_MIC_ID") ?? "burse-stage" }
     static var micDeviceName: String { env("BURSE_MIC_NAME") ?? "Stage" }
 
+    /// Run in an ordinary window instead of owning a display.
+    ///
+    /// The appliance is borderless and fullscreen because it is furniture. On
+    /// a laptop that is hostile: it covers the work. Set BURSE_WINDOW to a size
+    /// like 1280x800 and it behaves like an app, which is what the simulator
+    /// needs. Absent, it is furniture, as on the Mini.
+    static var windowSize: NSSize? {
+        guard let raw = env("BURSE_WINDOW") else { return nil }
+        let parts = raw.lowercased().split(separator: "x")
+        guard parts.count == 2, let w = Double(parts[0]), let h = Double(parts[1])
+        else { return nil }
+        return NSSize(width: w, height: h)
+    }
+
     /// A room appliance has no cursor. Off by default; set to 0 while debugging.
-    static var hideCursor: Bool { (env("BURSE_HIDE_CURSOR") ?? "1") != "0" }
+    static var hideCursor: Bool {
+        // Never in a window: it is not the only thing on the screen.
+        windowSize == nil && (env("BURSE_HIDE_CURSOR") ?? "1") != "0"
+    }
 
     private static func env(_ key: String) -> String? {
         guard let v = ProcessInfo.processInfo.environment[key], !v.isEmpty else { return nil }

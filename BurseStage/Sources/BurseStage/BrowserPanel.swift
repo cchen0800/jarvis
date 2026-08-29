@@ -1,26 +1,74 @@
 import AppKit
 import WebKit
 
-/// Where the browser sits on the stage. Burse picks an intent, never pixels,
-/// for the same reason he sends cards and not CSS: the room owns its layout.
+/// How big the browser is. Burse picks a size and a corner, never pixels, so
+/// the same words land correctly on a 1080p TV and on a laptop simulator.
 enum PanelSize: String, CaseIterable {
-    case card, half, full
+    case tiny, card, half, wide, full
+
+    /// Width and height as a fraction of the screen.
+    var fraction: CGSize {
+        switch self {
+        case .tiny: return CGSize(width: 0.24, height: 0.28)
+        case .card: return CGSize(width: 0.36, height: 0.42)
+        case .half: return CGSize(width: 0.62, height: 0.72)
+        case .wide: return CGSize(width: 0.86, height: 0.62)
+        case .full: return CGSize(width: 1.00, height: 1.00)
+        }
+    }
+}
+
+/// Where on the screen it sits. A three by three grid, because "top right" is
+/// a thing a person says and "1152,76" is not.
+enum PanelAnchor: String, CaseIterable {
+    case topLeft = "top-left", top, topRight = "top-right"
+    case left, center, right
+    case bottomLeft = "bottom-left", bottom, bottomRight = "bottom-right"
+
+    /// 0 is left/top, 1 is right/bottom. Stated top-left down, the way the
+    /// name reads, and flipped for AppKit at the end.
+    var unit: CGPoint {
+        switch self {
+        case .topLeft:     return CGPoint(x: 0, y: 0)
+        case .top:         return CGPoint(x: 0.5, y: 0)
+        case .topRight:    return CGPoint(x: 1, y: 0)
+        case .left:        return CGPoint(x: 0, y: 0.5)
+        case .center:      return CGPoint(x: 0.5, y: 0.5)
+        case .right:       return CGPoint(x: 1, y: 0.5)
+        case .bottomLeft:  return CGPoint(x: 0, y: 1)
+        case .bottom:      return CGPoint(x: 0.5, y: 1)
+        case .bottomRight: return CGPoint(x: 1, y: 1)
+        }
+    }
+}
+
+/// A resolved place for the panel: a size and an anchor, or explicit fractions
+/// when Burse wants somewhere the grid does not name.
+struct PanelPlace {
+    var size: PanelSize = .card
+    var anchor: PanelAnchor = .bottomRight
+    /// x, y, w, h as fractions of the screen with a top-left origin. Wins over
+    /// size and anchor when present.
+    var free: CGRect?
 
     func rect(in b: NSRect) -> NSRect {
-        switch self {
-        case .full:
-            return b
-        case .half:
-            let w = b.width * 0.62, h = b.height * 0.72
-            return NSRect(x: (b.width - w) / 2, y: (b.height - h) / 2, width: w, height: h)
-        case .card:
-            // Bottom right, so it never covers the headline the stage is
-            // already showing. AppKit's origin is bottom left, so y is the
-            // margin rather than height minus the margin.
-            let m = b.width * 0.04
-            let w = b.width * 0.36, h = b.height * 0.42
-            return NSRect(x: b.width - w - m, y: m, width: w, height: h)
+        if let f = free {
+            let w = max(0.05, min(1, f.width)) * b.width
+            let h = max(0.05, min(1, f.height)) * b.height
+            let x = max(0, min(1 - f.width, f.origin.x)) * b.width
+            let yTop = max(0, min(1 - f.height, f.origin.y)) * b.height
+            // AppKit counts up from the bottom; the fractions count down from
+            // the top, because that is how a model reads a screen.
+            return NSRect(x: x, y: b.height - yTop - h, width: w, height: h)
         }
+        if size == .full { return b }
+        let f = size.fraction
+        let w = f.width * b.width, h = f.height * b.height
+        let m = b.width * 0.035               // breathing room at the edges
+        let u = anchor.unit
+        let x = m + (b.width - w - m * 2) * u.x
+        let yTop = m + (b.height - h - m * 2) * u.y
+        return NSRect(x: x, y: b.height - yTop - h, width: w, height: h)
     }
 }
 
@@ -33,7 +81,7 @@ enum PanelSize: String, CaseIterable {
 /// it navigates at top level *and* its frame can be animated like any other.
 final class BrowserPanel: NSView {
     private let web: WKWebView
-    private(set) var size: PanelSize = .card
+    private(set) var place = PanelPlace()
     private(set) var isShowing = false
 
     override init(frame: NSRect) {
@@ -60,12 +108,26 @@ final class BrowserPanel: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    private static func differs(_ current: URL?, _ want: URL) -> Bool {
+        guard let current else { return true }
+        let trim = { (u: URL) -> String in
+            var s = u.absoluteString
+            while s.hasSuffix("/") { s.removeLast() }
+            return s
+        }
+        return trim(current) != trim(want)
+    }
+
     /// Open a URL at a size. Called again with a new size, it animates
     /// between the two rather than jumping.
-    func show(url: URL?, size want: PanelSize, in container: NSRect) {
+    func show(url: URL?, place want: PanelPlace, in container: NSRect) {
         let firstTime = !isShowing
-        size = want
-        if let url, web.url?.absoluteString != url.absoluteString {
+        place = want
+        // Only load when the page is actually different. A site that redirects
+        // (nytimes.com -> nytimes.com/) makes a naive string compare true every
+        // time, so every move reloaded the page, threw away the scroll position
+        // and left nothing for `locate` to find.
+        if let url, Self.differs(web.url, url) {
             web.load(URLRequest(url: url))
         }
         let target = want.rect(in: container)
@@ -82,9 +144,11 @@ final class BrowserPanel: NSView {
         animate(to: target, alpha: 1)
     }
 
-    func resize(to want: PanelSize, in container: NSRect) {
+    /// Move or resize an open panel. Repeated calls make it drift around the
+    /// screen, because each one animates from wherever it currently is.
+    func move(to want: PanelPlace, in container: NSRect) {
         guard isShowing else { return }
-        size = want
+        place = want
         animate(to: want.rect(in: container), alpha: 1)
     }
 
@@ -109,10 +173,60 @@ final class BrowserPanel: NSView {
         }
     }
 
+    /// Find something on the open page by its text, and report where it is in
+    /// window coordinates.
+    ///
+    /// This is what makes "circle the link about the election" possible. Burse
+    /// cannot see the screen, so without this he would be guessing at
+    /// coordinates. The page knows exactly where its own elements are, so ask
+    /// it. The smallest element containing the text wins, because on a news
+    /// site the phrase is also inside <body>.
+    func locate(_ needle: String, in container: NSRect,
+                done: @escaping @Sendable (NSRect?) -> Void) {
+        guard isShowing, !needle.isEmpty,
+              let arg = try? String(data: JSONEncoder().encode(needle), encoding: .utf8)
+        else { return done(nil) }
+
+        let js = """
+        (function (t) {
+          t = t.toLowerCase();
+          var best = null, bestLen = Infinity;
+          var els = document.querySelectorAll(
+            'a,button,h1,h2,h3,h4,h5,p,li,span,img,figure,figcaption,td,th');
+          for (var i = 0; i < els.length; i++) {
+            var el = els[i];
+            var txt = (el.innerText || el.alt || el.getAttribute('aria-label') || '')
+                        .trim().toLowerCase();
+            if (!txt || txt.indexOf(t) === -1) continue;
+            var r = el.getBoundingClientRect();
+            if (r.width < 4 || r.height < 4) continue;
+            if (r.bottom < 0 || r.top > window.innerHeight) continue;
+            if (txt.length < bestLen) { best = r; bestLen = txt.length; }
+          }
+          return best ? {x: best.left, y: best.top, w: best.width, h: best.height} : null;
+        })(\(arg))
+        """
+
+        web.evaluateJavaScript(js) { [weak self] value, _ in
+            MainActor.assumeIsolated {
+                guard let self, let d = value as? [String: Any],
+                      let x = d["x"] as? Double, let y = d["y"] as? Double,
+                      let w = d["w"] as? Double, let h = d["h"] as? Double
+                else { return done(nil) }
+                // The page measures from its own top left. Put that back into
+                // window space, where AppKit counts up from the bottom.
+                let f = self.frame
+                let top = (container.height - f.maxY) + y
+                done(NSRect(x: f.minX + x, y: container.height - top - h,
+                            width: w, height: h))
+            }
+        }
+    }
+
     /// Re-seat after the display changes shape, without animating.
     func reseat(in container: NSRect) {
         guard isShowing else { return }
-        frame = size.rect(in: container)
+        frame = place.rect(in: container)
     }
 
     /// Where the panel actually landed. Logged because a panel that opens off

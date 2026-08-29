@@ -23,14 +23,29 @@ def _j(value) -> str:
     return json.dumps(value, indent=2, default=str)
 
 
+def _room() -> tuple[str, str]:
+    """Which room these tools drive, and the key to it.
+
+    The environment wins over .env, so the same agent can be pointed at a
+    different room without editing a file: the laptop simulator while building
+    something, the bedroom the rest of the time. Defaults to this machine.
+    """
+    import os
+    from homectl import config as _cfg
+    url = (os.environ.get("HOMECTL_URL")
+           or f"http://127.0.0.1:{_cfg.ENV.get('HOMECTL_PORT', '18130')}")
+    token = os.environ.get("HOMECTL_TOKEN") or _cfg.ENV.get("HOMECTL_TOKEN", "")
+    return url.rstrip("/"), token
+
+
 def _homectl_post(path: str, body: dict, timeout: float = 30) -> str:
     import urllib.request
-    from homectl import config as _cfg
+    base, token = _room()
     req = urllib.request.Request(
-        f"http://127.0.0.1:{_cfg.ENV.get('HOMECTL_PORT', '18130')}{path}",
+        f"{base}{path}",
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json",
-                 "Authorization": f"Bearer {_cfg.ENV.get('HOMECTL_TOKEN', '')}"},
+                 "Authorization": f"Bearer {token}"},
         method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode()
@@ -136,24 +151,92 @@ def emote(glyph: str, label: str = "", motion: str = "pop", hold: int = 3) -> st
 
 
 @mcp.tool()
-def browse(url: str, size: str = "card") -> str:
-    """Open a real web page on the TV, in a browser panel you can resize.
+def browse(url: str, size: str = "card", at: str = "bottom-right") -> str:
+    """Open a real web page on the TV, in a browser panel you can move and resize.
 
     Use this whenever showing the actual page beats describing it: a chart, a
     live score, a listing, a video, anything Chris asked to *see*. This is a
     real browser, not an embed, so sites that refuse to be framed still work.
 
     url   must start with http:// or https://
-    size  how much of the screen it takes:
-            card  a panel in the corner. The stage stays readable behind it.
-            half  the middle of the screen. Reading something together.
-            full  everything. Video, or a page worth his whole attention.
+    size  tiny, card, half, wide, or full.
+            tiny/card leave the stage readable behind the panel.
+            half/wide take the middle of the screen.
+            full is everything, and ignores `at`.
+    at    which part of the screen it sits in: top-left, top, top-right,
+          left, center, right, bottom-left, bottom, bottom-right.
 
-    Call it again with a different size to grow or shrink it; the panel
-    animates between sizes rather than jumping. Showing anything else on the
-    TV closes the panel, so there is no separate close step.
+    Use `move_panel` to shift it around without reloading the page.
+    Showing anything else on the TV closes the panel, so there is no
+    separate close step.
     """
-    return _homectl_post("/tv/show", {"kind": "panel", "src": url, "size": size})
+    return _homectl_post("/tv/show", {"kind": "panel", "src": url,
+                                      "size": size, "at": at})
+
+
+@mcp.tool()
+def move_panel(size: str = "card", at: str = "bottom-right") -> str:
+    """Move or resize the open browser panel without reloading the page.
+
+    The panel eases from wherever it is to wherever you send it, so calling
+    this a few times in a row makes it drift around the screen. Use it to get
+    out of the way of something, to draw attention, or to grow a page once
+    Chris starts reading it.
+
+    Same vocabulary as `browse`: size is tiny/card/half/wide/full, and `at` is
+    one of the nine positions. Nothing happens if no panel is open.
+    """
+    return _homectl_post("/tv/show", {"kind": "move", "size": size, "at": at})
+
+
+@mcp.tool()
+def point_at(text: str, shape: str = "circle", label: str = "",
+             hold: int = 6) -> str:
+    """Draw on the screen, around something on the page you already opened.
+
+    This is you pointing at things. Give the words that are actually on the
+    page and the screen finds them and rings them: a headline, a link, a
+    button, a caption, a price. You do not need coordinates and should not
+    guess at them; the page is asked where its own text is.
+
+    text   words visible on the page in the browser panel. The smallest thing
+           containing them wins, so be specific: a headline, not "news".
+    shape  circle (the default, and the one that reads as pointing),
+           box (something rectangular, a photo or a card),
+           underline (a line of text),
+           arrow (comes in from the side; good when the thing is small),
+           point (a dot beneath it).
+    label  a few words written next to the mark. Optional and usually better
+           left empty; the mark is the message.
+    hold   seconds before it fades, 1-30.
+
+    Only works while a browser panel is open. Say what you pointed at out
+    loud, briefly, or the mark arrives with no explanation.
+    """
+    return _homectl_post("/tv/mark", {"text": text, "shape": shape,
+                                      "label": label, "hold": hold})
+
+
+@mcp.tool()
+def annotate(shape: str = "circle", x: float = 0.35, y: float = 0.4,
+             w: float = 0.3, h: float = 0.2, label: str = "",
+             hold: int = 6) -> str:
+    """Draw on the screen at a place you choose, over anything at all.
+
+    Use `point_at` instead whenever the target has text on it: it finds the
+    thing exactly and you cannot. Use this one for a region of a photo, a part
+    of a chart, or a spot on a page whose text you do not know.
+
+    x, y, w, h are fractions of the screen from 0 to 1, measured from the TOP
+    LEFT corner. x=0.5, y=0 is the top middle. w=0.25, h=0.25 is a quarter of
+    the screen across and down. Never pixels: the same numbers have to land
+    correctly on the TV and on the laptop simulator.
+
+    shape, label and hold work exactly as in `point_at`.
+    """
+    return _homectl_post("/tv/mark", {"shape": shape, "x": x, "y": y,
+                                      "w": w, "h": h, "label": label,
+                                      "hold": hold})
 
 
 @mcp.tool()

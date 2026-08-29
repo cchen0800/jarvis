@@ -36,7 +36,10 @@ grep -qE '^JARVIS_PROFILE=dev' .env 2>/dev/null || {
   echo "note: .env has no JARVIS_PROFILE=dev, using the exported one"; }
 
 # A stale server on this port would answer instead of the one being tested.
-lsof -ti :$PORT | xargs kill 2>/dev/null || true
+# -sTCP:LISTEN matters: without it lsof also matches OUTBOUND sockets to this
+# port on other hosts, so a browser open on the Mini's stage made this kill the
+# browser. Only something actually listening here is in the way.
+lsof -ti :$PORT -sTCP:LISTEN | xargs kill 2>/dev/null || true
 sleep 0.5
 
 echo "room simulator  http://localhost:$PORT/room-sim"

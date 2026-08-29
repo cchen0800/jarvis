@@ -20,7 +20,11 @@ _FLAG = config.APP_DIR / "var" / "speaking_until"
 _EARS = config.APP_DIR / "var" / "listening_until"
 
 _COND = threading.Condition()
-_STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time()}
+# Marks have their own counter so the page can tell "a new doodle" from "the
+# same doodle, seen again on the next poll".
+_MARKS = {"id": 0}
+_STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time(),
+                "expires_at": None}
 
 
 def _snap() -> dict:
@@ -44,12 +48,59 @@ def _snap() -> dict:
     return out
 
 
-def show(kind: str, payload: dict | None = None) -> dict:
+def mark(payload: dict | None = None) -> dict:
+    """Draw on top of the screen without changing what the screen is showing.
+
+    A doodle is an event, not a state. Circling a link must not replace the
+    page the link is on, so this rides alongside `kind` rather than becoming
+    one. The id is what the page dedupes on: the long-poll returns the whole
+    snapshot every time, and a mark must fire once, not on every wake.
+    """
     with _COND:
-        _STATE.update(version=_STATE["version"] + 1, kind=kind,
-                      payload=payload or {}, at=time.time())
+        _MARKS["id"] += 1
+        _STATE["mark"] = dict(payload or {}, id=_MARKS["id"])
+        _STATE["version"] += 1
         _COND.notify_all()
         return _snap()
+
+
+# How long each kind holds the screen before the room goes home, in seconds.
+# Nothing Burse puts up is permanent: he can open a page and never think about
+# it again, and without a lease that page is still there at three in the
+# morning. None means it holds until something replaces it, which is only
+# right for states that ARE home, and for a black screen Chris asked for.
+LEASE = {
+    "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
+    "url": 300.0, "cards": 600.0, "panel": 900.0, "symbol": 60.0,
+    "idle": None, "os": None, "face": None, "black": None,
+}
+
+
+def show(kind: str, payload: dict | None = None,
+         ttl: float | None = -1.0) -> dict:
+    """Put something on the screen, with a lease on it.
+
+    ttl of -1 means "use the default for this kind". None means it holds until
+    something replaces it. Anything else is seconds.
+    """
+    if ttl == -1.0:
+        ttl = LEASE.get(kind, 300.0)
+    # A deck the room painted itself IS home, so it never expires into home.
+    if kind == "cards" and (payload or {}).get("ambient"):
+        ttl = None
+    with _COND:
+        _STATE.update(version=_STATE["version"] + 1, kind=kind,
+                      payload=payload or {}, at=time.time(),
+                      expires_at=(time.time() + ttl) if ttl else None)
+        _COND.notify_all()
+        return _snap()
+
+
+def expired(now: float | None = None) -> bool:
+    """True when the current screen has outlived its lease."""
+    with _COND:
+        due = _STATE.get("expires_at")
+        return bool(due) and (now or time.time()) >= due
 
 
 def state() -> dict:

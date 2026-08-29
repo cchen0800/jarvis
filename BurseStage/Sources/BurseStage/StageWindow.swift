@@ -11,7 +11,17 @@ import WebKit
 final class StageWindow: NSWindow {
     let web: WKWebView
     let panel = BrowserPanel(frame: .zero)
+    let doodle = DoodleLayer(frame: .zero)
     private let bridge = Bridge()
+
+    /// Where the window sits: the whole display, or a plain window on it.
+    static func frame(on target: NSScreen) -> (NSRect, NSWindow.StyleMask) {
+        guard let size = Config.windowSize else { return (target.frame, [.borderless]) }
+        let v = target.visibleFrame
+        let r = NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2,
+                       width: min(size.width, v.width), height: min(size.height, v.height))
+        return (r, [.titled, .closable, .miniaturizable, .resizable])
+    }
 
     init(screen target: NSScreen) {
         let cfg = WKWebViewConfiguration()
@@ -23,31 +33,40 @@ final class StageWindow: NSWindow {
         web = WKWebView(frame: .zero, configuration: cfg)
         web.setValue(false, forKey: "drawsBackground")   // no white flash on load
 
-        super.init(contentRect: target.frame,
-                   styleMask: [.borderless],
-                   backing: .buffered,
-                   defer: false)
+        let (rect, style) = Self.frame(on: target)
+        super.init(contentRect: rect, styleMask: style,
+                   backing: .buffered, defer: false)
 
         isReleasedWhenClosed = false
         level = .normal
         backgroundColor = .black
-        hasShadow = false
-        isMovable = false
-        // Show on every Space and never get swept into a fullscreen animation.
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
+        let windowed = Config.windowSize != nil
+        title = "Burse Stage"
+        hasShadow = windowed
+        isMovable = windowed
+        if !windowed {
+            // Furniture: on every Space, and never swept into a fullscreen
+            // animation. A window on a laptop wants none of that.
+            collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
+        }
 
         // A plain container, so the panel is a sibling of the stage rather than
         // a subview of it. Adding views inside a WKWebView does not end well.
-        let container = NSView(frame: NSRect(origin: .zero, size: target.frame.size))
+        let container = NSView(frame: NSRect(origin: .zero, size: rect.size))
         container.wantsLayer = true
         web.frame = container.bounds
         web.autoresizingMask = [.width, .height]
         container.addSubview(web)
         container.addSubview(panel, positioned: .above, relativeTo: web)
+        // Above the panel, so Burse can ring a link on a live page. It refuses
+        // hit testing, so the page underneath still takes clicks.
+        doodle.frame = container.bounds
+        doodle.autoresizingMask = [.width, .height]
+        container.addSubview(doodle, positioned: .above, relativeTo: panel)
         contentView = container
 
         bridge.window = self
-        setFrame(target.frame, display: true)
+        setFrame(rect, display: true)
     }
 
     /// Borderless windows refuse key status unless we say otherwise, and
@@ -60,7 +79,9 @@ final class StageWindow: NSWindow {
     var stageBounds: NSRect { contentView?.bounds ?? .zero }
 
     func reseat(to frame: NSRect) {
-        setFrame(frame, display: true)
+        // A window keeps whatever size the person gave it; only furniture is
+        // re-seated onto the whole display.
+        if Config.windowSize == nil { setFrame(frame, display: true) }
         panel.reseat(in: stageBounds)
     }
 }
@@ -84,17 +105,77 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             guard let window else { return }
             switch action {
             case "panel":
-                let size = PanelSize(rawValue: (body["size"] as? String) ?? "card") ?? .card
+                let place = Self.place(from: body)
                 let url = Self.safeURL(body["src"] as? String)
-                Log.say("panel \(size.rawValue) \(url?.absoluteString ?? "(no url)")")
-                window.panel.show(url: url, size: size, in: window.stageBounds)
+                Log.say("panel \(place.size.rawValue) \(place.anchor.rawValue) "
+                        + (url?.absoluteString ?? "(no url)"))
+                if window.panel.isShowing && url == nil {
+                    window.panel.move(to: place, in: window.stageBounds)
+                } else {
+                    window.panel.show(url: url, place: place, in: window.stageBounds)
+                }
+            case "panelMove":
+                Log.say("panel moving")
+                window.panel.move(to: Self.place(from: body), in: window.stageBounds)
             case "panelHide":
                 Log.say("panel hidden")
                 window.panel.hide()
+
+            case "doodle":
+                let kind = Doodle(rawValue: (body["shape"] as? String) ?? "circle") ?? .circle
+                let hold = (body["hold"] as? Double) ?? 6
+                let label = body["label"] as? String
+                let b = window.stageBounds
+                if let text = body["text"] as? String, !text.isEmpty {
+                    // Ask the page where the thing is, rather than making Burse
+                    // guess at coordinates he cannot see.
+                    let doodleView = window.doodle
+                    window.panel.locate(text, in: b) { found in
+                        MainActor.assumeIsolated {
+                            guard let rect = found else {
+                                return Log.say("doodle: could not find \"\(text)\"")
+                            }
+                            Log.say("doodle \(kind.rawValue) on \"\(text)\"")
+                            doodleView.draw(kind, around: rect, hold: hold, label: label)
+                        }
+                    }
+                } else {
+                    let r = Self.rect(from: body, in: b)
+                    Log.say("doodle \(kind.rawValue) at \(Int(r.origin.x)),\(Int(r.origin.y))")
+                    window.doodle.draw(kind, around: r, hold: hold, label: label)
+                }
+            case "doodleClear":
+                window.doodle.clear()
+
             default:
                 Log.say("ignored action \(action)")
             }
         }
+    }
+
+    /// Read a place out of a message: a named size and corner, or explicit
+    /// fractions when Burse wants somewhere the grid does not name.
+    static func place(from body: [String: Any]) -> PanelPlace {
+        var p = PanelPlace()
+        p.size = PanelSize(rawValue: (body["size"] as? String) ?? "") ?? .card
+        p.anchor = PanelAnchor(rawValue: (body["at"] as? String) ?? "") ?? .bottomRight
+        if let x = body["x"] as? Double, let y = body["y"] as? Double,
+           let w = body["w"] as? Double, let h = body["h"] as? Double {
+            p.free = CGRect(x: x, y: y, width: w, height: h)
+        }
+        return p
+    }
+
+    /// Fractions with a top-left origin, into window coordinates. Defaults to
+    /// the middle of the screen, so a malformed mark is visible rather than
+    /// drawn off the edge where nobody learns it was wrong.
+    static func rect(from body: [String: Any], in b: NSRect) -> NSRect {
+        let x = (body["x"] as? Double) ?? 0.35
+        let y = (body["y"] as? Double) ?? 0.4
+        let w = (body["w"] as? Double) ?? 0.3
+        let h = (body["h"] as? Double) ?? 0.2
+        return NSRect(x: x * b.width, y: b.height - (y * b.height) - (h * b.height),
+                      width: w * b.width, height: h * b.height)
     }
 
     /// http and https only. A `file:` or `javascript:` URL arriving here would
