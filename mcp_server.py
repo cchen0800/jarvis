@@ -51,6 +51,15 @@ def _homectl_post(path: str, body: dict, timeout: float = 30) -> str:
         return r.read().decode()
 
 
+def _homectl_get(path: str, timeout: float = 30) -> str:
+    import urllib.request
+    base, token = _room()
+    req = urllib.request.Request(
+        f"{base}{path}", headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode()
+
+
 @mcp.tool()
 def list_lights() -> str:
     """List every light, with the transport used to reach it (lan is instant and
@@ -413,6 +422,54 @@ def list_speakers() -> str:
 def cloud_quota() -> str:
     """How much of today's Govee cloud API budget is used."""
     return _j(cloud.usage_today())
+
+
+@mcp.tool()
+def notice(text: str, rung: int, reason: str = "", watching: str = "",
+           urgent: bool = False) -> str:
+    """Do one thing Chris did not ask for. This is the ONLY way to reach him
+    on your own initiative, and it decides how loudly you get to do it.
+
+    Pick the rung by what happens if he never sees it, not by how interesting
+    you find it. Your instinct will be to rate your own findings interesting.
+    Interesting is rung 1.
+
+      0  write it down. Nothing changes in the room.
+      1  it joins the ambient screen. He sees it if he glances. FREE.
+      2  a light pulse. He looks up.
+      3  his phone buzzes.
+      4  you say it out loud in the room, right now.
+
+    Rung 4 needs three conditions together: he is home, the hour is awake, and
+    it cannot wait until he next looks at a screen.
+
+    The rung you ask for is CLAMPED to the current ceiling before anything
+    happens, and the result tells you what actually ran. If it comes back
+    clamped, that is the answer. Do not then put the text in your reply, or
+    speak it, or pulse a light instead. The rung is the whole decision and
+    reaching him by a second door is the same interruption.
+
+    Every call is logged whether or not anything visible happened, so a thing
+    you suppressed is still something Chris can read back and correct.
+
+    Set urgent only for something he asked to be told about at any hour. It
+    crosses quiet hours. It does not cross the ceiling.
+    """
+    return _homectl_post("/initiative", {
+        "text": text, "rung": int(rung), "reason": reason,
+        "watching": watching, "urgent": bool(urgent)})
+
+
+@mcp.tool()
+def initiative_log(limit: int = 20, hours: float = 72.0) -> str:
+    """What you have done on your own lately, newest first, with the rung you
+    asked for and the rung you got.
+
+    Read this before speaking up about something. If it is already on the list
+    you have told him, and telling him twice is worse than not telling him.
+    Also carries the current ceiling.
+    """
+    return _homectl_get(f"/initiative?limit={int(limit)}&hours={float(hours)}")
 
 
 if __name__ == "__main__":

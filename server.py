@@ -28,7 +28,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      browse as browse_mod, devmode, finhub, journal, kiosk,
                      sites, timers,
                      express as express_mod,
-                     firetv, lights, presets, scenes, settings, speech,
+                     firetv, initiative, lights, presets, scenes, settings, speech,
                      spotify, stage, standby, voices)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
@@ -1615,6 +1615,11 @@ ROUTES = {
         "/ambient":  lambda q, b: ambient.status(),
         "/dashboard": lambda q, b: dashboard.snapshot(),
         "/held":     lambda q, b: ambient.held(clear=q.get("clear") == "1"),
+        "/initiative": lambda q, b: {
+            "ceiling": initiative.ceiling(),
+            "means": initiative.RUNGS[initiative.ceiling()],
+            "recent": initiative.recent(int(q.get("limit", "40")),
+                                        float(q.get("hours", "72")))},
         "/room":     lambda q, b: _room(),
         "/presets":  lambda q, b: presets.all_presets(),
         "/timers":   lambda q, b: timers.list_timers(),
@@ -1667,6 +1672,13 @@ ROUTES = {
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker")),
+        "/initiative": lambda q, b: initiative.notice(
+                        b.get("text", ""), int(b.get("rung", 0)),
+                        reason=b.get("reason", ""),
+                        watching=b.get("watching", ""),
+                        urgent=bool(b.get("urgent"))),
+        "/initiative/ceiling": lambda q, b: initiative.set_ceiling(
+                        int(b["rung"]), by=b.get("by", "")),
         "/announce": lambda q, b: ambient.announce(
                         b.get("text", ""), signal=b.get("signal", "alert"),
                         urgent=bool(b.get("urgent"))),

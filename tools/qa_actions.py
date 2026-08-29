@@ -209,7 +209,7 @@ def qa_tv() -> None:
 def qa_display() -> None:
     devmode.reset()
     from homectl import stage
-    # kind -> the stage kind we expect to read back after the call.
+    # kind -> the stage kind(s) we expect to read back after the call.
     cases = [
         ("text", "The rent is due", "Rent", "text"),
         ("html", "<h1 style='color:#0ff'>hi</h1>", "", "html"),
@@ -218,13 +218,19 @@ def qa_display() -> None:
         ("dashboard", "", "", "dashboard"),
         ("black", "", "", "black"),
         ("face", "", "", "face"),
-        ("clear", "", "", "idle"),   # clear hands the screen back -> idle
+        # Clear hands the screen back to home, and home is not always empty.
+        # The ambient deck carries whatever Burse is currently noticing, so a
+        # cleared screen reads as "cards" whenever there is anything to show
+        # and "idle" only when there is not. Both mean the same thing: nothing
+        # is being held on the screen any more.
+        ("clear", "", "", ("idle", "cards")),
     ]
     for kind, content, title, want in cases:
         def run(kind=kind, content=content, title=title, want=want):
             call_display(kind, content, title)
             got = stage.state().get("kind")
-            if got != want:
+            ok = got in want if isinstance(want, tuple) else got == want
+            if not ok:
                 raise AssertionError(f"stage is {got!r}, expected {want!r}")
             return f"stage -> {got}"
         check("display", kind, run, expect=lambda r: True)

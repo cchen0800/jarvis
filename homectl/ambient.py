@@ -314,6 +314,17 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
     have, so a missing source shortens the deck instead of breaking it."""
     cards: list[dict] = []
 
+    # Rung 1 goes first. The ambient screen is Burse's resting face: it holds
+    # whatever he is currently noticing, which is what makes noticing free. A
+    # thing he can put here is a thing he never has to interrupt Chris with.
+    from . import initiative
+    for row in initiative.noticing()[:3]:
+        card = {"eyebrow": row.get("watching") or "noticing",
+                "headline": str(row.get("text") or "")[:180]}
+        if row.get("at"):
+            card["meta"] = _ago(float(row["at"]), now)
+        cards.append(card)
+
     fin = data.get("fin") or {}
     if fin.get("net_worth"):
         change = float(fin.get("change") or 0)

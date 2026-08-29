@@ -22,20 +22,45 @@ class SystemWiringContractTests(unittest.TestCase):
             with self.subTest(path=path.relative_to(ROOT)):
                 py_compile.compile(str(path), doraise=True)
 
-    def test_all_four_launch_agents_point_at_repo_entrypoints(self) -> None:
-        plists = sorted((ROOT / "launchd").glob("*.plist"))
-        self.assertEqual(len(plists), 4)
-        entrypoints = set()
-        for path in plists:
+    def _plists(self) -> list[dict]:
+        out = []
+        for path in sorted((ROOT / "launchd").glob("*.plist")):
             with path.open("rb") as fh:
-                data = plistlib.load(fh)
-            self.assertTrue(data["RunAtLoad"])
-            self.assertTrue(data["KeepAlive"])
-            script = Path(data["ProgramArguments"][1]).name
+                out.append(plistlib.load(fh))
+        return out
+
+    def test_every_launch_agent_starts_at_login_and_stays_up(self) -> None:
+        """Whatever a daemon runs, it restarts on its own. A room appliance
+        that dies quietly at 3am is indistinguishable from a broken one."""
+        agents = self._plists()
+        self.assertGreaterEqual(len(agents), 5)
+        for data in agents:
+            with self.subTest(label=data["Label"]):
+                self.assertTrue(data["RunAtLoad"])
+                self.assertTrue(data["KeepAlive"])
+
+    def test_the_python_daemons_point_at_repo_entrypoints(self) -> None:
+        entrypoints = set()
+        for data in self._plists():
+            args = data["ProgramArguments"]
+            if len(args) < 2 or not args[1].endswith(".py"):
+                continue          # the Swift appliance, checked separately
+            script = Path(args[1]).name
             entrypoints.add(script)
             self.assertTrue((ROOT / script).is_file(), script)
         self.assertEqual(entrypoints,
                          {"server.py", "ears.py", "brain.py", "watcher.py"})
+
+    def test_the_stage_appliance_launches_the_signed_bundle(self) -> None:
+        """A bare binary cannot hold a TCC grant, only a bundle id can. That is
+        the entire reason BurseStage is an .app rather than an executable, so a
+        plist pointing straight at the binary would silently lose the
+        microphone and the screen permission on the next rebuild."""
+        stage = [d for d in self._plists()
+                 if d["Label"] == "com.chris.burse-stage"]
+        self.assertEqual(len(stage), 1)
+        binary = stage[0]["ProgramArguments"][0]
+        self.assertIn("BurseStage.app/Contents/MacOS/", binary)
 
     def test_every_registered_static_asset_exists(self) -> None:
         for url_path in server.STATIC_FILES:
