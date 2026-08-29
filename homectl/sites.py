@@ -19,7 +19,7 @@ import asyncio
 import re
 import urllib.parse
 
-from . import kiosk
+from . import kiosk, tvlock
 
 CONSENT = ('ytd-consent-bump-v2-lightbox, form[action*="consent"], '
            '[aria-label*="Accept all"], #onetrust-accept-btn-handler')
@@ -115,6 +115,8 @@ async def status(s) -> dict:
 
 def youtube(query: str = "", video_id: str = "") -> dict:
     """Put a YouTube video on the TV and start it."""
+    if tvlock.locked():
+        return tvlock.refuse_screen("youtube", "a video")
     kiosk.ensure_running()
 
     async def go():
@@ -140,6 +142,8 @@ def youtube(query: str = "", video_id: str = "") -> dict:
 
 def page(url: str) -> dict:
     """Open any URL on the TV, on top of the stage."""
+    if tvlock.locked():
+        return tvlock.refuse_screen("page", "the page")
     kiosk.ensure_running()
 
     async def go():
@@ -155,6 +159,8 @@ def page(url: str) -> dict:
 
 def control(action: str, value: str = "") -> dict:
     """Play, pause, seek, mute, or leave, on whatever is on screen."""
+    if tvlock.locked():
+        return tvlock.refuse_screen(action)
     async def go():
         tab = kiosk.mine()
         if not tab:

@@ -302,7 +302,7 @@ final class BrowserPanel: NSView {
                 let d = value as? [String: Any]
                 if d?["ok"] as? Bool == true {
                     Log.say("panel clicked \(ref) \"\(expect)\"")
-                    Home.post("/stage/click-result",
+                    Home.post("/stage/act-result",
                               ["id": id, "ok": true, "clicked": expect])
                     // The page is a different page now. Read it again, after a
                     // beat, so what the room holds is where the click landed
@@ -319,8 +319,79 @@ final class BrowserPanel: NSView {
                 // The room answered the caller optimistically once and it was
                 // wrong in the worst direction: a click that never happened,
                 // reported as done. It waits for this now.
-                Home.post("/stage/click-result",
+                Home.post("/stage/act-result",
                           ["id": id, "ok": false, "why": why, "now": now])
+            }
+        }
+    }
+
+    /// Type into a field, and optionally press Enter.
+    ///
+    /// Setting `.value` is not enough on a modern page. React and friends
+    /// track the value on their own and repaint from that, so a plain
+    /// assignment shows the text and then throws it away on the next render.
+    /// The native setter plus an input event is what a real keystroke looks
+    /// like from the page's side.
+    ///
+    /// The same live-label check as clicking: the room decided this was
+    /// allowed against a label read some time ago, and a page can move.
+    func type(ref: String, expect: String, text: String, enter: Bool, id: Int) {
+        guard isShowing,
+              let refArg = try? String(data: JSONEncoder().encode(ref), encoding: .utf8),
+              let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8),
+              let textArg = try? String(data: JSONEncoder().encode(text), encoding: .utf8)
+        else { return }
+
+        let js = """
+        (function (ref, want, text, enter) {
+          var el = document.querySelector('[data-jv="' + ref + '"]');
+          if (!el) return {ok: false, why: 'gone'};
+          var now = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
+                     || el.getAttribute('title') || el.value || el.innerText || '')
+                    .replace(/\\s+/g, ' ').trim().slice(0, 70);
+          if (now !== want) return {ok: false, why: 'changed', now: now};
+          el.focus();
+          if (el.isContentEditable) {
+            el.textContent = text;
+          } else {
+            var proto = el instanceof HTMLTextAreaElement
+              ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            var set = Object.getOwnPropertyDescriptor(proto, 'value');
+            if (set && set.set) { set.set.call(el, text); } else { el.value = text; }
+          }
+          el.dispatchEvent(new Event('input', {bubbles: true}));
+          el.dispatchEvent(new Event('change', {bubbles: true}));
+          if (enter) {
+            for (var t of ['keydown', 'keypress', 'keyup']) {
+              el.dispatchEvent(new KeyboardEvent(t, {key: 'Enter', code: 'Enter',
+                                                     keyCode: 13, which: 13,
+                                                     bubbles: true, cancelable: true}));
+            }
+            // Some pages only listen to the form, not to the key.
+            if (el.form && typeof el.form.requestSubmit === 'function') {
+              try { el.form.requestSubmit(); } catch (e) {}
+            }
+          }
+          return {ok: true};
+        })(\(refArg), \(wantArg), \(textArg), \(enter))
+        """
+
+        web.evaluateJavaScript(js) { [weak self] value, error in
+            MainActor.assumeIsolated {
+                let d = value as? [String: Any]
+                if d?["ok"] as? Bool == true {
+                    Log.say("panel typed into \(ref)" + (enter ? " and pressed Enter" : ""))
+                    Home.post("/stage/act-result", ["id": id, "ok": true])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        self?.report(by: "type")
+                    }
+                    return
+                }
+                let why = d?["why"] as? String ?? error?.localizedDescription ?? "failed"
+                Log.say("panel refused to type into \(ref): \(why)")
+                Home.post("/stage/act-result",
+                          ["id": id, "ok": false, "why": why,
+                           "now": d?["now"] as? String ?? ""])
             }
         }
     }

@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return log("microphone disabled")
         }
         let gate = WakeGateClient(url: url)
+        // Replaced below when the microphone is borrowed, which also needs to
+        // know whether a conversation is open.
         gate.onState = { state in Log.say("room \(state)") }
 
         // Where the answer comes out. The room speaks through homectl on the
@@ -130,14 +132,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // place allowed to touch AppKit. Everyone else reads the box.
             let visible = Flag(true)
             gate.wantsMic = { visible.value }
+
+            // Settle before acting, and never let go mid-sentence.
+            //
+            // Occlusion fires while a window is still moving, so a drag past
+            // the stage produced take, release, take, release inside three
+            // seconds. Each one is a handover on the Mini, and one of them
+            // landing mid-question takes the microphone away from Chris while
+            // he is using it. Two things fix that: wait for the state to hold
+            // still, and refuse to hand back while a conversation is open.
+            // Taking the microphone is still immediate; only giving it back
+            // waits, because being deaf is the expensive direction.
+            let talking = Flag(false)
+            gate.onState = { state in
+                Log.say("room \(state)")
+                talking.value = ["wake", "live", "listening"].contains(state)
+            }
+            let settle = Pending()
             NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeOcclusionStateNotification,
                 object: nil, queue: .main) { [weak gate] _ in
                     MainActor.assumeIsolated {
                         let want = NSApp.occlusionState.contains(.visible)
                         visible.value = want
-                        Reporter.shared.set("mic_wanted", want)
-                        gate?.borrow(want)
+                        settle.cancel()
+                        if want {
+                            Reporter.shared.set("mic_wanted", true)
+                            gate?.borrow(true)
+                            return
+                        }
+                        let work = DispatchWorkItem {
+                            guard !visible.value else { return }
+                            if talking.value {
+                                // Still mid-conversation. The window being
+                                // covered is not a reason to stop listening
+                                // to someone who is talking to you.
+                                return Log.say("still talking; keeping the mic")
+                            }
+                            Reporter.shared.set("mic_wanted", false)
+                            gate?.borrow(false)
+                        }
+                        settle.hold(work)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5,
+                                                      execute: work)
                     }
             }
             Reporter.shared.set("mic_wanted", true)
@@ -195,6 +232,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func log(_ msg: String) { Log.say(msg) }
+}
+
+/// The one piece of work waiting to run, cancellable.
+///
+/// A plain `var` captured by an escaping closure is a data race the compiler
+/// will not allow, and rightly: the notification can fire again while the
+/// previous one is still in flight.
+final class Pending: @unchecked Sendable {
+    private let lock = NSLock()
+    private var item: DispatchWorkItem?
+    func hold(_ next: DispatchWorkItem) {
+        lock.lock(); item = next; lock.unlock()
+    }
+    func cancel() {
+        lock.lock(); let old = item; item = nil; lock.unlock()
+        old?.cancel()
+    }
 }
 
 /// One boolean, readable from any thread.

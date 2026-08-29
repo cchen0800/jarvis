@@ -173,6 +173,14 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelRead":
                 window.panel.report(by: "asked")
 
+            case "panelType":
+                guard let ref = body["ref"] as? String else { break }
+                window.panel.type(ref: ref,
+                                  expect: (body["expect"] as? String) ?? "",
+                                  text: (body["text"] as? String) ?? "",
+                                  enter: (body["enter"] as? Bool) ?? false,
+                                  id: (body["id"] as? Int) ?? 0)
+
             case "panelClick":
                 guard let ref = body["ref"] as? String else { break }
                 window.panel.click(ref: ref,

@@ -1259,37 +1259,109 @@ def _panel_click(body: dict) -> dict:
         _CLICK["result"] = None
     stage.act({"do": "click", "ref": ref, "expect": label, "id": click_id})
 
-    # Wait for the screen to say what happened. Answering here would be
-    # answering with the request: this route has no idea whether the element
-    # was still there or still said that, and "clicked" for a click that never
-    # landed is the worst direction to be wrong in. Chris has been handed that
-    # answer before, by the TV route, and it cost an afternoon.
-    deadline = time.time() + CLICK_WAIT_S
-    while time.time() < deadline:
-        with _CLICK_LOCK:
-            got = _CLICK["result"]
-            if got and got.get("id") == click_id:
-                break
-        time.sleep(0.05)
-    else:
+    got = _await_act(click_id)
+    if got is None:
         return {"ok": False, "ref": ref, "label": label,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s. "
                        "It may or may not have clicked; read the panel."}
-
     if not got.get("ok"):
-        why = {"gone": f"{ref} is not on the page any more",
-               "changed": f"{ref} no longer says {label!r}, it says "
-                          f"{got.get('now', '')!r}. The page changed under "
-                          "the read, so nothing was clicked"}.get(
-                              got.get("why", ""), got.get("why", "it failed"))
-        return {"ok": False, "ref": ref, "why": why + "; read again"}
+        return {"ok": False, "ref": ref,
+                "why": _act_why(got, ref, label) + "; read again"}
     return {"ok": True, "clicked": label, "ref": ref,
             "note": "the panel re-reads itself after a click; read again to "
                     "see where it landed"}
 
 
-def _click_result(body: dict) -> dict:
-    """The appliance saying what its click actually did."""
+def _panel_type(body: dict) -> dict:
+    """Type into a field in the browser panel.
+
+    Two different refusals, and they are different on purpose.
+
+    A password or payment field is refused outright and cannot be confirmed
+    past. Chris types those himself; there is no sentence he could say out
+    loud that should make this willing to.
+
+    Pressing Enter is what turns typing into an action, so on his mail or his
+    money it needs him first. Typing without Enter there is just filling a box
+    he can still look at.
+    """
+    from homectl import browse
+    ref = str(body.get("ref") or "").strip()
+    text = str(body.get("text") or body.get("value") or "")
+    enter = bool(body.get("enter"))
+    if not ref:
+        return {"ok": False, "why": "say which ref"}
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    if not _PANEL_TEXT["at"]:
+        return {"ok": False, "why": "nothing has been read yet; read first"}
+
+    found = next((e for e in _PANEL_TEXT["elements"] if e["ref"] == ref), None)
+    if not found:
+        return {"ok": False, "why": f"{ref} was not in the last read; read again"}
+
+    # The field's own words: its label, and what kind of field the snapshot
+    # said it was. `password field` comes straight from the input's type.
+    about = f"{found['label']} {found['kind']}"
+    if browse.SECRET_FIELD.search(about):
+        return {"ok": False, "refused": True, "ref": ref,
+                "why": "that is a password or payment field. Chris types "
+                       "those himself, never me. This one cannot be confirmed "
+                       "past; do not ask him, just say you will not."}
+
+    url = _PANEL_TEXT["url"]
+    if enter and browse.SENSITIVE.search(url or "") and not bool(body.get("confirm")):
+        return {"ok": False, "needs_confirm": True, "ref": ref,
+                "label": found["label"],
+                "say": "Typing here is fine, but pressing Enter on his mail or "
+                       "his money can send something. Ask Chris out loud, and "
+                       "call again with confirm true only if he says yes."}
+
+    with _CLICK_LOCK:
+        _CLICK["id"] += 1
+        act_id = _CLICK["id"]
+        _CLICK["result"] = None
+    stage.act({"do": "type", "ref": ref, "expect": found["label"],
+               "text": text, "enter": enter, "id": act_id})
+    got = _await_act(act_id)
+    if got is None:
+        return {"ok": False, "ref": ref,
+                "why": f"the screen did not answer within {CLICK_WAIT_S:g}s; "
+                       "read the panel"}
+    if not got.get("ok"):
+        return {"ok": False, "ref": ref,
+                "why": _act_why(got, ref, found["label"]) + "; read again"}
+    return {"ok": True, "typed": text[:60], "ref": ref, "enter": enter,
+            "note": "the panel re-reads itself; read again to see what changed"}
+
+
+def _await_act(act_id: int):
+    """Wait for the screen to say what it did. None means it never said.
+
+    Answering without this would be answering with the request. This route has
+    no idea whether the element was still there, and "typed" for a keystroke
+    that never landed is the worst direction to be wrong in.
+    """
+    deadline = time.time() + CLICK_WAIT_S
+    while time.time() < deadline:
+        with _CLICK_LOCK:
+            got = _CLICK["result"]
+            if got and got.get("id") == act_id:
+                return got
+        time.sleep(0.05)
+    return None
+
+
+def _act_why(got: dict, ref: str, label: str) -> str:
+    return {"gone": f"{ref} is not on the page any more",
+            "changed": f"{ref} no longer says {label!r}, it says "
+                       f"{got.get('now', '')!r}. The page changed under the "
+                       "read, so nothing happened"}.get(
+                           got.get("why", ""), got.get("why", "it failed"))
+
+
+def _act_result(body: dict) -> dict:
+    """The appliance saying what a click or a keystroke actually did."""
     with _CLICK_LOCK:
         _CLICK["result"] = {"id": int(body.get("id") or 0),
                             "ok": bool(body.get("ok")),
@@ -1898,7 +1970,8 @@ ROUTES = {
         "/tv/show":  lambda q, b: _stage_show(b),
         "/stage/scroll": lambda q, b: _panel_scroll(b),
         "/stage/click": lambda q, b: _panel_click(b),
-        "/stage/click-result": lambda q, b: _click_result(b),
+        "/stage/type": lambda q, b: _panel_type(b),
+        "/stage/act-result": lambda q, b: _act_result(b),
         # The appliance pushes here; nothing else should.
         "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),

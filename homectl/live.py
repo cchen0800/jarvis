@@ -344,7 +344,9 @@ TOOLS = [
             "for anything he asked to LOOK at. Use MOVE to resize it after. "
             "Neither reads the page.\n"
             "stage_scroll moves the page he is looking at, stage_read tells "
-            "you what it says, and stage_click presses something on it. Use "
+            "you what it says, stage_click presses something on it, and "
+            "stage_type puts text in a field (a search box, with enter true, "
+            "is the usual one). Use "
             "stage_read before answering anything about a page you put up, "
             "before scrolling past it, and always before clicking: ref "
             "handles only mean anything against the read they came from. "
@@ -367,8 +369,8 @@ TOOLS = [
             "properties": {
                 "action": {"type": "string",
                            "enum": ["show", "move", "stage_scroll",
-                                    "stage_read", "stage_click", "open",
-                                    "read", "click", "type", "scroll",
+                                    "stage_read", "stage_click", "stage_type",
+                                    "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "size": {"type": "string",
                          "enum": ["tiny", "card", "half", "wide", "full"],
@@ -550,6 +552,15 @@ def _click_body(a: dict) -> dict:
             "confirm": bool(a.get("confirm"))}
 
 
+def _type_body(a: dict) -> dict:
+    """What `stage_type` sends. `value` carries the text here, the way it
+    carries the URL for show and the direction for scroll."""
+    return {"ref": (a.get("ref") or "").strip(),
+            "text": a.get("value") or a.get("text") or "",
+            "enter": bool(a.get("enter")),
+            "confirm": bool(a.get("confirm"))}
+
+
 def _panel_body(action: str, a: dict) -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -711,6 +722,8 @@ class Tools:
         if action == "stage_click":
             return self._server_post("/stage/click", _click_body(a),
                                      timeout=20)
+        if action == "stage_type":
+            return self._server_post("/stage/type", _type_body(a), timeout=20)
         value = (a.get("value") or "").strip()
         ref = (a.get("ref") or "").strip()
         if action == "open":
@@ -964,6 +977,8 @@ class HTTPTools(Tools):
             return self._req("GET", "/stage/panel-text")
         if a.get("action") == "stage_click":
             return self._req("POST", "/stage/click", _click_body(a))
+        if a.get("action") == "stage_type":
+            return self._req("POST", "/stage/type", _type_body(a))
         return self._req("POST", "/browse", {
             "action": a.get("action", ""), "value": a.get("value", ""),
             "ref": a.get("ref", ""), "enter": bool(a.get("enter")),

@@ -127,3 +127,24 @@ def refuse(action: str) -> dict:
     if row.get("until"):
         out["until"] = row["until"]
     return out
+
+
+def refuse_screen(action: str, what: str = "") -> dict:
+    """A refusal that also ends the conversation about it.
+
+    A plain "no" is not enough for a model with a retry in it. Asked for a
+    video with the television locked, Burse called the same tool five times in
+    ninety seconds, twice inside one second and once with an empty query, and
+    the room said no five times without ever saying stop. So this says stop,
+    and names the thing that would have worked.
+    """
+    out = refuse(action)
+    out["retry"] = False
+    out["say"] = ("Tell Chris the television is off limits right now and stop. "
+                  "Do not call this again for the same request: the answer "
+                  "will not change until he unlocks it.")
+    if what:
+        out["instead"] = (f"browse with action show puts {what} on the stage "
+                          "instead, which reaches him wherever he is and does "
+                          "not touch the television.")
+    return out

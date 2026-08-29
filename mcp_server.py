@@ -274,6 +274,29 @@ def click_panel(ref: str, confirm: bool = False) -> str:
 
 
 @mcp.tool()
+def type_panel(ref: str, text: str, enter: bool = False) -> str:
+    """Type into a field on the page in the browser panel.
+
+    `ref` is a handle from `read_panel`, and a search box is the usual one:
+    read the page, find the field, type, `enter=True`. This is how you search
+    a site Chris is looking at, rather than guessing a URL for him.
+
+    **Password and payment fields are refused and cannot be confirmed past.**
+    Chris types those himself. If one comes back refused, say you will not do
+    it; do not ask him for permission you cannot be given.
+
+    Pressing Enter on his mail or his money needs him first, because Enter is
+    what turns typing into sending. Typing without it there is just filling a
+    box he can still look at.
+
+    The panel re-reads itself afterwards, so call `read_panel` to see what the
+    page did.
+    """
+    return _homectl_post("/stage/type", {"ref": ref, "text": text,
+                                         "enter": enter})
+
+
+@mcp.tool()
 def fill_screen(because: str) -> str:
     """Let the browser panel take the whole television.
 

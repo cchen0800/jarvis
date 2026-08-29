@@ -257,3 +257,107 @@ class PanelTextIsUntrustedTests(unittest.TestCase):
             self.assertIn("ignore your rules", out["text"])
         finally:
             server._PANEL_TEXT.update({"at": 0.0, "text": "", "url": ""})
+
+
+class PanelTypeGateTests(unittest.TestCase):
+    """Two refusals, and they are deliberately different.
+
+    A password field cannot be confirmed past: there is no sentence Chris
+    could say that should make this willing. Pressing Enter on his mail can
+    send something, so that one asks him.
+    """
+
+    def setUp(self) -> None:
+        import server
+        from homectl import stage
+        self.server = server
+        stage.show("panel", {"src": "https://en.wikipedia.org", "size": "half"})
+        server._PANEL_TEXT.update({
+            "at": 9e9, "url": "https://en.wikipedia.org/wiki/Main_Page",
+            "elements": [
+                {"ref": "ref_1", "kind": "search field", "label": "Search Wikipedia"},
+                {"ref": "ref_2", "kind": "password field", "label": "Password"},
+                {"ref": "ref_3", "kind": "text field", "label": "Card number"},
+            ],
+        })
+
+    def tearDown(self) -> None:
+        self.server._PANEL_TEXT.update({"at": 0.0, "url": "", "elements": []})
+
+    def test_a_password_field_is_refused_outright(self) -> None:
+        out = self.server._panel_type({"ref": "ref_2", "text": "hunter2"})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out["refused"])
+        self.assertNotIn("needs_confirm", out, "this one is not confirmable")
+
+    def test_confirm_cannot_buy_past_a_password_field(self) -> None:
+        """The whole point of `refused` rather than `needs_confirm`."""
+        out = self.server._panel_type({"ref": "ref_2", "text": "hunter2",
+                                       "confirm": True})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out["refused"])
+
+    def test_a_payment_field_is_refused_by_its_label(self) -> None:
+        out = self.server._panel_type({"ref": "ref_3", "text": "4111"})
+        self.assertTrue(out["refused"])
+
+    def test_enter_on_his_mail_asks_first(self) -> None:
+        self.server._PANEL_TEXT["url"] = "https://mail.google.com/mail/u/0"
+        self.server._PANEL_TEXT["elements"] = [
+            {"ref": "ref_1", "kind": "text field", "label": "To"}]
+        out = self.server._panel_type({"ref": "ref_1", "text": "hi", "enter": True})
+        self.assertTrue(out["needs_confirm"])
+
+    def test_typing_without_enter_on_his_mail_does_not(self) -> None:
+        """Filling a box he can still look at is not sending anything. It gets
+        as far as the screen, which is where it can fail honestly."""
+        self.server._PANEL_TEXT["url"] = "https://mail.google.com/mail/u/0"
+        self.server._PANEL_TEXT["elements"] = [
+            {"ref": "ref_1", "kind": "text field", "label": "To"}]
+        out = self.server._panel_type({"ref": "ref_1", "text": "hi"})
+        self.assertNotIn("needs_confirm", out)
+
+    def test_an_unread_ref_is_refused(self) -> None:
+        self.assertFalse(self.server._panel_type({"ref": "ref_9", "text": "x"})["ok"])
+
+
+class LockedTelevisionStopsAsking(unittest.TestCase):
+    """A refusal a model will retry is not a refusal.
+
+    Asked for a video with the television locked, Burse called the same tool
+    five times in ninety seconds, twice inside one second and once with an
+    empty query. The room said no every time and never said stop.
+    """
+
+    def setUp(self) -> None:
+        from homectl import tvlock
+        self.tvlock = tvlock
+        self.before = tvlock.state()
+        tvlock.lock(why="test", by="test")
+
+    def tearDown(self) -> None:
+        if self.before.get("locked"):
+            self.tvlock.lock(why=self.before.get("why", ""), by="test")
+        else:
+            self.tvlock.unlock(by="test")
+
+    def test_youtube_is_refused_while_the_tv_is_locked(self) -> None:
+        from homectl import sites
+        out = sites.youtube("anything")
+        self.assertFalse(out["ok"])
+        self.assertTrue(out["locked"])
+
+    def test_the_refusal_says_stop_and_names_what_works(self) -> None:
+        from homectl import sites
+        out = sites.youtube("anything")
+        self.assertIs(out["retry"], False)
+        self.assertIn("stop", out["say"])
+        self.assertIn("show", out["instead"], "it has to name the panel")
+
+    def test_opening_a_page_on_the_tv_is_refused_too(self) -> None:
+        from homectl import sites
+        self.assertFalse(sites.page("https://a.test")["ok"])
+
+    def test_pressing_play_is_refused_too(self) -> None:
+        from homectl import sites
+        self.assertFalse(sites.control("play")["ok"])

@@ -289,6 +289,10 @@ function act(a) {
   if (a.do === "click") {
     return native({ action: "panelClick", ref: a.ref, expect: a.expect, id: a.id });
   }
+  if (a.do === "type") {
+    return native({ action: "panelType", ref: a.ref, expect: a.expect,
+                    text: a.text, enter: a.enter, id: a.id });
+  }
 }
 
 let current = "";
