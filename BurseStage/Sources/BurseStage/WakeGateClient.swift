@@ -27,6 +27,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     private var mutedFrames = 0
     private var connected = false
     private var retry = 1.0
+    private var borrowing = false
 
     /// Audio arrives faster than a stalled socket drains. Past this many
     /// unacknowledged frames the newest are dropped, because a backlog of old
@@ -54,6 +55,11 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     /// Barge-in: drop whatever is buffered but not yet played. Chris talked
     /// over him, so the rest of the sentence is answering a dead question.
     var onFlush: (@Sendable () -> Void)?
+
+    /// Whether this machine wants the microphone right now, asked at every
+    /// connect. A reconnect must not silently re-take a loan that was handed
+    /// back while the socket was down.
+    var wantsMic: (@Sendable () -> Bool)?
 
     init(url: URL) {
         self.url = url
@@ -83,7 +89,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
         let body: [String: Any] = ["hello": ["id": Config.micDeviceID,
                                              "name": Config.micDeviceName,
                                              "mic": Config.micIsDock,
-                                             "borrow": Config.micBorrow,
+                                             "borrow": wantsMic?() ?? Config.micBorrow,
                                              "room": Config.inRoom]]
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let text = String(data: data, encoding: .utf8) else { return }
@@ -95,6 +101,26 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
                 Reporter.shared.set("gate", "connected")
             }
         }
+    }
+
+    /// Take the microphone, or give it back, without dropping the socket.
+    ///
+    /// `ears.py` ranks a borrower above everything, including the room's own
+    /// microphone and the pinned dock. That is right for a phone somebody
+    /// picks up and puts down, because the loan ends when the page closes. An
+    /// app that runs at login never closes, so a permanent borrow would leave
+    /// the bedroom deaf with every signal reading healthy, which is a bug this
+    /// house has already had once. The loan follows the window instead.
+    func borrow(_ want: Bool) {
+        lock.lock()
+        guard connected, let t = task, want != borrowing else { lock.unlock(); return }
+        borrowing = want
+        lock.unlock()
+        let body = ["mic": want ? "take" : "release"]
+        guard let data = try? JSONSerialization.data(withJSONObject: body),
+              let text = String(data: data, encoding: .utf8) else { return }
+        t.send(.string(text)) { _ in }
+        Log.say(want ? "microphone borrowed" : "microphone handed back")
     }
 
     /// Called from the audio thread for every converted chunk.
@@ -168,6 +194,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         connected = false
+        borrowing = false     // the far end drops the loan when the socket goes
         pending = 0
         let wait = retry
         retry = min(retry * 2, 30)

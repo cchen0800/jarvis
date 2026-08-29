@@ -87,6 +87,28 @@ class MicLivenessTests(unittest.TestCase):
             microle.holder([{"id": "old", "ready": True, "borrowing": False}]),
             "old")
 
+    def test_a_borrower_takes_the_room_from_a_working_room_microphone(self) -> None:
+        """Stated as a test because it is the whole reason the laptop hands
+        the microphone back when its window is hidden.
+
+        A borrow outranks everything, including a local microphone that is
+        live and audibly working. That is right for a phone somebody picks up
+        and puts down: the loan ends when the page closes. It is a trap for an
+        app that starts at login and never closes, which would hold the
+        bedroom's ear forever while every signal read healthy. The rule is not
+        wrong; a permanent borrower is. BurseStage borrows only while its
+        window is on screen.
+        """
+        self.assertEqual(
+            microle.holder([c(microle.LOCAL_ID, live=True),
+                            c("macbook-air", borrowing=True)]),
+            "macbook-air")
+        # And the moment it hands the loan back, the room has its ear again.
+        self.assertEqual(
+            microle.holder([c(microle.LOCAL_ID, live=True),
+                            c("macbook-air", borrowing=False)]),
+            microle.LOCAL_ID)
+
 
 if __name__ == "__main__":
     unittest.main()

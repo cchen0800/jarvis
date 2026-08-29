@@ -107,6 +107,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Reporter.shared.set("voice", "room")
         }
 
+        // The microphone follows the window.
+        //
+        // A borrower outranks the room's own microphone in ears.py, and this
+        // app runs at login, so borrowing for the life of the process would
+        // take the bedroom's ear and never give it back. Hidden or minimised
+        // means Chris is not looking at Burse, so Burse is not listening to
+        // Chris. On the Mini none of this runs: the appliance IS the room and
+        // holds the microphone outright.
+        if Config.micBorrow {
+            let wants: @Sendable () -> Bool = {
+                MainActor.assumeIsolated { NSApp.occlusionState.contains(.visible) }
+            }
+            gate.wantsMic = wants
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeOcclusionStateNotification,
+                object: nil, queue: .main) { [weak gate] _ in
+                    MainActor.assumeIsolated {
+                        let want = NSApp.occlusionState.contains(.visible)
+                        Reporter.shared.set("mic_wanted", want)
+                        gate?.borrow(want)
+                    }
+            }
+            Reporter.shared.set("mic_wanted", true)
+        }
+
         gate.connect()
         self.gate = gate
 
@@ -142,13 +167,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
+    /// Clicking the Dock icon brings the stage back.
+    ///
+    /// The window is closable in windowed mode and the app keeps running, so
+    /// without this Burse would be alive with no way to reach him short of
+    /// unloading the LaunchAgent. It also matters for the microphone: the
+    /// loan follows what is on screen, so getting the window back is how you
+    /// get his ear back.
+    func applicationShouldHandleReopen(_ app: NSApplication,
+                                       hasVisibleWindows visible: Bool) -> Bool {
+        if !visible, let w = window ?? NSApp.windows.compactMap({ $0 as? StageWindow }).first {
+            w.makeKeyAndOrderFront(nil)
+        }
+        app.activate(ignoringOtherApps: true)
+        return true
+    }
+
     private func log(_ msg: String) { Log.say(msg) }
 }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-// .accessory, not .regular: no Dock icon and no menu bar for an appliance that
-// nobody clicks. It still takes key status, so the web view stays live.
-app.setActivationPolicy(.accessory)
+// The room appliance is furniture: no Dock icon and no menu bar, because
+// nobody clicks it. A laptop window is not furniture. Without a Dock icon it
+// cannot be brought back once something covers it, it is absent from Cmd-Tab,
+// and since the microphone loan follows what is on screen, unreachable would
+// also mean deaf.
+app.setActivationPolicy(Config.windowSize == nil ? .accessory : .regular)
 app.run()
