@@ -99,6 +99,36 @@ class TvLockTests(unittest.TestCase):
         self.assertTrue(out.get("ok", True))
         self.assertEqual(stage.state()["kind"], "cards")
 
+class LockedRouteTests(unittest.TestCase):
+    """The hardware guard is not enough on its own: the "on" route answers
+    optimistically and hands the work to a thread, so it returned ok:true while
+    firetv correctly refused in the background. The hardware was safe and the
+    caller was lied to, which is how Burse ends up reporting a screen he never
+    touched."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        f = patch.object(tvlock, "FILE", Path(self.dir.name) / "tv-lock.json")
+        f.start()
+        self.addCleanup(f.stop)
+        tvlock._cache, tvlock._mtime = None, -1.0
+
+    def test_no_tv_action_answers_optimistically_while_locked(self) -> None:
+        import server
+        tvlock.lock(why="watching")
+        for act in ("on", "off", "input", "app", "page", "fire_home",
+                    "volume_up", "mute"):
+            with self.subTest(action=act):
+                out = server._tv_action({"action": act, "value": "mini"})
+                self.assertTrue(out.get("locked"), act)
+                self.assertFalse(out.get("ok"), act)
+
+    def test_status_is_still_answerable_while_locked(self) -> None:
+        import server
+        tvlock.lock()
+        self.assertFalse(server._tv_action({"action": "status"}).get("locked"))
+
 
 if __name__ == "__main__":
     unittest.main()

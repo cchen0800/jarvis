@@ -243,6 +243,14 @@ def _tv_action(b: dict) -> dict:
         return firetv.status()
     if act == "home":
         return _go_home_action()
+    # Checked here as well as inside firetv, because "on" answers optimistically
+    # and hands the work to a thread. The guard in firetv.on() still refuses, so
+    # the hardware was never at risk, but the caller was told it worked. A lie
+    # about the television is how Burse ends up reporting a screen he never
+    # touched.
+    if act in ("on", "off", "input", "app", "page", "fire_home",
+               "volume_up", "volume_down", "mute") and tvlock.locked():
+        return tvlock.refuse(act)
     if act in ("on", "input", "app", "page", "fire_home"):
         _tv_acted()
     if act == "on":
