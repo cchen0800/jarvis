@@ -48,7 +48,24 @@ if (( ${#restart} == 0 )); then
   exit 0
 fi
 
+# Report what happened, not what was asked for. This hook printed
+# "restarted: com.chris.jarvis-ears" directly under launchctl's own
+# "Could not find service" for as long as that agent has been unloaded, and
+# the daemon carried on serving the old code while the push looked clean.
+done_=()
+failed=()
 for svc in $restart; do
-  launchctl kickstart -k gui/502/$svc
+  if launchctl kickstart -k gui/502/$svc 2>/dev/null; then
+    done_+=($svc)
+  else
+    failed+=($svc)
+  fi
 done
-echo "deployed to the Mini; restarted: ${restart}"
+
+(( ${#done_} )) && echo "deployed to the Mini; restarted: ${done_}"
+if (( ${#failed} )); then
+  echo "NOT RESTARTED: ${failed}"
+  echo "  those agents are not loaded, so they are still running the old code."
+  echo "  check with: launchctl list | grep chris."
+  exit 1
+fi
