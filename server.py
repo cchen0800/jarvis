@@ -746,6 +746,48 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     return None
 
 
+BURSE_BIN = config.ENV.get("BURSE_BIN", str(Path.home() / "apps" / "burse" / "burse"))
+BURSE_TIMEOUT = float(config.ENV.get("BURSE_TIMEOUT", "90"))
+
+
+def _ask_burse(question: str) -> str | None:
+    """Put a spoken question to Burse himself, and return what he says.
+
+    This is the link that was missing. The room could hear, transcribe, and
+    speak, and the transcript went to a brain on port 18134 that stopped
+    running weeks ago. Everything worked except the part that thinks, so a
+    spoken question reached a mailbox nobody empties.
+
+    The main session on purpose. Voice, Telegram and the laptop are front
+    doors to one agent, not three copies of him, so asking out loud and then
+    asking on his phone should be the same conversation.
+
+    Slow, and honestly so: ten to fifteen seconds, because the agent reloads
+    its workspace every turn. The regex fast path above still answers the
+    common room commands instantly, and this only carries what actually needs
+    a brain. Returns None when Burse is unreachable, so the old paths below
+    still get their turn.
+    """
+    if not Path(BURSE_BIN).exists():
+        return None
+    try:
+        out = subprocess.run(
+            [BURSE_BIN, "agent", "--agent", "main", "-m", question],
+            capture_output=True, text=True, timeout=BURSE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        print("burse: timed out", file=sys.stderr)
+        return None
+    except Exception as exc:
+        print(f"burse: {exc}", file=sys.stderr)
+        return None
+    answer = (out.stdout or "").strip()
+    if out.returncode != 0 or not answer:
+        print(f"burse: rc={out.returncode} {(out.stderr or '')[:200]!r}",
+              file=sys.stderr)
+        return None
+    return answer
+
+
 def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     """Answer a spoken question. Uses Claude on the Mini when available,
     otherwise queues it for whichever agent session picks it up next."""
@@ -776,6 +818,19 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     # Follow-ups should work ("what about tomorrow?"), but a thread from this
     # morning should not colour tonight's question.
     CONTINUE_WINDOW = 1800
+
+    # Burse first. He holds the memory, the room tools, the finances and the
+    # personality; everything below this is what the room used before he
+    # existed and is kept only as a fallback.
+    started = time.perf_counter()
+    answer = _ask_burse(question)
+    if answer:
+        _schedule_room_snapshot_refresh(force=True)
+        print(f"burse answered in {time.perf_counter() - started:.1f}s",
+              file=sys.stderr)
+        spoken = speech.say(answer, speaker=speaker) if speak else None
+        return {"ok": True, "source": "burse", "question": question,
+                "answer": answer, "spoken": spoken}
 
     # Warm brain first: stream partial text so the first sentence can be
     # synthesized and spoken while Claude is still generating the rest.
