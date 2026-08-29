@@ -1159,7 +1159,14 @@ _PANEL_TEXT: dict = {"text": "", "url": "", "at": 0.0, "y": 0, "end": True,
 PANEL_TEXT_MAX = 4000
 
 # One click at a time, and the caller waits for the screen to say what it did.
-_CLICK: dict = {"id": 0, "result": None}
+# What the appliance last said it did. There is deliberately no id counter
+# here: stage.act stamps the id, and a second counter beside it was the bug.
+# The two only agreed while every act was a click; one scroll moved stage's
+# counter and not this one, and from then on every click and every keystroke
+# reported "the screen did not answer" while working perfectly. Burse was
+# told his own successful actions had failed, so he retried them or invented
+# a way around them.
+_CLICK: dict = {"result": None}
 _CLICK_LOCK = threading.Lock()
 CLICK_WAIT_S = 6.0
 
@@ -1205,6 +1212,13 @@ def _panel_text_get() -> dict:
     from homectl import browse
     row = dict(_PANEL_TEXT)
     if not row["at"]:
+        # Nothing cached. That is the ordinary state after homectl restarts,
+        # because this cache lives in memory: the panel is still up on the
+        # screen, showing a page, and the room has simply forgotten what it
+        # says. Every deploy left Burse blind to a page Chris could see, until
+        # something happened to make the panel navigate. Ask the screen.
+        row = _read_panel_now() or row
+    if not row["at"]:
         return {"ok": False, "why": "the appliance has not read a page yet",
                 "text": ""}
     # Fenced on the way out, the same way browse.read() fences Chrome's. This
@@ -1214,6 +1228,24 @@ def _panel_text_get() -> dict:
     row["stale"] = row["age_s"] > 60
     row["ok"] = True
     return row
+
+
+def _read_panel_now(wait_s: float = 4.0) -> dict | None:
+    """Ask the screen to read the page it is showing, and wait for it.
+
+    Returns the fresh row, or None if no panel is open or the screen did not
+    answer. The read is pushed as an act and comes back as its own POST, so
+    there is nothing to await but the cache changing.
+    """
+    if (stage.state() or {}).get("kind") != "panel":
+        return None
+    stage.act({"do": "read"})
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        time.sleep(0.05)
+        if _PANEL_TEXT["at"]:
+            return dict(_PANEL_TEXT)
+    return None
 
 
 def _panel_click(body: dict) -> dict:
@@ -1254,10 +1286,8 @@ def _panel_click(body: dict) -> dict:
                        "Call this again with confirm true only if he says yes."}
 
     with _CLICK_LOCK:
-        _CLICK["id"] += 1
-        click_id = _CLICK["id"]
         _CLICK["result"] = None
-    stage.act({"do": "click", "ref": ref, "expect": label, "id": click_id})
+    click_id = _act_id(stage.act({"do": "click", "ref": ref, "expect": label}))
 
     got = _await_act(click_id)
     if got is None:
@@ -1318,11 +1348,10 @@ def _panel_type(body: dict) -> dict:
                        "call again with confirm true only if he says yes."}
 
     with _CLICK_LOCK:
-        _CLICK["id"] += 1
-        act_id = _CLICK["id"]
         _CLICK["result"] = None
-    stage.act({"do": "type", "ref": ref, "expect": found["label"],
-               "text": text, "enter": enter, "id": act_id})
+    act_id = _act_id(stage.act({"do": "type", "ref": ref,
+                                "expect": found["label"], "text": text,
+                                "enter": enter}))
     got = _await_act(act_id)
     if got is None:
         return {"ok": False, "ref": ref,
@@ -1333,6 +1362,16 @@ def _panel_type(body: dict) -> dict:
                 "why": _act_why(got, ref, found["label"]) + "; read again"}
     return {"ok": True, "typed": text[:60], "ref": ref, "enter": enter,
             "note": "the panel re-reads itself; read again to see what changed"}
+
+
+def _act_id(snap: dict) -> int:
+    """The id the appliance will echo back for this act.
+
+    stage.act stamps its own id over whatever the payload carried, so reading
+    it back off the returned snapshot is the only way to wait on the right
+    number. Passing an id in and hoping it survives is what broke.
+    """
+    return int(((snap or {}).get("act") or {}).get("id") or 0)
 
 
 def _await_act(act_id: int):
@@ -1361,13 +1400,122 @@ def _act_why(got: dict, ref: str, label: str) -> str:
 
 
 def _act_result(body: dict) -> dict:
-    """The appliance saying what a click or a keystroke actually did."""
+    """The appliance saying what a click, a keystroke or a video actually did.
+
+    The extra fields are the whole point for media: whether the video is
+    paused is something only the page can answer, and a fixed four-key shape
+    dropped it on the floor, so the room reported "playing" because playing
+    was what it asked for. Whitelisted and coerced rather than merged: this
+    body arrives over HTTP and is not a trusted shape.
+    """
+    got = {"id": int(body.get("id") or 0),
+           "ok": bool(body.get("ok")),
+           "why": str(body.get("why") or "")[:80],
+           "now": str(body.get("now") or "")[:70]}
+    for key in ("paused", "muted", "moved"):
+        if key in body:
+            got[key] = bool(body.get(key))
+    if body.get("url"):
+        got["url"] = str(body["url"])[:300]
+    for key in ("at", "length"):
+        try:
+            if body.get(key) is not None:
+                got[key] = int(body[key])
+        except (TypeError, ValueError):
+            pass
     with _CLICK_LOCK:
-        _CLICK["result"] = {"id": int(body.get("id") or 0),
-                            "ok": bool(body.get("ok")),
-                            "why": str(body.get("why") or "")[:80],
-                            "now": str(body.get("now") or "")[:70]}
+        _CLICK["result"] = got
     return {"ok": True}
+
+
+# What the room can do to a video. Deliberately verbs a person would say out
+# loud, not the site's controls: every site draws its own play button and moves
+# it on a redesign, while the video element behaves the same everywhere.
+MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
+               "mute", "unmute")
+NAV_WAYS = ("back", "forward", "reload")
+
+
+def _clock(seconds) -> str:
+    """Seconds as a person says them. 3723 is "1:02:03", not "3723 seconds"."""
+    try:
+        n = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "0:00"
+    h, m, sec = n // 3600, (n % 3600) // 60, n % 60
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def _panel_media(body: dict) -> dict:
+    """Play, pause or seek the video in the browser panel.
+
+    The panel could open a video and then only stare at it. Chris could ask
+    for a film and not pause it, which made the whole feature a demo rather
+    than something to use.
+    """
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    verb = str(body.get("verb") or "toggle").strip().lower()
+    if verb not in MEDIA_VERBS:
+        return {"ok": False, "why": f"I can {', '.join(MEDIA_VERBS)}"}
+    try:
+        seconds = float(body.get("seconds") or 30)
+    except (TypeError, ValueError):
+        seconds = 30.0
+
+    with _CLICK_LOCK:
+        _CLICK["result"] = None
+    act_id = _act_id(stage.act({"do": "media", "verb": verb,
+                                "seconds": max(1.0, min(600.0, seconds))}))
+    got = _await_act(act_id)
+    if got is None:
+        return {"ok": False, "verb": verb,
+                "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
+    if not got.get("ok"):
+        return {"ok": False, "verb": verb, "why": got.get("why", "it failed")}
+
+    # What the video is doing, read back off the page after the fact. Saying
+    # "paused" because pause was asked for is saying the request out loud.
+    where = _clock(got.get("at"))
+    total = _clock(got.get("length"))
+    state = "paused" if got.get("paused") else "playing"
+    return {"ok": True, "verb": verb, "paused": bool(got.get("paused")),
+            "muted": bool(got.get("muted")),
+            "at": got.get("at"), "length": got.get("length"),
+            "say": f"{state} at {where}"
+                   + (f" of {total}" if got.get("length") else "")}
+
+
+def _panel_nav(body: dict) -> dict:
+    """Back, forward or reload inside the browser panel.
+
+    Not the same `back` the headless browser has. Clicking a search result
+    used to be a one-way door: the only way out of the page was to name
+    another whole URL, which nobody does out loud.
+    """
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    how = str(body.get("how") or "back").strip().lower()
+    if how not in NAV_WAYS:
+        return {"ok": False, "why": f"I can go {', '.join(NAV_WAYS)}"}
+
+    with _CLICK_LOCK:
+        _CLICK["result"] = None
+    act_id = _act_id(stage.act({"do": "nav", "how": how}))
+    got = _await_act(act_id)
+    if got is None:
+        return {"ok": False, "how": how,
+                "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
+    if not got.get("ok"):
+        return {"ok": False, "how": how, "why": got.get("why", "it failed")}
+    moved = got.get("moved", True)
+    return {"ok": True, "went": how, "moved": bool(moved),
+            "url": got.get("url", ""),
+            "say": f"went {how}" if moved else
+                   "the page did not move; some sites keep their own history "
+                   "inside one page, so ask again to step further",
+            "note": "the panel re-reads itself; read again to see where it "
+                    "landed"}
 
 
 def _panel_scroll(body: dict) -> dict:
@@ -1969,6 +2117,8 @@ ROUTES = {
         "/tv/mark":  lambda q, b: _stage_mark(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/stage/scroll": lambda q, b: _panel_scroll(b),
+        "/stage/media": lambda q, b: _panel_media(b),
+        "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/type": lambda q, b: _panel_type(b),
         "/stage/act-result": lambda q, b: _act_result(b),

@@ -95,6 +95,17 @@ SCENARIOS: list[dict] = [
         "then": {"path": "/stage/panel-text", "has": "wikipedia"},
     },
     {
+        # The panel journey is covered free and in full by tools/panel_e2e.py.
+        # This one only proves the sentence reaches it: that Burse picks the
+        # visible panel rather than the headless browser, which is a choice
+        # he has got wrong before and which is invisible from the room.
+        "name": "youtube: a video lands where he can see it",
+        "say": "hey jarvis, put a lofi hip hop video on the stage",
+        "woke": True,
+        "answer_under": 30.0,
+        "then": {"path": "/stage/panel-text", "has": "youtube"},
+    },
+    {
         "name": "silence: room noise is not a question",
         "say": "so anyway I told him it was fine",
         "woke": False,          # his name was never said

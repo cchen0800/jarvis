@@ -293,6 +293,13 @@ function act(a) {
     return native({ action: "panelType", ref: a.ref, expect: a.expect,
                     text: a.text, enter: a.enter, id: a.id });
   }
+  if (a.do === "media") {
+    return native({ action: "panelMedia", verb: a.verb,
+                    seconds: a.seconds, id: a.id });
+  }
+  if (a.do === "nav") {
+    return native({ action: "panelNav", how: a.how, id: a.id });
+  }
 }
 
 let current = "";
@@ -573,11 +580,42 @@ function render(s) {
   if (changed || !current) paint(s);
 }
 
+/* Say what went wrong out loud. A page that fails silently is indistinguishable
+   from a room with nothing to say, and that cost an afternoon. */
+function trouble(where, e) {
+  try {
+    native({ action: "trouble", where: where,
+             why: String((e && (e.stack || e.message)) || e).slice(0, 300) });
+  } catch (_) {}
+}
+
 /* --- the long poll ------------------------------------------------------ */
 /* One connection, held open by the server until the version moves. The
    version gate is what stops a repaint every 25 seconds. */
 let version = 0;
 
+/* Hosted by the app? Then the app holds the long poll and hands the state in
+   through here.
+
+   The page used to hold it itself, and WebKit suspends a page in a window
+   nobody is looking at. The appliance managed exactly one round trip after
+   each launch and then went deaf, while the window stayed up, the log stayed
+   clean and the status file stayed fresh. Bringing the window to the front
+   drained the whole backlog at once, which is what finally named it.
+
+   A renderer may be suspended. A transport may not. */
+window.burseState = function (s) {
+  try {
+    $("link").textContent = "live";
+    version = s.version;
+    render(s);
+  } catch (e) {
+    trouble("render", e);
+  }
+};
+
+/* Only for a page nobody is hosting: a Chrome tab, a phone, the kiosk. Those
+   really are browsers, and a browser has no other way to hear. */
 async function poll() {
   for (;;) {
     try {
@@ -586,12 +624,17 @@ async function poll() {
       const s = await r.json();
       $("link").textContent = "live";
       version = s.version;
-      render(s);
+      /* Drawing is not allowed to stop listening. One bad frame used to end
+         the loop for good, and the room simply stopped obeying. */
+      try { render(s); } catch (e) { trouble("render", e); }
     } catch (e) {
-      $("link").textContent = "offline";
+      /* Both of these are wrapped because a throw inside a catch escapes the
+         function, and an async function that escapes is a loop that ends. */
+      try { $("link").textContent = "offline"; } catch (_) {}
+      trouble("poll", e);
       await new Promise((f) => setTimeout(f, 2000));
     }
   }
 }
-poll();
+if (!NATIVE) poll();
 </script>

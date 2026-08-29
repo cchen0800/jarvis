@@ -80,6 +80,9 @@ final class StageWindow: NSWindow {
     }
 
     private let stageWatch = StageWatcher()
+    /// The long poll, held natively. See StateFeed for why it is not
+    /// in the page any more.
+    lazy var feed = StateFeed(feeding: web)
 
     var stageBounds: NSRect { contentView?.bounds ?? .zero }
 
@@ -187,12 +190,32 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                                    expect: (body["expect"] as? String) ?? "",
                                    id: (body["id"] as? Int) ?? 0)
 
+            case "trouble":
+                // The page failing where nobody can see it is the failure
+                // this whole line exists to end.
+                Log.say("stage trouble in \((body["where"] as? String) ?? "?"): "
+                        + ((body["why"] as? String) ?? ""))
+                Reporter.shared.set("trouble", body["why"] as? String ?? "")
+
+            case "panelMedia":
+                window.panel.media((body["verb"] as? String) ?? "toggle",
+                                   seconds: (body["seconds"] as? Double) ?? 30,
+                                   id: (body["id"] as? Int) ?? 0)
+
+            case "panelNav":
+                window.panel.nav((body["how"] as? String) ?? "back",
+                                 id: (body["id"] as? Int) ?? 0)
+
             case "hello":
                 // The page was served by homectl with the token already in it,
                 // so this is where the app learns how to talk back rather than
                 // carrying a second copy in its plist.
                 guard let base = body["base"] as? String else { break }
                 Home.credit(base: base, token: (body["token"] as? String) ?? "")
+                // The page has told us where the room is, so the app can hold
+                // the long poll itself from here on. Idempotent: a reload of
+                // the stage page says hello again and the feed carries on.
+                window.feed.start()
                 // Now, not at the first read. Fetching it inside the read that
                 // needs it meant the first read after every panel opened
                 // returned nothing, and nothing asked again until a scroll.

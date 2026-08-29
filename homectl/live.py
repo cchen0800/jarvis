@@ -370,8 +370,19 @@ TOOLS = [
                 "action": {"type": "string",
                            "enum": ["show", "move", "stage_scroll",
                                     "stage_read", "stage_click", "stage_type",
+                                    "stage_media", "stage_back",
+                                    "stage_forward", "stage_reload",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
+                "verb": {"type": "string",
+                         "enum": ["play", "pause", "toggle", "forward",
+                                  "back", "restart", "mute", "unmute"],
+                         "description": "stage_media: what to do to the video "
+                                        "on the panel. forward and back seek "
+                                        "by `seconds`."},
+                "seconds": {"type": "number",
+                            "description": "stage_media forward and back: how "
+                                           "far to skip. 30 by default."},
                 "size": {"type": "string",
                          "enum": ["tiny", "card", "half", "wide", "full"],
                          "description": "show and move: how big. half is the "
@@ -561,6 +572,46 @@ def _type_body(a: dict) -> dict:
             "confirm": bool(a.get("confirm"))}
 
 
+def _stage_call(a: dict):
+    """Which route a panel action takes, as (method, path, body).
+
+    One table, because there are two classes that dispatch browse and they
+    used to carry a copy each. When only one of them learned a new action the
+    other silently fell through to the headless browser, so the same sentence
+    drove an invisible Chrome on one path and the panel on the other. Adding
+    an action here reaches both.
+
+    None means this is not a panel action.
+    """
+    action = (a.get("action") or "").strip()
+    if action == "stage_scroll":
+        return "POST", "/stage/scroll", _scroll_body(a)
+    if action == "stage_read":
+        return "GET", "/stage/panel-text", None
+    if action == "stage_click":
+        return "POST", "/stage/click", _click_body(a)
+    if action == "stage_type":
+        return "POST", "/stage/type", _type_body(a)
+    if action == "stage_media":
+        return "POST", "/stage/media", _media_body(a)
+    if action in ("stage_back", "stage_forward", "stage_reload"):
+        return "POST", "/stage/nav", {"how": action.split("_", 1)[1]}
+    return None
+
+
+def _media_body(a: dict) -> dict:
+    """What `stage_media` sends. The verb is spoken, so it arrives loose:
+    "skip ahead" and "fast forward" both mean forward."""
+    verb = (a.get("verb") or "toggle").strip().lower()
+    verb = {"resume": "play", "stop": "pause", "skip": "forward",
+            "rewind": "back", "start over": "restart",
+            "silence": "mute"}.get(verb, verb)
+    body = {"verb": verb}
+    if a.get("seconds"):
+        body["seconds"] = a["seconds"]
+    return body
+
+
 def _panel_body(action: str, a: dict) -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -715,15 +766,14 @@ class Tools:
         action = a.get("action", "")
         if action in ("show", "move"):
             return self._panel(_panel_body(action, a))
-        if action == "stage_scroll":
-            return self._server_post("/stage/scroll", _scroll_body(a))
-        if action == "stage_read":
-            return self._server_get("/stage/panel-text")
-        if action == "stage_click":
-            return self._server_post("/stage/click", _click_body(a),
-                                     timeout=20)
-        if action == "stage_type":
-            return self._server_post("/stage/type", _type_body(a), timeout=20)
+        call = _stage_call(a)
+        if call is not None:
+            method, path, body = call
+            if method == "GET":
+                return self._server_get(path)
+            # Longer than the default: these wait for the screen to say what
+            # it actually did, which is the whole point of them.
+            return self._server_post(path, body, timeout=20)
         value = (a.get("value") or "").strip()
         ref = (a.get("ref") or "").strip()
         if action == "open":
@@ -971,14 +1021,10 @@ class HTTPTools(Tools):
     def _browse(self, a: dict):
         if a.get("action") in ("show", "move"):
             return self._panel(_panel_body(a["action"], a))
-        if a.get("action") == "stage_scroll":
-            return self._req("POST", "/stage/scroll", _scroll_body(a))
-        if a.get("action") == "stage_read":
-            return self._req("GET", "/stage/panel-text")
-        if a.get("action") == "stage_click":
-            return self._req("POST", "/stage/click", _click_body(a))
-        if a.get("action") == "stage_type":
-            return self._req("POST", "/stage/type", _type_body(a))
+        call = _stage_call(a)
+        if call is not None:
+            method, path, body = call
+            return self._req(method, path, body)
         return self._req("POST", "/browse", {
             "action": a.get("action", ""), "value": a.get("value", ""),
             "ref": a.get("ref", ""), "enter": bool(a.get("enter")),

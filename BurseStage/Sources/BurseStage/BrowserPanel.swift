@@ -247,6 +247,145 @@ final class BrowserPanel: NSView {
         }
     }
 
+    /// Play, pause or seek whatever video the page is showing.
+    ///
+    /// This drives the `<video>` element, not the site's own buttons. A play
+    /// button is a different shape on every site and moves whenever the site
+    /// is redesigned; `video.pause()` is the same everywhere and works on a
+    /// news clip as well as on YouTube.
+    ///
+    /// The answer is read back after a beat rather than assumed. `play()` is
+    /// a promise and a browser is allowed to refuse it, so reporting "playing"
+    /// straight after asking would be reporting the request. What goes back to
+    /// the room is what the video is actually doing.
+    /// JSON-quote a string for splicing into JavaScript. The verbs are
+    /// checked against a list upstream, but this side must not depend on that.
+    static func quoted(_ s: String) -> String {
+        (try? String(data: JSONEncoder().encode(s), encoding: .utf8)) ?? "\"\""
+    }
+
+    func media(_ verb: String, seconds: Double, id: Int) {
+        guard isShowing else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        let step = max(1, min(600, seconds))
+        let js = """
+        (function (verb, secs) {
+          var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+          // The biggest one. A page can carry muted preview videos in a
+          // sidebar, and pausing one of those while the film keeps playing is
+          // the most confusing possible outcome.
+          var v = vids.sort(function (a, b) {
+            return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
+          })[0];
+          if (!v) return {ok: false, why: 'nothing is playing on this page'};
+          if (verb === 'play')         { v.play(); }
+          else if (verb === 'pause')   { v.pause(); }
+          else if (verb === 'toggle')  { v.paused ? v.play() : v.pause(); }
+          else if (verb === 'forward') { v.currentTime = Math.min((v.duration || 1e9), v.currentTime + secs); }
+          else if (verb === 'back')    { v.currentTime = Math.max(0, v.currentTime - secs); }
+          else if (verb === 'restart') { v.currentTime = 0; v.play(); }
+          else if (verb === 'mute')    { v.muted = true; }
+          else if (verb === 'unmute')  { v.muted = false; v.volume = Math.max(v.volume, 0.3); }
+          else return {ok: false, why: 'I do not know how to ' + verb};
+          return {ok: true};
+        })(\(Self.quoted(verb)), \(step))
+        """
+
+        let readBack = """
+        (function () {
+          var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+          var v = vids.sort(function (a, b) {
+            return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight);
+          })[0];
+          if (!v) return {ok: false, why: 'nothing is playing on this page'};
+          return {ok: true, paused: v.paused, muted: v.muted,
+                  at: Math.round(v.currentTime),
+                  length: isFinite(v.duration) ? Math.round(v.duration) : 0};
+        })()
+        """
+
+        web.evaluateJavaScript(js) { [weak self] value, error in
+            MainActor.assumeIsolated {
+                let d = value as? [String: Any]
+                if d?["ok"] as? Bool != true {
+                    let why = d?["why"] as? String
+                        ?? error?.localizedDescription ?? "it failed"
+                    Log.say("panel \(verb) refused: \(why)")
+                    return Home.post("/stage/act-result",
+                                     ["id": id, "ok": false, "why": why])
+                }
+                // A beat, then look. play() resolves on its own schedule and a
+                // seek has to settle before currentTime means anything.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    self?.web.evaluateJavaScript(readBack) { after, _ in
+                        MainActor.assumeIsolated {
+                            let a = after as? [String: Any] ?? [:]
+                            let paused = a["paused"] as? Bool ?? false
+                            let at = a["at"] as? Int ?? 0
+                            Log.say("panel \(verb): "
+                                    + (paused ? "paused" : "playing")
+                                    + " at \(at)s")
+                            Home.post("/stage/act-result",
+                                      ["id": id, "ok": true, "verb": verb,
+                                       "paused": paused, "at": at,
+                                       "length": a["length"] as? Int ?? 0,
+                                       "muted": a["muted"] as? Bool ?? false])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Move through the panel's own history: back, forward, reload.
+    ///
+    /// Clicking into a video used to be a one-way door. The `back` the room
+    /// already had drove the headless browser, not this panel, so the way out
+    /// of a page was to name a whole new URL.
+    func nav(_ how: String, id: Int) {
+        guard isShowing else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        let can: Bool
+        switch how {
+        case "back":    can = web.canGoBack
+        case "forward": can = web.canGoForward
+        default:        can = true
+        }
+        guard can else {
+            let why = how == "back" ? "there is nothing behind this page"
+                        : "there is nothing ahead of this page"
+            Log.say("panel \(how): \(why)")
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": why])
+        }
+        let before = web.url?.absoluteString ?? ""
+        switch how {
+        case "back":    web.goBack()
+        case "forward": web.goForward()
+        default:        web.reload()
+        }
+        // Whether it moved, not whether it was asked to. A site that keeps
+        // its own history inside one page can answer goBack() by doing
+        // nothing at all, and "back" reported as done while the screen sat
+        // on the same video is the kind of lie that makes Burse look broken.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            MainActor.assumeIsolated {
+                let after = self?.web.url?.absoluteString ?? ""
+                let moved = after != before
+                Log.say("panel went \(how): "
+                        + (moved ? after : "the page did not move"))
+                Home.post("/stage/act-result",
+                          ["id": id, "ok": true, "went": how, "moved": moved,
+                           "url": after])
+                self?.report(by: how)
+            }
+        }
+    }
+
     /// Read what the page says and send it to the room.
     ///
     /// Pushed rather than answered: a synchronous read would be a round trip
@@ -303,15 +442,35 @@ final class BrowserPanel: NSView {
               let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8)
         else { return }
 
+        // The handle is a number the page never agreed to. What Chris
+        // approved, and what the risky-label check vetted, is the words. A
+        // results page that re-renders while he is deciding used to make
+        // every click impossible: ref_25 stopped saying what it said a
+        // second ago and the click was refused, correctly but uselessly.
+        // So: try the handle, and if it moved, click whatever still says
+        // exactly the same thing. Same words, same approval.
         let js = """
         (function (ref, want) {
           var label = \(Self.labelJS);
           var el = document.querySelector('[data-jv="' + ref + '"]');
-          if (!el) return {ok: false, why: 'gone'};
-          var now = label(el);
-          if (now !== want) return {ok: false, why: 'changed', now: now};
+          var moved = false;
+          if (!el || label(el) !== want) {
+            var was = el ? label(el) : '';
+            var all = document.querySelectorAll(
+              'a, button, [role="button"], [role="link"], [role="tab"], ' +
+              'input, select, textarea, [onclick]');
+            var found = null;
+            for (var i = 0; i < all.length; i++) {
+              if (label(all[i]) === want) { found = all[i]; break; }
+            }
+            // Nothing on the page says it any more. That is a real refusal:
+            // clicking the nearest thing would be guessing at his behalf.
+            if (!found) return {ok: false, why: el ? 'changed' : 'gone', now: was};
+            el = found;
+            moved = true;
+          }
           el.click();
-          return {ok: true};
+          return {ok: true, moved: moved};
         })(\(refArg), \(wantArg))
         """
 
@@ -319,9 +478,12 @@ final class BrowserPanel: NSView {
             MainActor.assumeIsolated {
                 let d = value as? [String: Any]
                 if d?["ok"] as? Bool == true {
-                    Log.say("panel clicked \(ref) \"\(expect)\"")
+                    let moved = d?["moved"] as? Bool ?? false
+                    Log.say("panel clicked \(ref) \"\(expect)\""
+                            + (moved ? " (the page had moved it)" : ""))
                     Home.post("/stage/act-result",
-                              ["id": id, "ok": true, "clicked": expect])
+                              ["id": id, "ok": true, "clicked": expect,
+                               "moved": moved])
                     // The page is a different page now. Read it again, after a
                     // beat, so what the room holds is where the click landed
                     // rather than where it started.

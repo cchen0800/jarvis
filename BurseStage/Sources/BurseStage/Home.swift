@@ -30,6 +30,32 @@ enum Home {
         return !base.isEmpty
     }
 
+    /// Like `get`, with the timeout named by the caller and no complaint on
+    /// a timeout. The state feed holds a poll open for 25 seconds on purpose,
+    /// so the ordinary 8 second limit would call every healthy quiet minute
+    /// a failure.
+    static func getRaw(_ path: String, timeout: Double,
+                       done: @escaping @Sendable ([String: Any]?) -> Void) {
+        lock.lock()
+        let (b, t) = (base, token)
+        lock.unlock()
+        guard !b.isEmpty, let url = URL(string: b + path) else { return done(nil) }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = timeout
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        if !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let data, error == nil, code < 400,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                if code >= 400 { Log.say("homectl GET \(path) returned \(code)") }
+                return done(nil)
+            }
+            done(obj)
+        }.resume()
+    }
+
     /// Ask the room for something and wait. Used once, for the snapshot
     /// script: keeping a copy of that in Swift would mean two DOM walkers
     /// drifting apart, and `ref_7` only means anything if it means the same

@@ -11,6 +11,10 @@ import AppKit
 /// TCC grant (screen, later microphone) against a bundle identifier, which is
 /// why this ships as BurseStage.app rather than a bare binary.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Held for the life of the app: App Nap resumes the moment this is
+    /// released, so it must not be a local.
+    private var activity: NSObjectProtocol?
+
     private var window: StageWindow?
     private var audio: AudioEngine?
     private var gate: WakeGateClient?
@@ -42,8 +46,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.makeKeyAndOrderFront(nil)
         window = w
 
+        // Keep working while something covers the window.
+        //
+        // App Nap suspends timers and network activity in an app nobody is
+        // looking at, and the stage page is a long poll: it managed exactly
+        // one round trip after every launch and then stopped, while the
+        // window stayed up, the log stayed clean and the status file stayed
+        // fresh. Burse simply stopped obeying, with every visible sign of
+        // health. This is the documented way to say the work is not idle.
+        //
+        // AllowingIdleSystemSleep on purpose. Plain .userInitiated also holds
+        // the whole machine awake, which is wrong for a laptop that lives in
+        // a bag; the room appliance on the Mini is plugged into a television
+        // and never idles anyway.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "the stage holds a long poll for the room")
+
         NSApp.activate(ignoringOtherApps: true)
         if Config.hideCursor { NSCursor.hide() }
+
+        // Where the window was last seated, so a notification that changes
+        // nothing costs nothing. Boxed because the observer closure outlives
+        // this scope and is not allowed to capture mutable state.
+        let lastSeat = Text("")
 
         // A display can be re-arranged, unplugged, or wake up smaller than it
         // went to sleep. Re-seat the window rather than leaving it stranded at
@@ -59,6 +85,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let w = NSApp.windows.compactMap({ $0 as? StageWindow }).first
                     else { return }
                     let t = NSScreen.burseTarget()
+                    // macOS sends this for changes that are none of our
+                    // business: a menu bar redraw, a colour profile, another
+                    // display waking. It arrived nineteen times in a row and
+                    // buried every real line in the log. Re-seat and say so
+                    // only when the screen this window lives on actually
+                    // moved or resized.
+                    let seat = "\(t.localizedName) \(NSStringFromRect(t.frame))"
+                    guard seat != lastSeat.value else { return }
+                    lastSeat.value = seat
                     Log.say("screens changed; re-seating on \(t.localizedName)")
                     w.reseat(to: t.frame)
                 }
@@ -260,6 +295,18 @@ final class Flag: @unchecked Sendable {
     private var stored: Bool
     init(_ value: Bool) { stored = value }
     var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+/// One string, same reasoning as Flag: a closure that outlives its scope
+/// needs somewhere to remember, and it cannot capture a `var`.
+final class Text: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: String
+    init(_ value: String) { stored = value }
+    var value: String {
         get { lock.lock(); defer { lock.unlock() }; return stored }
         set { lock.lock(); stored = newValue; lock.unlock() }
     }
