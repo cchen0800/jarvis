@@ -426,7 +426,7 @@ def cloud_quota() -> str:
 
 @mcp.tool()
 def notice(text: str, rung: int, reason: str = "", watching: str = "",
-           urgent: bool = False) -> str:
+           urgent: bool = False, dry: bool = False) -> str:
     """Do one thing Chris did not ask for. This is the ONLY way to reach him
     on your own initiative, and it decides how loudly you get to do it.
 
@@ -452,12 +452,20 @@ def notice(text: str, rung: int, reason: str = "", watching: str = "",
     Every call is logged whether or not anything visible happened, so a thing
     you suppressed is still something Chris can read back and correct.
 
+    Saying the same thing twice is suppressed automatically. Changed wording
+    always lands, so worse news gets through: "down 12%" and "down 25%" are
+    different news. The identical sentence four hours later is not.
+
     Set urgent only for something he asked to be told about at any hour. It
     crosses quiet hours. It does not cross the ceiling.
+
+    Set dry to rehearse one without doing it. It is logged and nothing else
+    happens: no card, no pulse, no phone. Use it when testing, so a made-up
+    number never lands on his actual television.
     """
     return _homectl_post("/initiative", {
         "text": text, "rung": int(rung), "reason": reason,
-        "watching": watching, "urgent": bool(urgent)})
+        "watching": watching, "urgent": bool(urgent), "dry": bool(dry)})
 
 
 @mcp.tool()
@@ -470,6 +478,69 @@ def initiative_log(limit: int = 20, hours: float = 72.0) -> str:
     Also carries the current ceiling.
     """
     return _homectl_get(f"/initiative?limit={int(limit)}&hours={float(hours)}")
+
+
+@mcp.tool()
+def finances(full: bool = False) -> str:
+    """Chris's actual money: accounts, balances, bills, and who owes him what.
+
+    **This is the system of record. There is no spreadsheet.** FinHub is a real
+    app with a database, live at fin.leveragedxlabs.com behind his Google
+    login, and every number he sees on his phone comes from here. Any .xlsx
+    lying around his home directory is a dead export from months ago, so
+    reading one and reporting the number is reporting a stale number as if it
+    were true.
+
+    full=False gives the summary: net worth, unpaid bills, the headline
+    figures. full=True adds every account and bill line by line.
+    """
+    return _homectl_get(f"/finances{'?full=1' if full else ''}")
+
+
+@mcp.tool()
+def set_balance(account: str, amount: float) -> str:
+    """Update one account's balance in FinHub. This is what "update my balance"
+    means: not a spreadsheet, not a note, this.
+
+    The account is matched by name, so "bilt" finds the Bilt card. Returns the
+    old and new figures, which is worth reading back to him: a balance that
+    moved the wrong way is the interesting part.
+
+    Writes go through FinHub's own endpoint so its bookkeeping runs, which is
+    why this never touches the database directly.
+    """
+    return _homectl_post("/finances/balance",
+                         {"account": account, "amount": float(amount)})
+
+
+@mcp.tool()
+def set_bill_paid(bill: str, paid: bool = True) -> str:
+    """Mark a bill paid or unpaid for the current month in FinHub.
+
+    Paid status is per month. Marking one paid does not archive it, and it
+    comes back unpaid next month, which is what he wants.
+    """
+    return _homectl_post("/finances/bill", {"bill": bill, "paid": bool(paid)})
+
+
+@mcp.tool()
+def owes(person: str, amount: float, direction: str = "in",
+         description: str = "", paid: bool = False) -> str:
+    """The who-owes-who ledger in FinHub.
+
+    direction "in" means they owe Chris, "out" means Chris owes them. Set
+    paid=True to log a payment against an existing open row instead of adding
+    a new one; FinHub settles the row itself once it reaches zero.
+
+    Roommate splits and shared expenses live here. No money moves, this is
+    bookkeeping.
+    """
+    body = {"person": person, "amount": float(amount),
+            "direction": direction, "description": description}
+    if paid:
+        body = {"action": "paid", "person": person, "amount": float(amount),
+                "note": description}
+    return _homectl_post("/finances/owes", body)
 
 
 if __name__ == "__main__":

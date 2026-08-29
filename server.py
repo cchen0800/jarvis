@@ -1676,9 +1676,21 @@ ROUTES = {
                         b.get("text", ""), int(b.get("rung", 0)),
                         reason=b.get("reason", ""),
                         watching=b.get("watching", ""),
-                        urgent=bool(b.get("urgent"))),
+                        urgent=bool(b.get("urgent")),
+                        dry=bool(b.get("dry"))),
         "/initiative/ceiling": lambda q, b: initiative.set_ceiling(
                         int(b["rung"]), by=b.get("by", "")),
+        "/finances/balance": lambda q, b: finhub.set_balance(
+                        b["account"], float(b["amount"])),
+        "/finances/bill": lambda q, b: finhub.set_bill_paid(
+                        b["bill"], paid=bool(b.get("paid", True))),
+        "/finances/owes": lambda q, b: (
+            finhub.owes_paid(b["person"], float(b["amount"]),
+                             note=b.get("note", ""))
+            if b.get("action") == "paid"
+            else finhub.owes_add(b["person"], float(b["amount"]),
+                                 direction=b.get("direction", "in"),
+                                 description=b.get("description", ""))),
         "/announce": lambda q, b: ambient.announce(
                         b.get("text", ""), signal=b.get("signal", "alert"),
                         urgent=bool(b.get("urgent"))),

@@ -76,6 +76,30 @@ LEASE = {
 }
 
 
+def _plain(payload: dict | None) -> dict | None:
+    """Apply the house style to every string the screen will render.
+
+    Walks the payload rather than naming fields, because the kinds carry text
+    under different keys (title, text, headline, body, label) and a new kind
+    would otherwise quietly opt out of the rule. Skips anything that looks like
+    a URL or markup, where a dash is structural rather than punctuation.
+    """
+    from . import style
+
+    def walk(node):
+        if isinstance(node, str):
+            if node.startswith(("http://", "https://", "<", "data:")):
+                return node
+            return style.plain(node)
+        if isinstance(node, dict):
+            return {k: walk(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+
+    return walk(payload) if payload else payload
+
+
 def show(kind: str, payload: dict | None = None,
          ttl: float | None = -1.0) -> dict:
     """Put something on the screen, with a lease on it.
@@ -85,6 +109,7 @@ def show(kind: str, payload: dict | None = None,
     """
     if ttl == -1.0:
         ttl = LEASE.get(kind, 300.0)
+    payload = _plain(payload)
     # A deck the room painted itself IS home, so it never expires into home.
     if kind == "cards" and (payload or {}).get("ambient"):
         ttl = None

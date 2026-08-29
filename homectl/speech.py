@@ -808,6 +808,11 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
         voice: str | None = None, rate: int | None = None) -> dict:
     if not text or not text.strip():
         raise ValueError("Nothing to say.")
+    # Every spoken path converges here, so the house style is applied once
+    # rather than trusted to each caller. An em dash also makes the voice
+    # engine pause in a place a person would not.
+    from . import style
+    text = style.plain(text)
     if devmode.faking("speaker") and config.ENV.get("SPEECH_ROUTE", "") != "system":
         # No HomePod on this machine: render it locally instead of scanning
         # the network for an AirPlay target that is not here.
