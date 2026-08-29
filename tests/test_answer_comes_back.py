@@ -361,3 +361,39 @@ class LockedTelevisionStopsAsking(unittest.TestCase):
     def test_pressing_play_is_refused_too(self) -> None:
         from homectl import sites
         self.assertFalse(sites.control("play")["ok"])
+
+
+class SilentSessionIsNamedTests(unittest.TestCase):
+    """A live session that says nothing has to say why in the log.
+
+    Twice during end-to-end runs Burse woke, connected, held the line for
+    seventeen seconds and answered nothing. The log recorded "session ended
+    after 17s" and no more, which is the same line a session that was never
+    given any audio would write. The two have opposite causes, so the line
+    now names which one happened.
+    """
+
+    def _session(self, fed_seconds: float, turns: int):
+        from homectl import live
+        s = object.__new__(live.LiveSession)
+        s._fed_bytes = int(fed_seconds * live.IN_RATE * 2)
+        s.transcript = [("chris", "hi")] * turns
+        return s
+
+    def test_it_reports_how_much_audio_the_model_was_given(self) -> None:
+        note = self._session(4.0, turns=2)._close_note(9.0)
+        self.assertIn("4.0s of audio", note)
+        self.assertIn("2 turns", note)
+
+    def test_audio_in_and_nothing_out_is_called_out(self) -> None:
+        note = self._session(6.0, turns=0)._close_note(17.0)
+        self.assertIn("the model returned nothing", note)
+
+    def test_a_session_given_no_audio_is_not_blamed_on_the_model(self) -> None:
+        # Nobody spoke. That is an ordinary short session, not a fault.
+        note = self._session(0.2, turns=0)._close_note(3.0)
+        self.assertNotIn("returned nothing", note)
+
+    def test_a_session_that_answered_is_never_called_silent(self) -> None:
+        note = self._session(6.0, turns=4)._close_note(17.0)
+        self.assertNotIn("returned nothing", note)

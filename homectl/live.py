@@ -1322,6 +1322,12 @@ class LiveSession:
         self._engaged_tail = ENGAGE_ON_WAKE_S   # window measured from his last word
         self._asked = False           # his last turn ended in a question
         self.ended_by_phrase = False  # "exit": Chris closed this, not the clock
+        # How much room audio actually reached the model. A session that
+        # connects, is fed for twenty seconds and answers nothing looked
+        # exactly like a session that was never fed, and the log could not
+        # tell them apart. It can now, and they have different causes: no
+        # bytes is ours, bytes with no turns is theirs.
+        self._fed_bytes = 0
 
     # ------------------------------------------------- the TV voice (route=tv)
 
@@ -1363,6 +1369,28 @@ class LiveSession:
         # reply window before Chris had heard the end of it. So the window is
         # also measured from the moment the room goes quiet.
         return now < _speaking_until() + self._engaged_tail
+
+    def _close_note(self, secs: float) -> str:
+        """What this session was given and what it gave back.
+
+        The log used to say only how long a session lasted. A session that
+        connected, was fed twenty seconds of Chris talking and answered
+        nothing read identically to one that was never fed, and the pair have
+        opposite causes: no audio is a fault on this side of the socket,
+        audio with no turns is a fault on the other side. Naming which one
+        happened is the whole point of the line.
+
+        The count is audio, not speech. It includes the quiet between words,
+        so it says what reached the uplink and nothing about what was said.
+        A bare "hey jarvis" legitimately ends with no turns, so the reader
+        needs the number to judge, and the line must not judge for them.
+        """
+        fed_s = self._fed_bytes / (2 * IN_RATE)
+        note = (f"session ended after {secs:.0f}s: {len(self.transcript)} "
+                f"turns on {fed_s:.1f}s of audio")
+        if not self.transcript and fed_s >= 1.0:
+            note += "; the model returned nothing"
+        return note
 
     def engage(self, seconds: float, why: str = "") -> None:
         """Open the gate for a while. Never shortens an open window."""
@@ -1494,6 +1522,7 @@ class LiveSession:
         self._push(pcm)
 
     def _push(self, pcm: bytes) -> None:
+        self._fed_bytes += len(pcm)
         try:
             self._audio_in.put_nowait(pcm)
         except asyncio.QueueFull:
@@ -1629,7 +1658,7 @@ class LiveSession:
                     pass
             self.sink.stop()
             self.on_event("close", "")
-            log(f"session ended after {time.time() - started:.0f}s")
+            log(self._close_note(time.time() - started))
         return self.transcript
 
     def _turn_log(self):
