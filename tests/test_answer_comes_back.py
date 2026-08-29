@@ -109,7 +109,7 @@ class VoiceCanUseTheStageTests(unittest.TestCase):
         self.assertEqual(
             self.body("show", {"value": "https://example.com"}),
             {"kind": "panel", "src": "https://example.com",
-             "size": "card", "at": "bottom-right"})
+             "size": "half", "at": "bottom-right"})
 
     def test_a_spoken_address_gets_a_scheme(self) -> None:
         """Nobody says "aitch tee tee pee ess" out loud. The route rejects a
@@ -130,8 +130,63 @@ class VoiceCanUseTheStageTests(unittest.TestCase):
         self.assertEqual(out, {"kind": "move", "size": "half", "at": "center"})
         self.assertNotIn("src", out)
 
-    def test_the_defaults_are_the_corner(self) -> None:
-        """A page in the corner is an offer, and a page filling a bedroom
-        television is an interruption. The default has to be the offer."""
+    def test_the_default_is_readable_and_still_not_the_whole_screen(self) -> None:
+        """Two rules pulling opposite ways, and the default sits between them.
+        A page filling a bedroom television is an interruption; a page Chris
+        has to squint at is not an offer either, it is just small. half is the
+        biggest the route will open unasked, so it is the default."""
         out = self.body("show", {"value": "https://a.test"})
-        self.assertEqual((out["size"], out["at"]), ("card", "bottom-right"))
+        self.assertEqual((out["size"], out["at"]), ("half", "bottom-right"))
+
+
+class PanelScrollTests(unittest.TestCase):
+    """Scrolling is something done TO the page, not something the page is."""
+
+    def setUp(self) -> None:
+        from homectl import live
+        self.body = live._scroll_body
+
+    def test_a_spoken_direction_survives(self) -> None:
+        for said in ("up", "down", "top", "bottom"):
+            with self.subTest(said=said):
+                self.assertEqual(self.body({"value": said})["to"], said)
+
+    def test_anything_else_means_down(self) -> None:
+        """"keep going", "more", a shrug. Down is what a person means."""
+        for said in ("", "more", "further", "sideways"):
+            with self.subTest(said=said):
+                self.assertEqual(self.body({"value": said})["to"], "down")
+
+    def test_case_and_spaces_do_not_matter(self) -> None:
+        self.assertEqual(self.body({"value": "  Down "})["to"], "down")
+
+
+class PanelIsAnEventNotAStateTests(unittest.TestCase):
+    """A scroll must fire once, not on every reconnect.
+
+    The long-poll hands back the whole snapshot each time it wakes, so
+    anything published as state replays. `mark` learned this already; `act`
+    is the same shape for the same reason.
+    """
+
+    def test_each_act_gets_a_new_id(self) -> None:
+        from homectl import stage
+        first = stage.act({"do": "scroll", "to": "down"})["act"]["id"]
+        second = stage.act({"do": "scroll", "to": "down"})["act"]["id"]
+        self.assertEqual(second, first + 1)
+
+    def test_an_act_does_not_replace_what_is_on_screen(self) -> None:
+        from homectl import stage
+        stage.show("panel", {"src": "https://a.test", "size": "half"})
+        before = stage.state()["payload"]
+        stage.act({"do": "scroll", "to": "bottom"})
+        after = stage.state()
+        self.assertEqual(after["kind"], "panel")
+        self.assertEqual(after["payload"], before)
+
+    def test_an_act_still_wakes_the_long_poll(self) -> None:
+        """It has to bump the version or the page would not hear about it
+        until something else happened to change the screen."""
+        from homectl import stage
+        before = stage.state()["version"]
+        self.assertGreater(stage.act({"do": "scroll"})["version"], before)

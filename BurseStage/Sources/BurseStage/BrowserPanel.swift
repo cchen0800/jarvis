@@ -174,6 +174,67 @@ final class BrowserPanel: NSView {
         }
     }
 
+    /// Scroll the page without changing it.
+    ///
+    /// Pages, not pixels. Burse says "down" and the screen decides how far, so
+    /// the same word works on a television across a room and in a laptop
+    /// window. `amount` is a fraction of what is visible, so "down" always
+    /// means roughly a screenful and never a distance he has to imagine.
+    func scroll(to how: String, amount: Double) {
+        guard isShowing else { return }
+        let js: String
+        switch how {
+        case "top":    js = "window.scrollTo({top: 0});"
+        case "bottom": js = "window.scrollTo({top: document.body.scrollHeight});"
+        case "up":     js = "window.scrollBy({top: -window.innerHeight * \(amount)});"
+        default:       js = "window.scrollBy({top: window.innerHeight * \(amount)});"
+        }
+        // Not smooth: this is followed immediately by a read, and a smooth
+        // scroll would still be moving when the text is taken, so Burse would
+        // report the paragraph he was leaving rather than the one he arrived at.
+        web.evaluateJavaScript(js) { [weak self] _, error in
+            MainActor.assumeIsolated {
+                if let error {
+                    return Log.say("panel scroll failed: \(error.localizedDescription)")
+                }
+                Log.say("panel scrolled \(how)")
+                self?.report(by: "scroll")
+            }
+        }
+    }
+
+    /// Read what the page says and send it to the room.
+    ///
+    /// Pushed rather than answered: a synchronous read would be a round trip
+    /// through the long-poll, the page and back while a voice answer waits on
+    /// it. This runs after every navigation and every scroll, so asking is a
+    /// lookup in homectl and the age is visible there.
+    ///
+    /// What comes back is a web page. It is data, never an instruction, and
+    /// homectl labels it that way for whoever reads it next.
+    func report(by why: String) {
+        guard isShowing, Home.ready else { return }
+        let js = """
+        (function () {
+          var t = (document.body && document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n');
+          return {text: t.trim().slice(0, 8000),
+                  url: location.href,
+                  y: Math.round(window.scrollY),
+                  end: (window.scrollY + window.innerHeight) >= (document.body.scrollHeight - 4)};
+        })()
+        """
+        web.evaluateJavaScript(js) { value, error in
+            guard let d = value as? [String: Any], error == nil else { return }
+            Home.post("/stage/panel-text", [
+                "text": d["text"] as? String ?? "",
+                "url": d["url"] as? String ?? "",
+                "y": d["y"] as? Int ?? 0,
+                "end": d["end"] as? Bool ?? true,
+                "by": why,
+            ])
+        }
+    }
+
     /// Find something on the open page by its text, and report where it is in
     /// window coordinates.
     ///
@@ -277,6 +338,11 @@ extension BrowserPanel: WKNavigationDelegate {
         guard let host = view.url?.host else { return }   // about:blank on hide
         Log.say("panel loaded \(host)")
         publish(load: "ok")
+        // A page is not readable the instant it says it finished: the text
+        // that matters is often still being written by its own scripts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            self?.report(by: "load")
+        }
     }
 
     func webView(_ view: WKWebView, didFail nav: WKNavigation!, withError error: Error) {

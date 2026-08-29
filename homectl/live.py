@@ -343,6 +343,9 @@ TOOLS = [
             "wherever he is: the bedroom screen and his laptop both. Use it "
             "for anything he asked to LOOK at. Use MOVE to resize it after. "
             "Neither reads the page.\n"
+            "stage_scroll moves the page he is looking at, and stage_read "
+            "tells you what it says. Use stage_read before answering anything "
+            "about a page you put up, and to know what is below the fold.\n"
             "OPEN, read, click, type, scroll and back are your own browser on "
             "the Mini, for when you need to read a page or act on it. Chris "
             "cannot see it. Never use open to put something in front of him.\n"
@@ -358,14 +361,15 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "action": {"type": "string",
-                           "enum": ["show", "move", "open", "read", "click",
+                           "enum": ["show", "move", "stage_scroll",
+                                    "stage_read", "open", "read", "click",
                                     "type", "scroll", "back"]},
                 "size": {"type": "string",
                          "enum": ["tiny", "card", "half", "wide", "full"],
-                         "description": "show and move: how big. card is the "
-                                        "default and almost always right; the "
-                                        "stage stays readable behind it. Ask "
-                                        "for full only when Chris said so."},
+                         "description": "show and move: how big. half is the "
+                                        "default: readable, with the stage "
+                                        "still behind it. Ask for full only "
+                                        "when Chris said so."},
                 "at": {"type": "string",
                        "description": "show and move: where it sits. "
                                       "top-left, top, top-right, left, "
@@ -373,7 +377,8 @@ TOOLS = [
                                       "bottom-right."},
                 "value": {"type": "string",
                           "description": "show and open: the URL. type: the "
-                                         "text. scroll: up or down."},
+                                         "text. scroll and stage_scroll: up, "
+                                         "down, top or bottom."},
                 "ref": {"type": "string",
                         "description": "which element, e.g. ref_3. Needed for "
                                        "click; optional for type."},
@@ -525,6 +530,13 @@ TOOLS = [
 ]}]
 
 
+def _scroll_body(a: dict) -> dict:
+    """What `stage_scroll` sends. Pages, not pixels: the screen decides how
+    far, so the same word works on a television and in a laptop window."""
+    how = (a.get("value") or a.get("to") or "down").strip().lower()
+    return {"to": how if how in ("up", "down", "top", "bottom") else "down"}
+
+
 def _panel_body(action: str, a: dict) -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -534,7 +546,9 @@ def _panel_body(action: str, a: dict) -> dict:
     rather than by whichever model happened to be talking.
     """
     body = {"kind": "panel" if action == "show" else "move",
-            "size": (a.get("size") or "card").strip().lower(),
+            # half, not card. A page Chris has to squint at is not an offer
+            # either, and this is the ceiling the route allows anyway.
+            "size": (a.get("size") or "half").strip().lower(),
             "at": (a.get("at") or "bottom-right").strip().lower()}
     if action == "show":
         src = (a.get("value") or "").strip()
@@ -654,6 +668,15 @@ class Tools:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
 
+    def _server_get(self, path: str, timeout: float = 10):
+        import urllib.request
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}{path}",
+            headers={"Authorization":
+                     f"Bearer {config.ENV.get('HOMECTL_TOKEN', '')}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+
     def _go_home(self, a: dict):
         # The server publishes Home before returning and performs slow panel
         # wake/input/kiosk work off-thread, so this tool never holds up speech.
@@ -668,6 +691,10 @@ class Tools:
         action = a.get("action", "")
         if action in ("show", "move"):
             return self._panel(_panel_body(action, a))
+        if action == "stage_scroll":
+            return self._server_post("/stage/scroll", _scroll_body(a))
+        if action == "stage_read":
+            return self._server_get("/stage/panel-text")
         value = (a.get("value") or "").strip()
         ref = (a.get("ref") or "").strip()
         if action == "open":
@@ -915,6 +942,10 @@ class HTTPTools(Tools):
     def _browse(self, a: dict):
         if a.get("action") in ("show", "move"):
             return self._panel(_panel_body(a["action"], a))
+        if a.get("action") == "stage_scroll":
+            return self._req("POST", "/stage/scroll", _scroll_body(a))
+        if a.get("action") == "stage_read":
+            return self._req("GET", "/stage/panel-text")
         return self._req("POST", "/browse", {
             "action": a.get("action", ""), "value": a.get("value", ""),
             "ref": a.get("ref", ""), "enter": bool(a.get("enter")),

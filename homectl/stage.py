@@ -23,6 +23,10 @@ _COND = threading.Condition()
 # Marks have their own counter so the page can tell "a new doodle" from "the
 # same doodle, seen again on the next poll".
 _MARKS = {"id": 0}
+# Same idea for anything done TO the page rather than shown on it. Scrolling
+# is an event, not a state: "scrolled down" is not a thing the screen is, and
+# publishing it as one would re-scroll on every reconnect.
+_ACTS = {"id": 0}
 _STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time(),
                 "expires_at": None}
 
@@ -46,6 +50,22 @@ def _snap() -> dict:
     except Exception:
         out["power_on"] = True
     return out
+
+
+def act(payload: dict | None = None) -> dict:
+    """Do something to the page the panel is showing, without changing what
+    it shows.
+
+    Rides beside `kind` for the same reason `mark` does: scrolling a page must
+    not replace the page, and the long-poll returns the whole snapshot every
+    time, so the id is what stops one scroll firing on every wake.
+    """
+    with _COND:
+        _ACTS["id"] += 1
+        _STATE["act"] = dict(payload or {}, id=_ACTS["id"])
+        _STATE["version"] += 1
+        _COND.notify_all()
+        return _snap()
 
 
 def mark(payload: dict | None = None) -> dict:

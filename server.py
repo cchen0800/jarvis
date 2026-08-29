@@ -1144,6 +1144,62 @@ def _host(url: str | None) -> str:
         return ""
 
 
+# What the browser panel is showing, in words, as the appliance last read it.
+#
+# Pushed rather than pulled. A synchronous "ask the screen what it says" would
+# be a round trip through the long-poll, the page and the app while a voice
+# answer waits on it. The appliance reads the page after every navigation and
+# every scroll and posts it here, so reading is a lookup and staleness is
+# visible instead of being hidden behind a timeout.
+#
+# In memory, not on disk: it is a cache of somebody else's screen, it is
+# meaningless after a restart, and it can be a page from Chris's inbox.
+_PANEL_TEXT: dict = {"text": "", "url": "", "at": 0.0, "y": 0, "end": True,
+                     "by": ""}
+PANEL_TEXT_MAX = 4000
+
+
+def _panel_text_put(body: dict) -> dict:
+    """The appliance reporting what its panel says. Observation, not intent."""
+    text = str(body.get("text") or "")
+    _PANEL_TEXT.update({
+        "text": text[:PANEL_TEXT_MAX],
+        "truncated": len(text) > PANEL_TEXT_MAX,
+        "url": str(body.get("url") or "")[:500],
+        "y": int(body.get("y") or 0),
+        "end": bool(body.get("end", True)),
+        "by": str(body.get("by") or "")[:40],
+        "at": time.time(),
+    })
+    return {"ok": True, "chars": len(_PANEL_TEXT["text"])}
+
+
+def _panel_text_get() -> dict:
+    """What the panel says, with its age, because a stale answer read out loud
+    as if it were live is worse than no answer."""
+    row = dict(_PANEL_TEXT)
+    if not row["at"]:
+        return {"ok": False, "why": "the appliance has not read a page yet",
+                "text": ""}
+    row["age_s"] = round(time.time() - row["at"], 1)
+    row["stale"] = row["age_s"] > 60
+    row["ok"] = True
+    return row
+
+
+def _panel_scroll(body: dict) -> dict:
+    """Scroll the page in the panel. Nothing else on the screen changes."""
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    how = str(body.get("to") or body.get("direction") or "down").strip().lower()
+    if how not in ("up", "down", "top", "bottom"):
+        how = "down"
+    # Pages, not pixels: Burse says "down", the screen decides how far, and
+    # the same word works on a television and in a laptop window.
+    amount = max(0.1, min(1.0, float(body.get("amount") or 0.8)))
+    return stage.act({"do": "scroll", "to": how, "amount": amount})
+
+
 def _stage_report() -> dict:
     """What the appliance says it is ACTUALLY showing, and whether that matches
     what the room asked for.
@@ -1658,6 +1714,7 @@ ROUTES = {
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
+        "/stage/panel-text": lambda q, b: _panel_text_get(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
@@ -1727,6 +1784,9 @@ ROUTES = {
                                                                b.get("wake")))),
         "/tv/mark":  lambda q, b: _stage_mark(b),
         "/tv/show":  lambda q, b: _stage_show(b),
+        "/stage/scroll": lambda q, b: _panel_scroll(b),
+        # The appliance pushes here; nothing else should.
+        "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
         "/tv/lock":  lambda q, b: (tvlock.lock(why=b.get("why", ""),
                                                hours=b.get("hours"),

@@ -165,6 +165,21 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "doodleClear":
                 window.doodle.clear()
 
+            case "panelScroll":
+                let how = (body["to"] as? String) ?? "down"
+                let amount = (body["amount"] as? Double) ?? 0.8
+                window.panel.scroll(to: how, amount: amount)
+
+            case "panelRead":
+                window.panel.report(by: "asked")
+
+            case "hello":
+                // The page was served by homectl with the token already in it,
+                // so this is where the app learns how to talk back rather than
+                // carrying a second copy in its plist.
+                guard let base = body["base"] as? String else { break }
+                Home.credit(base: base, token: (body["token"] as? String) ?? "")
+
             default:
                 Log.say("ignored action \(action)")
             }

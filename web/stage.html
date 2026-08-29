@@ -270,6 +270,24 @@ function native(msg) {
 }
 let panelUp = false;
 
+/* The app needs to talk back to homectl to say what the panel is showing, and
+   it has no token of its own. This page was served with one already in it, so
+   hand it over rather than keeping a second copy in a plist. location.origin
+   is right on both machines: the Mini loads this from itself, the MacBook
+   loads it from the Mini over the tailnet. */
+native({ action: "hello", base: location.origin, token: TOKEN });
+
+/* Acts ride beside the state like marks do, and for the same reason: scrolling
+   a page is something done TO it, not something it is. Firing on the id rather
+   than the version stops one scroll repeating on every reconnect. */
+let lastAct = 0;
+function act(a) {
+  if (a.do === "scroll") {
+    return native({ action: "panelScroll", to: a.to, amount: a.amount });
+  }
+  if (a.do === "read") return native({ action: "panelRead" });
+}
+
 let current = "";
 function view(name) {
   if (name === current) return;
@@ -529,6 +547,7 @@ function render(s) {
 
   // Marks ride alongside the state and must fire once, not on every wake.
   if (s.mark && s.mark.id !== lastMark) { lastMark = s.mark.id; mark(s.mark); }
+  if (s.act && s.act.id !== lastAct) { lastAct = s.act.id; act(s.act); }
 
   if (s.power_on === false) {
     deckStop(); clearTimeout(symTimer); lastSig = ""; return view("black");
