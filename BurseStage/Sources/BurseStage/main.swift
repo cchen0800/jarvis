@@ -18,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         let target = NSScreen.burseTarget()
         log("screen \(target.localizedName) \(Int(target.frame.width))x\(Int(target.frame.height))")
+        Reporter.shared.set("screen", ["name": target.localizedName,
+                                       "w": Int(target.frame.width),
+                                       "h": Int(target.frame.height)])
+        Reporter.shared.set("windowed", Config.windowSize != nil)
+        Reporter.shared.start()
 
         let w = StageWindow(screen: target)
         w.load(Config.stageURL)
@@ -57,7 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it is. A refused microphone is logged and survived; the stage is still
     /// worth showing without ears.
     private func startListening() {
-        guard let url = Config.wakeGateURL else { return log("microphone disabled") }
+        guard let url = Config.wakeGateURL else {
+            Reporter.shared.set("mic", "disabled")
+            return log("microphone disabled")
+        }
         let gate = WakeGateClient(url: url)
         gate.onState = { state in Log.say("room \(state)") }
         gate.connect()
@@ -71,8 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch result {
             case .success:
                 Log.say("microphone open, echo cancellation on")
+                Reporter.shared.set("mic", "open")
             case .failure(let error):
                 Log.say("microphone unavailable: \(error.localizedDescription)")
+                Reporter.shared.set("mic", "unavailable: \(error.localizedDescription)")
             }
         }
         self.audio = audio

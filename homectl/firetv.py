@@ -236,8 +236,7 @@ def on() -> dict:
     if _kiosk_home_running():
         home = "already up"
     else:
-        _launch_kiosk(HOME_URL)
-        home = "opened"
+        home = "opened" if _launch_kiosk(HOME_URL) else "retired"
     out = {"ok": bool(sw.get("ok")), "tv": "on", "home": home}
     out.update({k: v for k, v in sw.items() if k not in ("ok",)})
     return out
@@ -419,10 +418,22 @@ def _kiosk_home_running() -> bool:
         return False
 
 
-def _launch_kiosk(url: str) -> None:
+def _launch_kiosk(url: str) -> bool:
     """Open the fullscreen kiosk browser at url, killing any prior instance
     first. Chrome needs real time to release its profile lock; relaunching
-    too early hands the URL to the dying instance and nothing changes."""
+    too early hands the URL to the dying instance and nothing changes.
+
+    Returns False when the kiosk is retired, which is the normal case now.
+
+    This is the SECOND way into that Chrome, and it is the one that bit.
+    Retiring the kiosk in kiosk.py left this path wide open, so firetv.on()
+    quietly relaunched the browser on top of BurseStage.app. The stage page
+    then ran inside Chrome with no native bridge, the browser panel silently
+    fell back to an iframe, and YouTube refused to connect. One switch, and
+    every door has to read it."""
+    from . import kiosk
+    if not kiosk.ENABLED:
+        return False
     subprocess.run(["pkill", "-f", KIOSK_MARK], capture_output=True)
     for _ in range(12):
         if subprocess.run(["pgrep", "-f", KIOSK_MARK],
@@ -438,6 +449,7 @@ def _launch_kiosk(url: str) -> None:
          f"--user-data-dir={config.APP_DIR}/{KIOSK_MARK}",
          "--no-first-run", "--disable-session-crashed-bubble", url],
         capture_output=True, timeout=15)
+    return True
 
 
 def show_page(url: str) -> dict:
@@ -446,7 +458,9 @@ def show_page(url: str) -> dict:
         devmode.tv(power=True, input=MINI_HW, app="page", page=url)
         return {"ok": True, "page": url, "simulated": True}
     switch_input("mini")
-    _launch_kiosk(url)
+    if not _launch_kiosk(url):
+        return {"ok": False, "page": url, "why": "the kiosk is retired; "
+                "BurseStage.app owns the screen. Use the browser panel."}
     return {"ok": True, "page": url}
 
 

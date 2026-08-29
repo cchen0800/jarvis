@@ -37,6 +37,12 @@
     padding: 12px 24px; border-bottom: 1px dashed #555; flex: 0 0 auto;
   }
   #bar .grow { flex: 1; }
+  /* Says when this page is NOT hosted by BurseStage.app. Silence is the
+     normal case. Without it a degraded stage looks like a working one: the
+     browser panel quietly becomes an iframe, real sites refuse to load, and
+     it reads as a problem with the site. */
+  #host:not(:empty)::before { content: "◇ "; }
+  #host { color: #b0873a; }
 
   #views { flex: 1; position: relative; }
   .view { position: absolute; inset: 0; display: none; padding: 32px;
@@ -148,6 +154,7 @@
   <span class="label" id="mode">idle</span>
   <span class="grow"></span>
   <span class="label" id="voice"></span>
+  <span class="label" id="host"></span>
   <span class="label" id="link">connecting</span>
 </div>
 
@@ -251,6 +258,13 @@ const $ = (id) => document.getElementById(id);
    why every call goes through here and every caller has a fallback. */
 const NATIVE = !!(window.webkit?.messageHandlers?.burse);
 document.body.classList.toggle("native-panel", NATIVE);
+if (!NATIVE) {
+  const host = document.getElementById("host");
+  host.textContent = "browser only";
+  host.title = "Not hosted by BurseStage.app. The browser panel falls back "
+             + "to an iframe, which most sites refuse, and marks aimed at "
+             + "text on a page cannot be placed.";
+}
 function native(msg) {
   if (NATIVE) window.webkit.messageHandlers.burse.postMessage(msg);
 }
@@ -439,7 +453,14 @@ function mark(m) {
      so a text-targeted mark simply does not draw in a plain browser rather
      than drawing in the wrong place. */
   if (NATIVE) return native({ action: "doodle", ...m });
-  if (m.text) return;
+  if (m.text) {
+    // Finding an element by its words needs the app; a cross-origin iframe
+    // cannot be read. Say so rather than dropping it into silence.
+    const host = document.getElementById("host");
+    host.textContent = "browser only · mark dropped";
+    setTimeout(() => { host.textContent = "browser only"; }, 6000);
+    return;
+  }
   inkFallback(m);
 }
 
@@ -472,7 +493,9 @@ function paint(s) {
       native({ action: "panel", src, size, at: p.at,
                x: p.x, y: p.y, w: p.w, h: p.h });
       panelUp = true;
-      $("panelNote").textContent = `browser panel · ${size} · ${p.at || ""} · ${src}`;
+      $("panelNote").textContent =
+        (NATIVE ? "browser panel" : "browser panel · FALLBACK IFRAME")
+        + ` · ${size} · ${p.at || ""} · ${src}`;
       if (!NATIVE) $("panelFrame").src = src;
       if (behind) return;
       return view("panel");

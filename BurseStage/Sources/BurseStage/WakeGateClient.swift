@@ -58,6 +58,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
             else {
                 self?.lock.lock(); self?.connected = true; self?.retry = 1.0; self?.lock.unlock()
                 Log.say("wake gate connected")
+                Reporter.shared.set("gate", "connected")
             }
         }
     }
@@ -109,6 +110,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
         retry = min(retry * 2, 30)
         lock.unlock()
         Log.say("wake gate lost (\(why)); retrying in \(Int(wait))s")
+        Reporter.shared.set("gate", "retrying: \(why)")
         DispatchQueue.global().asyncAfter(deadline: .now() + wait) { [weak self] in
             self?.connect()
         }

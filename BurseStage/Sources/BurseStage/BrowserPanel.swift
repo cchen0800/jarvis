@@ -165,6 +165,7 @@ final class BrowserPanel: NSView {
             MainActor.assumeIsolated {
                 guard let self, !self.isShowing else { return }
                 self.isHidden = true
+                self.publish()
                 // Stop whatever was playing. A hidden panel still runs its
                 // page, and a live video behind a hidden view is a real audio
                 // and battery problem.
@@ -234,6 +235,24 @@ final class BrowserPanel: NSView {
     private func report(_ what: String, _ target: NSRect) {
         Log.say("\(what) frame \(Int(target.origin.x)),\(Int(target.origin.y)) "
                    + "\(Int(target.width))x\(Int(target.height))")
+        publish(frame: target)
+    }
+
+    /// The observed panel, not the requested one. `url` is what the web view
+    /// actually holds after redirects; `asked` is what Burse said.
+    func publish(frame: NSRect? = nil, load: String? = nil) {
+        var row: [String: Any] = [
+            "showing": isShowing,
+            "size": place.size.rawValue,
+            "at": place.anchor.rawValue,
+            "url": web.url?.absoluteString ?? "",
+        ]
+        if let f = frame ?? (isShowing ? self.frame : nil) {
+            row["frame"] = ["x": Int(f.origin.x), "y": Int(f.origin.y),
+                            "w": Int(f.width), "h": Int(f.height)]
+        }
+        if let load { row["load"] = load }
+        Reporter.shared.set("panel", row)
     }
 
     private func animate(to target: NSRect, alpha: CGFloat) {
@@ -257,14 +276,17 @@ extension BrowserPanel: WKNavigationDelegate {
     func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
         guard let host = view.url?.host else { return }   // about:blank on hide
         Log.say("panel loaded \(host)")
+        publish(load: "ok")
     }
 
     func webView(_ view: WKWebView, didFail nav: WKNavigation!, withError error: Error) {
         Log.say("panel failed: \(error.localizedDescription)")
+        publish(load: "failed: \(error.localizedDescription)")
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation nav: WKNavigation!,
                  withError error: Error) {
         Log.say("panel could not start: \(error.localizedDescription)")
+        publish(load: "refused: \(error.localizedDescription)")
     }
 }

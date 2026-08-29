@@ -50,6 +50,7 @@ final class DoodleLayer: NSView {
         shape.shadowRadius = 6
         shape.shadowOffset = .zero
         layer?.addSublayer(shape)
+        Reporter.shared.set("marks", (layer?.sublayers?.count ?? 0))
 
         if kind == .point { shape.fillColor = Self.ink.cgColor }
 
@@ -98,6 +99,7 @@ final class DoodleLayer: NSView {
 
     func clear() {
         layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        Reporter.shared.set("marks", 0)
     }
 
     private static func path(for kind: Doodle, around b: NSRect) -> CGPath {

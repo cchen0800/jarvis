@@ -158,11 +158,20 @@ def browse(url: str, size: str = "card", at: str = "bottom-right") -> str:
     live score, a listing, a video, anything Chris asked to *see*. This is a
     real browser, not an embed, so sites that refuse to be framed still work.
 
+    **Default to card. Only go bigger when Chris asks.** A page appearing in
+    the corner is an offer he can ignore; a page taking the whole screen is an
+    interruption, and he did not ask to be interrupted. He will say "full
+    screen", "bigger", or "let me read that" when he wants more, and
+    `move_panel` grows it without reloading.
+
     url   must start with http:// or https://
     size  tiny, card, half, wide, or full.
-            tiny/card leave the stage readable behind the panel.
-            half/wide take the middle of the screen.
-            full is everything, and ignores `at`.
+            card  the default, and almost always right. The stage stays
+                  readable behind it.
+            tiny  a glance. A score, a price, a countdown.
+            half  he asked for more room, or you are reading it together.
+            wide  a page that needs width: a chart, a table, a timeline.
+            full  he asked for full screen, or it is a video. Ignores `at`.
     at    which part of the screen it sits in: top-left, top, top-right,
           left, center, right, bottom-left, bottom, bottom-right.
 

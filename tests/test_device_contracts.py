@@ -621,3 +621,40 @@ class MicrophoneRoleContractTests(unittest.TestCase):
     def test_an_empty_room_has_no_ears(self) -> None:
         self.assertIsNone(microle.holder([], self.DOCK))
         self.assertIsNone(microle.holder([], ""))
+
+
+class RetiredKioskContractTests(unittest.TestCase):
+    """The kiosk is retired and BurseStage.app owns the screen.
+
+    There were two independent ways to launch that Chrome, and disabling one
+    of them was not enough: firetv.on() relaunched it on top of the appliance,
+    the stage page then ran without its native bridge, and the browser panel
+    silently degraded to an iframe that real sites refuse to load. Nothing
+    about that failure looked like a launched browser, which is why it needed
+    a screenshot to find and why it needs a test to stay found.
+    """
+
+    def test_no_path_relaunches_the_kiosk_while_it_is_retired(self) -> None:
+        from homectl import firetv, kiosk
+        self.assertFalse(kiosk.ENABLED,
+                         "the kiosk is retired; this suite assumes it")
+        with patch.object(firetv.subprocess, "run") as run:
+            self.assertFalse(firetv._launch_kiosk("http://127.0.0.1:18130/os"))
+        run.assert_not_called()
+
+    def test_show_page_says_so_rather_than_failing_silently(self) -> None:
+        from homectl import devmode, firetv
+        devmode.reset()
+        with (patch.object(firetv, "switch_input"),
+              patch.object(firetv.devmode, "faking", return_value=False)):
+            out = firetv.show_page("https://example.com")
+        self.assertFalse(out["ok"])
+        self.assertIn("retired", out["why"])
+
+    def test_the_switch_is_one_switch(self) -> None:
+        """Both doors read kiosk.ENABLED, not two copies of an env var."""
+        from homectl import firetv
+        import inspect
+        src = inspect.getsource(firetv._launch_kiosk)
+        self.assertIn("kiosk.ENABLED", src)
+

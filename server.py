@@ -1072,6 +1072,61 @@ def _screen_money() -> dict:
             "today": data.get("today_pnl_usd")}
 
 
+def _host(url: str | None) -> str:
+    from urllib.parse import urlparse
+    try:
+        return (urlparse(url or "").hostname or "").lower().removeprefix("www.")
+    except Exception:
+        return ""
+
+
+def _stage_report() -> dict:
+    """What the appliance says it is ACTUALLY showing, and whether that matches
+    what the room asked for.
+
+    Every other signal here reports intent. `/tv/state` says what was published,
+    and the app log says what was requested. Both read perfectly while the
+    screen shows something else entirely, which is exactly what happened when
+    the retired kiosk came back and sat on top of the appliance. Only the app
+    can see the difference, so it writes down observations and this compares
+    them.
+    """
+    path = config.APP_DIR / "BurseStage" / "status.json"
+    try:
+        row = json.loads(path.read_text())
+    except Exception as e:
+        return {"hosting": False, "agrees": False,
+                "why": f"the appliance has never reported ({type(e).__name__})"}
+
+    age = time.time() - float(row.get("at") or 0)
+    row["age_s"] = round(age, 1)
+    if age > 12:
+        # It beats every 3 seconds. Four missed beats means it is gone, and a
+        # stale file must never read as a healthy screen.
+        row["hosting"] = False
+        row["agrees"] = False
+        row["why"] = f"the appliance stopped reporting {int(age)}s ago"
+        return row
+
+    want = stage.state()
+    kind = want.get("kind")
+    src = (want.get("payload") or {}).get("src")
+    row["expected"] = {"kind": kind, "src": src}
+    panel = row.get("panel") or {}
+    if kind == "panel":
+        row["agrees"] = bool(panel.get("showing")) and _host(panel.get("url")) == _host(src)
+        if not row["agrees"]:
+            row["why"] = ("the panel is not showing that page: room wants "
+                          f"{_host(src) or src!r}, screen has "
+                          f"{_host(panel.get('url')) or 'nothing'}")
+    else:
+        row["agrees"] = not panel.get("showing")
+        if not row["agrees"]:
+            row["why"] = (f"a browser panel is still up on {_host(panel.get('url'))} "
+                          f"while the room is showing {kind!r}")
+    return row
+
+
 def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     """Go home: put the room's own ambient screen back.
 
@@ -1518,6 +1573,7 @@ ROUTES = {
                                    "profile": devmode.PROFILE or "prod"},
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
+        "/tv/report": lambda q, b: _stage_report(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),

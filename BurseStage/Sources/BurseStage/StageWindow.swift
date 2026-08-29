@@ -74,7 +74,12 @@ final class StageWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    func load(_ url: URL) { web.load(URLRequest(url: url)) }
+    func load(_ url: URL) {
+        web.navigationDelegate = stageWatch
+        web.load(URLRequest(url: url))
+    }
+
+    private let stageWatch = StageWatcher()
 
     var stageBounds: NSRect { contentView?.bounds ?? .zero }
 
@@ -83,6 +88,19 @@ final class StageWindow: NSWindow {
         // re-seated onto the whole display.
         if Config.windowSize == nil { setFrame(frame, display: true) }
         panel.reseat(in: stageBounds)
+    }
+}
+
+/// Reports what the stage web view actually did, rather than what it was told.
+final class StageWatcher: NSObject, WKNavigationDelegate {
+    func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
+        Reporter.shared.set("stage", ["url": view.url?.absoluteString ?? "",
+                                      "load": "ok"])
+    }
+    func webView(_ view: WKWebView, didFailProvisionalNavigation nav: WKNavigation!,
+                 withError error: Error) {
+        Reporter.shared.set("stage", ["url": view.url?.absoluteString ?? "",
+                                      "load": "failed: \(error.localizedDescription)"])
     }
 }
 
