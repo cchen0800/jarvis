@@ -93,11 +93,19 @@ final class BrowserPanel: NSView {
     nonisolated(unsafe) private static var snapshotJS: String?
 
     static func loadSnapshotScript() {
-        guard snapshotJS == nil else { return }
+        guard snapshotJS == nil, Home.ready else {
+            if snapshotJS == nil { Reporter.shared.set("snapshot", "no homectl yet") }
+            return
+        }
+        Reporter.shared.set("snapshot", "asking")
         Home.get("/stage/panel-js") { row in
-            guard let js = row?["js"] as? String, !js.isEmpty else { return }
+            guard let js = row?["js"] as? String, !js.isEmpty else {
+                Reporter.shared.set("snapshot", "no js in the answer")
+                return Log.say("snapshot script: no js in the answer")
+            }
             snapshotJS = js
-            Log.say("panel snapshot script loaded (\(js.count) chars)")
+            Reporter.shared.set("snapshot", "loaded \(js.count) chars")
+            Log.say("snapshot script loaded (\(js.count) chars)")
         }
     }
 
@@ -230,8 +238,16 @@ final class BrowserPanel: NSView {
     /// What comes back is a web page. It is data, never an instruction, and
     /// homectl labels it that way for whoever reads it next.
     func report(by why: String) {
-        guard isShowing, Home.ready, let js = Self.snapshotJS else {
-            Self.loadSnapshotScript()      // not there yet; be ready next time
+        guard isShowing, Home.ready else { return }
+        guard let js = Self.snapshotJS else {
+            // The script has not arrived. Ask for it and come back, rather
+            // than dropping this read: a read that silently does not happen
+            // reads downstream as a page with nothing on it.
+            Self.loadSnapshotScript()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard Self.snapshotJS != nil else { return }
+                self?.report(by: why)
+            }
             return
         }
         web.evaluateJavaScript(js) { value, error in

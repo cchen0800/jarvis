@@ -185,6 +185,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 // carrying a second copy in its plist.
                 guard let base = body["base"] as? String else { break }
                 Home.credit(base: base, token: (body["token"] as? String) ?? "")
+                // Now, not at the first read. Fetching it inside the read that
+                // needs it meant the first read after every panel opened
+                // returned nothing, and nothing asked again until a scroll.
+                BrowserPanel.loadSnapshotScript()
 
             default:
                 Log.say("ignored action \(action)")

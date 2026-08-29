@@ -42,11 +42,16 @@ enum Home {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         if !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
-        URLSession.shared.dataTask(with: req) { data, _, error in
-            guard let data, error == nil,
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            // The status code, always. A 401 answers with perfectly valid
+            // JSON that simply lacks the field the caller wanted, so without
+            // this the failure is a silent nil and looks like the code never
+            // ran at all.
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let data, error == nil, code < 400,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             else {
-                Log.say("homectl \(path) failed: "
+                Log.say("homectl GET \(path) failed: \(code) "
                         + (error?.localizedDescription ?? "unreadable"))
                 return done(nil)
             }

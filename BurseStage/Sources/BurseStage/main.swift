@@ -116,15 +116,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Chris. On the Mini none of this runs: the appliance IS the room and
         // holds the microphone outright.
         if Config.micBorrow {
-            let wants: @Sendable () -> Bool = {
-                MainActor.assumeIsolated { NSApp.occlusionState.contains(.visible) }
-            }
-            gate.wantsMic = wants
+            // Cached, not asked for on the spot.
+            //
+            // `wantsMic` is read inside the socket's hello, which runs on
+            // URLSession's queue after a reconnect, and NSApp.occlusionState
+            // is main-actor only. Reaching for it there with assumeIsolated
+            // does not read the wrong value, it traps: the app died on every
+            // wake-gate reconnect, launchd restarted it, and two instances
+            // then raced over the same log and status file. Nothing came out
+            // at all, so it looked like code that never ran.
+            //
+            // The notification arrives on the main queue, so that is the one
+            // place allowed to touch AppKit. Everyone else reads the box.
+            let visible = Flag(true)
+            gate.wantsMic = { visible.value }
             NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeOcclusionStateNotification,
                 object: nil, queue: .main) { [weak gate] _ in
                     MainActor.assumeIsolated {
                         let want = NSApp.occlusionState.contains(.visible)
+                        visible.value = want
                         Reporter.shared.set("mic_wanted", want)
                         gate?.borrow(want)
                     }
@@ -184,6 +195,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func log(_ msg: String) { Log.say(msg) }
+}
+
+/// One boolean, readable from any thread.
+///
+/// Exists because the alternative is asking AppKit from whatever queue happens
+/// to be calling, and AppKit answers that with a trap rather than an answer.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Bool
+    init(_ value: Bool) { stored = value }
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
 }
 
 let app = NSApplication.shared
