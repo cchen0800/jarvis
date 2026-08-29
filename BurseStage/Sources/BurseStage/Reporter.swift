@@ -46,6 +46,13 @@ final class Reporter: @unchecked Sendable {
     }
 
     private func write() {
+        // The directory is the Mini's by default and does not exist on a
+        // laptop, where `write` would fail silently and the status file would
+        // simply never appear. A missing report is supposed to mean the app is
+        // not running, so it must not also mean the folder was not there.
+        try? FileManager.default.createDirectory(
+            at: Self.path.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
         lock.lock()
         var out = facts
         lock.unlock()

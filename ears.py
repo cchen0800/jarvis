@@ -505,6 +505,10 @@ class Session:
         self.device: dict | None = None
         self.role = "pending"
         self.borrowing = False    # holds the microphone only while its page is open
+        # None until the client says. A client that declares this is believed;
+        # one that does not falls back to the name list, which is how every
+        # phone page still works without being changed.
+        self.declared_room: bool | None = None
         self.ready = True         # False until a microphone proves it can hear
         self.buf = np.zeros(0, dtype=np.int16)
         self.pre_roll = np.zeros(0, dtype=np.int16)
@@ -527,6 +531,10 @@ class Session:
         self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
+        # Where this session's live voice comes out. Decided once when the
+        # session opens, because two branches reading it separately is how the
+        # answer ends up in one room and the person in another.
+        self.live_to_room = False
         self.sleep_until = 0.0      # "exit": stay out until a clean wake
         self.room = np.zeros(0, dtype=np.int16)     # a room utterance forming
         self.room_quiet = 0.0       # quiet since it last had speech in it
@@ -552,6 +560,8 @@ class Session:
         is the room talking to someone who is not there, and on the laptop it
         reads as a dead microphone.
         """
+        if self.declared_room is not None:
+            return self.declared_room
         return _claim_id(self) in ROOM_MICS
 
     def rms(self, chunk: np.ndarray) -> float:
@@ -583,6 +593,11 @@ class Session:
         # as it stays open. It never touches the pin, so the arrangement it
         # interrupts is still there when it lets go.
         self.borrowing = bool(device.get("borrow"))
+        # Whether this client IS the room. The name list below guesses from an
+        # id, which is fine for pages nobody configures and wrong for an app
+        # that runs on two machines under two names. Let it just say.
+        if "room" in device:
+            self.declared_room = bool(device.get("room"))
         # The dock URL is the real identity. A browser id lives in localStorage
         # and dies with a cache wipe or a reinstall, which is how the docked
         # phone silently lost the microphone to whatever connected next. A page
@@ -677,7 +692,7 @@ class Session:
             return
 
         if self.live is not None:
-            if LIVE_TV and time.time() < speaking_until():
+            if self.live_to_room and time.time() < speaking_until():
                 # Half-duplex: the TV is talking and the mic would only hear
                 # Jarvis. Feed nothing, but keep scanning for the wake word,
                 # which is the barge-in: "jarvis" mid-sentence cuts him off.
@@ -919,7 +934,13 @@ class Session:
         except Exception:
             context = ""
 
-        if LIVE_TV:
+        # LIVE_VOICE_ROUTE says where the ROOM's voice goes. It is not a
+        # global answer, and treating it as one is why a question asked at the
+        # laptop was answered out loud in an empty bedroom. A device in
+        # someone's hand gets its answer back on its own socket, which is the
+        # same rule the transcribe-and-ask path already follows.
+        self.live_to_room = LIVE_TV and self.in_room
+        if self.live_to_room:
             # The voice rides the ElevenLabs pipeline to the TV inside the
             # session itself; nothing streams back to the phone.
             session = live_mod.LiveSession(on_event=self._live_event,
@@ -967,6 +988,7 @@ class Session:
         finally:
             self.live = None
             self.live_out = None
+            self.live_to_room = False
             mark_listening(0)
             release_live(self)
             if resume_music:

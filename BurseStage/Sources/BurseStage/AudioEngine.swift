@@ -34,13 +34,21 @@ final class AudioEngine: @unchecked Sendable {
     private var emitted = 0
     private var convertFailures = 0
     private var lastError = ""
+    // The loudest sample since the last time anyone asked. Counting frames
+    // proved that audio was flowing and said nothing about whether it was
+    // audio: 881 frames of digital silence look exactly like 881 frames of a
+    // conversation from here. This is the difference.
+    private var peak: Float = 0
 
     /// What the microphone has actually done, for `/tv/report`.
     var stats: [String: Any] {
         counters.lock(); defer { counters.unlock() }
         var out: [String: Any] = ["taps": taps, "converted": converted,
-                                  "emitted": emitted, "convert_failures": convertFailures]
+                                  "emitted": emitted, "convert_failures": convertFailures,
+                                  "peak": Double((peak * 1000).rounded()) / 1000,
+                                  "aec": Self.voiceProcessing]
         if !lastError.isEmpty { out["last_error"] = lastError }
+        peak = 0     // since you last asked, not since the app started
         return out
     }
 
@@ -48,6 +56,31 @@ final class AudioEngine: @unchecked Sendable {
     /// 16 kHz mono Int16, which is exactly what ears.py already reads from the
     /// phone page. The app becomes one more client of a protocol that works.
     private static let sampleRate = 16000.0
+
+    /// Hardware echo cancellation. **Off**, on measured evidence.
+    ///
+    /// It was meant to be the reason this is native rather than a browser tab.
+    /// On the MacBook it produces perfect silence: the tap fires, the converter
+    /// succeeds, the frames leave, and every sample is a zero, which reads from
+    /// outside as a dead microphone. Measured on 2026-08-29, twice, with the
+    /// same sentence played into the room:
+    ///
+    ///     BURSE_AEC=1  taps 33   peak 0.000
+    ///     BURSE_AEC=0  taps 47   peak 1.000
+    ///
+    /// Giving the unit an output path to reference (input -> mainMixer at zero
+    /// volume, the usual advice) made it worse rather than better: taps went to
+    /// zero, so the tap never fired at all. That is reverted.
+    ///
+    /// Nothing depends on it. Burse not hearing himself is handled where it can
+    /// be observed: `Voice` shuts the microphone while this machine talks, and
+    /// ears.py holds `speaking_until` while the room speaker is going. Set
+    /// BURSE_AEC=1 to try again on a machine where it might work, and read
+    /// `peak` in the status file to find out within seconds rather than by
+    /// asking someone whether Burse could hear them.
+    static var voiceProcessing: Bool {
+        (ProcessInfo.processInfo.environment["BURSE_AEC"] ?? "0") != "0"
+    }
 
     /// Called on an audio thread with each converted chunk. Keep it cheap.
     var onFrames: (@Sendable (Data) -> Void)?
@@ -83,7 +116,7 @@ final class AudioEngine: @unchecked Sendable {
 
         // Before anything reads the format: enabling voice processing changes
         // the input format, so asking first would cache the wrong one.
-        try input.setVoiceProcessingEnabled(true)
+        if Self.voiceProcessing { try input.setVoiceProcessingEnabled(true) }
 
         let inFormat = input.outputFormat(forBus: 0)
         guard let out = AVAudioFormat(commonFormat: .pcmFormatInt16,
@@ -131,10 +164,22 @@ final class AudioEngine: @unchecked Sendable {
             counters.unlock()
             return
         }
-        counters.lock(); converted += 1; counters.unlock()
         let bytes = Int(dst.frameLength) * MemoryLayout<Int16>.size
+        var loudest: Int16 = 0
+        for i in 0..<Int(dst.frameLength) {
+            let v = channel[0][i]
+            // magnitude(of:) rather than abs: Int16.min has no positive twin
+            // and abs traps on it, which would crash the audio thread on one
+            // unlucky sample.
+            let m = v == Int16.min ? Int16.max : (v < 0 ? -v : v)
+            if m > loudest { loudest = m }
+        }
+        counters.lock()
+        converted += 1
+        emitted += bytes
+        peak = max(peak, Float(loudest) / 32768.0)
+        counters.unlock()
         onFrames?(Data(bytes: channel[0], count: bytes))
-        counters.lock(); emitted += bytes; counters.unlock()
     }
 
     var isRunning: Bool { running }

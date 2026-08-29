@@ -79,6 +79,58 @@ account and a Spotify account. An un-sandboxed local run is not a test, it is
 a second Jarvis in the same bedroom, doubling announcements and eating one
 daily cloud quota twice.
 
+### Burse on the laptop, for real
+
+The opposite of `dev.sh`. Nothing is simulated: the same appliance binary runs
+in a window on the MacBook and talks to the one Burse on the Mini over the
+tailnet. It is a front door, not a second agent.
+
+```
+BurseStage/laptop.sh run
+```
+
+`run` builds and runs in the foreground, which is when macOS asks for the
+microphone. Answer that once, then `laptop.sh install` puts it in
+`~/apps/burse-stage` and loads it at login. `laptop.sh status` prints what the
+app says it is actually doing, and `laptop.sh stop` unloads it.
+
+The same binary behaves differently on the two machines, and `BURSE_ROOM` is
+the whole difference:
+
+| | Mini (`BURSE_ROOM=1`) | MacBook (`BURSE_ROOM=0`) |
+|---|---|---|
+| Window | borderless, fullscreen on the TV | 1180x760, movable |
+| Microphone | pinned permanently, it IS the dock | borrowed, given back on quit |
+| Answer | out loud on the room speaker | this machine's own speaker |
+
+That last row is the one that kept going wrong. The wake word fires on the
+Mini either way, because that is where the ears are, so an answer used to be
+delivered to the bedroom while Chris was sitting in another room. From the
+laptop that is indistinguishable from a dead microphone. Both answer paths now
+follow the asker: `say` text comes back on the socket and is spoken by
+`Voice.swift`, and a live conversation streams his voice back as 24 kHz PCM
+for `Speaker.swift` to play.
+
+**Echo cancellation is off**, on measured evidence rather than preference.
+`setVoiceProcessingEnabled(true)` was meant to be the reason this is native
+rather than a browser tab. On the MacBook it delivers perfect silence: the tap
+fires, the converter succeeds, the frames leave, and every sample is a zero.
+The same sentence played into the room, twice:
+
+```
+BURSE_AEC=1   taps 33   peak 0.000
+BURSE_AEC=0   taps 47   peak 1.000
+```
+
+Giving the unit an output path to reference, the usual advice, made it worse:
+taps went to zero. So the microphone is simply shut while Burse talks, which is
+observable in `status.json` as `gate_stats.muted`. The cost is barge-in, and
+`BURSE_DUPLEX=1` buys it back if you are wearing headphones.
+
+`peak` in `status.json` exists because of that day. Counting frames proves
+audio is flowing and says nothing about whether it is audio: 881 frames of
+digital silence look exactly like 881 frames of a conversation from outside.
+
 ## QA
 
 Run the safe component contracts before touching the room:

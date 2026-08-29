@@ -130,9 +130,29 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
         ears.speaking_until = lambda: 9e9
         ears.BRAIN.wake = _Wake([0.99])
         self.sess.live = _Live(engaged=True)
+        # A ROOM session: his voice is coming out of the room speaker, so the
+        # microphone would hear only him. The flag says so rather than a module
+        # global saying it for every session at once.
+        self.sess.live_to_room = True
         await self.sess.on_chunk(SPEECH)
         self.assertEqual(self.sess.live.interrupts, 1)
         self.assertEqual(self.sess.live.fed, 0)
+
+    async def test_a_laptop_keeps_talking_while_the_room_speaker_does(self) -> None:
+        """The room's speaking flag is about the room, not about a laptop.
+
+        Half-duplex is right when his voice and the microphone share the air.
+        When Chris asks from the kitchen and the bedroom speaker is mid
+        sentence about something else, gagging the kitchen microphone would be
+        answering a question nobody asked with silence.
+        """
+        ears.speaking_until = lambda: 9e9        # the room speaker is going
+        ears.BRAIN.wake = _Wake([0.99])
+        self.sess.live = _Live(engaged=True)
+        self.sess.live_to_room = False           # this session is not the room
+        await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.interrupts, 0)
+        self.assertGreater(self.sess.live.fed, 0, "the laptop went deaf")
 
     async def test_the_switch_being_off_closes_a_session_in_flight(self) -> None:
         ears.BRAIN.wake = _Wake([0.99] * 10)

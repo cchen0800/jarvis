@@ -36,6 +36,37 @@ enum Config {
     static var micDeviceID: String { env("BURSE_MIC_ID") ?? "burse-stage" }
     static var micDeviceName: String { env("BURSE_MIC_NAME") ?? "Stage" }
 
+    /// Whether this machine IS the room.
+    ///
+    /// One knob, because the three settings below always move together and
+    /// getting them out of step is silent. The Mini is the room: it holds the
+    /// microphone permanently and answers out loud on the room speaker. A
+    /// laptop is a person carrying a device: it borrows the microphone, gives
+    /// it back when it quits, and expects the answer to come back to it rather
+    /// than being spoken into an empty bedroom.
+    static var inRoom: Bool { (env("BURSE_ROOM") ?? "1") != "0" }
+
+    /// Claim the permanent microphone pin, the way the docked phone does.
+    /// A laptop must not: the pin outlives the connection, so a visiting
+    /// machine would keep the room's microphone after it walked out the door.
+    static var micIsDock: Bool { flag("BURSE_MIC_DOCK") ?? inRoom }
+
+    /// Hold the microphone only while this app is open. The loan ends by
+    /// itself on disconnect, which is what makes borrowing safe.
+    static var micBorrow: Bool { flag("BURSE_MIC_BORROW") ?? !inRoom }
+
+    /// Speak the answer through this machine's own speaker.
+    ///
+    /// The room answers on the room's speaker, through homectl, because that
+    /// is where the person is. Anywhere else the answer arrives as text on the
+    /// socket and would be silently dropped, which reads exactly like a dead
+    /// microphone.
+    static var speakHere: Bool { flag("BURSE_SPEAK_HERE") ?? !inRoom }
+
+    /// A named macOS voice, if Chris wants a specific one. Absent, the system
+    /// default for the user's language.
+    static var voiceName: String? { env("BURSE_VOICE") }
+
     /// Run in an ordinary window instead of owning a display.
     ///
     /// The appliance is borderless and fullscreen because it is furniture. On
@@ -54,6 +85,14 @@ enum Config {
     static var hideCursor: Bool {
         // Never in a window: it is not the only thing on the screen.
         windowSize == nil && (env("BURSE_HIDE_CURSOR") ?? "1") != "0"
+    }
+
+    /// An explicitly set boolean, or nil to let the caller pick a default.
+    /// Distinct from `env(...) != "0"` because "unset" and "set to false" are
+    /// different answers when the default is not a constant.
+    private static func flag(_ key: String) -> Bool? {
+        guard let v = env(key) else { return nil }
+        return v != "0" && v.lowercased() != "false"
     }
 
     private static func env(_ key: String) -> String? {

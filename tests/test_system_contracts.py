@@ -58,9 +58,15 @@ class SystemWiringContractTests(unittest.TestCase):
         microphone and the screen permission on the next rebuild."""
         stage = [d for d in self._plists()
                  if d["Label"] == "com.chris.burse-stage"]
-        self.assertEqual(len(stage), 1)
-        binary = stage[0]["ProgramArguments"][0]
-        self.assertIn("BurseStage.app/Contents/MacOS/", binary)
+        # More than one, on purpose: the Mini runs the appliance and the
+        # MacBook runs the same binary as a front door. Same service, same
+        # label, one per machine, and the paths differ because the home
+        # directories do. What must hold for every one of them is the bundle.
+        self.assertGreaterEqual(len(stage), 1)
+        for data in stage:
+            binary = data["ProgramArguments"][0]
+            with self.subTest(binary=binary):
+                self.assertIn("BurseStage.app/Contents/MacOS/", binary)
 
     def test_every_registered_static_asset_exists(self) -> None:
         for url_path in server.STATIC_FILES:

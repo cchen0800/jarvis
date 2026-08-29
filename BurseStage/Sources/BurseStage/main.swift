@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: StageWindow?
     private var audio: AudioEngine?
     private var gate: WakeGateClient?
+    private var voice: Voice?
+    private var speaker: Speaker?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let target = NSScreen.burseTarget()
@@ -22,6 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "w": Int(target.frame.width),
                                        "h": Int(target.frame.height)])
         Reporter.shared.set("windowed", Config.windowSize != nil)
+        // Which machine this is, in the terms that change behaviour. Printed
+        // because every question about the microphone so far has turned out to
+        // be a question about which of these was wrong.
+        Reporter.shared.set("role", ["id": Config.micDeviceID,
+                                     "room": Config.inRoom,
+                                     "dock": Config.micIsDock,
+                                     "borrow": Config.micBorrow,
+                                     "speak_here": Config.speakHere])
+        log("role \(Config.micDeviceID): room=\(Config.inRoom) "
+            + "dock=\(Config.micIsDock) borrow=\(Config.micBorrow) "
+            + "speak_here=\(Config.speakHere)")
         Reporter.shared.start()
 
         let w = StageWindow(screen: target)
@@ -68,6 +81,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let gate = WakeGateClient(url: url)
         gate.onState = { state in Log.say("room \(state)") }
+
+        // Where the answer comes out. The room speaks through homectl on the
+        // room's speaker; anywhere else the answer arrives here as text and
+        // has to be said locally, or it is silently dropped and the machine
+        // looks deaf while it is hearing perfectly.
+        if Config.speakHere {
+            // Two ways his voice arrives, and both end up on this speaker.
+            // `say` is a finished sentence from the ask-and-answer path.
+            // Binary frames are a live conversation, streaming as he talks.
+            let voice = Voice()
+            let speaker = Speaker()
+            gate.onSay = { [weak voice] line in voice?.say(line) }
+            gate.onAudio = { [weak speaker] pcm in speaker?.play(pcm) }
+            gate.onFlush = { [weak speaker] in speaker?.flush() }
+            // The microphone stays shut while this machine talks, so its own
+            // voice is never posted back as something it heard.
+            gate.muted = { [weak voice, weak speaker] in
+                (voice?.isSpeaking ?? false) || (speaker?.isPlaying ?? false)
+            }
+            self.voice = voice
+            self.speaker = speaker
+            Reporter.shared.set("voice", "local")
+        } else {
+            Reporter.shared.set("voice", "room")
+        }
+
         gate.connect()
         self.gate = gate
 
@@ -78,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         audio.start { result in
             switch result {
             case .success:
-                Log.say("microphone open, echo cancellation on")
+                Log.say("microphone open, echo cancellation "
+                        + (AudioEngine.voiceProcessing ? "on" : "off"))
                 Reporter.shared.set("mic", "open")
             case .failure(let error):
                 Log.say("microphone unavailable: \(error.localizedDescription)")
@@ -90,9 +130,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Publish what the microphone and the socket have actually done. "open"
         // and "connected" both proved to be claims rather than observations:
         // they were true while not one byte reached ears.py.
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak audio, weak gate] _ in
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) {
+            [weak audio, weak gate, weak voice = self.voice,
+             weak speaker = self.speaker] _ in
             if let audio { Reporter.shared.set("audio", audio.stats) }
             if let gate { Reporter.shared.set("gate_stats", gate.stats) }
+            if let voice { Reporter.shared.set("voice_stats", voice.stats) }
+            if let speaker { Reporter.shared.set("speaker", speaker.stats) }
         }
     }
 

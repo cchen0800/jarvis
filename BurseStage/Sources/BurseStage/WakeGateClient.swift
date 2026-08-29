@@ -24,6 +24,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     // count both sides of the guard.
     private var sentFrames = 0
     private var droppedFrames = 0
+    private var mutedFrames = 0
     private var connected = false
     private var retry = 1.0
 
@@ -33,6 +34,26 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     private static let maxPending = 24
 
     var onState: (@Sendable (String) -> Void)?
+
+    /// An answer meant for this machine, to be said out loud here.
+    ///
+    /// ears.py sends this only to the client that asked, and only when that
+    /// client is not the room. The room gets its answer on the room speaker
+    /// through homectl instead, so exactly one of the two happens.
+    var onSay: (@Sendable (String) -> Void)?
+
+    /// Asked before every frame. True means this machine is talking, and its
+    /// own voice must not be posted back as something it heard.
+    var muted: (@Sendable () -> Bool)?
+
+    /// His live voice, as raw 24 kHz mono Int16, arriving while he speaks.
+    /// Binary frames were read and thrown away until this existed, which is
+    /// why a live session on the laptop was completely silent.
+    var onAudio: (@Sendable (Data) -> Void)?
+
+    /// Barge-in: drop whatever is buffered but not yet played. Chris talked
+    /// over him, so the rest of the sentence is answering a dead question.
+    var onFlush: (@Sendable () -> Void)?
 
     init(url: URL) {
         self.url = url
@@ -50,11 +71,20 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     }
 
     private func hello() {
-        // mic: true claims the room's own microphone, the way the docked phone
-        // does. The stage is the appliance, so it is the default holder.
+        // mic: true claims the room's own microphone permanently, the way the
+        // docked phone does, because the stage IS the appliance. A laptop must
+        // not: that pin outlives the connection, so a visiting machine would
+        // keep the room's microphone after it left the house. It borrows
+        // instead, and the loan ends by itself when this socket closes.
+        //
+        // room says which side of the answer split this machine is on. Without
+        // it ears.py has to guess from the device id, which is a list of names
+        // that this app can be launched under two of.
         let body: [String: Any] = ["hello": ["id": Config.micDeviceID,
                                              "name": Config.micDeviceName,
-                                             "mic": true]]
+                                             "mic": Config.micIsDock,
+                                             "borrow": Config.micBorrow,
+                                             "room": Config.inRoom]]
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let text = String(data: data, encoding: .utf8) else { return }
         task?.send(.string(text)) { [weak self] error in
@@ -69,6 +99,13 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
 
     /// Called from the audio thread for every converted chunk.
     func send(_ frames: Data) {
+        // Before the lock, never inside it: `muted` is supplied by the caller
+        // and calling out while holding a non-recursive NSLock is how the
+        // audio thread freezes without a word.
+        if muted?() == true {
+            lock.lock(); mutedFrames += 1; lock.unlock()
+            return
+        }
         lock.lock()
         guard connected, let t = task, pending < Self.maxPending else {
             // Already inside the lock. Taking it again here deadlocks the
@@ -91,7 +128,7 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     var stats: [String: Any] {
         lock.lock(); defer { lock.unlock() }
         return ["sent": sentFrames, "dropped": droppedFrames,
-                "pending": pending, "connected": connected]
+                "muted": mutedFrames, "pending": pending, "connected": connected]
     }
 
     private func receive() {
@@ -101,11 +138,21 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
             case .failure(let error):
                 self.fail("read failed: \(error.localizedDescription)")
             case .success(let message):
-                if case .string(let text) = message,
-                   let data = text.data(using: .utf8),
-                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let state = obj["state"] as? String {
-                    self.onState?(state)
+                switch message {
+                case .data(let pcm):
+                    self.onAudio?(pcm)
+                case .string(let text):
+                    if let data = text.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(
+                        with: data) as? [String: Any] {
+                        if let state = obj["state"] as? String { self.onState?(state) }
+                        if let line = obj["say"] as? String, !line.isEmpty {
+                            self.onSay?(line)
+                        }
+                        if obj["jarvis"] as? String == "flush" { self.onFlush?() }
+                    }
+                @unknown default:
+                    break
                 }
                 self.receive()
             }
