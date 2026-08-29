@@ -14,6 +14,7 @@ ones. What a scenario asserts is what Chris could have observed himself.
     tools/e2e.py                       every scenario, against 127.0.0.1
     tools/e2e.py --host mac-chen-de-marco-mini
     tools/e2e.py --only lights         scenarios whose name contains "lights"
+    tools/e2e.py --only wake,clock     both, in file order, to reproduce a pair
     tools/e2e.py --json                machine readable, for a fixing loop
 
 Exit code is the number of failures, so a loop can branch on it.
@@ -170,12 +171,20 @@ async def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--only", default="", help="substring of a scenario name")
+    ap.add_argument("--only", default="",
+                    help="scenario names to run, comma separated substrings. "
+                         "Order follows the file, so a pair reproduces the "
+                         "sequence it fails in.")
     ap.add_argument("--wait", type=float, default=35.0)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
-    picked = [s for s in SCENARIOS if args.only.lower() in s["name"].lower()]
+    # Several scenarios only fail in company: the bug is what the previous
+    # conversation left behind, not the sentence itself. Selecting a pair has
+    # to stay possible, or every such bug has to be chased through a full run.
+    wanted = [w.strip().lower() for w in args.only.split(",") if w.strip()]
+    picked = [s for s in SCENARIOS
+              if not wanted or any(w in s["name"].lower() for w in wanted)]
     if not picked:
         print(f"no scenario matches {args.only!r}", file=sys.stderr)
         return 1
