@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Jarvis</title>
@@ -140,6 +140,67 @@
     border-color: var(--accent); color: var(--canvas); font-weight: 600; }
   #saved { font-size: 12.5px; color: var(--accent); height: 15px;
     margin-top: 12px; font-family: var(--mono); }
+
+  /* --- the screen: what Burse is showing, and the remote for it ---------- */
+  /* A phone is where Chris actually is. Everything the panel can do from the
+     laptop is here, because "put that on the stage" is useless from a couch
+     if the only way to steer it afterwards is to go and find the laptop. */
+  #eye { position: fixed; top: calc(env(safe-area-inset-top) + 18px); left: 18px;
+    z-index: 5; width: 40px; height: 40px; border-radius: 50%;
+    background: var(--surface); border: 1px solid var(--line);
+    color: var(--ink-2); font-size: 17px; line-height: 1; }
+  #screen { position: fixed; inset: 0; z-index: 10; background: var(--canvas);
+    display: flex; flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 14px) 0
+             calc(env(safe-area-inset-bottom) + 10px);
+    transform: translateY(100%); transition: transform .28s ease; }
+  #screen.open { transform: translateY(0); }
+  #scrHead { display: flex; align-items: center; gap: 10px; padding: 0 18px 12px;
+    border-bottom: 1px solid var(--line); }
+  #scrDot { width: 11px; height: 11px; border-radius: 50%; flex: none;
+    background: var(--accent); box-shadow: 0 0 9px var(--accent); }
+  #scrWho { flex: 1; min-width: 0; }
+  #scrTitle { font-size: 15px; color: var(--ink); font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #scrHost { font-size: 12px; color: var(--ink-3); font-family: var(--mono);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #scrShut { background: none; border: 0; color: var(--ink-2); font-size: 15px;
+    padding: 6px 2px; }
+  #scrGo { display: flex; gap: 8px; padding: 12px 18px 0; }
+  #scrGo input { flex: 1; min-width: 0; padding: 11px 13px; font: inherit;
+    font-size: 16px; /* 16 or iOS zooms the whole page on focus */
+    color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: var(--r-pill); }
+  #scrGo button { padding: 0 18px; border-radius: var(--r-pill);
+    background: var(--accent); color: var(--canvas); border: 0;
+    font-weight: 600; font-size: 15px; }
+  #scrTabs { display: flex; gap: 6px; padding: 12px 18px 0; }
+  #scrTabs button { flex: 1; padding: 9px; font: inherit; font-size: 13.5px;
+    font-weight: 500; color: var(--ink-2); background: transparent;
+    border: 1px solid var(--line); border-radius: var(--r-pill); }
+  #scrTabs button.on { background: var(--ink); color: var(--canvas);
+    border-color: var(--ink); }
+  #scrBody { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 14px 18px 8px; }
+  #scrText { font-size: 14.5px; line-height: 1.5; color: var(--ink-2);
+    white-space: pre-wrap; word-break: break-word; }
+  #scrList { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+  #scrList button { text-align: left; padding: 12px 14px; font: inherit;
+    font-size: 14.5px; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: var(--r-card);
+    display: flex; gap: 9px; align-items: baseline; }
+  #scrList .k { font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+    flex: none; text-transform: uppercase; }
+  #scrList .l { flex: 1; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  #scrBar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
+    padding: 10px 14px 0; border-top: 1px solid var(--line); }
+  #scrBar button { padding: 12px 2px; font: inherit; font-size: 12.5px;
+    font-weight: 500; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: var(--r-pill); }
+  #scrBar button:active { background: var(--accent); color: var(--canvas); }
+  #scrSay { font-size: 12.5px; color: var(--accent); font-family: var(--mono);
+    padding: 9px 18px 0; min-height: 16px; }
 </style>
 </head>
 <body class="disconnected">
@@ -148,6 +209,40 @@
   <div id="status">connecting</div>
   <div id="text"></div>
   <div id="start">tap to wake the ears</div>
+  <button id="eye" aria-label="What Burse is showing">&#9673;</button>
+  <div id="screen">
+    <div id="scrHead">
+      <div id="scrDot"></div>
+      <div id="scrWho">
+        <div id="scrTitle">nothing on the stage</div>
+        <div id="scrHost"></div>
+      </div>
+      <button id="scrShut">Done</button>
+    </div>
+    <div id="scrGo">
+      <input id="scrUrl" type="url" inputmode="url" autocapitalize="off"
+             autocorrect="off" placeholder="put a page on the stage">
+      <button id="scrOpen">Go</button>
+    </div>
+    <div id="scrTabs">
+      <button id="tabRead" class="on">Read</button>
+      <button id="tabTap">Tap <span id="tapN"></span></button>
+    </div>
+    <div id="scrBody">
+      <div id="scrText"></div>
+      <div id="scrList" hidden></div>
+    </div>
+    <div id="scrSay"></div>
+    <div id="scrBar">
+      <button data-do="up">Up</button>
+      <button data-do="down">Down</button>
+      <button data-do="top">Top</button>
+      <button data-do="back">Back</button>
+      <button data-do="toggle">Play</button>
+      <button data-do="forward">+30s</button>
+    </div>
+  </div>
+
   <button id="gear" aria-label="Settings">&#9881;</button>
   <div id="sheet">
     <h1>Jarvis</h1>
@@ -504,6 +599,142 @@ const api = (path, body) => fetch(path, {
              Authorization: `Bearer ${TOKEN}` },
   body: body ? JSON.stringify(body) : undefined,
 }).then(r => r.json());
+
+/* --- the screen -----------------------------------------------------------
+   What Burse has on the stage, and the remote for it.
+
+   Everything here goes through the same routes the laptop uses, so there is
+   one set of rules about what may be clicked and one place that decides. The
+   phone is a second pair of hands, not a second implementation. */
+const scr = {
+  el: document.getElementById("screen"),
+  title: document.getElementById("scrTitle"),
+  host: document.getElementById("scrHost"),
+  text: document.getElementById("scrText"),
+  list: document.getElementById("scrList"),
+  say: document.getElementById("scrSay"),
+  url: document.getElementById("scrUrl"),
+  dot: document.getElementById("scrDot"),
+  open: false, timer: null, at: 0,
+};
+
+function scrSay(words) {
+  scr.say.textContent = words || "";
+  if (words) setTimeout(() => { if (scr.say.textContent === words)
+    scr.say.textContent = ""; }, 4000);
+}
+
+/* The page text arrives wrapped in the warning the model reads. A person
+   holding a phone does not need to be told a web page is a web page. */
+function unfence(t) {
+  return (t || "").replace(/<<<[^>]*>>>/g, "").trim();
+}
+
+/* textContent everywhere below, never innerHTML. This is a web page talking,
+   and on the laptop the same text is handled the same way. */
+function scrDraw(page) {
+  const url = page.url || "";
+  let host = "";
+  try { host = new URL(url).host.replace(/^www\./, ""); } catch (e) {}
+  scr.title.textContent = page.ok ? (host || "a page") : "nothing on the stage";
+  scr.host.textContent = page.ok ? url.slice(0, 90) : "";
+  scr.text.textContent = page.ok ? unfence(page.text) : "";
+
+  scr.list.innerHTML = "";
+  for (const e of (page.elements || []).slice(0, 60)) {
+    if (!e.label) continue;
+    const b = document.createElement("button");
+    const k = document.createElement("span");
+    k.className = "k";
+    k.textContent = e.kind === "text field" ? "type" : "tap";
+    const l = document.createElement("span");
+    l.className = "l";
+    l.textContent = e.label;
+    b.append(k, l);
+    b.onclick = () => (e.kind === "text field" ? scrType(e) : scrTap(e));
+    scr.list.append(b);
+  }
+  document.getElementById("tapN").textContent = scr.list.children.length || "";
+}
+
+async function scrRead() {
+  try { scrDraw(await api("/stage/panel-text")); }
+  catch (e) { scr.title.textContent = "cannot reach the room"; }
+}
+
+async function scrTap(e) {
+  scrSay("tapping " + e.label.slice(0, 30));
+  const r = await api("/stage/click", { ref: e.ref, expect: e.label });
+  // needs_confirm is Burse refusing on purpose. The phone must not be a way
+  // around a gate the room put there: it says so and stops.
+  if (r.needs_confirm) return scrSay("he wants to ask you about that one first");
+  scrSay(r.ok ? "tapped" : (r.why || "it did not go"));
+  setTimeout(scrRead, 1600);
+}
+
+async function scrType(e) {
+  const what = prompt("Type into " + e.label);
+  if (!what) return;
+  const r = await api("/stage/type",
+                      { ref: e.ref, expect: e.label, text: what, enter: true });
+  if (r.needs_confirm) return scrSay("he wants to ask you about that one first");
+  scrSay(r.ok ? "typed" : (r.why || "it did not go"));
+  setTimeout(scrRead, 1800);
+}
+
+document.getElementById("scrOpen").onclick = async () => {
+  let u = scr.url.value.trim();
+  if (!u) return;
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  scrSay("opening");
+  await api("/tv/show", { kind: "panel", size: "half", at: "bottom-right", url: u });
+  scr.url.value = "";
+  scr.url.blur();
+  setTimeout(scrRead, 2600);
+};
+
+document.getElementById("scrBar").onclick = async (ev) => {
+  const what = ev.target.dataset && ev.target.dataset.do;
+  if (!what) return;
+  let r;
+  if (what === "back") r = await api("/stage/nav", { how: "back" });
+  else if (what === "toggle" || what === "forward")
+    r = await api("/stage/media", { verb: what, seconds: 30 });
+  else r = await api("/stage/scroll", { to: what });
+  scrSay(r.say || (r.ok ? what : (r.why || "it did not go")));
+  setTimeout(scrRead, what === "back" ? 1800 : 700);
+};
+
+function scrShow(on) {
+  scr.open = on;
+  scr.el.classList.toggle("open", on);
+  clearInterval(scr.timer);
+  if (!on) return;
+  scrRead();
+  // Only while it is up. A phone in a pocket polling the room every two
+  // seconds is a battery complaint waiting to happen.
+  scr.timer = setInterval(scrRead, 2500);
+}
+
+/* Reading and acting are different jobs, and fifty links under sixteen
+   hundred words of article is a lot of thumb to get past. */
+function scrTab(which) {
+  const reading = which === "read";
+  document.getElementById("tabRead").classList.toggle("on", reading);
+  document.getElementById("tabTap").classList.toggle("on", !reading);
+  scr.text.hidden = !reading;
+  scr.list.hidden = reading;
+  document.getElementById("scrBody").scrollTop = 0;
+}
+document.getElementById("tabRead").onclick = () => scrTab("read");
+document.getElementById("tabTap").onclick = () => scrTab("tap");
+
+document.getElementById("eye").onclick = () => scrShow(true);
+document.getElementById("scrShut").onclick = () => scrShow(false);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearInterval(scr.timer);
+  else if (scr.open) scrShow(true);
+});
 
 function fmt(row, v) {
   if (row.format === "s") return `${Math.round(v)}s`;
