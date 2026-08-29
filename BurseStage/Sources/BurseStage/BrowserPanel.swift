@@ -199,6 +199,25 @@ final class BrowserPanel: NSView {
         }
     }
 
+    /// How an element names itself, character for character the way the
+    /// snapshot script does it.
+    ///
+    /// This has to agree exactly or the safety check refuses honest work. It
+    /// did: the snapshot falls back to the `name` attribute when everything
+    /// else is empty, and this did not, so Wikipedia's search box read as
+    /// "search" to the room and as "" here. Every type was refused as a page
+    /// that had changed, and Burse quietly worked around it by navigating to
+    /// the URL instead.
+    private static let labelJS = """
+      function (el) {
+        var s = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
+                 || el.getAttribute('title') || el.value || el.innerText || '')
+                .replace(/\\s+/g, ' ').trim().slice(0, 70);
+        if (!s && el.getAttribute('name')) s = el.getAttribute('name');
+        return s;
+      }
+    """
+
     /// Scroll the page without changing it.
     ///
     /// Pages, not pixels. Burse says "down" and the screen decides how far, so
@@ -286,11 +305,10 @@ final class BrowserPanel: NSView {
 
         let js = """
         (function (ref, want) {
+          var label = \(Self.labelJS);
           var el = document.querySelector('[data-jv="' + ref + '"]');
           if (!el) return {ok: false, why: 'gone'};
-          var now = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
-                     || el.getAttribute('title') || el.value || el.innerText || '')
-                    .replace(/\\s+/g, ' ').trim().slice(0, 70);
+          var now = label(el);
           if (now !== want) return {ok: false, why: 'changed', now: now};
           el.click();
           return {ok: true};
@@ -344,11 +362,10 @@ final class BrowserPanel: NSView {
 
         let js = """
         (function (ref, want, text, enter) {
+          var label = \(Self.labelJS);
           var el = document.querySelector('[data-jv="' + ref + '"]');
           if (!el) return {ok: false, why: 'gone'};
-          var now = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
-                     || el.getAttribute('title') || el.value || el.innerText || '')
-                    .replace(/\\s+/g, ' ').trim().slice(0, 70);
+          var now = label(el);
           if (now !== want) return {ok: false, why: 'changed', now: now};
           el.focus();
           if (el.isContentEditable) {
