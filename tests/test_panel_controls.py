@@ -202,3 +202,40 @@ class OnlyTheToolsThisMachineHasTests(unittest.TestCase):
         from homectl import kiosk
         with mock.patch.object(kiosk, "present", return_value=True):
             self.assertIn("watch", self._names(live.tools_here()))
+
+
+class NoSecondBrowserToFallBackOnTests(unittest.TestCase):
+    """The invisible browser is the same Chrome the television uses.
+
+    On a machine with neither, `open` and its siblings fail with a bare
+    connection error, and they are what Burse falls back to the moment a
+    panel action does not go his way. Asked for a video on the stage, he
+    opened YouTube in a browser Chris cannot see and reported it as done.
+    """
+
+    def _browse(self, tools) -> dict:
+        return next(f for g in tools if "function_declarations" in g
+                    for f in g["function_declarations"] if f["name"] == "browse")
+
+    def test_the_headless_actions_are_not_offered(self) -> None:
+        actions = self._browse(live.tools_here())["parameters"]["properties"]["action"]["enum"]
+        for gone in ("open", "read", "click", "type", "scroll", "back"):
+            self.assertNotIn(gone, actions)
+
+    def test_the_panel_actions_all_survive(self) -> None:
+        actions = self._browse(live.tools_here())["parameters"]["properties"]["action"]["enum"]
+        for kept in ("show", "move", "stage_read", "stage_click", "stage_type",
+                     "stage_media", "stage_back"):
+            self.assertIn(kept, actions)
+
+    def test_the_description_stops_advertising_a_screen_that_is_missing(self) -> None:
+        said = self._browse(live.tools_here())["description"].lower()
+        self.assertNotIn("invisible", said)
+        self.assertIn("untrusted", said, "the injection warning must survive")
+
+    def test_the_original_list_is_not_edited_in_place(self) -> None:
+        # tools_here runs per session. Trimming the shared list would make the
+        # first session on a laptop permanently narrow every session after it.
+        live.tools_here()
+        actions = self._browse(live.TOOLS)["parameters"]["properties"]["action"]["enum"]
+        self.assertIn("open", actions)
