@@ -332,6 +332,10 @@ def music(action: str, value: str = "") -> str:
 @mcp.tool()
 def tv(action: str, value: str = "") -> str:
     """Control the bedroom TV over ADB. Actions: status; on; off; fire_home
+
+    Every action that changes the television is refused while the TV lock is
+    on, and says so. Reading status always works. See tv_lock.
+
     (the Insignia/Fire OS launcher); volume_up; volume_down; mute; input (value:
     mini|hdmi1|hdmi2|hdmi3, the Mac Mini is hdmi2/mini); app (value:
     spotify|netflix|youtube|hulu|disney); page (value: a URL -> fullscreen
@@ -541,6 +545,34 @@ def owes(person: str, amount: float, direction: str = "in",
         body = {"action": "paid", "person": person, "amount": float(amount),
                 "note": description}
     return _homectl_post("/finances/owes", body)
+
+
+@mcp.tool()
+def tv_lock(on: bool = True, why: str = "", hours: float = 0) -> str:
+    """Take the television off limits, or give it back.
+
+    Locked means **hands off the hardware**: no waking the panel, no switching
+    the input, no powering it off, no navigating Fire TV. Those are the actions
+    that take the screen away from whoever is using it.
+
+    Everything else keeps working. The Mini's output still renders, so the
+    stage updates behind whatever Chris is watching and the room is where he
+    left it when he switches back. Lights, music, messages and voice are all
+    untouched.
+
+    Lock it the moment he says anything like "we're watching TV", "don't touch
+    the TV", "leave the screen alone". Do not wait to be asked twice, and do
+    not just remember it: a rule that lives only in this conversation dies with
+    it, and this one has already been repeated three separate times.
+
+    Unlock only when he says so. hours=0 means open-ended, which is the right
+    default: a film has no fixed length, and a lock that lifts itself mid-way
+    is a surprise, while one he has to release is a question he can answer.
+
+    When it is NOT locked, the television is his and I may use all of it.
+    """
+    return _homectl_post("/tv/lock", {"on": bool(on), "why": why,
+                                      "hours": float(hours) or None})
 
 
 if __name__ == "__main__":

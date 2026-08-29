@@ -29,6 +29,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      sites, timers,
                      express as express_mod,
                      firetv, initiative, lights, presets, scenes, settings, speech,
+                     tvlock,
                      spotify, stage, standby, voices)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
@@ -1609,7 +1610,8 @@ ROUTES = {
         "/inbox":    lambda q, b: inbox(clear=q.get("clear") == "1"),
         "/attention": lambda q, b: attention.status(),
         "/reactive": lambda q, b: audio.status(),
-        "/tv":       lambda q, b: firetv.status(),
+        "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
+        "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
         "/screen":   lambda q, b: _screen_data(),
         "/ambient":  lambda q, b: ambient.status(),
@@ -1663,6 +1665,11 @@ ROUTES = {
         "/tv/mark":  lambda q, b: _stage_mark(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
+        "/tv/lock":  lambda q, b: (tvlock.lock(why=b.get("why", ""),
+                                               hours=b.get("hours"),
+                                               by=b.get("by", ""))
+                                   if b.get("on", True)
+                                   else tvlock.unlock(by=b.get("by", ""))),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/power":     lambda q, b: _power_action(b),
         "/voices":    lambda q, b: _voice_action(b),

@@ -1,0 +1,36 @@
+#!/bin/zsh
+# Talk to Burse from this laptop.
+#
+# He lives on the Mini and there is only one of him. This is a front door, not
+# a second agent: the same session, the same memory, the same room. Telegram is
+# the other front door and works with no VPN; this one needs the tailnet and
+# gives a terminal.
+#
+#   burse                          interactive chat
+#   burse "what's my net worth"    one question, one answer
+#   burse agent --agent main -m .. raw passthrough to the CLI
+#
+# Install once:  sudo ln -sf "$PWD/tools/burse" /usr/local/bin/burse
+set -e
+
+REMOTE=mac-mini
+BIN='~/apps/burse/burse'
+
+# No arguments: the terminal UI, which needs a tty on the far end.
+if [[ $# -eq 0 ]]; then
+  exec ssh -t "$REMOTE" "$BIN tui"
+fi
+
+# Subcommands the CLI owns. Anything else is a sentence for the agent, because
+# "burse what's the weather" should not be a usage error.
+case "$1" in
+  tui|chat|terminal|dashboard)
+    exec ssh -t "$REMOTE" "$BIN $*" ;;
+  agent|config|gateway|channels|mcp|doctor|onboard|status|models|plugins|-*)
+    exec ssh "$REMOTE" "$BIN $*" ;;
+esac
+
+# One question. %q quotes it for the remote shell, so apostrophes and quotes in
+# a normal English sentence survive the trip.
+Q=$(printf '%q' "$*")
+exec ssh "$REMOTE" "$BIN agent --agent main -m $Q"

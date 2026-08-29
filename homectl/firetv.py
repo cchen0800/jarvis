@@ -18,7 +18,7 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import config, devmode
+from . import config, devmode, tvlock
 
 ADB = "/opt/homebrew/bin/adb"
 TV = config.ENV.get("FIRETV_ADDR", "192.168.1.125:5555")
@@ -183,6 +183,8 @@ def awake() -> bool | None:
 
 
 def power(on: bool) -> dict:
+    if tvlock.locked():
+        return tvlock.refuse("power")
     # Both keys are idempotent (SLEEP stays asleep, WAKEUP stays awake), which
     # is why they are used instead of KEYCODE_POWER: POWER is a TOGGLE, and any
     # double-delivery (e.g. _key's cmd-input-then-input fallback) cancels out.
@@ -221,6 +223,8 @@ def on() -> dict:
     """What "TV on" means in this room: wake the panel AND land it on the
     Mac Mini's input (HDMI 2), which is Jarvis's home screen. Waking a TV
     that then sits on some other socket is half the job."""
+    if tvlock.locked():
+        return tvlock.refuse("on")
     if devmode.faking("tv"):
         devmode.tv(power=True, input=MINI_HW, app=None, page=HOME_URL)
         return {"ok": True, "tv": "on", "home": "opened",
@@ -243,6 +247,8 @@ def on() -> dict:
 
 
 def home() -> dict:
+    if tvlock.locked():
+        return tvlock.refuse("home")
     """Open the Fire OS/Insignia launcher, not Jarvis's Home screen."""
     _key("KEYCODE_HOME")
     return {"ok": True}
@@ -255,6 +261,8 @@ def jarvis_home() -> dict:
     launcher available through :func:`home`, but never route the unqualified
     room command there: that strands Chris outside Jarvis's UI.
     """
+    if tvlock.locked():
+        return tvlock.refuse("jarvis_home")
     from . import stage
 
     shown = stage.show("os", {"screen": "home"})
@@ -280,6 +288,8 @@ def brightness(value: int | None = None) -> dict:
 
 
 def volume(action: str) -> dict:
+    if tvlock.locked():
+        return tvlock.refuse("volume")
     key = {"up": "KEYCODE_VOLUME_UP", "down": "KEYCODE_VOLUME_DOWN",
            "mute": "KEYCODE_VOLUME_MUTE"}[action]
     _key(key)
@@ -338,6 +348,8 @@ def switch_input(which: str = "mini") -> dict:
     and then down to the target row, so it does not matter where the picker
     opens focused.
     """
+    if tvlock.locked():
+        return tvlock.refuse("switch_input")
     target = MINI_HW if which in ("mini", "mac", "computer") else HDMI.get(which)
     if target is None:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
@@ -395,6 +407,8 @@ def switch_input(which: str = "mini") -> dict:
 
 
 def launch(app: str) -> dict:
+    if tvlock.locked():
+        return tvlock.refuse("launch")
     pkg = APPS.get(app.strip().lower())
     if not pkg:
         raise ValueError(f"Unknown app {app!r}; know: {', '.join(APPS)}")
