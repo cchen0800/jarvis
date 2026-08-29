@@ -308,8 +308,25 @@ def _claim_id(sess) -> str:
     return sess.device["id"] if sess.device else f"anon-{sess.sid}"
 
 
+LIVE_S = 6.0      # audio this recently means the client can still hear
+GRACE_S = 12.0    # a fresh connection has this long to send its first frame
+
+
+def _live(sess, now: float | None = None) -> bool:
+    """Whether this client is actually delivering audio right now.
+
+    A brand new page has sent nothing yet and must not be excluded before it
+    has had the chance, so the grace window counts as live.
+    """
+    now = now or time.time()
+    if now - sess.heard_at < LIVE_S:
+        return True
+    return sess.heard_at == 0.0 and now - sess.joined_at < GRACE_S
+
+
 def _claims() -> list[dict]:
-    return [{"id": _claim_id(s), "borrowing": s.borrowing, "ready": s.ready}
+    return [{"id": _claim_id(s), "borrowing": s.borrowing, "ready": s.ready,
+             "live": _live(s)}
             for s in _SESSIONS]
 
 
@@ -360,7 +377,8 @@ def _publish_clients() -> None:
             # sending silence" used to look identical from outside.
             {"id": s.device["id"], "name": s.device["name"], "role": s.role,
              "seen": round(time.time()), "frames": s.frames,
-             "bytes_in": s.bytes_in, "loudest": round(s.loudest, 5)}
+             "bytes_in": s.bytes_in, "live": _live(s),
+             "loudest": round(s.loudest, 5)}
             for s in _SESSIONS if s.device]}))
     except Exception:
         pass
@@ -500,6 +518,8 @@ class Session:
         self.last_room = 0.0        # when the room last reported itself
         self.frames = 0             # audio chunks SCORED, ever, for this client
         self.bytes_in = 0           # audio bytes RECEIVED, before any gate
+        self.heard_at = 0.0         # when audio last arrived from this client
+        self.joined_at = time.time()  # grace before it has to prove itself
         self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
@@ -529,6 +549,10 @@ class Session:
         # and we are dropping it", which look identical from the outside and
         # have completely different causes.
         self.bytes_in += len(data)
+        # Stamped BEFORE the viewer gate on purpose. A viewer that is still
+        # sending is exactly the client that should be able to win the
+        # microphone back, and it cannot if we only count audio we listened to.
+        self.heard_at = time.time()
         if self.role == "viewer":
             return                    # a viewer's audio is never listened to
         self.buf = np.concatenate([self.buf, np.frombuffer(data, dtype=np.int16)])
@@ -745,6 +769,11 @@ class Session:
             # the value at join time, which is zero. A frozen counter is worse
             # than no counter: it reads as "connected and sending nothing".
             _publish_clients()
+            # Liveness decays with no event to hang off, so the arbitration has
+            # to be reconsidered on a clock. Without this a client that went
+            # silent keeps the microphone until it disconnects, which is the
+            # exact failure this was written for.
+            asyncio.create_task(_reassign())
             self.last_room, self.best_score, self.loudest = now, 0.0, 0.0
 
         dismissed = time.time() < self.sleep_until
