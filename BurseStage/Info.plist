@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key><string>Burse Stage</string>
+  <key>CFBundleExecutable</key><string>BurseStage</string>
+  <key>CFBundleIdentifier</key><string>com.chris.burse-stage</string>
+  <key>CFBundleName</key><string>BurseStage</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+
+  <!-- No Dock icon, no menu bar. It is furniture, not an app you switch to. -->
+  <key>LSUIElement</key><true/>
+
+  <!-- Declared now, before they are used, on purpose. Editing Info.plist
+       changes the bundle, and a changed bundle can make macOS re-prompt for
+       every permission already granted. Better one prompt each, later, than
+       re-granting Full Disk Access a third time. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Burse listens for the wake word and your voice through the room microphone.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Burse uses the room camera for presence, when enabled.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Burse turns what you say in the room into text so he can answer.</string>
+
+  <!-- homectl is plain http on loopback and will stay that way. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
+</dict>
+</plist>

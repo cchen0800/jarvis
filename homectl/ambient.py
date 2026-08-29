@@ -269,6 +269,134 @@ def _post(path: str, body: dict, timeout: float = 15.0) -> dict:
         return json.load(r)
 
 
+def _get(path: str, timeout: float = 10.0) -> dict:
+    """Read from the room server. The stage lives in that process, so a direct
+    stage.show() from here would repaint an in-memory state nobody renders."""
+    port = config.ENV.get("HOMECTL_PORT", "18130")
+    token = config.ENV.get("HOMECTL_TOKEN", "")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+# --- the ambient screen ----------------------------------------------------
+# The stage is always on, so "nothing to show" still shows something. This
+# builds a deck out of facts the room already has, and Burse is free to push
+# over it whenever he has something better. Deterministic and free on purpose:
+# the model is for judgement, not for repainting a clock every five minutes.
+
+SCREEN_EVERY_S = float(config.ENV.get("AMBIENT_SCREEN_EVERY_S", "300"))
+SCREEN_DWELL_S = int(config.ENV.get("AMBIENT_SCREEN_DWELL_S", "20"))
+# Only these kinds may be painted over. Anything Chris or Burse put up stays.
+_YIELDS = ("idle", "os", "face")
+_LAST_SCREEN = 0.0
+
+
+def _money(v: float) -> str:
+    return f"${v:,.0f}" if abs(v) >= 100 else f"${v:,.2f}"
+
+
+def _ago(at: float, now: float) -> str:
+    d = max(0.0, now - at)
+    if d < 90:
+        return "just now"
+    if d < 3600:
+        return f"{int(d // 60)}m ago"
+    if d < 86400:
+        return f"{int(d // 3600)}h ago"
+    return f"{int(d // 86400)}d ago"
+
+
+def ambient_cards(data: dict, now: float) -> list[dict]:
+    """Turn whatever /screen is carrying into cards. Skips what it does not
+    have, so a missing source shortens the deck instead of breaking it."""
+    cards: list[dict] = []
+
+    fin = data.get("fin") or {}
+    if fin.get("net_worth"):
+        change = float(fin.get("change") or 0)
+        card = {"eyebrow": "net worth", "headline": _money(float(fin["net_worth"]))}
+        if change:
+            card["body"] = ("up " if change > 0 else "down ") + _money(abs(change))
+        if fin.get("unpaid"):
+            card["meta"] = f"{int(fin['unpaid'])} unpaid"
+        cards.append(card)
+
+    money = data.get("money") or {}
+    if money.get("equity"):
+        card = {"eyebrow": "kalshi", "headline": _money(float(money["equity"]))}
+        today = float(money.get("today") or 0)
+        if today:
+            card["body"] = ("up " if today > 0 else "down ") + _money(abs(today)) + " today"
+        cards.append(card)
+
+    word = data.get("word") or {}
+    if word.get("text"):
+        card = {"eyebrow": word.get("kind") or "message",
+                "headline": str(word["text"])[:180]}
+        if word.get("at"):
+            card["meta"] = _ago(float(word["at"]), now)
+        cards.append(card)
+
+    playing = data.get("playing") or {}
+    if playing.get("playing") and playing.get("track"):
+        cards.append({"eyebrow": "playing",
+                      "headline": str(playing["track"])[:180],
+                      "body": str(playing.get("artist") or "")[:180]})
+
+    n = int(data.get("held") or 0)
+    if n:
+        cards.append({"eyebrow": "held", "headline": f"{n} held until morning",
+                      "body": "Nothing woke you."})
+    return cards
+
+
+def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
+    """Repaint the ambient deck, if the stage is free and the hour allows it.
+
+    Three rules, and all three are about not intruding:
+      - Quiet hours paint nothing. A deck cycling at 3am is a light source.
+      - Only an idle stage yields. Anything Chris or Burse put up stays.
+      - wake=false always, so this never pulls the TV off what he is watching.
+    """
+    global _LAST_SCREEN
+    now = now or time.time()
+    if not force and now - _LAST_SCREEN < SCREEN_EVERY_S:
+        return None
+    _LAST_SCREEN = now
+    if is_quiet(now):
+        return None
+
+    try:
+        state = _get("/tv/state?wait=0")
+    except Exception as e:
+        return {"error": f"stage unreadable: {e}"}
+    if not state.get("power_on", True):
+        return None
+    kind = state.get("kind")
+    mine = kind == "cards" and (state.get("payload") or {}).get("ambient")
+    if kind not in _YIELDS and not mine:
+        return {"skipped": kind}
+
+    try:
+        data = _get("/screen")
+    except Exception as e:
+        return {"error": f"screen unreadable: {e}"}
+    cards = ambient_cards(data, now)
+    if not cards:
+        return None
+
+    try:
+        _post("/tv/show", {"kind": "cards", "wake": False, "ambient": True,
+                           "title": datetime.fromtimestamp(now).strftime("%A"),
+                           "dwell": SCREEN_DWELL_S, "cards": cards})
+    except Exception as e:
+        return {"error": f"stage refused: {e}"}
+    return {"cards": len(cards)}
+
+
 def compose_brief(now: float | None = None) -> str:
     """Write the morning brief, folding in whatever the night held back."""
     now = now or time.time()
@@ -425,6 +553,12 @@ def tick(now: float | None = None, force: bool = False) -> dict:
             out["brief"] = brief
     except Exception as e:
         out["brief_error"] = str(e)
+    try:
+        screen = screen_tick(now)
+        if screen:
+            out["screen"] = screen
+    except Exception as e:
+        out["screen_error"] = str(e)
     return out
 
 

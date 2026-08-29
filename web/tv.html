@@ -5,7 +5,7 @@
 <title>Jarvis Stage</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
   /* Wireframe only. The real design pass (gradients, motion) comes later. */
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -15,6 +15,106 @@
   .mono-face { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; }
   .mode { position: absolute; inset: 0; display: none; }
   .mode.on { display: flex; }
+
+
+  /* ---------- the deck ----------
+     Broadcast editorial, not a HUD. The type carries it; the accent only
+     punctuates. Burse sends data, this page owns the layout, so five decks in
+     a row read as one channel instead of five improvised screens.
+
+     Composition is asymmetric on purpose: content sits in a left column with
+     a hairline trace at the boundary and real empty space to its right. That
+     emptiness is the design, not a gap to fill.
+
+     Motion, decided in order: occasional-tier, purpose is spatial consistency
+     plus state indication, so CSS (runs off the main thread while this page
+     long-polls and paints the face), transform and opacity only, ease-out at
+     360ms. The dwell rail is constant motion, so linear. */
+  #cards {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ground: #08090b; --ink: #f2f3f5;
+    --dim: rgba(242,243,245,0.50); --faint: rgba(242,243,245,0.28);
+    --trace: rgba(242,243,245,0.09);
+    --accent: #38e8ff; --good: #46e5a0; --bad: #ff7b7b; --warn: #ffcc66;
+    background: var(--ground); color: var(--ink);
+    font-family: "Archivo", -apple-system, Helvetica, sans-serif; }
+
+  /* Grid traces: engineered, not decorated. Two hairlines, no glow. */
+  #cards::before { content: ""; position: absolute; inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(90deg, transparent 0 63.5%, var(--trace) 63.5% calc(63.5% + 1px), transparent calc(63.5% + 1px)); }
+
+  /* --- channel bar --- */
+  #deckHead { position: absolute; top: 7vh; left: 6vw; right: 6vw;
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding-bottom: 1.6vh; border-bottom: 1px solid var(--trace); }
+  #deckTitle { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.95vw; letter-spacing: 0.34em; text-transform: uppercase;
+    color: var(--ink); }
+  #deckCount { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.95vw; letter-spacing: 0.18em; color: var(--faint);
+    font-variant-numeric: tabular-nums; }
+  #deckCount b { color: var(--accent); font-weight: 500; }
+
+  /* --- chapter rail: one segment per card --- */
+  #deckRail { position: absolute; top: calc(7vh + 4.4vh); left: 6vw; right: 6vw;
+    display: flex; gap: 0.5vw; }
+  #deckRail i { flex: 1; height: 2px; background: var(--trace);
+    position: relative; overflow: hidden; }
+  #deckRail i::after { content: ""; position: absolute; inset: 0;
+    background: var(--accent); transform: scaleX(0); transform-origin: left; }
+  #deckRail i.done::after { transform: scaleX(1); opacity: 0.28; }
+  #deckRail i.now::after { animation: deckFill var(--dwell, 7s) linear forwards; }
+  @keyframes deckFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  /* --- the card: left column, empty space right --- */
+  #deckStage { position: absolute; inset: 22vh 36.5vw 12vh 6vw; }
+  .card { position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: center;
+    opacity: 0; transform: translateY(1.6vh);
+    transition: opacity 0.36s var(--ease-out), transform 0.36s var(--ease-out); }
+  .card.in { opacity: 1; transform: none; }
+  .card.out { opacity: 0; transform: translateY(-1.6vh); }
+
+  .card .eyebrow { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.85vw; letter-spacing: 0.34em; text-transform: uppercase;
+    color: var(--accent); display: flex; align-items: center; gap: 0.9vw; }
+  .card .eyebrow::after { content: ""; flex: 1; height: 1px;
+    background: var(--trace); }
+  .card[data-accent="good"] .eyebrow { color: var(--good); }
+  .card[data-accent="bad"]  .eyebrow { color: var(--bad); }
+  .card[data-accent="warn"] .eyebrow { color: var(--warn); }
+
+  /* The headline is the design. Serif at size reads as broadcast rather than
+     terminal, and stays legible across a room at this scale. */
+  .card .headline { font-family: "Instrument Serif", Georgia, serif;
+    font-weight: 400; font-size: 4.6vw; line-height: 1.02;
+    letter-spacing: -0.012em; margin-top: 2.4vh; max-width: 17ch;
+    text-wrap: balance;
+    /* Masked reveal, per the direction: technical, not bouncy. */
+    clip-path: inset(0 0 110% 0);
+    transition: clip-path 0.56s var(--ease-out) 0.06s; }
+  .card.in .headline { clip-path: inset(0 0 -20% 0); }
+
+  .card .copy { font-size: 1.32vw; line-height: 1.5; color: var(--dim);
+    margin-top: 2.6vh; max-width: 44ch; font-weight: 400; }
+  .card .meta { font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 0.82vw; letter-spacing: 0.16em; color: var(--faint);
+    margin-top: 3vh; text-transform: uppercase; }
+
+  /* Chapter numeral: a technical marker, sized like furniture. */
+  #deckIndex { position: absolute; left: 6vw; bottom: 6vh;
+    font-family: "Instrument Serif", Georgia, serif; font-style: italic;
+    font-size: 5.4vw; line-height: 1; color: var(--trace);
+    font-variant-numeric: tabular-nums; pointer-events: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: opacity 0.2s ease; transform: none; }
+    .card.in, .card.out { transform: none; }
+    .card .headline, .card.in .headline { clip-path: none; transition: none; }
+    #deckRail i.now::after { animation: none; transform: scaleX(1); opacity: .28; }
+  }
 
   /* ---------- the active screen ----------
      One screen, two views. presence: the face owns the frame and only the
@@ -165,6 +265,12 @@
     <div id="body"></div>
   </div>
   <div id="image" class="mode"><img alt=""></div>
+  <div id="cards" class="mode">
+    <div id="deckHead"><div id="deckTitle"></div><div id="deckCount"></div></div>
+    <div id="deckRail"></div>
+    <div id="deckStage"></div>
+    <div id="deckIndex"></div>
+  </div>
   <div id="black" class="mode"></div>
   <iframe id="frame" class="mode" sandbox="allow-scripts"></iframe>
 
@@ -400,6 +506,8 @@
       location.replace("/os");
       return;
     }
+    if (s.kind === "cards") { deck(p); return; }
+    deckStop();
     if (s.kind === "text") {
       $("title").textContent = p.title || "";
       $("body").textContent = p.body || "";
@@ -433,6 +541,83 @@
       mode("active");
       pollScreen();
     }
+  }
+
+
+  // ---------- the deck ----------
+  // Burse hands over data; the shape of a card is fixed here. He cannot post a
+  // layout, only fill one, which is what keeps five decks looking like one
+  // system. Advancing is a timer, not a model call, so a slow answer upstream
+  // never stalls the presentation already on screen.
+  const D = { timer: null, i: 0, cards: [], dwell: 7000 };
+
+  function deckStop() {
+    if (D.timer) { clearTimeout(D.timer); D.timer = null; }
+  }
+
+  function deckShow(n) {
+    const stage = $("deckStage");
+    const prev = stage.querySelector(".card.in");
+    if (prev) {
+      prev.classList.remove("in");
+      prev.classList.add("out");
+      // Let the exit finish before the node goes, or it vanishes mid-transition.
+      setTimeout(() => prev.remove(), 400);
+    }
+    const c = D.cards[n];
+    if (!c) return;
+    const el = document.createElement("div");
+    el.className = "card";
+    if (c.accent) el.dataset.accent = c.accent;
+    const bits = [];
+    if (c.eyebrow)  bits.push(`<div class="eyebrow"></div>`);
+    bits.push(`<div class="headline"></div>`);
+    if (c.body)     bits.push(`<div class="copy"></div>`);
+    if (c.meta)     bits.push(`<div class="meta"></div>`);
+    el.innerHTML = bits.join("");
+    // textContent, never innerHTML, for anything Burse produced: a headline he
+    // read off the web is untrusted text and must not become markup here.
+    if (c.eyebrow) el.querySelector(".eyebrow").textContent = c.eyebrow;
+    el.querySelector(".headline").textContent = c.headline || "";
+    if (c.body) el.querySelector(".copy").textContent = c.body;
+    if (c.meta) el.querySelector(".meta").textContent = c.meta;
+    stage.appendChild(el);
+    // One frame, so the browser sees the start state before the class flips.
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("in")));
+
+    // The live number is the only place the accent appears in the bar.
+    $("deckCount").innerHTML = "";
+    const b = document.createElement("b");
+    b.textContent = String(n + 1).padStart(2, "0");
+    $("deckCount").appendChild(b);
+    $("deckCount").appendChild(
+      document.createTextNode(" / " + String(D.cards.length).padStart(2, "0")));
+    $("deckIndex").textContent = String(n + 1).padStart(2, "0");
+    const rails = $("deckRail").children;
+    for (let k = 0; k < rails.length; k++) {
+      rails[k].className = k < n ? "done" : (k === n ? "now" : "");
+    }
+
+    // Hold on the last card rather than looping. A deck that restarts forever
+    // reads as broken, and he may still be reading it.
+    if (n + 1 < D.cards.length) {
+      D.timer = setTimeout(() => deckShow(n + 1), D.dwell);
+    }
+  }
+
+  function deck(p) {
+    deckStop();
+    D.cards = Array.isArray(p.cards) ? p.cards.slice(0, 12) : [];
+    D.dwell = Math.max(2, Math.min(60, Number(p.dwell) || 7)) * 1000;
+    $("deckTitle").textContent = p.title || "";
+    $("deckStage").innerHTML = "";
+    const rail = $("deckRail");
+    rail.innerHTML = "";
+    rail.style.setProperty("--dwell", (D.dwell / 1000) + "s");
+    for (let k = 0; k < D.cards.length; k++) rail.appendChild(document.createElement("i"));
+    D.i = 0;
+    mode("cards");
+    if (D.cards.length) deckShow(0);
   }
 
   async function loop() {

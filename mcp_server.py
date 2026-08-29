@@ -51,21 +51,109 @@ def light_state(name: str) -> str:
 
 @mcp.tool()
 def display(kind: str, content: str = "", title: str = "") -> str:
-    """Put content on the bedroom TV. It wakes the TV and switches to the
-    right input by itself. kind: text (title + content as a big card), html
-    (content is a complete HTML fragment rendered fullscreen on a 4K TV in a
-    dark room, scripts and CSS animation allowed, be bold), image (content is
-    an image URL), url (content is a page URL to embed), clear (back to the
-    active screen), dashboard (the active screen with the info tiles forward:
-    time, now playing, Kalshi equity, room scene, last thing said), black (a
-    completely black screen, nothing drawn, for night mode), face (the active
-    screen with his face owning the frame; it moves while speech plays).
-    Prefer html for anything visual: art, moods, one-off views. The active
-    screen is the default and shows his face, so clear is how you hand the
-    screen back to him."""
+    """Put one thing on the bedroom TV. Wakes the TV and picks the input.
+
+    **Send data, not layout.** The screen owns how things look, so every answer
+    reads as the same room rather than as a different web page each time. Do
+    not write CSS, pick fonts, or choose colours. If you are composing markup
+    to show Chris information, you are using the wrong tool.
+
+    Reach for the right one first:
+      several things   -> `present`, a deck of cards
+      a real web page  -> `browse`, the embedded browser panel
+      a reaction       -> `emote`, one big symbol with movement
+      one thing        -> `display` with kind "text"
+
+    kind:
+      text       title plus content, as one large card. The common case.
+      image      content is an image URL, shown full bleed.
+      dashboard  the room's own numbers: time, playing, Kalshi, scene.
+      face       his face owning the frame; it moves while speech plays.
+      black      nothing drawn at all, for night.
+      clear      hand the screen back to its ambient state.
+      html       raw markup, and the last resort. Only for generative art
+                 with no information in it: a pattern, a mood, a visual joke.
+                 Never for data. Weather, prices, news and status all have a
+                 tool above, and every one of them looks better in it.
+    """
     body = {"kind": kind, "title": title}
     body[{"html": "html", "image": "src", "url": "src"}.get(kind, "body")] = content
+    # url still works if something asks for it, but `browse` is the path that
+    # no site can refuse, so it is the one the docstring names.
     return _homectl_post("/tv/show", body)
+
+
+@mcp.tool()
+def present(cards: list, title: str = "", dwell: int = 7) -> str:
+    """Present a deck of cards on the TV, one at a time, advancing on its own.
+
+    Use this instead of `display` whenever the answer is several things rather
+    than one: news, a morning brief, positions, options, a checklist. Speak the
+    short version out loud and put the detail here.
+
+    Send data, not layout. The screen owns how a card looks, so every deck
+    reads as the same system.
+
+    Each card is a dict:
+      headline  required, the thing itself. Keep it under ~12 words.
+      eyebrow   optional, the source or category. Shown small and uppercase.
+      body      optional, one or two sentences.
+      meta      optional, a timestamp or detail.
+      accent    optional, one of good / bad / warn, for the rule and label.
+
+    dwell is seconds per card (2-60). At most 12 cards. The deck loops, so it
+    is safe to leave up as ambient content.
+    """
+    return _homectl_post("/tv/show", {"kind": "cards", "cards": cards,
+                                      "title": title, "dwell": dwell})
+
+
+@mcp.tool()
+def emote(glyph: str, label: str = "", motion: str = "pop", hold: int = 3) -> str:
+    """Throw a big symbol on the TV for a few seconds, with movement.
+
+    This is Burse's body language: a reaction, not a report. Use it when the
+    honest answer is one gesture rather than a sentence. A thumbs up when a
+    thing lands. A shrug when the answer is "no idea". Confetti when Chris
+    hits something. It interrupts whatever is on screen, plays, and hands the
+    screen straight back, so it is always safe to fire.
+
+    glyph   one or two characters. An emoji is the point. Keep it obvious.
+    label   optional, a few words under the symbol.
+    motion  how it moves. Pick the one that matches the feeling:
+              pop    arrives and settles. The default. Good news, done, yes.
+              shake  refuses. No, wrong, that failed.
+              spin   flourish. A reveal, a win, something showy.
+              drift  rises quietly. Gentle, ambient, low-key.
+              pulse  keeps beating. Waiting, alive, ongoing.
+    hold    seconds on screen, 1-30. Short is funnier. The default is right.
+
+    Do not narrate the symbol out loud as well. Pick one channel.
+    """
+    return _homectl_post("/tv/show", {"kind": "symbol", "glyph": glyph,
+                                      "label": label, "motion": motion,
+                                      "hold": hold})
+
+
+@mcp.tool()
+def browse(url: str, size: str = "card") -> str:
+    """Open a real web page on the TV, in a browser panel you can resize.
+
+    Use this whenever showing the actual page beats describing it: a chart, a
+    live score, a listing, a video, anything Chris asked to *see*. This is a
+    real browser, not an embed, so sites that refuse to be framed still work.
+
+    url   must start with http:// or https://
+    size  how much of the screen it takes:
+            card  a panel in the corner. The stage stays readable behind it.
+            half  the middle of the screen. Reading something together.
+            full  everything. Video, or a page worth his whole attention.
+
+    Call it again with a different size to grow or shrink it; the panel
+    animates between sizes rather than jumping. Showing anything else on the
+    TV closes the panel, so there is no separate close step.
+    """
+    return _homectl_post("/tv/show", {"kind": "panel", "src": url, "size": size})
 
 
 @mcp.tool()

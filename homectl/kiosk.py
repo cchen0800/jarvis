@@ -44,6 +44,12 @@ OS_MARK = "/os"
 # "the tab to return to" must match both, or it treats the home screen as a
 # stray video tab and closes it.
 HOME_MARKS = (STAGE_MARK, OS_MARK)
+# BurseStage.app owns the TV now, so the kiosk browser is retired. The module
+# stays because server.py asks it three questions on the wake path, and every
+# one of those must answer "nothing to do" rather than raise or relaunch
+# Chrome behind the native window. Set KIOSK_ENABLED=1 to bring it back.
+ENABLED = config.ENV.get("KIOSK_ENABLED", "0") != "0"
+
 CHROME = config.ENV.get(
     "CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
@@ -86,6 +92,10 @@ def _http(path: str, timeout: float = 3) -> list | dict:
 
 
 def alive() -> bool:
+    # Retired: answer True. This is only ever asked in order to decide
+    # whether to relaunch Chrome, and the answer must be "do not".
+    if not ENABLED:
+        return True
     try:
         _http("/json/version")
         return True
@@ -110,6 +120,8 @@ def ensure_running(url: str | None = None, timeout: float = 20) -> bool:
 
     Never restarts a live browser: the stage tab is in it, and Chrome takes
     seconds to release its profile lock."""
+    if not ENABLED:
+        return False
     if alive():
         return True
     args = [CHROME, f"--remote-debugging-port={PORT}",
@@ -344,6 +356,8 @@ _TAB_FILE = config.APP_DIR / "var" / "kiosk_tab"
 
 def mine() -> str:
     """Jarvis's tab, if it is still open."""
+    if not ENABLED:
+        return ""
     try:
         want = _TAB_FILE.read_text().strip()
     except Exception:
@@ -388,6 +402,8 @@ def go_home(home_url: str) -> dict:
     Always forgets Jarvis's tracked working tab, so the next video opens a
     fresh tab instead of reusing one that is now closed or showing home.
     """
+    if not ENABLED:
+        return {"ok": True, "via": "retired"}
     if not alive():
         ensure_running(home_url)
         forget_tab()

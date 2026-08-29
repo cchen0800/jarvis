@@ -1,0 +1,442 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Burse Stage</title>
+
+<!--
+  The stage: Burse's presence in the room, hosted by BurseStage.app.
+
+  This is a WIREFRAME on purpose. No type scale, no colour system, no polish.
+  Dashed boxes and labels mark the structure, and every element carries an
+  obvious id so a real design drops in later without rewiring the data.
+
+  Contract: Burse sends data, the page owns layout. He posts a kind and a
+  payload to /tv/show and never describes how it looks. See homectl/stage.py.
+
+  Motion is the exception to "no styling". Chris asked for symbols and funny
+  animations by name, so the vocabulary is a feature, not decoration. It lives
+  in the page, so Burse picks an intent ("pop", "shake") and never a duration.
+-->
+
+<style>
+  :root { color-scheme: dark; --ease: cubic-bezier(0.23, 1, 0.32, 1); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #000; color: #fff;
+    font-family: system-ui, sans-serif;
+    height: 100vh; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+
+  /* Wireframe furniture. Delete all of this at design time. */
+  .box { border: 1px dashed #555; }
+  .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #888; }
+
+  #bar {
+    display: flex; gap: 24px; align-items: center;
+    padding: 12px 24px; border-bottom: 1px dashed #555; flex: 0 0 auto;
+  }
+  #bar .grow { flex: 1; }
+
+  #views { flex: 1; position: relative; }
+  .view { position: absolute; inset: 0; display: none; padding: 32px;
+          flex-direction: column; gap: 16px; }
+  .view.on { display: flex; }
+
+  /* presence, and the face that shares it */
+  #idleWrap { justify-content: center; align-items: center; text-align: center; gap: 12px; }
+  #clock { font-size: 96px; font-variant-numeric: tabular-nums; }
+  #faceClip { width: 320px; height: 320px; object-fit: contain; display: none; }
+
+  /* cards */
+  #deckHead { display: flex; gap: 16px; align-items: baseline; }
+  #card { flex: 1; padding: 32px; display: flex; flex-direction: column; gap: 16px; }
+  #cardHeadline { font-size: 44px; }
+  #cardBody { font-size: 20px; max-width: 60ch; }
+  #rail { display: flex; gap: 6px; flex: 0 0 auto; }
+  #rail i { width: 24px; height: 4px; background: #444; display: block; }
+  #rail i.on { background: #fff; }
+
+  #textTitle { font-size: 40px; }
+  #textBody { font-size: 22px; max-width: 60ch; }
+  #img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #frame, #htmlFrame { flex: 1; width: 100%; border: 0; background: #111; }
+
+  /* dashboard: whatever /screen is carrying, one row per fact */
+  #dashRows { display: flex; flex-direction: column; gap: 8px; padding: 24px; }
+  #dashRows div { display: flex; gap: 16px; font-variant-numeric: tabular-nums; }
+  #dashRows b { font-weight: 400; color: #888; min-width: 14ch; }
+
+  /* browser panel placeholder. BurseStage.app puts a real WKWebView over
+     this rectangle, so the page only marks out the hole. */
+  #panel { flex: 1; display: flex; }
+  #panelFrame { flex: 1; width: 100%; border: 0; background: #111; }
+  /* Native panel up: the page must get out of its way, not draw behind it. */
+  body.native-panel #panelFrame { display: none; }
+
+  /* an unknown kind must be loud. Silence is how four kinds went missing. */
+  #unknownWhat { font-size: 28px; }
+
+  /* --- the animation vocabulary ------------------------------------------
+     Transform and opacity only, so every one of these runs on the compositor.
+     Ease-out throughout: motion that starts fast and settles reads as physical.
+     Nothing starts at scale(0), which pops out of nowhere and looks broken. */
+  #symWrap { justify-content: center; align-items: center; gap: 24px; }
+  #glyph { font-size: 200px; line-height: 1; will-change: transform, opacity; }
+  #symLabel { font-size: 24px; }
+
+  @keyframes pop {
+    0%   { transform: scale(.4); opacity: 0; }
+    60%  { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0) rotate(0); }
+    15% { transform: translateX(-18px) rotate(-7deg); }
+    35% { transform: translateX(16px) rotate(6deg); }
+    55% { transform: translateX(-11px) rotate(-4deg); }
+    75% { transform: translateX(7px) rotate(2deg); }
+  }
+  @keyframes spin {
+    0%   { transform: rotate(0) scale(.7); opacity: 0; }
+    100% { transform: rotate(360deg) scale(1); opacity: 1; }
+  }
+  @keyframes drift {
+    0%   { transform: translateY(60px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  @keyframes pulse {
+    0%,100% { transform: scale(1); }
+    50%     { transform: scale(1.18); }
+  }
+  .m-pop   { animation: pop   .42s var(--ease) both; }
+  .m-shake { animation: shake .62s var(--ease) both; }
+  .m-spin  { animation: spin  .70s var(--ease) both; }
+  .m-drift { animation: drift .50s var(--ease) both; }
+  .m-pulse { animation: pulse .90s var(--ease) infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    #glyph { animation: none !important; }
+  }
+</style>
+
+<div id="bar">
+  <span class="label">Burse</span>
+  <span class="label" id="mode">idle</span>
+  <span class="grow"></span>
+  <span class="label" id="voice"></span>
+  <span class="label" id="link">connecting</span>
+</div>
+
+<div id="views">
+
+  <!-- presence: what the room sees when Burse has nothing to say. The face
+       kind lands here too, swapping the clock for his clip. -->
+  <section class="view" id="v-idle">
+    <div id="idleWrap" class="box" style="flex:1;display:flex;flex-direction:column">
+      <video id="faceClip" muted autoplay loop playsinline></video>
+      <div id="clock">--:--</div>
+      <div class="label" id="idleNote">present</div>
+    </div>
+  </section>
+
+  <section class="view" id="v-cards">
+    <div id="deckHead">
+      <span class="label" id="deckTitle">deck</span>
+      <span class="label" id="deckCount">0 / 0</span>
+    </div>
+    <div id="card" class="box">
+      <div class="label" id="cardEyebrow"></div>
+      <div id="cardHeadline"></div>
+      <div id="cardBody"></div>
+      <div class="label" id="cardMeta"></div>
+    </div>
+    <div id="rail"></div>
+  </section>
+
+  <section class="view" id="v-text">
+    <div class="box" style="flex:1;padding:32px;display:flex;flex-direction:column;gap:16px;justify-content:center">
+      <div id="textTitle"></div>
+      <div id="textBody"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-image">
+    <div class="box" style="flex:1;display:flex;align-items:center;justify-content:center">
+      <img id="img" alt="">
+    </div>
+  </section>
+
+  <!-- url uses an iframe today, and most real sites refuse to be framed.
+       Milestone 3 replaces this with the native panel, which navigates at
+       top level and cannot be refused. -->
+  <section class="view" id="v-url">
+    <iframe id="frame" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+  </section>
+
+  <!-- html is Burse sending layout, which is the opposite of the contract.
+       It stays because it already existed, and it stays sandboxed: no
+       same-origin, so a fragment cannot reach the stage or its token. -->
+  <section class="view" id="v-html">
+    <iframe id="htmlFrame" sandbox="allow-scripts"></iframe>
+  </section>
+
+  <section class="view" id="v-dashboard">
+    <span class="label">dashboard</span>
+    <div id="dashRows" class="box" style="flex:1"></div>
+  </section>
+
+  <!-- The panel is a native WKWebView that BurseStage.app draws OVER this
+       rectangle. In any other browser there is no native layer, so the same
+       state falls back to an iframe and the page still means something. -->
+  <section class="view" id="v-panel">
+    <span class="label" id="panelNote">browser panel</span>
+    <div id="panel" class="box">
+      <iframe id="panelFrame" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
+    </div>
+  </section>
+
+  <section class="view" id="v-symbol">
+    <div id="symWrap" class="box" style="flex:1;display:flex;flex-direction:column">
+      <div id="glyph"></div>
+      <div id="symLabel"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-unknown">
+    <div class="box" style="flex:1;padding:32px;display:flex;flex-direction:column;gap:12px;justify-content:center">
+      <span class="label">stage does not know this kind</span>
+      <div id="unknownWhat"></div>
+      <div class="label" id="unknownPayload"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-black"></section>
+</div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const H = { Authorization: "Bearer " + TOKEN };
+const $ = (id) => document.getElementById(id);
+
+/* The one channel to BurseStage.app. Absent in an ordinary browser, which is
+   why every call goes through here and every caller has a fallback. */
+const NATIVE = !!(window.webkit?.messageHandlers?.burse);
+document.body.classList.toggle("native-panel", NATIVE);
+function native(msg) {
+  if (NATIVE) window.webkit.messageHandlers.burse.postMessage(msg);
+}
+let panelUp = false;
+
+let current = "";
+function view(name) {
+  if (name === current) return;
+  current = name;
+  for (const el of document.querySelectorAll(".view")) {
+    el.classList.toggle("on", el.id === "v-" + name);
+  }
+  $("mode").textContent = name;
+}
+
+/* --- clock ------------------------------------------------------------- */
+function tick() {
+  const d = new Date();
+  $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" +
+                           String(d.getMinutes()).padStart(2, "0");
+}
+tick(); setInterval(tick, 10000);
+
+/* --- the deck ---------------------------------------------------------- */
+/* Burse sends the cards. The page owns the pacing, so he never describes a
+   layout or a duration. */
+let deckTimer = 0, deckCards = [], deckAt = 0;
+
+function deckStop() { clearTimeout(deckTimer); deckTimer = 0; }
+
+function deckShow(n) {
+  const c = deckCards[n];
+  if (!c) return;
+  deckAt = n;
+  /* textContent, never innerHTML: this text comes from Burse and from the
+     web, and the stage must not run it. */
+  $("cardEyebrow").textContent = c.eyebrow || "";
+  $("cardHeadline").textContent = c.headline || "";
+  $("cardBody").textContent = c.body || "";
+  $("cardMeta").textContent = c.meta || "";
+  $("deckCount").textContent = (n + 1) + " / " + deckCards.length;
+  for (const [i, dot] of [...$("rail").children].entries()) {
+    dot.classList.toggle("on", i === n);
+  }
+}
+
+function deck(p) {
+  deckStop();
+  deckCards = Array.isArray(p.cards) ? p.cards : [];
+  if (!deckCards.length) { presence({}); return; }
+  $("deckTitle").textContent = p.title || "deck";
+  $("rail").replaceChildren(...deckCards.map(() => document.createElement("i")));
+  view("cards");
+  deckShow(0);
+  const dwell = Math.max(2, Math.min(60, Number(p.dwell) || 7)) * 1000;
+  const step = () => { deckShow((deckAt + 1) % deckCards.length);
+                       deckTimer = setTimeout(step, dwell); };
+  if (deckCards.length > 1) deckTimer = setTimeout(step, dwell);
+}
+
+/* --- presence and the face --------------------------------------------- */
+const FACES = new Set(["idle","listening","thinking","speaking","wake","sleep"]);
+
+function presence(p, faceState) {
+  const clip = $("faceClip");
+  if (faceState && FACES.has(faceState)) {
+    /* The clip is optional. facegen.py packs web/face/, and a missing file
+       is normal, so the clock stays as the fallback rather than a black box. */
+    const src = `/face/${faceState}.mp4`;
+    if (!clip.src.endsWith(src)) clip.src = src;
+    clip.style.display = "block";
+    $("clock").style.display = "none";
+    $("idleNote").textContent = faceState;
+  } else {
+    clip.style.display = "none";
+    clip.removeAttribute("src");
+    $("clock").style.display = "";
+    $("idleNote").textContent = p.note || p.screen || "present";
+  }
+  view("idle");
+}
+
+/* --- dashboard ---------------------------------------------------------- */
+/* One row per fact, whatever /screen is carrying. Flattened one level, so a
+   new number added upstream appears here without a change to this page. */
+async function dashboard() {
+  view("dashboard");
+  let data = {};
+  try {
+    const r = await fetch("/screen", { headers: H });
+    if (r.ok) data = await r.json();
+  } catch (e) { /* an empty dashboard beats a broken one */ }
+  const rows = [];
+  for (const [k, v] of Object.entries(data)) {
+    if (k === "at") continue;
+    if (v && typeof v === "object") {
+      for (const [k2, v2] of Object.entries(v)) rows.push([`${k}.${k2}`, v2]);
+    } else rows.push([k, v]);
+  }
+  $("dashRows").replaceChildren(...rows.map(([k, v]) => {
+    const d = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = k;
+    const s = document.createElement("span"); s.textContent = String(v);
+    d.append(b, s); return d;
+  }));
+}
+
+/* --- symbols ------------------------------------------------------------ */
+/* Transient by design: a symbol interrupts, plays, and hands the screen back
+   to whatever was there. The page owns that, because a model cannot be
+   trusted to remember to clean up after itself. */
+const MOTIONS = new Set(["pop","shake","spin","drift","pulse"]);
+let symTimer = 0, lastPersistent = null;
+
+function symbol(p) {
+  clearTimeout(symTimer);
+  const g = $("glyph");
+  g.textContent = String(p.glyph || "?").slice(0, 8);
+  $("symLabel").textContent = p.label || "";
+  const motion = MOTIONS.has(p.motion) ? p.motion : "pop";
+  g.className = "";
+  void g.offsetWidth;          /* restart the animation on a repeat symbol */
+  g.classList.add("m-" + motion);
+  view("symbol");
+  const hold = Math.max(1, Math.min(30, Number(p.hold) || 3)) * 1000;
+  symTimer = setTimeout(() => {
+    if (lastPersistent) paint(lastPersistent); else presence({});
+  }, hold);
+}
+
+/* --- render ------------------------------------------------------------- */
+
+function paint(s) {
+  const p = s.payload || {};
+  // A card-sized panel is meant to sit ON the stage, not replace it. Keeping
+  // whatever was showing is the whole point of the size; half and full take
+  // the screen, so the page steps aside for those.
+  const behind = s.kind === "panel" && (p.size || "card") === "card"
+                 && current && current !== "panel";
+  if (s.kind !== "cards" && !behind) deckStop();
+  // Leaving the panel has to tear down the native layer. It draws over the
+  // whole window, so a panel left up would hide every kind that follows.
+  if (s.kind !== "panel" && panelUp) { native({ action: "panelHide" }); panelUp = false; }
+
+  switch (s.kind) {
+    case "cards":     return deck(p);
+    case "idle":      return presence(p);
+    case "os":        return presence(p);          /* the OS is presence here */
+    case "face":      return presence(p, p.state || p.face);
+    case "dashboard": return dashboard();
+    case "black":     return view("black");
+    case "panel": {
+      const src = p.src || p.url || "";
+      const size = ["card", "half", "full"].includes(p.size) ? p.size : "card";
+      native({ action: "panel", src, size });
+      panelUp = true;
+      $("panelNote").textContent = `browser panel · ${size} · ${src}`;
+      if (!NATIVE) $("panelFrame").src = src;
+      if (behind) return;
+      return view("panel");
+    }
+    case "text":
+      $("textTitle").textContent = p.title || "";
+      $("textBody").textContent = p.body || p.text || "";
+      return view("text");
+    case "image":
+      $("img").src = p.src || p.url || "";
+      return view("image");
+    case "url":
+      $("frame").src = p.src || p.url || "";
+      return view("url");
+    case "html":
+      $("htmlFrame").srcdoc = p.html || "";
+      return view("html");
+    default:
+      /* Loud, not silent. Four kinds went missing behind a fallback once. */
+      $("unknownWhat").textContent = String(s.kind);
+      $("unknownPayload").textContent = JSON.stringify(p).slice(0, 300);
+      return view("unknown");
+  }
+}
+
+function render(s, changed) {
+  $("voice").textContent = s.listening ? "listening"
+                         : s.speaking  ? "speaking" : "";
+
+  if (s.power_on === false) { deckStop(); clearTimeout(symTimer); return view("black"); }
+
+  if (s.kind === "symbol") { if (changed) symbol(s.payload || {}); return; }
+
+  lastPersistent = s;
+  if (changed || !current) paint(s);
+}
+
+/* --- the long poll ------------------------------------------------------ */
+/* One connection, held open by the server until the version moves. The
+   version gate is what stops a repaint every 25 seconds. */
+let version = 0;
+
+async function poll() {
+  for (;;) {
+    try {
+      const r = await fetch(`/tv/state?since=${version}&wait=25`, { headers: H });
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json();
+      $("link").textContent = "live";
+      const changed = s.version !== version;
+      version = s.version;
+      render(s, changed);
+    } catch (e) {
+      $("link").textContent = "offline";
+      await new Promise((f) => setTimeout(f, 2000));
+    }
+  }
+}
+poll();
+</script>

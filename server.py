@@ -1272,15 +1272,27 @@ def _tv_pop() -> dict:
 
 def _stage_show(body: dict) -> dict:
     kind = (body.get("kind") or "text").strip().lower()
+
+    # "wake" is the difference between changing the screen and seizing it.
+    # _ensure_stage() switches the TV to HDMI 2, which takes the panel away
+    # from whatever Chris is watching. That is right when he asked Burse for
+    # something, and wrong when a developer is testing the page from a laptop
+    # or a browser elsewhere. Default stays True so nothing changes for Burse.
+    wake = bool(body.get("wake", True))
+
+    def settle() -> None:
+        if wake:
+            _ensure_stage()
+
     if kind in ("clear", "idle"):
         return stage.show("idle")
     if kind == "face":
         out = stage.show("face")
-        _ensure_stage()
+        settle()
         return out
     if kind in ("dashboard", "dash"):
         out = stage.show("dashboard")
-        _ensure_stage()
+        settle()
         return out
     if kind == "os":
         # The OS at web/os.html (built from ui/). The payload names which of its
@@ -1289,14 +1301,83 @@ def _stage_show(body: dict) -> dict:
         # not an error: the page falls back to Home rather than going blank.
         screen = (body.get("screen") or body.get("payload", {}).get("screen") or "home")
         out = stage.show("os", {"screen": str(screen).strip().lower()})
-        _ensure_stage()
+        settle()
+        return out
+    if kind in ("cards", "deck", "present"):
+        # A deck of cards, presented one at a time. The model supplies data
+        # only: the page owns the layout, the motion and the pacing. That is
+        # deliberate. Letting it post freehand HTML gave a different-looking
+        # screen every time and no way to make five answers read as one system.
+        raw = body.get("cards") or body.get("payload", {}).get("cards") or []
+        if not isinstance(raw, list) or not raw:
+            raise ValueError("cards needs a non-empty cards list")
+        deck = []
+        for row in raw[:12]:
+            if not isinstance(row, dict):
+                continue
+            head = str(row.get("headline") or row.get("title") or "").strip()
+            if not head:
+                continue
+            card = {"headline": head[:180]}
+            for src, dst, cap in (("eyebrow", "eyebrow", 40),
+                                  ("body", "body", 400),
+                                  ("meta", "meta", 60)):
+                val = str(row.get(src) or "").strip()
+                if val:
+                    card[dst] = val[:cap]
+            accent = str(row.get("accent") or "").strip().lower()
+            if accent in ("good", "bad", "warn"):
+                card["accent"] = accent
+            deck.append(card)
+        if not deck:
+            raise ValueError("no card had a headline")
+        out = stage.show("cards", {
+            "title": str(body.get("title") or "")[:60],
+            "dwell": max(2, min(60, int(body.get("dwell") or 7))),
+            "cards": deck,
+            # Marks a deck the room painted itself, so the next ambient tick
+            # knows it may replace its own work and nothing else.
+            "ambient": bool(body.get("ambient")),
+        })
+        settle()
+        return out
+    if kind in ("panel", "browser", "browse"):
+        # The browser panel. BurseStage.app draws a real web view over the
+        # stage at this size; anything else falls back to an iframe. Burse
+        # picks card, half or full and never a pixel.
+        src = str(body.get("src") or body.get("url")
+                  or body.get("payload", {}).get("src") or "").strip()
+        if not src.lower().startswith(("http://", "https://")):
+            raise ValueError("panel needs an http or https src")
+        size = str(body.get("size") or "card").strip().lower()
+        if size not in ("card", "half", "full"):
+            size = "card"
+        out = stage.show("panel", {"src": src, "size": size})
+        settle()
+        return out
+    if kind in ("symbol", "emote", "react"):
+        # A symbol interrupts, plays, and hands the screen back. Burse picks
+        # the glyph and the intent; the page owns the timing and the easing,
+        # so he can never ask for a 9-second wobble.
+        glyph = str(body.get("glyph") or body.get("payload", {}).get("glyph") or "").strip()
+        if not glyph:
+            raise ValueError("symbol needs a glyph")
+        motion = str(body.get("motion") or "pop").strip().lower()
+        if motion not in ("pop", "shake", "spin", "drift", "pulse"):
+            motion = "pop"
+        out = stage.show("symbol", {
+            "glyph": glyph[:8],
+            "label": str(body.get("label") or "").strip()[:60],
+            "motion": motion,
+            "hold": max(1, min(30, int(body.get("hold") or 3))),
+        })
+        settle()
         return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
         # wake=false paints the frame without waking a sleeping TV, which is
         # what night mode wants: black underneath, panel in standby.
-        if body.get("wake", True):
-            _ensure_stage()
+        settle()
         return out
     payload = {k: body[k] for k in ("title", "body", "html", "src")
                if body.get(k)}
@@ -1305,11 +1386,11 @@ def _stage_show(body: dict) -> dict:
     if need is None:
         raise ValueError(
             f"unknown kind {kind!r}; "
-            "use text/html/image/url/os/dashboard/black/clear")
+            "use cards/symbol/panel/text/html/image/url/os/dashboard/black/clear")
     if not any(payload.get(k) for k in need):
         raise ValueError(f"{kind} needs {' or '.join(need)}")
     out = stage.show(kind, payload)
-    _ensure_stage()
+    settle()
     return out
 
 
@@ -1470,7 +1551,8 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _authorised(self, path: str) -> bool:
-        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/room-sim", "/os")
+        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/tv",
+                     "/room-sim", "/os")
                 or path in STATIC_FILES or not TOKEN):
             return True
         sent = self.headers.get("Authorization", "")
@@ -1520,9 +1602,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
-                                        "/stage", "/room-sim", "/os"):
+                                        "/stage", "/tv", "/room-sim", "/os"):
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
-                    "/stage": "tv.html", "/room-sim": "room.html",
+                    # The stage is Burse's screen, hosted by BurseStage.app.
+                    # tv.html was the Chrome kiosk's page and stays reachable
+                    # at /tv until the native app has proved itself.
+                    "/stage": "stage.html", "/tv": "tv.html",
+                    "/room-sim": "room.html",
                     # The OS: the design in design/os/, built from ui/ into one
                     # self-contained file. Same deal as the others: no build
                     # step on the Mini, the token is baked in below.
