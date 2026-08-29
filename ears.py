@@ -355,8 +355,12 @@ def _publish_clients() -> None:
     """Write who is connected so the settings panel can list the devices."""
     try:
         CLIENTS_FILE.write_text(json.dumps({"devices": [
+            # frames is the only positive signal that audio is arriving. A
+            # quiet room logs nothing, so "connected" and "connected but
+            # sending silence" used to look identical from outside.
             {"id": s.device["id"], "name": s.device["name"], "role": s.role,
-             "seen": round(time.time())}
+             "seen": round(time.time()), "frames": s.frames,
+             "bytes_in": s.bytes_in, "loudest": round(s.loudest, 5)}
             for s in _SESSIONS if s.device]}))
     except Exception:
         pass
@@ -494,6 +498,8 @@ class Session:
         self.best_score = 0.0       # best wake score since the last room line
         self.loudest = 0.0          # loudest frame since the last room line
         self.last_room = 0.0        # when the room last reported itself
+        self.frames = 0             # audio chunks SCORED, ever, for this client
+        self.bytes_in = 0           # audio bytes RECEIVED, before any gate
         self.recent = np.zeros(0, dtype=np.int16)   # ~1.5 s, for that check
         self.live = None            # a running Gemini Live conversation
         self.live_out: asyncio.Queue | None = None
@@ -518,6 +524,11 @@ class Session:
         return float(np.sqrt(np.mean((chunk.astype(np.float32) / 32768.0) ** 2)))
 
     async def feed(self, data: bytes) -> None:
+        # Counted before the gate, deliberately. bytes_in and frames together
+        # separate "the client is sending nothing" from "the client is sending
+        # and we are dropping it", which look identical from the outside and
+        # have completely different causes.
+        self.bytes_in += len(data)
         if self.role == "viewer":
             return                    # a viewer's audio is never listened to
         self.buf = np.concatenate([self.buf, np.frombuffer(data, dtype=np.int16)])
@@ -718,6 +729,7 @@ class Session:
         # miss under NEAR_MISS leaves no trace at all, so "he cannot hear me
         # over the TV" and "he never heard me speak" look identical in the
         # log. The level and the floor together are the signal-to-noise.
+        self.frames += 1
         self.best_score = max(self.best_score, score)
         self.loudest = max(self.loudest, level)
         now = time.time()
@@ -728,6 +740,11 @@ class Session:
                 log(f"room: loudest {dbfs(self.loudest)}, floor "
                     f"{dbfs(self.noise)}, best wake {self.best_score:.2f} "
                     f"(fires at {wake_threshold():.2f})")
+            # Republish here too. The file used to be written only when a
+            # client joined or left, so the frame count it carried was always
+            # the value at join time, which is zero. A frozen counter is worse
+            # than no counter: it reads as "connected and sending nothing".
+            _publish_clients()
             self.last_room, self.best_score, self.loudest = now, 0.0, 0.0
 
         dismissed = time.time() < self.sleep_until

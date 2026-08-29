@@ -23,6 +23,28 @@ final class AudioEngine: @unchecked Sendable {
     private var outFormat: AVAudioFormat?
     private var running = false
 
+    // Counted because "microphone open" turned out to mean almost nothing. The
+    // engine started, the socket connected, the log said open, and not one
+    // audio byte ever reached ears.py. Each of these separates a different
+    // silent failure: the tap never firing, the converter producing nothing,
+    // and the frames being produced but dropped downstream.
+    private let counters = NSLock()
+    private var taps = 0
+    private var converted = 0
+    private var emitted = 0
+    private var convertFailures = 0
+    private var lastError = ""
+
+    /// What the microphone has actually done, for `/tv/report`.
+    var stats: [String: Any] {
+        counters.lock(); defer { counters.unlock() }
+        var out: [String: Any] = ["taps": taps, "converted": converted,
+                                  "emitted": emitted, "convert_failures": convertFailures]
+        if !lastError.isEmpty { out["last_error"] = lastError }
+        return out
+    }
+
+
     /// 16 kHz mono Int16, which is exactly what ears.py already reads from the
     /// phone page. The app becomes one more client of a protocol that works.
     private static let sampleRate = 16000.0
@@ -72,6 +94,8 @@ final class AudioEngine: @unchecked Sendable {
         outFormat = out
         converter = conv
 
+        Log.say("microphone input format: \(inFormat.sampleRate) Hz, "
+                + "\(inFormat.channelCount) ch")
         input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buf, _ in
             self?.handle(buf)
         }
@@ -81,6 +105,7 @@ final class AudioEngine: @unchecked Sendable {
     }
 
     private func handle(_ buffer: AVAudioPCMBuffer) {
+        counters.lock(); taps += 1; counters.unlock()
         guard let conv = converter, let out = outFormat else { return }
         let ratio = out.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
@@ -98,9 +123,18 @@ final class AudioEngine: @unchecked Sendable {
             return next
         }
         guard error == nil, dst.frameLength > 0,
-              let channel = dst.int16ChannelData else { return }
+              let channel = dst.int16ChannelData else {
+            counters.lock()
+            convertFailures += 1
+            lastError = error?.localizedDescription
+                ?? "converted \(dst.frameLength) frames from \(buffer.frameLength)"
+            counters.unlock()
+            return
+        }
+        counters.lock(); converted += 1; counters.unlock()
         let bytes = Int(dst.frameLength) * MemoryLayout<Int16>.size
         onFrames?(Data(bytes: channel[0], count: bytes))
+        counters.lock(); emitted += bytes; counters.unlock()
     }
 
     var isRunning: Bool { running }

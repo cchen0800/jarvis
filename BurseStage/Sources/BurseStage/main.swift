@@ -86,6 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         self.audio = audio
+
+        // Publish what the microphone and the socket have actually done. "open"
+        // and "connected" both proved to be claims rather than observations:
+        // they were true while not one byte reached ears.py.
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak audio, weak gate] _ in
+            if let audio { Reporter.shared.set("audio", audio.stats) }
+            if let gate { Reporter.shared.set("gate_stats", gate.stats) }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }

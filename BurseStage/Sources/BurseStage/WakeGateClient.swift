@@ -20,6 +20,10 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
                                           delegate: self, delegateQueue: nil)
     private let lock = NSLock()
     private var pending = 0
+    // A silent drop here is indistinguishable from a silent microphone, so
+    // count both sides of the guard.
+    private var sentFrames = 0
+    private var droppedFrames = 0
     private var connected = false
     private var retry = 1.0
 
@@ -67,15 +71,27 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     func send(_ frames: Data) {
         lock.lock()
         guard connected, let t = task, pending < Self.maxPending else {
+            // Already inside the lock. Taking it again here deadlocks the
+            // audio thread on a non-recursive NSLock, which is silent and
+            // total: the room simply stops hearing.
+            droppedFrames += 1
             lock.unlock(); return
         }
         pending += 1
+        sentFrames += 1
         lock.unlock()
         t.send(.data(frames)) { [weak self] error in
             guard let self else { return }
             self.lock.lock(); self.pending -= 1; self.lock.unlock()
             if let error { self.fail("send failed: \(error.localizedDescription)") }
         }
+    }
+
+    /// What the socket has actually carried, for `/tv/report`.
+    var stats: [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        return ["sent": sentFrames, "dropped": droppedFrames,
+                "pending": pending, "connected": connected]
     }
 
     private func receive() {
