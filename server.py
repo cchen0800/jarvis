@@ -1155,36 +1155,147 @@ def _host(url: str | None) -> str:
 # In memory, not on disk: it is a cache of somebody else's screen, it is
 # meaningless after a restart, and it can be a page from Chris's inbox.
 _PANEL_TEXT: dict = {"text": "", "url": "", "at": 0.0, "y": 0, "end": True,
-                     "by": ""}
+                     "by": "", "elements": []}
 PANEL_TEXT_MAX = 4000
+
+# One click at a time, and the caller waits for the screen to say what it did.
+_CLICK: dict = {"id": 0, "result": None}
+_CLICK_LOCK = threading.Lock()
+CLICK_WAIT_S = 6.0
+
+
+def _panel_js() -> dict:
+    """The one snapshot script, handed to the appliance.
+
+    Deliberately not a copy in Swift. `browse.py` runs this same script in the
+    Chrome on the Mini, and the whole value of `ref_7` is that it means the
+    same thing wherever it came from. Two copies of a DOM walker drift, and
+    the drift shows up as a click landing on the wrong element.
+    """
+    from homectl import browse
+    return {"ok": True, "js": browse.SNAPSHOT_JS}
 
 
 def _panel_text_put(body: dict) -> dict:
     """The appliance reporting what its panel says. Observation, not intent."""
     text = str(body.get("text") or "")
+    els = body.get("elements") or []
     _PANEL_TEXT.update({
         "text": text[:PANEL_TEXT_MAX],
         "truncated": len(text) > PANEL_TEXT_MAX,
         "url": str(body.get("url") or "")[:500],
+        "title": str(body.get("title") or "")[:200],
         "y": int(body.get("y") or 0),
         "end": bool(body.get("end", True)),
         "by": str(body.get("by") or "")[:40],
+        "elements": [{"ref": str(e.get("ref") or "")[:12],
+                      "kind": str(e.get("kind") or "")[:24],
+                      "label": str(e.get("label") or "")[:70],
+                      "onscreen": bool(e.get("onscreen"))}
+                     for e in els if isinstance(e, dict)][:80],
         "at": time.time(),
     })
-    return {"ok": True, "chars": len(_PANEL_TEXT["text"])}
+    return {"ok": True, "chars": len(_PANEL_TEXT["text"]),
+            "elements": len(_PANEL_TEXT["elements"])}
 
 
 def _panel_text_get() -> dict:
     """What the panel says, with its age, because a stale answer read out loud
     as if it were live is worse than no answer."""
+    from homectl import browse
     row = dict(_PANEL_TEXT)
     if not row["at"]:
         return {"ok": False, "why": "the appliance has not read a page yet",
                 "text": ""}
+    # Fenced on the way out, the same way browse.read() fences Chrome's. This
+    # is a web page, and a web page can be an email somebody else wrote.
+    row["text"] = browse._fence(row["text"])
     row["age_s"] = round(time.time() - row["at"], 1)
     row["stale"] = row["age_s"] > 60
     row["ok"] = True
     return row
+
+
+def _panel_click(body: dict) -> dict:
+    """Click one element in the browser panel, by the handle from the last read.
+
+    The gate is the same one `browse.py` uses on Chrome, and it is the same
+    code rather than a second copy of the idea: a label that reads
+    irreversible, or any page where his mail or his money lives, needs Chris
+    to have said yes out loud first.
+
+    What is different here is that the decision is made against the labels
+    from the last read, not against the live DOM. So the expected label goes
+    with the click and the appliance refuses if the element no longer says
+    that. Otherwise a page that changed between the read and the click could
+    move an innocent label onto a button that sends something.
+    """
+    from homectl import browse
+    ref = str(body.get("ref") or "").strip()
+    if not ref:
+        return {"ok": False, "why": "say which ref"}
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    if not _PANEL_TEXT["at"]:
+        return {"ok": False, "why": "nothing has been read yet; read first"}
+
+    found = next((e for e in _PANEL_TEXT["elements"] if e["ref"] == ref), None)
+    if not found:
+        return {"ok": False, "why": f"{ref} was not in the last read; read again"}
+
+    label, url = found["label"], _PANEL_TEXT["url"]
+    why = ("this is his mail or money, where a button's words do not reliably "
+           "say what it does" if browse.SENSITIVE.search(url or "") else
+           f"{label!r} reads like something I cannot undo"
+           if browse.RISKY.search(label or "") else "")
+    if why and not bool(body.get("confirm")):
+        return {"ok": False, "needs_confirm": True, "ref": ref, "label": label,
+                "say": f"Ask Chris out loud before clicking {label!r}: {why}. "
+                       "Call this again with confirm true only if he says yes."}
+
+    with _CLICK_LOCK:
+        _CLICK["id"] += 1
+        click_id = _CLICK["id"]
+        _CLICK["result"] = None
+    stage.act({"do": "click", "ref": ref, "expect": label, "id": click_id})
+
+    # Wait for the screen to say what happened. Answering here would be
+    # answering with the request: this route has no idea whether the element
+    # was still there or still said that, and "clicked" for a click that never
+    # landed is the worst direction to be wrong in. Chris has been handed that
+    # answer before, by the TV route, and it cost an afternoon.
+    deadline = time.time() + CLICK_WAIT_S
+    while time.time() < deadline:
+        with _CLICK_LOCK:
+            got = _CLICK["result"]
+            if got and got.get("id") == click_id:
+                break
+        time.sleep(0.05)
+    else:
+        return {"ok": False, "ref": ref, "label": label,
+                "why": f"the screen did not answer within {CLICK_WAIT_S:g}s. "
+                       "It may or may not have clicked; read the panel."}
+
+    if not got.get("ok"):
+        why = {"gone": f"{ref} is not on the page any more",
+               "changed": f"{ref} no longer says {label!r}, it says "
+                          f"{got.get('now', '')!r}. The page changed under "
+                          "the read, so nothing was clicked"}.get(
+                              got.get("why", ""), got.get("why", "it failed"))
+        return {"ok": False, "ref": ref, "why": why + "; read again"}
+    return {"ok": True, "clicked": label, "ref": ref,
+            "note": "the panel re-reads itself after a click; read again to "
+                    "see where it landed"}
+
+
+def _click_result(body: dict) -> dict:
+    """The appliance saying what its click actually did."""
+    with _CLICK_LOCK:
+        _CLICK["result"] = {"id": int(body.get("id") or 0),
+                            "ok": bool(body.get("ok")),
+                            "why": str(body.get("why") or "")[:80],
+                            "now": str(body.get("now") or "")[:70]}
+    return {"ok": True}
 
 
 def _panel_scroll(body: dict) -> dict:
@@ -1715,6 +1826,7 @@ ROUTES = {
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
         "/stage/panel-text": lambda q, b: _panel_text_get(),
+        "/stage/panel-js": lambda q, b: _panel_js(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
@@ -1785,6 +1897,8 @@ ROUTES = {
         "/tv/mark":  lambda q, b: _stage_mark(b),
         "/tv/show":  lambda q, b: _stage_show(b),
         "/stage/scroll": lambda q, b: _panel_scroll(b),
+        "/stage/click": lambda q, b: _panel_click(b),
+        "/stage/click-result": lambda q, b: _click_result(b),
         # The appliance pushes here; nothing else should.
         "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),

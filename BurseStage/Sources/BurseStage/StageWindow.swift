@@ -173,6 +173,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelRead":
                 window.panel.report(by: "asked")
 
+            case "panelClick":
+                guard let ref = body["ref"] as? String else { break }
+                window.panel.click(ref: ref,
+                                   expect: (body["expect"] as? String) ?? "",
+                                   id: (body["id"] as? Int) ?? 0)
+
             case "hello":
                 // The page was served by homectl with the token already in it,
                 // so this is where the app learns how to talk back rather than

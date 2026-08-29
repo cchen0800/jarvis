@@ -286,6 +286,9 @@ function act(a) {
     return native({ action: "panelScroll", to: a.to, amount: a.amount });
   }
   if (a.do === "read") return native({ action: "panelRead" });
+  if (a.do === "click") {
+    return native({ action: "panelClick", ref: a.ref, expect: a.expect, id: a.id });
+  }
 }
 
 let current = "";

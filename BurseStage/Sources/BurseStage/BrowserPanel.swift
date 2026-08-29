@@ -84,6 +84,23 @@ final class BrowserPanel: NSView {
     private(set) var place = PanelPlace()
     private(set) var isShowing = false
 
+    /// The DOM walker, fetched from homectl rather than written here.
+    ///
+    /// `browse.py` runs this exact script in the Chrome on the Mini. The whole
+    /// value of a handle like ref_7 is that it means the same element whoever
+    /// asked, so there is one script and it lives in one place. Nil until the
+    /// room has been reached, which is fine: reading is best effort anyway.
+    nonisolated(unsafe) private static var snapshotJS: String?
+
+    static func loadSnapshotScript() {
+        guard snapshotJS == nil else { return }
+        Home.get("/stage/panel-js") { row in
+            guard let js = row?["js"] as? String, !js.isEmpty else { return }
+            snapshotJS = js
+            Log.say("panel snapshot script loaded (\(js.count) chars)")
+        }
+    }
+
     override init(frame: NSRect) {
         // A configuration of its own, with NO script message handler. The
         // stage's bridge must never be reachable from a page on the internet,
@@ -213,25 +230,82 @@ final class BrowserPanel: NSView {
     /// What comes back is a web page. It is data, never an instruction, and
     /// homectl labels it that way for whoever reads it next.
     func report(by why: String) {
-        guard isShowing, Home.ready else { return }
-        let js = """
-        (function () {
-          var t = (document.body && document.body.innerText || '').replace(/\\n{3,}/g, '\\n\\n');
-          return {text: t.trim().slice(0, 8000),
-                  url: location.href,
-                  y: Math.round(window.scrollY),
-                  end: (window.scrollY + window.innerHeight) >= (document.body.scrollHeight - 4)};
-        })()
-        """
+        guard isShowing, Home.ready, let js = Self.snapshotJS else {
+            Self.loadSnapshotScript()      // not there yet; be ready next time
+            return
+        }
         web.evaluateJavaScript(js) { value, error in
-            guard let d = value as? [String: Any], error == nil else { return }
+            guard let d = value as? [String: Any], error == nil else {
+                if let error {
+                    Log.say("panel read failed: \(error.localizedDescription)")
+                }
+                return
+            }
             Home.post("/stage/panel-text", [
                 "text": d["text"] as? String ?? "",
                 "url": d["url"] as? String ?? "",
-                "y": d["y"] as? Int ?? 0,
-                "end": d["end"] as? Bool ?? true,
+                "title": d["title"] as? String ?? "",
+                "elements": d["elements"] as? [[String: Any]] ?? [],
+                "y": d["scrollY"] as? Int ?? 0,
+                "end": d["bottom"] as? Bool ?? true,
                 "by": why,
             ])
+        }
+    }
+
+    /// Click one element by the handle from the last read.
+    ///
+    /// The room decides whether this is allowed: same gate, same blocklists,
+    /// as the Chrome path. What is checked HERE is that the element still says
+    /// what the room thought it said. The gate reads a label captured at read
+    /// time, and a page can change underneath that, so an innocent label
+    /// could have moved onto a button that sends something. Comparing before
+    /// clicking closes the gap, and it is a check the room cannot do because
+    /// only this side has the live page.
+    func click(ref: String, expect: String, id: Int) {
+        guard isShowing,
+              let refArg = try? String(data: JSONEncoder().encode(ref), encoding: .utf8),
+              let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8)
+        else { return }
+
+        let js = """
+        (function (ref, want) {
+          var el = document.querySelector('[data-jv="' + ref + '"]');
+          if (!el) return {ok: false, why: 'gone'};
+          var now = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
+                     || el.getAttribute('title') || el.value || el.innerText || '')
+                    .replace(/\\s+/g, ' ').trim().slice(0, 70);
+          if (now !== want) return {ok: false, why: 'changed', now: now};
+          el.click();
+          return {ok: true};
+        })(\(refArg), \(wantArg))
+        """
+
+        web.evaluateJavaScript(js) { [weak self] value, error in
+            MainActor.assumeIsolated {
+                let d = value as? [String: Any]
+                if d?["ok"] as? Bool == true {
+                    Log.say("panel clicked \(ref) \"\(expect)\"")
+                    Home.post("/stage/click-result",
+                              ["id": id, "ok": true, "clicked": expect])
+                    // The page is a different page now. Read it again, after a
+                    // beat, so what the room holds is where the click landed
+                    // rather than where it started.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        self?.report(by: "click")
+                    }
+                    return
+                }
+                let why = d?["why"] as? String ?? error?.localizedDescription ?? "failed"
+                let now = d?["now"] as? String ?? ""
+                Log.say("panel refused to click \(ref): \(why)"
+                        + (now.isEmpty ? "" : " (now reads \"\(now)\")"))
+                // The room answered the caller optimistically once and it was
+                // wrong in the worst direction: a click that never happened,
+                // reported as done. It waits for this now.
+                Home.post("/stage/click-result",
+                          ["id": id, "ok": false, "why": why, "now": now])
+            }
         }
     }
 

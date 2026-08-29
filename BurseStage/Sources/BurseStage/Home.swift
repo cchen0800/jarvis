@@ -30,6 +30,30 @@ enum Home {
         return !base.isEmpty
     }
 
+    /// Ask the room for something and wait. Used once, for the snapshot
+    /// script: keeping a copy of that in Swift would mean two DOM walkers
+    /// drifting apart, and `ref_7` only means anything if it means the same
+    /// thing in both browsers.
+    static func get(_ path: String, done: @escaping @Sendable ([String: Any]?) -> Void) {
+        lock.lock()
+        let (b, t) = (base, token)
+        lock.unlock()
+        guard !b.isEmpty, let url = URL(string: b + path) else { return done(nil) }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        if !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+        URLSession.shared.dataTask(with: req) { data, _, error in
+            guard let data, error == nil,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                Log.say("homectl \(path) failed: "
+                        + (error?.localizedDescription ?? "unreadable"))
+                return done(nil)
+            }
+            done(obj)
+        }.resume()
+    }
+
     /// Fire and forget. Nothing here is worth making the caller wait, and a
     /// room that is briefly unreachable must not stall the screen.
     static func post(_ path: String, _ body: [String: Any]) {

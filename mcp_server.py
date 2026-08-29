@@ -251,6 +251,29 @@ def read_panel() -> str:
 
 
 @mcp.tool()
+def click_panel(ref: str, confirm: bool = False) -> str:
+    """Click one thing on the page in the browser panel.
+
+    `ref` is a handle from `read_panel`, like ref_7. Read first: the handles
+    only mean anything against the read they came from, and clicking one from
+    an older page is refused rather than guessed at.
+
+    **Anything irreversible needs Chris first.** A label that reads like send,
+    buy, delete or post comes back as `needs_confirm` with nothing clicked.
+    Ask him out loud, in those words, and only call again with confirm true if
+    he says yes. On his mail and his money the same applies to every button,
+    because there a button's words do not reliably say what it does. The
+    refusal is the mechanism; do not argue with it.
+
+    The answer says what actually happened, not what was asked for. If the
+    element moved or the page changed underneath the read, nothing is clicked
+    and it says so. The panel re-reads itself afterwards, so call `read_panel`
+    to see where it landed.
+    """
+    return _homectl_post("/stage/click", {"ref": ref, "confirm": confirm})
+
+
+@mcp.tool()
 def fill_screen(because: str) -> str:
     """Let the browser panel take the whole television.
 
