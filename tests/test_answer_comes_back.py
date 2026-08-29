@@ -89,3 +89,49 @@ class LiveVoiceRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoiceCanUseTheStageTests(unittest.TestCase):
+    """Asking out loud has to reach the same screen as asking in text.
+
+    There are two things called "browse". The MCP tool opens a panel on the
+    stage, which is what Chris sees on the television and on his laptop. The
+    live voice tool drove `homectl/browse.py`, which is Burse's own Chrome on
+    the Mini and is invisible to anyone. So "put hacker news on the stage"
+    worked typed and did nothing spoken, with no error to hear.
+    """
+
+    def setUp(self) -> None:
+        from homectl import live
+        self.body = live._panel_body
+
+    def test_show_opens_a_panel_on_the_stage(self) -> None:
+        self.assertEqual(
+            self.body("show", {"value": "https://example.com"}),
+            {"kind": "panel", "src": "https://example.com",
+             "size": "card", "at": "bottom-right"})
+
+    def test_a_spoken_address_gets_a_scheme(self) -> None:
+        """Nobody says "aitch tee tee pee ess" out loud. The route rejects a
+        src without one, so this is the difference between working and a
+        silent failure."""
+        self.assertEqual(
+            self.body("show", {"value": "news.ycombinator.com"})["src"],
+            "https://news.ycombinator.com")
+
+    def test_an_existing_scheme_is_left_alone(self) -> None:
+        for url in ("http://192.168.1.5:8080/x", "https://a.test"):
+            with self.subTest(url=url):
+                self.assertEqual(self.body("show", {"value": url})["src"], url)
+
+    def test_move_carries_no_url(self) -> None:
+        """Resizing must not reload the page, so it sends no src at all."""
+        out = self.body("move", {"size": "half", "at": "center"})
+        self.assertEqual(out, {"kind": "move", "size": "half", "at": "center"})
+        self.assertNotIn("src", out)
+
+    def test_the_defaults_are_the_corner(self) -> None:
+        """A page in the corner is an offer, and a page filling a bedroom
+        television is an interruption. The default has to be the offer."""
+        out = self.body("show", {"value": "https://a.test"})
+        self.assertEqual((out["size"], out["at"]), ("card", "bottom-right"))
