@@ -103,6 +103,18 @@ def alive() -> bool:
         return False
 
 
+def present() -> bool:
+    """Is there actually a television browser to talk to?
+
+    Not `alive`, which answers True for a retired kiosk on purpose: its only
+    question is "should Chrome be relaunched", and for a retired one the
+    answer must be no. Read as "is there a screen", it says yes to a machine
+    that has none, which is how pressing play on a laptop got as far as
+    reaching for a tab.
+    """
+    return ENABLED and alive()
+
+
 def pages() -> list[dict]:
     """Every open tab, newest last."""
     try:

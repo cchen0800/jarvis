@@ -117,7 +117,10 @@ def youtube(query: str = "", video_id: str = "") -> dict:
     """Put a YouTube video on the TV and start it."""
     if tvlock.locked():
         return tvlock.refuse_screen("youtube", "a video")
-    kiosk.ensure_running()
+    # The answer was thrown away, so a machine with no kiosk browser waited
+    # out the whole timeout and then raised a connection error.
+    if not kiosk.ensure_running():
+        return tvlock.no_screen("youtube", "a video")
 
     async def go():
         tab = await kiosk.agent_tab()
@@ -144,7 +147,10 @@ def page(url: str) -> dict:
     """Open any URL on the TV, on top of the stage."""
     if tvlock.locked():
         return tvlock.refuse_screen("page", "the page")
-    kiosk.ensure_running()
+    # The answer was thrown away, so a machine with no kiosk browser waited
+    # out the whole timeout and then raised a connection error.
+    if not kiosk.ensure_running():
+        return tvlock.no_screen("page", "the page")
 
     async def go():
         tab = await kiosk.agent_tab()
@@ -161,10 +167,18 @@ def control(action: str, value: str = "") -> dict:
     """Play, pause, seek, mute, or leave, on whatever is on screen."""
     if tvlock.locked():
         return tvlock.refuse_screen(action)
+    if not kiosk.present():
+        return tvlock.no_screen(action, "what is playing")
+
     async def go():
         tab = kiosk.mine()
         if not tab:
-            return {"ok": False, "error": "nothing is open on the TV"}
+            # Nothing on the television. The panel is a different screen and
+            # has its own controls, so say which one this was about.
+            return {"ok": False, "retry": False,
+                    "error": "nothing is open on the television",
+                    "instead": "stage_media controls the video in the browser "
+                               "panel, which is a different screen."}
         async with await kiosk.attach(tab) as s:
             await s.front()
             keys = {"play": "k", "pause": "k", "mute": "m", "next": "n",

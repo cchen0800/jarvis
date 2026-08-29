@@ -129,6 +129,26 @@ def refuse(action: str) -> dict:
     return out
 
 
+def no_screen(action: str, what: str = "") -> dict:
+    """There is no television here to put anything on.
+
+    Different from locked, and it needed its own answer. On the MacBook there
+    is no kiosk browser at all, so this reached for one, waited two minutes
+    and threw a connection error. Burse said "damn it" out loud and tried
+    again, while a browser panel sat on the screen in front of Chris, able to
+    do exactly what was asked. A refusal that does not name the thing that
+    works is barely better than a hang.
+    """
+    return {"ok": False, "no_screen": True, "action": action, "retry": False,
+            "say": "Tell Chris there is no television on this machine, and "
+                   "use the panel instead. Do not call this again for the "
+                   "same request.",
+            "instead": (f"browse with action show puts {what or 'it'} on the "
+                        "stage, which is the screen he is actually looking "
+                        "at. For a video, show the watch URL and then use "
+                        "stage_media to play or pause it.")}
+
+
 def refuse_screen(action: str, what: str = "") -> dict:
     """A refusal that also ends the conversation about it.
 

@@ -572,6 +572,35 @@ def _type_body(a: dict) -> dict:
             "confirm": bool(a.get("confirm"))}
 
 
+# Tools that only make sense with a television attached. Every action `watch`
+# has needs one: it searches YouTube on it, works its remote, and gives it back.
+TV_ONLY = ("watch",)
+
+
+def tools_here() -> list:
+    """The tools this machine can actually carry out.
+
+    Asked out loud for "a lofi video on the stage", Burse called `watch` every
+    single time, because that tool says YouTube is its job. On the MacBook
+    there is no television, so it refused, and he said "damn it" in the room
+    and tried again while a browser panel sat on the screen in front of Chris.
+    Making the refusal instant and naming the panel did not change his mind:
+    a rule a model can read is a suggestion. A tool that is not there is not.
+    """
+    from . import kiosk
+    if kiosk.present():
+        return TOOLS
+    out = []
+    for group in TOOLS:
+        if "function_declarations" not in group:
+            out.append(group)
+            continue
+        kept = [f for f in group["function_declarations"]
+                if f.get("name") not in TV_ONLY]
+        out.append({**group, "function_declarations": kept})
+    return out
+
+
 def _stage_call(a: dict):
     """Which route a panel action takes, as (method, path, body).
 
@@ -1591,7 +1620,7 @@ class LiveSession:
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
                         voice_name=VOICE))),
-            tools=TOOLS,
+            tools=tools_here(),
             # Transcripts are for the log and for filing what he said into the
             # life-OS later. They cost nothing extra.
             input_audio_transcription=types.AudioTranscriptionConfig(),

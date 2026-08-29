@@ -132,3 +132,73 @@ class OneDispatchTableTests(unittest.TestCase):
         # The model says what a person says. "skip" is "forward".
         self.assertEqual(live._media_body({"verb": "skip"})["verb"], "forward")
         self.assertEqual(live._media_body({"verb": "stop"})["verb"], "pause")
+
+
+class NoTelevisionHereTests(unittest.TestCase):
+    """A machine with no television says so, fast, and names the panel.
+
+    Asked out loud for "a lofi video on the stage", Burse reached for the
+    kiosk browser that only exists on the Mini, waited out a two minute
+    timeout and got a connection error. He said "damn it" in the room and
+    tried again, while a browser panel sat on the screen in front of Chris,
+    able to do exactly what was asked.
+    """
+
+    def test_it_refuses_instead_of_reaching_for_a_screen_that_is_not_there(self) -> None:
+        from homectl import sites
+        out = sites.youtube("anything")
+        self.assertFalse(out["ok"])
+        self.assertTrue(out["no_screen"])
+
+    def test_the_refusal_is_terminal(self) -> None:
+        from homectl import sites
+        # A model with a retry in it will call again unless told to stop.
+        self.assertIs(sites.youtube("anything")["retry"], False)
+
+    def test_it_names_the_panel_and_how_to_play_it(self) -> None:
+        from homectl import sites
+        instead = sites.youtube("anything")["instead"]
+        self.assertIn("show", instead)
+        self.assertIn("stage_media", instead)
+
+    def test_opening_a_page_answers_the_same_way(self) -> None:
+        from homectl import sites
+        self.assertTrue(sites.page("https://a.test")["no_screen"])
+
+    def test_controlling_it_answers_the_same_way(self) -> None:
+        from homectl import sites
+        self.assertTrue(sites.control("play")["no_screen"])
+
+
+class OnlyTheToolsThisMachineHasTests(unittest.TestCase):
+    """A rule a model can read is a suggestion. A missing tool is not.
+
+    Asked for a video on the stage, Burse called `watch` every single time,
+    because that tool says YouTube is its job. Making the refusal instant and
+    naming the panel did not change his mind. Removing the tool did.
+    """
+
+    def _names(self, tools) -> list:
+        return [f["name"] for g in tools if "function_declarations" in g
+                for f in g["function_declarations"]]
+
+    def test_the_television_tool_is_absent_when_there_is_no_television(self) -> None:
+        self.assertNotIn("watch", self._names(live.tools_here()))
+
+    def test_the_panel_is_still_offered(self) -> None:
+        self.assertIn("browse", self._names(live.tools_here()))
+
+    def test_nothing_else_is_taken_away(self) -> None:
+        here, all_of_them = set(self._names(live.tools_here())), set(self._names(live.TOOLS))
+        self.assertEqual(all_of_them - here, {"watch"})
+
+    def test_the_search_lane_survives(self) -> None:
+        # google_search is not a function declaration and must not be dropped
+        # along with them.
+        self.assertIn({"google_search": {}}, live.tools_here())
+
+    def test_a_room_with_a_television_keeps_it(self) -> None:
+        from unittest import mock
+        from homectl import kiosk
+        with mock.patch.object(kiosk, "present", return_value=True):
+            self.assertIn("watch", self._names(live.tools_here()))
