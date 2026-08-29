@@ -271,3 +271,37 @@ class OverhearTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrphanedSessionTests(unittest.IsolatedAsyncioTestCase):
+    """A conversation belongs to the socket that opened it.
+
+    Found by tools/e2e.py on its first full run. A client disconnected
+    mid-conversation and its live session stayed open for another half minute
+    holding the live lock, so every wake word in that window was answered with
+    "a conversation is already open; ignoring this wake" and nothing else.
+    From the room that is Burse going deaf for no stated reason.
+    """
+
+    def test_the_live_lock_is_released_when_the_client_goes(self) -> None:
+        sess = ears.Session(ws=None)
+        self.assertTrue(ears.claim_live(sess), "nothing else should hold it")
+        # What the disconnect path does, in the order it does it.
+        sess.live = _Live(engaged=True)
+        sess.live.close()
+        sess.live = None
+        ears.release_live(sess)
+
+        other = ears.Session(ws=None)
+        self.assertTrue(ears.claim_live(other),
+                        "the next wake word must be able to open a session")
+        ears.release_live(other)
+
+    def test_the_lock_is_not_released_by_a_stranger(self) -> None:
+        """Only the owner hands it back, or one client's disconnect would free
+        a conversation somebody else is still having."""
+        owner, stranger = ears.Session(ws=None), ears.Session(ws=None)
+        self.assertTrue(ears.claim_live(owner))
+        ears.release_live(stranger)
+        self.assertFalse(ears.claim_live(stranger), "still the owner's")
+        ears.release_live(owner)

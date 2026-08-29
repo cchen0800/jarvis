@@ -1176,6 +1176,22 @@ async def handle(ws) -> None:
         was_ears = session.role == "ears"
         if session in _SESSIONS:
             _SESSIONS.remove(session)
+        # A conversation belongs to the socket that opened it. Without this the
+        # session outlived the client by up to half a minute, holding the live
+        # lock, and every wake word in that window was answered with "a
+        # conversation is already open; ignoring this wake" and nothing else.
+        # Chris closing the stage mid-sentence and saying his name again is
+        # exactly that: ignored, with no way to tell why.
+        if session.live is not None:
+            log("client left mid-conversation; closing its session")
+            try:
+                session.live.close()
+            except Exception as e:
+                log(f"closing the orphaned session failed: {e}")
+            session.live = None
+            session.live_to_room = False
+            release_live(session)
+            mark_listening(0)
         # The microphone goes home here. A borrower that closed the app, went
         # to another one, or locked the phone reaches this line, which is what
         # makes the loan temporary without anyone handing it back.

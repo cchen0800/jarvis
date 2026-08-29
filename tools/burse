@@ -27,7 +27,12 @@ case "$1" in
   tui|chat|terminal|dashboard)
     exec ssh -t "$REMOTE" "$BIN $*" ;;
   agent|config|gateway|channels|mcp|doctor|onboard|status|models|plugins|-*)
-    exec ssh "$REMOTE" "$BIN $*" ;;
+    # ${(q)@} quotes each argument separately. "$*" joined them with spaces and
+    # threw the quoting away, so `burse agent --agent main -m "two words"`
+    # arrived on the Mini as many arguments and came back "Too many arguments
+    # for this command". That is the exact form homectl uses to reach the
+    # brain, so on the laptop the brain was simply unreachable.
+    exec ssh "$REMOTE" "$BIN ${(q)@}" ;;
 esac
 
 # One question. %q quotes it for the remote shell, so apostrophes and quotes in

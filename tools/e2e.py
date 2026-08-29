@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Talk to Burse the way Chris does, and check what actually happened.
+
+The middle that was missing. `qa.py` proves components against a simulator and
+never speaks; `QA.md` proves the real room and needs Chris in the bedroom with
+a stopwatch. Between them sat everything that only breaks when the pieces are
+connected, and every one of those was found this month by Chris noticing.
+
+Each scenario is spoken through `tools/mouth.py`, which joins the room as an
+ordinary client, so nothing below the microphone is faked: the wake model, the
+transcriber, the router, the agent and the voice coming back are all the real
+ones. What a scenario asserts is what Chris could have observed himself.
+
+    tools/e2e.py                       every scenario, against 127.0.0.1
+    tools/e2e.py --host mac-chen-de-marco-mini
+    tools/e2e.py --only lights         scenarios whose name contains "lights"
+    tools/e2e.py --json                machine readable, for a fixing loop
+
+Exit code is the number of failures, so a loop can branch on it.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mouth import Mouth, silence, synthesize        # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _token() -> str:
+    for line in (ROOT / ".env").read_text().splitlines():
+        if line.startswith("HOMECTL_TOKEN="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return os.environ.get("HOMECTL_TOKEN", "")
+
+
+def _get(host: str, path: str) -> dict:
+    req = urllib.request.Request(f"http://{host}:18130{path}",
+                                 headers={"Authorization": f"Bearer {_token()}"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+# Each scenario is one thing Chris says and what he should be able to observe.
+#
+# Written as what he would notice, not as internals. "he answered in under
+# fifteen seconds" is a promise to a person; "the router chose the fast path"
+# is a promise to a developer, and the second one can hold while the first one
+# fails.
+SCENARIOS: list[dict] = [
+    {
+        "name": "wake: he hears his name",
+        "say": "hey jarvis",
+        "woke": True,
+        "wake_under": 3.0,
+    },
+    {
+        "name": "clock: the fast path stays fast",
+        "say": "hey jarvis, what time is it",
+        "woke": True,
+        "heard_has": ["time"],
+        "answer_under": 12.0,
+    },
+    {
+        "name": "lights: he says what the room is doing",
+        "say": "hey jarvis, are any lights on",
+        "woke": True,
+        "heard_has": ["light"],
+        "answer_under": 20.0,
+    },
+    {
+        "name": "style: no em dashes out loud",
+        "say": "hey jarvis, tell me about my day in two sentences",
+        "woke": True,
+        # The house rule, enforced at every boundary homectl owns. A spoken
+        # answer is the one place a stray dash is inaudible and still wrong,
+        # because the same string reaches Telegram.
+        "answer_lacks": ["—", "–"],
+        "answer_under": 30.0,
+    },
+    {
+        "name": "stage: a page lands where he can see it",
+        "say": "hey jarvis, put wikipedia on the stage",
+        "woke": True,
+        "answer_under": 30.0,
+        "then": {"path": "/stage/panel-text", "has": "wikipedia"},
+    },
+    {
+        "name": "silence: room noise is not a question",
+        "say": "so anyway I told him it was fine",
+        "woke": False,          # his name was never said
+    },
+]
+
+
+def _listen_for(sc: dict, ceiling: float) -> float:
+    """How long to hold the line open for this scenario.
+
+    A scenario that says nothing about an answer does not need to wait for
+    one, and waiting anyway turns a two second check into a thirty five second
+    one. Its own limit is the honest budget; without a limit, wait long enough
+    to notice a wake that should not have happened and no longer.
+    """
+    if sc.get("answer_under"):
+        return min(ceiling, sc["answer_under"] + 6.0)
+    if sc.get("answer_has") or sc.get("answer_lacks") or sc.get("then"):
+        return ceiling
+    return min(ceiling, 8.0)
+
+
+async def run_one(host: str, sc: dict, wait: float) -> dict:
+    pcm = silence(0.3) + synthesize(sc["say"]) + silence(1.4)
+    started = time.perf_counter()
+    out = await Mouth(host, device="qa-e2e").say(pcm,
+                                                 listen_for=_listen_for(sc, wait))
+    fails: list[str] = []
+
+    if "woke" in sc and out["woke"] != sc["woke"]:
+        fails.append(f"woke={out['woke']}, wanted {sc['woke']}")
+    if sc.get("wake_under") and out["wake_s"] and out["wake_s"] > sc["wake_under"]:
+        fails.append(f"woke after {out['wake_s']}s, limit {sc['wake_under']}s")
+
+    heard = (out["heard"] or "").lower()
+    for want in sc.get("heard_has", []):
+        if want.lower() not in heard:
+            fails.append(f"heard {out['heard']!r}, missing {want!r}")
+
+    answer = out["answer"] or ""
+    for want in sc.get("answer_has", []):
+        if want.lower() not in answer.lower():
+            fails.append(f"answer missing {want!r}")
+    for bad in sc.get("answer_lacks", []):
+        if bad in answer:
+            fails.append(f"answer contains {bad!r}")
+    if sc.get("answer_under"):
+        if out["answer_s"] is None:
+            fails.append("no answer at all")
+        elif out["answer_s"] > sc["answer_under"]:
+            fails.append(f"answered after {out['answer_s']}s, "
+                         f"limit {sc['answer_under']}s")
+
+    # What the room looks like afterwards, read back rather than assumed. A
+    # spoken confirmation is not evidence the thing moved; this house has been
+    # told "done" about work that never happened.
+    if sc.get("then"):
+        try:
+            row = _get(host, sc["then"]["path"])
+            blob = json.dumps(row).lower()
+            if sc["then"]["has"].lower() not in blob:
+                fails.append(f"{sc['then']['path']} does not mention "
+                             f"{sc['then']['has']!r}")
+        except Exception as e:
+            fails.append(f"{sc['then']['path']} unreadable: {e}")
+
+    return {"name": sc["name"], "said": sc["say"], "ok": not fails,
+            "fails": fails, "took_s": round(time.perf_counter() - started, 1),
+            "heard": out["heard"], "answer": answer,
+            "wake_s": out["wake_s"], "answer_s": out["answer_s"]}
+
+
+async def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--only", default="", help="substring of a scenario name")
+    ap.add_argument("--wait", type=float, default=35.0)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    picked = [s for s in SCENARIOS if args.only.lower() in s["name"].lower()]
+    if not picked:
+        print(f"no scenario matches {args.only!r}", file=sys.stderr)
+        return 1
+
+    results = []
+    for sc in picked:
+        if not args.json:
+            print(f"\n• {sc['name']}\n  saying: {sc['say']}")
+        row = await run_one(args.host, sc, args.wait)
+        results.append(row)
+        if not args.json:
+            print(f"  heard : {row['heard']!r}")
+            print(f"  answer: {row['answer'][:90]!r}")
+            print("  " + ("PASS" if row["ok"] else "FAIL: " + "; ".join(row["fails"]))
+                  + f"  ({row['took_s']}s)")
+
+    bad = [r for r in results if not r["ok"]]
+    if args.json:
+        print(json.dumps({"host": args.host, "failed": len(bad),
+                          "results": results}, indent=2))
+    else:
+        print(f"\n{len(results) - len(bad)}/{len(results)} passed")
+        for r in bad:
+            print(f"  FAIL {r['name']}: {'; '.join(r['fails'])}")
+    return len(bad)
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
