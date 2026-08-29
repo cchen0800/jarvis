@@ -11,6 +11,7 @@ route's own word for it: a click is confirmed by the page having moved, and
 "paused" is read back off the video rather than assumed from the request.
 
     tools/panel_e2e.py                 the whole journey
+    tools/panel_e2e.py --soak 3        a long research session, three laps
     tools/panel_e2e.py --host mac-chen-de-marco-mini
     tools/panel_e2e.py --json          machine readable, for a fixing loop
 
@@ -151,14 +152,76 @@ def run(host: str, quiet: bool) -> list[dict]:
     return out
 
 
+RESEARCH = ["https://news.ycombinator.com",
+            "https://en.wikipedia.org/wiki/Market_research",
+            "https://www.reuters.com",
+            "https://finance.yahoo.com",
+            "https://www.bls.gov"]
+
+
+def soak(host: str, laps: int, quiet: bool) -> list[dict]:
+    """A long research session, the shape Chris would actually run.
+
+    The journey above proves each move works once. This proves they keep
+    working: five real sites, read, scrolled, clicked into and backed out of,
+    over and over. What it is really watching for is the panel quietly going
+    deaf partway through, which is what used to happen and which no single
+    step could ever have caught.
+    """
+    out: list[dict] = []
+
+    def step(name: str, ok: bool, saw: str = "") -> None:
+        out.append({"name": name, "ok": bool(ok), "saw": saw})
+        if not ok and not quiet:
+            print(f"FAIL  {name}: {saw}"[:118])
+
+    for lap in range(laps):
+        for site in RESEARCH:
+            tag = f"lap {lap + 1} {site.split('/')[2]}"
+            d = _call(host, "/tv/show", {"kind": "panel", "size": "half",
+                                         "at": "bottom-right", "url": site})
+            step(f"{tag}: opens", d.get("kind") == "panel", str(d)[:80])
+            time.sleep(3.5)
+            for how in ("down", "down", "bottom", "top"):
+                r = _call(host, "/stage/scroll", {"to": how})
+                step(f"{tag}: scroll {how}", r.get("ok"), r.get("why", ""))
+                time.sleep(0.6)
+            page = _call(host, "/stage/panel-text")
+            step(f"{tag}: still readable",
+                 page.get("ok") and len(page.get("text") or "") > 120,
+                 f"{len(page.get('text') or '')} chars")
+            link = _pick(page.get("elements"), "link", longer_than=25, onscreen=True)
+            if not link:
+                continue
+            r = _call(host, "/stage/click",
+                      {"ref": link["ref"], "expect": link["label"]})
+            # needs_confirm is the gate doing its job, not a failure. The
+            # first long link on a Wikipedia article is "create an account
+            # and log in", which is exactly what it is there to stop.
+            step(f"{tag}: click through", r.get("ok") or r.get("needs_confirm"),
+                 r.get("why", ""))
+            time.sleep(3)
+            r = _call(host, "/stage/nav", {"how": "back"})
+            step(f"{tag}: back out", r.get("ok"), r.get("why", ""))
+            time.sleep(2)
+        if not quiet:
+            bad = len([r for r in out if not r["ok"]])
+            print(f"lap {lap + 1}: {len(out)} actions, {bad} failures")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--soak", type=int, default=0,
+                    help="instead of the journey, run this many laps of a "
+                         "long research session")
     args = ap.parse_args()
 
-    results = run(args.host, quiet=args.json)
+    results = (soak(args.host, args.soak, quiet=args.json) if args.soak
+               else run(args.host, quiet=args.json))
     bad = [r for r in results if not r["ok"]]
     if args.json:
         print(json.dumps({"passed": len(results) - len(bad),

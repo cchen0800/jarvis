@@ -1528,7 +1528,14 @@ def _panel_scroll(body: dict) -> dict:
     # Pages, not pixels: Burse says "down", the screen decides how far, and
     # the same word works on a television and in a laptop window.
     amount = max(0.1, min(1.0, float(body.get("amount") or 0.8)))
-    return stage.act({"do": "scroll", "to": how, "amount": amount})
+    stage.act({"do": "scroll", "to": how, "amount": amount})
+    # The same shape as click, type, media and nav. This one used to answer
+    # with the raw stage snapshot: no `ok` at all, so anything checking the
+    # obvious field read every successful scroll as a failure, and the whole
+    # screen state landed in the model's context for no reason.
+    return {"ok": True, "scrolled": how,
+            "note": "the panel re-reads itself; read again to see where it "
+                    "landed"}
 
 
 def _stage_report() -> dict:

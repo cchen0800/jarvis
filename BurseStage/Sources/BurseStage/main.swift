@@ -117,7 +117,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let gate = WakeGateClient(url: url)
         // Replaced below when the microphone is borrowed, which also needs to
         // know whether a conversation is open.
-        gate.onState = { state in Log.say("room \(state)") }
+        gate.onState = { state in
+            Log.say("room \(state)")
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    NSApp.windows.compactMap { $0 as? StageWindow }
+                        .first?.panel.chrome.mood(state)
+                }
+            }
+        }
 
         // Where the answer comes out. The room speaks through homectl on the
         // room's speaker; anywhere else the answer arrives here as text and
@@ -182,6 +190,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             gate.onState = { state in
                 Log.say("room \(state)")
                 talking.value = ["wake", "live", "listening"].contains(state)
+                // Jarvis stays visible while he is showing something. Before
+                // this, a page came up and he disappeared: the room stopped
+                // looking like his and started looking like a browser
+                // somebody left open.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        NSApp.windows.compactMap { $0 as? StageWindow }
+                            .first?.panel.chrome.mood(state)
+                    }
+                }
             }
             let settle = Pending()
             NotificationCenter.default.addObserver(

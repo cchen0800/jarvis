@@ -239,3 +239,69 @@ class NoSecondBrowserToFallBackOnTests(unittest.TestCase):
         live.tools_here()
         actions = self._browse(live.TOOLS)["parameters"]["properties"]["action"]["enum"]
         self.assertIn("open", actions)
+
+
+class EveryPanelRouteAnswersTheSameWayTests(unittest.TestCase):
+    """One shape, or a caller cannot tell success from noise.
+
+    Scrolling answered with the raw stage snapshot, which has no `ok` field
+    at all, while click, type, media and nav all answer with one. Anything
+    checking the obvious field read every successful scroll as a failure, and
+    the whole screen state went into the model's context for nothing.
+    """
+
+    def setUp(self) -> None:
+        stage.show("panel", {"size": "half", "at": "bottom-right",
+                             "src": "https://example.com"})
+
+    def test_scrolling_says_whether_it_worked(self) -> None:
+        out = server._panel_scroll({"to": "down"})
+        self.assertIs(out["ok"], True)
+        self.assertEqual(out["scrolled"], "down")
+
+    def test_scrolling_does_not_answer_with_the_whole_screen(self) -> None:
+        self.assertNotIn("payload", server._panel_scroll({"to": "down"}))
+
+    def test_no_panel_is_the_same_refusal_everywhere(self) -> None:
+        stage.show("idle", {})
+        for out in (server._panel_scroll({"to": "down"}),
+                    server._panel_media({"verb": "play"}),
+                    server._panel_nav({"how": "back"})):
+            self.assertIs(out["ok"], False)
+            self.assertIn("no browser panel", out["why"])
+
+
+class GrowingTheePanelTests(unittest.TestCase):
+    """Resizing is the feature. The ceiling on it is deliberate.
+
+    Opening a page can never take the whole screen: twice the model was told
+    to default to a corner and twice it opened full screen on "put the news
+    up", because "on the screen" reads as "fill it". Growing afterwards is
+    allowed, but only when the caller says whose words earned it, which is
+    both a strong cue and an audit trail.
+    """
+
+    def test_opening_wide_is_reduced(self) -> None:
+        out = server._stage_show({"kind": "panel", "size": "full",
+                                  "url": "https://example.com"})
+        self.assertEqual((out.get("payload") or {}).get("size"), "half")
+
+    def test_growing_without_a_reason_is_reduced_too(self) -> None:
+        server._stage_show({"kind": "panel", "size": "card",
+                            "url": "https://example.com"})
+        out = server._stage_show({"kind": "move", "size": "full"})
+        self.assertEqual((out.get("payload") or {}).get("size"), "half")
+
+    def test_growing_because_chris_asked_is_allowed(self) -> None:
+        server._stage_show({"kind": "panel", "size": "card",
+                            "url": "https://example.com"})
+        out = server._stage_show({"kind": "move", "size": "full",
+                                  "because": "Chris said make it full screen"})
+        self.assertEqual((out.get("payload") or {}).get("size"), "full")
+
+    def test_moving_keeps_the_page_it_was_showing(self) -> None:
+        server._stage_show({"kind": "panel", "size": "card",
+                            "url": "https://example.com/keep-me"})
+        out = server._stage_show({"kind": "move", "size": "half"})
+        self.assertEqual((out.get("payload") or {}).get("src"),
+                         "https://example.com/keep-me")

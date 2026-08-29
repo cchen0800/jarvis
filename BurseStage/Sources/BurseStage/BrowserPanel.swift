@@ -81,6 +81,10 @@ struct PanelPlace {
 /// it navigates at top level *and* its frame can be animated like any other.
 final class BrowserPanel: NSView {
     private let web: WKWebView
+    private let clip = NSView()
+    private let glass = NSVisualEffectView()
+    private let page = NSView()
+    let chrome = PanelChrome(frame: .zero)
     private(set) var place = PanelPlace()
     private(set) var isShowing = false
 
@@ -118,17 +122,81 @@ final class BrowserPanel: NSView {
         web = WKWebView(frame: .zero, configuration: cfg)
         super.init(frame: frame)
 
+        // Two layers of view on purpose. A shadow is drawn outside the bounds
+        // and clipped corners are drawn by clipping to them, so one view
+        // cannot do both: masksToBounds eats the shadow. The outer view casts,
+        // the inner one clips.
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-        layer?.cornerRadius = 8
-        layer?.masksToBounds = true
-        web.autoresizingMask = [.width, .height]
-        web.frame = bounds
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.44
+        layer?.shadowRadius = 26
+        layer?.shadowOffset = CGSize(width: 0, height: -8)
+
+        clip.wantsLayer = true
+        clip.layer?.cornerRadius = Self.radius
+        // The squircle, not the quarter circle. It is the difference between
+        // a rounded rectangle and something that looks like it belongs on
+        // this operating system.
+        clip.layer?.cornerCurve = .continuous
+        clip.layer?.masksToBounds = true
+        clip.layer?.borderWidth = 1
+        clip.layer?.borderColor = NSColor.white.withAlphaComponent(0.13).cgColor
+        addSubview(clip)
+
+        // Glass. The stage shows through the bar and through anything the
+        // page leaves transparent, which is what stops the panel reading as a
+        // rectangle pasted on top of the room.
+        glass.material = .hudWindow
+        glass.blendingMode = .withinWindow
+        glass.state = .active
+        clip.addSubview(glass)
+
+        // Black behind the page, not behind the whole panel: a site that has
+        // not painted yet should not flash the stage through itself.
+        page.wantsLayer = true
+        page.layer?.backgroundColor = NSColor.black.cgColor
+        clip.addSubview(page)
+
         web.navigationDelegate = self
-        addSubview(web)
+        // No autoresizing mask. The frame is set once, to the size the panel
+        // is going to be, before the animation starts: see `animate`.
+        web.autoresizingMask = []
+        page.addSubview(web)
+
+        clip.addSubview(chrome)
 
         isHidden = true
         alphaValue = 0
+    }
+
+    /// Big enough to read as deliberate, small enough not to eat the corners
+    /// of a page. At `tiny` the panel is a couple of hundred points across, so
+    /// this is also clamped in `layoutPanel`.
+    static let radius: CGFloat = 20
+
+    override func layout() {
+        super.layout()
+        layoutPanel()
+    }
+
+    /// One place that decides where everything sits, called on every real
+    /// resize and never during one.
+    private func layoutPanel() {
+        let b = bounds
+        clip.frame = b
+        glass.frame = b
+        // A radius that is a fifth of the smaller side, up to the full one.
+        // A 20 point corner on a 160 point panel is a lozenge.
+        clip.layer?.cornerRadius = min(Self.radius, min(b.width, b.height) * 0.2)
+        layer?.shadowPath = CGPath(roundedRect: b,
+                                   cornerWidth: clip.layer?.cornerRadius ?? 0,
+                                   cornerHeight: clip.layer?.cornerRadius ?? 0,
+                                   transform: nil)
+        let bar = min(PanelChrome.height, b.height * 0.22)
+        chrome.frame = NSRect(x: 0, y: b.height - bar, width: b.width, height: bar)
+        page.frame = NSRect(x: 0, y: 0, width: b.width, height: b.height - bar)
+        web.frame = page.bounds
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -653,18 +721,70 @@ final class BrowserPanel: NSView {
                             "w": Int(f.width), "h": Int(f.height)]
         }
         if let load { row["load"] = load }
+        // The look, as measured rather than as intended. A corner radius in
+        // the source is a claim; this is what the layer actually carries, and
+        // it is the only way to answer "did it round the corners" from a
+        // terminal that cannot see the screen.
+        row["look"] = [
+            "corner": Int((clip.layer?.cornerRadius ?? 0).rounded()),
+            "squircle": clip.layer?.cornerCurve == .continuous,
+            "glass": glass.material == .hudWindow && !glass.isHidden,
+            "shadow": (layer?.shadowOpacity ?? 0) > 0,
+            "bar": Int(chrome.frame.height.rounded()),
+            "page": ["w": Int(web.frame.width), "h": Int(web.frame.height)],
+            "bar_shows": chrome.shown,
+        ]
         Reporter.shared.set("panel", row)
     }
 
     private func animate(to target: NSRect, alpha: CGFloat) {
+        // Lay the page out ONCE, at the size it is going to end up.
+        //
+        // The web view used to carry an autoresizing mask, so every frame of
+        // the animation handed WebKit a new width and asked it to reflow the
+        // whole document. On a heavy page that is a slideshow: the text
+        // rewraps thirty times on the way to a size it was always going to
+        // reach. Laying it out at the destination and letting the clip view
+        // reveal it means one reflow and a resize that actually looks smooth.
+        let bar = min(PanelChrome.height, target.height * 0.22)
+        let pageSize = NSRect(x: 0, y: 0, width: target.width,
+                              height: target.height - bar)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        page.frame = pageSize
+        web.frame = pageSize
+        CATransaction.commit()
+
+        // Reported after the page has been resized, not before. Reporting
+        // first meant every measurement named the size the panel was leaving,
+        // so the numbers always looked one move out of date.
         report("panel", target)
+
         NSAnimationContext.runAnimationGroup { ctx in
             // Ease out, so the panel leaves fast and settles gently. Ease-in
             // on an entrance reads as hesitation.
             ctx.duration = 0.42
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+            // The corner has to travel with the frame or it snaps at one end
+            // of the animation, which is the one thing the eye always catches.
+            let radius = min(Self.radius, min(target.width, target.height) * 0.2)
+            let corner = CABasicAnimation(keyPath: "cornerRadius")
+            corner.fromValue = clip.layer?.cornerRadius ?? Self.radius
+            corner.toValue = radius
+            corner.duration = ctx.duration
+            corner.timingFunction = ctx.timingFunction
+            clip.layer?.add(corner, forKey: "cornerRadius")
+            clip.layer?.cornerRadius = radius
+
             animator().frame = target
             animator().alphaValue = alpha
+        } completionHandler: { [weak self] in
+            // Whatever the animation did to the subviews, put them where
+            // layout says they go. Without this a resize interrupted by
+            // another one leaves the page at the size of a frame it never
+            // reached.
+            self?.needsLayout = true
+            self?.layoutSubtreeIfNeeded()
         }
     }
 }
@@ -678,6 +798,20 @@ extension BrowserPanel: WKNavigationDelegate {
         guard let host = view.url?.host else { return }   // about:blank on hide
         Log.say("panel loaded \(host)")
         publish(load: "ok")
+        // The bar says where he is. Written from the page's own title, which
+        // is untrusted text like everything else a page says, so it is set as
+        // a string on a label and never anywhere it could be read as markup.
+        let shown = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        view.evaluateJavaScript("document.title") { [weak self] value, _ in
+            MainActor.assumeIsolated {
+                let raw = (value as? String) ?? ""
+                self?.chrome.show(title: String(raw.prefix(90)), host: shown)
+                // Again, now the bar has its words. The first publish happens
+                // when the page finishes loading, which is before this comes
+                // back, so without it every report named the previous page.
+                self?.publish()
+            }
+        }
         // A page is not readable the instant it says it finished: the text
         // that matters is often still being written by its own scripts.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
