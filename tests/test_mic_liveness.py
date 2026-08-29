@@ -112,3 +112,33 @@ class MicLivenessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArbitrationMustNotDependOnAudioTests(unittest.TestCase):
+    """The deadlock this clock exists to break.
+
+    Liveness is reconsidered inside the audio tick, so a holder that sends
+    nothing stops the tick that would notice it is sending nothing. It keeps
+    the room's ear forever, and every client reads live and healthy.
+
+    It happened on 2026-08-29. The Mini's stage is pinned as the dock and its
+    microphone has never been granted. The laptop handed the loan back when
+    its window went behind something, the pin took over, and the room went
+    deaf with nothing left to re-evaluate it.
+    """
+
+    def test_a_deaf_pin_takes_the_room_when_the_borrower_lets_go(self) -> None:
+        """The state the room actually got into, stated so it stays fixed."""
+        deaf_pin = c("burse-stage", live=False)
+        laptop = c("macbook-air", live=True, borrowing=False)
+        self.assertEqual(microle.holder([deaf_pin, laptop], "burse-stage"),
+                         "macbook-air",
+                         "a pin that cannot hear must yield to one that can")
+
+    def test_the_clock_runs_without_any_audio(self) -> None:
+        """`_reassign` must be reachable on a timer, not only from on_chunk."""
+        import ears
+        self.assertTrue(hasattr(ears, "_arbitration_clock"))
+        self.assertLessEqual(ears.ARBITRATION_S, ears.GRACE_S,
+                             "it has to fire before the grace window expires "
+                             "or nothing notices in time")

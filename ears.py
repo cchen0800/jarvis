@@ -314,6 +314,7 @@ ROOM_MICS = {"local-mic", "burse-stage"}
 
 LIVE_S = 6.0      # audio this recently means the client can still hear
 GRACE_S = 12.0    # a fresh connection has this long to send its first frame
+ARBITRATION_S = 5.0   # how often the microphone is reconsidered on its own
 
 
 def _live(sess, now: float | None = None) -> bool:
@@ -1384,9 +1385,35 @@ async def _drain(q, session) -> None:
             await asyncio.sleep(2)
 
 
+async def _arbitration_clock() -> None:
+    """Reconsider who holds the microphone, whatever the room is doing.
+
+    The other place this happens rides on the audio tick, inside `on_chunk`,
+    and that is a deadlock waiting to happen: a holder that sends nothing
+    stops the tick that would notice it is sending nothing, so it keeps the
+    room's ear forever.
+
+    It happened. The Mini's stage is pinned as the dock and its microphone has
+    never been granted. The laptop handed the loan back when its window went
+    behind something, the pin took over, and the whole room went deaf with
+    every client reading live and healthy. Nothing was going to re-evaluate
+    that until somebody disconnected.
+
+    Liveness has to decay on a clock that does not depend on the thing whose
+    liveness is in question.
+    """
+    while True:
+        await asyncio.sleep(ARBITRATION_S)
+        try:
+            await _reassign()
+        except Exception as e:
+            log(f"arbitration clock: {e}")
+
+
 async def main() -> None:
     _restore_leftover_duck()
     BRAIN.load()
+    asyncio.create_task(_arbitration_clock())
     if EARS_MIC == "local":
         asyncio.create_task(local_mic())
     async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 20):
