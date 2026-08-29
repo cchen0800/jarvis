@@ -308,6 +308,10 @@ def _claim_id(sess) -> str:
     return sess.device["id"] if sess.device else f"anon-{sess.sid}"
 
 
+# The devices that ARE the room. Everything else is a personal device someone
+# is holding, and an answer belongs where the question was asked.
+ROOM_MICS = {"local-mic", "burse-stage"}
+
 LIVE_S = 6.0      # audio this recently means the client can still hear
 GRACE_S = 12.0    # a fresh connection has this long to send its first frame
 
@@ -539,6 +543,16 @@ class Session:
     async def send(self, **payload) -> None:
         """State goes to every phone; only handshakes use send_self."""
         await broadcast(**payload)
+
+    @property
+    def in_room(self) -> bool:
+        """Whether this client is the room itself or a device in someone's hand.
+
+        Answering out loud in the bedroom because Chris asked from his laptop
+        is the room talking to someone who is not there, and on the laptop it
+        reads as a dead microphone.
+        """
+        return _claim_id(self) in ROOM_MICS
 
     def rms(self, chunk: np.ndarray) -> float:
         return float(np.sqrt(np.mean((chunk.astype(np.float32) / 32768.0) ** 2)))
@@ -1072,20 +1086,26 @@ class Session:
 
         try:
             ask_started = time.perf_counter()
+            room = self.in_room
             result = await loop.run_in_executor(
-                None, lambda: _post("/ask", {"text": text, "speak": True}, 120))
+                None, lambda: _post("/ask", {"text": text, "speak": room}, 120))
             log(f"answer returned in {time.perf_counter() - ask_started:.3f}s "
                 f"via {result.get('source', 'unknown')}")
             answer = result.get("answer", "")
         except Exception as e:
             log(f"ask failed: {e}")
             answer = "Something went wrong reaching my brain."
-            try:
-                await loop.run_in_executor(
-                    None, lambda: _post("/say", {"text": answer}, 30))
-            except Exception:
-                pass
+            if self.in_room:
+                try:
+                    await loop.run_in_executor(
+                        None, lambda: _post("/say", {"text": answer}, 30))
+                except Exception:
+                    pass
         await self.send(state="answer", heard=text, text=answer)
+        if not self.in_room and answer:
+            # Only to the device that asked. The others get the text on screen
+            # and stay quiet, or one question answers itself in three rooms.
+            await self.send_self(say=answer)
         # Conversation mode: keep the mic hot so Chris can reply without the
         # wake word. The duck holds until the window expires (the expiry branch
         # in on_chunk restores it), and the speaking flag keeps us deaf until

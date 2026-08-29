@@ -231,6 +231,30 @@ function showText(heard, answer) {
   if (answer) textEl.appendChild(document.createTextNode(answer));
 }
 
+
+// ---------------------------------------------------------------- speak here
+// While this device is talking, it stops sending audio. Nothing in this path
+// cancels echo, so an open microphone hears the answer, scores it as room
+// noise, and can wake on it. Muting for the duration is cheaper and surer
+// than asking Chris to wear headphones.
+let sayingUntil = 0;
+function speakHere(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  try {
+    speechSynthesis.cancel();          // a new answer replaces a stale one
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    const done = () => { sayingUntil = 0; };
+    u.onend = done;
+    u.onerror = done;
+    // A rough ceiling in case onend never fires, which happens when the tab
+    // is backgrounded mid-sentence.
+    sayingUntil = Date.now() + Math.min(60000, 400 + text.length * 60);
+    speechSynthesis.speak(u);
+  } catch (e) { sayingUntil = 0; }
+}
+function mutedForOwnVoice() { return Date.now() < sayingUntil; }
+
 function wakeChime() {
   if (!ctx || ctx.state !== "running") return;
   const now = ctx.currentTime;
@@ -331,6 +355,10 @@ function connect() {
       if (m.heard || m.text) showText(m.heard, m.text);
     }
     if (m.state === "off")       { setState("idle", "off \u00b7 turn him on in the panel"); showText("", ""); }
+    // The answer comes out of whatever device asked. The room speaks for the
+    // room; a laptop or a phone speaks for itself, because answering in the
+    // bedroom when Chris is at his desk reads here as a dead microphone.
+    if (m.say) speakHere(m.say);
   };
 }
 
@@ -361,7 +389,9 @@ function pump(int16) {
   merged.set(outBuf); merged.set(int16, outBuf.length);
   let off = 0;
   while (merged.length - off >= SEND_SAMPLES) {
-    if (ws && ws.readyState === 1 && role !== "viewer")
+    // Not while this device is speaking. An open microphone hears its own
+    // answer through the speaker, and nothing in this path cancels that.
+    if (ws && ws.readyState === 1 && role !== "viewer" && !mutedForOwnVoice())
       ws.send(merged.slice(off, off + SEND_SAMPLES).buffer);
     off += SEND_SAMPLES;
   }
