@@ -309,12 +309,18 @@ TOOLS = [
     {
         "name": "watch",
         "description": (
-            "Play video or open a web page on the TV and operate it, so Chris "
-            "never picks up a remote. youtube: search and play. page: open any "
-            "URL (mail.google.com, photos.google.com). play/pause/forward/back/"
+            "Video on the television, and the remote for it, so Chris never "
+            "picks one up. youtube: search and play. play/pause/forward/back/"
             "mute/fullscreen/captions: control whatever is on screen. stage: "
-            "close it all and give the TV back to me. Never open mail or "
-            "photos unless Chris asks for them in that turn."),
+            "close it all and give the TV back to me.\n"
+            "page is NOT the way to show Chris a web page. It seizes the "
+            "television, which he may not be in front of and someone else may "
+            "be watching, and it does nothing at all when the TV is locked. "
+            "Use browse with action show for that: the stage reaches him "
+            "wherever he is. page exists only for a page that needs Chris "
+            "signed in, which today means mail.google.com and "
+            "photos.google.com, and never unless he asked for them in that "
+            "turn."),
         "parameters": {
             "type": "object",
             "properties": {
