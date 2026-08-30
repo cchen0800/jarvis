@@ -24,12 +24,17 @@ from homectl import live
 
 
 def _session(said_ago: float, heard_ago: float, asked: bool = False,
-             spoken: bool = True):
-    """A session with its clocks set, and no socket anywhere near it."""
+             spoken: bool = True, sound_ago: float = 1e6):
+    """A session with its clocks set, and no socket anywhere near it.
+
+    `sound_ago` defaults to never: a still room, so a test that says nothing
+    about sound is testing the transcript clocks alone.
+    """
     s = object.__new__(live.LiveSession)
     now = time.time()
     s._last_voice = now - said_ago     # anyone, Jarvis included
     s._last_heard = now - heard_ago    # Chris, and only Chris
+    s._last_sound = now - sound_ago    # the microphone, whoever it was
     s._asked = asked
     # A conversation that has produced at least one turn. Before that the
     # window is wider, because nothing has happened for a clock to read.
@@ -93,6 +98,102 @@ class HangingUpTests(unittest.TestCase):
     def test_but_a_session_that_never_says_anything_still_ends(self) -> None:
         done, _ = _session(said_ago=25.0, heard_ago=25.0, spoken=False)._done_with_me()
         self.assertTrue(done)
+
+
+class MidSentenceTests(unittest.TestCase):
+    """He is talking RIGHT NOW, and the transcript has not caught up.
+
+    The model reports a sentence when the sentence ends. Counting quiet from
+    those reports means a person four seconds into a long command is
+    indistinguishable from an empty room, so the five second rule hung up on
+    him mid-word. Chris's rule names sound, not transcripts: five seconds
+    after Jarvis last talked to him, with no sound from him.
+    """
+
+    def test_a_long_command_is_not_cut_off_halfway(self) -> None:
+        # Eight seconds since the model last reported anything, because he is
+        # still in the middle of the sentence it will report.
+        done, _ = _session(said_ago=8.0, heard_ago=8.0, sound_ago=0.2)._done_with_me()
+        self.assertFalse(done)
+
+    def test_silence_still_ends_it(self) -> None:
+        done, why = _session(said_ago=8.0, heard_ago=8.0, sound_ago=8.0)._done_with_me()
+        self.assertTrue(done)
+        self.assertIn("8s of quiet", why)
+
+    def test_a_room_left_making_noise_does_not_hold_the_line(self) -> None:
+        # A television talking to itself is sound forever. It may not keep a
+        # metered session open, so sound stops counting once the model has
+        # reported nothing for a long time.
+        done, _ = _session(said_ago=90.0, heard_ago=90.0,
+                           sound_ago=0.1)._done_with_me()
+        self.assertTrue(done)
+
+    def test_sound_counts_while_the_conversation_is_alive(self) -> None:
+        self.assertGreater(live.SOUND_HOLDS_S, live.IDLE_ASKED_S)
+
+
+class VoiceFloorTests(unittest.TestCase):
+    """What counts as a sound in the first place."""
+
+    def _pcm(self, amplitude: int, samples: int = 512) -> bytes:
+        import array
+        return array.array("h", [amplitude, -amplitude] * (samples // 2)).tobytes()
+
+    def test_a_spoken_word_registers(self) -> None:
+        self.assertTrue(live._has_voice(self._pcm(3000)))
+
+    def test_a_still_room_does_not(self) -> None:
+        self.assertFalse(live._has_voice(self._pcm(20)))
+
+    def test_nothing_at_all_does_not(self) -> None:
+        self.assertFalse(live._has_voice(b""))
+
+    def test_an_odd_number_of_bytes_is_survivable(self) -> None:
+        # Frames arrive off a socket and a short read is not a crash.
+        self.assertFalse(live._has_voice(b"\x01"))
+
+
+class TheQuestionGraceTests(unittest.TestCase):
+    """Jarvis asked "what's up?" and hung up five seconds later.
+
+    `_asked` was set when he asked and cleared the instant he stopped
+    talking, which is before any idle check ever runs. The longer window
+    existed and could never be reached: 47 sessions in one evening closed on
+    the five second clock and exactly one of them was granted the grace.
+    """
+
+    def _session(self):
+        s = object.__new__(live.LiveSession)
+        now = time.time()
+        s._last_voice = now
+        s._last_heard = now
+        s._last_sound = now
+        s._asked = True
+        s._engaged_until = now
+        s._engaged_tail = 0.0
+        s.transcript = [("jarvis", "what's up?")]
+        return s
+
+    def test_finishing_the_question_does_not_cancel_it(self) -> None:
+        s = self._session()
+        s._end_of_turn()
+        self.assertTrue(s._asked, "he is still owed an answer")
+
+    def test_so_the_longer_window_is_actually_reachable(self) -> None:
+        s = self._session()
+        s._end_of_turn()
+        s._last_voice = s._last_heard = s._last_sound = time.time() - 8.0
+        done, _ = s._done_with_me()
+        self.assertFalse(done, "eight seconds is inside the question grace")
+
+    def test_answering_him_closes_the_question(self) -> None:
+        # The clear belongs here, on Chris's next words, not on Jarvis
+        # finishing his own sentence.
+        with open(live.__file__) as f:
+            body = f.read()
+        self.assertIn("# He answered. A question is owed a reply, and this is"
+                      " it.\n                    self._asked = False", body)
 
 
 class RegisteringTests(unittest.TestCase):

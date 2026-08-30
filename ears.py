@@ -45,6 +45,7 @@ FOLLOWUP_GRACE_S = 45.0       # a second thing Jarvis says this soon after an
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
 ROOM_LOG_S = 10.0             # how often a loud room reports itself
 ROOM_LOUD = 0.01              # above this the room is playing something
+VOICE_OVER_ROOM = 0.008       # quietest frame that still counts as a voice
 
 # Read at the moment of use, never cached in a module constant: Chris changes
 # these from the phone panel and they must apply without a daemon restart.
@@ -568,6 +569,14 @@ class Session:
     def rms(self, chunk: np.ndarray) -> float:
         return float(np.sqrt(np.mean((chunk.astype(np.float32) / 32768.0) ** 2)))
 
+    def voiced(self, level: float) -> bool:
+        """Is someone making a sound, over this room's own floor?
+
+        A fixed threshold calls a quiet room silent and a loud one occupied.
+        The floor moves, so the answer has to move with it.
+        """
+        return level > max(3.0 * self.noise, VOICE_OVER_ROOM)
+
     async def feed(self, data: bytes) -> None:
         # Counted before the gate, deliberately. bytes_in and frames together
         # separate "the client is sending nothing" from "the client is sending
@@ -722,7 +731,7 @@ class Session:
                     self.live.reopen("his name")
                     # The name is already spoken and gone; hand the model the
                     # pre-roll so a one-breath "Jarvis, lights off" survives.
-                    self.live.feed(self.pre_roll.tobytes())
+                    self.live.feed(self.pre_roll.tobytes(), speech=True)
                     self.pre_roll = np.empty(0, dtype=np.int16)
                     await self.send(state="live")
                 elif time.time() - self.gate_note > 20.0:
@@ -734,7 +743,11 @@ class Session:
             # phone route it also plays the voice, and cancels its own echo.
             self.live_recent = np.concatenate(
                 [self.live_recent, chunk])[-int(4.0 * RATE):]
-            self.live.feed(chunk.tobytes())
+            # The session closes on silence, and only this knows what silence
+            # is. Without it the session counted from the model's transcripts,
+            # which arrive when a sentence ENDS, so a long command read as an
+            # empty room and got hung up on halfway through.
+            self.live.feed(chunk.tobytes(), speech=self.voiced(self.rms(chunk)))
             return
 
         if self.state in ("thinking",):
@@ -772,7 +785,7 @@ class Session:
             asyncio.get_running_loop().run_in_executor(None, DUCK.restore)
 
         if time.time() < self.prompt_until:
-            if level > max(3.0 * self.noise, 0.008):
+            if self.voiced(level):
                 await self.begin_capture(prompted=True)
                 await self.capture(chunk)
             return

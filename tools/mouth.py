@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import array
 import json
 import subprocess
 import sys
@@ -68,9 +69,27 @@ def synthesize(text: str, voice: str = "", rate: int = 175) -> bytes:
 
 
 def silence(seconds: float) -> bytes:
-    """Room tone. The end of an utterance is detected by silence, so a test
-    that stops sending mid-word never gets an answer at all."""
+    """Digital zeros. The end of an utterance is detected by silence, so a
+    test that stops sending mid-word never gets an answer at all."""
     return b"\x00\x00" * int(RATE * seconds)
+
+
+def room_tone(seconds: float, dbfs: float = -28.0) -> bytes:
+    """A room with a person in it who is not talking yet.
+
+    Not the same thing as `silence`, and the difference is the whole point.
+    A real room is never zeros: Chris pauses to think and still shifts in his
+    chair. The session's idle clock has to tell that apart from an empty
+    room, and a test made of zeros cannot ask it to.
+
+    The default sits above the wake gate's own voice floor and well under a
+    spoken word, so it reads as occupied without reading as speech.
+    """
+    import random
+    amp = int(32768 * 10 ** (dbfs / 20.0))
+    rng = random.Random(7)          # same room every run
+    a = array.array("h", [rng.randint(-amp, amp) for _ in range(int(RATE * seconds))])
+    return a.tobytes()
 
 
 class Mouth:

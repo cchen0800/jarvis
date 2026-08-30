@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mouth import Mouth, silence, synthesize        # noqa: E402
+from mouth import Mouth, room_tone, silence, synthesize   # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -151,6 +151,26 @@ SCENARIOS: list[dict] = [
         "then": {"path": "/stage/panel-text", "has": "youtube"},
     },
     {
+        # The complaint, verbatim: "I've been yelling his name giving him
+        # commands and he is not detecting me." He was. He hung up between
+        # the greeting and the command, because the idle clock counted the
+        # model's transcripts and those land when a sentence ENDS.
+        "name": "pause: he waits while Chris gets to the point",
+        "say": "hey jarvis",
+        # Long on purpose, and with nothing in the room to change. The model
+        # reports what it heard when the sentence ends, so the length is the
+        # test: the old clock had already hung up by the full stop.
+        "then_say": "tell me what time it is and then tell me what the "
+                    "bedroom lights are doing right now",
+        # Four seconds, not eight. The gate opens for twelve seconds on the
+        # wake word and a synthetic voice gets no reply to extend it, so a
+        # longer pause here tests the harness rather than the product.
+        "pause": 4.0,
+        "woke": True,
+        "heard_has": ["time"],
+        "answer_under": 45.0,
+    },
+    {
         "name": "silence: room noise is not a question",
         "say": "so anyway I told him it was fine",
         "woke": False,          # his name was never said
@@ -180,6 +200,14 @@ async def run_one(host: str, sc: dict, wait: float) -> dict:
         _post(host, "/tv/show", sc["setup"])
         await asyncio.sleep(4)
     pcm = silence(0.3) + synthesize(sc["say"]) + silence(1.4)
+    # A second thing, after a pause, without saying the name again. This is
+    # how a person actually talks: a greeting, a beat while they think, then
+    # the request. The session has to still be there when they get to it.
+    if sc.get("then_say"):
+        # The pause is room tone, not zeros. Chris thinking is not an empty
+        # room, and telling those two apart is the thing under test.
+        pcm += room_tone(sc.get("pause", 4.0)) + synthesize(sc["then_say"]) \
+             + silence(1.4)
     started = time.perf_counter()
     out = await Mouth(host, device="qa-e2e").say(pcm,
                                                  listen_for=_listen_for(sc, wait))

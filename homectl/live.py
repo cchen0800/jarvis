@@ -25,6 +25,7 @@ browser's own echo cancellation can reach it.
 """
 from __future__ import annotations
 
+import array
 import asyncio
 import json
 import os
@@ -121,6 +122,10 @@ IDLE_ASKED_S = float(config.ENV.get("LIVE_IDLE_ASKED_S", "12"))
 # reads as being ignored. His rule starts once Jarvis has talked to him. This
 # is the window before that.
 OPENING_S = float(config.ENV.get("LIVE_OPENING_S", "20"))
+# Sound in the room counts as Chris still being here, but only while the model
+# is still reporting words. A television left on is sound forever, and without
+# a bound it would hold a metered session open all night.
+SOUND_HOLDS_S = float(config.ENV.get("LIVE_SOUND_HOLDS_S", "30"))
 # Hard ceiling on one session, so a stuck microphone cannot run up a bill.
 MAX_SESSION_S = float(config.ENV.get("LIVE_MAX_S", "600"))
 
@@ -1312,6 +1317,25 @@ class Player:
 _SPEAK_CACHE = [0.0, 0.0]      # [value, when it was last read]
 
 
+# Quietest frame that still counts as a person talking, for callers that do
+# not track their own noise floor. ears.py has a measured one and uses it
+# instead; this is the fallback, and it sits about where a spoken word clears
+# a still room.
+VOICE_FLOOR = float(config.ENV.get("LIVE_VOICE_FLOOR", "0.008"))
+
+
+def _has_voice(pcm: bytes) -> bool:
+    """Is anyone making a sound in this frame of 16-bit mono PCM?"""
+    try:
+        a = array.array("h")
+        a.frombytes(pcm[:len(pcm) - (len(pcm) % 2)])
+        if not a:
+            return False
+        return (sum(v * v for v in a) / len(a)) ** 0.5 / 32768.0 > VOICE_FLOOR
+    except Exception:
+        return False
+
+
 def _speaking_until() -> float:
     """Epoch until which Jarvis's own voice may still be in the room.
 
@@ -1531,6 +1555,14 @@ class LiveSession:
         self._asked = False           # his last turn ended in a question
         # When CHRIS last said something. Never moved by Jarvis's own voice.
         self._last_heard = time.time()
+        # When the microphone last carried a voice.
+        #
+        # The clock above only moves when the model reports a sentence, and it
+        # reports one at the END of it. A person three seconds into a long
+        # command therefore looks exactly like an empty room, and the five
+        # second rule hung up on him mid-word. This is the difference between
+        # "he has stopped talking" and "he has not finished a sentence yet".
+        self._last_sound = time.time()
         self.ended_by_phrase = False  # "exit": Chris closed this, not the clock
         # How much room audio actually reached the model. A session that
         # connects, is fed for twenty seconds and answers nothing looked
@@ -1632,7 +1664,14 @@ class LiveSession:
             limit = OPENING_S
         else:
             limit = IDLE_ASKED_S if self._asked else IDLE_CLOSE_S
-        quiet = now - max(self._last_heard, self._last_voice)
+        last = max(self._last_heard, self._last_voice)
+        # Sound in the room is Chris still being here, and it is the only
+        # signal that arrives while he is speaking rather than after. It stops
+        # counting once the model has gone quiet for a long time, because
+        # sound with no words in it is the room, not the conversation.
+        if now - self._last_heard <= SOUND_HOLDS_S:
+            last = max(last, self._last_sound)
+        quiet = now - last
         if quiet <= limit:
             return False, ""
         if now <= _speaking_until():
@@ -1685,7 +1724,6 @@ class LiveSession:
         window = self.reply_window()
         self._engaged_tail = window
         self._engaged_until = max(time.time(), _speaking_until()) + window
-        self._asked = False
 
     def interrupt(self) -> None:
         """Chris said the wake word over the TV voice: stop talking now."""
@@ -1748,8 +1786,18 @@ class LiveSession:
                 except Exception:
                     return
 
-    def feed(self, pcm: bytes) -> None:
-        """Push 16 kHz mono PCM. Safe to call from any thread."""
+    def feed(self, pcm: bytes, speech: bool | None = None) -> None:
+        """Push 16 kHz mono PCM. Safe to call from any thread.
+
+        `speech` is the caller's verdict on whether this frame carries a
+        voice. ears.py tracks the room's noise floor and already answers this
+        question for the wake word, so it says. A phone does not know its own
+        room, passes nothing, and gets a fixed floor instead.
+        """
+        if speech is None:
+            speech = _has_voice(pcm)
+        if speech:
+            self._last_sound = time.time()
         if PUSH_TO_TALK:
             if not self._mic_open:
                 return          # the key is up: room noise, not a turn
@@ -2082,6 +2130,8 @@ class LiveSession:
                     self._turn_log().hear(heard.text)
                     self._last_voice = time.time()
                     self._last_heard = time.time()
+                    # He answered. A question is owed a reply, and this is it.
+                    self._asked = False
                     # He is mid-sentence. Whatever the mode, do not shut the
                     # gate between his own two clauses.
                     self.engage(HOLD_WHILE_HEARD_S, "mid-sentence")

@@ -42,6 +42,7 @@ class _Live:
     def __init__(self, engaged: bool) -> None:
         self._engaged = engaged
         self.fed = 0
+        self.voiced = []          # the speech verdict on each fed frame
         self.reopened = []
         self.interrupts = 0
         self.closed = False
@@ -49,8 +50,9 @@ class _Live:
     def engaged(self):
         return self._engaged
 
-    def feed(self, pcm):
+    def feed(self, pcm, speech=None):
         self.fed += len(pcm)
+        self.voiced.append(speech)
 
     def reopen(self, why=""):
         self.reopened.append(why)
@@ -102,6 +104,25 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(5):
             await self.sess.on_chunk(SPEECH)
         self.assertEqual(self.sess.live.fed, 5 * ears.CHUNK * 2)
+
+    async def test_a_talking_frame_is_marked_as_one(self) -> None:
+        """The session closes on silence and cannot measure it alone.
+
+        Only the ears track the room's noise floor, so only the ears can say
+        whether a frame has a person in it. Without this the session counted
+        quiet from the model's transcripts, which land when a sentence ENDS,
+        and hung up on Chris four seconds into a long command.
+        """
+        ears.BRAIN.wake = _Wake()
+        self.sess.live = _Live(engaged=True)
+        await self.sess.on_chunk(SPEECH)
+        self.assertEqual(self.sess.live.voiced, [True])
+
+    async def test_a_still_room_is_marked_as_one(self) -> None:
+        ears.BRAIN.wake = _Wake()
+        self.sess.live = _Live(engaged=True)
+        await self.sess.on_chunk(np.zeros(ears.CHUNK, dtype=np.int16))
+        self.assertEqual(self.sess.live.voiced, [False])
 
     async def test_a_shut_gate_sends_the_room_nothing_at_all(self) -> None:
         """Chris and someone else talking, with a session still open. Not one
