@@ -631,9 +631,26 @@ class SayWhereItWentTests(unittest.TestCase):
     "First one, coming right up," said about /@KOTARO_OTTER, a page with no
     video on it at all. The room knows where the click landed; handing him
     that is the difference between a claim and an observation.
+
+    `landed` rides on the click itself now, not on the pick, so every route
+    that can move the page carries it. The behaviour lives in
+    tests/test_a_smarter_browser.py; this holds the ordinal's own promise.
     """
 
-    def test_pick_hands_back_where_it_landed(self) -> None:
-        with open(server.__file__) as f:
-            body = f.read()
-        self.assertIn('out["landed"] = landed', body)
+    def test_a_pick_says_what_it_chose_and_out_of_how_many(self) -> None:
+        stage.show("panel", {"size": "half", "src": "https://a.test"})
+        reads = [{"url": "https://a.test", "title": "t", "end": True,
+                  "elements": [{"ref": "ref_1", "kind": "link",
+                                "label": "the only video", "where": "content",
+                                "area": 40000, "top": 10, "left": 0,
+                                "href": "/watch?v=x", "onscreen": True}]}]
+        was_read, was_click = server._read_panel_now, server._panel_click
+        server._read_panel_now = lambda wait_s=4.0: (reads[0] if reads else None)
+        server._panel_click = lambda b: {"ok": True, "clicked": "the only video"}
+        try:
+            out = server._panel_pick({"nth": 1})
+        finally:
+            server._read_panel_now, server._panel_click = was_read, was_click
+            stage.show("idle", {})
+        self.assertEqual(out["nth"], 1)
+        self.assertEqual(out["offered"], 1)

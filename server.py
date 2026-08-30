@@ -1182,6 +1182,11 @@ _CLICK: dict = {"result": None}
 _CLICK_LOCK = threading.Lock()
 CLICK_WAIT_S = 6.0
 
+# How many screens down a described pick will look before it gives up. Four
+# is roughly a page of YouTube results. Unbounded looking on an infinite feed
+# never ends, and one screen is not looking at all.
+PICK_SCROLLS = 4
+
 
 def _panel_js() -> dict:
     """The one snapshot script, handed to the appliance.
@@ -1291,6 +1296,15 @@ def _panel_text_get() -> dict:
     row["text"] = browse._fence(row["text"])
     row["age_s"] = round(time.time() - row["at"], 1)
     row["stale"] = row["age_s"] > 60
+    # The same list stage_pick counts, with the same numbers on it. These were
+    # computed apart: the read handed back sixty handles ranked by prominence
+    # and the pick counted a deduplicated dozen by position, so "the third
+    # one" meant two different things depending on which call was made. One
+    # list, numbered once, and the read now shows what the ordinal will hit.
+    row["numbered"] = [{"n": i, "label": e.get("label") or "", "ref": e["ref"]}
+                       for i, e in enumerate(_results(row.get("elements") or []),
+                                             start=1)]
+    row["kind"] = _page_kind(row)
     row["ok"] = True
     return row
 
@@ -1301,14 +1315,22 @@ def _read_panel_now(wait_s: float = 4.0) -> dict | None:
     Returns the fresh row, or None if no panel is open or the screen did not
     answer. The read is pushed as an act and comes back as its own POST, so
     there is nothing to await but the cache changing.
+
+    Waits for a read NEWER than the one already in hand. It used to return the
+    moment the cache held anything at all, which after a restart was right and
+    at every other moment was wrong: the cache is nearly always full, so this
+    handed back the page from before the click and called it fresh. That is
+    exactly the read `landed` is built on, and a stale one there reports the
+    old page as the place the click went.
     """
     if (stage.state() or {}).get("kind") != "panel":
         return None
+    before = _PANEL_TEXT["at"]
     stage.act({"do": "read"})
     deadline = time.time() + wait_s
     while time.time() < deadline:
         time.sleep(0.05)
-        if _PANEL_TEXT["at"]:
+        if _PANEL_TEXT["at"] and _PANEL_TEXT["at"] != before:
             return dict(_PANEL_TEXT)
     return None
 
@@ -1357,6 +1379,178 @@ def _results(els: list[dict]) -> list[dict]:
     return [best[k] for k in sorted(best)]
 
 
+# Words that carry no meaning in "the one about spy cameras". Stripping them
+# is what lets a spoken description match a written title: nobody says the
+# words a page uses, they say the two that matter.
+_NOISE = {"the", "a", "an", "one", "ones", "that", "this", "those", "these",
+          "it", "of", "for", "about", "with", "and", "to", "on", "in", "at",
+          "is", "was", "my", "his", "her", "their", "video", "vid", "clip",
+          "thing", "item", "result", "link", "page", "please", "click",
+          "play", "open", "pick", "choose", "select", "watch", "show", "me"}
+
+
+def _stem(word: str) -> str:
+    """Enough of a word to match its plural. Chris says "cameras", the title
+    says "camera", and no match at all is a worse answer than a loose one."""
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("es"):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s"):
+        return word[:-1]
+    return word
+
+
+def _words(text: str) -> set[str]:
+    return {_stem(w) for w in re.findall(r"[a-z0-9']+", (text or "").lower())
+            if w not in _NOISE}
+
+
+def _like(want: str, found: list[dict]) -> list[dict]:
+    """The countable things that match a description, best first.
+
+    Counting works and it is not how anyone talks. "Play the one about spy
+    cameras" is the ordinary sentence, and it used to mean: read sixty
+    entries, decide which is which, produce a number. This scores the labels
+    instead, so the page does the matching against words Chris actually said.
+
+    Half the asked-for words have to land. A single common word matching is
+    how you click the wrong video with confidence.
+    """
+    want_w = _words(want)
+    if not want_w:
+        return []
+    scored = []
+    for e in found:
+        hit = want_w & _words(e.get("label") or "")
+        if not hit:
+            continue
+        score = len(hit) / len(want_w)
+        if score < 0.5:
+            continue
+        scored.append((score, e))
+    scored.sort(key=lambda r: (-r[0], int(r[1].get("top") or 0)))
+    return [e for _, e in scored]
+
+
+def _landed(wait_s: float = 3.0) -> dict:
+    """Where the page ended up, read off the screen after the fact.
+
+    Every action here used to answer with its own request: "clicked" is a
+    description of what was sent, and Burse read it as an outcome and said
+    "first one, coming right up" about a channel page with no video on it.
+    This is the observation instead, and it is deliberately the same three
+    fields everywhere so there is one thing to say and no arithmetic.
+    """
+    time.sleep(1.2)
+    row = _read_panel_now(wait_s=wait_s)
+    if not row:
+        return {"landed": "", "landed_title": "",
+                "landed_note": "the screen did not say where it went"}
+    return {"landed": row.get("url") or "",
+            "landed_title": row.get("title") or "",
+            "landed_kind": _page_kind(row)}
+
+
+# A page whose address carries a query. Deliberately the parameter names, not
+# the paths: every site invents its own path and they all agree on this.
+_RESULTS_URL = re.compile(
+    r"[?&](q|query|search_query|search|keyword|term|k)=", re.I)
+
+# A page that is one video. A YouTube watch URL also carries a query, so this
+# is tested first or every video reads as a search.
+_VIDEO_URL = re.compile(
+    r"youtube\.com/watch|youtu\.be/|youtube\.com/shorts|vimeo\.com/\d|"
+    r"netflix\.com/watch|twitch\.tv/videos|/video/|\.mp4", re.I)
+
+
+def _page_kind(row: dict) -> str:
+    """What sort of page this is, in one word.
+
+    Burse treats every page the same because he cannot tell them apart, and
+    "the first one" means a different thing on a results page than it does on
+    an article. Read off the address and the shape, so it costs nothing.
+
+    Honest about its limits: this is a guess from the URL and the counts, not
+    a question put to the page. `page` is the answer whenever it does not
+    know, and `page` is not a failure.
+    """
+    url = row.get("url") or ""
+    if _VIDEO_URL.search(url):
+        return "video"
+    if _RESULTS_URL.search(url) or re.search(r"/(search|results)\b", url, re.I):
+        return "results"
+    n = len(_results(row.get("elements") or []))
+    if len(row.get("text") or "") > 1500 and n < 12:
+        return "article"
+    return "page"
+
+
+def _panel_where(body: dict | None = None) -> dict:
+    """What page is up, without reading the whole thing out.
+
+    A full read is thousands of characters into the model's context, and most
+    of the time the question is smaller than that: what am I looking at, and
+    how many things can I count on it. Answering that cheaply is what stops
+    the expensive call from being made out of habit.
+    """
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    row = _read_panel_now() or (dict(_PANEL_TEXT) if _PANEL_TEXT["at"] else None)
+    if not row:
+        return {"ok": False, "why": "the screen did not answer; try again"}
+    found = _results(row.get("elements") or [])
+    return {"ok": True,
+            "kind": _page_kind(row),
+            "title": row.get("title") or "",
+            "url": row.get("url") or "",
+            "countable": len(found),
+            "at_end": bool(row.get("end")),
+            "scrolled": int(row.get("y") or 0),
+            "note": "countable is what stage_pick counts. Use stage_read for "
+                    "what the page says."}
+
+
+# Where a search goes, per site. The model names the site and says the words;
+# it never writes the address. Asked to search YouTube for otters, Burse built
+# a Google image search and put that on the screen, and nothing could catch it
+# because a URL from a model is indistinguishable from a URL from anywhere.
+_SEARCH_SITES = {
+    "google":    "https://www.google.com/search?q={q}",
+    "web":       "https://www.google.com/search?q={q}",
+    "images":    "https://www.google.com/search?tbm=isch&q={q}",
+    "news":      "https://www.google.com/search?tbm=nws&q={q}",
+    "maps":      "https://www.google.com/maps/search/{q}",
+    "youtube":   "https://www.youtube.com/results?search_query={q}",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search={q}",
+}
+
+
+def _search_url(site: str, what: str) -> str:
+    from urllib.parse import quote_plus
+    tmpl = _SEARCH_SITES[site]
+    return tmpl.format(q=quote_plus(what[:300]))
+
+
+def _panel_search(body: dict) -> dict:
+    """Search a named site, on the screen Chris is looking at."""
+    site = str(body.get("site") or "google").strip().lower()
+    what = str(body.get("what") or body.get("value") or "").strip()
+    if not what:
+        return {"ok": False, "why": "say what to search for"}
+    if site not in _SEARCH_SITES:
+        return {"ok": False,
+                "why": f"there is no site called {site!r}",
+                "the_real_ones": sorted(set(_SEARCH_SITES) - {"web"})}
+    out = _stage_show({"kind": "panel", "src": _search_url(site, what),
+                       "size": body.get("size") or "half",
+                       "at": body.get("at") or "bottom-right"})
+    return {"ok": True, "searched": site, "for": what[:80],
+            "showing": (out.get("payload") or {}).get("src", ""),
+            "note": "the page is on his screen. Use stage_pick to choose one, "
+                    "or stage_where to see what came back."}
+
+
 def _panel_pick(body: dict) -> dict:
     """Click the Nth thing on the page, counted the way Chris counts.
 
@@ -1368,16 +1562,25 @@ def _panel_pick(body: dict) -> dict:
     The read is taken fresh. A handle is only true against the read it came
     from, and a page that is being scrolled and clicked is exactly the page
     where the last read is stale.
+
+    Two ways to say which one, because Chris uses both. `nth` is the ordinal.
+    `like` is a description, which is what people actually say: "play the one
+    about spy cameras" needs no counting at all, and when nothing on screen
+    matches, this scrolls and looks again rather than refusing.
     """
+    like = str(body.get("like") or "").strip()
     raw = body.get("nth")
-    try:
-        # Not `or 1`. Zero is falsy, so that quietly turned "the zeroth one"
-        # into "the first one" and the refusal below could never be reached.
-        nth = 1 if raw is None or raw == "" else int(raw)
-    except (TypeError, ValueError):
-        return {"ok": False, "why": "nth must be a number"}
-    if nth < 1:
-        return {"ok": False, "why": "counting starts at one"}
+    nth = 1
+    if not like:
+        try:
+            # Not `or 1`. Zero is falsy, so that quietly turned "the zeroth
+            # one" into "the first one" and the refusal below could never be
+            # reached.
+            nth = 1 if raw is None or raw == "" else int(raw)
+        except (TypeError, ValueError):
+            return {"ok": False, "why": "nth must be a number"}
+        if nth < 1:
+            return {"ok": False, "why": "counting starts at one"}
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
     row = _read_panel_now() or (dict(_PANEL_TEXT) if _PANEL_TEXT["at"] else None)
@@ -1387,23 +1590,39 @@ def _panel_pick(body: dict) -> dict:
     if not found:
         return {"ok": False, "why": "nothing on this page is countable; "
                                     "read it and click a ref instead"}
-    if nth > len(found):
-        return {"ok": False, "why": f"there are only {len(found)} to choose "
-                                    "from", "offered": len(found)}
-    hit = found[nth - 1]
+
+    looked = 1
+    if like:
+        # Look down the page before giving up. What Chris asks for is often
+        # two rows below the fold, and "I cannot find it" on a page where it
+        # is plainly there is the answer that makes the room look broken.
+        hits = _like(like, found)
+        while not hits and looked <= PICK_SCROLLS and not row.get("end"):
+            stage.act({"do": "scroll", "to": "down", "amount": 0.8})
+            looked += 1
+            row = _read_panel_now() or row
+            found = _results(row.get("elements") or [])
+            hits = _like(like, found)
+        if not hits:
+            return {"ok": False, "why": f"nothing on this page matches "
+                                        f"{like!r}", "looked_screens": looked,
+                    "offered": len(found),
+                    "note": "read the page and pick a ref, or say which "
+                            "number you mean"}
+        hit = hits[0]
+    else:
+        if nth > len(found):
+            return {"ok": False, "why": f"there are only {len(found)} to "
+                                        "choose from", "offered": len(found)}
+        hit = found[nth - 1]
     out = _panel_click({"ref": hit["ref"], "confirm": bool(body.get("confirm"))})
-    out["nth"] = nth
     out["offered"] = len(found)
-    if out.get("ok"):
-        # Where it actually went, not where it was aimed. Asked to play the
-        # first one, Burse clicked a channel banner, landed on a page with no
-        # video on it and said "first one, coming right up". A click that
-        # reports only its own label lets him narrate the intention; this
-        # hands him the outcome instead, so he can say what happened.
-        time.sleep(1.2)
-        landed = (_read_panel_now(wait_s=3.0) or {}).get("url") or ""
-        if landed:
-            out["landed"] = landed
+    if like:
+        out["matched"] = hit.get("label") or ""
+        out["looked_screens"] = looked
+    else:
+        out["nth"] = nth
+    # `landed` rides on the click itself now, so there is nothing to add here.
     return out
 
 
@@ -1456,9 +1675,11 @@ def _panel_click(body: dict) -> dict:
     if not got.get("ok"):
         return {"ok": False, "ref": ref,
                 "why": _act_why(got, ref, label) + "; read again"}
-    return {"ok": True, "clicked": label, "ref": ref,
-            "note": "the panel re-reads itself after a click; read again to "
-                    "see where it landed"}
+    # Where it actually went, not where it was aimed. Asked to play the first
+    # one, Burse clicked a channel banner, landed on a page with no video on
+    # it and said "first one, coming right up". A click that reports only its
+    # own label lets him narrate the intention; this hands him the outcome.
+    return dict({"ok": True, "clicked": label, "ref": ref}, **_landed())
 
 
 def _panel_type(body: dict) -> dict:
@@ -1519,8 +1740,14 @@ def _panel_type(body: dict) -> dict:
     if not got.get("ok"):
         return {"ok": False, "ref": ref,
                 "why": _act_why(got, ref, found["label"]) + "; read again"}
-    return {"ok": True, "typed": text[:60], "ref": ref, "enter": enter,
-            "note": "the panel re-reads itself; read again to see what changed"}
+    # Same reason as click. Enter on a search box is a navigation, and
+    # "typed" is a description of the keystroke, not of the page that came
+    # back. Only Enter can move the page, so only Enter pays for the read.
+    if not enter:
+        return {"ok": True, "typed": text[:60], "ref": ref, "enter": False,
+                "note": "nothing was submitted; the box now holds that text"}
+    return dict({"ok": True, "typed": text[:60], "ref": ref, "enter": True},
+                **_landed())
 
 
 def _act_id(snap: dict) -> int:
@@ -1620,15 +1847,9 @@ _IMAGE_WORDS = ("photo of", "photos of", "picture of", "pictures of",
 
 
 def _lookup_url(what: str, kind: str) -> str:
-    from urllib.parse import quote_plus
-    q = quote_plus(what[:300])
-    if kind == "maps":
-        return f"https://www.google.com/maps/search/{q}"
-    if kind == "images":
-        return f"https://www.google.com/search?tbm=isch&q={q}"
-    if kind == "news":
-        return f"https://www.google.com/search?tbm=nws&q={q}"
-    return f"https://www.google.com/search?q={q}"
+    """Where a look-up goes. One table with stage_search, so the two cannot
+    drift into sending the same words to different places."""
+    return _search_url(kind if kind in _SEARCH_SITES else "google", what)
 
 
 def _guess_kind(what: str) -> str:
@@ -1786,9 +2007,18 @@ def _panel_scroll(body: dict) -> dict:
     # with the raw stage snapshot: no `ok` at all, so anything checking the
     # obvious field read every successful scroll as a failure, and the whole
     # screen state landed in the model's context for no reason.
+    # A scroll does not change the page, so the observation that matters is
+    # position: how far down, and whether there is any more of it. Answering
+    # "scrolled: down" says only that the request was sent, and Burse read
+    # that as having reached the bottom of things he had not seen.
+    row = _read_panel_now(wait_s=2.5)
+    if not row:
+        return {"ok": True, "scrolled": how,
+                "note": "the screen did not say where it stopped; read it"}
     return {"ok": True, "scrolled": how,
-            "note": "the panel re-reads itself; read again to see where it "
-                    "landed"}
+            "at_end": bool(row.get("end")),
+            "countable": len(_results(row.get("elements") or [])),
+            "note": "stage_read for what is on screen now"}
 
 
 def _stage_report() -> dict:
@@ -2321,6 +2551,7 @@ ROUTES = {
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
         "/stage/panel-text": lambda q, b: _panel_text_get(),
+        "/stage/where": lambda q, b: _panel_where(),
         "/stage/panel-js": lambda q, b: _panel_js(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
@@ -2398,6 +2629,7 @@ ROUTES = {
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/pick": lambda q, b: _panel_pick(b),
+        "/stage/search": lambda q, b: _panel_search(b),
         "/stage/type": lambda q, b: _panel_type(b),
         "/stage/act-result": lambda q, b: _act_result(b),
         # The appliance pushes here; nothing else should.

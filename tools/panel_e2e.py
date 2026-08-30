@@ -211,6 +211,67 @@ def run(host: str, quiet: bool) -> list[dict]:
          d.get("ok") is False and "only" in str(d.get("why", "")),
          d.get("why", ""))
 
+    # Searching the site he named. "Search YouTube for otters" built a Google
+    # image search and put that on the screen, and nothing downstream could
+    # catch it: an address written by a model looks like any other address.
+    d = _call(host, "/stage/search", {"site": "youtube", "what": VIDEO_WORDS})
+    page = _settled(host, "youtube.com/results")
+    step("a search goes to the site he named",
+         "youtube.com/results" in (page.get("url") or ""),
+         page.get("url", "")[:60])
+
+    d = _call(host, "/stage/search", {"site": "bandcamp", "what": "anything"})
+    step("a site he made up is refused by name",
+         d.get("ok") is False and "bandcamp" in str(d.get("why", "")),
+         d.get("why", ""))
+
+    # One cheap line instead of four thousand characters of page text.
+    d = _call(host, "/stage/where")
+    step("it knows what sort of page is up",
+         d.get("kind") == "results" and (d.get("countable") or 0) > 0,
+         f"{d.get('kind')}, {d.get('countable')} countable")
+
+    # The read and the pick have to be counting the same list. They were not:
+    # the read ranked sixty handles by prominence, the pick counted a dozen
+    # by position, so "the third one" meant two different things.
+    page = _call(host, "/stage/panel-text")
+    numbered = page.get("numbered") or []
+    step("the read numbers what the pick counts",
+         bool(numbered) and numbered[0]["n"] == 1,
+         f"{len(numbered)} numbered")
+
+    # By description, which is how Chris actually talks. Take a real word off
+    # a real result so this is the page's own vocabulary, not the harness's.
+    # The longest label, and its longest word. Taking the first word of the
+    # first row asked for "playing" off a "Now playing" badge, which every
+    # other row could have matched too: the step passed without testing
+    # anything. A distinctive word is the only thing that proves a match.
+    want = ""
+    for row in sorted(numbered, key=lambda r: -len(str(r["label"]))):
+        words = sorted((w for w in str(row["label"]).split()
+                        if len(w) > 5 and w.isalpha()), key=len, reverse=True)
+        if words:
+            want = words[0]
+            break
+    if want:
+        d = _call(host, "/stage/pick", {"like": want})
+        step("he can ask for the one he described",
+             d.get("ok") and want.lower() in str(d.get("matched", "")).lower(),
+             f"{want!r} -> {str(d.get('matched', d.get('why', '')))[:40]!r}")
+        # And the click says where it went, rather than what it was asked to
+        # do. "First one, coming right up" was said about a channel page.
+        step("and the click says where it landed",
+             "/watch" in str(d.get("landed", "")),
+             str(d.get("landed", d.get("landed_note", "")))[:60])
+    else:
+        step("he can ask for the one he described", False,
+             "no result had a word long enough to ask for")
+
+    d = _call(host, "/stage/pick", {"like": "zqxjkvbwphg"})
+    step("and it says so when nothing matches",
+         d.get("ok") is False and "matches" in str(d.get("why", "")),
+         d.get("why", ""))
+
     d = _call(host, "/stage/media", {"verb": "moonwalk"})
     step("a verb he made up is refused clearly",
          not d.get("ok") and "pause" in (d.get("why") or ""), d.get("why", ""))

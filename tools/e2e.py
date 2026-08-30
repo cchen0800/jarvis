@@ -173,6 +173,22 @@ SCENARIOS: list[dict] = [
         "answer_under": 45.0,
     },
     {
+        # "Search YouTube for otters" put a Google image search on the screen.
+        # The model had written the address itself, and an address written by
+        # a model is indistinguishable from any other, so nothing downstream
+        # could catch it. It cannot write one any more; what this proves is
+        # that it reaches for the tool that names the site.
+        #
+        # Choosing WHICH result is covered free and deterministically by
+        # tools/panel_e2e.py, against the live page. Asking for it out loud
+        # here would test whether YouTube happens to be showing a jazz video.
+        "name": "search: he searches the site Chris named",
+        "say": "hey jarvis, search youtube for lofi hip hop radio",
+        "woke": True,
+        "answer_under": 30.0,
+        "then": {"path": "/stage/panel-text", "has": "youtube.com/results"},
+    },
+    {
         "name": "silence: room noise is not a question",
         "say": "so anyway I told him it was fine",
         "woke": False,          # his name was never said
