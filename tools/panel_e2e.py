@@ -136,6 +136,15 @@ def run(host: str, quiet: bool) -> list[dict]:
     _call(host, "/stage/scroll", {"to": "down"})
     time.sleep(1.5)
     page = _call(host, "/stage/panel-text")
+    # What Burse is offered first has to BE a result. "Choose the first
+    # video" landed on YouTube's hamburger menu, because the list came back
+    # in document order and the first element on any page is its furniture.
+    top = (page.get("elements") or [{}])[0]
+    step("the first thing offered is a result",
+         top.get("where") == "content" and top.get("onscreen")
+         and bool(top.get("label")) and top.get("kind") == "link",
+         f"{top.get('ref')} {top.get('kind')} {top.get('label','')[:34]!r}")
+
     video = _pick(page.get("elements"), "link", longer_than=28,
                   without="- Topic")
     if video and "Go to channel" in str(video.get("label")):
@@ -160,8 +169,13 @@ def run(host: str, quiet: bool) -> list[dict]:
     step("it pauses", d.get("ok") and d.get("paused") is True,
          d.get("say", d.get("why", "")))
 
+    # Earlier, not zero. A live stream has a rolling buffer and no zero to go
+    # back to: "start over" on a fourteen hour radio stream lands at the start
+    # of what is still available, which is the right answer and is not 0:00.
+    was = d.get("at") or 0
     d = _call(host, "/stage/media", {"verb": "restart"})
-    step("it starts over", d.get("ok") and (d.get("at") if d.get("at") is not None else 99) < 5,
+    now = d.get("at") if d.get("at") is not None else 10**6
+    step("it starts over", d.get("ok") and now < was,
          d.get("say", d.get("why", "")))
 
     # Some sites keep their history inside one page, so one back can be a

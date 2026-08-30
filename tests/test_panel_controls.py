@@ -381,3 +381,51 @@ class SayingHisNameDoesNotDestroyThePageTests(unittest.TestCase):
         stage.show("idle", {})
         self.assertTrue(server._tv_pop()["popped"])
         self.assertEqual(stage.state()["kind"], "os")
+
+
+class WhatIsOfferedFirstTests(unittest.TestCase):
+    """"Choose the first video" chose YouTube's hamburger menu.
+
+    The read came back in document order, and the first element on any page
+    is its own furniture. Marking navigation was not enough on its own: the
+    filter chips above the results survived it, and so did "Next" and
+    "Search filters". Nor was size alone: the biggest links on that page were
+    off-screen Shorts, some with no label at all.
+    """
+
+    def _js(self) -> str:
+        from homectl import browse
+        return browse.SNAPSHOT_JS
+
+    def test_navigation_is_told_apart_from_content(self) -> None:
+        js = self._js()
+        for furniture in ("nav", "header", "aside", "footer",
+                          "[role=navigation]", "[role=tab]"):
+            self.assertIn(furniture, js)
+        self.assertIn("where: isChrome(el) ? 'chrome' : 'content'", js)
+
+    def test_what_is_on_screen_comes_first(self) -> None:
+        # "The first one" means the first one Chris can see.
+        self.assertIn("(b.onscreen - a.onscreen)", self._js())
+
+    def test_an_element_with_no_name_sinks(self) -> None:
+        # It cannot be clicked safely: the click checks the label it was
+        # approved against, and an empty one matches everything.
+        self.assertIn("((b.label ? 1 : 0) - (a.label ? 1 : 0))", self._js())
+
+    def test_the_room_keeps_both_fields(self) -> None:
+        # Dropping `where` on the way through is what left Burse with a flat
+        # list again after the walker had already worked it out.
+        server._panel_text_put({
+            "url": "https://a.test", "text": "x" * 200,
+            "elements": [{"ref": "ref_1", "kind": "link", "label": "A menu",
+                          "where": "chrome", "area": 40, "onscreen": True}]})
+        got = server._PANEL_TEXT["elements"][0]
+        self.assertEqual(got["where"], "chrome")
+        self.assertEqual(got["area"], 40)
+
+    def test_an_unmarked_element_is_treated_as_content(self) -> None:
+        server._panel_text_put({
+            "url": "https://a.test", "text": "x" * 200,
+            "elements": [{"ref": "ref_1", "kind": "link", "label": "A"}]})
+        self.assertEqual(server._PANEL_TEXT["elements"][0]["where"], "content")

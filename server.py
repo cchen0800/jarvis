@@ -1195,9 +1195,15 @@ def _panel_text_put(body: dict) -> dict:
         "y": int(body.get("y") or 0),
         "end": bool(body.get("end", True)),
         "by": str(body.get("by") or "")[:40],
+        # `where` carries through. It is what separates a search result from
+        # the site's own furniture, and dropping it here is what left Burse
+        # clicking YouTube's hamburger when Chris asked for the first video.
         "elements": [{"ref": str(e.get("ref") or "")[:12],
                       "kind": str(e.get("kind") or "")[:24],
                       "label": str(e.get("label") or "")[:70],
+                      "where": ("chrome" if e.get("where") == "chrome"
+                                else "content"),
+                      "area": max(0, int(e.get("area") or 0)),
                       "onscreen": bool(e.get("onscreen"))}
                      for e in els if isinstance(e, dict)][:80],
         "at": time.time(),

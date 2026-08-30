@@ -71,6 +71,21 @@ SNAPSHOT_JS = r"""
   const sel = 'a[href], button, input, textarea, select, summary, ' +
     '[role=button], [role=link], [role=textbox], [role=checkbox], ' +
     '[role=tab], [role=menuitem], [contenteditable=true], [onclick]';
+  /* Navigation, or the thing Chris actually asked about?
+     A flat list in document order starts with the site's own furniture, so
+     "choose the first video" landed on YouTube's hamburger menu: ref_1, the
+     first element on the page, and not a video at all. Chrome is everything
+     inside a nav, a header, a sidebar or a footer, or outside the main
+     region when the page names one. */
+  const main = document.querySelector('main, [role=main], article');
+  const CHROME = 'nav, header, aside, footer, [role=navigation], ' +
+    '[role=banner], [role=complementary], [role=contentinfo], ' +
+    '[role=search], [role=menu], [role=menubar], [role=toolbar], ' +
+    '[role=dialog], [role=tab], [role=tablist]';
+  const isChrome = (el) => {
+    if (el.closest(CHROME)) return true;
+    return !!(main && !main.contains(el));
+  };
   const seen = [];
   let n = 0;
   for (const el of document.querySelectorAll(sel)) {
@@ -94,13 +109,48 @@ SNAPSHOT_JS = r"""
                  || el.getAttribute('title') || el.value || el.innerText || '')
                 .replace(/\s+/g, ' ').trim().slice(0, 70);
     if (!label && el.getAttribute('name')) label = el.getAttribute('name');
-    seen.push({ref, kind, label,
+    seen.push({ref, kind, label, where: isChrome(el) ? 'chrome' : 'content',
+               area: Math.round(r.width * r.height),
                onscreen: r.top < innerHeight && r.bottom > 0});
   }
-  const main = document.querySelector('main, [role=main], article') || document.body;
+  /* Content first, furniture after, and within the content the most
+     prominent thing first.
+
+     "Choose the first video" landed on YouTube's hamburger, because the list
+     was in document order and the first element on the page is the menu
+     button. Marking navigation was not enough on its own: the filter chips
+     above the results survived it, and so did "Next" and "Search filters".
+
+     Size is what separates a result from a control on any site. A search
+     result is a card with a thumbnail in it, sixty thousand square pixels of
+     page; a chip is sixteen hundred. Sorting by it is stable, so among the
+     result cards the topmost still comes first, which is what "the first
+     one" has to mean. And an order is obeyed where a note in a description
+     is merely read. */
+  /* Three rules, in order, and each of them earned:
+
+     On screen first. "The first one" means the first one Chris can SEE, and
+     sorting on size alone put a row of off-screen Shorts above the results
+     he was actually looking at.
+
+     Then anything with a name. An element with no label cannot be clicked
+     safely at all: the click checks the label it was approved against, and
+     an empty one matches everything and confirms nothing.
+
+     Then size. A result card is sixty thousand square pixels of page and a
+     chip is sixteen hundred, so it is what separates a result from a control
+     on any site. The sort is stable, so among the cards the topmost still
+     comes first. */
+  const rank = (a, b) =>
+    (b.onscreen - a.onscreen) ||
+    ((b.label ? 1 : 0) - (a.label ? 1 : 0)) ||
+    (b.area - a.area);
+  const ranked = seen.filter(e => e.where === 'content').sort(rank)
+                     .concat(seen.filter(e => e.where === 'chrome'));
+  const body = main || document.body;
   return {url: location.href, title: document.title,
-          elements: seen,
-          text: (main.innerText || '').replace(/\s*\n\s*/g, '\n')
+          elements: ranked,
+          text: (body.innerText || '').replace(/\s*\n\s*/g, '\n')
                   .replace(/\n{3,}/g, '\n\n').trim().slice(0, %d),
           scrollY: Math.round(scrollY),
           bottom: (innerHeight + scrollY) >= (document.body.scrollHeight - 40)};
