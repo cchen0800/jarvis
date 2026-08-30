@@ -340,3 +340,44 @@ class AskingAgainForThePageYouAreOnTests(unittest.TestCase):
         before = stage.show("panel", {"src": "https://example.com"})["at"]
         time.sleep(0.01)
         self.assertEqual(stage.act({"do": "scroll", "to": "down"})["at"], before)
+
+
+class SayingHisNameDoesNotDestroyThePageTests(unittest.TestCase):
+    """The wake word claims the screen. It must not claim it back off Chris.
+
+    Burse put YouTube results up. Chris said the name to pick one of the
+    videos, the wake fired, /tv/pop replaced the stage with Home, and the page
+    was gone before he could say which. His words: "I chose it to pick a video
+    out of a YouTube screen and the whole thing just exited."
+
+    The rules already protected a tab open on the television and a screen
+    watching another input. They did not protect the one thing Burse himself
+    had just put there, which is the screen Chris is most certainly using.
+    """
+
+    def setUp(self) -> None:
+        self.before = stage.state().get("kind")
+
+    def tearDown(self) -> None:
+        if self.before and self.before != stage.state().get("kind"):
+            stage.show(self.before, {})
+
+    def test_a_page_on_the_stage_survives_the_wake_word(self) -> None:
+        stage.show("panel", {"size": "half", "at": "center",
+                             "src": "https://www.youtube.com/results?q=mango"})
+        out = server._tv_pop()
+        self.assertFalse(out["popped"])
+        self.assertIn("page is open", out["why"])
+        self.assertEqual(stage.state()["kind"], "panel")
+
+    def test_the_page_itself_is_untouched(self) -> None:
+        src = "https://www.youtube.com/results?q=mango"
+        stage.show("panel", {"size": "half", "at": "center", "src": src})
+        server._tv_pop()
+        self.assertEqual(stage.state()["payload"]["src"], src)
+
+    def test_home_still_claims_an_idle_screen(self) -> None:
+        # The wake word bringing the screen back is the point of the thing.
+        stage.show("idle", {})
+        self.assertTrue(server._tv_pop()["popped"])
+        self.assertEqual(stage.state()["kind"], "os")

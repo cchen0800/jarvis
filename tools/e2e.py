@@ -43,6 +43,15 @@ def _token() -> str:
     return os.environ.get("HOMECTL_TOKEN", "")
 
 
+def _post(host: str, path: str, body: dict) -> dict:
+    req = urllib.request.Request(
+        f"http://{host}:18130{path}", data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {_token()}",
+                 "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
 def _get(host: str, path: str) -> dict:
     req = urllib.request.Request(f"http://{host}:18130{path}",
                                  headers={"Authorization": f"Bearer {_token()}"})
@@ -95,6 +104,18 @@ SCENARIOS: list[dict] = [
         "then": {"path": "/stage/panel-text", "has": "wikipedia"},
     },
     {
+        # He put a page up, Chris said the name to ask about it, and the wake
+        # word replaced the screen with Home. "I chose it to pick a video out
+        # of a YouTube screen and the whole thing just exited."
+        "name": "keeps: saying his name does not destroy the page",
+        "say": "hey jarvis, what is on the screen",
+        "woke": True,
+        "answer_under": 25.0,
+        "then": {"path": "/stage/panel-text", "has": "wikipedia"},
+        "setup": {"kind": "panel", "size": "half", "at": "center",
+                  "url": "https://en.wikipedia.org/wiki/Mango"},
+    },
+    {
         # Directions and places are the two he asked for by name. What is
         # being checked is that the results are ON THE SCREEN, not read out:
         # google_search would answer this perfectly and show him nothing.
@@ -139,6 +160,11 @@ def _listen_for(sc: dict, ceiling: float) -> float:
 
 
 async def run_one(host: str, sc: dict, wait: float) -> dict:
+    # Some scenarios are about what happens to something already on screen,
+    # so the screen has to be in that state before he is spoken to.
+    if sc.get("setup"):
+        _post(host, "/tv/show", sc["setup"])
+        await asyncio.sleep(4)
     pcm = silence(0.3) + synthesize(sc["say"]) + silence(1.4)
     started = time.perf_counter()
     out = await Mouth(host, device="qa-e2e").say(pcm,
@@ -173,14 +199,25 @@ async def run_one(host: str, sc: dict, wait: float) -> dict:
     # spoken confirmation is not evidence the thing moved; this house has been
     # told "done" about work that never happened.
     if sc.get("then"):
-        try:
-            row = _get(host, sc["then"]["path"])
-            blob = json.dumps(row).lower()
-            if sc["then"]["has"].lower() not in blob:
-                fails.append(f"{sc['then']['path']} does not mention "
-                             f"{sc['then']['has']!r}")
-        except Exception as e:
-            fails.append(f"{sc['then']['path']} unreadable: {e}")
+        # Given a few seconds. The panel's text is a cache the appliance
+        # pushes after it has read the page, so sampling it once the instant
+        # the answer lands reads whatever was there before the navigation.
+        want = sc["then"]["has"].lower()
+        blob, err = "", None
+        for _ in range(16):
+            try:
+                blob = json.dumps(_get(host, sc["then"]["path"])).lower()
+                err = None
+                if want in blob:
+                    break
+            except Exception as e:
+                err = e
+            time.sleep(0.5)
+        if err is not None:
+            fails.append(f"{sc['then']['path']} unreadable: {err}")
+        elif want not in blob:
+            fails.append(f"{sc['then']['path']} does not mention "
+                         f"{sc['then']['has']!r}")
 
     return {"name": sc["name"], "said": sc["say"], "ok": not fails,
             "fails": fails, "took_s": round(time.perf_counter() - started, 1),

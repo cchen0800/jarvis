@@ -1891,6 +1891,17 @@ def _tv_pop() -> dict:
             except Exception:
                 pass
         kind = (stage.state() or {}).get("kind")
+        # A page Burse put up is a screen Chris is USING, and more certainly
+        # than a tab or another input: it is there because he asked for it,
+        # and the reason he is saying the name again is almost always to talk
+        # about it. Replacing it with Home meant he could never do that. He
+        # asked for a video off a YouTube page, said the name, and the whole
+        # thing vanished before he could name the one he wanted.
+        #
+        # Dark is the exception, the same way it is for a tab: a panel behind
+        # a black screen is stale state, not something he is looking at.
+        if kind == "panel" and not dark:
+            return {"popped": False, "why": "a page is open on the stage"}
         if kind != "os":
             stage.show("os", {"screen": "home"})
         if dark:
