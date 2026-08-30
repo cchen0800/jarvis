@@ -619,7 +619,9 @@ let version = 0;
    drained the whole backlog at once, which is what finally named it.
 
    A renderer may be suspended. A transport may not. */
+let fedByApp = false;
 window.burseState = function (s) {
+  fedByApp = true;
   try {
     $("link").textContent = "live";
     version = s.version;
@@ -651,5 +653,22 @@ async function poll() {
     }
   }
 }
-if (!NATIVE) poll();
+/* Poll unless something is already feeding this page.
+
+   A page is served from disk on every request and the app is a binary that
+   has to be rebuilt, so the two are deployed at different moments. A push
+   that lands this file on a machine running an older app would otherwise
+   leave that screen completely deaf: the page steps aside for a feed that
+   does not exist. It waits, and if nothing has arrived it does the job
+   itself. Belt and braces, on the one thing that must never stop. */
+if (!NATIVE) {
+  poll();
+} else {
+  setTimeout(() => {
+    if (!fedByApp) {
+      trouble("feed", "no state from the app after 8s; polling from the page");
+      poll();
+    }
+  }, 8000);
+}
 </script>
