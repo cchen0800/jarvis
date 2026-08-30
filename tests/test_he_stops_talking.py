@@ -23,47 +23,76 @@ from tests import support  # dev profile before any actuator import  # noqa: F40
 from homectl import live
 
 
-def _session(said_ago: float, heard_ago: float, asked: bool = False):
-    """A session with its two clocks set, and no socket anywhere near it."""
+def _session(said_ago: float, heard_ago: float, asked: bool = False,
+             spoken: bool = True):
+    """A session with its clocks set, and no socket anywhere near it."""
     s = object.__new__(live.LiveSession)
     now = time.time()
     s._last_voice = now - said_ago     # anyone, Jarvis included
     s._last_heard = now - heard_ago    # Chris, and only Chris
     s._asked = asked
+    # A conversation that has produced at least one turn. Before that the
+    # window is wider, because nothing has happened for a clock to read.
+    s.transcript = [("chris", "hi")] if spoken else []
     return s
 
 
 class HangingUpTests(unittest.TestCase):
+    """Chris's rule: five seconds after Jarvis last talked to him, with no
+    sound from him, go idle."""
+
+    def test_five_quiet_seconds_after_an_answer_ends_it(self) -> None:
+        done, why = _session(said_ago=6.0, heard_ago=30.0)._done_with_me()
+        self.assertTrue(done)
+        self.assertIn("6s of quiet", why)
+
+    def test_four_seconds_is_not_five(self) -> None:
+        done, _ = _session(said_ago=4.0, heard_ago=30.0)._done_with_me()
+        self.assertFalse(done)
 
     def test_a_long_answer_no_longer_buys_itself_more_time(self) -> None:
-        # The bug, stated as a test. Chris stopped talking a minute ago and
-        # Jarvis has been answering ever since. The old clock read his own
-        # voice and stayed open; this one knows whose turn it was.
-        done, why = _session(said_ago=3.0, heard_ago=60.0)._done_with_me()
+        # The bug that started this. Chris stopped talking a minute ago and
+        # Jarvis has been answering ever since; the old clock read his own
+        # voice and stayed open another forty five seconds from the end.
+        done, _ = _session(said_ago=6.0, heard_ago=60.0)._done_with_me()
         self.assertTrue(done)
-        self.assertIn("60s since Chris spoke", why)
 
     def test_the_tail_of_an_answer_is_never_cut_off(self) -> None:
         # Still producing audio: hanging up here clips a word in half.
         done, _ = _session(said_ago=0.4, heard_ago=60.0)._done_with_me()
         self.assertFalse(done)
 
-    def test_a_thinking_pause_is_not_the_end_of_a_conversation(self) -> None:
-        done, _ = _session(said_ago=9.0, heard_ago=9.0)._done_with_me()
+    def test_chris_speaking_restarts_it_even_mid_close(self) -> None:
+        # He got a word in just as the window was running out. Counting only
+        # from Jarvis would have hung up on him.
+        done, _ = _session(said_ago=30.0, heard_ago=1.0)._done_with_me()
         self.assertFalse(done)
 
-    def test_his_own_question_earns_chris_time_to_answer_it(self) -> None:
-        # "Which lamp?" and then hanging up is worse than lingering.
-        done, _ = _session(said_ago=25.0, heard_ago=25.0, asked=True)._done_with_me()
+    def test_his_own_question_earns_a_little_longer(self) -> None:
+        done, _ = _session(said_ago=8.0, heard_ago=8.0, asked=True)._done_with_me()
         self.assertFalse(done)
 
     def test_but_not_forever(self) -> None:
-        done, why = _session(said_ago=50.0, heard_ago=50.0, asked=True)._done_with_me()
+        done, why = _session(said_ago=14.0, heard_ago=14.0, asked=True)._done_with_me()
         self.assertTrue(done)
         self.assertIn("after a question", why)
 
     def test_a_plain_answer_ends_sooner_than_a_question(self) -> None:
         self.assertLess(live.IDLE_CLOSE_S, live.IDLE_ASKED_S)
+
+    def test_the_window_is_the_five_seconds_chris_asked_for(self) -> None:
+        self.assertEqual(live.IDLE_CLOSE_S, 5.0)
+
+    def test_a_conversation_is_not_killed_on_the_way_in(self) -> None:
+        # The wake word has fired and the model has not yet reported what it
+        # heard. Five seconds here closed every session before it started:
+        # opened, closed, nothing said, which reads as being ignored.
+        done, _ = _session(said_ago=6.0, heard_ago=6.0, spoken=False)._done_with_me()
+        self.assertFalse(done)
+
+    def test_but_a_session_that_never_says_anything_still_ends(self) -> None:
+        done, _ = _session(said_ago=25.0, heard_ago=25.0, spoken=False)._done_with_me()
+        self.assertTrue(done)
 
 
 class RegisteringTests(unittest.TestCase):

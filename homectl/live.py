@@ -103,13 +103,24 @@ OUT_RATE = 24000
 # gave pushed the timeout out another 45 seconds from the end of it. A session
 # could not time out while he was still talking, which is exactly the
 # complaint: Chris is done, and Jarvis is still going.
-IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "16"))
-# Longer when the last thing he said was a question. Chris is owed the time to
-# answer it, and hanging up on your own question is worse than lingering.
-IDLE_ASKED_S = float(config.ENV.get("LIVE_IDLE_ASKED_S", "45"))
-# How recently model audio has to have arrived to count as "still answering".
-# Below this the tail of a reply would be cut off mid-word.
-STILL_TALKING_S = 2.0
+# Five seconds of silence from BOTH of them and the conversation is over.
+# Chris's rule, in his words: five seconds after Jarvis last talked to him,
+# with no sound from him, go idle.
+#
+# It is short on purpose. The cost of being wrong in this direction is saying
+# the wake word again; the cost of being wrong the other way is a machine that
+# will not stop talking, which is the thing being fixed.
+IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "5"))
+# A question Jarvis asked buys a little longer, because hanging up on your own
+# "which lamp?" is worse than lingering. Still short.
+IDLE_ASKED_S = float(config.ENV.get("LIVE_IDLE_ASKED_S", "12"))
+# Before the first word of the conversation, neither clock has anything to
+# count from. The wake word fires, the session opens, and it is several
+# seconds before the model reports what it heard, so five seconds killed every
+# conversation on the way in: opened, closed, nothing said, and to Chris that
+# reads as being ignored. His rule starts once Jarvis has talked to him. This
+# is the window before that.
+OPENING_S = float(config.ENV.get("LIVE_OPENING_S", "20"))
 # Hard ceiling on one session, so a stuck microphone cannot run up a bill.
 MAX_SESSION_S = float(config.ENV.get("LIVE_MAX_S", "600"))
 
@@ -1577,26 +1588,33 @@ class LiveSession:
         session could not time out while he was still talking. That is the
         complaint exactly: Chris is done, and Jarvis is still going.
 
-        Three things have to be true. Chris has been quiet longer than the
-        limit; no model audio is still arriving, or the tail of a reply gets
-        cut off mid-word; and the room speaker has finished, which is the
-        same guard as before.
+        The clock starts at whichever of them spoke last. Counting only from
+        Chris meant a long answer had already used up the whole window by the
+        time it finished, and counting only from Jarvis meant Chris could say
+        something into a session that was already closing. Silence from both
+        is the only thing that means the conversation is over.
 
-        The limit itself depends on whose turn it is. After a plain answer he
-        is done unless he says otherwise. After a question Jarvis asked, he is
-        owed the time to answer it, and hanging up on your own question is
-        worse than lingering.
+        The room speaker still has to have finished, or the tail of a reply
+        gets cut off mid-word.
+
+        The limit depends on whose turn it is. After a plain answer he is done
+        unless he says otherwise. After a question Jarvis asked, he is owed a
+        little longer to answer it. Before anything has been said at all, the
+        window is wider: the wake word has fired and the model has not yet
+        reported what it heard, and five seconds there killed every
+        conversation on the way in.
         """
         now = now or time.time()
-        limit = IDLE_ASKED_S if self._asked else IDLE_CLOSE_S
-        quiet = now - self._last_heard
+        if not self.transcript:
+            limit = OPENING_S
+        else:
+            limit = IDLE_ASKED_S if self._asked else IDLE_CLOSE_S
+        quiet = now - max(self._last_heard, self._last_voice)
         if quiet <= limit:
-            return False, ""
-        if now - self._last_voice < STILL_TALKING_S:
             return False, ""
         if now <= _speaking_until():
             return False, ""
-        return True, (f"{quiet:.0f}s since Chris spoke"
+        return True, (f"{quiet:.0f}s of quiet"
                       + (" after a question" if self._asked else "")
                       + "; closing the session")
 
