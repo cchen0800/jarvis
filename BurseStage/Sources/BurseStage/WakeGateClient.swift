@@ -56,6 +56,10 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
     /// over him, so the rest of the sentence is answering a dead question.
     var onFlush: (@Sendable () -> Void)?
 
+    /// He registered something Chris said. Fires about a second before the
+    /// answer starts, which is the gap it exists to fill.
+    var onEarcon: (@Sendable (String) -> Void)?
+
     /// Whether this machine wants the microphone right now, asked at every
     /// connect. A reconnect must not silently re-take a loan that was handed
     /// back while the socket was down.
@@ -176,6 +180,9 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
                             self.onSay?(line)
                         }
                         if obj["jarvis"] as? String == "flush" { self.onFlush?() }
+                        if obj["jarvis"] as? String == "earcon" {
+                            self.onEarcon?((obj["tone"] as? String) ?? "heard")
+                        }
                     }
                 @unknown default:
                     break

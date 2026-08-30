@@ -5,6 +5,7 @@ then only stare at it: no pause, no skip, no way back out of a video. Worse,
 clicking and typing worked and reported failure, so Burse retried actions he
 had already done or invented a way around them.
 """
+import time
 import unittest
 
 from tests import support  # dev profile before any actuator import  # noqa: F401
@@ -305,3 +306,37 @@ class GrowingTheePanelTests(unittest.TestCase):
         out = server._stage_show({"kind": "move", "size": "half"})
         self.assertEqual((out.get("payload") or {}).get("src"),
                          "https://example.com/keep-me")
+
+
+class AskingAgainForThePageYouAreOnTests(unittest.TestCase):
+    """Two opposite bugs, one line apart.
+
+    The stage page skips repainting when the payload has not changed, so a
+    mark does not restart a running card deck. For the panel that was wrong:
+    Chris clicks a search result, the page moves, the state still names the
+    address he arrived from, and asking for that address again does nothing
+    because the room believes it is already showing.
+
+    Repainting the panel on every tick is worse, and was tried: the state
+    then drags it back to the last URL Burse named, so a click undoes itself
+    half a second later. `at` is what separates the two.
+    """
+
+    def _page(self) -> str:
+        from pathlib import Path
+        return (Path(server.__file__).parent / "web" / "stage.html").read_text()
+
+    def test_the_panel_signature_carries_when_it_was_asked_for(self) -> None:
+        self.assertIn('s.kind === "panel" ? "|" + s.at', self._page())
+
+    def test_showing_a_screen_moves_that_clock(self) -> None:
+        first = stage.show("panel", {"src": "https://example.com"})["at"]
+        time.sleep(0.01)
+        again = stage.show("panel", {"src": "https://example.com"})["at"]
+        self.assertGreater(again, first, "a repeat request has to read as new")
+
+    def test_an_act_riding_past_does_not(self) -> None:
+        # Otherwise every scroll would reload the page it just scrolled.
+        before = stage.show("panel", {"src": "https://example.com"})["at"]
+        time.sleep(0.01)
+        self.assertEqual(stage.act({"do": "scroll", "to": "down"})["at"], before)

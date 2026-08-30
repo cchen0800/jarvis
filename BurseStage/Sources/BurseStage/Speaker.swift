@@ -94,6 +94,42 @@ final class Speaker: @unchecked Sendable {
     /// Barge-in. Chris talked over him, so what is queued is already wrong:
     /// drop it rather than letting him finish a sentence nobody is listening
     /// to any more.
+    /// The tone that says "heard you", made here rather than streamed.
+    ///
+    /// Two soft blips, the same shape homectl plays in the bedroom, so the
+    /// machine sounds like one machine wherever the answer comes out. Chris
+    /// speaks and the model needs about a second to start a reply; before
+    /// this that second was silence, and silence is indistinguishable from
+    /// not having been heard at all.
+    /// `heard` rises, `working` falls. Two blips that mean different things
+    /// have to sound different, or the second one reads as the first repeating
+    /// and Chris waits for an answer that is still being fetched.
+    func earcon(_ kind: String = "heard") {
+        let rising = kind != "working"
+        if Self.tones[kind] == nil {
+            var pcm = [Int16]()
+            let rate = 24000.0
+            func blip(_ freq: Double, _ ms: Double, _ amp: Double) {
+                let n = Int(rate * ms / 1000)
+                for i in 0..<n {
+                    // A short fade at both ends. A square-edged sine clicks,
+                    // and a click reads as a fault rather than as an answer.
+                    let edge = 0.012 * rate
+                    let env = min(1.0, min(Double(i), Double(n - i)) / edge)
+                    let v = sin(2 * .pi * freq * Double(i) / rate) * env * amp
+                    pcm.append(Int16(max(-1, min(1, v)) * 32767))
+                }
+            }
+            blip(rising ? 660 : 880, 70, 0.16)
+            pcm.append(contentsOf: [Int16](repeating: 0, count: Int(rate * 0.035)))
+            blip(rising ? 880 : 620, 90, 0.13)
+            Self.tones[kind] = pcm.withUnsafeBufferPointer { Data(buffer: $0) }
+        }
+        if let tone = Self.tones[kind] { play(tone) }
+    }
+
+    nonisolated(unsafe) private static var tones: [String: Data] = [:]
+
     func flush() {
         lock.lock(); flushes += 1; playingUntil = Date(); lock.unlock()
         guard started else { return }

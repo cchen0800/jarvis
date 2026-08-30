@@ -1446,6 +1446,72 @@ def _clock(seconds) -> str:
     return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
 
 
+# Where a spoken question actually gets looked up. Maps for anything that is
+# a journey, the plain web for everything else.
+LOOKUP_KINDS = ("web", "maps", "images", "news")
+_MAPS_WORDS = ("directions", "how do i get", "how to get", "drive to",
+               "walk to", "route to", "way to", "near me", "nearest",
+               "close to me", "around here")
+
+
+def _lookup_url(what: str, kind: str) -> str:
+    from urllib.parse import quote_plus
+    q = quote_plus(what[:300])
+    if kind == "maps":
+        return f"https://www.google.com/maps/search/{q}"
+    if kind == "images":
+        return f"https://www.google.com/search?tbm=isch&q={q}"
+    if kind == "news":
+        return f"https://www.google.com/search?tbm=nws&q={q}"
+    return f"https://www.google.com/search?q={q}"
+
+
+def _guess_kind(what: str) -> str:
+    low = what.lower()
+    return "maps" if any(w in low for w in _MAPS_WORDS) else "web"
+
+
+def _lookup(body: dict) -> dict:
+    """Look something up, on the screen Chris is looking at.
+
+    The point is that showing him is not a separate step Burse has to
+    remember. He already has a grounded search that runs inside the model, and
+    it answers perfectly while showing Chris nothing: he asks where the happy
+    hours are and gets a paragraph read at him. Asked for directions he got
+    prose, which is the least useful possible shape for directions.
+
+    So this is one call that does both. It puts the real results page on the
+    stage and hands the same text back to Burse, which means the showing
+    cannot be forgotten: it is how he finds out. A rule he can read is a
+    suggestion. A tool that only works this way is not.
+    """
+    what = str(body.get("what") or body.get("query") or "").strip()
+    if not what:
+        return {"ok": False, "why": "say what to look up"}
+    kind = str(body.get("kind") or "").strip().lower()
+    if kind not in LOOKUP_KINDS:
+        kind = _guess_kind(what)
+
+    url = _lookup_url(what, kind)
+    _stage_show({"kind": "panel", "size": "half", "at": "bottom-right",
+                 "url": url})
+    # Wait for the screen to have actually read it, rather than answering the
+    # instant the request is sent. Burse needs the words, and Chris needs the
+    # page to be up before the answer starts.
+    row = _read_panel_now(wait_s=8.0) or {}
+    text = (row.get("text") or "")[:6000]
+    if not text:
+        return {"ok": True, "showing": url, "kind": kind,
+                "say": "It is on the screen, but I could not read it back. "
+                       "Tell Chris what is up and offer to read it."}
+    from homectl import browse
+    return {"ok": True, "showing": url, "kind": kind,
+            "text": browse._fence(text),
+            "elements": (row.get("elements") or [])[:40],
+            "say": "This is up on the stage in front of him. Talk about what "
+                   "it says rather than reading it out; he can see it."}
+
+
 def _panel_media(body: dict) -> dict:
     """Play, pause or seek the video in the browser panel.
 
@@ -2125,6 +2191,7 @@ ROUTES = {
         "/tv/show":  lambda q, b: _stage_show(b),
         "/stage/scroll": lambda q, b: _panel_scroll(b),
         "/stage/media": lambda q, b: _panel_media(b),
+        "/stage/lookup": lambda q, b: _lookup(b),
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/type": lambda q, b: _panel_type(b),

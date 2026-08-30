@@ -140,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             gate.onSay = { [weak voice] line in voice?.say(line) }
             gate.onAudio = { [weak speaker] pcm in speaker?.play(pcm) }
             gate.onFlush = { [weak speaker] in speaker?.flush() }
+            gate.onEarcon = { [weak speaker] kind in speaker?.earcon(kind) }
             // The microphone stays shut while this machine talks, so its own
             // voice is never posted back as something it heard.
             gate.muted = { [weak voice, weak speaker] in

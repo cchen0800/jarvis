@@ -570,7 +570,22 @@ function render(s) {
   // Compare content, not the version counter. A mark bumps the version so the
   // long-poll wakes, and repainting on that would restart a running deck from
   // card one every time Burse pointed at something.
-  const sig = s.kind + "|" + JSON.stringify(s.payload || {});
+  /* The panel carries WHEN it was asked for, not only what was asked for.
+
+     The guard exists so a mark does not restart a running card deck, and for
+     a deck that is right. The panel is different because it navigates on its
+     own: Chris clicks a search result, the page moves, and the state still
+     names the address he arrived from. Asking for that address again then did
+     nothing at all, which is "put YouTube back up" being ignored because the
+     room believed it already was.
+
+     Repainting it on every tick is worse, and was tried: the state then drags
+     the panel back to the last URL Burse named, so a click undoes itself half
+     a second later. `at` moves only when something actually asks for a
+     screen, never when an act rides past, so it separates a fresh request
+     from a repeat of the same one. */
+  const sig = s.kind + "|" + JSON.stringify(s.payload || {})
+            + (s.kind === "panel" ? "|" + s.at : "");
   const changed = sig !== lastSig;
   lastSig = sig;
 

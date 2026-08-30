@@ -78,6 +78,24 @@ def _pick(elements, kind: str, holding: str = "", longer_than: int = 0,
     return None
 
 
+def _settled(host: str, wants, seconds: float = 10.0) -> dict:
+    """The panel's own read, once it is actually about the page asked for.
+
+    The read is a cache the appliance pushes, so straight after a navigation
+    it still holds the page before. Sleeping a fixed number of seconds and
+    hoping is how a test ends up measuring the speed of youtube.com.
+    """
+    deadline = time.time() + seconds
+    page = {}
+    while time.time() < deadline:
+        page = _call(host, "/stage/panel-text")
+        url = page.get("url") or ""
+        if wants(url) if callable(wants) else (wants in url):
+            return page
+        time.sleep(0.5)
+    return page
+
+
 def run(host: str, quiet: bool) -> list[dict]:
     out: list[dict] = []
 
@@ -92,9 +110,11 @@ def run(host: str, quiet: bool) -> list[dict]:
                                  "url": "https://www.youtube.com"})
     step("a page lands on the stage", d.get("kind") == "panel",
          (d.get("payload") or {}).get("src", ""))
-    time.sleep(4)
 
-    page = _call(host, "/stage/panel-text")
+    # Not just "youtube.com": the results page contains that too, so a
+    # loose match returned the page before the navigation every time.
+    page = _settled(host, lambda u: "youtube.com" in u
+                    and "search_query" not in u and "/watch" not in u)
     box = _pick(page.get("elements"), "text field", holding="search")
     if not step("the page comes back readable", bool(box),
                 f"{len(page.get('elements') or [])} elements"):
@@ -102,23 +122,30 @@ def run(host: str, quiet: bool) -> list[dict]:
 
     d = _call(host, "/stage/type", {"ref": box["ref"], "expect": box["label"],
                                     "text": VIDEO_WORDS, "enter": True})
-    time.sleep(4)
-    page = _call(host, "/stage/panel-text")
+    page = _settled(host, "search_query")
     # The url is the evidence. A route saying "typed" is the request, not
     # the outcome, and this one used to say "the screen did not answer"
     # while working perfectly.
     step("typing reaches the page", "search_query" in (page.get("url") or ""),
          page.get("url", "")[:60])
 
+    # Scroll first, the way a person does. YouTube puts its results below the
+    # search chrome, so in a half sized panel the only links above the fold
+    # are channel names. Requiring onscreen made this pass or fail on where
+    # the layout happened to land rather than on anything real.
+    _call(host, "/stage/scroll", {"to": "down"})
+    time.sleep(1.5)
+    page = _call(host, "/stage/panel-text")
     video = _pick(page.get("elements"), "link", longer_than=28,
-                  onscreen=True, without="Go to channel")
+                  without="- Topic")
+    if video and "Go to channel" in str(video.get("label")):
+        video = None
     if not step("there are videos to choose from", bool(video),
                 video["label"][:50] if video else ""):
         return out
 
     _call(host, "/stage/click", {"ref": video["ref"], "expect": video["label"]})
-    time.sleep(5)
-    page = _call(host, "/stage/panel-text")
+    page = _settled(host, "/watch")
     watching = page.get("url") or ""
     step("clicking one opens it", "/watch" in watching, watching[:60])
 

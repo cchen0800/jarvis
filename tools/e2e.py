@@ -95,6 +95,16 @@ SCENARIOS: list[dict] = [
         "then": {"path": "/stage/panel-text", "has": "wikipedia"},
     },
     {
+        # Directions and places are the two he asked for by name. What is
+        # being checked is that the results are ON THE SCREEN, not read out:
+        # google_search would answer this perfectly and show him nothing.
+        "name": "look up: he shows the results while he thinks",
+        "say": "hey jarvis, where can I get a happy hour around here",
+        "woke": True,
+        "answer_under": 35.0,
+        "then": {"path": "/stage/panel-text", "has": "happy hour"},
+    },
+    {
         # The panel journey is covered free and in full by tools/panel_e2e.py.
         # This one only proves the sentence reaches it: that Burse picks the
         # visible panel rather than the headless browser, which is a choice

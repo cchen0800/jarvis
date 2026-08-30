@@ -901,6 +901,11 @@ class Session:
             pcm, self.live_recent = self.live_recent, np.zeros(0, np.int16)
             if len(pcm):
                 loop.run_in_executor(None, self._heard_voice, pcm, text)
+        elif kind == "earcon":
+            # Not audio on the wire: a word, so the appliance makes the tone
+            # itself. Streaming 200 ms of PCM ahead of the answer would race
+            # the answer's own audio down the same queue.
+            loop.create_task(self.send_self(jarvis="earcon", tone=text))
         elif kind == "said":
             loop.create_task(self.send(state="live", text=text))
         elif kind == "tool":
