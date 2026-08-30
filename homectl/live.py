@@ -1120,8 +1120,11 @@ class Tools:
         return costs.summary()
 
     def _room_state(self, a: dict):
-        from . import lights
-        out = {"lights": lights.inventory()}
+        from . import ambient, lights
+        # The clock rides along. He calls this on nearly every turn anyway,
+        # and a time that arrives in a tool result is fresh, local, and
+        # believed; a time in the system prompt is none of those.
+        out = {"now": ambient.now_line(), "lights": lights.inventory()}
         try:
             from . import firetv
             out["tv"] = firetv.status()
@@ -1437,7 +1440,14 @@ def persona_context() -> str:
             parts.append(who)
     except Exception:
         pass
-    parts.append("The time is " + time.strftime("%A %H:%M") + ".")
+    from . import ambient
+    parts.append(
+        "The time is " + ambient.now_line() + ". That is the only clock in "
+        "this house. Yours is UTC and it is seven hours ahead: it has twice "
+        "told Chris it was six in the morning at half past eleven at night. "
+        "Never convert it and never prefer it. This line was written when "
+        "the session opened, so for anything that turns on the exact minute, "
+        "call room_state, which carries the time and is always current.")
     parts.append("Quiet hours are 23:00 to 08:00: keep the voice low-key and "
                  "never raise volume at night.")
     parts.append("Chris's finance dashboard (FinHub) lives at "

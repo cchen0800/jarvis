@@ -23,6 +23,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from homectl import net
+
+# Before anything opens a socket. See homectl/net.py: the WiFi here offers
+# IPv6 addresses with no route behind them, and Python tries those first.
+net.prefer_ipv4()
+
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
                      browse as browse_mod, devmode, finhub, journal, kiosk,
@@ -234,7 +240,12 @@ def _room() -> dict:
                               f"{int(colour.get('g', 0)):02x}"
                               f"{int(colour.get('b', 0)):02x}")
         out.append(entry)
-    return {"lights": out, "scene": scenes.current(), "at": time.time()}
+    # `at` is an epoch float, which is the right thing for the phone panel
+    # and unreadable to the model that calls this on nearly every turn. It
+    # answered "6:28 AM, you're up early" at half past eleven at night,
+    # because its own clock is UTC and nothing here was in local words.
+    return {"now": ambient.now_line(), "lights": out,
+            "scene": scenes.current(), "at": time.time()}
 
 
 def _tv_action(b: dict) -> dict:

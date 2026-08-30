@@ -24,7 +24,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, microle, settings, standby, voices
+from homectl import config, microle, net, settings, standby, voices
+
+# Before anything opens a socket. This house's WiFi advertises IPv6 and has
+# no IPv6 route, so every connection stalled twenty seconds on a v6 address
+# that never answers, and every live session died in the handshake.
+net.prefer_ipv4()
 from homectl.voice_intents import heard_the_name, is_go_home_command
 
 import websockets

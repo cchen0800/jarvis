@@ -63,6 +63,21 @@ HELD_KEEP = 40            # cap the overnight log
 MOOD_SLOTS = ((8, "deep_work"), (18, "evening"), (22, "wind_down"))
 
 
+# ------------------------------------------------------------------- the clock
+
+def now_line(now: float | None = None) -> str:
+    """The time, said the way a person in this room would say it.
+
+    Spelled out with the day, the date and the city on purpose. The live
+    model carries its own clock and that clock is UTC, seven hours ahead of
+    the bedroom. Handed a bare "23:28" it twice preferred its own and told
+    Chris it was 6:28 in the morning, adding that he was up early. A bare
+    number is an invitation to convert; a named place is not.
+    """
+    t = datetime.fromtimestamp(now or time.time())
+    return t.strftime("%A %-d %B %Y, %-I:%M %p") + " in Los Angeles"
+
+
 # ---------------------------------------------------------------- quiet hours
 
 def is_quiet(now: float | None = None) -> bool:
