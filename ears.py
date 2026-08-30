@@ -50,6 +50,7 @@ FOLLOWUP_GRACE_S = 45.0       # a second thing Jarvis says this soon after an
 NOISE_ALPHA = 0.05            # rolling noise-floor update speed
 ROOM_LOG_S = 10.0             # how often a loud room reports itself
 ROOM_LOUD = 0.01              # above this the room is playing something
+DEAD_MIC_S = 20.0             # zeros for this long is a dead input, not quiet
 VOICE_OVER_ROOM = 0.008       # quietest frame that still counts as a voice
 
 # Read at the moment of use, never cached in a module constant: Chris changes
@@ -530,6 +531,8 @@ class Session:
         self.last_check = 0.0       # last near-miss transcript check
         self.best_score = 0.0       # best wake score since the last room line
         self.loudest = 0.0          # loudest frame since the last room line
+        self.dead_since = 0.0       # when the input first went to pure zeros
+        self.said_dead = False      # the warning is said once, not every 10s
         self.last_room = 0.0        # when the room last reported itself
         self.frames = 0             # audio chunks SCORED, ever, for this client
         self.bytes_in = 0           # audio bytes RECEIVED, before any gate
@@ -810,6 +813,28 @@ class Session:
         if self.last_room == 0.0:
             self.last_room = now
         elif now - self.last_room > ROOM_LOG_S:
+            # Digital silence is not a quiet room, and it is the one thing
+            # this log never said. A room reports itself only when it is
+            # LOUD, so a microphone delivering nothing but zeros produced no
+            # line at all, which reads exactly like a house asleep. It has
+            # cost hours twice: once when voice processing zeroed the input,
+            # and once when Chris shut the laptop lid, because an Apple
+            # Silicon Mac disconnects its built-in microphone in clamshell
+            # and hands every app perfect zeros.
+            #
+            # Exactly zero, not "quiet". A real room always has a floor.
+            if self.loudest == 0.0:
+                self.dead_since = self.dead_since or now
+                if now - self.dead_since > DEAD_MIC_S and not self.said_dead:
+                    self.said_dead = True
+                    log(f"the microphone is sending pure silence "
+                        f"({self.frames} frames, not one sample above zero). "
+                        "Nothing can wake him. Check the input device: a "
+                        "closed lid disconnects the built-in one.")
+            else:
+                if self.said_dead:
+                    log("the microphone is back")
+                self.dead_since, self.said_dead = 0.0, False
             if self.loudest > ROOM_LOUD:
                 log(f"room: loudest {dbfs(self.loudest)}, floor "
                     f"{dbfs(self.noise)}, best wake {self.best_score:.2f} "

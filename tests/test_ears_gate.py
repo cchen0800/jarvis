@@ -12,6 +12,7 @@ Deliberately at the ears' own level, feeding real 80 ms frames through
 from __future__ import annotations
 
 import asyncio
+import time
 import unittest
 
 import numpy as np
@@ -326,3 +327,61 @@ class OrphanedSessionTests(unittest.IsolatedAsyncioTestCase):
         ears.release_live(stranger)
         self.assertFalse(ears.claim_live(stranger), "still the owner's")
         ears.release_live(owner)
+
+
+class ADeadMicrophoneSaysSoTests(unittest.IsolatedAsyncioTestCase):
+    """Digital silence is not a quiet room, and the log could not tell them
+    apart.
+
+    A room reports itself only when it is LOUD, so an input delivering
+    nothing but zeros produced no line at all, which reads exactly like a
+    house asleep. It has cost hours twice: once when voice processing zeroed
+    the input, and once when Chris shut the laptop lid, because an Apple
+    Silicon Mac disconnects its built-in microphone in clamshell and hands
+    every app perfect zeros. Both times the visible evidence was "he doesn't
+    hear me" and an empty log.
+    """
+
+    def setUp(self) -> None:
+        self.said: list[str] = []
+        self.real_log = ears.log
+        ears.log = lambda m: self.said.append(m)
+        self.sess = ears.Session(None)
+        self.sess.state = "idle"
+        ears.BRAIN.wake = _Wake()
+
+    def tearDown(self) -> None:
+        ears.log = self.real_log
+        if self.sess in ears._SESSIONS:
+            ears._SESSIONS.remove(self.sess)
+
+    async def _zeros(self, ago: float) -> None:
+        self.sess.last_room = time.time() - ago
+        await self.sess.on_chunk(np.zeros(ears.CHUNK, dtype=np.int16))
+
+    async def test_a_few_silent_seconds_is_not_worth_saying(self) -> None:
+        await self._zeros(ears.ROOM_LOG_S + 1)
+        self.assertFalse([m for m in self.said if "pure silence" in m])
+
+    async def test_but_a_dead_input_is_named(self) -> None:
+        await self._zeros(ears.ROOM_LOG_S + 1)          # starts the clock
+        self.sess.dead_since = time.time() - ears.DEAD_MIC_S - 1
+        await self._zeros(ears.ROOM_LOG_S + 1)
+        said = " ".join(self.said)
+        self.assertIn("pure silence", said)
+        self.assertIn("lid", said, "name the cause that has actually bitten")
+
+    async def test_it_is_said_once_and_not_every_ten_seconds(self) -> None:
+        await self._zeros(ears.ROOM_LOG_S + 1)
+        self.sess.dead_since = time.time() - ears.DEAD_MIC_S - 1
+        for _ in range(3):
+            await self._zeros(ears.ROOM_LOG_S + 1)
+        self.assertEqual(len([m for m in self.said if "pure silence" in m]), 1)
+
+    async def test_and_it_says_when_the_microphone_comes_back(self) -> None:
+        await self._zeros(ears.ROOM_LOG_S + 1)
+        self.sess.dead_since = time.time() - ears.DEAD_MIC_S - 1
+        await self._zeros(ears.ROOM_LOG_S + 1)
+        self.sess.last_room = time.time() - ears.ROOM_LOG_S - 1
+        await self.sess.on_chunk(SPEECH)
+        self.assertIn("the microphone is back", " ".join(self.said))

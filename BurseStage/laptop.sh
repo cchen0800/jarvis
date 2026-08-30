@@ -48,6 +48,12 @@ export BURSE_WINDOW="${BURSE_WINDOW:-1180x760}"
 export BURSE_ROOM=0
 export BURSE_MIC_ID="${BURSE_MIC_ID:-macbook-air}"
 export BURSE_MIC_NAME="${BURSE_MIC_NAME:-MacBook Air}"
+# Which physical input to listen on, matched loosely by name. Empty means the
+# system default, which is the built-in microphone, which an Apple Silicon
+# laptop DISCONNECTS when the lid closes: on a desk in clamshell the default
+# hands back perfect digital zeros and the house is deaf with nothing in the
+# log to say why. The StreamCam is plugged in and survives the lid.
+export BURSE_AUDIO_IN="${BURSE_AUDIO_IN:-StreamCam}"
 export BURSE_REPORT_DIR="$DEST"
 
 case "${1:-run}" in
@@ -110,6 +116,7 @@ case "$1" in
     <key>BURSE_ROOM</key><string>$BURSE_ROOM</string>
     <key>BURSE_MIC_ID</key><string>$BURSE_MIC_ID</string>
     <key>BURSE_MIC_NAME</key><string>$BURSE_MIC_NAME</string>
+    <key>BURSE_AUDIO_IN</key><string>$BURSE_AUDIO_IN</string>
     <key>BURSE_REPORT_DIR</key><string>$DEST</string>
   </dict>
   <key>RunAtLoad</key><true/>

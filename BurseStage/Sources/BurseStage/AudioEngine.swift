@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 
 /// The room's microphone.
 ///
@@ -110,9 +111,74 @@ final class AudioEngine: @unchecked Sendable {
         }
     }
 
+    /// Name of the input to use, when the system default will not do.
+    ///
+    /// An Apple Silicon laptop disconnects its built-in microphone when the
+    /// lid closes, exactly as it does the camera, and hands every app perfect
+    /// zeros instead. On a desk in clamshell that is a permanently deaf
+    /// house, and nothing in the log said so. Naming a USB microphone here
+    /// survives the lid.
+    static var wantedInput: String {
+        ProcessInfo.processInfo.environment["BURSE_AUDIO_IN"] ?? ""
+    }
+
+    /// The CoreAudio device whose name contains `want`, if there is one.
+    private static func device(named want: String) -> AudioDeviceID? {
+        var size = UInt32(0)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject),
+                                             &addr, 0, nil, &size) == noErr
+        else { return nil }
+        var ids = [AudioDeviceID](repeating: 0,
+                                  count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
+                                         &addr, 0, nil, &size, &ids) == noErr
+        else { return nil }
+        for id in ids {
+            var nameRef: CFString = "" as CFString
+            var n = UInt32(MemoryLayout<CFString>.size)
+            var nameAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioObjectPropertyName,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &n, &nameRef) == noErr
+            else { continue }
+            // Inputs only. Everything has a name; not everything can listen.
+            var streamAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain)
+            var streams = UInt32(0)
+            guard AudioObjectGetPropertyDataSize(id, &streamAddr, 0, nil, &streams) == noErr,
+                  streams > 0 else { continue }
+            if (nameRef as String).localizedCaseInsensitiveContains(want) { return id }
+        }
+        return nil
+    }
+
     private func begin() throws {
         guard !running else { return }
         let input = engine.inputNode
+
+        // Pick the device BEFORE the format is read: changing it afterwards
+        // leaves the converter built for the old one.
+        let want = Self.wantedInput
+        if !want.isEmpty {
+            if var id = Self.device(named: want) {
+                let unit = input.audioUnit
+                let err = AudioUnitSetProperty(
+                    unit!, kAudioOutputUnitProperty_CurrentDevice,
+                    kAudioUnitScope_Global, 0, &id,
+                    UInt32(MemoryLayout<AudioDeviceID>.size))
+                Log.say(err == noErr ? "microphone: using \(want)"
+                                     : "microphone: could not select \(want) (\(err))")
+            } else {
+                Log.say("microphone: no input called \(want); using the default")
+            }
+        }
 
         // Before anything reads the format: enabling voice processing changes
         // the input format, so asking first would cache the wrong one.
