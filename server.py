@@ -1518,6 +1518,24 @@ def _lookup(body: dict) -> dict:
                    "it says rather than reading it out; he can see it."}
 
 
+def _panel_close(body: dict) -> dict:
+    """Put the page away.
+
+    `show` opens the panel and `move` resizes it, and nothing took it away.
+    Asked to close it, Burse invented `page_close`, got "unknown action", and
+    the page stayed on the screen. A surface you can open and cannot shut is
+    not finished.
+
+    Closing is going home, which is the one definition of "stop showing that"
+    and is never a blank screen. `asked` because a person is behind this: he
+    is awake and looking at it, so the quiet-hours clock would be wrong.
+    """
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": True, "note": "there was no page open"}
+    _stage_home(asked=True)
+    return {"ok": True, "closed": True, "say": "The page is put away."}
+
+
 def _panel_media(body: dict) -> dict:
     """Play, pause or seek the video in the browser panel.
 
@@ -2209,6 +2227,7 @@ ROUTES = {
         "/stage/scroll": lambda q, b: _panel_scroll(b),
         "/stage/media": lambda q, b: _panel_media(b),
         "/stage/lookup": lambda q, b: _lookup(b),
+        "/stage/close": lambda q, b: _panel_close(b),
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/type": lambda q, b: _panel_type(b),

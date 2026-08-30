@@ -432,7 +432,7 @@ TOOLS = [
                            "enum": ["show", "move", "stage_scroll",
                                     "stage_read", "stage_click", "stage_type",
                                     "stage_media", "stage_back",
-                                    "stage_forward", "stage_reload",
+                                    "stage_forward", "stage_reload", "close",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "verb": {"type": "string",
@@ -679,10 +679,12 @@ def _panel_only(browse_tool: dict) -> dict:
     tool = json.loads(json.dumps(browse_tool))       # nothing shared with TOOLS
     props = tool["parameters"]["properties"]
     props["action"]["enum"] = [a for a in props["action"]["enum"]
-                               if a.startswith("stage_") or a in ("show", "move")]
+                               if a.startswith("stage_")
+                               or a in ("show", "move", "close")]
     tool["description"] = (
         "The stage: a browser panel on the screen Chris is looking at.\n"
-        "show puts a page in it and move resizes it. stage_read returns the "
+        "show puts a page in it, move resizes it and close puts it away. "
+        "stage_read returns the "
         "page as text plus handles ref_1, ref_2 for what can be acted on; "
         "stage_click, stage_type and stage_scroll act on those handles; "
         "stage_media plays, pauses, skips and mutes whatever video is "
@@ -722,7 +724,28 @@ def _stage_call(a: dict):
         return "POST", "/stage/media", _media_body(a)
     if action in ("stage_back", "stage_forward", "stage_reload"):
         return "POST", "/stage/nav", {"how": action.split("_", 1)[1]}
+    if action == "close":
+        return "POST", "/stage/close", {}
     return None
+
+
+def _no_such_action(action: str) -> dict:
+    """A refusal that names what would have worked.
+
+    Asked to close the page, Burse called `page_close`, which does not exist,
+    and got back four words that told him nothing. He tried again. Every other
+    refusal in this room names the thing that works, and this one is the most
+    likely to be hit, because it is what a model reaches for when the surface
+    is missing a verb.
+    """
+    return {"ok": False, "retry": False,
+            "error": f"there is no browse action called {action!r}",
+            "the_real_ones": ("show and move put a page up and resize it, "
+                              "close puts it away; stage_read, stage_click, "
+                              "stage_type and stage_scroll work the page; "
+                              "stage_media plays and pauses video; "
+                              "stage_back, stage_forward and stage_reload "
+                              "move through its history.")}
 
 
 def _lookup_body(a: dict) -> dict:
@@ -839,7 +862,7 @@ class Tools:
             return sp.set_volume(int(value or "50"))
         if action == "current":
             return sp.current()
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     def _tv(self, a: dict):
         from . import firetv
@@ -864,7 +887,7 @@ class Tools:
             return firetv.show_page(value)
         if action == "page_close":
             return firetv.close_page()
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     def _server_post(self, path: str, body: dict, timeout: float = 30):
         import urllib.request
@@ -926,7 +949,7 @@ class Tools:
             return browse.click(ref, confirm=bool(a.get("confirm")))
         if action == "type":
             return browse.type_text(value, ref=ref, enter=bool(a.get("enter")))
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     def _watch(self, a: dict):
         from . import sites
@@ -983,7 +1006,7 @@ class Tools:
             return timers.list_timers()
         if action == "cancel":
             return timers.cancel(a.get("which", "all"))
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     def _home_task(self, a: dict):
         from . import dashboard
@@ -994,7 +1017,7 @@ class Tools:
             return dashboard.tasks()
         if action == "complete":
             return dashboard.complete_task(a.get("which", ""))
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     # Money writes are gated here, in code, not just in the prompt: without
     # confirm=true nothing is written, whatever the model decides to do.
@@ -1009,7 +1032,7 @@ class Tools:
         if action == "details":
             return finhub.details()
         if action not in self.FINANCE_WRITES:
-            return {"error": f"unknown action {action!r}"}
+            return _no_such_action(action)
         if not a.get("confirm"):
             return {"needs_confirm": True,
                     "read_this_back": self._finance_preview(a),
@@ -1031,7 +1054,7 @@ class Tools:
         if action == "owes_paid":
             return finhub.owes_paid(a.get("person", ""),
                                     float(a.get("amount", 0)))
-        return {"error": f"unknown action {action!r}"}
+        return _no_such_action(action)
 
     @staticmethod
     def _finance_preview(a: dict) -> str:

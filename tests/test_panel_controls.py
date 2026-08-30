@@ -429,3 +429,38 @@ class WhatIsOfferedFirstTests(unittest.TestCase):
             "url": "https://a.test", "text": "x" * 200,
             "elements": [{"ref": "ref_1", "kind": "link", "label": "A"}]})
         self.assertEqual(server._PANEL_TEXT["elements"][0]["where"], "content")
+
+
+class PuttingThePageAwayTests(unittest.TestCase):
+    """A surface you can open and cannot shut is not finished.
+
+    show opens the panel and move resizes it, and nothing took it away. Asked
+    to close it, Burse called `page_close`, which does not exist, got back
+    four words that told him nothing, and the page stayed on the screen.
+    """
+
+    def test_closing_a_page_puts_the_room_back_home(self) -> None:
+        stage.show("panel", {"size": "half", "src": "https://example.com"})
+        out = server._panel_close({})
+        self.assertTrue(out["closed"])
+        self.assertNotEqual(stage.state()["kind"], "panel")
+
+    def test_closing_nothing_is_not_an_error(self) -> None:
+        stage.show("idle", {})
+        self.assertTrue(server._panel_close({})["ok"])
+
+    def test_close_is_offered_to_him(self) -> None:
+        actions = next(
+            f for g in live.tools_here() if "function_declarations" in g
+            for f in g["function_declarations"]
+            if f["name"] == "browse")["parameters"]["properties"]["action"]["enum"]
+        self.assertIn("close", actions)
+
+    def test_close_reaches_a_route(self) -> None:
+        self.assertEqual(live._stage_call({"action": "close"})[1], "/stage/close")
+
+    def test_an_invented_action_names_the_real_ones(self) -> None:
+        out = live._no_such_action("page_close")
+        self.assertIs(out["retry"], False)
+        for verb in ("show", "close", "stage_media", "stage_read"):
+            self.assertIn(verb, out["the_real_ones"])

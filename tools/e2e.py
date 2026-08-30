@@ -104,6 +104,20 @@ SCENARIOS: list[dict] = [
         "then": {"path": "/stage/panel-text", "has": "wikipedia"},
     },
     {
+        # Asked to close it, Burse called `page_close`, an action that does
+        # not exist, and the page stayed on the screen.
+        "name": "close: he can put the page away",
+        "say": "hey jarvis, close that page",
+        "woke": True,
+        "answer_under": 25.0,
+        "setup": {"kind": "panel", "size": "half", "at": "center",
+                  "url": "https://en.wikipedia.org/wiki/Mango"},
+        # Home is the room's own ambient screen, whichever one it picks: a
+        # deck, the dashboard, the clock in quiet hours. What matters is that
+        # the page is not there any more.
+        "then": {"path": "/tv/state", "lacks": "wikipedia"},
+    },
+    {
         # He put a page up, Chris said the name to ask about it, and the wake
         # word replaced the screen with Home. "I chose it to pick a video out
         # of a YouTube screen and the whole thing just exited."
@@ -202,22 +216,27 @@ async def run_one(host: str, sc: dict, wait: float) -> dict:
         # Given a few seconds. The panel's text is a cache the appliance
         # pushes after it has read the page, so sampling it once the instant
         # the answer lands reads whatever was there before the navigation.
-        want = sc["then"]["has"].lower()
+        want = (sc["then"].get("has") or "").lower()
+        unwanted = (sc["then"].get("lacks") or "").lower()
         blob, err = "", None
         for _ in range(16):
             try:
                 blob = json.dumps(_get(host, sc["then"]["path"])).lower()
                 err = None
-                if want in blob:
+                if (not want or want in blob) and (not unwanted
+                                                   or unwanted not in blob):
                     break
             except Exception as e:
                 err = e
             time.sleep(0.5)
         if err is not None:
             fails.append(f"{sc['then']['path']} unreadable: {err}")
-        elif want not in blob:
+        elif want and want not in blob:
             fails.append(f"{sc['then']['path']} does not mention "
                          f"{sc['then']['has']!r}")
+        elif unwanted and unwanted in blob:
+            fails.append(f"{sc['then']['path']} still mentions "
+                         f"{sc['then']['lacks']!r}")
 
     return {"name": sc["name"], "said": sc["say"], "ok": not fails,
             "fails": fails, "took_s": round(time.perf_counter() - started, 1),
