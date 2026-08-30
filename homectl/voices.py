@@ -58,6 +58,15 @@ NEW_BELOW = 0.72
 LEARN_RATE = 0.12
 # How long a voice counts as still being in the room.
 PRESENT_S = 120.0
+# How many utterances a voice needs before it counts as a second PERSON.
+#
+# One is a cough, a passing car, or Chris shouting his own name in a way the
+# fingerprint did not recognise as him. He was split into three voices in two
+# minutes that way, the room read as crowded, and Jarvis answered "there are
+# other people in the room, so I am staying out of it" to the only person in
+# it. Two people in a room are having a conversation, and a conversation is
+# more than one sentence.
+CROWD_UTTERANCES = 2
 RECENT_KEEP = 60
 NOTES_KEEP = 24
 CLIPS_KEEP = 400
@@ -204,13 +213,21 @@ def identify(vec) -> tuple[str, float]:
     return best, score
 
 
-def observe(pcm: np.ndarray, text: str = "") -> dict:
+def observe(pcm: np.ndarray, text: str = "", enrol: bool = True) -> dict:
     """Fold one heard utterance into what Jarvis knows about the room.
 
     Returns {"speaker": id or "", "name": str, "score": float, "new": bool}.
     An empty speaker id means the audio was too short or too quiet to judge,
     which is different from a voice nobody recognises: the first says nothing
     about the room, the second says there is someone new in it.
+
+    `enrol` is permission to mint a NEW person, and room audio does not get
+    it. Minting is a bigger claim than matching and needs better evidence: a
+    captured utterance is somebody saying something, while overheard audio is
+    a fragment of a room. Chris shouting picked up eleven fragments that did
+    not match him, became a second resident, and made his own bedroom read as
+    crowded. Without permission an unmatched voice is still counted, as a
+    stranger, so the room fact survives and the roster does not grow.
     """
     vec = embed(pcm)
     if vec is None:
@@ -228,7 +245,7 @@ def observe(pcm: np.ndarray, text: str = "") -> dict:
             sp["centroid"] = [round(float(x), 5) for x in moved]
             sp["turns"] = int(sp.get("turns", 0)) + 1
             sp["last"] = time.time()
-        elif score < NEW_BELOW:
+        elif score < NEW_BELOW and enrol:
             sid = f"v{row['next']}"
             row["next"] += 1
             created = True
@@ -237,8 +254,9 @@ def observe(pcm: np.ndarray, text: str = "") -> dict:
                 "turns": 1, "first": time.time(), "last": time.time(),
                 "notes": [], "words": 0}
         else:
-            # Close enough to be somebody, not close enough to say who. Count
-            # the voice as present without letting it move any centroid.
+            # Close enough to be somebody and not close enough to say who, or
+            # nobody at all and not allowed to say so. Either way the voice
+            # counts as present without moving any centroid.
             sid = ""
         if sid:
             sp = row["speakers"][sid]
@@ -268,13 +286,33 @@ def present(window_s: float = PRESENT_S) -> list[str]:
     return seen
 
 
+def talkers(window_s: float = PRESENT_S) -> list[str]:
+    """Voices that have actually been talking in the window, newest first.
+
+    Deliberately not `present`. A voice heard once is in the room; it is not
+    yet a person Jarvis has to work around, and treating it as one is how a
+    stray sound gags him.
+    """
+    cutoff = time.time() - window_s
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for row in reversed(_load()["recent"]):
+        if row["at"] < cutoff:
+            break
+        sid = row["sid"]
+        if sid not in counts:
+            counts[sid], _ = 0, order.append(sid)
+        counts[sid] += 1
+    return [sid for sid in order if counts[sid] >= CROWD_UTTERANCES]
+
+
 def crowded(window_s: float = PRESENT_S) -> bool:
-    """True when more than one voice has spoken lately.
+    """True when more than one voice has been talking lately.
 
     This is the whole point of the module. Two people in a room are having a
     conversation with each other, and Jarvis is not in it unless he is named.
     """
-    return len(present(window_s)) > 1
+    return len(talkers(window_s)) > 1
 
 
 def primary() -> str:
@@ -357,12 +395,18 @@ def roster() -> dict:
 def context_line() -> str:
     """One sentence for the live model about who it is talking to."""
     here = present(60.0)
-    if len(here) > 1:
-        who = ", ".join(n for n in (name_of(s) for s in here) if n)
+    talking = talkers(60.0)
+    if len(talking) > 1:
+        who = ", ".join(n for n in (name_of(s) for s in talking) if n)
         who = f"{who} and at least one other voice" if who else "several voices"
+        # He is only ever asked for this line because his name was just said.
+        # Telling him to stay silent until someone says his name is therefore
+        # a contradiction, and he resolved it the wrong way: he refused the
+        # person who called him and explained why.
         return (f"There is more than one person in the room right now ({who})."
-                " They are talking to each other, not to you. Say nothing "
-                "unless someone says your name.")
+                " You were called by name, so this conversation is yours."
+                " Answer the person who called you, and stay out of anything"
+                " else the room says.")
     sid = here[0] if here else ""
     if not sid:
         return ("The voice in the room is not one you recognise. Be brief and "

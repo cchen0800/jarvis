@@ -283,10 +283,24 @@ class AddressingGateTests(unittest.TestCase):
         Jarvis is not in, so smart mode collapses to strict on its own."""
         settings.update({"address_mode": "smart", "engage_s": 12})
         with voicebook():
-            for pcm in (_voice(115), _voice(115), _voice(215)):
+            # Both of them talking, because that is what the rule is about.
+            # One stray utterance is a cough or a badly heard shout, and
+            # letting that count is how Chris alone read as a crowd.
+            for pcm in (_voice(115), _voice(115), _voice(215), _voice(215)):
                 voices.observe(pcm)
             self.assertTrue(voices.crowded())
             self.assertEqual(self.sess.reply_window(), live.STRICT_TAIL_S)
+
+    def test_one_stray_voice_does_not_invent_a_roommate(self) -> None:
+        """Chris shouting his own name split him into three fingerprints in
+        two minutes, and Jarvis then told the only person in the room that he
+        was staying out of it."""
+        settings.update({"address_mode": "smart", "engage_s": 12})
+        with voicebook():
+            for pcm in (_voice(115), _voice(115), _voice(115), _voice(215)):
+                voices.observe(pcm)
+            self.assertFalse(voices.crowded())
+            self.assertEqual(self.sess.reply_window(), 12.0)
 
     def test_always_never_shuts_the_gate(self) -> None:
         settings.update({"address_mode": "always"})
@@ -415,13 +429,52 @@ class VoiceFingerprintTests(unittest.TestCase):
             self.assertEqual(voices.profile(sid)["name"], "Chris")
             self.assertIn("hates preamble", voices.context_line())
 
-    def test_a_crowded_room_tells_the_model_to_stay_out_of_it(self) -> None:
+    def test_a_crowded_room_names_the_conversation_he_is_in(self) -> None:
+        """He is only ever handed this line because his name was just said.
+
+        It used to end "say nothing unless someone says your name", which at
+        that moment is a contradiction. He resolved it by refusing the person
+        who called him: "there are other people in the room, so I'm staying
+        out of it." The crowd is a reason to ignore the rest of the room, not
+        a reason to ignore Chris.
+        """
         with voicebook():
-            voices.observe(_voice(115, seed=1))
-            voices.observe(_voice(215, seed=2))
+            for seed in (1, 2):
+                voices.observe(_voice(115, seed=seed))
+            for seed in (3, 4):
+                voices.observe(_voice(215, seed=seed))
             line = voices.context_line()
             self.assertIn("more than one person", line)
-            self.assertIn("unless someone says your name", line)
+            self.assertIn("called by name", line)
+            self.assertNotIn("Say nothing", line)
+
+    def test_room_audio_never_invents_a_resident(self) -> None:
+        """Eleven fragments of Chris shouting became a second person in his
+        own bedroom, and the room then read as crowded all evening."""
+        with voicebook():
+            voices.observe(_voice(115, seed=1), "hey jarvis")
+            before = len(voices.roster()["speakers"])
+            for seed in (40, 41, 42):
+                out = voices.observe(_voice(215, seed=seed), enrol=False)
+                self.assertFalse(out["new"])
+                self.assertEqual(out["speaker"], "", "counted, but not enrolled")
+            self.assertEqual(len(voices.roster()["speakers"]), before)
+
+    def test_but_something_actually_said_still_enrols(self) -> None:
+        # The stranger who speaks to him is a person, and gets a place on the
+        # roster. Only the room's own noise is refused one.
+        with voicebook():
+            voices.observe(_voice(115, seed=1), "hey jarvis")
+            out = voices.observe(_voice(215, seed=2), "who is that")
+            self.assertTrue(out["new"])
+
+    def test_a_voice_heard_once_is_present_but_not_a_talker(self) -> None:
+        with voicebook():
+            for seed in (1, 2):
+                voices.observe(_voice(115, seed=seed))
+            voices.observe(_voice(215, seed=3))
+            self.assertEqual(len(voices.present()), 2)
+            self.assertEqual(len(voices.talkers()), 1)
 
 
 if __name__ == "__main__":

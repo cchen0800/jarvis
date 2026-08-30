@@ -680,7 +680,9 @@ class Session:
     @staticmethod
     def _overheard(pcm: np.ndarray) -> None:
         try:
-            voices.observe(pcm)
+            # No enrolling from room audio. It may recognise a voice; it may
+            # not invent one. See voices.observe.
+            voices.observe(pcm, enrol=False)
         except Exception:
             pass
 

@@ -7,6 +7,7 @@ had already done or invented a way around them.
 """
 import time
 import unittest
+from unittest.mock import patch
 
 from tests import support  # dev profile before any actuator import  # noqa: F401
 
@@ -357,10 +358,26 @@ class SayingHisNameDoesNotDestroyThePageTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.before = stage.state().get("kind")
+        # Daytime, said out loud. Quiet hours refuse the screen before any of
+        # these rules are reached, so without this the suite passed all
+        # evening and failed at eleven at night for a reason that had nothing
+        # to do with what it tests.
+        self.day = patch.object(server.ambient, "is_quiet", return_value=False)
+        self.day.start()
 
     def tearDown(self) -> None:
+        self.day.stop()
         if self.before and self.before != stage.state().get("kind"):
             stage.show(self.before, {})
+
+    def test_quiet_hours_still_keep_the_room_dark(self) -> None:
+        # The rule that was quietly hiding the other two. It is deliberate,
+        # so it gets its own test rather than a silent pass at night.
+        stage.show("idle", {})
+        with patch.object(server.ambient, "is_quiet", return_value=True):
+            out = server._tv_pop()
+        self.assertFalse(out["popped"])
+        self.assertIn("quiet hours", out["why"])
 
     def test_a_page_on_the_stage_survives_the_wake_word(self) -> None:
         stage.show("panel", {"size": "half", "at": "center",
