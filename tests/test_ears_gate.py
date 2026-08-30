@@ -385,3 +385,25 @@ class ADeadMicrophoneSaysSoTests(unittest.IsolatedAsyncioTestCase):
         self.sess.last_room = time.time() - ears.ROOM_LOG_S - 1
         await self.sess.on_chunk(SPEECH)
         self.assertIn("the microphone is back", " ".join(self.said))
+
+
+class TheWakeWordReachesTheModelTests(unittest.IsolatedAsyncioTestCase):
+    """"Said hey jarvis but nothing happened."
+
+    The wake word is spoken and gone by the time the model scores it, and a
+    fresh session started empty, so "hey jarvis" and nothing else arrived at
+    the model as pure silence: nought turns, no answer, a dead room. It only
+    ever seemed to work when Chris happened to still be talking as the socket
+    came up, which is why it looked intermittent rather than broken.
+    """
+
+    def test_a_new_session_is_handed_what_he_already_said(self) -> None:
+        with open(ears.__file__) as f:
+            body = f.read()
+        self.assertIn("session.feed(self.recent.tobytes(), speech=True)", body)
+
+    def test_and_it_is_the_window_long_enough_to_hold_the_name(self) -> None:
+        # "hey jarvis" runs about 0.8 s. The pre-roll is 0.4 and cannot hold
+        # it; `recent` is the window the second opinion already transcribes.
+        self.assertGreater(ears.RECENT_S, 0.8)
+        self.assertLess(ears.PRE_ROLL_S, 0.8)

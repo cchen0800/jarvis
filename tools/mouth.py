@@ -107,7 +107,7 @@ class Mouth:
         self.events.append(dict(extra, at=round(time.perf_counter() - self.started, 2),
                                 kind=kind))
 
-    async def say(self, pcm: bytes, listen_for: float = 25.0) -> dict:
+    async def say(self, pcm: bytes, listen_for: float = 25.0) -> dict:  # noqa: C901
         """Stream audio in, then wait for him to be done answering."""
         self.started = time.perf_counter()
         async with websockets.connect(self.url, max_size=2 ** 20) as ws:
@@ -121,7 +121,14 @@ class Mouth:
                 # than being spoken into a bedroom nobody is standing in.
                 "room": False}}))
 
-            reader = asyncio.create_task(self._read(ws, listen_for))
+            # Never call the turn over while we are still talking. The
+            # reader stops 2.5 s after his voice goes quiet, which is right
+            # for one question and wrong for two: he answers the greeting,
+            # goes quiet, and the reader hung up during the pause before the
+            # actual request had been spoken.
+            speaking_for = len(pcm) / (2 * RATE)
+            reader = asyncio.create_task(
+                self._read(ws, listen_for, quiet_after=speaking_for))
             # Real time on purpose. Silence detection and the follow-up window
             # are wall-clock, so audio pushed faster than it was spoken arrives
             # as one impossible burst and the utterance never closes.
@@ -141,8 +148,10 @@ class Mouth:
             await reader
         return self.result()
 
-    async def _read(self, ws, listen_for: float) -> None:
+    async def _read(self, ws, listen_for: float,
+                    quiet_after: float = 0.0) -> None:
         deadline = time.perf_counter() + listen_for
+        talking_until = time.perf_counter() + quiet_after
         while time.perf_counter() < deadline:
             try:
                 msg = await asyncio.wait_for(ws.recv(),
@@ -164,24 +173,36 @@ class Mouth:
                            text=row.get("text"))
             if row.get("say"):
                 self._note("say", text=row["say"])
-                return          # he has finished answering this one
+                if time.perf_counter() > talking_until:
+                    return      # he has finished answering, and so have we
             # A live session says what it said as it says it, and there is no
             # closing `say`. The turn is over when his voice stops arriving,
             # so wait out a quiet tail rather than cutting him off mid-word.
-            if self.spoke_at and time.perf_counter() - self.spoke_at > 2.5:
+            if (self.spoke_at and time.perf_counter() > talking_until
+                    and time.perf_counter() - self.spoke_at > 2.5):
                 return
             if row.get("role"):
                 self._note("role", role=row["role"])
 
     def result(self) -> dict:
         """What happened, in the terms a test asserts on."""
+        # Everything, not the first fragment.
+        #
+        # Both of these used to be `next(...)`, which was wrong twice over. A
+        # reply arrives in pieces, so an assertion only ever saw "It's
+        # twelve" of "It's twelve fifty one PM". And once the wake word
+        # started reaching the model, the FIRST thing heard in every exchange
+        # became "Hey, Jarvis." and every scenario that asks about what came
+        # after it failed on a harness bug rather than on the product.
         states = [e["state"] for e in self.events if e["kind"] == "state"]
         said = next((e for e in self.events if e["kind"] == "say"), None)
-        answer = next((e["text"] for e in self.events
-                       if e["kind"] == "state" and e.get("text")), None)
+        spoken = " ".join(e["text"] for e in self.events
+                          if e["kind"] == "say" and e.get("text"))
+        answer = " ".join(e["text"] for e in self.events
+                          if e["kind"] == "state" and e.get("text")) or None
         voice_at = next((e["at"] for e in self.events if e["kind"] == "voice"), None)
-        heard = next((e["heard"] for e in self.events
-                      if e["kind"] == "state" and e.get("heard")), None)
+        heard = " ".join(e["heard"] for e in self.events
+                         if e["kind"] == "state" and e.get("heard")) or None
         woke = next((e["at"] for e in self.events
                      if e["kind"] == "state" and e["state"] in ("wake", "live",
                                                                "listening")), None)
@@ -189,7 +210,7 @@ class Mouth:
             "woke": woke is not None,
             "wake_s": woke,
             "heard": heard,
-            "answer": (said or {}).get("text") or answer,
+            "answer": spoken or answer,
             "answer_s": (said or {}).get("at") or voice_at,
             "voice_bytes": self.audio_bytes,
             "states": states,

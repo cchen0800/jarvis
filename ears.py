@@ -1021,6 +1021,23 @@ class Session:
                                            extra_context=context)
             pump = loop.create_task(self._pump_to_phone())
         self.live = session
+        # Hand over what he has ALREADY said.
+        #
+        # The wake word is spoken and gone by the time the model scores it,
+        # and a fresh session starts empty, so "hey jarvis" and nothing else
+        # reached the model as pure silence: nought turns, no answer, a dead
+        # room. It only ever seemed to work when Chris happened to still be
+        # talking as the socket came up. The mid-session path has handed the
+        # audio over for months; opening a session never did.
+        #
+        # `recent`, not `pre_roll`. The pre-roll is 0.4 s and "hey jarvis"
+        # runs about 0.8, so the pre-roll cannot hold the name. `recent` is
+        # the same 1.6 s window the second-opinion transcript reads, which is
+        # the audio already proven to contain it.
+        if len(self.recent):
+            session.feed(self.recent.tobytes(), speech=True)
+        self.recent = np.empty(0, dtype=np.int16)
+        self.pre_roll = np.empty(0, dtype=np.int16)
         self.state = "live"
         mark_listening(20)
         await self.send(state="live")

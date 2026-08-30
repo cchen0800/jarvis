@@ -256,8 +256,15 @@ class TalkingBackTests(unittest.TestCase):
         # the closest a prompt gets to a mechanism.
         persona = live.PERSONA
         for named in ("Anything else?", "Hope that helps",
-                      "YouTube coming right up", "Yeah, still here"):
+                      "YouTube coming right up", "Sure thing"):
             self.assertIn(named, persona)
+
+    def test_but_being_called_by_name_is_answered_out_loud(self) -> None:
+        # Banning filler swallowed the one turn that is nothing but filler.
+        # Chris said "hey jarvis" and got silence, twice, and reported the
+        # machine as broken. A summons IS the content.
+        self.assertIn("Saying your name and nothing else is different",
+                      live.PERSONA)
 
     def test_but_conversation_is_still_allowed_to_breathe(self) -> None:
         # Tuning brevity for commands once made him thin everywhere, which

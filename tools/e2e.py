@@ -162,10 +162,12 @@ SCENARIOS: list[dict] = [
         # test: the old clock had already hung up by the full stop.
         "then_say": "tell me what time it is and then tell me what the "
                     "bedroom lights are doing right now",
-        # Four seconds, not eight. The gate opens for twelve seconds on the
-        # wake word and a synthetic voice gets no reply to extend it, so a
-        # longer pause here tests the harness rather than the product.
-        "pause": 4.0,
+        # Three seconds. He answers the greeting now, which resets the
+        # clock, so the pause only has to outlast a real person's beat. A
+        # longer one starts testing the synthetic voice instead: the wake
+        # word opens the gate for twelve seconds and this journey has to
+        # finish inside it.
+        "pause": 3.0,
         "woke": True,
         "heard_has": ["time"],
         "answer_under": 45.0,
