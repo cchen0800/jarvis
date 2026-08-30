@@ -580,3 +580,60 @@ class TheWalkerNeverHandsBackNothingTests(unittest.TestCase):
         # Raw area made the order depend on which thumbnail was two pixels
         # wider, so "the first one" was not reliably the top one.
         self.assertIn("Math.log2", self._js())
+
+
+class APersonIsNotAResultTests(unittest.TestCase):
+    """"Play the first one" opened a YouTube channel page.
+
+    The channel banner is the biggest thing at the top of a search for a
+    creator's name, so counting top to bottom made it number one. Burse
+    clicked it, landed on /@KOTARO_OTTER, and said "first one, coming right
+    up" about a page with no video on it at all.
+    """
+
+    def _els(self, *rows):
+        return [{"ref": f"ref_{i}", "kind": "link", "label": label,
+                 "where": "content", "area": 40000, "top": top, "left": 0,
+                 "href": href, "onscreen": True}
+                for i, (label, href, top) in enumerate(rows, 1)]
+
+    def test_a_channel_banner_is_skipped(self) -> None:
+        els = self._els(("KOTSUMET 2.16M subscribers", "/@KOTARO_OTTER", 100),
+                        ("Otters playing", "/watch?v=abc", 300))
+        self.assertEqual([e["label"] for e in server._results(els)],
+                         ["Otters playing"])
+
+    def test_so_are_the_other_ways_a_site_names_a_person(self) -> None:
+        for href in ("/channel/UC123", "/user/bob", "/profile/anna",
+                     "https://www.youtube.com/@Lofi"):
+            els = self._els(("somebody", href, 100),
+                            ("something", "/watch?v=abc", 300))
+            self.assertEqual([e["label"] for e in server._results(els)],
+                             ["something"], href)
+
+    def test_an_ordinary_result_is_never_hidden(self) -> None:
+        # Wrongly hiding a real result is worse than occasionally offering a
+        # profile, so the pattern stays narrow.
+        for href in ("/results?search_query=otters", "/watch?v=abc",
+                     "/en/c/guide", "/u/12/docs", ""):
+            els = self._els(("a result", href, 100))
+            self.assertEqual(len(server._results(els)), 1, href)
+
+    def test_the_walker_reports_where_a_link_goes(self) -> None:
+        from homectl import browse
+        self.assertIn("href: (el.getAttribute('href') || '')",
+                      browse.SNAPSHOT_JS)
+
+
+class SayWhereItWentTests(unittest.TestCase):
+    """A click that reports its own label lets him narrate the intention.
+
+    "First one, coming right up," said about /@KOTARO_OTTER, a page with no
+    video on it at all. The room knows where the click landed; handing him
+    that is the difference between a claim and an observation.
+    """
+
+    def test_pick_hands_back_where_it_landed(self) -> None:
+        with open(server.__file__) as f:
+            body = f.read()
+        self.assertIn('out["landed"] = landed', body)

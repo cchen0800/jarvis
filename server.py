@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1220,6 +1221,11 @@ def _panel_text_put(body: dict) -> dict:
                       # checked, and "the first one" is a claim about this.
                       "top": int(e.get("top") or 0),
                       "left": int(e.get("left") or 0),
+                      # Where it goes. Not to follow, and never trusted as an
+                      # instruction: it is how a result is told apart from a
+                      # link to a person, which is a distinction the label
+                      # cannot make.
+                      "href": str(e.get("href") or "")[:200],
                       "onscreen": bool(e.get("onscreen"))}
                      for e in els if isinstance(e, dict)][:80],
         "at": time.time(),
@@ -1270,6 +1276,15 @@ def _read_panel_now(wait_s: float = 4.0) -> dict | None:
     return None
 
 
+# Links that lead to somebody rather than to something.
+#
+# Deliberately only the unambiguous ones. "c/" and "u/" are also channel
+# prefixes on YouTube and are single letters that mean something else on
+# plenty of other sites, and wrongly hiding a real result is worse than
+# occasionally offering a profile.
+_IS_SOMEBODY = re.compile(r"(^|/)(@[^/]+|channel/|user/|profile/)")
+
+
 def _results(els: list[dict]) -> list[dict]:
     """The things on the page a person would count, top to bottom.
 
@@ -1290,6 +1305,12 @@ def _results(els: list[dict]) -> list[dict]:
             continue
         if e.get("kind") != "link":
             continue          # a control is not a result, whatever its size
+        if _IS_SOMEBODY.search(e.get("href") or ""):
+            # A channel banner is the biggest thing at the top of a YouTube
+            # search and it is not something you can play. Asked for "the
+            # first one" Burse opened /@KOTARO_OTTER and reported it as a
+            # video coming right up. A link to a person is navigation.
+            continue
         # Both axes. Keying on height alone was right for a list and wrong
         # for a grid: YouTube's home page puts three videos in a row at the
         # same height, and they collapsed into one.
@@ -1336,6 +1357,16 @@ def _panel_pick(body: dict) -> dict:
     out = _panel_click({"ref": hit["ref"], "confirm": bool(body.get("confirm"))})
     out["nth"] = nth
     out["offered"] = len(found)
+    if out.get("ok"):
+        # Where it actually went, not where it was aimed. Asked to play the
+        # first one, Burse clicked a channel banner, landed on a page with no
+        # video on it and said "first one, coming right up". A click that
+        # reports only its own label lets him narrate the intention; this
+        # hands him the outcome instead, so he can say what happened.
+        time.sleep(1.2)
+        landed = (_read_panel_now(wait_s=3.0) or {}).get("url") or ""
+        if landed:
+            out["landed"] = landed
     return out
 
 

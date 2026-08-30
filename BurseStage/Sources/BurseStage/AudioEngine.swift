@@ -118,8 +118,11 @@ final class AudioEngine: @unchecked Sendable {
                 guard granted else {
                     return done(.failure(AudioError.denied))
                 }
-                do { try self.begin(); done(.success(())) }
-                catch { done(.failure(error)) }
+                do {
+                    try self.begin()
+                    self.watchForDeviceChanges()
+                    done(.success(()))
+                } catch { done(.failure(error)) }
             }
         }
     }
@@ -193,6 +196,34 @@ final class AudioEngine: @unchecked Sendable {
             if (nameRef as String).localizedCaseInsensitiveContains(want) { return id }
         }
         return nil
+    }
+
+    /// Come back when the audio hardware is rearranged under us.
+    ///
+    /// AVAudioEngine drops its input node's device on any configuration
+    /// change and falls back to the system default. On this laptop the system
+    /// default is the built-in microphone, which is disconnected while the
+    /// lid is shut, so the engine kept tapping happily and every sample was
+    /// zero from then on. Nothing errored: the tap counter climbed at exactly
+    /// the right rate, the wake gate stayed connected, and the room was deaf
+    /// for good. Anything that touches audio sets this off, including the
+    /// `say` command and an app like Teams waking up.
+    private func watchForDeviceChanges() {
+        NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                Log.say("audio hardware changed; taking the microphone again")
+                self.engine.stop()
+                self.engine.inputNode.removeTap(onBus: 0)
+                self.running = false
+                do { try self.begin() }
+                catch {
+                    Log.say("microphone did not come back: "
+                            + error.localizedDescription)
+                    Reporter.shared.set("mic", "lost on a device change")
+                }
+        }
     }
 
     private func begin() throws {

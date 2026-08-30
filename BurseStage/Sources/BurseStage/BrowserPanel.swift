@@ -478,6 +478,13 @@ final class BrowserPanel: NSView {
     /// homectl labels it that way for whoever reads it next.
     func report(by why: String) {
         guard isShowing, Home.ready else { return }
+        // Every read is a chance to notice the walker changed. The call
+        // itself is cheap and self-limiting: it does nothing at all unless
+        // the copy in hand is over two minutes old. Without this the refetch
+        // was dead code, because the only other caller runs once at launch
+        // and once more if the script never arrived, so an edit to the
+        // walker still never reached the screen.
+        Self.loadSnapshotScript()
         guard let js = Self.snapshotJS else {
             // The script has not arrived. Ask for it and come back, rather
             // than dropping this read: a read that silently does not happen

@@ -124,6 +124,7 @@ SNAPSHOT_JS = r"""
                furniture: isFurniture(el), outside: outsideMain(el),
                area: Math.round(r.width * r.height),
                top: Math.round(r.top), left: Math.round(r.left),
+               href: (el.getAttribute('href') || '').slice(0, 200),
                onscreen: r.top < innerHeight && r.bottom > 0});
   }
   /* What "the first one" has to mean, in four rules.
