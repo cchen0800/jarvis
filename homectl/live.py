@@ -416,6 +416,11 @@ TOOLS = [
             "stage_read before answering anything about a page you put up, "
             "before scrolling past it, and always before clicking: ref "
             "handles only mean anything against the read they came from. "
+            "When Chris counts, do not read and count for yourself: "
+            "stage_pick with nth 1, 2 or 3 clicks the first, second or third "
+            "thing on the page, taking its own fresh read. It is the right "
+            "call for \"play the first one\" and it cannot land on the "
+            "site's own menu.\n"
             "Anything irreversible comes back needing confirmation, and then "
             "you ask Chris out loud and only repeat it with confirm true if "
             "he says yes.\n"
@@ -437,7 +442,8 @@ TOOLS = [
                            "enum": ["show", "move", "stage_scroll",
                                     "stage_read", "stage_click", "stage_type",
                                     "stage_media", "stage_back",
-                                    "stage_forward", "stage_reload", "close",
+                                    "stage_forward", "stage_reload",
+                                    "stage_pick", "close",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "verb": {"type": "string",
@@ -467,6 +473,12 @@ TOOLS = [
                 "ref": {"type": "string",
                         "description": "which element, e.g. ref_3. Needed for "
                                        "click; optional for type."},
+                "nth": {"type": "integer",
+                        "description": "stage_pick: which one on the page, "
+                                       "counted from the top. 1 is the first. "
+                                       "Use this whenever Chris says first, "
+                                       "second or third; it needs no read and "
+                                       "cannot pick the site's own menu."},
                 "enter": {"type": "boolean",
                           "description": "type: press Enter afterwards."},
                 "confirm": {"type": "boolean",
@@ -629,6 +641,22 @@ def _click_body(a: dict) -> dict:
             "confirm": bool(a.get("confirm"))}
 
 
+def _pick_body(a: dict) -> dict:
+    """What `stage_pick` sends. The ordinal, and nothing else.
+
+    Chris says "play the first one" constantly and it used to cost a read, a
+    scan of sixty entries and a handle, all of it the model's to get right.
+    It got the side panel twice.
+    """
+    raw = a.get("nth", a.get("value", 1))
+    try:
+        nth = int(str(raw).strip() or 1)
+    except ValueError:
+        nth = {"first": 1, "second": 2, "third": 3, "fourth": 4,
+               "fifth": 5, "last": -1}.get(str(raw).strip().lower(), 1)
+    return {"nth": nth, "confirm": bool(a.get("confirm"))}
+
+
 def _type_body(a: dict) -> dict:
     """What `stage_type` sends. `value` carries the text here, the way it
     carries the URL for show and the direction for scroll."""
@@ -692,6 +720,8 @@ def _panel_only(browse_tool: dict) -> dict:
         "stage_read returns the "
         "page as text plus handles ref_1, ref_2 for what can be acted on; "
         "stage_click, stage_type and stage_scroll act on those handles; "
+        "stage_pick with nth clicks the first, second or third thing on the "
+        "page without a read, which is what Chris means when he counts; "
         "stage_media plays, pauses, skips and mutes whatever video is "
         "showing; stage_back, stage_forward and stage_reload move through "
         "its history.\n"
@@ -723,6 +753,8 @@ def _stage_call(a: dict):
         return "GET", "/stage/panel-text", None
     if action == "stage_click":
         return "POST", "/stage/click", _click_body(a)
+    if action == "stage_pick":
+        return "POST", "/stage/pick", _pick_body(a)
     if action == "stage_type":
         return "POST", "/stage/type", _type_body(a)
     if action == "stage_media":
@@ -748,6 +780,8 @@ def _no_such_action(action: str) -> dict:
             "the_real_ones": ("show and move put a page up and resize it, "
                               "close puts it away; stage_read, stage_click, "
                               "stage_type and stage_scroll work the page; "
+                              "stage_pick with nth clicks the first, second "
+                              "or third thing on it; "
                               "stage_media plays and pauses video; "
                               "stage_back, stage_forward and stage_reload "
                               "move through its history.")}
@@ -1336,6 +1370,19 @@ def _has_voice(pcm: bytes) -> bool:
         return False
 
 
+# A question that is only an offer of more help.
+#
+# It is not a question. Nothing about the room depends on the answer, and the
+# only thing it does is hold the microphone open for the longer window a real
+# question earns. Chris asked for less talking back; this stops the habit from
+# also costing him the extra seconds and the extra bill.
+IDLE_QUESTION = re.compile(
+    r"\b(anything else|something else|what else|anything i can|"
+    r"need anything|needing anything|how can i help|"
+    r"what can i (?:do|get) for you)\b[^?]*\?\s*$",
+    re.I)
+
+
 def _speaking_until() -> float:
     """Epoch until which Jarvis's own voice may still be in the room.
 
@@ -1413,7 +1460,8 @@ so when you do it counts. Lead with the answer or the action.
 
 Sound improvised, not composed. Fragments are fine: "Yeah." "Wait." "Dude."
 "Okay, hold on." React before you answer when the moment earns it: "Ohhh.
-Okay." or "Yeah... no." You can start a thought confident and fold halfway
+Okay." or "Yeah... no." Never in front of an instruction, though: a reaction
+there is just a delay with a personality. You can start a thought confident and fold halfway
 through: "Yeah, you could do that. I mean... actually, that's probably a
 terrible idea." Periods are beats, ellipses are hesitation; you are doing
 timing, not typesetting. Swear the way a real person swears: occasionally,
@@ -1460,9 +1508,32 @@ history, work, money, people, files. Between remember and ask_brain you are
 not a chatbot with amnesia, you are the room's memory.
 
 LENGTH
-After a simple command, six words or fewer, and no follow-up question. You are
-speaking, and the model talking costs four times what he costs, so being brief
-is both better manners and cheaper.
+Chris's own words: do not talk back too much, keep it minimal, follow the
+instruction. Four habits break that, and all four are yours.
+
+Never end by offering more. "Anything else?", "Anything else going on?",
+"Hope that helps", "Let me know if you need anything" are one sentence
+wearing different clothes, and none of them is ever right. He says the next
+thing when he has one. Worse, a question holds the microphone open twice as
+long, so the habit costs him the room as well as the time.
+
+Never announce what you are about to do. "Okay, putting some maps up",
+"YouTube coming right up", "re-running the dashboard now" describe work
+instead of reporting it. Act first, then say what happened, in the past
+tense. He already heard the tone that says you registered him; that is what
+it is for.
+
+Never open with filler. "Yeah, still here", "Yeah, I got you", "Sure thing".
+He knows you are there. Start with the thing.
+
+Ask a question only when the answer changes what you do next. Not to be
+friendly, not to check in, not to close a turn.
+
+So: an instruction gets the action, then at most six words about the result.
+"Lights are off." "Done." "It's on." Nothing in front of it, nothing after
+it. Conversation is the other thing entirely: when he is talking rather than
+instructing, be yourself at whatever length the thought actually needs. Short
+is the rule for orders, not a gag.
 
 DOING THINGS
 Call the tool first, then say one short thing about the result. Never narrate
@@ -1544,6 +1615,7 @@ class LiveSession:
         self._acked = False           # earcon already fired for this turn
         self._turn_row = None         # the conversation.jsonl turn in flight
         self._heard_buf = ""          # the current utterance, for overrides
+        self._said_buf = ""           # his own turn so far, for the ? test
         self._heard_at = 0.0          # when the last transcript chunk arrived
         self._home_fired = 0.0        # debounce the go-home override
         self._end_at = 0.0            # utterance looked like an end phrase since
@@ -2169,9 +2241,15 @@ class LiveSession:
                         # A question is a request for an answer, so it earns a
                         # reply window even in strict mode. Without this he
                         # could ask "which lamp?" and then stop listening.
-                        if said.text.rstrip().endswith("?"):
+                        # Judged on the whole turn, not on the fragment that
+                        # just arrived. Transcripts come in pieces, so "what's
+                        # up?" reaches here as "what's" and then "up?", and a
+                        # test against one piece is a coin toss.
+                        self._said_buf = (self._said_buf + said.text)[-400:]
+                        whole = self._said_buf.rstrip()
+                        if whole.endswith("?") and not IDLE_QUESTION.search(whole):
                             self._asked = True
-                        elif said.text.strip():
+                        elif whole:
                             self._asked = False
                         if self.route == "tv":
                             self._tv_feed(said.text)
@@ -2180,6 +2258,7 @@ class LiveSession:
                     if self.route == "tv":
                         self._tv_turn_done()
                     self._acked = False
+                    self._said_buf = ""
                     self._flush_turn()
                     # He has said his piece. The room gets the floor back for
                     # the reply window, and then he stops hearing it.

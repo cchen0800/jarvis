@@ -419,7 +419,10 @@ class WhatIsOfferedFirstTests(unittest.TestCase):
         for furniture in ("nav", "header", "aside", "footer",
                           "[role=navigation]", "[role=tab]"):
             self.assertIn(furniture, js)
-        self.assertIn("where: isChrome(el) ? 'chrome' : 'content'", js)
+        # Marked at the end, against the list that survived, so that
+        # believing the page's own `main` can be undone when it swallows
+        # everything.
+        self.assertIn("e.where = chosen.has(e) ? 'content' : 'chrome'", js)
 
     def test_what_is_on_screen_comes_first(self) -> None:
         # "The first one" means the first one Chris can see.
@@ -481,3 +484,99 @@ class PuttingThePageAwayTests(unittest.TestCase):
         self.assertIs(out["retry"], False)
         for verb in ("show", "close", "stage_media", "stage_read"):
             self.assertIn(verb, out["the_real_ones"])
+
+
+class CountingTheWayChrisCountsTests(unittest.TestCase):
+    """"Click the first one" landed on YouTube's side panel, twice.
+
+    Two faults under one sentence. The walker marked all sixty controls on a
+    search page as furniture, so the ranking had nothing to sort and the list
+    came back in document order, which starts with the hamburger. And the
+    ordinal itself was the model's arithmetic: read sixty entries, find the
+    first real one, click its handle, every step of it a chance to miss.
+    """
+
+    def _els(self, *rows):
+        out = []
+        for i, row in enumerate(rows, 1):
+            kind, label, where, area, top = row[:5]
+            out.append({"ref": f"ref_{i}", "kind": kind, "label": label,
+                        "where": where, "area": area, "top": top,
+                        "left": row[5] if len(row) > 5 else 0,
+                        "onscreen": True})
+        return out
+
+    def test_the_page_is_counted_top_to_bottom(self) -> None:
+        els = self._els(("link", "third", "content", 5000, 900),
+                        ("link", "first", "content", 5000, 100),
+                        ("link", "second", "content", 5000, 500))
+        got = [e["label"] for e in server._results(els)]
+        self.assertEqual(got, ["first", "second", "third"])
+
+    def test_one_card_is_one_thing_however_many_links_it_has(self) -> None:
+        # YouTube gives a result a thumbnail link, a title link and a channel
+        # link, all starting at the same height. Counting handles counts
+        # nothing Chris can see.
+        els = self._els(("link", "thumbnail", "content", 40000, 264),
+                        ("link", "the title", "content", 2800, 264),
+                        ("link", "the channel", "content", 400, 270),
+                        ("link", "next result", "content", 40000, 600))
+        got = server._results(els)
+        self.assertEqual(len(got), 2)
+        self.assertEqual(got[0]["label"], "thumbnail", "the biggest one wins")
+
+    def test_a_row_of_three_is_three_things_not_one(self) -> None:
+        # YouTube's home page is a grid. Collapsing on height alone turned a
+        # shelf of three videos into one.
+        els = self._els(("link", "left one", "content", 40000, 136, 0),
+                        ("link", "middle one", "content", 40000, 136, 360),
+                        ("link", "right one", "content", 40000, 136, 720))
+        self.assertEqual([e["label"] for e in server._results(els)],
+                         ["left one", "middle one", "right one"])
+
+    def test_the_sites_own_furniture_is_never_counted(self) -> None:
+        els = self._els(("link", "Guide", "chrome", 576, 0),
+                        ("link", "a result", "content", 40000, 300))
+        self.assertEqual([e["label"] for e in server._results(els)],
+                         ["a result"])
+
+    def test_a_control_is_not_a_result(self) -> None:
+        els = self._els(("button", "Search filters", "content", 4047, 64),
+                        ("link", "a result", "content", 40000, 300))
+        self.assertEqual([e["label"] for e in server._results(els)],
+                         ["a result"])
+
+    def test_something_with_no_name_is_not_offered(self) -> None:
+        # The click is checked against the label it was approved against, so
+        # an empty one confirms nothing.
+        els = self._els(("link", "", "content", 90000, 10),
+                        ("link", "a result", "content", 40000, 300))
+        self.assertEqual([e["label"] for e in server._results(els)],
+                         ["a result"])
+
+    def test_counting_starts_at_one(self) -> None:
+        out = server._panel_pick({"nth": 0})
+        self.assertFalse(out["ok"])
+        self.assertIn("starts at one", out["why"])
+
+
+class TheWalkerNeverHandsBackNothingTests(unittest.TestCase):
+    """Sixty elements, every one of them furniture, is not a page with no
+    content on it. It is a test that was wrong, and the caller cannot tell
+    the two apart."""
+
+    def _js(self) -> str:
+        from homectl import browse
+        return browse.SNAPSHOT_JS
+
+    def test_the_main_region_may_demote_but_never_decide(self) -> None:
+        js = self._js()
+        self.assertIn("if (!body_els.length) body_els = seen.filter", js,
+                      "believing `main` must be droppable")
+        self.assertIn("if (!body_els.length) body_els = seen.slice()", js,
+                      "and there must be a floor under that")
+
+    def test_size_is_judged_in_bands(self) -> None:
+        # Raw area made the order depend on which thumbnail was two pixels
+        # wider, so "the first one" was not reliably the top one.
+        self.assertIn("Math.log2", self._js())

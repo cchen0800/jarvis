@@ -95,9 +95,20 @@ final class BrowserPanel: NSView {
     /// asked, so there is one script and it lives in one place. Nil until the
     /// room has been reached, which is fine: reading is best effort anyway.
     nonisolated(unsafe) private static var snapshotJS: String?
+    /// When that copy arrived. It used to be fetched once and kept for the
+    /// life of the process, and this app runs from login to shutdown, so a
+    /// change to the walker never reached the screen. Two evenings were spent
+    /// reading output from a script that had been replaced on disk hours
+    /// earlier: the ranking looked broken because the ranking WAS the old one.
+    /// `status.json` gives it away, if you think to compare the two: the
+    /// character count there is the copy actually running.
+    nonisolated(unsafe) private static var snapshotAt: Date?
+    private static let snapshotKeep: TimeInterval = 120
 
-    static func loadSnapshotScript() {
-        guard snapshotJS == nil, Home.ready else {
+    static func loadSnapshotScript(force: Bool = false) {
+        let fresh = snapshotJS != nil && !force
+            && Date().timeIntervalSince(snapshotAt ?? .distantPast) < snapshotKeep
+        guard !fresh, Home.ready else {
             if snapshotJS == nil { Reporter.shared.set("snapshot", "no homectl yet") }
             return
         }
@@ -107,9 +118,11 @@ final class BrowserPanel: NSView {
                 Reporter.shared.set("snapshot", "no js in the answer")
                 return Log.say("snapshot script: no js in the answer")
             }
+            let changed = snapshotJS != nil && snapshotJS != js
             snapshotJS = js
+            snapshotAt = Date()
             Reporter.shared.set("snapshot", "loaded \(js.count) chars")
-            Log.say("snapshot script loaded (\(js.count) chars)")
+            if changed { Log.say("snapshot script changed (\(js.count) chars)") }
         }
     }
 

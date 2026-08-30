@@ -55,7 +55,7 @@ def _call(host: str, path: str, body=None, timeout: float = 25.0) -> dict:
 
 
 def _pick(elements, kind: str, holding: str = "", longer_than: int = 0,
-          onscreen: bool = False, without: str = ""):
+          onscreen: bool = False, without: str = "", skip=None):
     """The element a person would have pointed at.
 
     `holding` is a loose match on purpose. YouTube labels the same search box
@@ -73,6 +73,8 @@ def _pick(elements, kind: str, holding: str = "", longer_than: int = 0,
         if onscreen and not e.get("onscreen"):
             continue
         if without and without in label:
+            continue
+        if skip is not None and skip(e):
             continue
         return e
     return None
@@ -147,8 +149,14 @@ def run(host: str, quiet: bool) -> list[dict]:
 
     video = _pick(page.get("elements"), "link", longer_than=28,
                   without="- Topic")
-    if video and "Go to channel" in str(video.get("label")):
-        video = None
+    # A channel card is a big link near the top of a results page and it is
+    # not a video: clicking it lands on /@name and the next four steps have
+    # nothing to play. Its tell is the subscriber count.
+    bad = ("go to channel", "subscribers")
+    if video and any(w in str(video.get("label", "")).lower() for w in bad):
+        video = _pick(page.get("elements"), "link", longer_than=28,
+                      without="- Topic", skip=lambda e: any(
+                          w in str(e.get("label", "")).lower() for w in bad))
     if not step("there are videos to choose from", bool(video),
                 video["label"][:50] if video else ""):
         return out
@@ -186,6 +194,22 @@ def run(host: str, quiet: bool) -> list[dict]:
     step("he can get back out",
          d.get("ok") and (d.get("moved") is (page.get("url") != watching)),
          d.get("say", d.get("why", "")))
+
+    # By ordinal, the way Chris actually says it. "Click the first one" hit
+    # YouTube's side panel twice: the walker had marked all sixty controls on
+    # the page as furniture, so the read came back in document order and the
+    # first entry was the hamburger. The count is the room's job now.
+    d = _call(host, "/stage/pick", {"nth": 1})
+    named = str(d.get("clicked") or "").lower()
+    step("the first one is a result, not the menu",
+         bool(d.get("ok")) and not any(w in named for w in
+                                       ("guide", "skip navigation", "search")),
+         f"{d.get('clicked', d.get('why', ''))!r} of {d.get('offered', 0)}")
+
+    d = _call(host, "/stage/pick", {"nth": 999})
+    step("and it says so when there are not that many",
+         d.get("ok") is False and "only" in str(d.get("why", "")),
+         d.get("why", ""))
 
     d = _call(host, "/stage/media", {"verb": "moonwalk"})
     step("a verb he made up is refused clearly",

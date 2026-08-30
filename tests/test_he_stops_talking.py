@@ -215,3 +215,51 @@ class RegisteringTests(unittest.TestCase):
         self.assertIn('self.on_event("earcon", "heard")', body)
         self.assertIn('self.on_event("earcon", "working")', body,
                       "a slow tool is the silence that matters most")
+
+
+class TalkingBackTests(unittest.TestCase):
+    """"Make sure Jarvis isn't talking back too much. It should be minimal,
+    just follow my instructions."
+
+    Four habits, all his: offering more help at the end of a turn, announcing
+    work before doing it, opening with filler, and asking a question that
+    changes nothing. The last one is not only noise. A question earns the
+    longer idle window, so "anything else?" held the microphone open twice as
+    long as the answer needed, and Chris paid for it in seconds and in bill.
+    """
+
+    def _body(self) -> str:
+        with open(live.__file__) as f:
+            return f.read()
+
+    def test_an_offer_of_more_help_is_not_a_question(self) -> None:
+        for closer in ("Anything else?", "Done. Anything else going on?",
+                       "Need anything else?", "What can I do for you?",
+                       "Lights are off. What else?"):
+            self.assertTrue(live.IDLE_QUESTION.search(closer), closer)
+
+    def test_a_real_question_still_is_one(self) -> None:
+        # It earns the longer window because the answer changes what he does.
+        for real in ("Which lamp, the bedroom one?", "Want me to put it on?",
+                     "Should I pause it?", "What's up?"):
+            self.assertFalse(live.IDLE_QUESTION.search(real), real)
+
+    def test_the_test_reads_the_whole_turn_not_the_last_fragment(self) -> None:
+        # Transcripts arrive in pieces: "what's" then "up?". Judging the piece
+        # that happens to arrive last is a coin toss.
+        self.assertIn("self._said_buf = (self._said_buf + said.text)",
+                      self._body())
+
+    def test_the_persona_names_the_habits_rather_than_asking_for_brevity(self) -> None:
+        # "Be brief" has been in there all along and he says "Anything else?"
+        # anyway. A rule he can read is a suggestion; naming the sentence is
+        # the closest a prompt gets to a mechanism.
+        persona = live.PERSONA
+        for named in ("Anything else?", "Hope that helps",
+                      "YouTube coming right up", "Yeah, still here"):
+            self.assertIn(named, persona)
+
+    def test_but_conversation_is_still_allowed_to_breathe(self) -> None:
+        # Tuning brevity for commands once made him thin everywhere, which
+        # was its own complaint. Short is the rule for orders, not a gag.
+        self.assertIn("Short\nis the rule for orders, not a gag.", live.PERSONA)

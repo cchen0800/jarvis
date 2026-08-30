@@ -1204,6 +1204,11 @@ def _panel_text_put(body: dict) -> dict:
                       "where": ("chrome" if e.get("where") == "chrome"
                                 else "content"),
                       "area": max(0, int(e.get("area") or 0)),
+                      # How far down the page it sits. The order already
+                      # carries it, but a number that never arrives cannot be
+                      # checked, and "the first one" is a claim about this.
+                      "top": int(e.get("top") or 0),
+                      "left": int(e.get("left") or 0),
                       "onscreen": bool(e.get("onscreen"))}
                      for e in els if isinstance(e, dict)][:80],
         "at": time.time(),
@@ -1252,6 +1257,75 @@ def _read_panel_now(wait_s: float = 4.0) -> dict | None:
         if _PANEL_TEXT["at"]:
             return dict(_PANEL_TEXT)
     return None
+
+
+def _results(els: list[dict]) -> list[dict]:
+    """The things on the page a person would count, top to bottom.
+
+    A page offers the same card under several handles: YouTube gives one
+    search result a thumbnail link, a title link and a channel link, all
+    starting at the same height. Counting handles therefore counts nothing
+    Chris can see, so cards at the same height collapse to the biggest one,
+    which is the one worth clicking.
+
+    Ordered by position, never by size. "The first one" is a claim about the
+    top of the screen, and the ranked read is deliberately not in that order:
+    it puts the most prominent thing first so a model reading it starts
+    somewhere sensible.
+    """
+    best: dict[tuple[int, int], dict] = {}
+    for e in els:
+        if e.get("where") != "content" or not (e.get("label") or "").strip():
+            continue
+        if e.get("kind") != "link":
+            continue          # a control is not a result, whatever its size
+        # Both axes. Keying on height alone was right for a list and wrong
+        # for a grid: YouTube's home page puts three videos in a row at the
+        # same height, and they collapsed into one.
+        cell = (int(e.get("top") or 0) // 24, int(e.get("left") or 0) // 40)
+        if e["area"] > best.get(cell, {}).get("area", -1):
+            best[cell] = e
+    return [best[k] for k in sorted(best)]
+
+
+def _panel_pick(body: dict) -> dict:
+    """Click the Nth thing on the page, counted the way Chris counts.
+
+    "Click the first one" used to mean: read the page, find the first entry
+    in a list of sixty, and click its handle. Every step of that was the
+    model's to get right, and it got it wrong twice on the same page, so the
+    ordinal is arithmetic the room does now.
+
+    The read is taken fresh. A handle is only true against the read it came
+    from, and a page that is being scrolled and clicked is exactly the page
+    where the last read is stale.
+    """
+    raw = body.get("nth")
+    try:
+        # Not `or 1`. Zero is falsy, so that quietly turned "the zeroth one"
+        # into "the first one" and the refusal below could never be reached.
+        nth = 1 if raw is None or raw == "" else int(raw)
+    except (TypeError, ValueError):
+        return {"ok": False, "why": "nth must be a number"}
+    if nth < 1:
+        return {"ok": False, "why": "counting starts at one"}
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    row = _read_panel_now() or (dict(_PANEL_TEXT) if _PANEL_TEXT["at"] else None)
+    if not row:
+        return {"ok": False, "why": "the screen did not answer; try again"}
+    found = _results(row.get("elements") or [])
+    if not found:
+        return {"ok": False, "why": "nothing on this page is countable; "
+                                    "read it and click a ref instead"}
+    if nth > len(found):
+        return {"ok": False, "why": f"there are only {len(found)} to choose "
+                                    "from", "offered": len(found)}
+    hit = found[nth - 1]
+    out = _panel_click({"ref": hit["ref"], "confirm": bool(body.get("confirm"))})
+    out["nth"] = nth
+    out["offered"] = len(found)
+    return out
 
 
 def _panel_click(body: dict) -> dict:
@@ -2230,6 +2304,7 @@ ROUTES = {
         "/stage/close": lambda q, b: _panel_close(b),
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
+        "/stage/pick": lambda q, b: _panel_pick(b),
         "/stage/type": lambda q, b: _panel_type(b),
         "/stage/act-result": lambda q, b: _act_result(b),
         # The appliance pushes here; nothing else should.

@@ -82,10 +82,21 @@ SNAPSHOT_JS = r"""
     '[role=banner], [role=complementary], [role=contentinfo], ' +
     '[role=search], [role=menu], [role=menubar], [role=toolbar], ' +
     '[role=dialog], [role=tab], [role=tablist]';
-  const isChrome = (el) => {
-    if (el.closest(CHROME)) return true;
-    return !!(main && !main.contains(el));
-  };
+  /* Two signals, and only one of them is trusted outright.
+
+     A nav, a header or a sidebar says what it is, in the page's own markup,
+     and that is worth believing. "Outside the main region" is a guess: it
+     assumes the page names its main region honestly and that the elements
+     live inside it in the DOM, and YouTube fails both. Every one of the
+     sixty controls on a search results page came back as furniture, the
+     ranking had nothing left to sort, and "click the first one" fell back to
+     document order, which is the hamburger that opens the side panel. Chris
+     hit that twice.
+
+     So `main` may demote, never dominate: it is dropped whenever believing
+     it would leave nothing to choose from. */
+  const isFurniture = (el) => !!el.closest(CHROME);
+  const outsideMain = (el) => !!(main && !main.contains(el));
   const seen = [];
   let n = 0;
   for (const el of document.querySelectorAll(sel)) {
@@ -109,44 +120,50 @@ SNAPSHOT_JS = r"""
                  || el.getAttribute('title') || el.value || el.innerText || '')
                 .replace(/\s+/g, ' ').trim().slice(0, 70);
     if (!label && el.getAttribute('name')) label = el.getAttribute('name');
-    seen.push({ref, kind, label, where: isChrome(el) ? 'chrome' : 'content',
+    seen.push({ref, kind, label,
+               furniture: isFurniture(el), outside: outsideMain(el),
                area: Math.round(r.width * r.height),
+               top: Math.round(r.top), left: Math.round(r.left),
                onscreen: r.top < innerHeight && r.bottom > 0});
   }
-  /* Content first, furniture after, and within the content the most
-     prominent thing first.
+  /* What "the first one" has to mean, in four rules.
 
-     "Choose the first video" landed on YouTube's hamburger, because the list
-     was in document order and the first element on the page is the menu
-     button. Marking navigation was not enough on its own: the filter chips
-     above the results survived it, and so did "Next" and "Search filters".
-
-     Size is what separates a result from a control on any site. A search
-     result is a card with a thumbnail in it, sixty thousand square pixels of
-     page; a chip is sixteen hundred. Sorting by it is stable, so among the
-     result cards the topmost still comes first, which is what "the first
-     one" has to mean. And an order is obeyed where a note in a description
-     is merely read. */
-  /* Three rules, in order, and each of them earned:
-
-     On screen first. "The first one" means the first one Chris can SEE, and
-     sorting on size alone put a row of off-screen Shorts above the results
-     he was actually looking at.
+     On screen first: it is a claim about what Chris can SEE, and sorting on
+     size alone put a row of off-screen Shorts above the results in front of
+     him.
 
      Then anything with a name. An element with no label cannot be clicked
      safely at all: the click checks the label it was approved against, and
      an empty one matches everything and confirms nothing.
 
-     Then size. A result card is sixty thousand square pixels of page and a
-     chip is sixteen hundred, so it is what separates a result from a control
-     on any site. The sort is stable, so among the cards the topmost still
-     comes first. */
+     Then size, in bands. Size is what separates a result from a control on
+     any site: a card with a thumbnail is forty thousand square pixels of
+     page and a filter chip is sixteen hundred. Raw pixels made the order
+     depend on which thumbnail happened to be two wider, so every result on
+     a page lands in one band instead.
+
+     Then position, which decides inside a band. That is the rule that
+     actually answers Chris. */
+  const band = (a) => Math.round(Math.log2(a + 1));
   const rank = (a, b) =>
     (b.onscreen - a.onscreen) ||
     ((b.label ? 1 : 0) - (a.label ? 1 : 0)) ||
-    (b.area - a.area);
-  const ranked = seen.filter(e => e.where === 'content').sort(rank)
-                     .concat(seen.filter(e => e.where === 'chrome'));
+    (band(b.area) - band(a.area)) ||
+    (a.top - b.top);
+  /* Never hand back an empty list of things to choose from. An empty one
+     is not "this page has no content", it is "the test was wrong", and the
+     caller cannot tell the difference. Drop the weaker signal, then the
+     stronger one, until something is left. */
+  let body_els = seen.filter(e => !e.furniture && !e.outside);
+  if (!body_els.length) body_els = seen.filter(e => !e.furniture);
+  if (!body_els.length) body_els = seen.slice();
+  const chosen = new Set(body_els);
+  for (const e of seen) {
+    e.where = chosen.has(e) ? 'content' : 'chrome';
+    delete e.furniture; delete e.outside;
+  }
+  const ranked = body_els.sort(rank)
+                     .concat(seen.filter(e => !chosen.has(e)));
   const body = main || document.body;
   return {url: location.href, title: document.title,
           elements: ranked,
