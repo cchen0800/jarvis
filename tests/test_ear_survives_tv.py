@@ -30,6 +30,17 @@ def _brief(seconds: float) -> None:
     _REAL_SLEEP(min(seconds, 0.005))
 
 
+class _SilentWake:
+    """Scores every frame as "not the wake word". These tests are about who
+    holds the microphone, never about what was said into it."""
+
+    def predict(self, chunk):
+        return {"hey_jarvis": 0.0}
+
+    def reset(self) -> None:
+        pass
+
+
 class _Stream:
     def __init__(self, audio, fault) -> None:
         self.audio, self._fault, self._closed = audio, fault, False
@@ -101,6 +112,29 @@ class StalledEarTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         import ears
         self.ears = ears
+        # A wake model of its own.
+        #
+        # Without one, `BRAIN.wake.predict` throws inside the feed loop, the
+        # loop reports "feed loop died" and waits two seconds to recover, and
+        # the arbitration this file is about never gets to run. It passed
+        # only when a module earlier in the alphabet happened to have left a
+        # stub behind, which is not a thing to depend on: the failure looks
+        # like a stalled microphone, which is exactly what these tests
+        # deliberately simulate.
+        # And no pin. `settings.mic_device` is Chris's live setting, read off
+        # his own disk: it was pointing at an id nothing connects under any
+        # more, so microle.holder returned None, nobody was given the room,
+        # and this file failed for a reason that had nothing to do with it.
+        real_get = ears.settings.get
+        pin = patch.object(
+            ears.settings, "get",
+            side_effect=lambda k, *a: "" if k == "mic_device"
+            else real_get(k, *a))
+        pin.start()
+        self.addCleanup(pin.stop)
+        self.real_wake = ears.BRAIN.wake
+        ears.BRAIN.wake = _SilentWake()
+        self.addCleanup(setattr, ears.BRAIN, "wake", self.real_wake)
         ears._SESSIONS.clear()
         self.local = ears.LocalSession()
         ears._SESSIONS.append(self.local)
@@ -179,3 +213,34 @@ class StalledEarTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AStalePinSilencesTheRoomTests(unittest.TestCase):
+    """`mic_device` pointed at "burse-stage", which nothing connects under.
+
+    microle.holder deliberately gives the microphone to nobody when the pin
+    names a device that is not here, so every time BurseStage stopped
+    borrowing (its window covered, which happens constantly on a laptop) the
+    room went completely deaf with a working microphone in it, and said
+    nothing about it.
+    """
+
+    def test_a_pin_that_names_nobody_gives_the_room_to_nobody(self) -> None:
+        from homectl import microle
+        here = [{"id": "macbook-air", "borrowing": False,
+                 "ready": True, "live": True}]
+        self.assertIsNone(microle.holder(here, "burse-stage"))
+        self.assertEqual(microle.holder(here, ""), "macbook-air")
+
+    def test_a_borrower_still_wins_over_the_stale_pin(self) -> None:
+        # Which is why it looked fine: the appliance borrows while its window
+        # is visible, and borrowing is checked before the pin.
+        from homectl import microle
+        here = [{"id": "macbook-air", "borrowing": True,
+                 "ready": True, "live": True}]
+        self.assertEqual(microle.holder(here, "burse-stage"), "macbook-air")
+
+    def test_and_the_room_says_so_rather_than_going_quiet(self) -> None:
+        import ears
+        with open(ears.__file__) as f:
+            self.assertIn("nobody holds the microphone: the pin names", f.read())

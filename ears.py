@@ -357,6 +357,18 @@ async def _reassign(force=None) -> None:
     ears = by_id.get(winner) if winner else None
     mic_name = ears.device["name"] if ears and ears.device else None
 
+    # Nobody holds the room, and somebody could have. Almost always a stale
+    # pin: `mic_device` naming a client that no longer connects under that id
+    # means holder() deliberately gives the microphone to no one, and the
+    # house is then deaf with a working microphone sitting in it. That is a
+    # decision, so it gets a line; it used to be a silence indistinguishable
+    # from every other silence.
+    if ears is None and _SESSIONS:
+        pin = str(settings.get("mic_device") or "")
+        if pin and not any(_claim_id(s) == pin for s in _SESSIONS):
+            log(f"nobody holds the microphone: the pin names {pin!r} and it "
+                "is not here. Clear mic_device to let the room hear again.")
+
     for sess in list(_SESSIONS):
         if sess is ears:
             want = "ears"
