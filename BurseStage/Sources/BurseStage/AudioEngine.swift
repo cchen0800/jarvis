@@ -90,6 +90,29 @@ final class AudioEngine: @unchecked Sendable {
     /// only for a bundle with a usage description, which is why this ships as
     /// an .app. A denial is not fatal: the stage still shows.
     func start(_ done: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        // Say what TCC already thinks, before asking it anything.
+        //
+        // This app is ad-hoc signed, so every rebuild is a new identity and
+        // the microphone grant may not carry over. When it does not,
+        // `requestAccess` on a LaunchAgent simply never calls back: no error,
+        // no prompt, no log line, and `mic` in status.json stays null while
+        // the wake gate reports itself happily connected. The room looks
+        // completely healthy and hears nothing at all. One synchronous read
+        // turns that into a sentence.
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        let word = ["not asked yet", "restricted", "refused", "granted"][
+            [.notDetermined, .restricted, .denied, .authorized]
+                .firstIndex(of: status) ?? 0]
+        Log.say("microphone permission: \(word)")
+        Reporter.shared.set("mic_permission", word)
+        if status != .authorized {
+            // A prompt from a background agent is unreliable, so name the
+            // fix rather than waiting silently for one that may never come.
+            Log.say("microphone: \(word). Grant BurseStage the microphone in "
+                    + "System Settings > Privacy & Security > Microphone. "
+                    + "An ad-hoc rebuild is a new identity to macOS.")
+            Reporter.shared.set("mic", "needs permission (\(word))")
+        }
         AVCaptureDevice.requestAccess(for: .audio) { granted in
             DispatchQueue.main.async {
                 guard granted else {
@@ -120,6 +143,19 @@ final class AudioEngine: @unchecked Sendable {
     /// survives the lid.
     static var wantedInput: String {
         ProcessInfo.processInfo.environment["BURSE_AUDIO_IN"] ?? ""
+    }
+
+    /// How much to lift the input before anyone downstream sees it.
+    ///
+    /// A USB webcam on a monitor is a long way from the person talking and
+    /// its preamp is not generous: Chris speaking arrived at -56 dBFS, about
+    /// a thousandth of full scale. The wake word still fired, because
+    /// openwakeword and the transcript check are both sensitive, and the
+    /// live model then heard what it reasonably called silence and answered
+    /// nothing. That combination is the worst of all of them: the room looks
+    /// awake, the log looks healthy, and nobody gets an answer.
+    static var gain: Float {
+        Float(ProcessInfo.processInfo.environment["BURSE_AUDIO_GAIN"] ?? "") ?? 1
     }
 
     /// The CoreAudio device whose name contains `want`, if there is one.
@@ -231,9 +267,18 @@ final class AudioEngine: @unchecked Sendable {
             return
         }
         let bytes = Int(dst.frameLength) * MemoryLayout<Int16>.size
+        let lift = Self.gain
         var loudest: Int16 = 0
         for i in 0..<Int(dst.frameLength) {
-            let v = channel[0][i]
+            var v = channel[0][i]
+            if lift != 1 {
+                // Clamped, not wrapped. Int16 overflow turns a loud syllable
+                // into a burst of noise at the opposite polarity, which is
+                // worse than the quiet it was meant to fix.
+                let scaled = Float(v) * lift
+                v = Int16(max(-32768, min(32767, scaled)))
+                channel[0][i] = v
+            }
             // magnitude(of:) rather than abs: Int16.min has no positive twin
             // and abs traps on it, which would crash the audio thread on one
             // unlucky sample.

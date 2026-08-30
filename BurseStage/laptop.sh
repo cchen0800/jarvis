@@ -54,6 +54,10 @@ export BURSE_MIC_NAME="${BURSE_MIC_NAME:-MacBook Air}"
 # hands back perfect digital zeros and the house is deaf with nothing in the
 # log to say why. The StreamCam is plugged in and survives the lid.
 export BURSE_AUDIO_IN="${BURSE_AUDIO_IN:-StreamCam}"
+# How much to lift that input. A webcam on a monitor is far from the person
+# talking and its preamp is quiet: Chris arrived at -56 dBFS, the wake word
+# still fired, and the live model heard silence and answered nothing.
+export BURSE_AUDIO_GAIN="${BURSE_AUDIO_GAIN:-8}"
 export BURSE_REPORT_DIR="$DEST"
 
 case "${1:-run}" in
@@ -117,6 +121,7 @@ case "$1" in
     <key>BURSE_MIC_ID</key><string>$BURSE_MIC_ID</string>
     <key>BURSE_MIC_NAME</key><string>$BURSE_MIC_NAME</string>
     <key>BURSE_AUDIO_IN</key><string>$BURSE_AUDIO_IN</string>
+    <key>BURSE_AUDIO_GAIN</key><string>$BURSE_AUDIO_GAIN</string>
     <key>BURSE_REPORT_DIR</key><string>$DEST</string>
   </dict>
   <key>RunAtLoad</key><true/>

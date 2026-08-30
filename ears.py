@@ -928,12 +928,22 @@ class Session:
         Ordering matters and ws.send is a coroutine, so audio goes through a
         queue drained here rather than a task per chunk, which would interleave.
         """
+        sent = 0
         while True:
             pcm = await self.live_out.get()
             try:
                 await self.ws.send(pcm)
             except Exception:
+                if sent:
+                    log(f"his voice stopped reaching {self.device['name']} "
+                        f"after {sent} chunks")
                 return
+            sent += 1
+            if sent == 1:
+                # Said once per session. Silence on this path looks exactly
+                # like a broken microphone from the room: he hears, he
+                # answers, and nothing comes out.
+                log(f"his voice is going to {self.device['name']}")
 
     def _live_event(self, kind: str, text: str) -> None:
         mark_listening(20)
