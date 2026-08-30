@@ -1234,6 +1234,43 @@ def _panel_text_put(body: dict) -> dict:
             "elements": len(_PANEL_TEXT["elements"])}
 
 
+def _not_an_image(url: str) -> str:
+    """Why this URL cannot go on the screen, or "" if it can.
+
+    Chris asked for a photo of a panda and got the broken-image glyph. The
+    model had supplied a Wikimedia thumbnail path out of its own memory, and
+    a remembered image URL is a guess: the hash directories in that path have
+    to match the file, and this one returned 400. Nothing checked, so the
+    screen showed the failure and said nothing, and Burse said "there you go".
+
+    The fetch is the same request the screen was about to make anyway, one
+    second earlier and with somewhere to report the answer.
+    """
+    if (url or "").startswith("data:image/"):
+        return ""            # carries its own bytes; there is nothing to miss
+    if not re.match(r"^https?://", url or ""):
+        return "an image needs a full http or https address"
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={
+            # Some hosts refuse an unknown client outright, and a refusal
+            # here would read as a dead link rather than a shy server.
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                          "AppleWebKit/605.1.15 (KHTML, like Gecko)"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            kind = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+    except Exception as e:
+        code = getattr(e, "code", None)
+        return (f"that image address does not work ({code or e}). Do not "
+                "guess image addresses from memory; they are almost always "
+                "wrong. Use look_up with kind images to find a real one, or "
+                "browse to show a page.")
+    if not kind.startswith("image/"):
+        return (f"that address is {kind or 'not an image'}, so it cannot go "
+                "up as one. Use browse to show a page, or look_up with kind "
+                "images to find a picture.")
+    return ""
+
+
 def _panel_text_get() -> dict:
     """What the panel says, with its age, because a stale answer read out loud
     as if it were live is worse than no answer."""
@@ -1574,6 +1611,12 @@ LOOKUP_KINDS = ("web", "maps", "images", "news")
 _MAPS_WORDS = ("directions", "how do i get", "how to get", "drive to",
                "walk to", "route to", "way to", "near me", "nearest",
                "close to me", "around here")
+# Asking to SEE something is an image search, not a web search. Chris asked
+# for a photo of a panda; the model reached for a remembered image address
+# instead, which was a guess, and the screen showed a broken-image glyph.
+_IMAGE_WORDS = ("photo of", "photos of", "picture of", "pictures of",
+                "image of", "images of", "pic of", "pics of",
+                "what does", "show me a", "show me some")
 
 
 def _lookup_url(what: str, kind: str) -> str:
@@ -1590,7 +1633,11 @@ def _lookup_url(what: str, kind: str) -> str:
 
 def _guess_kind(what: str) -> str:
     low = what.lower()
-    return "maps" if any(w in low for w in _MAPS_WORDS) else "web"
+    if any(w in low for w in _MAPS_WORDS):
+        return "maps"
+    if any(w in low for w in _IMAGE_WORDS):
+        return "images"
+    return "web"
 
 
 def _lookup(body: dict) -> dict:
@@ -2257,6 +2304,10 @@ def _stage_show(body: dict) -> dict:
             "use cards/symbol/panel/text/html/image/url/os/dashboard/black/clear")
     if not any(payload.get(k) for k in need):
         raise ValueError(f"{kind} needs {' or '.join(need)}")
+    if kind == "image":
+        why = _not_an_image(payload.get("src", ""))
+        if why:
+            raise ValueError(why)
     out = stage.show(kind, payload)
     settle()
     return out

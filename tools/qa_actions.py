@@ -213,7 +213,13 @@ def qa_display() -> None:
     cases = [
         ("text", "The rent is due", "Rent", "text"),
         ("html", "<h1 style='color:#0ff'>hi</h1>", "", "html"),
-        ("image", "http://127.0.0.1/pic.png", "", "image"),
+        # A one pixel PNG, inline. The old placeholder was a local address
+        # nothing serves, which passed only because nothing checked it; a
+        # contract test that asserts a picture went up should use one that
+        # exists, and should not need the network to say so.
+        ("image", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC"
+                  "AYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5E"
+                  "rkJggg==", "", "image"),
         ("url", "http://127.0.0.1/page", "", "url"),
         ("dashboard", "", "", "dashboard"),
         ("black", "", "", "black"),
