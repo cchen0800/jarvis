@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,13 +23,47 @@ _QUIET_VOICE_DEFAULT = None   # macOS system voice
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 SPEAK_TAIL_S = float(config.ENV.get("SPEAK_TAIL_S", "2.5"))
 SPEECH_CACHE = config.APP_DIR / "var" / "speech_cache"
+_SPEAK_WRITE_ERROR_REPORTED = False
+_SPEAK_WRITE_ERROR_LOCK = threading.Lock()
 
 
-def _mark_speaking(until: float) -> None:
+def _mark_speaking(until: float) -> bool:
+    """Publish the microphone gate, reporting a broken gate once per process."""
+    global _SPEAK_WRITE_ERROR_REPORTED
     try:
         SPEAK_FLAG.write_text(f"{until:.2f}")
+        return True
+    except Exception as exc:
+        with _SPEAK_WRITE_ERROR_LOCK:
+            if not _SPEAK_WRITE_ERROR_REPORTED:
+                _SPEAK_WRITE_ERROR_REPORTED = True
+                print(f"speech: cannot write speaking flag: {exc}",
+                      file=sys.stderr)
+        return False
+
+
+def clear_stale_speaking_flag(now: float | None = None,
+                              max_future_s: float = 10.0) -> bool:
+    """Clear a provisional playback stamp left behind by a dead server.
+
+    Real tail stamps are only a few seconds ahead. Playback paths first write
+    a two-minute provisional deadline, however, so a daemon killed mid-line
+    used to restart with its microphone deliberately deaf for the remainder.
+    A new server owns no playback from the dead process and may clear only that
+    obviously provisional value.
+    """
+    now = time.time() if now is None else now
+    try:
+        until = float(SPEAK_FLAG.read_text())
     except Exception:
-        pass
+        return False
+    if until <= now + max_future_s:
+        return False
+    if not _mark_speaking(0.0):
+        return False
+    print(f"speech: cleared stale speaking flag {until - now:.0f}s ahead",
+          file=sys.stderr)
+    return True
 
 
 _KOKORO = None
@@ -222,9 +257,13 @@ async def _find(loop, speaker: str):
     conf = _match(found, want)
     if conf:
         _SPEAKER_IPS[want] = str(conf.address)
-        st = config.read_state()
-        st.setdefault("speaker_ips", {})[want] = str(conf.address)
-        config.write_state(st)
+
+        def remember(state: dict) -> None:
+            known = dict(state.get("speaker_ips") or {})
+            known[want] = str(conf.address)
+            state["speaker_ips"] = known
+
+        config.mutate_state(remember)
         return conf
     names = ", ".join(c.name for c in found) or "none found"
     raise ValueError(f"No speaker named {speaker!r}. Visible: {names}")

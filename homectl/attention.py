@@ -83,9 +83,7 @@ def _breathe(targets: list[dict], saved: dict) -> None:
 
     express._restore(saved)
     with _lock:
-        st = config.read_state()
-        st.pop("attention", None)
-        config.write_state(st)
+        config.mutate_state(lambda state: state.pop("attention", None))
 
 
 def start(reason: str = "") -> dict:
@@ -107,9 +105,8 @@ def start(reason: str = "") -> dict:
         _thread = threading.Thread(target=_breathe, args=(targets, saved), daemon=True)
         _thread.start()
 
-        st = config.read_state()
-        st["attention"] = {"reason": reason, "since": _started_at}
-        config.write_state(st)
+        config.update_state(
+            attention={"reason": reason, "since": _started_at})
         return {"ok": True, "started": True, "reason": reason,
                 "lights": [t["name"] for t in targets],
                 "animated": [t["name"] for t in targets if t["transport"] == "lan"]}

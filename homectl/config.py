@@ -1,9 +1,13 @@
 """Shared config and paths."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Callable, TypeVar
 
 APP_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = APP_DIR / ".env"
@@ -42,6 +46,9 @@ def _load_env() -> dict:
 
 ENV = _load_env()
 
+_T = TypeVar("_T")
+_STATE_THREAD_LOCK = threading.RLock()
+
 
 def _norm_light(s: str) -> str:
     return "".join(c for c in str(s).lower() if c.isalnum())
@@ -69,24 +76,67 @@ def api_key() -> str:
     return key
 
 
-def read_state() -> dict:
+def _read_state_unlocked() -> dict:
     try:
         return json.loads(STATE_FILE.read_text())
     except Exception:
         return {}
 
 
-def update_state(**changes) -> dict:
-    """Read-modify-write the shared state. Several daemons write this file, so
-    always re-read immediately before writing rather than holding a copy."""
-    state = read_state()
-    state.update(changes)
-    write_state(state)
-    return state
+def read_state() -> dict:
+    """Read one atomic snapshot. Writers replace the complete file."""
+    return _read_state_unlocked()
 
 
-def write_state(state: dict) -> None:
+@contextmanager
+def _state_file_lock():
+    """Serialize read-modify-write cycles across daemons and HTTP threads."""
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = STATE_FILE.with_suffix(".lock")
+    with _STATE_THREAD_LOCK:
+        with lock_file.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _write_state_unlocked(state: dict) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = STATE_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=2))
     tmp.replace(STATE_FILE)
+
+
+def mutate_state(mutator: Callable[[dict], _T]) -> _T:
+    """Change shared state under one cross-process lock.
+
+    The callback must only mutate the supplied dictionary; slow device or
+    network work belongs outside it so no daemon can hold up every state
+    writer while a bulb or TV times out.
+    """
+    with _state_file_lock():
+        state = _read_state_unlocked()
+        result = mutator(state)
+        _write_state_unlocked(state)
+        return result
+
+
+def update_state(**changes) -> dict:
+    """Merge keys into the latest shared state without losing another writer."""
+    def apply(state: dict) -> dict:
+        state.update(changes)
+        return dict(state)
+
+    return mutate_state(apply)
+
+
+def write_state(state: dict) -> None:
+    """Replace the full document under the writer lock.
+
+    Prefer update_state or mutate_state for read-modify-write work; a state
+    dictionary read before this call can still be stale by definition.
+    """
+    with _state_file_lock():
+        _write_state_unlocked(state)

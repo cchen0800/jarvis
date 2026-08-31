@@ -41,13 +41,20 @@ class VoiceFastPathContractTests(unittest.TestCase):
                              len(self.HOME_PHRASES))
 
     def test_exact_go_home_request_never_calls_the_model(self) -> None:
+        written = []
         with (patch.object(server.threading, "Thread"),
               patch.object(server.config, "update_state"),
               patch.object(server, "_schedule_room_snapshot_refresh"),
-              patch.object(server.speech, "say_cached")):
+              patch.object(server.speech, "say_cached"),
+              patch.object(server.convo, "_append", written.append)):
             result = server.ask("Jarvis, go home", speak=False)
         self.assertEqual(result["source"], "fast-path")
         self.assertEqual(result["answer"], "Home.")
+        self.assertEqual(len(written), 1)
+        self.assertEqual(written[0]["session"], "ask/fast-path")
+        self.assertEqual(written[0]["heard"], "Jarvis, go home")
+        self.assertEqual(written[0]["said"], "Home.")
+        self.assertNotIn("reply_ms", written[0])
 
     def test_home_state_dispatch_has_an_instant_latency_budget(self) -> None:
         timings = []

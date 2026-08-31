@@ -15,20 +15,24 @@ BASE = "https://developer-api.govee.com/v1"
 
 def _budget_check_and_count() -> None:
     """Track daily spend so ambient features can't silently exhaust the quota."""
-    state = config.read_state()
     today = date.today().isoformat()
-    usage = state.get("cloud_usage", {})
-    if usage.get("date") != today:
-        usage = {"date": today, "count": 0}
-    limit = config.CLOUD_DAILY_BUDGET - config.CLOUD_RESERVE
-    if usage["count"] >= limit:
-        raise RuntimeError(
-            f"Govee cloud budget spent for today ({usage['count']}/{limit}). "
-            "Enable LAN Control in the Govee app for unlimited local control."
-        )
-    usage["count"] += 1
-    state["cloud_usage"] = usage
-    config.write_state(state)
+
+    def count(state: dict) -> None:
+        usage = state.get("cloud_usage", {})
+        if usage.get("date") != today:
+            usage = {"date": today, "count": 0}
+        limit = config.CLOUD_DAILY_BUDGET - config.CLOUD_RESERVE
+        if usage["count"] >= limit:
+            raise RuntimeError(
+                f"Govee cloud budget spent for today ({usage['count']}/{limit}). "
+                "Enable LAN Control in the Govee app for unlimited local control."
+            )
+        usage["count"] += 1
+        state["cloud_usage"] = usage
+
+    # The check and increment are one transaction. Two daemons arriving on the
+    # same remaining call must never both spend it.
+    config.mutate_state(count)
 
 
 def usage_today() -> dict:

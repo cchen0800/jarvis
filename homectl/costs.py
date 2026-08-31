@@ -132,6 +132,46 @@ def gemini(now: float | None = None) -> dict:
             "days_elapsed": round(elapsed_days, 1), "days_in_month": total_days}
 
 
+def live_budget(now: float | None = None,
+                usage: dict | None = None) -> dict:
+    """Whether another metered Live session may open this month.
+
+    Unset preserves today's behavior. Setting the knob to zero deliberately
+    disables Live while keeping the local wake/transcribe/ask path available.
+    Invalid values fail closed: a misspelled safety limit must not become no
+    limit at all.
+    """
+    raw = str(config.ENV.get("LIVE_MONTHLY_CEILING_USD", "")).strip()
+    if not raw:
+        return {"enabled": False, "blocked": False, "ceiling_usd": None}
+    try:
+        ceiling = float(raw)
+        if ceiling < 0:
+            raise ValueError
+    except ValueError:
+        return {"enabled": True, "blocked": True, "ceiling_usd": None,
+                "error": "LIVE_MONTHLY_CEILING_USD must be zero or more"}
+    usage = usage or gemini(now)
+    spent = float(usage.get("spent", 0))
+    blocked = spent >= ceiling
+    return {"enabled": True, "blocked": blocked,
+            "ceiling_usd": round(ceiling, 2), "spent_usd": round(spent, 2),
+            "remaining_usd": round(max(0.0, ceiling - spent), 2)}
+
+
+def require_live_budget(now: float | None = None) -> dict:
+    """Refuse a new cloud session once the configured monthly limit is spent."""
+    status = live_budget(now)
+    if status.get("error"):
+        raise RuntimeError(str(status["error"]))
+    if status.get("blocked"):
+        raise RuntimeError(
+            "Gemini Live monthly ceiling reached "
+            f"(${status['spent_usd']:.2f}/${status['ceiling_usd']:.2f}); "
+            "using the local voice path")
+    return status
+
+
 def elevenlabs(now: float | None = None) -> dict:
     """Characters used against the plan, asked of ElevenLabs rather than
     counted here, so the number matches the one that bills."""
@@ -222,6 +262,7 @@ def _burn_per_day(now: float) -> float | None:
 def summary(now: float | None = None) -> dict:
     now = now or time.time()
     out: dict = {"at": now, "gemini": gemini(now)}
+    out["live_budget"] = live_budget(now, out["gemini"])
     try:
         out["elevenlabs"] = elevenlabs(now)
     except Exception as e:
@@ -243,6 +284,15 @@ def render(data: dict | None = None) -> str:
         f"  spent ${g['spent']:.2f}   projected ${g['projected_month']:.2f} "
         f"by month end",
     ]
+    budget = d.get("live_budget") or {}
+    if budget.get("enabled"):
+        if budget.get("error"):
+            lines.append(f"  live ceiling BLOCKED: {budget['error']}")
+        else:
+            mark = "  BLOCKED" if budget.get("blocked") else ""
+            lines.append(
+                f"  live ceiling ${budget['ceiling_usd']:.2f}, "
+                f"${budget['remaining_usd']:.2f} left{mark}")
     e = d.get("elevenlabs") or {}
     if e.get("error"):
         lines += ["", f"ElevenLabs: unavailable ({e['error']})"]

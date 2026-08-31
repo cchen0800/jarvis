@@ -114,12 +114,13 @@ def _ambient_targets() -> list[dict]:
 
 def set_ambient_lights(names: list[str] | None) -> dict:
     """Pin which lights act as the status indicator (None = automatic)."""
-    state = config.read_state()
-    if names:
-        state["ambient_lights"] = names
-    else:
-        state.pop("ambient_lights", None)
-    config.write_state(state)
+    def set_names(state: dict) -> None:
+        if names:
+            state["ambient_lights"] = names
+        else:
+            state.pop("ambient_lights", None)
+
+    config.mutate_state(set_names)
     return {"ok": True, "ambient_lights": names or "automatic"}
 
 
@@ -155,9 +156,7 @@ def express(state_name: str, hold: float = 2.5, restore: bool = True,
         time.sleep(hold)
         _restore(saved)
 
-    st = config.read_state()
-    st["agent_state"] = {"name": state_name, "at": time.time()}
-    config.write_state(st)
+    config.update_state(agent_state={"name": state_name, "at": time.time()})
 
     return {"ok": all(r["ok"] for r in results), "state": state_name,
             "desc": look["desc"], "lights": names,

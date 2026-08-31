@@ -297,6 +297,7 @@ def run() -> list[tuple[str, str, str, str]]:
         qa_readonly_and_blocked()
     finally:
         srv.shutdown()
+        srv.server_close()
     return list(_rows)
 
 

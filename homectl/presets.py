@@ -251,19 +251,26 @@ def _stage(kind: str, wake: bool = True) -> dict:
         return json.loads(r.read().decode())
 
 
-def _tv_part(preset: dict, state: dict) -> dict:
+def _tv_part(preset: dict) -> dict:
     """Apply the TV half. The TV is never a reason for a preset to fail, so
     every step here swallows its own error."""
+    state = config.read_state()
     leaving = find(state.get("scene") or "") or {}
     want, prev = preset.get("tv") or {}, leaving.get("tv") or {}
     out: dict = {}
     try:
         if want.get("brightness") is not None:
             if "tv_brightness_saved" not in state:
-                state["tv_brightness_saved"] = firetv.brightness()["brightness"]
+                current = firetv.brightness()["brightness"]
+                config.mutate_state(
+                    lambda latest: latest.setdefault("tv_brightness_saved",
+                                                     current))
             out["brightness"] = firetv.brightness(want["brightness"])
-        elif "tv_brightness_saved" in state:
-            out["brightness"] = firetv.brightness(state.pop("tv_brightness_saved"))
+        else:
+            saved = config.mutate_state(
+                lambda latest: latest.pop("tv_brightness_saved", None))
+            if saved is not None:
+                out["brightness"] = firetv.brightness(saved)
     except Exception as e:
         out["brightness"] = {"ok": False, "error": str(e)}
     standby = bool(want.get("standby"))
@@ -295,11 +302,9 @@ def apply(name: str) -> dict:
         # Chris chose, so claim it here: otherwise "make it night" said during
         # a conversation gets undone when the voice lights hand back.
         lights.claim([light["name"]], look=settings)
-    state = config.read_state()
-    tv = _tv_part(preset, state)     # reads the preset we are leaving, so run it first
-    state["scene"] = preset["name"]
-    state["last_manual_at"] = time.time()
-    config.write_state(state)
+    # Read the preset we are leaving before publishing the new one.
+    tv = _tv_part(preset)
+    config.update_state(scene=preset["name"], last_manual_at=time.time())
     return {"ok": all(r["ok"] for r in results), "scene": preset["name"],
             "label": preset["label"], "desc": preset["desc"],
             "results": results, "tv": tv}

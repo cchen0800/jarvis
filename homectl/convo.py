@@ -59,8 +59,12 @@ class Turn:
             self.heard_at = time.time()
         self.heard.append(text)
 
-    def say(self, text: str) -> None:
-        if self.first_word is None:
+    def say(self, text: str, *, timed: bool = True) -> None:
+        # Live calls this as the first transcript delta arrives, so it is a
+        # genuine first-word measurement. The local ask wrapper only regains
+        # control after synchronous playback has ended; it passes timed=False
+        # rather than recording the end of speech as the beginning of it.
+        if timed and self.first_word is None:
             self.first_word = time.time()
         self.said.append(text)
 

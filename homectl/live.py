@@ -2078,6 +2078,10 @@ class LiveSession:
         )
 
     async def run(self) -> list[tuple[str, str]]:
+        # Check before importing the SDK, opening audio output or touching the
+        # network. ears.py already hands an early failure to the local path.
+        from . import costs
+        costs.require_live_budget()
         from google import genai
         from google.genai import types
 

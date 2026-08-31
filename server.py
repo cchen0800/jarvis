@@ -244,13 +244,19 @@ def _schedule_room_snapshot_refresh(force: bool = False) -> None:
 
 
 def _room_snapshot() -> str:
-    """Return cached room truth immediately and refresh stale data off-thread."""
+    """Return cached room truth, naming stale data instead of laundering it."""
     with _ROOM_SNAPSHOT_LOCK:
         value = _ROOM_SNAPSHOT_VALUE
         fetched_at = _ROOM_SNAPSHOT_AT
-    if not value or time.time() - fetched_at > ROOM_SNAPSHOT_MAX_AGE:
+    age = time.time() - fetched_at
+    if not value or age > ROOM_SNAPSHOT_MAX_AGE:
         _schedule_room_snapshot_refresh()
-    return value or "Room state is refreshing."
+    if not value:
+        return "Room state is refreshing; no cached snapshot is available."
+    if age > ROOM_SNAPSHOT_MAX_AGE:
+        return (f"STALE room snapshot ({age:.0f}s old; refresh in progress): "
+                f"{value}")
+    return value
 
 
 def _room() -> dict:
@@ -517,10 +523,9 @@ def _wake_screen() -> dict:
     the saved level back; the lights and the scene are left exactly as they are.
     """
     out: dict = {}
-    state = config.read_state()
-    saved = state.pop("tv_brightness_saved", None)
+    saved = config.mutate_state(
+        lambda state: state.pop("tv_brightness_saved", None))
     if saved is not None:
-        config.write_state(state)
         try:
             out["brightness"] = firetv.brightness(saved)
         except Exception as e:
@@ -839,8 +844,35 @@ def _ask_burse(question: str) -> str | None:
 
 
 def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
-    """Answer a spoken question. Uses Claude on the Mini when available,
-    otherwise queues it for whichever agent session picks it up next."""
+    """Answer a spoken question, and write the turn down.
+
+    The conversation log used to hold only the Gemini-live half of the day:
+    nothing on this path (the fallback whenever live is off or the cloud is
+    down) ever wrote a turn, so the nightly journal, the persona and
+    "earlier today" were blind to anything asked through it. One wrapper
+    covers every source this router answers from.
+    """
+    turn = convo.Turn("voice-ask")
+    turn.hear(question)
+    try:
+        result = _ask_route(question, speak=speak, speaker=speaker)
+    except Exception as e:
+        turn.error(str(e))
+        turn.write()
+        raise
+    if result.get("answer"):
+        turn.say(str(result["answer"]), timed=False)
+    if result.get("warning"):
+        turn.error(str(result["warning"]))
+    turn.session = f"ask/{result.get('source', 'unknown')}"
+    turn.write()
+    return result
+
+
+def _ask_route(question: str, speak: bool = True,
+               speaker: str | None = None) -> dict:
+    """Route one spoken question: brief, fast lanes, Burse, warm brain, cold
+    CLI, queue, in that order."""
     import re as _re
     # The ambient brief waits for Chris to stir, so every voice turn is a stir.
     config.update_state(last_voice_at=time.time())
@@ -885,10 +917,10 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     # Warm brain first: stream partial text so the first sentence can be
     # synthesized and spoken while Claude is still generating the rest.
     try:
-        live = ("\n\n(Recent room snapshot, trust this over conversation "
-                "memory: " + _room_snapshot() + " " + _screen_line() +
-                " If the question asks for "
-                "current room state, use the home tools for a live read.)")
+        live = ("\n\n(Room snapshot: " + _room_snapshot() + " " +
+                _screen_line() + " Trust a current snapshot over conversation "
+                "memory. If it says STALE, or the question asks for current "
+                "room state, use the home tools for a live read.)")
     except Exception:
         live = ""
     try:
@@ -957,10 +989,11 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
         # In the user turn, not the system prompt: --continue keeps the
         # original system prompt, so per-turn truth must ride with the question.
         try:
-            live = ("\n\n(Recent room snapshot, trust this over conversation "
-                    "memory: " + _room_snapshot() + " " + _screen_line() +
-                    " If the question asks for "
-                    "current room state, use the home tools for a live read.)")
+            live = ("\n\n(Room snapshot: " + _room_snapshot() + " " +
+                    _screen_line() + " Trust a current snapshot over "
+                    "conversation memory. If it says STALE, or the question "
+                    "asks for current room state, use the home tools for a "
+                    "live read.)")
         except Exception:
             live = ""
         cmd = [binary, "-p", question + live,
@@ -984,12 +1017,13 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
             answer, unavailable = NOT_LOGGED_IN, True
 
         if unavailable:
-            st["claude_unavailable_at"] = time.time()
-            config.write_state(st)
+            config.update_state(claude_unavailable_at=time.time())
         else:
-            st["last_ask_at"] = time.time()
-            st.pop("claude_unavailable_at", None)
-            config.write_state(st)
+            def mark_available(state: dict) -> None:
+                state["last_ask_at"] = time.time()
+                state.pop("claude_unavailable_at", None)
+
+            config.mutate_state(mark_available)
         source = "claude-local"
     else:
         QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -2939,6 +2973,7 @@ def main() -> int:
         print("WARNING: HOMECTL_TOKEN is not set, so only this machine can "
               "use the API. Set it in .env to let the phone in.",
               file=sys.stderr)
+    speech.clear_stale_speaking_flag()
     timers.start_watcher()
     _load_room_snapshot()
     _schedule_room_snapshot_refresh(force=True)
