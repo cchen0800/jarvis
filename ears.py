@@ -1059,8 +1059,13 @@ class Session:
             # Keep the audio that fired it. This is the training set for the
             # custom verifier, which is the only real cure for a room that
             # wakes on the television. Free: 1.5 s is 48 KB and it is capped.
-            asyncio.get_running_loop().run_in_executor(
-                None, voices.save_clip, self.recent.copy(), "wake")
+            #
+            # Not from the harness. Every e2e run woke him with a synthesised
+            # voice, and each one landed in the pile of clips labelled "this
+            # is Chris". A training set is only worth what its labels are.
+            if not (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
+                asyncio.get_running_loop().run_in_executor(
+                    None, voices.save_clip, self.recent.copy(), "wake")
             await self.send(state="wake")
             if fast_home:
                 try:
