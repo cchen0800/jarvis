@@ -38,13 +38,33 @@ final class StageWindow: NSWindow {
                    backing: .buffered, defer: false)
 
         isReleasedWhenClosed = false
-        level = .normal
         backgroundColor = .black
         let windowed = Config.windowSize != nil
         title = "Burse Stage"
         hasShadow = windowed
         isMovable = windowed
-        if !windowed {
+        if windowed {
+            level = .normal
+        } else {
+            // Above the menu bar and the Dock, which is the only way to be
+            // rid of them here.
+            //
+            // The frame was already the whole display, menu bar strip and
+            // all, but a .normal window is level 0 and the Dock and menu bar
+            // are levels 20 and 24, so they simply drew on top: the TV showed
+            // Jarvis with a Finder menu bar across the roof of it.
+            //
+            // A window level rather than NSApp.presentationOptions, because
+            // presentation options only hold while this app is frontmost. An
+            // appliance is not frontmost. Anything the Mini does in the
+            // background would put the menu bar back, and the failure would
+            // arrive hours later with nothing to connect it to.
+            //
+            // mainMenu + 1, not .screenSaver: one level above what has to be
+            // covered. .screenSaver is level 1000 and would also sit over the
+            // lock screen and the login window, which is a way to lock
+            // yourself out of a machine in the next room.
+            level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
             // Furniture: on every Space, and never swept into a fullscreen
             // animation. A window on a laptop wants none of that.
             collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
