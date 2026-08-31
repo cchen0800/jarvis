@@ -1,8 +1,9 @@
-# Handoff: backend fix sprint complete, kernel next
+# Handoff: backend fix sprint deployed, kernel next
 
 Updated 2026-08-31. Codex finished the backend work Claude left in progress;
-Claude reviewed and committed the batch the same day. Read this before
-touching the worktree, then continue at **Next steps**.
+Claude reviewed, committed, and (with Chris's approval) **pushed and deployed
+it to the Mini the same day**. Read this before touching the worktree, then
+continue at **Next steps**.
 
 ## Goal
 
@@ -123,24 +124,40 @@ Clean. The backend batch is one commit on `main`, including
   `ui/src/main.jsx`. The shared page token remains in `ui/src/token.js` to
   avoid the old `api.js`/`bridge.js` import cycle.
 
+## Deployed 2026-08-31 (Chris approved the push)
+
+All 8 commits are live on the Mini. Done that day:
+
+- The hardened `tools/post-receive` hook is installed.
+- `HOMECTL_TOKEN` was rotated on the Mini and in the laptop `.env`
+  (the old token was LAN-readable since 08-26). Verified: no token = 401,
+  new token = 200.
+- `LIVE_MONTHLY_CEILING_USD=25` is set; `/costs` shows the ceiling active
+  ($4.57 spent that day, $20.43 remaining).
+- `WATCHDOG_TG_TOKEN`/`WATCHDOG_TG_CHAT` are set (reusing the telegram-claude
+  bot and Chris's user id). `com.chris.jarvis-watchdog` is loaded and running.
+- `BurseStage/build.sh` ran on the Mini; the binary is fresh. The re-sign is
+  a new ad-hoc identity, so the mic grant may re-prompt when it next runs.
+- A new "Ask Claude" `.shortcut` was generated with the rotated token and
+  handed to Chris; he must import it on the phone and update any bookmarks
+  to the new `?token=`.
+
+**The room was left quiet on purpose.** Only `com.chris.homectl` (and the new
+watchdog) run; `jarvis-ears`, `jarvis-brain`, `homectl-watcher`, and
+`burse-stage` were already unloaded before the deploy (the 2026-08-30 mute)
+and were NOT started. `var/watchdog.snooze` was touched so the watchdog holds
+its notices; ~12 h after the touch it will start telling Chris the ears,
+brain, and stage are down. When Chris unmutes the room, load those agents and
+the watchdog goes green on its own.
+
 ## Next steps
 
-1. **Choose the production Live ceiling with Chris.** The code is active but
-   unlimited while `LIVE_MONTHLY_CEILING_USD` is unset. Add the agreed dollar
-   value to the Mini's `.env` during deployment; do not guess it.
+1. **When Chris says to wake the room:** load `jarvis-ears`, `jarvis-brain`
+   (currently disabled in launchd — investigate why before enabling),
+   `homectl-watcher`, and `burse-stage`; expect one mic permission prompt for
+   the rebuilt BurseStage; then the physical cold-start checks in `QA.md`.
 
-2. **Only after Chris explicitly approves a push/deploy:**
-   - push the seven prior commits plus this backend batch;
-   - on the Mini, install the hook with `tools/install-hook.sh`;
-   - run `BurseStage/build.sh`;
-   - copy and load the watchdog plist;
-   - add `WATCHDOG_TG_TOKEN` and `WATCHDOG_TG_CHAT` to `.env`;
-   - rotate `HOMECTL_TOKEN` because the previous token was LAN-readable;
-   - regenerate the Siri shortcut with `mkshortcut.py`;
-   - add the new `?token=` value to phone bookmarks;
-   - perform the physical cold-start checks in `QA.md` only with permission.
-
-3. **After the deployed backend is stable, begin the kernel phase without UI
+2. **After the deployed backend is stable, begin the kernel phase without UI
    polish.** Use `ARCHITECTURE.md` as the target:
    - introduce one typed `World` snapshot and append-only event log;
    - give room, presence, session, and policy facts one owner and version;
