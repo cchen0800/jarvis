@@ -9,14 +9,33 @@
 #
 # Web pages are read from disk per request and the launchd plists are read by
 # launchd, so a push touching only web/, docs, or tests restarts nothing at all.
+#
+# Hardened 2026-08-30, because a deploy that half-applies with a printed
+# warning is a deploy that half-applied silently: nobody reads push output
+# twice. Now a requirements change actually pip installs (all four daemons
+# crash-looped forever without it), a Swift change actually rebuilds the
+# appliance (the TV ran four-commit-old code with every check green), the
+# server is health-checked after a restart, and every failure is pushed to
+# Chris's phone through the watchdog's telegram channel, not just printed.
 APP=/Users/chris/apps/homectl
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin
 unset GIT_DIR GIT_WORK_TREE
 
+# Tell Chris, not just the push output. Uses the watchdog's channel and
+# never fails the hook: a broken notifier must not block a deploy.
+tell() {
+  echo "$1"
+  "$APP/.venv/bin/python" - "$1" <<'PY' 2>/dev/null || true
+import sys; sys.path.insert(0, "/Users/chris/apps/homectl")
+import watchdog
+watchdog._telegram("deploy: " + sys.argv[1])
+PY
+}
+
 OLD=$(git -C "$APP" rev-parse HEAD 2>/dev/null)
 
 if ! git -C "$APP" pull --ff-only /Users/chris/git/jarvis.git main 2>&1; then
-  echo "DEPLOY SKIPPED: app repo could not fast-forward (uncommitted or unpushed local work on the Mini)"
+  tell "SKIPPED: app repo could not fast-forward (uncommitted or unpushed local work on the Mini). The push landed nowhere."
   exit 0
 fi
 
@@ -28,16 +47,40 @@ fi
 
 CHANGED=$(git -C "$APP" diff --name-only "$OLD" "$NEW")
 
-# Which daemon owns which files. homectl/ is shared library code, so a change
-# there restarts everything that imports it, which is all four.
 restart=()
 needs() { echo "$CHANGED" | grep -qE "$1" }
 
-needs '^(homectl/|requirements\.txt|\.env)'      && restart=(com.chris.homectl com.chris.jarvis-ears com.chris.jarvis-brain com.chris.homectl-watcher)
+# A new dependency without the install is four daemons crash-looping under
+# KeepAlive every 15 seconds, forever, with nothing in the push output.
+if needs '^requirements\.txt'; then
+  echo "requirements.txt changed; pip installing"
+  if ! "$APP/.venv/bin/pip" install -q -r "$APP/requirements.txt"; then
+    tell "FAILED: pip install for the new requirements.txt did not finish. Daemons NOT restarted; the Mini still runs the old code. Fix pip on the Mini, then push again."
+    exit 1
+  fi
+fi
+
+# Which daemon owns which files. homectl/ is shared library code, so a change
+# there restarts everything that imports it. watchdog.py is standalone on
+# purpose and restarts alone.
+needs '^(homectl/|requirements\.txt)'             && restart=(com.chris.homectl com.chris.jarvis-ears com.chris.jarvis-brain com.chris.homectl-watcher)
 needs '^server\.py'                               && restart+=(com.chris.homectl)
 needs '^(ears\.py|miclink\.py)'                   && restart+=(com.chris.jarvis-ears)
 needs '^(brain\.py|mcp_server\.py)'               && restart+=(com.chris.jarvis-brain)
 needs '^watcher\.py'                              && restart+=(com.chris.homectl-watcher)
+needs '^watchdog\.py'                             && restart+=(com.chris.jarvis-watchdog)
+
+# The Swift appliance. `swift build` alone is the famous trap (a stale .app
+# keeps running yesterday's binary), so it goes through build.sh, and the
+# kickstart keeps the microphone grant alive across the new ad-hoc identity.
+if needs '^BurseStage/(Sources/|Package\.swift|build\.sh)'; then
+  echo "BurseStage changed; rebuilding the appliance"
+  if (cd "$APP/BurseStage" && ./build.sh >/dev/null 2>&1); then
+    restart+=(com.chris.burse-stage)
+  else
+    tell "FAILED: BurseStage/build.sh did not build. The TV is still running the old stage binary."
+  fi
+fi
 
 # Deduplicate while keeping order.
 restart=(${(u)restart})
@@ -63,9 +106,19 @@ for svc in $restart; do
 done
 
 (( ${#done_} )) && echo "deployed to the Mini; restarted: ${done_}"
+
+# A restarted server that does not answer is worse than a failed restart,
+# because the push output said "restarted" and everyone moved on. IPv4 by
+# address: the house wifi advertises IPv6 with no route behind it.
+if (( ${done_[(Ie)com.chris.homectl]} )); then
+  sleep 3
+  if ! curl -4 -fsS -m 6 "http://127.0.0.1:18130/health" >/dev/null; then
+    tell "FAILED: the server restarted but /health does not answer. The room API is down."
+    exit 1
+  fi
+fi
+
 if (( ${#failed} )); then
-  echo "NOT RESTARTED: ${failed}"
-  echo "  those agents are not loaded, so they are still running the old code."
-  echo "  check with: launchctl list | grep chris."
+  tell "NOT RESTARTED: ${failed}. Those agents are not loaded, so they still run the old code. Check with: launchctl list | grep chris."
   exit 1
 fi
