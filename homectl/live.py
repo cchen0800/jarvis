@@ -192,6 +192,24 @@ BARGE_IN = config.ENV.get("LIVE_BARGE_IN", "1") not in ("0", "false", "no")
 # open across half a minute of room conversation, which is the bug itself.
 ENGAGE_ON_WAKE_S = 12.0
 HOLD_WHILE_HEARD_S = 8.0  # a transcript fragment means he is still talking
+# A sentence that starts inside the window finishes inside it.
+#
+# The floor expired on a clock the speaker could not see. Chris began his
+# second sentence with a second and a half left on it, the room stopped
+# feeding the model halfway through his word, and from the bedroom it looked
+# exactly like being ignored. Worse, it could not recover: once the floor is
+# shut the audio is dropped, so nothing he said could ever move the clock
+# again. Only his name could, and he had just said it.
+#
+# So sound over the room's OWN floor pushes the window along. Adaptive on
+# purpose: `ears.voiced` measures against a rolling noise floor, so a
+# television droning in the corner raises the floor and stops qualifying,
+# while a person speaking over it still does.
+TALKING_HOLDS_S = 3.0
+# ...but never more than this past where the window was going to end anyway.
+# Without a ceiling a room with anyone in it never hands the floor back, and
+# handing it back is the entire reason the addressing gate exists.
+TALKING_MAX_S = 10.0
 STRICT_TAIL_S = 2.5       # strict mode: only the pipeline's own settling time
 QUESTION_GRACE_S = 14.0   # he asked something; an answer is owed a window
 
@@ -1661,6 +1679,13 @@ Never use markdown, lists, code, URLs, or emoji. This is speech."""
 class LiveSession:
     """One conversation. Feed it microphone frames, it plays the answers."""
 
+    # Where the engagement window was going to end before anyone talked over
+    # it. On the class, not only in __init__, because half the room builds
+    # partial sessions: the test doubles, and the phone route, which sets the
+    # fields it needs and no others. A zero here means "hold nothing", which
+    # is the right answer for an object that has never opened a floor.
+    _floor_ends = 0.0
+
     def __init__(self, tools: Tools | None = None, device: str | None = None,
                  on_event=None, extra_context: str = "", sink=None,
                  route: str | None = None):
@@ -1698,6 +1723,10 @@ class LiveSession:
         # the first thing Chris says is heard without saying the name twice.
         self._engaged_until = time.time() + ENGAGE_ON_WAKE_S
         self._engaged_tail = ENGAGE_ON_WAKE_S   # window measured from his last word
+        # Where the window was going to end before anyone talked over it.
+        # The ceiling on holding is measured from here, so a long sentence
+        # buys its own end and nothing else.
+        self._floor_ends = self._engaged_until
         self._asked = False           # his last turn ended in a question
         # When CHRIS last said something. Never moved by Jarvis's own voice.
         self._last_heard = time.time()
@@ -1757,6 +1786,27 @@ class LiveSession:
         # reply window before Chris had heard the end of it. So the window is
         # also measured from the moment the room goes quiet.
         return now < _speaking_until() + self._engaged_tail
+
+    def _hold_floor(self) -> None:
+        """Someone is talking and the floor is theirs. Do not take it mid-word.
+
+        Only while the floor is already open: this never reopens a shut one,
+        so a room that starts talking after the window has gone still has to
+        say the name. That is the addressing gate, and this does not touch it.
+
+        And only up to TALKING_MAX_S past where the window was going to end.
+        The point is to finish a sentence, not to hold the floor for as long
+        as there is noise.
+        """
+        if address_mode() == "always":
+            return
+        now = time.time()
+        if now >= self._engaged_until:
+            return                    # already handed back; his name is needed
+        if now >= self._floor_ends + TALKING_MAX_S:
+            return                    # long enough. Whatever this is, it is not
+                                      # one sentence any more
+        self._engaged_until = max(self._engaged_until, now + TALKING_HOLDS_S)
 
     def _close_note(self, secs: float) -> str:
         """What this session was given and what it gave back.
@@ -1831,6 +1881,7 @@ class LiveSession:
         was = self.engaged()
         until = max(time.time(), _speaking_until()) + max(0.0, seconds)
         self._engaged_until = max(self._engaged_until, until)
+        self._floor_ends = max(self._floor_ends, until)
         if not was and seconds > 0:
             log(f"listening again ({why})")
 
@@ -1838,6 +1889,7 @@ class LiveSession:
         """He was named while the gate was shut. Take the turn."""
         self._engaged_until = time.time() + ENGAGE_ON_WAKE_S
         self._engaged_tail = ENGAGE_ON_WAKE_S
+        self._floor_ends = self._engaged_until
         self._last_voice = time.time()
         log(f"re-engaged by {why}")
         self.on_event("engaged", why)
@@ -1870,6 +1922,7 @@ class LiveSession:
         window = self.reply_window()
         self._engaged_tail = window
         self._engaged_until = max(time.time(), _speaking_until()) + window
+        self._floor_ends = self._engaged_until
 
     def interrupt(self) -> None:
         """Chris said the wake word over the TV voice: stop talking now."""
@@ -1944,6 +1997,7 @@ class LiveSession:
             speech = _has_voice(pcm)
         if speech:
             self._last_sound = time.time()
+            self._hold_floor()
         if PUSH_TO_TALK:
             if not self._mic_open:
                 return          # the key is up: room noise, not a turn
