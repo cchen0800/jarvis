@@ -110,10 +110,23 @@ done
 # A restarted server that does not answer is worse than a failed restart,
 # because the push output said "restarted" and everyone moved on. IPv4 by
 # address: the house wifi advertises IPv6 with no route behind it.
+#
+# Wait for it, do not sample it once. This was `sleep 3` and a single curl,
+# which raced the server's own startup: on 2026-08-31 the push printed "the
+# room API is down" while /health answered 200 about a second later. A check
+# that cries wolf is worse than no check at all, because the next real
+# failure reads like the same false alarm and nobody looks.
 if (( ${done_[(Ie)com.chris.homectl]} )); then
-  sleep 3
-  if ! curl -4 -fsS -m 6 "http://127.0.0.1:18130/health" >/dev/null; then
-    tell "FAILED: the server restarted but /health does not answer. The room API is down."
+  up=0
+  for _ in {1..30}; do
+    if curl -4 -fsS -m 3 "http://127.0.0.1:18130/health" >/dev/null 2>&1; then
+      up=1
+      break
+    fi
+    sleep 1
+  done
+  if (( ! up )); then
+    tell "FAILED: the server restarted but /health has not answered in 30s. The room API is down."
     exit 1
   fi
 fi
