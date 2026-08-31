@@ -10,6 +10,12 @@ MacBook Air; `git push` backs up to GitHub and deploys to the Mini (bare repo
 `~/git/jarvis.git`, post-receive hook restarts the four daemons).
 
 Exposure is Tailscale-only. No public URL, ever (there will be a camera).
+The wifi is shared, so the door is locked in code, not just in this sentence:
+a page that carries the control token (`/app`, `/jarvis`, `/stage`, `/tv`,
+`/os`, `/room-sim`) is served only to the machine itself or to a client that
+sends the token (`/app?token=<HOMECTL_TOKEN>`; phone bookmarks carry it), the
+API takes it by header or query, an empty token authorises loopback only, and
+the ear refuses a remote hello without it.
 
 ## The assistant he is asking for
 
@@ -91,6 +97,13 @@ Chris can stop thinking about him.
   music (Spotify), display (put text/html/image/url/face on the TV).
 - **watcher.py** - Messages/call watcher. A burst becomes one spoken
   announcement with the sender's real name, gated by `homectl/ambient.py`.
+- **watchdog.py** - the one process whose job is to say the room is dead:
+  agents loaded, `/health`, the ear and brain ports, the stage report, the
+  stage binary's freshness against its source, the installed deploy hook. It
+  watches and only watches (an unloaded agent might be Chris muting the room
+  on purpose), tells Chris on Telegram once per fault per six hours, holds
+  the buzz through quiet hours, and rotates any log past 50MB.
+  `touch var/watchdog.snooze` is the "I know, on purpose" dial.
 - **homectl/standby.py** - the off switch. One fact everything that can make
   noise on its own reads first. See *Being addressed, and the off switch*.
 - **homectl/voices.py** - who is talking. A local voice fingerprint per
