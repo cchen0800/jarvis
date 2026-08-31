@@ -23,3 +23,6 @@ design/os/jarvis-os.html
 design/screens/jarvis-screen-set.html
 design/phone/_preview/
 design/phone/jarvis-phone-app.html
+
+# .env backups carry the same token the .env does.
+.env.bak.*
