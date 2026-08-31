@@ -36,6 +36,11 @@ enum Config {
     static var micDeviceID: String { env("BURSE_MIC_ID") ?? "burse-stage" }
     static var micDeviceName: String { env("BURSE_MIC_NAME") ?? "Stage" }
 
+    /// The room token, for a wake gate reached over the network. The Mini
+    /// talks to its own ear on loopback and needs none; the laptop's hello is
+    /// refused without it. laptop.sh reads it out of the repo's .env.
+    static var token: String { env("BURSE_TOKEN") ?? "" }
+
     /// Whether this machine IS the room.
     ///
     /// One knob, because the three settings below always move together and

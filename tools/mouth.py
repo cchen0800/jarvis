@@ -29,6 +29,7 @@ import argparse
 import asyncio
 import array
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -113,6 +114,9 @@ class Mouth:
         async with websockets.connect(self.url, max_size=2 ** 20) as ws:
             await ws.send(json.dumps({"hello": {
                 "id": self.device, "name": "QA mouth",
+                # Remote ears refuse a hello without the room token. Loopback
+                # runs need none, so an unset env stays fine for --local.
+                "token": os.environ.get("HOMECTL_TOKEN", ""),
                 # Borrow, so this takes the microphone for as long as the test
                 # runs and hands it straight back. Never the dock: a test must
                 # not still hold the room's ear after it exits.

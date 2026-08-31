@@ -94,7 +94,10 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
                                              "name": Config.micDeviceName,
                                              "mic": Config.micIsDock,
                                              "borrow": wantsMic?() ?? Config.micBorrow,
-                                             "room": Config.inRoom]]
+                                             "room": Config.inRoom,
+                                             // A remote ear refuses a hello
+                                             // without the room token.
+                                             "token": Config.token]]
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let text = String(data: data, encoding: .utf8) else { return }
         task?.send(.string(text)) { [weak self] error in

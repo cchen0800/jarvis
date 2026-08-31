@@ -42,7 +42,23 @@ fi
 # setting is a setting that drifts. BURSE_MIC_ID especially: ears.py pins the
 # microphone to that id, so the app and the LaunchAgent must never disagree
 # about who this machine is.
+# The room token. The server refuses to hand a remote machine the stage page
+# without it, and the ear refuses a remote hello without it. Loopback needs
+# neither, so --local runs fine with it empty. Comes from BURSE_TOKEN, or the
+# repo's own .env (the laptop and the Mini share the token).
+if [[ -z "${BURSE_TOKEN:-}" && -f ../.env ]]; then
+  export BURSE_TOKEN="$(sed -n 's/^HOMECTL_TOKEN=//p' ../.env | head -1)"
+fi
+export BURSE_TOKEN="${BURSE_TOKEN:-}"
+if (( ! LOCAL )) && [[ -z "$BURSE_TOKEN" ]]; then
+  echo "warning: no BURSE_TOKEN and no HOMECTL_TOKEN in ../.env." >&2
+  echo "         the Mini will refuse the stage page and the microphone." >&2
+fi
+
 export BURSE_STAGE_URL="http://$HOST:18130/stage"
+if (( ! LOCAL )) && [[ -n "$BURSE_TOKEN" ]]; then
+  export BURSE_STAGE_URL="$BURSE_STAGE_URL?token=$BURSE_TOKEN"
+fi
 export BURSE_WAKE_URL="ws://$HOST:18132"
 export BURSE_WINDOW="${BURSE_WINDOW:-1180x760}"
 export BURSE_ROOM=0
@@ -116,6 +132,7 @@ case "$1" in
   <dict>
     <key>BURSE_STAGE_URL</key><string>$BURSE_STAGE_URL</string>
     <key>BURSE_WAKE_URL</key><string>$BURSE_WAKE_URL</string>
+    <key>BURSE_TOKEN</key><string>$BURSE_TOKEN</string>
     <key>BURSE_WINDOW</key><string>$BURSE_WINDOW</string>
     <key>BURSE_ROOM</key><string>$BURSE_ROOM</string>
     <key>BURSE_MIC_ID</key><string>$BURSE_MIC_ID</string>

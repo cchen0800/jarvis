@@ -39,9 +39,47 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      tvlock,
                      spotify, stage, standby, voices)
 
-HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the HomePod can reach it
+HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
+                                                   # shortcut, phone panel) can
+                                                   # reach it. The door itself
+                                                   # is the token: see
+                                                   # Handler._authorised.
 PORT = int(config.ENV.get("HOMECTL_PORT", "18130"))
 TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
+
+
+def _loopback(ip: str) -> bool:
+    """The machine itself: the appliance, the kiosk tab, dev.sh, the tests."""
+    return ip.startswith("127.") or ip == "::1"
+
+
+def page_allowed(ip: str, sent: str) -> bool:
+    """May this client have a page with the control token baked into it?
+
+    The pages ARE the token: serving one unauthenticated hands the whole room
+    (and /finances) to anything on the shared wifi. Loopback is exempt because
+    the appliance and the kiosk load their page from the machine they run on.
+    Everything else must present the token to get the page (phone bookmarks
+    carry ?token=). With no token configured, nothing remote gets a page at
+    all: an unlocked door fails shut, never open.
+    """
+    if _loopback(ip):
+        return True
+    return bool(TOKEN) and bool(sent) and sent == TOKEN
+
+
+def api_allowed(path: str, ip: str, sent: str) -> bool:
+    """One rule for every route. /health and the static assets (icons, face
+    clips) hold no secrets and stay open; everything else needs the token.
+    An empty HOMECTL_TOKEN used to authorise everyone; now it authorises
+    only the machine itself."""
+    if path == "/health" or path in STATIC_FILES:
+        return True
+    if not TOKEN:
+        return _loopback(ip)
+    return bool(sent) and sent == TOKEN
+
+
 QUEUE_FILE = config.APP_DIR / "var" / "inbox.jsonl"
 ROOM_SNAPSHOT_FILE = config.APP_DIR / "var" / "room_snapshot.json"
 ROOM_SNAPSHOT_MAX_AGE = 10.0
@@ -2719,6 +2757,9 @@ class Handler(BaseHTTPRequestHandler):
         line = fmt % args
         if any(f" {path}" in line for path in self.QUIET_PATHS):
             return
+        # A page opened as /app?token=... would otherwise write the control
+        # token into the log with every request.
+        line = re.sub(r"token=[^ &\"]+", "token=***", line)
         sys.stderr.write(f"{self.log_date_time_string()} {line}\n")
 
     def _reply(self, code: int, payload) -> None:
@@ -2749,15 +2790,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
-    def _authorised(self, path: str) -> bool:
-        if (path in ("/health", "/app", "/mic", "/jarvis", "/stage", "/tv",
-                     "/room-sim", "/os")
-                or path in STATIC_FILES or not TOKEN):
-            return True
+    def _sent_token(self, query: dict) -> str:
         sent = self.headers.get("Authorization", "")
         if sent.startswith("Bearer "):
-            sent = sent[7:]
-        return sent == TOKEN
+            return sent[7:]
+        return str(query.get("token", ""))
+
+    def _authorised(self, path: str, query: dict) -> bool:
+        return api_allowed(path, self.client_address[0],
+                           self._sent_token(query))
 
     def _handle(self, method: str) -> None:
         from urllib.parse import parse_qs, urlparse
@@ -2802,6 +2843,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
                                         "/stage", "/tv", "/room-sim", "/os"):
+            if not page_allowed(self.client_address[0],
+                                self._sent_token(query)):
+                return self._reply(401, {
+                    "ok": False,
+                    "error": "this page carries the control token, so the "
+                             "token is needed to fetch it: open "
+                             f"{path}?token=<HOMECTL_TOKEN>"})
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
                     # The stage is Burse's screen, hosted by BurseStage.app.
                     # tv.html was the Chrome kiosk's page and stays reachable
@@ -2817,7 +2865,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._reply(404, {"ok": False, "error": f"web/{page} missing"})
 
-        if not self._authorised(path):
+        if not self._authorised(path, query):
             return self._reply(401, {"ok": False, "error": "bad or missing token"})
 
         handler = ROUTES.get(method, {}).get(path)
@@ -2856,7 +2904,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     if not TOKEN:
-        print("WARNING: HOMECTL_TOKEN is not set, so the API is unauthenticated.",
+        print("WARNING: HOMECTL_TOKEN is not set, so only this machine can "
+              "use the API. Set it in .env to let the phone in.",
               file=sys.stderr)
     timers.start_watcher()
     _load_room_snapshot()

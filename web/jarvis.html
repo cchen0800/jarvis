@@ -404,7 +404,9 @@ function connect() {
   ws.onopen = () => {
     // ?mic=1 marks the docked phone. It is the one bookmark that owns the
     // microphone, so a reinstall cannot hand it to another page.
-    ws.send(JSON.stringify({ hello: { ...DEVICE, mic: IS_DOCK, borrow: IS_BORROW } }));
+    // The token rides in the hello: the ear refuses remote clients without
+    // it, so a stranger on the wifi cannot claim the room's microphone.
+    ws.send(JSON.stringify({ hello: { ...DEVICE, mic: IS_DOCK, borrow: IS_BORROW, token: TOKEN } }));
     setState("idle", "listening for “hey jarvis”");
   };
   ws.onclose = () => { setState("disconnected", "reconnecting…"); setTimeout(connect, 2000); };
