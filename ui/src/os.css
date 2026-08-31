@@ -64,6 +64,7 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 body { cursor: none; }          /* a TV has no pointer; a stray cursor is noise */
+body.pointer-live { cursor: auto; }  /* a moving mouse is a person; idle hides it */
 #root { position: fixed; inset: 0; }
 
 svg { width: 18px; height: 18px; flex: 0 0 auto; }

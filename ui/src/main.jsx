@@ -46,6 +46,20 @@ function App() {
 
   useEffect(() => { setOverride(null) }, [fromStage])
 
+  /* The cursor is hidden for the TV, but a moving mouse is a person at a
+     desk: show it while it moves, hide it again a few seconds after it
+     stops. On the TV nothing moves the mouse, so nothing changes there. */
+  useEffect(() => {
+    let t
+    const wake = () => {
+      document.body.classList.add('pointer-live')
+      clearTimeout(t)
+      t = setTimeout(() => document.body.classList.remove('pointer-live'), 4000)
+    }
+    window.addEventListener('mousemove', wake)
+    return () => { clearTimeout(t); window.removeEventListener('mousemove', wake) }
+  }, [])
+
   useEffect(() => {
     const key = (e) => {
       const i = Number(e.key)
