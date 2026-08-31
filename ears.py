@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -51,6 +53,13 @@ NOISE_ALPHA = 0.05            # rolling noise-floor update speed
 ROOM_LOG_S = 10.0             # how often a loud room reports itself
 ROOM_LOUD = 0.01              # above this the room is playing something
 DEAD_MIC_S = 20.0             # zeros for this long is a dead input, not quiet
+
+# The appliance's own LaunchAgent, on whichever machine this is running on.
+STAGE_AGENT = "com.chris.burse-stage"
+REVIVE_COOLDOWN_S = 300.0     # one restart per five minutes, no faster
+MAX_REVIVES = 2               # then stop; two failures mean it is not the app
+_LAST_REVIVE = 0.0
+_REVIVES_SINCE_SOUND = 0
 VOICE_OVER_ROOM = 0.008       # quietest frame that still counts as a voice
 
 # Read at the moment of use, never cached in a module constant: Chris changes
@@ -309,6 +318,71 @@ CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
 _SESSIONS: list = []
 
 
+def sound_came_back() -> None:
+    """A frame above zero clears the give-up.
+
+    Both counters, not just the strikes. A restart that worked has earned the
+    right to happen again: a microphone that dies a minute after coming back
+    would otherwise sit dead for the rest of the cooldown.
+    """
+    global _LAST_REVIVE, _REVIVES_SINCE_SOUND
+    _LAST_REVIVE, _REVIVES_SINCE_SOUND = 0.0, 0
+
+
+def revive_the_appliance(why: str) -> bool:
+    """Restart the stage app, because its microphone has stopped delivering.
+
+    The warning below has named this failure correctly for weeks and nobody
+    was there to read it. Chris shut the lid, the monitor came and went, and
+    the audio engine kept handing over buffers of perfect zeros while every
+    other signal read healthy: device chosen, permission granted, frames
+    flowing, gate connected. Ten minutes later he said the name twice into a
+    room that could not hear him, and the fix was to restart the app.
+
+    So the room does that itself. It is the same binary with the same
+    signature, so the microphone grant survives, which a rebuild would not.
+
+    Twice, then it stops. Two restarts with no sound in between mean the
+    input device is gone, not stuck, and a house that reboots an app every
+    five minutes forever is worse than a house that says what is wrong.
+    """
+    global _LAST_REVIVE, _REVIVES_SINCE_SOUND
+    now = time.time()
+    if _REVIVES_SINCE_SOUND >= MAX_REVIVES:
+        return False
+    if now - _LAST_REVIVE < REVIVE_COOLDOWN_S:
+        return False
+    # Counted before the work, and counted whatever happens. An attempt that
+    # fails is still an attempt: a machine with no stage agent on it would
+    # otherwise say the same sentence every five minutes for as long as the
+    # room stayed quiet.
+    _LAST_REVIVE = now
+    _REVIVES_SINCE_SOUND += 1
+    left = MAX_REVIVES - _REVIVES_SINCE_SOUND
+    after = (f"{left} more try if that does not help." if left
+             else "That was the last try; the input device is the problem now, "
+                  "not the app.")
+    target = f"gui/{os.getuid()}/{STAGE_AGENT}"
+    try:
+        if subprocess.run(["launchctl", "print", target],
+                          capture_output=True, timeout=8).returncode:
+            log(f"{why}, and there is no {STAGE_AGENT} loaded here to "
+                "restart. Check the input device by hand.")
+            return False
+        out = subprocess.run(["launchctl", "kickstart", "-k", target],
+                             capture_output=True, text=True, timeout=20)
+    except Exception as e:
+        log(f"{why}, and restarting the appliance failed ({type(e).__name__})")
+        return False
+    if out.returncode:
+        log(f"{why}, and restarting the appliance failed "
+            f"({(out.stderr or '').strip()[:100]})")
+        return False
+    log(f"{why}, so I restarted the appliance. It picks its microphone again "
+        f"on start. {after}")
+    return True
+
+
 def _claim_id(sess) -> str:
     """A session's name in the arbitration. A page that has not said hello yet
     still needs one, or it could not be told apart from the next page."""
@@ -522,6 +596,12 @@ class Session:
     def __init__(self, ws) -> None:
         self.ws = ws
         self.sid = next(_SEQ)
+        # Loopback means this client is the appliance on this machine, and
+        # the appliance is the one thing here that can be restarted. A phone
+        # arrives over the LAN, and restarting the stage would not fix its
+        # microphone anyway.
+        self.local = getattr(ws, "remote_address", ("?",))[0] in (
+            "127.0.0.1", "::1", "localhost")
         self.device: dict | None = None
         self.role = "pending"
         self.borrowing = False    # holds the microphone only while its page is open
@@ -843,9 +923,25 @@ class Session:
                         f"({self.frames} frames, not one sample above zero). "
                         "Nothing can wake him. Check the input device: a "
                         "closed lid disconnects the built-in one.")
+                    # And do something about it. Saying it was never enough:
+                    # nobody reads this file while the room is quiet, which
+                    # is exactly when it matters.
+                    # Only the client that IS the room's microphone, and
+                    # only if it is the app on this machine. A viewer or a
+                    # test harness feeding zeros is not a broken room, and
+                    # restarting the stage would take the screen away from
+                    # Chris to fix something that was never wrong.
+                    if self.local and self.role == "ears":
+                        asyncio.get_running_loop().run_in_executor(
+                            None, revive_the_appliance,
+                            "the microphone was sending pure silence")
             else:
                 if self.said_dead:
                     log("the microphone is back")
+                # Real sound clears the strike count, so the next episode
+                # gets a restart straight away instead of inheriting the
+                # give-up from an old one.
+                sound_came_back()
                 self.dead_since, self.said_dead = 0.0, False
             if self.loudest > ROOM_LOUD:
                 log(f"room: loudest {dbfs(self.loudest)}, floor "
