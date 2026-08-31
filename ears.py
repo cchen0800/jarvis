@@ -1561,6 +1561,37 @@ def _restore_leftover_duck() -> None:
 
 EARS_MIC = config.ENV.get("EARS_MIC", "").strip().lower()
 EARS_MIC_NAME = config.ENV.get("EARS_MIC_NAME", "streamcam").strip().lower()
+MICS_FILE = config.APP_DIR / "var" / "mics.json"
+
+
+def _wanted_mic() -> str:
+    """The chosen input, by loose name. The page writes `mic_name` into the
+    shared state through POST /mic; the .env name is only the default for a
+    machine where nothing was ever chosen."""
+    try:
+        chosen = str(config.read_state().get("mic_name") or "").strip().lower()
+    except Exception:
+        chosen = ""
+    return chosen or EARS_MIC_NAME
+
+
+def _publish_mics(sd, active: str | None) -> None:
+    """Write the inputs this process can see, for the server to serve.
+
+    PortAudio's device list is a snapshot from when it loaded. Re-scanning
+    means re-initialising PortAudio, which deafens this shared process, so a
+    microphone plugged in later needs an ears restart to appear here."""
+    try:
+        rows = [d["name"] for d in sd.query_devices()
+                if d["max_input_channels"] > 0]
+        MICS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = MICS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": time.time(), "devices": rows,
+                                   "active": active,
+                                   "wanted": _wanted_mic()}))
+        tmp.replace(MICS_FILE)
+    except Exception as e:
+        log(f"local mic: could not publish the device list: {e}")
 
 
 class LocalSession(Session):
@@ -1645,9 +1676,11 @@ async def local_mic() -> None:
         while True:
             stream = None
             try:
-                idx, name = _pick_input(EARS_MIC_NAME)
+                want = _wanted_mic()
+                idx, name = _pick_input(want)
+                _publish_mics(sd, name)
                 if idx is None:
-                    log(f"local mic: no input matching {EARS_MIC_NAME!r}; "
+                    log(f"local mic: no input matching {want!r}; "
                         "phone keeps the microphone. Retrying in 30s.")
                     time.sleep(30)
                     continue
@@ -1662,7 +1695,12 @@ async def local_mic() -> None:
                 log(f"local mic: capturing from {name}")
                 while stream.active:
                     time.sleep(2)
-                log("local mic: stream stopped; reopening")
+                    if _wanted_mic() != want:
+                        log("local mic: a different microphone was chosen; "
+                            "reopening")
+                        break
+                else:
+                    log("local mic: stream stopped; reopening")
                 time.sleep(1)          # never spin on a device that will not hold
             except Exception as e:
                 log(f"local mic: capture failed ({type(e).__name__}: {e}); "

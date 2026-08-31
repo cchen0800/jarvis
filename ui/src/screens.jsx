@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import Icon from './Icons'
 import Orb from './Orb'
 import FaceClip from './FaceClip'
-import { useEndpoint, failed } from './api'
+import { useEndpoint, failed, post } from './api'
 
 /* ===========================================================================
    The seven screens. Every pod is fed by an endpoint server.py already serves.
@@ -411,6 +412,46 @@ export function Money() {
 /* --------------------------------------------------------------------------
    VOICE: /conversation, /costs, /attention
    -------------------------------------------------------------------------- */
+function MicPod() {
+  /* Which physical input the local ear captures from. GET /mic lists what
+     ears can see; a click posts the full device name and ears reopens its
+     stream on it within a couple of seconds. `picked` is optimistic so the
+     choice reads back before the next poll. */
+  const [mic] = useEndpoint('/mic/inputs', 8000)
+  const [picked, setPicked] = useState(null)
+  const devices = mic?.devices ?? []
+  const want = (picked ?? mic?.wanted ?? '').toLowerCase()
+  const choose = (name) => {
+    setPicked(name)
+    post('/mic/inputs', { name }).catch(() => setPicked(null))
+  }
+  return (
+    <Pod cls="pod-q">
+      <Eb>microphone</Eb>
+      <div className="list">
+        {devices.length === 0 && (
+          <div><span className="bd-s">
+            {mic && mic.local === false
+              ? 'Local capture is off (set EARS_MIC=local).'
+              : 'No inputs reported yet; is ears running?'}
+          </span></div>
+        )}
+        {devices.map((name) => (
+          <div key={name} onClick={() => choose(name)}
+               style={{ cursor: 'pointer' }}>
+            <span className="dot" style={{
+              background: name === mic?.active ? 'var(--up)'
+                : want && name.toLowerCase().includes(want) ? 'var(--tint)'
+                : 'var(--ink-4)' }} />
+            <span className="bd-s" style={{ flex: '1 1 auto', minWidth: 0 }}>{name}</span>
+            {name === mic?.active && <span className="mono">live</span>}
+          </div>
+        ))}
+      </div>
+    </Pod>
+  )
+}
+
 export function Voice({ state }) {
   const [log] = useEndpoint('/conversation', 6000)
   const [costs] = useEndpoint('/costs', 60000)
@@ -465,6 +506,8 @@ export function Voice({ state }) {
             <span className="bd-s num">{money(g?.spent) ?? '-'}</span></div>
         </div>
       </Pod>
+
+      <MicPod />
     </>
   )
 }

@@ -89,7 +89,10 @@ class CaptureThreadTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(sys.modules, {"sounddevice": audio}), \
              patch.object(ears, "_publish_clients", lambda: None), \
              patch.object(ears, "_drain", self._forever), \
-             patch.object(ears.time, "sleep", _brief):
+             patch.object(ears.time, "sleep", _brief), \
+             patch.object(ears, "EARS_MIC_NAME", "streamcam"), \
+             patch.object(ears.config, "read_state", return_value={}), \
+             patch.object(ears, "_publish_mics", lambda *a: None):
             task = asyncio.create_task(ears.local_mic())
             try:
                 deadline = time.time() + 5

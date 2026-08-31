@@ -2647,6 +2647,30 @@ def _stage_show(body: dict) -> dict:
     return out
 
 
+def _mic_get() -> dict:
+    """The inputs ears can see, and which one is wanted. ears owns PortAudio
+    (a second init in this process would deafen it), so this only reads the
+    list ears publishes to var/mics.json."""
+    try:
+        data = json.loads((config.APP_DIR / "var" / "mics.json").read_text())
+    except Exception:
+        data = {"devices": [], "active": None}
+    data["local"] = config.ENV.get("EARS_MIC", "").strip().lower() == "local"
+    data["wanted"] = (str(config.read_state().get("mic_name") or "").strip()
+                      or config.ENV.get("EARS_MIC_NAME", "streamcam"))
+    return data
+
+
+def _mic_set(body: dict) -> dict:
+    """Choose the microphone by loose name. ears watches this state key and
+    reopens its capture stream on the new device within a couple of seconds."""
+    name = str(body.get("name") or "").strip().lower()
+    if not name:
+        raise ValueError("mic needs a name")
+    config.update_state(mic_name=name)
+    return {"ok": True, "mic_name": name}
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -2675,6 +2699,7 @@ ROUTES = {
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
+        "/mic/inputs": lambda q, b: _mic_get(),
         "/screen":   lambda q, b: _screen_data(),
         "/ambient":  lambda q, b: ambient.status(),
         "/dashboard": lambda q, b: dashboard.snapshot(),
@@ -2750,6 +2775,7 @@ ROUTES = {
         "/voices":    lambda q, b: _voice_action(b),
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
+        "/mic/inputs": lambda q, b: _mic_set(b),
         "/say":      lambda q, b: speech.say(
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
