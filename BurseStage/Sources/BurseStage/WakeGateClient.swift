@@ -78,6 +78,30 @@ final class WakeGateClient: NSObject, @unchecked Sendable {
         t.resume()
         receive()
         hello()
+        startPinger()
+    }
+
+    /// A half-open socket after sleep-wake or a wifi flap looks connected
+    /// forever while the mic is muted: no frames flow, so no send ever errors,
+    /// and "gate: connected" in the report is a lie. The ping is the one probe
+    /// that runs whether or not audio does.
+    private var pinger: DispatchSourceTimer?
+
+    private func startPinger() {
+        pinger?.cancel()
+        let t = DispatchSource.makeTimerSource(queue: .global())
+        t.schedule(deadline: .now() + 20, repeating: 20)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); let task = self.task; self.lock.unlock()
+            task?.sendPing { [weak self] error in
+                if let error {
+                    self?.fail("ping failed: \(error.localizedDescription)")
+                }
+            }
+        }
+        t.resume()
+        pinger = t
     }
 
     private func hello() {

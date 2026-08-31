@@ -94,16 +94,50 @@ final class StageWindow: NSWindow {
     }
 }
 
-/// Reports what the stage web view actually did, rather than what it was told.
+/// Reports what the stage web view actually did, rather than what it was
+/// told, and never leaves it dead. The page used to be loaded exactly once at
+/// launch: on a reboot the appliance can come up before the server, the one
+/// load fails, and the TV is a black screen forever with the process healthy,
+/// so KeepAlive never helps. Same story when WebKit kills the content process
+/// weeks in: no handler meant a blank stage while `feed` kept reporting fresh.
 final class StageWatcher: NSObject, WKNavigationDelegate {
+    private var retry: TimeInterval = 2
+
     func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
+        retry = 2
         Reporter.shared.set("stage", ["url": view.url?.absoluteString ?? "",
                                       "load": "ok"])
     }
+
     func webView(_ view: WKWebView, didFailProvisionalNavigation nav: WKNavigation!,
                  withError error: Error) {
         Reporter.shared.set("stage", ["url": view.url?.absoluteString ?? "",
                                       "load": "failed: \(error.localizedDescription)"])
+        reload(view, why: error)
+    }
+
+    func webView(_ view: WKWebView, didFail nav: WKNavigation!, withError error: Error) {
+        Reporter.shared.set("stage", ["url": view.url?.absoluteString ?? "",
+                                      "load": "failed: \(error.localizedDescription)"])
+        reload(view, why: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        Log.say("stage web process died; reloading")
+        Reporter.shared.set("stage", ["load": "process died; reloading"])
+        view.load(URLRequest(url: Config.stageURL))
+    }
+
+    private func reload(_ view: WKWebView, why error: Error) {
+        // A cancelled navigation is the next load starting, not a failure.
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        let wait = retry
+        retry = min(retry * 2, 30)
+        Log.say("stage load failed (\(error.localizedDescription)); "
+                + "retrying in \(Int(wait))s")
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak view] in
+            view?.load(URLRequest(url: Config.stageURL))
+        }
     }
 }
 

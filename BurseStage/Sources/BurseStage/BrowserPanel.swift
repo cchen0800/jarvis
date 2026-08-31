@@ -849,4 +849,16 @@ extension BrowserPanel: WKNavigationDelegate {
         Log.say("panel could not start: \(error.localizedDescription)")
         publish(load: "refused: \(error.localizedDescription)")
     }
+
+    /// WebKit reclaims content processes under memory pressure, and a panel
+    /// that lost one is a blank glass rectangle still reporting "shows: true".
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        guard isShowing, let url = view.url, url.host != nil else {
+            Log.say("panel web process died while hidden; nothing to restore")
+            return
+        }
+        Log.say("panel web process died; reloading \(url.host ?? "")")
+        publish(load: "process died; reloading")
+        view.load(URLRequest(url: url))
+    }
 }
