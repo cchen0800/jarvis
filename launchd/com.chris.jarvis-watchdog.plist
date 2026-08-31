@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.chris.jarvis-watchdog</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/chris/apps/homectl/JarvisAgent.app/Contents/MacOS/JarvisAgent</string>
+		<string>/Users/chris/apps/homectl/watchdog.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/chris/apps/homectl/watchdog.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/chris/apps/homectl/watchdog.log</string>
+	<key>ThrottleInterval</key>
+	<integer>15</integer>
+	<key>WorkingDirectory</key>
+	<string>/Users/chris/apps/homectl</string>
+</dict>
+</plist>
