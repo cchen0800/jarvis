@@ -308,6 +308,20 @@ final class AudioEngine: @unchecked Sendable {
         }
     }
 
+    /// The input CoreAudio already hands out to anyone who does not ask.
+    private static func defaultInput() -> AudioDeviceID? {
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
+                                         &addr, 0, nil, &size, &id) == noErr,
+              id != 0 else { return nil }
+        return id
+    }
+
     /// The input to open right now.
     ///
     /// Called on every start AND on every hardware change, so plugging a
@@ -426,6 +440,18 @@ final class AudioEngine: @unchecked Sendable {
         // leaves the converter built for the old one.
         chosen = nil
         if var pick = Self.chooseInput(skipping: skip), let unit = input.audioUnit {
+            // Already the system default? Then say nothing and let the engine
+            // have it. Setting CurrentDevice is what makes CoreAudio rebind
+            // the IO, and the rebind is what a start races; a device that
+            // refuses the poke can still be perfectly openable as the default.
+            // That is the C920: 16 kHz stereo, -10868 every time it is
+            // selected, and fine when nobody selects anything.
+            if pick.id == Self.defaultInput() {
+                chosen = pick.id
+                Log.say("microphone: using \(pick.name) (already the default)")
+                Reporter.shared.set("mic_device", pick.name)
+                return try startTapping(on: input)
+            }
             let err = AudioUnitSetProperty(
                 unit, kAudioOutputUnitProperty_CurrentDevice,
                 kAudioUnitScope_Global, 0, &pick.id,
@@ -447,6 +473,13 @@ final class AudioEngine: @unchecked Sendable {
 
         // Before anything reads the format: enabling voice processing changes
         // the input format, so asking first would cache the wrong one.
+        return try startTapping(on: input)
+    }
+
+    /// Everything after the device is settled: the converter, the tap, and the
+    /// engine. Split out because the default-input path above skips the device
+    /// selection entirely and still needs all of this.
+    private func startTapping(on input: AVAudioInputNode) throws {
         if Self.voiceProcessing { try input.setVoiceProcessingEnabled(true) }
 
         let inFormat = input.outputFormat(forBus: 0)
