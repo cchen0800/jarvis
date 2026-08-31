@@ -61,6 +61,22 @@ MAX_REVIVES = 2               # then stop; two failures mean it is not the app
 _LAST_REVIVE = 0.0
 _REVIVES_SINCE_SOUND = 0
 VOICE_OVER_ROOM = 0.008       # quietest frame that still counts as a voice
+# When the room is playing something rather than sitting quiet.
+#
+# A television is not a quiet room with people in it. Its floor sits high for
+# minutes on end, where a conversation is peaks over a low one. Measured on
+# the rolling floor, not on any single frame, so a door slamming is not a
+# television. Chris's own numbers: a quiet bedroom floors at about -50 dBFS,
+# a room with something on floors at about -37.
+#
+# In the env because it is the one number here that depends on the hardware.
+# The laptop runs its webcam microphone at eight times gain, which lifts the
+# floor with it, so the same room reads louder there than on the Mini. Erring
+# high is the safe direction: it means unplaceable voices are not counted, so
+# Jarvis answers the person in front of him instead of refusing a room he
+# cannot see. Every bug this rule has ever caused was him going quiet.
+PLAYING_FLOOR = float(config.ENV.get("EARS_PLAYING_FLOOR", "0.006"))
+PLAYING_FOR_S = float(config.ENV.get("EARS_PLAYING_FOR_S", "8"))
 
 # Read at the moment of use, never cached in a module constant: Chris changes
 # these from the phone panel and they must apply without a daemon restart.
@@ -593,6 +609,13 @@ _SEQ = itertools.count(1)
 
 
 class Session:
+    # A device id that belongs to a test, not to a person. tools/mouth.py
+    # speaks with a synthesised voice and connects as `qa-e2e`, and every run
+    # of the harness taught the roster that a fourth resident lives here. One
+    # of the three phantoms cleared on 2026-08-30 was that synthetic voice,
+    # with three hundred turns to its name.
+    TEST_DEVICE = "qa-"
+
     def __init__(self, ws) -> None:
         self.ws = ws
         self.sid = next(_SEQ)
@@ -617,6 +640,8 @@ class Session:
         self.silence_s = 0.0
         self.utter_s = 0.0
         self.noise = 0.003          # rolling RMS noise floor (normalized)
+        self.floor_high_since = 0.0  # when the floor last rose and stayed up
+        self.said_playing = False    # what the log last said about that
         self.prompt_until = 0.0     # >now means capture without wake word
         self.last_answer_at = 0.0   # when Jarvis last finished answering
         self.prompted = False       # this capture started without a wake word
@@ -732,6 +757,17 @@ class Session:
         log(f"{name} {'borrowed' if want else 'gave back'} the microphone")
         await _reassign(force=self)
 
+    def something_is_playing(self) -> bool:
+        """Is the room playing something, rather than sitting quiet?
+
+        The one question the voice roster could not answer for itself, and the
+        reason a television turned into a permanent second person in the room.
+        Only this side knows: the floor is measured here, from this room, on
+        this microphone.
+        """
+        return (bool(self.floor_high_since)
+                and time.time() - self.floor_high_since > PLAYING_FOR_S)
+
     def overhear(self, chunk: np.ndarray, level: float) -> None:
         """Fingerprint speech the room produced without addressing Jarvis.
 
@@ -740,6 +776,25 @@ class Session:
         output is "how many different voices lately", which the addressing
         rules read to decide whether his name is mandatory.
         """
+        if (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
+            return          # a synthesised voice is not somebody in the room
+        # Every overheard frame is also the room saying how loud it is. Said
+        # out loud on the way in and out, because this quietly changes who
+        # counts as being in the room, and a rule nobody can see is a rule
+        # nobody can debug.
+        if self.noise >= PLAYING_FLOOR:
+            self.floor_high_since = self.floor_high_since or time.time()
+        else:
+            self.floor_high_since = 0.0
+        # Against what was last SAID, not against what was true when this
+        # frame arrived. The change happens on the clock, not on a call: by
+        # the time the eight seconds are up, entering and leaving this
+        # function both read the same, and the line never printed.
+        playing = self.something_is_playing()
+        if playing != self.said_playing:
+            self.said_playing = playing
+            log(f"the room {'has something playing' if playing else 'is quiet again'}"
+                f" (floor {dbfs(self.noise)})")
         if time.time() < speaking_until():
             # Never fingerprint Jarvis. On the phone voice route his own audio
             # comes back through this microphone, and one enrolment of it
@@ -774,15 +829,16 @@ class Session:
             return
         # Off the event loop: the fingerprint is milliseconds but it writes a
         # file, and nothing about knowing the room may ever delay hearing it.
+        playing = self.something_is_playing()
         asyncio.get_running_loop().run_in_executor(
-            None, self._overheard, pcm)
+            None, self._overheard, pcm, playing)
 
     @staticmethod
-    def _overheard(pcm: np.ndarray) -> None:
+    def _overheard(pcm: np.ndarray, playing: bool = False) -> None:
         try:
-            # No enrolling from room audio. It may recognise a voice; it may
-            # not invent one. See voices.observe.
-            voices.observe(pcm, enrol=False)
+            # No enrolling and no teaching from room audio. It may recognise a
+            # voice; it may not invent one or reshape one. See voices.observe.
+            voices.observe(pcm, enrol=False, background=playing)
         except Exception:
             pass
 
@@ -1194,8 +1250,9 @@ class Session:
             self.state = "idle"
             await self.send(state="idle")
 
-    @staticmethod
-    def _heard_voice(pcm: np.ndarray, text: str) -> None:
+    def _heard_voice(self, pcm: np.ndarray, text: str) -> None:
+        if (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
+            return
         try:
             who = voices.observe(pcm, text)
             if who.get("new"):

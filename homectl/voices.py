@@ -213,7 +213,8 @@ def identify(vec) -> tuple[str, float]:
     return best, score
 
 
-def observe(pcm: np.ndarray, text: str = "", enrol: bool = True) -> dict:
+def observe(pcm: np.ndarray, text: str = "", enrol: bool = True,
+            background: bool = False) -> dict:
     """Fold one heard utterance into what Jarvis knows about the room.
 
     Returns {"speaker": id or "", "name": str, "score": float, "new": bool}.
@@ -221,13 +222,23 @@ def observe(pcm: np.ndarray, text: str = "", enrol: bool = True) -> dict:
     which is different from a voice nobody recognises: the first says nothing
     about the room, the second says there is someone new in it.
 
-    `enrol` is permission to mint a NEW person, and room audio does not get
-    it. Minting is a bigger claim than matching and needs better evidence: a
+    `enrol` is permission to CHANGE the roster, and room audio does not get
+    it. Two things it therefore may not do. It may not mint a person: a
     captured utterance is somebody saying something, while overheard audio is
-    a fragment of a room. Chris shouting picked up eleven fragments that did
-    not match him, became a second resident, and made his own bedroom read as
-    crowded. Without permission an unmatched voice is still counted, as a
-    stranger, so the room fact survives and the roster does not grow.
+    a fragment of a room, and Chris shouting picked up eleven fragments that
+    became a second resident. And it may not teach one either, which is the
+    harder lesson: a fragment that half-matches still drags the centroid
+    towards itself, so an existing voice slowly turns into whatever the room
+    keeps making, and then attracts more of it. Three voices in this house had
+    hundreds of turns between them and almost no words. That is what a voice
+    looks like after months of being taught by a television.
+
+    `background` says the room is playing something. A voice that cannot be
+    placed while a television is on tells you nothing about who is in the
+    room, so it is not written down at all. Without this the television is
+    permanently a second person: every unplaceable fragment counted as a
+    stranger, the room read as crowded, and Chris's reply window collapsed
+    from twelve seconds to two and a half for as long as anything was on.
     """
     vec = embed(pcm)
     if vec is None:
@@ -239,11 +250,16 @@ def observe(pcm: np.ndarray, text: str = "", enrol: bool = True) -> dict:
         created = False
         if score >= MATCH:
             sp = row["speakers"][sid]
-            centre = np.asarray(sp["centroid"], dtype=np.float32)
-            moved = (1 - LEARN_RATE) * centre + LEARN_RATE * vec
-            moved = moved / max(float(np.linalg.norm(moved)), 1e-6)
-            sp["centroid"] = [round(float(x), 5) for x in moved]
-            sp["turns"] = int(sp.get("turns", 0)) + 1
+            if enrol:
+                centre = np.asarray(sp["centroid"], dtype=np.float32)
+                moved = (1 - LEARN_RATE) * centre + LEARN_RATE * vec
+                moved = moved / max(float(np.linalg.norm(moved)), 1e-6)
+                sp["centroid"] = [round(float(x), 5) for x in moved]
+                # Turns are sentences somebody said TO Jarvis. Counting
+                # overheard fragments here made the number meaningless: one
+                # voice reached three hundred turns on a hundred words, so
+                # nothing downstream could tell a person from a noise.
+                sp["turns"] = int(sp.get("turns", 0)) + 1
             sp["last"] = time.time()
         elif score < NEW_BELOW and enrol:
             sid = f"v{row['next']}"
@@ -262,6 +278,12 @@ def observe(pcm: np.ndarray, text: str = "", enrol: bool = True) -> dict:
             sp = row["speakers"][sid]
             sp["words"] = int(sp.get("words", 0)) + len(text.split())
             sp["last"] = time.time()
+        if background and not sid:
+            # Something is playing and this voice could not be placed. That is
+            # the television, and a television is not a person in the room.
+            _save(row)
+            return {"speaker": "", "name": "", "score": round(score, 3),
+                    "new": False, "reason": "unplaceable over the room's noise"}
         row["recent"].append({"sid": sid, "at": time.time(),
                               "score": round(score, 3)})
         row["recent"] = row["recent"][-RECENT_KEEP:]

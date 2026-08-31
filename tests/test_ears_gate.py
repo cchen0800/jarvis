@@ -249,7 +249,8 @@ class OverhearTests(unittest.IsolatedAsyncioTestCase):
         sess = ears.Session(ws=None)
         sess.noise = 0.001
         seen = []
-        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        sess._overheard = staticmethod(
+            lambda pcm, playing=False: seen.append(len(pcm)))
         for _ in range(40):
             sess.overhear(SPEECH, 0.2)
         for _ in range(10):
@@ -260,7 +261,8 @@ class OverhearTests(unittest.IsolatedAsyncioTestCase):
         sess = ears.Session(ws=None)
         sess.noise = 0.001
         seen = []
-        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        sess._overheard = staticmethod(
+            lambda pcm, playing=False: seen.append(len(pcm)))
         loop = asyncio.get_running_loop()
         real = loop.run_in_executor
 
@@ -283,7 +285,8 @@ class OverhearTests(unittest.IsolatedAsyncioTestCase):
         sess = ears.Session(ws=None)
         sess.noise = 0.001
         seen = []
-        sess._overheard = staticmethod(lambda pcm: seen.append(len(pcm)))
+        sess._overheard = staticmethod(
+            lambda pcm, playing=False: seen.append(len(pcm)))
         for _ in range(3):
             sess.overhear(SPEECH, 0.2)
         for _ in range(10):
