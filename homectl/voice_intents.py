@@ -62,6 +62,24 @@ def _looks_like_a_summons(text: str, hit: str) -> bool:
         re.search(r"\b" + re.escape(w) + r"\b", text) for w in _COMMAND_WORDS)
 
 
+_NAME_PREFIX = re.compile(
+    r"^(?:hey|ok|okay)?[\s,]*(?:" + "|".join(_EXACT) + r")\b[\s,.!?]*",
+    re.IGNORECASE)
+
+
+def strip_wake_prefix(text: str) -> str:
+    """Take a leading wake phrase off a transcript.
+
+    The live-fallback path transcribes audio that still opens with "hey
+    jarvis", and the fast lanes fullmatch the bare command, so the name has
+    to come off before routing. Harmless elsewhere: an utterance that opens
+    with his name is addressed to him anyway. A transcript that is ONLY the
+    name is returned unchanged, so "Jarvis?" still reads as a summons.
+    """
+    out = _NAME_PREFIX.sub("", text, count=1).strip()
+    return out if out else text
+
+
 def heard_the_name(text: str) -> bool:
     """True when this transcript is Chris calling Jarvis by name.
 

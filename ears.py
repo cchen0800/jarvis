@@ -32,13 +32,25 @@ from homectl import config, microle, net, settings, standby, voices
 # no IPv6 route, so every connection stalled twenty seconds on a v6 address
 # that never answers, and every live session died in the handshake.
 net.prefer_ipv4()
-from homectl.voice_intents import heard_the_name, is_go_home_command
+from homectl.voice_intents import (heard_the_name, is_go_home_command,
+                                   strip_wake_prefix)
 
 import websockets
 
 PORT = int(config.ENV.get("EARS_PORT", "18132"))
 HOMECTL = f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}"
 TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
+
+
+def admit_remote(sent) -> bool:
+    """May a client that arrived over the network join the room's ear?
+
+    Loopback clients never come here: the machine's own pages are trusted on
+    sight. A remote client must present the room token in its hello, and with
+    no token configured every remote client is refused, because a microphone
+    port that anyone on the wifi can claim must fail shut, never open.
+    """
+    return bool(TOKEN) and str(sent or "") == TOKEN
 
 RATE = 16000
 CHUNK = 1280                  # 80 ms, openwakeword's preferred frame
@@ -53,6 +65,8 @@ NOISE_ALPHA = 0.05            # rolling noise-floor update speed
 ROOM_LOG_S = 10.0             # how often a loud room reports itself
 ROOM_LOUD = 0.01              # above this the room is playing something
 DEAD_MIC_S = 20.0             # zeros for this long is a dead input, not quiet
+LIVE_FALLBACK_S = 12.0        # a live session dead this young never really
+                              # opened; the local pipeline takes the turn
 
 # The appliance's own LaunchAgent, on whichever machine this is running on.
 STAGE_AGENT = "com.chris.burse-stage"
@@ -625,6 +639,11 @@ class Session:
         # microphone anyway.
         self.local = getattr(ws, "remote_address", ("?",))[0] in (
             "127.0.0.1", "::1", "localhost")
+        # The machine's own clients are trusted on sight. Anything that came
+        # over the network must present the room token in its hello before a
+        # byte of its audio is scored or a role is assigned: an open port on
+        # the wifi must not be a microphone anyone can claim.
+        self.authed = self.local
         self.device: dict | None = None
         self.role = "pending"
         self.borrowing = False    # holds the microphone only while its page is open
@@ -668,6 +687,11 @@ class Session:
         self.room_voiced = 0.0      # seconds of actual voice inside it
         self.live_recent = np.zeros(0, dtype=np.int16)   # what went to the model
         self.gate_note = 0.0        # last time the shut gate reported itself
+        # What the room said while a live session held the floor, kept so a
+        # session that dies before it ever answered can hand the words to the
+        # local pipeline instead of losing them. Head-capped: the command
+        # comes first, the tail is the part worth dropping.
+        self.live_mirror = np.zeros(0, dtype=np.int16)
 
     async def send_self(self, **payload) -> None:
         try:
@@ -899,6 +923,10 @@ class Session:
 
             # Straight through: the model does its own turn-taking. On the
             # phone route it also plays the voice, and cancels its own echo.
+            # The mirror rides along until the session has lived past its
+            # opening; head-capped, because the command comes first.
+            if len(self.live_mirror) < int(MAX_UTTER_S * RATE):
+                self.live_mirror = np.concatenate([self.live_mirror, chunk])
             self.live_recent = np.concatenate(
                 [self.live_recent, chunk])[-int(4.0 * RATE):]
             # The session closes on silence, and only this knows what silence
@@ -1215,6 +1243,11 @@ class Session:
         # the audio already proven to contain it.
         if len(self.recent):
             session.feed(self.recent.tobytes(), speech=True)
+        # Keep a copy of everything handed to the session until it proves it
+        # opened. A session that dies at the door swallows the wake breath
+        # and the command inside it; the mirror is how the local pipeline
+        # answers with the words he already said instead of a dead room.
+        self.live_mirror = self.recent.copy()
         self.recent = np.empty(0, dtype=np.int16)
         self.pre_roll = np.empty(0, dtype=np.int16)
         self.state = "live"
@@ -1222,16 +1255,25 @@ class Session:
         await self.send(state="live")
         if not resume_music:
             loop.run_in_executor(None, DUCK.duck)
+        opened_at = time.monotonic()
+        failed_early = False
         try:
             await session.run()
         except Exception as e:
             log(f"live session failed: {e}")
-            try:
-                await loop.run_in_executor(
-                    None, lambda: _post("/say", {"text": "My voice just "
-                                                 "dropped out."}, 30))
-            except Exception:
-                pass
+            # A session this young never really opened: the cloud or the
+            # wifi refused it. The wake word, Parakeet and the fast lanes
+            # need nothing remote, so "lights off" must not die with the
+            # internet. The fallback below takes the turn; apologising here
+            # would talk over its answer.
+            failed_early = time.monotonic() - opened_at < LIVE_FALLBACK_S
+            if not failed_early:
+                try:
+                    await loop.run_in_executor(
+                        None, lambda: _post("/say", {"text": "My voice just "
+                                                     "dropped out."}, 30))
+                except Exception:
+                    pass
         finally:
             self.live = None
             self.live_out = None
@@ -1254,6 +1296,31 @@ class Session:
                 log("dismissed; staying out until he says the name")
             self.state = "idle"
             await self.send(state="idle")
+        if failed_early and not standby.is_off():
+            await self._answer_locally()
+
+    async def _answer_locally(self) -> None:
+        """The turn a dead live session dropped, taken by the local pipeline.
+
+        Everything here runs in the room: Parakeet transcribes the mirror,
+        /ask routes it (the fast lanes need no internet at all), and the
+        answer comes out the usual way. If the mirror holds nothing but the
+        wake breath, the mic opens instead, so the worst case is "Yes?" and a
+        hot microphone rather than silence.
+        """
+        buf = self.live_mirror
+        self.live_mirror = np.zeros(0, dtype=np.int16)
+        log("live failed at the door; taking the turn locally")
+        if len(buf):
+            self.state = "capturing"
+            self.prompted = True
+            self.utter = [buf]
+            self.utter_s = len(buf) / RATE
+            self.silence_s = 0.0
+            await self.send(state="capturing")
+            await self.finish_utterance()
+        else:
+            await self.begin_capture(prompted=True)
 
     def _heard_voice(self, pcm: np.ndarray, text: str) -> None:
         if (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
@@ -1318,6 +1385,9 @@ class Session:
         text = await BRAIN.transcribe(pcm)
         stt_s = time.perf_counter() - stt_started
         log(f"heard in {stt_s:.3f}s: {text!r}")
+        # The live-fallback mirror still opens with "hey jarvis", and the
+        # fast lanes fullmatch the bare command, so the name comes off here.
+        text = strip_wake_prefix(text)
         await self.send(state="thinking", heard=text)
         if not text or len(text) < 2:
             loop.run_in_executor(None, DUCK.restore)
@@ -1392,19 +1462,23 @@ class Session:
 
 async def handle(ws) -> None:
     peer = getattr(ws, "remote_address", ("?",))[0]
-    log(f"client connected: {peer}")
     session = Session(ws)
-    _SESSIONS.append(session)
-    # A page that never says hello (an old cached build) is trusted with the
-    # microphone only while nothing else claims it. _reassign gives it the
-    # server-side audio gate and deliberately sends it no role, because
-    # telling a designated phone it is a viewer would stop its microphone
-    # before its own hello is answered.
-    await _reassign()
+    log(f"client connected: {peer}"
+        + ("" if session.authed else " (remote; a token is needed)"))
+    if session.authed:
+        _SESSIONS.append(session)
+        # A local page that never says hello (an old cached build) is trusted
+        # with the microphone only while nothing else claims it. _reassign
+        # gives it the server-side audio gate and deliberately sends it no
+        # role, because telling a designated phone it is a viewer would stop
+        # its microphone before its own hello is answered.
+        await _reassign()
     await session.send_self(state="idle", hello="jarvis-ears")
     try:
         async for msg in ws:
             if isinstance(msg, bytes):
+                if not session.authed:
+                    continue      # a stranger's audio is dropped on the floor
                 await session.feed(msg)
                 continue
             try:
@@ -1413,10 +1487,25 @@ async def handle(ws) -> None:
                 continue
             if isinstance(payload, dict) and isinstance(
                     payload.get("hello"), dict):
+                if not session.authed:
+                    if admit_remote(payload["hello"].get("token")):
+                        session.authed = True
+                        _SESSIONS.append(session)
+                        log(f"{peer} presented the room token; admitted")
+                    else:
+                        # Say why on the socket, so a phone with a stale
+                        # cached page shows a reason instead of going quiet.
+                        log(f"refused {peer}: wrong or missing token")
+                        await session.send_self(
+                            state="off", error="token required; reload the "
+                            "page from the server")
+                        await ws.close(code=4401, reason="token required")
+                        break
                 await session.hello(payload["hello"])
             elif isinstance(payload, dict) and payload.get("mic") in (
                     "take", "release"):
-                await session.set_borrowing(payload["mic"] == "take")
+                if session.authed:
+                    await session.set_borrowing(payload["mic"] == "take")
     except websockets.ConnectionClosed:
         pass
     finally:
@@ -1486,6 +1575,7 @@ class LocalSession(Session):
         self.device = {"id": "local-mic", "name": f"Mini mic ({EARS_MIC_NAME})"}
         self.role = "pending"     # earned on first sound, not assumed
         self.ready = False        # macOS answers a denied mic with silence
+        self.authed = True        # it IS the machine; there is no peer to vet
 
 
 def _pick_input(want: str):
