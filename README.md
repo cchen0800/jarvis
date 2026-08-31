@@ -11,6 +11,67 @@ MacBook Air; `git push` backs up to GitHub and deploys to the Mini (bare repo
 
 Exposure is Tailscale-only. No public URL, ever (there will be a camera).
 
+## The assistant he is asking for
+
+Nobody wrote this brief in advance. Every rule below is the residue of a
+complaint or a bug, so read it before changing how he behaves. Each one of
+these cost a day to learn.
+
+**Answer him.** Nearly every bad day with Jarvis has been him going quiet, and
+none has been him being too eager. A television enrolled itself as three
+residents and the crowd rule gagged him. A reply window closed mid-sentence,
+and the only way to reopen it was the name he was already halfway past saying.
+A microphone delivered pure zeros for an hour while every status line said
+healthy. From the bed all three look identical: the machine is broken. So any
+signal that can silence him needs a floor under it, and **being named outranks
+every other rule**. The safe direction here is one way.
+
+**Do not butt in.** The same coin, other face. He lives alone, so a second
+voice in the room is a conversation he is not part of. The fix is never an
+instruction to the model, which will read it and then answer anyway. Close the
+microphone: room audio reaches the model only while he is engaged, so there is
+nothing to be polite about ignoring. Gate the ear, not the tongue.
+
+**Make the rule structural, not written.** A rule the model can read is a
+suggestion. A tool that is not there is a rule. He used to invent search URLs
+and get dead pages, so `stage_search` now takes a site name and a query and
+builds the URL itself. He used to guess which result was third, so `pick` takes
+a description and scrolls to look. Both bugs closed for good, and neither
+needed a paragraph in a prompt.
+
+**Report what happened, not what was intended.** He once answered "bedroom bulb
+is on now" without ever calling the light tool, and the bulb stayed off. A
+confirmation of something that did not happen is worse than an error.
+Every panel action now returns `landed`, which is a fresh read of the page
+after the click, not a restatement of the click. If a claim can be checked, the
+code checks it before he says it.
+
+**Answer the small thing instantly.** "Lights off" must not wait on a language
+model. Regex fast lanes in `server.py` run lights, looks, music and the TV with
+no model call at all, and the model only sees what the fast lanes decline. A
+one-second light and a four-second answer feel like two different machines, and
+that is the point.
+
+**Keep it in the room.** The wake word, the transcriber, and the voice
+fingerprint all run on the machine. Nothing is billed while the room is quiet,
+nothing leaves the house to turn on a lamp, and there is no public URL, ever.
+The cloud is for thinking, not for hearing.
+
+**Recover without him.** He should never have to open a terminal to fix a
+microphone. When the mic goes to digital silence, `ears.py` restarts the
+appliance itself, twice at most, and writes down why. Anything that fails
+silently must either heal itself or say so in a log line that names the
+observation, not the guess.
+
+**Short out loud, complete in writing.** A spoken answer that runs three
+sentences is one sentence too long, and he will talk over it. The same brevity
+rules on Telegram made him thin and useless, so tone gives way to substance
+when the two disagree. Cut words, never content.
+
+What he is not: a chatbot with a speaker, a smart-home app with a personality,
+or something that needs supervising. He is an appliance. The test is whether
+Chris can stop thinking about him.
+
 ## Components
 
 - **server.py** (`:18130`) - the room API. Regex fast lanes run plain
