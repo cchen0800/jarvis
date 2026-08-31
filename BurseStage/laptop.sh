@@ -64,15 +64,23 @@ export BURSE_WINDOW="${BURSE_WINDOW:-1180x760}"
 export BURSE_ROOM=0
 export BURSE_MIC_ID="${BURSE_MIC_ID:-macbook-air}"
 export BURSE_MIC_NAME="${BURSE_MIC_NAME:-MacBook Air}"
-# Which physical input to listen on, matched loosely by name. Empty means the
-# system default, which is the built-in microphone, which an Apple Silicon
-# laptop DISCONNECTS when the lid closes: on a desk in clamshell the default
-# hands back perfect digital zeros and the house is deaf with nothing in the
-# log to say why. The StreamCam is plugged in and survives the lid.
-export BURSE_AUDIO_IN="${BURSE_AUDIO_IN:-StreamCam}"
+# Which physical input to listen on, matched loosely by name. Empty is the
+# normal setting: the app ranks the inputs itself and takes the best one that
+# opens, preferring anything a person plugged in over the built-in microphone,
+# and never a virtual device like Microsoft Teams Audio or a Continuity iPhone.
+# It picks again whenever the hardware changes, so a microphone plugged in
+# later is simply used.
+#
+# Name one here only to overrule that. The built-in is the trap worth knowing:
+# an Apple Silicon laptop DISCONNECTS it when the lid closes, so on a desk in
+# clamshell it hands back perfect digital zeros and the house is deaf with
+# nothing in the log to say why.
+export BURSE_AUDIO_IN="${BURSE_AUDIO_IN:-}"
 # How much to lift that input. A webcam on a monitor is far from the person
 # talking and its preamp is quiet: Chris arrived at -56 dBFS, the wake word
-# still fired, and the live model heard silence and answered nothing.
+# still fired, and the live model heard silence and answered nothing. A
+# built-in microphone is inches away and needs none of that, so this is the
+# webcam number and belongs with a webcam.
 export BURSE_AUDIO_GAIN="${BURSE_AUDIO_GAIN:-8}"
 export BURSE_REPORT_DIR="$DEST"
 

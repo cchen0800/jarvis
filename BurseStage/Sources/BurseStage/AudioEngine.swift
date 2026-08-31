@@ -19,7 +19,8 @@ import CoreAudio
 /// threads. Marked unchecked rather than restructured because AVFoundation's
 /// own types are not Sendable and wrapping them buys nothing real.
 final class AudioEngine: @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    /// Replaced whenever the input device changes. See begin().
+    private var engine = AVAudioEngine()
     private var converter: AVAudioConverter?
     private var outFormat: AVAudioFormat?
     private var running = false
@@ -35,6 +36,13 @@ final class AudioEngine: @unchecked Sendable {
     private var emitted = 0
     private var convertFailures = 0
     private var lastError = ""
+
+    /// Devices that were chosen and then would not start. A microphone that
+    /// looks best on paper and refuses to open is worse than the second best
+    /// one, because the room ends up with neither. See beginWithRetry.
+    private var skip: Set<AudioDeviceID> = []
+    private var chosen: AudioDeviceID?
+    private var triesOnChosen = 0
     // The loudest sample since the last time anyone asked. Counting frames
     // proved that audio was flowing and said nothing about whether it was
     // audio: 881 frames of digital silence look exactly like 881 frames of a
@@ -126,18 +134,34 @@ final class AudioEngine: @unchecked Sendable {
     /// Selecting an input device makes CoreAudio rebind the engine's IO on
     /// its own thread, and a start that races the rebind fails with
     /// kAudioUnitErr_FormatNotSupported (-10868). The rebind settles in well
-    /// under a second, so a failed start gets a few more tries before the
-    /// failure becomes the answer.
+    /// under a second, so a failed start gets another try before anything
+    /// else is concluded.
+    ///
+    /// Two tries on the same device is enough. After that the device is the
+    /// problem, not the timing, and the answer is the next best microphone
+    /// rather than this one again: a C920 that reports 16 kHz stereo does
+    /// this every time, and five retries of a device that will never open
+    /// just spends two seconds arriving at a deaf room. Each refusal puts
+    /// that device on `skip` and the choice walks down the ranking, ending at
+    /// the system default when everything has refused.
     private func beginWithRetry(attempt: Int,
                                 done: @escaping @Sendable (Result<Void, Error>) -> Void) {
         do {
             try begin()
+            triesOnChosen = 0
             watchForDeviceChanges()
             done(.success(()))
         } catch {
-            guard attempt < 5 else { return done(.failure(error)) }
+            guard attempt < 8 else { return done(.failure(error)) }
+            triesOnChosen += 1
+            var next = "retrying"
+            if triesOnChosen >= 2, let bad = chosen {
+                skip.insert(bad)
+                triesOnChosen = 0
+                next = "giving up on it and trying the next input"
+            }
             Log.say("microphone start failed (try \(attempt)): "
-                    + error.localizedDescription + "; retrying")
+                    + error.localizedDescription + "; " + next)
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
             running = false
@@ -157,13 +181,17 @@ final class AudioEngine: @unchecked Sendable {
         }
     }
 
-    /// Name of the input to use, when the system default will not do.
+    /// Name of the input to use, when picking one automatically will not do.
     ///
     /// An Apple Silicon laptop disconnects its built-in microphone when the
     /// lid closes, exactly as it does the camera, and hands every app perfect
     /// zeros instead. On a desk in clamshell that is a permanently deaf
     /// house, and nothing in the log said so. Naming a USB microphone here
     /// survives the lid.
+    ///
+    /// Leave it empty and `chooseInput()` picks the best one there is, and
+    /// picks again every time the hardware changes. Set it and that choice
+    /// wins for as long as the device is plugged in.
     static var wantedInput: String {
         ProcessInfo.processInfo.environment["BURSE_AUDIO_IN"] ?? ""
     }
@@ -181,8 +209,10 @@ final class AudioEngine: @unchecked Sendable {
         Float(ProcessInfo.processInfo.environment["BURSE_AUDIO_GAIN"] ?? "") ?? 1
     }
 
-    /// The CoreAudio device whose name contains `want`, if there is one.
-    private static func device(named want: String) -> AudioDeviceID? {
+    /// Every CoreAudio device that can actually listen, with its name and
+    /// how it is attached. Everything has a name; not everything has an
+    /// input stream, and a device with no input stream is a speaker.
+    private static func inputs() -> [(id: AudioDeviceID, name: String, transport: UInt32)] {
         var size = UInt32(0)
         var addr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
@@ -190,13 +220,23 @@ final class AudioEngine: @unchecked Sendable {
             mElement: kAudioObjectPropertyElementMain)
         guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject),
                                              &addr, 0, nil, &size) == noErr
-        else { return nil }
+        else { return [] }
         var ids = [AudioDeviceID](repeating: 0,
                                   count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),
                                          &addr, 0, nil, &size, &ids) == noErr
-        else { return nil }
+        else { return [] }
+
+        var found: [(id: AudioDeviceID, name: String, transport: UInt32)] = []
         for id in ids {
+            var streamAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain)
+            var streams = UInt32(0)
+            guard AudioObjectGetPropertyDataSize(id, &streamAddr, 0, nil, &streams) == noErr,
+                  streams > 0 else { continue }
+
             var nameRef: CFString = "" as CFString
             var n = UInt32(MemoryLayout<CFString>.size)
             var nameAddr = AudioObjectPropertyAddress(
@@ -205,17 +245,109 @@ final class AudioEngine: @unchecked Sendable {
                 mElement: kAudioObjectPropertyElementMain)
             guard AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &n, &nameRef) == noErr
             else { continue }
-            // Inputs only. Everything has a name; not everything can listen.
-            var streamAddr = AudioObjectPropertyAddress(
-                mSelector: kAudioDevicePropertyStreams,
-                mScope: kAudioDevicePropertyScopeInput,
+
+            var transport = UInt32(0)
+            var t = UInt32(MemoryLayout<UInt32>.size)
+            var transportAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyTransportType,
+                mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain)
-            var streams = UInt32(0)
-            guard AudioObjectGetPropertyDataSize(id, &streamAddr, 0, nil, &streams) == noErr,
-                  streams > 0 else { continue }
-            if (nameRef as String).localizedCaseInsensitiveContains(want) { return id }
+            // A device that will not say how it is attached is treated as
+            // unknown, which ranks below a real one and above a fake one.
+            if AudioObjectGetPropertyData(id, &transportAddr, 0, nil, &t, &transport) != noErr {
+                transport = 0
+            }
+            found.append((id, nameRef as String, transport))
         }
-        return nil
+        return found
+    }
+
+    /// How much this input deserves to be the room's microphone.
+    ///
+    /// The ranking exists because "the system default" is the wrong answer on
+    /// this machine twice over. In clamshell the default is the built-in
+    /// microphone, which is disconnected and hands back perfect zeros. And a
+    /// Mac accumulates inputs that are not microphones at all: Microsoft
+    /// Teams Audio, Camo, an aggregate device, or an iPhone that wandered
+    /// into Continuity range. Camo in particular exists whether or not a
+    /// phone is attached and returns pure silence when one is not, which is
+    /// the exact failure this whole file is written to make visible.
+    ///
+    /// So: something a person plugged in, then the built-in, and never a
+    /// virtual device on our own initiative. Naming one in BURSE_AUDIO_IN
+    /// still reaches any of them, including the ones scored zero here.
+    private static func rank(_ transport: UInt32) -> Int {
+        switch transport {
+        case kAudioDeviceTransportTypeUSB,
+             kAudioDeviceTransportTypeFireWire,
+             kAudioDeviceTransportTypeThunderbolt,
+             kAudioDeviceTransportTypePCI:
+            return 4                    // plugged in, and stays plugged in
+        case kAudioDeviceTransportTypeBluetooth,
+             kAudioDeviceTransportTypeBluetoothLE:
+            // Below a cable, above the built-in. AirPods are a real
+            // microphone and they are near the mouth, but they leave with
+            // the person, they vanish into a case, and listening on them
+            // forces the headset profile, which drops what they are playing
+            // to telephone quality. A room appliance should take the wired
+            // microphone that is always there and leave the earbuds alone.
+            return 3
+        case kAudioDeviceTransportTypeBuiltIn:
+            return 2                    // real, but it dies with the lid
+        case kAudioDeviceTransportTypeVirtual,
+             kAudioDeviceTransportTypeAggregate,
+             kAudioDeviceTransportTypeAutoAggregate,
+             kAudioDeviceTransportTypeContinuityCaptureWired,
+             kAudioDeviceTransportTypeContinuityCaptureWireless,
+             kAudioDeviceTransportTypeAirPlay,
+             kAudioDeviceTransportTypeHDMI,
+             kAudioDeviceTransportTypeDisplayPort:
+            return 0                    // not a microphone in this room
+        default:
+            return 1                    // unknown: better than a fake one
+        }
+    }
+
+    /// The input to open right now.
+    ///
+    /// Called on every start AND on every hardware change, so plugging a
+    /// microphone in is all it takes: the configuration change fires, this
+    /// runs again, and the new device wins on its own. Nothing to edit and
+    /// nothing to restart.
+    ///
+    /// Ties break towards the higher device id. CoreAudio hands out ids in
+    /// the order devices appear, so between two equally good microphones the
+    /// higher one is the one that arrived later, which is the one whoever
+    /// just plugged something in meant.
+    private static func chooseInput(skipping skip: Set<AudioDeviceID>)
+            -> (id: AudioDeviceID, name: String)? {
+        let all = inputs().filter { !skip.contains($0.id) }
+        if all.isEmpty { return nil }
+
+        // An explicit name wins whenever that device is actually here. When it
+        // is not, fall through and pick rather than landing on the default:
+        // the default is what the clamshell trap is made of.
+        let want = wantedInput
+        if !want.isEmpty {
+            if let hit = all.first(where: {
+                $0.name.localizedCaseInsensitiveContains(want) }) {
+                return (hit.id, hit.name)
+            }
+            Log.say("microphone: no input called \(want); picking one instead")
+        }
+
+        let best = all.max { a, b in
+            let ra = rank(a.transport), rb = rank(b.transport)
+            return ra == rb ? a.id < b.id : ra < rb
+        }
+        guard let best, rank(best.transport) > 0 else {
+            // Everything here is a virtual device. Say so: this is the state
+            // where the room looks healthy and hears nothing at all.
+            Log.say("microphone: nothing but virtual inputs "
+                    + "(\(all.map(\.name).joined(separator: ", "))); using the default")
+            return nil
+        }
+        return (best.id, best.name)
     }
 
     /// Come back when the audio hardware is rearranged under us.
@@ -228,8 +360,17 @@ final class AudioEngine: @unchecked Sendable {
     /// the right rate, the wake gate stayed connected, and the room was deaf
     /// for good. Anything that touches audio sets this off, including the
     /// `say` command and an app like Teams waking up.
+    private var observer: NSObjectProtocol?
+
     private func watchForDeviceChanges() {
-        NotificationCenter.default.addObserver(
+        // Exactly one, and always on the CURRENT engine. begin() replaces the
+        // engine to change device, so an observer left on the old one watches
+        // an object nobody uses while the live engine is unwatched. Adding
+        // without removing is just as bad the other way: beginWithRetry calls
+        // this on every success, so the Nth hardware change would run the
+        // whole restart N times.
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine, queue: .main) { [weak self] _ in
                 guard let self else { return }
@@ -237,34 +378,71 @@ final class AudioEngine: @unchecked Sendable {
                 self.engine.stop()
                 self.engine.inputNode.removeTap(onBus: 0)
                 self.running = false
-                do { try self.begin() }
-                catch {
-                    Log.say("microphone did not come back: "
-                            + error.localizedDescription)
-                    Reporter.shared.set("mic", "lost on a device change")
+                // Forget what refused last time. A hardware change is usually
+                // someone plugging something in, and a device that failed an
+                // hour ago deserves the first look now: skip exists to stop a
+                // retry loop, not to blacklist a microphone for the session.
+                self.skip = []
+                self.triesOnChosen = 0
+                // Through the retry walk, not a bare begin(). A new device is
+                // exactly when a start races the rebind, and exactly when the
+                // best-ranked input turns out not to open. One try here meant
+                // plugging a microphone in could leave the room deaf, which is
+                // the opposite of what the change is for.
+                self.beginWithRetry(attempt: 1) { result in
+                    switch result {
+                    case .success:
+                        Reporter.shared.set("mic", "open")
+                    case .failure(let error):
+                        Log.say("microphone did not come back: "
+                                + error.localizedDescription)
+                        Reporter.shared.set("mic", "lost on a device change")
+                    }
                 }
         }
     }
 
     private func begin() throws {
         guard !running else { return }
+
+        // A fresh engine, every time.
+        //
+        // Setting kAudioOutputUnitProperty_CurrentDevice on an input node that
+        // has already bound to a device returns noErr and changes nothing: the
+        // log said "using HD Pro Webcam C920" and the very next line read the
+        // format of the built-in microphone it was still on, and then start()
+        // threw -10868 because the node was configured for 48 kHz mono while
+        // the hardware was 16 kHz stereo. Two tries, then the fallback walk,
+        // then a lid-shut MacBook microphone delivering perfect zeros.
+        //
+        // An engine that has never had an input node materialised takes the
+        // device. So build one here rather than reuse the bound one. This is
+        // not the PortAudio trap: nothing global is being torn down, and the
+        // old engine is already stopped and untapped by every caller.
+        engine = AVAudioEngine()
         let input = engine.inputNode
 
         // Pick the device BEFORE the format is read: changing it afterwards
         // leaves the converter built for the old one.
-        let want = Self.wantedInput
-        if !want.isEmpty {
-            if var id = Self.device(named: want) {
-                let unit = input.audioUnit
-                let err = AudioUnitSetProperty(
-                    unit!, kAudioOutputUnitProperty_CurrentDevice,
-                    kAudioUnitScope_Global, 0, &id,
-                    UInt32(MemoryLayout<AudioDeviceID>.size))
-                Log.say(err == noErr ? "microphone: using \(want)"
-                                     : "microphone: could not select \(want) (\(err))")
+        chosen = nil
+        if var pick = Self.chooseInput(skipping: skip), let unit = input.audioUnit {
+            let err = AudioUnitSetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global, 0, &pick.id,
+                UInt32(MemoryLayout<AudioDeviceID>.size))
+            if err == noErr {
+                chosen = pick.id
+                Log.say("microphone: using \(pick.name)")
+                Reporter.shared.set("mic_device", pick.name)
             } else {
-                Log.say("microphone: no input called \(want); using the default")
+                // Name the device we failed on. "could not select" with no
+                // subject is a line you cannot act on at two in the morning.
+                Log.say("microphone: could not select \(pick.name) (\(err)); "
+                        + "using the default")
+                Reporter.shared.set("mic_device", "default (\(pick.name) refused)")
             }
+        } else {
+            Reporter.shared.set("mic_device", "default")
         }
 
         // Before anything reads the format: enabling voice processing changes
