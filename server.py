@@ -2074,8 +2074,9 @@ def _stage_report() -> dict:
     try:
         row = json.loads(path.read_text())
     except Exception as e:
-        return {"hosting": False, "agrees": False,
-                "why": f"the appliance has never reported ({type(e).__name__})"}
+        return _page_drawn({"hosting": False, "agrees": False,
+                            "why": "the appliance has never reported "
+                                   f"({type(e).__name__})"})
 
     age = time.time() - float(row.get("at") or 0)
     row["age_s"] = round(age, 1)
@@ -2085,7 +2086,7 @@ def _stage_report() -> dict:
         row["hosting"] = False
         row["agrees"] = False
         row["why"] = f"the appliance stopped reporting {int(age)}s ago"
-        return row
+        return _page_drawn(row)
 
     want = stage.state()
     kind = want.get("kind")
@@ -2103,6 +2104,37 @@ def _stage_report() -> dict:
         if not row["agrees"]:
             row["why"] = (f"a browser panel is still up on {_host(panel.get('url'))} "
                           f"while the room is showing {kind!r}")
+    return _page_drawn(row)
+
+
+def _page_drawn(row: dict) -> dict:
+    """Add what the page itself confirmed drawing.
+
+    The appliance's report proves the window and the panel; it cannot prove
+    the named screen rendered, so "Systems is up" could be believed while the
+    TV showed the face. The page acks every version it commits, and this is
+    where the claim is checked. `drawn` is None while a fresh publish is
+    still inside its settling window, because a page needs a moment to draw
+    before its silence means anything.
+    """
+    want = stage.state()
+    page = stage.last_ack()
+    if page:
+        page["age_s"] = round(time.time() - float(page.get("t") or 0), 1)
+        row["page"] = page
+    if not page or int(page.get("version") or 0) < int(want.get("version") or 0):
+        if time.time() - float(want.get("at") or 0) < 5.0:
+            row["drawn"] = None   # too soon to call silence a failure
+        else:
+            row["drawn"] = False
+            row["why_page"] = (
+                f"no page confirmed drawing version {want.get('version')}; "
+                + (f"last ack was v{page.get('version')}" if page
+                   else "no page has ever acked"))
+    else:
+        row["drawn"] = bool(page.get("ok", True))
+        if not row["drawn"]:
+            row["why_page"] = page.get("why") or "the page reported a failed render"
     return row
 
 
@@ -2664,6 +2696,7 @@ ROUTES = {
         "/stage/media": lambda q, b: _panel_media(b),
         "/stage/lookup": lambda q, b: _lookup(b),
         "/stage/close": lambda q, b: _panel_close(b),
+        "/stage/ack": lambda q, b: stage.ack(b),
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/pick": lambda q, b: _panel_pick(b),
@@ -2851,14 +2884,13 @@ class Handler(BaseHTTPRequestHandler):
                              "token is needed to fetch it: open "
                              f"{path}?token=<HOMECTL_TOKEN>"})
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
-                    # The stage is Burse's screen, hosted by BurseStage.app.
-                    # tv.html was the Chrome kiosk's page and stays reachable
-                    # at /tv until the native app has proved itself.
-                    "/stage": "stage.html", "/tv": "tv.html",
+                    # One stage page. The OS (built from ui/ into one
+                    # self-contained file, no build step on the Mini) renders
+                    # every kind now, so /stage, /tv and /os are the same
+                    # screen: the appliance loads /stage, old bookmarks and
+                    # the kiosk land on /tv, and both get the real thing.
+                    "/stage": "os.html", "/tv": "os.html",
                     "/room-sim": "room.html",
-                    # The OS: the design in design/os/, built from ui/ into one
-                    # self-contained file. Same deal as the others: no build
-                    # step on the Mini, the token is baked in below.
                     "/os": "os.html"}.get(
                         path, "index.html")
             if self._serve_app(page):

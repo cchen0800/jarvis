@@ -75,9 +75,21 @@ class SystemWiringContractTests(unittest.TestCase):
                 self.assertTrue((ROOT / "web" / url_path.lstrip("/")).is_file())
 
     def test_every_tv_and_phone_page_exists(self) -> None:
-        pages = {"index.html", "mic.html", "jarvis.html", "tv.html",
-                 "room.html", "os.html"}
+        pages = {"index.html", "mic.html", "jarvis.html", "room.html",
+                 "os.html"}
         self.assertTrue(pages <= {p.name for p in (ROOT / "web").glob("*.html")})
+
+    def test_there_is_exactly_one_stage_page(self) -> None:
+        """The stage spent its life as three generations of UI: a retired
+        kiosk page at /tv, a designed OS nothing could reach at /os, and a
+        wireframe on the actual TV. One renderer now, and the old ones must
+        not quietly come back."""
+        names = {p.name for p in (ROOT / "web").glob("*.html")}
+        self.assertNotIn("tv.html", names)
+        self.assertNotIn("stage.html", names)
+        source = (ROOT / "server.py").read_text()
+        self.assertIn('"/stage": "os.html"', source)
+        self.assertIn('"/tv": "os.html"', source)
 
     def test_ui_endpoint_literals_have_server_routes(self) -> None:
         source = "\n".join(p.read_text() for p in (ROOT / "ui" / "src").glob("*.js*"))

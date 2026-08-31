@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "jarvis-dev",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["JARVIS_PROFILE=dev", ".venv/bin/python", "-u", "server.py"],
+      "port": 18130
+    }
+  ]
+}

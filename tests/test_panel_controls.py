@@ -324,8 +324,11 @@ class AskingAgainForThePageYouAreOnTests(unittest.TestCase):
     """
 
     def _page(self) -> str:
+        # The signature guard lives in the bridge module of the one stage
+        # page (ui/ builds it into web/os.html).
         from pathlib import Path
-        return (Path(server.__file__).parent / "web" / "stage.html").read_text()
+        return (Path(server.__file__).parent / "ui" / "src"
+                / "bridge.js").read_text()
 
     def test_the_panel_signature_carries_when_it_was_asked_for(self) -> None:
         self.assertIn('s.kind === "panel" ? "|" + s.at', self._page())

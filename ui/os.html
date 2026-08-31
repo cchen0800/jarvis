@@ -9,6 +9,13 @@
 </head>
 <body>
 <div id="root"></div>
+<script>
+// BurseStage.app pushes stage state through window.burseState the moment its
+// long poll answers, which can be before the bundle below has run. Queue
+// those pushes; api.js drains the queue when it takes the function over.
+window.__burseQueue = [];
+window.burseState = function (s) { window.__burseQueue.push(s); };
+</script>
 <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>

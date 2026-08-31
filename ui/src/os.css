@@ -521,3 +521,130 @@ body.speaking .sky { --sky: .36; }
  * clock, and a dark TV is indistinguishable from a broken one. */
 .sleeping .deck { opacity: .34; filter: saturate(.35); transition: opacity .5s ease; }
 .sleeping .pet { opacity: .12 !important; }
+
+/* === the stage kinds ======================================================
+   Ported from web/stage.html when the wireframe retired. Burse sends a kind
+   and a payload; these own the layout. Fixed to the viewport rather than the
+   scaled frame: a full-bleed page, image or panel wants the whole panel of
+   glass, and the type sizes below are set for a TV across a room. */
+.stage-view {
+  position: fixed; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 22px; padding: clamp(20px, 4vw, 56px);
+}
+.stage-dark { background: #05040f; padding: 0; }
+.stage-black { position: fixed; inset: 0; z-index: 60; background: #000; }
+
+.stage-presence { gap: 16px; }
+.stage-clock {
+  position: fixed; top: 34px; right: 44px;
+  font-size: 30px; font-weight: 600; letter-spacing: -.02em;
+  color: var(--ink-2);
+}
+
+.stage-card {
+  width: min(1120px, 100%); min-width: 0;
+  padding: clamp(24px, 3.4vw, 44px) clamp(28px, 4vw, 52px); gap: 20px;
+  border-color: var(--line);
+}
+.stage-headline { font-size: clamp(28px, 4vw, 52px); line-height: 1.05;
+  letter-spacing: -.02em; font-weight: 600; text-wrap: balance;
+  overflow-wrap: break-word; }
+.stage-body { max-width: 46ch; color: var(--ink-2); }
+.stage-text { justify-content: center; }
+
+.stage-deck { gap: 18px; align-items: stretch;
+  padding: clamp(24px, 6vh, 72px) clamp(28px, 11vw, 200px); }
+.stage-deck .stage-card { flex: 1 1 auto; max-width: none; min-width: 0;
+  justify-content: center; }
+.stage-rail { display: flex; gap: 6px; }
+.stage-rail i { width: 26px; height: 4px; border-radius: 100px;
+  background: var(--ink-4); }
+.stage-rail i.on { background: var(--ink); }
+
+.stage-img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.stage-frame { flex: 1 1 auto; width: 100%; border: 0; background: #0b0a18; }
+.stage-panel { padding: 40px 48px 48px; gap: 14px; align-items: flex-start; }
+/* The native panel draws over the window; the page gets out of its way. */
+body.native-panel .stage-panel .stage-frame { display: none; }
+
+/* --- symbols: the animation vocabulary -----------------------------------
+   Transform and opacity only, so every one runs on the compositor. Ease-out
+   throughout: motion that starts fast and settles reads as physical. */
+.stage-symbol {
+  position: fixed; inset: 0; z-index: 30; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 22px;
+}
+.stage-glyph { font-size: 200px; line-height: 1; will-change: transform, opacity;
+  filter: drop-shadow(0 10px 40px rgb(0 0 0 / .45)); }
+@keyframes sym-pop {
+  0%   { transform: scale(.4); opacity: 0; }
+  60%  { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sym-shake {
+  0%,100% { transform: translateX(0) rotate(0); }
+  15% { transform: translateX(-18px) rotate(-7deg); }
+  35% { transform: translateX(16px) rotate(6deg); }
+  55% { transform: translateX(-11px) rotate(-4deg); }
+  75% { transform: translateX(7px) rotate(2deg); }
+}
+@keyframes sym-spin {
+  0%   { transform: rotate(0) scale(.7); opacity: 0; }
+  100% { transform: rotate(360deg) scale(1); opacity: 1; }
+}
+@keyframes sym-drift {
+  0%   { transform: translateY(60px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes sym-pulse {
+  0%,100% { transform: scale(1); }
+  50%     { transform: scale(1.18); }
+}
+.m-pop   { animation: sym-pop   .42s cubic-bezier(0.23,1,0.32,1) both; }
+.m-shake { animation: sym-shake .62s cubic-bezier(0.23,1,0.32,1) both; }
+.m-spin  { animation: sym-spin  .70s cubic-bezier(0.23,1,0.32,1) both; }
+.m-drift { animation: sym-drift .50s cubic-bezier(0.23,1,0.32,1) both; }
+.m-pulse { animation: sym-pulse .90s cubic-bezier(0.23,1,0.32,1) infinite; }
+
+/* --- marks: the plain-browser ink fallback (bridge.js draws into #ink) --- */
+#ink {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  pointer-events: none; overflow: visible; z-index: 35;
+}
+#ink * {
+  fill: none; stroke: #ffd60a; stroke-width: 4;
+  stroke-linecap: round; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 5px rgba(0,0,0,.6));
+}
+#ink .dot { fill: #ffd60a; }
+#ink text {
+  fill: #ffd60a; font-size: 22px; text-anchor: middle;
+  stroke: rgba(0,0,0,.85); stroke-width: 5; paint-order: stroke fill;
+}
+@keyframes inkDraw { from { stroke-dashoffset: 1200; } to { stroke-dashoffset: 0; } }
+#ink .draw { stroke-dasharray: 1200; animation: inkDraw .45s cubic-bezier(0.23,1,0.32,1) both; }
+#ink .gone { opacity: 0; transition: opacity .35s ease; }
+
+/* --- OLED care -----------------------------------------------------------
+   This screen holds still for hours. The drift walks every layout a few
+   pixels around a slow circle so no edge parks on one line of pixels, and
+   the night shade runs the dark hours dimmer. Both are too slow and too
+   small to see happen. */
+@keyframes oled-drift {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(5px, -4px); }
+  50%  { transform: translate(0, -7px); }
+  75%  { transform: translate(-5px, -3px); }
+  100% { transform: translate(0, 0); }
+}
+.deck, .stage-view > * { animation: oled-drift 240s linear infinite; }
+.night-shade {
+  position: fixed; inset: 0; z-index: 55; pointer-events: none;
+  background: #000; opacity: .30;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-glyph, .deck, .stage-view > * { animation: none !important; }
+}

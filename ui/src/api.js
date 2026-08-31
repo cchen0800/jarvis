@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 
-// server.py's _serve_app() substitutes this when it serves the page, the same
-// way it does for every other page in web/. Minifiers keep string literals, so
-// it survives the build intact.
-const TOKEN = '__TOKEN__'
+import { TOKEN } from './token'
+import { NATIVE, sideEffects, trouble } from './bridge'
+
+export { TOKEN }
 
 const AUTH = { Authorization: `Bearer ${TOKEN}` }
 
@@ -64,44 +64,109 @@ export function useEndpoint(path, ms = 15000) {
   return [data, err]
 }
 
-/* The TV's shared state, on the same two loops web/tv.html uses: and it takes
-   BOTH, which is not obvious:
+/* --- the feed ------------------------------------------------------------
+   One stream of stage states, from whichever transport is alive.
 
-   1. A long-poll on ?since=&wait=25 for the content. It returns the moment the
-      version moves, which is what a screen change needs.
-   2. A 400ms poll on ?wait=0 for `speaking` and `listening`.
+   Hosted by BurseStage.app, the app holds the long poll natively and hands
+   each state in through window.burseState. The page used to hold it itself,
+   and WebKit suspends a page in a window nobody is looking at: the appliance
+   managed one round trip per launch and then went deaf while everything
+   looked healthy. A renderer may be suspended. A transport may not.
 
-   The second one is load-bearing. stage.py reads those two flags off files in
-   _snap() but does NOT bump `version` when they change, so a version-gated
-   long-poll would only notice Jarvis had started talking when the 25s request
-   finally timed out. On the long-poll alone the orb opened its mouth up to
-   twenty-five seconds late. 400ms is what tv.html settled on and it is well
+   In an ordinary browser (a dev tab, the phone, the simulator) the page
+   polls for itself. If the app never feeds us within 8 seconds, the page
+   also polls: a push can land this file on a machine running an older app,
+   and the screen must not go deaf waiting for a feed that does not exist.
+
+   Every state passes through bridge.sideEffects() exactly once before React
+   sees it, so acts, marks and the native panel fire whether or not a render
+   is in flight. */
+const _subs = new Set()
+let _fedByApp = false
+let _lastVersion = 0
+
+function _dispatch(s) {
+  _lastVersion = s.version || _lastVersion
+  sideEffects(s)
+  for (const fn of _subs) {
+    try { fn(s) } catch (e) { trouble('subscriber', e) }
+  }
+}
+
+/* ui/os.html installs a queueing stub before this bundle runs, so a state the
+   app pushes during startup waits instead of hitting a missing function. */
+const _queued = Array.isArray(window.__burseQueue) ? window.__burseQueue : []
+window.burseState = (s) => { _fedByApp = true; _dispatch(s) }
+for (const s of _queued) window.burseState(s)
+
+async function _pollForever(ctl, alive) {
+  while (alive.on) {
+    try {
+      const s = await get(`/tv/state?since=${_lastVersion}&wait=25`, ctl.signal)
+      if (!alive.on) break
+      _dispatch(s)
+    } catch (e) {
+      if (!alive.on || e.name === 'AbortError') break
+      // the server restarted or the wifi blinked; back off and re-attach
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
+}
+
+/* The page proves what it drew. The server compares this against what it
+   published, so "Systems is up" can be a checked fact instead of a belief.
+   Fire and forget: a failed ack is the report's problem, not the render's. */
+export function ackScene(body) {
+  return post('/stage/ack', body).catch(() => {})
+}
+
+/* The TV's shared state. It takes TWO loops, which is not obvious:
+
+   1. The feed above (native push, or a long-poll on ?since=&wait=25) for
+      content: it moves the moment the version does.
+   2. A 400ms poll on ?wait=0 for `speaking`, `listening` and `power_on`.
+
+   The second one is load-bearing. stage.py reads those flags off files in
+   _snap() but does NOT bump `version` when they change, so the feed alone
+   would notice Jarvis talking up to twenty-five seconds late. 400ms is well
    inside the orb's own attack, so the takeover still reads as instant. */
 export function useStage() {
-  const [content, setContent] = useState({ version: 0, kind: 'idle', payload: {} })
+  const [content, setContent] = useState({ version: 0, kind: 'idle',
+                                           payload: {}, at: 0 })
+  const [version, setVersion] = useState(0)
   const [flags, setFlags] = useState({ speaking: false, listening: false,
                                        powerOn: true })
-  const version = useRef(0)
+  const sig = useRef('')
 
-  // 1. the content long-poll
+  // 1. the feed: subscribe, and poll only if nothing else is feeding us
   useEffect(() => {
-    let alive = true
+    const sub = (s) => {
+      setVersion(s.version)
+      // Repaint on content, not on the version counter: a mark or an act
+      // bumps the version, and remounting the deck on that would restart it
+      // from card one every time Burse pointed at something.
+      const next = s.kind + '|' + JSON.stringify(s.payload || {})
+        + (s.kind === 'panel' || s.kind === 'symbol' ? '|' + s.at : '')
+      if (next === sig.current) return
+      sig.current = next
+      setContent({ version: s.version, kind: s.kind,
+                   payload: s.payload || {}, at: s.at })
+    }
+    _subs.add(sub)
+    const alive = { on: true }
     const ctl = new AbortController()
-    ;(async () => {
-      while (alive) {
-        try {
-          const s = await get(`/tv/state?since=${version.current}&wait=25`, ctl.signal)
-          if (!alive) break
-          version.current = s.version
-          setContent({ version: s.version, kind: s.kind, payload: s.payload })
-        } catch (e) {
-          if (!alive || e.name === 'AbortError') break
-          // the server restarted or the wifi blinked; back off and re-attach
-          await new Promise((r) => setTimeout(r, 2000))
+    let timer = 0
+    if (!NATIVE) {
+      _pollForever(ctl, alive)
+    } else {
+      timer = setTimeout(() => {
+        if (!_fedByApp) {
+          trouble('feed', 'no state from the app after 8s; polling from the page')
+          _pollForever(ctl, alive)
         }
-      }
-    })()
-    return () => { alive = false; ctl.abort() }
+      }, 8000)
+    }
+    return () => { _subs.delete(sub); alive.on = false; ctl.abort(); clearTimeout(timer) }
   }, [])
 
   // 2. the fast flag poll
@@ -120,7 +185,7 @@ export function useStage() {
     return () => { alive = false; clearInterval(id); ctl.abort() }
   }, [])
 
-  return { ...content, ...flags }
+  return { ...content, ...flags, version }
 }
 
 /* idle | listening | thinking | speaking.

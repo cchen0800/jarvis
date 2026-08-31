@@ -1,14 +1,18 @@
 """The TV stage: one shared screen state, whatever Jarvis wants shown.
 
-server.py owns this state in memory. The kiosk page (web/tv.html) long-polls
-GET /tv/state and repaints when the version moves. Other processes (the MCP
-server, fast lanes) change it through POST /tv/show or show() directly.
+server.py owns this state, and it survives him: every change is written to
+var/stage.json, so a deploy restart puts back the page Chris was reading
+instead of wiping the screen to idle. The one stage page (web/os.html, the
+built OS) long-polls GET /tv/state, repaints when the version moves, and
+acks what it drew. Other processes (the MCP server, fast lanes) change the
+state through POST /tv/show or show() directly.
 
-Kinds: idle (clock), text (title + body card), html (raw fragment in a
-sandboxed iframe, scripts run), image (full-bleed src), url (embedded src).
+Kinds: idle/os (the OS deck), face, text, cards, html (sandboxed fragment),
+image, url, panel (the native browser), symbol, dashboard, black.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -29,6 +33,50 @@ _MARKS = {"id": 0}
 _ACTS = {"id": 0}
 _STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time(),
                 "expires_at": None}
+# What the page last confirmed drawing. See ack().
+_ACK: dict = {}
+
+_SAVE = config.APP_DIR / "var" / "stage.json"
+# The five facts worth keeping. Marks and acts are events, not state: a
+# restored scroll would re-scroll a page nobody touched.
+_KEEP = ("version", "kind", "payload", "at", "expires_at")
+
+
+def _persist() -> None:
+    """Called with _COND held. Best-effort: a screen that cannot be saved is
+    still a screen, and the failure mode is only the old restart-wipe."""
+    try:
+        tmp = _SAVE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({k: _STATE.get(k) for k in _KEEP}))
+        tmp.replace(_SAVE)
+    except Exception:
+        pass
+
+
+def _restore() -> None:
+    """Seed the state from the last run, so a deploy does not wipe the screen.
+
+    The version continues rather than resetting to 1, which is what kept
+    every long-polling client blocked for a full timeout after a restart:
+    their `since` was higher than the newborn counter. Not in the dev
+    profile: the tests and dev.sh want a fresh stage every run.
+    """
+    if config.ENV.get("JARVIS_PROFILE") == "dev":
+        return
+    try:
+        saved = json.loads(_SAVE.read_text())
+        if isinstance(saved, dict) and int(saved.get("version") or 0) > 0:
+            _STATE.update(
+                version=int(saved["version"]),
+                kind=str(saved.get("kind") or "idle"),
+                payload=saved.get("payload") or {},
+                at=float(saved.get("at") or time.time()),
+                expires_at=saved.get("expires_at"))
+    except Exception:
+        pass
+
+
+_restore()
 
 
 def _snap() -> dict:
@@ -64,6 +112,7 @@ def act(payload: dict | None = None) -> dict:
         _ACTS["id"] += 1
         _STATE["act"] = dict(payload or {}, id=_ACTS["id"])
         _STATE["version"] += 1
+        _persist()
         _COND.notify_all()
         return _snap()
 
@@ -80,6 +129,7 @@ def mark(payload: dict | None = None) -> dict:
         _MARKS["id"] += 1
         _STATE["mark"] = dict(payload or {}, id=_MARKS["id"])
         _STATE["version"] += 1
+        _persist()
         _COND.notify_all()
         return _snap()
 
@@ -137,6 +187,7 @@ def show(kind: str, payload: dict | None = None,
         _STATE.update(version=_STATE["version"] + 1, kind=kind,
                       payload=payload or {}, at=time.time(),
                       expires_at=(time.time() + ttl) if ttl else None)
+        _persist()
         _COND.notify_all()
         return _snap()
 
@@ -146,6 +197,30 @@ def expired(now: float | None = None) -> bool:
     with _COND:
         due = _STATE.get("expires_at")
         return bool(due) and (now or time.time()) >= due
+
+
+def ack(payload: dict | None = None) -> dict:
+    """What the page says it actually drew.
+
+    Every signal upstream of this reports intent. The appliance's report
+    proves the window and the panel exist; only the page knows whether the
+    named screen rendered, so it posts back every version it commits and
+    /tv/report compares. Without this, "Systems is up" was a belief.
+    """
+    p = payload or {}
+    with _COND:
+        _ACK.update(version=int(p.get("version") or 0),
+                    kind=str(p.get("kind") or "")[:24],
+                    screen=str(p.get("screen") or "")[:40],
+                    ok=bool(p.get("ok", True)),
+                    why=str(p.get("why") or "")[:200],
+                    t=time.time())
+    return {"ok": True}
+
+
+def last_ack() -> dict:
+    with _COND:
+        return dict(_ACK)
 
 
 def state() -> dict:
