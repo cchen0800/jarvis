@@ -118,11 +118,31 @@ final class AudioEngine: @unchecked Sendable {
                 guard granted else {
                     return done(.failure(AudioError.denied))
                 }
-                do {
-                    try self.begin()
-                    self.watchForDeviceChanges()
-                    done(.success(()))
-                } catch { done(.failure(error)) }
+                self.beginWithRetry(attempt: 1, done: done)
+            }
+        }
+    }
+
+    /// Selecting an input device makes CoreAudio rebind the engine's IO on
+    /// its own thread, and a start that races the rebind fails with
+    /// kAudioUnitErr_FormatNotSupported (-10868). The rebind settles in well
+    /// under a second, so a failed start gets a few more tries before the
+    /// failure becomes the answer.
+    private func beginWithRetry(attempt: Int,
+                                done: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        do {
+            try begin()
+            watchForDeviceChanges()
+            done(.success(()))
+        } catch {
+            guard attempt < 5 else { return done(.failure(error)) }
+            Log.say("microphone start failed (try \(attempt)): "
+                    + error.localizedDescription + "; retrying")
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            running = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.beginWithRetry(attempt: attempt + 1, done: done)
             }
         }
     }
@@ -262,7 +282,13 @@ final class AudioEngine: @unchecked Sendable {
 
         Log.say("microphone input format: \(inFormat.sampleRate) Hz, "
                 + "\(inFormat.channelCount) ch")
-        input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { [weak self] buf, _ in
+        // format: nil, never the format read above. Selecting a device makes
+        // CoreAudio rebind the input on its own thread, so the format can
+        // change between the read and the tap; a mismatch is an ObjC
+        // exception that no Swift catch can hold, and the app dies before
+        // watchForDeviceChanges can save it. nil always means "whatever the
+        // node produces now", and handle() follows the buffer's own format.
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buf, _ in
             self?.handle(buf)
         }
         engine.prepare()
@@ -272,7 +298,14 @@ final class AudioEngine: @unchecked Sendable {
 
     private func handle(_ buffer: AVAudioPCMBuffer) {
         counters.lock(); taps += 1; counters.unlock()
-        guard let conv = converter, let out = outFormat else { return }
+        guard let out = outFormat else { return }
+        // The tap delivers the node's current format, which is not always the
+        // one begin() read. Follow the buffer: a converter built for the old
+        // format would fail every frame from here on.
+        if converter?.inputFormat != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: out)
+        }
+        guard let conv = converter else { return }
         let ratio = out.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
         guard let dst = AVAudioPCMBuffer(pcmFormat: out, frameCapacity: capacity)
