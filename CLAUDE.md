@@ -1,0 +1,79 @@
+# Working on Jarvis
+
+## What we are building
+
+**A very helpful AI assistant with a stage.** Both halves matter, and the
+second one is what makes him not a smart speaker.
+
+*Very helpful* is the bar, and it is higher than "correct". He answers the
+person in front of him, he answers fast, and he does the thing rather than
+describing how it could be done. When a rule and a helpful answer disagree,
+the rule needs a floor under it. Almost every bad day with Jarvis has been him
+going quiet, and none has been him being too eager.
+
+*With a stage* is the difference. He owns a screen and can put anything on it:
+a text card, a live web page, an image, the 8-bit face, a whole browser he can
+drive and grow from a card to fullscreen. So the right answer is often shown
+and spoken together, never read aloud when it should be displayed. A wall of
+speech is a failure of the stage. Ask what belongs on the screen before you
+write another sentence for him to say.
+
+The stage lives in three places: `web/tv.html` (the TV), `web/os.html` (the
+deck), and `BurseStage/` (the native app, which owns a real `WKWebView` so a
+site cannot refuse to load and a panel can actually animate).
+
+Read **"The assistant he is asking for"** at the top of `README.md` before
+changing how he behaves: nine rules, each one the residue of a bug that cost
+a day. `ARCHITECTURE.md` is the target shape. `QA.md` is the human checklist
+for the last physical inch.
+
+## Ask before you touch the room
+
+- **The TV is shared.** Chris watches it. Pushing stage state switches the
+  input and takes the screen off him. Ask first, every time.
+- **The Mini drives the real bedroom.** It was muted on 2026-08-30 so Chris
+  could work on the laptop. Confirm that is still what he wants before waking
+  anything there.
+- **The laptop and the Mini share a wifi, a Govee account and a Spotify
+  account.** An unsandboxed local run is not a test, it is a second Jarvis in
+  the same bedroom. `JARVIS_PROFILE=dev` (via `./dev.sh`) is the default for a
+  reason.
+- **No public URL, ever.** Tailscale only. There will be a camera.
+
+## Verify with these three, in this order
+
+```
+.venv/bin/python -m unittest discover -s tests -t .   # 539, ~28 s, free
+tools/panel_e2e.py                                    # 21 steps, free
+tools/e2e.py                                          # 12 scenarios, costs a live session
+```
+
+**unittest, not pytest.** The system python has no `websockets`, so a bare
+`pytest` collects nothing useful and looks like a pass. Always use the venv.
+
+`tools/e2e.py` speaks through `tools/mouth.py`, which joins the room as an
+ordinary client, so the wake model, the transcriber, the router and the agent
+are all real. It is the only harness that proves the pieces connect.
+
+## The traps that are invisible in the code
+
+- **`swift build` is not enough.** `BurseStage.app` goes stale and you test
+  yesterday's binary. Run `BurseStage/build.sh`. A rebuild is also a new
+  ad-hoc identity, so it loses the microphone grant; `launchctl kickstart -k`
+  keeps it.
+- **`var/` is gitignored, so it does not deploy.** The trained wake verifier
+  must be copied to the Mini by hand after every retrain.
+- **Never re-initialise PortAudio.** `ears.py` and `speech.py` share a
+  process. `Pa_Terminate` deafens Jarvis, and it presents as room noise.
+- **A silent failure is the normal failure here.** A mic can report healthy
+  while sending pure zeros. A cache can look fresh and be stale. When Jarvis
+  "does not hear me", read the voice roster and the engagement clock before
+  you doubt the microphone.
+- **Report the observation, not the intent.** Do not tell Chris a light moved.
+  Read `/state` and tell him what it says.
+
+## Deploying
+
+`git push` goes to two places at once: GitHub, and the Mini's bare repo, whose
+hook restarts four daemons. **A push is a deploy.** Commit freely, push only
+when Chris asks. No PRs, this is a solo repo and the history has no merges.

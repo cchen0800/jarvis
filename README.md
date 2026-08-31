@@ -46,6 +46,11 @@ Every panel action now returns `landed`, which is a fresh read of the page
 after the click, not a restatement of the click. If a claim can be checked, the
 code checks it before he says it.
 
+**Show it, do not read it aloud.** He has a screen, so a list, a price, a map
+or a page belongs on it, with one spoken sentence pointing at it. Speech is the
+worst way to deliver anything a person needs to scan or keep. A long answer
+read to the room is a failure of the stage, not a triumph of the model.
+
 **Answer the small thing instantly.** "Lights off" must not wait on a language
 model. Regex fast lanes in `server.py` run lights, looks, music and the TV with
 no model call at all, and the model only sees what the fast lanes decline. A
