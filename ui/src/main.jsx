@@ -34,11 +34,15 @@ function App() {
     && ['tiny', 'card'].includes(p.size || 'card') && !p.w
   const takeover = TAKEOVER.has(shown.kind) && !smallPanel ? shown.kind : null
 
-  /* Which OS screen. There is no sidebar to click, so it comes from:
+  /* Which OS screen. It comes from:
      1. The server. POST /tv/show {"kind":"os","payload":{"screen":"money"}}:
         the brain switches the screen as part of answering.
      2. `dashboard`, which pins the tiles: the tiles ARE the home screen.
-     3. The number keys, for driving it from a keyboard while building. */
+     3. The number keys, for driving it from a keyboard while building.
+     4. A click on the bar at the bottom, for driving it from a desk.
+     The last two set `override`, which the effect below drops the moment the
+     brain publishes a screen of its own: a hand-picked screen must not
+     outlive the answer that replaces it. */
   const [override, setOverride] = useState(null)
   const fromStage = shown.kind === 'os' ? shown.payload?.screen
     : shown.kind === 'dashboard' ? 'home' : null
@@ -113,7 +117,7 @@ function App() {
       {takeover ? (
         <StageLayer s={shown} state={state} />
       ) : (
-        <Shell screen={screen} state={state} where={where}>
+        <Shell screen={screen} state={state} where={where} onPick={setOverride}>
           <motion.div key={screen} className={`pods${screen === 'home' ? ' home-pods' : ''}`}
             initial={first.current ? false : { opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}

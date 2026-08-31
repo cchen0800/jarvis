@@ -135,13 +135,25 @@ body.sky-night .sky i { opacity: .5; }
 /* the wayfinder. No sidebar: on a TV the voice is the navigation, so this only
    says where you are. The current one is the only one with a label. */
 .way { flex: 0 0 auto; display: flex; justify-content: center; gap: 6px; }
-.way > span { display: flex; align-items: center; gap: 8px; padding: 8px 15px;
-  border-radius: 100px; font-size: 13.5px; color: var(--ink-3);
-  border: 1px solid transparent; }
-.way > span.on { color: var(--ink); border-color: var(--line);
+/* Buttons, not spans. On the TV nobody can reach them and they read exactly as
+   they did before; at a desk they are the way to change screens by hand. The
+   button resets are here because a bare <button> brings its own grey box and
+   its own font, and neither belongs on this deck. */
+.way > button { display: flex; align-items: center; gap: 8px; padding: 8px 15px;
+  border-radius: 100px; font-family: inherit; font-size: 13.5px;
+  color: var(--ink-3); border: 1px solid transparent; background: none;
+  -webkit-appearance: none; appearance: none;
+  transition: color .18s ease, border-color .18s ease, background .18s ease; }
+.way > button.on { color: var(--ink); border-color: var(--line);
   background: rgb(255 252 225 / .05); }
-.way > span.on svg { color: var(--tint); opacity: 1; }
+.way > button.on svg { color: var(--tint); opacity: 1; }
+.way > button:hover:not(.on) { color: var(--ink-2);
+  background: rgb(255 252 225 / .03); }
+.way > button:focus-visible { outline: none; border-color: var(--line); }
 .way svg { width: 16px; height: 16px; opacity: .8; }
+/* The cursor is hidden until the mouse moves, so only offer a pointing hand
+   once there is a pointer to show. See body.pointer-live. */
+body.pointer-live .way > button { cursor: pointer; }
 
 /* === the pod. The only surface in the system. Glass, hairline, 14px, no
        shadow: the gradient has to come through it. ====================== */

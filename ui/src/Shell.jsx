@@ -65,20 +65,26 @@ function Head({ where, state }) {
   )
 }
 
-function Way({ active }) {
+/* The bar shows which screen is up, and on a desk it also changes it. The
+   labels stay collapsed to the active item the way they always did, so an
+   aria-label carries the name for anything that cannot see the icon. */
+function Way({ active, onPick }) {
   return (
     <div className="way">
       {NAV.map((n) => (
-        <span key={n.id} className={n.id === active ? 'on' : undefined}>
+        <button key={n.id} type="button" aria-label={n.label}
+          aria-current={n.id === active ? 'page' : undefined}
+          className={n.id === active ? 'on' : undefined}
+          onClick={() => onPick?.(n.id)}>
           <Icon name={n.icon} />
           {n.id === active && <span>{n.label}</span>}
-        </span>
+        </button>
       ))}
     </div>
   )
 }
 
-export default function Shell({ screen, state, where, children }) {
+export default function Shell({ screen, state, where, onPick, children }) {
   const k = useScale()
   const tint = (NAV.find((n) => n.id === screen) || NAV[0]).tint
 
@@ -122,7 +128,7 @@ export default function Shell({ screen, state, where, children }) {
             {/* main.jsx supplies the .pods grid itself, so the screen swap
                 can animate the whole set as one element */}
             {children}
-            <Way active={screen} />
+            <Way active={screen} onPick={onPick} />
           </motion.div>
 
           <motion.div className="pet"
