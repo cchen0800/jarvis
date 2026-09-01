@@ -990,6 +990,19 @@ def _ask_burse(question: str, cap: float | None = None) -> str | None:
     a brain. Returns None when Burse is unreachable, so the old paths below
     still get their turn.
     """
+    if devmode.faking("brain"):
+        # The simulated room fakes the lights, the TV and Spotify, and then
+        # this reached past all three: `burse` is an ssh wrapper, the agent it
+        # reaches lives on the Mini, and the Mini's home tools drive the actual
+        # bedroom. A run that promised to touch nothing turned the real TV
+        # backlight on at 02:45 while Chris was asleep (var/light_claims.json
+        # on the Mini, 2026-09-01).
+        #
+        # Say it rather than fail quietly, or the next person reads a low score
+        # as Jarvis being bad at his job.
+        print("dev profile: not asking Burse, he lives on the Mini and drives "
+              "the real bedroom", file=sys.stderr)
+        return None
     if not Path(BURSE_BIN).exists():
         return None
     try:
@@ -1191,11 +1204,17 @@ def _ask_route(question: str, speak: bool = True,
                     "live read.)")
         except Exception:
             live = ""
+        # Same reach, one layer down: mcp__home is an ssh to the Mini, so a
+        # simulated run could still move a real light through it.
+        allowed = VOICE_ALLOWED_TOOLS
+        if devmode.faking("brain"):
+            allowed = ",".join(t for t in allowed.split(",")
+                               if not t.startswith("mcp__home"))
         cmd = [binary, "-p", question + live,
                "--model", "claude-haiku-4-5-20251001",  # voice favours latency
                "--output-format", "text",
                "--append-system-prompt", VOICE_SYSTEM_PROMPT,
-               "--allowedTools", VOICE_ALLOWED_TOOLS]
+               "--allowedTools", allowed]
         last_ask = st.get("last_ask_at", 0)
         if time.time() - last_ask < CONTINUE_WINDOW:
             cmd.append("--continue")

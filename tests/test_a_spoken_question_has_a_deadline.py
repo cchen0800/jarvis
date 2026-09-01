@@ -18,6 +18,7 @@ Observed 2026-09-01 in var/dev-server.log:
 """
 import time
 import unittest
+from unittest import mock
 
 import server
 
@@ -74,18 +75,18 @@ class TheWholeRouteIsCappedTests(unittest.TestCase):
         self.assertIn("cap", sig.parameters)
 
     def _cap_given(self, **kwargs) -> float | None:
+        """The suite runs in the dev profile, which refuses to reach the Mini
+        at all. Turn that off here: this is about the cap, not the seal."""
         seen = {}
 
         def fake(cmd, timeout, cwd=None):
             seen["timeout"] = timeout
             raise RuntimeError("stop here")
 
-        real = server._run_capped
-        server._run_capped = fake
-        try:
+        with mock.patch.object(server.devmode, "faking", return_value=False), \
+             mock.patch.object(server.Path, "exists", return_value=True), \
+             mock.patch.object(server, "_run_capped", side_effect=fake):
             server._ask_burse("hello", **kwargs)
-        finally:
-            server._run_capped = real
         return seen.get("timeout")
 
     def test_a_cap_of_none_leaves_the_old_behaviour_alone(self):
