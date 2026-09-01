@@ -115,6 +115,31 @@ final class StageWindow: NSWindow {
 
     var stageBounds: NSRect { contentView?.bounds ?? .zero }
 
+    /// What the two web views are drawing, composited the way the screen
+    /// stacks them: the stage underneath, the browser panel over it at the
+    /// frame it actually occupies.
+    ///
+    /// Composited here rather than photographed as one window because a
+    /// WKWebView renders out of process, and the AppKit ways of capturing a
+    /// view hierarchy (`cacheDisplay`, `bitmapImageRepForCachingDisplay`) come
+    /// back with the web content blank. Two real snapshots drawn together are
+    /// honest; one capture of the container would be a picture of nothing.
+    @MainActor
+    func snapshot(_ done: @escaping (NSImage?) -> Void) {
+        web.takeSnapshot(with: nil) { [weak self] stage, _ in
+            guard let self, let stage else { return done(nil) }
+            self.panel.snapshot { panel in
+                guard let panel else { return done(stage) }
+                let out = NSImage(size: stage.size)
+                out.lockFocus()
+                stage.draw(in: NSRect(origin: .zero, size: stage.size))
+                panel.draw(in: self.panel.frame)
+                out.unlockFocus()
+                done(out)
+            }
+        }
+    }
+
     func reseat(to frame: NSRect) {
         // A window keeps whatever size the person gave it; only furniture is
         // re-seated onto the whole display.

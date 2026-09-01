@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         w.load(Config.stageURL)
         w.makeKeyAndOrderFront(nil)
         window = w
+        Shot.shared.start(w)
 
         // Keep working while something covers the window.
         //

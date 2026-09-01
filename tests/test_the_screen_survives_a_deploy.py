@@ -22,7 +22,7 @@ from unittest import mock
 from tests import support  # dev profile before any actuator import  # noqa: F401
 
 import server
-from homectl import stage
+from homectl import config, stage
 
 
 class PersistenceTests(unittest.TestCase):
@@ -139,6 +139,36 @@ class AckTests(unittest.TestCase):
 
     def test_the_route_is_registered(self) -> None:
         self.assertIn("/stage/ack", server.ROUTES["POST"])
+
+
+class ThePhotographTests(unittest.TestCase):
+    """The stage photographs itself, and `/stage/shot` serves that exact file.
+
+    Two names for one file is how a picture and the report beside it drift
+    apart, in two languages that no compiler checks against each other. The
+    app writes `shot.jpg` next to `status.json`; the route reads `shot.jpg`
+    next to `status.json`. If either side is renamed, this says so rather than
+    the eye quietly going blind and reporting 404 forever.
+    """
+
+    def swift(self, name: str) -> str:
+        return (config.APP_DIR / "BurseStage" / "Sources" / "BurseStage"
+                / name).read_text()
+
+    def test_the_app_writes_the_name_the_route_reads(self) -> None:
+        self.assertIn('"shot.jpg"', self.swift("Snapshot.swift"))
+        self.assertIn('"/stage/shot"', (config.APP_DIR / "server.py").read_text())
+        self.assertIn('"BurseStage" / "shot.jpg"',
+                      (config.APP_DIR / "server.py").read_text())
+
+    def test_the_picture_lands_beside_the_report(self) -> None:
+        """Both default to BURSE_REPORT_DIR, so they cannot land apart."""
+        for name in ("Snapshot.swift", "Reporter.swift"):
+            self.assertIn('BURSE_REPORT_DIR', self.swift(name))
+
+    def test_the_route_is_not_in_the_table(self) -> None:
+        """It answers with bytes, so it runs before the JSON dispatch."""
+        self.assertNotIn("/stage/shot", server.ROUTES.get("GET", {}))
 
 
 if __name__ == "__main__":

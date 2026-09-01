@@ -714,6 +714,18 @@ final class BrowserPanel: NSView {
     }
 
     /// Re-seat after the display changes shape, without animating.
+    /// A photograph of the page this panel is holding, or nil when it is not
+    /// on screen. Drawn state, not asked-for state: `alphaValue` is checked
+    /// because a panel mid-fade is half there, and a panel that was told to
+    /// show and never arrived is not there at all.
+    @MainActor
+    func snapshot(_ done: @escaping (NSImage?) -> Void) {
+        guard !isHidden, alphaValue > 0.01, bounds.width > 1 else {
+            return done(nil)
+        }
+        web.takeSnapshot(with: nil) { image, _ in done(image) }
+    }
+
     func reseat(in container: NSRect) {
         guard isShowing else { return }
         frame = place.rect(in: container)

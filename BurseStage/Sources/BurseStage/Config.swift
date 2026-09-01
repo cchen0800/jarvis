@@ -72,6 +72,14 @@ enum Config {
     /// default for the user's language.
     static var voiceName: String? { env("BURSE_VOICE") }
 
+    /// How often the stage photographs itself, in seconds. 0 turns it off.
+    /// Three is a compromise: a trial wants the screen as it was a moment
+    /// after the answer, and a 1080p snapshot is not free on an appliance
+    /// whose real job is running the room.
+    static var shotEvery: Double {
+        Double(env("BURSE_SHOT_S") ?? "") ?? 3.0
+    }
+
     /// Run in an ordinary window instead of owning a display.
     ///
     /// The appliance is borderless and fullscreen because it is furniture. On

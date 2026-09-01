@@ -3046,6 +3046,28 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised(path, query):
             return self._reply(401, {"ok": False, "error": "bad or missing token"})
 
+        # The photograph the stage takes of itself, straight through as
+        # bytes. Behind the token, like every other page that can see the
+        # room. `/tv/report` says what the appliance believes it is showing;
+        # this is the picture, and the two disagreeing is the whole reason it
+        # exists. Its age comes from the file, not from a field the writer
+        # chose, so a stopped app reads as stale rather than as fresh.
+        if method == "GET" and path == "/stage/shot":
+            shot = config.APP_DIR / "BurseStage" / "shot.jpg"
+            if not shot.exists():
+                return self._reply(404, {"ok": False,
+                                         "error": "the stage has taken no photograph",
+                                         "why": "BURSE_SHOT_S=0, or the app is old"})
+            body = shot.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Shot-Age", f"{time.time() - shot.stat().st_mtime:.1f}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         handler = ROUTES.get(method, {}).get(path)
         if handler is None:
             known = sorted(k for m in ROUTES.values() for k in m)
