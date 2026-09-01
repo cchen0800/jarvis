@@ -51,10 +51,21 @@ Most of the mouth is built. Do not rebuild it.
 | `GET /stage/panel-text` | What the page on screen actually says, with its age. |
 | `qa-` device prefix | A client whose id starts with `qa-` is not fingerprinted, and its wake clips are not saved. This is why the socket mouth cannot enrol itself as a second person in the room. |
 
-## The gap: he has no eye
+## The gap: he has no eye  (CLOSED 2026-08-31)
 
-Chris said "analyze what's on a screen". Nothing can see a screen today, and
-after the rig was settled the easy workaround is gone too.
+**Solved. `GET /stage/shot` is the eye.** `BurseStage` calls
+`WKWebView.takeSnapshot` on the stage and the panel every `BURSE_SHOT_S`
+seconds and composites them the way the screen stacks them, so the one thing
+that can see the television is the television. The route serves the JPEG with
+its true age in `X-Shot-Age`. No Screen Recording grant, no camera.
+
+It earned itself twice in the first hour: it caught Burse saying "Reddit's up"
+over a screen showing the net-worth card, and it caught the harness failing
+two scenarios that were working. It cannot see the doodle layer or anything
+drawn over the app, so `occlusion` is still the only witness for a hijacked
+screen.
+
+What follows is why it had to be built this way.
 
 - `tools/cdp_probe.py` talks to the kiosk Chrome on port 9223. The kiosk is
   retired, so this probe finds nothing.
@@ -199,7 +210,30 @@ wrong reason and the judge learns nothing.
 One line per attempt also lands in `var/trials/ledger.jsonl`, so a flake rate
 is a `grep`, not a memory.
 
-## What the first run found
+## What the full exam found (2026-08-31)
+
+Thirty-five scenarios, nine families, built from 521 real turns in
+`var/conversation.jsonl`. Eight bugs, each fixed, deployed and re-verified in
+the room the same night:
+
+| what Chris said | what happened | fix |
+| --- | --- | --- |
+| "turn just the lamp on" | "I'm not seeing a light called 'lamp'" since 08-27 | `lights.ALIASES` |
+| "turn off all the lights but the TV lights" | every light off, and he said the opposite | `set_light(keep=...)` |
+| "play some jazz" | one track, then silence; skip and pause both broke | play inside an album context |
+| "pause the music" | paused for 7 seconds, then the session put it back | the duck stands down when he asks |
+| "close that page" then "what's on screen" | read out the page that was gone | panel text asks the stage |
+| "put on some YouTube" | "you gotta tell me what to search for" | a topicless site opens its home page |
+| "make it full screen" | impossible from the bedroom, ever | the ceiling lifts on his own words |
+| a slow question | "Lemme think about it..." and then nothing, forever | the room speaks a late answer itself |
+
+Usefulness, measured rather than guessed: 29% of his real answers end with a
+question back at Chris and 25% are silence. The persona file already bans the
+first in bold and the model wrote six in one evening, so `style.no_offer`
+now cuts them after the fact, keeping a real question and keeping an offer
+that is all he has to say.
+
+## What the first acoustic run found
 
 2026-08-31, about forty minutes, eight utterances into the real bedroom.
 
@@ -398,7 +432,17 @@ Struck through what already happened on 2026-08-31.
 
 Proven on 2026-08-31, not guessed.
 
-- **The Mini cannot screenshot itself over SSH.** Use the laptop window.
+- **The Mini cannot screenshot itself over SSH**, and the laptop window is not
+  an option either (that is a second Jarvis in the same bedroom). This is why
+  `/stage/shot` exists: the app photographs its own web views.
+- **Two doors to every tool.** Nearly every capability is implemented twice,
+  once as a route in `server.py` and once on `live.Tools`, and the bedroom
+  runs `live.Tools`. Four fixes on 2026-08-31 passed their tests and changed
+  nothing in the room because they went into the wrong copy: the lights
+  (`_room_state` beside `/room`), the music stamp, the topicless YouTube
+  refusal, and the panel size ceiling. Grep both files before editing either,
+  and put the rule on the deepest shared thing with the safe behaviour as the
+  default.
 - **The laptop microphone reports healthy and sends zeros.** `peak: 0` over
   3250 taps. Read `peak`, never `taps`.
 - **`swift build` is not enough.** `BurseStage.app` goes stale and you test
@@ -420,6 +464,10 @@ Proven on 2026-08-31, not guessed.
 2. **How much may a run spend?** A dollar ceiling per run, or a case count.
 3. **How eager should the fixer be?** Fix and commit unattended, or stop at the
    diff and wait.
-4. **Is the Mini's own screenshot worth building?** It needs a Screen Recording
-   grant for the LaunchAgent and a `/shot` route. Skip it until a case needs
-   real HDMI truth.
+4. ~~**Is the Mini's own screenshot worth building?**~~ Built, and it paid for
+   itself in an hour. See the eye section above.
+5. **The voice roster.** Synthetic runs fold into existing non-Chris speakers
+   and a crowded room makes Jarvis quieter. A backup sits at
+   `var/voices.json.harness-backup` on the Mini. `tools/exam.py` uses a `qa-`
+   device id, which `ears.TEST_DEVICE` exempts from fingerprinting, so new
+   runs are clean. Whether to restore the backup is Chris's call.
