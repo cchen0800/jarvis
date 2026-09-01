@@ -805,6 +805,17 @@ class Session:
             return NEAR_MISS
         if not self.voiced(level):
             return 1.1              # above any score: the room, not a person
+        return self.near_miss_slide()
+
+    def near_miss_slide(self) -> float:
+        """The room's half of the floor, with nobody speaking yet.
+
+        Split out because it is the number worth logging. The full floor
+        answers "was THIS frame worth transcribing", which for a frame of
+        soundtrack is 1.1, and printing 1.1 in the room line told Chris
+        nothing he could act on. This answers the question he is actually
+        asking: if I speak up now, how low is the bar?
+        """
         quiet_db = 20.0 * math.log10(QUIET_NOISE)
         loud_db = 20.0 * math.log10(LOUD_NOISE)
         now_db = 20.0 * math.log10(max(self.noise, 1e-6))
@@ -1124,7 +1135,7 @@ class Session:
                 log(f"room: loudest {dbfs(self.loudest)}, floor "
                     f"{dbfs(self.noise)}, best wake {self.best_score:.2f} "
                     f"(fires at {wake_threshold():.2f}, "
-                    f"asks at {self.near_miss_floor(self.loudest):.2f})")
+                    f"asks at {self.near_miss_slide():.2f})")
             # Republish here too. The file used to be written only when a
             # client joined or left, so the frame count it carried was always
             # the value at join time, which is zero. A frozen counter is worse

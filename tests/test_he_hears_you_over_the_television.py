@@ -32,6 +32,7 @@ class _Room:
         self.noise = noise
     voiced = ears.Session.voiced
     near_miss_floor = ears.Session.near_miss_floor
+    near_miss_slide = ears.Session.near_miss_slide
 
 
 def _talking(noise: float) -> float:
@@ -120,6 +121,26 @@ class TheRoomSaysWhatItIsDoingTests(unittest.TestCase):
         import inspect
         body = inspect.getsource(ears.Session.on_chunk)
         self.assertIn("asks at", body)
+
+    def test_it_logs_a_number_chris_can_act_on(self):
+        """The full floor answers "was THIS frame worth transcribing", and for
+        a frame of soundtrack that is 1.1. Printing 1.1 told him nothing. The
+        line answers the question he is asking: if I speak now, what is the
+        bar?"""
+        import inspect
+        body = inspect.getsource(ears.Session.on_chunk)
+        self.assertIn("near_miss_slide()", body)
+        self.assertNotIn("near_miss_floor(self.loudest)", body)
+        for noise in (0.003, 0.006, 0.014, 0.02):
+            with self.subTest(noise=noise):
+                self.assertLessEqual(_Room(noise).near_miss_slide(),
+                                     ears.NEAR_MISS)
+
+    def test_the_logged_number_is_what_a_speaking_frame_gets(self):
+        for noise in (0.006, 0.014, 0.02):
+            with self.subTest(noise=noise):
+                self.assertAlmostEqual(_Room(noise).near_miss_slide(),
+                                       _talking(noise), places=6)
 
     def test_an_empty_transcript_still_leaves_a_line(self):
         """A room too loud to transcribe and a room with nobody in it used to
