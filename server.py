@@ -501,10 +501,21 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
                     "why": "the results are on screen but nothing countable "
                            "came back, so I did not pick one",
                     "note": "the panel is open; stage_pick or stage_read it."}
-        picked = _panel_pick({"nth": 1})
+        # By what he asked for, never by position. The first countable thing
+        # on a YouTube results page is the "Subscribe" button: nth=1 selected
+        # it, the irreversible-control gate refused to click it, and the
+        # search that had worked perfectly ended in a refusal about
+        # subscribing. `like` matches on the words instead, which is both what
+        # Chris said and what the video is called.
+        picked = _panel_pick({"like": value})
+        if not picked.get("ok"):
+            # Position as a second try, since a title rarely repeats the query
+            # exactly. Skip the first two: on this page they are chrome.
+            picked = _panel_pick({"nth": 3})
         if not picked.get("ok"):
             return {**picked, "searched": value[:80],
-                    "note": "the search worked; the pick did not."}
+                    "note": "the search worked and the results are up; only "
+                            "choosing one failed. stage_read to see them."}
         return {"ok": True, "playing": picked.get("clicked")
                 or ready.get("title", "")[:80], "on": "the stage",
                 "note": "playing on the screen Chris is looking at. "
