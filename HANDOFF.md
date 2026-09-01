@@ -51,6 +51,18 @@ ever disagree.
    diff cap, forbidden paths, review-branch naming. No headless sessions
    run tonight; guards get unit tests.
 
+## Found live during the night, 02:20
+
+The ~midnight push restarted the Mini's daemons, which un-muted the room
+while Chris slept. At 02:15 a live session answered his "Good night" with
+"Lights and TV are off" and ran **zero tools** (`tools: []`, flag
+`interrupted`, t=1788246925 in the Mini's log): the claim without the act,
+in the wild. Gated on request: lights off (read back), TV off + locked,
+`power.json` off (by "claude: chris sleeping"); Chris re-enables from the
+phone panel. Two fixes this suggests: a said-off-but-ran-nothing turn is
+exactly the mismatch evidence rung 1 now records, and an interrupted
+good-night should still finish its tool calls.
+
 ## Morning deliverable
 
 Rebase `lessons` onto `main` (other sessions commit there), rerun the full
