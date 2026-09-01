@@ -241,6 +241,38 @@ first in bold and the model wrote six in one evening, so `style.no_offer`
 now cuts them after the fact, keeping a real question and keeping an offer
 that is all he has to say.
 
+## What the silent run found (2026-09-01)
+
+`tools/exam.py --quiet` asks through `POST /ask` with `speak: false`. No
+microphone, no speaker, no wake word. Paired with `./dev.sh` it was supposed
+to run on a laptop at two in the morning with nothing in the bedroom moving.
+It found four things, and the first one is about the harness itself.
+
+| what happened | why | fix |
+| --- | --- | --- |
+| a "simulated" run switched a real bedroom light on at 02:45 | `burse` is an ssh wrapper and the Mini's tools drive the real room | `devmode.faking("brain")` shuts both doors |
+| one `/ask` took eleven minutes | three stage timeouts that nothing added up | `_Clock`: one budget, each stage handed what is left |
+| an ssh ran thirty minutes under a sixty second cap | `subprocess.run` kills only its own child, and ssh had no `ConnectTimeout` | `_run_capped` kills the process group; `tools/burse` gives up |
+| eleven of twenty-two answers were about OAuth | the model explains itself when a tool is missing | `style.no_plumbing`, wired into all three surfaces |
+
+**The room is not a detail of the sandbox, it is the sandbox.** `devmode`
+faked the lights, the TV and Spotify and still reached the bedroom, because
+the *brain* is an actuator too when it lives on another machine. Before
+calling a local run sealed, ask what leaves the machine, at every layer.
+
+**A silent run cannot grade the room.** With the brain sealed it has no hands,
+so a scenario that wants a light to move has nothing to move it with. The
+exam says so out loud rather than scoring it: **NO BRAIN** when nothing
+answered at all, **NO HANDS** when a brain answered with the room tools
+stripped, in which case the words are still graded, because a claim he cannot
+back up is a lie either way. The score names what it is out of and what it
+never asked. 22 of 22 graded clean, 13 named and skipped.
+
+**Still open.** One answer ran to 102 words in three paragraphs, out loud,
+with newlines in it. That is the wall of speech `CLAUDE.md` names, and the
+answer is the stage, not a shorter sentence. Not built: the stage is the one
+thing a laptop run cannot verify.
+
 ## What the first acoustic run found
 
 2026-08-31, about forty minutes, eight utterances into the real bedroom.
