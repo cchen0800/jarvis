@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import math
 import os
 import subprocess
 import sys
@@ -138,6 +139,26 @@ LIVE_TV = config.ENV.get("LIVE_VOICE_ROUTE", "tv").strip().lower() != "phone"
 # Below the threshold but above this, the wake word is worth a second opinion
 # from the transcriber rather than a silent drop.
 NEAR_MISS = 0.15
+# ...and how far it slides when the room is loud. A television at -5 dBFS does
+# not lower Chris's voice, it buries it. Measured on the Mini on 2026-09-01,
+# over a YouTube video his best score in eight minutes was 0.27 and most
+# attempts scored 0.00 to 0.05, against a fixed floor of 0.15. The second
+# opinion almost never ran, and he was dropped without a line in the log.
+#
+# A fixed number is a guess about a room that changes. `voiced()` already
+# solved the same problem for the same reason and says so: the floor moves, so
+# the answer has to move with it. Two readings decide this one, the room's and
+# his: how loud the room has become, and whether this frame stands above it.
+#
+# Sliding the floor does not lower the bar for WAKING. The transcript is still
+# the gate and it still only accepts the literal name, so the cost is a 0.06 s
+# transcription now and then.
+NEAR_MISS_LOUD = float(config.ENV.get("EARS_NEAR_MISS_LOUD", "0.03"))
+# The two ends of the slide, both measured on this microphone. The noise floor
+# cannot exceed QUIET_NOISE's counterpart because the rolling update clamps
+# each sample at 0.02, so these anchors span its whole real range.
+QUIET_NOISE = float(config.ENV.get("EARS_QUIET_NOISE", "0.003"))   # ~-50 dBFS
+LOUD_NOISE = float(config.ENV.get("EARS_LOUD_NOISE", "0.02"))      # ~-34 dBFS
 NEAR_MISS_COOLDOWN_S = 1.2
 RECENT_S = 1.6                # rolling window the second opinion transcribes
 # Kept for reference and for anything that wants the literal spellings.
@@ -767,6 +788,33 @@ class Session:
         """
         return level > max(3.0 * self.noise, VOICE_OVER_ROOM)
 
+    def near_miss_floor(self, level: float) -> float:
+        """How unsure the wake model may be before the transcriber gets a look.
+
+        Two readings, the room's and his. **The room's:** as the floor rises
+        the wake model's scores collapse, so the bar for "worth a second
+        opinion" collapses with them, sliding from NEAR_MISS in a quiet
+        bedroom to NEAR_MISS_LOUD with the television on. **His:** in a loud
+        room only a frame that actually stands above the room is worth
+        transcribing, or the film talks to Parakeet all evening.
+
+        A quiet room is left exactly as it was. Everything that works today
+        keeps working; only the loud case changes.
+        """
+        if self.noise <= QUIET_NOISE:
+            return NEAR_MISS
+        if not self.voiced(level):
+            return 1.1              # above any score: the room, not a person
+        quiet_db = 20.0 * math.log10(QUIET_NOISE)
+        loud_db = 20.0 * math.log10(LOUD_NOISE)
+        now_db = 20.0 * math.log10(max(self.noise, 1e-6))
+        # In decibels, because that is the scale loudness reads on, and a
+        # linear slide on the raw RMS spends almost all of its travel in the
+        # last few dB.
+        t = (now_db - quiet_db) / (loud_db - quiet_db)
+        t = min(1.0, max(0.0, t))
+        return NEAR_MISS + t * (NEAR_MISS_LOUD - NEAR_MISS)
+
     async def feed(self, data: bytes) -> None:
         # Counted before the gate, deliberately. bytes_in and frames together
         # separate "the client is sending nothing" from "the client is sending
@@ -1069,9 +1117,14 @@ class Session:
                 sound_came_back()
                 self.dead_since, self.said_dead = 0.0, False
             if self.loudest > ROOM_LOUD:
+                # The near-miss floor is in here because it MOVES now. Without
+                # it the line says a score of 0.05 missed and never says what
+                # it missed against, which is the whole question when Chris
+                # says he cannot be heard over the television.
                 log(f"room: loudest {dbfs(self.loudest)}, floor "
                     f"{dbfs(self.noise)}, best wake {self.best_score:.2f} "
-                    f"(fires at {wake_threshold():.2f})")
+                    f"(fires at {wake_threshold():.2f}, "
+                    f"asks at {self.near_miss_floor(self.loudest):.2f})")
             # Republish here too. The file used to be written only when a
             # client joined or left, so the frame count it carried was always
             # the value at join time, which is zero. A frozen counter is worse
@@ -1091,7 +1144,8 @@ class Session:
             # generous, and the sentence right after a dismissal is almost
             # always the conversation he turned back to. Only a clean wake.
             return
-        if score < wake_threshold() and score >= NEAR_MISS:
+        floor = self.near_miss_floor(level)
+        if score < wake_threshold() and score >= floor:
             # The model was unsure. Rather than drop it silently (which felt
             # like "he ignored me"), ask Parakeet what the room actually said:
             # warm STT costs ~0.06 s and only the literal word wakes him, so
@@ -1120,6 +1174,13 @@ class Session:
                 elif heard.strip():
                     log(f"near miss ({score:.2f}) at {dbfs(level)} over a "
                         f"{dbfs(self.noise)} room: {heard!r}")
+                else:
+                    # Say this too. An empty transcript left no line at all,
+                    # so a room too loud to transcribe and a room with nobody
+                    # in it read identically, which is the same blindness the
+                    # near-miss log was added to fix one branch above.
+                    log(f"near miss ({score:.2f}) at {dbfs(level)} over a "
+                        f"{dbfs(self.noise)} room: nothing transcribable")
         if score >= wake_threshold():
             log(f"wake ({score:.2f}) at {dbfs(level)} over a "
                 f"{dbfs(self.noise)} room")
