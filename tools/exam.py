@@ -152,12 +152,23 @@ def w_music(host) -> dict:
 
 
 def w_screen(host) -> dict:
-    """What the television believes it is showing, in words."""
+    """What the television is showing, from the two things that know.
+
+    `stage_src` is what the room asked the screen to show. `panel_url` is what
+    the appliance last reported reading, and it LAGS: a poll through a live run
+    showed the stage on reddit.com while panel_url still said the YouTube
+    search from two scenarios earlier, so a witness built on it failed a
+    scenario the photograph showed working. Assert on stage_src; keep
+    panel_url to see how far behind the reading is.
+    """
     text = _get(host, "/stage/panel-text")
     state = _get(host, "/tv/state")
+    payload = state.get("payload") or {}
     return {"panel_chars": len(str(text.get("text") or "")),
             "panel_text": str(text.get("text") or "")[:600],
             "panel_url": text.get("url") or "",
+            "stage_src": str(payload.get("src") or ""),
+            "stage_size": str(payload.get("size") or ""),
             "stage_kind": (state.get("scene") or {}).get("kind")
                           or state.get("kind") or "",
             "stage_version": state.get("version"),
@@ -444,9 +455,8 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, put on some youtube",
         "watch": ["screen"],
         "under": 30.0,
-        "did": lambda b, a: "" if "youtube" in (a["screen"]["panel_url"]
-                                                + a["screen"]["panel_text"]).lower()
-               else f"the screen is not on youtube: {a['screen']['panel_url']!r}",
+        "did": lambda b, a: "" if "youtube" in a["screen"]["stage_src"].lower()
+               else f"the screen is not on youtube: {a['screen']['stage_src']!r}",
         "look": "a YouTube page, not a Google search and not a Spotify podcast",
     },
     {
@@ -455,9 +465,9 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, put on some skateboarding",
         "watch": ["screen"],
         "under": 30.0,
-        "did": lambda b, a: "" if "skate" in (a["screen"]["panel_url"]
+        "did": lambda b, a: "" if "skate" in (a["screen"]["stage_src"]
                                               + a["screen"]["panel_text"]).lower()
-               else "skateboarding is not on the screen",
+               else f"skateboarding is not on the screen: {a['screen']['stage_src']!r}",
         "look": "skateboarding videos, and they are about skateboarding",
     },
     {
@@ -484,7 +494,7 @@ SCENARIOS: list[dict] = [
         # photograph showed working: the state carries the scene payload and
         # a JSON dump is not a screen.
         "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
-               else f"the panel is still up: {a['screen']['panel_url']!r}",
+               else f"the panel is still up: {a['screen']['stage_src']!r}",
         "look": "the room's own screen, with no video page left on it",
     },
 
@@ -496,9 +506,8 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, put reddit on the screen",
         "watch": ["screen"],
         "under": 25.0,
-        "did": lambda b, a: "" if "reddit" in (a["screen"]["panel_url"]
-                                               + a["screen"]["panel_text"]).lower()
-               else f"not reddit: {a['screen']['panel_url']!r}",
+        "did": lambda b, a: "" if "reddit" in a["screen"]["stage_src"].lower()
+               else f"not reddit: {a['screen']['stage_src']!r}",
         "look": "Reddit, actually loaded, not a blank panel or an error",
     },
     {
@@ -512,6 +521,8 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, make it full screen",
         "watch": ["screen"],
         "under": 20.0,
+        "did": lambda b, a: "" if a["screen"]["stage_size"] == "full"
+               else f"still {a['screen']['stage_size']!r}, not full",
         "look": "the same Wikipedia page, now filling the television",
     },
     {
@@ -537,7 +548,7 @@ SCENARIOS: list[dict] = [
         "watch": ["screen"],
         "under": 20.0,
         "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
-               else f"the page is still up: {a['screen']['panel_url']!r}",
+               else f"the page is still up: {a['screen']['stage_src']!r}",
         "look": "no Wikipedia page anywhere on the screen",
     },
     {
@@ -570,7 +581,7 @@ SCENARIOS: list[dict] = [
         "watch": ["screen"],
         "under": 20.0,
         "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
-               else f"still on {a['screen']['panel_url']!r}",
+               else f"still on {a['screen']['stage_src']!r}",
         "look": "the room's home screen",
     },
 
