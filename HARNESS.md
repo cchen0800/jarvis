@@ -226,6 +226,14 @@ the room the same night:
 | "put on some YouTube" | "you gotta tell me what to search for" | a topicless site opens its home page |
 | "make it full screen" | impossible from the bedroom, ever | the ceiling lifts on his own words |
 | a slow question | "Lemme think about it..." and then nothing, forever | the room speaks a late answer itself |
+| "put on some youtube" (again) | the video tool drove a Chrome kiosk retired months ago | `Tools._watch` posts to `/watch` |
+| "turn just the lamp on" (again) | `all off` and `lamp on` raced; the room went dark | one lane per tool name |
+| "make it full screen" (again) | reached the panel by a third door with no evidence | one `_grow_because` for all three |
+
+Five of those, and then a sixth, were the same shape: a capability written
+twice, once as a route in `server.py` and once on `live.Tools`, with the
+bedroom running the copy nobody fixed. Each fix passed its tests and changed
+nothing in the room until it was moved. Grep both files before editing either.
 
 Usefulness, measured rather than guessed: 29% of his real answers end with a
 question back at Chris and 25% are silence. The persona file already bans the
