@@ -1000,6 +1000,41 @@ _GROW_WORDS = ("full screen", "fullscreen", "full-screen", "bigger", "larger",
                "blow it up", "make it big")
 
 
+async def _run_in_lanes(calls, run_one, loop):
+    """Run one lane per tool name, in parallel; within a lane, in order.
+
+    Returns results in the order the calls arrived, so the model's function
+    responses still line up with its function calls.
+    """
+    lanes: dict = {}
+    for i, fc in enumerate(calls):
+        lanes.setdefault(fc.name, []).append((i, fc))
+
+    async def lane(items):
+        return [(i, await run_one(fc, loop)) for i, fc in items]
+
+    done = await asyncio.gather(*[lane(items) for items in lanes.values()])
+    out = [None] * len(calls)
+    for group in done:
+        for i, pair in group:
+            out[i] = pair
+    return out
+
+
+def _grow_because(heard: str) -> str:
+    """The evidence that Chris asked for a bigger panel, or "".
+
+    `/tv/show` clamps a panel to half unless the caller says whose words
+    earned the exception. The reason has to be the transcript rather than
+    anything the model writes, because the clamp exists to stop the model
+    growing a panel it opened for something else, and it grew one on every
+    phrasing tried including right after quoting the rule back at itself.
+    """
+    said = re.sub(r"\s+", " ", (heard or "").lower())
+    hit = next((w for w in _GROW_WORDS if w in said), "")
+    return f"Chris said {said.strip()[-90:]!r}" if hit else ""
+
+
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -1027,10 +1062,9 @@ def _panel_body(action: str, a: dict, heard: str = "") -> dict:
             "size": (a.get("size") or "half").strip().lower(),
             "at": (a.get("at") or "bottom-right").strip().lower()}
     if body["size"] in ("wide", "full"):
-        said = re.sub(r"\s+", " ", (heard or "").lower())
-        hit = next((w for w in _GROW_WORDS if w in said), "")
-        if hit:
-            body["because"] = f"Chris said {said.strip()[-90:]!r}"
+        because = _grow_because(heard)
+        if because:
+            body["because"] = because
     if action == "show":
         src = (a.get("value") or "").strip()
         # A model talking out loud says "news.ycombinator.com", not a URL with
@@ -1227,10 +1261,18 @@ class Tools:
         The timeout is generous because a YouTube search waits for the results
         page to come back before it picks one.
         """
-        return self._server_post("/watch", {
-            "action": a.get("action", ""),
-            "value": (a.get("value") or "").strip(),
-            "seconds": a.get("seconds")}, timeout=45)
+        body = {"action": a.get("action", ""),
+                "value": (a.get("value") or "").strip(),
+                "seconds": a.get("seconds")}
+        # `fullscreen` is a third way to grow the panel, beside browse show
+        # and browse move, and the clamp caught it too: asked "make it full
+        # screen" the model reached for this one, the route reduced full back
+        # to half, and he said "It's full screen." over a half panel.
+        if body["action"] == "fullscreen":
+            because = _grow_because(getattr(self, "heard", ""))
+            if because:
+                body["because"] = because
+        return self._server_post("/watch", body, timeout=45)
 
     @staticmethod
     def _stage_body(a: dict) -> dict:
@@ -1465,6 +1507,11 @@ class HTTPTools(Tools):
         return self._req("POST", "/stage/lookup", _lookup_body(a))
 
     def _watch(self, a: dict):
+        if a.get("action") == "fullscreen":
+            because = _grow_because(getattr(self, "heard", ""))
+            if because:
+                return self._req("POST", "/watch",
+                                 {"action": "fullscreen", "because": because})
         return self._req("POST", "/watch", {"action": a.get("action", ""),
                                             "value": a.get("value", "")})
 
@@ -2596,13 +2643,19 @@ class LiveSession:
                 for fc in calls:
                     log(f"tool {fc.name}({json.dumps(dict(fc.args or {}))})")
                     self.on_event("tool", fc.name)
-                # All of a turn's calls run at once: "dim the lights, put on
-                # jazz, and show the clock" is three tools in parallel, not a
-                # four-second relay. Each runs off the event loop because
-                # Govee and ADB block for a second or more.
+                # Different tools run at once: "dim the lights, put on jazz,
+                # and show the clock" is three tools in parallel, not a four
+                # second relay. Each runs off the event loop because Govee and
+                # ADB block for a second or more.
+                #
+                # Two calls to the SAME tool run in order, because they are
+                # usually two halves of one instruction and they fight. Asked
+                # "turn just the lamp on" the model correctly sent
+                # set_light(all, off) and set_light(lamp, on) together; they
+                # raced, the all-off landed second, and the room went dark
+                # while he said "Lamp's on; everything else turned off."
                 t_tool = time.time()
-                pairs = await asyncio.gather(*[
-                    self._run_tool(fc, loop) for fc in calls])
+                pairs = await _run_in_lanes(calls, self._run_tool, loop)
                 took = time.time() - t_tool
                 outs = [out for out, _ in pairs]
                 for fc, out in zip(calls, outs):

@@ -83,5 +83,36 @@ class BothDispatchersHandOverWhatHeSaidTests(unittest.TestCase):
                       self._grew(live.HTTPTools("http://127.0.0.1:1", "t")))
 
 
+class TheThirdDoorCarriesItTooTests(unittest.TestCase):
+    """`watch action=fullscreen` grows the panel as surely as browse move.
+
+    The clamp caught it: asked "make it full screen" the model reached for
+    this one, the route reduced full back to half, and he said "It's full
+    screen." over a half panel. Sixth capability that night reachable through
+    a door the fix had not been put on.
+    """
+
+    def _sent(self, tools, heard):
+        body = {}
+        tools.heard = heard
+        tools._server_post = lambda p, b, timeout=None: body.update(b) or {}
+        tools._req = lambda m, p, b=None: body.update(b or {}) or {}
+        tools._watch({"action": "fullscreen"})
+        return body
+
+    def test_his_words_reach_the_route(self):
+        got = self._sent(live.Tools(), "hey jarvis, make it full screen")
+        self.assertIn("because", got)
+
+    def test_the_http_twin_sends_it_too(self):
+        got = self._sent(live.HTTPTools("http://127.0.0.1:1", "t"),
+                         "hey jarvis, make it bigger")
+        self.assertIn("because", got)
+
+    def test_the_model_doing_it_unasked_still_gets_clamped(self):
+        got = self._sent(live.Tools(), "hey jarvis, put reddit on the screen")
+        self.assertNotIn("because", got)
+
+
 if __name__ == "__main__":
     unittest.main()

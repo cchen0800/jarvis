@@ -514,7 +514,10 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
     if action == "status":
         return _panel_where()
     if action == "fullscreen":
-        return _stage_show({"kind": "move", "size": "full", "at": "center"})
+        # The reason rides through, or the route clamps full back to half and
+        # the answer becomes "It's full screen." over a half panel.
+        return _stage_show({"kind": "move", "size": "full", "at": "center",
+                            "because": b.get("because", "")})
     if action == "captions":
         return {"ok": False, "why": "the panel has no captions control yet",
                 "the_real_ones": ["play", "pause", "forward", "back", "mute",
