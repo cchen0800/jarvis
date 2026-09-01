@@ -99,7 +99,16 @@ a { color: var(--pink); text-decoration: none; }
    of a few per cent, so the sky is nearly static anyway; the eye cannot tell
    a paused frame from a moving one, and the room gets its GPU back. Motion
    returns the moment he listens, thinks or speaks, which is when it is
-   actually saying something. */
+   actually saying something.
+
+   Measured again afterwards, and it bought almost nothing: 28% before, 24%
+   after, with the page confirmed in the idle state. So the sky was not the
+   cost and this is kept only because a paused animation cannot be dearer
+   than a running one. The remaining suspect is the screen capture: Chrome
+   Remote Desktop was live on that display the whole time, and a continuous
+   capture makes WindowServer recomposite every frame, which keeps this
+   process hot no matter what the page does. Do not repeat this experiment
+   while anything is recording the screen. */
 .s-idle .sky i { animation-play-state: paused; }
 
 @keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
