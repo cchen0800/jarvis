@@ -63,11 +63,24 @@ phone panel. Two fixes this suggests: a said-off-but-ran-nothing turn is
 exactly the mismatch evidence rung 1 now records, and an interrupted
 good-night should still finish its tool calls.
 
-## Morning deliverable
+## Morning report, 2026-09-01
 
-Rebase `lessons` onto `main` (other sessions commit there), rerun the full
-suite, then update this file: what landed, what blocked, what to review
-first. Chris reads `git log --oneline main..lessons` over coffee.
+All six steps landed, stretch included, one commit each with its test.
+Nothing blocked. Rebased onto main at `78dfa4b` (the silent-run session's
+8 commits) with no conflicts; the merged suite is 791 green. Nothing was
+pushed.
+
+Review first, in this order:
+
+1. `git log --oneline main..lessons` — eleven story commits.
+2. [LEARNING.md](LEARNING.md) build order — steps 1-3 struck, 4 half done
+   (lights read-back in; music and TV still open).
+3. The 02:20 section above — the un-mute, the claim-without-act turn, and
+   the gates now holding your room. Flip Jarvis back on from the phone
+   panel when you are up.
+4. Decide the merge: fold `lessons` onto main when you are happy, then a
+   push deploys it. `LESSONS_INJECT` stays off either way until you have
+   read a week of `## Lessons` sections in the journal.
 
 ## State when the night started
 
