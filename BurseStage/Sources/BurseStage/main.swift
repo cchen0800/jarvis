@@ -28,6 +28,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "w": Int(target.frame.width),
                                        "h": Int(target.frame.height)])
         Reporter.shared.set("windowed", Config.windowSize != nil)
+
+        // Whether macOS thinks this window is on screen, always, not only in
+        // the borrow posture below.
+        //
+        // WebKit throttles a page it believes nobody can see: timers slow and
+        // CSS animations stop being given frames. That reads from the room as
+        // "the animation freezes", while everything else keeps working,
+        // because the state feed is a network read and does not need frames.
+        // It is the one explanation that fits an appliance whose screen is
+        // stuck and whose logs are perfectly healthy, and until now there was
+        // no way to tell it apart from a slow machine.
+        let sayVisible = { @Sendable in
+            MainActor.assumeIsolated {
+                Reporter.shared.set("occlusion",
+                                    NSApp.occlusionState.contains(.visible)
+                                        ? "visible" : "hidden")
+            }
+        }
+        DispatchQueue.main.async(execute: sayVisible)
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeOcclusionStateNotification,
+            object: nil, queue: .main) { _ in sayVisible() }
         // Which machine this is, in the terms that change behaviour. Printed
         // because every question about the microphone so far has turned out to
         // be a question about which of these was wrong.
