@@ -1204,21 +1204,33 @@ class Tools:
         return _no_such_action(action)
 
     def _watch(self, a: dict):
-        from . import sites
-        action, value = a.get("action", ""), (a.get("value") or "").strip()
-        if action == "youtube":
-            if not value:
-                return {"error": "say what to play"}
-            return sites.youtube(value)
-        if action == "page":
-            if not value:
-                return {"error": "say which page"}
-            return sites.page(value)
-        if action == "stage":
-            return sites.stage()
-        if action == "status":
-            return sites.now()
-        return sites.control(action)
+        """Video, through the room's own route.
+
+        This used to call `sites` directly, which drives the Chrome kiosk. The
+        kiosk was retired when BurseStage took the television, so on the one
+        machine in the house with a TV every video request went to a dead
+        surface. `server._watch_action` already picks the kiosk or the stage
+        panel and has done for weeks; the bedroom just never reached it,
+        because the live session carries its own copy of this tool.
+
+        Observed 2026-08-31, both from the Mini:
+
+            "put on some youtube"       -> "What do you want to watch?"
+            "put on some skateboarding" -> "I can't put it on the TV, so
+                                           watched it on the panel instead."
+
+        Neither put anything on the screen. The same shape had already cost
+        the lights, the music, the topicless search and the panel size that
+        night: one capability written twice, and the bedroom running the copy
+        nobody fixed. So this one stops being a copy.
+
+        The timeout is generous because a YouTube search waits for the results
+        page to come back before it picks one.
+        """
+        return self._server_post("/watch", {
+            "action": a.get("action", ""),
+            "value": (a.get("value") or "").strip(),
+            "seconds": a.get("seconds")}, timeout=45)
 
     @staticmethod
     def _stage_body(a: dict) -> dict:
