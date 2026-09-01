@@ -793,12 +793,23 @@ def _has_a_screen() -> bool:
     return _appliance_is_drawing()
 
 
-def _appliance_is_drawing(within_s: float = 30.0) -> bool:
-    """Whether BurseStage said, recently, that it is holding the screen.
+def _appliance_is_drawing(within_s: float = 3600.0) -> bool:
+    """Whether this machine owns a television, according to the appliance.
 
     On disk on purpose: this is the half of the answer that has to outlive a
-    homectl restart. `hosting` is the app's own word for owning the display,
-    and the age stops a dead app's last words from counting forever.
+    homectl restart. `hosting` is the app's own word for owning the display.
+
+    The window is an hour, not a minute, because the question being asked is
+    "does this machine have a screen", and that does not stop being true while
+    BurseStage relaunches. The first version allowed thirty seconds and a
+    deploy restarts the appliance: a run started twelve seconds after a push
+    got "There's no TV connected to this part" and a Spotify podcast, from the
+    machine wired to the television.
+
+    A screen that is briefly not drawing is a fault to report. A machine with
+    no television is a tool that must not exist, because the model reaches for
+    a tool it can see whatever the description says. The MacBook has never
+    written this file, so it still gets neither.
     """
     try:
         row = json.loads((config.APP_DIR / "BurseStage" / "status.json")

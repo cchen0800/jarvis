@@ -48,10 +48,21 @@ class TheApplianceHeartbeatCountsTests(unittest.TestCase):
     def test_a_fresh_report_is_a_screen(self):
         self.assertTrue(self._drawing({"hosting": True, "at": time.time()}))
 
-    def test_a_stale_report_is_not(self):
+    def test_a_restart_does_not_take_the_television_away(self):
+        """A deploy restarts the appliance and it takes most of a minute to
+        come back. The machine still has a television the whole time.
+
+        The first version of this allowed thirty seconds, and a run started
+        twelve seconds after a push got "There's no TV connected to this part"
+        and a Spotify podcast from the machine wired to the television.
+        """
+        self.assertTrue(self._drawing({"hosting": True,
+                                       "at": time.time() - 90}))
+
+    def test_a_report_from_yesterday_does_not_count(self):
         """A dead app's last words must not count forever."""
         self.assertFalse(self._drawing({"hosting": True,
-                                        "at": time.time() - 600}))
+                                        "at": time.time() - 86400}))
 
     def test_an_app_that_is_not_hosting_is_not(self):
         self.assertFalse(self._drawing({"hosting": False, "at": time.time()}))

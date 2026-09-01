@@ -816,6 +816,26 @@ async def run_one(host: str, sc: dict, shots: Path) -> dict:
             "setup": setup, "restore": restore, **graded}
 
 
+def wait_for_the_room(host: str, seconds: float = 90.0) -> dict:
+    """Hold until the appliance is reporting again.
+
+    A push restarts four daemons and BurseStage takes most of a minute to come
+    back. A run started twelve seconds after one scored 30/35, with two
+    scenarios answered "There's no TV connected to this part" and a Spotify
+    podcast. That is not a measurement of anything.
+    """
+    deadline = time.time() + seconds
+    while True:
+        row = _get(host, "/tv/report")
+        age = row.get("age_s")
+        if row.get("hosting") and isinstance(age, (int, float)) and age < 15:
+            return {"ok": True, "waited_s": round(seconds - (deadline - time.time()), 1)}
+        if time.time() >= deadline:
+            return {"ok": False, "why": f"the appliance is not reporting "
+                                        f"(hosting={row.get('hosting')}, age={age})"}
+        time.sleep(3.0)
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
@@ -844,6 +864,13 @@ async def main() -> int:
                     print(f"      say: {u}")
         print(f"\n{len(picked)} scenarios")
         return 0
+
+    ready = wait_for_the_room(args.host)
+    if not ready["ok"]:
+        print(f"the room is not ready: {ready['why']}")
+        print("running anyway; expect the screen scenarios to be wrong")
+    elif ready["waited_s"] > 3:
+        print(f"waited {ready['waited_s']}s for the appliance to come back")
 
     shots = ROOT / args.shots
     results, failed = [], 0
