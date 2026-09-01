@@ -1122,8 +1122,16 @@ class Tools:
             with urllib.request.urlopen(req, timeout=BRAIN_TIMEOUT_S) as r:
                 return json.loads(r.read()).get("answer", "")
         except Exception:
-            return ("The deep brain did not answer in time. Tell Chris that, "
-                    "briefly, and answer from what you already know.")
+            # Never the component's name. Chris hears whatever this string
+            # says, and he has heard all of these: "Brain's laggy", "the
+            # brain's being weird", "Still nothing from the brain", "I'll
+            # check his brain". Seven times in five days he was told about a
+            # daemon instead of being answered. He does not know what the
+            # deep brain is and should not have to.
+            return ("COULD NOT LOOK IT UP in time. Tell Chris you cannot pull "
+                    "it up right now, in your own words, and never name the "
+                    "brain, the daemon or any part of the machinery. Then "
+                    "answer from what you already know.")
 
     def _music(self, a: dict):
         from . import spotify as sp
