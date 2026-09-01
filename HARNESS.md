@@ -66,21 +66,26 @@ after the rig was settled the easy workaround is gone too.
   is **ruled out**: it puts a second client in the room, which is the one thing
   the rig forbids.
 
-So the eye has to come from inside the Mini's own login session. Two ways, and
-the second is better:
+So the eye has to come from inside the Mini's own login session, and it now
+does. **`WKWebView.takeSnapshot`, built 2026-08-31.** The app photographs its
+own two web views and composites them the way the screen stacks them: the
+stage underneath, the browser panel over it at the frame it really occupies.
+No permission is involved, because an app photographing its own content needs
+none. Every three seconds by default (`BURSE_SHOT_S`, 0 turns it off), skipped
+rather than queued while one is in flight. It lands as `shot.jpg` beside
+`status.json`, and `GET /stage/shot` serves it behind the token with its real
+age in the `X-Shot-Age` header.
 
-1. **A `/shot` route on `server.py`.** It already runs as a LaunchAgent in the
-   GUI session. It needs a one-time Screen Recording grant, which needs Chris
-   at the keyboard once. It photographs the real HDMI output, so it catches the
-   wrong input, a black panel and the Fire TV sitting on top.
-2. **`WKWebView.takeSnapshot` in BurseStage.** No permission at all, because
-   the app is photographing its own content. It cannot see anything outside the
-   web view, so it proves what the stage drew and not what the TV displayed.
+Verified against a Wikipedia page at 900x568: legible body text, 276 KB.
 
-Until one of them exists, the honest observation channels are `/tv/report`,
-which is the only route that compares what the room asked for against what the
-appliance says it is showing, and `/stage/panel-text`, which is what the page
-on screen actually says.
+Be honest about what it cannot see. It photographs two web views and nothing
+else, so the doodle layer (`point_at`, `annotate`) is missing from it, and so
+is anything sitting on top of the app: the retired kiosk, a screen saver, the
+television on the wrong input. For those, `occlusion` in `/tv/report` is still
+the only witness. A screen capture of the real HDMI output would catch all of
+them, and it still needs Chris to grant Screen Recording once.
+
+**It only exists on the Mini after a push.** A push is a deploy.
 
 ## The rig
 
@@ -229,6 +234,21 @@ one sample.
 went from 1.0 s in a quiet room to 10.1 s with music playing, and the whole
 answer took about 20 s. From the bed that is indistinguishable from broken.
 One sample.
+
+**The existing suite cannot catch a wrong answer.** `tools/e2e.py` passed
+12 of 12 against the Mini at 20:01, in the same minutes he was telling the
+harness the lights were off with all three on at 85%. Its lights scenario
+asserts that he heard the word "light" and answered inside 20 seconds. Nothing
+compares what he said against what the room was doing, so a confident wrong
+answer scores exactly like a right one. Every scenario that makes a claim about
+the room needs a read-back, the way the panel steps already confirm a click by
+re-reading the page.
+
+**The guess is not even stable.** Three times in three minutes, all through
+`room_state` and nothing else: "nah, everything's off", "nah dude, lights are
+off", and "all three lights are currently on". Two wrong, one right. The right
+one is the dangerous one, because a bug that answers correctly a third of the
+time reads as working.
 
 **Harness lesson: the speaking flag is the wrong eye.** The first two trials
 were both scored as silence and both had been answered correctly in under
