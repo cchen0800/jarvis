@@ -60,8 +60,18 @@ class SearchingTheSiteHeNamedTests(unittest.TestCase):
         self.assertIn("bandcamp", out["why"])
         self.assertIn("youtube", out["the_real_ones"])
 
-    def test_searching_for_nothing_is_refused(self) -> None:
-        self.assertFalse(server._panel_search({"site": "youtube"})["ok"])
+    def test_searching_for_nothing_opens_the_site(self) -> None:
+        """This used to be a refusal, and the refusal was the bug.
+
+        "Hey Jarvis, put on some YouTube" is Chris's own phrasing, and it got
+        {"ok": False, "why": "say what to search for"} back, which he heard as
+        "You gotta tell me what to search for, dude. Nothing showed up." He is
+        looking at a screen he owns. See
+        tests/test_youtube_with_no_topic_is_still_youtube.py.
+        """
+        out = server._panel_search({"site": "youtube"})
+        self.assertTrue(out["ok"])
+        self.assertIn("youtube.com", out["showing"])
 
     def test_the_model_never_writes_the_address(self) -> None:
         # It supplies the site and the words. Everything else is the room's.
