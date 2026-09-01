@@ -2350,6 +2350,42 @@ class LiveSession:
                 turn_complete=True)
         except Exception as e:
             log(f"could not deliver {name} result: {e}")
+            self._say_it_anyway(name, out)
+
+    def _say_it_anyway(self, name: str, out) -> None:
+        """The socket died between asking and answering. Say it in the room.
+
+        Measured 2026-08-31 21:36. Asked what he knew about the ACL, Burse
+        said "Lemme think about it...", the brain answered four seconds later,
+        and the delivery failed with `sent 1000 (OK); then received 1000
+        (OK)`: the model's own connection had closed. Chris heard a filler
+        sentence and then nothing, forever. That is the failure this house
+        cares about most, and every part of it worked except the last hop.
+
+        The room has a mouth that does not need Gemini. So use it, but only
+        with words worth hearing: a tool result read out raw is the other bug
+        in this file, the one where he said "response:ask_brain{result:..."
+        out loud. Prose gets spoken; a dictionary of machine state does not.
+        """
+        words = ""
+        if isinstance(out, str):
+            words = out.strip()
+        elif isinstance(out, dict):
+            inner = out.get("result", out)
+            if isinstance(inner, str):
+                words = inner.strip()
+            elif isinstance(inner, dict):
+                words = str(inner.get("say") or inner.get("answer") or "").strip()
+        if not words or len(words) > 700:
+            log(f"{name} landed with nothing speakable; staying quiet")
+            return
+        try:
+            from . import speech
+            log(f"saying {name}'s result in the room; the session had gone")
+            threading.Thread(target=speech.say, args=(words,),
+                             daemon=True).start()
+        except Exception as e:
+            log(f"could not say {name}'s result either: {e}")
 
     def _on_heard(self, text: str, loop) -> None:
         """Deterministic overrides on Chris's own words, whatever the model
