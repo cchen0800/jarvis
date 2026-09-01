@@ -106,6 +106,7 @@ class ASkipThatStopsTheMusicSaysSoTests(unittest.TestCase):
     def test_a_skip_into_silence_is_not_ok(self):
         with mock.patch.object(spotify, "devmode") as dev, \
              mock.patch.object(spotify, "_call"), \
+             mock.patch.object(spotify, "claim"), \
              mock.patch.object(spotify, "time") as clock, \
              mock.patch.object(spotify, "current", return_value={"playing": False}):
             dev.faking.return_value = False
@@ -118,6 +119,7 @@ class ASkipThatStopsTheMusicSaysSoTests(unittest.TestCase):
         """So Burse can name the new song instead of only saying Skipped."""
         with mock.patch.object(spotify, "devmode") as dev, \
              mock.patch.object(spotify, "_call"), \
+             mock.patch.object(spotify, "claim"), \
              mock.patch.object(spotify, "time") as clock, \
              mock.patch.object(spotify, "current",
                                return_value={"playing": True, "track": "Pusherman",
