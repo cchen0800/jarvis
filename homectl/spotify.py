@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 import time
 import urllib.error
@@ -224,6 +225,56 @@ def my_playlists() -> list[dict]:
     return out
 
 
+# Words that mean a mood rather than a title. Of 58 real music requests Chris
+# made, two named an artist and none named a song: the rest are "some rap",
+# "soft chill music", "some jazz". A mood wants a playlist, not one track.
+_MOOD_WORDS = frozenset((
+    "some", "any", "a", "bit", "of", "chill", "chilled", "relaxing", "soft",
+    "calm", "mellow", "upbeat", "background", "music", "radio", "vibes",
+    "playlist", "something", "songs", "tunes", "mix", "station"))
+
+
+def _pick(found: dict, query: str) -> dict:
+    """What to play, and somewhere for the player to go next.
+
+    A track used to be played as {"uris": [one]}, a queue exactly one song
+    long, and everything downstream broke on it silently. `next` returned ok
+    and stopped the music, because there was nothing after it. `pause` then
+    answered 403 "Restriction violated", because a stopped player cannot be
+    paused, and Burse turned that into "Spotify's being weird, but I paused
+    it anyway" with the song still up. Chris said "I don't like this music",
+    heard "Skipped.", and got silence.
+
+    So: a track is played inside its own album, with the album as the context
+    and the track as the offset. Spotify keeps a real queue and every control
+    that follows works. And when the words are a mood rather than a title, a
+    playlist wins outright, because "play some jazz" is a request for an
+    evening of it and not for one song called Jazz.
+    """
+    def items(kind):
+        return (found.get(kind + "s") or {}).get("items") or []
+
+    words = {w for w in re.sub(r"[^a-z0-9 ]", " ", query.lower()).split()}
+    mood = bool(words & _MOOD_WORDS) or len(words) <= 1
+    order = (("playlist", "artist", "album", "track") if mood
+             else ("track", "album", "playlist", "artist"))
+
+    for kind in order:
+        picked = [i for i in items(kind) if i and i.get("uri")]
+        if not picked:
+            continue
+        first = picked[0]
+        if kind != "track":
+            return {"context_uri": first["uri"]}
+        album = (first.get("album") or {}).get("uri")
+        if album:
+            return {"context_uri": album, "offset": {"uri": first["uri"]}}
+        # A track with no album at all. Queue the rest of the search behind it
+        # rather than handing the player a dead end.
+        return {"uris": [i["uri"] for i in picked]}
+    return {}
+
+
 def play(query: str = "", playlist: str = "", device: str = "") -> dict:
     """Play a playlist by name, or search-and-play anything, or just resume."""
     if devmode.faking("music"):
@@ -257,15 +308,9 @@ def play(query: str = "", playlist: str = "", device: str = "") -> dict:
             body = {"context_uri": match["uri"]}
     elif query:
         found = _call("GET", "/search", query={
-            "q": query, "type": "track,album,playlist,artist", "limit": 1})
-        for kind in ("track", "album", "playlist", "artist"):
-            items = (found.get(kind + "s") or {}).get("items") or []
-            if items:
-                uri = items[0]["uri"]
-                body = ({"uris": [uri]} if kind == "track"
-                        else {"context_uri": uri})
-                break
-        else:
+            "q": query, "type": "track,album,playlist,artist", "limit": 5})
+        body = _pick(found, query)
+        if not body:
             raise RuntimeError(f"Nothing found for {query!r}")
 
     _call("PUT", "/me/player/play", body=body or None, query=q)
@@ -338,17 +383,41 @@ def play_liked(device: str = "") -> dict:
 
 
 def pause() -> dict:
+    """Stop the music, and treat already-stopped as stopped.
+
+    Spotify answers a pause on a player that is not playing with 403 "Player
+    command failed: Restriction violated". That is not a fault, it is the
+    thing Chris asked for having already happened, and passing it up the
+    stack made Burse apologise for a room that was already quiet.
+    """
     if devmode.faking("music"):
         return {"ok": True, **devmode.music(playing=False)}
-    _call("PUT", "/me/player/pause")
+    try:
+        _call("PUT", "/me/player/pause")
+    except RuntimeError as e:
+        if "403" in str(e) and not current().get("playing"):
+            return {"ok": True, "paused": True, "already": True}
+        raise
     return {"ok": True, "paused": True}
 
 
 def skip(back: bool = False) -> dict:
+    """Next track, and check one actually started.
+
+    A skip at the end of the queue returns 204 like any other, and leaves the
+    room silent. Reporting ok for that is how "Skipped." came to mean "the
+    music stopped and the same song is still on the screen".
+    """
     if devmode.faking("music"):
         return devmode.spotify_play("skip-back" if back else "skip", "skip")
     _call("POST", "/me/player/previous" if back else "/me/player/next")
-    return {"ok": True}
+    time.sleep(0.8)
+    now = current()
+    if not now.get("playing"):
+        return {"ok": False, "error": "the skip ended the queue and the music "
+                                      "stopped; ask for something to play",
+                "playing": False}
+    return {"ok": True, "track": now.get("track"), "artist": now.get("artist")}
 
 
 def set_volume(percent: int) -> dict:
