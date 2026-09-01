@@ -773,11 +773,41 @@ def _has_a_screen() -> bool:
 
     A stage that has acknowledged a scene is a screen that is drawing, which
     is exactly the condition under which the panel route works.
+
+    But that acknowledgement lives in the server process's memory, and every
+    deploy restarts it. Nothing re-acknowledges until a scene CHANGES, so from
+    the moment of a deploy until somebody happens to put something new on the
+    television, Burse had no `watch` and no `browse` and did not know it.
+    Caught on 2026-08-31: asked twice for a video against a stage frozen on
+    the OS screen, he answered "YouTube's up. It's loaded." (nothing moved)
+    and then "Skating podcast is on."
+
+    So the appliance's own heartbeat counts too. It writes `status.json` every
+    three seconds and that file survives a restart, which the ack does not.
     """
     from . import kiosk, stage
     if kiosk.present():
         return True
-    return bool((stage.last_ack() or {}).get("version"))
+    if (stage.last_ack() or {}).get("version"):
+        return True
+    return _appliance_is_drawing()
+
+
+def _appliance_is_drawing(within_s: float = 30.0) -> bool:
+    """Whether BurseStage said, recently, that it is holding the screen.
+
+    On disk on purpose: this is the half of the answer that has to outlive a
+    homectl restart. `hosting` is the app's own word for owning the display,
+    and the age stops a dead app's last words from counting forever.
+    """
+    try:
+        row = json.loads((config.APP_DIR / "BurseStage" / "status.json")
+                         .read_text())
+    except Exception:
+        return False
+    if not row.get("hosting"):
+        return False
+    return (time.time() - float(row.get("at") or 0)) < within_s
 
 
 def tools_here() -> list:
