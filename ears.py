@@ -160,6 +160,33 @@ NEAR_MISS_LOUD = float(config.ENV.get("EARS_NEAR_MISS_LOUD", "0.03"))
 QUIET_NOISE = float(config.ENV.get("EARS_QUIET_NOISE", "0.003"))   # ~-50 dBFS
 LOUD_NOISE = float(config.ENV.get("EARS_LOUD_NOISE", "0.02"))      # ~-34 dBFS
 NEAR_MISS_COOLDOWN_S = 1.2
+# ...but a better score does not wait for it. Chunks arrive every 80 ms and
+# the cooldown is 1.2 s, so only one chunk in fifteen was ever transcribed.
+# That is fine in a quiet room, where near misses are rare and the one that
+# gets through is Chris. With music on, the music itself fires a near miss
+# continuously, spends the check, and Chris's "Jarvis" lands in the fourteen
+# that are skipped. Observed on the Mini 2026-09-01: he said the name over
+# music and there is no line for it at all, between two near misses that
+# transcribed the music ("okay, i don't know", "i really don't know").
+#
+# So the pace is for the ROOM, and a chunk that scores higher than the one
+# which spent the last check preempts it. A better score is better evidence
+# and it is the one worth the 0.06 s.
+NEAR_MISS_BETTER_BY = 0.02
+# Never faster than this, whatever the score, or a rising score transcribes
+# every frame of a crescendo.
+NEAR_MISS_MIN_GAP_S = 0.3
+
+# Saying his name while he is talking must stop him, and it needs an easier
+# bar than a cold wake, not the same one. The two mistakes are not the same
+# size. A missed barge-in is Chris raising his voice at a machine that will
+# not shut up, which is the complaint. A false one is Jarvis going quiet for a
+# moment, which is what he wanted anyway.
+#
+# His own voice is also in the microphone while he speaks, so a barge-in is
+# scored against exactly the burial the television causes. See
+# `near_miss_slide`: the bar has to fit the room it is asked in.
+BARGE_THRESHOLD = float(config.ENV.get("EARS_BARGE_THRESHOLD", "0.25"))
 RECENT_S = 1.6                # rolling window the second opinion transcribes
 # Kept for reference and for anything that wants the literal spellings.
 # The live check is heard_the_name(), which also knows the dozen ways
@@ -334,16 +361,30 @@ DUCK_STATE = config.APP_DIR / "var" / "duck_prev"
 
 
 class Duck:
-    """Turn Spotify down while Jarvis listens and thinks, then back up.
+    """Turn the room down while Jarvis listens and thinks, then back up.
 
-    Ducks to ~25% of the pre-wake volume. Restore is skipped if the volume
-    moved in between (the command itself was a volume change)."""
+    Spotify ducks to ~25% of the pre-wake volume. Restore is skipped if the
+    volume moved in between (the command itself was a volume change).
+
+    A video on the stage is muted outright rather than ducked, and it happens
+    on every trigger whatever else is going on. Chris's rule, and the reason
+    is the whole of "he cannot hear me": the wake word already had to fight
+    through the soundtrack to get here, and the sentence after it has to fight
+    through the same thing with no second opinion behind it. A film at a
+    quarter volume is still a room full of speech. Muted, it is not.
+
+    Not the television's own volume: `firetv.volume` sends a remote key, which
+    turns down the socket Jarvis may be speaking through, and it cannot be
+    read back to restore. The video element can, and only the video moves.
+    """
 
     def __init__(self) -> None:
         self.prev = None
         self.low = None
+        self.muted_panel = False
 
     def duck(self) -> None:
+        self.mute_the_panel()
         if self.prev is not None:
             return
         try:
@@ -367,7 +408,34 @@ class Duck:
         except Exception as e:
             log(f"duck failed: {e}")
 
+    def mute_the_panel(self) -> None:
+        """Silence whatever video is on the screen. Safe to call twice."""
+        if self.muted_panel:
+            return
+        try:
+            out = _post("/watch", {"action": "mute"}, timeout=4.0)
+        except Exception as e:
+            log(f"could not mute the screen: {type(e).__name__}: {e}")
+            return
+        # "nothing is playing on this page" is the ordinary answer and is not
+        # a failure. Only remember a mute that happened, or the unmute puts
+        # sound on a page Chris muted himself.
+        if out.get("ok"):
+            self.muted_panel = True
+            log("muted the video on the screen")
+
+    def unmute_the_panel(self) -> None:
+        if not self.muted_panel:
+            return
+        self.muted_panel = False
+        try:
+            _post("/watch", {"action": "unmute"}, timeout=4.0)
+            log("gave the video its sound back")
+        except Exception as e:
+            log(f"could not unmute the screen: {type(e).__name__}: {e}")
+
     def restore(self) -> None:
+        self.unmute_the_panel()
         prev, low = self.prev, self.low
         self.prev = self.low = None
         DUCK_STATE.unlink(missing_ok=True)
@@ -727,6 +795,7 @@ class Session:
         self.last_answer_at = 0.0   # when Jarvis last finished answering
         self.prompted = False       # this capture started without a wake word
         self.last_check = 0.0       # last near-miss transcript check
+        self.last_check_score = 0.0  # and what scored it, so better preempts
         self.best_score = 0.0       # best wake score since the last room line
         self.loudest = 0.0          # loudest frame since the last room line
         self.dead_since = 0.0       # when the input first went to pure zeros
@@ -806,6 +875,35 @@ class Session:
         if not self.voiced(level):
             return 1.1              # above any score: the room, not a person
         return self.near_miss_slide()
+
+    def stop_talking(self, why: str) -> None:
+        """Cut him off mid-word, and make the room agree that he stopped.
+
+        Three things, because two of them alone leave him talking. Dropping
+        the audio buffer silences the speaker inside one block. Expiring the
+        speaking-gate cache reopens this ear on the very next frame, which is
+        the frame Chris interrupted him to use; without it the branch above
+        swallows the rest of his sentence. The ducked music comes back up
+        because the answer it was ducked for is over.
+
+        `speech.stop_playback` cannot cut the afplay fallback path. That is
+        accepted upstream and it is accepted here.
+        """
+        log(f"stopped talking: {why}")
+        loop = asyncio.get_running_loop()
+        # Open this ear now, without touching the flag file. speech owns that
+        # file and stop_playback will set it correctly a moment from now; the
+        # problem this solves is only that the executor may not have run yet,
+        # and until it does this branch swallows the very sentence Chris
+        # interrupted him to say. Expiring the local cache is enough, and it
+        # keeps one writer for the file the whole house reads.
+        _flag_cache[0], _flag_cache[1] = 0.0, time.time()
+        try:
+            from homectl import speech
+            loop.run_in_executor(None, speech.stop_playback)
+        except Exception as e:
+            log(f"could not stop the speaker ({type(e).__name__}: {e})")
+        loop.run_in_executor(None, DUCK.restore)
 
     def near_miss_slide(self) -> float:
         """The room's half of the floor, with nobody speaking yet.
@@ -989,10 +1087,11 @@ class Session:
                 # Jarvis. Feed nothing, but keep scanning for the wake word,
                 # which is the barge-in: "jarvis" mid-sentence cuts him off.
                 score = BRAIN.wake.predict(chunk)["hey_jarvis"]
-                if score >= wake_threshold():
+                if score >= min(BARGE_THRESHOLD, wake_threshold()):
                     log(f"barge-in wake ({score:.2f})")
                     BRAIN.wake.reset()
                     self.live.interrupt()
+                    self.stop_talking("he said the name over the session")
                 return
 
             if not self.live.engaged():
@@ -1042,6 +1141,20 @@ class Session:
         if self.state != "capturing" and time.time() < speaking_until():
             # The HomePod is still playing Jarvis's own voice (AirPlay lags
             # ~2 s behind afplay). Hearing it triggers false wakes/captures.
+            #
+            # But not deaf. This branch used to return without scoring
+            # anything, so his name only cut him off INSIDE a live session:
+            # an announcement, the morning brief or a fallback answer talked
+            # over Chris to the end however loudly he said it. That is the
+            # whole of "he doesn't stop".
+            if BRAIN.wake.predict(chunk)["hey_jarvis"] >= min(
+                    BARGE_THRESHOLD, wake_threshold()):
+                BRAIN.wake.reset()
+                self.stop_talking("he said the name")
+                # His name alone is a turn opener, so hold the floor for him
+                # rather than making him say it twice.
+                self.prompt_until = time.time() + max(followup_s(), 4.0)
+                return
             window = followup_s()
             if window > 0 and time.time() - self.last_answer_at < FOLLOWUP_GRACE_S:
                 # A second thing he says this soon after an answer (the wake
@@ -1162,8 +1275,15 @@ class Session:
             # warm STT costs ~0.06 s and only the literal word wakes him, so
             # this catches misses without inviting false ones.
             now = time.time()
-            if now - self.last_check > NEAR_MISS_COOLDOWN_S and BRAIN.ready():
+            since = now - self.last_check
+            due = since > NEAR_MISS_COOLDOWN_S
+            better = score > self.last_check_score + NEAR_MISS_BETTER_BY
+            if (since > NEAR_MISS_MIN_GAP_S and (due or better)
+                    and BRAIN.ready()):
                 self.last_check = now
+                # Recorded either way, so the next louder thing still
+                # preempts, and a lapsed cooldown resets the bar on its own.
+                self.last_check_score = score
                 heard = ""
                 try:
                     heard = (await BRAIN.transcribe(self.recent)).lower()

@@ -18,7 +18,7 @@ import unittest
 import numpy as np
 
 from tests import support  # dev profile before any actuator import  # noqa: F401
-from homectl import standby, voices
+from homectl import speech, standby, voices
 
 import ears
 
@@ -68,6 +68,26 @@ class _Live:
 
 SPEECH = (np.sin(np.arange(ears.CHUNK) * 0.31) * 6000).astype(np.int16)
 HUSH = np.zeros(ears.CHUNK, dtype=np.int16)
+
+
+# The speaking gate is a real file the whole house reads, and these tests now
+# reach code that writes it: cutting Jarvis off mid-sentence calls
+# speech.stop_playback, which stamps the flag 0.2 s ahead so the buffer can
+# drain. Left behind, that stamp told the NEXT test module's session that
+# Jarvis was still talking, and six hang-up tests failed with no connection to
+# anything they were testing.
+#
+# Same pattern the rest of this file already uses for power.json and the wake
+# clips: send the write somewhere disposable, put the real one back after.
+def setUpModule() -> None:
+    global _REAL_FLAG
+    _REAL_FLAG = speech.SPEAK_FLAG
+    speech.SPEAK_FLAG = speech.SPEAK_FLAG.with_name("speaking_until.gate-test")
+
+
+def tearDownModule() -> None:
+    speech.SPEAK_FLAG.unlink(missing_ok=True)
+    speech.SPEAK_FLAG = _REAL_FLAG
 
 
 class GateTests(unittest.IsolatedAsyncioTestCase):

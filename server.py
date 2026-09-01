@@ -437,6 +437,7 @@ def _brightness_level(value: str) -> int:
 # `watch`'s verbs in the panel's words. The two surfaces grew up apart and
 # named the same four things differently; this is the whole difference.
 _WATCH_TO_MEDIA = {"play": "play", "pause": "pause", "mute": "mute",
+                   "unmute": "unmute",
                    "forward": "forward", "back": "back"}
 
 
