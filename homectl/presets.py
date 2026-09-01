@@ -133,19 +133,103 @@ def all_presets() -> list[dict]:
     return presets or seed()
 
 
+# Words that carry no meaning about which look Chris wants. Stripped before
+# matching so "put on the movie one" scores against "movie" alone.
+# "off" is NOT in here. It looks like a preposition and it is the entire
+# description of one of these looks; dropping it made "everything off" a tie
+# between sleep and night and Chris got asked which he meant.
+_NOISE = {"the", "a", "an", "to", "on", "it", "im", "i", "me", "my", "and",
+          "or", "but", "of", "with", "just", "all", "bit", "little", "really",
+          "please", "mode", "scene", "preset", "lights", "light", "set",
+          "make", "put", "turn", "switch", "go", "get", "into", "for", "some",
+          "something", "want", "lets", "let", "us", "can", "you", "we",
+          "room", "in", "here", "up", "now", "one", "that", "this", "is"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", str(text).lower()) if w} - _NOISE
+
+
+def _score(preset: dict, asked: set[str], raw: str) -> float:
+    """How well one preset answers what Chris said.
+
+    The name and the label are what he is naming. The description is what he
+    is describing, and it is why this works at all: "wind_down" means nothing
+    to someone who has not read the file, but its description says "low warm
+    light for the end of the day", so "something warm and low" finds it.
+    """
+    name = _words(preset.get("name", "")) | _words(preset.get("label", ""))
+    desc = _words(preset.get("desc", ""))
+    if not asked:
+        return 0.0
+    on_desc = len(asked & desc)
+    hit = len(asked & name) * 3.0 + on_desc * 1.0
+    # A name said inside a longer sentence, which no word overlap catches when
+    # the name is one word and the sentence is nine: "can you do movie for me".
+    if preset.get("name", "") and preset["name"].replace("_", " ") in raw:
+        hit += 3.0
+    # How much of what he said this look answers, plus how much of the look he
+    # actually said. Without the second half, "everything off" tied `sleep`,
+    # whose description is those two words exactly, against `movie`, which is
+    # "backlight only, everything else off" and means nearly the opposite. Both
+    # contained the words; only one of them IS the words.
+    recall = hit / len(asked)
+    coverage = on_desc / len(desc) if desc else 0.0
+    return recall + coverage * 0.5
+
+
 def find(name: str) -> dict | None:
-    want = slug(name) if name else ""
-    for preset in all_presets():
+    """The preset Chris means, not only the one he named exactly.
+
+    It used to be an exact slug match and nothing else, so every look had to
+    be said verbatim. Chris asked for this to stop: he does not remember that
+    the cold bright one is called `workout`, and being told his own room has
+    no such scene is a worse answer than picking the obvious one.
+
+    Exact still wins outright. Failing that, the words are scored against each
+    preset's name, label and description, and the best is taken if it is
+    clearly ahead. "Clearly" matters: a tie means two looks fit and guessing
+    between them is how the lights end up wrong, so a tie returns nothing and
+    the caller asks him which.
+    """
+    if not name:
+        return None
+    everything = all_presets()
+    try:
+        want = slug(name)
+    except ValueError:
+        want = ""
+    for preset in everything:
         if preset["name"] == want:
             return preset
-    return None
+
+    raw = re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
+    asked = _words(name)
+    ranked = sorted(((_score(p, asked, raw), p) for p in everything),
+                    key=lambda pair: pair[0], reverse=True)
+    if not ranked or ranked[0][0] < 0.5:
+        return None
+    if len(ranked) > 1 and ranked[1][0] >= ranked[0][0]:
+        return None
+    return ranked[0][1]
+
+
+def suggest(name: str, limit: int = 3) -> list[str]:
+    """The looks that came closest, for a refusal worth reading."""
+    asked, raw = _words(name), re.sub(r"[^a-z0-9]+", " ", str(name).lower())
+    ranked = sorted(((_score(p, asked, raw), p) for p in all_presets()),
+                    key=lambda pair: pair[0], reverse=True)
+    near = [p["name"] for score, p in ranked if score > 0][:limit]
+    return near or [p["name"] for p in all_presets()][:limit]
 
 
 def get(name: str) -> dict:
     preset = find(name)
     if preset is None:
         known = ", ".join(p["name"] for p in all_presets())
-        raise ValueError(f"Unknown preset {name!r}. Known: {known}")
+        close = ", ".join(suggest(name))
+        raise ValueError(f"Unknown preset {name!r}. Did you mean: {close}? "
+                         f"Known: {known}")
     return preset
 
 
