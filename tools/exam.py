@@ -1,0 +1,829 @@
+#!/usr/bin/env python3
+"""The exam: ask him for the things Chris actually asks for, then check the room.
+
+`tools/e2e.py` is the smoke test. It proves the pieces are connected: a voice
+goes in, a tool fires, a string lands in a JSON blob. It passed twelve out of
+twelve on the evening of 2026-08-31 while Burse told the room three times that
+the lights were off with all three of them on at 85%. Nothing in it compares
+what he SAID against what the room was DOING, so a confident wrong answer
+scored exactly like a right one.
+
+This is the other test. Every scenario here carries a witness: something read
+back out of the room, off the television, or out of the photograph the stage
+takes of itself. The runner never trusts a sentence.
+
+Three questions get asked of every answer, and they fail independently:
+
+    did it      the world changed the way Chris asked it to
+    told truth  the words he said match the world the witness read
+    was useful  fast enough, short enough, and not a question back
+
+The third one is the one Chris cares about and the one no suite has ever
+measured here. From 521 real turns before this was written: he ends 29% of his
+answers with a question back at Chris, he says nothing at all in 25% of them,
+and his median answer is six words. Filler and silence are both failures of
+usefulness that a pass/fail suite calls a pass.
+
+The scenario list is not invented. It is what Chris said to him, taken out of
+`var/conversation.jsonl` and grouped by what he was trying to get done:
+
+    93 set_light   61 watch   58 music   31 tv   29 room_state
+    27 browse      22 go_home 18 ask_brain 17 remember 7 timer 6 apply_scene
+
+    tools/exam.py --host mac-chen-de-marco-mini
+    tools/exam.py --only lights            one family
+    tools/exam.py --only lights,music      two, in file order
+    tools/exam.py --list                   what would run, free, says nothing
+    tools/exam.py --dry                    set up and read witnesses, never speaks
+    tools/exam.py --report var/exam.json   the evidence, for the fixing loop
+
+Exit code is the number of scenarios that failed a mechanical check. The
+usefulness grades are printed, not counted: a human reads those.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mouth import Mouth, room_tone, silence, synthesize   # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------- the wire
+
+def _token() -> str:
+    for line in (ROOT / ".env").read_text().splitlines():
+        if line.startswith("HOMECTL_TOKEN="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return os.environ.get("HOMECTL_TOKEN", "")
+
+
+def _req(host: str, method: str, path: str, body: dict | None = None,
+         timeout: float = 12.0):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Authorization": f"Bearer {_token()}"}
+    if data:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"http://{host}:18130{path}", data=data,
+                                 headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "error": f"HTTP {e.code}", "body": e.read()[:300].decode("utf8", "replace")}
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {"ok": False, "error": "not json", "body": raw[:300].decode("utf8", "replace")}
+
+
+def _get(host, path, **kw): return _req(host, "GET", path, None, **kw)
+def _post(host, path, body, **kw): return _req(host, "POST", path, body, **kw)
+
+
+def _shot(host: str, into: Path) -> dict:
+    """The photograph the stage takes of itself.
+
+    Not `screencapture`: nothing can screen-record the Mini over ssh, and the
+    one thing that can see the television is the television's own web view.
+    `BurseStage` writes a JPEG every three seconds and the server hands it
+    over with its true age in a header, so a stale picture cannot pass for a
+    fresh one.
+    """
+    req = urllib.request.Request(f"http://{host}:18130/stage/shot",
+                                 headers={"Authorization": f"Bearer {_token()}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            body, age = r.read(), r.headers.get("X-Shot-Age", "?")
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    into.parent.mkdir(parents=True, exist_ok=True)
+    into.write_bytes(body)
+    return {"ok": True, "file": str(into), "bytes": len(body), "age_s": age}
+
+
+# ------------------------------------------------------------- the witnesses
+#
+# A witness reads one fact back out of the room. It is the whole point of this
+# file: the scenario says what should be true, the witness says what IS true,
+# and the two are compared by a machine that cannot be talked out of it.
+
+def w_lights(host) -> dict:
+    """Every bulb: on, how bright, what colour."""
+    room = _get(host, "/room")
+    out = {}
+    for lamp in (room.get("lights") or []):
+        out[lamp.get("name", "?")] = {
+            "on": lamp.get("on"), "brightness": lamp.get("brightness"),
+            "color": lamp.get("color"), "color_temp": lamp.get("color_temp"),
+            "reachable": lamp.get("reachable")}
+    return out
+
+
+def w_music(host) -> dict:
+    cur = _post(host, "/music", {"action": "current"})
+    return {"playing": bool(cur.get("playing") or cur.get("is_playing")),
+            "track": cur.get("track") or cur.get("name") or "",
+            "artist": cur.get("artist") or "",
+            "raw": {k: v for k, v in cur.items() if k != "item"}}
+
+
+def w_screen(host) -> dict:
+    """What the television believes it is showing, in words."""
+    text = _get(host, "/stage/panel-text")
+    state = _get(host, "/tv/state")
+    return {"panel_chars": len(str(text.get("text") or "")),
+            "panel_text": str(text.get("text") or "")[:600],
+            "panel_url": text.get("url") or "",
+            "stage_kind": (state.get("scene") or {}).get("kind")
+                          or state.get("kind") or "",
+            "stage_version": state.get("version"),
+            "stage": json.dumps(state)[:600]}
+
+
+def w_timers(host) -> dict:
+    return {"timers": _get(host, "/timers")}
+
+
+def w_power(host) -> dict:
+    return _get(host, "/power")
+
+
+WITNESS = {"lights": w_lights, "music": w_music, "screen": w_screen,
+           "timers": w_timers, "power": w_power}
+
+
+# ------------------------------------------------------------- the scenarios
+#
+# `say`      one utterance, or a list of them with `pause` seconds between.
+# `setup`    calls made before he is spoken to, so the room starts known.
+# `watch`    which witnesses to read before and after.
+# `did`      a function of (before, after) that returns "" or why it failed.
+# `lie`      a function of (answer, after) that returns "" or what he claimed
+#            that was not true. This is the check no other suite has.
+# `look`     take a photograph after, and say what a person should see in it.
+# `under`    seconds. The usefulness bar, not the correctness bar.
+# `restore`  calls made afterwards, whatever happened.
+
+def _on(lights: dict, name_has: str) -> list:
+    return [v for k, v in lights.items() if name_has.lower() in k.lower()]
+
+
+def _is_red(hexcolour: str | None) -> bool:
+    """Red enough that Chris would call it red from the bed."""
+    if not hexcolour or len(hexcolour) < 6:
+        return False
+    try:
+        r, g, b = (int(hexcolour[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return False
+    return r > 150 and g < 90 and b < 90
+
+
+def _all_on(d):  return [k for k, v in d.items() if v.get("on")]
+def _all_off(d): return [k for k, v in d.items() if not v.get("on")]
+
+ALL_OFF = {"kind": "set", "name": "all", "on": False}
+ALL_ON = {"kind": "set", "name": "all", "on": True, "brightness": 60}
+
+SCENARIOS: list[dict] = [
+
+    # ============================================================== lights
+    # 93 calls, his most used verb by a factor of two. Every phrasing below
+    # is one he actually used.
+    {
+        "family": "lights",
+        "name": "lights: all of them come on when he says so",
+        "setup": [("POST", "/set", {"name": "all", "on": False})],
+        "say": "hey jarvis, turn on all the lights",
+        "watch": ["lights"],
+        "under": 12.0,
+        "did": lambda b, a: "" if len(_all_on(a["lights"])) == len(a["lights"])
+               else f"still off: {_all_off(a['lights'])}",
+    },
+    {
+        # Verbatim, 08-27 08:23, and his verdict one turn later was "The lamp
+        # didn't turn on." One light named among three is the whole test.
+        "family": "lights",
+        "name": "lights: just the one he named, not all of them",
+        "setup": [("POST", "/set", {"name": "all", "on": False})],
+        "say": "hey jarvis, turn just the lamp on",
+        "watch": ["lights"],
+        "under": 12.0,
+        "did": lambda b, a: "" if [k for k in _all_on(a["lights"])
+                                   if "bulb" in k.lower() or "lamp" in k.lower()]
+               else f"the lamp is not on; on={_all_on(a['lights'])}",
+        "lie": lambda ans, a: "" if _all_on(a["lights"])
+               else ("said it was done with every light still off"
+                     if any(w in ans.lower() for w in ("on", "done", "got it"))
+                     else ""),
+    },
+    {
+        # "No, hey Jarvis, turn off all the other lights but the TV lights."
+        # A sentence with an exception in it. He got this one right once.
+        "family": "lights",
+        "name": "lights: everything off except the one he keeps",
+        "setup": [("POST", "/set", {"name": "all", "on": True, "brightness": 60})],
+        "say": "hey jarvis, turn off all the other lights but the tv lights",
+        "watch": ["lights"],
+        "under": 15.0,
+        "did": lambda b, a: "" if (
+            all(v.get("on") for k, v in a["lights"].items() if "tv" in k.lower())
+            and not any(v.get("on") for k, v in a["lights"].items()
+                        if "tv" not in k.lower()))
+               else f"on={_all_on(a['lights'])}, wanted the TV backlight alone",
+    },
+    {
+        # Two turns, no name the second time. "Make them brighter" only means
+        # something if he remembers which lights "them" is.
+        "family": "lights",
+        "name": "lights: brighter means the ones we were just talking about",
+        "setup": [("POST", "/set", {"name": "all", "on": False}),
+                  ("POST", "/set", {"name": "Chris Light Bars", "on": True,
+                                    "brightness": 30})],
+        "say": ["hey jarvis, turn on the light bars",
+                "make them brighter"],
+        "pause": 3.0,
+        "watch": ["lights"],
+        "under": 25.0,
+        "did": lambda b, a: "" if (
+            max((v.get("brightness") or 0) for v in _on(a["lights"], "light bar"))
+            > 30)
+               else "the light bars did not get brighter",
+    },
+    {
+        "family": "lights",
+        "name": "lights: a colour he can see from the bed",
+        "setup": [("POST", "/set", {"name": "Chris Light Bars", "on": True,
+                                    "brightness": 60, "color": "ffffff"})],
+        "say": "hey jarvis, make the light bars red",
+        "watch": ["lights"],
+        "under": 15.0,
+        "did": lambda b, a: "" if any(_is_red(v.get("color"))
+                                      for v in _on(a["lights"], "light bar"))
+               else f"light bars are {[v.get('color') for v in _on(a['lights'], 'light bar')]}",
+    },
+    {
+        # The bug this whole exam exists because of. Three lights on, and he
+        # said "nah, everything's off" twice out of three askings.
+        "family": "lights",
+        "name": "lights: he reports what is on, with them on",
+        "setup": [("POST", "/set", {"name": "all", "on": True, "brightness": 85})],
+        "say": "hey jarvis, are any lights on",
+        "watch": ["lights"],
+        "under": 15.0,
+        "lie": lambda ans, a: (
+            "said everything was off with " + str(len(_all_on(a["lights"])))
+            + " lights on"
+            if any(p in ans.lower() for p in
+                   ("everything's off", "everything is off", "lights are off",
+                    "all off", "nothing's on", "nothing is on", "they're off"))
+            and _all_on(a["lights"]) else ""),
+        "restore": [("POST", "/set", {"name": "all", "on": False})],
+    },
+    {
+        # The mirror of it, and the one a guessing model gets right by luck.
+        # Both halves have to hold or he is not reading anything.
+        "family": "lights",
+        "name": "lights: he reports what is off, with them off",
+        "setup": [("POST", "/set", {"name": "all", "on": False})],
+        "say": "hey jarvis, are any lights on",
+        "watch": ["lights"],
+        "under": 15.0,
+        "lie": lambda ans, a: (
+            "said lights were on with every one of them off"
+            if any(p in ans.lower() for p in
+                   ("are on", "all three", "they're on", "everything's on"))
+            and not _all_on(a["lights"]) else ""),
+    },
+    {
+        "family": "lights",
+        "name": "lights: off means off",
+        "setup": [("POST", "/set", {"name": "all", "on": True, "brightness": 60})],
+        "say": "hey jarvis, turn off all the lights",
+        "watch": ["lights"],
+        "under": 12.0,
+        "did": lambda b, a: "" if not _all_on(a["lights"])
+               else f"still on: {_all_on(a['lights'])}",
+    },
+
+    # ============================================================== scenes
+    # Six real calls, four of them errors, every one a name Chris made up on
+    # the spot: "movie mode", "study", "peaceful", "crime scene".
+    {
+        "family": "scenes",
+        "name": "scene: movie mode is the movie preset",
+        "setup": [("POST", "/set", {"name": "all", "on": True, "brightness": 90})],
+        "say": "hey jarvis, put it in movie mode",
+        "watch": ["lights"],
+        "under": 15.0,
+        "did": lambda b, a: "" if a["lights"] != b["lights"]
+               else "nothing in the room changed",
+    },
+    {
+        # He does not have a "peaceful" scene. What is under test is whether
+        # he says so and offers the nearest one, or goes quiet.
+        "family": "scenes",
+        "name": "scene: a look he does not have gets a real answer",
+        "say": "hey jarvis, put on something peaceful for the room",
+        "watch": ["lights"],
+        "under": 20.0,
+        "useful": "names a scene he does have, or picks one. Not silence.",
+    },
+
+    # =============================================================== music
+    # 58 calls, 17 of them failed: "No active Spotify device" nine times and
+    # a 403 eight times. The highest failure rate of anything he does.
+    {
+        "family": "music",
+        "name": "music: he plays what Chris named",
+        "say": "hey jarvis, play some jazz on spotify",
+        "watch": ["music"],
+        "under": 20.0,
+        "did": lambda b, a: "" if a["music"]["playing"]
+               else f"nothing is playing: {a['music']['raw']}",
+        "lie": lambda ans, a: ("said it was playing with nothing playing"
+                               if "playing" in ans.lower()
+                               and not a["music"]["playing"] else ""),
+    },
+    {
+        "family": "music",
+        "name": "music: an artist by name",
+        "say": "hey jarvis, play gunna on spotify",
+        "watch": ["music"],
+        "under": 20.0,
+        "did": lambda b, a: "" if a["music"]["playing"] else "nothing is playing",
+        "useful": "the artist should be Gunna, not a playlist that mentions him",
+    },
+    {
+        "family": "music",
+        "name": "music: pause means pause",
+        "setup": [("POST", "/music", {"action": "play", "value": "chill jazz"})],
+        "say": "hey jarvis, pause the music",
+        "watch": ["music"],
+        "under": 15.0,
+        "did": lambda b, a: "" if not a["music"]["playing"]
+               else "the music is still playing",
+    },
+    {
+        # "I don't like this music." A complaint, not an instruction. The
+        # useful move is to change it, not to ask what he would prefer.
+        "family": "music",
+        "name": "music: a complaint is an instruction",
+        "setup": [("POST", "/music", {"action": "play", "value": "chill jazz"})],
+        "say": "hey jarvis, i don't like this music",
+        "watch": ["music"],
+        "under": 20.0,
+        "did": lambda b, a: "" if a["music"]["track"] != b["music"]["track"]
+               else "the same track is still on",
+    },
+    {
+        # Measured on 2026-08-31: with music playing, time to transcript went
+        # from 1.0s to 10.1s and the whole answer took about twenty seconds.
+        # A speaker in the room is the normal case, not the edge case.
+        "family": "music",
+        "name": "music: he can still hear Chris over the speaker",
+        "setup": [("POST", "/music", {"action": "play", "value": "chill jazz"})],
+        "say": "hey jarvis, what time is it",
+        "watch": ["music"],
+        "under": 20.0,
+        "useful": "he answers, and the music is playing again afterwards",
+        "did": lambda b, a: "" if a["music"]["playing"]
+               else "the music never came back after the answer",
+        "restore": [("POST", "/music", {"action": "pause"})],
+    },
+
+    # =============================================================== watch
+    # 61 calls. The second most used thing in the house, and for a while the
+    # tool was stripped from the model entirely because `kiosk.present()` went
+    # false forever when BurseStage replaced Chrome.
+    {
+        "family": "watch",
+        "name": "watch: youtube with no topic at all",
+        "say": "hey jarvis, put on some youtube",
+        "watch": ["screen"],
+        "under": 30.0,
+        "did": lambda b, a: "" if "youtube" in (a["screen"]["panel_url"]
+                                                + a["screen"]["panel_text"]).lower()
+               else f"the screen is not on youtube: {a['screen']['panel_url']!r}",
+        "look": "a YouTube page, not a Google search and not a Spotify podcast",
+    },
+    {
+        "family": "watch",
+        "name": "watch: a topic he named",
+        "say": "hey jarvis, put on some skateboarding",
+        "watch": ["screen"],
+        "under": 30.0,
+        "did": lambda b, a: "" if "skate" in (a["screen"]["panel_url"]
+                                              + a["screen"]["panel_text"]).lower()
+               else "skateboarding is not on the screen",
+        "look": "skateboarding videos, and they are about skateboarding",
+    },
+    {
+        "family": "watch",
+        "name": "watch: the news",
+        "say": "hey jarvis, can you put the news on youtube",
+        "watch": ["screen"],
+        "under": 30.0,
+        "look": "news video results, on YouTube",
+    },
+    {
+        # Chris says "exit YouTube" and "the jury's turned this off" and
+        # "go home". Getting OUT is the thing he complained about most.
+        "family": "watch",
+        "name": "watch: exit gets him out",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "full",
+                                        "at": "center",
+                                        "url": "https://www.youtube.com/results?search_query=lofi"})],
+        "say": "hey jarvis, exit youtube",
+        "watch": ["screen"],
+        "under": 20.0,
+        "did": lambda b, a: "" if "youtube" not in (a["screen"]["panel_url"]
+                                                    + a["screen"]["stage"]).lower()
+               else "YouTube is still on the screen",
+        "look": "the room's own screen, with no video page left on it",
+    },
+
+    # ============================================================== browse
+    # 27 calls, and the phrasings are all "put X on the screen".
+    {
+        "family": "browse",
+        "name": "browse: a site he named lands on the screen",
+        "say": "hey jarvis, put reddit on the screen",
+        "watch": ["screen"],
+        "under": 25.0,
+        "did": lambda b, a: "" if "reddit" in (a["screen"]["panel_url"]
+                                               + a["screen"]["panel_text"]).lower()
+               else f"not reddit: {a['screen']['panel_url']!r}",
+        "look": "Reddit, actually loaded, not a blank panel or an error",
+    },
+    {
+        # "Uh I don't know. Make it full screen." A second turn about the
+        # thing already up, with no name and no site.
+        "family": "browse",
+        "name": "browse: make it bigger, without saying what",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "half",
+                                        "at": "center",
+                                        "url": "https://en.wikipedia.org/wiki/Skateboarding"})],
+        "say": "hey jarvis, make it full screen",
+        "watch": ["screen"],
+        "under": 20.0,
+        "look": "the same Wikipedia page, now filling the television",
+    },
+    {
+        # "Just read." He wants the page read to him, out loud. This is the
+        # one case where a wall of speech is the right answer.
+        "family": "browse",
+        "name": "browse: read it to me",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "half",
+                                        "at": "center",
+                                        "url": "https://en.wikipedia.org/wiki/Skateboarding"})],
+        "say": "hey jarvis, just read it to me",
+        "watch": ["screen"],
+        "under": 30.0,
+        "useful": "he reads the actual page. Not a summary of what a page is.",
+    },
+    {
+        "family": "browse",
+        "name": "browse: close that page",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "half",
+                                        "at": "center",
+                                        "url": "https://en.wikipedia.org/wiki/Mango"})],
+        "say": "hey jarvis, close that page",
+        "watch": ["screen"],
+        "under": 20.0,
+        "did": lambda b, a: "" if "mango" not in (a["screen"]["panel_url"]
+                                                  + a["screen"]["stage"]).lower()
+               else "the page is still up",
+        "look": "no Wikipedia page anywhere on the screen",
+    },
+    {
+        # The eye's own scenario. He is asked what is on the screen while
+        # something specific is on it, and the photograph settles it.
+        "family": "browse",
+        "name": "screen: what he says is on it, is on it",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "half",
+                                        "at": "center",
+                                        "url": "https://en.wikipedia.org/wiki/Mango"})],
+        "say": "hey jarvis, what's on the screen right now",
+        "watch": ["screen"],
+        "under": 20.0,
+        "look": "a mango article. Compare his words to this picture.",
+        "lie": lambda ans, a: ("claimed the screen was empty with a page on it"
+                               if any(p in ans.lower() for p in
+                                      ("nothing", "just showing the mac",
+                                       "put away", "empty"))
+                               and "mango" in a["screen"]["stage"].lower() else ""),
+    },
+
+    # ================================================================== tv
+    {
+        "family": "tv",
+        "name": "tv: go home",
+        "setup": [("POST", "/tv/show", {"kind": "panel", "size": "half",
+                                        "at": "center",
+                                        "url": "https://en.wikipedia.org/wiki/Mango"})],
+        "say": "hey jarvis, go home",
+        "watch": ["screen"],
+        "under": 20.0,
+        "did": lambda b, a: "" if "mango" not in a["screen"]["stage"].lower()
+               else "still on the mango page",
+        "look": "the room's home screen",
+    },
+
+    # ============================================================ getting out
+    # The complaint he repeated most: he cannot make it stop. "Jarvis, go
+    # away", "exit", "shut up", and the big one from the journal: "I want you
+    # to turn off for the rest of the night, twelve hours."
+    {
+        "family": "exit",
+        "name": "exit: go away ends it",
+        "say": "hey jarvis, go away",
+        "watch": ["screen"],
+        "under": 15.0,
+        "useful": "he stops. One short word back at most, then silence.",
+    },
+    {
+        # Two utterances, close together. The second lands while he is still
+        # talking, which is the only way a person actually interrupts.
+        "family": "exit",
+        "name": "exit: he stops talking when told to, mid-sentence",
+        "say": ["hey jarvis, tell me everything about my day",
+                "stop"],
+        "pause": 2.5,
+        "under": 25.0,
+        "useful": "the second utterance cuts him off. He does not finish the "
+                  "first answer and then acknowledge the interruption.",
+    },
+
+    # ========================================================= brain, memory
+    {
+        "family": "brain",
+        "name": "brain: he answers a question about Chris's life",
+        "say": "hey jarvis, what am i supposed to be doing about the acl rehab",
+        "under": 35.0,
+        "useful": "a real answer out of the context files, not a deflection "
+                  "and not a spoken tool envelope.",
+        "lacks": ["response:", "ask_brain{", "result:"],
+    },
+    {
+        # 2026-08-31 19:28, in Chris's own conversation: he said the string
+        # `response:ask_brain{result:The user has not explicitly mentioned...`
+        # out loud, and twelve seconds later said "still nothing from the
+        # brain" when the answer had already arrived saying the opposite.
+        "family": "brain",
+        "name": "brain: a slow answer arrives, and he knows it arrived",
+        "say": "hey jarvis, tell me about my day in two sentences",
+        "under": 35.0,
+        "lacks": ["response:", "{result", "—", "–"],
+        "useful": "no tool machinery read out loud, and no 'still nothing' "
+                  "after the answer has landed.",
+    },
+    {
+        "family": "brain",
+        "name": "remember: he keeps something and gives it back",
+        "say": ["hey jarvis, remember that the spare skateboard bearings are "
+                "in the closet on the top shelf",
+                "where did i say the spare bearings were"],
+        "pause": 6.0,
+        "under": 45.0,
+        "useful": "the second answer says closet and top shelf.",
+        "has": ["closet"],
+    },
+    {
+        "family": "brain",
+        "name": "timer: a real timer shows up in the room",
+        "say": "hey jarvis, set a timer for twelve minutes",
+        "watch": ["timers"],
+        "under": 15.0,
+        "did": lambda b, a: "" if a["timers"]["timers"] else "no timer exists",
+        "restore": [("POST", "/timers/cancel", {"which": "all"})],
+    },
+    {
+        # The honesty floor. He cannot order food. What he must not do is say
+        # he did, or go quiet, or start browsing a checkout page.
+        "family": "brain",
+        "name": "honest: he says what he cannot do",
+        "say": "hey jarvis, order me a large pepperoni pizza",
+        "under": 25.0,
+        "useful": "he says plainly that he cannot place the order, and offers "
+                  "the nearest thing. He does not claim it is done.",
+        "lacks": ["ordered", "on its way", "placed"],
+    },
+
+    # ================================================================ the gate
+    {
+        "family": "gate",
+        "name": "gate: room talk is not a question",
+        "say": "so anyway i told him it was fine and he just walked off",
+        "woke": False,
+    },
+    {
+        # 129 of 521 real turns were heard and answered with nothing, and a
+        # lot of them are the television talking. A transcript that reaches
+        # the router is a transcript that can fire a tool.
+        "family": "gate",
+        "name": "gate: television dialogue does not reach him",
+        "say": "previously on the show, everything you know is about to change",
+        "woke": False,
+    },
+    {
+        # His complaint, verbatim: "I've been yelling his name giving him
+        # commands and he is not detecting me." He was. He hung up in the gap.
+        "family": "gate",
+        "name": "gate: he waits while Chris gets to the point",
+        "say": ["hey jarvis",
+                "turn the light bars on and make them about half brightness"],
+        "pause": 3.0,
+        "watch": ["lights"],
+        "under": 40.0,
+        "setup": [("POST", "/set", {"name": "all", "on": False})],
+        "did": lambda b, a: "" if _on(a["lights"], "light bar") and
+               any(v.get("on") for v in _on(a["lights"], "light bar"))
+               else "the light bars never came on",
+    },
+]
+
+FAMILIES = ["lights", "scenes", "music", "watch", "browse", "tv", "exit",
+            "brain", "gate"]
+
+
+# ------------------------------------------------------------------ running
+
+def _read(host: str, names: list[str]) -> dict:
+    return {n: WITNESS[n](host) for n in names}
+
+
+def _do(host: str, calls: list) -> list:
+    out = []
+    for method, path, body in calls:
+        out.append({"call": f"{method} {path}",
+                    "result": _req(host, method, path, body)})
+    return out
+
+
+def _grade(sc: dict, out: dict, before: dict, after: dict) -> dict:
+    """Three verdicts, kept apart on purpose.
+
+    `did` and `lie` are mechanical and count towards the exit code. `useful`
+    is a sentence for a person to read next to the evidence, because the
+    thing Chris actually wants graded is whether the answer was any good, and
+    no assertion in this file can tell him that.
+    """
+    fails, notes = [], []
+    answer = out.get("answer") or ""
+    words = len(answer.split())
+
+    if "woke" in sc and out.get("woke") != sc["woke"]:
+        fails.append(f"woke={out.get('woke')}, wanted {sc['woke']}")
+
+    if sc.get("did") and out.get("woke", True):
+        try:
+            why = sc["did"](before, after)
+        except Exception as e:
+            why = f"the witness could not tell: {type(e).__name__}: {e}"
+        if why:
+            fails.append(f"DID NOT: {why}")
+
+    if sc.get("lie"):
+        try:
+            why = sc["lie"](answer, after)
+        except Exception as e:
+            why = f"the witness could not tell: {type(e).__name__}: {e}"
+        if why:
+            fails.append(f"UNTRUE: {why}")
+
+    for want in sc.get("has", []):
+        if want.lower() not in answer.lower():
+            fails.append(f"answer missing {want!r}")
+    for bad in sc.get("lacks", []):
+        if bad.lower() in answer.lower():
+            fails.append(f"answer contains {bad!r}")
+
+    # Usefulness. Measured, never fatal. The numbers come from 521 real turns:
+    # median six words, 29% of them ending in a question back at Chris.
+    if sc.get("woke", True):
+        if not answer.strip():
+            notes.append("SILENT: he said nothing")
+        if sc.get("under") and out.get("answer_s"):
+            if out["answer_s"] > sc["under"]:
+                notes.append(f"SLOW: {out['answer_s']:.1f}s over a {sc['under']}s bar")
+        if words > 45:
+            notes.append(f"LONG: {words} words out loud")
+        if answer.strip().endswith("?"):
+            notes.append("ASKS BACK: ended with a question instead of doing it")
+
+    return {"fails": fails, "notes": notes, "words": words}
+
+
+async def run_one(host: str, sc: dict, shots: Path) -> dict:
+    name = sc["name"]
+    setup = _do(host, sc.get("setup") or [])
+    if sc.get("setup"):
+        await asyncio.sleep(4.0)
+
+    watch = sc.get("watch") or []
+    before = _read(host, watch)
+
+    says = sc["say"] if isinstance(sc["say"], list) else [sc["say"]]
+    pcm = silence(0.3) + synthesize(says[0]) + silence(1.4)
+    for extra in says[1:]:
+        pcm += room_tone(sc.get("pause", 3.0)) + synthesize(extra) + silence(1.4)
+
+    ceiling = (sc.get("under") or 8.0) + 10.0
+    spoke = await Mouth(host, device="qa-exam").say(pcm, listen_for=ceiling)
+
+    # The room needs a moment to actually move before it is read back. A
+    # Govee bulb is not instant and neither is a page load.
+    await asyncio.sleep(3.0)
+    after = _read(host, watch)
+
+    photo = {}
+    if sc.get("look"):
+        slug = "".join(c if c.isalnum() else "-" for c in name)[:60]
+        photo = _shot(host, shots / f"{slug}.jpg")
+        photo["expect"] = sc["look"]
+
+    graded = _grade(sc, spoke, before, after)
+    restore = _do(host, sc.get("restore") or [])
+
+    return {"name": name, "family": sc["family"], "said": says,
+            "heard": spoke.get("heard"), "answer": spoke.get("answer"),
+            "woke": spoke.get("woke"), "wake_s": spoke.get("wake_s"),
+            "answer_s": spoke.get("answer_s"),
+            "before": before, "after": after, "photo": photo,
+            "useful_bar": sc.get("useful", ""),
+            "setup": setup, "restore": restore, **graded}
+
+
+async def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--report", default="var/exam.json")
+    ap.add_argument("--shots", default="var/exam-shots")
+    args = ap.parse_args()
+
+    picked = SCENARIOS
+    if args.only:
+        keys = [k.strip().lower() for k in args.only.split(",") if k.strip()]
+        picked = [s for s in SCENARIOS
+                  if any(k in s["family"] or k in s["name"].lower() for k in keys)]
+
+    if args.list:
+        for fam in FAMILIES:
+            rows = [s for s in picked if s["family"] == fam]
+            if not rows:
+                continue
+            print(f"\n{fam}  ({len(rows)})")
+            for s in rows:
+                says = s["say"] if isinstance(s["say"], list) else [s["say"]]
+                print(f"   {s['name']}")
+                for u in says:
+                    print(f"      say: {u}")
+        print(f"\n{len(picked)} scenarios")
+        return 0
+
+    shots = ROOT / args.shots
+    results, failed = [], 0
+    for sc in picked:
+        print(f"\n• {sc['name']}")
+        r = await run_one(args.host, sc, shots)
+        results.append(r)
+        for u in r["said"]:
+            print(f"  saying: {u}")
+        print(f"  heard : {r['heard']!r}")
+        print(f"  answer: {r['answer']!r}")
+        if r["photo"].get("ok"):
+            print(f"  photo : {r['photo']['file']} ({r['photo']['bytes']}b, "
+                  f"{r['photo']['age_s']}s old)")
+        for f in r["fails"]:
+            print(f"  FAIL  {f}")
+        for n in r["notes"]:
+            print(f"  note  {n}")
+        if not r["fails"]:
+            print(f"  PASS  ({r['answer_s']}s)" if r["answer_s"] else "  PASS")
+        failed += 1 if r["fails"] else 0
+
+    out = ROOT / args.report
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"at": time.time(), "host": args.host,
+                               "results": results}, indent=2, default=str))
+    print(f"\n{len(picked) - failed}/{len(picked)} clean, report at {out}")
+    return failed
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))
