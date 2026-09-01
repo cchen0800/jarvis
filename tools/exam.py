@@ -77,7 +77,19 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mouth import Mouth, room_tone, silence, synthesize   # noqa: E402
+
+
+def _mouth():
+    """Load the synthetic voice only when a run is going to use it.
+
+    `mouth` imports `websockets`, which lives in the venv and not in the
+    system python. Importing it at the top made `--quiet` die on a
+    ModuleNotFoundError before it asked anything, which is backwards: quiet
+    mode exists so a run needs no microphone, no speaker and no wake word,
+    and it should need no audio dependency either.
+    """
+    from mouth import Mouth, room_tone, silence, synthesize
+    return Mouth, room_tone, silence, synthesize
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -845,6 +857,7 @@ async def run_one(host: str, sc: dict, shots: Path,
                      "heard": spoke["heard"] + " | " + later["heard"],
                      "answer": later["answer"]}
     else:
+        Mouth, room_tone, silence, synthesize = _mouth()
         pcm = silence(0.3) + synthesize(says[0]) + silence(1.4)
         for extra in says[1:]:
             pcm += room_tone(sc.get("pause", 3.0)) + synthesize(extra) + silence(1.4)
@@ -941,11 +954,26 @@ async def main() -> int:
         return 0
 
     ready = wait_for_the_room(args.host)
-    if not ready["ok"]:
-        print(f"the room is not ready: {ready['why']}")
-        print("running anyway; expect the screen scenarios to be wrong")
-    elif ready["waited_s"] > 3:
+    if ready["ok"] and ready["waited_s"] > 3:
         print(f"waited {ready['waited_s']}s for the appliance to come back")
+    if not ready["ok"]:
+        # A screen scenario with no screen is not a failure, it is a question
+        # nobody asked. Failing it looks like a Jarvis bug and buries the ones
+        # that are real; the old line said "expect the screen scenarios to be
+        # wrong" and then scored eight of them as FAIL anyway.
+        #
+        # This is the same lie `e2e.py` told in the other direction, so it gets
+        # the same answer: name what is not being tested, out loud, and score
+        # only what was.
+        blind = [s_ for s_ in picked if "screen" in (s_.get("watch") or [])]
+        picked = [s_ for s_ in picked if s_ not in blind]
+        print(f"the room is not ready: {ready['why']}")
+        if blind:
+            print(f"skipping {len(blind)} scenarios that need a screen "
+                  f"(nothing is drawing one here):")
+            for s_ in blind:
+                print(f"   {s_['name']}")
+        print()
 
     shots = ROOT / args.shots
     results, failed = [], 0

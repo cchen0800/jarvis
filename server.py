@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -898,8 +899,80 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
 BURSE_BIN = config.ENV.get("BURSE_BIN", str(Path.home() / "apps" / "burse" / "burse"))
 BURSE_TIMEOUT = float(config.ENV.get("BURSE_TIMEOUT", "90"))
 
+# One ceiling for a whole spoken question, however many things it tries.
+# Every stage below used to carry its own timeout and nothing added them up:
+# Burse 120 plus the warm brain 75 plus the cold CLI 75 is four minutes of
+# silence, and a silent exam run measured eleven. A voice answer that arrives
+# after a minute has already failed, so the stages share one budget and the
+# last of it is spent saying so out loud.
+ASK_DEADLINE = float(config.ENV.get("ASK_DEADLINE", "60"))
+# What any one stage may take if the whole budget is still there.
+ASK_STAGE_TIMEOUT = float(config.ENV.get("ASK_STAGE_TIMEOUT", "75"))
+OUT_OF_TIME = "Sorry, I could not work that out in time. Ask me again."
 
-def _ask_burse(question: str) -> str | None:
+
+def _run_capped(cmd: list[str], timeout: float, cwd: str | None = None):
+    """subprocess.run, but the cap survives a child that will not die.
+
+    `subprocess.run` kills only the process it started. This command is a
+    shell wrapper around ssh, and a wrapper that forks rather than execs
+    leaves the real work running with the pipe still open, so the read that
+    was supposed to time out waits on a grandchild nobody is watching.
+
+    `start_new_session` puts the whole tree in its own process group and the
+    timeout kills the group. Nothing the room starts outlives its cap.
+    """
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            cwd=cwd, start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
+class _Clock:
+    """What is left of the budget, and where the budget went.
+
+    The second half matters as much as the first. When a question took a long
+    time there was no way to tell which stage ate it, so every diagnosis
+    started with a guess. `spent()` prints the whole trail on one line.
+    """
+
+    def __init__(self, total: float):
+        self.total, self.started = total, time.perf_counter()
+        self.marks: list[tuple[str, float]] = []
+
+    def left(self) -> float:
+        return self.total - (time.perf_counter() - self.started)
+
+    def give(self, want: float, floor: float = 0.0) -> float | None:
+        """Hand a stage the smaller of what it wants and what is left.
+
+        None means do not start: a stage given two seconds cannot answer, and
+        starting it only delays the honest reply.
+        """
+        room = self.left()
+        return min(want, room) if room > floor else None
+
+    def mark(self, stage: str) -> None:
+        self.marks.append((stage, time.perf_counter() - self.started))
+
+    def trail(self) -> str:
+        out, last = [], 0.0
+        for name, at in self.marks:
+            out.append(f"{name} {at - last:.1f}s")
+            last = at
+        return " -> ".join(out) or "nothing"
+
+
+def _ask_burse(question: str, cap: float | None = None) -> str | None:
     """Put a spoken question to Burse himself, and return what he says.
 
     This is the link that was missing. The room could hear, transcribe, and
@@ -920,9 +993,9 @@ def _ask_burse(question: str) -> str | None:
     if not Path(BURSE_BIN).exists():
         return None
     try:
-        out = subprocess.run(
+        out = _run_capped(
             [BURSE_BIN, "agent", "--agent", "main", "-m", question],
-            capture_output=True, text=True, timeout=BURSE_TIMEOUT)
+            BURSE_TIMEOUT if cap is None else cap)
     except subprocess.TimeoutExpired:
         print("burse: timed out", file=sys.stderr)
         return None
@@ -997,7 +1070,8 @@ def _ask_route(question: str, speak: bool = True,
         return {"ok": True, "source": "fast-path", "question": question,
                 "answer": fast, "spoken": spoken}
 
-    ASK_TIMEOUT = 75
+    clock = _Clock(ASK_DEADLINE)
+    ASK_TIMEOUT = ASK_STAGE_TIMEOUT
     COOLDOWN = 600
     # Follow-ups should work ("what about tomorrow?"), but a thread from this
     # morning should not colour tonight's question.
@@ -1007,7 +1081,11 @@ def _ask_route(question: str, speak: bool = True,
     # personality; everything below this is what the room used before he
     # existed and is kept only as a fallback.
     started = time.perf_counter()
-    answer = _ask_burse(question)
+    answer = None
+    burse_cap = clock.give(BURSE_TIMEOUT, floor=5.0)
+    if burse_cap is not None:
+        answer = _ask_burse(question, cap=burse_cap)
+    clock.mark("burse")
     if answer:
         _schedule_room_snapshot_refresh(force=True)
         print(f"burse answered in {time.perf_counter() - started:.1f}s",
@@ -1025,7 +1103,10 @@ def _ask_route(question: str, speak: bool = True,
                 "room state, use the home tools for a live read.)")
     except Exception:
         live = ""
+    warm_cap = clock.give(ASK_TIMEOUT, floor=6.0)
     try:
+        if warm_cap is None:
+            raise TimeoutError("no budget left for the warm brain")
         req = urllib.request.Request(
             "http://127.0.0.1:18134/ask-stream",
             data=json.dumps({"text": question + live}).encode(),
@@ -1034,8 +1115,13 @@ def _ask_route(question: str, speak: bool = True,
         answer = ""
         first_delta = None
         stream_started = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=ASK_TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=warm_cap) as r:
             for raw in r:
+                # The socket timeout covers one read, not the stream. A brain
+                # that trickles a token every second forever never trips it,
+                # so the loop watches the clock itself.
+                if clock.left() <= 0:
+                    raise TimeoutError("the brain ran past the deadline")
                 event = json.loads(raw)
                 kind = event.get("type")
                 if kind == "delta":
@@ -1059,6 +1145,7 @@ def _ask_route(question: str, speak: bool = True,
         if streamer:
             streamer.finish("")
     except Exception as e:
+        clock.mark("warm-brain")
         partial = streamer.streamed.strip() if 'streamer' in locals() and streamer else ""
         if 'streamer' in locals() and streamer:
             spoken = streamer.finish(partial)
@@ -1078,14 +1165,20 @@ def _ask_route(question: str, speak: bool = True,
                 "answer": answer, "spoken": spoken}
 
     binary = _claude_bin()
-    if binary and not _logged_in():
+    # Eight seconds is the least that has ever produced an answer here. Below
+    # that the only thing starting it buys is a longer silence.
+    cold_cap = clock.give(ASK_TIMEOUT, floor=8.0)
+    if cold_cap is None:
+        binary, forced_answer = None, OUT_OF_TIME
+    elif binary and not _logged_in():
         binary = None
         forced_answer = NOT_LOGGED_IN
     else:
         forced_answer = None
 
     if forced_answer:
-        answer, source = forced_answer, "not-logged-in"
+        answer = forced_answer
+        source = "out-of-time" if forced_answer is OUT_OF_TIME else "not-logged-in"
     elif binary:
         unavailable = False
         # In the user turn, not the system prompt: --continue keeps the
@@ -1107,8 +1200,10 @@ def _ask_route(question: str, speak: bool = True,
         if time.time() - last_ask < CONTINUE_WINDOW:
             cmd.append("--continue")
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=ASK_TIMEOUT,
-                                  cwd=os.path.expanduser("~/context"))
+            # Same group kill as Burse: `claude -p` starts its MCP servers
+            # as children, and they hold the pipe open after it is gone.
+            proc = _run_capped(cmd, cold_cap,
+                               cwd=os.path.expanduser("~/context"))
             answer = (proc.stdout or proc.stderr).strip() or "I could not work that out."
         except subprocess.TimeoutExpired:
             # A slow answer is not a broken login; do not start the cooldown.
@@ -1134,6 +1229,8 @@ def _ask_route(question: str, speak: bool = True,
         answer = "Got it. I have written that down for Claude to pick up."
         source = "queued"
 
+    clock.mark(source)
+    print(f"ask: {clock.trail()}", file=sys.stderr)
     spoken = None
     if speak:
         try:

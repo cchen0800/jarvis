@@ -16,26 +16,36 @@ set -e
 REMOTE=mac-mini
 BIN='~/apps/burse/burse'
 
+# A stalled link must fail, not wait. Home WiFi advertises IPv6 with no route,
+# so a connection can half-open and sit there: an `ssh mac-mini burse ...`
+# launched by the room was found still running THIRTY MINUTES later, under a
+# sixty second timeout, because ssh itself never gave up and the room was
+# blocked reading its output. ConnectTimeout bounds the handshake;
+# ServerAlive* bounds a session that goes quiet after it connects.
+SSH=(ssh -o ConnectTimeout=8
+         -o ServerAliveInterval=10
+         -o ServerAliveCountMax=3)
+
 # No arguments: the terminal UI, which needs a tty on the far end.
 if [[ $# -eq 0 ]]; then
-  exec ssh -t "$REMOTE" "$BIN tui"
+  exec "${SSH[@]}" -t "$REMOTE" "$BIN tui"
 fi
 
 # Subcommands the CLI owns. Anything else is a sentence for the agent, because
 # "burse what's the weather" should not be a usage error.
 case "$1" in
   tui|chat|terminal|dashboard)
-    exec ssh -t "$REMOTE" "$BIN $*" ;;
+    exec "${SSH[@]}" -t "$REMOTE" "$BIN $*" ;;
   agent|config|gateway|channels|mcp|doctor|onboard|status|models|plugins|-*)
     # ${(q)@} quotes each argument separately. "$*" joined them with spaces and
     # threw the quoting away, so `burse agent --agent main -m "two words"`
     # arrived on the Mini as many arguments and came back "Too many arguments
     # for this command". That is the exact form homectl uses to reach the
     # brain, so on the laptop the brain was simply unreachable.
-    exec ssh "$REMOTE" "$BIN ${(q)@}" ;;
+    exec "${SSH[@]}" "$REMOTE" "$BIN ${(q)@}" ;;
 esac
 
 # One question. %q quotes it for the remote shell, so apostrophes and quotes in
 # a normal English sentence survive the trip.
 Q=$(printf '%q' "$*")
-exec ssh "$REMOTE" "$BIN agent --agent main -m $Q"
+exec "${SSH[@]}" "$REMOTE" "$BIN agent --agent main -m $Q"
