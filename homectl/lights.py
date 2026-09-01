@@ -311,6 +311,38 @@ def inventory(refresh: bool = False) -> list[dict]:
     return out
 
 
+# What Chris calls each light out loud, which is not what Govee calls it.
+#
+# "Turn just the lamp on", 2026-08-27 08:23. It failed with "No light matches
+# 'lamp'" and his next sentence was "The lamp didn't turn on." Four days later
+# the same words got a politer version of the same nothing: "I'm not seeing a
+# light called 'lamp'. I can turn on the light bars, the backlight, or the
+# bulb, which one?" Reading the catalogue back at him is not an answer. He is
+# standing in the room; there is one lamp in it.
+#
+# Only words that name exactly one of these three go here. "room light" and
+# "the light" are left out on purpose: those could mean any of them or all of
+# them, and an alias that guesses wrong is worse than a question.
+ALIASES = {
+    "Bedroom bulb": ("lamp", "the lamp", "bulb", "the bulb",
+                     "bedside", "bedside lamp", "bed lamp"),
+    "Chris Light Bars": ("light bar", "light bars", "bars", "bar",
+                         "the bars", "lightbar"),
+    "RGBIC TV Backlight": ("tv", "tv light", "tv lights", "tv backlight",
+                           "backlight", "back light", "tv strip",
+                           "behind the tv"),
+}
+
+
+def _alias_map() -> dict:
+    """Every spoken word, flattened to the light it names."""
+    out = {}
+    for device, words in ALIASES.items():
+        for word in words:
+            out[_norm(word)] = _norm(device)
+    return out
+
+
 def resolve(name: str, refresh: bool = False) -> dict:
     if config.light_hidden(name):
         # Say why, rather than "no light matches" followed by a list. Jarvis
@@ -322,12 +354,21 @@ def resolve(name: str, refresh: bool = False) -> dict:
     exact = [d for d in items if _norm(d["name"]) == want]
     if len(exact) == 1:
         return exact[0]
+    aliased = _alias_map().get(want)
+    if aliased:
+        named = [d for d in items if _norm(d["name"]) == aliased]
+        if len(named) == 1:
+            return named[0]
     hits = [d for d in items if want in _norm(d["name"])]
     if len(hits) == 1:
         return hits[0]
     if not hits:
-        raise ValueError(f"No light matches {name!r}. Known: "
-                         + ", ".join(d["name"] for d in items))
+        # The list Jarvis reads back should be the words that work, not the
+        # strings a bulb was sold under.
+        spoken = ", ".join(f"{d['name']} ({ALIASES[d['name']][0]})"
+                           if d["name"] in ALIASES else d["name"]
+                           for d in items)
+        raise ValueError(f"No light matches {name!r}. Known: " + spoken)
     raise ValueError(f"{name!r} is ambiguous: " + ", ".join(d["name"] for d in hits))
 
 

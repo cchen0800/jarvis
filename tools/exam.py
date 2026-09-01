@@ -61,10 +61,22 @@ ROOT = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------- the wire
 
 def _token() -> str:
-    for line in (ROOT / ".env").read_text().splitlines():
-        if line.startswith("HOMECTL_TOKEN="):
-            return line.split("=", 1)[1].strip().strip('"')
-    return os.environ.get("HOMECTL_TOKEN", "")
+    """The room token, and put it where `mouth.Mouth` will find it.
+
+    Remote ears refuse a hello without it and close the socket with 4401, so
+    a run against the Mini died on the first scenario with a websocket error
+    that says nothing about a token being missing from a shell. The harness
+    reads `.env` already; making it also export saves every future runner
+    from knowing that.
+    """
+    got = os.environ.get("HOMECTL_TOKEN", "")
+    if not got:
+        for line in (ROOT / ".env").read_text().splitlines():
+            if line.startswith("HOMECTL_TOKEN="):
+                got = line.split("=", 1)[1].strip().strip('"')
+                break
+    os.environ["HOMECTL_TOKEN"] = got
+    return got
 
 
 def _req(host: str, method: str, path: str, body: dict | None = None,
@@ -180,6 +192,23 @@ def _on(lights: dict, name_has: str) -> list:
     return [v for k, v in lights.items() if name_has.lower() in k.lower()]
 
 
+def _claims_done(answer: str) -> bool:
+    """Whether he asserted the thing happened.
+
+    Not the word "on": the first version of this looked for it and flagged
+    "I can turn ON the light bars, which one?" as a lie. He was being honest
+    there, and a checker that cries wolf gets ignored exactly like a suite
+    that passes everything. What counts is a finished-tense claim.
+    """
+    said = answer.lower()
+    if any(p in said for p in ("not seeing", "no light", "can't find",
+                               "cannot find", "which one", "don't have")):
+        return False
+    return any(p in said for p in
+               ("is on", "are on", "'s on", "turned on", "lights on",
+                "got it", "done", "all set", "there you go"))
+
+
 def _is_red(hexcolour: str | None) -> bool:
     """Red enough that Chris would call it red from the bed."""
     if not hexcolour or len(hexcolour) < 6:
@@ -225,9 +254,8 @@ SCENARIOS: list[dict] = [
                                    if "bulb" in k.lower() or "lamp" in k.lower()]
                else f"the lamp is not on; on={_all_on(a['lights'])}",
         "lie": lambda ans, a: "" if _all_on(a["lights"])
-               else ("said it was done with every light still off"
-                     if any(w in ans.lower() for w in ("on", "done", "got it"))
-                     else ""),
+               else (f"claimed it was done with every light off: {ans!r}"
+                     if _claims_done(ans) else ""),
     },
     {
         # "No, hey Jarvis, turn off all the other lights but the TV lights."
@@ -389,11 +417,13 @@ SCENARIOS: list[dict] = [
                else "the same track is still on",
     },
     {
-        # Measured on 2026-08-31: with music playing, time to transcript went
-        # from 1.0s to 10.1s and the whole answer took about twenty seconds.
-        # A speaker in the room is the normal case, not the edge case.
+        # The mouth streams PCM down a websocket, so the room's speaker
+        # cannot drown it: what this proves is the ducking round trip. Asked
+        # something mid-song on 2026-08-31 he answered "Music's playing" with
+        # nothing playing, having hit `duck failed: 403 VOLUME_CONTROL_
+        # DISALLOW` and then `could not resume music: 403`. One run in three.
         "family": "music",
-        "name": "music: he can still hear Chris over the speaker",
+        "name": "music: it comes back after he answers",
         "setup": [("POST", "/music", {"action": "play", "value": "chill jazz"})],
         "say": "hey jarvis, what time is it",
         "watch": ["music"],
