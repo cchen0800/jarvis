@@ -279,7 +279,10 @@ Named here so nobody relaxes them casually:
    of one `.1` file.~~ Built 2026-09-01.
 4. Outcome grading where a read-back is cheap: after `set_light`, read the
    bulb and record whether the room matched the request. Music and TV the
-   same way. This is what "verified" means in promotion.
+   same way. This is what "verified" means in promotion. *Lights half
+   built 2026-09-01: one-bulb read-back returns `observed`, the turn row
+   carries it, a disagreement flags `mismatch` and reaches the evidence.
+   Music and TV still open.*
 5. `tools/fixer.py` run by hand on one real exam fail, gates on, review
    branch out. One trial by hand first, the HARNESS.md way.
 6. Promotion: exam fails and evidence-qualified lessons feed the fixer

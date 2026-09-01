@@ -473,6 +473,53 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
             "applied": applied, "errors": errors, "ok": not errors}
 
 
+def _read_back(light: dict, want: dict) -> dict:
+    """Read the one bulb just set and say whether the room matches the ask.
+
+    `applied` is the adapter's claim; this is the room's answer, which is
+    what "verified" means in LEARNING.md's evidence grades. Compares only
+    what was requested, with slack for bulbs that round (a few counts of
+    colour, 50 K of temperature). Never raises: a failed read is itself an
+    observation, reported instead of hidden."""
+    try:
+        if light["transport"] == "lan" and not devmode.faking("lights"):
+            # LAN commands are fire-and-forget UDP; an instant read races
+            # the bulb applying them and reports the old look as a lie.
+            time.sleep(0.2)
+        state = get_state(light["name"])
+        on = want.get("on")
+        brightness = want.get("brightness")
+        if brightness is not None and int(brightness) <= 0:
+            on, brightness = False, None      # mirror apply()'s translation
+        turning_on = on is True or (on is None and (
+            brightness is not None or want.get("color")
+            or want.get("color_temp") is not None))
+        checks: list[bool] = []
+        if on is False:
+            checks.append(not state.get("on"))
+        elif turning_on:
+            checks.append(bool(state.get("on")))
+        if brightness is not None:
+            b = max(1, min(100, int(brightness)))
+            checks.append(state.get("brightness") == b)
+        if want.get("color"):
+            r, g, bl = parse_colour(want["color"])
+            c = state.get("color") or {}
+            checks.append(all(abs(int(c.get(k, -999)) - v) <= 5
+                              for k, v in (("r", r), ("g", g), ("b", bl))))
+        if want.get("color_temp") is not None and not want.get("color"):
+            kt = state.get("colorTemInKelvin")
+            checks.append(kt is not None
+                          and abs(int(kt) - int(want["color_temp"])) <= 50)
+        out = {"read": True, "on": bool(state.get("on")),
+               "matched": all(checks) if checks else True}
+        if state.get("brightness") is not None:
+            out["brightness"] = state["brightness"]
+        return out
+    except Exception as e:
+        return {"read": False, "note": f"read-back failed: {e}"[:160]}
+
+
 def set_light(name: str | None, claim_look: bool = True,
               keep: str | list | None = None, **kw) -> dict:
     """Set one light or every light, sparing any named in `keep`.
@@ -484,8 +531,13 @@ def set_light(name: str | None, claim_look: bool = True,
     if not picked:
         return {"ok": False, "error": f"{name!r} minus {keep!r} is no lights "
                                       "at all, so nothing changed"}
+    observed = None
     if len(picked) == 1:
         results = [apply(picked[0], **kw)]
+        # One light: cheap to read back what the room actually did. "All"
+        # stays unverified for now; a probe per bulb would slow the slowest
+        # path further, and one bulb is where the lies were caught.
+        observed = _read_back(picked[0], kw)
     else:
         # "all" used to walk the room one light at a time, so the slowest
         # light (the cloud one, which pays a probe and a control call) set the
@@ -497,7 +549,10 @@ def set_light(name: str | None, claim_look: bool = True,
         claim((t["name"] for t in picked), look=kw)
         # Chris moving a light by hand pauses the ambient mood schedule.
         config.update_state(last_manual_at=time.time())
-    return {"ok": all(r["ok"] for r in results), "results": results}
+    out = {"ok": all(r["ok"] for r in results), "results": results}
+    if observed is not None:
+        out["observed"] = observed
+    return out
 
 
 def snapshot() -> list[dict]:

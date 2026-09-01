@@ -90,6 +90,11 @@ class Turn:
         if not ok:
             row["error"] = str(result.get("error"))[:200]
             self.errors.append(f"{name}: {row['error']}")
+        if isinstance(result, dict) and result.get("observed"):
+            # The read-back beside the claim (LEARNING.md evidence grades):
+            # `ok` says the adapter did not throw, `observed` says what the
+            # room did. Any tool that verifies itself lands here.
+            row["observed"] = result["observed"]
         self.tools.append(row)
 
     def error(self, text: str) -> None:
@@ -119,6 +124,9 @@ class Turn:
                 out.append("slow")
         if any(not t["ok"] for t in self.tools):
             out.append("tool-failed")
+        if any((t.get("observed") or {}).get("matched") is False
+               for t in self.tools):
+            out.append("mismatch")     # the adapter said done; the room said no
         return out
 
     def write(self) -> None:

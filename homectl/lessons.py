@@ -248,12 +248,13 @@ def phrasebook(day: str | None = None) -> str:
 
 def evidence(day: str | None = None) -> list[str]:
     """The day's raw material for the distiller, read back from channels the
-    model does not author: tool calls that returned errors, Chris correcting
-    him, and Chris re-asking nearly the same thing inside 90 seconds, which
-    means the first answer failed him even when every tool reported ok. The
-    wording keeps the evidence graded (LEARNING.md): "returned an error" is
-    a claim about the adapter, not the room. Plain dated lines, no
-    interpretation; interpreting is the distiller's job."""
+    model does not author: tool calls that returned errors, read-backs that
+    disagree with the adapter's claim, Chris correcting him, and Chris
+    re-asking nearly the same thing inside 90 seconds, which means the first
+    answer failed him even when every tool reported ok. The wording keeps
+    the evidence graded (LEARNING.md): "returned an error" is a claim about
+    the adapter, "the read-back disagrees" is a claim about the room. Plain
+    dated lines, no interpretation; interpreting is the distiller's job."""
     from . import convo
     day = day or _today()
     turns = [r for r in convo.read(600, since_hours=30)
@@ -272,6 +273,11 @@ def evidence(day: str | None = None) -> list[str]:
                            f'{str(t.get("error") or "")[:120]} '
                            f'(he said: "{heard[:90]}"; '
                            f'jarvis said: "{said[:90]}")')
+            seen = t.get("observed") or {}
+            if seen.get("matched") is False:
+                out.append(f'{stamp} tool {t.get("name")} said done but the '
+                           f'read-back disagrees: {json.dumps(seen)[:120]} '
+                           f'(he said: "{heard[:90]}")')
         if prev is not None:
             dt = r.get("t", 0) - prev.get("t", 0)
             a, b = _key(str(prev.get("heard") or "")), _key(heard)
