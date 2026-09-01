@@ -821,6 +821,21 @@ def _appliance_is_drawing(within_s: float = 3600.0) -> bool:
     return (time.time() - float(row.get("at") or 0)) < within_s
 
 
+def _taught(groups: list) -> list:
+    """Tool declarations with their lessons appended, only when Chris has
+    flipped `LESSONS_INJECT=1`. Off is the default: the nightly pass writes
+    lessons report-only for a week (LEARNING.md) before any of them ride a
+    prompt. `lessons.inject_all` hands back taught copies, so TOOLS the
+    module global never learns by mutation."""
+    if config.ENV.get("LESSONS_INJECT", "") != "1":
+        return groups
+    try:
+        from . import lessons
+        return lessons.inject_all(groups)
+    except Exception:
+        return groups
+
+
 def tools_here() -> list:
     """The tools this machine can actually carry out.
 
@@ -837,7 +852,7 @@ def tools_here() -> list:
     """
     from . import kiosk
     if kiosk.present():
-        return TOOLS
+        return _taught(TOOLS)
     if _has_a_screen():
         # The panel can carry watch now (see server._watch_on_panel), so the
         # only thing to trim is browse, which still must not reach a headless
@@ -850,7 +865,7 @@ def tools_here() -> list:
             out.append({**group, "function_declarations": [
                 _panel_only(f) if f.get("name") == "browse" else f
                 for f in group["function_declarations"]]})
-        return out
+        return _taught(out)
     out = []
     for group in TOOLS:
         if "function_declarations" not in group:
@@ -864,7 +879,7 @@ def tools_here() -> list:
                 f = _panel_only(f)
             kept.append(f)
         out.append({**group, "function_declarations": kept})
-    return out
+    return _taught(out)
 
 
 def _panel_only(browse_tool: dict) -> dict:
@@ -1725,6 +1740,18 @@ def persona_context() -> str:
             parts.append(who)
     except Exception:
         pass
+    if config.ENV.get("LESSONS_INJECT", "") == "1":
+        # The phrasebook (how to read Chris) rides the system prompt, not a
+        # tool description, because it changes how a sentence is understood
+        # before any tool is chosen. Same flag as _taught: report-only until
+        # Chris flips it.
+        try:
+            from . import lessons
+            block = lessons.phrasebook()
+            if block:
+                parts.append(block)
+        except Exception:
+            pass
     from . import ambient
     parts.append(
         "The time is " + ambient.now_line() + ". That is the only clock in "
