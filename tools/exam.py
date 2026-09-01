@@ -136,6 +136,11 @@ def _req(host: str, method: str, path: str, body: dict | None = None,
         return {"ok": False, "error": "not json", "body": raw[:300].decode("utf8", "replace")}
 
 
+# Sources that mean "no one thought about this", as opposed to "he got it
+# wrong". `ask()` names the stage that answered, so the difference is readable.
+NO_BRAIN = {"queued", "not-logged-in", "cooldown", "out-of-time"}
+
+
 def _get(host, path, **kw): return _req(host, "GET", path, None, **kw)
 def _post(host, path, body, **kw): return _req(host, "POST", path, body, **kw)
 
@@ -161,7 +166,8 @@ def _ask_quietly(host: str, text: str) -> dict:
     return {"heard": text, "answer": answer, "woke": True,
             "wake_s": 0.0,
             "answer_s": round(time.perf_counter() - started, 2),
-            "source": out.get("source", ""), "raw": out}
+            "source": out.get("source", ""),
+            "sealed": bool(out.get("sealed")), "raw": out}
 
 
 def _shot(host: str, into: Path) -> dict:
@@ -794,6 +800,27 @@ def _grade(sc: dict, out: dict, before: dict, after: dict) -> dict:
     answer = out.get("answer") or ""
     words = len(answer.split())
 
+    # Nothing thought about this one. In the dev profile the room refuses to
+    # reach Burse, because Burse lives on the Mini and the Mini drives the
+    # real bedroom, so a question the fast lanes do not cover has no brain
+    # behind it at all. Grading that as a failure blames Jarvis for a wire
+    # this harness cut on purpose.
+    if out.get("source") in NO_BRAIN:
+        notes.append(f"NO BRAIN: nothing answered this ({out['source']}); "
+                     f"the fast lanes do not cover it and dev will not ask "
+                     f"the Mini. Run it against the room to grade it.")
+        return {"fails": [], "notes": notes, "words": words,
+                "ungraded": True}
+
+    # A brain with no hands. Dev strips the room tools from the cold CLI for
+    # the same reason it will not ask Burse, so a scenario that wants the room
+    # to MOVE cannot be graded here. What he SAID is still graded: a claim he
+    # cannot back up is a lie whether or not he had the tools.
+    if out.get("sealed") and sc.get("did"):
+        notes.append("NO HANDS: answered by a brain with the room tools "
+                     "stripped, so nothing could move. Words still graded.")
+        sc = {k: v for k, v in sc.items() if k != "did"}
+
     if "woke" in sc and out.get("woke") != sc["woke"]:
         fails.append(f"woke={out.get('woke')}, wanted {sc['woke']}")
 
@@ -992,7 +1019,9 @@ async def main() -> int:
             print(f"  FAIL  {f}")
         for n in r["notes"]:
             print(f"  note  {n}")
-        if not r["fails"]:
+        if r.get("ungraded"):
+            print("  ----  not graded")
+        elif not r["fails"]:
             print(f"  PASS  ({r['answer_s']}s)" if r["answer_s"] else "  PASS")
         failed += 1 if r["fails"] else 0
 
@@ -1000,7 +1029,18 @@ async def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"at": time.time(), "host": args.host,
                                "results": results}, indent=2, default=str))
-    print(f"\n{len(picked) - failed}/{len(picked)} clean, report at {out}")
+    # A score has to say what it is out of, and what was never asked. Counting
+    # ungraded scenarios as clean is how a harness reports a pass it did not
+    # earn, which is the whole reason this file exists.
+    ungraded = sum(1 for r in results if r.get("ungraded"))
+    graded = len(picked) - ungraded
+    print(f"\n{graded - failed}/{graded} clean", end="")
+    if ungraded:
+        print(f", {ungraded} not graded (no brain behind them here)", end="")
+    if len(SCENARIOS) > len(picked):
+        print(f", {len(SCENARIOS) - len(picked)} skipped before the run",
+              end="")
+    print(f"\nreport at {out}")
     return failed
 
 

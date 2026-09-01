@@ -1178,6 +1178,7 @@ def _ask_route(question: str, speak: bool = True,
                 "answer": answer, "spoken": spoken}
 
     binary = _claude_bin()
+    sealed = False
     # Eight seconds is the least that has ever produced an answer here. Below
     # that the only thing starting it buys is a longer silence.
     cold_cap = clock.give(ASK_TIMEOUT, floor=8.0)
@@ -1210,6 +1211,7 @@ def _ask_route(question: str, speak: bool = True,
         if devmode.faking("brain"):
             allowed = ",".join(t for t in allowed.split(",")
                                if not t.startswith("mcp__home"))
+            sealed = True
         cmd = [binary, "-p", question + live,
                "--model", "claude-haiku-4-5-20251001",  # voice favours latency
                "--output-format", "text",
@@ -1256,8 +1258,14 @@ def _ask_route(question: str, speak: bool = True,
             spoken = speech.say(answer[:900], speaker=speaker)
         except Exception as e:
             spoken = {"ok": False, "error": str(e)}
-    return {"ok": True, "source": source, "question": question,
-            "answer": answer, "spoken": spoken}
+    out = {"ok": True, "source": source, "question": question,
+           "answer": answer, "spoken": spoken}
+    # Say when the answer came from a brain with no hands. In the dev profile
+    # the room tools are stripped, so "he did not turn the light on" is not a
+    # fact about Jarvis, and anything grading this run has to know that.
+    if sealed:
+        out["sealed"] = True
+    return out
 
 
 def inbox(clear: bool = False) -> list[dict]:
