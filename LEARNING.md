@@ -2,7 +2,10 @@
 
 Chris asked two questions on 2026-08-31: how does Jarvis get smarter from
 experience, and can he safely work on his own code. This is the design for
-both. Nothing below is built yet; everything it leans on already is.
+both, reconciled with a second review (Codex, 2026-08-31) that read the
+same tree. Its organizing sentence survives whole: **record broadly,
+promote narrowly.** Every experience is worth writing down; almost none of
+them should be allowed to change him.
 
 Read [HARNESS.md](HARNESS.md) first. The harness is the loop that *finds*
 what is wrong. This document is about where a finding goes so it stays
@@ -89,7 +92,27 @@ the day a new correction contradicts it. A line that holds for months gets
 promoted like any lesson: into code (`lights.ALIASES`, `presets`) or into
 `persona.core`, by the fixer, and then deleted here.
 
-### Capture: already built
+### What counts as an outcome
+
+`ok` in the log means the adapter did not throw. It does not mean the
+world changed: Govee can answer 200 while the bulb stays dark, and he can
+say "done" over a room that did not move. The repo already paid for this
+lesson twice (the `/ask` claim that never acted, the exam splitting action
+from truth), so learning must grade its evidence:
+
+1. **A return value.** The weakest. Never enough on its own to promote.
+2. **A read-back of the thing acted on.** The exam's way, and cheap when
+   it is narrow: read the one bulb you set, not the world. The Govee quota
+   forbids photographing the whole room every turn, so full before/after
+   snapshots belong to the harness dossiers, not to every exchange.
+3. **Chris himself.** A correction, an undo, a re-ask. The strongest
+   signal there is, and the only one that can teach the phrasebook.
+
+The evidence lines say which grade they carry ("returned an error" is not
+"failed in the room"), and the distiller is told a lesson born only of
+return values stays a hunch.
+
+### Capture: mostly built, two named holes
 
 `var/conversation.jsonl` rows carry `tools` with per-call `ok`, plus
 `errors` and the turn flags `tool-failed` and `no-reply` (`convo.py`).
@@ -97,14 +120,22 @@ Nothing new runs in the room. One change: `journal._day_turns` flattens
 tools to bare names, so today's distiller cannot see a failure. The
 lessons pass reads the raw rows instead.
 
+The holes, found 2026-08-31 and queued rather than hidden: the fast lane
+in `ears.py` dispatches commands without writing a turn, so the quickest
+actions are invisible to learning; and the log rotates at 8 MB keeping one
+backup, so history dies young. Fast-lane turns and dated archives are
+small fixes, and they come before any grand episode store.
+
 ### Distill: a second step in the 03:30 pass
 
-`journal.distill` gains a lessons step. Input: the day's turns where a
-tool failed, the correction shape (Chris re-asks nearly the same thing
-within about 90 seconds, which means the first answer failed him even if
-every tool reported ok), and the current lessons, so it can refresh what
-today re-confirmed and retire what today contradicted. Output: proposed
-lines per tool, plus phrasebook lines.
+`journal.distill` gains a lessons step. Input: the day's evidence lines
+(tool calls that returned errors, re-asks inside 90 seconds, explicit
+corrections like "no, the other one", undo-shaped follow-ups like "turn it
+back"), the exam's fails when it ran, and the current lessons, so the
+distiller can refresh what today re-confirmed and retire what today
+contradicted. Output: proposed lines per tool, plus phrasebook lines. A
+weak signal alone (one re-ask, one odd correction) corroborates an
+existing line; it does not create one by itself.
 
 The model proposes; `homectl/lessons.py` enforces, mechanically:
 
@@ -126,22 +157,32 @@ bound the whole spend near a few hundred tokens. The bedroom door first;
 `brain.py` gets the same blocks later. Both doors call one function,
 because two doors is how four fixes missed the room on 2026-08-31.
 
-### Why letting him write his own prompt is safe
+### Why letting him write his own prompt is safe enough
 
-A lesson can only mislead, never act. Everything with teeth is code and
-outranks any sentence: `tv_lock`, quiet hours, `keep=`, the panel ceiling,
-the addressing gate. The only writer is the distiller, the files are
-capped, and the exam reads the room nightly, so a lesson that makes him
-worse surfaces as a fail with a date on it. The real failure mode is a
-stale lesson contradicting a later code fix, which is what promotion and
-the 30-day expiry are for.
+Not "a lesson can only mislead, never act": a poisoned tool description
+steers the hand that acts, so say the guards precisely. A lesson cannot
+call anything, and everything with teeth is code that outranks any
+sentence: `tv_lock`, quiet hours, `keep=`, the panel ceiling, the
+addressing gate. The injection surface is an allowlist by construction:
+only declarations already in `TOOLS` gain lines, and the phrasebook is the
+one free-text block. The only writer is the distiller, the files are
+capped, injection ships behind `LESSONS_INJECT` (default off) until a week
+of report-only output has been read, and the exam replays the room, so a
+lesson that makes him worse surfaces as a fail with a date on it. The
+remaining failure mode is a stale lesson contradicting a later code fix,
+which is what retirement, promotion and expiry are for.
 
-### Promotion: a lesson becomes code
+### Promotion: evidence, not age
 
-A line that keeps being re-learned for 60 days is not a rule of thumb, it
-is a rule, and prompt-space is the wrong home for a rule. It goes on the
-fixer's queue: code plus a test, then the line is deleted. `lights.ALIASES`
-is exactly this trajectory, done by hand.
+A calendar is a proxy, so it only kills (expiry); it never promotes. A
+line becomes a fixer candidate on evidence: re-observed on three separate
+days, at least one of them verified by a read-back or an exam pass, and an
+explicit correction from Chris counts double. Such a line is not a rule of
+thumb any more, it is a rule, and prompt-space is the wrong home for a
+rule. The fixer turns it into code plus a test, then deletes the line.
+`lights.ALIASES` is exactly this trajectory, done by hand. This is also
+where structure lives: a lesson that turns out to need conditions, a
+validator or a fallback is not a lesson, it is code, and this is its path.
 
 ## Rung 2: the fixer
 
@@ -158,9 +199,11 @@ The interlocks are checks in `fixer.py`, not promises in a prompt:
   that deletes any line under `tests/`, is rejected whole. Adding tests is
   the only change allowed there. `git diff --numstat` makes this a number
   check, not a judgment.
-- **It cannot push.** The headless session's allowed tools exclude push,
-  and after every run `fixer.py` verifies `origin/main` did not move. A
-  push is a deploy; the fixer has no rung-3 authority.
+- **It cannot push, mechanically.** Excluding push from the allowed tools
+  is a promise, not a boundary, so the worktree's push URL is set to an
+  invalid remote before the session starts, and after every run `fixer.py`
+  verifies `origin/main` did not move. A push is a deploy; the fixer has
+  no rung-3 authority.
 - **Diff cap: 150 changed lines.** Bigger means it is a design change, not
   a fix. Write the finding into HANDOFF.md and stop.
 - **Budget.** At most 3 fixes a night and a dollar ceiling. Between cases
@@ -169,11 +212,47 @@ The interlocks are checks in `fixer.py`, not promises in a prompt:
   `dev.sh`, `.git/hooks`.
 - **A worktree per fix.** A crashed run leaves main clean.
 
-Commits land on main, unpushed, matching how this repo already works. The
-morning brief carries one line: what the fixer committed and why. The
-review surface is `git log --oneline origin/main..main`: push what reads
-right, reset what does not. The loop can run all night; **the room only
-ever changes at human speed.**
+Commits land on a review branch, `fixer/<case>`, never on main: other
+sessions work main during the day, and a branch is a bundle Chris can read
+whole, fold onto main, or delete without an archaeology dig. The morning
+brief carries one line per branch: what the fixer changed and why. Fold
+what reads right, delete what does not. The loop can run all night; **the
+room only ever changes at human speed.**
+
+### After a deploy
+
+Rollback is not new machinery, it is git: every deployed version is a
+commit, so the fix for a bad one is revert and push. What makes that safe
+to rely on is the exam re-run against the room after a push, the same
+night. The canary is the leased acoustic run HARNESS.md already defines:
+one consented rig, one bedroom, never during quiet hours or Megan. There
+is no shadow fleet, because there is no fleet.
+
+## What this deliberately is not yet
+
+The review proposed more machinery. Each piece below is declined with the
+trigger that would change the answer, so nobody re-litigates it from
+scratch.
+
+- **No episode database.** The jsonl log, the trial dossiers and the
+  journal are the episode store: append-only, greppable, already written.
+  SQLite earns its place the day a real question comes up that a grep
+  cannot answer. Dated archives get the log to years first.
+- **No structured skill cards.** A card with triggers, validators,
+  fallbacks and versions is a second place for rules to rot, next to the
+  code that already holds them under test. Lessons stay deliberately weak;
+  anything that needs structure promotes to code. If the report-only week
+  shows lines failing *because* they lack a condition field, revisit.
+- **No tool ranking, no bandits, no fine-tuning.** A bedroom produces tens
+  of turns a day, not thousands of labeled outcomes. Counting verified
+  successes per tool is fine to *report*; letting counts steer behavior
+  waits until outcomes are graded and plentiful, which may be never.
+- **No capability-registry rewrite.** The disease is real (two doors, four
+  fixes that missed the room) and the cure here is attrition: every fix
+  moves the rule to the deepest shared thing, the convention since
+  2026-08-31. A registry that generates Live, HTTP and MCP from one
+  declaration is a rewrite, and the last big-bang rewrite in this repo
+  never landed. Head that direction one door at a time.
 
 ## What stays forbidden
 
@@ -187,11 +266,19 @@ Named here so nobody relaxes them casually:
 
 ## Build order
 
-1. `homectl/lessons.py`: read the raw turn rows, the merge rules,
-   `inject()`. Unit tests for caps, expiry, and dedup.
-2. The 03:30 pass gains the lessons step; `tools_here()` injects. Deploy,
-   let it run a week, read what it writes before trusting it.
-3. `tools/fixer.py` run by hand on one real exam fail, gates on. One
-   trial by hand first, the HARNESS.md way.
-4. Promotion: exam fails and 60-day lessons feed the fixer queue.
-5. Unattended nightly, only after the by-hand runs earn it.
+1. ~~`homectl/lessons.py`: the merge rules, `inject()`, `evidence()`.~~
+   Built 2026-08-31, with the tests.
+2. The 03:30 pass gains the lessons step, **report-only**: it writes the
+   lessons files and a nightly line in the journal, and `LESSONS_INJECT`
+   stays off. Read a week of its output; precision first, injection after.
+3. Capture fixes, small and separate: the `ears.py` fast lane writes a
+   turn row, and the conversation log rotates into dated archives instead
+   of one `.1` file.
+4. Outcome grading where a read-back is cheap: after `set_light`, read the
+   bulb and record whether the room matched the request. Music and TV the
+   same way. This is what "verified" means in promotion.
+5. `tools/fixer.py` run by hand on one real exam fail, gates on, review
+   branch out. One trial by hand first, the HARNESS.md way.
+6. Promotion: exam fails and evidence-qualified lessons feed the fixer
+   queue.
+7. Unattended nightly, only after the by-hand runs earn it.

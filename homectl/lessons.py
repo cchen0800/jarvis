@@ -90,6 +90,18 @@ def _reask(a: str, b: str) -> bool:
     return _alike(a, b, ratio=0.6, overlap=0.5)
 
 
+def _corrective(key: str) -> bool:
+    """Chris saying the last answer was wrong, in normalised text: the
+    strongest signal there is, and the only one that teaches the phrasebook
+    on its own. Loose on purpose; the distiller judges."""
+    if key in ("no", "nah", "undo", "wrong"):
+        return True
+    if key.startswith(("no ", "nah ", "wrong ", "undo ")):
+        return True
+    return any(m in key for m in ("not that", "not the", "i said", "i meant",
+                                  "the other", "turn it back", "put it back"))
+
+
 def _epoch(day: str) -> float:
     try:
         return time.mktime(time.strptime(day, "%Y-%m-%d"))
@@ -236,10 +248,12 @@ def phrasebook(day: str | None = None) -> str:
 
 def evidence(day: str | None = None) -> list[str]:
     """The day's raw material for the distiller, read back from channels the
-    model does not author: tool calls that failed, and Chris re-asking nearly
-    the same thing inside 90 seconds, which means the first answer failed him
-    even when every tool reported ok. Plain dated lines, no interpretation;
-    interpreting is the distiller's job."""
+    model does not author: tool calls that returned errors, Chris correcting
+    him, and Chris re-asking nearly the same thing inside 90 seconds, which
+    means the first answer failed him even when every tool reported ok. The
+    wording keeps the evidence graded (LEARNING.md): "returned an error" is
+    a claim about the adapter, not the room. Plain dated lines, no
+    interpretation; interpreting is the distiller's job."""
     from . import convo
     day = day or _today()
     turns = [r for r in convo.read(600, since_hours=30)
@@ -254,18 +268,23 @@ def evidence(day: str | None = None) -> list[str]:
         said = str(r.get("said") or "")
         for t in r.get("tools") or []:
             if not t.get("ok", True):
-                out.append(f'{stamp} tool {t.get("name")} failed: '
+                out.append(f'{stamp} tool {t.get("name")} returned an error: '
                            f'{str(t.get("error") or "")[:120]} '
                            f'(he said: "{heard[:90]}"; '
                            f'jarvis said: "{said[:90]}")')
         if prev is not None:
             dt = r.get("t", 0) - prev.get("t", 0)
             a, b = _key(str(prev.get("heard") or "")), _key(heard)
-            if 0 < dt <= REASK_S and a and b and _reask(a, b):
-                ran = ", ".join(t.get("name", "?")
-                                for t in prev.get("tools") or []) or "nothing"
+            ran = ", ".join(t.get("name", "?")
+                            for t in prev.get("tools") or []) or "nothing"
+            first = str(prev.get("said") or "")[:90]
+            if 0 < dt <= REASK_S and a and b and _corrective(b):
+                out.append(f'{stamp} he corrected within {int(dt)}s: '
+                           f'"{heard[:90]}" (first try heard: "{a[:90]}"; '
+                           f'ran: {ran}; answered: "{first}")')
+            elif 0 < dt <= REASK_S and a and b and _reask(a, b):
                 out.append(f'{stamp} he re-asked within {int(dt)}s: '
                            f'"{heard[:90]}" (first try ran: {ran}; answered: '
-                           f'"{str(prev.get("said") or "")[:90]}")')
+                           f'"{first}")')
         prev = r
     return out

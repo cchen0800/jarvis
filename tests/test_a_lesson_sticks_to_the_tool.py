@@ -192,15 +192,30 @@ class EvidenceTests(unittest.TestCase):
                    [{"name": "music", "ok": True, "ms": 400}])
         got = lessons.evidence(day=self.day)
         text = "\n".join(got)
-        self.assertIn("music failed", text)
+        self.assertIn("music returned an error", text)
         self.assertIn("403", text)
         self.assertEqual(sum("re-asked" in l for l in got), 1,
                          f"the 400-second repeat is not a correction: {got}")
         self.assertIn("within 25s", text)
 
+    def test_a_correction_outranks_a_reask(self) -> None:
+        """"No, the other one" is the strongest signal there is, and it
+        rarely resembles the first sentence, so the re-ask matcher alone
+        would miss it."""
+        self._turn(self.noon, "turn on the lamp", "lamp's on",
+                   [{"name": "set_light", "ok": True, "ms": 300}])
+        self._turn(self.noon + 8, "no, the other one", "got it",
+                   [{"name": "set_light", "ok": True, "ms": 300}])
+        got = lessons.evidence(day=self.day)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("corrected within 8s", got[0])
+        self.assertIn("set_light", got[0])
+
     def test_a_quiet_day_yields_nothing(self) -> None:
         self._turn(self.noon, "lights off", "done",
                    [{"name": "set_light", "ok": True, "ms": 300}])
+        self._turn(self.noon + 40, "play some jazz", "on it",
+                   [{"name": "music", "ok": True, "ms": 400}])
         self.assertEqual(lessons.evidence(day=self.day), [])
 
 
