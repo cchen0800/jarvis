@@ -791,6 +791,14 @@ def _panel_only(browse_tool: dict) -> dict:
                                or a in ("show", "move", "close")]
     tool["description"] = (
         "The stage: a browser panel on the screen Chris is looking at.\n"
+        "THIS IS HOW CHRIS WATCHES ANYTHING. There is no television tool on "
+        "this machine, so a video is: stage_search with site youtube for what "
+        "he named, then stage_pick to start one. In that order; stage_pick "
+        "chooses from results that are already up. Asked for a video he has "
+        "been given a Spotify podcast and a Google search instead, and both "
+        "times nothing appeared and he had to ask again. Watch, see, put up, "
+        "play me, show me a video: all of them are youtube here. Never music, "
+        "never google.\n"
         "show puts a page in it, move resizes it and close puts it away. "
         "stage_search searches a named site (youtube, google, images, news, "
         "maps, wikipedia) and shows the results; never build a search address "
