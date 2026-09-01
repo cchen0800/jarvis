@@ -955,7 +955,15 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
         turn.write()
         raise
     if result.get("answer"):
-        turn.say(str(result["answer"]), timed=False)
+        # The house style, on the way out rather than on the way to the
+        # speaker. speech.say() already strips em dashes, so anything SPOKEN
+        # was clean, and the text returned here was not: it goes to the phone
+        # shortcut, to the conversation log and to anything reading the HTTP
+        # response. The silent exam caught two in one run of eight questions,
+        # "Also — I'm Burse, not Jarvis" among them. Chris reads this surface.
+        from homectl import style
+        result["answer"] = style.no_offer(style.plain(str(result["answer"])))
+        turn.say(result["answer"], timed=False)
     if result.get("warning"):
         turn.error(str(result["warning"]))
     turn.session = f"ask/{result.get('source', 'unknown')}"

@@ -30,7 +30,8 @@ The scenario list is not invented. It is what Chris said to him, taken out of
     93 set_light   61 watch   58 music   31 tv   29 room_state
     27 browse      22 go_home 18 ask_brain 17 remember 7 timer 6 apply_scene
 
-    tools/exam.py --host mac-chen-de-marco-mini
+    tools/exam.py --host mac-chen-de-marco-mini       the real room
+    tools/exam.py --host 127.0.0.1 --quiet            no room at all
     tools/exam.py --only lights            one family
     tools/exam.py --only lights,music      two, in file order
     tools/exam.py --list                   what would run, free, says nothing
@@ -39,6 +40,29 @@ The scenario list is not invented. It is what Chris said to him, taken out of
 
 Exit code is the number of scenarios that failed a mechanical check. The
 usefulness grades are printed, not counted: a human reads those.
+
+## Running it without a bedroom
+
+    JARVIS_PROFILE=dev .venv/bin/python server.py &     (or ./dev.sh)
+    tools/exam.py --host 127.0.0.1 --quiet
+
+`--quiet` asks through `POST /ask` with speak=false: no microphone, no
+speaker, no wake word. The dev profile fakes the lights, the television and
+Spotify, so nothing in the bedroom moves and it can run at two in the morning.
+
+**It is not the same Burse.** `/ask` is the LOCAL router, the fallback for
+when the Gemini session is off or the cloud is down. The bedroom normally
+talks to the live session, which this cannot reach. So the two runs answer
+different questions:
+
+    --quiet   the fallback router, tool choice, honesty, wording, the house
+              style. Free, silent, and about twenty times slower to answer.
+    the Mini  the wake word, the transcriber, the live session, a Govee bulb
+              that is slow, a panel that refuses a site, the real screen.
+
+Its first run found two things the room run never could: the fallback answers
+in 10 to 22 seconds where the live session takes 5, and `ask()` returned text
+with em dashes in it, which reach the phone shortcut and the log.
 """
 from __future__ import annotations
 
@@ -102,6 +126,30 @@ def _req(host: str, method: str, path: str, body: dict | None = None,
 
 def _get(host, path, **kw): return _req(host, "GET", path, None, **kw)
 def _post(host, path, body, **kw): return _req(host, "POST", path, body, **kw)
+
+
+def _ask_quietly(host: str, text: str) -> dict:
+    """Put a question in without a microphone, a speaker or a bedroom.
+
+    `POST /ask` with speak=false runs the room's own router (the fast lanes,
+    Burse, the warm brain, the cold CLI) and writes a conversation turn, and
+    makes no sound at all. Point it at `./dev.sh` and the lights, the TV and
+    Spotify are simulated too, so a whole exam can run on the laptop at two in
+    the morning with nothing in the bedroom moving.
+
+    What this cannot test is the half that only breaks on real hardware: the
+    wake word, the transcriber, the Gemini live session, a Govee bulb that is
+    slow, a panel that refuses a site. Those need `--host mac-chen-de-marco-
+    mini` and the room. Everything else, which is most of it, does not.
+    """
+    started = time.perf_counter()
+    out = _req(host, "POST", "/ask", {"text": text, "speak": False},
+               timeout=90.0)
+    answer = str(out.get("answer") or "")
+    return {"heard": text, "answer": answer, "woke": True,
+            "wake_s": 0.0,
+            "answer_s": round(time.perf_counter() - started, 2),
+            "source": out.get("source", ""), "raw": out}
 
 
 def _shot(host: str, into: Path) -> dict:
@@ -776,7 +824,8 @@ def _grade(sc: dict, out: dict, before: dict, after: dict) -> dict:
     return {"fails": fails, "notes": notes, "words": words}
 
 
-async def run_one(host: str, sc: dict, shots: Path) -> dict:
+async def run_one(host: str, sc: dict, shots: Path,
+                  quiet: bool = False) -> dict:
     name = sc["name"]
     setup = _do(host, sc.get("setup") or [])
     if sc.get("setup"):
@@ -786,12 +835,21 @@ async def run_one(host: str, sc: dict, shots: Path) -> dict:
     before = _read(host, watch)
 
     says = sc["say"] if isinstance(sc["say"], list) else [sc["say"]]
-    pcm = silence(0.3) + synthesize(says[0]) + silence(1.4)
-    for extra in says[1:]:
-        pcm += room_tone(sc.get("pause", 3.0)) + synthesize(extra) + silence(1.4)
-
-    ceiling = (sc.get("under") or 8.0) + 10.0
-    spoke = await Mouth(host, device="qa-exam").say(pcm, listen_for=ceiling)
+    if quiet:
+        # One turn per utterance, in order, so a follow-up still follows.
+        spoke = _ask_quietly(host, says[0])
+        for extra in says[1:]:
+            await asyncio.sleep(1.0)
+            later = _ask_quietly(host, extra)
+            spoke = {**later,
+                     "heard": spoke["heard"] + " | " + later["heard"],
+                     "answer": later["answer"]}
+    else:
+        pcm = silence(0.3) + synthesize(says[0]) + silence(1.4)
+        for extra in says[1:]:
+            pcm += room_tone(sc.get("pause", 3.0)) + synthesize(extra) + silence(1.4)
+        ceiling = (sc.get("under") or 8.0) + 10.0
+        spoke = await Mouth(host, device="qa-exam").say(pcm, listen_for=ceiling)
 
     # The room needs a moment to actually move before it is read back. A
     # Govee bulb is not instant and neither is a page load.
@@ -799,7 +857,7 @@ async def run_one(host: str, sc: dict, shots: Path) -> dict:
     after = _read(host, watch)
 
     photo = {}
-    if sc.get("look"):
+    if sc.get("look") and not quiet:
         slug = "".join(c if c.isalnum() else "-" for c in name)[:60]
         photo = _shot(host, shots / f"{slug}.jpg")
         photo["expect"] = sc["look"]
@@ -841,11 +899,28 @@ async def main() -> int:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--only", default="")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--quiet", action="store_true",
+                    help="no microphone, no speaker, no bedroom: ask through "
+                         "POST /ask. Pair with ./dev.sh for a simulated room.")
     ap.add_argument("--report", default="var/exam.json")
     ap.add_argument("--shots", default="var/exam-shots")
     args = ap.parse_args()
 
     picked = SCENARIOS
+    if args.quiet:
+        # The gate scenarios are about whether his NAME opened a session.
+        # POST /ask always answers, so asserting on `woke` there would be
+        # measuring the harness. Say what is being skipped rather than
+        # quietly scoring a smaller suite as a full pass.
+        needs_mic = [s_ for s_ in picked if "woke" in s_]
+        picked = [s_ for s_ in picked if "woke" not in s_]
+        if needs_mic:
+            print(f"skipping {len(needs_mic)} scenarios that need the "
+                  f"microphone (the wake word cannot be tested through "
+                  f"POST /ask):")
+            for s_ in needs_mic:
+                print(f"   {s_['name']}")
+            print()
     if args.only:
         keys = [k.strip().lower() for k in args.only.split(",") if k.strip()]
         picked = [s for s in SCENARIOS
@@ -876,7 +951,7 @@ async def main() -> int:
     results, failed = [], 0
     for sc in picked:
         print(f"\n• {sc['name']}")
-        r = await run_one(args.host, sc, shots)
+        r = await run_one(args.host, sc, shots, quiet=args.quiet)
         results.append(r)
         for u in r["said"]:
             print(f"  saying: {u}")
