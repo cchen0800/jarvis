@@ -428,6 +428,42 @@ def set_light(name: str | None, claim_look: bool = True, **kw) -> dict:
     return {"ok": all(r["ok"] for r in results), "results": results}
 
 
+def snapshot() -> list[dict]:
+    """Every light and how it looks right now: on, brightness, colour.
+
+    `inventory()` is the catalogue. It names the bulbs and says nothing about
+    what they are doing, and for a while that catalogue was what the live
+    session's `room_state` handed the model. Asked "are any lights on" with
+    three lights on at 85%, he answered "nah, looks like everything's off",
+    because there was nothing in front of him to read and a guess reads
+    exactly like an answer. Anything that reports the room reads this.
+    """
+    out = []
+    for target in inventory():
+        entry = {"name": target["name"], "id": target["id"],
+                 "transport": target["transport"],
+                 "supports": target.get("supports", [])}
+        try:
+            state = get_state(target["name"])
+        except Exception as e:
+            entry.update(reachable=False, error=str(e))
+            out.append(entry)
+            continue
+        entry["reachable"] = bool(state.get("reachable", True)
+                                  and state.get("online", True))
+        entry["on"] = bool(state.get("on"))
+        entry["brightness"] = state.get("brightness")
+        if state.get("colorTemInKelvin"):
+            entry["color_temp"] = state["colorTemInKelvin"]
+        colour = state.get("color") or {}
+        if colour:
+            entry["color"] = (f"{int(colour.get('r', 0)):02x}"
+                              f"{int(colour.get('g', 0)):02x}"
+                              f"{int(colour.get('b', 0)):02x}")
+        out.append(entry)
+    return out
+
+
 def get_state(name: str) -> dict:
     light = resolve(name)
     if devmode.faking("lights"):

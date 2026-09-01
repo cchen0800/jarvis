@@ -1261,7 +1261,11 @@ class Tools:
         # The clock rides along. He calls this on nearly every turn anyway,
         # and a time that arrives in a tool result is fresh, local, and
         # believed; a time in the system prompt is none of those.
-        out = {"now": ambient.now_line(), "lights": lights.inventory()}
+        # snapshot(), not inventory(). The catalogue names the bulbs and says
+        # nothing about what they are doing, so "are any lights on" was
+        # answered "nah, looks like everything's off" at a room with three
+        # lights on at 85%. He was not lying, he had nothing to read.
+        out = {"now": ambient.now_line(), "lights": lights.snapshot()}
         try:
             from . import firetv
             out["tv"] = firetv.status()

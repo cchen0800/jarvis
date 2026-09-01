@@ -262,29 +262,7 @@ def _room_snapshot() -> str:
 def _room() -> dict:
     """Every light and how it looks right now, in one call. The phone panel
     paints itself from this and nothing else."""
-    out = []
-    for target in lights.inventory():
-        entry = {"name": target["name"], "id": target["id"],
-                 "transport": target["transport"],
-                 "supports": target.get("supports", [])}
-        try:
-            state = lights.get_state(target["name"])
-        except Exception as e:
-            entry.update(reachable=False, error=str(e))
-            out.append(entry)
-            continue
-        entry["reachable"] = bool(state.get("reachable", True)
-                                  and state.get("online", True))
-        entry["on"] = bool(state.get("on"))
-        entry["brightness"] = state.get("brightness")
-        if state.get("colorTemInKelvin"):
-            entry["color_temp"] = state["colorTemInKelvin"]
-        colour = state.get("color") or {}
-        if colour:
-            entry["color"] = (f"{int(colour.get('r', 0)):02x}"
-                              f"{int(colour.get('g', 0)):02x}"
-                              f"{int(colour.get('b', 0)):02x}")
-        out.append(entry)
+    out = lights.snapshot()
     # `at` is an epoch float, which is the right thing for the phone panel
     # and unreadable to the model that calls this on nearly every turn. It
     # answered "6:28 AM, you're up early" at half past eleven at night,
