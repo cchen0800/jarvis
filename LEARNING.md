@@ -120,12 +120,12 @@ Nothing new runs in the room. One change: `journal._day_turns` flattens
 tools to bare names, so today's distiller cannot see a failure. The
 lessons pass reads the raw rows instead.
 
-The holes, found 2026-08-31 and queued rather than hidden: the fast lane
-in `ears.py` dispatches commands without writing a turn, so the quickest
-actions are invisible to learning; and the log rotated at 8 MB keeping one
-backup, so history died young. The second is fixed (2026-09-01): rotation
-lands stamped files in `var/archive/`, append-only. The fast lane is next,
-and both come before any grand episode store.
+The holes, found 2026-08-31, both closed 2026-09-01: the fast lane in
+`ears.py` dispatched commands without writing a turn, so the quickest
+actions were invisible to learning (`ears._fast_dispatch` writes the row
+now, win or lose); and the log rotated at 8 MB keeping one backup, so
+history died young (rotation lands stamped files in `var/archive/`,
+append-only). Small fixes, landed before any grand episode store.
 
 ### Distill: a second step in the 03:30 pass
 
@@ -274,9 +274,9 @@ Named here so nobody relaxes them casually:
    stays off.~~ Built 2026-09-01 (`journal._lessons_pass`, capped at 8
    directives a night). Read a week of its output; precision first,
    injection after.
-3. Capture fixes, small and separate: the `ears.py` fast lane writes a
+3. ~~Capture fixes, small and separate: the `ears.py` fast lane writes a
    turn row, and the conversation log rotates into dated archives instead
-   of one `.1` file.
+   of one `.1` file.~~ Built 2026-09-01.
 4. Outcome grading where a read-back is cheap: after `set_light`, read the
    bulb and record whether the room matched the request. Music and TV the
    same way. This is what "verified" means in promotion.

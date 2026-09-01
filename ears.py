@@ -207,6 +207,28 @@ def _post(path: str, payload: dict, timeout: float) -> dict:
         return json.loads(resp.read())
 
 
+def _fast_dispatch(heard: str) -> None:
+    """The one-breath command: dispatch it, then write the turn row the live
+    session would have written. This lane used to be invisible to learning
+    (LEARNING.md capture hole): the action ran with no convo row, so the
+    quickest wins and failures never reached the nightly evidence."""
+    started = time.time()
+    try:
+        out = _post("/home", {}, 5)
+        log(f"fast command go_home dispatched: {out}")
+    except Exception as e:
+        out = {"error": str(e)[:200]}
+        log(f"fast command go_home failed: {e}")
+    try:
+        from homectl import convo
+        turn = convo.Turn("fast-lane")
+        turn.hear(heard)
+        turn.tool("go_home", {}, out, time.time() - started)
+        turn.write()
+    except Exception:
+        pass                     # the ear must never die of a log line
+
+
 class Brain:
     """Lazily loaded speech models, shared across connections.
 
@@ -1115,12 +1137,8 @@ class Session:
                     None, voices.save_clip, self.recent.copy(), "wake")
             await self.send(state="wake")
             if fast_home:
-                try:
-                    out = await asyncio.get_running_loop().run_in_executor(
-                        None, _post, "/home", {}, 5)
-                    log(f"fast command go_home dispatched: {out}")
-                except Exception as e:
-                    log(f"fast command go_home failed: {e}")
+                await asyncio.get_running_loop().run_in_executor(
+                    None, _fast_dispatch, heard)
                 self.pre_roll = np.empty(0, dtype=np.int16)
                 self.recent = np.empty(0, dtype=np.int16)
                 await self.send(state="idle")
