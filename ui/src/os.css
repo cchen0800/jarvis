@@ -89,6 +89,19 @@ a { color: var(--pink); text-decoration: none; }
            animation: sky4 92s ease-in-out infinite alternate; }
 .sky .a5 { background: radial-gradient(52% 46% at 50% 46%, rgb(var(--s2) / .13) 0%, rgb(var(--s2) / 0) 70%);
            animation: sky5 58s ease-in-out infinite alternate; }
+/* Still while nobody is talking.
+   Measured on the Mini on 2026-08-31: an idle Home screen cost the WebKit GPU
+   process about 28% of a core, doing nothing but this. Five full-screen
+   gradients transform forever underneath seven backdrop-filter surfaces, and
+   a backdrop blur over MOVING content can never be cached: every pod's 26px
+   blur is recomputed every frame, at 1080p, for a screen that is not changing.
+   Pausing them is free to look at. The loops run 58 to 92 seconds for a shift
+   of a few per cent, so the sky is nearly static anyway; the eye cannot tell
+   a paused frame from a moving one, and the room gets its GPU back. Motion
+   returns the moment he listens, thinks or speaks, which is when it is
+   actually saying something. */
+.s-idle .sky i { animation-play-state: paused; }
+
 @keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
 @keyframes sky2 { to { transform: translate(-6%, 6%)  scale(.84)  rotate(-7deg); } }
 @keyframes sky3 { to { transform: translate(-8%, -4%) scale(1.16) rotate(6deg);  } }
