@@ -291,6 +291,13 @@ TOOLS = [
                                          "used; do not convert to hex."},
                 "color_temp": {"type": "integer",
                                "description": "Kelvin, roughly 2000-9000."},
+                "keep": {"type": "string",
+                         "description": "A light to leave exactly as it is. "
+                                        "For a sentence with an exception in "
+                                        "it: \"turn off all the lights but "
+                                        "the TV lights\" is name 'all', on "
+                                        "false, keep 'tv lights'. One call, "
+                                        "so the exception cannot be lost."},
             },
             "required": ["name"],
         },
@@ -1014,7 +1021,8 @@ class Tools:
         return lights.set_light(a.get("name", "all"), on=a.get("on"),
                                 brightness=a.get("brightness"),
                                 color=a.get("color"),
-                                color_temp=a.get("color_temp"))
+                                color_temp=a.get("color_temp"),
+                                keep=a.get("keep"))
 
     def _apply_scene(self, a: dict):
         from . import presets, scenes
@@ -1327,7 +1335,7 @@ class HTTPTools(Tools):
         return self._req("POST", "/set", {
             "name": a.get("name", "all"), "on": a.get("on"),
             "brightness": a.get("brightness"), "color": a.get("color"),
-            "color_temp": a.get("color_temp")})
+            "color_temp": a.get("color_temp"), "keep": a.get("keep")})
 
     def _apply_scene(self, a: dict):
         try:

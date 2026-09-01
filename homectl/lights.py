@@ -372,11 +372,36 @@ def resolve(name: str, refresh: bool = False) -> dict:
     raise ValueError(f"{name!r} is ambiguous: " + ", ".join(d["name"] for d in hits))
 
 
-def targets(name: str | None) -> list[dict]:
-    """A single light by name, or every light when name is None/'all'."""
+def targets(name: str | None, keep: str | list | None = None) -> list[dict]:
+    """A single light by name, or every light when name is None/'all'.
+
+    `keep` is the exception in a sentence like Chris's own "turn off all the
+    other lights but the TV lights". Asked that on 2026-08-31 the room went
+    completely dark and Burse said "All the lights are off except for the ones
+    behind the TV." He had to make two calls to be right, made one, and had no
+    way to know the second was missing.
+
+    One call cannot half-obey. The exception rides with the command.
+    """
     if name is None or str(name).strip().lower() in ("all", "*", "everything"):
-        return inventory()
-    return [resolve(name)]
+        picked = inventory()
+    else:
+        picked = [resolve(name)]
+    if not keep:
+        return picked
+    words = [keep] if isinstance(keep, str) else list(keep)
+    spared = set()
+    for word in words:
+        if not str(word).strip():
+            continue
+        try:
+            spared.add(_norm(resolve(str(word))["name"]))
+        except ValueError:
+            # A name for nothing in this room. Say so rather than turning off
+            # the light he was protecting: this is the one argument where
+            # ignoring a typo does the exact damage it was there to prevent.
+            raise
+    return [d for d in picked if _norm(d["name"]) not in spared]
 
 
 def apply(light: dict, on: bool | None = None, brightness: int | None = None,
@@ -448,11 +473,17 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
             "applied": applied, "errors": errors, "ok": not errors}
 
 
-def set_light(name: str | None, claim_look: bool = True, **kw) -> dict:
-    """Set one light or every light. claim_look=False marks this as a hand-back
-    rather than a command: express._restore passes it so putting a borrowed
-    look back does not read as Chris choosing that look."""
-    picked = targets(name)
+def set_light(name: str | None, claim_look: bool = True,
+              keep: str | list | None = None, **kw) -> dict:
+    """Set one light or every light, sparing any named in `keep`.
+
+    claim_look=False marks this as a hand-back rather than a command:
+    express._restore passes it so putting a borrowed look back does not read
+    as Chris choosing that look."""
+    picked = targets(name, keep)
+    if not picked:
+        return {"ok": False, "error": f"{name!r} minus {keep!r} is no lights "
+                                      "at all, so nothing changed"}
     if len(picked) == 1:
         results = [apply(picked[0], **kw)]
     else:

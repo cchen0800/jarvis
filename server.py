@@ -2860,7 +2860,8 @@ ROUTES = {
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
-                        color_temp=b.get("color_temp")),
+                        color_temp=b.get("color_temp"),
+                        keep=b.get("keep")),
         "/scene":    lambda q, b: scenes.apply_scene(b["name"]),
         "/express":  lambda q, b: (express_mod.signal(b["state"])
                                    if b["state"] in express_mod.SIGNALS
