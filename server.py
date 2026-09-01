@@ -446,11 +446,108 @@ def _brightness_level(value: str) -> int:
     return _LEVEL_UNITS[value]
 
 
+# `watch`'s verbs in the panel's words. The two surfaces grew up apart and
+# named the same four things differently; this is the whole difference.
+_WATCH_TO_MEDIA = {"play": "play", "pause": "pause", "mute": "mute",
+                   "forward": "forward", "back": "back"}
+
+
+def _watch_wait_for_results(seconds: float = 12.0) -> dict:
+    """Hold until the panel has something countable on it.
+
+    stage_search and stage_pick are two calls when a model makes them, seconds
+    apart, and the page loads in the gap. Made back to back they race, and
+    picking from a page that has not painted returns nothing with no hint that
+    timing was the problem. So wait for the thing we are about to count.
+    """
+    deadline = time.time() + seconds
+    seen = {}
+    while time.time() < deadline:
+        seen = _panel_where()
+        if seen.get("ok") and int(seen.get("countable") or 0) > 0:
+            return seen
+        time.sleep(0.4)
+    return seen
+
+
+def _watch_on_panel(action: str, value: str, b: dict) -> dict:
+    """`watch`, carried out by the stage panel instead of a Chrome kiosk.
+
+    The television stopped being a Chrome kiosk when BurseStage took it, so
+    `kiosk.present()` has been false ever since and `tools_here()` was
+    stripping `watch` from the model entirely. It did not then say it could
+    not play a video; it reached for whatever was left. Asked for one three
+    times in ten minutes it answered with a Spotify podcast twice and a Google
+    search once, and each time nothing appeared and Chris asked again.
+
+    The panel can already do every one of these. It searches YouTube, it picks
+    a result, it plays and pauses and seeks, and it fills the screen. So the
+    tool stays and the surface underneath it changes, which is the fix; the
+    two attempts before this one edited tool descriptions and neither worked,
+    because the tool was never in the list to be described.
+    """
+    if action == "youtube":
+        if not value:
+            return {"ok": False, "why": "say what to play"}
+        found = _panel_search({"site": "youtube", "value": value,
+                               "size": "full", "at": "center"})
+        if not found.get("ok"):
+            return found
+        ready = _watch_wait_for_results()
+        if not ready.get("ok") or not int(ready.get("countable") or 0):
+            # Say which half worked. "It did not play" sends the model back to
+            # the search it already did right.
+            return {"ok": False, "searched": value[:80],
+                    "why": "the results are on screen but nothing countable "
+                           "came back, so I did not pick one",
+                    "note": "the panel is open; stage_pick or stage_read it."}
+        picked = _panel_pick({"nth": 1})
+        if not picked.get("ok"):
+            return {**picked, "searched": value[:80],
+                    "note": "the search worked; the pick did not."}
+        return {"ok": True, "playing": picked.get("clicked")
+                or ready.get("title", "")[:80], "on": "the stage",
+                "note": "playing on the screen Chris is looking at. "
+                        "play, pause, forward, back and mute all work."}
+    if action == "page":
+        if not value:
+            return {"ok": False, "why": "say which page"}
+        out = _stage_show({"kind": "panel", "src": value,
+                           "size": "full", "at": "center"})
+        return {"ok": True, "showing": (out.get("payload") or {}).get("src", "")}
+    if action == "stage":
+        return _panel_close({})
+    if action == "status":
+        return _panel_where()
+    if action == "fullscreen":
+        return _stage_show({"kind": "move", "size": "full", "at": "center"})
+    if action == "captions":
+        return {"ok": False, "why": "the panel has no captions control yet",
+                "the_real_ones": ["play", "pause", "forward", "back", "mute",
+                                  "fullscreen", "youtube", "page", "stage"]}
+    verb = _WATCH_TO_MEDIA.get(action)
+    if not verb:
+        return {"ok": False, "why": f"I cannot {action!r} on the stage",
+                "the_real_ones": sorted(_WATCH_TO_MEDIA) + ["youtube", "page",
+                                                            "fullscreen",
+                                                            "status", "stage"]}
+    return _panel_media({"verb": verb, "seconds": b.get("seconds") or 30})
+
+
 def _watch_action(b: dict) -> dict:
-    """Video and web pages on the TV, driven through the browser that is
-    already on screen. See homectl/kiosk.py for why it is not relaunched."""
+    """Video and web pages on the TV.
+
+    Through the Chrome kiosk when there is one, and through the stage panel
+    when there is not, which on this machine is always: BurseStage owns the
+    television now. See _watch_on_panel.
+    """
     action = (b.get("action") or "").strip().lower()
     value = (b.get("value") or "").strip()
+    if not kiosk.present():
+        out = _watch_on_panel(action, value, b)
+        if out.get("ok"):
+            _tv_acted()
+        return out
     if action == "youtube":
         out = sites.youtube(value)
     elif action == "page":

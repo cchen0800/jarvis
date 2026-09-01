@@ -365,10 +365,14 @@ TOOLS = [
     {
         "name": "watch",
         "description": (
-            "Video on the television, and the remote for it, so Chris never "
-            "picks one up. youtube: search and play. play/pause/forward/back/"
-            "mute/fullscreen/captions: control whatever is on screen. stage: "
-            "close it all and give the TV back to me.\n"
+            "Video, and the remote for it, so Chris never picks one up. "
+            "youtube: say what he asked for and it searches, picks the first "
+            "result and plays it, full screen, in one call. This is the "
+            "answer to watch, see, put up, play me and show me a video. "
+            "play/pause/forward/back/mute/fullscreen: control whatever is on "
+            "screen. stage: close it all and give the screen back to me.\n"
+            "It plays wherever Chris is looking: the television when he is in "
+            "the bedroom, the stage panel otherwise. Both are the same call.\n"
             "page is NOT the way to show Chris a web page. It seizes the "
             "television, which he may not be in front of and someone else may "
             "be watching, and it does nothing at all when the TV is locked. "
@@ -741,9 +745,32 @@ def _type_body(a: dict) -> dict:
             "confirm": bool(a.get("confirm"))}
 
 
-# Tools that only make sense with a television attached. Every action `watch`
-# has needs one: it searches YouTube on it, works its remote, and gives it back.
+# Tools that need a screen of their own. `watch` searches YouTube on one,
+# works its remote, and gives it back, so on a machine with nothing to show a
+# video on it is worse than useless: it is a tool the model will keep reaching
+# for. A Chrome kiosk is one such screen. So is the stage panel, which is what
+# the television actually is now.
 TV_ONLY = ("watch",)
+
+
+def _has_a_screen() -> bool:
+    """Whether anything here can hold a video.
+
+    Was `kiosk.present()` alone, and that quietly became false forever when
+    BurseStage replaced the Chrome kiosk on the television. `watch` was
+    stripped from the tool list on the one machine in the house with a TV, so
+    asked for a video the model reached for whatever was left: a Spotify
+    podcast twice and a Google search once, none of which put anything on the
+    screen. It never said it could not, because from where it sat there was
+    nothing to say.
+
+    A stage that has acknowledged a scene is a screen that is drawing, which
+    is exactly the condition under which the panel route works.
+    """
+    from . import kiosk, stage
+    if kiosk.present():
+        return True
+    return bool((stage.last_ack() or {}).get("version"))
 
 
 def tools_here() -> list:
@@ -755,10 +782,27 @@ def tools_here() -> list:
     and tried again while a browser panel sat on the screen in front of Chris.
     Making the refusal instant and naming the panel did not change his mind:
     a rule a model can read is a suggestion. A tool that is not there is not.
+
+    The other half of that lesson took longer: a tool that is not there when
+    it SHOULD be is just as bad, and quieter, because the model substitutes
+    instead of refusing.
     """
     from . import kiosk
     if kiosk.present():
         return TOOLS
+    if _has_a_screen():
+        # The panel can carry watch now (see server._watch_on_panel), so the
+        # only thing to trim is browse, which still must not reach a headless
+        # Chrome that is not here.
+        out = []
+        for group in TOOLS:
+            if "function_declarations" not in group:
+                out.append(group)
+                continue
+            out.append({**group, "function_declarations": [
+                _panel_only(f) if f.get("name") == "browse" else f
+                for f in group["function_declarations"]]})
+        return out
     out = []
     for group in TOOLS:
         if "function_declarations" not in group:
@@ -791,14 +835,13 @@ def _panel_only(browse_tool: dict) -> dict:
                                or a in ("show", "move", "close")]
     tool["description"] = (
         "The stage: a browser panel on the screen Chris is looking at.\n"
-        "THIS IS HOW CHRIS WATCHES ANYTHING. There is no television tool on "
-        "this machine, so a video is: stage_search with site youtube for what "
-        "he named, then stage_pick to start one. In that order; stage_pick "
-        "chooses from results that are already up. Asked for a video he has "
-        "been given a Spotify podcast and a Google search instead, and both "
-        "times nothing appeared and he had to ask again. Watch, see, put up, "
-        "play me, show me a video: all of them are youtube here. Never music, "
-        "never google.\n"
+        "A VIDEO IS `watch`, not this. Watch, see, put up, play me, show me a "
+        "video: all of them are `watch` with action youtube, which searches "
+        "and starts one in a single call. Reach here only to steer what is "
+        "already up, or for a page that is not a video. Answering a request "
+        "to watch something with music or with a google search is the mistake "
+        "this line exists to stop; both have happened, and both times nothing "
+        "appeared on the screen at all.\n"
         "show puts a page in it, move resizes it and close puts it away. "
         "stage_search searches a named site (youtube, google, images, news, "
         "maps, wikipedia) and shows the results; never build a search address "

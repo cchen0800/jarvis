@@ -178,14 +178,47 @@ class OnlyTheToolsThisMachineHasTests(unittest.TestCase):
     Asked for a video on the stage, Burse called `watch` every single time,
     because that tool says YouTube is its job. Making the refusal instant and
     naming the panel did not change his mind. Removing the tool did.
+
+    The other half of that, learned the expensive way on 2026-08-31: a tool
+    that is missing when it SHOULD be there is just as bad and much quieter.
+    `watch` was gated on a Chrome kiosk, which stopped existing when
+    BurseStage took the television, so the one machine in the house with a TV
+    stopped offering the video tool. The model did not refuse. It substituted:
+    a Spotify podcast twice and a Google search once, and nothing appeared on
+    the screen any of the three times.
     """
 
     def _names(self, tools) -> list:
         return [f["name"] for g in tools if "function_declarations" in g
                 for f in g["function_declarations"]]
 
-    def test_the_television_tool_is_absent_when_there_is_no_television(self) -> None:
+    def test_the_television_tool_is_absent_when_there_is_no_screen(self) -> None:
         self.assertNotIn("watch", self._names(live.tools_here()))
+
+    def test_a_stage_that_is_drawing_is_a_screen_enough_for_video(self) -> None:
+        """The regression that cost an evening: no kiosk, but a TV right there.
+
+        BurseStage acks every scene it draws, so a recent ack IS the screen.
+        """
+        from unittest import mock
+        from homectl import kiosk, stage
+        with mock.patch.object(kiosk, "present", return_value=False), \
+                mock.patch.object(stage, "last_ack", return_value={"version": 12}):
+            self.assertIn("watch", self._names(live.tools_here()))
+
+    def test_a_drawing_stage_still_loses_the_headless_browser(self) -> None:
+        """watch coming back must not bring the invisible Chrome with it."""
+        from unittest import mock
+        from homectl import kiosk, stage
+        with mock.patch.object(kiosk, "present", return_value=False), \
+                mock.patch.object(stage, "last_ack", return_value={"version": 12}):
+            browse = next(f for g in live.tools_here()
+                          if "function_declarations" in g
+                          for f in g["function_declarations"]
+                          if f["name"] == "browse")
+            actions = browse["parameters"]["properties"]["action"]["enum"]
+            for gone in ("open", "read", "click", "type", "scroll", "back"):
+                self.assertNotIn(gone, actions)
 
     def test_the_panel_is_still_offered(self) -> None:
         self.assertIn("browse", self._names(live.tools_here()))
