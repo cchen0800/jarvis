@@ -743,6 +743,7 @@ class SentenceSpeaker:
         self.speaker = speaker
         self.buffer = ""
         self.streamed = ""
+        self.spoke_real = False   # anything said yet that was not an offer
         self.submitted: list[str] = []
         self.errors: list[str] = []
         self._render_queue: queue.Queue[str | None] = queue.Queue()
@@ -755,11 +756,26 @@ class SentenceSpeaker:
         self._play_thread.start()
 
     def _render_worker(self) -> None:
+        from . import style
         while True:
             sentence = self._render_queue.get()
             if sentence is None:
                 self._play_queue.put(None)
                 return
+            # Sentence by sentence, so a streamed answer drops the offer
+            # without waiting to find out it was the last one. `say` applies
+            # the same rule for every path that does not stream, and the
+            # SPEECH_ROUTE=system branch below never reaches `say`.
+            #
+            # `spoke_real` is the streaming form of no_offer's last guard: an
+            # offer is dropped once something worth hearing has gone out, and
+            # kept when it is all there is, because a question is a poor
+            # answer and silence is a worse one.
+            if style.is_offer(sentence):
+                if self.spoke_real:
+                    continue
+            elif sentence.strip():
+                self.spoke_real = True
             try:
                 if config.ENV.get("SPEECH_ROUTE", "") == "system":
                     audio = synthesize(sentence, _QUIET_VOICE_DEFAULT, None)
@@ -852,6 +868,10 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
     # engine pause in a place a person would not.
     from . import style
     text = style.plain(text)
+    # "Anything else?" and its costumes. The persona file bans them and the
+    # model wrote six of them into one evening's exam anyway, so the rule gets
+    # a floor under it here. See style.no_offer.
+    text = style.no_offer(text)
     if devmode.faking("speaker") and config.ENV.get("SPEECH_ROUTE", "") != "system":
         # No HomePod on this machine: render it locally instead of scanning
         # the network for an AirPlay target that is not here.
