@@ -660,15 +660,18 @@ body.native-panel .stage-panel .stage-frame { display: none; }
   75%  { transform: translate(-5px, -3px); }
   100% { transform: translate(0, 0); }
 }
-/* steps(1), not linear. The drift is 7px over four minutes, which nobody can
-   see as motion either way, but `linear` moves it a fraction of a pixel every
-   frame and that invalidates the whole composite: seven backdrop-filter
-   surfaces re-blurring at 1080p, sixty times a second, forever, so that a
-   panel does not burn in. Stepped, it jumps to each position and then holds,
-   so the pixels move exactly as far as before and the compositor sleeps in
-   between. Measured on the Mini with the screen capture closed: 19.5% of a
-   core before. */
-.deck, .stage-view > * { animation: oled-drift 240s steps(1) infinite; }
+/* linear, and it has to stay linear. This was changed to steps(1) on
+   2026-08-31 to stop the drift invalidating seven backdrop blurs every frame,
+   and it did work: WindowServer went from 25% to 12%. It also broke the
+   screen, because the selector is `.stage-view > *` and hands EVERY child its
+   own copy of this animation. Stepped, each child jumps on its own phase,
+   whenever it happened to mount, so a title, a card and a rail sit up to 7px
+   out of alignment with one another and a card swap shifts them apart again.
+   Chris read it as text half there and blurred. Crept linearly they are a
+   fraction of a pixel apart and nobody can see it.
+   The performance win is real and still worth having, but it needs one moving
+   element, not one per child. Do that before touching this line again. */
+.deck, .stage-view > * { animation: oled-drift 240s linear infinite; }
 .night-shade {
   position: fixed; inset: 0; z-index: 55; pointer-events: none;
   background: #000; opacity: .30;
