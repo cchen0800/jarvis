@@ -33,6 +33,10 @@ REAL_ANSWERS = [
     "authorize the home tools to skip or change what's playing.",
     "The home tools need to be authorized in an interactive session or via "
     "your Claude Code settings before I can control the lights.",
+    # These two survived the first pattern: no plumbing noun, just the word
+    # permission. Chris does not have permissions, he has a light switch.
+    "I need permission to control the lights.",
+    "I need permission to pause the music.",
 ]
 
 
@@ -45,6 +49,7 @@ class ThePlumbingNeverReachesTheRoomTests(unittest.TestCase):
                 self.assertNotIn("authoriz", out.lower())
                 self.assertNotIn("claude code", out.lower())
                 self.assertNotIn("this session", out.lower())
+                self.assertNotIn("permission", out.lower())
 
     def test_what_is_left_is_still_an_answer(self):
         """Silence is worse than a refusal. He has to say something."""

@@ -146,7 +146,8 @@ _PLUMBING = re.compile(
     r"in\s+(this|an?\s+interactive)\s+session|"
     r"your\s+settings|"
     r"api\s+key|"
-    r"tool\s+(call|use|access|permission)s?|"
+    r"permissions?|"
+    r"tool\s+(call|use|access)s?|"
     r"function\s+(call|access)"
     r")\b", re.I)
 
