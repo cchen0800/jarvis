@@ -22,6 +22,7 @@ weighed against every other rule in the file and sometimes lost. This one is
 not weighed.
 """
 import unittest
+from unittest import mock
 
 from homectl import speech, style
 
@@ -81,39 +82,46 @@ class ARealQuestionSurvivesTests(unittest.TestCase):
 
 class TheStreamedVoiceDropsThemTooTests(unittest.TestCase):
     """The TV route speaks a sentence at a time and never sees the whole
-    answer, so the rule has to hold one sentence at a time as well."""
+    answer, so the rule has to hold one sentence at a time as well.
 
-    def _spoken(self, sentences):
-        sp = speech.SentenceSpeaker.__new__(speech.SentenceSpeaker)
-        sp.spoke_real = False
-        out = []
-        for s in sentences:
-            if style.is_offer(s):
-                if sp.spoke_real:
-                    continue
-            elif s.strip():
-                sp.spoke_real = True
-            out.append(s)
-        return out
+    This drives the real SentenceSpeaker. The first version of this test
+    reimplemented the filter and asserted against its own copy, which proves
+    the copy and nothing about the code that runs in the bedroom.
+    """
 
-    def test_the_offer_after_a_real_answer_is_dropped(self):
-        self.assertEqual(
-            self._spoken(["Yeah, everything's on.",
-                          "Anything specific you wanted to do with them?"]),
-            ["Yeah, everything's on."])
+    def _spoken(self, text):
+        said = []
+        with mock.patch.object(speech, "say",
+                               side_effect=lambda t, **kw: said.append(t)), \
+             mock.patch.object(speech.config, "ENV", {}):
+            sp = speech.SentenceSpeaker()
+            for word in text.split(" "):
+                sp.feed(word + " ")
+            sp.finish(text)
+        return [t.strip() for t in said]
 
-    def test_an_offer_with_nothing_before_it_is_kept(self):
-        self.assertEqual(self._spoken(["Want me to put it up?"]),
-                         ["Want me to put it up?"])
+    def test_the_offer_after_a_real_answer_never_gets_rendered(self):
+        said = self._spoken("Yeah, everything's on. Anything specific you "
+                            "wanted to do with them?")
+        self.assertTrue(said, "he said nothing at all")
+        self.assertFalse(any("anything specific" in t.lower() for t in said),
+                         said)
+        self.assertTrue(any("everything's on" in t.lower() for t in said), said)
 
-    def test_a_real_question_after_a_real_answer_is_kept(self):
-        said = ["I'm not seeing a light called 'lamp'.", "Which one?"]
-        self.assertEqual(self._spoken(said), said)
+    def test_an_offer_with_nothing_before_it_is_still_said(self):
+        """A question is a poor answer. Silence is a worse one."""
+        said = self._spoken("Want me to put it up?")
+        self.assertTrue(any("want me to put it up" in t.lower() for t in said),
+                        said)
+
+    def test_a_real_question_survives_the_stream(self):
+        said = self._spoken("I'm not seeing a light called lamp. Which one?")
+        self.assertTrue(any("which one" in t.lower() for t in said), said)
 
     def test_a_speaker_starts_with_nothing_said(self):
         """The flag has to be per utterance, not per process."""
-        sp = speech.SentenceSpeaker.__new__(speech.SentenceSpeaker)
-        sp.__init__()
+        with mock.patch.object(speech.config, "ENV", {}):
+            sp = speech.SentenceSpeaker()
         self.assertFalse(sp.spoke_real)
 
 
