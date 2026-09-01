@@ -306,7 +306,16 @@ TOOLS = [
     },
     {
         "name": "music",
-        "description": "Spotify control.",
+        "description": (
+            "Spotify: sound only, never a picture.\n"
+            "Anything Chris asks to WATCH or to SEE goes to `watch`, even "
+            "when he names a thing that also exists as audio. \"Put up a "
+            "video\" is `watch`, and answering it with a podcast is the "
+            "mistake this line exists to stop: he asked for the screen and "
+            "got the speaker, with nothing on the television to show him "
+            "anything went wrong.\n"
+            "Use this for play, pause, skip, volume, a playlist, or a podcast "
+            "he asked to LISTEN to."),
         "parameters": {
             "type": "object",
             "properties": {
