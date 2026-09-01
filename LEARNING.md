@@ -53,12 +53,41 @@ capped, one writer, a human fold-in downstream.**
 
 ### What a lesson is
 
-One line, one tool, learned from the room. "The lamp is the bedroom bulb."
-"A one-song queue dies after the song; play inside the album." "YouTube
-with no topic means the home page, not a question back." Not a fact about
-Chris's life (that is the journal), and not a rule that must always hold
-(that is code, because a rule a model can only read is a suggestion; the
-browse story at `live.py:824` proves it).
+One line, one tool, learned from the room. "A one-song queue dies after
+the song; play inside the album." "YouTube with no topic means the home
+page, not a question back." Not a fact about Chris's life (that is the
+journal), and not a rule that must always hold (that is code, because a
+rule a model can only read is a suggestion; the browse story at
+`live.py:824` proves it).
+
+### The phrasebook: what his words mean
+
+Chris asked for this half by name: a working knowledge of what he wants,
+and commands that get easier to understand over time. Tool lessons cannot
+carry it, because "the lamp is the bedroom bulb" is not a fact about the
+lights API, it is a fact about Chris. Those live in one reserved file,
+`lessons/chris.md`, the phrasebook: his aliases ("the lamp"), his defaults
+("music with no name means Deep Focus"), his readings ("cozy is warm, dim,
+and never the bars"). It is injected into the system prompt, not a tool
+description, because it changes how a sentence is read before any tool is
+chosen.
+
+It grows from two moments:
+
+- **A correction.** "No, the other one." "That's not what I meant." The
+  exchange is a mapping worth keeping, and the distiller keeps it.
+- **A clarification, asked once.** When a command is genuinely ambiguous
+  he asks one short question, acts on the answer, and the pair is filed.
+  The contract: asking is fine, asking the same question twice is the
+  failure. The exam can measure this as the re-ask rate falling over time.
+
+Phrasebook lines get more room and a longer life than tool lines (12 lines,
+120 days), because a preference that works stops generating corrections
+and must not expire back into a mistake. The distiller refreshes a line
+when the transcript shows the phrase used successfully, and retires a line
+the day a new correction contradicts it. A line that holds for months gets
+promoted like any lesson: into code (`lights.ALIASES`, `presets`) or into
+`persona.core`, by the fixer, and then deleted here.
 
 ### Capture: already built
 
@@ -71,28 +100,31 @@ lessons pass reads the raw rows instead.
 ### Distill: a second step in the 03:30 pass
 
 `journal.distill` gains a lessons step. Input: the day's turns where a
-tool failed, and the correction shape: Chris re-asks nearly the same thing
+tool failed, the correction shape (Chris re-asks nearly the same thing
 within about 90 seconds, which means the first answer failed him even if
-every tool reported ok. Output: proposed lesson lines per tool.
+every tool reported ok), and the current lessons, so it can refresh what
+today re-confirmed and retire what today contradicted. Output: proposed
+lines per tool, plus phrasebook lines.
 
 The model proposes; `homectl/lessons.py` enforces, mechanically:
 
-- at most 4 lines per tool, at most 120 characters per line
+- at most 4 lines per tool (12 for the phrasebook), 120 characters per line
 - every line carries the date it was last observed
 - new evidence for an existing line refreshes its date, never adds a twin
-- a line not re-observed in 30 days falls off
-- files live at `<journal root>/lessons/<tool>.md`, the same root the
+- a tool line not re-observed in 30 days falls off; the phrasebook gets 120
+- files live at `<journal root>/lessons/<name>.md`, the same root the
   journal uses, so dev runs write the sandbox, Syncthing carries them
   between machines, and a deploy cannot erase them
 
 ### Inject
 
-`live.tools_here()` already rebuilds the tool list per session. Map every
-declaration through `lessons.inject()`: append `Learned in this room:`
-plus the lines to the description. The caps bound the whole spend near a
-few hundred tokens. The bedroom door first; `brain.py` gets the same block
-later. Both doors call one function, because two doors is how four fixes
-missed the room on 2026-08-31.
+`live.tools_here()` already rebuilds the tool list per session. Map its
+output through `lessons.inject_all()`: every declaration gains a `Learned
+in this room:` block in its description. The phrasebook lands beside the
+persona in the system prompt, through `lessons.phrasebook()`. The caps
+bound the whole spend near a few hundred tokens. The bedroom door first;
+`brain.py` gets the same blocks later. Both doors call one function,
+because two doors is how four fixes missed the room on 2026-08-31.
 
 ### Why letting him write his own prompt is safe
 
