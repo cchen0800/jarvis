@@ -1,0 +1,215 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather</title>
+<!--
+  The forecast as a page, because Chris asked to SEE it.
+
+  Read from three metres away in a bed, not from a desk, so the type scale
+  starts where a normal page's display size ends and the whole forecast has to
+  land in one screen with nothing to scroll. A TV that needs scrolling is a TV
+  that shows half an answer.
+
+  The palette and the fonts are os.html's, deliberately. A second visual
+  language on the same screen reads as a different machine, and the point of
+  the stage is that five answers look like one system.
+-->
+<style>
+  :root {
+    --canvas: #090822;
+    --ink: #fffce1;
+    --peri: #b9b8d8;
+    --coral: #f07a52;
+    --azure: #1a8ed2;
+    --line: rgb(255 252 225 / .15);
+    --line-quiet: rgb(255 252 225 / .08);
+    --sans: "Inter Tight", -apple-system, "SF Pro Display", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    /* Sized in vh, not px, and the reason is measurable: at a fixed scale
+       this page needed 855px and the panel gave it 720, so the last two days
+       of the week were simply cut off. Nobody would have seen that they were
+       missing. The television's resolution is not something this page gets to
+       know, so the whole scale is a fraction of whatever height it is handed.
+       One ratio throughout, so nothing is sized by eye. */
+    --t-label: 2.3vh;
+    --t-body: 3.1vh;
+    --t-day: 4vh;
+    --t-head: 5.5vh;
+    --t-display: 19vh;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; overflow: hidden;
+    background: var(--canvas); color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    display: grid; grid-template-rows: auto auto 1fr;
+    gap: 2.4vh; padding: 4vh 4.5vw;
+  }
+  .label {
+    font-size: var(--t-label); letter-spacing: .16em; text-transform: uppercase;
+    color: var(--peri); font-weight: 500;
+  }
+
+  /* --- now ------------------------------------------------------------ */
+  .now { display: flex; align-items: flex-end; gap: 4vw; }
+  .temp {
+    font-size: var(--t-display); line-height: .82; font-weight: 600;
+    letter-spacing: -.04em; font-variant-numeric: tabular-nums;
+  }
+  .temp sup { font-size: .34em; font-weight: 400; vertical-align: super;
+              letter-spacing: 0; }
+  .sky { font-size: var(--t-head); font-weight: 500; letter-spacing: -.015em;
+         padding-bottom: 1.2vh; }
+  .place { margin-bottom: .8vh; }
+  .wind { font-size: var(--t-body); color: var(--peri); padding-bottom: 1.8vh; }
+
+  /* --- the next twelve hours ------------------------------------------ */
+  .hours {
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+    border-top: 1px solid var(--line); padding-top: 1.8vh;
+  }
+  .hour { text-align: center; font-variant-numeric: tabular-nums; }
+  .hour .h { font-size: var(--t-label); color: var(--peri); }
+  .hour .t { font-size: var(--t-day); font-weight: 500; margin-top: .6vh; }
+  /* The shape of the day, drawn as a bar rather than written as a number.
+     This is the thing a spoken answer cannot carry. */
+  /* A track behind the bar, so a cool hour still reads as a short bar
+     rather than as nothing at all. Six pixels of sliver disappeared at three
+     metres; these are sized off the screen like everything else. */
+  .hour .track {
+    height: 4.4vh; margin: .9vh auto 0; width: 1.1vh; border-radius: 999px;
+    background: var(--line-quiet); display: flex; align-items: flex-end;
+  }
+  .hour .bar {
+    width: 100%; height: 100%; border-radius: 999px;
+    background: linear-gradient(to top, var(--azure), var(--coral));
+    transform-origin: bottom;
+  }
+  .hour .wet { font-size: 1.7vh; color: var(--azure); margin-top: .4vh;
+               min-height: 1.2em; }
+
+  /* --- the week -------------------------------------------------------- */
+  .days { display: flex; flex-direction: column; justify-content: space-evenly; }
+  .day {
+    display: grid; grid-template-columns: 5.5em 1fr auto auto;
+    align-items: center; gap: 2vw;
+    padding: .9vh 0; border-top: 1px solid var(--line-quiet);
+    font-size: var(--t-day);
+  }
+  .day:first-child { border-top: 0; }
+  .day .name { color: var(--peri); font-size: var(--t-body);
+               text-transform: uppercase; letter-spacing: .1em; }
+  .day.today .name { color: var(--coral); }
+  .day .cond { color: var(--ink); opacity: .82; font-size: var(--t-body); }
+  .day .rain { color: var(--azure); font-size: var(--t-body);
+               font-variant-numeric: tabular-nums; min-width: 3.4em;
+               text-align: right; }
+  .day .range { font-variant-numeric: tabular-nums; font-weight: 500;
+                min-width: 4.6em; text-align: right; }
+  .day .range .lo { color: var(--peri); font-weight: 400; }
+
+  .stale { color: var(--coral); font-size: var(--t-label); }
+  .broken { display: grid; place-items: center; height: 100%;
+            font-size: var(--t-head); color: var(--peri); }
+</style>
+
+<body>
+  <div id="page" class="broken">Loading the forecast…</div>
+</body>
+
+<script>
+const TOKEN = "__TOKEN__";
+// Ten minutes. The forecast does not move faster than that and the server
+// caches for fifteen, so anything quicker is a redraw for nothing.
+const EVERY_MS = 10 * 60 * 1000;
+
+const esc = s => String(s).replace(/[&<>"]/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function hourLabel(iso) {
+  const h = Number(iso.slice(11, 13));
+  if (h === 0) return "12a";
+  if (h === 12) return "12p";
+  return h > 12 ? (h - 12) + "p" : h + "a";
+}
+
+function dayName(iso, first) {
+  if (first) return "today";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d)
+    .toLocaleDateString(undefined, { weekday: "short" });
+}
+
+function draw(data) {
+  const page = document.getElementById("page");
+  if (!data || !data.days || !data.days.length) {
+    page.className = "broken";
+    page.textContent = "No forecast right now.";
+    return;
+  }
+  const now = data.now || {};
+  const hours = data.hours || [];
+  // Scaled against the range actually on screen, not against an absolute
+  // temperature. A day that runs 58 to 81 should look like a day with a
+  // shape, and one that sits flat at 70 should look flat.
+  const temps = hours.map(h => h.temp);
+  const lo = Math.min(...temps), hi = Math.max(...temps);
+  const span = Math.max(1, hi - lo);
+
+  page.className = "";
+  page.outerHTML = `
+    <div id="page" style="display:contents">
+      <div class="now">
+        <div>
+          <div class="label place">${esc(data.place || "outside")}${
+            data.fresh === false
+              ? ` <span class="stale">· ${Math.round((data.age_s || 0) / 60)} min old</span>`
+              : ""}</div>
+          <div class="temp">${now.temp ?? "--"}<sup>°</sup></div>
+        </div>
+        <div class="sky">${esc(now.sky || "")}</div>
+        ${now.wind ? `<div class="wind">wind ${now.wind} mph</div>` : ""}
+      </div>
+
+      <div class="hours">
+        ${hours.map(h => `
+          <div class="hour">
+            <div class="h">${hourLabel(h.at)}</div>
+            <div class="t">${h.temp}°</div>
+            <div class="track"><div class="bar" style="transform:scaleY(${
+              (0.16 + 0.84 * (h.temp - lo) / span).toFixed(3)})"></div></div>
+            <div class="wet">${h.rain >= 20 ? h.rain + "%" : ""}</div>
+          </div>`).join("")}
+      </div>
+
+      <div class="days">
+        ${data.days.map((d, i) => `
+          <div class="day${i === 0 ? " today" : ""}">
+            <div class="name">${esc(dayName(d.date, i === 0))}</div>
+            <div class="cond">${esc(d.sky)}</div>
+            <div class="rain">${d.rain >= 20 ? d.rain + "%" : ""}</div>
+            <div class="range">${d.high}° <span class="lo">${d.low}°</span></div>
+          </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+async function load() {
+  try {
+    const r = await fetch("/weather?days=7", {
+      headers: { Authorization: "Bearer " + TOKEN },
+    });
+    draw(await r.json());
+  } catch (e) {
+    // Leave whatever is on screen. A forecast from ten minutes ago is worth
+    // more than an error, and this page has no one to tell.
+    console.warn("forecast fetch failed", e);
+  }
+}
+
+load();
+setInterval(load, EVERY_MS);
+</script>

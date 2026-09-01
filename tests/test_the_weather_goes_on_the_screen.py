@@ -14,6 +14,7 @@ vocabulary the deck already draws, and a day of weather fits it exactly, so
 this reaches the television by the path that is already tested.
 """
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import server
@@ -34,35 +35,54 @@ SAMPLE = {
 }
 
 
-class TheCardsSayItWithoutSpeakingTests(unittest.TestCase):
+class ThePageFitsTheTelevisionTests(unittest.TestCase):
+    """The forecast is a page, and a page that needs scrolling on a TV shows
+    half an answer to a man who cannot scroll it.
+
+    Measured in the panel at 1280x720: at a fixed pixel scale the layout
+    needed 855px and two days of the week were simply cut off, with nothing on
+    screen to say they were missing. The whole scale is a fraction of the
+    height now, so it fits whatever television it lands on.
+    """
 
     def setUp(self):
-        self.deck = weather.cards(SAMPLE)
+        self.page = (Path(__file__).resolve().parent.parent
+                     / "web" / "weather.html").read_text()
 
-    def test_now_comes_first_because_that_is_what_he_asked(self):
-        self.assertEqual(self.deck[0]["headline"], "68°")
-        self.assertEqual(self.deck[0]["eyebrow"], "West LA")
+    def test_the_type_scale_is_a_fraction_of_the_screen(self):
+        for token in ("--t-label", "--t-body", "--t-day", "--t-head",
+                      "--t-display"):
+            line = next(l for l in self.page.splitlines() if token + ":" in l)
+            self.assertIn("vh", line, f"{token} is not sized off the screen")
 
-    def test_every_day_gets_a_card(self):
-        self.assertEqual(len(self.deck), 1 + len(SAMPLE["days"]))
+    def test_nothing_is_left_to_scroll(self):
+        self.assertIn("overflow: hidden", self.page)
 
-    def test_the_first_day_is_called_today_not_a_date(self):
-        self.assertEqual(self.deck[1]["eyebrow"], "today")
+    def test_it_wears_the_stages_own_palette(self):
+        """A second visual language on the same screen reads as a different
+        machine. These are os.html's values, not new ones."""
+        for colour in ("#090822", "#fffce1", "#b9b8d8", "#f07a52", "#1a8ed2"):
+            self.assertIn(colour, self.page)
+        self.assertIn("Inter Tight", self.page)
 
-    def test_the_rest_are_weekdays_a_person_says(self):
-        self.assertEqual(self.deck[3]["eyebrow"], "sunday")
+    def test_it_draws_the_shape_of_the_day(self):
+        """The one thing neither a spoken sentence nor a card deck carries."""
+        self.assertIn("scaleY", self.page)
+        self.assertIn("track", self.page)
 
-    def test_rain_worth_planning_around_is_on_the_card(self):
-        self.assertIn("25%", self.deck[3]["meta"])
+    def test_it_says_when_the_forecast_is_stale(self):
+        """A fallback to the last good fetch must not pass for fresh."""
+        self.assertIn("min old", self.page)
 
-    def test_a_dry_day_does_not_carry_an_empty_rain_line(self):
-        self.assertNotIn("meta", self.deck[1])
+    def test_it_keeps_the_last_forecast_when_a_fetch_fails(self):
+        """This page has nobody to tell, so an error screen is worse than a
+        ten minute old number."""
+        self.assertIn("forecast fetch failed", self.page)
 
-    def test_the_cards_fit_the_vocabulary_the_stage_draws(self):
-        for card in self.deck:
-            self.assertLessEqual(set(card), {"eyebrow", "headline", "body",
-                                             "meta", "accent"})
-            self.assertTrue(card["headline"])
+    def test_it_escapes_what_it_did_not_write(self):
+        self.assertIn("const esc =", self.page)
+        for field in ("data.place", "now.sky", "d.sky"):
+            self.assertIn(f"esc({field}", self.page)
 
 
 class TheVoiceSaysOneThingTests(unittest.TestCase):
@@ -100,19 +120,29 @@ class ItReachesTheScreenTests(unittest.TestCase):
             out = server._weather_action({})
         return out, shown
 
-    def test_it_draws_a_deck(self):
+    def test_it_puts_a_page_on_the_stage(self):
+        """Chris asked twice, and the second time he was specific: "I want him
+        to show me like a webpage regarding the weather." A card deck shows
+        one card at a time on a timer, so the week is never on the screen at
+        once and he cannot glance at it."""
         out, shown = self._act()
-        self.assertEqual(shown["kind"], "cards")
-        self.assertTrue(shown["cards"])
+        self.assertEqual(shown["kind"], "panel")
+        self.assertTrue(shown["src"].endswith("/weather-page"))
+        self.assertEqual(shown["size"], "full")
 
     def test_it_returns_the_sentence_to_say(self):
         out, _ = self._act()
         self.assertEqual(out["said"], weather.spoken(SAMPLE))
 
-    def test_a_rainy_day_is_marked_on_the_screen(self):
+    def test_the_page_is_served_where_the_stage_looks_for_it(self):
+        self.assertTrue(server.WEATHER_PAGE.endswith("/weather-page"))
+        self.assertIn("127.0.0.1", server.WEATHER_PAGE)
+
+    def test_it_says_why_it_took_the_screen(self):
+        """The panel's size ceiling lifts on a reason, and taking the TV with
+        no reason recorded is how the stage ends up unexplainable."""
         _, shown = self._act()
-        wet = [c for c in shown["cards"] if c.get("accent") == "warn"]
-        self.assertEqual(len(wet), 1)
+        self.assertIn("weather", shown["because"].lower())
 
     def test_a_dead_forecast_still_says_something(self):
         with mock.patch.object(weather, "forecast",

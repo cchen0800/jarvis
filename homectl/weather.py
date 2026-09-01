@@ -59,6 +59,7 @@ def _fetch(days: int) -> dict:
     query = urllib.parse.urlencode({
         "latitude": LAT, "longitude": LON, "timezone": TZ,
         "current": "temperature_2m,weather_code,wind_speed_10m",
+        "hourly": "temperature_2m,weather_code,precipitation_probability",
         "daily": ("weather_code,temperature_2m_max,temperature_2m_min,"
                   "precipitation_probability_max"),
         "temperature_unit": "fahrenheit",
@@ -102,8 +103,24 @@ def forecast(days: int = 5, force: bool = False) -> dict:
         "now": {"temp": round(float(cur.get("temperature_2m", 0))),
                 "sky": sky(cur.get("weather_code")),
                 "wind": round(float(cur.get("wind_speed_10m", 0)))},
-        "days": [],
+        "days": [], "hours": [],
     }
+    # The next twelve hours, starting from the one we are in. A page can show
+    # a shape over the day; a card deck and a spoken sentence cannot, and this
+    # is the difference Chris asked for.
+    hourly = raw.get("hourly") or {}
+    stamps = hourly.get("time") or []
+    now_hour = time.strftime("%Y-%m-%dT%H:00", time.localtime())
+    start = next((i for i, t in enumerate(stamps) if t >= now_hour), 0)
+    for i in range(start, min(start + 12, len(stamps))):
+        out["hours"].append({
+            "at": stamps[i],
+            "temp": round(float(hourly["temperature_2m"][i])),
+            "sky": sky(hourly["weather_code"][i]),
+            "rain": int((hourly.get("precipitation_probability")
+                         or [0] * len(stamps))[i] or 0),
+        })
+
     for i, day in enumerate(dates):
         out["days"].append({
             "date": day,
@@ -119,44 +136,6 @@ def forecast(days: int = 5, force: bool = False) -> dict:
     except Exception:
         pass
     return {**out, "age_s": 0, "fresh": True}
-
-
-def _weekday(iso: str, first: bool) -> str:
-    if first:
-        return "today"
-    try:
-        y, m, d = (int(p) for p in iso.split("-"))
-        import datetime
-        return datetime.date(y, m, d).strftime("%A").lower()
-    except Exception:
-        return iso
-
-
-def cards(data: dict | None = None) -> list[dict]:
-    """The forecast as the deck the stage already knows how to draw.
-
-    No new stage kind. `eyebrow`/`headline`/`body`/`meta` is the whole card
-    vocabulary and a day of weather fits it exactly, so this reaches the
-    television through the path that is already tested.
-    """
-    data = data or forecast()
-    rows = []
-    now = data.get("now") or {}
-    if now:
-        card = {"eyebrow": data.get("place", "outside"),
-                "headline": f"{now['temp']}°",
-                "body": now["sky"]}
-        if now.get("wind"):
-            card["meta"] = f"wind {now['wind']} mph"
-        rows.append(card)
-    for i, day in enumerate(data.get("days") or []):
-        card = {"eyebrow": _weekday(day["date"], i == 0),
-                "headline": f"{day['high']}°",
-                "body": f"{day['sky']}, low {day['low']}°"}
-        if day.get("rain", 0) >= 20:
-            card["meta"] = f"{day['rain']}% rain"
-        rows.append(card)
-    return rows
 
 
 def spoken(data: dict | None = None) -> str:

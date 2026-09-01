@@ -553,18 +553,23 @@ def _weather_action(b: dict | None = None) -> dict:
     apart the way six other capabilities in this file already have.
     """
     b = b or {}
-    data = weather.forecast(days=int(b.get("days") or 5))
+    data = weather.forecast(days=int(b.get("days") or 7))
     if not data.get("days"):
         return {"ok": False, "why": data.get("why", "no forecast"),
                 "said": weather.spoken(data)}
-    deck = weather.cards(data)
-    for card in deck:
-        # The two things that change a plan. Everything else is just numbers.
-        if "rain" in (card.get("meta") or ""):
-            card["accent"] = "warn"
-    shown = _stage_show({"kind": "cards", "cards": deck,
-                         "title": f"{data.get('place', 'Weather')} forecast",
-                         "dwell": 6})
+    # A page, not a card deck. Chris asked twice and the second time he was
+    # specific: "I want him to show me like a webpage regarding the weather."
+    # A deck shows one card at a time on a timer, so the week is never on the
+    # screen at once and he cannot glance at it. `web/weather.html` puts the
+    # whole forecast in one frame, including the shape of the day as a row of
+    # bars, which is the thing neither a card nor a sentence can carry.
+    #
+    # Ours rather than a weather site: merrysky renders beautifully and keeps
+    # its units in localStorage, so the television would read Celsius forever.
+    # This one is already in his palette and needs no cookie banner dismissed.
+    shown = _stage_show({"kind": "panel", "src": WEATHER_PAGE,
+                         "size": "full", "at": "center",
+                         "because": "Chris asked to see the weather"})
     return {"ok": True, "said": weather.spoken(data), "shown": shown,
             "place": data.get("place"), "now": data.get("now"),
             "days": data["days"], "fresh": data.get("fresh"),
@@ -1433,6 +1438,8 @@ def _settings_preview(body: dict) -> dict:
 # ways into the room drift apart: "go home" opened the OS while a cold turn-on
 # opened the old stage page.
 STAGE_URL = firetv.HOME_URL
+WEATHER_PAGE = (f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}"
+                "/weather-page")
 
 
 def _ensure_stage() -> None:
@@ -3261,7 +3268,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
-                                        "/stage", "/tv", "/room-sim", "/os"):
+                                        "/stage", "/tv", "/room-sim", "/os",
+                                        "/weather-page"):
             if not page_allowed(self.client_address[0],
                                 self._sent_token(query)):
                 return self._reply(401, {
@@ -3277,6 +3285,7 @@ class Handler(BaseHTTPRequestHandler):
                     # the kiosk land on /tv, and both get the real thing.
                     "/stage": "os.html", "/tv": "os.html",
                     "/room-sim": "room.html",
+                    "/weather-page": "weather.html",
                     "/os": "os.html"}.get(
                         path, "index.html")
             if self._serve_app(page):
