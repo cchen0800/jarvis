@@ -3,7 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import Icon from './Icons'
 import { FocusAnchorContext } from './focus'
 import { clock, longDate } from './api'
-import petWork from './assets/pet-work.webp'
 
 /* one spring for the whole OS */
 export const SPRING = { type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }
@@ -129,14 +128,6 @@ export default function Shell({ screen, state, where, onPick, children }) {
                 can animate the whole set as one element */}
             {children}
             <Way active={screen} onPick={onPick} />
-          </motion.div>
-
-          <motion.div className="pet"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 0.88, y: 0 }}
-            transition={{ duration: 0.52, ease: EASE }}>
-            <img src={petWork} alt="" />
-            <span className="desk" />
           </motion.div>
 
           {/* THE FOCUS LAYER. It carries no orb of its own. It is a veil with

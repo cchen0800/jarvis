@@ -516,15 +516,9 @@ body.speaking .sky { --sky: .36; }
    outside the deck, on the gradient, working. Same gradient as the mouth,
    because he always was.
    =========================================================================== */
-.pet { position: absolute; right: 34px; bottom: 34px; width: 246px; z-index: 4; }
-.pet img { display: block; width: 100%; height: auto; }
-.pet .desk {
-  position: absolute; left: 4%; bottom: 4%; width: 30%; aspect-ratio: 2 / 1;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(248 220 217 / .55), transparent 70%);
-  filter: blur(9px); animation: deskglow 5.4s ease-in-out infinite;
-}
-@keyframes deskglow { 0%,100% { opacity: .35; } 34% { opacity: .95; } }
+/* The pet in the bottom right corner was removed on 2026-08-31: Chris asked
+   for it gone. Its desk glow was a blur(9px) animating forever in the corner
+   of a screen that is on all day, so this is one fewer thing repainting. */
 
 /* ===========================================================================
    Someone watching a TV cannot ask for reduced motion, but a browser can carry
@@ -532,15 +526,14 @@ body.speaking .sky { --sky: .36; }
    =========================================================================== */
 @media (prefers-reduced-motion: reduce) {
   .sky i, .face .skin, .face .glow, .face .haze, .face .grit, .face .rim,
-  .breathe, .pet img, .pet .desk, .lvl i, .dot-live { animation: none !important; }
+  .breathe, .lvl i, .dot-live { animation: none !important; }
 }
 
 /* === off =================================================================== *
  * The switch is off, so the screen says so from across the room: the deck
- * recedes and the pet stops working. Not a black screen: Chris still wants the
- * clock, and a dark TV is indistinguishable from a broken one. */
+ * recedes. Not a black screen: Chris still wants the clock, and a dark TV is
+ * indistinguishable from a broken one. */
 .sleeping .deck { opacity: .34; filter: saturate(.35); transition: opacity .5s ease; }
-.sleeping .pet { opacity: .12 !important; }
 
 /* === the stage kinds ======================================================
    Ported from web/stage.html when the wireframe retired. Burse sends a kind
