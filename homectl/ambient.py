@@ -13,6 +13,7 @@ any hour. Only speech that Chris did not ask for is gated.
 from __future__ import annotations
 
 import json
+import sys
 import time
 import urllib.request
 from datetime import datetime
@@ -259,16 +260,35 @@ def brain(prompt: str, timeout: float = 60.0) -> str:
     return _brain(prompt, timeout)
 
 
-def _brain(prompt: str, timeout: float = 60.0) -> str:
-    """Ask the warm brain directly. Returns "" when it is down."""
+def _brain(prompt: str, timeout: float = 240.0) -> str:
+    """Ask the warm brain directly. Returns "" when it is down.
+
+    Sixty seconds was the old ceiling and the morning brief needs more. The
+    brief asks the brain to read INDEX.md and whichever context branches
+    matter today, which is real work: measured on the Mini on 2026-09-01 it
+    took **75 seconds**, so the brief timed out EVERY morning and Chris heard
+    "my brain is not answering right now" instead of his day.
+
+    Nothing is waiting on this the way a voice turn waits. The brief fires
+    once, after Chris has already stirred, and a late brief is a brief.
+    """
     try:
         req = urllib.request.Request(
             "http://127.0.0.1:18134/ask",
             data=json.dumps({"text": prompt}).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
+        started = time.perf_counter()
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return (json.load(r).get("answer") or "").strip()
-    except Exception:
+            out = (json.load(r).get("answer") or "").strip()
+        print(f"ambient: the brain answered in "
+              f"{time.perf_counter() - started:.1f}s", file=sys.stderr)
+        return out
+    except Exception as e:
+        # Never swallow this. A silent failure is the normal failure here, and
+        # the whole reason the brief was broken for days is that the only
+        # evidence was Chris hearing the fallback line out loud.
+        print(f"ambient: the brain did not answer ({type(e).__name__}: {e})",
+              file=sys.stderr)
         return ""
 
 
@@ -441,11 +461,19 @@ def compose_brief(now: float | None = None) -> str:
         prompt += "Mention them first, briefly."
     answer = _brain(prompt)
     if answer:
-        return answer
+        # Styled here, not at the speaker. `deliver_brief` puts this same
+        # string on the TV before it ever reaches `speech.say`, so leaving it
+        # raw put an em dash on the screen even though the spoken copy was
+        # clean. One brief, one style, both surfaces.
+        from . import style
+        return style.no_plumbing(style.no_offer(style.plain(answer)))
     if overnight:
         return ("Good morning. While you were asleep: "
                 + "; ".join(row["text"] for row in overnight[-4:]))
-    return f"Good morning. It is {when}. My brain is not answering right now."
+    # Not "my brain is not answering". Chris does not have a brain daemon, he
+    # has a morning, and being told which of Jarvis's parts is broken helps
+    # him with none of it.
+    return f"Good morning. It is {when}. I have nothing for you this morning."
 
 
 def deliver_brief(now: float | None = None) -> dict:
