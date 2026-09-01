@@ -21,6 +21,12 @@ Two mechanisms, matching how the OS already works:
   last section is what gives him a life: yesterday's thread is in his head
   when he wakes up.
 
+The same pass runs the lessons step (LEARNING.md rung 1): it reads the day's
+evidence from the log, asks the brain what today actually taught, and lands
+the proposals through `lessons.observe`, which enforces the caps. Report-only
+for now: the journal's `## Lessons` section shows Chris what landed, and
+nothing injects it into the live room until `LESSONS_INJECT` exists.
+
 The same pass rewrites `var/persona.txt` (static core + what is live right
 now), so the brief he carries into every session stops being a snapshot from
 the night he was built.
@@ -28,6 +34,7 @@ the night he was built.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -146,8 +153,97 @@ TRANSCRIPT
 {transcript}"""
 
 
+LESSONS_PROMPT = """You are the nightly reviewer for Jarvis, the voice agent
+in Chris's bedroom. Below: today's evidence (tool errors, corrections and
+re-asks pulled from the log) and what he has already learned. Decide what
+today actually taught. Answer from this text ONLY; no files, no tools.
+
+Rules:
+- A lesson is a durable rule of thumb, not a diary line. Most evidence
+  teaches nothing; zero proposals is a normal answer.
+- One line each, under 120 characters, concrete, imperative.
+- File a tool lesson under that tool's name (music, set_light, tv, ...).
+- The name `chris` is the phrasebook: what his words mean ("the lamp" is
+  the bedroom bulb). Only his own correction justifies a phrasebook line.
+- If today re-confirmed a line under ALREADY LEARNED, repeat it with LEARN
+  to refresh its date. If today contradicted one, RETIRE it.
+
+Answer with one directive per line and nothing else, or the single word
+NOTHING if today teaches nothing:
+LEARN <name>: <one-line lesson>
+RETIRE <name>: <the existing line to remove>
+
+TODAY'S EVIDENCE ({day})
+{evidence}
+
+ALREADY LEARNED
+{catalog}"""
+
+_DIRECTIVE = re.compile(r"^(LEARN|RETIRE)\s+([\w./-]{1,60})\s*:\s*(.+)$", re.I)
+
+# Directives honored per night. The brain proposes, this file bounds it: a
+# hallucinating night lands a few lines, not fifty new files.
+LESSON_CAP = 8
+
+
+def _lessons_pass(day: str) -> tuple[str, int]:
+    """The learning half of the night (LEARNING.md rung 1), report-only.
+
+    Reads the day's evidence from the log (channels the model does not
+    author), asks the brain what it teaches, and lands the proposals through
+    `lessons.observe`/`retire`, which enforce every cap. Returns the
+    journal's `## Lessons` section and the count honored. Nothing reads the
+    lessons store into the live room yet; Chris reviews the section first.
+    A quiet day or a downed brain skips without noise."""
+    from . import ambient, lessons
+    seen = lessons.evidence(day)
+    if not seen:
+        return "", 0
+    known = lessons.catalog(day)
+    known_text = "\n".join(f"{name}: {line}"
+                           for name, got in sorted(known.items())
+                           for line in got) or "(nothing yet)"
+    body = ambient.brain(
+        LESSONS_PROMPT.format(day=day, evidence="\n".join(seen)[-6000:],
+                              catalog=known_text[-3000:]),
+        timeout=300)
+    if not body.strip():
+        return "", 0
+    report: list[str] = []
+    taught = 0
+    for raw in body.splitlines():
+        m = _DIRECTIVE.match(raw.strip().strip("-*• ").strip())
+        if not m:
+            continue
+        if taught >= LESSON_CAP:
+            report.append(f"- (further proposals dropped: the nightly cap "
+                          f"is {LESSON_CAP})")
+            break
+        verb, name, line = m.group(1).lower(), m.group(2), m.group(3)
+        if verb == "learn":
+            out = lessons.observe(name, line, day=day)
+            if out.get("refreshed"):
+                report.append(f"- refreshed {out['name']}: {out['refreshed']}")
+                taught += 1
+            elif out.get("ok"):
+                clean = " ".join(line.split())[:lessons.MAX_CHARS]
+                report.append(f"- learned {out['name']}: {clean}")
+                taught += 1
+        else:
+            out = lessons.retire(name, line)
+            if out.get("ok"):
+                report.append(f"- retired {out['name']}: {line}")
+                taught += 1
+    if not report:
+        report = ["- nothing durable today"]
+    section = (f"## Lessons\n{len(seen)} lines of evidence today (errors, "
+               "corrections, re-asks).\n" + "\n".join(report))
+    return section, taught
+
+
 def distill(day: str | None = None) -> dict:
-    """Write the day's journal entry, file its facts, refresh the persona."""
+    """Write the day's journal entry with its lessons, file its facts,
+    refresh the persona."""
     from . import ambient
     day = day or time.strftime("%Y-%m-%d", time.localtime(time.time() - 6 * 3600))
     turns = _day_turns(day)
@@ -172,8 +268,12 @@ def distill(day: str | None = None) -> dict:
         # a journal of plain turns still beats a day that evaporated.
         body = ("## Summary\n(the deep brain was down; raw transcript kept)\n\n"
                 "## Transcript\n" + text)
+    lessons_md, taught = _lessons_pass(day)
+    entry = f"# Jarvis journal — {day}\n\n{body.strip()}\n"
+    if lessons_md:
+        entry += f"\n{lessons_md}\n"
     journal.parent.mkdir(parents=True, exist_ok=True)
-    journal.write_text(f"# Jarvis journal — {day}\n\n{body.strip()}\n")
+    journal.write_text(entry)
 
     # Facts land in the inbox too, so /checkin sees one queue, not two places.
     filed = 0
@@ -190,7 +290,7 @@ def distill(day: str | None = None) -> dict:
     _save_state(last_distill=day)
     refresh_persona()
     return {"ok": True, "day": day, "turns": len(turns), "filed": filed,
-            "journal": str(journal)}
+            "lessons": taught, "journal": str(journal)}
 
 
 def _yesterday_state() -> str:

@@ -268,9 +268,11 @@ Named here so nobody relaxes them casually:
 
 1. ~~`homectl/lessons.py`: the merge rules, `inject()`, `evidence()`.~~
    Built 2026-08-31, with the tests.
-2. The 03:30 pass gains the lessons step, **report-only**: it writes the
+2. ~~The 03:30 pass gains the lessons step, **report-only**: it writes the
    lessons files and a nightly line in the journal, and `LESSONS_INJECT`
-   stays off. Read a week of its output; precision first, injection after.
+   stays off.~~ Built 2026-09-01 (`journal._lessons_pass`, capped at 8
+   directives a night). Read a week of its output; precision first,
+   injection after.
 3. Capture fixes, small and separate: the `ears.py` fast lane writes a
    turn row, and the conversation log rotates into dated archives instead
    of one `.1` file.
