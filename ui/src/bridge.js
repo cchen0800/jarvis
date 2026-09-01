@@ -113,7 +113,70 @@ function inkFallback(m) {
   }, hold)
 }
 
+/* --- doodles: his own hand ------------------------------------------------
+   A freehand doodle is Jarvis drawing, not a mark on something the panel
+   shows, so it is drawn by this page on the TV and in the simulator alike:
+   one renderer, the same drawing everywhere, nothing native to keep in step.
+   The server already reduced the strokes to path data and nothing else
+   (homectl/doodle.py), so `d` goes straight onto the attribute.
+
+   Motion: each stroke draws itself for as long as a hand would take, length
+   over speed, and starts when the one before it ends. Linear, because a
+   moving pen is constant motion. The animation is CSS, so it holds up while
+   the page is busy. Reduced motion draws the whole thing at once. */
+let doodleEl = null
+const REDUCE = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+function doodleSvg() {
+  if (doodleEl) return doodleEl
+  doodleEl = document.createElementNS(SVGNS, 'svg')
+  doodleEl.setAttribute('id', 'doodle')
+  /* A square that fits the screen, centred. `meet` keeps his circles round
+     on a 16:9 panel; the price is that a doodle cannot reach the far edges,
+     which is where nothing should be drawn anyway. */
+  doodleEl.setAttribute('viewBox', '0 0 100 100')
+  doodleEl.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  document.body.appendChild(doodleEl)
+  return doodleEl
+}
+
+function inkDoodle(m) {
+  const svg = doodleSvg()
+  const g = document.createElementNS(SVGNS, 'g')
+  g.classList.add('sketch')
+  svg.appendChild(g)
+  let t = 0
+  for (const s of m.strokes || []) {
+    const p = document.createElementNS(SVGNS, 'path')
+    p.setAttribute('d', s.d)
+    p.setAttribute('pathLength', '100')  // so a 100-unit dash draws any length
+    p.classList.add(`c-${s.color || 'chalk'}`)
+    p.style.strokeWidth = `${s.width || 5}px`
+    g.appendChild(p)
+    if (REDUCE) continue
+    let len = 60
+    try { len = p.getTotalLength() } catch { /* a degenerate path still draws */ }
+    const dur = Math.max(0.15, Math.min(1.1, len / 90))
+    p.style.animation = `doodleDraw ${dur.toFixed(2)}s linear ${t.toFixed(2)}s both`
+    t += dur
+  }
+  if (m.caption) {
+    const text = document.createElementNS(SVGNS, 'text')
+    text.setAttribute('x', '50')
+    text.setAttribute('y', '96')
+    text.textContent = m.caption
+    if (!REDUCE) text.style.animation = `doodleFade .35s cubic-bezier(0.23,1,0.32,1) ${t.toFixed(2)}s both`
+    g.appendChild(text)
+  }
+  const hold = Math.max(1, Math.min(60, Number(m.hold) || 10)) * 1000
+  setTimeout(() => {
+    g.classList.add('gone')
+    setTimeout(() => g.remove(), 400)
+  }, hold + t * 1000)
+}
+
 function mark(m) {
+  if (m.strokes) return inkDoodle(m)
   if (NATIVE) return native({ action: 'doodle', ...m })
   if (m.text) return   // finding an element by its words needs the app
   inkFallback(m)

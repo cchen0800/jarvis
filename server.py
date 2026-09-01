@@ -33,7 +33,8 @@ net.prefer_ipv4()
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
-                     browse as browse_mod, devmode, finhub, journal, kiosk,
+                     browse as browse_mod, devmode, doodle, finhub, journal,
+                     kiosk,
                      sites, timers,
                      express as express_mod,
                      firetv, initiative, lights, presets, scenes, settings, speech,
@@ -278,7 +279,10 @@ def _room() -> dict:
     # answered "6:28 AM, you're up early" at half past eleven at night,
     # because its own clock is UTC and nothing here was in local words.
     return {"now": ambient.now_line(), "lights": out,
-            "scene": scenes.current(), "at": time.time()}
+            "scene": scenes.current(), "at": time.time(),
+            # What the TV is doing, so "what are you doing?" is answered from
+            # the screen's own record rather than from memory of intent.
+            "screen": stage.summary()}
 
 
 def _tv_action(b: dict) -> dict:
@@ -2849,6 +2853,11 @@ def _panel_place(body: dict) -> dict:
 
 def _stage_mark(body: dict) -> dict:
     """Draw a mark on top of whatever is showing."""
+    if body.get("strokes") is not None:
+        # Freehand: his own hand, not a mark on something. The grammar lives
+        # in homectl/doodle.py because path data a model wrote is the only
+        # markup the screen renders as-is.
+        return stage.mark(doodle.normalize(body))
     shape = str(body.get("shape") or "circle").strip().lower()
     if shape not in SHAPES:
         shape = "circle"

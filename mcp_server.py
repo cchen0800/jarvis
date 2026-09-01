@@ -86,6 +86,7 @@ def display(kind: str, content: str = "", title: str = "") -> str:
       several things   -> `present`, a deck of cards
       a real web page  -> `browse`, the embedded browser panel
       a reaction       -> `emote`, one big symbol with movement
+      a drawing        -> `doodle`, your own hand over whatever is showing
       one thing        -> `display` with kind "text"
 
     kind:
@@ -366,6 +367,34 @@ def annotate(shape: str = "circle", x: float = 0.35, y: float = 0.4,
     return _homectl_post("/tv/mark", {"shape": shape, "x": x, "y": y,
                                       "w": w, "h": h, "label": label,
                                       "hold": hold})
+
+
+@mcp.tool()
+def doodle(strokes: list, caption: str = "", because: str = "",
+           hold: int = 10) -> str:
+    """Draw on the TV with your own hand, over whatever is showing.
+
+    This is you doodling: a stick figure, an arrow, a bad cat, a heart, a
+    graph of his day, a visual joke. Not a picture search and not a chart of
+    data; crude is the charm. It draws itself line by line, holds, then
+    fades, and the screen underneath never changes.
+
+    strokes  a list of path strokes in a 100 by 100 square centred on the
+             screen. Each is {"d": "M20 80 L50 20 L80 80 Z", "color": "chalk",
+             "width": 5} or just the path string. d is SVG path data (M, L,
+             Q, C, Z); color is chalk, ink, coral, azure, peri, flame or
+             blush; width is pixels, 1-10. Ten to thirty strokes is a
+             drawing. A stroke that is not path data is dropped.
+    caption  a few words under the drawing. Optional.
+    because  one plain sentence, for Chris, on why you drew it. Always fill
+             it: when he asks what you are doing, this line is what the room
+             reads back to him. Nothing else is.
+    hold     seconds on screen, 1-60. Default 10.
+
+    Do not also describe the drawing out loud. One channel.
+    """
+    return _homectl_post("/tv/mark", {"strokes": strokes, "caption": caption,
+                                      "because": because, "hold": hold})
 
 
 @mcp.tool()

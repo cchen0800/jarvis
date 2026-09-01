@@ -237,6 +237,29 @@ def state() -> dict:
         return _snap()
 
 
+def summary(now: float | None = None) -> dict:
+    """What the screen is doing, in words a model can read back.
+
+    Built for "what are you doing?": the answer comes from the stage's own
+    record (what kind is up, and the last doodle with the `because` written
+    when it was drawn), never from the model remembering what it meant.
+    A doodle older than its hold is reported as gone, with its age, so a
+    three-hour-old drawing is never described as on the screen."""
+    now = now or time.time()
+    with _COND:
+        st = dict(_STATE)
+    out = {"showing": st.get("kind", "idle"),
+           "for_s": int(max(0.0, now - float(st.get("at") or now)))}
+    m = st.get("mark") or {}
+    if m.get("strokes"):
+        age = max(0.0, now - float(m.get("at") or now))
+        out["doodle"] = {"caption": m.get("caption", ""),
+                         "because": m.get("because", ""),
+                         "ago_s": int(age),
+                         "still_up": age < float(m.get("hold") or 0)}
+    return out
+
+
 def wait(since: int, timeout: float = 0.0) -> dict:
     """Return the state, holding up to timeout seconds for a version > since.
     This is the long-poll the TV page sits on."""

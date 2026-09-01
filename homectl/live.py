@@ -624,6 +624,48 @@ TOOLS = [
         },
     },
     {
+        "name": "doodle",
+        "description": (
+            "Draw on the TV with your own hand, over whatever is showing: a "
+            "stick figure, an arrow, a bad cat, a heart, a graph of his day. "
+            "Strokes are SVG path data (M, L, Q, C, Z) in a 100 by 100 square "
+            "centred on the screen. Ten to thirty strokes is a drawing; crude "
+            "is the charm. It draws itself line by line, holds, then fades, "
+            "and the screen underneath never changes. Always write `because`: "
+            "when Chris asks what you are doing, that line is read back to "
+            "him. Do not also describe the drawing out loud."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "strokes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "d": {"type": "string",
+                                  "description": "Path data, 0-100 units, "
+                                                 "e.g. 'M20 80 L50 20 L80 80 Z'."},
+                            "color": {"type": "string",
+                                      "enum": ["chalk", "ink", "coral", "azure",
+                                               "peri", "flame", "blush"]},
+                            "width": {"type": "integer",
+                                      "description": "Pen width in pixels, 1-10."},
+                        },
+                        "required": ["d"],
+                    },
+                },
+                "caption": {"type": "string",
+                            "description": "A few words under it. Optional."},
+                "because": {"type": "string",
+                            "description": "Why you drew it, one plain sentence "
+                                           "written for Chris."},
+                "hold": {"type": "integer",
+                         "description": "Seconds on screen, 1-60. Default 10."},
+            },
+            "required": ["strokes", "because"],
+        },
+    },
+    {
         "name": "ask_brain",
         "description": "Chris's deep memory and researcher: his life, work, "
                        "money, health, people, projects, files, and any "
@@ -1100,6 +1142,16 @@ def _grow_because(heard: str) -> str:
     return f"Chris said {said.strip()[-90:]!r}" if hit else ""
 
 
+def _doodle_body(a: dict) -> dict:
+    """What `doodle` sends to /tv/mark. The route owns the grammar
+    (homectl/doodle.py), so both transports send the same raw request and get
+    the same refusal for the same bad stroke."""
+    return {"strokes": a.get("strokes") or [],
+            "caption": a.get("caption", "") or "",
+            "because": a.get("because", "") or "",
+            "hold": a.get("hold") or 10}
+
+
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -1451,6 +1503,9 @@ class Tools:
         # TV and claims the input, which a bare state change does not.
         return self._server_post("/tv/show", self._stage_body(a))
 
+    def _doodle(self, a: dict):
+        return self._server_post("/tv/mark", _doodle_body(a))
+
     def _remember(self, a: dict):
         from . import journal
         return journal.remember(a.get("fact", ""))
@@ -1557,6 +1612,13 @@ class Tools:
         try:
             from . import spotify as sp
             out["music"] = sp.current()
+        except Exception:
+            pass
+        # The TV's own record of what it is doing, doodle and `because`
+        # included, so "what are you doing?" is read back, not remembered.
+        try:
+            from . import stage
+            out["screen"] = stage.summary()
         except Exception:
             pass
         return out
@@ -1679,6 +1741,9 @@ class HTTPTools(Tools):
 
     def _show_on_tv(self, a: dict):
         return self._req("POST", "/tv/show", self._stage_body(a))
+
+    def _doodle(self, a: dict):
+        return self._req("POST", "/tv/mark", _doodle_body(a))
 
     def _room_state(self, a: dict):
         return self._req("GET", "/room")
