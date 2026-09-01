@@ -209,11 +209,20 @@ def ack(payload: dict | None = None) -> dict:
     """
     p = payload or {}
     with _COND:
+        try:
+            # Frames per second, counted by the page itself. Everything else
+            # here is about WHAT was drawn; this is whether drawing is
+            # happening at all, which is the question a frozen screen asks and
+            # nothing outside the page can answer.
+            fps = max(0, min(240, int(p.get("fps") or 0)))
+        except (TypeError, ValueError):
+            fps = 0
         _ACK.update(version=int(p.get("version") or 0),
                     kind=str(p.get("kind") or "")[:24],
                     screen=str(p.get("screen") or "")[:40],
                     ok=bool(p.get("ok", True)),
                     why=str(p.get("why") or "")[:200],
+                    fps=fps,
                     t=time.time())
     return {"ok": True}
 

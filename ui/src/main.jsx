@@ -77,10 +77,45 @@ function App() {
      drew. /tv/report compares it to what was published, so "Systems is up"
      becomes a checked fact. Rides the version, so an act or a mark confirms
      the version it rode in on too. */
+  /* How many frames this page is actually getting, measured where it matters.
+     Chris said the animation freezes. Every number I could read from outside
+     was healthy: the feed moved, the logs were clean, macOS said the window
+     was visible. None of those need a frame. This does: it counts animation
+     frames over the last second and rides out on the ack, so "is the TV
+     drawing?" becomes a number instead of an argument. 60 is a healthy panel,
+     single digits is the freeze, and 0 with a live feed is a page that is
+     being given no frames at all. */
+  const fps = useRef(0)
+  useEffect(() => {
+    let n = 0, t0 = performance.now(), live = true
+    const tick = () => {
+      if (!live) return
+      n += 1
+      const dt = performance.now() - t0
+      if (dt >= 1000) { fps.current = Math.round((n * 1000) / dt); n = 0; t0 += dt }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    return () => { live = false }
+  }, [])
+
   useEffect(() => {
     if (!stage.version) return
     ackScene({ version: stage.version, kind: stage.kind,
-               screen: takeover || screen, ok: true })
+               screen: takeover || screen, ok: true, fps: fps.current })
+  }, [stage.version, stage.kind, takeover, screen])
+
+  /* The ack only fires when the scene changes, and a frozen screen is one
+     that is not changing, so the number would arrive exactly never. Send it
+     on its own clock too. */
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (stage.version) {
+        ackScene({ version: stage.version, kind: stage.kind,
+                   screen: takeover || screen, ok: true, fps: fps.current })
+      }
+    }, 15000)
+    return () => clearInterval(id)
   }, [stage.version, stage.kind, takeover, screen])
 
   /* The gradient's mood follows the real hour, so the room's colour is the
