@@ -38,7 +38,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      express as express_mod,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
-                     spotify, stage, standby, voices)
+                     spotify, stage, standby, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -542,6 +542,35 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
     return _panel_media({"verb": verb, "seconds": b.get("seconds") or 30})
 
 
+def _weather_action(b: dict | None = None) -> dict:
+    """The forecast, on the screen, with one sentence out loud.
+
+    Chris asked for this in one sentence: "if I ask him to show the weather, I
+    want him to pull up a forecast, not just tell me." A week of weather read
+    aloud is forty words nobody can hold. The screen holds it for him.
+
+    One function, so the fast lane, the route and the live tool cannot drift
+    apart the way six other capabilities in this file already have.
+    """
+    b = b or {}
+    data = weather.forecast(days=int(b.get("days") or 5))
+    if not data.get("days"):
+        return {"ok": False, "why": data.get("why", "no forecast"),
+                "said": weather.spoken(data)}
+    deck = weather.cards(data)
+    for card in deck:
+        # The two things that change a plan. Everything else is just numbers.
+        if "rain" in (card.get("meta") or ""):
+            card["accent"] = "warn"
+    shown = _stage_show({"kind": "cards", "cards": deck,
+                         "title": f"{data.get('place', 'Weather')} forecast",
+                         "dwell": 6})
+    return {"ok": True, "said": weather.spoken(data), "shown": shown,
+            "place": data.get("place"), "now": data.get("now"),
+            "days": data["days"], "fresh": data.get("fresh"),
+            "age_s": data.get("age_s")}
+
+
 def _watch_action(b: dict) -> dict:
     """Video and web pages on the TV.
 
@@ -785,6 +814,20 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
                      r"(?: on the tv)?(?: please)?", q):
         firetv.show_page("http://localhost:18130/jarvis")
         return "Orb up."
+
+    # "show me the weather", "what's the weather", "weather". All the same
+    # thing and all of them get the screen: he asked to SEE it even when he
+    # did not use the word.
+    if _re.fullmatch(
+            FAST_FILLER + r"(?:show (?:me )?)?(?:the |what ?s the |what is "
+            r"the )?weather(?: (?:today|outside|forecast|like))?"
+            r"(?: please)?", q) \
+            or _re.fullmatch(FAST_FILLER + r"(?:show (?:me )?)?the forecast"
+                             r"(?: please)?", q):
+        try:
+            return _weather_action({})["said"]
+        except Exception as e:
+            return f"I could not get the forecast: {e}"
 
     m = _re.fullmatch(FAST_FILLER + r"(?:the )?tv volume (up|down)(?: please)?", q)
     if m:
@@ -2963,6 +3006,8 @@ ROUTES = {
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
+        "/weather":  lambda q, b: weather.forecast(
+            days=int((q.get("days") or ["5"])[0])),
         "/power":    lambda q, b: _power_state(),
         "/voices":   lambda q, b: dict(voices.roster(), **voices.clips()),
         "/settings/voices": lambda q, b: _voice_options(),
@@ -3051,6 +3096,7 @@ ROUTES = {
                                    if b.get("on", True)
                                    else tvlock.unlock(by=b.get("by", ""))),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
+        "/weather":   lambda q, b: _weather_action(b),
         "/power":     lambda q, b: _power_action(b),
         "/voices":    lambda q, b: _voice_action(b),
         "/settings/preview": lambda q, b: _settings_preview(b),

@@ -312,6 +312,25 @@ TOOLS = [
         },
     },
     {
+        "name": "weather",
+        "description": (
+            "The forecast, PUT ON THE SCREEN, with one sentence out loud.\n"
+            "Use this for anything about the weather: today, the next few "
+            "days, whether it will rain, whether to take a board out.\n"
+            "Do NOT read the forecast aloud yourself and do NOT ask_brain "
+            "for it. This draws it, and what it returns in `said` is the "
+            "whole of what you say. A week of weather spoken is forty words "
+            "Chris cannot hold; the screen holds it for him."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer",
+                         "description": "How many days to draw, 1 to 7. "
+                                        "Default 5."},
+            },
+        },
+    },
+    {
         "name": "music",
         "description": (
             "Spotify: sound only, never a picture.\n"
@@ -1148,6 +1167,17 @@ class Tools:
                     "brain, the daemon or any part of the machinery. Then "
                     "answer from what you already know.")
 
+    def _weather(self, a: dict):
+        """Straight at the room's route, never at the library.
+
+        `_weather_action` shows the deck AND writes the sentence, and it lives
+        in the server process because the stage does. Calling
+        `weather.forecast` from here would hand the model numbers to read out,
+        which is the exact habit Chris asked to break.
+        """
+        return self._server_post("/weather", {"days": a.get("days") or 5},
+                                 timeout=15)
+
     def _music(self, a: dict):
         from . import spotify as sp
         action, value = a.get("action", ""), a.get("value", "") or ""
@@ -1460,6 +1490,9 @@ class HTTPTools(Tools):
             return self._req("POST", "/scene", {"name": a.get("name", "")})
         except Exception:
             return self._req("POST", "/presets/apply", {"name": a.get("name", "")})
+
+    def _weather(self, a: dict):
+        return self._req("POST", "/weather", {"days": a.get("days") or 5})
 
     def _music(self, a: dict):
         return self._req("POST", "/music", {"action": a.get("action", ""),
