@@ -675,7 +675,15 @@ body.native-panel .stage-panel .stage-frame { display: none; }
   75%  { transform: translate(-5px, -3px); }
   100% { transform: translate(0, 0); }
 }
-.deck, .stage-view > * { animation: oled-drift 240s linear infinite; }
+/* steps(1), not linear. The drift is 7px over four minutes, which nobody can
+   see as motion either way, but `linear` moves it a fraction of a pixel every
+   frame and that invalidates the whole composite: seven backdrop-filter
+   surfaces re-blurring at 1080p, sixty times a second, forever, so that a
+   panel does not burn in. Stepped, it jumps to each position and then holds,
+   so the pixels move exactly as far as before and the compositor sleeps in
+   between. Measured on the Mini with the screen capture closed: 19.5% of a
+   core before. */
+.deck, .stage-view > * { animation: oled-drift 240s steps(1) infinite; }
 .night-shade {
   position: fixed; inset: 0; z-index: 55; pointer-events: none;
   background: #000; opacity: .30;
