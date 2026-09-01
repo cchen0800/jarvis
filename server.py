@@ -466,18 +466,12 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
     """
     if action == "youtube":
         if not value:
-            # "Hey Jarvis, put on some YouTube." "Throw some YouTube." Both
-            # his, both real, and both got "say what to play" turned into a
-            # question back at him: "You gotta tell me what to put on. What
-            # are you looking for?" He owns the screen and he is standing in
-            # front of it. Put YouTube on it and let him choose from a page
-            # rather than out of his head.
-            out = _stage_show({"kind": "panel", "src": "https://www.youtube.com",
-                               "size": "full", "at": "center"})
-            return {"ok": True, "showing": (out.get("payload") or {}).get("src", ""),
-                    "note": "YouTube's home page is up, full screen. He can "
-                            "name one or ask for a search from here.",
-                    "say": "YouTube's up."}
+            # No topic: _panel_search opens the site. Delegated rather than
+            # repeated, because the first version of this rule lived here and
+            # the bedroom never reached it: the model asks for browse with
+            # stage_search, which goes straight to _panel_search.
+            return _panel_search({"site": "youtube", "size": "full",
+                                  "at": "center"})
         found = _panel_search({"site": "youtube", "value": value,
                                "size": "full", "at": "center"})
         if not found.get("ok"):
@@ -1694,6 +1688,19 @@ def _panel_where(body: dict | None = None) -> dict:
 # it never writes the address. Asked to search YouTube for otters, Burse built
 # a Google image search and put that on the screen, and nothing could catch it
 # because a URL from a model is indistinguishable from a URL from anywhere.
+# Where a site lives when Chris names it without naming a topic. "Put on some
+# YouTube" is a real request for a real screen, and answering it with "what are
+# you looking for?" is a refusal in a friendly voice.
+_SITE_HOMES = {
+    "google": "https://www.google.com",
+    "web": "https://www.google.com",
+    "images": "https://images.google.com",
+    "news": "https://news.google.com",
+    "maps": "https://www.google.com/maps",
+    "youtube": "https://www.youtube.com",
+    "wikipedia": "https://en.wikipedia.org",
+}
+
 _SEARCH_SITES = {
     "google":    "https://www.google.com/search?q={q}",
     "web":       "https://www.google.com/search?q={q}",
@@ -1715,12 +1722,31 @@ def _panel_search(body: dict) -> dict:
     """Search a named site, on the screen Chris is looking at."""
     site = str(body.get("site") or "google").strip().lower()
     what = str(body.get("what") or body.get("value") or "").strip()
-    if not what:
-        return {"ok": False, "why": "say what to search for"}
     if site not in _SEARCH_SITES:
         return {"ok": False,
                 "why": f"there is no site called {site!r}",
                 "the_real_ones": sorted(set(_SEARCH_SITES) - {"web"})}
+    if not what:
+        # "Hey Jarvis, put on some YouTube." "Throw some YouTube." His words,
+        # and the answer used to be {"ok": False, "why": "say what to search
+        # for"}, which came out of his mouth as "You gotta tell me what to
+        # search for, dude. Nothing showed up." He is in front of a screen he
+        # owns. Put the site on it and let him choose from a page.
+        #
+        # This is the door the bedroom actually uses. The same refusal was
+        # fixed first in _watch_on_panel, and the model never went near it:
+        # it reaches for browse with action stage_search, which lands here.
+        home = _SITE_HOMES.get(site)
+        if not home:
+            return {"ok": False, "why": "say what to search for"}
+        out = _stage_show({"kind": "panel", "src": home,
+                           "size": body.get("size") or "full",
+                           "at": body.get("at") or "center"})
+        return {"ok": True, "opened": site,
+                "showing": (out.get("payload") or {}).get("src", ""),
+                "note": f"{site} is up on his screen. He can name something "
+                        "from the page, or ask for a search.",
+                "say": f"{site.title()} is up."}
     out = _stage_show({"kind": "panel", "src": _search_url(site, what),
                        "size": body.get("size") or "half",
                        "at": body.get("at") or "bottom-right"})
