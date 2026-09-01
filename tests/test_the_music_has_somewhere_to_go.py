@@ -88,7 +88,11 @@ class AlreadyQuietIsQuietTests(unittest.TestCase):
                 'failed: Restriction violated"}}')
             got = spotify.pause()
         self.assertTrue(got["ok"])
-        self.assertTrue(got["already"])
+        self.assertTrue(got["paused"])
+        # Nothing extra. Burse narrates whatever a tool hands him: an
+        # "already" field came back out of his mouth as "Paus-oh. Wait. It
+        # was already paused", to a man who had heard music a second before.
+        self.assertEqual(set(got), {"ok", "paused"})
 
     def test_a_403_while_music_plays_is_still_a_failure(self):
         """The escape hatch must not swallow a real refusal."""

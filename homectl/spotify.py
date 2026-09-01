@@ -425,9 +425,15 @@ def pause(claim_it: bool = True) -> dict:
     try:
         _call("PUT", "/me/player/pause")
     except RuntimeError as e:
-        if "403" in str(e) and not current().get("playing"):
-            return {"ok": True, "paused": True, "already": True}
-        raise
+        if "403" not in str(e) or current().get("playing"):
+            raise
+        # Quiet already, so the thing he asked for has happened. The first
+        # version said so in an "already" field and Burse read it out: "Paus-
+        # oh. Wait. It was already paused." From the bed the music HAD been
+        # playing a second earlier; the session's own duck stopped it. Any
+        # key in a tool result can end up spoken, so a result carries only
+        # what Chris would want said.
+        pass
     return {"ok": True, "paused": True}
 
 
