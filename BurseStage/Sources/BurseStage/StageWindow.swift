@@ -64,7 +64,16 @@ final class StageWindow: NSWindow {
             // covered. .screenSaver is level 1000 and would also sit over the
             // lock screen and the login window, which is a way to lock
             // yourself out of a machine in the next room.
-            level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+            // Env knob because this is a suspect in any "the TV feels slow"
+            // report: a window above the menu bar changes how the compositor
+            // treats it, and a claim like that is worth being able to test in
+            // one restart instead of a rebuild. BURSE_TOP_LEVEL=0 drops it
+            // back under the menu bar, which brings the menu bar back too.
+            let onTop = (ProcessInfo.processInfo.environment["BURSE_TOP_LEVEL"] ?? "1") != "0"
+            level = onTop
+                ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+                : .normal
+            Log.say("stage window level: \(onTop ? "above the menu bar" : "normal")")
             // Furniture: on every Space, and never swept into a fullscreen
             // animation. A window on a laptop wants none of that.
             collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenNone]
