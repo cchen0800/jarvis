@@ -38,7 +38,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      express as express_mod,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
-                     spotify, stage, standby, voices, weather)
+                     maps, spotify, stage, standby, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -576,6 +576,30 @@ def _weather_action(b: dict | None = None) -> dict:
             "age_s": data.get("age_s")}
 
 
+def _directions_action(b: dict | None = None) -> dict:
+    """Google Maps on the stage, showing the route and how long it takes.
+
+    Chris asked for the screen specifically: "pull up google maps so i can see
+    how long it takes as well." A spoken "twelve minutes" is one number with
+    no route, no traffic and no alternative, and it is gone the moment he
+    stops listening.
+
+    One function, so the fast lane, the route and the live tool cannot drift.
+    """
+    b = b or {}
+    where = str(b.get("destination") or b.get("value") or "").strip()
+    if not where:
+        return {"ok": False, "why": "say where to", "said": "Where to?"}
+    mode = maps.mode_for(b.get("mode"))
+    url = maps.directions_url(where, mode, origin=b.get("origin"))
+    shown = _stage_show({"kind": "panel", "src": url, "size": "full",
+                         "at": "center",
+                         "because": f"Chris asked how to get to {where}"})
+    return {"ok": True, "said": maps.spoken(where, mode), "shown": shown,
+            "destination": where, "mode": mode, "url": url,
+            "from_home": not b.get("origin") and bool(maps.home())}
+
+
 def _watch_action(b: dict) -> dict:
     """Video and web pages on the TV.
 
@@ -833,6 +857,33 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
             return _weather_action({})["said"]
         except Exception as e:
             return f"I could not get the forecast: {e}"
+
+    # "directions to X", "how do i get to X", "how long to X", "take me to X".
+    # All the same question and all of them get the map, because the answer he
+    # wants is a duration he can look at while he finds his keys.
+    m = (_re.fullmatch(
+            FAST_FILLER + r"(?:give me |get me |show me )?(?:the )?directions "
+            r"(?:to|for) (.+?)(?: please)?", q) or
+         _re.fullmatch(
+            FAST_FILLER + r"how (?:do i|can i|would i) get to (.+?)"
+            r"(?: please)?", q) or
+         _re.fullmatch(
+            FAST_FILLER + r"how (?:long|far) (?:is it |does it take )?"
+            r"to (?:get to )?(.+?)(?: from here)?(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:take|get) me to (.+?)(?: please)?", q))
+    if m:
+        where = m.group(1).strip()
+        # "how long to walk to the gym" carries its own mode.
+        mode = "driving"
+        for word, gmode in maps.MODES.items():
+            if where.startswith(word + " to "):
+                mode, where = gmode, where[len(word) + 4:]
+            elif where.endswith(" on foot") and word == "on foot":
+                mode, where = gmode, where[: -len(" on foot")]
+        try:
+            return _directions_action({"destination": where, "mode": mode})["said"]
+        except Exception as e:
+            return f"I could not pull up the map: {e}"
 
     m = _re.fullmatch(FAST_FILLER + r"(?:the )?tv volume (up|down)(?: please)?", q)
     if m:
@@ -3104,6 +3155,7 @@ ROUTES = {
                                    else tvlock.unlock(by=b.get("by", ""))),
         "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
         "/weather":   lambda q, b: _weather_action(b),
+        "/directions": lambda q, b: _directions_action(b),
         "/power":     lambda q, b: _power_action(b),
         "/voices":    lambda q, b: _voice_action(b),
         "/settings/preview": lambda q, b: _settings_preview(b),

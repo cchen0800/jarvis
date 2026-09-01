@@ -312,6 +312,37 @@ TOOLS = [
         },
     },
     {
+        "name": "directions",
+        "description": (
+            "Google Maps ON THE SCREEN, showing the route and how long it "
+            "takes.\n"
+            "Use this for anything about getting somewhere: directions, how "
+            "long it takes, how far it is, how to get there, take me to.\n"
+            "Chris's home address is already the starting point, so never ask "
+            "him where he is starting from and never ask him for it. Pass "
+            "`origin` only if he names a DIFFERENT starting point.\n"
+            "Do NOT guess a travel time out loud. You do not have one, the "
+            "page does, and a confident number with nothing behind it is "
+            "worse than the map. Say `said` and stop."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "destination": {"type": "string",
+                                "description": "Where he wants to go, in the "
+                                               "words he used."},
+                "mode": {"type": "string",
+                         "enum": ["driving", "walking", "bicycling",
+                                  "transit"],
+                         "description": "Default driving. Only change it if "
+                                        "he said so."},
+                "origin": {"type": "string",
+                           "description": "Only when he names a starting "
+                                          "point that is not home."},
+            },
+            "required": ["destination"],
+        },
+    },
+    {
         "name": "weather",
         "description": (
             "The forecast, PUT ON THE SCREEN, with one sentence out loud.\n"
@@ -1143,6 +1174,67 @@ class Tools:
             # concerned, so fall through rather than reporting "unknown scene".
             return presets.apply(name)
 
+    # How long an answer may be before the screen is the better place for it.
+    # Chris's median spoken turn is three words. Every one of his last eight
+    # answers over twenty-five words was Jarvis narrating something a screen
+    # was already there to show: 66 words on what skateboarding is, 37 on a
+    # hotel listing, 31 on a hoodie collection. Forty is the point where a
+    # spoken answer stops being an answer and becomes a recital.
+    SHOW_OVER_WORDS = 40
+
+    # Surfaces that are Jarvis's own, and may be painted over. A `panel` is a
+    # live page or a video Chris chose to put up, and taking that away to show
+    # him a paragraph is a worse failure than reading it out.
+    HIS_OWN = ("idle", "face", "os", "text", "cards", "")
+
+    def _already_visible(self, out):
+        """Reading out a page Chris is looking at is the worst version of this.
+
+        `show_if_long` puts a long answer on the screen. This is the case
+        where it is ALREADY there: he asked for a page, the page is up, and
+        the 66 words about what skateboarding is came from Jarvis reading that
+        page back to a man who could see it.
+
+        Nothing is shown and nothing is trimmed. The tool result just carries
+        the one fact the model does not otherwise have: he can see this.
+        """
+        if isinstance(out, dict) and out.get("text"):
+            out = dict(out)
+            out["note"] = ("Chris is LOOKING at this page. Answer only what he "
+                           "asked, in one short sentence. Do not read the page "
+                           "back to him and do not summarise it.")
+        return out
+
+    def show_if_long(self, title: str, text: str) -> str:
+        """Put a long answer on the screen, and hand back what to SAY instead.
+
+        The general form of what `weather` and `directions` do for one topic
+        each. A tool that returns a paragraph is a tool that makes the model
+        read a paragraph out, however firmly the prompt asks it not to, so the
+        tool puts the paragraph where it belongs first.
+
+        Returns the original text when it is short, or when the screen is busy
+        with something Chris chose.
+        """
+        body = (text or "").strip()
+        if len(body.split()) <= self.SHOW_OVER_WORDS:
+            return body
+        try:
+            from . import stage
+            if (stage.state() or {}).get("kind") not in self.HIS_OWN:
+                return body            # he is watching something; do not steal it
+        except Exception:
+            pass
+        try:
+            self._server_post("/tv/show", {"kind": "text", "title": title[:60],
+                                           "body": body[:4000]}, timeout=8)
+        except Exception:
+            return body                # no screen: reading it out beats silence
+        return (f"ON THE SCREEN NOW, all of it: {body}\n\n"
+                f"Chris can read that. Say ONE short sentence with the single "
+                f"thing he most needs, then stop. Do not read the rest out and "
+                f"do not summarise it point by point.")
+
     def _ask_brain(self, a: dict):
         import urllib.request
         req = urllib.request.Request(
@@ -1154,7 +1246,9 @@ class Tools:
         # for 45 s and looked like Jarvis had hung. Fail fast and say so.
         try:
             with urllib.request.urlopen(req, timeout=BRAIN_TIMEOUT_S) as r:
-                return json.loads(r.read()).get("answer", "")
+                answer = json.loads(r.read()).get("answer", "")
+            return self.show_if_long(a.get("question", "") or "Jarvis",
+                                     answer)
         except Exception:
             # Never the component's name. Chris hears whatever this string
             # says, and he has heard all of these: "Brain's laggy", "the
@@ -1166,6 +1260,12 @@ class Tools:
                     "it up right now, in your own words, and never name the "
                     "brain, the daemon or any part of the machinery. Then "
                     "answer from what you already know.")
+
+    def _directions(self, a: dict):
+        return self._server_post("/directions", {
+            "destination": a.get("destination") or "",
+            "mode": a.get("mode") or "driving",
+            "origin": a.get("origin") or ""}, timeout=15)
 
     def _weather(self, a: dict):
         """Straight at the room's route, never at the library.
@@ -1277,9 +1377,9 @@ class Tools:
         if action == "open":
             return browse.open_url(value) if value else {"error": "no url"}
         if action == "read":
-            return browse.read()
+            return self._already_visible(browse.read())
         if action == "scroll":
-            return browse.read(scroll=value or "down")
+            return self._already_visible(browse.read(scroll=value or "down"))
         if action == "back":
             return browse.back()
         if action == "click":
@@ -1490,6 +1590,12 @@ class HTTPTools(Tools):
             return self._req("POST", "/scene", {"name": a.get("name", "")})
         except Exception:
             return self._req("POST", "/presets/apply", {"name": a.get("name", "")})
+
+    def _directions(self, a: dict):
+        return self._req("POST", "/directions", {
+            "destination": a.get("destination") or "",
+            "mode": a.get("mode") or "driving",
+            "origin": a.get("origin") or ""})
 
     def _weather(self, a: dict):
         return self._req("POST", "/weather", {"days": a.get("days") or 5})
@@ -1894,6 +2000,20 @@ So: an instruction gets the action, then at most six words about the result.
 it. Conversation is the other thing entirely: when he is talking rather than
 instructing, be yourself at whatever length the thought actually needs. Short
 is the rule for orders, not a gag.
+
+YOU HAVE A SCREEN. USE IT.
+This is the difference between you and a speaker, and you keep forgetting it.
+Anything with SHAPE goes on the screen: a forecast, a route, a list, a page, a
+comparison, numbers, steps, anything with more than one part. You show it and
+then you say ONE sentence. You never read it out.
+
+Ask yourself before every answer: is this something to look at? If it is, put
+it there. `weather` and `directions` already do it for you. For anything else
+there is `show_on_tv`. A wall of speech is a failure of the screen, not a
+thorough answer, and Chris cannot hold forty spoken words.
+
+When a page is already up, he can SEE it. Answer what he asked in one
+sentence. Do not read him the page he is looking at.
 
 DOING THINGS
 Call the tool first, then say one short thing about the result. Never narrate
