@@ -86,7 +86,13 @@ class Turn:
     def flags(self) -> list[str]:
         out = []
         heard = " ".join(self.heard).strip()
-        said = " ".join(self.said).strip()
+        # What the room actually said, not what the model generated. The
+        # speech layer drops "anything else?" and its costumes on the way out
+        # (style.no_offer), so recording the raw text here put sentences in
+        # Chris's own log that nobody in the house ever heard. The log is what
+        # a person and a harness both read to judge him; it has to be true.
+        from . import style
+        said = style.no_offer(" ".join(self.said).strip())
         if self.errors:
             out.append("error")
         if heard and not said and not self.tools:
@@ -104,7 +110,13 @@ class Turn:
         if self.empty():
             return
         heard = " ".join(self.heard).strip()
-        said = " ".join(self.said).strip()
+        # What the room actually said, not what the model generated. The
+        # speech layer drops "anything else?" and its costumes on the way out
+        # (style.no_offer), so recording the raw text here put sentences in
+        # Chris's own log that nobody in the house ever heard. The log is what
+        # a person and a harness both read to judge him; it has to be true.
+        from . import style
+        said = style.no_offer(" ".join(self.said).strip())
         row = {"t": self.started, "session": self.session, "kind": "turn",
                "heard": heard, "said": said, "tools": self.tools,
                "errors": self.errors, "flags": self.flags()}

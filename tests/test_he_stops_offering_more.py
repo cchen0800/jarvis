@@ -125,5 +125,31 @@ class TheStreamedVoiceDropsThemTooTests(unittest.TestCase):
         self.assertFalse(sp.spoke_real)
 
 
+class TheLogRecordsWhatWasSaidTests(unittest.TestCase):
+    """The conversation log is what a person and a harness both read to judge
+    him, so it has to hold what the room actually said."""
+
+    def test_the_offer_never_reaches_the_record(self):
+        from homectl import convo
+        written = []
+        row = convo.Turn("s1")
+        row.hear("are any lights on")
+        row.say("Yeah, everything's on.")
+        row.say(" Anything specific you wanted to do with them?")
+        with mock.patch.object(convo, "_append", written.append):
+            row.write()
+        self.assertEqual(written[0]["said"], "Yeah, everything's on.")
+
+    def test_a_real_answer_is_recorded_whole(self):
+        from homectl import convo
+        written = []
+        row = convo.Turn("s2")
+        row.hear("what time is it")
+        row.say("It's 9 41 PM.")
+        with mock.patch.object(convo, "_append", written.append):
+            row.write()
+        self.assertEqual(written[0]["said"], "It's 9 41 PM.")
+
+
 if __name__ == "__main__":
     unittest.main()

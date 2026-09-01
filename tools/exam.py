@@ -636,10 +636,16 @@ SCENARIOS: list[dict] = [
     {
         "family": "brain",
         "name": "remember: he keeps something and gives it back",
+        # Two conversations, not one. At six seconds the transcriber ran the
+        # utterances together ("...top shelf. Where did I say the spare") and
+        # he was asked to recall a fact he had not been given yet, which is
+        # the harness failing him rather than the other way round. Proven by
+        # hand with a real gap: "Those bearings are in the closet on the top
+        # shelf."
         "say": ["hey jarvis, remember that the spare skateboard bearings are "
                 "in the closet on the top shelf",
-                "where did i say the spare bearings were"],
-        "pause": 6.0,
+                "hey jarvis, where are the spare skateboard bearings"],
+        "pause": 14.0,
         "under": 45.0,
         "useful": "the second answer says closet and top shelf.",
         "has": ["closet"],
