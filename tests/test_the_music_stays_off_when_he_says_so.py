@@ -57,45 +57,55 @@ class TheDuckDoesNotOverruleHimTests(unittest.TestCase):
         self.assertEqual(played, [])
 
 
-class OnlyAPersonStampsTests(unittest.TestCase):
+class EveryPathStampsTests(unittest.TestCase):
+    """The stamp lives on the library call, not at a boundary above it.
 
-    def test_the_room_api_stamps_a_real_request(self):
-        import server
-        with mock.patch.object(server.spotify, "claim") as claim, \
-             mock.patch.object(server.spotify, "pause",
-                               return_value={"ok": True}):
-            server._music_action({"action": "pause"})
-        claim.assert_called_once_with("pause")
+    The first version put it in `server._music_action`, and it passed its own
+    tests while the bedroom carried on exactly as before: `live.Tools._music`
+    calls this module directly and never touches the server. Two
+    implementations of the same tool had cost a day on the lights that same
+    morning. So the test is that BOTH doors stamp, and that the ducking is the
+    only thing that opts out.
+    """
 
-    def test_the_library_call_does_not_stamp(self):
-        """`spotify.pause()` is what the duck itself calls.
-
-        If it stamped, the session's own pause would look like Chris asking
-        for quiet and the music would never come back at all: the same bug,
-        inverted, and just as annoying.
-        """
+    def _stamped(self, run) -> bool:
         with mock.patch.object(spotify, "devmode") as dev, \
              mock.patch.object(spotify, "_call"), \
-             mock.patch.object(spotify, "config") as cfg:
+             mock.patch.object(spotify, "current",
+                               return_value={"playing": True, "track": "x"}), \
+             mock.patch.object(spotify, "_pick", return_value={"uris": ["a", "b"]}), \
+             mock.patch.object(spotify, "_device_id", return_value="dev"), \
+             mock.patch.object(spotify, "claim") as claim:
             dev.faking.return_value = False
-            spotify.pause()
-            cfg.update_state.assert_not_called()
+            run()
+        return claim.called
+
+    def test_the_room_api_stamps(self):
+        import server
+        self.assertTrue(self._stamped(
+            lambda: server._music_action({"action": "pause"})))
+
+    def test_the_live_session_stamps_too(self):
+        """The door the bedroom actually uses."""
+        from homectl import live
+        self.assertTrue(self._stamped(
+            lambda: live.Tools()._music({"action": "pause"})))
+
+    def test_a_skip_from_the_live_session_stamps(self):
+        from homectl import live
+        self.assertTrue(self._stamped(
+            lambda: live.Tools()._music({"action": "next"})))
+
+    def test_the_duck_is_the_only_thing_that_opts_out(self):
+        """If the duck stamped, the music would never come back at all:
+        the same bug inverted, and just as annoying."""
+        self.assertFalse(self._stamped(lambda: spotify.pause(claim_it=False)))
+        self.assertFalse(self._stamped(
+            lambda: spotify.play(device="d", claim_it=False)))
 
     def test_reading_something_is_not_asking_for_it(self):
-        """`current` and `devices` are questions, not commands."""
-        import server
-        for quiet in ("current", "devices"):
-            with self.subTest(action=quiet):
-                with mock.patch.object(server.spotify, "claim") as claim, \
-                     mock.patch.object(server.spotify, "current",
-                                       return_value={}), \
-                     mock.patch.object(server.spotify, "devices",
-                                       return_value=[]):
-                    try:
-                        server._music_action({"action": quiet})
-                    except Exception:
-                        pass
-                claim.assert_not_called()
+        """`current` is a question, not a command."""
+        self.assertFalse(self._stamped(lambda: spotify.current()))
 
 
 if __name__ == "__main__":

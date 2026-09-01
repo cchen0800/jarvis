@@ -275,8 +275,11 @@ def _pick(found: dict, query: str) -> dict:
     return {}
 
 
-def play(query: str = "", playlist: str = "", device: str = "") -> dict:
+def play(query: str = "", playlist: str = "", device: str = "",
+         claim_it: bool = True) -> dict:
     """Play a playlist by name, or search-and-play anything, or just resume."""
+    if claim_it:
+        claim("play")
     if devmode.faking("music"):
         return devmode.spotify_play(playlist or query or "",
                                     "playlist" if playlist else "search")
@@ -387,11 +390,17 @@ def claim(action: str) -> None:
 
     A conversation pauses the music on its way in and plays it again on its
     way out, and for a while that resume fired even when the thing Chris said
-    during the conversation was "pause the music". He got seven seconds of
-    quiet and then the song came back. The room can only tell those apart if
-    it knows a real request happened, so every command that arrives through
-    the room's own API stamps this. `spotify.pause()` called from inside the
-    session machinery deliberately does not.
+    during the conversation was "pause the music". Seven seconds of quiet,
+    then the song came back.
+
+    Stamping is the DEFAULT on every command in this module, and the ducking
+    inside `ears.py` is the one caller that passes claim=False. It is that way
+    round on purpose: the first version stamped inside `server._music_action`
+    instead, and `live.Tools._music` calls this module directly without ever
+    touching the server, so the bedroom kept the old behaviour and the fix
+    passed its tests while the room ignored it. The same duplication had cost
+    a day on the lights that morning. A rule that lives at one boundary is a
+    rule two boundaries can miss.
     """
     config.update_state(music_asked=action, music_asked_at=time.time())
 
@@ -401,7 +410,7 @@ def asked_at() -> float:
     return float(config.read_state().get("music_asked_at") or 0.0)
 
 
-def pause() -> dict:
+def pause(claim_it: bool = True) -> dict:
     """Stop the music, and treat already-stopped as stopped.
 
     Spotify answers a pause on a player that is not playing with 403 "Player
@@ -409,6 +418,8 @@ def pause() -> dict:
     thing Chris asked for having already happened, and passing it up the
     stack made Burse apologise for a room that was already quiet.
     """
+    if claim_it:
+        claim("pause")
     if devmode.faking("music"):
         return {"ok": True, **devmode.music(playing=False)}
     try:
@@ -420,13 +431,15 @@ def pause() -> dict:
     return {"ok": True, "paused": True}
 
 
-def skip(back: bool = False) -> dict:
+def skip(back: bool = False, claim_it: bool = True) -> dict:
     """Next track, and check one actually started.
 
     A skip at the end of the queue returns 204 like any other, and leaves the
     room silent. Reporting ok for that is how "Skipped." came to mean "the
     music stopped and the same song is still on the screen".
     """
+    if claim_it:
+        claim("previous" if back else "next")
     if devmode.faking("music"):
         return devmode.spotify_play("skip-back" if back else "skip", "skip")
     _call("POST", "/me/player/previous" if back else "/me/player/next")

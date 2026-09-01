@@ -538,7 +538,7 @@ def _pause_music() -> bool:
         if not spotify.current().get("playing"):
             return False
         _MUSIC_DUCKED_AT = time.time()
-        spotify.pause()
+        spotify.pause(claim_it=False)
         # The wake already ducked the volume. With the track stopped that
         # serves nothing, and leaving it would resume the music quiet.
         try:
@@ -607,7 +607,8 @@ def _resume_music() -> None:
         if spotify.asked_at() > _MUSIC_DUCKED_AT:
             log("left the music alone: Chris asked for it during the session")
             return
-        spotify.play(device=_cfg.ENV.get("SPOTIFY_DEVICE", ""))
+        spotify.play(device=_cfg.ENV.get("SPOTIFY_DEVICE", ""),
+                     claim_it=False)
         log("resumed music")
     except Exception as e:
         log(f"could not resume music: {e}")
