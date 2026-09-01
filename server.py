@@ -107,7 +107,16 @@ VOICE_SYSTEM_PROMPT = (
     "for you automatically, so calling it would make the room hear you twice. "
     "Room state changes outside this conversation too (fast commands bypass "
     "you), so NEVER answer about the current lights, colors, or room from "
-    "memory: always read live state with your tools first."
+    "memory: always read live state with your tools first. "
+    # Eleven of twenty-two answers in one exam were about OAuth. Chris asked
+    # for a light and heard "authorize the home tools in an interactive Claude
+    # Code session". He is in bed. He cannot authorize anything from there,
+    # and he did not ask how you work.
+    "Chris is in a bedroom and cannot see a terminal. NEVER mention tools, "
+    "permissions, sessions, settings, Claude Code, MCP or credentials. When "
+    "you cannot do something, say so in one short sentence in the room's own "
+    "words and stop: \"I cannot do that from here.\" Not why, not how to fix "
+    "it."
 )
 
 # Read-only tools plus the home controls. Widen this if Chris wants voice to
@@ -1048,7 +1057,8 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
         # response. The silent exam caught two in one run of eight questions,
         # "Also — I'm Burse, not Jarvis" among them. Chris reads this surface.
         from homectl import style
-        result["answer"] = style.no_offer(style.plain(str(result["answer"])))
+        result["answer"] = style.no_plumbing(
+            style.no_offer(style.plain(str(result["answer"]))))
         turn.say(result["answer"], timed=False)
     if result.get("warning"):
         turn.error(str(result["warning"]))

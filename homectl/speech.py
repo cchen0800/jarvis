@@ -871,7 +871,7 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
     # "Anything else?" and its costumes. The persona file bans them and the
     # model wrote six of them into one evening's exam anyway, so the rule gets
     # a floor under it here. See style.no_offer.
-    text = style.no_offer(text)
+    text = style.no_plumbing(style.no_offer(text))
     if devmode.faking("speaker") and config.ENV.get("SPEECH_ROUTE", "") != "system":
         # No HomePod on this machine: render it locally instead of scanning
         # the network for an AirPlay target that is not here.

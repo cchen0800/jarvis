@@ -121,3 +121,60 @@ def no_offer(text: str | None) -> str:
     out = "".join(kept).strip()
     # Everything he said was an offer. Better a question than nothing at all.
     return out or str(text).strip()
+
+
+# ------------------------------------------------------------- the plumbing
+
+# What a person in bed must never hear. These are all real answers the exam
+# got on 2026-09-01, eleven of them in twenty-two questions:
+#
+#   "I need permission to control the lights in this session. You'll need to
+#    authorize the home tools either in an interactive Claude Code session or
+#    through your settings."
+#   "I don't have access to the timer function in this session."
+#   "I can't order food in this session."
+#
+# Chris asked for a light. The answer is about OAuth. Every one of these is
+# also true in the bedroom: whenever the cold CLI answers without a tool, this
+# is what comes out of the HomePod.
+_PLUMBING = re.compile(
+    r"\b("
+    r"claude\s*code|"
+    r"mcp|"
+    r"home\s+tools?|"
+    r"authoriz\w+|"
+    r"in\s+(this|an?\s+interactive)\s+session|"
+    r"your\s+settings|"
+    r"api\s+key|"
+    r"tool\s+(call|use|access|permission)s?|"
+    r"function\s+(call|access)"
+    r")\b", re.I)
+
+# What to say instead. He still has to answer, and "no" is an answer.
+_CANT = "I cannot do that from here."
+
+
+def leaks_plumbing(sentence: str | None) -> bool:
+    """True when a sentence explains the machine instead of answering."""
+    return bool(sentence and _PLUMBING.search(str(sentence)))
+
+
+def no_plumbing(text: str | None, instead: str = _CANT) -> str:
+    """Drop the sentences that are about the machine, keep the ones that answer.
+
+    A prompt asking him not to do this is a request weighed against every
+    other rule in the prompt. This is not weighed, which is the same reason
+    `no_offer` exists next to it.
+
+    The replacement is deliberately short and deliberately vague about why.
+    Chris in bed at 2am does not need to know which credential expired; he
+    needs to know the light is not coming on so he can get up. If part of the
+    answer was real ("Dad texted you. I don't have access to your calendar"),
+    that part survives and only the plumbing goes.
+    """
+    if not text:
+        return ""
+    parts = [m.group(0) for m in _SENTENCE.finditer(str(text))]
+    kept = [p for p in parts if not leaks_plumbing(p)]
+    out = "".join(kept).strip()
+    return out or instead

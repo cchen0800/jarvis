@@ -92,7 +92,7 @@ class Turn:
         # Chris's own log that nobody in the house ever heard. The log is what
         # a person and a harness both read to judge him; it has to be true.
         from . import style
-        said = style.no_offer(" ".join(self.said).strip())
+        said = style.no_plumbing(style.no_offer(" ".join(self.said).strip()))
         if self.errors:
             out.append("error")
         if heard and not said and not self.tools:
@@ -116,7 +116,7 @@ class Turn:
         # Chris's own log that nobody in the house ever heard. The log is what
         # a person and a harness both read to judge him; it has to be true.
         from . import style
-        said = style.no_offer(" ".join(self.said).strip())
+        said = style.no_plumbing(style.no_offer(" ".join(self.said).strip()))
         row = {"t": self.started, "session": self.session, "kind": "turn",
                "heard": heard, "said": said, "tools": self.tools,
                "errors": self.errors, "flags": self.flags()}
