@@ -122,9 +122,10 @@ lessons pass reads the raw rows instead.
 
 The holes, found 2026-08-31 and queued rather than hidden: the fast lane
 in `ears.py` dispatches commands without writing a turn, so the quickest
-actions are invisible to learning; and the log rotates at 8 MB keeping one
-backup, so history dies young. Fast-lane turns and dated archives are
-small fixes, and they come before any grand episode store.
+actions are invisible to learning; and the log rotated at 8 MB keeping one
+backup, so history died young. The second is fixed (2026-09-01): rotation
+lands stamped files in `var/archive/`, append-only. The fast lane is next,
+and both come before any grand episode store.
 
 ### Distill: a second step in the 03:30 pass
 

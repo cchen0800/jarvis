@@ -28,12 +28,27 @@ SLOW_REPLY_S = 3.0                 # he started talking this long after Chris
 NO_REPLY_S = 0.0                   # said nothing at all
 
 
+def _archive() -> None:
+    """Roll the full log into var/archive/, stamped, instead of overwriting
+    one .jsonl.1: that kept exactly two months of history and silently ate
+    the third, and learning (LEARNING.md) wants the long tail. Append-only
+    history, rotation included."""
+    stamp = time.strftime("%Y-%m-%d-%H%M%S", time.localtime())
+    dest = FILE.parent / "archive" / f"conversation-{stamp}.jsonl"
+    n = 1
+    while dest.exists():               # an e2e day can roll twice a second
+        dest = FILE.parent / "archive" / f"conversation-{stamp}.{n}.jsonl"
+        n += 1
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    FILE.replace(dest)
+
+
 def _append(row: dict) -> None:
     try:
         FILE.parent.mkdir(parents=True, exist_ok=True)
         with _LOCK:
             if FILE.exists() and FILE.stat().st_size > MAX_BYTES:
-                FILE.replace(FILE.with_suffix(".jsonl.1"))
+                _archive()
             with FILE.open("a") as f:
                 f.write(json.dumps(row) + "\n")
     except Exception:
