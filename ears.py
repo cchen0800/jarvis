@@ -523,14 +523,21 @@ SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 LISTEN_FLAG = config.APP_DIR / "var" / "listening_until"
 
 
+# When the conversation paused the music for itself. Anything a person asks
+# for after this moment outranks the resume that would otherwise follow.
+_MUSIC_DUCKED_AT = 0.0
+
+
 def _pause_music() -> bool:
     """Pause Spotify if it is playing. Returns whether to resume afterwards."""
+    global _MUSIC_DUCKED_AT
     try:
         from homectl import spotify
         if not spotify.TOKENS.exists():
             return False
         if not spotify.current().get("playing"):
             return False
+        _MUSIC_DUCKED_AT = time.time()
         spotify.pause()
         # The wake already ducked the volume. With the track stopped that
         # serves nothing, and leaving it would resume the music quiet.
@@ -587,8 +594,19 @@ def _resume_video() -> None:
 
 
 def _resume_music() -> None:
+    """Put the music back, unless Chris used the conversation to stop it.
+
+    Measured 2026-08-31: "hey jarvis, pause the music" paused it at seven
+    seconds and the session put it back on at fourteen. He said "Paused." and
+    was telling the truth for as long as the sentence took to say. The duck
+    and the resume are a matched pair belonging to the machinery, and they
+    have no business overruling the thing the man actually asked for.
+    """
     try:
         from homectl import spotify, config as _cfg
+        if spotify.asked_at() > _MUSIC_DUCKED_AT:
+            log("left the music alone: Chris asked for it during the session")
+            return
         spotify.play(device=_cfg.ENV.get("SPOTIFY_DEVICE", ""))
         log("resumed music")
     except Exception as e:

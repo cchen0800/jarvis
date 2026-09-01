@@ -358,6 +358,13 @@ def _music_action(b: dict) -> dict:
     act = b.get("action", "")
     value = str(b.get("value", "") or "")
     dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    # Anything that arrives here was asked for by a person, through a tool
+    # call or a button. The conversation's own duck and resume call the
+    # library directly and must not stamp, or asking for quiet mid-session
+    # would look exactly like the machinery ducking for itself.
+    if act in ("play", "playlist", "podcast", "resume", "pause", "next",
+               "previous"):
+        spotify.claim(act)
     if act == "play":
         return spotify.play(query=value, device=dev)
     if act == "playlist":

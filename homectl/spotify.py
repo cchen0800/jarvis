@@ -382,6 +382,25 @@ def play_liked(device: str = "") -> dict:
             "queued": len(uris), "of": total, "device": dev or "active"}
 
 
+def claim(action: str) -> None:
+    """Record that a person asked for this, not that the machinery did it.
+
+    A conversation pauses the music on its way in and plays it again on its
+    way out, and for a while that resume fired even when the thing Chris said
+    during the conversation was "pause the music". He got seven seconds of
+    quiet and then the song came back. The room can only tell those apart if
+    it knows a real request happened, so every command that arrives through
+    the room's own API stamps this. `spotify.pause()` called from inside the
+    session machinery deliberately does not.
+    """
+    config.update_state(music_asked=action, music_asked_at=time.time())
+
+
+def asked_at() -> float:
+    """When a person last told the music what to do."""
+    return float(config.read_state().get("music_asked_at") or 0.0)
+
+
 def pause() -> dict:
     """Stop the music, and treat already-stopped as stopped.
 
