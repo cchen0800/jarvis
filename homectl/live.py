@@ -944,19 +944,45 @@ def _media_body(a: dict) -> dict:
     return body
 
 
-def _panel_body(action: str, a: dict) -> dict:
+# Chris asking for a bigger panel, in the words he actually uses. Two of them
+# are verbatim from the log: "Uh I don't know. Make it full screen." and
+# "Make it bigger."
+_GROW_WORDS = ("full screen", "fullscreen", "full-screen", "bigger", "larger",
+               "fill the screen", "whole screen", "maximise", "maximize",
+               "blow it up", "make it big")
+
+
+def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
     The route, not `stage.show`: /tv/show is where the size ceiling and the
     television guard live, so a voice request gets the same answer a typed one
     does. It also means "wide" and "full" are reduced to "half" by the room
     rather than by whichever model happened to be talking.
+
+    That ceiling lifts for a caller who passes `because`, and `because` was in
+    neither this function nor the tool schema, so from the bedroom it never
+    lifted at all. Asked "make it full screen" three times in a row Burse
+    called move with size full, the route clamped it back to half, and he said
+    "That didn't go full screen. It's still on half. Try telling me again."
+    Honest, and there was no again that could work.
+
+    So the reason is not something the model writes. It is Chris's own words
+    from this turn, and the ceiling lifts only when those words asked for it.
+    The model still cannot grow the panel on its own initiative, which is what
+    the ceiling was built to stop: it opened small and immediately grew on
+    every phrasing tried, including right after quoting the rule back.
     """
     body = {"kind": "panel" if action == "show" else "move",
             # half, not card. A page Chris has to squint at is not an offer
             # either, and this is the ceiling the route allows anyway.
             "size": (a.get("size") or "half").strip().lower(),
             "at": (a.get("at") or "bottom-right").strip().lower()}
+    if body["size"] in ("wide", "full"):
+        said = re.sub(r"\s+", " ", (heard or "").lower())
+        hit = next((w for w in _GROW_WORDS if w in said), "")
+        if hit:
+            body["because"] = f"Chris said {said.strip()[-90:]!r}"
     if action == "show":
         src = (a.get("value") or "").strip()
         # A model talking out loud says "news.ycombinator.com", not a URL with
@@ -1100,7 +1126,8 @@ class Tools:
         from . import browse
         action = a.get("action", "")
         if action in ("show", "move"):
-            return self._panel(_panel_body(action, a))
+            return self._panel(_panel_body(action, a,
+                                           getattr(self, "heard", "")))
         call = _stage_call(a)
         if call is not None:
             method, path, body = call
@@ -1362,7 +1389,8 @@ class HTTPTools(Tools):
 
     def _browse(self, a: dict):
         if a.get("action") in ("show", "move"):
-            return self._panel(_panel_body(a["action"], a))
+            return self._panel(_panel_body(a["action"], a,
+                                           getattr(self, "heard", "")))
         call = _stage_call(a)
         if call is not None:
             method, path, body = call
@@ -2336,6 +2364,10 @@ class LiveSession:
             self._heard_buf = ""
         self._heard_at = now
         self._heard_buf = (self._heard_buf + " " + text).strip()[-160:]
+        # The tools see what Chris just said, so a rule can rest on his words
+        # instead of on the model's willingness to repeat them. See
+        # `_panel_body`: the panel grows past half only when he asked it to.
+        self.tools.heard = self._heard_buf
 
         norm = re.sub(r"[^\w\s']", " ", self._heard_buf.lower())
         norm = re.sub(r"\s+", " ", norm).strip()
