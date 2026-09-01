@@ -479,9 +479,12 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, exit youtube",
         "watch": ["screen"],
         "under": 20.0,
-        "did": lambda b, a: "" if "youtube" not in (a["screen"]["panel_url"]
-                                                    + a["screen"]["stage"]).lower()
-               else "YouTube is still on the screen",
+        # Read the kind, not the blob. The first version searched the whole
+        # of /tv/state for the word "youtube" and failed a scenario the
+        # photograph showed working: the state carries the scene payload and
+        # a JSON dump is not a screen.
+        "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
+               else f"the panel is still up: {a['screen']['panel_url']!r}",
         "look": "the room's own screen, with no video page left on it",
     },
 
@@ -533,9 +536,8 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, close that page",
         "watch": ["screen"],
         "under": 20.0,
-        "did": lambda b, a: "" if "mango" not in (a["screen"]["panel_url"]
-                                                  + a["screen"]["stage"]).lower()
-               else "the page is still up",
+        "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
+               else f"the page is still up: {a['screen']['panel_url']!r}",
         "look": "no Wikipedia page anywhere on the screen",
     },
     {
@@ -567,8 +569,8 @@ SCENARIOS: list[dict] = [
         "say": "hey jarvis, go home",
         "watch": ["screen"],
         "under": 20.0,
-        "did": lambda b, a: "" if "mango" not in a["screen"]["stage"].lower()
-               else "still on the mango page",
+        "did": lambda b, a: "" if a["screen"]["stage_kind"] != "panel"
+               else f"still on {a['screen']['panel_url']!r}",
         "look": "the room's home screen",
     },
 

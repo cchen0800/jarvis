@@ -466,7 +466,18 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
     """
     if action == "youtube":
         if not value:
-            return {"ok": False, "why": "say what to play"}
+            # "Hey Jarvis, put on some YouTube." "Throw some YouTube." Both
+            # his, both real, and both got "say what to play" turned into a
+            # question back at him: "You gotta tell me what to put on. What
+            # are you looking for?" He owns the screen and he is standing in
+            # front of it. Put YouTube on it and let him choose from a page
+            # rather than out of his head.
+            out = _stage_show({"kind": "panel", "src": "https://www.youtube.com",
+                               "size": "full", "at": "center"})
+            return {"ok": True, "showing": (out.get("payload") or {}).get("src", ""),
+                    "note": "YouTube's home page is up, full screen. He can "
+                            "name one or ask for a search from here.",
+                    "say": "YouTube's up."}
         found = _panel_search({"site": "youtube", "value": value,
                                "size": "full", "at": "center"})
         if not found.get("ok"):
@@ -1438,6 +1449,16 @@ def _panel_text_get() -> dict:
     """What the panel says, with its age, because a stale answer read out loud
     as if it were live is worse than no answer."""
     from homectl import browse
+    # A closed page is not a stale page, it is no page. The cache used to
+    # outlive the panel: seconds after "close that page" this still handed
+    # back 1766 characters of the Mango article with age 5s and stale False,
+    # and the only thing reading it is Burse answering "what's on the screen"
+    # and "read it to me". The age check cannot catch this, because the ghost
+    # is young. Ask what the stage is actually drawing.
+    kind = (stage.state() or {}).get("kind")
+    if kind and kind != "panel":
+        return {"ok": False, "text": "",
+                "why": f"no page is open; the screen is showing {kind}"}
     row = dict(_PANEL_TEXT)
     if not row["at"]:
         # Nothing cached. That is the ordinary state after homectl restarts,
