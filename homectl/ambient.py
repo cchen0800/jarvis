@@ -413,6 +413,14 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
         cards.append({"eyebrow": "held", "headline": f"{n} held until morning",
                       "body": "Nothing woke you."})
 
+    # His own day: the training row and last night's sleep. Nothing about
+    # drinks or the knee reaches a screen a guest can see; those stay spoken.
+    try:
+        from . import today
+        cards.extend(today.cards(now))
+    except Exception:
+        pass
+
     # The rest of the world. Chris asked (2026-09-01) for more than the same
     # three numbers going round: the news, the weather, a fact, a photo. Each
     # source fails on its own and costs a card, never the deck.
