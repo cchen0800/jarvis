@@ -25,6 +25,10 @@ IDLE_RESET_S = 1800
 MAX_TURNS = 40
 ANSWER_TIMEOUT_S = 90
 MAX_BODY_BYTES = 64 * 1024
+# How often the keeper looks at the session. Rebuilding costs a `claude` and
+# its MCP servers, so this only has to be faster than Chris walks back into
+# the bedroom, not fast.
+KEEPER_TICK_S = 20
 
 SYSTEM = """You are Jarvis. You live in Chris's bedroom on his Mac Mini and
 you run the room: lights, music, the TV. You are not an assistant persona,
@@ -99,6 +103,24 @@ class Brain:
         self.last_used = 0.0
         self.turns = 0
         self.lock = asyncio.Lock()
+        # Set by /recycle. The room's shared library changed under the MCP
+        # server this session spawned, so the tools it holds are the old
+        # code; the session has to be rebuilt, but the daemon does not have
+        # to die to do it.
+        self.recycle_wanted = False
+
+    def stale(self) -> bool:
+        """Whether this session should be thrown away before the next answer.
+
+        `turns > 0` on the idle rule is what stops a quiet night rebuilding
+        the session every half hour for ever. A session nobody has used has
+        nothing to reset: it is already what a rebuild would produce.
+        """
+        if self.client is None or self.recycle_wanted:
+            return True
+        if self.turns >= MAX_TURNS:
+            return True
+        return self.turns > 0 and time.time() - self.last_used > IDLE_RESET_S
 
     def _options(self):
         from claude_agent_sdk import ClaudeAgentOptions
@@ -116,10 +138,10 @@ class Brain:
 
     async def _ensure(self) -> None:
         from claude_agent_sdk import ClaudeSDKClient
-        stale = (time.time() - self.last_used > IDLE_RESET_S
-                 or self.turns >= MAX_TURNS)
-        if self.client and stale:
-            log(f"recycling session (turns={self.turns})")
+        if self.client and self.stale():
+            why = ("asked" if self.recycle_wanted
+                   else "turns" if self.turns >= MAX_TURNS else "idle")
+            log(f"recycling session ({why}, turns={self.turns})")
             try:
                 await self.client.disconnect()
             except Exception:
@@ -129,6 +151,7 @@ class Brain:
             self.client = ClaudeSDKClient(self._options())
             await self.client.connect()
             self.turns = 0
+            self.recycle_wanted = False
             log("session connected")
 
     async def _reset(self) -> None:
@@ -189,6 +212,33 @@ class Brain:
 
 BRAIN = Brain()
 LOOP: asyncio.AbstractEventLoop | None = None
+
+
+async def keeper() -> None:
+    """Rebuild a stale session while nobody is waiting on one.
+
+    `_ensure` recycles lazily, so the cost of a stale session was always paid
+    by whoever asked next -- and in a bedroom the next question is nearly
+    always the first one after a long quiet spell, which is exactly the wait
+    this daemon exists to remove. "Warm brain" was only true if Chris had
+    spoken in the last half hour.
+
+    Two rules keep it out of the way. It never touches a session that is
+    answering, and a session that has answered nothing is never rebuilt, so
+    an empty house does not spawn a `claude` twice an hour all night.
+    """
+    while True:
+        await asyncio.sleep(KEEPER_TICK_S)
+        try:
+            if BRAIN.lock.locked() or not BRAIN.stale():
+                continue
+            async with BRAIN.lock:
+                if not BRAIN.stale():
+                    continue
+                await BRAIN._ensure()
+                log("session re-warmed before it was needed")
+        except Exception as e:
+            log(f"keeper could not re-warm ({e!r}); will try again")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -268,6 +318,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.rstrip("/")
+        if path == "/recycle":
+            # The deploy hook, when homectl/ changed. The MCP server this
+            # session spawned is running the old library, so the session has
+            # to go -- but killing the daemon for it is what turned 68 pushes
+            # in a day into 68 cold starts. Marked here and rebuilt by the
+            # keeper, so the push returns at once and the rebuild happens
+            # while nobody is asking anything.
+            BRAIN.recycle_wanted = True
+            log("recycle asked for; the session will be rebuilt")
+            self._send(200, {"ok": True, "recycling": True})
+            return
         if path not in ("/ask", "/ask-stream"):
             self._send(404, {"ok": False})
             return
@@ -293,6 +354,7 @@ async def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f"warm brain on 127.0.0.1:{PORT}")
+    asyncio.create_task(keeper())
     await asyncio.Future()
 
 

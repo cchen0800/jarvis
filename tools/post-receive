@@ -62,13 +62,35 @@ fi
 
 # Which daemon owns which files. homectl/ is shared library code, so a change
 # there restarts everything that imports it. watchdog.py is standalone on
-# purpose and restarts alone.
-needs '^(homectl/|requirements\.txt)'             && restart=(com.chris.homectl com.chris.jarvis-ears com.chris.jarvis-brain com.chris.homectl-watcher)
+# purpose and restarts alone. The warm brain is the exception, below.
+needs '^homectl/'                                 && restart=(com.chris.homectl com.chris.jarvis-ears com.chris.homectl-watcher)
+needs '^requirements\.txt'                        && restart+=(com.chris.homectl com.chris.jarvis-ears com.chris.jarvis-brain com.chris.homectl-watcher)
 needs '^server\.py'                               && restart+=(com.chris.homectl)
 needs '^(ears\.py|miclink\.py)'                   && restart+=(com.chris.jarvis-ears)
-needs '^(brain\.py|mcp_server\.py)'               && restart+=(com.chris.jarvis-brain)
+needs '^brain\.py'                                && restart+=(com.chris.jarvis-brain)
 needs '^watcher\.py'                              && restart+=(com.chris.homectl-watcher)
 needs '^watchdog\.py'                             && restart+=(com.chris.jarvis-watchdog)
+
+# The warm brain is the one daemon whose whole value is NOT being restarted.
+# It holds a live Claude session and a SIGTERM throws it away, so the next
+# question after a push pays a cold start. Of the last 60 commits 37 restarted
+# it, and 28 of those touched only homectl/ -- library code the daemon itself
+# never imports. What does run it is the mcp_server.py child that the session
+# spawns, and rebuilding the session respawns that child with the new code.
+#
+# So ask for a rebuild instead of killing the process. It is marked and taken
+# lazily, so this returns at once and the session comes back while nobody is
+# waiting on it. If nothing answers, fall back to the kickstart: stale tools
+# that look healthy are a far worse failure than a cold start.
+recycled=""
+if needs '^(homectl/|mcp_server\.py)' && ! (( ${restart[(Ie)com.chris.jarvis-brain]} )); then
+  if curl -4 -fsS -m 5 -X POST "http://127.0.0.1:18134/recycle" >/dev/null 2>&1; then
+    recycled="yes"
+  else
+    echo "the warm brain did not answer /recycle; restarting it instead"
+    restart+=(com.chris.jarvis-brain)
+  fi
+fi
 
 # The Swift appliance. `swift build` alone is the famous trap (a stale .app
 # keeps running yesterday's binary), so it goes through build.sh, and the
@@ -86,6 +108,10 @@ fi
 restart=(${(u)restart})
 
 if (( ${#restart} == 0 )); then
+  if [[ -n "$recycled" ]]; then
+    echo "deployed to the Mini; the warm brain will rebuild its session, nothing restarted"
+    exit 0
+  fi
   echo "deployed to the Mini; no daemon code changed, nothing restarted"
   echo "  (changed: $(echo "$CHANGED" | tr '\n' ' '))"
   exit 0
@@ -106,6 +132,7 @@ for svc in $restart; do
 done
 
 (( ${#done_} )) && echo "deployed to the Mini; restarted: ${done_}"
+[[ -n "$recycled" ]] && echo "  the warm brain kept its process and will rebuild its session"
 
 # A restarted server that does not answer is worse than a failed restart,
 # because the push output said "restarted" and everyone moved on. IPv4 by
