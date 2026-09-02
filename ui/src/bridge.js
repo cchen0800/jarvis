@@ -126,6 +126,7 @@ function inkFallback(m) {
    the page is busy. Reduced motion draws the whole thing at once. */
 let doodleEl = null
 const REDUCE = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const DRAW_S = 8   // the whole drawing appears inside this, however many strokes
 
 function doodleSvg() {
   if (doodleEl) return doodleEl
@@ -145,7 +146,11 @@ function inkDoodle(m) {
   const g = document.createElementNS(SVGNS, 'g')
   g.classList.add('sketch')
   svg.appendChild(g)
-  let t = 0
+  /* Two passes: measure every stroke first, so the whole drawing can be
+     paced to finish inside DRAW_S however many strokes it has. A hundred
+     strokes at a hand's pace would take a minute; Chris glances, he does
+     not wait. */
+  const paths = []
   for (const s of m.strokes || []) {
     const p = document.createElementNS(SVGNS, 'path')
     p.setAttribute('d', s.d)
@@ -154,30 +159,50 @@ function inkDoodle(m) {
        thinks in pixels at roughly 10 px a unit; one space for widths and
        dashes is what keeps the engines agreeing. */
     p.setAttribute('stroke-width', String((s.width || 5) / 10))
+    const filled = !!s.fill
+    if (filled) {
+      p.classList.add(`f-${s.fill}`)
+      p.style.fillOpacity = String(s.opacity ?? 1)
+    }
     g.appendChild(p)
-    if (REDUCE) continue
     let len = 60
     try { len = p.getTotalLength() } catch { /* a degenerate path still draws */ }
-    const dur = Math.max(0.15, Math.min(1.1, len / 90))
-    /* Hidden until its turn: dash and gap each the path's own length, offset
-       by one length, then the offset runs to zero. The numbers are per
-       stroke, so this is WAAPI rather than a stylesheet keyframe, and `both`
-       keeps the hidden state through the delay. The first version used
-       pathLength="100" with a fixed 100-unit dash: Chrome normalises that,
-       WebKit does not, and under non-scaling-stroke it measures dashes in
-       screen pixels, so the TV showed every stroke as permanent dashes. */
-    p.style.strokeDasharray = String(len)
-    p.style.strokeDashoffset = String(len)
-    const draw = p.animate(
-      [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
-      { duration: dur * 1000, delay: t * 1000, easing: 'linear', fill: 'both' })
-    draw.onfinish = () => {
-      /* A path with no dash array cannot be dashed anywhere. */
-      p.style.strokeDasharray = 'none'
-      p.style.strokeDashoffset = '0'
-      draw.cancel()
-    }
-    t += dur
+    paths.push({ p, len, filled, opacity: s.opacity ?? 1 })
+  }
+  let t = 0
+  if (!REDUCE) {
+    const natural = paths.map(({ len }) => Math.max(0.12, Math.min(1.1, len / 90)))
+    const total = natural.reduce((a, b) => a + b, 0)
+    const pace = Math.min(1, DRAW_S / Math.max(total, 0.001))
+    paths.forEach(({ p, len, filled, opacity }, i) => {
+      const dur = natural[i] * pace
+      /* Hidden until its turn: dash and gap each the path's own length,
+         offset by one length, then the offset runs to zero. The numbers are
+         per stroke, so this is WAAPI rather than a stylesheet keyframe, and
+         `both` keeps the hidden state through the delay. The first version
+         used pathLength="100" with a fixed 100-unit dash: Chrome normalises
+         that, WebKit does not, and under non-scaling-stroke it measures
+         dashes in screen pixels, so the TV showed permanent dashes. */
+      p.style.strokeDasharray = String(len)
+      p.style.strokeDashoffset = String(len)
+      if (filled) p.style.fillOpacity = '0'   // ink first, wash after
+      const draw = p.animate(
+        [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
+        { duration: dur * 1000, delay: t * 1000, easing: 'linear', fill: 'both' })
+      draw.onfinish = () => {
+        /* A path with no dash array cannot be dashed anywhere. */
+        p.style.strokeDasharray = 'none'
+        p.style.strokeDashoffset = '0'
+        draw.cancel()
+        if (filled) {
+          const wash = p.animate(
+            [{ fillOpacity: '0' }, { fillOpacity: String(opacity) }],
+            { duration: 320, easing: 'cubic-bezier(0.23,1,0.32,1)', fill: 'both' })
+          wash.onfinish = () => { p.style.fillOpacity = String(opacity); wash.cancel() }
+        }
+      }
+      t += dur
+    })
   }
   if (m.caption) {
     const text = document.createElementNS(SVGNS, 'text')

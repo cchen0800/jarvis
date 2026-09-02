@@ -185,6 +185,8 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertIn("weather in Los Angeles: 78, clear", prompt)
         self.assertIn("playing: Blue in Green by Miles Davis", prompt)
         self.assertIn("A flood in the news is a", prompt)
+        self.assertIn("like an illustrator", prompt)
+        self.assertIn('"fill"', prompt, "the hand was never told it can fill")
 
     def test_a_dead_feed_costs_a_line_not_the_doodle(self) -> None:
         from homectl import dashboard

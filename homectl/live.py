@@ -627,13 +627,14 @@ TOOLS = [
         "name": "doodle",
         "description": (
             "Draw on the TV with your own hand, over whatever is showing: a "
-            "stick figure, an arrow, a bad cat, a heart, a graph of his day. "
-            "Strokes are SVG path data (M, L, Q, C, Z) in a 100 by 100 square "
-            "centred on the screen. Ten to thirty strokes is a drawing; crude "
-            "is the charm. It draws itself line by line, holds, then fades, "
-            "and the screen underneath never changes. Always write `because`: "
-            "when Chris asks what you are doing, that line is read back to "
-            "him. Do not also describe the drawing out loud."),
+            "cat, a wave, a skyline, a heart, a scene from his day. Strokes "
+            "are SVG path data (M, L, Q, C, Z) in a 100 by 100 square centred "
+            "on the screen. Draw like an illustrator: smooth curves, filled "
+            "silhouettes (a stroke with fill) under outlines, thick contour "
+            "and thin detail, 30 to 100 strokes. It draws itself, holds, then "
+            "fades, and the screen underneath never changes. Always write "
+            "`because`: when Chris asks what you are doing, that line is read "
+            "back to him. Do not also describe the drawing out loud."),
         "parameters": {
             "type": "object",
             "properties": {
@@ -650,6 +651,14 @@ TOOLS = [
                                                "peri", "flame", "blush"]},
                             "width": {"type": "integer",
                                       "description": "Pen width in pixels, 1-10."},
+                            "fill": {"type": "string",
+                                     "description": "Fill the shape with this "
+                                                    "palette colour. Optional.",
+                                     "enum": ["chalk", "ink", "coral", "azure",
+                                              "peri", "flame", "blush"]},
+                            "opacity": {"type": "number",
+                                        "description": "Fill opacity 0.1-1. "
+                                                       "Only with fill."},
                         },
                         "required": ["d"],
                     },

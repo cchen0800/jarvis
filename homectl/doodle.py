@@ -31,8 +31,8 @@ from . import style
 PALETTE = ("chalk", "ink", "coral", "azure", "peri", "flame", "blush")
 DEFAULT_COLOR = "chalk"          # the marker the mark layer already uses
 
-MAX_STROKES = 60                 # a drawing, not a render
-MAX_PATH_CHARS = 600             # one stroke, not a whole picture in one d
+MAX_STROKES = 120                # a drawing with layers, not a render
+MAX_PATH_CHARS = 1200            # a long curve, not a whole picture in one d
 MAX_CAPTION = 80
 MAX_BECAUSE = 160
 DEFAULT_HOLD = 10                # a doodle earns more than a mark's 6
@@ -62,7 +62,19 @@ def _stroke(raw) -> dict | None:
         width = int(raw.get("width") or DEFAULT_WIDTH)
     except (TypeError, ValueError):
         width = DEFAULT_WIDTH
-    return {"d": d, "color": color, "width": max(1, min(MAX_WIDTH, width))}
+    out = {"d": d, "color": color, "width": max(1, min(MAX_WIDTH, width))}
+    # A fill turns an outline into a shape, which is most of the distance
+    # between a stick figure and a drawing. Only palette colours, and the
+    # keys ride along only when asked for, so a plain sketch stays small.
+    fill = str(raw.get("fill") or "").strip().lower()
+    if fill in PALETTE:
+        out["fill"] = fill
+        try:
+            opacity = float(raw.get("opacity", 1.0))
+        except (TypeError, ValueError):
+            opacity = 1.0
+        out["opacity"] = round(max(0.1, min(1.0, opacity)), 2)
+    return out
 
 
 def normalize(body: dict, now: float | None = None) -> dict:

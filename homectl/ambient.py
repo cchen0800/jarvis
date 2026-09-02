@@ -583,24 +583,33 @@ def wake_tick(now: float | None = None) -> dict | None:
 # careful hand is fine, and it costs a few cents a day at most.
 DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
 DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "3600"))
-DOODLE_HOLD_S = 25
+DOODLE_HOLD_S = 40               # a drawing earns a longer look than a mark
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
 # room paints itself counts as his own deck too; /room marks it `ambient`.
 _DOODLE_DECK = ("idle", "os", "dashboard")
 
 DOODLE_PROMPT = """You are Jarvis's drawing hand. The bedroom TV is on its
-idle screen and nobody asked for anything, so doodle something small on it:
-a stick figure, a cat, an arrow at the clock, a tiny scene about Chris's
-day, a visual joke. Crude and funny beats careful. No information and no
-chart; this is play. Answer from this text only; do not open files or use
-tools.
+idle screen and nobody asked for anything, so you draw something on it: a
+cat asleep on a windowsill, a wave curling over, a skyline at dusk, a scene
+from Chris's day, a visual joke. No information and no chart; this is play.
+Answer from this text only; do not open files or use tools.
+
+Draw like an illustrator, not a stick-figure cartoonist. Use smooth curves
+(C and Q) rather than straight segments. Build the picture in layers: big
+filled silhouettes first (a stroke with "fill"), then the outlines over
+them, then thin details last. Shade with a second darker filled shape or
+with a few hatching lines. Vary the line: a thick outer contour (width 6
+to 8), thin inner detail (width 2 to 3). A cat has a body, a curled tail,
+ears, whiskers and a face; a wave has a body of water, a curling crest and
+foam; a skyline has buildings of different heights with lit windows. Use
+40 to 100 strokes. It should read as a drawing from across a room.
 
 Draw from the world as readily as from his day. A flood in the news is a
 wave; a heat wave is a melting sun; a rocket launch is a rocket; a market
 crash is a little figure at the edge of a cliff; the song that is playing
 is a scene from it; rain outside is rain. Pick ONE thing below and make
-one picture of it. Abstract is fine. The caption may name what it is about.
+one picture of it. The caption may name what it is about.
 
 Now: {now}.
 Going on right now, in the room and in the world:
@@ -609,13 +618,17 @@ Going on right now, in the room and in the world:
 Recent doodles, do not repeat them: {recent}
 
 Answer with ONE JSON object and nothing else:
-{{"strokes": [{{"d": "M20 80 L50 20 L80 80 Z", "color": "chalk", "width": 5}}],
+{{"strokes": [
+   {{"d": "M15 70 C30 55 50 85 85 65 L85 90 L15 90 Z", "color": "azure",
+    "width": 3, "fill": "azure", "opacity": 0.55}},
+   {{"d": "M15 70 C30 55 50 85 85 65", "color": "ink", "width": 7}}],
  "caption": "a few words under it, or empty",
  "because": "one plain sentence for Chris on why you drew this"}}
 
-Rules: 8 to 30 strokes; d is SVG path data (M, L, Q, C, Z) in a 100 by 100
-square, keep everything between 10 and 90; color is one of chalk, ink,
-coral, azure, peri, flame, blush; width 2 to 8."""
+Rules: d is SVG path data (M, L, Q, C, Z) in a 100 by 100 square, keep
+everything between 8 and 92, each d under 1000 characters; color and fill
+are one of chalk, ink, coral, azure, peri, flame, blush; fill is optional
+and opacity (0.1 to 1) only matters with a fill; width 2 to 8."""
 
 
 def _doodle_spec(text: str) -> dict | None:

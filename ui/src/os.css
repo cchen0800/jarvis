@@ -655,8 +655,17 @@ body.native-panel .stage-panel .stage-frame { display: none; }
 #doodle path {
   fill: none; stroke: #ffd60a; stroke-width: .5;
   stroke-linecap: round; stroke-linejoin: round;
-  filter: drop-shadow(0 0 5px rgba(0,0,0,.6));
 }
+/* One shadow for the whole drawing, not one per path: a filled drawing is
+   a hundred paths, and a hundred drop-shadows is what makes the TV lag. */
+#doodle .sketch { filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
+#doodle .f-chalk { fill: #ffd60a; }
+#doodle .f-ink   { fill: var(--ink); }
+#doodle .f-coral { fill: var(--coral); }
+#doodle .f-azure { fill: var(--azure); }
+#doodle .f-peri  { fill: var(--peri); }
+#doodle .f-flame { fill: var(--flame); }
+#doodle .f-blush { fill: var(--blush); }
 #doodle .c-chalk { stroke: #ffd60a; }
 #doodle .c-ink   { stroke: var(--ink); }
 #doodle .c-coral { stroke: var(--coral); }

@@ -38,13 +38,24 @@ class GrammarTests(unittest.TestCase):
         self.assertEqual(out["because"], "he asked for a cat")
         self.assertIn("at", out)
 
+    def test_a_fill_makes_a_shape_and_stays_in_the_palette(self) -> None:
+        out = doodle.normalize({"strokes": [
+            {"d": "M10 10 L90 10 L90 90 Z", "fill": "azure", "opacity": 0.6},
+            {"d": "M10 10 L90 90", "fill": "url(#evil)", "opacity": 7},
+            {"d": "M20 20 L80 80", "fill": "coral", "opacity": 9}]})
+        first, second, third = out["strokes"]
+        self.assertEqual((first["fill"], first["opacity"]), ("azure", 0.6))
+        self.assertNotIn("fill", second, "a non-palette fill got through")
+        self.assertNotIn("opacity", second)
+        self.assertEqual(third["opacity"], 1.0, "opacity was not clamped")
+
     def test_markup_in_a_stroke_is_dropped_not_drawn(self) -> None:
         out = doodle.normalize({"strokes": [
             "M10 10 L90 90",
             'M0 0"/><script>alert(1)</script><path d="M0 0',
             "M5 5 L url(javascript:x)",
             "L10 10 L20 20",              # never moved anywhere first
-            "M" + "1 " * 400,             # one stroke the size of a picture
+            "M" + "1 " * (doodle.MAX_PATH_CHARS // 2 + 10),  # one stroke the size of a picture
             42,
         ], "because": "x"})
         self.assertEqual([s["d"] for s in out["strokes"]], ["M10 10 L90 90"])
@@ -57,7 +68,7 @@ class GrammarTests(unittest.TestCase):
                 doodle.normalize(body)
 
     def test_the_caps_hold(self) -> None:
-        many = [f"M{i} 0 L{i} 100" for i in range(80)]
+        many = [f"M{i} 0 L{i} 100" for i in range(doodle.MAX_STROKES + 20)]
         out = doodle.normalize({"strokes": many, "hold": 999,
                                 "caption": "c" * 300, "because": "b" * 500})
         self.assertEqual(len(out["strokes"]), doodle.MAX_STROKES)

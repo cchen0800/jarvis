@@ -374,17 +374,20 @@ def doodle(strokes: list, caption: str = "", because: str = "",
            hold: int = 10) -> str:
     """Draw on the TV with your own hand, over whatever is showing.
 
-    This is you doodling: a stick figure, an arrow, a bad cat, a heart, a
-    graph of his day, a visual joke. Not a picture search and not a chart of
-    data; crude is the charm. It draws itself line by line, holds, then
-    fades, and the screen underneath never changes.
+    This is you drawing: a cat on a windowsill, a wave, a skyline, a heart,
+    a scene from his day, a visual joke. Not a picture search and not a
+    chart of data. Draw like an illustrator: smooth curves, filled
+    silhouettes under outlines, a thick contour and thin detail. It draws
+    itself, holds, then fades, and the screen underneath never changes.
 
     strokes  a list of path strokes in a 100 by 100 square centred on the
-             screen. Each is {"d": "M20 80 L50 20 L80 80 Z", "color": "chalk",
-             "width": 5} or just the path string. d is SVG path data (M, L,
-             Q, C, Z); color is chalk, ink, coral, azure, peri, flame or
-             blush; width is pixels, 1-10. Ten to thirty strokes is a
-             drawing. A stroke that is not path data is dropped.
+             screen. Each is {"d": "M20 80 C30 50 70 50 80 80 Z", "color":
+             "chalk", "width": 5, "fill": "azure", "opacity": 0.6} or just
+             the path string. d is SVG path data (M, L, Q, C, Z); color and
+             fill are chalk, ink, coral, azure, peri, flame or blush; fill
+             is optional and makes the path a shape; width is pixels, 1-10.
+             Thirty to a hundred strokes is a drawing. A stroke that is not
+             path data is dropped.
     caption  a few words under the drawing. Optional.
     because  one plain sentence, for Chris, on why you drew it. Always fill
              it: when he asks what you are doing, this line is what the room
