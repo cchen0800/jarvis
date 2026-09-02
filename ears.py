@@ -34,7 +34,7 @@ from homectl import config, microle, net, settings, standby, voices
 # that never answers, and every live session died in the handshake.
 net.prefer_ipv4()
 from homectl.voice_intents import (heard_the_name, is_go_home_command,
-                                   strip_wake_prefix)
+                                   is_only_the_name, strip_wake_prefix)
 
 import websockets
 
@@ -253,6 +253,37 @@ def _post(path: str, payload: dict, timeout: float) -> dict:
         method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read())
+
+
+def _earcon(kind: str = "heard") -> None:
+    """The wake chime, straight into the output stream that is already open."""
+    try:
+        from homectl import speech
+        speech.earcon(kind)
+    except Exception as e:
+        log(f"earcon failed: {e}")
+
+
+def _go_home(why: str) -> None:
+    """Put the screen back to the room's own deck.
+
+    Chris, 2026-09-02: "when I say exit, the circle is still there. When I
+    say exit, it should go home." The wake word calls /tv/pop, which shows
+    kind "os", and the OS screen is not a takeover, so the circle owns the
+    frame and the deck is gone. Nothing put the deck back: the ear published
+    `idle`, which is honest about the microphone and says nothing at all
+    about the screen. Ending a conversation is a navigation event too.
+
+    /tv/home rather than /home, and with no flags. /home means a person
+    asking, so it wakes the panel, walks the input picker and overrides quiet
+    hours. A goodbye is the opposite of all three: he wants to be left alone,
+    the panel is already on whatever he was using, and at three in the
+    morning home is the clock precisely so a deck cannot light the room.
+    """
+    try:
+        _post("/tv/home", {}, 5)
+    except Exception as e:
+        log(f"going home after {why} failed: {e}")
 
 
 def _fast_dispatch(heard: str) -> None:
@@ -1349,6 +1380,16 @@ class Session:
                 asyncio.get_running_loop().run_in_executor(
                     None, voices.save_clip, self.recent.copy(), "wake")
             await self.send(state="wake")
+            # The chime, on the frame that woke him. It used to come from the
+            # live session's first transcript, which needs the socket open
+            # AND Gemini to transcribe: Chris timed it at three to four
+            # seconds behind the circle, which is long enough to read as "he
+            # did not hear me". Locally it is a millisecond of sine into a
+            # stream that is already open, and it costs no network at all.
+            if self.in_room:
+                asyncio.get_running_loop().run_in_executor(None, _earcon)
+            else:
+                await self.send_self(jarvis="earcon", tone="heard")
             if fast_home:
                 await asyncio.get_running_loop().run_in_executor(
                     None, _fast_dispatch, heard)
@@ -1421,6 +1462,40 @@ class Session:
         elif kind == "tool":
             log(f"live tool: {text}")
 
+    async def _handoff_carries_a_request(self, pcm: np.ndarray) -> bool:
+        """True when the wake breath holds a request and not just his name.
+
+        Chris, 2026-09-02: "after the confirmation sound, he starts talking
+        immediately. I would rather him not talk. I would rather the
+        confirmation sound play and then I get to say whatever I want."
+
+        Both halves have to keep working. A one-breath "hey Jarvis, lights
+        off" must not make him repeat himself, so the breath is handed to the
+        model; a bare "hey Jarvis" handed over the same way made the model
+        answer the name, which is how saying hello started a monologue. The
+        wake model cannot tell those apart. Parakeet can, in about 0.1 s,
+        and the chime has already gone out by the time this runs.
+
+        Anything unreadable counts as a request, because that is the old
+        behaviour and the safe end of the decision: a model given the breath
+        answers the room, and a model given nothing waits, which is only
+        right when it really was just the name.
+        """
+        if not BRAIN.ready():
+            return True
+        try:
+            heard = await BRAIN.transcribe(pcm)
+        except Exception as e:
+            log(f"could not read the wake breath ({e}); handing it over")
+            return True
+        if not heard.strip():
+            return True
+        if is_only_the_name(heard):
+            log(f"his name and nothing else ({heard!r}); the floor is his")
+            return False
+        log(f"one breath ({heard!r}); handing it to the session")
+        return True
+
     async def run_live(self) -> None:
         """One spoken conversation, start to finish."""
         from homectl import live as live_mod
@@ -1463,7 +1538,8 @@ class Session:
             # The voice rides the ElevenLabs pipeline to the TV inside the
             # session itself; nothing streams back to the phone.
             session = live_mod.LiveSession(on_event=self._live_event,
-                                           extra_context=context, route="tv")
+                                           extra_context=context, route="tv",
+                                           acked=True)
         else:
             self.live_out = asyncio.Queue(maxsize=512)
 
@@ -1486,7 +1562,7 @@ class Session:
             sink = live_mod.CallbackSink(on_audio, on_flush)
             session = live_mod.LiveSession(sink=sink,
                                            on_event=self._live_event,
-                                           extra_context=context)
+                                           extra_context=context, acked=True)
             pump = loop.create_task(self._pump_to_phone())
         self.live = session
         # Hand over what he has ALREADY said.
@@ -1505,7 +1581,7 @@ class Session:
         # and by this line `recent` had slid on by however long those awaits
         # took: the model was handed the room AFTER the command.
         handoff, self.handoff = self.handoff, np.zeros(0, dtype=np.int16)
-        if len(handoff):
+        if len(handoff) and await self._handoff_carries_a_request(handoff):
             session.feed(handoff.tobytes(), speech=True)
         # Keep a copy of everything handed to the session until it proves it
         # opened. A session that dies at the door swallows the wake breath
@@ -1558,6 +1634,7 @@ class Session:
                 self.sleep_until = time.time() + EXIT_QUIET_S
                 self.prompt_until = 0.0
                 log("dismissed; staying out until he says the name")
+                loop.run_in_executor(None, _go_home, "exit")
             self.state = "idle"
             await self.send(state="idle")
         if failed_early and not standby.is_off():
@@ -1670,6 +1747,7 @@ class Session:
             log(f"dismissed by {text!r}")
             self.prompt_until = 0.0
             self.sleep_until = time.time() + EXIT_QUIET_S
+            loop.run_in_executor(None, _go_home, f"{text!r}")
             try:
                 from homectl import speech
                 loop.run_in_executor(None, speech.stop_playback)

@@ -135,6 +135,29 @@ def strip_wake_prefix(text: str) -> str:
     return out if out else text
 
 
+def is_only_the_name(text: str) -> bool:
+    """True when a transcript is his name and nothing else.
+
+    The wake breath is handed to the live model so a one-breath "hey Jarvis,
+    lights off" works without Chris repeating himself. Handing over a bare
+    "hey Jarvis" the same way makes the model answer the name, so saying
+    hello started a monologue: Chris, 2026-09-02, "after the confirmation
+    sound he starts talking immediately, I would rather him not talk."
+
+    The two are the same sound to the wake model and different here. Filler
+    ("hey", "ok", "the") does not count as a request; anything else does.
+    """
+    words = [w for w in re.findall(r"[a-z']+", text.lower())
+             if w not in _FILLER]
+    # Whatever Parakeet wrote where "hey" was is part of the summons and not
+    # a request: "Haiti Jarvis", "Peter jarvis", "Maybe Jaris". One unknown
+    # word in front of the name comes off, the way strip_wake_prefix takes it
+    # off. Two is a clause, and a clause is something he wants doing.
+    if len(words) > 1 and words[1] in _EXACT and words[0] not in _EXACT:
+        words = words[1:]
+    return all(w in _EXACT for w in words)
+
+
 def heard_the_name(text: str) -> bool:
     """True when this transcript is Chris calling Jarvis by name.
 

@@ -2221,7 +2221,7 @@ class LiveSession:
 
     def __init__(self, tools: Tools | None = None, device: str | None = None,
                  on_event=None, extra_context: str = "", sink=None,
-                 route: str | None = None):
+                 route: str | None = None, acked: bool = False):
         self.tools = tools or Tools()
         # An explicit sink (the phone pump, the test harness) implies the
         # caller plays Gemini's own audio. Otherwise the env decides, and
@@ -2244,7 +2244,13 @@ class LiveSession:
         self._tv_sp = None            # SentenceSpeaker for the turn in flight
         self._tv_text = ""            # its accumulated transcript
         self._tv_last_sp = None       # the one still playing after turn end
-        self._acked = False           # earcon already fired for this turn
+        # The ear fires the chime on the wake frame now, three seconds
+        # earlier than this could, so the first turn of a session opened by
+        # the wake word arrives already acknowledged. Every turn after it
+        # still earns its own: mid-conversation there is no wake word to hang
+        # a local chime on, and the gap before the model answers is the same
+        # gap it always was.
+        self._acked = acked           # earcon already fired for this turn
         self._turn_row = None         # the conversation.jsonl turn in flight
         self._heard_buf = ""          # the current utterance, for overrides
         self._said_buf = ""           # his own turn so far, for the ? test
