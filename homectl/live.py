@@ -2228,6 +2228,8 @@ class LiveSession:
         self._heard_at = 0.0          # when the last transcript chunk arrived
         self._home_fired = 0.0        # debounce the go-home override
         self._end_at = 0.0            # utterance looked like an end phrase since
+        self._lane = None             # ("night"|"morning", heard_at) pending
+        self._lane_fired = None       # the lane already run in this session
         self.session_id = f"{int(time.time())}"
         # Being addressed. The wake word that opened this session counts, so
         # the first thing Chris says is heard without saying the name twice.
@@ -2613,6 +2615,8 @@ class LiveSession:
                         # "All good" / "never mind" settled: end it like a
                         # person would. The 0.8 s wait lets a fragment like
                         # "stop" grow into "stop the music" and clear itself.
+                        if self._lane and time.time() - self._lane[1] > 0.8:
+                            self._fire_lane(self._lane[0])
                         if self._end_at and time.time() - self._end_at > 0.8:
                             log("end phrase settled; closing the session")
                             self.ended_by_phrase = True
@@ -2805,6 +2809,32 @@ class LiveSession:
         except Exception as e:
             log(f"could not say {name}'s result either: {e}")
 
+    def _fire_lane(self, lane: str) -> None:
+        """Run good night or good morning off-thread, once per session.
+
+        Night: the night preset (lights out, black frame, TV left on so the
+        speakers stay his) and a cached "Goodnight."; the session closes on
+        the end-phrase path right after. Morning: the wake scene and the TV up
+        on the Mini; the session stays open, so the model still says hello."""
+        self._lane, self._lane_fired = None, lane
+        log(f"heard '{lane}'; running it past the model")
+
+        def run() -> None:
+            from . import ambient, speech
+            try:
+                if lane == "night":
+                    out = self.tools.run("apply_scene", {"name": "night"})
+                    log(f"night preset: {str(out)[:160]}")
+                    speech.say_cached("Goodnight.")
+                else:
+                    out = self.tools.run("apply_scene", {"name": ambient.WAKE_SCENE})
+                    log(f"wake scene: {str(out)[:160]}")
+                    self.tools.run("tv", {"action": "on"})
+            except Exception as e:
+                log(f"{lane} lane failed: {e}")
+
+        threading.Thread(target=run, daemon=True, name=f"lane-{lane}").start()
+
     def _on_heard(self, text: str, loop) -> None:
         """Deterministic overrides on Chris's own words, whatever the model
         decides to do with them: go home, and end the conversation.
@@ -2832,6 +2862,18 @@ class LiveSession:
         # loop closes only once the utterance settles still reading as an end
         # phrase, so "stop the music" cancels itself on the next fragment.
         self._end_at = now if _is_end_phrase(norm) else 0.0
+
+        # "Good night" and "good morning" are commands, not conversation. The
+        # text lane (server._fast_intent) already runs them; in the room the
+        # words stream into this session instead, and on 2026-09-01 "good
+        # night" was only a goodbye here: he hung up and the lights stayed on.
+        # Same rule as the end phrase: mark it on the fragment, act once the
+        # utterance settles, so "good night, turn the tv off" reaches the model.
+        from . import voice_intents
+        lane = voice_intents.bedtime_lane(norm)
+        self._lane = (lane, now) if lane and lane != self._lane_fired else None
+        if lane == "night":
+            self._end_at = now        # the room goes dark and the talk is over
 
         # Force Jarvis Home, whatever tool the model picks. (Safe to fire on a
         # fragment: no home phrase is the prefix of an ordinary command.)

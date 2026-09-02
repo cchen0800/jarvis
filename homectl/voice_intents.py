@@ -14,6 +14,38 @@ def is_go_home_command(text: str) -> bool:
     return bool(_GO_HOME_RE.search(" ".join(text.lower().split())))
 
 
+# --- good night and good morning -------------------------------------------
+# The two phrases that bracket his day. Both are whole-utterance matches, so
+# "good night, turn the tv off" and "good morning, what's the weather" are
+# sentences for the model, not lanes. They live here because every door has
+# to agree: the /ask fast lane (server.py) and the live session (live.py),
+# which on 2026-09-01 heard "good night" as a goodbye and hung up on it.
+_LANE_FILLER = (r"(?:hey |ok |okay |please |jarvis |so |now |can you |could you "
+                r"|can we |would you |lets |let s |alright |well |um |uh |yeah )*")
+_NIGHT_RE = re.compile(
+    _LANE_FILLER + r"(?:good ?night|night night|nighty night"
+    r"|(?:(?:i|we) ?(?:m|am|are|re)? ?(?:going |off )?(?:to )?(?:bed|sleep))"
+    r"|(?:going|off) to (?:bed|sleep))"
+    r"(?: now)?(?: jarvis)?(?: please)?")
+_MORNING_RE = re.compile(
+    _LANE_FILLER + r"(?:good ?morning|morning|(?:i ?m|i am) (?:up|awake))"
+    r"(?: jarvis)?(?: now)?(?: please)?")
+
+
+def bedtime_lane(text: str) -> str | None:
+    """"night" for the whole utterance "good night", "morning" for "good
+    morning", None for anything else, including either with more words."""
+    norm = re.sub(r"[^a-z0-9 ]", " ", text.lower().replace("'", " "))
+    norm = re.sub(r"\s+", " ", norm).strip()
+    if not norm:
+        return None
+    if _NIGHT_RE.fullmatch(norm):
+        return "night"
+    if _MORNING_RE.fullmatch(norm):
+        return "morning"
+    return None
+
+
 # --- hearing the name through a bad transcript -----------------------------
 # Parakeet almost never spells "jarvis". Every string below is a real thing it
 # wrote in this bedroom while Chris was saying the name, taken from the logs:

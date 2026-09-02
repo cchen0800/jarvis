@@ -39,7 +39,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      express as express_mod, lightshow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
-                     maps, spotify, stage, standby, voices, weather)
+                     maps, spotify, stage, standby, voice_intents, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -935,12 +935,9 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     # "Goodnight Jarvis" is the whole shutdown in one phrase: lights out, black
     # frame, TV left on so his voice still has a speaker. It is the night
     # preset, so editing that edits this.
-    if (_re.fullmatch(FAST_FILLER + r"(?:good ?night|night night|nighty night)"
-                      r"(?: jarvis)?(?: now)?(?: please)?", q)
-            or _re.fullmatch(FAST_FILLER + r"(?:(?:i|we) ?(?:m|am|are|re)? ?"
-                             r"(?:going |off )?(?:to )?(?:bed|sleep)"
-                             r"|(?:going|off) to (?:bed|sleep))"
-                             r"(?: now)?(?: jarvis)?(?: please)?", q)):
+    # The phrases live in voice_intents so the live session hears the same.
+    lane = voice_intents.bedtime_lane(q)
+    if lane == "night":
         presets.apply("night")
         return "Goodnight."
 
@@ -948,9 +945,7 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     # up on the Mini, and a cached "Morning." back, all before any model runs.
     # Only the bare greeting lands here; "good morning, what's the weather" is
     # a question and goes to the model like any other.
-    if _re.fullmatch(FAST_FILLER + r"(?:good ?morning|morning|"
-                     r"(?:i ?m|i am) (?:up|awake))"
-                     r"(?: jarvis)?(?: now)?(?: please)?", q):
+    if lane == "morning":
         presets.apply(ambient.WAKE_SCENE)
         _wake_screen()
         return "Morning."
