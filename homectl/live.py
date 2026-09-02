@@ -817,6 +817,46 @@ TOOLS = [
         },
     },
     {
+        "name": "health",
+        "description": "Chris's body, from Basis, his health coach: last "
+                       "night's sleep against his week, drinks this week "
+                       "against the cap, the last knee score and whether the "
+                       "morning-after score is still owed, which lift day is "
+                       "up (A, B or C), his weight trend, and today's row from "
+                       "the weekly training plan. Action today reads all of "
+                       "it. Logging is direct and comes back with a fresh "
+                       "read, so say what landed: 'had two beers' is "
+                       "log_drinks 2, 'slept six hours' is log_sleep 6, "
+                       "'knee is a three this morning' is log_knee next_am 3, "
+                       "'leg press one eighty for nine' is log_set. Never "
+                       "invent a number and never nag about food.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["today", "plan", "workout", "log_sleep",
+                                    "log_drinks", "log_knee", "log_set",
+                                    "finish_session"]},
+                "hours": {"type": "number", "description": "log_sleep"},
+                "count": {"type": "integer", "description": "log_drinks"},
+                "during": {"type": "integer",
+                           "description": "log_knee: worst pain 0-10 during"},
+                "next_am": {"type": "integer",
+                            "description": "log_knee: 0-10 the next morning; "
+                                           "this one decides the next dose"},
+                "exercise": {"type": "string", "description": "log_set"},
+                "weight_lb": {"type": "number", "description": "log_set"},
+                "reps": {"type": "integer", "description": "log_set"},
+                "rir": {"type": "integer",
+                        "description": "log_set: reps left in the tank"},
+                "letter": {"type": "string", "enum": ["A", "B", "C"],
+                           "description": "log_set: only if he named the day"},
+                "note": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "running_cost",
         "description": "What Jarvis himself costs to run: Gemini tokens and "
                        "dollars this month, ElevenLabs characters against the "
@@ -1700,6 +1740,10 @@ class Tools:
             return out
         return speech.set_voice(name)
 
+    def _health(self, a: dict):
+        from . import health
+        return health.run(a)
+
     def _room_state(self, a: dict):
         from . import ambient, lights
         # The clock rides along. He calls this on nearly every turn anyway,
@@ -1867,6 +1911,12 @@ class HTTPTools(Tools):
 
     def _running_cost(self, a: dict):
         return self._req("GET", "/costs")
+
+    def _health(self, a: dict):
+        action = a.get("action", "today")
+        if action in ("today", "plan", "workout"):
+            return self._req("GET", f"/body?what={action}")
+        return self._req("POST", "/body/log", dict(a))
 
 
 # ------------------------------------------------------------- the speaker
@@ -2235,6 +2285,14 @@ are sacred: the tool hands you a read_this_back line, you say it to him, and
 only his clear yes lets you call again with confirm true. If he corrects a
 number, start over. You are not a licensed advisor and you say so if he asks
 for investment advice.
+
+His body: the health tool reads Basis, his coach, so "what am I doing at the
+gym today", "how did I sleep", "how many drinks do I have left" and "what's
+the plan this week" are one call, not a guess and not ask_brain. When he
+tells you a fact about his body (a drink, his sleep, a knee score, a set) log
+it through the same tool without being asked and say what landed in a few
+words. His knee is scored out of ten; the morning-after number is the one
+that matters. He owns his food; you never comment on it unasked.
 
 Timers and reminders are the timer tool. They fire even at night, because he
 asked for them.

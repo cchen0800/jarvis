@@ -696,6 +696,47 @@ def owes(person: str, amount: float, direction: str = "in",
 
 
 @mcp.tool()
+def health(what: str = "today") -> str:
+    """Chris's body, from Basis, his health coach on this same machine.
+
+    **This is the system of record for sleep, drinks, knee scores and
+    lifts.** `what` is "today" (last night's sleep against his week, drinks
+    this week against the cap of five, the last knee score and whether the
+    morning-after number is still owed, which lift day is up, his weight
+    trend, and today's row from the weekly training plan, plus the same as
+    plain spoken lines), "plan" (today's row from the plan alone) or
+    "workout" (which of A, B, C is up and whether today is done).
+
+    The weekly plan is the markdown table Chris and his coach write in
+    ~/health/training; read it through here, not by opening the file, so the
+    row you get is today's.
+    """
+    return _homectl_get(f"/body?what={what}")
+
+
+@mcp.tool()
+def health_log(action: str, hours: float | None = None, count: int | None = None,
+               during: int | None = None, next_am: int | None = None,
+               exercise: str = "", weight_lb: float | None = None,
+               reps: int | None = None, rir: int | None = None,
+               letter: str = "", note: str = "") -> str:
+    """Log one fact about Chris's body into Basis, through its own endpoint.
+
+    action is one of log_sleep (hours), log_drinks (count), log_knee (during
+    and/or next_am, 0-10; next_am decides the next dose), log_set (exercise,
+    weight_lb, reps, rir, letter only if he named the day), finish_session
+    (note). No confirm step: a drink is not money. The answer carries a fresh
+    read, so report what landed, not what was asked. Impossible numbers are
+    refused here and by Basis; say so rather than retrying with a guess.
+    """
+    body = {"action": action, "hours": hours, "count": count, "during": during,
+            "next_am": next_am, "exercise": exercise, "weight_lb": weight_lb,
+            "reps": reps, "rir": rir, "letter": letter or None, "note": note}
+    return _homectl_post("/body/log",
+                         {k: v for k, v in body.items() if v is not None})
+
+
+@mcp.tool()
 def tv_lock(on: bool = True, why: str = "", hours: float = 0) -> str:
     """Take the television off limits, or give it back.
 

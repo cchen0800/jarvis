@@ -33,7 +33,8 @@ net.prefer_ipv4()
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
-                     browse as browse_mod, devmode, doodle, finhub, journal,
+                     browse as browse_mod, devmode, doodle, finhub, health,
+                     journal,
                      kiosk,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
@@ -3502,6 +3503,9 @@ ROUTES = {
                             float(q.get("hours", "12")))),
         "/finances": lambda q, b: (finhub.details() if q.get("full") == "1"
                                    else finhub.summary()),
+        # Not /health: that is the unauthenticated liveness probe, and his
+        # body is not.
+        "/body": lambda q, b: health.run({"action": q.get("what", "today")}),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
@@ -3584,6 +3588,7 @@ ROUTES = {
                         b["account"], float(b["amount"])),
         "/finances/bill": lambda q, b: finhub.set_bill_paid(
                         b["bill"], paid=bool(b.get("paid", True))),
+        "/body/log": lambda q, b: health.run(dict(b)),
         "/finances/owes": lambda q, b: (
             finhub.owes_paid(b["person"], float(b["amount"]),
                              note=b.get("note", ""))

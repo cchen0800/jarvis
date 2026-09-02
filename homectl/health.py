@@ -362,3 +362,47 @@ def log_set(exercise: str, weight_lb: float | None = None,
 def finish_session(note: str = "") -> dict:
     _post("/api/session/finish", {"note": note})
     return {"ok": True, "now": workout()}
+
+
+# ------------------------------------------------------------ one door
+
+WRITES = ("log_sleep", "log_drinks", "log_knee", "log_set", "finish_session")
+READS = ("today", "plan", "workout")
+
+
+def run(a: dict) -> dict:
+    """The health tool, whichever door it came through.
+
+    live.Tools, the HTTP route and the MCP tool all end here, so the three
+    copies cannot drift on what "log a drink" does. A drink is not money, so
+    there is no confirm step: he says it, it lands, and the fresh read in the
+    answer is what he hears back. The number checks are in the log_* functions,
+    in code, so a misheard "fourteen" on the knee never reaches Basis.
+    """
+    action = str(a.get("action") or "today")
+    try:
+        if action == "today":
+            return today()
+        if action == "plan":
+            return plan()
+        if action == "workout":
+            return workout()
+        if action == "log_sleep":
+            return log_sleep(float(a.get("hours") or 0))
+        if action == "log_drinks":
+            return log_drinks(int(a.get("count") or 1))
+        if action == "log_knee":
+            return log_knee(during=a.get("during"), next_am=a.get("next_am"),
+                            note=str(a.get("note") or ""))
+        if action == "log_set":
+            return log_set(str(a.get("exercise") or ""),
+                           weight_lb=a.get("weight_lb"), reps=a.get("reps"),
+                           rir=a.get("rir"), letter=a.get("letter"))
+        if action == "finish_session":
+            return finish_session(str(a.get("note") or ""))
+    except (ValueError, RuntimeError, FileNotFoundError) as e:
+        # Said back, not hidden: "Basis refused" beats a silent nothing, and
+        # a missing database is a fact about the room, not a crash.
+        return {"error": str(e)[:200]}
+    return {"error": f"no such action {action!r}",
+            "actions": list(READS + WRITES)}
