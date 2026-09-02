@@ -119,6 +119,12 @@ Chris can stop thinking about him.
   wave, rainbow, party, fire, ocean) that run about thirty seconds and then
   put the room back. The thread lives in the server, so "stop the light
   show" works from any door. A light Chris touches mid-show is his.
+- **homectl/echo.py** - `/echo Steven 🔥` from the Burse Telegram bot. The
+  word and the emoji scatter across the TV like the iMessage echo, his voice
+  says the word eight times up and down the octaves, and the lights hit a new
+  colour on every take. `burse/skills/echo/SKILL.md` is the OpenClaw skill
+  that routes the slash command straight to the `echo` MCP tool; install it
+  in the Burse workspace on the Mini by hand, it is not part of the deploy.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
 - **web/index.html** - the phone panel: five tabs. Lights (per-light on/off,

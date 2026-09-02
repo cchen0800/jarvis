@@ -536,6 +536,15 @@ def light_show(show: str = "", seconds: int = 0, stop: bool = False) -> str:
 
 
 @mcp.tool()
+def echo(text: str) -> str:
+    """The iMessage echo, in the room. Pass the words after /echo exactly as
+    Chris typed them, e.g. "Steven 🔥": the word and the emoji scatter across
+    the TV, the word is said eight times in different octaves, and the lights
+    hit on every one. Returns at once; the show runs about six seconds."""
+    return _homectl_post("/echo", {"text": text}, timeout=15)
+
+
+@mcp.tool()
 def say(text: str, speaker: str | None = None, volume: float | None = None) -> str:
     """Speak text aloud in the room. Defaults to the announcement speaker
     (the HomePod) and falls back to the TV. Use this to reach Chris when he

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { NATIVE } from './bridge'
 
 /* ===========================================================================
@@ -163,6 +163,81 @@ export default function StageLayer({ s, onCard }) {
    Transient by design: a symbol plays OVER whatever is showing and takes
    itself down, because a model cannot be trusted to clean up after itself. */
 const MOTIONS = new Set(['pop', 'shake', 'spin', 'drift', 'pulse'])
+
+/* --- echo -----------------------------------------------------------------
+   "/echo Steven 🔥" from Telegram. The iMessage echo: one big copy lands in
+   the middle, then dozens more pop in all over the frame, at every size and
+   tilt, over about two seconds, while the room says the word in eight
+   octaves and the lights hit on each one. Transient, like a symbol: it plays
+   over whatever is showing and takes itself down after `hold` seconds.
+
+   The scatter is seeded from the payload so the page draws the same picture
+   on every poll while the state is up, and a fresh picture for the next
+   echo (the server sends a new seed each time). */
+const ECHO_COLOURS = ['#fffce1', '#ffd60a', '#ff2d55', '#1a8ed2', '#30d158',
+                      '#bf5af2', '#ff9f0a', '#64d2ff']
+
+function seeded(seed) {
+  let s = (Number(seed) || 1) >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+
+export function EchoOverlay({ p }) {
+  const [gone, setGone] = useState(false)
+  const word = String(p.word || '').slice(0, 24)
+  const emoji = String(p.emoji || '').slice(0, 8)
+  const count = Math.max(8, Math.min(80, Number(p.count) || 40))
+  const hold = Math.max(2, Math.min(30, Number(p.hold) || 8)) * 1000
+
+  useEffect(() => {
+    setGone(false)
+    const id = setTimeout(() => setGone(true), hold)
+    return () => clearTimeout(id)
+  }, [p, hold])
+
+  const items = useMemo(() => {
+    const rnd = seeded(p.seed || word.length * 7919 + emoji.length)
+    const out = []
+    const both = word && emoji
+    for (let i = 0; i < count; i++) {
+      const isEmoji = both ? i % 3 === 2 : !word
+      const txt = isEmoji ? emoji : word
+      if (i === 0 && word) {
+        out.push({ txt: word, x: 50, y: 46, size: 13, rot: 0, delay: 0,
+                   colour: ECHO_COLOURS[0], weight: 800 })
+        continue
+      }
+      out.push({
+        txt,
+        x: 6 + rnd() * 88,
+        y: 8 + rnd() * 84,
+        size: isEmoji ? 3 + rnd() * 6 : 2.2 + rnd() * 5.5,
+        rot: (rnd() - 0.5) * 40,
+        delay: 0.18 + i * (2.4 / count) + rnd() * 0.08,
+        colour: ECHO_COLOURS[Math.floor(rnd() * ECHO_COLOURS.length)],
+        weight: rnd() > 0.5 ? 800 : 600,
+      })
+    }
+    return out
+  }, [p, word, emoji, count])
+
+  if (gone) return null
+  return (
+    <div className="stage-echo">
+      {items.map((it, i) => (
+        <span key={i} className="echo-item"
+          style={{ left: `${it.x}%`, top: `${it.y}%`, fontSize: `${it.size}vw`,
+                   color: it.colour, fontWeight: it.weight,
+                   '--rot': `${it.rot}deg`, animationDelay: `${it.delay}s, ${it.delay + 0.5}s` }}>
+          {it.txt}
+        </span>
+      ))}
+    </div>
+  )
+}
 
 export function SymbolOverlay({ p }) {
   const [gone, setGone] = useState(false)

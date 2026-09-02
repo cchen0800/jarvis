@@ -141,7 +141,7 @@ def mark(payload: dict | None = None) -> dict:
 # right for states that ARE home, and for a black screen Chris asked for.
 LEASE = {
     "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
-    "url": 300.0, "cards": 600.0, "panel": 900.0, "symbol": 60.0,
+    "url": 300.0, "cards": 600.0, "panel": 900.0, "symbol": 60.0, "echo": 30.0,
     "idle": None, "os": None, "face": None, "black": None,
 }
 

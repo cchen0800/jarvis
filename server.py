@@ -36,7 +36,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      browse as browse_mod, devmode, doodle, finhub, journal,
                      kiosk,
                      sites, timers,
-                     express as express_mod, lightshow,
+                     express as express_mod, lightshow, echo as echo_mod,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
                      maps, spotify, stage, standby, voice_intents, voices, weather)
@@ -602,6 +602,31 @@ def _directions_action(b: dict | None = None) -> dict:
     return {"ok": True, "said": maps.spoken(where, mode), "shown": shown,
             "destination": where, "mode": mode, "url": url,
             "from_home": not b.get("origin") and bool(maps.home())}
+
+
+def _echo_action(b: dict | None = None) -> dict:
+    """/echo Steven 🔥, from the Telegram bot or anywhere else.
+
+    Three things at once: the word and the emoji scattered across the screen,
+    the word said in eight octaves, and a light hit on every take. The
+    screen goes up first and synchronously, so the Telegram reply can say
+    what is on it; the sound and the lights run off-thread in homectl/echo.
+    """
+    b = b or {}
+    parsed = echo_mod.parse(b.get("text") or f"{b.get('word', '')} {b.get('emoji', '')}")
+    word, emoji = parsed["word"], parsed["emoji"]
+    if not word and not emoji:
+        return {"ok": False, "why": "say a word: /echo Steven 🔥",
+                "said": "Echo what?"}
+    shown = _stage_show({"kind": "echo", "word": word, "emoji": emoji,
+                         "hold": echo_mod.hold_for(word)})
+    started = echo_mod.start(word, emoji)
+    label = " ".join(x for x in (word, emoji) if x)
+    return {"ok": True, "word": word, "emoji": emoji,
+            "takes": started["takes"], "seconds": started["seconds"],
+            "stage_version": shown.get("version"),
+            "said": f"{label}, {started['takes']} times." if word
+            else f"{label} everywhere."}
 
 
 def _watch_action(b: dict) -> dict:
@@ -3054,6 +3079,31 @@ def _stage_show(body: dict) -> dict:
         })
         settle()
         return out
+    if kind == "echo":
+        # The iMessage echo: a word and an emoji scattered across the frame.
+        # An overlay like symbol, so whatever was up stays underneath. The
+        # page owns the scatter, the sizes and the timing.
+        word = str(body.get("word") or "").strip()[:echo_mod.MAX_WORD]
+        emoji = str(body.get("emoji") or "").strip()[:echo_mod.MAX_EMOJI]
+        if not word and not emoji:
+            raise ValueError("echo needs a word or an emoji")
+        try:
+            count = int(body.get("count") or echo_mod.SCREEN_COUNT)
+        except (TypeError, ValueError):
+            count = echo_mod.SCREEN_COUNT
+        try:
+            hold = float(body.get("hold") or echo_mod.hold_for(word))
+        except (TypeError, ValueError):
+            hold = echo_mod.hold_for(word)
+        out = stage.show("echo", {
+            "word": word, "emoji": emoji,
+            "count": max(8, min(80, count)),
+            "hold": max(2.0, min(30.0, hold)),
+            # A new seed per show, so "/echo Steven" twice scatters twice.
+            "seed": int(time.time() * 1000) % 100000,
+        })
+        settle()
+        return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
         # wake=false paints the frame without waking a sleeping TV. Night mode
@@ -3133,6 +3183,7 @@ ROUTES = {
         "/attention": lambda q, b: attention.status(),
         "/reactive": lambda q, b: audio.status(),
         "/lightshow": lambda q, b: lightshow.status(),
+        "/echo":     lambda q, b: echo_mod.status(),
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
@@ -3177,6 +3228,7 @@ ROUTES = {
                                     else lightshow.start(b.get("show") or b.get("name"),
                                                          seconds=b.get("seconds"))),
         "/lightshow/stop": lambda q, b: lightshow.stop(),
+        "/echo":     lambda q, b: _echo_action(b),
         "/attention/start": lambda q, b: attention.start(b.get("reason", "")),
         "/attention/stop":  lambda q, b: attention.stop(),
         "/reactive/start":  lambda q, b: audio.start(b.get("device"),

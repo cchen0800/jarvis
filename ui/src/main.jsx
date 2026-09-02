@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import './os.css'
 import Circle from './Circle'
 import Settings from './Settings'
-import StageLayer, { SymbolOverlay } from './stage'
+import StageLayer, { EchoOverlay, SymbolOverlay } from './stage'
 import { useStage, faceState, ackScene, clock, longDate } from './api'
 
 /* ===========================================================================
@@ -20,9 +20,11 @@ import { useStage, faceState, ackScene, clock, longDate } from './api'
    Every change moves, never cuts.
    =========================================================================== */
 
-/* The kinds that take the whole frame. `symbol` is an overlay, never a
-   takeover, and every other kind (idle, face, os, dashboard) is the circle. */
+/* The kinds that take the whole frame. `symbol` and `echo` are overlays,
+   never takeovers, and every other kind (idle, face, os, dashboard) is the
+   circle. */
 const TAKEOVER = new Set(['cards', 'text', 'image', 'url', 'html', 'panel', 'black'])
+const OVERLAY = new Set(['symbol', 'echo'])
 const EASE = [0.22, 1, 0.36, 1]
 
 function Clock() {
@@ -45,10 +47,10 @@ function App() {
   const [settings, setSettings] = useState(false)
   const [about, setAbout] = useState('')
 
-  /* A transient symbol plays over the last real thing, so remember it. */
+  /* A transient overlay plays over the last real thing, so remember it. */
   const lastShow = useRef({ kind: 'idle', payload: {} })
-  if (stage.kind && stage.kind !== 'symbol') lastShow.current = stage
-  const shown = stage.kind === 'symbol' ? lastShow.current : stage
+  if (stage.kind && !OVERLAY.has(stage.kind)) lastShow.current = stage
+  const shown = OVERLAY.has(stage.kind) ? lastShow.current : stage
   const p = shown.payload || {}
 
   /* A card-sized panel sits on the circle, not over it: the native layer
@@ -141,6 +143,7 @@ function App() {
         {circleUp && <Circle key="circle" state={state} />}
       </AnimatePresence>
       {stage.kind === 'symbol' && <SymbolOverlay p={stage.payload || {}} />}
+      {stage.kind === 'echo' && <EchoOverlay p={stage.payload || {}} />}
       {shown.kind !== 'black' && <Clock />}
       {/* The sheet has its own close, and the gear would sit on top of it. */}
       {!settings && <button type="button" className="gear" aria-label="Settings"

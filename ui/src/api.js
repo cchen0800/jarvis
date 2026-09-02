@@ -146,7 +146,7 @@ export function useStage() {
       // bumps the version, and remounting the deck on that would restart it
       // from card one every time Burse pointed at something.
       const next = s.kind + '|' + JSON.stringify(s.payload || {})
-        + (s.kind === 'panel' || s.kind === 'symbol' ? '|' + s.at : '')
+        + (s.kind === 'panel' || s.kind === 'symbol' || s.kind === 'echo' ? '|' + s.at : '')
       if (next === sig.current) return
       sig.current = next
       setContent({ version: s.version, kind: s.kind,
