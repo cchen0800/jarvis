@@ -421,9 +421,14 @@ class TheWakeWordReachesTheModelTests(unittest.IsolatedAsyncioTestCase):
     """
 
     def test_a_new_session_is_handed_what_he_already_said(self) -> None:
+        # `handoff`, not `recent`: the window is snapshotted on the frame that
+        # fired, because `recent` kept sliding while the session opened and
+        # was handed over holding the room AFTER the command. See
+        # tests/test_the_words_that_woke_him_reach_the_session.py.
         with open(ears.__file__) as f:
             body = f.read()
-        self.assertIn("session.feed(self.recent.tobytes(), speech=True)", body)
+        self.assertIn("session.feed(handoff.tobytes(), speech=True)", body)
+        self.assertIn("self.handoff = self.recent.copy()", body)
 
     def test_and_it_is_the_window_long_enough_to_hold_the_name(self) -> None:
         # "hey jarvis" runs about 0.8 s. The pre-roll is 0.4 and cannot hold

@@ -511,3 +511,73 @@ Proven on 2026-08-31, not guessed.
    `var/voices.json.harness-backup` on the Mini. `tools/exam.py` uses a `qa-`
    device id, which `ears.TEST_DEVICE` exempts from fingerprinting, so new
    runs are clean. Whether to restore the backup is Chris's call.
+
+## The acoustic harness (2026-09-01)
+
+Built: `tools/acoustic_e2e.py`, with `tools/eyes.py` as its witness. Chris
+asked for a loop that speaks through this Mac's speaker, checks that the TV
+and the speaker are never mistaken for him, checks that background audio
+never becomes part of a prompt, measures how much he talks, and grades how he
+uses the stage. That is what it does. `--via socket` runs the same scenarios
+straight down the ear's websocket with the narrator mixed in at a chosen
+level, for reproducing a miss to the sample.
+
+**The laptop is its own room.** In the dev profile his voice comes out of the
+MacBook speakers, so a client that streams this Mac's microphone into a local
+`ears.py` closes the loop with no Mini, no TV and no Swift build. The harness
+joins as `qa-room` (never fingerprinted, never a wake clip) and declares
+itself the room, so answers are spoken out loud, which is what makes the echo
+and barge-in scenarios real. It starts an ear when none is listening and
+stops it afterwards. **The lid matters:** clamshell disconnects the built-in
+microphone and macOS keeps handing over zeros, so the room picks the first
+microphone that delivers sound (the StreamCam on this desk) and refuses to
+grade anything on a silent one.
+
+Six families, eighteen scenarios: hearing, the talk budget (a command gets at
+most four words), the stage, echo (his own voice), the television (a
+narrator, a narrator saying his name, a narrator giving commands, a command
+spoken over the narrator, the narrator continuing through the follow-up
+window), barge-in (his name stops him inside 1.5 s, and the next words are
+the command), and exit. Every run writes `var/acoustic/<stamp>/report.md`,
+one JSON per scenario with the ear's own log slice, and a ledger of wakes
+that fired while the harness played nothing.
+
+### What its first hour found
+
+**Fixed: the words that woke him never reached the session.** Every
+one-breath command spoken into a local ear woke him at 0.96 to 1.00 and then
+`live: session ended after 20s: 0 turns on 13.3s of audio; the model returned
+nothing`. The same command through `tools/mouth.py`, the proven socket mouth,
+did the same. The Mini's own log holds eleven of these, one of them Chris's
+bare "jarvis" at 18:14 that day, answered with 24 seconds of silence.
+
+The session was innocent: fed the same audio directly, `LiveSession` heard
+"Turn off the lights", called the light tool and said "Lights are off." in
+three seconds. The loss was in `ears.py`. `run_live` is a task, and before
+the session exists it awaits the music pause and the video pause. Every frame
+that arrived in that gap fell into the idle branch, which slid the 1.6 s
+`recent` window forward, so by the line that handed `recent` over it held the
+room AFTER the command. On the Mini the gap averages 1.2 s and has reached
+16 s (613 sessions, 21 over three seconds). A bare name was lost every time; a
+short command was lost whenever the gap outlasted the pause after the name.
+This is the mechanism behind a share of "he didn't hear me".
+
+The fix snapshots the window on the frame that fired (`self.handoff`), parks
+the ear in a `waking` state that keeps every frame while the session opens,
+and hands all of it over. `tests/test_the_words_that_woke_him_reach_the_
+session.py` stamps each frame with its number and proves the ones spoken
+during the opening arrive. After the fix, by air: "hey jarvis" got "Yeah,
+dude?" in 2.8 s and "hey jarvis, turn off the lights" got the tool and
+"Done. Lights are off." in 4.4 s. **Not deployed.** A push is a deploy.
+
+**Seen: his own voice scored a barge-in.** With his answer coming out of the
+speaker eight inches from the StreamCam, the ear logged `barge-in wake
+(0.35)` on his own "Yeah, dude?" and cut the session. The barge bar is 0.25,
+half the wake bar, on purpose; a television speaker beside the room's
+microphone can reach it. The echo scenario measures this every run.
+
+**Seen: a live client that reopens every 20 s.** `livetest.py --push`, left
+running in a terminal, opens a Gemini session, gets nothing, closes it after
+`OPENING_S` and opens another, all afternoon. Its rows land in
+`var/conversation.jsonl` as `open`/`close` with 0 turns, so a reader
+grading his silence has to filter them. The harness reports how many it saw.

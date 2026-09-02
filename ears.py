@@ -823,6 +823,10 @@ class Session:
         # local pipeline instead of losing them. Head-capped: the command
         # comes first, the tail is the part worth dropping.
         self.live_mirror = np.zeros(0, dtype=np.int16)
+        # The words that woke him, and everything said while the session was
+        # still opening. Handed to the session the moment it exists. See the
+        # "waking" branch in on_chunk for why this is not simply `recent`.
+        self.handoff = np.zeros(0, dtype=np.int16)
 
     async def send_self(self, **payload) -> None:
         try:
@@ -1138,6 +1142,23 @@ class Session:
         if self.state in ("thinking",):
             return                    # deaf while answering; stops echo loops
 
+        if self.state == "waking":
+            # The wake fired and the live session is still opening: pausing
+            # the music, pausing the video, popping the TV, connecting to the
+            # cloud. On the Mini that is 1.2 s on average and 16 s at worst,
+            # and the whole time Chris is still talking. These frames used to
+            # fall into the idle branch, where they slid the 1.6 s `recent`
+            # window past the words that woke him, so the session was handed
+            # whatever the room said LAST and the command was gone. Measured
+            # 2026-09-01: every one-breath command spoken into a local ear
+            # returned "0 turns; the model returned nothing", and the Mini's
+            # log has eleven of the same, one of them Chris's bare "jarvis"
+            # at 18:14. Keep the words instead. Head-capped, because the
+            # command comes first and the tail is the part worth dropping.
+            if len(self.handoff) < int(MAX_UTTER_S * RATE):
+                self.handoff = np.concatenate([self.handoff, chunk])
+            return
+
         if self.state != "capturing" and time.time() < speaking_until():
             # The HomePod is still playing Jarvis's own voice (AirPlay lags
             # ~2 s behind afplay). Hearing it triggers false wakes/captures.
@@ -1342,6 +1363,14 @@ class Session:
             # ADB wake takes seconds; the conversation must not wait on it.
             loop.run_in_executor(None, _pop_os)
             if live_enabled():
+                # Take the words NOW, on the frame that fired. run_live is a
+                # task and it awaits the music and the video before the
+                # session exists; whatever the room says in that gap lands
+                # in the "waking" branch above and joins this buffer.
+                self.handoff = self.recent.copy()
+                self.recent = np.empty(0, dtype=np.int16)
+                self.pre_roll = np.empty(0, dtype=np.int16)
+                self.state = "waking"
                 loop.create_task(self.run_live())
                 return
             await self.begin_capture(prompted=False)
@@ -1398,6 +1427,9 @@ class Session:
 
         if not claim_live(self):
             log("a conversation is already open; ignoring this wake")
+            self.handoff = np.zeros(0, dtype=np.int16)
+            if self.state == "waking":
+                self.state = "idle"
             return
 
         loop = asyncio.get_running_loop()
@@ -1466,17 +1498,20 @@ class Session:
         # talking as the socket came up. The mid-session path has handed the
         # audio over for months; opening a session never did.
         #
-        # `recent`, not `pre_roll`. The pre-roll is 0.4 s and "hey jarvis"
-        # runs about 0.8, so the pre-roll cannot hold the name. `recent` is
-        # the same 1.6 s window the second-opinion transcript reads, which is
-        # the audio already proven to contain it.
-        if len(self.recent):
-            session.feed(self.recent.tobytes(), speech=True)
+        # `handoff` is the 1.6 s window that fired the wake (the same one the
+        # second-opinion transcript reads, so it is proven to hold the name)
+        # plus every frame that arrived while this task was awaiting the
+        # music and the video. It was `recent` here once, read at this line,
+        # and by this line `recent` had slid on by however long those awaits
+        # took: the model was handed the room AFTER the command.
+        handoff, self.handoff = self.handoff, np.zeros(0, dtype=np.int16)
+        if len(handoff):
+            session.feed(handoff.tobytes(), speech=True)
         # Keep a copy of everything handed to the session until it proves it
         # opened. A session that dies at the door swallows the wake breath
         # and the command inside it; the mirror is how the local pipeline
         # answers with the words he already said instead of a dead room.
-        self.live_mirror = self.recent.copy()
+        self.live_mirror = handoff.copy()
         self.recent = np.empty(0, dtype=np.int16)
         self.pre_roll = np.empty(0, dtype=np.int16)
         self.state = "live"
