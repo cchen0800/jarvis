@@ -444,6 +444,21 @@ costs two adb calls and `SentenceSpeaker` asks once per sentence, which used to
 put a second of dead air between clauses. Every `firetv._key()` expires the
 cache, so a power or input change is seen on the next line.
 
+### Announcements go to the HomePod
+
+Everything above is conversation, where the 2 s AirPlay lag would cost
+barge-in. Anything nobody talks back to (the morning brief, a timer, a
+message, the MCP `say` tool, `/say`) goes through `speech.announce()`
+instead, to `ANNOUNCE_SPEAKER` over one kept-open pyatv link
+(`homectl/airplay.py`). pyatv used to scan the network and reconnect for
+every line, 1 to 6 s of dead air per sentence; the link connects once,
+streams each clip on that connection, and lets go after
+`ANNOUNCE_LINK_IDLE_S` so the speaker's volume returns to what it was. A
+dead connection is reopened once; a speaker that is not there sends the
+same rendered clip down the TV path, and the result says `fell_back_from`.
+Unset `ANNOUNCE_SPEAKER` and `announce()` is `say()`. `/health` reports the
+link.
+
 ### One voice, one speaker
 
 Chris turned the TV off (voice moved to the Mini, correct), turned it back on,

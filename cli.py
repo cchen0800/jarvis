@@ -105,8 +105,8 @@ def main() -> int:
                       f"(homectl log --problems)")
             return 0
         elif a.cmd == "say":
-            out = speech.say(a.text, speaker=a.speaker, volume=a.volume,
-                             voice=a.voice, rate=a.rate)
+            out = speech.announce(a.text, speaker=a.speaker, volume=a.volume,
+                                  voice=a.voice, rate=a.rate)
         elif a.cmd == "speakers":
             out = speech.speakers()
         elif a.cmd == "usage":

@@ -186,7 +186,7 @@ def announce(text: str, signal: str = "message", urgent: bool = False,
         return {"ok": True, "spoken": False, "reason": "signal only",
                 "text": text, "signal": pulsed}
     try:
-        spoken = speech.say(text, speaker=speaker)
+        spoken = speech.announce(text, speaker=speaker)
     except Exception as e:
         hold(text, kind=signal or "event")
         return {"ok": False, "spoken": False, "error": str(e), "held": True,

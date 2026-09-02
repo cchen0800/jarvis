@@ -525,9 +525,10 @@ def express(state: str, hold: float = 2.5) -> str:
 
 @mcp.tool()
 def say(text: str, speaker: str | None = None, volume: float | None = None) -> str:
-    """Speak text aloud on a HomePod. Defaults to the Main Bedroom speaker.
-    Use this to reach Chris when he is not looking at a screen."""
-    return _j(speech.say(text, speaker=speaker, volume=volume))
+    """Speak text aloud in the room. Defaults to the announcement speaker
+    (the HomePod) and falls back to the TV. Use this to reach Chris when he
+    is not looking at a screen."""
+    return _j(speech.announce(text, speaker=speaker, volume=volume))
 
 
 @mcp.tool()

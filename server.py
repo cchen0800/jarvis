@@ -724,7 +724,7 @@ def _speak_opener() -> None:
             break
         time.sleep(0.25)
     try:
-        speech.say(text)
+        speech.announce(text)
     except Exception as e:
         print(f"wake opener: {e}", file=sys.stderr)
 
@@ -3063,7 +3063,8 @@ def _mic_set(body: dict) -> dict:
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
-                                   "profile": devmode.PROFILE or "prod"},
+                                   "profile": devmode.PROFILE or "prod",
+                                   "announce": speech.far_status()},
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
@@ -3170,7 +3171,7 @@ ROUTES = {
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
         "/mic/inputs": lambda q, b: _mic_set(b),
-        "/say":      lambda q, b: speech.say(
+        "/say":      lambda q, b: speech.announce(
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker")),

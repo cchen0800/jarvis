@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, devmode
+from . import airplay, config, devmode
 
 _QUIET_VOICE_DEFAULT = None   # macOS system voice
 
@@ -228,45 +228,14 @@ def _cached_audio(text: str, voice: str | None = None,
         rendered.unlink(missing_ok=True)
 
 
-_SPEAKER_IPS: dict[str, str] = {}
-
-
-def _match(found, want: str):
-    for conf in found:
-        if conf.name.strip().lower() == want:
-            return conf
-    for conf in found:
-        if want in conf.name.strip().lower():
-            return conf
-    return None
+# Speaker names and addresses live in airplay. The pyatv route below still
+# connects per line; announce() below keeps one link open instead.
+_match = airplay.match
 
 
 async def _find(loop, speaker: str):
-    """Resolve a speaker, trying its last known IP first (a targeted scan takes
-    ~1 s; a full network scan takes 6 s and used to run on every announcement)."""
-    import pyatv
-    want = speaker.strip().lower()
-
-    ip = _SPEAKER_IPS.get(want) or config.read_state().get("speaker_ips", {}).get(want)
-    if ip:
-        conf = _match(await pyatv.scan(loop, hosts=[ip], timeout=2.5), want)
-        if conf:
-            return conf
-
-    found = await pyatv.scan(loop, timeout=6)
-    conf = _match(found, want)
-    if conf:
-        _SPEAKER_IPS[want] = str(conf.address)
-
-        def remember(state: dict) -> None:
-            known = dict(state.get("speaker_ips") or {})
-            known[want] = str(conf.address)
-            state["speaker_ips"] = known
-
-        config.mutate_state(remember)
-        return conf
-    names = ", ".join(c.name for c in found) or "none found"
-    raise ValueError(f"No speaker named {speaker!r}. Visible: {names}")
+    """Resolve a speaker, trying its last known address first."""
+    return await airplay.find(speaker)
 
 
 async def _play(path: Path, speaker: str, volume: float | None):
@@ -542,6 +511,9 @@ def stop_playback() -> None:
         sd.stop()
     except Exception:
         pass
+    # The announcement link streams from its own thread; cut that too.
+    for link in list(_LINKS.values()):
+        link.stop()
     _mark_speaking(time.time() + 0.2)
 
 
@@ -890,6 +862,87 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
         finally:
             _mark_speaking(time.time() + SPEAK_TAIL_S)
         return {"ok": True, "speaker": name, "said": text}
+    finally:
+        audio.unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------ announcements
+# Anything nobody talks back to (the brief, a timer, a message) goes to the
+# room speaker over one kept-open AirPlay link, and falls back to say()'s TV
+# path when the speaker is not there. Conversation never comes here: AirPlay
+# runs ~2 s behind and cannot be cut mid-word, so an answer on it is an answer
+# Chris cannot interrupt.
+_LINKS: dict[str, airplay.Link] = {}
+_LINKS_LOCK = threading.Lock()
+_FAR_DOWN = [False]     # the speaker failed last time; say so once per streak
+
+
+def far_speaker(speaker: str | None = None) -> str:
+    """The AirPlay speaker announcements go to, or "" when they stay on the
+    TV path: nothing configured, or a dev profile that must not scan the
+    bedroom's network for a speaker that is not here."""
+    want = (speaker or config.ENV.get("ANNOUNCE_SPEAKER", "")).strip()
+    if not want or devmode.faking("speaker"):
+        return ""
+    return want
+
+
+def _link(speaker: str) -> airplay.Link:
+    with _LINKS_LOCK:
+        link = _LINKS.get(speaker.lower())
+        if link is None:
+            link = airplay.Link(speaker, volume=config.DEFAULT_ANNOUNCE_VOLUME)
+            _LINKS[speaker.lower()] = link
+        return link
+
+
+def far_status() -> dict:
+    """What the announcement link is doing, for /health and the exam."""
+    want = far_speaker()
+    link = _LINKS.get(want.lower()) if want else None
+    if link is None:
+        return {"speaker": want or None, "connected": False}
+    return link.status()
+
+
+def announce(text: str, speaker: str | None = None, volume: float | None = None,
+             voice: str | None = None, rate: int | None = None) -> dict:
+    """Say something nobody talks back to.
+
+    Announcements ride the kept-open link to ANNOUNCE_SPEAKER (the HomePod).
+    When the speaker cannot be reached, the same rendered clip goes down
+    say()'s TV path instead, so a missing HomePod costs nothing but the
+    better sound. The result says which happened.
+    """
+    far = far_speaker(speaker)
+    if not far:
+        return say(text, speaker=speaker, volume=volume, voice=voice, rate=rate)
+    if not text or not text.strip():
+        raise ValueError("Nothing to say.")
+    from . import style
+    text = style.no_plumbing(style.no_offer(style.plain(text)))
+    audio = synthesize(text, voice or _QUIET_VOICE_DEFAULT, rate)
+    try:
+        link = _link(far)
+        _mark_speaking(time.time() + 120)
+        try:
+            name = link.play(audio, volume=volume)
+        except Exception as e:
+            # Release the gate the far attempt held; the TV path stamps its own.
+            _mark_speaking(time.time())
+            if not _FAR_DOWN[0]:
+                _FAR_DOWN[0] = True
+                print(f"announce: {far} unreachable ({e}); using the TV path",
+                      file=sys.stderr)
+            out = _play_system_audio(audio, text)
+            out["fell_back_from"] = far
+            out["error"] = str(e)
+            return out
+        _mark_speaking(time.time() + SPEAK_TAIL_S)
+        if _FAR_DOWN[0]:
+            _FAR_DOWN[0] = False
+            print(f"announce: {far} is back", file=sys.stderr)
+        return {"ok": True, "speaker": name, "said": text, "via": "airplay"}
     finally:
         audio.unlink(missing_ok=True)
 
