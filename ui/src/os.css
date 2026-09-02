@@ -642,20 +642,19 @@ body.native-panel .stage-panel .stage-frame { display: none; }
 #ink .gone { opacity: 0; transition: opacity .35s ease; }
 
 /* --- doodles: his own hand (bridge.js draws into #doodle) -----------------
-   A 100x100 square that fits the screen, so his circles stay round. Widths
-   are pixels via non-scaling-stroke. pathLength="100" on every path lets one
-   dash length draw a stroke of any length; the animation runs the offset
-   from 100 to 0 and fills backwards, so a stroke waiting its turn is hidden
-   and a page with reduced motion shows the finished drawing at once. */
+   A 100x100 square that fits the screen, so his circles stay round.
+   Everything on a path is in path units: width, dash and offset. bridge.js
+   sets the dash per stroke from the path's measured length and animates
+   the offset with WAAPI, then drops the dash array once drawn, so the
+   finished line is solid in Chrome and in the TV's WebKit alike. Reduced
+   motion never dashes at all. */
 #doodle {
   position: fixed; inset: 0; width: 100vw; height: 100vh;
   pointer-events: none; overflow: visible; z-index: 34;
 }
 #doodle path {
-  fill: none; stroke: #ffd60a; stroke-width: 5px;
+  fill: none; stroke: #ffd60a; stroke-width: .5;
   stroke-linecap: round; stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  stroke-dasharray: 100; stroke-dashoffset: 0;
   filter: drop-shadow(0 0 5px rgba(0,0,0,.6));
 }
 #doodle .c-chalk { stroke: #ffd60a; }
@@ -670,7 +669,6 @@ body.native-panel .stage-panel .stage-frame { display: none; }
   stroke: rgba(0,0,0,.85); stroke-width: .8px; paint-order: stroke fill;
 }
 #doodle .gone { opacity: 0; transition: opacity .35s ease; }
-@keyframes doodleDraw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @keyframes doodleFade { from { opacity: 0; } to { opacity: 1; } }
 
 /* --- OLED care -----------------------------------------------------------

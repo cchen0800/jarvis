@@ -149,15 +149,34 @@ function inkDoodle(m) {
   for (const s of m.strokes || []) {
     const p = document.createElementNS(SVGNS, 'path')
     p.setAttribute('d', s.d)
-    p.setAttribute('pathLength', '100')  // so a 100-unit dash draws any length
     p.classList.add(`c-${s.color || 'chalk'}`)
-    p.style.strokeWidth = `${s.width || 5}px`
+    /* Width in path units, like everything else on this path. The model
+       thinks in pixels at roughly 10 px a unit; one space for widths and
+       dashes is what keeps the engines agreeing. */
+    p.setAttribute('stroke-width', String((s.width || 5) / 10))
     g.appendChild(p)
     if (REDUCE) continue
     let len = 60
     try { len = p.getTotalLength() } catch { /* a degenerate path still draws */ }
     const dur = Math.max(0.15, Math.min(1.1, len / 90))
-    p.style.animation = `doodleDraw ${dur.toFixed(2)}s linear ${t.toFixed(2)}s both`
+    /* Hidden until its turn: dash and gap each the path's own length, offset
+       by one length, then the offset runs to zero. The numbers are per
+       stroke, so this is WAAPI rather than a stylesheet keyframe, and `both`
+       keeps the hidden state through the delay. The first version used
+       pathLength="100" with a fixed 100-unit dash: Chrome normalises that,
+       WebKit does not, and under non-scaling-stroke it measures dashes in
+       screen pixels, so the TV showed every stroke as permanent dashes. */
+    p.style.strokeDasharray = String(len)
+    p.style.strokeDashoffset = String(len)
+    const draw = p.animate(
+      [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
+      { duration: dur * 1000, delay: t * 1000, easing: 'linear', fill: 'both' })
+    draw.onfinish = () => {
+      /* A path with no dash array cannot be dashed anywhere. */
+      p.style.strokeDasharray = 'none'
+      p.style.strokeDashoffset = '0'
+      draw.cancel()
+    }
     t += dur
   }
   if (m.caption) {
