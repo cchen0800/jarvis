@@ -2123,6 +2123,13 @@ def persona_context() -> str:
                 parts.append(block)
         except Exception:
             pass
+    try:
+        from . import today
+        block = today.block()
+        if block:
+            parts.append(block)
+    except Exception:
+        pass
     from . import ambient
     parts.append(
         "The time is " + ambient.now_line() + ". That is the only clock in "

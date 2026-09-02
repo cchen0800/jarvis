@@ -615,11 +615,23 @@ def compose_brief(now: float | None = None) -> str:
         lines = "; ".join(row["text"] for row in overnight[-6:])
         prompt += f" While he was asleep the room held these back: {lines}. "
         prompt += "Mention them first, briefly."
+    # The facts he has, as facts, so the brief is composed from the day and
+    # not from a walk through the file tree. Sleep, the gym day, the weather
+    # and who owes him were never in the brief before this.
+    try:
+        from . import today
+        known = today.facts(now, force=True).get("lines") or []
+    except Exception:
+        known = []
+    if known:
+        prompt += (" What you already know about today, use it and do not "
+                   "re-read files for it: " + " ".join(known))
     # Background: the brief reads INDEX.md and whichever branches matter, and
     # measured 75 s doing it. Chris has stirred but he is not standing there
     # waiting on this one sentence, and while it ran he could not ask for
     # anything else. It keeps its tools, because reading those files is the
-    # whole job.
+    # whole job. The facts above cut what it has to read, they do not replace
+    # the read.
     answer = _brain(prompt, background=True)
     if answer:
         # Styled here, not at the speaker. `deliver_brief` puts this same

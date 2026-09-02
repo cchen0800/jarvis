@@ -39,7 +39,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
-                     scene as scene_mod, tvlock, wallpapers,
+                     scene as scene_mod, today, tvlock, wallpapers,
                      maps, spotify, stage, standby, voice_intents, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -253,6 +253,16 @@ def _schedule_room_snapshot_refresh(force: bool = False) -> None:
             return
         _ROOM_SNAPSHOT_REFRESHING = True
     threading.Thread(target=_room_snapshot_worker, daemon=True).start()
+
+
+def _today_context() -> str:
+    """Chris's day, in one parenthesis, riding with the room snapshot. The
+    same facts the live persona and the morning brief speak from."""
+    try:
+        line = today.inline()
+    except Exception:
+        return ""
+    return (" (Today: " + line + ")") if line else ""
 
 
 def _room_snapshot() -> str:
@@ -847,7 +857,7 @@ def _wake_greeting() -> str:
     """Jarvis opening a conversation instead of answering one. His reply is
     spoken, which opens the follow-up window, so Chris can just talk back."""
     try:
-        room = _room_snapshot() + " " + _screen_line()
+        room = _room_snapshot() + " " + _screen_line() + _today_context()
     except Exception:
         room = ""
     text = ambient.brain(
@@ -1548,7 +1558,8 @@ def _ask_route(question: str, speak: bool = True,
         live = ("\n\n(Room snapshot: " + _room_snapshot() + " " +
                 _screen_line() + " Trust a current snapshot over conversation "
                 "memory. If it says STALE, or the question asks for current "
-                "room state, use the home tools for a live read.)")
+                "room state, use the home tools for a live read.)"
+                + _today_context())
     except Exception:
         live = ""
     warm = _WarmStream(question + live, clock,
@@ -1626,7 +1637,7 @@ def _ask_route(question: str, speak: bool = True,
                     _screen_line() + " Trust a current snapshot over "
                     "conversation memory. If it says STALE, or the question "
                     "asks for current room state, use the home tools for a "
-                    "live read.)")
+                    "live read.)" + _today_context())
         except Exception:
             live = ""
         # Same reach, one layer down: mcp__home is an ssh to the Mini, so a
