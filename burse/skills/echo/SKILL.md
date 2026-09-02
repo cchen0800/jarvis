@@ -2,9 +2,6 @@
 name: echo
 description: "/echo Steven 🔥 fills the TV with the word and the emoji, says the word in eight octaves, and hits the lights on every one."
 user-invocable: true
-command-dispatch: tool
-command-tool: room__echo
-command-arg-mode: raw
 metadata:
   {
     "openclaw": { "emoji": "🔊" },
@@ -20,10 +17,11 @@ the Burse bot and three things happen at once on the room server:
 - His voice says the word eight times, up and down the octaves.
 - The lights hit a new colour on every take, in time with the voice.
 
-## How to run it
+## What to do
 
-Call the room's `echo` tool (OpenClaw names it `room__echo`) with everything
-after `/echo`, exactly as typed:
+Call the room's `echo` tool (it appears to you as `room__echo`) with
+everything after `/echo`, exactly as he typed it, before you write a single
+word:
 
     room__echo(text="Steven 🔥")
 
@@ -31,5 +29,8 @@ One word, or up to three, plus any emoji. Either half may be empty: an emoji
 alone scatters and the lights beat without a voice. The tool returns at once;
 the show lasts about six seconds.
 
-Reply with two or three words at most, or nothing. Never describe the effect
-back to him; he is looking at it.
+Do not ask what he means, do not confirm first, do not describe the effect
+back to him: he is looking at it. Reply with nothing, or with two words.
+
+(`command-dispatch: tool` would skip you entirely, but OpenClaw's dispatcher
+cannot see MCP tools, so this goes through you. Be fast.)

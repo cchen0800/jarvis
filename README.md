@@ -123,8 +123,10 @@ Chris can stop thinking about him.
   word and the emoji scatter across the TV like the iMessage echo, his voice
   says the word eight times up and down the octaves, and the lights hit a new
   colour on every take. `burse/skills/echo/SKILL.md` is the OpenClaw skill
-  that routes the slash command straight to the `echo` MCP tool; install it
-  in the Burse workspace on the Mini by hand, it is not part of the deploy.
+  behind the slash command; it goes through the model, which calls the
+  `echo` MCP tool (OpenClaw's direct tool dispatch cannot see MCP tools).
+  Install it in the Burse workspace on the Mini by hand, it is not part of
+  the deploy.
 - **homectl/glow.py** - TV glow. The light behind the TV takes the colour of
   the photo on the screen. The page samples the picture it is drawing (a
   screen capture is what made the TV lag) and sends one colour with its ack;

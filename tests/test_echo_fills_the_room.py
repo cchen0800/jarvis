@@ -197,17 +197,19 @@ class EveryDoorTests(unittest.TestCase):
         self.assertIsNotNone(m, "echo is not an MCP tool")
         self.assertIn('_homectl_post("/echo"', m.group(0))
 
-    def test_the_telegram_skill_dispatches_to_the_tool(self):
-        """OpenClaw routes a skill command straight to a tool when the skill
-        says so; without these three lines the model gets a paragraph and
-        the effect waits on it."""
+    def test_the_telegram_skill_names_the_tool_for_the_model(self):
+        """`command-dispatch: tool` would have skipped the model, and it was
+        tried first: OpenClaw answered "Tool not available: room__echo",
+        because its dispatcher builds only core and plugin tools and the MCP
+        tools are materialised inside an agent run. So the command goes to
+        the model, and the skill has to hand it the exact tool name. OpenClaw
+        prefixes every MCP tool with its server key (`burse mcp probe room`
+        lists room__set_light, room__say, and so on)."""
         skill = (ROOT / "burse" / "skills" / "echo" / "SKILL.md").read_text()
-        self.assertIn("command-dispatch: tool", skill)
-        # OpenClaw prefixes every MCP tool with its server key: `burse mcp
-        # probe room` lists room__set_light, room__say, and so on.
-        self.assertIn("command-tool: room__echo", skill)
-        self.assertIn("command-arg-mode: raw", skill)
-        self.assertIn("user-invocable: true", skill)
+        frontmatter = skill.split("---")[1]
+        self.assertNotIn("command-dispatch", frontmatter)
+        self.assertIn("user-invocable: true", frontmatter)
+        self.assertIn("room__echo(text=", skill)
 
 
 if __name__ == "__main__":
