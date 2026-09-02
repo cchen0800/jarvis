@@ -94,8 +94,22 @@ def _looks_like_a_summons(text: str, hit: str) -> bool:
         re.search(r"\b" + re.escape(w) + r"\b", text) for w in _COMMAND_WORDS)
 
 
+# One leading word that turns the sentence into a question ABOUT him, or a
+# report of what someone said to him. "Is Jarvis on?" is not "on".
+_NOT_A_WAKE_LEAD = (
+    "is", "was", "are", "does", "did", "do", "can", "could", "will", "would",
+    "should", "has", "had", "ask", "asked", "tell", "told", "call", "and",
+    "but", "about", "he", "she", "they", "it", "that", "this", "if", "when",
+    "why", "what", "who", "not")
+
+# The opener is any ONE word, not the list of three it used to be. Parakeet
+# writes something where "hey" was, and it is never the same something:
+# "Haiti Jarvis, make the lights purple" cost 24.4s through the model on
+# 2026-09-01, purely because the colour lane wanted the bare command and this
+# expression would not take "Haiti" off. Two leading words is a clause, not a
+# mangled "hey", so "I told Jarvis to wait" is left whole.
 _NAME_PREFIX = re.compile(
-    r"^(?:hey|ok|okay)?[\s,]*(?:" + "|".join(_EXACT) + r")\b[\s,.!?]*",
+    r"^[\s,]*(?:[a-z']+[\s,]+)?(?:" + "|".join(_EXACT) + r")\b[\s,.!?]*",
     re.IGNORECASE)
 
 
@@ -107,7 +121,16 @@ def strip_wake_prefix(text: str) -> str:
     to come off before routing. Harmless elsewhere: an utterance that opens
     with his name is addressed to him anyway. A transcript that is ONLY the
     name is returned unchanged, so "Jarvis?" still reads as a summons.
+
+    A quotative frame keeps its words. He is talking ABOUT the name there,
+    and cutting the name out of "I said Jarvis" leaves "I said", which reads
+    as a command with the command missing.
     """
+    if _QUOTATIVE.search(text.lower()):
+        return text
+    lead = re.match(r"[\s,]*([a-z']+)[\s,]+", text.lower())
+    if lead and lead.group(1) in _NOT_A_WAKE_LEAD:
+        return text
     out = _NAME_PREFIX.sub("", text, count=1).strip()
     return out if out else text
 

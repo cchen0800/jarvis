@@ -1694,7 +1694,8 @@ class Session:
             result = await loop.run_in_executor(
                 None, lambda: _post("/ask", {"text": text, "speak": room}, 120))
             log(f"answer returned in {time.perf_counter() - ask_started:.3f}s "
-                f"via {result.get('source', 'unknown')}")
+                f"via {result.get('source', 'unknown')}"
+                + (f" ({result['spent']})" if result.get("spent") else ""))
             answer = result.get("answer", "")
         except Exception as e:
             log(f"ask failed: {e}")

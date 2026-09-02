@@ -270,6 +270,22 @@ def _room_snapshot() -> str:
     return value
 
 
+def _room_brightness() -> int | None:
+    """How bright the room is now, from the cached line, or None if it is dark.
+
+    "Make the lights brighter" is a step and a step needs a starting point.
+    The snapshot is refreshed after every command that moves a light, so it
+    is nearly always current, and a second-old read is worth far more here
+    than the round trip to three bulbs that a live read would cost.
+    """
+    import re as _re
+    value = _room_snapshot()
+    if value.startswith("STALE") or value.startswith("Room state"):
+        return None
+    levels = [int(n) for n in _re.findall(r"(\d{1,3})%", value)]
+    return max(levels) if levels else None
+
+
 def _room() -> dict:
     """Every light and how it looks right now, in one call. The phone panel
     paints itself from this and nothing else."""
@@ -828,10 +844,14 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     import re as _re
     q = _re.sub(r"[^a-z0-9% ]", " ", question.lower())
     q = _re.sub(r"\s+", " ", q).strip()
+    # Parakeet writes the box as "T V", and "turn on the T V" fell through to
+    # the model for 14.6s on 2026-09-01 because every lane below spells it
+    # "tv". Spelling is the ear's problem, so it is fixed once, here.
+    q = _re.sub(r"\bt (?:v|vee)\b|\btee ve+\b", "tv", q)
     the = r"(?:the |all |all of |my )*"
 
     m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
-                       r"lights? ?(on|off)(?: please)?", q) or
+                       r"lights? ?(?:all )?(on|off)(?: please)?", q) or
          _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(on|off) ?" + the +
                        r"lights?(?: please)?", q))
     if m:
@@ -922,10 +942,25 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         lights.set_light("all", on=True, brightness=level)
         return f"Brightness {level}."
 
-    m = _re.fullmatch(FAST_FILLER + r"(dim|brighten) " + the +
-                      r"lights?(?: please)?", q)
+    # "Dim the lights" is a level; "make the lights brighter" is a step, and
+    # for three weeks only the first one was a lane. The second cost 9.1s
+    # through the model on 2026-09-01 and came back as a coin flip. A step
+    # needs somewhere to step from, and the cached room line already carries
+    # it, so this costs no extra call to a bulb.
+    m = (_re.fullmatch(FAST_FILLER + r"(dim|brighten|darken) " + the +
+                       r"lights?(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:make |turn |set |get )?" + the +
+                       r"lights? (?:all |a bit |a little |a lot |much |way )*"
+                       r"(dimmer|darker|brighter|dim|bright)(?: please)?", q))
     if m:
-        level = 25 if m.group(1) == "dim" else 90
+        word = m.group(1)
+        up = word.startswith("bright")
+        if word in ("dim", "bright", "brighten", "darken"):
+            level = 90 if up else 25
+        else:
+            now = _room_brightness()
+            level = (90 if up else 25) if now is None else max(
+                5, min(100, now + (25 if up else -25)))
         lights.set_light("all", on=True, brightness=level)
         return f"Brightness {level}."
 
@@ -945,8 +980,10 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
                 pass
         return "Mixed it up: " + ", ".join(picks[:i]) + "."
 
-    m = _re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?(?:the )?tv "
-                      r"(on|off)(?: please)?", q)
+    m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?(?:the )?tv "
+                       r"(on|off)(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) (on|off) "
+                       r"(?:the )?tv(?: please)?", q))
     if m:
         if m.group(1) == "on":
             # Landing on the Mini's input can take ~10s on a cold panel;
@@ -955,6 +992,17 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         else:
             firetv.power(False)
         return f"TV {m.group(1)}."
+
+    # "Turn everything off." 24.0s through the model on 2026-09-01, and his
+    # next sentence was "that puts the TV into standby and turns everything
+    # off", so he was told about standby. Standby is the one thing it must not
+    # do: the TV is the speaker, and a dark panel makes Jarvis mute. This is
+    # the night preset, which is lights off and a black frame on a TV left on.
+    if _re.fullmatch(FAST_FILLER + r"(?:turn |shut |switch |power )?"
+                     r"(?:off )?(?:everything|it all|all of it|the whole room)"
+                     r"(?: off)?(?: please)?", q) and "off" in q:
+        presets.apply("night")
+        return "Everything off."
 
     if _re.fullmatch(FAST_FILLER + r"(?:put on |open |launch |play |start )"
                      r"(spotify|netflix|youtube|hulu|disney)(?: plus)?"
@@ -1095,8 +1143,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
 
     # --- music (Spotify Web API) ---
     dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    # A bare "Pause." took 8.2s through the model on 2026-09-01. It is not
+    # ambiguous: nothing else in this room pauses. A bare "stop" is left to
+    # the model on purpose, because that one really can mean the light show,
+    # the talking, or the conversation.
     if _re.fullmatch(FAST_FILLER + r"(?:pause|stop) (?:the )?(?:music|song|"
-                     r"spotify)(?: please)?", q):
+                     r"spotify)(?: please)?", q) or \
+       _re.fullmatch(FAST_FILLER + r"pause(?: it| that| this)?(?: please)?", q):
         spotify.pause()
         return "Paused."
 
@@ -1340,7 +1393,6 @@ def _ask_route(question: str, speak: bool = True,
     # Burse first. He holds the memory, the room tools, the finances and the
     # personality; everything below this is what the room used before he
     # existed and is kept only as a fallback.
-    started = time.perf_counter()
     answer = None
     burse_cap = clock.give(BURSE_TIMEOUT, floor=5.0)
     if burse_cap is not None:
@@ -1348,11 +1400,14 @@ def _ask_route(question: str, speak: bool = True,
     clock.mark("burse")
     if answer:
         _schedule_room_snapshot_refresh(force=True)
-        print(f"burse answered in {time.perf_counter() - started:.1f}s",
-              file=sys.stderr)
+        # `trail()` existed for a month and printed on two paths that never
+        # run (the cold CLI and the queue), so the one question that mattered
+        # -- which stage ate the twenty seconds -- had no answer in any log.
+        # Every stage that answers prints it now.
+        print(f"ask: {clock.trail()}", file=sys.stderr)
         spoken = speech.say(answer, speaker=speaker) if speak else None
         return {"ok": True, "source": "burse", "question": question,
-                "answer": answer, "spoken": spoken}
+                "answer": answer, "spoken": spoken, "spent": clock.trail()}
 
     # Warm brain first: stream partial text so the first sentence can be
     # synthesized and spoken while Claude is still generating the rest.
@@ -1398,10 +1453,13 @@ def _ask_route(question: str, speak: bool = True,
             _schedule_room_snapshot_refresh(force=True)
             spoken = streamer.finish(answer) if streamer else None
             elapsed = time.perf_counter() - stream_started
+            clock.mark("warm-brain")
             print(f"warm stream first={first_delta!r}s total={elapsed:.2f}s",
                   file=sys.stderr)
+            print(f"ask: {clock.trail()}", file=sys.stderr)
             return {"ok": True, "source": "warm-brain", "question": question,
-                    "answer": answer, "spoken": spoken}
+                    "answer": answer, "spoken": spoken,
+                    "spent": clock.trail()}
         if streamer:
             streamer.finish("")
     except Exception as e:
@@ -1410,9 +1468,11 @@ def _ask_route(question: str, speak: bool = True,
         if 'streamer' in locals() and streamer:
             spoken = streamer.finish(partial)
             if partial:
+                print(f"ask: {clock.trail()}", file=sys.stderr)
                 return {"ok": True, "source": "warm-brain-partial",
                         "question": question, "answer": partial,
-                        "spoken": spoken, "warning": str(e)}
+                        "spoken": spoken, "warning": str(e),
+                        "spent": clock.trail()}
         # Brain down or old version without streaming: fall through to cold CLI.
         pass
 
@@ -1506,7 +1566,7 @@ def _ask_route(question: str, speak: bool = True,
         except Exception as e:
             spoken = {"ok": False, "error": str(e)}
     out = {"ok": True, "source": source, "question": question,
-           "answer": answer, "spoken": spoken}
+           "answer": answer, "spoken": spoken, "spent": clock.trail()}
     # Say when the answer came from a brain with no hands. In the dev profile
     # the room tools are stripped, so "he did not turn the light on" is not a
     # fact about Jarvis, and anything grading this run has to know that.
