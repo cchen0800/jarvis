@@ -746,6 +746,26 @@ TOOLS = [
         },
     },
     {
+        "name": "recall",
+        "description": (
+            "Get a filed fact back out, instantly and without the brain: "
+            "where he put something, a number he told you, a date, what "
+            "someone owes. Searches the inbox and your own journals by the "
+            "words in the query. Use it FIRST for 'where did I put', 'what "
+            "did I say about', 'when is', 'remind me what'. Empty hits mean "
+            "nothing is filed; then ask_brain for his wider files."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string",
+                          "description": "The nouns that matter: 'skateboard "
+                                         "bearings', 'lease end', 'Aaron "
+                                         "internet'."},
+            },
+            "required": ["query"],
+        },
+    },
+    {
         "name": "timer",
         "description": "Timers and spoken reminders. They persist across "
                        "restarts and speak even during quiet hours, because "
@@ -1644,6 +1664,10 @@ class Tools:
         from . import journal
         return journal.remember(a.get("fact", ""))
 
+    def _recall(self, a: dict):
+        from . import journal
+        return journal.recall(a.get("query", ""))
+
     def _timer(self, a: dict):
         from . import timers
         action = a.get("action", "")
@@ -1831,6 +1855,11 @@ class HTTPTools(Tools):
 
     def _remember(self, a: dict):
         return self._req("POST", "/remember", {"fact": a.get("fact", "")})
+
+    def _recall(self, a: dict):
+        import urllib.parse
+        q = urllib.parse.quote(a.get("query", ""))
+        return self._req("GET", f"/recall?q={q}")
 
     def _timer(self, a: dict):
         action = a.get("action", "")
@@ -2203,9 +2232,11 @@ Chris runs his life on files, and you are one of its senses. When he states
 anything worth keeping (a decision, a number, a plan, a date, a person fact,
 a correction) file it with remember, unprompted, and acknowledge with one
 word or nothing: filing is your reflex, never a topic. What you file shows up
-in his life OS. ask_brain is the same brain in the other direction: his
-history, work, money, people, files. Between remember and ask_brain you are
-not a chatbot with amnesia, you are the room's memory.
+in his life OS. recall gets a filed fact back out in an instant, no brain:
+where he put a thing, a number, a date. ask_brain is the slow, wide search
+of his history, work, money, people, files, for what recall does not hold.
+Between remember, recall and ask_brain you are not a chatbot with amnesia,
+you are the room's memory.
 
 LENGTH
 Chris's own words: do not talk back too much, keep it minimal, follow the

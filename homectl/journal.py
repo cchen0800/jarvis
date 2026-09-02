@@ -61,13 +61,69 @@ PERSONA = config.APP_DIR / "var" / "persona.txt"        # what sessions load
 STATE = config.APP_DIR / "var" / "journal.state.json"   # last runs, his bit
 
 
+DEDUPE_DAYS = 7
+_STOP = {"the", "a", "an", "is", "are", "in", "on", "of", "to", "at", "and",
+         "his", "chris", "chriss", "he", "it", "its", "that", "this", "for",
+         "with", "be", "was", "has", "have", "located", "kept", "keeps"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text).lower())
+            if w not in _STOP and len(w) > 1}
+
+
+def _same_fact(a: str, b: str) -> bool:
+    """The same thing said twice, allowing for the model rephrasing it.
+
+    "Spare skateboard bearings are in the closet on the top shelf" landed in
+    the inbox nine times in two days under four different word orders. Word
+    overlap catches that; a changed number or a new place does not overlap
+    and lands as new, which is right.
+    """
+    wa, wb = _words(a), _words(b)
+    if len(wa) < 3 or len(wb) < 3:
+        return " ".join(str(a).lower().split()) == " ".join(str(b).lower().split())
+    return len(wa & wb) / min(len(wa), len(wb)) >= 0.8
+
+
+def _recent_lines(days: float) -> list[tuple[str, str]]:
+    """(stamp, text) for every inbox line newer than `days`."""
+    out = []
+    try:
+        lines = (_root() / "inbox.md").read_text().splitlines()
+    except Exception:
+        return out
+    floor = time.time() - days * 86400
+    for line in lines:
+        m = re.match(r"- \[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\] (.*)", line)
+        if not m:
+            continue
+        try:
+            at = time.mktime(time.strptime(f"{m.group(1)} {m.group(2)}",
+                                           "%Y-%m-%d %H:%M"))
+        except Exception:
+            continue
+        if at >= floor:
+            out.append((f"{m.group(1)} {m.group(2)}", m.group(3)))
+    return out
+
+
 def remember(text: str, source: str = "voice") -> dict:
-    """One fact into the inbox, stamped. Append-only, so instant and safe."""
+    """One fact into the inbox, stamped. Append-only, so instant and safe.
+
+    Said twice within a week, it is acknowledged and not filed again. The
+    voice model files by reflex, which is what Chris asked for, and the cost
+    of that reflex was the same fact nine times in two days.
+    """
     text = " ".join(str(text).split())
     if not text:
         return {"error": "nothing to remember"}
     if len(text) > 500:
         text = text[:500]
+    for stamp, old in reversed(_recent_lines(DEDUPE_DAYS)):
+        if _same_fact(old, text):
+            return {"ok": True, "already": True, "filed": old, "since": stamp,
+                    "note": "already in the inbox; not filed twice"}
     inbox = _root() / "inbox.md"
     inbox.parent.mkdir(parents=True, exist_ok=True)
     if not inbox.exists():
@@ -77,6 +133,48 @@ def remember(text: str, source: str = "voice") -> dict:
         f.write(f"- [{stamp}] {text}\n")
     return {"ok": True, "filed": text,
             "note": "in the inbox; the nightly pass and /checkin fold it in"}
+
+
+def recall(query: str, limit: int = 6) -> dict:
+    """Get a fact back out, without a model.
+
+    "Where did I put the bearings" used to be a brain round trip that read
+    files. The inbox and the journals are small and local, so this scores
+    every line by the query words it carries and hands back the best few,
+    newest first on a tie, in well under a millisecond. The model turns the
+    hit into a sentence; it does not have to find it.
+    """
+    want = _words(query)
+    if not want:
+        return {"query": query, "hits": [], "note": "ask with a noun or two"}
+    rows: list[tuple[int, str, str, str]] = []
+    for stamp, text in _recent_lines(365 * 5):
+        score = len(want & _words(text))
+        if score:
+            rows.append((score, stamp, text, "inbox"))
+    journal_dir = _root() / "journal"
+    try:
+        files = sorted(journal_dir.glob("*.md"))
+    except Exception:
+        files = []
+    for path in files[-60:]:
+        try:
+            lines = path.read_text().splitlines()
+        except Exception:
+            continue
+        for line in lines:
+            if not line.startswith("- "):
+                continue
+            score = len(want & _words(line))
+            if score:
+                rows.append((score, path.stem, line[2:].strip(), "journal"))
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    hits = [{"when": r[1], "text": r[2][:300], "from": r[3]}
+            for r in rows[:limit]]
+    return {"query": query, "hits": hits,
+            "note": "" if hits else "nothing filed about that; say so, and "
+                                    "try ask_brain if it might be in his "
+                                    "wider files"}
 
 
 def inbox_tail(limit: int = 8) -> list[str]:

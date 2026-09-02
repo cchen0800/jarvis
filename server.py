@@ -3517,6 +3517,8 @@ ROUTES = {
         # Not /health: that is the unauthenticated liveness probe, and his
         # body is not.
         "/body": lambda q, b: health.run({"action": q.get("what", "today")}),
+        "/recall": lambda q, b: journal.recall(q.get("q", ""),
+                                               int(q.get("limit", "6"))),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
