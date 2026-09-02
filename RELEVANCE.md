@@ -63,6 +63,39 @@ The lights, the TV, the speakers, the Mini, `git push`. Everything runs in
 `JARVIS_PROFILE=dev` on the laptop. A push is a deploy, and the deploy hook
 restarts daemons in the room he is asleep in.
 
-## Status
+## Status, morning of 2026-09-02
 
-See the bottom of this file after the night.
+All six steps landed, one commit each with its test. Suite: 1052 green
+(from 1004). Nothing pushed, nothing touched in the room. The lights, the
+TV, the speakers and the Mini were not used tonight.
+
+Smoke-tested on a scratch server (port 18139, simulator, sandbox database
+and a copy of this week's plan): `GET /body?what=today` returned the real
+row for Tuesday ("Off. Wall-sit style holds only..."), sleep, drinks left
+and the owed knee score; the TODAY block carried those plus the weather and
+the rent-day line; the deck carried "today, tuesday" and "sleep" cards
+among the news. `recall` searched only the sandbox inbox, as it must.
+
+Review first, in this order:
+
+1. `git log --oneline main..claude/burris-intelligence-relevance-19608c`,
+   six story commits.
+2. The persona paragraphs "His body" and the recall line in
+   `homectl/live.py` PERSONA: they change how he answers.
+3. `homectl/today.py` `_calendar()`: payday on the 15th and last day, rent
+   day on the 1st, Megan at the weekend. These are the facts as
+   `~/context` had them; correct them there if they are wrong.
+
+After a deploy, check on the Mini:
+
+- homectl can open `~/apps/basis/data/basis.db` read-only, and `GET
+  /body?what=today` answers with the plan row. If Basis's database lives
+  elsewhere, set `BASIS_DB` in the Mini's `.env`.
+- Ask him "what am I doing at the gym today" and "how did I sleep". Then
+  "had a beer" and read `/body?what=today` to see it landed.
+- Ask "where did I put my skateboard bearings". That is `recall`, and the
+  real inbox has the answer.
+
+Not built tonight, on purpose: a calendar (none exists to read), a
+presence-triggered brief (the camera is still unplaced), any change to the
+stage UI (the deck already renders generic cards), and any `ui/` rebuild.

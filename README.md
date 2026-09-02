@@ -259,6 +259,48 @@ out loud gets the reason back ("not in the bedroom") rather than a list of
 lights he does control. Override with `LIGHTS_EXCLUDE` in `.env`; an empty
 value gives him the whole account again.
 
+## His day
+
+Until 2026-09-01 every turn carried the room (lights, screen, clock, who is
+talking) and nothing carried the person. `homectl/today.py` writes Chris's
+day as a few plain sentences from the sources that change daily, and three
+mouths speak from it so they cannot disagree: the live persona's `TODAY`
+block, the router's per-question parenthesis, and the morning brief, which
+used to be composed blind. The deck gets two cards from the same facts (the
+training row, last night's sleep). Cached five minutes.
+
+- **`homectl/health.py`** - hands on Basis, the health coach on the same
+  Mini (`~/apps/basis`). Reads come from `basis.db` read-only: sleep against
+  the week, drinks against the cap of five, the last knee score and whether
+  the morning-after number is still owed, which lift day is up, the weight
+  trend. Today's row of the weekly plan comes from the newest
+  `~/health/training/week-*.md`, matched by date, not row position. Writes
+  go through Basis's own endpoints so its safety checks run. The `health`
+  tool is on every door (`live.Tools`, `HTTPTools`, `/body` and `/body/log`,
+  MCP `health` and `health_log`) and all of them end in `health.run`. No
+  confirm step: a drink is not money, and the answer carries a fresh read.
+  Not `/health`: that is the unauthenticated liveness probe.
+- **Calendar facts without a calendar**: payday (15th and last day), rent
+  day on the 1st and the purchases he holds for it, and the weekend, when
+  Megan is usually over and the TV is hers.
+- **FinHub and the home list** ride along: who owes him, what is unpaid,
+  what is open on the TV to-do.
+- **Nothing private on the screen.** Drinks and the knee stay spoken. The
+  deck is visible to whoever is in the room.
+
+Dev profile: `BASIS_DB` and `HEALTH_DIR` point at `var/dev-context/`, never
+at the laptop's real files. Set them in `.env` to point at something else.
+
+### Remembering once, finding it fast
+
+`remember` files by reflex, which Chris asked for, and the cost was the
+skateboard bearings in the inbox nine times in two days under four word
+orders. It now dedupes on word overlap within seven days and answers
+`already: true`. `recall` is the other direction with no model in it: it
+scores every inbox and journal line by the words in the query and hands
+back the best few, so "where did I put the bearings" is one local hop.
+`ask_brain` stays for what recall does not hold.
+
 ## Night mode
 
 The `night` scene is the blackout: every light off, a black stage kind on the
