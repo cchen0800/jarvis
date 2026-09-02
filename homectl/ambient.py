@@ -585,7 +585,8 @@ DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
 DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "3600"))
 DOODLE_HOLD_S = 25
 # Only over his own deck. A page Chris is reading, a card he asked for, a
-# face mid-sentence: none of those get drawn on.
+# face mid-sentence: none of those get drawn on. The ambient card deck the
+# room paints itself counts as his own deck too; /room marks it `ambient`.
 _DOODLE_DECK = ("idle", "os", "dashboard")
 
 DOODLE_PROMPT = """You are Jarvis's drawing hand. The bedroom TV is on its
@@ -658,7 +659,10 @@ def doodle_tick(now: float | None = None) -> dict | None:
     if not any(l.get("on") for l in room.get("lights") or []):
         return None                     # a dark room: nobody is looking
     screen = room.get("screen") or {}
-    if screen.get("showing") not in _DOODLE_DECK:
+    showing = screen.get("showing")
+    own_deck = (showing in _DOODLE_DECK
+                or (showing == "cards" and screen.get("ambient")))
+    if not own_deck:
         return None                     # never over a page he is reading
     if (screen.get("doodle") or {}).get("still_up"):
         return None

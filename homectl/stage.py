@@ -250,6 +250,11 @@ def summary(now: float | None = None) -> dict:
         st = dict(_STATE)
     out = {"showing": st.get("kind", "idle"),
            "for_s": int(max(0.0, now - float(st.get("at") or now)))}
+    payload = st.get("payload") or {}
+    if st.get("kind") == "cards" and payload.get("ambient"):
+        # The room's own resting deck, not an answer he asked for. Callers
+        # that must not draw over his reading need the difference.
+        out["ambient"] = True
     m = st.get("mark") or {}
     if m.get("strokes"):
         age = max(0.0, now - float(m.get("at") or now))

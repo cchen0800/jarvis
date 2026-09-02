@@ -102,6 +102,14 @@ class StageTests(unittest.TestCase):
                          "a ten-minute-old doodle described as on screen")
         self.assertGreaterEqual(stale["doodle"]["ago_s"], 599)
 
+    def test_the_summary_tells_the_rooms_own_deck_from_an_answer(self) -> None:
+        deck = [{"headline": "Clock"}]
+        stage.show("cards", {"cards": deck, "ambient": True})
+        self.assertTrue(stage.summary().get("ambient"))
+        stage.show("cards", {"cards": deck})
+        self.assertNotIn("ambient", stage.summary(),
+                         "a deck he asked for was called the room's own")
+
     def test_room_state_carries_the_screen_on_both_doors(self) -> None:
         server._stage_mark({"strokes": ["M1 1 L2 2"],
                             "because": "for the room test"})

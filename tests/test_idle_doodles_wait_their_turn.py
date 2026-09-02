@@ -29,10 +29,12 @@ CAT = json.dumps({
     "because": "the room was quiet and the deck looked lonely"})
 
 
-def _room(lit: bool = True, showing: str = "idle", still_up: bool = False):
-    return {"lights": [{"name": "Bedroom bulb", "on": lit}],
-            "screen": {"showing": showing, "for_s": 40,
-                       "doodle": {"still_up": still_up}}}
+def _room(lit: bool = True, showing: str = "idle", still_up: bool = False,
+          ambient: bool = False):
+    screen = {"showing": showing, "for_s": 40, "doodle": {"still_up": still_up}}
+    if ambient:
+        screen["ambient"] = True
+    return {"lights": [{"name": "Bedroom bulb", "on": lit}], "screen": screen}
 
 
 class IdleDoodleTests(unittest.TestCase):
@@ -105,6 +107,16 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertIsNone(ambient.doodle_tick(self.now),
                           "he drew over his own unfinished doodle")
         self.assertEqual(self.prompts, [], "the brain was woken for nothing")
+
+    def test_the_rooms_own_card_deck_counts_as_idle(self) -> None:
+        """The Mini rests on the ambient deck most of the day, and it is
+        kind `cards`. Without this the hourly doodle never gets a turn."""
+        self.room = _room(showing="cards", ambient=True)
+        self.assertTrue(ambient.doodle_tick(self.now).get("ok"))
+        self.room = _room(showing="cards")
+        self.assertIsNone(ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S
+                                              + 1),
+                          "he drew over a deck Chris asked for")
 
     def test_a_dark_room_a_locked_tv_and_quiet_hours_hold_his_hand(self) -> None:
         self.room = _room(lit=False)
