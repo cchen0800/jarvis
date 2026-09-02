@@ -17,6 +17,7 @@ import random
 import re
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -251,6 +252,12 @@ def mood_tick(now: float | None = None) -> dict | None:
     # so put his own last touch back.
     config.update_state(mood_slot=tag, mood_result="applied",
                         last_manual_at=prior_manual)
+    # The TV glow sits on top of whatever the clock chose.
+    try:
+        from . import glow
+        glow.after_clock_scene()
+    except Exception:
+        pass
     return {"scene": scene, "result": result}
 
 
@@ -467,8 +474,12 @@ def _world_cards(now: float) -> list[dict]:
     # every repaint, so it is a new picture every few minutes and the page
     # and the brain agree on which one it was.
     seed = int(now // SCREEN_EVERY_S)
+    # Through the room's own /photo route rather than straight from the
+    # host: the page samples the picture for the TV glow, and a canvas may
+    # only read pixels from an image served from its own origin.
+    photo = f"https://picsum.photos/seed/{seed}/1920/1080"
     cards.append({"eyebrow": "photo",
-                  "image": f"https://picsum.photos/seed/{seed}/1920/1080",
+                  "image": "/photo?src=" + urllib.parse.quote(photo, safe=""),
                   "about": "a random photograph, changes every few minutes"})
     return [c for c in cards if c]
 

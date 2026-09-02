@@ -1,6 +1,16 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import { NATIVE } from './bridge'
+import { TOKEN } from './token'
+
+/* The deck's photos come through the room's own /photo route (see glow), and
+   every route but the static assets wants the token. An <img> cannot send a
+   header, so the token rides on the URL, the way the phone bookmarks do. */
+function withToken(src) {
+  const s = String(src || '')
+  if (!s.startsWith('/photo') || !TOKEN) return s
+  return s + (s.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN)
+}
 
 /* ===========================================================================
    THE STAGE KINDS
@@ -23,11 +33,70 @@ const RISE = {
   transition: { duration: 0.55, ease: EASE },
 }
 
+/* --- the glow: one vivid colour from the picture on the screen ------------
+   The backlight behind the TV wears it (homectl/glow.py). The page does the
+   looking because a screen capture is what used to make the TV lag: the
+   photo is drawn onto a 32x18 canvas and the pixels are averaged, weighted
+   towards saturated mid-tones so a sunset reads orange rather than beige.
+   The result is pushed to full saturation, because a bulb showing a muddy
+   colour just looks broken. A photo the canvas may not read (another
+   origin) yields null, and the glow holds its last colour. */
+export function glowFromPixels(data) {
+  let R = 0, G = 0, B = 0, W = 0
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2]
+    const max = Math.max(r, g, b), min = Math.min(r, g, b)
+    const l = (max + min) / 510
+    const s = max === min ? 0 : (max - min) / (255 - Math.abs(max + min - 255))
+    const w = s * s * Math.max(0.05, 1 - Math.abs(l - 0.5) * 1.6) + 0.01
+    R += r * w; G += g * w; B += b * w; W += w
+  }
+  if (!W) return null
+  let r = R / W / 255, g = G / W / 255, b = B / W / 255
+  /* to HSL, then s up and l to the middle, then back */
+  const max = Math.max(r, g, b), min = Math.min(r, g, b)
+  let h = 0
+  if (max !== min) {
+    const d = max - min
+    h = max === r ? ((g - b) / d + (g < b ? 6 : 0))
+      : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+    h /= 6
+  }
+  const s = 0.9, l = 0.5
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q
+  const f = (t) => {
+    t = (t + 1) % 1
+    if (t < 1 / 6) return pp + (q - pp) * 6 * t
+    if (t < 1 / 2) return q
+    if (t < 2 / 3) return pp + (q - pp) * (2 / 3 - t) * 6
+    return pp
+  }
+  const hex = (v) => Math.round(v * 255).toString(16).padStart(2, '0')
+  return hex(f(h + 1 / 3)) + hex(f(h)) + hex(f(h - 1 / 3))
+}
+
+export function sampleGlow(src, cb) {
+  const img = new window.Image()
+  img.onload = () => {
+    try {
+      const w = 32, h = 18
+      const c = document.createElement('canvas')
+      c.width = w; c.height = h
+      const g = c.getContext('2d')
+      g.drawImage(img, 0, 0, w, h)
+      cb(glowFromPixels(g.getImageData(0, 0, w, h).data))
+    } catch { cb(null) }
+  }
+  img.onerror = () => cb(null)
+  img.src = src
+}
+
 /* --- cards: a deck, shown one at a time, page-owned pacing -----------------
    A card with `image` is a photo and fills the frame, drifting a little for
    as long as it is up. Anything else is words, centred. Every swap tells the
-   app which card is up (`onCard`), and the app acks it to the server. */
-function Deck({ p, onCard }) {
+   app which card is up (`onCard`), and the app acks it to the server. A
+   photo also reports its colour (`onGlow`); anything else reports null. */
+function Deck({ p, onCard, onGlow }) {
   const cards = Array.isArray(p.cards) ? p.cards : []
   const [at, setAt] = useState(0)
   const dwell = Math.max(2, Math.min(60, Number(p.dwell) || 7)) * 1000
@@ -43,6 +112,12 @@ function Deck({ p, onCard }) {
   useEffect(() => {
     onCard?.(String(c.about || [c.eyebrow, c.headline, c.body].filter(Boolean).join(': ')).slice(0, 240))
   }, [at, p, onCard])
+  useEffect(() => {
+    if (!c.image) { onGlow?.(null); return }
+    let live = true
+    sampleGlow(withToken(c.image), (hex) => { if (live) onGlow?.(hex) })
+    return () => { live = false }
+  }, [at, p, onGlow])
 
   return (
     <div className="stage-view stage-deck">
@@ -51,7 +126,7 @@ function Deck({ p, onCard }) {
           <motion.div key={`img-${at}`} className="photo"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             transition={{ duration: 0.9, ease: EASE }}>
-            <motion.img src={c.image} alt=""
+            <motion.img src={withToken(c.image)} alt=""
               initial={{ scale: 1 }} animate={{ scale: 1.06 }}
               transition={{ duration: dwell / 1000 + 1, ease: 'linear' }} />
           </motion.div>
@@ -145,10 +220,10 @@ function Unknown({ s }) {
   )
 }
 
-export default function StageLayer({ s, onCard }) {
+export default function StageLayer({ s, onCard, onGlow }) {
   const p = s.payload || {}
   switch (s.kind) {
-    case 'cards': return <Deck p={p} onCard={onCard} />
+    case 'cards': return <Deck p={p} onCard={onCard} onGlow={onGlow} />
     case 'text': return <TextCard p={p} />
     case 'image': return <Image p={p} />
     case 'url': return <UrlFrame p={p} />

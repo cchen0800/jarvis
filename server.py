@@ -36,7 +36,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      browse as browse_mod, devmode, doodle, finhub, journal,
                      kiosk,
                      sites, timers,
-                     express as express_mod, lightshow, echo as echo_mod,
+                     express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
                      maps, spotify, stage, standby, voice_intents, voices, weather)
@@ -604,6 +604,58 @@ def _directions_action(b: dict | None = None) -> dict:
             "from_home": not b.get("origin") and bool(maps.home())}
 
 
+PHOTO_HOSTS = ("picsum.photos", "fastly.picsum.photos")
+_PHOTOS: dict = {}          # src -> (bytes, content type); the last few only
+_PHOTOS_LOCK = threading.Lock()
+
+
+def _fetch_photo(src: str) -> tuple[bytes, str]:
+    """One of the deck's photographs, as bytes. Refuses any other host."""
+    from urllib.parse import urlparse
+    u = urlparse(src or "")
+    if u.scheme != "https" or u.hostname not in PHOTO_HOSTS:
+        raise ValueError("only the deck's photo hosts are served here")
+    with _PHOTOS_LOCK:
+        hit = _PHOTOS.get(src)
+    if hit:
+        return hit
+    req = urllib.request.Request(src, headers={"User-Agent": "jarvis-stage/1"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        body = r.read()
+        ctype = r.headers.get("Content-Type") or "image/jpeg"
+    with _PHOTOS_LOCK:
+        _PHOTOS[src] = (body, ctype)
+        while len(_PHOTOS) > 4:
+            _PHOTOS.pop(next(iter(_PHOTOS)))
+    return body, ctype
+
+
+def _stage_ack(b: dict) -> dict:
+    """What the page drew, and what colour it was. The colour feeds the glow."""
+    out = stage.ack(b)
+    try:
+        out["glow"] = glow.on_ack(b.get("glow"))
+    except Exception as e:
+        out["glow"] = {"ok": False, "error": str(e)}
+    return out
+
+
+def _glow_action(b: dict | None = None) -> dict:
+    """"Match the TV" / "glow off". Flips the setting and acts on it now,
+    so the light moves with the word rather than on the next ack."""
+    on = bool((b or {}).get("on", True))
+    settings.update({"glow": on})
+    out = glow.refresh()
+    return dict(out, on=on, said="Glow on." if on else "Glow off.")
+
+
+def _settings_action(b: dict) -> dict:
+    values = settings.update(b)
+    if "glow" in b:
+        glow.refresh()
+    return {"ok": True, "values": values}
+
+
 def _echo_action(b: dict | None = None) -> dict:
     """/echo Steven 🔥, from the Telegram bot or anywhere else.
 
@@ -785,6 +837,21 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     if m:
         lights.set_light("all", on=(m.group(1) == "on"))
         return f"Lights {m.group(1)}."
+
+    # "Match the TV", "tv glow on", "stop following the screen": the light
+    # behind the TV takes the colour of the picture. A setting, flipped here.
+    m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |put )?(?:the )?(?:tv |television |screen )?"
+                       r"glow (on|off)(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?:turn |switch )?(on|off) (?:the )?(?:tv |television |screen )?"
+                       r"glow(?: please)?", q))
+    if m:
+        return _glow_action({"on": m.group(1) == "on"})["said"]
+    if _re.fullmatch(FAST_FILLER + r"(?:make (?:the )?lights? )?(?:match|follow|copy) (?:the )?"
+                     r"(?:tv|television|screen|picture|photo)(?: colou?rs?)?(?: please)?", q):
+        return _glow_action({"on": True})["said"]
+    if _re.fullmatch(FAST_FILLER + r"(?:stop|quit) (?:matching|following|copying) (?:the )?"
+                     r"(?:tv|television|screen|picture|photo)(?: please)?", q):
+        return _glow_action({"on": False})["said"]
 
     # "Put on a really cool light show", "do a wave with the lights", "make
     # the lights dance", "stop the light show". The show runs in this process,
@@ -3184,6 +3251,7 @@ ROUTES = {
         "/reactive": lambda q, b: audio.status(),
         "/lightshow": lambda q, b: lightshow.status(),
         "/echo":     lambda q, b: echo_mod.status(),
+        "/glow":     lambda q, b: glow.status(),
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
@@ -3250,7 +3318,7 @@ ROUTES = {
         "/stage/media": lambda q, b: _panel_media(b),
         "/stage/lookup": lambda q, b: _lookup(b),
         "/stage/close": lambda q, b: _panel_close(b),
-        "/stage/ack": lambda q, b: stage.ack(b),
+        "/stage/ack": lambda q, b: _stage_ack(b),
         "/stage/nav": lambda q, b: _panel_nav(b),
         "/stage/click": lambda q, b: _panel_click(b),
         "/stage/pick": lambda q, b: _panel_pick(b),
@@ -3265,7 +3333,8 @@ ROUTES = {
                                                by=b.get("by", ""))
                                    if b.get("on", True)
                                    else tvlock.unlock(by=b.get("by", ""))),
-        "/settings":  lambda q, b: {"ok": True, "values": settings.update(b)},
+        "/settings":  lambda q, b: _settings_action(b),
+        "/glow":      lambda q, b: _glow_action(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/directions": lambda q, b: _directions_action(b),
         "/power":     lambda q, b: _power_action(b),
@@ -3465,6 +3534,27 @@ class Handler(BaseHTTPRequestHandler):
         # this is the picture, and the two disagreeing is the whole reason it
         # exists. Its age comes from the file, not from a field the writer
         # chose, so a stopped app reads as stale rather than as fresh.
+        # The deck's photograph, fetched by the room and handed to the page
+        # from its own origin. The page samples the picture for the TV glow,
+        # and a canvas may only read pixels from an image it is allowed to:
+        # picsum sends no CORS header, so the picture comes through here.
+        # Only the photo hosts the deck uses; this is not a proxy.
+        if method == "GET" and path == "/photo":
+            src = str(query.get("src") or "")
+            try:
+                body, ctype = _fetch_photo(src)
+            except ValueError as e:
+                return self._reply(400, {"ok": False, "error": str(e)})
+            except Exception as e:
+                return self._reply(502, {"ok": False, "error": f"photo: {e}"})
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if method == "GET" and path == "/stage/shot":
             shot = config.APP_DIR / "BurseStage" / "shot.jpg"
             if not shot.exists():

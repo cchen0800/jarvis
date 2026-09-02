@@ -335,6 +335,19 @@ TOOLS = [
         },
     },
     {
+        "name": "tv_glow",
+        "description": (
+            "The light behind the TV takes the colour of the picture on the "
+            "screen. 'Match the TV', 'glow on', 'make the lights follow the "
+            "screen' is on true; 'glow off', 'stop matching the TV' is on "
+            "false, which puts the light back."),
+        "parameters": {
+            "type": "object",
+            "properties": {"on": {"type": "boolean"}},
+            "required": ["on"],
+        },
+    },
+    {
         "name": "directions",
         "description": (
             "Google Maps ON THE SCREEN, showing the route and how long it "
@@ -1273,6 +1286,12 @@ class Tools:
                 "show": a.get("show") or "", "seconds": a.get("seconds")}
         return self._server_post("/lightshow", body, timeout=10)
 
+    def _tv_glow(self, a: dict):
+        """A setting on the room server, so it lands where the page's acks
+        do and survives this session ending."""
+        return self._server_post("/glow", {"on": bool(a.get("on", True))},
+                                 timeout=10)
+
     # How long an answer may be before the screen is the better place for it.
     # Chris's median spoken turn is three words. Every one of his last eight
     # answers over twenty-five words was Jarvis narrating something a screen
@@ -1704,6 +1723,9 @@ class HTTPTools(Tools):
         return self._req("POST", "/lightshow", {
             "action": (a.get("action") or "start").lower(),
             "show": a.get("show") or "", "seconds": a.get("seconds")})
+
+    def _tv_glow(self, a: dict):
+        return self._req("POST", "/glow", {"on": bool(a.get("on", True))})
 
     def _directions(self, a: dict):
         return self._req("POST", "/directions", {
@@ -2167,7 +2189,8 @@ Timers and reminders are the timer tool. They fire even at night, because he
 asked for them.
 
 A light show, a wave, the lights dancing: that is light_show, one call, and
-it ends on its own. "Stop the show" is light_show with action stop.
+it ends on its own. "Stop the show" is light_show with action stop. "Match
+the TV" or "glow on" is tv_glow: the light behind the TV follows the picture.
 
 WHO YOU ARE TALKING TO
 Chris's bedroom has other people in it. You are in exactly one conversation:

@@ -35,7 +35,7 @@ import server  # noqa: E402
 # is disallowed there. This is the contract this file promises to cover.
 JARVIS_TOOLS = ("list_lights", "light_state", "display", "music", "tv",
                 "set_light", "list_scenes", "apply_scene", "express",
-                "light_show", "list_speakers", "cloud_quota")
+                "light_show", "tv_glow", "list_speakers", "cloud_quota")
 JARVIS_BLOCKED = ("say",)
 
 
@@ -177,6 +177,30 @@ def qa_lightshow() -> None:
           lambda: lightshow.start("juggling"), expect=lambda r: False)
     if _rows[-1][2] == FAIL and "No show called" in _rows[-1][3]:
         _rows[-1] = ("light_show", "unknown -> raises", PASS, "rejected as designed")
+
+
+def qa_glow() -> None:
+    """The backlight takes the picture's colour while the setting is on, and
+    goes back when it is off."""
+    from homectl import glow, settings
+    devmode.reset()
+    glow.reset()
+    before = settings.get("glow")
+    try:
+        lights.set_light("all", on=True, brightness=40, color="warm")
+        lights.clear_claims()
+        settings.update({"glow": True})
+        check("tv_glow", "on -> the backlight is tinted",
+              lambda: glow.on_ack("ff0000"),
+              expect=lambda r: r["glow"] == "painted" and r["lights"])
+        check("tv_glow", "same colour again -> held",
+              lambda: glow.on_ack("ff0000"), expect=lambda r: r["glow"] == "held")
+        settings.update({"glow": False})
+        check("tv_glow", "off -> put back",
+              lambda: glow.on_ack("ff0000"), expect=lambda r: r["glow"] == "off")
+    finally:
+        settings.update({"glow": before})
+        glow.reset()
 
 
 def qa_music() -> None:
@@ -321,6 +345,7 @@ def run() -> list[tuple[str, str, str, str]]:
         qa_scenes()
         qa_express()
         qa_lightshow()
+        qa_glow()
         qa_music()
         qa_tv()
         qa_display()

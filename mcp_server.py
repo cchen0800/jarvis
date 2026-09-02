@@ -536,6 +536,15 @@ def light_show(show: str = "", seconds: int = 0, stop: bool = False) -> str:
 
 
 @mcp.tool()
+def tv_glow(on: bool = True) -> str:
+    """The light behind the TV takes the colour of the photo on the screen.
+    on=True starts it ("match the TV", "glow on"); on=False stops it and puts
+    the light back. It only tints a light that is already on, and it waits
+    for a light show or the voice lights to finish."""
+    return _homectl_post("/glow", {"on": on}, timeout=15)
+
+
+@mcp.tool()
 def echo(text: str) -> str:
     """The iMessage echo, in the room. Pass the words after /echo exactly as
     Chris typed them, e.g. "Steven 🔥": the word and the emoji scatter across

@@ -69,6 +69,9 @@ SCHEMA = [
     {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
      "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
      "hint": "Whether Jarvis speaks up on his own about texts and events."},
+    {"name": "glow", "label": "TV glow", "kind": "toggle", "default": False,
+     "hint": "The light behind the TV takes the colour of the photo on the "
+             "screen. It only tints a light that is already on."},
 ]
 BY_NAME = {row["name"]: row for row in SCHEMA}
 

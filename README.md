@@ -125,6 +125,13 @@ Chris can stop thinking about him.
   colour on every take. `burse/skills/echo/SKILL.md` is the OpenClaw skill
   that routes the slash command straight to the `echo` MCP tool; install it
   in the Burse workspace on the Mini by hand, it is not part of the deploy.
+- **homectl/glow.py** - TV glow. The light behind the TV takes the colour of
+  the photo on the screen. The page samples the picture it is drawing (a
+  screen capture is what made the TV lag) and sends one colour with its ack;
+  this paints it. A setting (`glow`, off by default), flipped from the gear,
+  the phone, "match the TV", or the `tv_glow` tool. It tints a light that is
+  on and never wakes one, yields to a light show and the voice lights, and
+  puts the light back when switched off.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
 - **web/index.html** - the phone panel: five tabs. Lights (per-light on/off,

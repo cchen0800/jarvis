@@ -46,6 +46,9 @@ function App() {
   const state = faceState(stage)
   const [settings, setSettings] = useState(false)
   const [about, setAbout] = useState('')
+  /* The colour of the picture on the screen, for the light behind the TV.
+     Null when what is up has no picture; the server then holds the last. */
+  const [glow, setGlow] = useState(null)
 
   /* A transient overlay plays over the last real thing, so remember it. */
   const lastShow = useRef({ kind: 'idle', payload: {} })
@@ -110,17 +113,17 @@ function App() {
   useEffect(() => {
     if (!stage.version) return
     ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
-               ok: true, fps: fps.current })
-  }, [stage.version, stage.kind, screen, said])
+               glow, ok: true, fps: fps.current })
+  }, [stage.version, stage.kind, screen, said, glow])
   useEffect(() => {
     const id = setInterval(() => {
       if (stage.version) {
         ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
-                   ok: true, fps: fps.current })
+                   glow, ok: true, fps: fps.current })
       }
     }, 15000)
     return () => clearInterval(id)
-  }, [stage.version, stage.kind, screen, said])
+  }, [stage.version, stage.kind, screen, said, glow])
 
   /* Off is off: a lit screen while the switch is off is the room lying. The
      clock stays, dim, so a dark TV is not mistaken for a broken one. */
@@ -135,7 +138,7 @@ function App() {
           <motion.div key={`stage-${shown.kind}`} className="layer"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             transition={{ duration: 0.5, ease: EASE }}>
-            <StageLayer s={shown} onCard={setAbout} />
+            <StageLayer s={shown} onCard={setAbout} onGlow={setGlow} />
           </motion.div>
         )}
       </AnimatePresence>
