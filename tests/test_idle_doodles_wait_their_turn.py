@@ -144,16 +144,23 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertIsNone(ambient.doodle_tick(self.now))
         self.assertEqual(self.prompts, [])
 
-    def test_a_brain_that_draws_junk_is_not_posted_but_spends_the_hour(self) -> None:
+    def test_a_silent_brain_gets_a_retry_and_junk_spends_the_hour(self) -> None:
+        """An empty answer means the brain is down or cold (a deploy just
+        restarted it), so he tries again in a few minutes. A drawing that
+        cannot be drawn is the brain's own doing and costs the hour."""
         self.answer = "I would rather not draw today."
-        out = ambient.doodle_tick(self.now)
-        self.assertIn("skipped", out)
+        self.assertIn("skipped", ambient.doodle_tick(self.now))
+        self.assertIsNone(ambient.doodle_tick(self.now + 60),
+                          "a silent brain was asked again a minute later")
         self.answer = json.dumps({"strokes": ["<script>alert(1)</script>"],
                                   "because": "mischief"})
-        self.assertIsNone(ambient.doodle_tick(self.now + 5),
+        out = ambient.doodle_tick(self.now + ambient.DOODLE_RETRY_S + 1)
+        self.assertIn("undrawable", out.get("skipped", ""),
+                      "the retry never came")
+        self.assertIsNone(ambient.doodle_tick(self.now + ambient.DOODLE_RETRY_S
+                                              + 400),
                           "junk did not spend the hour")
-        out = ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S + 1)
-        self.assertIn("undrawable", out.get("skipped", ""))
+        self.assertEqual(len(self.prompts), 2)
         self.assertEqual(self.posted, [])
         self.assertEqual(initiative.recent(), [], "junk was logged as a doodle")
 
@@ -197,6 +204,26 @@ class IdleDoodleTests(unittest.TestCase):
         with mock.patch.object(dashboard, "news", boom):
             self.assertTrue(ambient.doodle_tick(self.now).get("ok"))
         self.assertNotIn("news (", self.prompts[0])
+
+    def test_a_typo_in_one_stroke_costs_that_stroke_not_the_picture(self) -> None:
+        """The brain hand-writes a hundred stroke objects; on the TV one of
+        them carried `0.15"` and the whole drawing was thrown away."""
+        self.answer = ('```json\n{\n  "strokes": [\n'
+                       '    {"d": "M10 10 L90 90", "color": "ink", "width": 7},\n'
+                       '    {"d": "M10 90 L90 10", "color": "azure", "fill": '
+                       '"azure", "opacity": 0.15"},\n'
+                       '    {"d": "M50 10 L50 90", "color": "coral", "width": 3,}\n'
+                       '  ],\n  "caption": "Pipe Down",\n'
+                       '  "because": "Drake on the speakers, drew the moment."\n'
+                       '}\n```')
+        out = ambient.doodle_tick(self.now)
+        self.assertTrue(out.get("ok"), out)
+        path, body = self.posted[0]
+        self.assertEqual([s["d"] for s in body["strokes"]],
+                         ["M10 10 L90 90", "M10 90 L90 10", "M50 10 L50 90"])
+        self.assertEqual(body["strokes"][1]["opacity"], 0.15)
+        self.assertEqual(body["caption"], "Pipe Down")
+        self.assertEqual(body["because"], "Drake on the speakers, drew the moment.")
 
     def test_the_ambient_tick_carries_the_doodle(self) -> None:
         from homectl import standby

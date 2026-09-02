@@ -13,6 +13,7 @@ any hour. Only speech that Chris did not ask for is gated.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -584,6 +585,7 @@ def wake_tick(now: float | None = None) -> dict | None:
 DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
 DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "3600"))
 DOODLE_HOLD_S = 40               # a drawing earns a longer look than a mark
+DOODLE_RETRY_S = 300.0           # after an empty answer, not the whole hour
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
 # room paints itself counts as his own deck too; /room marks it `ambient`.
@@ -631,16 +633,53 @@ are one of chalk, ink, coral, azure, peri, flame, blush; fill is optional
 and opacity (0.1 to 1) only matters with a fill; width 2 to 8."""
 
 
+def _salvage(body: str) -> dict | None:
+    """A hand-written drawing with one typo in it must not cost the picture.
+
+    The brain writes a hundred stroke objects by hand and now and then one
+    carries a stray quote after a number or a trailing comma, which makes
+    the whole answer invalid JSON. Take every stroke that parses on its own
+    (after the two common typos are undone), drop the one that does not,
+    and read the caption and the because by pattern."""
+    strokes = []
+    for m in re.finditer(r'\{[^{}]*"d"\s*:[^{}]*\}', body):
+        piece = m.group(0)
+        try:
+            strokes.append(json.loads(piece))
+            continue
+        except ValueError:
+            pass
+        # A quote after a bare number value (`"opacity": 0.15"`), never the
+        # quote that closes a string that happens to end in a digit.
+        fixed = re.sub(r'(:\s*-?\d+(?:\.\d+)?)"(\s*[,}])', r'\1\2', piece)
+        fixed = re.sub(r",\s*}", "}", fixed)
+        try:
+            strokes.append(json.loads(fixed))
+        except ValueError:
+            continue
+    if not strokes:
+        return None
+
+    def field(name: str) -> str:
+        hit = re.search(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"' % name, body)
+        return hit.group(1) if hit else ""
+
+    return {"strokes": strokes, "caption": field("caption"),
+            "because": field("because"), "salvaged": True}
+
+
 def _doodle_spec(text: str) -> dict | None:
     """The one JSON object in a brain answer, or None. The brain is asked for
-    nothing else, but a stray sentence around it must not cost the doodle."""
+    nothing else, but a stray sentence around it, a code fence, or one typo
+    inside it must not cost the doodle."""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         return None
+    body = text[start:end + 1]
     try:
-        spec = json.loads(text[start:end + 1])
+        spec = json.loads(body)
     except ValueError:
-        return None
+        spec = _salvage(body)
     if not isinstance(spec, dict) or not isinstance(spec.get("strokes"), list):
         return None
     return spec
@@ -728,8 +767,14 @@ def doodle_tick(now: float | None = None) -> dict | None:
         world="\n".join(_world_lines(room)) or "(nothing in particular)",
         carried=journal._yesterday_state()[:600],
         recent=", ".join(_recent_doodles()) or "none yet")
-    spec = _doodle_spec(brain(prompt, timeout=120))
+    # A long leash, as the nightly distill has: a drawing with a hundred
+    # strokes is a long answer, and a brain restarted by a deploy pays its
+    # full boot on the first ask. Nobody is waiting for a doodle.
+    spec = _doodle_spec(brain(prompt, timeout=300))
     if not spec:
+        # Nothing came back: the brain is down or cold. Try again in a few
+        # minutes rather than losing the hour, but never every minute.
+        config.update_state(last_doodle_at=now - DOODLE_EVERY_S + DOODLE_RETRY_S)
         return {"skipped": "the brain drew nothing"}
     try:
         body = doodle.normalize(spec, now=now)
