@@ -508,10 +508,10 @@ def list_scenes() -> str:
 def apply_scene(name: str) -> str:
     """Set the whole room to one saved look, by its name from list_scenes.
     The set of looks is Chris's, not fixed, so call list_scenes first unless
-    he named one exactly. night is the blackout: every light off and the TV in
-    standby over a black frame, so the room goes fully dark. Any other look
-    restores the panel level and the idle clock, but never wakes the TV; use
-    the tv tool for that."""
+    he named one exactly. night is the blackout: every light off and the TV
+    on but black at its dimmest, so the room is dark and he keeps the speakers.
+    Any other look restores the panel level and the idle clock, but never wakes
+    the TV; use the tv tool for that."""
     return _j(scenes.apply_scene(name))
 
 

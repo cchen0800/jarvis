@@ -899,7 +899,8 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         return "TV muted or unmuted."
 
     # "Goodnight Jarvis" is the whole shutdown in one phrase: lights out, black
-    # frame, TV into standby. It is the night preset, so editing that edits this.
+    # frame, TV left on so his voice still has a speaker. It is the night
+    # preset, so editing that edits this.
     if (_re.fullmatch(FAST_FILLER + r"(?:good ?night|night night|nighty night)"
                       r"(?: jarvis)?(?: now)?(?: please)?", q)
             or _re.fullmatch(FAST_FILLER + r"(?:(?:i|we) ?(?:m|am|are|re)? ?"
@@ -3006,8 +3007,9 @@ def _stage_show(body: dict) -> dict:
         return out
     if kind in ("black", "blackout", "dark"):
         out = stage.show("black")
-        # wake=false paints the frame without waking a sleeping TV, which is
-        # what night mode wants: black underneath, panel in standby.
+        # wake=false paints the frame without waking a sleeping TV. Night mode
+        # keeps the TV on (it is the speaker), but "turn off the TV" over a
+        # black frame is still a state this has to leave alone.
         settle()
         return out
     payload = {k: body[k] for k in ("title", "body", "html", "src")

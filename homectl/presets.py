@@ -6,7 +6,10 @@ between them by reading `desc`. This file is the source of truth. The SCENES
 in scenes.py only seed it the first time, after which Chris owns every one.
 
 Lives in var/presets.json, which is outside git, so a deploy never overwrites
-a preset Chris made from his phone.
+a preset Chris made from his phone. The store carries a version so a deploy
+can still correct a builtin: version 2 took standby out of night, because the
+TV is the speaker (SPEECH_ROUTE=system rides HDMI), and a TV in standby left
+Jarvis mute all night. Night is now a black frame on a TV that stays on.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
+STORE_VERSION = 2
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
 
@@ -92,10 +96,25 @@ def _read() -> dict:
     try:
         data = json.loads(STORE.read_text())
         if isinstance(data.get("presets"), list):
+            if int(data.get("version") or 1) < STORE_VERSION:
+                data = _write(_migrate(data))
             return data
     except Exception:
         pass
-    return {"version": 1, "presets": []}
+    return {"version": STORE_VERSION, "presets": []}
+
+
+def _migrate(data: dict) -> dict:
+    """Bring an older store up to STORE_VERSION. Only builtins move: a preset
+    Chris made from his phone is his, whatever it says."""
+    if int(data.get("version") or 1) < 2:
+        # v2: night keeps the TV on. Standby cut HDMI, and HDMI is his voice.
+        for preset in data["presets"]:
+            if preset.get("name") == "night" and preset.get("builtin"):
+                (preset.get("tv") or {}).pop("standby", None)
+                preset["desc"] = "lights off, TV on but black and at its dimmest"
+    data["version"] = STORE_VERSION
+    return data
 
 
 def _write(data: dict) -> dict:
@@ -124,7 +143,7 @@ def seed(force: bool = False) -> list[dict]:
         seeded.append(clean({"name": name, "label": name.replace("_", " ").title(),
                              "desc": spec.get("desc", ""), "lights": spec["lights"],
                              "tv": tv, "builtin": True}))
-    _write({"version": 1, "presets": seeded})
+    _write({"version": STORE_VERSION, "presets": seeded})
     return seeded
 
 
@@ -237,7 +256,7 @@ def upsert(preset: dict) -> dict:
     cleaned = clean(preset)
     data = _read()
     if not data["presets"]:
-        data = {"version": 1, "presets": seed()}
+        data = {"version": STORE_VERSION, "presets": seed()}
     for i, existing in enumerate(data["presets"]):
         if existing["name"] == cleaned["name"]:
             cleaned["builtin"] = existing.get("builtin", False)

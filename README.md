@@ -242,10 +242,16 @@ value gives him the whole account again.
 ## Night mode
 
 The `night` scene is the blackout: every light off, a black stage kind on the
-TV (nothing drawn at all), the panel dropped to its dimmest, and then the TV
-into standby, which is the only way the backlight reaches zero. The frame is
-painted before the TV sleeps and the stage push does not wake it, so black is
-what shows when the TV comes back.
+TV (nothing drawn at all), and the panel dropped to its dimmest. The TV stays
+on. It is the speaker: `SPEECH_ROUTE=system` sends his voice out over HDMI,
+and a TV in standby left Jarvis mute all night (that was how night mode worked
+until 2026-09-01). So the room goes dark on a black frame, not on a sleeping
+panel, and he can still answer from the dark.
+
+A preset can still ask for standby (`tv.standby` in var/presets.json); night
+just no longer does. The store carries a version, and version 2 strips standby
+from the builtin night on every box the moment the code lands, so the Mini's
+store did not need a hand edit.
 
 The panel level is the Fire OS setting `system screen_brightness` over ADB;
 102 is this TV's normal level and the power manager clamps anything under 10
@@ -361,9 +367,9 @@ an entry called `index.html` overwrites `web/index.html`, the phone panel.
 ## Goodnight and the alarm
 
 "Goodnight Jarvis" (also "night night", "off to bed", "I'm going to sleep")
-runs the night preset from the fast lane: lights out, black frame, TV into
-standby, and a cached "Goodnight." back. It is the preset, so editing night on
-the phone edits what goodnight does.
+runs the night preset from the fast lane: lights out, black frame, TV left on
+at its dimmest so the speakers stay his, and a cached "Goodnight." back. It is
+the preset, so editing night on the phone edits what goodnight does.
 
 `ambient.wake_tick` is the other end. At the alarm it ends night mode: TV on
 and back to the Mini's input, `AMBIENT_WAKE_SCENE` applied, tiles up. It runs

@@ -87,12 +87,16 @@ failure is a failure—"usually fast" is not the contract.
 
 ## 4. Goodnight
 
-- [ ] "Goodnight Jarvis." Every light goes out, the TV goes black then into
-      standby, and he says goodnight once.
+- [ ] "Goodnight Jarvis." Every light goes out, the TV goes black but stays
+      on, and he says goodnight once.
 - [ ] Repeat with "night night", "off to bed", "I'm going to sleep". Same
       result each time.
-- [ ] Look at the TV in the dark after standby. The panel is black, not a
-      glowing dark grey.
+- [ ] Look at the TV in the dark. The panel is black, not a glowing dark
+      grey, and the standby light on the TV is not lit.
+- [ ] From the dark, "Jarvis, what time is it." He answers out loud. The TV
+      is the speaker, so a TV that went to sleep here means silence.
+- [ ] Leave it an hour. The TV has not slept itself and no Fire TV
+      screensaver has lit the room.
 - [ ] During night hours, ask him something. He answers with light only, or
       holds it for morning. He does not speak into the dark room.
 - [ ] Wake the TV by remote during night mode. It does not blast the room
