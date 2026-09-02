@@ -223,6 +223,10 @@ def ack(payload: dict | None = None) -> dict:
                     ok=bool(p.get("ok", True)),
                     why=str(p.get("why") or "")[:200],
                     fps=fps,
+                    # Which card of a deck is up right now, in the page's own
+                    # words. The server knows the deck; only the page knows
+                    # which card it is on, so "what's that?" reads this.
+                    about=str(p.get("about") or "")[:240],
                     t=time.time())
     return {"ok": True}
 
@@ -255,6 +259,20 @@ def summary(now: float | None = None) -> dict:
         # The room's own resting deck, not an answer he asked for. Callers
         # that must not draw over his reading need the difference.
         out["ambient"] = True
+    if st.get("kind") in ("cards", "text", "image"):
+        # The card the page says it is on right now, if the page is current;
+        # otherwise the deck as a whole, so the brain still knows the subject.
+        ack = dict(_ACK)
+        if (ack.get("version") == st.get("version") and ack.get("about")
+                and now - float(ack.get("t") or 0) < 60):
+            out["on_screen"] = ack["about"]
+        else:
+            cards = payload.get("cards") or []
+            abouts = [c.get("about") or c.get("headline") for c in cards if isinstance(c, dict)]
+            if abouts:
+                out["deck"] = [str(a)[:120] for a in abouts if a][:14]
+            elif payload.get("title") or payload.get("body"):
+                out["on_screen"] = f"{payload.get('title') or ''}: {payload.get('body') or ''}"[:240]
     m = st.get("mark") or {}
     if m.get("strokes"):
         age = max(0.0, now - float(m.get("at") or now))

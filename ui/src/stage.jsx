@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { NATIVE } from './bridge'
 
@@ -5,8 +6,8 @@ import { NATIVE } from './bridge'
    THE STAGE KINDS
 
    Burse sends a kind and a payload to /tv/show and never describes how it
-   looks; this page owns layout and pacing. Each kind takes the whole frame
-   while it is up. There is no chrome around any of them.
+   looks; this page owns layout, motion and pacing. Each kind takes the whole
+   frame while it is up. There is no chrome around any of them.
 
    Everything renders through JSX interpolation, never dangerouslySetInnerHTML:
    this text comes from Burse and from the web, and the stage must not run it.
@@ -14,8 +15,19 @@ import { NATIVE } from './bridge'
    same-origin, so a fragment cannot reach the page or its token.
    =========================================================================== */
 
-/* --- cards: a deck, shown one at a time, page-owned pacing --------------- */
-function Deck({ p }) {
+const EASE = [0.22, 1, 0.36, 1]
+const RISE = {
+  initial: { opacity: 0, y: 18 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -12 },
+  transition: { duration: 0.55, ease: EASE },
+}
+
+/* --- cards: a deck, shown one at a time, page-owned pacing -----------------
+   A card with `image` is a photo and fills the frame, drifting a little for
+   as long as it is up. Anything else is words, centred. Every swap tells the
+   app which card is up (`onCard`), and the app acks it to the server. */
+function Deck({ p, onCard }) {
   const cards = Array.isArray(p.cards) ? p.cards : []
   const [at, setAt] = useState(0)
   const dwell = Math.max(2, Math.min(60, Number(p.dwell) || 7)) * 1000
@@ -28,12 +40,30 @@ function Deck({ p }) {
   }, [at, cards.length, dwell, p])
 
   const c = cards[at] || {}
+  useEffect(() => {
+    onCard?.(String(c.about || [c.eyebrow, c.headline, c.body].filter(Boolean).join(': ')).slice(0, 240))
+  }, [at, p, onCard])
+
   return (
     <div className="stage-view stage-deck">
-      {c.eyebrow ? <span className="eyebrow">{c.eyebrow}</span> : null}
-      <div className="headline">{c.headline || ''}</div>
-      {c.body ? <div className="body">{c.body}</div> : null}
-      {c.meta ? <span className="meta">{c.meta}</span> : null}
+      <AnimatePresence mode="wait">
+        {c.image ? (
+          <motion.div key={`img-${at}`} className="photo"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: 0.9, ease: EASE }}>
+            <motion.img src={c.image} alt=""
+              initial={{ scale: 1 }} animate={{ scale: 1.06 }}
+              transition={{ duration: dwell / 1000 + 1, ease: 'linear' }} />
+          </motion.div>
+        ) : (
+          <motion.div key={`card-${at}`} className="card" {...RISE}>
+            {c.eyebrow ? <span className="eyebrow">{c.eyebrow}</span> : null}
+            <div className="headline">{c.headline || ''}</div>
+            {c.body ? <div className="body">{c.body}</div> : null}
+            {c.meta ? <span className="meta">{c.meta}</span> : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {cards.length > 1 && (
         <div className="rail">
           {cards.map((_, i) => <i key={i} className={i === at ? 'on' : undefined} />)}
@@ -47,8 +77,10 @@ function Deck({ p }) {
 function TextCard({ p }) {
   return (
     <div className="stage-view stage-text">
-      {p.title ? <div className="headline">{p.title}</div> : null}
-      <div className="body">{p.body || p.text || ''}</div>
+      <motion.div className="card" {...RISE}>
+        {p.title ? <div className="headline">{p.title}</div> : null}
+        <div className="body">{p.body || p.text || ''}</div>
+      </motion.div>
     </div>
   )
 }
@@ -56,7 +88,9 @@ function TextCard({ p }) {
 function Image({ p }) {
   return (
     <div className="stage-view stage-fill">
-      <img className="stage-img" src={p.src || p.url || ''} alt="" />
+      <motion.img className="stage-img" src={p.src || p.url || ''} alt=""
+        initial={{ opacity: 0, scale: 1.02 }} animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.8, ease: EASE }} />
     </div>
   )
 }
@@ -102,17 +136,19 @@ function PanelBackdrop({ p }) {
 function Unknown({ s }) {
   return (
     <div className="stage-view stage-text">
-      <span className="eyebrow">stage does not know this kind</span>
-      <div className="headline">{String(s.kind)}</div>
-      <span className="meta">{JSON.stringify(s.payload || {}).slice(0, 300)}</span>
+      <div className="card">
+        <span className="eyebrow">stage does not know this kind</span>
+        <div className="headline">{String(s.kind)}</div>
+        <span className="meta">{JSON.stringify(s.payload || {}).slice(0, 300)}</span>
+      </div>
     </div>
   )
 }
 
-export default function StageLayer({ s }) {
+export default function StageLayer({ s, onCard }) {
   const p = s.payload || {}
   switch (s.kind) {
-    case 'cards': return <Deck p={p} />
+    case 'cards': return <Deck p={p} onCard={onCard} />
     case 'text': return <TextCard p={p} />
     case 'image': return <Image p={p} />
     case 'url': return <UrlFrame p={p} />
@@ -137,10 +173,10 @@ export function SymbolOverlay({ p }) {
     return () => clearTimeout(id)
   }, [p, hold])
   if (gone) return null
-  const motion = MOTIONS.has(p.motion) ? p.motion : 'pop'
+  const motion_ = MOTIONS.has(p.motion) ? p.motion : 'pop'
   return (
     <div className="stage-symbol">
-      <div className={`stage-glyph m-${motion}`}>{String(p.glyph || '?').slice(0, 8)}</div>
+      <div className={`stage-glyph m-${motion_}`}>{String(p.glyph || '?').slice(0, 8)}</div>
       {p.label ? <div className="body">{p.label}</div> : null}
     </div>
   )

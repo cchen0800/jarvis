@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { get, post, useEndpoint } from './api'
 
@@ -140,7 +141,10 @@ export default function Settings({ onClose }) {
   }
 
   return (
-    <div className="settings" role="dialog" aria-label="Settings">
+    <motion.div className="settings" role="dialog" aria-label="Settings"
+      initial={{ x: 48, opacity: 0 }} animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 48, opacity: 0 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}>
       <div className="settings-head">
         <h1>Settings</h1>
         <span className="saved">{saved}</span>
@@ -156,6 +160,6 @@ export default function Settings({ onClose }) {
             voices={voices} onChange={(v) => change(row.name, v)} />
         ))}
       </section>
-    </div>
+    </motion.div>
   )
 }

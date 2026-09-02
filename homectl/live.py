@@ -312,6 +312,29 @@ TOOLS = [
         },
     },
     {
+        "name": "light_show",
+        "description": (
+            "Put on a light show, or stop one. The lights animate for about "
+            "thirty seconds, then the room goes back to how it was. Shows: "
+            "medley (the default, a bit of everything), wave (a bright band "
+            "travels across the room), rainbow, party (the lights dance), "
+            "fire, ocean. 'Do a wave with the lights' is show 'wave'. 'Make "
+            "the lights dance' is 'party'. 'Stop the show' is action 'stop'."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "show": {"type": "string",
+                         "description": "medley, wave, rainbow, party, fire "
+                                        "or ocean. Leave empty for medley."},
+                "seconds": {"type": "integer",
+                            "description": "Only if he said how long. 3 to "
+                                           "600."},
+                "action": {"type": "string", "enum": ["start", "stop"],
+                           "description": "Default start."},
+            },
+        },
+    },
+    {
         "name": "directions",
         "description": (
             "Google Maps ON THE SCREEN, showing the route and how long it "
@@ -789,7 +812,13 @@ TOOLS = [
         "name": "room_state",
         "description": "Read what the lights, TV and music are actually doing "
                        "right now. Use this before answering any question "
-                       "about the current state of the room.",
+                       "about the current state of the room. Its `screen` "
+                       "says what the TV is showing this second: "
+                       "`on_screen` is the card or text up now (a headline, "
+                       "a number, a fact, a photo), `deck` the rest of the "
+                       "set, `doodle` what you drew and why. When he asks "
+                       "about something on the screen, read this first and "
+                       "answer about that thing.",
         "parameters": {"type": "object", "properties": {}},
     },
 ]}]
@@ -1235,6 +1264,15 @@ class Tools:
             # concerned, so fall through rather than reporting "unknown scene".
             return presets.apply(name)
 
+    def _light_show(self, a: dict):
+        """At the room's route, not the module. The show is a thread, and it
+        has to live in one process so that "stop the light show" spoken to the
+        fast lane finds the show the live session started. That process is
+        the server's."""
+        body = {"action": (a.get("action") or "start").lower(),
+                "show": a.get("show") or "", "seconds": a.get("seconds")}
+        return self._server_post("/lightshow", body, timeout=10)
+
     # How long an answer may be before the screen is the better place for it.
     # Chris's median spoken turn is three words. Every one of his last eight
     # answers over twenty-five words was Jarvis narrating something a screen
@@ -1661,6 +1699,11 @@ class HTTPTools(Tools):
             return self._req("POST", "/scene", {"name": a.get("name", "")})
         except Exception:
             return self._req("POST", "/presets/apply", {"name": a.get("name", "")})
+
+    def _light_show(self, a: dict):
+        return self._req("POST", "/lightshow", {
+            "action": (a.get("action") or "start").lower(),
+            "show": a.get("show") or "", "seconds": a.get("seconds")})
 
     def _directions(self, a: dict):
         return self._req("POST", "/directions", {
@@ -2099,7 +2142,9 @@ When Chris says "go home", call go_home immediately. Never answer without
 calling it, and never substitute the Fire TV home screen.
 
 Trust room_state over anything you remember from earlier in the conversation:
-he changes the lights with his phone too.
+he changes the lights with his phone too. The screen shows things on its own
+(news, his numbers, a fact, a photo, your drawings); when he says "that",
+"this" or "what's on the screen", room_state.screen.on_screen is the thing.
 
 For news, prices, sports, or anything current, search the web and answer from
 what you find, brief and spoken. For anything about Chris's own life, work,
@@ -2120,6 +2165,9 @@ for investment advice.
 
 Timers and reminders are the timer tool. They fire even at night, because he
 asked for them.
+
+A light show, a wave, the lights dancing: that is light_show, one call, and
+it ends on its own. "Stop the show" is light_show with action stop.
 
 WHO YOU ARE TALKING TO
 Chris's bedroom has other people in it. You are in exactly one conversation:

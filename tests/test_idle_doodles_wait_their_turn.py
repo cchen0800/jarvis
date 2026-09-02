@@ -99,9 +99,11 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertEqual(initiative.noticing(), [],
                          "a doodle caption leaked onto the home screen as news")
 
-    def test_once_an_hour_means_once(self) -> None:
+    def test_once_a_turn_means_once(self) -> None:
+        # The cadence is a knob (ten minutes by day since 2026-09-01, so he is
+        # always drawing); what must hold is that half a turn later he waits.
         ambient.doodle_tick(self.now)
-        self.assertIsNone(ambient.doodle_tick(self.now + 600))
+        self.assertIsNone(ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S / 2))
         self.assertEqual(len(self.prompts), 1, "the brain was asked twice")
         self.assertTrue(ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S
                                             + 1).get("ok"))

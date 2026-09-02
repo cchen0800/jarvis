@@ -114,6 +114,11 @@ Chris can stop thinking about him.
 - **homectl/presets.py** - the saved looks, in `var/presets.json`. Seeded
   once from `scenes.SCENES`, Chris's from then on. `scenes.py` is now a
   thin front over it. A saved look is speakable the moment it is saved.
+- **homectl/lightshow.py** - the light show. "Put on a light show", "do a
+  wave with the lights", "make the lights dance": six named shows (medley,
+  wave, rainbow, party, fire, ocean) that run about thirty seconds and then
+  put the room back. The thread lives in the server, so "stop the light
+  show" works from any door. A light Chris touches mid-show is his.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
 - **web/index.html** - the phone panel: five tabs. Lights (per-light on/off,
@@ -123,9 +128,9 @@ Chris can stop thinking about him.
   apps, volume, brightness; music; screen; signals; cloud quota and speakers),
   hitting the same HTTP routes his own tools use.
 - **web/jarvis.html** - phone mic panel (orb UI).
-- **web/os.html** - the stage at `/os`, `/stage` and `/tv`: a circle on
-  black that swells when Jarvis speaks, a gear that opens settings, and the
-  kinds he is asked to show. **It is a build artifact** - see *The OS* below.
+- **web/os.html** - the stage at `/os`, `/stage` and `/tv`: a clock, a gear,
+  the room's own rotating deck, and a circle that swells when Jarvis speaks.
+  **It is a build artifact** - see *The OS* below.
 - **launchd/** - the four LaunchAgent plists (server, ears, brain, watcher).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
@@ -287,28 +292,44 @@ lags a power or input change by up to `TV_POLL_SECONDS`.
 
 ## The OS
 
-`/os` (also `/stage` and `/tv`) is one screen and nothing else: a cream circle
-on black. It breathes slowly when idle, sits a little larger while Jarvis
-listens, flutters while he thinks, and swells and shrinks with his speech. A
-faint gear in the bottom right corner opens the settings sheet: the microphone
-input picker (which device the local ear captures from) and every row from
-`homectl/settings.py`. Escape closes it.
+`/os` (also `/stage` and `/tv`) is one screen with no chrome: black, the time
+and date dim in the top left, and a faint gear in the bottom right that opens
+the settings sheet (the microphone input picker, then every row from
+`homectl/settings.py`; Escape closes it). Everything else on it is content,
+one thing at a time, and every change moves rather than cuts (Framer Motion).
 
-Bare on purpose. On 2026-09-01 Chris asked for the seven-screen deck, the
-gradient, the clock and the 8-bit face to go. Anything Jarvis is asked to
-show (a text card, a deck, an image, a page, the browser panel) still takes
-the whole frame while it is up, then hands back to the circle.
+**At rest** the room shows its own deck, built by `ambient.ambient_cards` and
+repainted every five minutes by `ambient.screen_tick`: what he is noticing,
+net worth, the Kalshi account, the last message, what is playing, four
+headlines from the news feeds, the weather, a fun fact, and a full-bleed
+photo that changes with every repaint. Notices stay first; the rest is
+shuffled so it never opens on the same card. A card holds for 12 seconds.
+Chris asked for this on 2026-09-01: more than the same three numbers going
+round, and a screen that is never just a wall of text.
+
+**When Chris talks to him** the deck steps aside and a cream circle comes up
+alone. It breathes when idle, sits larger while he listens, flutters while he
+thinks, and swells with a modelled speech envelope while he talks. The swell
+is **synthesised**: Jarvis speaks through the HomePod, so the browser never
+sees the waveform. A thing Chris ASKED to see (a text card, an image, a page)
+stays up while he talks about it; only the room's own deck yields.
+
+**He draws all day.** `ambient.doodle_tick` asks the deep brain for a drawing
+every ten minutes in the daytime and each one holds until the next, so there
+is always a doodle over the deck while the room is awake.
+
+**The brain can read the screen.** The page acks every card it draws to
+`POST /stage/ack` with an `about` line; `stage.summary()` puts that in
+`room_state.screen.on_screen`, with the rest of the deck under `deck` and the
+current doodle under `doodle`. "What's that on the screen?" is answered from
+what was drawn, never from what was meant.
 
 - `speaking` and `listening` come off `/tv/state`, polled every **400ms**.
   `stage.py` reads those two flags from files in `_snap()` but does not bump
   `version`, so the version-gated long-poll alone noticed him talking up to
   **25 seconds** late.
-- The swell is driven per frame from a modelled speech envelope, not a fixed
-  loop, so it never falls into a visible rhythm. It is **synthesised**: Jarvis
-  speaks through the HomePod from `speech.py`, so the browser never receives
-  the waveform.
-- The page acks every state it draws to `POST /stage/ack` with the frame rate
-  it is getting, so `/tv/report` can say whether the TV is drawing at all.
+- The ack also carries the frame rate the page is getting, so `/tv/report`
+  can say whether the TV is drawing at all.
 
 `POST /tv/show {"kind": "os"}` still works and lands on the circle; the old
 `screen` name is accepted and ignored.
@@ -359,8 +380,8 @@ deploy stays a plain rsync:
 cd ui && npm install && npm run build
 ```
 
-That writes `web/os.html` - one self-contained file, React inlined, nothing
-fetched at runtime. The entry is
+That writes `web/os.html` - one self-contained file, React and Framer Motion
+inlined, nothing fetched at runtime. The entry is
 `ui/os.html`, named that on purpose: Vite names its output after its entry, and
 an entry called `index.html` overwrites `web/index.html`, the phone panel.
 

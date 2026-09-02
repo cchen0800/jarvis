@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion'
 import { useEffect, useRef } from 'react'
 
 /* ===========================================================================
@@ -79,9 +80,16 @@ export default function Circle({ state = 'idle' }) {
     return () => { on = false }
   }, [])
 
+  /* The wrapper carries the entrance and the exit (the deck hands over to
+     the circle and back); the inner disc carries the per-frame transform.
+     Two elements, because a Framer animation and a per-frame write on the
+     same transform would fight. */
   return (
-    <div className={`circle-wrap ${state}`}>
+    <motion.div className={`circle-wrap ${state}`}
+      initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.7 }}
+      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}>
       <div ref={el} className="circle" />
-    </div>
+    </motion.div>
   )
 }

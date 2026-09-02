@@ -36,7 +36,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      browse as browse_mod, devmode, doodle, finhub, journal,
                      kiosk,
                      sites, timers,
-                     express as express_mod,
+                     express as express_mod, lightshow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      tvlock,
                      maps, spotify, stage, standby, voices, weather)
@@ -760,6 +760,40 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     if m:
         lights.set_light("all", on=(m.group(1) == "on"))
         return f"Lights {m.group(1)}."
+
+    # "Put on a really cool light show", "do a wave with the lights", "make
+    # the lights dance", "stop the light show". The show runs in this process,
+    # so a stop from any door finds it. Before the colour lane: "wave" is not
+    # a colour, but "fire" is close enough to one to be worth settling here.
+    if _re.fullmatch(FAST_FILLER + r"(?:stop|end|kill|cancel|turn off) (?:the |that )?"
+                     r"(?:lights? ?show|show|wave|party)(?: please)?", q):
+        return lightshow.stop()["said"]
+    adj = r"(?:really |super |very |pretty |kind of |kinda |cool |fun |crazy |big |little |quick |nice |sick |awesome )*"
+    howlong = r"(?: for (?P<n>\d{1,3}) ?(?P<unit>second|sec|minute|min)s?)?"
+    m = (_re.fullmatch(FAST_FILLER + r"(?P<lead>put on |do |start |run |play |give me |show me |throw )?"
+                       r"(?:a |the |me a |us a )?" + adj +
+                       r"(?P<show>lights? ?show|" + "|".join(_re.escape(w) for w in lightshow.SHOWS) +
+                       r")(?: (?:with|on|in|across|through) (?:the |all |my )*lights?)?"
+                       + howlong + r"(?: please)?", q) or
+         _re.fullmatch(FAST_FILLER + r"(?P<lead>make |have |let )?(?:the |all |my )*lights? "
+                       r"(?:do |put on |go )?(?:a |the )?" + adj +
+                       r"(?P<show>lights? ?show|" +
+                       "|".join(_re.escape(w) for w in list(lightshow.SHOWS) +
+                                ["dance", "disco", "rave", "flicker", "wave around"]) +
+                       r")" + howlong + r"(?: please)?", q))
+    # "Play the fire" and "show me fire" are a song and a search. A bare show
+    # word rides those openers only when it is literally a light show.
+    if m and m.group("lead") in ("play ", "show me ") and "show" not in m.group("show"):
+        m = None
+    if m:
+        want = m.group("show").replace("wave around", "wave").replace("flicker", "fire")
+        secs = None
+        if m.group("n"):
+            secs = int(m.group("n")) * (60 if m.group("unit").startswith("min") else 1)
+        try:
+            return lightshow.start(want, seconds=secs)["said"]
+        except ValueError as e:
+            return str(e)
 
     # The colour is whatever he said, handed to parse_colour rather than picked
     # from a list of words baked into this regex. That list was 17 names, so
@@ -2589,12 +2623,21 @@ def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     the input picker can take twenty seconds; deciding what home looks like
     costs nothing. Only the caller that can afford the wait asks for it.
     """
-    # Home is the circle. It used to be an ambient deck of cards built from
-    # what the room knew (scene, money, what was playing); on 2026-09-01 Chris
-    # asked for the stage bare, so nothing is on it until he asks for it.
-    # `asked` stays in the signature for the callers that pass it.
-    del asked
-    out = stage.show("idle")
+    # Home is the room's own deck: what it knows and what it found, one thing
+    # at a time on a bare screen (see ambient.ambient_cards). In quiet hours
+    # it is the circle alone, unless somebody asked.
+    cards = []
+    if asked or not ambient.is_quiet():
+        try:
+            cards = ambient.ambient_cards(_screen_data(), time.time())
+        except Exception as e:
+            print(f"home: {e}", file=sys.stderr)
+    if cards:
+        out = stage.show("cards", {
+            "title": datetime.fromtimestamp(time.time()).strftime("%A"),
+            "dwell": 12, "cards": cards, "ambient": True})
+    else:
+        out = stage.show("idle")
     if wake:
         _ensure_stage()
     return out
@@ -3094,6 +3137,7 @@ ROUTES = {
         "/inbox":    lambda q, b: inbox(clear=q.get("clear") == "1"),
         "/attention": lambda q, b: attention.status(),
         "/reactive": lambda q, b: audio.status(),
+        "/lightshow": lambda q, b: lightshow.status(),
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
@@ -3133,6 +3177,11 @@ ROUTES = {
                                    else express_mod.express(
                                        b["state"], hold=float(b.get("hold", 2.5)))),
         "/signal":   lambda q, b: express_mod.signal(b["state"]),
+        "/lightshow": lambda q, b: (lightshow.stop()
+                                    if (b.get("action") or "").lower() == "stop"
+                                    else lightshow.start(b.get("show") or b.get("name"),
+                                                         seconds=b.get("seconds"))),
+        "/lightshow/stop": lambda q, b: lightshow.stop(),
         "/attention/start": lambda q, b: attention.start(b.get("reason", "")),
         "/attention/stop":  lambda q, b: attention.stop(),
         "/reactive/start":  lambda q, b: audio.start(b.get("device"),

@@ -18,8 +18,9 @@ and spoken together, never read aloud when it should be displayed. A wall of
 speech is a failure of the stage. Ask what belongs on the screen before you
 write another sentence for him to say.
 
-The stage lives in two places: `web/os.html` (built from `ui/`: one screen, a
-circle on black plus a settings gear) and `BurseStage/` (the native app, which
+The stage lives in two places: `web/os.html` (built from `ui/`: one screen, no
+chrome but a clock and a settings gear; the room's own deck at rest, the
+circle when Chris talks) and `BurseStage/` (the native app, which
 owns a real `WKWebView` so a site cannot refuse to load and a panel can
 actually animate).
 

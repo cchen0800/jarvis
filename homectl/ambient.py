@@ -13,6 +13,7 @@ any hour. Only speech that Chris did not ask for is gated.
 from __future__ import annotations
 
 import json
+import random
 import re
 import sys
 import time
@@ -356,7 +357,7 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
     from . import initiative
     for row in initiative.noticing()[:3]:
         card = {"eyebrow": row.get("watching") or "noticing",
-                "headline": str(row.get("text") or "")[:180]}
+                "headline": str(row.get("text") or "")[:180], "notice": True}
         if row.get("at"):
             card["meta"] = _ago(float(row["at"]), now)
         cards.append(card)
@@ -397,7 +398,79 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
     if n:
         cards.append({"eyebrow": "held", "headline": f"{n} held until morning",
                       "body": "Nothing woke you."})
-    return cards
+
+    # The rest of the world. Chris asked (2026-09-01) for more than the same
+    # three numbers going round: the news, the weather, a fact, a photo. Each
+    # source fails on its own and costs a card, never the deck.
+    cards.extend(_world_cards(now))
+
+    # Every card says what it is in one plain line, so the brain can answer
+    # "what's that on the screen?" from the stage's own record.
+    for card in cards:
+        card.setdefault("about", _about(card))
+
+    # The notices stay first; everything after them is shuffled so the deck
+    # does not open on the same card every time it repaints.
+    head = [c for c in cards if c.get("notice")]
+    rest = [c for c in cards if not c.get("notice")]
+    random.shuffle(rest)
+    return (head + rest)[:14]
+
+
+def _about(card: dict) -> str:
+    bits = [str(card.get(k) or "").strip() for k in ("eyebrow", "headline", "body")]
+    return ": ".join(b for b in bits if b)[:240]
+
+
+_FACT_URL = "https://uselessfacts.jsph.pl/api/v2/facts/random?language=en"
+_FACT: dict = {"at": 0.0, "text": ""}
+
+
+def _fun_fact(now: float) -> str:
+    """One fact per repaint, fetched fresh at most every few minutes."""
+    if now - _FACT["at"] < 240 and _FACT["text"]:
+        return _FACT["text"]
+    try:
+        with urllib.request.urlopen(_FACT_URL, timeout=4) as r:
+            text = str(json.loads(r.read().decode()).get("text") or "").strip()
+    except Exception:
+        return _FACT["text"]
+    if text:
+        _FACT.update(at=now, text=text[:220])
+    return _FACT["text"]
+
+
+def _world_cards(now: float) -> list[dict]:
+    cards: list[dict] = []
+    try:
+        from . import dashboard
+        for item in (dashboard.news().get("items") or [])[:4]:
+            title = str(item.get("title") or "").strip()
+            if title:
+                cards.append({"eyebrow": str(item.get("source") or "news")[:40],
+                              "headline": title[:180], "meta": "news"})
+    except Exception:
+        pass
+    try:
+        from . import weather
+        data = weather.forecast()
+        if data.get("days"):
+            cards.append({"eyebrow": "weather", "headline": weather.spoken(data)[:180],
+                          "meta": "Los Angeles"})
+    except Exception:
+        pass
+    fact = _fun_fact(now)
+    if fact:
+        cards.append({"eyebrow": "did you know", "headline": fact[:180],
+                      "body": fact[180:360] or None})
+    # A photo: a full-bleed picture with nothing on it. The seed changes with
+    # every repaint, so it is a new picture every few minutes and the page
+    # and the brain agree on which one it was.
+    seed = int(now // SCREEN_EVERY_S)
+    cards.append({"eyebrow": "photo",
+                  "image": f"https://picsum.photos/seed/{seed}/1920/1080",
+                  "about": "a random photograph, changes every few minutes"})
+    return [c for c in cards if c]
 
 
 def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
@@ -413,10 +486,6 @@ def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
     if not force and now - _LAST_SCREEN < SCREEN_EVERY_S:
         return None
     _LAST_SCREEN = now
-    # The stage went bare on 2026-09-01: home is the circle and there is no
-    # ambient deck to repaint, so this tick has nothing to do. It stays so the
-    # callers and the rules above keep their shape if a deck ever comes back.
-    return None
     if is_quiet(now):
         return None
 
@@ -587,8 +656,10 @@ def wake_tick(now: float | None = None) -> dict | None:
 # back. The deep brain draws, not the live model: this is idle time, a slow
 # careful hand is fine, and it costs a few cents a day at most.
 DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
-DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "3600"))
-DOODLE_HOLD_S = 40               # a drawing earns a longer look than a mark
+# Every ten minutes in the daytime, and each drawing stays up until the next
+# one, so he is always drawing while the room is awake (Chris, 2026-09-01).
+DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "600"))
+DOODLE_HOLD_S = int(DOODLE_EVERY_S)
 DOODLE_RETRY_S = 300.0           # after an empty answer, not the whole hour
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
