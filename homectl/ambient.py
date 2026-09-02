@@ -596,7 +596,15 @@ day, a visual joke. Crude and funny beats careful. No information and no
 chart; this is play. Answer from this text only; do not open files or use
 tools.
 
+Draw from the world as readily as from his day. A flood in the news is a
+wave; a heat wave is a melting sun; a rocket launch is a rocket; a market
+crash is a little figure at the edge of a cliff; the song that is playing
+is a scene from it; rain outside is rain. Pick ONE thing below and make
+one picture of it. Abstract is fine. The caption may name what it is about.
+
 Now: {now}.
+Going on right now, in the room and in the world:
+{world}
 {carried}
 Recent doodles, do not repeat them: {recent}
 
@@ -639,6 +647,38 @@ def _recent_doodles(limit: int = 5) -> list[str]:
     return out
 
 
+def _world_lines(room: dict) -> list[str]:
+    """What the room already knows, as plain lines for the drawing hand: the
+    headlines the deck shows, the forecast, the song. Each source fails on
+    its own; a dead feed costs a line, never the doodle."""
+    lines: list[str] = []
+    try:
+        from . import dashboard
+        for item in (dashboard.news().get("items") or [])[:6]:
+            title = str(item.get("title") or "").strip()
+            if title:
+                lines.append(f"news ({item.get('source') or 'news'}): {title}")
+    except Exception:
+        pass
+    try:
+        from . import weather
+        data = weather.forecast()
+        if data.get("days"):
+            lines.append("weather in Los Angeles: " + weather.spoken(data))
+    except Exception:
+        pass
+    try:
+        from . import spotify as sp
+        cur = sp.current()
+        if cur.get("playing"):
+            lines.append(f"playing: {cur.get('track')} by {cur.get('artist')}")
+    except Exception:
+        pass
+    if room.get("scene"):
+        lines.append(f"the lights are set to: {room['scene']}")
+    return lines
+
+
 def doodle_tick(now: float | None = None) -> dict | None:
     """Draw on the idle deck when it is his turn: at most once an hour, room
     lit, TV on its own deck and unlocked, nothing else drawn there, daytime.
@@ -672,6 +712,7 @@ def doodle_tick(now: float | None = None) -> dict | None:
     from . import journal
     prompt = DOODLE_PROMPT.format(
         now=now_line(now),
+        world="\n".join(_world_lines(room)) or "(nothing in particular)",
         carried=journal._yesterday_state()[:600],
         recent=", ".join(_recent_doodles()) or "none yet")
     spec = _doodle_spec(brain(prompt, timeout=120))

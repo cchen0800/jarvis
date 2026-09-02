@@ -58,7 +58,14 @@ class IdleDoodleTests(unittest.TestCase):
             self.prompts.append(prompt)
             return self.answer
 
+        # The world feeds are network calls; a unit test gets quiet ones and
+        # the world test below substitutes its own.
+        from homectl import dashboard, weather
+        from homectl import spotify as sp
         for target, attr, value in [
+                (dashboard, "news", lambda force=False: {"items": []}),
+                (weather, "forecast", lambda **kw: {"days": []}),
+                (sp, "current", lambda: {"playing": False}),
                 (ambient, "brain", fake_brain),
                 (ambient, "_get", lambda path, timeout=10.0: self.room),
                 (ambient, "_post", lambda path, body, timeout=15.0:
@@ -157,6 +164,37 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertIn("a lonely sock", self.prompts[0])
         self.assertIn("Quiet day.", self.prompts[0],
                       "yesterday's thread never reached the drawing hand")
+
+    def test_the_world_reaches_his_hand(self) -> None:
+        """A flood in the news should be able to become a wave, so the
+        headlines, the forecast and the song ride the prompt."""
+        from homectl import dashboard, weather
+        from homectl import spotify as sp
+        with mock.patch.object(dashboard, "news", lambda force=False: {
+                "items": [{"title": "Floods sweep through Valencia",
+                           "source": "Reuters"}]}), \
+             mock.patch.object(weather, "forecast", lambda **kw: {
+                "days": [{"high": 81, "low": 64, "sky": "clear", "rain": 0}],
+                "now": {"temp": 78, "sky": "clear", "wind": 5}}), \
+             mock.patch.object(sp, "current", lambda: {
+                "playing": True, "track": "Blue in Green",
+                "artist": "Miles Davis"}):
+            self.assertTrue(ambient.doodle_tick(self.now).get("ok"))
+        prompt = self.prompts[0]
+        self.assertIn("Floods sweep through Valencia", prompt)
+        self.assertIn("weather in Los Angeles: 78, clear", prompt)
+        self.assertIn("playing: Blue in Green by Miles Davis", prompt)
+        self.assertIn("A flood in the news is a", prompt)
+
+    def test_a_dead_feed_costs_a_line_not_the_doodle(self) -> None:
+        from homectl import dashboard
+
+        def boom(force=False):
+            raise OSError("the feed is down")
+
+        with mock.patch.object(dashboard, "news", boom):
+            self.assertTrue(ambient.doodle_tick(self.now).get("ok"))
+        self.assertNotIn("news (", self.prompts[0])
 
     def test_the_ambient_tick_carries_the_doodle(self) -> None:
         from homectl import standby
