@@ -1,0 +1,163 @@
+"""He doodles on his own, and he knows whose screen it is.
+
+The idle doodle is the first thing Jarvis does purely for fun without being
+asked, so the rules around it are the whole feature: at most once an hour;
+only in a lit room; only over his own idle deck, never a page Chris is
+reading; never with the TV locked, the ceiling at memory, or in quiet hours;
+and every drawing logged with the `because` written at the time, so "what
+are you doing?" has something true to read back. The brain draws; the code
+decides whether it is his turn, and a brain that answers junk costs nothing
+but the hour.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from . import support  # noqa: F401  (dev profile before any actuator import)
+from homectl import ambient, config, initiative, journal, tvlock
+
+CAT = json.dumps({
+    "strokes": [{"d": "M50 35 C30 35 25 55 30 68 C35 80 65 80 70 68 Z"},
+                {"d": "M33 44 L28 26 L44 36"}, {"d": "M67 44 L72 26 L56 36"},
+                {"d": "M48 62 L52 62 L50 65 Z", "color": "coral"}],
+    "caption": "a cat, allegedly",
+    "because": "the room was quiet and the deck looked lonely"})
+
+
+def _room(lit: bool = True, showing: str = "idle", still_up: bool = False):
+    return {"lights": [{"name": "Bedroom bulb", "on": lit}],
+            "screen": {"showing": showing, "for_s": 40,
+                       "doodle": {"still_up": still_up}}}
+
+
+class IdleDoodleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for target, attr, value in [
+                (config, "STATE_FILE", root / "state.json"),
+                (initiative, "LOG_FILE", root / "initiative.jsonl"),
+                (initiative, "CEILING_FILE", root / "rung-ceiling")]:
+            p = mock.patch.object(target, attr, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.posted: list[tuple] = []
+        self.prompts: list[str] = []
+        self.answer = CAT
+        self.room = _room()
+
+        def fake_brain(prompt: str, timeout: float = 60.0) -> str:
+            self.prompts.append(prompt)
+            return self.answer
+
+        for target, attr, value in [
+                (ambient, "brain", fake_brain),
+                (ambient, "_get", lambda path, timeout=10.0: self.room),
+                (ambient, "_post", lambda path, body, timeout=15.0:
+                    self.posted.append((path, body)) or {"ok": True}),
+                (ambient, "is_quiet", lambda now=None: False),
+                (ambient, "DOODLE_ENABLED", True),
+                (tvlock, "locked", lambda: False),
+                (journal, "_yesterday_state", lambda: "## Jarvis state\n"
+                                                      "Quiet day.")]:
+            p = mock.patch.object(target, attr, value)
+            p.start()
+            self.addCleanup(p.stop)
+        # Two in the afternoon, well clear of quiet hours either side.
+        day = time.strftime("%Y-%m-%d")
+        self.now = time.mktime(time.strptime(f"{day} 14:00", "%Y-%m-%d %H:%M"))
+
+    def test_he_draws_once_when_it_is_his_turn(self) -> None:
+        out = ambient.doodle_tick(self.now)
+        self.assertTrue(out and out.get("ok"), out)
+        self.assertEqual(len(self.posted), 1)
+        path, body = self.posted[0]
+        self.assertEqual(path, "/tv/mark")
+        self.assertEqual(len(body["strokes"]), 4)
+        self.assertEqual(body["because"],
+                         "the room was quiet and the deck looked lonely")
+        self.assertEqual(body["hold"], ambient.DOODLE_HOLD_S)
+        rows = initiative.recent()
+        self.assertEqual(rows[0]["kind"], "doodle")
+        self.assertEqual(rows[0]["because"], body["because"])
+        self.assertEqual(config.read_state().get("last_doodle_at"), self.now)
+        self.assertEqual(initiative.noticing(), [],
+                         "a doodle caption leaked onto the home screen as news")
+
+    def test_once_an_hour_means_once(self) -> None:
+        ambient.doodle_tick(self.now)
+        self.assertIsNone(ambient.doodle_tick(self.now + 600))
+        self.assertEqual(len(self.prompts), 1, "the brain was asked twice")
+        self.assertTrue(ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S
+                                            + 1).get("ok"))
+
+    def test_he_never_draws_over_a_page_he_is_reading(self) -> None:
+        for showing in ("panel", "text", "cards", "face", "url"):
+            self.room = _room(showing=showing)
+            self.assertIsNone(ambient.doodle_tick(self.now), showing)
+        self.room = _room(still_up=True)
+        self.assertIsNone(ambient.doodle_tick(self.now),
+                          "he drew over his own unfinished doodle")
+        self.assertEqual(self.prompts, [], "the brain was woken for nothing")
+
+    def test_a_dark_room_a_locked_tv_and_quiet_hours_hold_his_hand(self) -> None:
+        self.room = _room(lit=False)
+        self.assertIsNone(ambient.doodle_tick(self.now))
+        self.room = _room()
+        with mock.patch.object(tvlock, "locked", lambda: True):
+            self.assertIsNone(ambient.doodle_tick(self.now))
+        with mock.patch.object(ambient, "is_quiet", lambda now=None: True):
+            self.assertIsNone(ambient.doodle_tick(self.now))
+        with mock.patch.object(ambient, "DOODLE_ENABLED", False):
+            self.assertIsNone(ambient.doodle_tick(self.now))
+        self.assertEqual(self.prompts, [])
+        self.assertNotIn("last_doodle_at", config.read_state(),
+                         "a held hand still spent the hour")
+
+    def test_a_ceiling_at_memory_keeps_him_off_the_screen(self) -> None:
+        initiative.set_ceiling(0, by="test")
+        self.assertIsNone(ambient.doodle_tick(self.now))
+        self.assertEqual(self.prompts, [])
+
+    def test_a_brain_that_draws_junk_is_not_posted_but_spends_the_hour(self) -> None:
+        self.answer = "I would rather not draw today."
+        out = ambient.doodle_tick(self.now)
+        self.assertIn("skipped", out)
+        self.answer = json.dumps({"strokes": ["<script>alert(1)</script>"],
+                                  "because": "mischief"})
+        self.assertIsNone(ambient.doodle_tick(self.now + 5),
+                          "junk did not spend the hour")
+        out = ambient.doodle_tick(self.now + ambient.DOODLE_EVERY_S + 1)
+        self.assertIn("undrawable", out.get("skipped", ""))
+        self.assertEqual(self.posted, [])
+        self.assertEqual(initiative.recent(), [], "junk was logged as a doodle")
+
+    def test_recent_doodles_ride_the_prompt(self) -> None:
+        initiative.log({"kind": "doodle", "rung": 1, "caption": "a lonely sock",
+                        "because": "laundry day"})
+        ambient.doodle_tick(self.now)
+        self.assertIn("a lonely sock", self.prompts[0])
+        self.assertIn("Quiet day.", self.prompts[0],
+                      "yesterday's thread never reached the drawing hand")
+
+    def test_the_ambient_tick_carries_the_doodle(self) -> None:
+        from homectl import standby
+        quiet = {name: mock.patch.object(ambient, name, lambda now=None: None)
+                 for name in ("mood_tick", "wake_tick", "brief_tick",
+                              "screen_tick")}
+        with mock.patch.object(standby, "is_off", lambda: False):
+            for p in quiet.values():
+                p.start()
+                self.addCleanup(p.stop)
+            out = ambient.tick(self.now, force=True)
+        self.assertTrue(out.get("doodle", {}).get("ok"), out)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -573,6 +573,125 @@ def wake_tick(now: float | None = None) -> dict | None:
 
 # ---------------------------------------------------------------------- tick
 
+# --- idle doodles ----------------------------------------------------------
+# Once in a while, when nobody asked, he draws something small on the idle
+# deck: a stick figure, an arrow at the clock, a cat. It is rung 1 on the
+# initiative ladder (the screen, nothing louder), so the ceiling, the power
+# switch and the TV lock all apply, and every doodle is logged with the
+# `because` written at the time, which is what "what are you doing?" reads
+# back. The deep brain draws, not the live model: this is idle time, a slow
+# careful hand is fine, and it costs a few cents a day at most.
+DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
+DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "3600"))
+DOODLE_HOLD_S = 25
+# Only over his own deck. A page Chris is reading, a card he asked for, a
+# face mid-sentence: none of those get drawn on.
+_DOODLE_DECK = ("idle", "os", "dashboard")
+
+DOODLE_PROMPT = """You are Jarvis's drawing hand. The bedroom TV is on its
+idle screen and nobody asked for anything, so doodle something small on it:
+a stick figure, a cat, an arrow at the clock, a tiny scene about Chris's
+day, a visual joke. Crude and funny beats careful. No information and no
+chart; this is play. Answer from this text only; do not open files or use
+tools.
+
+Now: {now}.
+{carried}
+Recent doodles, do not repeat them: {recent}
+
+Answer with ONE JSON object and nothing else:
+{{"strokes": [{{"d": "M20 80 L50 20 L80 80 Z", "color": "chalk", "width": 5}}],
+ "caption": "a few words under it, or empty",
+ "because": "one plain sentence for Chris on why you drew this"}}
+
+Rules: 8 to 30 strokes; d is SVG path data (M, L, Q, C, Z) in a 100 by 100
+square, keep everything between 10 and 90; color is one of chalk, ink,
+coral, azure, peri, flame, blush; width 2 to 8."""
+
+
+def _doodle_spec(text: str) -> dict | None:
+    """The one JSON object in a brain answer, or None. The brain is asked for
+    nothing else, but a stray sentence around it must not cost the doodle."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        spec = json.loads(text[start:end + 1])
+    except ValueError:
+        return None
+    if not isinstance(spec, dict) or not isinstance(spec.get("strokes"), list):
+        return None
+    return spec
+
+
+def _recent_doodles(limit: int = 5) -> list[str]:
+    from . import initiative
+    out = []
+    for row in initiative.recent(limit=80, hours=48.0):
+        if row.get("kind") != "doodle":
+            continue
+        line = str(row.get("caption") or row.get("because") or "").strip()
+        if line:
+            out.append(line[:60])
+        if len(out) >= limit:
+            break
+    return out
+
+
+def doodle_tick(now: float | None = None) -> dict | None:
+    """Draw on the idle deck when it is his turn: at most once an hour, room
+    lit, TV on its own deck and unlocked, nothing else drawn there, daytime.
+    Returns what happened, or None when it was not his turn."""
+    now = now or time.time()
+    if not DOODLE_ENABLED or is_quiet(now):
+        return None
+    state = config.read_state()
+    if now - float(state.get("last_doodle_at") or 0) < DOODLE_EVERY_S:
+        return None
+    from . import doodle, initiative, tvlock
+    if tvlock.locked() or initiative.ceiling() < 1:
+        return None                     # the screen is not his right now
+    try:
+        room = _get("/room")
+    except Exception:
+        return None                     # no server, no stage, nothing to draw on
+    if not any(l.get("on") for l in room.get("lights") or []):
+        return None                     # a dark room: nobody is looking
+    screen = room.get("screen") or {}
+    if screen.get("showing") not in _DOODLE_DECK:
+        return None                     # never over a page he is reading
+    if (screen.get("doodle") or {}).get("still_up"):
+        return None
+    # Stamped before the ask, so a brain that hangs or answers nonsense is
+    # asked once an hour, not once a minute.
+    config.update_state(last_doodle_at=now)
+    from . import journal
+    prompt = DOODLE_PROMPT.format(
+        now=now_line(now),
+        carried=journal._yesterday_state()[:600],
+        recent=", ".join(_recent_doodles()) or "none yet")
+    spec = _doodle_spec(brain(prompt, timeout=120))
+    if not spec:
+        return {"skipped": "the brain drew nothing"}
+    try:
+        body = doodle.normalize(spec, now=now)
+    except ValueError as e:
+        return {"skipped": f"undrawable: {e}"}
+    try:
+        _post("/tv/mark", {"strokes": body["strokes"], "caption": body["caption"],
+                           "because": body["because"], "hold": DOODLE_HOLD_S})
+    except Exception as e:
+        return {"error": f"the stage refused it: {e}"}
+    # No `text` key on purpose: noticing() would otherwise put the caption on
+    # the home screen as a notice, and a doodle is not news.
+    initiative.log({"kind": "doodle", "rung": 1, "asked": 1,
+                    "ceiling": initiative.ceiling(), "caption": body["caption"],
+                    "because": body["because"], "strokes": len(body["strokes"]),
+                    "did": "drew on the idle deck", "reason": "idle"})
+    return {"ok": True, "caption": body["caption"], "because": body["because"],
+            "strokes": len(body["strokes"])}
+
+
 _LAST_TICK = 0.0
 
 
@@ -614,6 +733,12 @@ def tick(now: float | None = None, force: bool = False) -> dict:
             out["screen"] = screen
     except Exception as e:
         out["screen_error"] = str(e)
+    try:
+        drew = doodle_tick(now)
+        if drew:
+            out["doodle"] = drew
+    except Exception as e:
+        out["doodle_error"] = str(e)
     return out
 
 
@@ -634,4 +759,7 @@ def status(now: float | None = None) -> dict:
             "wake_scene": WAKE_SCENE,
             "wake_done_on": state.get("wake_done_on"),
             "brief_done_on": state.get("brief_done_on"),
+            "doodle_enabled": DOODLE_ENABLED,
+            "doodle_every_s": DOODLE_EVERY_S,
+            "last_doodle_at": state.get("last_doodle_at"),
             "held": len(held())}
