@@ -524,6 +524,18 @@ def express(state: str, hold: float = 2.5) -> str:
 
 
 @mcp.tool()
+def light_show(show: str = "", seconds: int = 0, stop: bool = False) -> str:
+    """Put on a light show, or stop one. The lights animate for about thirty
+    seconds (or `seconds`, 3 to 600) and then go back to how they were.
+    Shows: medley (default, a bit of everything), wave (a bright band travels
+    across the room), rainbow, party (the lights dance), fire, ocean. Runs in
+    the room server, so stop=True ends a show no matter who started it."""
+    body = {"action": "stop" if stop else "start", "show": show or "",
+            "seconds": seconds or None}
+    return _homectl_post("/lightshow", body, timeout=10)
+
+
+@mcp.tool()
 def say(text: str, speaker: str | None = None, volume: float | None = None) -> str:
     """Speak text aloud in the room. Defaults to the announcement speaker
     (the HomePod) and falls back to the TV. Use this to reach Chris when he

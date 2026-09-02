@@ -5,6 +5,7 @@ so ambient signalling never leaves the room in a strange colour.
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -44,14 +45,86 @@ SIGNALS: dict[str, dict] = {
 FLASH_STATES = ("success", "error")
 
 
+# The look BENEATH a borrower. voicelight holds the TV lights for the whole
+# of a conversation, so anything that snapshots the room mid-conversation (a
+# light show Chris just asked for, a text pulse, the attention breathe) reads
+# Jarvis's azure and faithfully puts azure back when it finishes. voicelight
+# writes what it is holding here when it takes the lights and deletes it when
+# it lets go. It runs in the watcher and the readers run in the server, so
+# this is a file, for the same reason the claims are.
+HELD_FILE = config.APP_DIR / "var" / "voicelight_held.json"
+_VOICE_FLAGS = (config.APP_DIR / "var" / "speaking_until",
+                config.APP_DIR / "var" / "listening_until")
+HELD_GRACE_S = 3.0      # a little past voicelight's own hand-back grace
+
+
+def hold_beneath(saved: dict) -> None:
+    """voicelight: record the looks being held, so a snapshot taken now
+    reads the room as it was before the conversation."""
+    try:
+        HELD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = HELD_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(saved, default=str))
+        tmp.replace(HELD_FILE)
+    except Exception:
+        pass
+
+
+def release_beneath() -> None:
+    try:
+        HELD_FILE.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _voice_flag_fresh() -> bool:
+    now = time.time()
+    for path in _VOICE_FLAGS:
+        try:
+            if now < float(path.read_text().strip()) + HELD_GRACE_S:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def beneath(name: str) -> dict | None:
+    """The look under voicelight's paint, or None when it holds nothing.
+
+    Trusted only while a voice flag is fresh, which is the only time
+    voicelight can be holding anything. A file left behind by a crashed
+    watcher therefore expires with the conversation it belonged to."""
+    if not _voice_flag_fresh():
+        return None
+    try:
+        held = json.loads(HELD_FILE.read_text())
+    except Exception:
+        return None
+    if not isinstance(held, dict):
+        return None
+    for key, st in held.items():
+        if lights._norm(str(key)) == lights._norm(str(name)) and isinstance(st, dict):
+            return dict(st)
+    return None
+
+
 def _snapshot(names: list[str]) -> dict:
     """Remember the look we are about to overwrite, so we can put it back.
 
     The claim stamp rides along with it. That is what lets _restore tell "the
     look I borrowed" from "the look Chris chose while I was holding it",
-    without every borrower having to remember to pass a timestamp."""
+    without every borrower having to remember to pass a timestamp.
+
+    A light voicelight is holding is read from what voicelight saved, not
+    from the bulb: the bulb is wearing Jarvis's colours, and those are not
+    the look to put back."""
     saved = {}
     for n in names:
+        under = beneath(n)
+        if under is not None:
+            under["_claimed_at"] = lights.claimed_at(n)
+            saved[n] = under
+            continue
         try:
             st = lights.get_state(n)
             st["_claimed_at"] = lights.claimed_at(n)

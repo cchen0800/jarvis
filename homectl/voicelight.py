@@ -34,7 +34,7 @@ import math
 import threading
 import time
 
-from . import attention, config, devmode, express, lan, lights
+from . import attention, config, devmode, express, lan, lights, lightshow
 
 # The orb's own ramp, sampled from the OS stylesheet (ui/src/os.css).
 RAMP = [(0x17, 0x82, 0xc6), (0x3f, 0x9e, 0xd9), (0xf2, 0xe3, 0xe4),
@@ -134,6 +134,7 @@ def _run() -> None:
             if time.time() - idle_since < GRACE_S:
                 continue
             express._restore(saved)
+            express.release_beneath()
             taken, saved, targets, last_state = False, {}, [], ""
             continue
 
@@ -142,10 +143,17 @@ def _run() -> None:
             continue
 
         if not taken:
+            # A show Chris asked for owns the lights. Painting the ramp over
+            # it for the length of "show's on" is two animations fighting.
+            if lightshow.showing():
+                continue
             targets = _targets()
             if not targets:
                 continue
             saved = express._snapshot([t["name"] for t in targets])
+            # Publish what is underneath, so a borrower that snapshots the
+            # room mid-conversation puts THIS back, not the azure.
+            express.hold_beneath(saved)
             for t in targets:
                 try:
                     if t.get("transport") == "lan" and not devmode.faking("lights"):
@@ -174,6 +182,7 @@ def _run() -> None:
                         lights.apply(t, **look)
                     except Exception:
                         pass
+            express.hold_beneath(saved)
 
         now = time.time() - began
         if state == "speaking":
@@ -190,6 +199,7 @@ def _run() -> None:
 
     if taken:
         express._restore(saved)
+        express.release_beneath()
 
 
 def start() -> None:

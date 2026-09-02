@@ -702,6 +702,21 @@ option { background: #14122c; color: var(--ink); }
           <button class="pill pill-s pill-q" data-ex="alert">Alert</button>
         </div>
       </div>
+
+      <div class="pod pod-q" id="pc-show">
+        <span class="eb" style="color:var(--ink-3)">light show</span>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-show="medley">Medley</button>
+          <button class="pill pill-s pill-q" data-show="wave">Wave</button>
+          <button class="pill pill-s pill-q" data-show="rainbow">Rainbow</button>
+          <button class="pill pill-s pill-q" data-show="party">Party</button>
+        </div>
+        <div class="chips">
+          <button class="pill pill-s pill-q" data-show="fire">Fire</button>
+          <button class="pill pill-s pill-q" data-show="ocean">Ocean</button>
+          <button class="pill pill-s pill-q" data-show="stop">Stop</button>
+        </div>
+      </div>
     </section>
 
     <!-- ============================================ SETUP: his voice and ears -->
@@ -1329,6 +1344,13 @@ $("#pc-screen").addEventListener("click", async e => {
 $("#pc-signal").addEventListener("click", e => {
   const b = e.target.closest("[data-ex]"); if (!b) return;
   act("/express", {state: b.dataset.ex}, b.textContent.trim());
+});
+
+$("#pc-show").addEventListener("click", e => {
+  const b = e.target.closest("[data-show]"); if (!b) return;
+  const show = b.dataset.show;
+  if (show === "stop") act("/lightshow", {action: "stop"}, "Show over");
+  else act("/lightshow", {show}, b.textContent.trim() + " on");
 });
 
 $("#pc-system").addEventListener("click", async e => {

@@ -35,7 +35,7 @@ import server  # noqa: E402
 # is disallowed there. This is the contract this file promises to cover.
 JARVIS_TOOLS = ("list_lights", "light_state", "display", "music", "tv",
                 "set_light", "list_scenes", "apply_scene", "express",
-                "list_speakers", "cloud_quota")
+                "light_show", "list_speakers", "cloud_quota")
 JARVIS_BLOCKED = ("say",)
 
 
@@ -148,6 +148,35 @@ def qa_express() -> None:
     # invert: a raise is the correct behaviour here
     if _rows and _rows[-1][2] == FAIL and "Unknown state" in _rows[-1][3]:
         _rows[-1] = ("express", "unknown -> raises", PASS, "rejected as designed")
+
+
+def qa_lightshow() -> None:
+    """Every show paints the simulated room and then hands it back."""
+    import time
+    from homectl import lightshow
+    devmode.reset()
+    lights.set_light("all", on=True, brightness=40, color="warm")
+    before = {d["name"]: (d["on"], d["rgb"], d["brightness"])
+              for d in devmode.snapshot()["lights"]}
+    for name in lightshow.SHOWS:
+        def run(name=name):
+            out = lightshow.start(name, seconds=lightshow.MIN_S)
+            time.sleep(0.45)
+            mid = lightshow.status()
+            moved = any((d["on"], d["rgb"], d["brightness"]) != before[d["name"]]
+                        for d in devmode.snapshot()["lights"])
+            lightshow.stop()
+            after = {d["name"]: (d["on"], d["rgb"], d["brightness"])
+                     for d in devmode.snapshot()["lights"]}
+            return {"ok": out.get("ok") and mid.get("frames", 0) > 0 and moved
+                    and after == before, "frames": mid.get("frames")}
+        check("light_show", name, run, expect=lambda r: r["ok"])
+    check("light_show", "stop when idle -> not running",
+          lambda: lightshow.stop(), expect=lambda r: r.get("was_running") is False)
+    check("light_show", "unknown -> raises",
+          lambda: lightshow.start("juggling"), expect=lambda r: False)
+    if _rows[-1][2] == FAIL and "No show called" in _rows[-1][3]:
+        _rows[-1] = ("light_show", "unknown -> raises", PASS, "rejected as designed")
 
 
 def qa_music() -> None:
@@ -291,6 +320,7 @@ def run() -> list[tuple[str, str, str, str]]:
         qa_lights()
         qa_scenes()
         qa_express()
+        qa_lightshow()
         qa_music()
         qa_tv()
         qa_display()
