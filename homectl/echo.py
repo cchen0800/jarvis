@@ -36,9 +36,15 @@ from pathlib import Path
 
 from . import config, devmode, express, lan, lights, speech
 
-# Octaves and fifths, in the order they land. 2.0 is an octave up, 0.5 an
-# octave down. The plain take comes back in the middle so the ear resets.
-STEPS = (1.0, 2.0, 0.5, 1.5, 0.67, 2.0, 1.0, 0.5)
+# Octaves and fifths, in semitones, in the order they land: +12 is an octave
+# up, -12 an octave down, +7 a fifth. The plain take comes back in the middle
+# so the ear resets.
+#
+# Pitch only. The first version resampled, so the high takes were half the
+# length and the low ones twice it, and Chris heard it: "some of the voices
+# sound really disjointed." Every take is now the same length as his own
+# voice saying the word, and they land on an even beat.
+STEPS = (0, 12, -12, 7, -7, 12, 0, -12)
 GAP_S = 0.12               # silence between takes
 MIN_TAKE_S = 0.25          # a take shorter than this is a click, not a word
 MAX_WORD = 24
@@ -92,13 +98,61 @@ def _render(word: str) -> tuple[list[float], int]:
         Path(path).unlink(missing_ok=True)
 
 
-def _shift(pcm, ratio: float):
-    """Resample so the take plays `ratio` times faster: pitch and speed move
-    together, which is the voice-changer sound people expect."""
+def _resample(pcm, ratio: float):
+    """Play `ratio` times faster: pitch and speed together. The fallback
+    when the real pitch shifter is not available."""
     import numpy as np
     n = max(1, int(len(pcm) / ratio))
     return np.interp(np.linspace(0, len(pcm) - 1, n),
                      np.arange(len(pcm)), pcm).astype(np.float32)
+
+
+def _pitch(pcm, rate: int, semitones: int):
+    """The same word at another pitch, the same length. librosa's phase
+    vocoder; if it is missing or fails, the resampler, which at least says
+    the word."""
+    import numpy as np
+    if semitones == 0:
+        return np.asarray(pcm, dtype=np.float32)
+    try:
+        import warnings
+        import librosa
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            out = librosa.effects.pitch_shift(np.asarray(pcm, dtype=np.float32),
+                                              sr=rate, n_steps=semitones)
+        return np.asarray(out, dtype=np.float32)
+    except Exception:
+        return _resample(pcm, 2 ** (semitones / 12))
+
+
+def _takes(pcm, rate: int) -> list:
+    """One clip per step, each a future. The shifts are computed on one
+    worker, in playing order, while the first take (his own voice, nothing
+    to compute) is already sounding; the loop waits on each as it comes to
+    it. Each distinct shift is computed once, so eight takes cost four."""
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="echo-pitch")
+    cache: dict = {}
+    out = []
+    for semis in STEPS:
+        if semis not in cache:
+            cache[semis] = pool.submit(_pitch, pcm, rate, semis)
+        out.append((semis, cache[semis], rate))
+    pool.shutdown(wait=False)
+    return out
+
+
+def prewarm() -> None:
+    """librosa compiles its vocoder on first use, which took 2.8 s on the
+    laptop. Pay that at service start, off-thread, so the first /echo of the
+    day is not a word followed by three seconds of nothing."""
+    try:
+        import numpy as np
+        t = np.arange(2400) / 24000
+        _pitch((0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32), 24000, 12)
+    except Exception:
+        pass
 
 
 def _trim(pcm, rate: int):
@@ -177,14 +231,12 @@ def _perform(word: str, emoji: str) -> None:
             except Exception:
                 pass
 
-    takes: list[tuple[float, object, int]] = []
+    takes: list[tuple[int, object, int]] = []
     if word:
         try:
             pcm, rate = _render(word)
             pcm = _trim(pcm, rate)
-            for ratio in STEPS:
-                clip = _shift(pcm, ratio)
-                takes.append((ratio, clip, rate))
+            takes = _takes(pcm, rate)
             _state["spoke"] = True
         except Exception as e:
             _state["spoke"] = False
@@ -195,8 +247,10 @@ def _perform(word: str, emoji: str) -> None:
         dev, _state["speaker"] = speech._output_target()
     speech._mark_speaking(time.time() + 30)
     try:
-        beats = takes or [(1.0, None, 0)] * min(4, len(PALETTE))
-        for i, (ratio, clip, rate) in enumerate(beats):
+        beats = takes or [(0, None, 0)] * min(4, len(PALETTE))
+        for i, (semis, clip, rate) in enumerate(beats):
+            if clip is not None and hasattr(clip, "result"):
+                clip = clip.result()          # the shift, when the worker has it
             colour = PALETTE[i % len(PALETTE)]
             secs = (max(MIN_TAKE_S, len(clip) / rate) if clip is not None
                     else 0.45)
@@ -206,7 +260,7 @@ def _perform(word: str, emoji: str) -> None:
                              daemon=True).start()
             if clip is None or fake_speaker:
                 if clip is not None:
-                    devmode.said(f"{word} (x{ratio:g})", via="echo")
+                    devmode.said(f"{word} ({semis:+d})", via="echo")
                 time.sleep(secs)
             else:
                 path = _to_wav(clip, rate)

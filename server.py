@@ -3618,6 +3618,7 @@ def main() -> int:
     threading.Thread(target=speech.prewarm, args=(FAST_SPEECH_PREWARM,),
                      daemon=True).start()
     threading.Thread(target=_tv_wake_worker, daemon=True).start()
+    threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()

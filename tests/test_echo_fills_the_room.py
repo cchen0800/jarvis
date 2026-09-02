@@ -56,17 +56,35 @@ class WhatHeTypedTests(unittest.TestCase):
 
 class ThePitchesTests(unittest.TestCase):
 
-    def test_an_octave_up_is_half_the_length(self):
+    def test_every_take_is_the_same_length(self):
+        """"Some of the voices sound really disjointed": the first version
+        resampled, so an octave up was half the length. Pitch moves, the
+        length does not."""
         pcm, rate = tone(0.4)
-        up = echo._shift(pcm, 2.0)
-        down = echo._shift(pcm, 0.5)
-        self.assertAlmostEqual(len(up) / len(pcm), 0.5, places=2)
-        self.assertAlmostEqual(len(down) / len(pcm), 2.0, places=2)
+        for semis in (12, -12, 7, -7):
+            with self.subTest(semis=semis):
+                out = echo._pitch(pcm, rate, semis)
+                self.assertAlmostEqual(len(out) / len(pcm), 1.0, delta=0.02)
+
+    def test_an_octave_up_really_is_an_octave(self):
+        import numpy as np
+        pcm, rate = tone(0.5)
+        up = echo._pitch(pcm, rate, 12)
+        spectrum = np.abs(np.fft.rfft(up * np.hanning(len(up))))
+        peak = np.fft.rfftfreq(len(up), 1 / rate)[int(np.argmax(spectrum))]
+        self.assertAlmostEqual(peak, 440, delta=15)
+
+    def test_the_fallback_still_says_the_word(self):
+        pcm, rate = tone(0.4)
+        self.assertAlmostEqual(len(echo._resample(pcm, 2.0)) / len(pcm), 0.5, places=2)
 
     def test_the_steps_cover_octaves_both_ways(self):
-        self.assertIn(2.0, echo.STEPS)
-        self.assertIn(0.5, echo.STEPS)
-        self.assertEqual(echo.STEPS[0], 1.0, "the first take is his own voice")
+        self.assertIn(12, echo.STEPS)
+        self.assertIn(-12, echo.STEPS)
+        self.assertEqual(echo.STEPS[0], 0, "the first take is his own voice")
+        takes = echo._takes(tone(0.2)[0], 24000)
+        self.assertEqual(len(takes), len(echo.STEPS))
+        self.assertEqual(len(takes[1][1].result()), len(tone(0.2)[0]))
 
     def test_trim_cuts_the_padding(self):
         import numpy as np
@@ -78,6 +96,12 @@ class ThePitchesTests(unittest.TestCase):
 
 
 class ThePerformanceTests(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        # The server does this at start. Without it the first pitch shift
+        # compiles for a few seconds and the timing below means nothing.
+        echo.prewarm()
 
     def setUp(self):
         devmode.reset()
