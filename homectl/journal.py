@@ -206,7 +206,7 @@ def _lessons_pass(day: str) -> tuple[str, int]:
     body = ambient.brain(
         LESSONS_PROMPT.format(day=day, evidence="\n".join(seen)[-6000:],
                               catalog=known_text[-3000:]),
-        timeout=300)
+        timeout=300, background=True)
     if not body.strip():
         return "", 0
     report: list[str] = []
@@ -260,9 +260,9 @@ def distill(day: str | None = None) -> dict:
     # 120s timeout on the very first real run. Nobody is waiting at this hour;
     # patience is free.
     prompt = DISTILL_PROMPT.format(day=day, transcript=text)
-    body = ambient.brain(prompt, timeout=300)
+    body = ambient.brain(prompt, timeout=300, background=True)
     if not body.strip():
-        body = ambient.brain(prompt, timeout=300)
+        body = ambient.brain(prompt, timeout=300, background=True)
     if not body.strip():
         # The deep brain is down. Keep the raw material rather than nothing:
         # a journal of plain turns still beats a day that evaporated.

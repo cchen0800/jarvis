@@ -82,7 +82,7 @@ class NightLessonsTests(unittest.TestCase):
     def _brain(self, directives: str):
         """The two brain calls answer differently: the transcript ask gets a
         journal, the evidence ask gets directives (and is recorded)."""
-        def fake(prompt: str, timeout: float = 60.0) -> str:
+        def fake(prompt: str, timeout: float = 60.0, **kw) -> str:
             if "TRANSCRIPT" in prompt:
                 return JOURNAL_BODY
             self.lesson_prompts.append(prompt)
@@ -109,7 +109,7 @@ class NightLessonsTests(unittest.TestCase):
     def test_a_downed_brain_skips_without_noise(self) -> None:
         self._seed_failure()
         with mock.patch.object(ambient, "brain",
-                               lambda prompt, timeout=60.0: ""):
+                               lambda prompt, timeout=60.0, **kw: ""):
             out = journal.distill(day=self.day)
         self.assertEqual(out.get("lessons"), 0, out)
         self.assertNotIn("## Lessons", self._journal_text())

@@ -51,11 +51,16 @@ class IdleDoodleTests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.posted: list[tuple] = []
         self.prompts: list[str] = []
+        self.asked_with: list[dict] = []
         self.answer = CAT
         self.room = _room()
 
-        def fake_brain(prompt: str, timeout: float = 60.0) -> str:
+        def fake_brain(prompt: str, timeout: float = 60.0, **kw) -> str:
+            # **kw so the double keeps the real signature. The doodle asks in
+            # the background and with no tools now, and a stand-in that
+            # cannot be called the way the caller calls it proves nothing.
             self.prompts.append(prompt)
+            self.asked_with.append(kw)
             return self.answer
 
         # The world feeds are network calls; a unit test gets quiet ones and
@@ -98,6 +103,22 @@ class IdleDoodleTests(unittest.TestCase):
         self.assertEqual(config.read_state().get("last_doodle_at"), self.now)
         self.assertEqual(initiative.noticing(), [],
                          "a doodle caption leaked onto the home screen as news")
+
+    def test_he_draws_on_his_own_connection(self) -> None:
+        """A drawing nobody asked for must not make the room unanswerable.
+
+        The brain holds ONE session behind a lock, and this ask measured 20
+        to 85 seconds on the Mini, every ten minutes, all day. For all of it
+        a question asked out loud queued behind a picture of a cat. It goes
+        to a session of its own now, and with no tools: the prompt already
+        says answer from this text and open nothing, so taking them away
+        costs the drawing nothing and makes that true rather than asked for.
+        """
+        ambient.doodle_tick(self.now)
+        self.assertEqual(len(self.asked_with), 1)
+        self.assertTrue(self.asked_with[0].get("background"),
+                        "the doodle still holds the session Chris needs")
+        self.assertFalse(self.asked_with[0].get("tools", True))
 
     def test_once_a_turn_means_once(self) -> None:
         # The cadence is a knob (ten minutes by day since 2026-09-01, so he is

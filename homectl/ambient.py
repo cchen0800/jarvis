@@ -263,13 +263,21 @@ def mood_tick(now: float | None = None) -> dict | None:
 
 # --------------------------------------------------------------------- brief
 
-def brain(prompt: str, timeout: float = 60.0) -> str:
+def brain(prompt: str, timeout: float = 60.0, background: bool = False,
+          tools: bool = True) -> str:
     """Ask the warm brain something on Jarvis's own behalf, not Chris's.
-    Returns "" when the brain is down, so every caller needs a fallback."""
-    return _brain(prompt, timeout)
+    Returns "" when the brain is down, so every caller needs a fallback.
+
+    `background` is the important one. Set it for anything nobody is waiting
+    on: the daemon then answers it on a session of its own instead of the one
+    a spoken question uses. Without it, a doodle that takes eighty seconds is
+    eighty seconds in which the room cannot answer Chris.
+    """
+    return _brain(prompt, timeout, background=background, tools=tools)
 
 
-def _brain(prompt: str, timeout: float = 240.0) -> str:
+def _brain(prompt: str, timeout: float = 240.0, background: bool = False,
+           tools: bool = True) -> str:
     """Ask the warm brain directly. Returns "" when it is down.
 
     Sixty seconds was the old ceiling and the morning brief needs more. The
@@ -282,9 +290,12 @@ def _brain(prompt: str, timeout: float = 240.0) -> str:
     once, after Chris has already stirred, and a late brief is a brief.
     """
     try:
+        payload = {"text": prompt}
+        if background:
+            payload.update(background=True, tools=tools)
         req = urllib.request.Request(
             "http://127.0.0.1:18134/ask",
-            data=json.dumps({"text": prompt}).encode(),
+            data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
         started = time.perf_counter()
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -544,7 +555,12 @@ def compose_brief(now: float | None = None) -> str:
         lines = "; ".join(row["text"] for row in overnight[-6:])
         prompt += f" While he was asleep the room held these back: {lines}. "
         prompt += "Mention them first, briefly."
-    answer = _brain(prompt)
+    # Background: the brief reads INDEX.md and whichever branches matter, and
+    # measured 75 s doing it. Chris has stirred but he is not standing there
+    # waiting on this one sentence, and while it ran he could not ask for
+    # anything else. It keeps its tools, because reading those files is the
+    # whole job.
+    answer = _brain(prompt, background=True)
     if answer:
         # Styled here, not at the speaker. `deliver_brief` puts this same
         # string on the TV before it ever reaches `speech.say`, so leaving it
@@ -856,7 +872,13 @@ def doodle_tick(now: float | None = None) -> dict | None:
     # A long leash, as the nightly distill has: a drawing with a hundred
     # strokes is a long answer, and a brain restarted by a deploy pays its
     # full boot on the first ask. Nobody is waiting for a doodle.
-    spec = _doodle_spec(brain(prompt, timeout=300))
+    # Background, and with no tools at all. This is the call that hogged the
+    # room: 20 to 85 seconds of stroke JSON, every ten minutes, on the same
+    # session a spoken question needs. The prompt already tells it to answer
+    # from its own text and open nothing, so taking the tools away costs it
+    # nothing and makes that true rather than requested.
+    spec = _doodle_spec(brain(prompt, timeout=300, background=True,
+                              tools=False))
     if not spec:
         # Nothing came back: the brain is down or cold. Try again in a few
         # minutes rather than losing the hour, but never every minute.

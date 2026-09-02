@@ -24,11 +24,31 @@ PORT = 18134
 IDLE_RESET_S = 1800
 MAX_TURNS = 40
 ANSWER_TIMEOUT_S = 90
+# Background work is slow on purpose and nobody is waiting on it. A doodle of
+# a hundred strokes has taken 85 s and the nightly journal reads a whole day.
+BACKGROUND_TIMEOUT_S = 420
 MAX_BODY_BYTES = 64 * 1024
 # How often the keeper looks at the session. Rebuilding costs a `claude` and
 # its MCP servers, so this only has to be faster than Chris walks back into
 # the bedroom, not fast.
 KEEPER_TICK_S = 20
+
+TOOLS = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "mcp__home"]
+
+
+def _options(tools: bool = True, turns: int = 10):
+    from claude_agent_sdk import ClaudeAgentOptions
+    return ClaudeAgentOptions(
+        model="claude-haiku-4-5-20251001",
+        system_prompt=SYSTEM,
+        allowed_tools=TOOLS if tools else [],
+        disallowed_tools=["mcp__home__say"],
+        permission_mode="bypassPermissions",
+        cwd="/Users/chris/context",
+        max_turns=turns,
+        include_partial_messages=True,
+    )
+
 
 SYSTEM = """You are Jarvis. You live in Chris's bedroom on his Mac Mini and
 you run the room: lights, music, the TV. You are not an assistant persona,
@@ -123,18 +143,7 @@ class Brain:
         return self.turns > 0 and time.time() - self.last_used > IDLE_RESET_S
 
     def _options(self):
-        from claude_agent_sdk import ClaudeAgentOptions
-        return ClaudeAgentOptions(
-            model="claude-haiku-4-5-20251001",
-            system_prompt=SYSTEM,
-            allowed_tools=["Read", "Glob", "Grep", "WebSearch", "WebFetch",
-                           "mcp__home"],
-            disallowed_tools=["mcp__home__say"],
-            permission_mode="bypassPermissions",
-            cwd="/Users/chris/context",
-            max_turns=10,
-            include_partial_messages=True,
-        )
+        return _options()
 
     async def _ensure(self) -> None:
         from claude_agent_sdk import ClaudeSDKClient
@@ -213,6 +222,52 @@ class Brain:
 BRAIN = Brain()
 LOOP: asyncio.AbstractEventLoop | None = None
 
+# Background work runs one at a time, on a connection of its own.
+BACKGROUND = asyncio.Lock()
+
+
+async def ask_background(text: str, tools: bool = True) -> str:
+    """One answer on a session of its own, given back straight afterwards.
+
+    The idle doodle, the morning brief and the nightly journal all went
+    through the same warm session a spoken question uses, and all three are
+    slow by nature. Measured on the Mini: a doodle is 20 to 85 seconds of
+    stroke JSON, every ten minutes, all day; the brief is about 75. There is
+    ONE session behind a lock, so for all of that time a question asked out
+    loud queued behind a drawing nobody had asked for.
+
+    Nothing is waiting on any of them, so they get their own connection and
+    hand it back when they are done. The voice session is never held, never
+    cancelled, and never has to be rebuilt because of a picture of a cat.
+    Two `claude` processes overlap while this runs, which is the price, and
+    it is paid by the half of the room that nobody is listening to.
+
+    `tools` is off for the doodle, which is told to answer from its prompt
+    and open nothing. The brief and the journal read the context files, so
+    they keep them.
+    """
+    from claude_agent_sdk import AssistantMessage, ClaudeSDKClient, TextBlock
+    async with BACKGROUND:
+        client = ClaudeSDKClient(_options(tools=tools))
+        t0 = time.time()
+        try:
+            await client.connect()
+            await client.query(text)
+            last = ""
+            async for msg in client.receive_response():
+                if isinstance(msg, AssistantMessage):
+                    txt = " ".join(b.text for b in msg.content
+                                   if isinstance(b, TextBlock)).strip()
+                    if txt:
+                        last = txt
+            log(f"background answered in {time.time() - t0:.1f}s: {last[:60]!r}")
+            return last
+        finally:
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+
 
 async def keeper() -> None:
     """Rebuild a stale session while nobody is waiting on one.
@@ -253,7 +308,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _request_text(self) -> str:
+    def _request_body(self) -> dict:
+        """The whole request, validated. `text` was all any caller needed
+        until background work had to name itself as background."""
         n = int(self.headers.get("Content-Length", 0))
         if not 0 < n <= MAX_BODY_BYTES:
             raise ValueError("request body must be between 1 byte and 64 KiB")
@@ -263,7 +320,11 @@ class Handler(BaseHTTPRequestHandler):
         text = payload.get("text")
         if not isinstance(text, str) or not text.strip():
             raise ValueError("text must be a non-empty string")
-        return text.strip()
+        payload["text"] = text.strip()
+        return payload
+
+    def _request_text(self) -> str:
+        return self._request_body()["text"]
 
     def _stream(self, text: str) -> None:
         events: queue.Queue[tuple[str, str]] = queue.Queue()
@@ -333,12 +394,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False})
             return
         try:
-            text = self._request_text()
+            body = self._request_body()
+            text = body["text"]
             if path == "/ask-stream":
                 self._stream(text)
                 return
-            fut = asyncio.run_coroutine_threadsafe(BRAIN.ask(text), LOOP)
-            answer = fut.result(timeout=ANSWER_TIMEOUT_S + 5)
+            if body.get("background"):
+                # Slow, unwatched work. Its own session, so the room stays
+                # answerable while it runs.
+                job = ask_background(text, tools=bool(body.get("tools", True)))
+                fut = asyncio.run_coroutine_threadsafe(job, LOOP)
+                answer = fut.result(timeout=BACKGROUND_TIMEOUT_S)
+            else:
+                fut = asyncio.run_coroutine_threadsafe(BRAIN.ask(text), LOOP)
+                answer = fut.result(timeout=ANSWER_TIMEOUT_S + 5)
             self._send(200, {"ok": True, "answer": answer})
         except ValueError as e:
             self._send(400, {"ok": False, "error": str(e)})
