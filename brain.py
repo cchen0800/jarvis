@@ -170,6 +170,17 @@ class Brain:
                 answer = await asyncio.wait_for(_round(), ANSWER_TIMEOUT_S)
                 log(f"answered in {time.time() - t0:.1f}s: {answer[:80]!r}")
                 return answer
+            except asyncio.CancelledError:
+                # server.py dropped the connection because Burse answered
+                # first. The lock is released by the `async with`, but the
+                # session cannot be kept: `receive_response` was abandoned
+                # part-way, so its unread messages would be read as the reply
+                # to the NEXT question. A reconnect costs a few seconds once;
+                # answering question two with the tail of question one is
+                # wrong every time after.
+                log("round cancelled; resetting session")
+                await self._reset()
+                raise
             except Exception as e:
                 log(f"ask failed ({e!r}); resetting session")
                 await self._reset()
@@ -217,7 +228,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 events.put(("error", str(e)))
 
-        asyncio.run_coroutine_threadsafe(run(), LOOP)
+        fut = asyncio.run_coroutine_threadsafe(run(), LOOP)
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-cache")
@@ -233,6 +244,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(line)
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
+                # The room stopped listening, which happens on purpose now:
+                # server.py runs this alongside Burse and drops the
+                # connection the moment Burse answers first. There is ONE
+                # session behind a lock, so generating the rest of an answer
+                # nobody will hear would make the next question queue behind
+                # it. Cancelling releases the lock at the next await.
+                fut.cancel()
+                log("client hung up; cancelling the round")
                 return
             if kind in ("final", "error"):
                 return

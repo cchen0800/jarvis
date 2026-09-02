@@ -1322,6 +1322,127 @@ def _ask_burse(question: str, cap: float | None = None) -> str | None:
     return answer
 
 
+class _WarmStream:
+    """The warm brain, generating while Burse is still thinking.
+
+    It runs with its mouth shut, and that is the whole point. Two answers
+    must never reach the room, and Burse is the one that should reach it: he
+    is the main session, so asking out loud and then asking on the phone is
+    one conversation, and this daemon is Haiku on a forty-turn thread. So the
+    two are a hedge, not a race. Text is held until `open_mouth` says Burse
+    is out; then everything generated so far goes out in one flush and the
+    rest streams as it arrives, exactly as the serial version did.
+
+    `discard` is the other half. When Burse answers, this answer is unspoken
+    and unwanted, and the brain holds ONE session behind a lock -- so reading
+    it to the end would make the next question queue behind an answer nobody
+    is ever going to hear. Dropping the connection is what tells the brain to
+    stop generating.
+    """
+
+    URL = "http://127.0.0.1:18134/ask-stream"
+
+    def __init__(self, text: str, clock: "_Clock", cap: float | None,
+                 speak: bool, speaker: str | None) -> None:
+        self._text, self._clock, self._cap = text, clock, cap
+        self._speak, self._speaker = speak, speaker
+        self.answer = ""
+        self.error: Exception | None = None
+        self.first_delta: float | None = None
+        self.elapsed = 0.0
+        self._held = ""
+        self._streamer = None
+        self._lock = threading.Lock()
+        self._open = False
+        self._dropped = False
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def open_mouth(self) -> None:
+        """Burse is out. Say what is already written, then keep streaming."""
+        with self._lock:
+            if self._open or self._dropped:
+                return
+            self._open = True
+            if not self._speak:
+                return
+            self._streamer = speech.SentenceSpeaker(speaker=self._speaker)
+            if self._held:
+                self._streamer.feed(self._held)
+                self._held = ""
+
+    def discard(self) -> None:
+        """Burse answered, so nothing here reaches the room."""
+        with self._lock:
+            self._dropped = True
+
+    def wait(self) -> None:
+        """Join for whatever is left of the whole question's budget."""
+        self._thread.join(max(0.0, self._clock.left()))
+
+    def close(self) -> tuple[str, dict | None, bool]:
+        """What it produced, what went out, and whether it is only a fragment.
+
+        Three outcomes, all of which the serial version had: a whole answer,
+        the part of one that made it out before the stream broke, and nothing.
+        """
+        # Nothing more may be fed after this. The read thread can still be
+        # alive here, because `wait` only joins for what is left of the
+        # budget, and a `finish` racing a `feed` loses text or says it twice.
+        self.discard()
+        text, fragment = self.answer, False
+        if not text and self._streamer is not None:
+            text = self._streamer.streamed.strip()
+            fragment = bool(text)
+        spoken = self._streamer.finish(text) if self._streamer else None
+        return text, spoken, fragment
+
+    def _feed(self, delta: str) -> bool:
+        """False once the answer is not wanted, which ends the read."""
+        with self._lock:
+            if self._dropped:
+                return False
+            if not self._open:
+                self._held += delta
+            elif self._streamer:
+                self._streamer.feed(delta)
+            return True
+
+    def _run(self) -> None:
+        started = time.perf_counter()
+        try:
+            if self._cap is None:
+                raise TimeoutError("no budget left for the warm brain")
+            req = urllib.request.Request(
+                self.URL, data=json.dumps({"text": self._text}).encode(),
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=self._cap) as r:
+                for raw in r:
+                    # The socket timeout covers one read, not the stream. A
+                    # brain that trickles a token a second forever never
+                    # trips it, so the loop watches the clock itself.
+                    if self._clock.left() <= 0:
+                        raise TimeoutError("the brain ran past the deadline")
+                    event = json.loads(raw)
+                    kind = event.get("type")
+                    if kind == "delta":
+                        if self.first_delta is None:
+                            self.first_delta = time.perf_counter() - started
+                        if not self._feed(event.get("text", "")):
+                            return
+                    elif kind == "final":
+                        self.answer = (event.get("answer") or "").strip()
+                    elif kind == "error":
+                        raise RuntimeError(event.get("error")
+                                           or "brain stream failed")
+        except Exception as e:
+            self.error = e
+        finally:
+            self.elapsed = time.perf_counter() - started
+
+
 def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     """Answer a spoken question, and write the turn down.
 
@@ -1390,15 +1511,36 @@ def _ask_route(question: str, speak: bool = True,
     # morning should not colour tonight's question.
     CONTINUE_WINDOW = 1800
 
-    # Burse first. He holds the memory, the room tools, the finances and the
-    # personality; everything below this is what the room used before he
-    # existed and is kept only as a fallback.
+    # Burse and the warm brain start together, and Burse still owns the
+    # answer: he is the main session, so asking out loud and then asking on
+    # the phone is one conversation, and the warm daemon is Haiku. What is
+    # gone is the WAITING. They used to run one after the other, and the ear
+    # log's whole history says what that cost: 24 answers from the warm
+    # brain, 8 from the fast lanes, and NOT ONE from Burse. He was tried
+    # first on every spoken question, answered none of them, and the brain
+    # could not start until he had finished not answering. Now the brain has
+    # usually finished by the time he gives up, and its answer goes out at
+    # once. The room line is read here rather than after Burse, so it is up
+    # to a Burse's worth older; the prompt already tells the model to take a
+    # live read when it says STALE.
+    try:
+        live = ("\n\n(Room snapshot: " + _room_snapshot() + " " +
+                _screen_line() + " Trust a current snapshot over conversation "
+                "memory. If it says STALE, or the question asks for current "
+                "room state, use the home tools for a live read.)")
+    except Exception:
+        live = ""
+    warm = _WarmStream(question + live, clock,
+                       clock.give(ASK_TIMEOUT, floor=6.0), speak, speaker)
+    warm.start()
+
     answer = None
     burse_cap = clock.give(BURSE_TIMEOUT, floor=5.0)
     if burse_cap is not None:
         answer = _ask_burse(question, cap=burse_cap)
     clock.mark("burse")
     if answer:
+        warm.discard()
         _schedule_room_snapshot_refresh(force=True)
         # `trail()` existed for a month and printed on two paths that never
         # run (the cold CLI and the queue), so the one question that mattered
@@ -1409,72 +1551,26 @@ def _ask_route(question: str, speak: bool = True,
         return {"ok": True, "source": "burse", "question": question,
                 "answer": answer, "spoken": spoken, "spent": clock.trail()}
 
-    # Warm brain first: stream partial text so the first sentence can be
-    # synthesized and spoken while Claude is still generating the rest.
-    try:
-        live = ("\n\n(Room snapshot: " + _room_snapshot() + " " +
-                _screen_line() + " Trust a current snapshot over conversation "
-                "memory. If it says STALE, or the question asks for current "
-                "room state, use the home tools for a live read.)")
-    except Exception:
-        live = ""
-    warm_cap = clock.give(ASK_TIMEOUT, floor=6.0)
-    try:
-        if warm_cap is None:
-            raise TimeoutError("no budget left for the warm brain")
-        req = urllib.request.Request(
-            "http://127.0.0.1:18134/ask-stream",
-            data=json.dumps({"text": question + live}).encode(),
-            headers={"Content-Type": "application/json"}, method="POST")
-        streamer = speech.SentenceSpeaker(speaker=speaker) if speak else None
-        answer = ""
-        first_delta = None
-        stream_started = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=warm_cap) as r:
-            for raw in r:
-                # The socket timeout covers one read, not the stream. A brain
-                # that trickles a token every second forever never trips it,
-                # so the loop watches the clock itself.
-                if clock.left() <= 0:
-                    raise TimeoutError("the brain ran past the deadline")
-                event = json.loads(raw)
-                kind = event.get("type")
-                if kind == "delta":
-                    if first_delta is None:
-                        first_delta = time.perf_counter() - stream_started
-                    if streamer:
-                        streamer.feed(event.get("text", ""))
-                elif kind == "final":
-                    answer = (event.get("answer") or "").strip()
-                elif kind == "error":
-                    raise RuntimeError(event.get("error") or "brain stream failed")
-        if answer:
-            # A tool call may have changed the room while Claude was answering.
-            _schedule_room_snapshot_refresh(force=True)
-            spoken = streamer.finish(answer) if streamer else None
-            elapsed = time.perf_counter() - stream_started
-            clock.mark("warm-brain")
-            print(f"warm stream first={first_delta!r}s total={elapsed:.2f}s",
-                  file=sys.stderr)
-            print(f"ask: {clock.trail()}", file=sys.stderr)
-            return {"ok": True, "source": "warm-brain", "question": question,
-                    "answer": answer, "spoken": spoken,
-                    "spent": clock.trail()}
-        if streamer:
-            streamer.finish("")
-    except Exception as e:
-        clock.mark("warm-brain")
-        partial = streamer.streamed.strip() if 'streamer' in locals() and streamer else ""
-        if 'streamer' in locals() and streamer:
-            spoken = streamer.finish(partial)
-            if partial:
-                print(f"ask: {clock.trail()}", file=sys.stderr)
-                return {"ok": True, "source": "warm-brain-partial",
-                        "question": question, "answer": partial,
-                        "spoken": spoken, "warning": str(e),
-                        "spent": clock.trail()}
-        # Brain down or old version without streaming: fall through to cold CLI.
-        pass
+    # Burse is out, so the brain has the room. Anything it wrote while he was
+    # still thinking goes out now, and the rest streams.
+    warm.open_mouth()
+    warm.wait()
+    text, spoken, fragment = warm.close()
+    clock.mark("warm-brain")
+    print(f"warm stream first={warm.first_delta!r}s "
+          f"total={warm.elapsed:.2f}s", file=sys.stderr)
+    if text:
+        # A tool call may have changed the room while Claude was answering.
+        _schedule_room_snapshot_refresh(force=True)
+        print(f"ask: {clock.trail()}", file=sys.stderr)
+        out = {"ok": True, "question": question, "answer": text,
+               "spoken": spoken, "spent": clock.trail(),
+               "source": "warm-brain-partial" if fragment else "warm-brain"}
+        if fragment and warm.error:
+            out["warning"] = str(warm.error)
+        return out
+    # Brain down, or an old version with no streaming: fall through to the
+    # cold CLI, exactly as before.
 
     st = config.read_state()
     broken_at = st.get("claude_unavailable_at", 0)
