@@ -1,596 +1,173 @@
 /* ===========================================================================
-   JARVIS OS: the implementation of design/os/.
-
-   Same system, three sources: the MOUTH gives every colour (the canvas is its
-   bottom stop, so the screen is the shape's own shadow), LEVERAGEDXLABS gives
-   the bones (type scale, 4px spacing, 100px pills, the 114.41deg gradient, the
-   four-tint taxonomy, no box-shadow anywhere), GSAP gives the discipline
-   (cream ink and never pure white, outlined pills, { curly } eyebrows,
-   hairlines).
-
-   ONE DIFFERENCE FROM THE BOARDS, and it is deliberate. The boards are a fixed
-   1440x900. This runs on a 1920x1080 TV, so the DECK is a fixed 1600x900 frame
-   scaled to fit with a transform: that keeps every measurement in the design
-   exactly as drawn instead of re-deriving a fluid type scale and hoping. The
-   GRADIENT is not in that frame: it lives on the body and fills the real
-   viewport, so no aspect ratio ever shows a letterbox behind it.
+   THE STAGE, BARE. Black. One circle. One gear. Nothing else until Jarvis is
+   asked to show something, and then that thing takes the whole frame.
    =========================================================================== */
 
 :root {
-  --canvas:  #090822;
-
-  --ink:   #fffce1;              /* cream, from his dark colorway. never #fff */
-  --ink-2: rgb(255 252 225 / .60);
+  --ink:   #fffce1;                     /* cream, never pure white */
+  --ink-2: rgb(255 252 225 / .62);
   --ink-3: rgb(255 252 225 / .36);
-  --ink-4: rgb(255 252 225 / .20);
-
-  /* the mouth's ramp, sampled top to bottom */
-  --azure: #1a8ed2;  --azure-d: #0b6ba8; --deep: #0f4665;
-  --peri:  #b9b8d8;  --blush: #f7e6e5;   --pink: #f8dcd9;
-  --coral: #f07a52;  --flame: #e64a22;
-
-  /* the action gradient. His angle and stops, the mouth's colours. */
-  --grad: linear-gradient(114.41deg, #e64a22 20.74%, #f8dcd9 65.5%);
-
-  /* the taxonomy, four tints by KIND, all off the ramp */
-  --t-live: #f07a52;  --t-data: #1a8ed2;
-  --t-soft: #b9b8d8;  --t-self: #f8dcd9;
-  --tint: var(--t-self);
-
-  --line:       rgb(255 252 225 / .15);
-  --line-quiet: rgb(255 252 225 / .08);
-  --line-loud:  rgb(255 252 225 / .32);
-  --pod:        rgb(9 8 30 / .56);
-  --pod-2:      rgb(9 8 30 / .40);
-
-  --up: #9ce8b4;  --dn: #f07a52;
-
-  --sans: "Inter Tight", -apple-system, "SF Pro Display", "Söhne", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  --sp: 1;      /* speech clock. 1 = idle. lower = faster. */
-  --wp: 19s;    /* corner-warp clock, shared by every layer that warps */
+  --ink-4: rgb(255 252 225 / .16);
+  --line:  rgb(255 252 225 / .12);
+  /* the doodle palette (bridge.js draws into #doodle) */
+  --coral: #f07a52; --azure: #1a8ed2; --peri: #b9b8d8; --flame: #e64a22; --blush: #f7e6e5;
+  --sans: "Inter Tight", -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 
 html, body {
   margin: 0; height: 100%; overflow: hidden;
-  background: var(--canvas);
+  background: #000;
   color: var(--ink);
   font-family: var(--sans);
-  font-size: 17px;
-  line-height: 1.5;
+  font-size: 17px; line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
-body { cursor: none; }          /* a TV has no pointer; a stray cursor is noise */
-body.pointer-live { cursor: auto; }  /* a moving mouse is a person; idle hides it */
+body { cursor: none; }                 /* a TV has no pointer */
+body.pointer-live { cursor: auto; }    /* a moving mouse is a person */
 #root { position: fixed; inset: 0; }
 
-svg { width: 18px; height: 18px; flex: 0 0 auto; }
-a { color: var(--pink); text-decoration: none; }
+/* === the circle ============================================================
+   Sized off the short side so it is the same on a TV and in a window. The
+   transform is written per frame by Circle.jsx; nothing here animates it.
+   The wrapper drifts a few pixels around a slow circle so no edge parks on
+   one line of OLED pixels for hours. */
+.circle-wrap {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  animation: oled-drift 240s linear infinite;
+}
+.circle {
+  width: 22vmin; height: 22vmin; border-radius: 50%;
+  background: var(--ink);
+  opacity: .92;
+  transition: opacity 600ms ease, background-color 600ms ease;
+  will-change: transform;
+}
+.circle-wrap.listening .circle { opacity: 1; }
+.circle-wrap.thinking .circle { opacity: .8; }
+.circle-wrap.off .circle { opacity: .18; }
 
-/* === the gradient background ==============================================
-   Five masses on periods of 68 / 84 / 76 / 92 / 58s that never line up, so no
-   frame repeats. Fixed to the viewport, outside the scaled frame. No blur
-   filter, on purpose: a 66% falloff is this soft already, and a blur on a
-   viewport-sized layer costs half the frame budget. */
-.sky { position: fixed; inset: -25% -20%; z-index: 0; pointer-events: none;
-  --sky: .45; opacity: var(--sky);
-  transition: opacity 620ms ease; }
-.sky i { position: absolute; inset: 0; display: block; will-change: transform; }
-.sky .a1 { background: radial-gradient(40% 36% at 14% 18%, rgb(var(--s1) / .40) 0%, rgb(var(--s1) / 0) 66%);
-           animation: sky1 68s ease-in-out infinite alternate; }
-.sky .a2 { background: radial-gradient(36% 32% at 84% 14%, rgb(var(--s2) / .36) 0%, rgb(var(--s2) / 0) 66%);
-           animation: sky2 84s ease-in-out infinite alternate; }
-.sky .a3 { background: radial-gradient(42% 38% at 76% 74%, rgb(var(--s3) / .38) 0%, rgb(var(--s3) / 0) 66%);
-           animation: sky3 76s ease-in-out infinite alternate; }
-.sky .a4 { background: radial-gradient(46% 42% at 20% 88%, rgb(var(--s4) / .30) 0%, rgb(var(--s4) / 0) 68%);
-           animation: sky4 92s ease-in-out infinite alternate; }
-.sky .a5 { background: radial-gradient(52% 46% at 50% 46%, rgb(var(--s2) / .13) 0%, rgb(var(--s2) / 0) 70%);
-           animation: sky5 58s ease-in-out infinite alternate; }
-/* The sky runs all the time, on purpose.
-   It was paused in the idle state on 2026-08-31 to save GPU. It saved nothing
-   measurable (28% to 24%, which is noise) and Chris saw it immediately: the
-   blobs freeze wherever they happen to be, and a background that stops
-   halfway reads as the screen having hung. Reverted. The cost was never here
-   anyway; it was oled-drift below, moving the whole deck every frame. */
-
-@keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
-@keyframes sky2 { to { transform: translate(-6%, 6%)  scale(.84)  rotate(-7deg); } }
-@keyframes sky3 { to { transform: translate(-8%, -4%) scale(1.16) rotate(6deg);  } }
-@keyframes sky4 { to { transform: translate(5%, -6%)  scale(1.24) rotate(-9deg); } }
-@keyframes sky5 { to { transform: scale(1.14); opacity: .6; } }
-
-/* mood presets: every one sampled off the mouth. api.js picks by hour. */
-body            { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
-body.sky-dawn   { --s1: 230 74 34;  --s2: 214 160 168; --s3: 185 184 216; --s4: 208 100 68; }
-body.sky-day    { --s1: 26 142 210; --s2: 143 156 214; --s3: 185 184 216; --s4: 11 107 168; }
-body.sky-dusk   { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
-body.sky-night  { --s1: 15 70 101;  --s2: 26 24 38;   --s3: 11 107 168;  --s4: 9 8 34; }
-body.sky-night .sky i { opacity: .5; }
-
-.grain {
-  position: fixed; inset: 0; z-index: 40; pointer-events: none;
-  opacity: .05; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+@keyframes oled-drift {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(5px, -4px); }
+  50%  { transform: translate(0, -7px); }
+  75%  { transform: translate(-5px, -3px); }
+  100% { transform: translate(0, 0); }
 }
 
-/* === the scaled frame ==================================================== */
-.frame {
-  position: fixed; left: 50%; top: 50%; z-index: 5;
-  width: 1600px; height: 900px;
-  transform: translate(-50%, -50%) scale(var(--k, 1));
-  transform-origin: 50% 50%;
+/* === the gear ==============================================================
+   Faint by default so it disappears into the black from across the room.
+   A moving mouse, a hover or an open sheet bring it up. */
+.gear {
+  position: fixed; right: 22px; bottom: 20px; z-index: 80;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink);
+  opacity: .14; display: grid; place-items: center;
+  transition: opacity 240ms ease;
+}
+.gear svg { display: block; }
+body.pointer-live .gear, .gear:hover, .gear:focus-visible {
+  opacity: .7; cursor: pointer;
+}
+.gear:focus-visible { outline: 1px solid var(--ink-3); outline-offset: 2px; }
+
+/* === the settings sheet ==================================================== */
+.settings {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 70;
+  width: min(440px, 100vw); overflow-y: auto;
+  padding: 28px 28px 96px;
+  background: #000; border-left: 1px solid var(--line);
+  font-size: 15px; line-height: 1.4;
+}
+.settings-head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.settings h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; flex: 1 1 auto; }
+.settings .saved { color: var(--ink-3); font-size: 13px; }
+.settings .close {
+  width: 36px; height: 36px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ink-2); font-size: 24px; line-height: 1;
+}
+.settings .close:hover { color: var(--ink); cursor: pointer; }
+.settings section { margin-bottom: 28px; }
+.settings h2 {
+  margin: 0 0 10px; font-size: 11.5px; font-weight: 500; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink-3);
+}
+.settings .hint { margin: 0; color: var(--ink-3); font-size: 13px; }
+
+.settings .row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0;
+  border-top: 1px solid var(--line); }
+.settings .lab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings .lab em { font-style: normal; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.settings small { color: var(--ink-3); font-size: 12.5px; line-height: 1.35; }
+
+.settings input[type=range] { width: 100%; accent-color: var(--ink); }
+.settings input[type=time], .settings select {
+  width: 100%; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: #0a0a0a; color: var(--ink);
+  font: inherit; color-scheme: dark;
 }
 
-/* === the deck. 12.5% inset all round: clears TV overscan and reads as
-       "in the centre" from across the room. ============================== */
-.deck {
-  position: absolute; left: 200px; right: 200px; top: 82px; bottom: 82px;
-  display: flex; flex-direction: column; gap: 22px;
+.settings .tgl {
+  width: 44px; height: 26px; border-radius: 100px; border: 1px solid var(--ink-3);
+  background: transparent; position: relative; padding: 0; cursor: pointer;
 }
-
-.head { display: flex; align-items: flex-start; gap: 20px; flex: 0 0 auto; }
-.head .clk { font-size: 34px; font-weight: 600; letter-spacing: -.025em;
-  line-height: 1; font-variant-numeric: tabular-nums; }
-.head .dt { font-size: 13px; color: var(--ink-3); margin-top: 6px; }
-
-.pods { flex: 1 1 auto; display: grid; gap: 18px; min-height: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
-
-/* the wayfinder. No sidebar: on a TV the voice is the navigation, so this only
-   says where you are. The current one is the only one with a label. */
-.way { flex: 0 0 auto; display: flex; justify-content: center; gap: 6px; }
-/* Buttons, not spans. On the TV nobody can reach them and they read exactly as
-   they did before; at a desk they are the way to change screens by hand. The
-   button resets are here because a bare <button> brings its own grey box and
-   its own font, and neither belongs on this deck. */
-.way > button { display: flex; align-items: center; gap: 8px; padding: 8px 15px;
-  border-radius: 100px; font-family: inherit; font-size: 13.5px;
-  color: var(--ink-3); border: 1px solid transparent; background: none;
-  -webkit-appearance: none; appearance: none;
-  transition: color .18s ease, border-color .18s ease, background .18s ease; }
-.way > button.on { color: var(--ink); border-color: var(--line);
-  background: rgb(255 252 225 / .05); }
-.way > button.on svg { color: var(--tint); opacity: 1; }
-.way > button:hover:not(.on) { color: var(--ink-2);
-  background: rgb(255 252 225 / .03); }
-.way > button:focus-visible { outline: none; border-color: var(--line); }
-.way svg { width: 16px; height: 16px; opacity: .8; }
-/* The cursor is hidden until the mouse moves, so only offer a pointing hand
-   once there is a pointer to show. See body.pointer-live. */
-body.pointer-live .way > button { cursor: pointer; }
-
-/* === the pod. The only surface in the system. Glass, hairline, 14px, no
-       shadow: the gradient has to come through it. ====================== */
-.pod {
-  position: relative;
-  background: var(--pod);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 20px 22px;
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
-  display: flex; flex-direction: column; gap: 14px;
-  min-width: 0;
+.settings .tgl::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--ink-3); transition: left 160ms ease, background 160ms ease;
 }
-.pod-q { background: var(--pod-2); border-color: var(--line-quiet); }
-.pod-t::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px;
-  width: 2px; border-radius: 2px; background: var(--tint); opacity: .8; }
-.pod-bare { background: transparent; border: 0; backdrop-filter: none;
-  -webkit-backdrop-filter: none; padding: 0; }
-.w2 { grid-column: span 2; }
-.w3 { grid-column: span 3; }
-.h2 { grid-row: span 2; }
-.rule { height: 1px; background: var(--line-quiet); border: 0; }
+.settings .tgl[aria-pressed="true"] { border-color: var(--ink); }
+.settings .tgl[aria-pressed="true"]::after { left: 22px; background: var(--ink); }
 
-/* === type: his scale, stepped up for a screen across the room ========== */
-.eb {
-  font-family: var(--mono); font-size: 11.5px; font-weight: 400;
-  letter-spacing: .13em; text-transform: uppercase; color: var(--tint);
-  display: flex; align-items: center; gap: 7px;
+.settings .rowbtn {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0;
+  border: 0; border-top: 1px solid var(--line); background: transparent;
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer;
 }
-.eb::before { content: '{'; opacity: .5; }
-.eb::after  { content: '}'; opacity: .5; }
+.settings .rowbtn span { flex: 1 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.settings .rowbtn i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-4); flex: 0 0 auto; }
+.settings .rowbtn i.on { background: #9ce8b4; }
+.settings .rowbtn i.want { background: var(--ink-2); }
+.settings .rowbtn em { font-style: normal; font-family: var(--mono); font-size: 11px;
+  letter-spacing: .1em; color: var(--ink-3); }
 
-.dsp  { font-size: 60px; line-height: .94; letter-spacing: -.025em; font-weight: 600; }
-.hd   { font-size: 40px; line-height: 1.04; letter-spacing: -.015em; font-weight: 600; }
-.hd-s { font-size: 30px; line-height: 1.16; letter-spacing: -.012em; font-weight: 500; }
-.sub  { font-size: 24px; line-height: 1.24; letter-spacing: -.01em; }
-.bd   { font-size: 17px; line-height: 1.5; color: var(--ink-2); }
-.bd-s { font-size: 15px; line-height: 1.45; color: var(--ink-2); }
-.stat { font-size: 46px; line-height: 1; letter-spacing: -.028em; font-weight: 600;
-        font-variant-numeric: tabular-nums; }
-.mono { font-family: var(--mono); font-size: 11.5px; letter-spacing: .11em;
-        text-transform: uppercase; color: var(--ink-3); }
-.num  { font-variant-numeric: tabular-nums; }
-.up { color: var(--up); } .dn { color: var(--dn); }
-
-/* === controls: every one a pill ======================================== */
-.pill {
-  position: relative; isolation: isolate; display: inline-flex; align-items: center;
-  gap: 9px; border-radius: 100px; padding: 12px 20px; font-size: 15px;
-  font-weight: 600; line-height: 1.05; letter-spacing: -.01em;
-  color: var(--ink); background: transparent; border: 1px solid transparent;
-  width: fit-content;
-}
-/* the one gradient-stroked pill per screen. A masked ::before, so it stays
-   see-through over the gradient instead of punching a hole in it. */
-.pill::before {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
-  background: var(--grad);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-          mask-composite: exclude;
-}
-.pill-q { border: 1px solid var(--line-loud); color: var(--ink-2); }
-.pill-q::before { display: none; }
-.pill-g { border-color: transparent; color: var(--ink-3); font-weight: 400; }
-.pill-g::before { display: none; }
-.pill svg { width: 15px; height: 15px; }
-
-/* a labelled gap where content is owed. Never filled with invention: /finances
-   with no database and /speakers with no pyatv both land here. */
-.blank { display: inline-block; border: 1px dashed var(--line-loud); border-radius: 100px;
-  padding: 5px 13px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--ink-3); }
-
-/* === small parts ======================================================== */
-.row { display: flex; align-items: center; gap: 12px; }
-.col { display: flex; flex-direction: column; }
-.sp  { flex: 1 1 auto; }
-.kv  { display: flex; flex-direction: column; gap: 6px; }
-
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tint);
-  flex: 0 0 auto; }
-.dot-live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
-@keyframes alive { 50% { opacity: .3; } }
-
-.list { display: flex; flex-direction: column; }
-.list > * { display: flex; align-items: center; gap: 12px; padding: 12px 0;
-  border-bottom: 1px solid var(--line-quiet); }
-.list > *:first-child { padding-top: 0; }
-.list > *:last-child { border-bottom: 0; padding-bottom: 0; }
-
-.meter { height: 3px; border-radius: 100px; background: rgb(255 252 225 / .12);
-  overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: 100px; background: var(--tint);
-  transition: width 600ms cubic-bezier(.22, 1, .36, 1); }
-
-.lvl { display: flex; align-items: flex-end; gap: 3px; height: 20px; }
-.lvl i { width: 3px; border-radius: 2px; background: var(--pink);
-  animation: lv .68s ease-in-out infinite alternate; }
-.lvl i:nth-child(1) { height: 7px;  animation-delay: -.42s; animation-duration: .61s; }
-.lvl i:nth-child(2) { height: 14px; animation-delay: -.16s; animation-duration: .79s; }
-.lvl i:nth-child(3) { height: 10px; animation-delay: -.60s; animation-duration: .53s; }
-.lvl i:nth-child(4) { height: 18px; animation-delay: -.30s; animation-duration: .71s; }
-.lvl i:nth-child(5) { height: 8px;  animation-delay: -.05s; animation-duration: .89s; }
-@keyframes lv { to { height: 20px; } }
-.s-listen .lvl i { background: var(--azure); }
-.s-speak  .lvl i { background: var(--coral); }
-
-.spark { display: flex; align-items: flex-end; gap: 3px; height: 44px; }
-.spark i { flex: 1 1 0; border-radius: 1px; background: var(--tint); opacity: .45; }
-.spark i.hi { opacity: 1; }
-
-.t-self { --tint: var(--t-self); } .t-live { --tint: var(--t-live); }
-.t-soft { --tint: var(--t-soft); } .t-data { --tint: var(--t-data); }
-
-/* === home: Jarvis at the center ==========================================
-   The room is shared, so Home is a privacy-safe ambient command center. The
-   face owns the visual hierarchy; useful information lives in quiet rails. */
-.home-pods {
-  grid-template-columns: minmax(0, .88fr) minmax(380px, 1.24fr) minmax(0, .88fr);
-  grid-template-rows: minmax(0, 1fr); align-items: stretch;
-}
-.home-rail { padding: 22px; gap: 20px; overflow: hidden; }
-.home-rail-section { display: flex; flex-direction: column; gap: 8px; }
-.home-kicker { display: flex; align-items: center; gap: 8px; color: var(--ink-3);
-  font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
-.home-kicker svg { width: 15px; height: 15px; color: var(--tint); }
-.home-rail-title { max-width: 19ch; color: var(--ink); font-size: 23px; line-height: 1.16;
-  letter-spacing: -.018em; font-weight: 520; }
-.home-reminder-title { color: var(--ink); font-size: 18px; line-height: 1.2; letter-spacing: -.012em; }
-.home-privacy { display: flex; align-items: center; gap: 9px; color: var(--ink-3);
-  font-family: var(--mono); font-size: 10px; line-height: 1.4; letter-spacing: .07em; text-transform: uppercase; }
-.home-privacy svg { width: 14px; height: 14px; }
-
-.home-task-list, .home-news-list { display: flex; flex-direction: column; min-height: 0; }
-.home-task { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 9px;
-  padding: 14px 0; border-bottom: 1px solid var(--line-quiet); color: var(--ink); font-size: 16px; line-height: 1.32; }
-.home-task:first-child { padding-top: 2px; }
-.home-task:last-child { border-bottom: 0; }
-.home-task-index { padding-top: 2px; color: var(--ink-4); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; }
-.home-empty { display: flex; align-items: center; gap: 15px; padding-top: 8px; }
-.home-empty-mark { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center;
-  border: 1px solid var(--line); border-radius: 50%; color: var(--tint); font-size: 22px; font-weight: 300; }
-.home-empty-mark svg { width: 16px; height: 16px; }
-
-.home-core { position: relative; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; min-width: 0; padding: 8px 0 18px; text-align: center; }
-.home-core::before { content: ''; position: absolute; z-index: -1; width: 430px; height: 430px;
-  border-radius: 50%; background: radial-gradient(circle, rgb(156 232 180 / .075), transparent 68%); }
-.home-core-label { display: flex; align-items: center; gap: 9px; margin-bottom: 10px;
-  color: var(--ink-3); font-family: var(--mono); font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; }
-.home-core .face { flex: 0 0 auto; }
-.home-greeting { margin-top: 16px; font-size: 40px; line-height: 1; letter-spacing: -.03em; font-weight: 580; }
-.home-north-star { margin-top: 12px; color: var(--ink); font-size: 17px; line-height: 1.3; }
-.home-presence { margin-top: 5px; color: var(--ink-3); font-size: 14px; }
-.home-core-status { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%;
-  margin-top: 18px; color: var(--ink-3); font-family: var(--mono); font-size: 10px;
-  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
-.home-core-status i { display: block; width: 3px; height: 3px; border-radius: 50%; background: var(--ink-4); }
-
-.home-news { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 13px 0 14px;
-  border-bottom: 1px solid var(--line-quiet); }
-.home-news:first-child { padding-top: 1px; }
-.home-news:last-child { border-bottom: 0; }
-.home-news-meta { display: flex; align-items: center; gap: 7px; color: var(--tint); font-family: var(--mono);
-  font-size: 9px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
-.home-news-meta span { overflow: hidden; text-overflow: ellipsis; }
-.home-news-meta i { display: block; width: 3px; height: 3px; flex: 0 0 3px; border-radius: 50%; background: var(--ink-4); }
-.home-news-title { color: var(--ink); font-size: 15px; line-height: 1.3; letter-spacing: -.008em;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.home-news .mono { font-size: 9px; }
-
-/* ===========================================================================
-   THE MOUTH: six layers, in paint order.
-     bloom  the coral light escaping the bottom edge
-     glow   the wide halo
-     haze   the airbrushed edge, a blurred copy just outside the skin
-     skin   the squircle, blurred 1.2px so the edge is diffuse
-     grit   film grain at two scales, masked to the shape
-     rim    the specular along the top-left arc
-   The supplied file is a photographed gradient, not a vector: haze and grit
-   are what carry that, and they are the difference between "a squircle with a
-   gradient in it" and the object Chris handed over.
-   =========================================================================== */
-.face .skin, .face .glow, .face .haze {
-  position: absolute; inset: 0;
-  border-radius: 31% / 27%;
-  background: linear-gradient(180deg,
-    #1782c6  0%,   #1a8ed2  7%,   #2c96d6 16%,  #3f9ed9 26%,
-    #6fa8d8 35%,   #9db2d9 42%,   #b9b8d8 48%,  #ded3dc 55%,
-    #f2e3e4 61%,   #f7e6e5 67%,   #f8dcd9 74%,  #f6b9a6 81%,
-    #f07a52 88%,   #e64a22 94%,   #cf3d19 100%);
-  /* 112%, not more: the whole ramp stays in frame, so the shape always reads
-     blue at the top and coral at the foot the way the supplied file does. The
-     ramp travel is a 7% breath, not a sweep: sweeping it left the orb showing
-     only the pale middle for most of the loop. */
-  background-size: 100% 112%;
-  background-position: 50% 22%;
-}
-.face .glow { filter: blur(48px); opacity: .58; transform: scale(1.08); }
-.face .haze { filter: blur(20px); opacity: .30; transform: scale(1.02);
-  mix-blend-mode: screen; }
-.face .skin { filter: blur(1.2px); }
-
-/* off-centre on purpose: in the original the spill leans left */
-.face .bloom {
-  position: absolute; left: -34%; right: -30%; bottom: -26%; height: 66%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side at 46% 50%, rgb(238 84 36 / 1),
-    rgb(219 60 24 / .42) 44%, rgb(198 46 16 / 0) 78%);
-  filter: blur(28px); mix-blend-mode: screen; z-index: -1;
-}
-
-.face .grit {
-  position: absolute; inset: 0; border-radius: 31% / 27%;
-  pointer-events: none; mix-blend-mode: overlay; opacity: .42;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='4'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23c)'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E");
-  background-size: 200px 200px, 90px 90px;
-  animation: grit 3.2s steps(4) infinite,
-             warp var(--wp) ease-in-out infinite;
-}
-@keyframes grit {
-  0%   { background-position:   0px   0px,   0px   0px; }
-  25%  { background-position: -37px  19px,  23px -14px; }
-  50%  { background-position:  21px -31px, -17px  26px; }
-  75%  { background-position: -14px -22px,  31px  11px; }
-  100% { background-position:   0px   0px,   0px   0px; }
-}
-
-.face .rim {
-  position: absolute; inset: 0; border-radius: 31% / 27%; padding: 1.5px;
-  background: linear-gradient(158deg, rgb(255 255 255 / .52) 0%,
-    rgb(255 255 255 / .04) 17%, transparent 38%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-          mask-composite: exclude;
-  pointer-events: none;
-  animation: warp var(--wp) ease-in-out infinite;
-}
-
-.face .glow, .face .haze {
-  animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate; }
-.face .skin {
-  animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate,
-             warp var(--wp) ease-in-out infinite; }
-@keyframes ramp { to { background-position: 50% 78%; } }
-
-/* --- the corners warp ------------------------------------------------------
-   Eight radii on six stops, so the silhouette is never twice the same shape.
-   Applied to skin, grit and rim ONLY: glow and haze are blurred 48px and 20px,
-   so their corner shape is invisible and warping them would re-rasterise two
-   big blurs every frame for nothing. Everything that warps shares one --wp, or
-   the grain mask and the rim slide off the skin. The floor is 29%: any lower
-   and a corner reads as a rounded rectangle instead of his squircle. */
-@keyframes warp {
-  0%, 100% { border-radius: 31% 31% 31% 31% / 27% 27% 27% 27%; }
-  17%      { border-radius: 36% 29% 33% 30% / 30% 25% 26% 29%; }
-  34%      { border-radius: 30% 36% 29% 35% / 25% 29% 31% 26%; }
-  51%      { border-radius: 34% 30% 36% 29% / 29% 31% 25% 27%; }
-  68%      { border-radius: 29% 33% 31% 35% / 26% 26% 30% 30%; }
-  85%      { border-radius: 33% 31% 30% 32% / 31% 28% 27% 26%; }
-}
-
-/* --- the four states -----------------------------------------------------
-   .breathe is the idle rise-and-swell and .face is the jaw. They have to be
-   two elements: a CSS animation beats an inline style on the same property, so
-   the breathe keyframes would silently win over Framer Motion's transform if
-   both sat on one node. The state custom properties go on .breathe and inherit
-   down, since the breathe duration reads --sp too. */
-.breathe { position: relative; animation: breathe calc(9s * var(--sp)) ease-in-out infinite; }
-.face { position: absolute; inset: 0; }
-@keyframes breathe { 50% { transform: translateY(-6px) scale(1.026); } }
-
-.s-listen .breathe { --sp: 1.9; --wp: 13s; }
-.s-listen .face .glow { opacity: .90; transform: scale(1.05); }
-.s-listen .face .bloom { animation: listen 2.4s ease-in-out infinite alternate; }
-@keyframes listen { to { opacity: .55; transform: scale(.94); } }
-
-.s-think .breathe { --sp: .34; --wp: 5.5s; }
-.s-think .face .glow { animation: swim 1.6s ease-in-out infinite alternate; }
-@keyframes swim { to { transform: scale(1.16) translateY(4px); opacity: .78; } }
-
-/* Speaking. The boards fake the jaw with four fixed CSS loops. Here Orb.jsx
-   drives it per frame off a modelled envelope, so it never repeats: see the
-   note at the top of that file for why the envelope is synthesised and where a
-   real one would plug in. What stays in CSS is everything that IS a loop: the
-   halo pulse and the grain. */
-.s-speak .breathe { --sp: .22; --wp: 2.7s; }
-.s-speak .face .glow { opacity: .96; animation: gpulse .33s ease-in-out infinite alternate; }
-@keyframes gpulse { to { transform: scale(1.20); opacity: .70; } }
-.s-speak .face .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
-
-/* ===========================================================================
-   CONVERSATION FOCUS
-
-   Calling Jarvis adds no orb and moves nothing. The deck keeps every pixel
-   where it was, and the face the current screen already draws is the one that
-   lights up. Two painted layers do it, both siblings of the deck:
-
-     .focus-veil  the blur and the dim, with a soft hole cut over that face
-     .focus-lift  a warm bloom screened onto the face inside the hole
-
-   The hole is a MASK, and that is the whole point. A mask re-parents nothing
-   and re-lays-out nothing, so the orb cannot shift by a pixel while it is the
-   subject. Shell.jsx measures the face and passes its centre and radius in as
-   --hx/--hy/--h0/--h1, in the frame's own 1600x900 coordinates.
-
-   Both layers stay mounted and come in on the s-* state class. visibility
-   hidden paints neither the blur nor the bloom, so idle costs nothing, and a
-   transition that never gets an animation frame still lands on the right
-   value: see the note in Shell.jsx for why that matters on a TV.
-   =========================================================================== */
-.focus-veil, .focus-lift {
-  opacity: 0; visibility: hidden;
-  transition: opacity 360ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 360ms;
-}
-.focus-lift { transition-duration: 460ms, 0s; transition-delay: 0s, 460ms; }
-.s-listen .focus-veil, .s-think .focus-veil, .s-speak .focus-veil,
-.s-listen .focus-lift, .s-think .focus-lift, .s-speak .focus-lift {
-  opacity: 1; visibility: visible; transition-delay: 0s, 0s;
-}
-.focus-veil {
-  position: absolute; inset: -2px; z-index: 7; pointer-events: none;
-  background: rgb(9 8 34 / .50);
-  backdrop-filter: blur(10px) saturate(.7);
-  -webkit-backdrop-filter: blur(10px) saturate(.7);
-  /* The 2px puts the hole back on frame coordinates: this element starts 2px
-     outside the frame, because a backdrop-filter leaves a hairline of
-     unfiltered pixels along its own edge. */
-  --hole: radial-gradient(circle at calc(var(--hx) + 2px) calc(var(--hy) + 2px),
-    transparent var(--h0), #000 var(--h1));
-  mask-image: var(--hole);
-  -webkit-mask-image: var(--hole);
-}
-
-.focus-lift {
-  position: absolute; z-index: 8; pointer-events: none;
-  transform: translate(-50%, -50%);
-  border-radius: 50%; mix-blend-mode: screen;
-  background: radial-gradient(closest-side,
-    rgb(248 220 217 / .18), rgb(240 122 82 / .076) 54%, transparent 78%);
-}
-
-body.speaking .sky { --sky: .36; }
-
-/* ===========================================================================
-   THE PET: his own figure out of leveragedxlabs-site/public/. He lives
-   outside the deck, on the gradient, working. Same gradient as the mouth,
-   because he always was.
-   =========================================================================== */
-/* The pet in the bottom right corner was removed on 2026-08-31: Chris asked
-   for it gone. Its desk glow was a blur(9px) animating forever in the corner
-   of a screen that is on all day, so this is one fewer thing repainting. */
-
-/* ===========================================================================
-   Someone watching a TV cannot ask for reduced motion, but a browser can carry
-   the preference in from elsewhere. Hold the ramp, drop the jaw, still the pet.
-   =========================================================================== */
-@media (prefers-reduced-motion: reduce) {
-  .sky i, .face .skin, .face .glow, .face .haze, .face .grit, .face .rim,
-  .breathe, .lvl i, .dot-live { animation: none !important; }
-}
-
-/* === off =================================================================== *
- * The switch is off, so the screen says so from across the room: the deck
- * recedes. Not a black screen: Chris still wants the clock, and a dark TV is
- * indistinguishable from a broken one. */
-.sleeping .deck { opacity: .34; filter: saturate(.35); transition: opacity .5s ease; }
-
-/* === the stage kinds ======================================================
-   Ported from web/stage.html when the wireframe retired. Burse sends a kind
-   and a payload; these own the layout. Fixed to the viewport rather than the
-   scaled frame: a full-bleed page, image or panel wants the whole panel of
-   glass, and the type sizes below are set for a TV across a room. */
+/* === the stage kinds =======================================================
+   Fixed to the viewport. Type sizes are set for a TV across a room. */
 .stage-view {
   position: fixed; inset: 0; z-index: 5;
   display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 22px; padding: clamp(20px, 4vw, 56px);
+  justify-content: center; gap: 18px; padding: clamp(24px, 6vw, 96px);
+  text-align: center;
+  animation: oled-drift 240s linear infinite;
 }
-.stage-dark { background: #05040f; padding: 0; }
+.stage-fill { padding: 0; gap: 0; animation: none; }
 .stage-black { position: fixed; inset: 0; z-index: 60; background: #000; }
 
-.stage-presence { gap: 16px; }
-.stage-clock {
-  position: fixed; top: 34px; right: 44px;
-  font-size: 30px; font-weight: 600; letter-spacing: -.02em;
-  color: var(--ink-2);
-}
-
-.stage-card {
-  width: min(1120px, 100%); min-width: 0;
-  padding: clamp(24px, 3.4vw, 44px) clamp(28px, 4vw, 52px); gap: 20px;
-  border-color: var(--line);
-}
-.stage-headline { font-size: clamp(28px, 4vw, 52px); line-height: 1.05;
+.headline { font-size: clamp(30px, 4.4vw, 60px); line-height: 1.05;
   letter-spacing: -.02em; font-weight: 600; text-wrap: balance;
-  overflow-wrap: break-word; }
-.stage-body { max-width: 46ch; color: var(--ink-2); }
-.stage-text { justify-content: center; }
+  overflow-wrap: break-word; max-width: 24ch; }
+.body { font-size: clamp(20px, 2.2vw, 30px); line-height: 1.3; color: var(--ink-2);
+  max-width: 44ch; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-3); }
+.meta { font-family: var(--mono); font-size: 13px; letter-spacing: .06em; color: var(--ink-3); }
 
-.stage-deck { gap: 18px; align-items: stretch;
-  padding: clamp(24px, 6vh, 72px) clamp(28px, 11vw, 200px); }
-.stage-deck .stage-card { flex: 1 1 auto; max-width: none; min-width: 0;
-  justify-content: center; }
-.stage-rail { display: flex; gap: 6px; }
-.stage-rail i { width: 26px; height: 4px; border-radius: 100px;
-  background: var(--ink-4); }
-.stage-rail i.on { background: var(--ink); }
+.rail { display: flex; gap: 6px; margin-top: 10px; }
+.rail i { width: 24px; height: 3px; border-radius: 100px; background: var(--ink-4); }
+.rail i.on { background: var(--ink); }
 
 .stage-img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.stage-frame { flex: 1 1 auto; width: 100%; border: 0; background: #0b0a18; }
-.stage-panel { padding: 40px 48px 48px; gap: 14px; align-items: flex-start; }
-/* The native panel draws over the window; the page gets out of its way. */
-body.native-panel .stage-panel .stage-frame { display: none; }
+.stage-frame { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #000; }
 
-/* --- symbols: the animation vocabulary -----------------------------------
-   Transform and opacity only, so every one runs on the compositor. Ease-out
-   throughout: motion that starts fast and settles reads as physical. */
+/* --- symbols: transform and opacity only, so they run on the compositor --- */
 .stage-symbol {
   position: fixed; inset: 0; z-index: 30; pointer-events: none;
   display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 22px;
 }
-.stage-glyph { font-size: 200px; line-height: 1; will-change: transform, opacity;
-  filter: drop-shadow(0 10px 40px rgb(0 0 0 / .45)); }
+.stage-glyph { font-size: 200px; line-height: 1; will-change: transform, opacity; }
 @keyframes sym-pop {
   0%   { transform: scale(.4); opacity: 0; }
   60%  { transform: scale(1.12); opacity: 1; }
@@ -630,7 +207,6 @@ body.native-panel .stage-panel .stage-frame { display: none; }
   fill: none; stroke: #ffd60a; stroke-width: 4;
   stroke-linecap: round; stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 5px rgba(0,0,0,.6));
 }
 #ink .dot { fill: #ffd60a; }
 #ink text {
@@ -680,34 +256,6 @@ body.native-panel .stage-panel .stage-frame { display: none; }
 #doodle .gone { opacity: 0; transition: opacity .35s ease; }
 @keyframes doodleFade { from { opacity: 0; } to { opacity: 1; } }
 
-/* --- OLED care -----------------------------------------------------------
-   This screen holds still for hours. The drift walks every layout a few
-   pixels around a slow circle so no edge parks on one line of pixels, and
-   the night shade runs the dark hours dimmer. Both are too slow and too
-   small to see happen. */
-@keyframes oled-drift {
-  0%   { transform: translate(0, 0); }
-  25%  { transform: translate(5px, -4px); }
-  50%  { transform: translate(0, -7px); }
-  75%  { transform: translate(-5px, -3px); }
-  100% { transform: translate(0, 0); }
-}
-/* linear, and it has to stay linear. This was changed to steps(1) on
-   2026-08-31 to stop the drift invalidating seven backdrop blurs every frame,
-   and it did work: WindowServer went from 25% to 12%. It also broke the
-   screen, because the selector is `.stage-view > *` and hands EVERY child its
-   own copy of this animation. Stepped, each child jumps on its own phase,
-   whenever it happened to mount, so a title, a card and a rail sit up to 7px
-   out of alignment with one another and a card swap shifts them apart again.
-   Chris read it as text half there and blurred. Crept linearly they are a
-   fraction of a pixel apart and nobody can see it.
-   The performance win is real and still worth having, but it needs one moving
-   element, not one per child. Do that before touching this line again. */
-.deck, .stage-view > * { animation: oled-drift 240s linear infinite; }
-.night-shade {
-  position: fixed; inset: 0; z-index: 55; pointer-events: none;
-  background: #000; opacity: .30;
-}
 @media (prefers-reduced-motion: reduce) {
-  .stage-glyph, .deck, .stage-view > * { animation: none !important; }
+  .circle-wrap, .stage-view, .stage-glyph { animation: none !important; }
 }

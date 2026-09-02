@@ -1,25 +1,31 @@
 import { createRoot } from 'react-dom/client'
-import { motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import './os.css'
-import Shell, { NAV, SPRING } from './Shell'
-import { SCREENS } from './screens'
+import Circle from './Circle'
+import Settings from './Settings'
 import StageLayer, { SymbolOverlay } from './stage'
-import { useStage, faceState, mood, ackScene } from './api'
+import { useStage, faceState, ackScene } from './api'
 
-const EASE = [0.22, 1, 0.36, 1]
+/* ===========================================================================
+   THE STAGE, BARE.
 
-/* bridge.js toggles the class at load; keep it across body-class rewrites. */
-const HOSTED = !!(window.webkit?.messageHandlers?.burse)
+   One screen: a circle on black. It breathes when idle and swells while
+   Jarvis speaks. A faint gear in the corner opens settings. That is all the
+   chrome there is.
 
-/* The kinds that take the whole frame. Everything else (os, idle, dashboard)
-   is the OS deck itself, and `symbol` is an overlay, never a takeover. */
-const TAKEOVER = new Set(['face', 'cards', 'text', 'image', 'url', 'html',
-                          'panel', 'black'])
+   Everything else on this screen is something Jarvis was asked to show (a
+   text card, an image, a web page, the browser panel) and it takes the whole
+   frame while it is up, then hands back to the circle.
+   =========================================================================== */
+
+/* The kinds that take the whole frame. `symbol` is an overlay, never a
+   takeover, and every other kind (idle, face, os, dashboard) is the circle. */
+const TAKEOVER = new Set(['cards', 'text', 'image', 'url', 'html', 'panel', 'black'])
 
 function App() {
   const stage = useStage()
   const state = faceState(stage)
+  const [settings, setSettings] = useState(false)
 
   /* A transient symbol plays over the last real thing, so remember it. */
   const lastShow = useRef({ kind: 'idle', payload: {} })
@@ -27,32 +33,14 @@ function App() {
   const shown = stage.kind === 'symbol' ? lastShow.current : stage
   const p = shown.payload || {}
 
-  /* A card-sized panel sits ON the deck, not over it. The native layer draws
-     the page; this page keeps showing whatever was up. Half and full take
-     the screen, so the backdrop steps in for those. */
+  /* A card-sized panel sits on the circle, not over it: the native layer
+     draws the page and this page keeps showing the circle underneath. */
   const smallPanel = shown.kind === 'panel'
     && ['tiny', 'card'].includes(p.size || 'card') && !p.w
   const takeover = TAKEOVER.has(shown.kind) && !smallPanel ? shown.kind : null
 
-  /* Which OS screen. It comes from:
-     1. The server. POST /tv/show {"kind":"os","payload":{"screen":"money"}}:
-        the brain switches the screen as part of answering.
-     2. `dashboard`, which pins the tiles: the tiles ARE the home screen.
-     3. The number keys, for driving it from a keyboard while building.
-     4. A click on the bar at the bottom, for driving it from a desk.
-     The last two set `override`, which the effect below drops the moment the
-     brain publishes a screen of its own: a hand-picked screen must not
-     outlive the answer that replaces it. */
-  const [override, setOverride] = useState(null)
-  const fromStage = shown.kind === 'os' ? shown.payload?.screen
-    : shown.kind === 'dashboard' ? 'home' : null
-  const screen = (SCREENS[override] && override) || (SCREENS[fromStage] && fromStage) || 'home'
-
-  useEffect(() => { setOverride(null) }, [fromStage])
-
   /* The cursor is hidden for the TV, but a moving mouse is a person at a
-     desk: show it while it moves, hide it again a few seconds after it
-     stops. On the TV nothing moves the mouse, so nothing changes there. */
+     desk: show it while it moves, hide it a few seconds after it stops. */
   useEffect(() => {
     let t
     const wake = () => {
@@ -64,27 +52,8 @@ function App() {
     return () => { clearTimeout(t); window.removeEventListener('mousemove', wake) }
   }, [])
 
-  useEffect(() => {
-    const key = (e) => {
-      const i = Number(e.key)
-      if (i >= 1 && i <= NAV.length) setOverride(NAV[i - 1].id)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
-
-  /* The ack: after every commit, tell the server what this page actually
-     drew. /tv/report compares it to what was published, so "Systems is up"
-     becomes a checked fact. Rides the version, so an act or a mark confirms
-     the version it rode in on too. */
-  /* How many frames this page is actually getting, measured where it matters.
-     Chris said the animation freezes. Every number I could read from outside
-     was healthy: the feed moved, the logs were clean, macOS said the window
-     was visible. None of those need a frame. This does: it counts animation
-     frames over the last second and rides out on the ack, so "is the TV
-     drawing?" becomes a number instead of an argument. 60 is a healthy panel,
-     single digits is the freeze, and 0 with a live feed is a page that is
-     being given no frames at all. */
+  /* Frames per second, counted here and sent with the ack, so "is the TV
+     drawing?" is a number the server can read instead of an argument. */
   const fps = useRef(0)
   useEffect(() => {
     let n = 0, t0 = performance.now(), live = true
@@ -99,70 +68,39 @@ function App() {
     return () => { live = false }
   }, [])
 
+  /* The ack: after every change, and on a 15 s clock so a frozen screen
+     still reports, tell the server what this page actually drew. */
+  const screen = takeover || 'circle'
   useEffect(() => {
     if (!stage.version) return
-    ackScene({ version: stage.version, kind: stage.kind,
-               screen: takeover || screen, ok: true, fps: fps.current })
-  }, [stage.version, stage.kind, takeover, screen])
-
-  /* The ack only fires when the scene changes, and a frozen screen is one
-     that is not changing, so the number would arrive exactly never. Send it
-     on its own clock too. */
+    ackScene({ version: stage.version, kind: stage.kind, screen, ok: true, fps: fps.current })
+  }, [stage.version, stage.kind, screen])
   useEffect(() => {
     const id = setInterval(() => {
       if (stage.version) {
-        ackScene({ version: stage.version, kind: stage.kind,
-                   screen: takeover || screen, ok: true, fps: fps.current })
+        ackScene({ version: stage.version, kind: stage.kind, screen, ok: true, fps: fps.current })
       }
     }, 15000)
     return () => clearInterval(id)
-  }, [stage.version, stage.kind, takeover, screen])
-
-  /* The gradient's mood follows the real hour, so the room's colour is the
-     room's colour and nobody sets it. body carries it because the gradient is
-     fixed to the viewport, outside the scaled frame. The night shade rides
-     the same clock: this screen holds still for hours on an OLED, so the
-     dark hours run it dimmer. */
-  const [moodNow, setMoodNow] = useState(mood())
-  useEffect(() => {
-    const paint = () => {
-      setMoodNow(mood())
-      document.body.className = `sky-${mood()}${state === 'speaking' ? ' speaking' : ''}`
-        + (HOSTED ? ' native-panel' : '')
-    }
-    paint()
-    const id = setInterval(paint, 60000)
-    return () => clearInterval(id)
-  }, [state])
-
-  /* The very first pod set appears without an entrance: a page mounted while
-     its tab is backgrounded never gets a frame to animate on, and an entrance
-     from opacity 0 would stick there. Above the early return, because a hook
-     below one runs conditionally and React refuses that. */
-  const first = useRef(true)
-  useEffect(() => { first.current = false }, [])
+  }, [stage.version, stage.kind, screen])
 
   /* Off is off: a lit screen while the switch is off is the room lying. */
   if (stage.powerOn === false) return <div className="stage-black" />
 
-  const { Comp, where } = SCREENS[screen]
-
   return (
     <>
-      {takeover ? (
-        <StageLayer s={shown} state={state} />
-      ) : (
-        <Shell screen={screen} state={state} where={where} onPick={setOverride}>
-          <motion.div key={screen} className={`pods${screen === 'home' ? ' home-pods' : ''}`}
-            initial={first.current ? false : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...SPRING, opacity: { duration: 0.26, ease: EASE } }}>
-            <Comp state={state} />
-          </motion.div>
-        </Shell>
-      )}
+      {takeover ? <StageLayer s={shown} /> : <Circle state={state} />}
       {stage.kind === 'symbol' && <SymbolOverlay p={stage.payload || {}} />}
-      {moodNow === 'night' && <div className="night-shade" />}
+      {/* The sheet has its own close, and the gear would sit on top of it. */}
+      {!settings && <button type="button" className="gear" aria-label="Settings"
+        onClick={() => setSettings(true)}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"
+            d="M12 2.8l1.6 2.4 2.8-.6.9 2.7 2.7.9-.6 2.8 2.4 1.6-2.4 1.6.6 2.8-2.7.9-.9 2.7-2.8-.6L12 21.2l-1.6-2.4-2.8.6-.9-2.7-2.7-.9.6-2.8L2.8 12l2.4-1.6-.6-2.8 2.7-.9.9-2.7 2.8.6z" />
+        </svg>
+      </button>}
+      {settings && <Settings onClose={() => setSettings(false)} />}
     </>
   )
 }

@@ -103,17 +103,27 @@ class SystemWiringContractTests(unittest.TestCase):
     def test_dedicated_home_endpoint_is_registered(self) -> None:
         self.assertIn("/home", server.ROUTES["POST"])
 
-    def test_os_screen_registry_matches_the_voice_contract(self) -> None:
-        source = (ROOT / "ui" / "src" / "screens.jsx").read_text()
-        block = source.split("export const SCREENS = {", 1)[1].split("}\n", 1)[0]
-        names = set(re.findall(r"^\s{2}([a-z]+):", block, re.MULTILINE))
-        self.assertEqual(names,
-                         {"home", "rooms", "media", "money", "voice",
-                          "auto", "systems"})
+    def test_the_stage_is_one_screen(self) -> None:
+        """The OS had seven screens and a deck of pods. On 2026-09-01 Chris
+        asked for it bare: one screen, a circle that swells when he speaks, a
+        gear that opens settings, and nothing else. The deck must not come
+        back, and the one piece of chrome must exist."""
+        src = ROOT / "ui" / "src"
+        self.assertFalse((src / "screens.jsx").exists())
+        self.assertFalse((src / "Shell.jsx").exists())
+        self.assertTrue((src / "Circle.jsx").exists())
+        self.assertTrue((src / "Settings.jsx").exists())
         built = (ROOT / "web" / "os.html").read_text()
-        for name in names:
-            self.assertIn(name, built)
+        for needle in ("circle", "gear", "Settings", "/mic/inputs", "/settings"):
+            self.assertIn(needle, built)
 
+    def test_the_settings_sheet_only_uses_routes_that_exist(self) -> None:
+        """The sheet draws itself from GET /settings and writes back through
+        POST /settings; the microphone picker rides /mic/inputs both ways."""
+        for path in ("/settings", "/settings/voices", "/mic/inputs"):
+            self.assertIn(path, server.ROUTES["GET"])
+        for path in ("/settings", "/mic/inputs", "/stage/ack"):
+            self.assertIn(path, server.ROUTES["POST"])
 
 if __name__ == "__main__":
     unittest.main()

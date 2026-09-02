@@ -122,12 +122,10 @@ Chris can stop thinking about him.
   control board: one button for every tool Jarvis can call (TV power, input,
   apps, volume, brightness; music; screen; signals; cloud quota and speakers),
   hitting the same HTTP routes his own tools use.
-- **web/jarvis.html** - phone mic panel (orb UI). **web/tv.html** - the TV
-  stage: idle clock, text cards, sandboxed raw HTML, images, embeds, and the
-  8-bit face that animates while speech plays.
-- **web/os.html** - the OS at `/os`: the orb, and a centred deck of glass pods
-  on a drifting gradient. Seven screens, all fed by endpoints this server
-  already serves. **It is a build artifact** - see *The OS* below.
+- **web/jarvis.html** - phone mic panel (orb UI).
+- **web/os.html** - the stage at `/os`, `/stage` and `/tv`: a circle on
+  black that swells when Jarvis speaks, a gear that opens settings, and the
+  kinds he is asked to show. **It is a build artifact** - see *The OS* below.
 - **launchd/** - the four LaunchAgent plists (server, ears, brain, watcher).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
@@ -283,41 +281,38 @@ lags a power or input change by up to `TV_POLL_SECONDS`.
 
 ## The OS
 
-`/os` is the lean-back screen: no sidebar, no top bar, no status bar. A
-gradient, and a deck of glass pods centred with a 12.5% inset so nothing
-touches the edge and TV overscan cannot eat a corner. The design it implements
-lives in `design/os/`.
+`/os` (also `/stage` and `/tv`) is one screen and nothing else: a cream circle
+on black. It breathes slowly when idle, sits a little larger while Jarvis
+listens, flutters while he thinks, and swells and shrinks with his speech. A
+faint gear in the bottom right corner opens the settings sheet: the microphone
+input picker (which device the local ear captures from) and every row from
+`homectl/settings.py`. Escape closes it.
 
-**When Jarvis speaks, the orb is the only thing on the screen.** The deck and
-the pet clear out, the gradient pulls back, and the orb comes up alone at
-452px. That is the whole point of the screen, so the plumbing behind it matters:
+Bare on purpose. On 2026-09-01 Chris asked for the seven-screen deck, the
+gradient, the clock and the 8-bit face to go. Anything Jarvis is asked to
+show (a text card, a deck, an image, a page, the browser panel) still takes
+the whole frame while it is up, then hands back to the circle.
 
 - `speaking` and `listening` come off `/tv/state`, polled every **400ms**.
   `stage.py` reads those two flags from files in `_snap()` but does not bump
   `version`, so the version-gated long-poll alone noticed him talking up to
-  **25 seconds** late. `web/tv.html` already solved this the same way.
-- The jaw is driven per frame from a modelled speech envelope, not a fixed
-  loop, so the mouth never falls into a visible rhythm. It is **synthesised**:
-  Jarvis speaks through the HomePod from `speech.py`, so the browser never
-  receives the waveform and there is no analyser to read. `Orb.jsx` takes an
-  `analyser` prop as the seam if that ever changes.
+  **25 seconds** late.
+- The swell is driven per frame from a modelled speech envelope, not a fixed
+  loop, so it never falls into a visible rhythm. It is **synthesised**: Jarvis
+  speaks through the HomePod from `speech.py`, so the browser never receives
+  the waveform.
+- The page acks every state it draws to `POST /stage/ack` with the frame rate
+  it is getting, so `/tv/report` can say whether the TV is drawing at all.
 
-Switch screens from anywhere - this is how a spoken answer can put Money on
-the TV as part of replying:
-
-```
-POST /tv/show {"kind": "os", "screen": "systems"}
-```
-
-Valid names: `home rooms media money voice auto systems`. An unknown one falls
-back to Home rather than blanking. Number keys 1-7 do the same while building.
+`POST /tv/show {"kind": "os"}` still works and lands on the circle; the old
+`screen` name is accepted and ignored.
 
 ### The face clips
 
 `tools/facegen.py` generates one clip per state with Kling v3 Pro on Fal and
-packs them into `web/face/`, which the server serves at `/face/<state>.mp4`.
-`FaceClip.jsx` plays them and falls back to the CSS orb whenever a clip is
-missing or will not decode, which is the reason that orb exists.
+packs them into `web/face/`, which the server still serves at
+`/face/<state>.mp4`. Nothing plays them since the stage went bare on
+2026-09-01; the clips and the tool stay because regenerating them costs money.
 
 ```
 python3 tools/facegen.py gen --all --dry   # print the bill, call nothing
@@ -358,8 +353,8 @@ deploy stays a plain rsync:
 cd ui && npm install && npm run build
 ```
 
-That writes `web/os.html` - one self-contained file, React and Framer Motion
-inlined, the pet plate as a data URI, nothing fetched at runtime. The entry is
+That writes `web/os.html` - one self-contained file, React inlined, nothing
+fetched at runtime. The entry is
 `ui/os.html`, named that on purpose: Vite names its output after its entry, and
 an entry called `index.html` overwrites `web/index.html`, the phone panel.
 

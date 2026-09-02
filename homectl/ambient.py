@@ -413,6 +413,10 @@ def screen_tick(now: float | None = None, force: bool = False) -> dict | None:
     if not force and now - _LAST_SCREEN < SCREEN_EVERY_S:
         return None
     _LAST_SCREEN = now
+    # The stage went bare on 2026-09-01: home is the circle and there is no
+    # ambient deck to repaint, so this tick has nothing to do. It stays so the
+    # callers and the rules above keep their shape if a deck ever comes back.
+    return None
     if is_quiet(now):
         return None
 

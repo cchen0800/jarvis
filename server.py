@@ -2577,18 +2577,12 @@ def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     the input picker can take twenty seconds; deciding what home looks like
     costs nothing. Only the caller that can afford the wait asks for it.
     """
-    cards = []
-    if asked or not ambient.is_quiet():
-        try:
-            cards = ambient.ambient_cards(_screen_data(), time.time())
-        except Exception as e:
-            print(f"home: {e}", file=sys.stderr)
-    if cards:
-        out = stage.show("cards", {
-            "title": datetime.fromtimestamp(time.time()).strftime("%A"),
-            "dwell": 20, "cards": cards, "ambient": True})
-    else:
-        out = stage.show("idle")
+    # Home is the circle. It used to be an ambient deck of cards built from
+    # what the room knew (scene, money, what was playing); on 2026-09-01 Chris
+    # asked for the stage bare, so nothing is on it until he asks for it.
+    # `asked` stays in the signature for the callers that pass it.
+    del asked
+    out = stage.show("idle")
     if wake:
         _ensure_stage()
     return out
@@ -2909,10 +2903,9 @@ def _stage_show(body: dict) -> dict:
         settle()
         return out
     if kind == "os":
-        # The OS at web/os.html (built from ui/). The payload names which of its
-        # seven screens to show, so answering "how much have I spent" can put
-        # Systems on the TV as part of the reply. An unknown or missing name is
-        # not an error: the page falls back to Home rather than going blank.
+        # The stage at web/os.html (built from ui/). It is one screen now, the
+        # circle, so `screen` is kept for old callers and ignored by the page:
+        # any name lands on the circle rather than going blank.
         screen = (body.get("screen") or body.get("payload", {}).get("screen") or "home")
         out = stage.show("os", {"screen": str(screen).strip().lower()})
         settle()

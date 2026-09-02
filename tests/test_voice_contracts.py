@@ -26,15 +26,12 @@ class VoiceFastPathContractTests(unittest.TestCase):
                 with self.subTest(phrase=phrase):
                     self.assertEqual(server._fast_intent(phrase, speak=False), "Home.")
                     state = stage.state()
-                    # Home is the room's own ambient screen: the deck it builds
-                    # from what it already knows, or the clock when there is
-                    # nothing worth a card. It used to be the OS page, which
-                    # the retired kiosk drew. What must not change is that a
-                    # home phrase lands somewhere ambient, never on whatever
-                    # Burse happened to leave up.
-                    self.assertIn(state["kind"], ("cards", "idle"))
-                    if state["kind"] == "cards":
-                        self.assertTrue(state["payload"]["ambient"])
+                    # Home is the circle: the bare idle screen. It used to be
+                    # an ambient deck, and before that the OS page the retired
+                    # kiosk drew. What must not change is that a home phrase
+                    # lands on idle, never on whatever Burse happened to
+                    # leave up.
+                    self.assertEqual(state["kind"], "idle")
                     # And home never expires into something else.
                     self.assertIsNone(state["expires_at"])
             self.assertEqual(thread_cls.return_value.start.call_count,

@@ -18,7 +18,7 @@ export default defineConfig({
   build: {
     outDir: '../web',
     emptyOutDir: false,
-    assetsInlineLimit: 100000000, // inline the pet plate as a data URI
+    assetsInlineLimit: 100000000,
     cssCodeSplit: false,
     rollupOptions: {
       input: resolve(import.meta.dirname, 'os.html'),

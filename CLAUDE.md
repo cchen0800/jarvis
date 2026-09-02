@@ -18,9 +18,10 @@ and spoken together, never read aloud when it should be displayed. A wall of
 speech is a failure of the stage. Ask what belongs on the screen before you
 write another sentence for him to say.
 
-The stage lives in three places: `web/tv.html` (the TV), `web/os.html` (the
-deck), and `BurseStage/` (the native app, which owns a real `WKWebView` so a
-site cannot refuse to load and a panel can actually animate).
+The stage lives in two places: `web/os.html` (built from `ui/`: one screen, a
+circle on black plus a settings gear) and `BurseStage/` (the native app, which
+owns a real `WKWebView` so a site cannot refuse to load and a panel can
+actually animate).
 
 Read **"The assistant he is asking for"** at the top of `README.md` before
 changing how he behaves: nine rules, each one the residue of a bug that cost
