@@ -102,6 +102,12 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] Wake the TV by remote during night mode. It does not blast the room
       back to full brightness.
 
+- [ ] "Good morning Jarvis." The lights come up in the wake look, the TV
+      comes on to the Mini, and he says "Morning." within a second. The same
+      for "morning" and "I'm up".
+- [ ] "Good morning, what's the weather?" He answers the weather. The lights
+      do not jump to the wake look on their own.
+
 ## 5. The alarm
 
 - [ ] On the phone panel, set the alarm for two minutes from now, today's day

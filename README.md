@@ -371,6 +371,13 @@ runs the night preset from the fast lane: lights out, black frame, TV left on
 at its dimmest so the speakers stay his, and a cached "Goodnight." back. It is
 the preset, so editing night on the phone edits what goodnight does.
 
+"Good morning Jarvis" (also "morning", "I'm up", "I'm awake") is the mirror,
+added 2026-09-01 because the greeting used to go to the model, which took a
+few seconds and sometimes just said hello back. It applies `AMBIENT_WAKE_SCENE`
+to the lights, hands the panel its saved level back, brings the TV up on the
+Mini, and answers a cached "Morning.". Only the bare greeting takes this lane;
+"good morning, what's the weather" is a question for the model.
+
 `ambient.wake_tick` is the other end. At the alarm it ends night mode: TV on
 and back to the Mini's input, `AMBIENT_WAKE_SCENE` applied, tiles up. It runs
 once a day, only while night mode is still in force, and skips if the tick is

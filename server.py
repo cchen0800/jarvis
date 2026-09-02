@@ -679,7 +679,7 @@ FAST_SPEECH_PREWARM = [
     "Brightness 25.", "Brightness 90.", "TV on.", "TV off.", "Paused.",
     "Skipped.", "Back one.", "Resumed.", "Cleared.", "Clock is up.",
     "Home.", "I'm up.",
-    "Goodnight.",
+    "Goodnight.", "Morning.",
 ]
 
 
@@ -909,6 +909,17 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
                              r"(?: now)?(?: jarvis)?(?: please)?", q)):
         presets.apply("night")
         return "Goodnight."
+
+    # "Good morning Jarvis" is the mirror: the wake look on the lights, the TV
+    # up on the Mini, and a cached "Morning." back, all before any model runs.
+    # Only the bare greeting lands here; "good morning, what's the weather" is
+    # a question and goes to the model like any other.
+    if _re.fullmatch(FAST_FILLER + r"(?:good ?morning|morning|"
+                     r"(?:i ?m|i am) (?:up|awake))"
+                     r"(?: jarvis)?(?: now)?(?: please)?", q):
+        presets.apply(ambient.WAKE_SCENE)
+        _wake_screen()
+        return "Morning."
 
     for phrase, scene in _scene_phrases().items():
         if _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play )?(?:the )?" +
