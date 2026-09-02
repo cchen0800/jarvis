@@ -307,27 +307,54 @@ class EveryPanelRouteAnswersTheSameWayTests(unittest.TestCase):
 
 
 class GrowingTheePanelTests(unittest.TestCase):
-    """Resizing is the feature. The ceiling on it is deliberate.
+    """Resizing is the feature, and the ceiling on it is gone.
 
-    Opening a page can never take the whole screen: twice the model was told
-    to default to a corner and twice it opened full screen on "put the news
-    up", because "on the screen" reads as "fill it". Growing afterwards is
-    allowed, but only when the caller says whose words earned it, which is
-    both a strong cue and an audit trail.
+    It was deliberate once. Opening a page could never take the whole screen,
+    because twice the model was told to default to a corner and twice it
+    opened full screen on "put the news up"; growing past half needed a
+    `because` naming the words that earned it. That cost Chris a whole
+    conversation: "That didn't go full screen. It's still on half. Try
+    telling me again."
+
+    2026-09-02, in his words: "make it really easy for him to go full screen
+    and dynamically size." So the friction is gone. One guard survives, and
+    it is the only one that was ever about anybody else: a locked television
+    is Megan's, and Jarvis does not take all of somebody else's screen.
     """
 
-    def test_opening_wide_is_reduced(self) -> None:
+    def test_opening_full_opens_full(self) -> None:
         out = server._stage_show({"kind": "panel", "size": "full",
                                   "url": "https://example.com"})
-        self.assertEqual((out.get("payload") or {}).get("size"), "half")
+        self.assertEqual((out.get("payload") or {}).get("size"), "full")
 
-    def test_growing_without_a_reason_is_reduced_too(self) -> None:
+    def test_growing_needs_no_reason(self) -> None:
+        """The exact call that used to come back at half."""
         server._stage_show({"kind": "panel", "size": "card",
                             "url": "https://example.com"})
         out = server._stage_show({"kind": "move", "size": "full"})
-        self.assertEqual((out.get("payload") or {}).get("size"), "half")
+        self.assertEqual((out.get("payload") or {}).get("size"), "full")
 
-    def test_growing_because_chris_asked_is_allowed(self) -> None:
+    def test_wide_is_wide(self) -> None:
+        out = server._stage_show({"kind": "panel", "size": "wide",
+                                  "url": "https://example.com"})
+        self.assertEqual((out.get("payload") or {}).get("size"), "wide")
+
+    def test_a_locked_television_is_not_his_to_fill(self) -> None:
+        """Megan is watching. Half is as far as it goes, whoever asked and
+        however they phrased it."""
+        from unittest import mock
+        from homectl import tvlock
+        with mock.patch.object(tvlock, "locked", return_value=True):
+            out = server._stage_show({"kind": "panel", "size": "full",
+                                      "url": "https://example.com"})
+            self.assertEqual((out.get("payload") or {}).get("size"), "half")
+            out = server._stage_show({
+                "kind": "move", "size": "full",
+                "because": "Chris said make it full screen"})
+            self.assertEqual((out.get("payload") or {}).get("size"), "half")
+
+    def test_a_reason_is_still_carried_for_the_log(self) -> None:
+        """It gates nothing now, and it must not be refused either."""
         server._stage_show({"kind": "panel", "size": "card",
                             "url": "https://example.com"})
         out = server._stage_show({"kind": "move", "size": "full",

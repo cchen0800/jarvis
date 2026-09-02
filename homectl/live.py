@@ -603,8 +603,11 @@ TOOLS = [
                          "enum": ["tiny", "card", "half", "wide", "full"],
                          "description": "show and move: how big. half is the "
                                         "default: readable, with the stage "
-                                        "still behind it. Ask for full only "
-                                        "when Chris said so."},
+                                        "still behind it. Use full or wide "
+                                        "freely for anything he asked to "
+                                        "read or watch, and whenever he says "
+                                        "bigger, and move is the tool for "
+                                        "it: it resizes without reloading."},
                 "at": {"type": "string",
                        "description": "show and move: where it sits. "
                                       "top-left, top, top-right, left, "
@@ -1206,30 +1209,27 @@ def _doodle_body(a: dict) -> dict:
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
-    The route, not `stage.show`: /tv/show is where the size ceiling and the
-    television guard live, so a voice request gets the same answer a typed one
-    does. It also means "wide" and "full" are reduced to "half" by the room
-    rather than by whichever model happened to be talking.
+    The route, not `stage.show`: /tv/show is where the television guard lives,
+    so a voice request gets the same answer a typed one does.
 
-    That ceiling lifts for a caller who passes `because`, and `because` was in
-    neither this function nor the tool schema, so from the bedroom it never
-    lifted at all. Asked "make it full screen" three times in a row Burse
+    There used to be a size ceiling here too, and it cost Chris a whole
+    conversation. Asked "make it full screen" three times in a row Burse
     called move with size full, the route clamped it back to half, and he said
     "That didn't go full screen. It's still on half. Try telling me again."
-    Honest, and there was no again that could work.
-
-    So the reason is not something the model writes. It is Chris's own words
-    from this turn, and the ceiling lifts only when those words asked for it.
-    The model still cannot grow the panel on its own initiative, which is what
-    the ceiling was built to stop: it opened small and immediately grew on
-    every phrasing tried, including right after quoting the rule back.
+    Honest, and there was no again that could work. Scraping his words for a
+    `because` patched that, and on 2026-09-02 he asked for the friction to go
+    entirely: "make it really easy for him to go full screen and dynamically
+    size." The size now passes straight through. The only thing that still
+    holds it back is a locked television, which is Megan's, and the route
+    reads that for itself.
     """
     body = {"kind": "panel" if action == "show" else "move",
-            # half, not card. A page Chris has to squint at is not an offer
-            # either, and this is the ceiling the route allows anyway.
+            # half, not card. A page Chris has to squint at is not an offer.
             "size": (a.get("size") or "half").strip().lower(),
             "at": (a.get("at") or "bottom-right").strip().lower()}
     if body["size"] in ("wide", "full"):
+        # Kept for the log only. It gates nothing now, and a turn with no
+        # quotable words in it still gets its full screen.
         because = _grow_because(heard)
         if because:
             body["because"] = because

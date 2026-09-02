@@ -2895,7 +2895,11 @@ def _lease_sweeper() -> None:
     while True:
         time.sleep(5)
         try:
-            if stage.expired():
+            # Not while he is talking to it. The wake screen has a lease now,
+            # so this collects the circle as well as Burse's pages, and a
+            # question Chris is halfway through asking must not send the
+            # screen home under him.
+            if stage.expired() and not stage.busy():
                 _stage_home()
         except Exception as e:
             print(f"lease sweeper: {e}", file=sys.stderr)
@@ -3129,6 +3133,31 @@ def _frac(body: dict, key: str):
     return max(0.0, min(1.0, v))
 
 
+def _panel_ceiling(size: str, body: dict) -> str:
+    """How big the panel may actually get, whatever was asked for.
+
+    There used to be two rules here and they both cost Chris something. A
+    page could never OPEN bigger than half, and growing it past half needed
+    a `because` naming the words that earned it, so "make it full screen"
+    took two tools and an argument. He asked for the opposite on 2026-09-02:
+    "make it really easy for him to go full screen and dynamically size."
+
+    One guard survives, and it is the only one that was ever about anybody
+    else: a locked television is Megan's, and Jarvis does not take all of
+    somebody else's screen. `tvlock` already knows that, so it is read here
+    rather than explained to a model in a docstring it may not follow.
+    """
+    if size in ("wide", "full") and tvlock.locked():
+        print("panel held at half: the TV is locked", file=sys.stderr)
+        return "half"
+    because = str(body.get("because") or "").strip()
+    if because and size == "full":
+        # Kept purely as an audit trail. It no longer gates anything, and a
+        # caller that does not send it is not refused.
+        print(f"panel filled because: {because[:120]!r}", file=sys.stderr)
+    return size
+
+
 def _panel_place(body: dict) -> dict:
     place = {"size": "card", "at": "bottom-right"}
     size = str(body.get("size") or "").strip().lower()
@@ -3250,16 +3279,14 @@ def _stage_show(body: dict) -> dict:
         # Move an open panel without reloading it. Called repeatedly, this is
         # how Burse makes the browser drift around the screen.
         place = _panel_place(body)
-        # Growing has the same ceiling as opening. Clamping only the open let
-        # the model open small and immediately grow, which it did on every
-        # phrasing tried, including right after quoting the rule back. The
-        # ceiling lifts only when the caller says whose words earned it, which
-        # is both a strong cue and an audit trail in the log.
-        because = str(body.get("because") or "").strip()
-        if place["size"] in ("wide", "full") and not because:
-            place["size"] = "half"
-        elif because:
-            print(f"panel filled because: {because[:120]!r}", file=sys.stderr)
+        # Growing used to need a `because`, and opening was capped at half, so
+        # the only route to a full screen was one tool with a password on it.
+        # Chris, 2026-09-02: "make it really easy for him to go full screen
+        # and dynamically size." So the friction is gone and the guard is the
+        # one that was ever really about other people: a locked television is
+        # somebody else's, and nothing seizes all of it. That is a fact about
+        # the room, not a sentence the model has to remember.
+        place["size"] = _panel_ceiling(place["size"], body)
         out = stage.show("panel", dict(place,
                                        src=(stage.state().get("payload") or {}).get("src", "")))
         settle()
@@ -3273,14 +3300,7 @@ def _stage_show(body: dict) -> dict:
         if not src.lower().startswith(("http://", "https://")):
             raise ValueError("panel needs an http or https src")
         place = _panel_place(body)
-        # Opening a page can never take the whole television. Twice the model
-        # was told to default to a corner and twice it opened full screen on
-        # "put the news up on the screen", because "on the screen" reads as
-        # "fill it". A rule Chris stated is enforced here rather than asked
-        # for in a docstring. Growing is still one move_panel away, so this
-        # costs an animation and buys back the room.
-        if place["size"] in ("wide", "full"):
-            place["size"] = "half"
+        place["size"] = _panel_ceiling(place["size"], body)
         out = stage.show("panel", dict(place, src=src))
         settle()
         return out

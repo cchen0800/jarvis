@@ -168,15 +168,17 @@ def browse(url: str, size: str = "half", at: str = "bottom-right") -> str:
     live score, a listing, a video, anything Chris asked to *see*. This is a
     real browser, not an embed, so sites that refuse to be framed still work.
 
-    **Opening a page never takes the whole screen.** `wide` and `full` are
-    quietly reduced to `half` here, by the room, not by you. This is a rule
-    Chris set: a page in the corner is an offer he can ignore, and a page
-    filling the television is an interruption in a bedroom where someone else
-    may be watching something.
+    Size it for what he is going to do with it. A page he asked to READ or
+    WATCH wants `full` or `wide` and he should not have to ask twice; a page
+    that is incidental to what you are saying wants a corner. There is no
+    ceiling any more: Chris asked for full screen to be easy.
 
-    "On the screen" is where it goes, not how big it is. If he wants it
-    bigger he will say so, and `move_panel` grows it without reloading, which
-    also looks better than opening at full size.
+    Growing a page he has started reading is better than opening it huge:
+    `move_panel` resizes without reloading, and the panel eases into its new
+    shape rather than jumping.
+
+    The one thing that overrides you is a locked television. That is Megan
+    watching something, and the room holds the panel at half by itself.
 
     url   must start with http:// or https://
     size  tiny, card, half, wide, or full.
@@ -186,7 +188,8 @@ def browse(url: str, size: str = "half", at: str = "bottom-right") -> str:
             tiny  a glance. A score, a price, a countdown.
             card  a page that is genuinely incidental to what you are saying.
             wide  a page that needs width: a chart, a table, a timeline.
-            full  he asked for full screen, or it is a video. Ignores `at`.
+            full  he asked to read it, asked for full screen, or it is a
+                  video. Ignores `at`. Reach for it freely.
     at    which part of the screen it sits in: top-left, top, top-right,
           left, center, right, bottom-left, bottom, bottom-right.
 
@@ -207,11 +210,13 @@ def move_panel(size: str = "half", at: str = "bottom-right") -> str:
     out of the way of something, to draw attention, or to grow a page once
     Chris starts reading it.
 
-    Same vocabulary as `browse`, and the same ceiling: `wide` and `full` are
-    reduced to `half` here. To fill the screen use `fill_screen`, which asks
-    you to say which of Chris's words earned it.
+    Same vocabulary as `browse`, and no ceiling: `full` means full. This is
+    the tool for "make it bigger", "I can't read that", "full screen" and
+    "get out of the way", and it is the nicest thing on the screen to watch,
+    so use it rather than reopening the page at another size.
 
-    Nothing happens if no panel is open.
+    A locked television still holds it at half. Nothing happens if no panel
+    is open.
     """
     return _homectl_post("/tv/show", {"kind": "move", "size": size, "at": at})
 
@@ -301,19 +306,17 @@ def type_panel(ref: str, text: str, enter: bool = False) -> str:
 def fill_screen(because: str) -> str:
     """Let the browser panel take the whole television.
 
-    The only way to fill the screen, and it exists to be hard to reach by
-    accident. Everything else tops out at half the screen, because a page
-    filling a bedroom television is an interruption, and someone other than
-    Chris may be watching it.
+    `move_panel(size="full")` does the same thing and is usually the better
+    call. This one survives because it reads well out of a model's mouth and
+    because `because` lands in the log, which is how "why is the TV full of a
+    web page" gets answered later.
 
-    because  the words Chris actually used that asked for this. "full screen",
-             "make it bigger", "I can't read that", "fill the screen". If you
-             cannot point at something he said, he did not ask, and this is
-             the wrong tool: use `move_panel` instead.
+    because  the words Chris used that asked for it. "full screen", "make it
+             bigger", "I can't read that". Write what you have; it no longer
+             gates anything, and an empty one is not refused.
 
-    A video Chris asked to watch counts; that is the screen doing its job
-    rather than interrupting him. Reaching for this because a page "looks
-    better big" does not.
+    A locked television is Megan's, and the room holds the panel at half
+    whatever this says.
     """
     return _homectl_post("/tv/show", {"kind": "move", "size": "full",
                                       "because": because})

@@ -769,22 +769,42 @@ final class BrowserPanel: NSView {
         Reporter.shared.set("panel", row)
     }
 
+    /// How the panel changes shape.
+    ///
+    /// Chris, 2026-09-02: "make it really easy for him to go full screen and
+    /// dynamically size with really great animations." Growing a card into a
+    /// whole television is the biggest move this screen makes, and it used to
+    /// be an ease-out on the frame: it arrives at the edge and stops dead.
+    ///
+    /// Two things changed. It is a **spring**, so the panel carries a little
+    /// momentum past its destination and settles into it, which is what makes
+    /// it read as one object moving rather than a rectangle being replaced.
+    /// And it springs the layer's **transform**, not its frame.
+    ///
+    /// The transform is the part worth understanding. Animating `bounds`
+    /// moves the parent and leaves every child at its final size, so nothing
+    /// but the shadow would appear to move. A scale carries the whole subtree
+    /// with it, the page included, so the panel zooms as one piece. It also
+    /// means WebKit reflows exactly ONCE, at the destination, instead of
+    /// rewrapping a heavy document on every frame of the way there.
+    ///
+    /// The frame is set to its destination FIRST and the spring runs on the
+    /// presentation underneath it, so the model layer is already exact: an
+    /// animation interrupted by the next one cannot leave the panel at a size
+    /// it was only passing through, and a click lands where the panel is
+    /// going rather than where it currently looks.
     private func animate(to target: NSRect, alpha: CGFloat) {
-        // Lay the page out ONCE, at the size it is going to end up.
-        //
-        // The web view used to carry an autoresizing mask, so every frame of
-        // the animation handed WebKit a new width and asked it to reflow the
-        // whole document. On a heavy page that is a slideshow: the text
-        // rewraps thirty times on the way to a size it was always going to
-        // reach. Laying it out at the destination and letting the clip view
-        // reveal it means one reflow and a resize that actually looks smooth.
-        let bar = min(PanelChrome.height, target.height * 0.22)
-        let pageSize = NSRect(x: 0, y: 0, width: target.width,
-                              height: target.height - bar)
+        let from = (isShowing && frame.width > 1 && frame.height > 1)
+            ? frame : target
+
+        // Everything at the destination, in one go and with no animations of
+        // its own. `layoutPanel` puts the clip, the glass, the bar, the page
+        // and the web view where they belong at this size.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        page.frame = pageSize
-        web.frame = pageSize
+        frame = target
+        needsLayout = true
+        layoutSubtreeIfNeeded()
         CATransaction.commit()
 
         // Reported after the page has been resized, not before. Reporting
@@ -792,31 +812,53 @@ final class BrowserPanel: NSView {
         // so the numbers always looked one move out of date.
         report("panel", target)
 
-        NSAnimationContext.runAnimationGroup { ctx in
-            // Ease out, so the panel leaves fast and settles gently. Ease-in
-            // on an entrance reads as hesitation.
-            ctx.duration = 0.42
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
-            // The corner has to travel with the frame or it snaps at one end
-            // of the animation, which is the one thing the eye always catches.
-            let radius = min(Self.radius, min(target.width, target.height) * 0.2)
-            let corner = CABasicAnimation(keyPath: "cornerRadius")
-            corner.fromValue = clip.layer?.cornerRadius ?? Self.radius
-            corner.toValue = radius
-            corner.duration = ctx.duration
-            corner.timingFunction = ctx.timingFunction
-            clip.layer?.add(corner, forKey: "cornerRadius")
-            clip.layer?.cornerRadius = radius
+        guard let layer, target.width > 1, target.height > 1,
+              !from.equalTo(target) || alpha != alphaValue else {
+            alphaValue = alpha
+            return
+        }
 
-            animator().frame = target
+        // Where the panel has to start from, expressed as a transform about
+        // whatever anchor its own layer happens to use. AppKit gives an
+        // NSView's layer an anchor of (0, 0); computing it from the anchor
+        // rather than assuming that is three lines and cannot be wrong.
+        let ap = layer.anchorPoint
+        let sx = from.width / target.width
+        let sy = from.height / target.height
+        let fixedX = target.minX + ap.x * target.width
+        let fixedY = target.minY + ap.y * target.height
+        let scaledX = fixedX - ap.x * target.width * sx
+        let scaledY = fixedY - ap.y * target.height * sy
+        var start = CATransform3DMakeScale(sx, sy, 1)
+        start = CATransform3DConcat(
+            start, CATransform3DMakeTranslation(from.minX - scaledX,
+                                                from.minY - scaledY, 0))
+
+        // A nudge and a card-to-fullscreen do not deserve the same spring. A
+        // short move is critically damped, so it is quick and does not wobble
+        // over a few points of travel; a big one is softened by a tenth,
+        // which is enough overshoot to feel like weight and not enough to
+        // look like a bounce.
+        let width = max(superview?.bounds.width ?? target.width, 1)
+        let reach = min(1.0, abs(sx - 1) + abs(sy - 1)
+                        + hypot(from.midX - target.midX,
+                                from.midY - target.midY) / width)
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.mass = 1
+        spring.stiffness = 320 - 150 * reach
+        spring.damping = 2 * sqrt(spring.stiffness) * (1 - 0.10 * reach)
+        spring.fromValue = NSValue(caTransform3D: start)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.duration = spring.settlingDuration
+        layer.transform = CATransform3DIdentity
+        layer.add(spring, forKey: "transform")
+
+        // The fade rides the spring's own length, so a panel that appears
+        // does not finish arriving before it finishes becoming visible.
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = min(0.34, spring.settlingDuration)
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().alphaValue = alpha
-        } completionHandler: { [weak self] in
-            // Whatever the animation did to the subviews, put them where
-            // layout says they go. Without this a resize interrupted by
-            // another one leaves the page at the size of a frame it never
-            // reached.
-            self?.needsLayout = true
-            self?.layoutSubtreeIfNeeded()
         }
     }
 }

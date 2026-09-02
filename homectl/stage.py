@@ -112,9 +112,44 @@ def act(payload: dict | None = None) -> dict:
         _ACTS["id"] += 1
         _STATE["act"] = dict(payload or {}, id=_ACTS["id"])
         _STATE["version"] += 1
+        _touch()
         _persist()
         _COND.notify_all()
         return _snap()
+
+
+def _touch() -> None:
+    """Push the current screen's lease back out to a full term.
+
+    Caller holds _COND. The lease used to run from the moment the screen went
+    up, so a page Chris was reading, scrolling and asking about died on the
+    same clock as a page nobody had looked at since it opened. Idle is time
+    since anyone last touched it, not time since it appeared.
+    """
+    if _STATE.get("expires_at") is None:
+        return
+    ttl = LEASE.get(_STATE.get("kind"), 300.0)
+    if ttl:
+        _STATE["expires_at"] = time.time() + ttl
+
+
+def touch() -> dict:
+    """Somebody is using this screen; start its idle clock again."""
+    with _COND:
+        _touch()
+        _persist()
+        return _snap()
+
+
+def busy() -> bool:
+    """True while the room is mid-conversation with the screen.
+
+    The sweeper asks before it collects an expired lease. Sending the screen
+    home under a question Chris is halfway through asking is worse than
+    leaving the circle up a minute longer than the lease said.
+    """
+    snap = _snap()
+    return bool(snap.get("speaking") or snap.get("listening"))
 
 
 def mark(payload: dict | None = None) -> dict:
@@ -142,7 +177,16 @@ def mark(payload: dict | None = None) -> dict:
 LEASE = {
     "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
     "url": 300.0, "cards": 600.0, "panel": 900.0, "symbol": 60.0, "echo": 30.0,
-    "idle": None, "os": None, "face": None, "black": None,
+    # The wake screen has a lease now. It never used to: /tv/pop shows "os",
+    # the circle owns the frame, and the room's own deck was gone until
+    # something else replaced it -- which, if Chris only ever asked a
+    # question, was nothing, so the circle sat on the television for hours.
+    # Chris, 2026-09-02: "if it's idle, the screen should always go back to
+    # the home after idle." Two minutes of a quiet room is idle. The lease is
+    # restamped by every wake, and the sweeper will not collect a screen
+    # while anybody is talking to it.
+    "os": 120.0,
+    "idle": None, "face": None, "black": None,
 }
 
 
