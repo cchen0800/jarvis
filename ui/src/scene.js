@@ -122,13 +122,6 @@ export function showScene(m) {
   const built = steps.map((step, i) => draw(svg, step, i)).filter(Boolean)
   if (!built.length) { root.remove(); return }
 
-  if (m.caption) {
-    const cap = document.createElement('div')
-    cap.id = 'scene-caption'
-    cap.textContent = m.caption
-    root.appendChild(cap)
-  }
-
   /* Squeezed to fit, never stretched: two steps take two beats, twenty take
      the same thirteen seconds as twelve would. */
   const beat = Math.min(STEP_S, BUILD_S / built.length)

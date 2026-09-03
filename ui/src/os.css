@@ -349,9 +349,3 @@ body.pointer-live .gear, .gear:hover, .gear:focus-visible {
 #scene[data-corner="top-left"]     { left: 3vw; top: 4vh; }
 #scene svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 #scene text { paint-order: stroke fill; }
-#scene-caption {
-  position: absolute; left: 0; right: 0; bottom: .8vh;
-  text-align: center; color: #BBBBBB;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.5vh; letter-spacing: .01em;
-}

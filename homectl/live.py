@@ -740,8 +740,12 @@ TOOLS = [
             "the ink. For a curve write `fn`, an arithmetic expression in x "
             "like 'sin(x) * exp(-x/4)', and never hand-sample points. The "
             "frame is 8 units tall and about 14 wide, so x runs -7..7 and y "
-            "-4..4. Always write `because`: that line is read back when he "
-            "asks what you are doing. Do not also describe it out loud."),
+            "-4..4.\n"
+            "No words under the picture: it carries no caption and you do not "
+            "narrate it out loud either. Chris asked for the animation alone. "
+            "A `label` step INSIDE the frame is fine, to name an axis or a "
+            "curve. Always write `because`: it is never drawn, it is the line "
+            "read back if he asks what you are doing."),
         "parameters": {
             "type": "object",
             "properties": {
@@ -804,11 +808,10 @@ TOOLS = [
                            "description": "Where it sits. Default bottom-right.",
                            "enum": ["bottom-right", "bottom-left",
                                     "top-right", "top-left"]},
-                "caption": {"type": "string",
-                            "description": "A few words under it. Optional."},
                 "because": {"type": "string",
                             "description": "Why you drew it, one plain sentence "
-                                           "written for Chris."},
+                                           "written for Chris. Never shown on "
+                                           "screen; read back only if he asks."},
                 "hold": {"type": "integer",
                          "description": "Seconds on screen, 1-600. Default 40."},
             },
@@ -1403,7 +1406,6 @@ def _scene_body(a: dict) -> dict:
     return {"steps": a.get("steps") or [],
             "scene": a.get("scene", "") or "",
             "corner": a.get("corner", "") or "",
-            "caption": a.get("caption", "") or "",
             "because": a.get("because", "") or "",
             "hold": a.get("hold") or 40}
 

@@ -74,9 +74,12 @@ DEFAULT_ARRIVAL = "draw"
 
 MAX_STEPS = 24            # a scene, not a lecture
 MAX_POINTS = 240          # samples per curve, plenty at 1080p
+# No caption. Chris, 2026-09-02: "the animations always have like words at the
+# bottom. It should just be the animation." The line described the picture it
+# sat under, which is the one thing a picture does not need. Labels INSIDE the
+# frame stay: those name an axis or a curve, they do not narrate.
 MAX_LABEL = 48
 MAX_NAME = 60
-MAX_CAPTION = 80
 MAX_BECAUSE = 160
 DEFAULT_HOLD = 40
 MAX_HOLD = 600
@@ -343,7 +346,6 @@ def normalize(body: dict, now: float | None = None) -> dict:
         "scene": style.plain(str(body.get("scene") or ""))[:MAX_NAME],
         "corner": corner if corner in ANCHORS else DEFAULT_ANCHOR,
         "steps": steps,
-        "caption": style.plain(str(body.get("caption") or ""))[:MAX_CAPTION],
         "because": style.plain(str(body.get("because") or ""))[:MAX_BECAUSE],
         "hold": max(1, min(MAX_HOLD, hold)),
         "at": now or time.time(),
