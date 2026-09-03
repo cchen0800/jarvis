@@ -1,8 +1,19 @@
 # The browser: Jarvis drives the web for Chris
 
-Written 2026-09-02. Status on 2026-09-03: Phases 0 to 5 are built and pass
-on the laptop stage. Phase 6 (the Mini) is the one left: a push, a sign-in
-to Amazon by hand, and the QA section 16 on the real television.
+Written 2026-09-02. Status on 2026-09-03 08:05: all six phases are built.
+Deployed to the Mini and proved there: Wikipedia in 14 seconds, 2048 to
+128 in 90 seconds, the pretend shop through the ceremony to a placed order
+in 11 steps. What is left is Chris's: sign in to Amazon by hand on the
+Mini's panel (it says "Hello, sign in"), flip "He may buy things" in the
+gear when he wants it, and run QA section 16 on the television.
+
+Two things the Mini taught: the SDK's bundled `claude` hangs silently if
+started from a folder that machine's Claude has not trusted, so the pilot
+runs from `~/context` like the brain and gives up after 45 seconds; and
+Opus 5 answered "529 Overloaded" for most of an hour while Sonnet 5 did
+not, so `pilot_model` in settings is the switch to flip when he says the
+model is having trouble. A deploy restarts homectl and loses a job in
+flight; the page stays where it was.
 
 **What was built** (see README, "The browser pilot", for the shape):
 the hands and walker v2 (`tools/panel_e2e.py --hands` 11/11); the pilot as a
