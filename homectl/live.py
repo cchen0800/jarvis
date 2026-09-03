@@ -825,6 +825,30 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}},
     },
     {
+        "name": "set_voice",
+        "description": (
+            "Change the voice you speak in, or say which one you are using "
+            "now. Chris asks for these out loud: 'use Alice', 'switch your "
+            "voice to Sarah', 'go back to Jarvis', 'what voice is this?', "
+            "'what voices do you have?'.\n"
+            "Pass the name he says in `name` and nothing else: the short "
+            "first name is enough, and the match is fuzzy. Leave `name` empty "
+            "to read back the current voice and the whole list.\n"
+            "The change takes effect on your very next sentence, so answer in "
+            "the new voice: say something short like 'How is this?' rather "
+            "than announcing that you changed it. Never ask him to confirm "
+            "first, and never read the whole list out loud unless he asked "
+            "for it: name three or four and offer the rest."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string",
+                         "description": "The voice he asked for, e.g. 'Alice'. "
+                                        "Empty to just read the current one."},
+            },
+        },
+    },
+    {
         "name": "room_state",
         "description": "Read what the lights, TV and music are actually doing "
                        "right now. Use this before answering any question "
@@ -1660,6 +1684,18 @@ class Tools:
         from . import costs
         return costs.summary()
 
+    def _set_voice(self, a: dict):
+        """His own voice is a setting, so it outlives this session. With no
+        name it reads back, which is what "what voice is this?" wants."""
+        from . import speech
+        name = (a.get("name") or "").strip()
+        if not name:
+            out = dict(speech.current_voice())
+            out["choices"] = [speech.short_name(v["name"])
+                              for v in speech.voice_catalog()]
+            return out
+        return speech.set_voice(name)
+
     def _room_state(self, a: dict):
         from . import ambient, lights
         # The clock rides along. He calls this on nearly every turn anyway,
@@ -1818,6 +1854,9 @@ class HTTPTools(Tools):
 
     def _doodle(self, a: dict):
         return self._req("POST", "/tv/mark", _doodle_body(a))
+
+    def _set_voice(self, a: dict):
+        return self._req("POST", "/speech/voice", {"name": a.get("name") or ""})
 
     def _room_state(self, a: dict):
         return self._req("GET", "/room")

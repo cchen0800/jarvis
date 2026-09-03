@@ -134,6 +134,73 @@ def eleven_voices() -> list[dict]:
     return out
 
 
+# The account's voice library, cached. Picking a voice out loud must not pay
+# a round trip to ElevenLabs in the middle of a spoken turn.
+_CATALOG: dict = {"at": 0.0, "voices": []}
+
+
+def voice_catalog(fresh: bool = False) -> list[dict]:
+    if fresh or not _CATALOG["voices"] or time.time() - _CATALOG["at"] > 600:
+        _CATALOG["voices"] = eleven_voices()
+        _CATALOG["at"] = time.time()
+    return _CATALOG["voices"]
+
+
+def short_name(full: str) -> str:
+    """ElevenLabs names carry a blurb: "Eric - Smooth, Trustworthy". Chris says
+    "Eric". Both dashes appear in the library, so split on either."""
+    for sep in (" - ", " \u2013 ", " \u2014 "):
+        if sep in full:
+            return full.split(sep, 1)[0].strip()
+    return full.strip()
+
+
+def _key(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isalnum())
+
+
+def match_voice(name: str, voices: list[dict] | None = None) -> dict | None:
+    """Find a voice by the name Chris says. Exact short name wins, then a
+    prefix, then anywhere in the full name, so "the smooth one" still lands."""
+    want = _key(name)
+    if not want:
+        return None
+    voices = voices if voices is not None else voice_catalog()
+    for test in (lambda v: _key(short_name(v["name"])) == want,
+                 lambda v: _key(short_name(v["name"])).startswith(want),
+                 lambda v: want in _key(v["name"])):
+        for v in voices:
+            if test(v):
+                return v
+    return None
+
+
+def set_voice(name: str) -> dict:
+    """Change the voice Jarvis speaks in. Refuses an unknown name with the
+    list, rather than picking something close and surprising him."""
+    from . import settings
+    voices = voice_catalog()
+    hit = match_voice(name, voices)
+    if hit is None:
+        return {"ok": False, "error": f"no voice called {name!r}",
+                "choices": [short_name(v["name"]) for v in voices]}
+    settings.update({"voice_id": hit["id"], "engine": "elevenlabs"})
+    return {"ok": True, "voice": short_name(hit["name"]),
+            "gender": hit.get("gender"), "accent": hit.get("accent"),
+            "id": hit["id"]}
+
+
+def current_voice() -> dict:
+    """Who he sounds like right now."""
+    from . import settings
+    want = settings.get("voice_id")
+    for v in voice_catalog():
+        if v["id"] == want:
+            return {"voice": short_name(v["name"]), "gender": v.get("gender"),
+                    "accent": v.get("accent"), "id": v["id"]}
+    return {"voice": None, "id": want}
+
+
 def _synth_eleven(text: str, voice_id: str | None = None) -> Path:
     """Render one line with ElevenLabs. Asks for raw PCM (no decoder needed);
     if the account's plan refuses that format, falls back to mp3 and converts

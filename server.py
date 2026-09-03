@@ -1724,6 +1724,18 @@ def _power_state() -> dict:
     return row
 
 
+def _speech_voice_action(body: dict) -> dict:
+    """Which voice Jarvis speaks in. `/voices` above names the people he hears;
+    this one is his own mouth. Empty name reads back instead of changing."""
+    name = (body.get("name") or "").strip()
+    if not name:
+        out = dict(speech.current_voice())
+        out["choices"] = [speech.short_name(v["name"])
+                          for v in speech.voice_catalog()]
+        return {"ok": True, **out}
+    return speech.set_voice(name)
+
+
 def _voice_action(body: dict) -> dict:
     """Name or forget a voice Jarvis has learned."""
     sid = str(body.get("id", ""))
@@ -3515,6 +3527,7 @@ ROUTES = {
         "/directions": lambda q, b: _directions_action(b),
         "/power":     lambda q, b: _power_action(b),
         "/voices":    lambda q, b: _voice_action(b),
+        "/speech/voice": lambda q, b: _speech_voice_action(b),
         "/settings/preview": lambda q, b: _settings_preview(b),
         "/devices/mic": lambda q, b: _set_mic(b),
         "/mic/inputs": lambda q, b: _mic_set(b),
