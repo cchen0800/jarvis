@@ -981,6 +981,99 @@ TOOLS = [
         },
     },
     {
+        "name": "where_was_i",
+        "description": (
+            "Where Chris left off on a project: what he was on, the branch "
+            "and uncommitted files, what changed, the open problem and the "
+            "next step, each with when it was recorded. This is the answer "
+            "to 'where was I', 'where did I leave off', 'what was I doing on "
+            "X', 'resume the X project'. It puts the card on the screen and "
+            "hands you one sentence to say; say that sentence, nothing more. "
+            "It reads the record and never guesses: when it says no next "
+            "step is written down, say exactly that. Leave project empty "
+            "for the one he touched last; if it comes back asking which, "
+            "ask him."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string",
+                            "description": "Its name, if he said one."},
+            },
+        },
+    },
+    {
+        "name": "project_note",
+        "description": (
+            "Write one line onto a project's record. idea: 'add an idea to "
+            "this project', 'note for jarvis'. next: what he says he will "
+            "do next on it. problem: something unresolved. decision, fact: "
+            "as named. wrap_up: 'I'm done working', 'wrap this up': closes "
+            "the session with the git facts and his words for what changed "
+            "(changed), what is open (unresolved) and what comes next "
+            "(next); if he gave no next step the result asks for it, so ask "
+            "him once. forget: retire a line by its id. facts: list what is "
+            "on the record. 'This project' is the one touched last; leave "
+            "project empty for it. Confirm with two or three words."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["idea", "next", "problem", "decision",
+                                    "fact", "wrap_up", "forget", "facts"]},
+                "text": {"type": "string",
+                         "description": "The idea, step, problem, decision "
+                                        "or fact, in his words. For forget, "
+                                        "the id."},
+                "project": {"type": "string"},
+                "changed": {"type": "string",
+                            "description": "wrap_up: what changed, his words."},
+                "unresolved": {"type": "string",
+                               "description": "wrap_up: what is still open."},
+                "next": {"type": "string",
+                         "description": "wrap_up: the next step, only if he "
+                                        "said one."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "tv_queue",
+        "description": (
+            "The TV queue: things to watch later, kept until watched. add: a "
+            "link, a search ('the newest fireship video'), or what is open on "
+            "the screen when he says 'queue this'; position next puts it "
+            "first. show: the list on the screen. play: start the queue (or "
+            "one item by words). next: skip to the next one. pause, resume, "
+            "stop: the video that is playing. remove, move (to: a number, "
+            "next or last), play_next: reorder. watched/unwatched: mark by "
+            "hand. resume_watching: 'what was I watching', the most recent "
+            "unfinished one, from where it was. clear: empties it and needs "
+            "his yes first (confirm). Every answer carries `say`; say it. "
+            "Adding never interrupts what is playing. This is the tool for "
+            "'queue', 'watch later', 'save this for tonight', 'what's next "
+            "on the TV'; music is for Spotify."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["add", "show", "play", "next", "pause",
+                                    "resume", "stop", "remove", "move",
+                                    "play_next", "clear", "watched",
+                                    "unwatched", "resume_watching", "now"]},
+                "what": {"type": "string",
+                         "description": "add: a URL, a search, or 'this'. "
+                                        "play/remove/move/play_next/watched: "
+                                        "words from the title, or its number."},
+                "position": {"type": "string", "enum": ["end", "next"]},
+                "to": {"type": "string",
+                       "description": "move: a number, next, or last."},
+                "confirm": {"type": "boolean",
+                            "description": "clear: only after he said yes."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "room_state",
         "description": "Read what the lights, TV and music are actually doing "
                        "right now. Use this before answering any question "
@@ -1297,6 +1390,19 @@ def _lookup_body(a: dict) -> dict:
     body = {"what": (a.get("what") or a.get("value") or "").strip()}
     if a.get("kind"):
         body["kind"] = str(a["kind"]).strip().lower()
+    return body
+
+
+def _queue_body(a: dict) -> dict:
+    """One body for both doors, so the bedroom and the laptop cannot drift."""
+    body = {"action": (a.get("action") or "show").strip().lower(),
+            "what": (a.get("what") or a.get("value") or "").strip()}
+    if a.get("position"):
+        body["position"] = a["position"]
+    if a.get("to"):
+        body["to"] = a["to"]
+    if a.get("confirm"):
+        body["confirm"] = True
     return body
 
 
@@ -1842,6 +1948,25 @@ class Tools:
         from . import health
         return health.run(a)
 
+    def _where_was_i(self, a: dict):
+        """Through the room's route, like weather: the card goes on the
+        screen there, and the sentence comes back with it."""
+        return self._server_post("/project", {"action": "where",
+                                              "project": a.get("project") or ""},
+                                 timeout=15)
+
+    def _project_note(self, a: dict):
+        """Straight onto the record, like remember: no screen is involved,
+        and a wrap-up must land even when the room's server is mid-restart."""
+        from . import projects
+        return projects.act({**a, "action": a.get("action") or "idea",
+                             "source": "voice"})
+
+    def _tv_queue(self, a: dict):
+        """The queue lives in the server, with the stage: playing an item
+        is a panel action, and only the server can read where it landed."""
+        return self._server_post("/queue", _queue_body(a), timeout=30)
+
     def _room_state(self, a: dict):
         from . import ambient, lights
         # The clock rides along. He calls this on nearly every turn anyway,
@@ -2008,6 +2133,21 @@ class HTTPTools(Tools):
 
     def _set_voice(self, a: dict):
         return self._req("POST", "/speech/voice", {"name": a.get("name") or ""})
+
+    def _where_was_i(self, a: dict):
+        return self._req("POST", "/project", {"action": "where",
+                                              "project": a.get("project") or ""})
+
+    def _project_note(self, a: dict):
+        return self._req("POST", "/project", {
+            "action": a.get("action") or "idea",
+            "text": a.get("text") or "", "project": a.get("project") or "",
+            "changed": a.get("changed") or "",
+            "unresolved": a.get("unresolved") or "",
+            "next": a.get("next") or "", "source": "voice"})
+
+    def _tv_queue(self, a: dict):
+        return self._req("POST", "/queue", _queue_body(a))
 
     def _room_state(self, a: dict):
         return self._req("GET", "/room")
@@ -2311,6 +2451,17 @@ where he put a thing, a number, a date. ask_brain is the slow, wide search
 of his history, work, money, people, files, for what recall does not hold.
 Between remember, recall and ask_brain you are not a chatbot with amnesia,
 you are the room's memory.
+
+He also works in this room, and you keep his place. "Where was I" is
+where_was_i: it reads the record of his projects (the branch, the last
+commits, what he said he would do next) and puts the card on the screen; you
+say its one sentence and no more, and if it says no next step is written
+down, that is the answer, never an invented one. An idea he says while
+working ("add an idea to this project") is project_note idea, two words of
+confirmation. "I'm done, wrap this up" is project_note wrap_up. "This
+project" means the one he touched last; the tool knows, and asks you when
+two are close. Videos and pages he wants later go in tv_queue; "queue this"
+is whatever is open on the screen.
 
 LENGTH
 Chris's own words: do not talk back too much, keep it minimal, follow the

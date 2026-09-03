@@ -421,6 +421,14 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
     except Exception:
         pass
 
+    # What is waiting on the TV, and where he left off. Both come from the
+    # server as finished cards so the deck cannot disagree with the tool that
+    # answers "what's next?" or "where was I?".
+    for key in ("queue", "desk"):
+        card = data.get(key)
+        if isinstance(card, dict) and card.get("headline"):
+            cards.append(dict(card))
+
     # The rest of the world. Chris asked (2026-09-01) for more than the same
     # three numbers going round: the news, the weather, a fact, a photo. Each
     # source fails on its own and costs a card, never the deck.

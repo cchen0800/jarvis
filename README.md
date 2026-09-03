@@ -134,6 +134,25 @@ Chris can stop thinking about him.
   the phone, "match the TV", or the `tv_glow` tool. It tints a light that is
   on and never wakes one, yields to a light show and the voice lights, and
   puts the light back when switched off.
+- **homectl/projects.py** - where he left off. One record per project in
+  `~/context/jarvis/projects/<slug>/`, which Syncthing carries to the Mini:
+  a snapshot of the checkout (branch, uncommitted files, recent commits, the
+  title of the Claude Code session that was open) written by the laptop
+  after every Claude Code turn (`tools/project_snapshot.py`, a Stop hook),
+  and an append-only log of what Chris said about it (ideas, the next step,
+  open problems, wrap-ups). "Where was I with Jarvis?" is a fast lane and
+  the `where_was_i` tool: the card goes on the TV, one sentence is spoken,
+  and a next step nobody wrote down is reported as missing, never invented.
+  "Add an idea to this project" and "I'm done, wrap this up" are
+  `project_note`. "This project" is the one touched last; two touched
+  within twenty minutes are a question. See `design/CONTEXT.md`.
+- **homectl/tvqueue.py** - the TV queue, in `var/tvqueue.json`. Links,
+  searches and "queue this" (the page open on the stage) collect all day;
+  "play the queue", "next video", "pause the video", "what's next" are fast
+  lanes, the rest is the `tv_queue` tool through every door. Playing goes
+  through the stage panel and reads back what landed; pausing writes the
+  position down, so "resume what I was watching" goes back to it. Clearing
+  needs a spoken yes. Titles come from YouTube's keyless oEmbed.
 - **homectl/** - the package: `lights` `cloud` `scenes` `speech` `spotify`
   `firetv` `stage` `config` and friends.
 - **web/index.html** - the phone panel: five tabs. Lights (per-light on/off,

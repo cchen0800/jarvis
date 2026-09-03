@@ -970,8 +970,16 @@ function paintNow(){
   const held = screenData ? screenData.held : 0;
   rows.push(["bell", "Held updates", held
     ? held + " waiting for a quiet moment." : "You’re all caught up."]);
+  // The TV queue and where he left off: the same list and the same record
+  // the voice answers from, so the phone never disagrees with the room.
+  const q = screenData && screenData.queue;
+  if (q && q.headline) rows.unshift(["tv", "Up next on the TV", q.headline
+    + (q.meta ? " · " + q.meta : "")]);
+  const desk = screenData && screenData.desk;
+  if (desk && desk.headline) rows.push(["clock", "Where you left off", desk.headline
+    + (desk.meta ? " · " + desk.meta : "")]);
 
-  $("#nowAgenda").innerHTML = rows.slice(0, 3).map(([icon, t, sub]) =>
+  $("#nowAgenda").innerHTML = rows.slice(0, 4).map(([icon, t, sub]) =>
     '<div class="row" style="gap:11px">' +
       '<span style="width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;' +
       'border-radius:50%;color:var(--tint);background:rgb(255 252 225 / .055);' +

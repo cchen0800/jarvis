@@ -413,6 +413,56 @@ def go_home() -> str:
 
 
 @mcp.tool()
+def tv_queue(action: str, what: str = "", position: str = "end", to: str = "",
+             confirm: bool = False) -> str:
+    """The TV queue: things Chris wants to watch later, kept until watched.
+    Actions: add (what: a URL, a search, or "this" for the page open on the
+    screen; position "next" puts it first), show (puts the list on the
+    screen), play (the queue, or one item by words in `what`), next (skip),
+    pause, resume, stop, remove, move (to: a number, next or last),
+    play_next, watched, unwatched, resume_watching (the most recent
+    unfinished one), clear (needs Chris's yes: pass confirm=True only after
+    he said it), now. Every answer carries `say`; reply with that. Adding
+    never interrupts what is playing. Same list by voice, phone and
+    screen."""
+    body = {"action": action, "what": what}
+    if position:
+        body["position"] = position
+    if to:
+        body["to"] = to
+    if confirm:
+        body["confirm"] = True
+    return _homectl_post("/queue", body, timeout=40)
+
+
+@mcp.tool()
+def where_was_i(project: str = "", show: bool = True) -> str:
+    """Where Chris left off on a project: what he was on, the branch and
+    uncommitted files, what changed, the open problem, the next step, each
+    with when it was recorded and by what. Reads the record only: when it
+    says no next step is written down, say exactly that. Empty project means
+    the one he touched last; if it comes back asking which, ask him. With
+    show, the card goes on the TV and `say` is the one sentence to reply."""
+    return _homectl_post("/project", {"action": "where", "project": project,
+                                      "show": show}, timeout=15)
+
+
+@mcp.tool()
+def project_note(action: str, text: str = "", project: str = "",
+                 changed: str = "", unresolved: str = "", next: str = "") -> str:
+    """One line onto a project's record. action: idea, next, problem,
+    decision, fact (text: his words); wrap_up (changed, unresolved, next: his
+    words; the git facts are added by the room; if he gave no next step the
+    answer asks for it, ask once); forget (text: the id); facts (list what
+    is on the record, with ids). Empty project means the one he touched
+    last. Confirm in two or three words."""
+    return _homectl_post("/project", {"action": action, "text": text,
+                                      "project": project, "changed": changed,
+                                      "unresolved": unresolved, "next": next,
+                                      "source": "chat"}, timeout=15)
+
+
+@mcp.tool()
 def music(action: str, value: str = "") -> str:
     """Spotify control (Premium, Web API). Actions: play (value: a search query
     like an artist, song, album, or mood); playlist (value: one of Chris's

@@ -40,7 +40,8 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
                      shape as shape_mod, today, tvlock, wallpapers,
-                     maps, spotify, stage, standby, voice_intents, voices, weather)
+                     maps, projects, spotify, stage, standby, tvqueue,
+                     voice_intents, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -571,6 +572,216 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
                                                             "fullscreen",
                                                             "status", "stage"]}
     return _panel_media({"verb": verb, "seconds": b.get("seconds") or 30})
+
+
+def _said(out: dict, fallback: str = "") -> str:
+    """The sentence a fast lane speaks: the action's own, else its reason,
+    else a word. A refusal with no words would fall through to the model
+    and be answered twice."""
+    return (out.get("say") or out.get("said") or out.get("why")
+            or fallback or ("Done." if out.get("ok") else "That did not work."))
+
+
+def _project_action(b: dict | None = None) -> dict:
+    """Where he left off, and what he says about a project.
+
+    One function behind the fast lane, the route and both live doors, like
+    `_weather_action`. `where` shows the card and returns the sentence; the
+    rest write one line to the project's record and return a short
+    confirmation. Nothing here is guessed: the answer is the record.
+    """
+    b = b or {}
+    action = (b.get("action") or "where").strip().lower()
+    name = (b.get("project") or "").strip() or None
+    if action in ("where", "where_was_i", "resume"):
+        w = projects.where_was_i(name)
+        if not w.get("ok"):
+            return w
+        if b.get("show", True):
+            try:
+                w["shown"] = _stage_show({"kind": "text", **w["screen"],
+                                          "because": "Chris asked where he was",
+                                          "wake": bool(b.get("wake", True))})
+            except Exception as e:
+                w["shown"] = {"ok": False, "why": str(e)}
+        w["say"] = w["said"]
+        return w
+    return projects.act(b)
+
+
+def _queue_landed(item: dict, wait_s: float = 8.0) -> dict:
+    """What the screen says it is showing, written onto the queue item.
+
+    Read after the fact, never assumed: a page that failed to load and a
+    video that is playing look the same from the request. Also how a search
+    item learns its real URL, so it is a link next time.
+    """
+    deadline = time.time() + wait_s
+    where = {}
+    while time.time() < deadline:
+        where = _panel_where()
+        if where.get("ok") and where.get("url") and not \
+                (item.get("url") and where["url"].startswith("about:")):
+            break
+        time.sleep(0.5)
+    if where.get("ok"):
+        tvqueue.landed(url=where.get("url") or "", title=where.get("title") or "")
+    return where
+
+
+def _queue_play(item: dict) -> dict:
+    """Put one queue item on the screen and say what landed."""
+    if item.get("url"):
+        src = tvqueue.play_url(item)
+        out = _stage_show({"kind": "panel", "src": src, "size": "full",
+                           "at": "center", "because": "the TV queue"})
+        if not out.get("ok", True) and out.get("why"):
+            return {"ok": False, "why": out["why"], "item": item,
+                    "say": f"I could not open {tvqueue.label(item)}: {out['why']}."}
+        where = _queue_landed(item)
+        # A video page opened by navigation does not always start on its
+        # own. Asking it to play costs nothing when it already is.
+        played = _panel_media({"verb": "play"}) if where.get("kind") == "video" else {}
+        if played.get("ok"):
+            tvqueue.note_position(played.get("at"), played.get("length"))
+    else:
+        out = _watch_on_panel("youtube", item.get("query") or "", {})
+        if not out.get("ok"):
+            return {**out, "item": item,
+                    "say": f"I could not find {tvqueue.label(item)}: "
+                           f"{out.get('why') or 'the search did not land'}."}
+        where = _queue_landed(item)
+        played = {}
+    _tv_acted()
+    cur = tvqueue.now() or item
+    title = where.get("title") or tvqueue.label(cur)
+    say = f"Playing {tvqueue.label(cur)}."
+    left = len(tvqueue.items())
+    if left:
+        say += f" {left} more in the queue."
+    return {"ok": True, "playing": tvqueue.label(cur), "landed": title,
+            "landed_url": where.get("url", ""), "left": left,
+            "position": played.get("at"), "say": say}
+
+
+def _queue_action(b: dict | None = None) -> dict:
+    """The TV queue, one door for all of them.
+
+    Voice, phone and screen all come through here, which is what makes the
+    three agree. Playing goes through the stage panel and reads back where
+    it landed. `clear` needs a spoken yes, carried as `confirm`.
+    """
+    b = b or {}
+    action = (b.get("action") or "show").strip().lower()
+    what = (b.get("what") or b.get("value") or "").strip()
+    which = (b.get("which") or what or "").strip()
+    if action == "add":
+        if not what or what.lower() in ("this", "that", "this page", "this video",
+                                        "the current page", "what's on"):
+            # "Queue this": the page that is open on the stage.
+            where = _panel_where()
+            if not where.get("ok") or not where.get("url"):
+                return {"ok": False, "why": "nothing is open on the screen to "
+                                            "queue; say a link or a search"}
+            out = tvqueue.add(where["url"], position=b.get("position") or "end",
+                              source="screen", title=where.get("title") or "")
+        else:
+            out = tvqueue.add(what, position=b.get("position") or "end",
+                              source=b.get("source") or "voice")
+        _stage_queue_card(quiet=True)
+        return out
+    if action in ("show", "list"):
+        card = tvqueue.screen()
+        shown = None
+        if b.get("show", True):
+            shown = _stage_queue_card()
+        return {"ok": True, **tvqueue.state(), "say": tvqueue.spoken_list(),
+                "screen": card, "shown": shown}
+    if action in ("next?", "whats_next", "peek"):
+        return {"ok": True, "items": tvqueue.items()[:3], "say": tvqueue.spoken_next()}
+    if action in ("play", "start"):
+        item = tvqueue.take(which if which and which.lower() not in ("queue", "the queue") else "")
+        if not item:
+            return {"ok": False, "why": "the queue is empty" if not tvqueue.items()
+                    else f"nothing in the queue matches {which!r}",
+                    "say": "The queue is empty." if not tvqueue.items()
+                    else f"I do not have {which} in the queue."}
+        return _queue_play(item)
+    if action in ("next", "skip"):
+        if not tvqueue.items():
+            tvqueue.finish()
+            return {"ok": False, "why": "nothing left in the queue",
+                    "say": "That was the last one."}
+        return _queue_play(tvqueue.take())
+    if action in ("pause", "resume", "toggle"):
+        verb = {"resume": "play"}.get(action, action)
+        out = _panel_media({"verb": verb})
+        if out.get("ok"):
+            tvqueue.note_position(out.get("at"), out.get("length"))
+        return out
+    if action in ("now", "playing"):
+        cur = tvqueue.now()
+        if not cur:
+            return {"ok": True, "now": None, "say": "Nothing from the queue is playing."}
+        return {"ok": True, "now": cur, "say": f"{tvqueue.label(cur)}."}
+    if action in ("resume_watching", "continue"):
+        row = tvqueue.resumable()
+        if not row:
+            return {"ok": False, "why": "nothing unfinished on the record",
+                    "say": "I have nothing unfinished to go back to."}
+        if tvqueue.now() and row.get("id") == tvqueue.now().get("id"):
+            out = _panel_media({"verb": "play"})
+            return {**out, "say": f"Back to {tvqueue.label(row)}."}
+        tvqueue.requeue(row, position="next")
+        return _queue_play(tvqueue.take())
+    if action in ("stop", "close", "done"):
+        cur = tvqueue.now()
+        if cur:
+            paused = _panel_media({"verb": "pause"})
+            if paused.get("ok"):
+                tvqueue.note_position(paused.get("at"), paused.get("length"))
+        tvqueue.finish()
+        _panel_close({})
+        return {"ok": True, "say": "Stopped." if cur else "Nothing was playing."}
+    if action == "remove":
+        out = tvqueue.remove(which)
+        _stage_queue_card(quiet=True)
+        return out
+    if action == "move":
+        out = tvqueue.move(which, b.get("to") or "next")
+        _stage_queue_card(quiet=True)
+        return out
+    if action in ("play_next", "up_next"):
+        out = tvqueue.move(which, "next")
+        _stage_queue_card(quiet=True)
+        return out
+    if action == "clear":
+        out = tvqueue.clear(confirm=bool(b.get("confirm")))
+        if out.get("ok"):
+            _stage_queue_card(quiet=True)
+        return out
+    if action in ("watched", "unwatched", "mark"):
+        watched = action != "unwatched" and bool(b.get("watched", True))
+        return tvqueue.mark(which, watched=watched)
+    return {"ok": False, "why": f"I cannot {action!r} the queue",
+            "the_real_ones": ["add", "show", "play", "next", "pause", "resume",
+                              "stop", "remove", "move", "play_next", "clear",
+                              "watched", "unwatched", "resume_watching", "now"]}
+
+
+def _stage_queue_card(quiet: bool = False) -> dict | None:
+    """The queue on the screen. `quiet` only refreshes a queue card that is
+    already up, so adding an item never interrupts what is playing."""
+    st = stage.state() or {}
+    showing_queue = st.get("kind") == "text" and \
+        str((st.get("payload") or {}).get("title", "")).startswith("TV queue")
+    if quiet and not showing_queue:
+        return None
+    try:
+        return _stage_show({"kind": "text", **tvqueue.screen(),
+                            "because": "the TV queue", "wake": not quiet})
+    except Exception as e:
+        return {"ok": False, "why": str(e)}
 
 
 def _weather_action(b: dict | None = None) -> dict:
@@ -1172,6 +1383,46 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         _go_home_action()
         return "Home."
 
+    # --- the TV queue and where he left off ---
+    # Above the music block on purpose: a bare "next" and "pause" belong to
+    # Spotify, and every lane here carries a noun (queue, video) that the
+    # Spotify lanes do not accept, so neither steals from the other.
+    m = _re.fullmatch(FAST_FILLER + r"where (?:was i|did i leave off|did i stop)"
+                      r"(?: (?:with|on|in) (?:the )?(.+?))?(?: please)?", q)
+    if m:
+        return _said(_project_action({"action": "where", "project": m.group(1) or ""}))
+
+    if _re.fullmatch(FAST_FILLER + r"what(?: ?s| is) next(?: (?:on|in) "
+                     r"(?:the |my )?(?:tv )?queue)?(?: please)?", q):
+        return tvqueue.spoken_next()
+
+    if _re.fullmatch(FAST_FILLER + r"(?:what(?: ?s| is) (?:on|in) (?:the |my )?"
+                     r"(?:tv )?queue|show (?:me )?(?:the |my )?(?:tv )?queue"
+                     r"|(?:tv )?queue)(?: please)?", q):
+        return _said(_queue_action({"action": "show"}))
+
+    if _re.fullmatch(FAST_FILLER + r"(?:play|start|run) (?:the |my )?(?:tv )?queue"
+                     r"(?: please)?", q):
+        return _said(_queue_action({"action": "play"}))
+
+    if _re.fullmatch(FAST_FILLER + r"(?:(?:play|skip to) (?:the )?next (?:video|one)"
+                     r"(?: (?:on|in) (?:the |my )?queue)?"
+                     r"|next (?:video|one in the queue)"
+                     r"|skip (?:this|the|that) (?:video|one))(?: please)?", q):
+        return _said(_queue_action({"action": "next"}))
+
+    if _re.fullmatch(FAST_FILLER + r"pause (?:the |this |that )?(?:video|tv|youtube"
+                     r"|screen)(?: please)?", q):
+        return _said(_queue_action({"action": "pause"}), "Paused.")
+
+    if _re.fullmatch(FAST_FILLER + r"(?:resume|unpause|play|continue) (?:the |this "
+                     r"|that )?(?:video|tv|youtube)(?: please)?", q):
+        return _said(_queue_action({"action": "resume"}), "Playing.")
+
+    if _re.fullmatch(FAST_FILLER + r"(?:resume|continue|go back to) what i was "
+                     r"watching(?: please)?", q):
+        return _said(_queue_action({"action": "resume_watching"}))
+
     # --- music (Spotify Web API) ---
     dev = config.ENV.get("SPOTIFY_DEVICE", "")
     # A bare "Pause." took 8.2s through the model on 2026-09-01. It is not
@@ -1194,8 +1445,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         spotify.skip(back=True)
         return "Back one."
 
-    if _re.fullmatch(FAST_FILLER + r"what(?: song)?(?: i)?s "
+    # "what's" arrives as "what s" once the apostrophe is stripped above,
+    # so all three spellings are accepted: what's, whats, what is.
+    if _re.fullmatch(FAST_FILLER + r"what(?: song)?(?: is| s|s) "
                      r"(?:this|playing)(?: right now)?", q):
+        watching = tvqueue.now()
+        if watching and (stage.state() or {}).get("kind") == "panel":
+            return f"{tvqueue.label(watching)}, on the TV."
         cur = spotify.current()
         if not cur.get("playing"):
             return "Nothing is playing."
@@ -1853,7 +2109,8 @@ def _ensure_stage() -> None:
 # The screen the TV holds when Jarvis has nothing else to show: his face, plus
 # the handful of numbers worth a glance. The page polls /screen for the data
 # and decides when to trade the face for the dashboard.
-SCREEN_TTL = {"playing": 15.0, "money": 60.0, "fin": 300.0}
+SCREEN_TTL = {"playing": 15.0, "money": 60.0, "fin": 300.0,
+              "queue": 5.0, "desk": 30.0}
 PNL_API = config.ENV.get("PNL_API", "http://127.0.0.1:5054/api/overview")
 _SCREEN_CACHE: dict[str, tuple[float, dict]] = {}
 
@@ -2969,7 +3226,9 @@ def _screen_data() -> dict:
             "fin": _screen_cached("fin", _screen_fin),
             "word": {"text": word.get("text", ""), "at": word.get("at"),
                      "kind": word.get("kind", "")},
-            "held": len(ambient.held())}
+            "held": len(ambient.held()),
+            "queue": _screen_cached("queue", tvqueue.card),
+            "desk": _screen_cached("desk", projects.card)}
 
 
 # --- what the panel itself is doing ----------------------------------------
@@ -3467,6 +3726,11 @@ ROUTES = {
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),
         "/settings": lambda q, b: settings.describe(),
+        "/queue":    lambda q, b: tvqueue.state(),
+        "/where":    lambda q, b: _project_action({"action": "where",
+                                                   "project": q.get("project", ""),
+                                                   "show": q.get("show", "1") not in ("0", "no")}),
+        "/projects": lambda q, b: _project_action({"action": "projects"}),
         "/weather":  lambda q, b: weather.forecast(
             days=int((q.get("days") or ["5"])[0])),
         "/power":    lambda q, b: _power_state(),
@@ -3573,6 +3837,8 @@ ROUTES = {
         "/settings":  lambda q, b: _settings_action(b),
         "/glow":      lambda q, b: _glow_action(b),
         "/weather":   lambda q, b: _weather_action(b),
+        "/queue":     lambda q, b: _queue_action(b),
+        "/project":   lambda q, b: _project_action(b),
         "/directions": lambda q, b: _directions_action(b),
         "/power":     lambda q, b: _power_action(b),
         "/voices":    lambda q, b: _voice_action(b),

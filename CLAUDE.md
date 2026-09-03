@@ -45,7 +45,7 @@ for the last physical inch.
 ## Verify with these three, in this order
 
 ```
-.venv/bin/python -m unittest discover -s tests -t .   # 927, ~38 s, free
+.venv/bin/python -m unittest discover -s tests -t .   # ~1280, ~3 min, free
 tools/panel_e2e.py                                    # 21 steps, free
 tools/e2e.py                                          # 12 scenarios, costs a live session
 ```
