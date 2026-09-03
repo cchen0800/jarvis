@@ -1102,6 +1102,36 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     q = _re.sub(r"\bt (?:v|vee)\b|\btee ve+\b", "tv", q)
     the = r"(?:the |all |all of |my )*"
 
+    # "Stop", "wait", "hold on" while the pilot is working a page, or while
+    # the page is scrolling for him. Before every other lane: the thing that
+    # must never wait on a model is the word that stops the machine.
+    if _re.fullmatch(FAST_FILLER + r"(?:stop|wait|hold on|hang on|cancel|never mind|"
+                     r"stop it|stop that|stop scrolling|that's enough|enough)"
+                     r"(?: jarvis| please| now)?", q):
+        from homectl.pilot import job as pilot_job
+        cur = pilot_job.current()
+        if cur and cur["status"] == "running":
+            pilot_job.stop("Chris said stop")
+            return "Stopped."
+        if _SCROLLING["on"]:
+            _panel_scroll_run({"action": "stop"})
+            return "Okay."
+    if (stage.state() or {}).get("kind") == "panel":
+        if _re.fullmatch(FAST_FILLER + r"(?:keep |start )?scroll(?:ing)? (?:for me|down for me|"
+                         r"slowly|slow|fast|faster|quickly)(?: please)?", q):
+            pace = "fast" if _re.search(r"fast|quick", q) else "slow" if "slow" in q else "normal"
+            _panel_scroll_run({"action": "start", "rate": pace})
+            return "Scrolling."
+        m = _re.fullmatch(FAST_FILLER + r"(?:scroll |go |page )(down|up|to the top|to the bottom|top|bottom)"
+                          r"(?: a bit| a little| more| please)?", q)
+        if m:
+            to = m.group(1).replace("to the ", "")
+            _panel_scroll({"to": to})
+            return ""
+        if _re.fullmatch(FAST_FILLER + r"(?:go )?back(?: a page| please)?", q):
+            _panel_nav({"how": "back"})
+            return ""
+
     m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
                        r"lights? ?(?:all )?(on|off)(?: please)?", q) or
          _re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(on|off) ?" + the +
@@ -3171,6 +3201,8 @@ def _panel_scroll(body: dict) -> dict:
 # The last photograph of the panel, for GET /stage/panel-shot.
 _PANEL_SHOT: dict = {"bytes": b"", "at": 0.0, "w": 0, "h": 0}
 _PANEL_ZOOM: dict = {"level": 1.0}
+# Whether the page is scrolling on its own, so "stop" can find it.
+_SCROLLING: dict = {"on": False}
 # A reading pace, in pixels a second. Slow is a dense page across a room;
 # fast is skimming. The names are what he says; the numbers are ours.
 SCROLL_RATES = {"slow": 70.0, "normal": 130.0, "fast": 320.0}
@@ -3391,6 +3423,7 @@ def _panel_scroll_run(body: dict) -> dict:
     action = str(body.get("action") or "start").strip().lower()
     if action in ("stop", "off", "halt"):
         got = _act({"do": "scroll_stop"})
+        _SCROLLING["on"] = False
         return {"ok": bool(got.get("ok")), "stopped": bool(got.get("stopped"))}
     rate = body.get("rate") or "normal"
     try:
@@ -3400,6 +3433,7 @@ def _panel_scroll_run(body: dict) -> dict:
     got = _act({"do": "scroll_run", "rate": max(10.0, min(1500.0, px))})
     if not got.get("ok"):
         return {"ok": False, "why": got.get("why", "it failed")}
+    _SCROLLING["on"] = True
     return {"ok": True, "running": True, "rate": px,
             "say": "scrolling; say stop to stop"}
 
@@ -3445,6 +3479,46 @@ def _panel_select(body: dict) -> dict:
             out["options"] = got["options"]
         return out
     return dict({"ok": True, "chose": got.get("chose", option)}, **_landed())
+
+
+# --- the pilot ---------------------------------------------------------------
+# A goal in Chris's words, worked as a job (homectl/pilot). Three routes and
+# one blocking one: /pilot/run starts the job and holds the request until it
+# ends, which is what lets the live session's slow-tool race say "on it" and
+# deliver the result when it lands, with no new plumbing.
+
+def _pilot_start(body: dict) -> dict:
+    from homectl.pilot import job as pilot_job
+    return pilot_job.start(str(body.get("goal") or ""),
+                           skill=str(body.get("skill") or ""),
+                           voice=bool(body.get("voice", True)))
+
+
+def _pilot_status() -> dict:
+    from homectl.pilot import job as pilot_job
+    return pilot_job.status()
+
+
+def _pilot_stop(body: dict | None = None) -> dict:
+    from homectl.pilot import job as pilot_job
+    return pilot_job.stop(str((body or {}).get("why") or "asked to stop"))
+
+
+def _pilot_run(body: dict) -> dict:
+    """Start a job and wait for it. The long door, for tools that want the
+    answer in their result rather than a status to poll."""
+    from homectl.pilot import job as pilot_job, loop as pilot_loop
+    out = _pilot_start(dict(body, voice=body.get("voice", False)))
+    if not out.get("ok"):
+        return out
+    job_id = out["id"]
+    deadline = time.time() + pilot_job.MAX_SECONDS + 40
+    while time.time() < deadline:
+        st = pilot_job.status()
+        if st.get("id") != job_id or not st.get("running"):
+            return pilot_loop.describe_for_tool(st)
+        time.sleep(0.5)
+    return {"ok": False, "status": "timeout", "say": "It is taking too long."}
 
 
 def _stage_report() -> dict:
@@ -4111,6 +4185,7 @@ ROUTES = {
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
         "/stage/panel-text": lambda q, b: _panel_text_get(full=q.get("full") in ("1", "true")),
+        "/pilot/status": lambda q, b: _pilot_status(),
         "/stage/where": lambda q, b: _panel_where(),
         "/stage/panel-js": lambda q, b: _panel_js(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
@@ -4217,6 +4292,10 @@ ROUTES = {
         "/stage/search": lambda q, b: _panel_search(b),
         "/stage/type": lambda q, b: _panel_type(b),
         "/stage/act-result": lambda q, b: _act_result(b),
+        # The pilot. See design/BROWSER.md.
+        "/pilot/start": lambda q, b: _pilot_start(b),
+        "/pilot/stop": lambda q, b: _pilot_stop(b),
+        "/pilot/run": lambda q, b: _pilot_run(b),
         # The hands. See design/BROWSER.md.
         "/stage/key": lambda q, b: _panel_key(b),
         "/stage/peek": lambda q, b: _panel_peek(b),

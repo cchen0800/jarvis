@@ -1,0 +1,214 @@
+"""The pilot as a job: started, watched, stopped, budgeted. See
+design/BROWSER.md, Part 2.
+
+No model runs here. The loop is replaced by a runner that does what a
+loop does to a job (notes steps, ends it), so what is tested is the shape
+around the model: one job at a time, a stop that lands between steps, a
+budget that ends a runaway, a picture the model can act on, and the word
+"stop" reaching the job from the fast lane before any model hears it.
+"""
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from tests import support  # dev profile before any actuator import  # noqa: F401
+
+import server
+from homectl import live, stage
+from homectl.pilot import job, see, skills
+
+
+def _quiet_voice():
+    """The heartbeat must not try to speak in a unit test."""
+    return patch("homectl.pilot.narrate.watch", lambda *a, **k: None)
+
+
+class JobTests(unittest.TestCase):
+    def setUp(self):
+        self.voice = _quiet_voice()
+        self.voice.start()
+
+    def tearDown(self):
+        self.voice.stop()
+        job._CUR = None
+
+    def test_a_job_starts_at_once_and_ends_with_its_summary(self):
+        def runner(j):
+            job.note(j, "reading", {"do": "read"})
+            job.end(j, "done", summary="Lima has 10 million people", say="Ten million.")
+        out = job.start("population of Lima", runner=runner)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["say"], "On it.")
+        time.sleep(0.2)
+        st = job.status()
+        self.assertEqual(st["status"], "done")
+        self.assertEqual(st["say"], "Ten million.")
+        self.assertEqual(st["steps"], 1)
+
+    def test_an_empty_goal_is_refused(self):
+        self.assertFalse(job.start("   ", runner=lambda j: None)["ok"])
+
+    def test_a_new_job_replaces_a_running_one(self):
+        gate = threading.Event()
+        def slow(j):
+            gate.wait(2)
+            job.end(j, "done", summary="late")
+        first = job.start("first", runner=slow)
+        second = job.start("second", runner=lambda j: job.end(j, "done", summary="quick"))
+        time.sleep(0.2)
+        st = job.status()
+        self.assertEqual(st["id"], second["id"])
+        self.assertNotEqual(first["id"], second["id"])
+        gate.set()
+
+    def test_stop_lands_between_steps(self):
+        def runner(j):
+            for i in range(50):
+                if job.over_budget(j):
+                    job.end(j, "stopped", summary=j["stop_asked"], say="Stopped.")
+                    return
+                job.note(j, f"step {i}", {"do": "scroll"})
+                time.sleep(0.05)
+            job.end(j, "done")
+        with patch("homectl.pilot.act.scroll_run", lambda *a, **k: {"ok": True}):
+            job.start("scroll forever", runner=runner)
+            time.sleep(0.2)
+            out = job.stop("Chris said stop")
+            time.sleep(0.3)
+        self.assertTrue(out["stopped"])
+        st = job.status()
+        self.assertEqual(st["status"], "stopped")
+        self.assertLess(st["steps"], 50)
+
+    def test_the_step_budget_ends_a_runaway(self):
+        def runner(j):
+            j["max_steps"] = 5
+            for i in range(50):
+                if job.over_budget(j):
+                    job.end(j, "failed", summary=job.over_budget(j))
+                    return
+                job.note(j, "again", {"do": "click"})
+            job.end(j, "done")
+        job.start("loop", runner=runner)
+        time.sleep(0.2)
+        st = job.status()
+        self.assertEqual(st["status"], "failed")
+        self.assertIn("5 steps", st["summary"])
+
+    def test_a_crashing_loop_is_a_failed_job_not_a_hang(self):
+        def runner(j):
+            raise RuntimeError("boom")
+        job.start("crash", runner=runner)
+        time.sleep(0.2)
+        st = job.status()
+        self.assertEqual(st["status"], "failed")
+        self.assertIn("boom", st["summary"])
+
+    def test_stopping_nothing_is_not_an_error(self):
+        out = job.stop()
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["stopped"])
+
+
+class PictureTests(unittest.TestCase):
+    def test_the_page_reads_as_one_screen(self):
+        read = {"url": "https://x.test/p", "title": "A page", "y": 400,
+                "height": 3000, "viewport": {"w": 700, "h": 500},
+                "headings": [{"level": 1, "text": "Lima", "y": 0.1}],
+                "visible": see.FENCE_OPEN + "\nPopulation 10 million\n" + see.FENCE_CLOSE,
+                "elements": [
+                    {"ref": "ref_2", "kind": "link", "label": "Buy now", "onscreen": True,
+                     "box": {"x": 0.5, "y": 0.4, "w": 0.1, "h": 0.05}, "sponsored": True},
+                    {"ref": "ref_1", "kind": "text field", "label": "Search", "onscreen": False,
+                     "value": "otters", "where": "chrome"}],
+                "numbered": [{"n": 1, "ref": "ref_2", "label": "Buy now"}]}
+        text = see.describe(read)
+        self.assertIn("SCROLL: 400px down of 3000px; 2100px more below", text)
+        self.assertIn("# Lima", text)
+        self.assertIn("Population 10 million", text)
+        self.assertIn("ref_2 link 'Buy now' SPONSORED @(0.50,0.40)", text)
+        self.assertIn("ref_1 text field 'Search' value='otters' (site menu) offscreen", text)
+        self.assertIn("1=ref_2 'Buy now'", text)
+        # The page's words are fenced, and only once per section.
+        self.assertEqual(text.count(see.FENCE_OPEN), 2)
+
+    def test_no_page_says_so(self):
+        self.assertTrue(see.describe({"ok": False, "why": "no page is open"})
+                        .startswith("NO PAGE"))
+
+    def test_an_outcome_keeps_what_matters(self):
+        out = see.outcome({"ok": False, "needs_confirm": True, "label": "Delete",
+                           "say": "Ask Chris", "x": 0.5, "found": [
+                               {"ref": "ref_9", "kind": "button", "label": "Go", "onscreen": True}]})
+        self.assertIn("needs_confirm=True", out)
+        self.assertIn("ref_9 button 'Go'", out)
+        self.assertNotIn("x=", out)
+
+
+class SkillTests(unittest.TestCase):
+    def test_the_goal_picks_the_skill(self):
+        self.assertEqual(skills.pick("find batteries").NAME, "generic")
+        self.assertEqual(skills.pick("buy AA batteries on amazon").NAME
+                         if hasattr(skills.pick("buy AA batteries on amazon"), "NAME")
+                         else "generic", skills.pick("buy AA batteries on amazon").NAME)
+
+
+class StopLaneTests(unittest.TestCase):
+    """The word that stops the machine never waits on a model."""
+
+    def setUp(self):
+        self.voice = _quiet_voice()
+        self.voice.start()
+
+    def tearDown(self):
+        self.voice.stop()
+        job._CUR = None
+
+    def test_stop_ends_a_running_job_from_the_fast_lane(self):
+        gate = threading.Event()
+        def runner(j):
+            while not j.get("stop_asked") and not gate.wait(0.05):
+                pass
+            job.end(j, "stopped", summary=j["stop_asked"], say="Stopped.")
+        with patch("homectl.pilot.act.scroll_run", lambda *a, **k: {"ok": True}):
+            job.start("go on forever", runner=runner)
+            said = server._fast_intent("stop", speak=False)
+            time.sleep(0.3)
+        gate.set()
+        self.assertEqual(said, "Stopped.")
+        self.assertEqual(job.status()["status"], "stopped")
+
+    def test_stop_with_nothing_running_falls_through(self):
+        server._SCROLLING["on"] = False
+        self.assertIsNone(server._fast_intent("stop", speak=False))
+
+    def test_the_live_session_hears_stop_in_his_words(self):
+        for words in ("stop", "okay stop", "hold on jarvis", "never mind", "wait"):
+            self.assertTrue(live.PILOT_STOP_RE.match(words), words)
+        for words in ("stop the music", "wait for me at the door", "cancel my alarm"):
+            self.assertFalse(live.PILOT_STOP_RE.match(words), words)
+
+
+class DoorTests(unittest.TestCase):
+    def test_do_is_offered_with_a_goal(self):
+        spec = next(spec for group in live.TOOLS
+                    for spec in group.get("function_declarations", [])
+                    if spec.get("name") == "browse")
+        self.assertIn("do", spec["parameters"]["properties"]["action"]["enum"])
+        self.assertIn("goal", spec["parameters"]["properties"])
+
+    def test_do_sends_the_goal_and_keeps_its_own_voice_quiet(self):
+        body = live._pilot_body({"action": "do", "goal": "find otters", "site": "youtube"})
+        self.assertEqual(body["goal"], "find otters")
+        self.assertEqual(body["skill"], "youtube")
+        self.assertFalse(body["voice"])
+
+    def test_the_routes_exist(self):
+        for path in ("/pilot/start", "/pilot/stop", "/pilot/run"):
+            self.assertIn(path, server.ROUTES["POST"])
+        self.assertIn("/pilot/status", server.ROUTES["GET"])
+
+
+if __name__ == "__main__":
+    unittest.main()

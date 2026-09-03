@@ -556,6 +556,13 @@ TOOLS = [
             "cameras\" for \"play the one about spy cameras\". `nth` is for "
             "when he actually counts. Both take a fresh read and cannot land "
             "on the site's own menu.\n"
+            "DO is a whole job. Anything that takes more than one or two "
+            "steps on a page (find the cheapest X, look up Y and tell me, "
+            "fill this in, get to the part about Z, play 2048) is `do` with "
+            "`goal` in Chris's own words. A pilot works the page while you "
+            "keep talking; say you are on it in under six words, and report "
+            "the result when it arrives. Do not drive a multi-step job "
+            "yourself one click at a time.\n"
             "The hands, for what a handle cannot reach: stage_key presses "
             "keys (`keys`: \"ArrowLeft\", \"Enter\", \"Escape\", \"cmd+a\"; "
             "`value`: text to type into what has focus). stage_click_at "
@@ -594,7 +601,7 @@ TOOLS = [
                                     "stage_key", "stage_click_at",
                                     "stage_find", "stage_scroll_to",
                                     "stage_scroll_run", "stage_wait",
-                                    "stage_zoom", "stage_select",
+                                    "stage_zoom", "stage_select", "do",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "site": {"type": "string",
@@ -633,6 +640,9 @@ TOOLS = [
                                          "fast or stop. stage_zoom: bigger, "
                                          "smaller or reset. stage_select: "
                                          "the option."},
+                "goal": {"type": "string",
+                         "description": "do: the whole job, in Chris's words, "
+                                        "with the site if he named one."},
                 "keys": {"type": "string",
                          "description": "stage_key: the keys to press, space "
                                         "separated: ArrowLeft, ArrowUp, "
@@ -1538,6 +1548,28 @@ def _shape_body(a: dict) -> dict:
             "hold": a.get("hold") or 60}
 
 
+# How long a `do` may hold the tool: the pilot's own budget plus the room
+# for a model to wrap up. The tool result is delivered late either way.
+PILOT_WAIT_S = 320.0
+
+
+def _pilot_body(a: dict) -> dict:
+    """What `do` sends to /pilot/run, from either door. The voice reports
+    the result itself, so the job does not speak its own ending."""
+    return {"goal": (a.get("goal") or a.get("value") or "").strip(),
+            "skill": (a.get("site") or "").strip(),
+            "voice": False}
+
+
+# Chris's own words that end a job in flight. Matched on the utterance, not
+# handed to the model: the word that stops the machine must not wait on it.
+PILOT_STOP_RE = re.compile(
+    r"^(?:(?:ok|okay|hey|jarvis|please|no|wait)\s+)*"
+    r"(?:stop|stop it|stop that|wait|hold on|hang on|cancel|never ?mind|"
+    r"that's enough|enough|leave it|forget it)"
+    r"(?:\s+(?:jarvis|please|now|that|it))*\s*$")
+
+
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -1816,6 +1848,12 @@ class Tools:
         if action in ("show", "move"):
             return self._panel(_panel_body(action, a,
                                            getattr(self, "heard", "")))
+        if action == "do":
+            # The long door. It holds until the job ends, which is what lets
+            # the slow-tool race say "on it" now and deliver the result when
+            # it lands. See server._pilot_run.
+            return self._server_post("/pilot/run", _pilot_body(a),
+                                     timeout=PILOT_WAIT_S)
         call = _stage_call(a)
         if call is not None:
             method, path, body = call
@@ -2075,14 +2113,15 @@ class HTTPTools(Tools):
     def __init__(self, base: str, token: str):
         self.base, self.token = base.rstrip("/"), token
 
-    def _req(self, method: str, path: str, body: dict | None = None):
+    def _req(self, method: str, path: str, body: dict | None = None,
+             timeout: float = 20):
         import urllib.request
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(
             self.base + path, data=data, method=method,
             headers={"Content-Type": "application/json",
                      "Authorization": f"Bearer {self.token}"})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
 
     def _set_light(self, a: dict):
@@ -2175,6 +2214,9 @@ class HTTPTools(Tools):
         if a.get("action") in ("show", "move"):
             return self._panel(_panel_body(a["action"], a,
                                            getattr(self, "heard", "")))
+        if a.get("action") == "do":
+            return self._req("POST", "/pilot/run", _pilot_body(a),
+                             timeout=PILOT_WAIT_S)
         call = _stage_call(a)
         if call is not None:
             method, path, body = call
@@ -3307,6 +3349,21 @@ class LiveSession:
 
         threading.Thread(target=run, daemon=True, name=f"lane-{lane}").start()
 
+    def _stop_pilot(self, words: str) -> None:
+        """Ask the room to end a pilot job, off the audio thread."""
+        def go():
+            body = {"why": f"Chris said {words!r}"}
+            try:
+                # Whichever door this session's tools use: in-process
+                # (`_server_post`) or remote (`_req`), the room is the same.
+                if hasattr(self.tools, "_server_post"):
+                    self.tools._server_post("/pilot/stop", body, timeout=5)
+                else:
+                    self.tools._req("POST", "/pilot/stop", body, timeout=5)
+            except Exception as e:
+                log(f"pilot stop failed: {e}")
+        threading.Thread(target=go, daemon=True, name="pilot-stop").start()
+
     def _on_heard(self, text: str, loop) -> None:
         """Deterministic overrides on Chris's own words, whatever the model
         decides to do with them: go home, and end the conversation.
@@ -3327,6 +3384,11 @@ class LiveSession:
 
         norm = re.sub(r"[^\w\s']", " ", self._heard_buf.lower())
         norm = re.sub(r"\s+", " ", norm).strip()
+
+        # A pilot job in flight ends on his word, before the model has a
+        # say. The room checks whether one is running; this only asks.
+        if PILOT_STOP_RE.match(norm):
+            self._stop_pilot(norm)
 
         # End the conversation on a standalone "all good" / "never mind". Do
         # NOT close on this fragment: the transcript streams, and "stop" would
