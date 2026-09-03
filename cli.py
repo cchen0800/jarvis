@@ -140,6 +140,8 @@ def main() -> int:
                     print(out["screen"]["body"])
                     if out["bug"].get("shot_path"):
                         print(f"\nscreenshot: {out['bug']['shot_path']}")
+                    if out["bug"].get("audio_path"):
+                        print(f"room audio:  {out['bug']['audio_path']}")
                     return 0
             else:
                 out = bugs.listing(status=a.status, area=a.area or "",

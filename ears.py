@@ -27,7 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, microle, net, settings, snaps, standby, voices
+from homectl import (config, microle, net, settings, snaps, standby, tape,
+                     voices)
 
 # Before anything opens a socket. This house's WiFi advertises IPv6 and has
 # no IPv6 route, so every connection stalled twenty seconds on a v6 address
@@ -1212,6 +1213,12 @@ class Session:
                 self.prompt_until = 0.0
                 await self.send(state="off")
             return
+
+        # The rolling tape, tapped here and nowhere else: this is the one
+        # funnel every chunk passes through, and it sits BELOW the standby
+        # check on purpose, so the switch that turns Jarvis off stops the
+        # recording too. It never raises and it never blocks (homectl/tape.py).
+        tape.feed(chunk)
 
         if self.live is not None:
             if self.live_to_room and time.time() < speaking_until():

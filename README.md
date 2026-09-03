@@ -161,8 +161,25 @@ Chris can stop thinking about him.
   its own, and if SQLite itself will not open his sentence goes to
   `unfiled.jsonl` and the answer says so: **the report always lands.** Said
   twice in a day it is one bug seen twice. `homectl bugs` reads them back,
-  `homectl fixed <id> --fix ...` closes one, and `GET /bug/shot?id=` serves
-  the frame.
+  `homectl fixed <id> --fix ...` closes one, and `GET /bug/shot?id=` and
+  `GET /bug/audio?id=` serve the frame and the clip.
+- **homectl/tape.py** - the last two minutes of the room, on disk, so a bug
+  has audio under it. Chris asked for the rolling buffer rather than a clip
+  taken when he complains, and that is the right shape: by the time he says
+  "you didn't hear me" the audio worth hearing is half a minute in the past.
+  Headerless 16 kHz mono in `var/tape/`, one segment per ten seconds, tapped
+  from `ears.on_chunk` (the one funnel every chunk passes through) below the
+  standby check, so the switch that turns Jarvis off stops the recording. One
+  32 KB write per second to a file kept open, no fsync; it never blocks and
+  never raises, and a failure turns the tape off for the process rather than
+  taking the ears down. Everything past the window is deleted, counted in
+  samples rather than wall clock, so a stalled microphone that catches up in
+  a burst cannot grow the tape. A bug cuts a 45-second clip out of it,
+  counted BACKWARDS from the newest sample (a timestamp mapped through the
+  sample rate cut the wrong seconds the moment the two disagreed). The clip's
+  `peak` is the payload: near-silence is a dead input, which looks exactly
+  like a quiet room everywhere else in the system, and Jarvis says so in the
+  room. Machine-local, never synced. `room_audio` in settings turns it off.
 - **homectl/tvqueue.py** - the TV queue, in `var/tvqueue.json`. Links,
   searches and "queue this" (the page open on the stage) collect all day;
   "play the queue", "next video", "pause the video", "what's next" are fast

@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS bugs (
     said         TEXT,
     shot         TEXT,
     shot_age_s   REAL,
+    audio        TEXT,
+    audio_s      REAL,
+    audio_peak   REAL,
     records      TEXT,
     seen         INTEGER NOT NULL DEFAULT 1,
     last_seen_at REAL,
@@ -146,9 +149,20 @@ CREATE INDEX IF NOT EXISTS notes_by_bug ON notes(bug, at);
 """
 
 
+# Columns added to `bugs` after the table first shipped. CREATE TABLE IF NOT
+# EXISTS is silent about a table that already exists with fewer columns, so a
+# database written by an older Jarvis would take every insert and drop the new
+# fields on the floor. Each of these is ALTERed in if it is missing.
+LATER_COLUMNS = (
+    ("audio", "TEXT"),
+    ("audio_s", "REAL"),
+    ("audio_peak", "REAL"),
+)
+
+
 def _connect() -> sqlite3.Connection:
     """WAL, like Basis, so the room writing a bug never blocks the CLI
-    reading one. Created on first use; there is no migration step."""
+    reading one. Created on first use, and grown in place after that."""
     path = _db_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5)
@@ -156,6 +170,10 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
     conn.executescript(SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(bugs)")}
+    for name, kind in LATER_COLUMNS:
+        if name not in have:
+            conn.execute(f"ALTER TABLE bugs ADD COLUMN {name} {kind}")
     return conn
 
 
@@ -203,6 +221,23 @@ def _shot(dest: Path) -> dict:
                 "bytes": dest.stat().st_size, "stale": age > SHOT_FRESH_S,
                 **({"why": f"the frame is {int(age)}s old, so it may show the "
                            "screen after it recovered"} if age > SHOT_FRESH_S else {})}
+    except Exception as e:
+        return {"ok": False, "why": f"{type(e).__name__}: {e}"}
+
+
+def _audio(dest: Path) -> dict:
+    """The room, from before he complained.
+
+    The whole point of the rolling tape: by the time he says "you didn't hear
+    me", the audio worth hearing is half a minute in the past. This cuts it
+    out of the tape, and that clip is the only copy that outlives the
+    two-minute window. `peak` is the payload -- near-silence here is a dead
+    microphone, which reads exactly like a quiet room everywhere else in the
+    system.
+    """
+    try:
+        from . import tape
+        return tape.clip(dest)
     except Exception as e:
         return {"ok": False, "why": f"{type(e).__name__}: {e}"}
 
@@ -378,8 +413,8 @@ def _unfile(row: dict, why: str) -> dict:
         return {"ok": False, "why": f"the bug could not be written down: "
                                     f"{why}; and neither could the fallback ({e})"}
     return {"ok": True, "unfiled": True, "where": where, "why": why,
-            "say": "Written down, but the bug database would not open, so it "
-                   "is in the unfiled file."}
+            "say": f"Written down, but not into the database: {why}. It is "
+                   "in the unfiled file."}
 
 
 def report(what: str, area: str = "", severity: str = "", source: str = "voice",
@@ -439,15 +474,24 @@ def report(what: str, area: str = "", severity: str = "", source: str = "voice",
                 row["shot"] = f"{bug_id}/shot.jpg" if shot.get("ok") else None
                 row["shot_age_s"] = shot.get("age_s")
                 ev["shot"] = shot
+                # The tape is two minutes long and then it is gone, so this
+                # is the moment the audio either survives or does not.
+                audio = _audio(_root() / bug_id / "room.wav")
+                row["audio"] = f"{bug_id}/room.wav" if audio.get("ok") else None
+                row["audio_s"] = audio.get("seconds")
+                row["audio_peak"] = audio.get("peak")
+                ev["audio"] = audio
                 row["records"] = json.dumps(ev, default=str)
                 row["last_seen_at"] = now
                 conn.execute(
                     "INSERT INTO bugs (id, at, happened_at, what, area, severity,"
                     " status, source, host, profile, commit_sha, branch, heard,"
-                    " said, shot, shot_age_s, records, seen, last_seen_at) "
+                    " said, shot, shot_age_s, audio, audio_s, audio_peak,"
+                    " records, seen, last_seen_at) "
                     "VALUES (:id, :at, :happened_at, :what, :area, :severity,"
                     " :status, :source, :host, :profile, :commit_sha, :branch,"
-                    " :heard, :said, :shot, :shot_age_s, :records, 1, :last_seen_at)",
+                    " :heard, :said, :shot, :shot_age_s, :audio, :audio_s,"
+                    " :audio_peak, :records, 1, :last_seen_at)",
                     {**row, "id": bug_id})
         except Exception as e:
             return _unfile(row, f"{type(e).__name__}: {e}")
@@ -456,19 +500,39 @@ def report(what: str, area: str = "", severity: str = "", source: str = "voice",
     return {"ok": True, "id": bug_id, "what": what,
             "area": row["area"], "severity": row["severity"],
             "shot": shot, "stale_shot": bool(shot.get("stale")),
+            "audio": audio, "silent_room": bool(audio.get("silent")),
             "turns_kept": ((ev.get("turns") or {}).get("count") or 0),
-            "commit": row["commit_sha"], "say": _said_for(bug_id, shot, ev)}
+            "commit": row["commit_sha"],
+            "say": _said_for(bug_id, shot, audio, ev)}
 
 
-def _said_for(bug_id: str, shot: dict, ev: dict) -> str:
-    """Two or three words plus what is actually unusual. He does not want the
-    filing narrated; he does want to know when the screenshot is no good."""
+def _said_for(bug_id: str, shot: dict, audio: dict, ev: dict) -> str:
+    """Two or three words plus the one thing that is actually unusual.
+
+    He does not want the filing narrated. He does want to hear, in the room,
+    when a piece of the evidence is no good, because that is the half he
+    would otherwise find out about three days later while reading the bug.
+    One caveat at most: the most alarming one wins.
+    """
+    if audio.get("silent"):
+        # This is not a caveat, it is the answer. Near-silence across the
+        # whole window is a dead input, and "he did not hear me" is solved.
+        return (f"Logged as {bug_id}. The microphone sent silence for that "
+                "whole window, so it is the input, not you.")
     if not shot.get("ok"):
+        # A missing piece is worth hearing, but not at the price of dropping
+        # the piece he DOES have. Both, in one line.
+        if audio.get("ok"):
+            return (f"Logged as {bug_id}. No screenshot, but "
+                    f"{int(audio['seconds'])} seconds of room audio.")
         return f"Logged as {bug_id}. No screenshot: the stage is not " \
                "photographing itself."
     if shot.get("stale"):
         return f"Logged as {bug_id}, but the screenshot is " \
                f"{int(shot['age_s'])} seconds old."
+    if audio.get("ok"):
+        return (f"Logged as {bug_id}, with the screenshot and the "
+                f"{int(audio['seconds'])} seconds of room before you said it.")
     n = (ev.get("turns") or {}).get("count") or 0
     if not n:
         return f"Logged as {bug_id}, with the screenshot."
@@ -548,6 +612,11 @@ def _brief(row: dict, now: float | None = None) -> dict:
            if k in row}
     out["ago"] = _ago(row.get("at"), now)
     out["has_shot"] = bool(row.get("shot"))
+    out["has_audio"] = bool(row.get("audio"))
+    if row.get("audio_s"):
+        out["audio_s"] = round(float(row["audio_s"]), 1)
+    if row.get("audio") and (row.get("audio_peak") or 0) < 0.001:
+        out["silent_room"] = True
     if row.get("shot_age_s") is not None and row["shot_age_s"] > SHOT_FRESH_S:
         out["stale_shot"] = True
     return out
@@ -625,6 +694,9 @@ def get(bug_id: str, with_records: bool = False,
     if row.get("shot"):
         bug["shot_path"] = str(_root() / row["shot"])
         bug["shot_age_s"] = row.get("shot_age_s")
+    if row.get("audio"):
+        bug["audio_path"] = str(_root() / row["audio"])
+        bug["audio_peak"] = row.get("audio_peak")
     notes = _rows("SELECT at, text, source FROM notes WHERE bug = ? "
                   "ORDER BY at", (wanted,))
     out = {"ok": True, "bug": bug,
@@ -654,8 +726,14 @@ def screen_one(out: dict) -> dict:
         tail.append(f"seen {bug['seen']}x")
     lines.append(", ".join(tail))
     if bug.get("commit_sha"):
+        have = []
+        have.append("screenshot" if bug.get("has_shot") else "no screenshot")
+        if bug.get("has_audio"):
+            have.append(f"{int(bug.get('audio_s') or 0)}s of room audio")
         lines.append(f"On {bug['commit_sha']} ({bug.get('branch') or '?'})"
-                     + (" -- screenshot" if bug.get("has_shot") else " -- no screenshot"))
+                     + " -- " + ", ".join(have))
+    if bug.get("silent_room"):
+        lines.append("The microphone sent silence for that whole window.")
     for n in (out.get("notes") or [])[-3:]:
         lines.append(f"{n['text'][:110]}  ({n['ago']})")
     if bug.get("fix"):

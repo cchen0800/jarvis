@@ -74,6 +74,12 @@ SCHEMA = [
     {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
      "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
      "hint": "Whether Jarvis speaks up on his own about texts and events."},
+    {"name": "room_audio", "label": "Keep the last two minutes", "kind": "toggle",
+     "default": True,
+     "hint": "Rolling audio of the room, on the Mini only, thrown away after "
+             "two minutes. A bug you report keeps the clip from just before "
+             "you complained; nothing else does. Off means no audio is "
+             "written at all."},
     {"name": "glow", "label": "TV glow", "kind": "toggle", "default": False,
      "hint": "The light behind the TV takes the colour of the photo on the "
              "screen. It only tints a light that is already on."},

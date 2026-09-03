@@ -107,6 +107,10 @@ class TheSentenceAlwaysLands(unittest.TestCase):
         self.assertEqual(rows[0]["what"], "the room went silent halfway through")
         self.assertIn("locked", rows[0]["unfiled_why"])
         self.assertIn("unfiled", out["say"])
+        # ...and it names the real reason. It used to say "the database would
+        # not open" for every failure in the insert path, which sent me
+        # hunting a SQLite problem that was a NameError.
+        self.assertIn("locked", out["say"])
 
     def test_the_words_are_his_and_are_not_reshaped(self):
         out = bugs.report("  you   said the lights were off  and they were not ")
@@ -426,3 +430,282 @@ class BothDoorsAndTheRoute(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheRollingTape(unittest.TestCase):
+    """Chris, 2026-09-02: "rolling buffer, so the audio before I complain is
+    there too."
+
+    A recorder that starts when he asks records the silence after the
+    failure. So the tape runs, and everything older than the window is
+    thrown away: at any moment there are the last two minutes of the bedroom
+    and nothing else.
+    """
+
+    def setUp(self):
+        from homectl import tape
+        self.tape = tape
+        self.keep = (tape.SEGMENT_S, tape.KEEP_S, tape.FLUSH_S)
+        tape.SEGMENT_S, tape.KEEP_S, tape.FLUSH_S = 1.0, 4.0, 0.0
+        self._wipe()
+
+    def tearDown(self):
+        self.tape.SEGMENT_S, self.tape.KEEP_S, self.tape.FLUSH_S = self.keep
+        self._wipe()
+        _clean()
+
+    def _wipe(self):
+        import shutil
+        with self.tape._LOCK:
+            if self.tape._file is not None:
+                self.tape._close(time.time())
+            self.tape._pending, self.tape._pending_n = [], 0
+            self.tape._flushed_at = 0.0
+            self.tape._broken = ""
+        shutil.rmtree(self.tape.DIR, ignore_errors=True)
+
+    def _feed(self, seconds: float, level: int = 8000, start: int = 0) -> int:
+        import numpy as np
+        rate, chunk = self.tape.RATE, 1280
+        n = int(seconds * rate / chunk)
+        for i in range(n):
+            ph = np.arange((start + i) * chunk, (start + i + 1) * chunk) / rate
+            self._last = (np.sin(2 * 3.14159 * 220 * ph) * level).astype(np.int16)
+            self.tape.feed(self._last)
+        return start + n
+
+    def _clip(self, **kw):
+        from pathlib import Path
+        dest = Path(str(self.tape.DIR)) / "test-clip.wav"
+        return dest, self.tape.clip(dest, **kw)
+
+    def test_the_tape_throws_away_everything_past_the_window(self):
+        """Two minutes of room and nothing else. It is not an archive."""
+        self._feed(8.0)
+        st = self.tape.status()
+        self.assertLessEqual(st["seconds"],
+                             self.tape.KEEP_S + self.tape.SEGMENT_S)
+        self.assertGreater(st["segments"], 1)
+
+    def test_the_cap_is_counted_in_samples_not_wall_clock(self):
+        """A stalled microphone catches up in a burst: eight seconds of audio
+        arrived inside one wall-clock second, and a tape measured by the
+        clock then holds far more of the room than it is allowed to."""
+        self._feed(8.0)                       # as fast as the loop can go
+        held = sum(s["samples"] for s in self.tape._segments())
+        self.assertLessEqual(held / self.tape.RATE,
+                             self.tape.KEEP_S + self.tape.SEGMENT_S)
+
+    def test_two_segments_in_one_millisecond_do_not_eat_each_other(self):
+        """The segment name carries the millisecond it started, and two can
+        open inside the same one when a stalled microphone catches up in a
+        burst: `open("wb")` then TRUNCATES the earlier segment. Silent loss
+        of the audio this module exists to keep. It showed up as a tape
+        holding under two seconds of a six-second room, one run in four."""
+        at = time.time()
+        first, stamp_one = self.tape._free_seg_path(at)
+        first.parent.mkdir(parents=True, exist_ok=True)
+        first.write_bytes(b"\x01\x02" * 8000)
+        second, stamp_two = self.tape._free_seg_path(at)
+        self.assertNotEqual(first, second)
+        self.assertGreater(stamp_two, stamp_one)
+        second.write_bytes(b"\x03\x04" * 8000)
+        self.assertEqual(len(first.read_bytes()), 16000)
+        self.assertEqual(len(self.tape._segments()), 2)
+
+    def test_the_tape_is_spliced_in_the_order_it_was_recorded(self):
+        """Sorted by the stamp, not the string. A clip spliced out of order
+        is a bug report that makes the room sound insane."""
+        segs = []
+        for at in (time.time() - 5, time.time() - 30, time.time() - 12):
+            path, _ = self.tape._free_seg_path(at)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\x00" * 320)
+            segs.append(path)
+        stamps = [s["at"] for s in self.tape._segments()]
+        self.assertEqual(stamps, sorted(stamps))
+
+    def test_the_clip_is_the_END_of_the_tape(self):
+        """It mapped a timestamp onto a segment through the sample rate and
+        cut the wrong seconds the moment the two disagreed: asked for the
+        last three seconds of an eight-second tape it returned the first
+        eighty milliseconds. Hearing the wrong half minute is worse than
+        hearing nothing."""
+        import numpy as np
+        import wave
+        i = self._feed(2.0, level=4000)
+        for _ in range(6):                    # a loud marker, last
+            self.tape.feed((np.ones(1280) * 30000).astype(np.int16))
+        dest, out = self._clip(before_s=3.0)
+        self.assertTrue(out["ok"], out)
+        with wave.open(str(dest)) as w:
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+        self.assertGreater(int(np.abs(pcm[-2000:]).max()), 25000)
+        self.assertLess(int(np.abs(pcm[:2000]).max()), 25000)
+
+    def test_a_clip_is_as_long_as_it_was_asked_for(self):
+        self._feed(6.0)
+        _, out = self._clip(before_s=3.0)
+        self.assertAlmostEqual(out["seconds"], 3.0, delta=0.2)
+        self.assertNotIn("short_by_s", out)
+
+    def test_a_short_tape_says_how_short_instead_of_pretending(self):
+        self._feed(1.0)
+        _, out = self._clip(before_s=60.0)
+        self.assertTrue(out["ok"])
+        self.assertIn("short_by_s", out)
+        self.assertIn("only held", out["why"])
+
+    def test_a_silent_microphone_is_named_as_the_answer(self):
+        """A mic can report healthy and send pure zeros, and it looks exactly
+        like a quiet room everywhere else in the system."""
+        import numpy as np
+        for _ in range(40):
+            self.tape.feed(np.zeros(1280, dtype=np.int16))
+        _, out = self._clip(before_s=2.0)
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["silent"])
+        self.assertIn("dead input", out["why"])
+
+    def test_a_tape_that_stopped_before_he_complained_says_so(self):
+        self._feed(3.0)
+        _, out = self._clip(at=time.time() + 40, before_s=2.0)
+        self.assertTrue(out["stale"])
+        self.assertIn("already stopped delivering", out["why"])
+
+    def test_an_empty_tape_says_where_the_microphone_is(self):
+        _, out = self._clip()
+        self.assertFalse(out["ok"])
+        self.assertIn("nothing is listening", out["why"])
+
+    def test_the_switch_stops_the_writing_entirely(self):
+        from homectl import settings
+        try:
+            settings.update({"room_audio": False})
+            self.assertFalse(self.tape.on())
+            self._feed(2.0)
+            self.assertEqual(self.tape._segments(), [])
+            self.assertIn("off in settings", self.tape.clip(
+                self.tape.DIR / "x.wav")["why"])
+        finally:
+            settings.update({"room_audio": True})
+
+    def test_it_never_raises_into_the_audio_loop(self):
+        """It runs in the callback beside the wake model and the speaker. A
+        bug report is worth less than hearing him, so a broken tape turns
+        itself off instead of taking the ears down."""
+        with mock.patch.object(self.tape, "_flush",
+                               side_effect=OSError("disk full")):
+            try:
+                self._feed(2.0)
+            except Exception as e:
+                self.fail(f"the tape raised into the ears: {e}")
+        self.assertTrue(self.tape._broken)
+        self.assertFalse(self.tape.on())
+        self.assertIn("disk full", self.tape.status()["why"])
+
+    def test_the_ears_tap_it_below_the_standby_check(self):
+        """The switch that turns Jarvis off has to stop the recording too,
+        and there is exactly one funnel every chunk passes through."""
+        src = (config.APP_DIR / "ears.py").read_text()
+        self.assertIn("tape.feed(chunk)", src)
+        body = src[src.index("async def on_chunk"):]
+        self.assertLess(body.index("standby.is_off()"),
+                        body.index("tape.feed(chunk)"))
+        self.assertEqual(src.count("tape.feed("), 1)
+
+    def test_the_audio_does_not_leave_the_machine(self):
+        """This is the room's audio: gitignored, machine-local, and never in
+        the folder Syncthing carries."""
+        self.assertIn("var", str(self.tape.DIR))
+        self.assertNotIn("context", str(self.tape.DIR))
+        ignored = (config.APP_DIR / ".gitignore").read_text()
+        self.assertIn("var/", ignored)
+
+
+class TheBugKeepsTheAudio(unittest.TestCase):
+    """The clip cut when the bug is filed is the only copy that outlives the
+    two-minute window."""
+
+    def setUp(self):
+        _clean()
+        _no_shot()
+
+    def tearDown(self):
+        _clean()
+
+    def test_the_report_carries_the_room_from_before_he_complained(self):
+        _shot()
+        with mock.patch.object(bugs, "_audio", return_value={
+                "ok": True, "path": "room.wav", "seconds": 44.8,
+                "peak": 0.31, "bytes": 1433600, "asked_for_s": 45.0,
+                "ends_s_before": 0.1}):
+            out = bugs.report("you did not hear me that time")
+        self.assertTrue(out["audio"]["ok"])
+        self.assertIn("44 seconds of room before you said it", out["say"])
+        got = bugs.get(out["id"])
+        self.assertTrue(got["bug"]["has_audio"])
+        self.assertEqual(got["bug"]["audio_s"], 44.8)
+        self.assertTrue(got["bug"]["audio_path"].endswith("room.wav"))
+        self.assertIn("44s of room audio", got["screen"]["body"])
+
+    def test_a_silent_room_becomes_the_answer_not_a_caveat(self):
+        """"He didn't hear me" is solved the moment the clip is silence: it
+        is the input, and no amount of reading the transcript says that."""
+        with mock.patch.object(bugs, "_audio", return_value={
+                "ok": True, "path": "room.wav", "seconds": 45.0, "peak": 0.0,
+                "silent": True, "why": "a dead input, not a quiet room"}):
+            out = bugs.report("he did not hear me at all")
+        self.assertTrue(out["silent_room"])
+        self.assertIn("sent silence", out["say"])
+        self.assertIn("it is the input, not you", out["say"])
+        got = bugs.get(out["id"])
+        self.assertTrue(got["bug"]["silent_room"])
+        self.assertIn("microphone sent silence", got["screen"]["body"])
+
+    def test_a_missing_screenshot_does_not_hide_the_audio_he_does_have(self):
+        """It said "No screenshot" and stopped, dropping the one piece of
+        evidence that had actually landed."""
+        _no_shot()
+        with mock.patch.object(bugs, "_audio", return_value={
+                "ok": True, "path": "room.wav", "seconds": 44.0, "peak": 0.3}):
+            out = bugs.report("the wake word missed me twice in a row")
+        self.assertIn("No screenshot", out["say"])
+        self.assertIn("44 seconds of room audio", out["say"])
+
+    def test_no_tape_does_not_cost_the_report(self):
+        with mock.patch.object(bugs, "_audio", return_value={
+                "ok": False, "why": "the tape is empty"}):
+            out = bugs.report("the panel would not close")
+        self.assertTrue(out["ok"])
+        self.assertFalse(bugs.get(out["id"])["bug"]["has_audio"])
+        self.assertIn("Logged as", out["say"])
+
+    def test_a_tape_that_explodes_does_not_cost_the_report(self):
+        with mock.patch.object(bugs, "_audio",
+                               side_effect=RuntimeError("wave blew up")):
+            try:
+                out = bugs.report("everything went wrong at once")
+            except Exception as e:
+                self.fail(f"the audio slot lost the report: {e}")
+        self.assertTrue(out["ok"])
+
+    def test_the_clip_has_a_route_of_its_own(self):
+        src = (config.APP_DIR / "server.py").read_text()
+        self.assertIn('"/bug/audio"', src)
+        self.assertIn("audio/wav", src)
+
+    def test_a_column_added_later_is_alter_ed_in(self):
+        """CREATE TABLE IF NOT EXISTS is silent about a table that already
+        exists with fewer columns, so an older database would take every
+        insert and drop the audio fields on the floor."""
+        old = bugs.SCHEMA.replace("    audio        TEXT,\n", "") \
+                         .replace("    audio_s      REAL,\n", "") \
+                         .replace("    audio_peak   REAL,\n", "")
+        self.assertNotIn("audio", old)
+        with mock.patch.object(bugs, "SCHEMA", old):
+            bugs.report("filed by a jarvis that had never heard of audio")
+        with mock.patch.object(bugs, "_audio", return_value={
+                "ok": True, "path": "room.wav", "seconds": 12.0, "peak": 0.2}):
+            out = bugs.report("filed by this one, which has")
+        self.assertEqual(bugs.get(out["id"])["bug"]["audio_s"], 12.0)

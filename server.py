@@ -4094,6 +4094,31 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if method == "GET" and path == "/bug/audio":
+            # The seconds of room from before he complained, cut out of the
+            # rolling tape when the bug was filed. The tape itself is two
+            # minutes long; this clip is the only copy that outlived it.
+            got = bugs.get(str(query.get("id") or ""))
+            if not got.get("ok"):
+                return self._reply(404, {"ok": False, "error": got.get("why")})
+            clip = Path(got["bug"]["audio_path"]) if \
+                got["bug"].get("audio_path") else None
+            if clip is None or not clip.exists():
+                return self._reply(404, {
+                    "ok": False,
+                    "error": f"{got['bug']['id']} has no audio",
+                    "why": "room audio was off, or nothing was listening on "
+                           "this machine when it was filed"})
+            body = clip.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Room-Peak", str(got["bug"].get("audio_peak")))
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if method == "GET" and path == "/bug/shot":
             # The frame that was on the screen when the bug was filed. Raw
             # bytes, so it cannot ride a JSON route: this is what makes a bug
