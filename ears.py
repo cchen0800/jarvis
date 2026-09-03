@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, microle, net, settings, standby, voices
+from homectl import config, microle, net, settings, snaps, standby, voices
 
 # Before anything opens a socket. This house's WiFi advertises IPv6 and has
 # no IPv6 route, so every connection stalled twenty seconds on a v6 address
@@ -101,6 +101,11 @@ def wake_threshold() -> float:
 
 def followup_s() -> float:
     return float(settings.get("followup_s"))
+
+
+def snap_wake_enabled() -> bool:
+    """Two snaps wake him (homectl/snaps.py). A phone-panel toggle."""
+    return bool(settings.get("snap_wake"))
 
 
 # Live conversation. Off by default: flipping this changes where Jarvis's voice
@@ -806,6 +811,8 @@ class Session:
     def __init__(self, ws) -> None:
         self.ws = ws
         self.sid = next(_SEQ)
+        # Two snaps wake him, judged on the same chunks the word model gets.
+        self.snaps = snaps.SnapDetector()
         # Loopback means this client is the appliance on this machine, and
         # the appliance is the one thing here that can be restarted. A phone
         # arrives over the LAN, and restarting the stage would not fix its
@@ -1255,6 +1262,18 @@ class Session:
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
 
+        # Two snaps are his name too. Not over a film: a snap in the soundtrack
+        # is exactly as good as one from the bed, so while the room is playing
+        # something the snaps are off, the same way the name goes to a second
+        # opinion. Chris asked for this on 2026-09-02; the rule is measured on
+        # his own snaps in homectl/snaps.py.
+        snapped = False
+        if (self.snaps.feed(chunk) and snap_wake_enabled()
+                and not self.something_is_playing()):
+            log(f"wake by two snaps at {dbfs(level)} over a "
+                f"{dbfs(self.noise)} room")
+            snapped, score = True, 1.0
+
         # A loud room says so, with the best score it produced. Without this a
         # miss under NEAR_MISS leaves no trace at all, so "he cannot hear me
         # over the TV" and "he never heard me speak" look identical in the
@@ -1388,7 +1407,10 @@ class Session:
             # Not from the harness. Every e2e run woke him with a synthesised
             # voice, and each one landed in the pile of clips labelled "this
             # is Chris". A training set is only worth what its labels are.
-            if not (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
+            # Nor from a snap: the pile is "Chris saying the name", and two
+            # snaps are neither Chris's voice nor the name.
+            if (not snapped and not (self.device or {}).get("id", "")
+                    .startswith(self.TEST_DEVICE)):
                 asyncio.get_running_loop().run_in_executor(
                     None, voices.save_clip, self.recent.copy(), "wake")
             await self.send(state="wake")

@@ -38,6 +38,10 @@ SCHEMA = [
     {"name": "wake_sensitivity", "label": "Wake sensitivity", "kind": "range",
      "min": 0.2, "max": 0.8, "step": 0.05, "default": 0.5,
      "hint": "Higher hears you from further away and false-triggers more."},
+    {"name": "snap_wake", "label": "Two snaps wake him", "kind": "toggle",
+     "default": True,
+     "hint": "Snap your fingers twice, about half a second apart, instead "
+             "of saying his name. Off while something is playing."},
     {"name": "address_mode", "label": "When he may answer", "kind": "choice",
      "default": "smart", "env": "JARVIS_ADDRESS_MODE",
      "options": [["smart", "Say his name, then talk"],

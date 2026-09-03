@@ -656,6 +656,29 @@ him into `var/wake_clips/other/`. `ears.py` picks the verifier up on its next
 restart and says so in the log; a pickle that will not load falls back to the
 plain model rather than leaving the room deaf.
 
+One more thing about that pile, learned 2026-09-02: openwakeword does not run
+the verifier as a second gate. Once the word model scores
+`WAKE_VERIFIER_THRESHOLD`, it throws that score away and puts the verifier's
+"is this Chris" probability in its place. At 0.15 the bar for the word had
+quietly dropped to 0.15 and he woke on the television. Keep it at the wake
+bar (0.5), and sort the pile with `tools/train_verifier.py sort` before you
+train, because every false wake is in it labelled "Chris".
+
+### Two snaps
+
+Snap twice, about half a second apart, and he wakes as if you said his name.
+`homectl/snaps.py` is a rule, not a model, measured on Chris's own snaps
+against his claps, knocks, typing and talk: a snap comes out of quiet, has
+most of its energy above 2 kHz, and is gone within 50 ms. A clap rings too
+long, a knock is too dull, and speech is already loud before the burst. Two
+snaps 150 to 900 ms apart wake him; one does nothing. It is off while the
+room is playing something, because a snap in a film is as good as one from
+the bed. The toggle is "Two snaps wake him" on the phone panel.
+
+The recordings it was measured on come from `tools/sample_sounds.py`, which
+coaches the takes on the TV (see its docstring for why it must run through
+JarvisAgent.app: an ssh session hears only zeros from the StreamCam).
+
 ### "Exit"
 
 "Exit", "never mind", "that's all", "go away" and their friends end the
