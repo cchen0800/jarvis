@@ -83,6 +83,15 @@ class RuleTests(unittest.TestCase):
     def test_a_quiet_room_has_no_snaps(self):
         self.assertEqual(snaps.snaps_in(room()), [])
 
+    def test_firm_snaps_carry_over_quiet_music_and_weak_ones_do_not(self):
+        # Background at 0.02 RMS is about -34 dBFS, Spotify at volume 12 in
+        # this room. A desk snap peaks at 0.3 to 0.9; a weak one at 0.1.
+        music = room(level=0.02)
+        firm = burst(burst(music, 800, level=0.6), 1300, level=0.6)
+        self.assertTrue(snaps.is_double(snaps.snaps_in(firm)))
+        weak = burst(burst(music, 800, level=0.1), 1300, level=0.1)
+        self.assertFalse(snaps.is_double(snaps.snaps_in(weak)))
+
 
 class StreamTests(unittest.TestCase):
     def test_fed_in_80ms_chunks_it_fires_once_for_a_double(self):
@@ -183,10 +192,12 @@ class EarsTests(unittest.IsolatedAsyncioTestCase):
             ears.snap_wake_enabled = real
         self.assertEqual(ears.BRAIN.wake.resets, 0)
 
-    async def test_not_while_something_is_playing(self):
+    async def test_the_playing_flag_does_not_gate_snaps(self):
+        # Spotify at volume 12 makes the room "playing" all evening. The rule
+        # scales with the room on its own; this flag must not silence it.
         self.sess.something_is_playing = lambda: True
         await self._feed(double_snap())
-        self.assertEqual(ears.BRAIN.wake.resets, 0)
+        self.assertEqual(ears.BRAIN.wake.resets, 1, "music gagged the snaps")
 
 
 if __name__ == "__main__":

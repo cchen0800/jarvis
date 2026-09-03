@@ -4,7 +4,7 @@ A finger snap on the room's microphone has a shape nothing else in the room
 has, measured on the StreamCam 2026-09-02 from Chris's own snaps against his
 claps, knocks, typing, talking, and 167 clips of people saying "hey Jarvis":
 
-  - it comes out of quiet: the 30 ms before it hold under 15% of its peak
+  - it comes out of quiet: the 30 ms before it hold under 25% of its peak
     (speech before a plosive is already loud, median 53%);
   - it is bright: over half its energy sits above 2 kHz, centroid 2.5 to 4 kHz
     (a knock is 700 Hz with nothing above 2 kHz; a key press 1.5 kHz);
@@ -12,7 +12,11 @@ claps, knocks, typing, talking, and 167 clips of people saying "hey Jarvis":
     rings at 60 to 70%, speech carries on at 110%).
 
 Two of those 150 to 900 ms apart is a double snap. One is nothing, and so is
-one plus a stranger: both have to pass. This is a rule, not a model, because
+one plus a stranger: both have to pass. The bar moves with the room: an onset
+has to stand 8x above the last second's own frame peaks, so quiet music costs
+a snap nothing and a loud film buries it without any separate "is something
+playing" gate (that gate was tried, and it silently ate two minutes of snaps
+over Spotify at volume 12). This is a rule, not a model, because
 ten recordings is enough for a rule and nowhere near enough for a model, and
 a rule can be read when it fires in the wrong room.
 
@@ -28,7 +32,10 @@ FRAME = 160                    # 10 ms
 FLOOR_FRAMES = 100             # the floor is the median peak over the last 1 s
 OVER_FLOOR = 8.0               # an onset stands 8x (18 dB) above it
 PEAK_MIN = 0.08                # ...and is at least this loud, whatever the floor
-PRE_MAX = 0.15                 # 30 ms before, relative to the peak
+# 0.15 measured on a quiet room; 0.25 so a desk snap carries over Spotify at
+# volume 12 (7 of 10 recorded pairs instead of 5), with still 0 false doubles
+# across 173 clips of talk, claps, knocks and keys.
+PRE_MAX = 0.25                 # 30 ms before, relative to the peak
 AFTER_MAX = 0.55               # 40..100 ms after, relative to the peak
 HI_MIN = 0.50                  # share of energy above 2 kHz
 CENTROID_MIN = 2200.0          # Hz

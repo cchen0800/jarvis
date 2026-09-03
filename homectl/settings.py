@@ -41,7 +41,8 @@ SCHEMA = [
     {"name": "snap_wake", "label": "Two snaps wake him", "kind": "toggle",
      "default": True,
      "hint": "Snap your fingers twice, about half a second apart, instead "
-             "of saying his name. Off while something is playing."},
+             "of saying his name. Works over quiet music; a loud room "
+             "buries it."},
     {"name": "address_mode", "label": "When he may answer", "kind": "choice",
      "default": "smart", "env": "JARVIS_ADDRESS_MODE",
      "options": [["smart", "Say his name, then talk"],

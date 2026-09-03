@@ -671,9 +671,12 @@ Snap twice, about half a second apart, and he wakes as if you said his name.
 against his claps, knocks, typing and talk: a snap comes out of quiet, has
 most of its energy above 2 kHz, and is gone within 50 ms. A clap rings too
 long, a knock is too dull, and speech is already loud before the burst. Two
-snaps 150 to 900 ms apart wake him; one does nothing. It is off while the
-room is playing something, because a snap in a film is as good as one from
-the bed. The toggle is "Two snaps wake him" on the phone panel.
+snaps 150 to 900 ms apart wake him; one does nothing. It works over quiet
+music, because the bar is 8x above the room's own last second, and a loud
+film buries it the same way it buries his name. It was gated on "something
+is playing" for one evening, which silently ate every snap over Spotify at
+volume 12; a refused pair now always leaves a log line. The toggle is "Two
+snaps wake him" on the phone panel.
 
 The recordings it was measured on come from `tools/sample_sounds.py`, which
 coaches the takes on the TV (see its docstring for why it must run through

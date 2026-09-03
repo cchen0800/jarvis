@@ -272,6 +272,13 @@ def _post(path: str, payload: dict, timeout: float) -> dict:
         return json.loads(resp.read())
 
 
+def _get(path: str, timeout: float = 5.0) -> dict:
+    req = urllib.request.Request(
+        HOMECTL + path, headers={"Authorization": f"Bearer {TOKEN}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
 def _earcon(kind: str = "heard") -> None:
     """The wake chime, straight into the output stream that is already open."""
     try:
@@ -282,7 +289,7 @@ def _earcon(kind: str = "heard") -> None:
 
 
 def _go_home(why: str) -> None:
-    """Put the screen back to the room's own deck.
+    """Put the screen back to the room's own deck when a conversation ends.
 
     Chris, 2026-09-02: "when I say exit, the circle is still there. When I
     say exit, it should go home." The wake word calls /tv/pop, which shows
@@ -291,12 +298,31 @@ def _go_home(why: str) -> None:
     `idle`, which is honest about the microphone and says nothing at all
     about the screen. Ending a conversation is a navigation event too.
 
+    He reported it again the same evening, and the log said why. Only the
+    "exit" phrase called this, and the phrase is rare: of the last twenty
+    sessions on the Mini, two ended on a phrase and eighteen ran out of
+    silence. Both ends leave the same circle on the television, so both ends
+    come here now. The wake screen's own lease would have collected it, but
+    two minutes of an orb is exactly the two minutes he is complaining about.
+
+    Only from the wake screen. A page or a card Chris asked to see is his to
+    keep, and clearing it because he stopped talking would throw away the
+    answer he is still reading.
+
     /tv/home rather than /home, and with no flags. /home means a person
     asking, so it wakes the panel, walks the input picker and overrides quiet
     hours. A goodbye is the opposite of all three: he wants to be left alone,
     the panel is already on whatever he was using, and at three in the
     morning home is the clock precisely so a deck cannot light the room.
     """
+    try:
+        kind = str((_get("/tv/state?wait=0") or {}).get("kind") or "")
+    except Exception as e:
+        log(f"reading the stage after {why} failed: {e}")
+        return
+    if kind not in ("os", "idle", "face"):
+        log(f"leaving {kind} up after {why}; he asked for it")
+        return
     try:
         _post("/tv/home", {}, 5)
     except Exception as e:
@@ -1262,17 +1288,27 @@ class Session:
 
         score = BRAIN.wake.predict(chunk)["hey_jarvis"]
 
-        # Two snaps are his name too. Not over a film: a snap in the soundtrack
-        # is exactly as good as one from the bed, so while the room is playing
-        # something the snaps are off, the same way the name goes to a second
-        # opinion. Chris asked for this on 2026-09-02; the rule is measured on
-        # his own snaps in homectl/snaps.py.
+        # Two snaps are his name too. Chris asked for this on 2026-09-02; the
+        # rule is measured on his own snaps in homectl/snaps.py.
+        #
+        # Not gated on something_is_playing(). It was, for one evening: a snap
+        # in a film is as good as one from the bed. But Spotify at volume 12
+        # made the room "playing" 280 times that day, and he snapped over it
+        # for two minutes with no line in this log before the music paused
+        # and the very next pair woke him. The rule already scales with the
+        # room (a snap must stand 8x above the last second's own peaks), so
+        # quiet music costs him nothing and a loud film refuses on its own.
+        # And whatever refuses a pair says so: a silent no is the one failure
+        # this room has never forgiven.
         snapped = False
-        if (self.snaps.feed(chunk) and snap_wake_enabled()
-                and not self.something_is_playing()):
-            log(f"wake by two snaps at {dbfs(level)} over a "
-                f"{dbfs(self.noise)} room")
-            snapped, score = True, 1.0
+        if self.snaps.feed(chunk):
+            if snap_wake_enabled():
+                log(f"wake by two snaps at {dbfs(level)} over a "
+                    f"{dbfs(self.noise)} room")
+                snapped, score = True, 1.0
+            else:
+                log(f"two snaps at {dbfs(level)}, ignored: the snap wake is "
+                    "off in settings")
 
         # A loud room says so, with the best score it produced. Without this a
         # miss under NEAR_MISS leaves no trace at all, so "he cannot hear me
@@ -1668,7 +1704,13 @@ class Session:
                 self.sleep_until = time.time() + EXIT_QUIET_S
                 self.prompt_until = 0.0
                 log("dismissed; staying out until he says the name")
-                loop.run_in_executor(None, _go_home, "exit")
+            # The screen goes home however the conversation ended: the phrase,
+            # the silence clock, the ceiling, or a dropped socket. All four
+            # leave the same circle on the television. _go_home refuses to
+            # touch a page Chris asked to see.
+            loop.run_in_executor(None, _go_home,
+                                 "exit" if getattr(session, "ended_by_phrase",
+                                                   False) else "silence")
             self.state = "idle"
             await self.send(state="idle")
         if failed_early and not standby.is_off():
