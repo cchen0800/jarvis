@@ -235,3 +235,42 @@ is not empty. Until then a spoken stop reaches the music and the light show
 but not a job, because no job kind exists yet either.
 
 Next: CORE-04, an approval is valid only for the exact action shown to Chris.
+
+### CORE-04: an approval is valid only for the exact action shown to Chris
+
+Selected 2026-09-03. Observable promise: Chris says yes to one exact thing
+(this recipient, this body; this number, this plan). That yes lets exactly
+that action through, once, for a short while. Anything else, a changed
+word, a different recipient, a second attempt, a yes from someone else, or
+a yes that has gone stale, comes back as "confirm" again, and the model
+never gets to decide otherwise.
+
+- Seam: the browser agent's `homectl/pilot/policy.py` (uncommitted in main)
+  owns browser click tiers, the yes words and the buy caps. Nothing owns a
+  fingerprinted, expiring, single-use approval that every capability can
+  share, which is what spec.md's "permission decision" is. `homectl/
+  permissions.py` is that, and the pilot's ceremony can hand its yes to it
+  later through the adapter. `tvqueue.clear(confirm=True)` keeps its shape.
+- Files: `homectl/permissions.py`, `tests/test_a_yes_is_for_one_action.py`.
+- Side effects: none.
+
+Landed 2026-09-03. `homectl/permissions.py`: `POLICY` (allow/confirm/deny
+per capability, unknown is deny), `fingerprint(capability, action)` (sha256
+of the canonical action, key order does not matter, one character does),
+`decide` (read only), `use` (the decision at the moment of acting; an allow
+that rests on a yes consumes it), `approve` (Chris only, TTL 120 s default,
+600 s cap; anyone else is refused and the refusal recorded), `revoke`,
+`pending`. Record in `var/approvals.jsonl`, append-only, bounded, and a
+rewrite never drops a live yes.
+
+Observed: process A asked about a text to another number, got `confirm`
+with the exact recipient and body to show, and recorded Chris's yes for it.
+Process B used it once (`allow`), then got `confirm` for the same action
+("the yes was already used"), for a one-character change in the body, and
+for another recipient. The file reads approved, used, decided x4.
+
+Proof: `tests/test_a_yes_is_for_one_action.py` (17 tests). Full suite green.
+
+Integration note for the browser agent: the pilot's ceremony keeps its yes
+words and buy caps; when it lands, the order read from the review page is
+the `action`, `approve` takes the yes, `use` guards the click.
