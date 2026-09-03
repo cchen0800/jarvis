@@ -27,6 +27,17 @@ DEFAULT_MODEL = "claude-opus-5"
 TURN_SLACK = 12
 
 
+def _cwd() -> str:
+    from pathlib import Path
+    home = Path.home() / "context"
+    return str(home if home.is_dir() else config.APP_DIR)
+
+
+# How long the model session may take to come up. It used to be forever:
+# a bundled CLI that never answered was a job with zero steps and no error.
+CONNECT_S = 45.0
+
+
 def _model() -> str:
     try:
         from .. import settings
@@ -395,7 +406,10 @@ async def _run(job: dict) -> None:
                           "NotebookEdit", "TodoWrite"],
         permission_mode="bypassPermissions",
         max_turns=job["max_steps"] + TURN_SLACK,
-        cwd=str(config.APP_DIR / "var"),
+        # The brain's own working directory, not a fresh one. On the Mini a
+        # session started in an untrusted folder hung at start with nothing
+        # in any log; ~/context is where the brain already runs.
+        cwd=_cwd(),
     )
 
     # The first picture rides in the prompt, so the first turn is a
@@ -421,28 +435,51 @@ async def _run(job: dict) -> None:
             except Exception:
                 pass
 
+    client = ClaudeSDKClient(opts)
+    jobs.note(job, "starting the model")
     try:
-        async with ClaudeSDKClient(opts) as client:
-            dog = asyncio.create_task(watchdog(client))
-            await client.query(prompt)
-            async for msg in client.receive_response():
-                if isinstance(msg, AssistantMessage):
-                    for block in msg.content:
-                        if isinstance(block, TextBlock) and block.text.strip():
-                            last_text = block.text.strip()
-                            jobs.note(job, _first_sentence(last_text)[:80])
-                        elif isinstance(block, ToolUseBlock):
-                            pass
-                elif isinstance(msg, ResultMessage):
-                    break
-                if job["status"] != "running" and job.get("stop_asked"):
-                    break
-            dog.cancel()
+        await asyncio.wait_for(client.connect(), CONNECT_S)
+    except asyncio.TimeoutError:
+        jobs.end(job, "failed",
+                 summary=f"the model session did not start in {int(CONNECT_S)}s "
+                         f"(model {job['model']}, cwd {_cwd()})",
+                 say="I couldn't start the model.")
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+        return
+    except Exception as e:
+        jobs.end(job, "failed", summary=f"the model session failed to start: "
+                                        f"{type(e).__name__}: {e}")
+        return
+    try:
+        dog = asyncio.create_task(watchdog(client))
+        await client.query(prompt)
+        async for msg in client.receive_response():
+            if isinstance(msg, AssistantMessage):
+                for block in msg.content:
+                    if isinstance(block, TextBlock) and block.text.strip():
+                        last_text = block.text.strip()
+                        jobs.note(job, _first_sentence(last_text)[:80])
+                    elif isinstance(block, ToolUseBlock):
+                        pass
+            elif isinstance(msg, ResultMessage):
+                break
+            if job["status"] != "running" and job.get("stop_asked"):
+                break
+        dog.cancel()
     except Exception as e:
         if job["status"] == "running":
             jobs.end(job, "failed", summary=f"the model session failed: "
                                             f"{type(e).__name__}: {e}")
         return
+    finally:
+        # Whatever happened, no CLI is left behind holding a session.
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
 
     if job["status"] == "running":
         if job.get("stop_asked"):
