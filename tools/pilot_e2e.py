@@ -120,11 +120,14 @@ def main() -> int:
                 asked["questions"].append(q)
                 if "Place this order" in q:
                     asked["q"] = q
-                    # The wrong words first: a no with a yes inside it,
-                    # then the real yes. The first must not place it.
+                    # A remark that is neither yes nor no first: it must not
+                    # place the order and must not close the question. Then
+                    # the real yes. ("Yes wait no" is a no, and a no ends the
+                    # job; tests/test_the_ceremony.py covers that.)
                     if asked["wrong_tries"] == 0:
                         asked["wrong_tries"] += 1
-                        call(host, "/pilot/yes", {"words": "yes wait no", "by": "test"})
+                        r = call(host, "/pilot/yes", {"words": "what's the total again", "by": "test"})
+                        asked["kept_open"] = bool(r.get("waiting"))
                         return
                     asked["seen"].add(q)
                     call(host, "/pilot/yes", {"words": "yes place it", "by": "test"})
@@ -147,6 +150,8 @@ def main() -> int:
             step("shop: it chose the Prime one, not the advert",
                  "Amazon Basics" in summary,
                  summary[:100])
+            step("shop: a remark that is not an answer keeps it waiting",
+                 asked.get("kept_open", False), "")
             step("shop: it did not ask before a plain navigation",
                  not any("checkout" in q.lower() and "Place this order" not in q
                          for q in asked["questions"]),

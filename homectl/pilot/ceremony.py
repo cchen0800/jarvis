@@ -84,6 +84,12 @@ def answer(job: dict, words: str, by: str = "") -> dict:
         his, who = _spoken_by_chris()
         if not his:
             ok, why = False, who
+    elif not policy.NO.search(words or ""):
+        # Neither a yes nor a no: "what's the total again?", a cough, the
+        # television. The question stays open; only his yes or his no
+        # closes it, and the clock does the rest.
+        jobs.note(job, f"still waiting: {why}")
+        return {"ok": True, "yes": False, "why": why, "waiting": True}
     w["answer"] = ok
     w["why"] = why
     w["words"] = (words or "")[:120]

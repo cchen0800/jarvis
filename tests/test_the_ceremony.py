@@ -195,6 +195,19 @@ class AskTests(unittest.TestCase):
         self.assertFalse(r["yes"])
         self.assertIn("Megan", out["why"])
 
+    def test_a_remark_that_is_neither_keeps_the_question_open(self):
+        j = self._job()
+        out = {}
+        t = threading.Thread(target=lambda: out.update(ceremony.ask(j, "Place it?", wait_s=3)))
+        t.start(); time.sleep(0.2)
+        r = ceremony.answer(j, "what's the total again", by="voice")
+        self.assertTrue(r.get("waiting"))
+        self.assertIsNotNone(j["waiting"], "the question must still be open")
+        with patch.object(ceremony, "_spoken_by_chris", lambda: (True, "")):
+            ceremony.answer(j, "yes", by="voice")
+        t.join(2)
+        self.assertTrue(out["ok"])
+
     def test_silence_times_out_honestly(self):
         j = self._job()
         out = ceremony.ask(j, "Place it?", wait_s=0.4)
