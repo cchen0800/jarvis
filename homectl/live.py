@@ -725,6 +725,97 @@ TOOLS = [
         },
     },
     {
+        "name": "scene",
+        "description": (
+            "Mathematics that draws itself on the TV, in 3Blue1Brown's "
+            "language: axes, a curve tracing out, a vector swinging round, a "
+            "grid shearing under a matrix, one shape morphing into another.\n"
+            "Use it whenever a picture explains better than a sentence: he "
+            "asks what a sine wave looks like, what compound interest does, "
+            "what a matrix does to space, how his week trended. Prefer this "
+            "over speaking the shape of a thing.\n"
+            "It is a small screen in a corner, not a takeover: the deck keeps "
+            "the middle, because Chris asked to keep the centre readable.\n"
+            "You supply data only; the page owns the pacing, the easing and "
+            "the ink. For a curve write `fn`, an arithmetic expression in x "
+            "like 'sin(x) * exp(-x/4)', and never hand-sample points. The "
+            "frame is 8 units tall and about 14 wide, so x runs -7..7 and y "
+            "-4..4. Always write `because`: that line is read back when he "
+            "asks what you are doing. Do not also describe it out loud."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "description": "What happens, in order. Up to 24.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {"type": "string",
+                                     "enum": ["axes", "grid", "graph", "line",
+                                              "vector", "dot", "circle",
+                                              "polygon", "label", "morph"]},
+                            "fn": {"type": "string",
+                                   "description": "graph only: an expression "
+                                                  "in x, e.g. 'sin(x)'."},
+                            "x": {"type": "array", "items": {"type": "number"},
+                                  "description": "axes/grid/graph: [lo, hi]."},
+                            "y": {"type": "array", "items": {"type": "number"},
+                                  "description": "axes/grid: [lo, hi]."},
+                            "matrix": {"type": "array",
+                                       "items": {"type": "number"},
+                                       "description": "grid only: the 2x2 it "
+                                                      "shears into, 4 numbers."},
+                            "from": {"type": "array",
+                                     "items": {"type": "number"},
+                                     "description": "line/vector: [x, y]."},
+                            "to": {"type": "array",
+                                   "items": {"type": "number"},
+                                   "description": "line/vector: [x, y]."},
+                            "at": {"type": "array",
+                                   "items": {"type": "number"},
+                                   "description": "dot/circle/label: [x, y]."},
+                            "r": {"type": "number",
+                                  "description": "dot/circle radius."},
+                            "points": {"type": "array",
+                                       "items": {"type": "array",
+                                                 "items": {"type": "number"}},
+                                       "description": "polygon: [[x, y], ...]."},
+                            "text": {"type": "string",
+                                     "description": "label only, 48 chars."},
+                            "fill": {"type": "boolean"},
+                            "label": {"type": "string"},
+                            "color": {"type": "string",
+                                      "enum": ["blue", "teal", "green",
+                                               "yellow", "gold", "red",
+                                               "maroon", "purple", "pink",
+                                               "grey", "white"]},
+                            "in": {"type": "string",
+                                   "description": "How it arrives.",
+                                   "enum": ["draw", "write", "fade", "grow"]},
+                            "width": {"type": "integer"},
+                        },
+                        "required": ["kind"],
+                    },
+                },
+                "scene": {"type": "string",
+                          "description": "A short name for it. Optional."},
+                "corner": {"type": "string",
+                           "description": "Where it sits. Default bottom-right.",
+                           "enum": ["bottom-right", "bottom-left",
+                                    "top-right", "top-left"]},
+                "caption": {"type": "string",
+                            "description": "A few words under it. Optional."},
+                "because": {"type": "string",
+                            "description": "Why you drew it, one plain sentence "
+                                           "written for Chris."},
+                "hold": {"type": "integer",
+                         "description": "Seconds on screen, 1-600. Default 40."},
+            },
+            "required": ["steps", "because"],
+        },
+    },
+    {
         "name": "ask_brain",
         "description": "Chris's deep memory and researcher: his life, work, "
                        "money, health, people, projects, files, and any "
@@ -1305,6 +1396,18 @@ def _doodle_body(a: dict) -> dict:
             "hold": a.get("hold") or 10}
 
 
+def _scene_body(a: dict) -> dict:
+    """What `scene` sends to /tv/mark. Same route as the doodle, which reads
+    `steps` and hands it to homectl/scene.py; the grammar lives there, so a
+    bad step is refused in one place for both transports."""
+    return {"steps": a.get("steps") or [],
+            "scene": a.get("scene", "") or "",
+            "corner": a.get("corner", "") or "",
+            "caption": a.get("caption", "") or "",
+            "because": a.get("because", "") or "",
+            "hold": a.get("hold") or 40}
+
+
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -1668,6 +1771,9 @@ class Tools:
         # TV and claims the input, which a bare state change does not.
         return self._server_post("/tv/show", self._stage_body(a))
 
+    def _scene(self, a: dict):
+        return self._server_post("/tv/mark", _scene_body(a))
+
     def _doodle(self, a: dict):
         return self._server_post("/tv/mark", _doodle_body(a))
 
@@ -1939,6 +2045,9 @@ class HTTPTools(Tools):
 
     def _show_on_tv(self, a: dict):
         return self._req("POST", "/tv/show", self._stage_body(a))
+
+    def _scene(self, a: dict):
+        return self._req("POST", "/tv/mark", _scene_body(a))
 
     def _doodle(self, a: dict):
         return self._req("POST", "/tv/mark", _doodle_body(a))
