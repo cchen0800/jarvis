@@ -33,11 +33,31 @@ _NEWS_AT = 0.0
 _NEWS_ITEMS: list[dict] = []
 NEWS_TTL_S = 15 * 60
 
+# Publisher feeds, not a Google News search, and the reason is pictures.
+# Google News RSS carries no image at all, and its links are opaque tokens
+# that do not redirect, so an article's own picture cannot be reached from
+# one (checked 2026-09-02: the link serves a consent page, the guid decodes
+# to a protobuf blob). GDELT has images but took 39 seconds. These four
+# publish `media:content` or `media:thumbnail` with the story, and answer in
+# under a second. Chris's three topics are unchanged.
 NEWS_FEEDS = (
-    ("AI + technology", '(AI OR robotics OR "software engineering") when:2d'),
-    ("Markets", '(markets OR economy OR startups) when:1d'),
-    ("Los Angeles", '"Los Angeles" when:1d'),
+    ("AI + technology", "Ars Technica",
+     "https://feeds.arstechnica.com/arstechnica/index"),
+    ("AI + technology", "Engadget",
+     "https://www.engadget.com/rss.xml"),
+    ("Markets", "MarketWatch",
+     "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("Los Angeles", "Los Angeles Times",
+     "https://www.latimes.com/local/rss2.0.xml"),
 )
+# A picture on the television is wasted under about 480 wide. A feed that
+# states a smaller size is skipped; a feed that states no size is trusted,
+# because the page caps the picture anyway.
+NEWS_IMAGE_MIN_W = 480
+NEWS_KEEP = 12
+MRSS = {"media": "http://search.yahoo.com/mrss/"}
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+      "(KHTML, like Gecko) Version/17.0 Safari/605.1.15")
 
 
 def _read() -> list[dict]:
@@ -101,27 +121,49 @@ def complete_task(which: str) -> dict:
     return {"ok": True, "completed": match["text"]}
 
 
-def _feed_url(query: str) -> str:
-    return ("https://news.google.com/rss/search?q="
-            + urllib.parse.quote_plus(query)
-            + "&hl=en-US&gl=US&ceid=US:en")
-
-
 def _clean_title(title: str, source: str) -> str:
     title = html.unescape(re.sub(r"\s+", " ", title or "")).strip()
     suffix = f" - {source}"
     return title[:-len(suffix)].strip() if source and title.endswith(suffix) else title
 
 
-def _fetch_feed(topic: str, query: str) -> list[dict]:
-    req = urllib.request.Request(
-        _feed_url(query), headers={"User-Agent": "JarvisHome/1.0"})
-    with urllib.request.urlopen(req, timeout=4) as response:
+def _item_image(item: ET.Element) -> str:
+    """The story's own picture, biggest first.
+
+    Three tags say the same thing in three feeds, so all three are read:
+    `media:content`, `media:thumbnail`, and an image `enclosure`. A stated
+    width under NEWS_IMAGE_MIN_W is thrown away, because a 240-pixel
+    thumbnail stretched over a television is worse than no picture at all."""
+    best, best_w = "", -1
+    nodes = (item.findall("media:content", MRSS)
+             + item.findall("media:thumbnail", MRSS)
+             + item.findall("enclosure"))
+    for node in nodes:
+        url = (node.get("url") or "").strip()
+        kind = (node.get("type") or "").lower()
+        if not url.startswith("https://"):
+            continue
+        if kind and not kind.startswith("image"):
+            continue
+        if node.tag == "enclosure" and not kind:
+            continue
+        try:
+            width = int(node.get("width") or 0)
+        except ValueError:
+            width = 0
+        if width and width < NEWS_IMAGE_MIN_W:
+            continue
+        if width > best_w:
+            best, best_w = url, width
+    return best
+
+
+def _fetch_feed(topic: str, source: str, url: str) -> list[dict]:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=6) as response:
         root = ET.fromstring(response.read())
     out = []
-    for item in root.findall(".//item")[:5]:
-        source_node = item.find("source")
-        source = (source_node.text or "News").strip() if source_node is not None else "News"
+    for item in root.findall(".//item")[:6]:
         title = _clean_title(item.findtext("title", ""), source)
         if not title:
             continue
@@ -130,8 +172,12 @@ def _fetch_feed(topic: str, query: str) -> list[dict]:
             published_at = email.utils.parsedate_to_datetime(published).timestamp()
         except Exception:
             published_at = 0
+        link = (item.findtext("link") or "").strip()
         out.append({"title": title[:180], "source": source[:50],
-                    "topic": topic, "published_at": published_at})
+                    "topic": topic, "published_at": published_at,
+                    # The real article address, so "pull that up" can open it.
+                    "link": link if link.startswith("https://") else "",
+                    "image": _item_image(item)})
     return out
 
 
@@ -144,7 +190,8 @@ def news(force: bool = False) -> dict:
 
     batches: list[list[dict]] = []
     with ThreadPoolExecutor(max_workers=len(NEWS_FEEDS)) as pool:
-        jobs = [pool.submit(_fetch_feed, topic, query) for topic, query in NEWS_FEEDS]
+        jobs = [pool.submit(_fetch_feed, topic, source, url)
+                for topic, source, url in NEWS_FEEDS]
         for job in jobs:
             try:
                 batches.append(job.result())
@@ -153,7 +200,7 @@ def news(force: bool = False) -> dict:
 
     # Round-robin keeps one topic from swallowing the entire briefing.
     items, seen = [], set()
-    for index in range(5):
+    for index in range(6):
         for batch in batches:
             if index >= len(batch):
                 continue
@@ -163,9 +210,9 @@ def news(force: bool = False) -> dict:
                 continue
             seen.add(key)
             items.append(row)
-            if len(items) == 6:
+            if len(items) == NEWS_KEEP:
                 break
-        if len(items) == 6:
+        if len(items) == NEWS_KEEP:
             break
 
     with _NEWS_LOCK:

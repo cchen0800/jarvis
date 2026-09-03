@@ -9,6 +9,7 @@
    Absent in an ordinary browser, which is why every call goes through
    native() and every caller has a fallback.
    =========================================================================== */
+import { showScene, hideScene } from './scene'
 import { TOKEN } from './api'
 
 export const NATIVE = !!(window.webkit?.messageHandlers?.burse)
@@ -220,6 +221,10 @@ function inkDoodle(m) {
 }
 
 function mark(m) {
+  /* A scene, before the native check for the same reason a doodle is: it is
+     Jarvis drawing rather than a mark on something the panel shows, so one
+     renderer draws it on the TV and in the simulator alike. */
+  if (m.steps) return showScene(m)
   if (m.strokes) return inkDoodle(m)
   if (NATIVE) return native({ action: 'doodle', ...m })
   if (m.text) return   // finding an element by its words needs the app
@@ -256,10 +261,17 @@ function syncPanel(s) {
 
 /* Every state the feed delivers passes through here once, before React sees
    it. api.js calls this from its dispatch. */
+const TAKES_THE_SCREEN = new Set(['panel', 'url', 'html', 'image', 'text',
+                                  'black'])
+
 export function sideEffects(s) {
   try {
     if (s.mark && s.mark.id !== lastMark) { lastMark = s.mark.id; mark(s.mark) }
     if (s.act && s.act.id !== lastAct) { lastAct = s.act.id; act(s.act) }
+    /* A scene comes down the moment Chris asks for something. A doodle can
+       ride over a page for a few seconds because it is a few strokes; a lit
+       coordinate plane holds for a minute and owns the whole frame. */
+    if (TAKES_THE_SCREEN.has(s.kind)) hideScene()
     syncPanel(s)
   } catch (e) {
     trouble('sideEffects', e)

@@ -38,7 +38,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
-                     tvlock,
+                     scene as scene_mod, tvlock, wallpapers,
                      maps, spotify, stage, standby, voice_intents, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -620,7 +620,20 @@ def _directions_action(b: dict | None = None) -> dict:
             "from_home": not b.get("origin") and bool(maps.home())}
 
 
-PHOTO_HOSTS = ("picsum.photos", "fastly.picsum.photos")
+# Where the deck's pictures may come from. Not a proxy: an entry here is a
+# decision, and homectl/wallpapers.py holds the same list.
+#
+# The last four are the news feeds' image CDNs (dashboard.NEWS_FEEDS), and
+# they are here rather than on the page for a reason. Chris asked for a header
+# image on 2026-09-02; hotlinked from the television the LA Times CDN answered
+# with a 1x1 pixel, which `onload` calls a success, so the card drew a grey
+# smear where a photograph should be. The same URL fetched from here returns a
+# 138 KB JPEG. So the room fetches it and the page loads it from its own
+# origin, like every other picture on the deck.
+PHOTO_HOSTS = ("www.bing.com", "w.wallhaven.cc",
+               "picsum.photos", "fastly.picsum.photos",
+               "ca-times.brightspotcdn.com", "cdn.arstechnica.net",
+               "images.mktw.net", "www.engadget.com")
 _PHOTOS: dict = {}          # src -> (bytes, content type); the last few only
 _PHOTOS_LOCK = threading.Lock()
 
@@ -635,13 +648,20 @@ def _fetch_photo(src: str) -> tuple[bytes, str]:
         hit = _PHOTOS.get(src)
     if hit:
         return hit
-    req = urllib.request.Request(src, headers={"User-Agent": "jarvis-stage/1"})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    # A browser User-Agent, because wallhaven's image host answers anything
+    # else with a flat 403 -- which on the television reads exactly like the
+    # picture having been deleted.
+    req = urllib.request.Request(src, headers={
+        "User-Agent": wallpapers.UA, "Referer": "https://wallhaven.cc/"})
+    with urllib.request.urlopen(req, timeout=25) as r:
         body = r.read()
         ctype = r.headers.get("Content-Type") or "image/jpeg"
     with _PHOTOS_LOCK:
         _PHOTOS[src] = (body, ctype)
-        while len(_PHOTOS) > 4:
+        # One deck holds a photograph and four news pictures, and the next
+        # repaint slides the news window rather than replacing it, so a cache
+        # of four threw away every picture still on the screen.
+        while len(_PHOTOS) > 16:
             _PHOTOS.pop(next(iter(_PHOTOS)))
     return body, ctype
 
@@ -1848,11 +1868,22 @@ def _screen_fin() -> dict:
 
 
 def _screen_playing() -> dict:
-    cur = spotify.current()
-    if not cur.get("track"):
+    """What Spotify is playing, and where it is coming out.
+
+    Chris, 2026-09-02: "sometimes he'll say now playing and nothing is
+    playing." Spotify was telling the truth every time; the sound was not
+    arriving. The Mini's output is the television over HDMI, where macOS
+    reports no software volume at all, so the only knobs are Spotify's own
+    device volume and the TV's, and the room is silent whenever either one is
+    down. `device` and `volume` come along now so the screen and the answer
+    can say which speaker and how loud instead of just "now playing".
+    """
+    st = spotify.player_state()
+    if not st.get("track"):
         return {"playing": False}
-    return {"playing": bool(cur.get("playing")), "track": cur.get("track"),
-            "artist": cur.get("artist"), "art": cur.get("art")}
+    return {"playing": bool(st.get("playing")), "track": st.get("track"),
+            "artist": st.get("artist"), "art": st.get("art"),
+            "device": st.get("device"), "volume": st.get("volume")}
 
 
 def _screen_money() -> dict:
@@ -3186,6 +3217,12 @@ def _panel_place(body: dict) -> dict:
 
 def _stage_mark(body: dict) -> dict:
     """Draw a mark on top of whatever is showing."""
+    if body.get("steps") is not None:
+        # Mathematics that draws itself, in Manim's language. The grammar
+        # lives in homectl/scene.py for the same reason doodle.py exists and
+        # harder: the model says what is in the picture and in what order,
+        # and the page owns the easing, the palette and every frame.
+        return stage.mark(scene_mod.normalize(body))
     if body.get("strokes") is not None:
         # Freehand: his own hand, not a mark on something. The grammar lives
         # in homectl/doodle.py because path data a model wrote is the only

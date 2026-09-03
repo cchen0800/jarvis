@@ -271,6 +271,14 @@ def ack(payload: dict | None = None) -> dict:
                     # words. The server knows the deck; only the page knows
                     # which card it is on, so "what's that?" reads this.
                     about=str(p.get("about") or "")[:240],
+                    # And where that card came from, when it came from
+                    # somewhere. Chris, 2026-09-02: he asks for the story
+                    # behind the headline on the screen and expects the
+                    # article to open. He was describing the headline back to
+                    # a model that had only ever been handed the headline, so
+                    # the best it could do was search for it. This is the
+                    # real address of the thing he is looking at.
+                    source=str(p.get("source") or "")[:400],
                     t=time.time())
     return {"ok": True}
 
@@ -310,6 +318,10 @@ def summary(now: float | None = None) -> dict:
         if (ack.get("version") == st.get("version") and ack.get("about")
                 and now - float(ack.get("t") or 0) < 60):
             out["on_screen"] = ack["about"]
+            if ack.get("source"):
+                # The page Chris is looking at a card of. "Pull that up"
+                # opens this, instead of guessing at a search.
+                out["on_screen_url"] = ack["source"]
         else:
             cards = payload.get("cards") or []
             abouts = [c.get("about") or c.get("headline") for c in cards if isinstance(c, dict)]

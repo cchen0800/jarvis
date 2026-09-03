@@ -344,6 +344,9 @@ def _get(path: str, timeout: float = 10.0) -> dict:
 
 SCREEN_EVERY_S = float(config.ENV.get("AMBIENT_SCREEN_EVERY_S", "300"))
 SCREEN_DWELL_S = int(config.ENV.get("AMBIENT_SCREEN_DWELL_S", "20"))
+# How many of the cached stories ride the deck at once. The window
+# slides by this much every repaint, so the feed keeps turning.
+NEWS_ON_DECK = int(config.ENV.get("AMBIENT_NEWS_ON_DECK", "4"))
 # Only these kinds may be painted over. Anything Chris or Burse put up stays.
 _YIELDS = ("idle", "os", "face")
 _LAST_SCREEN = 0.0
@@ -380,16 +383,6 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
             card["meta"] = _ago(float(row["at"]), now)
         cards.append(card)
 
-    fin = data.get("fin") or {}
-    if fin.get("net_worth"):
-        change = float(fin.get("change") or 0)
-        card = {"eyebrow": "net worth", "headline": _money(float(fin["net_worth"]))}
-        if change:
-            card["body"] = ("up " if change > 0 else "down ") + _money(abs(change))
-        if fin.get("unpaid"):
-            card["meta"] = f"{int(fin['unpaid'])} unpaid"
-        cards.append(card)
-
     money = data.get("money") or {}
     if money.get("equity"):
         card = {"eyebrow": "kalshi", "headline": _money(float(money["equity"]))}
@@ -398,19 +391,22 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
             card["body"] = ("up " if today > 0 else "down ") + _money(abs(today)) + " today"
         cards.append(card)
 
-    word = data.get("word") or {}
-    if word.get("text"):
-        card = {"eyebrow": word.get("kind") or "message",
-                "headline": str(word["text"])[:180]}
-        if word.get("at"):
-            card["meta"] = _ago(float(word["at"]), now)
-        cards.append(card)
-
     playing = data.get("playing") or {}
     if playing.get("playing") and playing.get("track"):
-        cards.append({"eyebrow": "playing",
-                      "headline": str(playing["track"])[:180],
-                      "body": str(playing.get("artist") or "")[:180]})
+        card = {"eyebrow": "playing",
+                "headline": str(playing["track"])[:180],
+                "body": str(playing.get("artist") or "")[:180]}
+        # A card that says "playing" over a silent room is a card that lies,
+        # even when Spotify is telling the truth. Say the speaker, and say
+        # the volume when it is too low to hear across the bedroom.
+        vol = playing.get("volume")
+        where = str(playing.get("device") or "").strip()
+        bits = [where] if where else []
+        if isinstance(vol, (int, float)) and vol <= 25:
+            bits.append(f"volume {int(vol)}%")
+        if bits:
+            card["meta"] = " - ".join(bits)[:80]
+        cards.append(card)
 
     n = int(data.get("held") or 0)
     if n:
@@ -446,29 +442,80 @@ _FACT: dict = {"at": 0.0, "text": ""}
 
 def _fun_fact(now: float) -> str:
     """One fact per repaint, fetched fresh at most every few minutes."""
-    if now - _FACT["at"] < 240 and _FACT["text"]:
+    # The clock alone, not the clock AND having something to say. Requiring
+    # both meant a source that has never once answered was never cached, so
+    # a dead service was called on every repaint of the deck for as long as
+    # it stayed dead. An empty fact is simply no fact card; the caller has
+    # always handled that.
+    if now - _FACT["at"] < 240:
         return _FACT["text"]
     try:
         with urllib.request.urlopen(_FACT_URL, timeout=4) as r:
             text = str(json.loads(r.read().decode()).get("text") or "").strip()
     except Exception:
+        # Back off on the failure as well as on the answer. Only the success
+        # used to move the clock, so a fact service that is down was retried
+        # on EVERY repaint of the deck, and this call sits on the path that
+        # paints the screen: measured 2026-09-02 with the source answering
+        # 500, seven tenths of a second added to every "go home", which is
+        # the latency budget in test_voice_contracts failing.
+        _FACT["at"] = now
         return _FACT["text"]
     if text:
         _FACT.update(at=now, text=text[:220])
     return _FACT["text"]
 
 
-def _world_cards(now: float) -> list[dict]:
-    cards: list[dict] = []
+def _news_cards(now: float) -> list[dict]:
+    """News, always turning.
+
+    Chris (2026-09-02): the news has to keep revolving. Two things were
+    stopping it. The feed is cached for fifteen minutes and the deck always
+    took the same first four stories, so three repaints in a row showed the
+    same headlines. And every card was words only.
+
+    So: the window slides. Twelve stories are cached, NEWS_ON_DECK of them
+    ride the deck, and which ones advances by NEWS_ON_DECK on every repaint,
+    which walks the whole feed before it comes back around. The step is the
+    repaint clock, so the page and the brain agree on which stories are up.
+
+    Each card also carries the story's picture as `hero` (the page caps it,
+    see stage.jsx) and the article address as `open`, so "pull that up" can
+    open the real page instead of searching for it."""
     try:
         from . import dashboard
-        for item in (dashboard.news().get("items") or [])[:4]:
-            title = str(item.get("title") or "").strip()
-            if title:
-                cards.append({"eyebrow": str(item.get("source") or "news")[:40],
-                              "headline": title[:180], "meta": "news"})
-    except Exception:
-        pass
+        items = [row for row in (dashboard.news().get("items") or [])
+                 if str(row.get("title") or "").strip()]
+    except Exception as e:
+        print(f"news cards: {e}", file=sys.stderr)
+        return []
+    if not items:
+        return []
+    step = int(now // SCREEN_EVERY_S) * NEWS_ON_DECK
+    cards = []
+    for i in range(min(NEWS_ON_DECK, len(items))):
+        item = items[(step + i) % len(items)]
+        title = str(item["title"]).strip()[:180]
+        source = str(item.get("source") or "news")[:40]
+        card = {"eyebrow": source, "headline": title, "meta": "news",
+                "about": f"a news story from {source}: {title}"}
+        if item.get("image"):
+            # Through the room's own /photo route, never straight from the
+            # publisher: hotlinked to the television the LA Times CDN serves a
+            # 1x1 pixel, and a 1x1 pixel fires `onload`, so the card drew a
+            # grey smear and called it a photograph. server.PHOTO_HOSTS holds
+            # the four CDNs these feeds use.
+            card["hero"] = "/photo?src=" + urllib.parse.quote(
+                str(item["image"]), safe="")
+        if item.get("link"):
+            card["open"] = str(item["link"])
+        cards.append(card)
+    return cards
+
+
+def _world_cards(now: float) -> list[dict]:
+    cards: list[dict] = []
+    cards.extend(_news_cards(now))
     try:
         from . import weather
         data = weather.forecast()
@@ -485,13 +532,26 @@ def _world_cards(now: float) -> list[dict]:
     # every repaint, so it is a new picture every few minutes and the page
     # and the brain agree on which one it was.
     seed = int(now // SCREEN_EVERY_S)
+    # Off the wallpaper pool, which is Bing's daily 4K landscape and a
+    # curated wall of wallhaven. It used to be picsum, and Chris said what
+    # that was worth: "the photos you put in there kinda suck."
+    #
     # Through the room's own /photo route rather than straight from the
     # host: the page samples the picture for the TV glow, and a canvas may
     # only read pixels from an image served from its own origin.
-    photo = f"https://picsum.photos/seed/{seed}/1920/1080"
-    cards.append({"eyebrow": "photo",
-                  "image": "/photo?src=" + urllib.parse.quote(photo, safe=""),
-                  "about": "a random photograph, changes every few minutes"})
+    from . import wallpapers
+    shot = wallpapers.pick(seed, now)
+    if shot:
+        card = {"eyebrow": "photo",
+                "image": "/photo?src=" + urllib.parse.quote(shot["src"], safe=""),
+                "about": (shot.get("credit") or shot.get("title")
+                          or "a wallpaper, changing every few minutes")}
+        cards.append(card)
+    else:
+        # An empty pool is a first run or a night with no internet. Say
+        # nothing rather than showing a broken frame; the rest of the deck
+        # is still a screen.
+        pass
     return [c for c in cards if c]
 
 
@@ -920,6 +980,15 @@ def tick(now: float | None = None, force: bool = False) -> dict:
         # Off is off: no mood repaint, no alarm, no morning brief. The room
         # keeps whatever look it has and waits for the switch.
         return {"off": True}
+    try:
+        # The wallpaper pool, topped up here and nowhere else. Reading it is
+        # on the path that paints the deck; filling it is two HTTP calls and
+        # belongs on a clock nobody is waiting on.
+        from . import wallpapers
+        if wallpapers.stale(now):
+            out["wallpapers"] = wallpapers.refresh(now)
+    except Exception as e:
+        out["wallpapers_error"] = str(e)
     try:
         mood = mood_tick(now)
         if mood:

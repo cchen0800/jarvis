@@ -34,6 +34,21 @@ class GlowTestCase(unittest.TestCase):
         self._glow_before = settings.get("glow")
         devmode.reset()
         glow.reset()
+        # The glow defers to a light show and to the voice lights, and both
+        # are left warm by other tests. Without this the class passes alone
+        # and fails in the suite with "deferred" for "painted", which reads
+        # as a broken feature and is actually a stale flag from something
+        # that ran an hour of tests ago.
+        #
+        # Patched, NOT deleted. The first version unlinked the files behind
+        # `_VOICE_FLAGS`, one of which is var/speaking_until -- shared with
+        # speech, the ear and stage.busy() -- and the suite went flaky in a
+        # different file on every run.
+        lightshow._flag(None)
+        quiet = mock.patch.object(express, "_voice_flag_fresh",
+                                  return_value=False)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         lights.clear_claims()
         lights.set_light("all", on=True, brightness=40, color="warm")
         lights.clear_claims()
@@ -152,10 +167,36 @@ class SwitchingItOffPutsTheLightBackTests(GlowTestCase):
 class ThePageDoesTheLookingTests(unittest.TestCase):
 
     def test_the_photo_comes_through_the_room(self):
-        from homectl import ambient
-        cards = ambient.ambient_cards({}, time.time())
+        """Never straight from the host. The page samples the picture for the
+        TV glow, and a canvas may only read pixels from its own origin."""
+        from unittest import mock
+        from homectl import ambient, wallpapers
+        shot = {"src": "https://w.wallhaven.cc/full/ab/wallhaven-abc123.jpg",
+                "credit": "night city neon", "from": "wallhaven"}
+        with mock.patch.object(wallpapers, "pick", return_value=shot):
+            cards = ambient.ambient_cards({}, time.time())
         photo = next(c for c in cards if c.get("eyebrow") == "photo")
-        self.assertTrue(photo["image"].startswith("/photo?src=https%3A%2F%2Fpicsum.photos"))
+        self.assertTrue(photo["image"].startswith("/photo?src=https%3A%2F%2F"))
+        self.assertIn("wallhaven", photo["image"])
+        self.assertEqual(photo["about"], "night city neon")
+
+    def test_an_empty_pool_shows_no_photo_rather_than_a_broken_one(self):
+        """A first run, or a night with no internet. The rest of the deck is
+        still a screen; a frame with a dead image in it is not."""
+        from unittest import mock
+        from homectl import ambient, wallpapers
+        with mock.patch.object(wallpapers, "pick", return_value=None):
+            cards = ambient.ambient_cards({}, time.time())
+        self.assertEqual([c for c in cards if c.get("eyebrow") == "photo"], [])
+
+    def test_reading_the_pool_never_reaches_the_network(self):
+        """`pick` runs while the deck is being painted. It used to refill a
+        stale pool inline, which put two HTTP round trips on the path that
+        draws the screen; the suite caught it as a latency budget."""
+        import inspect
+        from homectl import wallpapers
+        body = inspect.getsource(wallpapers.pool)
+        self.assertNotIn("refresh", body)
 
     def test_only_the_deck_hosts_are_served(self):
         import server

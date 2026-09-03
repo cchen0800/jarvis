@@ -855,10 +855,14 @@ TOOLS = [
                        "about the current state of the room. Its `screen` "
                        "says what the TV is showing this second: "
                        "`on_screen` is the card or text up now (a headline, "
-                       "a number, a fact, a photo), `deck` the rest of the "
+                       "a number, a fact, a photo), `on_screen_url` the page "
+                       "it came from, `deck` the rest of the "
                        "set, `doodle` what you drew and why. When he asks "
                        "about something on the screen, read this first and "
-                       "answer about that thing.",
+                       "answer about that thing. When he wants more than the "
+                       "headline, open `on_screen_url` with the browse tool "
+                       "and read the real article: never search for a "
+                       "headline you already have the address of.",
         "parameters": {"type": "object", "properties": {}},
     },
 ]}]
@@ -2206,6 +2210,14 @@ Trust room_state over anything you remember from earlier in the conversation:
 he changes the lights with his phone too. The screen shows things on its own
 (news, his numbers, a fact, a photo, your drawings); when he says "that",
 "this" or "what's on the screen", room_state.screen.on_screen is the thing.
+
+A headline on the screen comes with its article's address in
+room_state.screen.on_screen_url. "What's the story there", "give me some
+backstory", "tell me more" means open that address with the browse tool and
+read it. Put it on the screen while you talk about it: he is looking at the
+headline and asking to go deeper, so the page belongs up. Do not search the
+web for a headline whose address you already have, and do not answer a
+"tell me more" about a news card from memory.
 
 For news, prices, sports, or anything current, search the web and answer from
 what you find, brief and spoken. For anything about Chris's own life, work,

@@ -66,15 +66,22 @@ class ChimeTestCase(WakeHandoffTests):
 
         self.sess.send_self = send_self
         self.chimes: list[str] = []
+        self.ends_by_phrase = False
         self.posts: list[tuple[str, dict]] = []
         self.session_kw: list[dict] = []
 
         real_earcon, real_post = ears._earcon, ears._post
+        real_get = ears._get
         self.addCleanup(setattr, ears, "_earcon", real_earcon)
         self.addCleanup(setattr, ears, "_post", real_post)
+        self.addCleanup(setattr, ears, "_get", real_get)
         ears._earcon = lambda kind="heard": self.chimes.append(kind)
         ears._post = lambda path, body, timeout: (
             self.posts.append((path, body)), {"ok": True})[1]
+        # What the stage says it is showing. `_go_home` reads this before it
+        # does anything, because a page Chris asked to see is his to keep.
+        self.showing = "os"
+        ears._get = lambda path, timeout=8: {"kind": self.showing}
 
         # The harness already swapped LiveSession for a double. Wrap it so the
         # kwargs it was built with can be read back.
@@ -85,6 +92,11 @@ class ChimeTestCase(WakeHandoffTests):
             def __init__(self, **kw):
                 outer.session_kw.append(kw)
                 super().__init__(**kw)
+                # Born with it, not given it afterwards. The double's `run`
+                # returns in 0.6s, so a test that woke him and THEN set this
+                # was racing `run_live`'s finally block and losing about
+                # half the time.
+                self.ended_by_phrase = outer.ends_by_phrase
 
         live_mod.LiveSession = Watched
 
@@ -203,9 +215,9 @@ class ADeviceInHisHandTests(ChimeTestCase):
 class ExitGoesHomeTests(ChimeTestCase):
 
     async def _end(self, by_phrase: bool) -> None:
+        self.ends_by_phrase = by_phrase
         self._hears("hey jarvis")
         await self._wake_and_settle()
-        self._session().ended_by_phrase = by_phrase
         for _ in range(40):
             if self.sess.state == "idle" and self.sess.live is None:
                 break
@@ -229,12 +241,22 @@ class ExitGoesHomeTests(ChimeTestCase):
         self.assertFalse(body.get("wake"))
         self.assertFalse(body.get("asked"))
 
-    async def test_a_conversation_that_just_ends_leaves_the_screen_alone(self):
-        """Only a dismissal is a navigation event. A session that runs out
-        mid-thought must not yank the screen out from under him."""
+    async def test_running_out_of_silence_goes_home_too(self) -> None:
+        """Both ends leave the same circle on the television, and the phrase
+        is the rare one: of the last twenty sessions on the Mini, two ended
+        on "exit" and eighteen ran out of silence. Sending only the first
+        one home is why he reported it a second time the same evening."""
         await self._end(by_phrase=False)
+        self.assertTrue(self._went_home(),
+                        f"a silent end left the circle up: {self.posts}")
+
+    async def test_a_page_he_asked_for_is_his_to_keep(self) -> None:
+        """The one thing that stops it. Clearing a page because he stopped
+        talking throws away the answer he is still reading."""
+        self.showing = "panel"
+        await self._end(by_phrase=True)
         self.assertFalse(self._went_home(),
-                         f"an ordinary end went home: {self.posts}")
+                         f"it cleared a page he asked for: {self.posts}")
 
 
 if __name__ == "__main__":

@@ -93,9 +93,45 @@ export function sampleGlow(src, cb) {
 
 /* --- cards: a deck, shown one at a time, page-owned pacing -----------------
    A card with `image` is a photo and fills the frame, drifting a little for
-   as long as it is up. Anything else is words, centred. Every swap tells the
-   app which card is up (`onCard`), and the app acks it to the server. A
-   photo also reports its colour (`onGlow`); anything else reports null. */
+   as long as it is up. Anything else is words, centred, above an optional
+   `hero`: a header picture the page sizes itself (see Hero), which is how a
+   news card gets the story's photograph without the server guessing how big
+   a television is.
+
+   Every swap tells the app which card is up and where it came from
+   (`onCard`), and the app acks both to the server, so asking about a
+   headline can open the real article. A photo also reports its colour
+   (`onGlow`); anything else reports null. */
+/* A card's header picture. The server hands over whatever size the publisher
+   published, from a 700-pixel wide thumbnail to a 1500-pixel photograph, so
+   the page does the sizing: a fixed 16:9 box, cropped to fill, wide enough to
+   read across the bedroom and short enough that the headline under it still
+   fits on the screen.
+
+   A publisher's picture is the one thing on this deck that is fetched from
+   somebody else's server, so it is allowed to fail. It fades in once it has
+   actually decoded, and a picture that never arrives leaves a words-only
+   card rather than a grey hole where a photograph should be. */
+function Hero({ src }) {
+  const [ok, setOk] = useState(false)
+  const [dead, setDead] = useState(false)
+  if (dead) return null
+  /* A tiny picture counts as a failure, not a picture. A CDN that refuses a
+     request answers with a 1x1 pixel rather than an error, and a 1x1 pixel
+     fires `onload`, so the card stretched it over the whole box and drew a
+     grey smear. Anything narrower than 200 is not a photograph. */
+  const settle = (e) => {
+    if ((e.target.naturalWidth || 0) < 200) setDead(true)
+    else setOk(true)
+  }
+  return (
+    <motion.img className="hero" src={withToken(src)} alt="" draggable="false"
+      initial={{ opacity: 0 }} animate={{ opacity: ok ? 1 : 0 }}
+      transition={{ duration: 0.5, ease: EASE }}
+      onLoad={settle} onError={() => setDead(true)} />
+  )
+}
+
 function Deck({ p, onCard, onGlow }) {
   const cards = Array.isArray(p.cards) ? p.cards : []
   const [at, setAt] = useState(0)
@@ -110,7 +146,8 @@ function Deck({ p, onCard, onGlow }) {
 
   const c = cards[at] || {}
   useEffect(() => {
-    onCard?.(String(c.about || [c.eyebrow, c.headline, c.body].filter(Boolean).join(': ')).slice(0, 240))
+    onCard?.(String(c.about || [c.eyebrow, c.headline, c.body].filter(Boolean).join(': ')).slice(0, 240),
+             String(c.open || ''))
   }, [at, p, onCard])
   useEffect(() => {
     if (!c.image) { onGlow?.(null); return }
@@ -132,6 +169,7 @@ function Deck({ p, onCard, onGlow }) {
           </motion.div>
         ) : (
           <motion.div key={`card-${at}`} className="card" {...RISE}>
+            {c.hero ? <Hero key={c.hero} src={c.hero} /> : null}
             {c.eyebrow ? <span className="eyebrow">{c.eyebrow}</span> : null}
             <div className="headline">{c.headline || ''}</div>
             {c.body ? <div className="body">{c.body}</div> : null}

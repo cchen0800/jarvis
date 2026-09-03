@@ -468,18 +468,35 @@ def set_volume(percent: int) -> dict:
 
 
 def player_state() -> dict:
-    """One call: is anything playing, on what device, at what volume."""
+    """One call: what is playing, on what device, at what volume.
+
+    /me/player carries the track as well as the device, so this answers both
+    questions. The screen used to ask twice, once here and once through
+    `current`, which put two round trips on a path that has a 25 ms budget.
+    """
     if devmode.faking("music"):
         m = devmode.snapshot()["music"]
+        cur = devmode.spotify_current()
         return {"playing": m["playing"], "volume": m["volume"],
-                "device": "sim speaker"}
+                "device": "sim speaker", "track": cur.get("track"),
+                "artist": cur.get("artist"), "album": cur.get("album"),
+                "art": cur.get("art")}
     data = _call("GET", "/me/player")
     if not data:
         return {"playing": False, "volume": None}
     dev = data.get("device") or {}
-    return {"playing": data.get("is_playing", False),
-            "volume": dev.get("volume_percent"),
-            "device": dev.get("name")}
+    out = {"playing": data.get("is_playing", False),
+           "volume": dev.get("volume_percent"),
+           "device": dev.get("name")}
+    item = data.get("item") or {}
+    if item:
+        album = item.get("album") or {}
+        images = album.get("images") or []
+        art = (images[len(images) // 2] if images else {}).get("url")
+        out.update(track=item.get("name"),
+                   artist=", ".join(a["name"] for a in item.get("artists", [])),
+                   album=album.get("name"), art=art)
+    return out
 
 
 def current() -> dict:

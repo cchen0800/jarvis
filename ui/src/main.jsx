@@ -107,14 +107,20 @@ function App() {
     : shown.kind === 'image' ? 'an image'
       : shown.kind === 'cards' ? about : ''
 
+  /* And where the card came from. A news card carries the article's address,
+     so "pull that up" opens the story Chris is looking at rather than a
+     search for its headline. Empty for every card that is not from anywhere. */
+  const [source, setSource] = useState('')
+
   /* The ack: after every change, and on a 15 s clock so a frozen screen
      still reports, tell the server what this page actually drew. */
   const screen = contentUp ? takeover : 'circle'
   useEffect(() => {
     if (!stage.version) return
     ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
+               source: shown.kind === 'cards' ? source : '',
                glow, ok: true, fps: fps.current })
-  }, [stage.version, stage.kind, screen, said, glow])
+  }, [stage.version, stage.kind, screen, said, source, glow])
   useEffect(() => {
     const id = setInterval(() => {
       if (stage.version) {
@@ -138,7 +144,8 @@ function App() {
           <motion.div key={`stage-${shown.kind}`} className="layer"
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             transition={{ duration: 0.5, ease: EASE }}>
-            <StageLayer s={shown} onCard={setAbout} onGlow={setGlow} />
+            <StageLayer s={shown} onGlow={setGlow}
+              onCard={(text, from) => { setAbout(text); setSource(from || '') }} />
           </motion.div>
         )}
       </AnimatePresence>
