@@ -465,6 +465,13 @@ async def _run(job: dict) -> None:
                     elif isinstance(block, ToolUseBlock):
                         pass
             elif isinstance(msg, ResultMessage):
+                # An error from the API is not a result. "529 Overloaded"
+                # came back as a finished job with the error as its summary.
+                text = (msg.result or "").strip()
+                if msg.is_error or text.startswith("API Error"):
+                    if job["status"] == "running":
+                        jobs.end(job, "failed", summary=text[:300] or "the model failed",
+                                 say="The model is having trouble; try again in a minute.")
                 break
             if job["status"] != "running" and job.get("stop_asked"):
                 break
@@ -485,6 +492,9 @@ async def _run(job: dict) -> None:
         if job.get("stop_asked"):
             jobs.end(job, "stopped", summary=job["stop_asked"],
                      say="Stopped.")
+        elif last_text.startswith("API Error"):
+            jobs.end(job, "failed", summary=last_text[:300],
+                     say="The model is having trouble; try again in a minute.")
         else:
             # It finished talking without calling done. Its last words are
             # the closest thing to a result.
