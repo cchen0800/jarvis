@@ -303,6 +303,93 @@ def type_panel(ref: str, text: str, enter: bool = False) -> str:
 
 
 @mcp.tool()
+def key_panel(keys: str = "", text: str = "", confirm: bool = False) -> str:
+    """Press keys on the page in the browser panel, like a person at the
+    keyboard: arrows for a game, Enter to search, Escape to close a dialog,
+    or a run of text into whatever has focus.
+
+    keys  space separated names: ArrowLeft ArrowUp Enter Escape Tab Space
+          Backspace PageDown, or a chord like cmd+a.
+    text  typed character by character into the focused field.
+
+    A password, code or card field refuses and cannot be confirmed past.
+    Enter on his mail or money needs Chris's yes first (`confirm`).
+    """
+    return _homectl_post("/stage/key", {"keys": keys, "text": text,
+                                        "confirm": confirm})
+
+
+@mcp.tool()
+def click_at_panel(x: float, y: float, confirm: bool = False) -> str:
+    """Click a point on the page, for what a handle cannot reach: a map, a
+    board, a video player, a button the read does not list.
+
+    x, y are fractions of the visible page, 0 to 1, from the top left. The
+    same space `read_panel` gives in every element's `box`, and the same as a
+    photograph from `shot_panel`. The room peeks at the point first and
+    applies the same gate as `click_panel`: a risky label or his money
+    comes back as `needs_confirm` with nothing clicked.
+    """
+    return _homectl_post("/stage/click-at", {"x": x, "y": y, "confirm": confirm})
+
+
+@mcp.tool()
+def find_panel(text: str) -> str:
+    """Every element on the page whose words contain `text`, with handles
+    `click_panel` accepts. Use it before clicking something specific on a
+    long page rather than reading the whole list."""
+    return _homectl_post("/stage/find", {"text": text})
+
+
+@mcp.tool()
+def scroll_to_panel(text: str = "", ref: str = "") -> str:
+    """Scroll the page until a phrase, or a handle, is in the middle of the
+    view. "Go to the part about X" is this."""
+    return _homectl_post("/stage/scroll-to", {"text": text, "ref": ref})
+
+
+@mcp.tool()
+def scroll_run_panel(rate: str = "normal") -> str:
+    """Keep scrolling at a reading pace until told to stop. "Scroll for me"
+    is this. rate: slow, normal, fast, or stop. It stops by itself at the end
+    of the page and the moment any other act needs the page still."""
+    stop = rate.strip().lower() in ("stop", "off", "halt")
+    return _homectl_post("/stage/scroll-run",
+                         {"action": "stop"} if stop else {"action": "start", "rate": rate})
+
+
+@mcp.tool()
+def wait_panel(text: str = "", url: str = "", seconds: float = 8) -> str:
+    """Wait for the page to show `text`, to reach an address containing
+    `url`, or (with neither) to go quiet. Use it after a click that loads
+    something, before reading, so the read is of the page that arrived."""
+    return _homectl_post("/stage/wait", {"text": text, "url": url, "seconds": seconds})
+
+
+@mcp.tool()
+def zoom_panel(level: str = "bigger") -> str:
+    """How big the page draws: bigger, smaller, reset, or a number like 1.5.
+    "Bigger text" is this, not a bigger panel."""
+    return _homectl_post("/stage/zoom", {"level": level})
+
+
+@mcp.tool()
+def select_panel(ref: str, option: str) -> str:
+    """Choose an option in a dropdown by its words: a size, a colour, a
+    quantity. `ref` is the dropdown's handle from `read_panel`, which also
+    lists its `options`."""
+    return _homectl_post("/stage/select", {"ref": ref, "option": option})
+
+
+@mcp.tool()
+def shot_panel(width: int = 1280) -> str:
+    """Photograph the page in the panel now. The picture waits at
+    GET /stage/panel-shot on the room; the answer says its size. For a page
+    whose meaning is in its layout."""
+    return _homectl_post("/stage/shot", {"width": width})
+
+
+@mcp.tool()
 def fill_screen(because: str) -> str:
     """Let the browser panel take the whole television.
 

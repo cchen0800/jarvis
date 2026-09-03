@@ -294,6 +294,52 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 window.panel.nav((body["how"] as? String) ?? "back",
                                  id: (body["id"] as? Int) ?? 0)
 
+            // The hands (BrowserPanel+Acts.swift). Every one answers on
+            // /stage/act-result with the id it was given.
+            case "panelKey":
+                window.panel.key((body["keys"] as? String) ?? "",
+                                 text: (body["text"] as? String) ?? "",
+                                 id: (body["id"] as? Int) ?? 0)
+            case "panelPeek":
+                window.panel.peek(fx: (body["x"] as? Double) ?? 0.5,
+                                  fy: (body["y"] as? Double) ?? 0.5,
+                                  id: (body["id"] as? Int) ?? 0)
+            case "panelClickAt":
+                window.panel.clickAt(fx: (body["x"] as? Double) ?? 0.5,
+                                     fy: (body["y"] as? Double) ?? 0.5,
+                                     id: (body["id"] as? Int) ?? 0)
+            case "panelHover":
+                window.panel.hover(fx: (body["x"] as? Double) ?? 0.5,
+                                   fy: (body["y"] as? Double) ?? 0.5,
+                                   id: (body["id"] as? Int) ?? 0)
+            case "panelShot":
+                window.panel.shot(width: (body["width"] as? Double) ?? 1280,
+                                  id: (body["id"] as? Int) ?? 0)
+            case "panelWait":
+                window.panel.waitFor(text: (body["text"] as? String) ?? "",
+                                     url: (body["url"] as? String) ?? "",
+                                     seconds: (body["seconds"] as? Double) ?? 8,
+                                     id: (body["id"] as? Int) ?? 0)
+            case "panelFind":
+                window.panel.find((body["text"] as? String) ?? "",
+                                  id: (body["id"] as? Int) ?? 0)
+            case "panelScrollTo":
+                window.panel.scrollTo(ref: (body["ref"] as? String) ?? "",
+                                      text: (body["text"] as? String) ?? "",
+                                      id: (body["id"] as? Int) ?? 0)
+            case "panelScrollRun":
+                window.panel.scrollRun(rate: (body["rate"] as? Double) ?? 120,
+                                       id: (body["id"] as? Int) ?? 0)
+            case "panelScrollStop":
+                window.panel.scrollStop(why: "asked", id: (body["id"] as? Int) ?? 0)
+            case "panelZoom":
+                window.panel.zoom((body["level"] as? Double) ?? 1.0,
+                                  id: (body["id"] as? Int) ?? 0)
+            case "panelSelect":
+                window.panel.select(ref: (body["ref"] as? String) ?? "",
+                                    option: (body["option"] as? String) ?? "",
+                                    id: (body["id"] as? Int) ?? 0)
+
             case "hello":
                 // The page was served by homectl with the token already in it,
                 // so this is where the app learns how to talk back rather than

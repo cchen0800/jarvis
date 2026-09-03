@@ -10,7 +10,9 @@ Each step asserts what Chris could see for himself. Nothing here trusts a
 route's own word for it: a click is confirmed by the page having moved, and
 "paused" is read back off the video rather than assumed from the request.
 
-    tools/panel_e2e.py                 the whole journey
+    tools/panel_e2e.py                 the whole journey, then the hands
+    tools/panel_e2e.py --hands         only the hands (keys, click at a point,
+                                       photo, wait, find, scroll, zoom)
     tools/panel_e2e.py --soak 3        a long research session, three laps
     tools/panel_e2e.py --host mac-chen-de-marco-mini
     tools/panel_e2e.py --json          machine readable, for a fixing loop
@@ -148,14 +150,14 @@ def run(host: str, quiet: bool) -> list[dict]:
          f"{top.get('ref')} {top.get('kind')} {top.get('label','')[:34]!r}")
 
     video = _pick(page.get("elements"), "link", longer_than=28,
-                  without="- Topic")
+                  without="- Topic", skip=lambda e: e.get("sponsored"))
     # A channel card is a big link near the top of a results page and it is
     # not a video: clicking it lands on /@name and the next four steps have
     # nothing to play. Its tell is the subscriber count.
     bad = ("go to channel", "subscribers")
     if video and any(w in str(video.get("label", "")).lower() for w in bad):
         video = _pick(page.get("elements"), "link", longer_than=28,
-                      without="- Topic", skip=lambda e: any(
+                      without="- Topic", skip=lambda e: e.get("sponsored") or any(
                           w in str(e.get("label", "")).lower() for w in bad))
     if not step("there are videos to choose from", bool(video),
                 video["label"][:50] if video else ""):
@@ -278,6 +280,150 @@ def run(host: str, quiet: bool) -> list[dict]:
     return out
 
 
+def hands(host: str, quiet: bool) -> list[dict]:
+    """The hands (design/BROWSER.md): keys, a click at a point, a photo, a
+    wait, a find, a scroll to a phrase, a running scroll, zoom.
+
+    Each step is judged by the page, not by the route: a key press is proved
+    by a tile moving, a click by the address changing, a stop by the scroll
+    position holding still.
+    """
+    out: list[dict] = []
+
+    def step(name: str, ok: bool, saw: str = "") -> bool:
+        out.append({"name": name, "ok": bool(ok), "saw": saw})
+        if not quiet:
+            print(f"{'PASS' if ok else 'FAIL'}  {name:34} {saw}"[:118])
+        return ok
+
+    def tiles(text: str) -> list[str]:
+        import re
+        return re.findall(r"\b(?:2|4|8|16|32|64|128|256|512|1024|2048)\b", text)
+
+    # Keys: the board has to change, and the read has to be fresh.
+    _call(host, "/tv/show", {"kind": "panel", "size": "half", "at": "center",
+                             "url": "https://play2048.co"})
+    page = _settled(host, lambda u: "2048" in u, 15)
+    time.sleep(1.5)
+    _call(host, "/stage/key", {"keys": "Escape", "quick": True})
+    _call(host, "/stage/find", {"text": "x"})
+    def board() -> list[str]:
+        _call(host, "/stage/find", {"text": "x"})     # a fresh read
+        return tiles(_call(host, "/stage/panel-text").get("text", ""))
+
+    def press_until_moved() -> tuple[bool, list, list]:
+        before = board()
+        for k in ("ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp") * 2:
+            r = _call(host, "/stage/key", {"keys": k, "quick": True})
+            if not r.get("ok"):
+                break
+            time.sleep(0.25)
+            after = board()
+            if after != before:
+                return True, before, after
+        return False, before, before
+
+    moved, before, after = press_until_moved()
+    if not moved:
+        # A finished game does not move. The restart is the icon button in
+        # the top right corner, which has no words; it is found by where it
+        # is, the way a person finds it.
+        full = _call(host, "/stage/panel-text?full=1")
+        restart = next((e for e in full.get("elements", [])
+                        if e.get("kind") == "button" and e.get("box")
+                        and e["box"]["x"] > 0.85 and e["box"]["y"] < 0.08), None)
+        if restart:
+            b = restart["box"]
+            _call(host, "/stage/click-at", {"x": b["x"] + b["w"] / 2,
+                                            "y": b["y"] + b["h"] / 2, "quick": True})
+            time.sleep(1.0)
+            # It asks "are you sure?". That one has words, so find it.
+            f = _call(host, "/stage/find", {"text": "start new game"})
+            for e in f.get("found") or []:
+                _call(host, "/stage/click", {"ref": e["ref"], "expect": e["label"]})
+                break
+            time.sleep(1.2)
+            moved, before, after = press_until_moved()
+    step("a key press moves a tile", moved, f"{before} -> {after}")
+
+    # A click at a point, aimed by the walker's own box.
+    _call(host, "/tv/show", {"kind": "panel", "size": "half", "at": "center",
+                             "url": "https://en.wikipedia.org/wiki/Lima"})
+    _settled(host, lambda u: "wiki/Lima" in u, 15)
+    # The address changes before the page is readable. Wait for a word the
+    # article has, which is also what the pilot does before every read.
+    _call(host, "/stage/wait", {"text": "Peru", "seconds": 8})
+    _call(host, "/stage/find", {"text": "x"})
+    full = _call(host, "/stage/panel-text?full=1")
+    link = next((e for e in full.get("elements", [])
+                 if e.get("kind") == "link" and e.get("onscreen") and e.get("box")
+                 and e["box"]["y"] > 0.15
+                 and str(e.get("href", "")).startswith("https://en.wikipedia.org/wiki/")), None)
+    step("the read carries boxes", bool(link), "" if link else "no link with a box")
+    if link:
+        b = link["box"]
+        fx, fy = b["x"] + b["w"] / 2, b["y"] + b["h"] / 2
+        pk = _call(host, "/stage/peek", {"x": fx, "y": fy})
+        step("peek names what is under the point",
+             (pk.get("label") or "")[:16] == link["label"][:16],
+             f"{pk.get('label')!r}")
+        r = _call(host, "/stage/click-at", {"x": fx, "y": fy})
+        step("a click at a point follows the link",
+             bool(r.get("ok")) and str(r.get("landed") or "").rstrip("/") not in
+             ("", "https://en.wikipedia.org/wiki/Lima"),
+             str(r.get("landed") or r.get("why", ""))[:60])
+        _call(host, "/stage/nav", {"how": "back"})
+        _settled(host, lambda u: "wiki/Lima" in u, 10)
+
+    # A photo, small and quick.
+    t0 = time.time()
+    r = _call(host, "/stage/shot", {"width": 1280})
+    took = int((time.time() - t0) * 1000)
+    step("a photo comes back small and quick",
+         r.get("ok") and r.get("kb", 999) < 220 and took < 600,
+         f"{r.get('kb')}KB in {took}ms" if r.get("ok") else r.get("why", ""))
+
+    # Waiting: for a word that is there, and one that is not.
+    r = _call(host, "/stage/wait", {"text": "Peru", "seconds": 4})
+    step("wait finds a word that is there", bool(r.get("ok")),
+         f"{r.get('waited_ms')}ms")
+    r = _call(host, "/stage/wait", {"text": "zqxjkvbwphg", "seconds": 1.5})
+    step("wait gives up honestly", r.get("ok") is False and "timed out" in str(r.get("why", "")),
+         r.get("why", ""))
+
+    # Find, and scroll to a phrase.
+    r = _call(host, "/stage/find", {"text": "Peru"})
+    step("find lists what says the word", r.get("ok") and (r.get("count") or 0) > 0,
+         f"{r.get('count')} of {r.get('of')}")
+    r = _call(host, "/stage/scroll-to", {"text": "Demographics"})
+    page = _call(host, "/stage/panel-text")
+    step("scroll to a phrase moves the page", r.get("ok") and (page.get("y") or 0) > 200,
+         f"y={page.get('y')}")
+
+    # A running scroll, and a stop that holds.
+    _call(host, "/stage/scroll", {"to": "top"})
+    time.sleep(0.8)
+    r = _call(host, "/stage/scroll-run", {"action": "start", "rate": "fast"})
+    time.sleep(2.0)
+    s = _call(host, "/stage/scroll-run", {"action": "stop"})
+    time.sleep(0.5)
+    y1 = _call(host, "/stage/panel-text").get("y") or 0
+    time.sleep(1.0)
+    _call(host, "/stage/find", {"text": "x"})
+    y2 = _call(host, "/stage/panel-text").get("y") or 0
+    step("scroll for me moves and stop holds",
+         r.get("running") and s.get("stopped") and y1 > 100 and abs(y2 - y1) < 5,
+         f"y {y1} then {y2}")
+
+    # Zoom is reported from the view, and reset puts it back.
+    r = _call(host, "/stage/zoom", {"level": "bigger"})
+    z = _call(host, "/stage/zoom", {"level": "reset"})
+    step("zoom bigger then reset", r.get("zoom") == 1.2 and z.get("zoom") == 1.0,
+         f"{r.get('zoom')} -> {z.get('zoom')}")
+    _call(host, "/stage/close", {})
+    return out
+
+
 RESEARCH = ["https://news.ycombinator.com",
             "https://en.wikipedia.org/wiki/Market_research",
             "https://www.reuters.com",
@@ -344,10 +490,17 @@ def main() -> int:
     ap.add_argument("--soak", type=int, default=0,
                     help="instead of the journey, run this many laps of a "
                          "long research session")
+    ap.add_argument("--hands", action="store_true",
+                    help="only the hands: keys, click at a point, photo, "
+                         "wait, find, running scroll, zoom")
     args = ap.parse_args()
 
-    results = (soak(args.host, args.soak, quiet=args.json) if args.soak
-               else run(args.host, quiet=args.json))
+    if args.soak:
+        results = soak(args.host, args.soak, quiet=args.json)
+    elif args.hands:
+        results = hands(args.host, quiet=args.json)
+    else:
+        results = run(args.host, quiet=args.json) + hands(args.host, quiet=args.json)
     bad = [r for r in results if not r["ok"]]
     if args.json:
         print(json.dumps({"passed": len(results) - len(bad),

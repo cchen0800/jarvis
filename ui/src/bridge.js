@@ -49,6 +49,20 @@ function act(a) {
   }
   if (a.do === 'media') return native({ action: 'panelMedia', verb: a.verb, seconds: a.seconds, id: a.id })
   if (a.do === 'nav') return native({ action: 'panelNav', how: a.how, id: a.id })
+  /* The hands. One line each; the shapes are decided in server.py and read
+     in StageWindow.swift, and this only carries them across. */
+  if (a.do === 'key') return native({ action: 'panelKey', keys: a.keys, text: a.text, id: a.id })
+  if (a.do === 'peek') return native({ action: 'panelPeek', x: a.x, y: a.y, id: a.id })
+  if (a.do === 'click_at') return native({ action: 'panelClickAt', x: a.x, y: a.y, id: a.id })
+  if (a.do === 'hover') return native({ action: 'panelHover', x: a.x, y: a.y, id: a.id })
+  if (a.do === 'shot') return native({ action: 'panelShot', width: a.width, id: a.id })
+  if (a.do === 'wait') return native({ action: 'panelWait', text: a.text, url: a.url, seconds: a.seconds, id: a.id })
+  if (a.do === 'find') return native({ action: 'panelFind', text: a.text, id: a.id })
+  if (a.do === 'scroll_to') return native({ action: 'panelScrollTo', ref: a.ref, text: a.text, id: a.id })
+  if (a.do === 'scroll_run') return native({ action: 'panelScrollRun', rate: a.rate, id: a.id })
+  if (a.do === 'scroll_stop') return native({ action: 'panelScrollStop', id: a.id })
+  if (a.do === 'zoom') return native({ action: 'panelZoom', level: a.level, id: a.id })
+  if (a.do === 'select') return native({ action: 'panelSelect', ref: a.ref, option: a.option, id: a.id })
 }
 
 /* --- marks ---------------------------------------------------------------

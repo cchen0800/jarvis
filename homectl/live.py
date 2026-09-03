@@ -556,6 +556,19 @@ TOOLS = [
             "cameras\" for \"play the one about spy cameras\". `nth` is for "
             "when he actually counts. Both take a fresh read and cannot land "
             "on the site's own menu.\n"
+            "The hands, for what a handle cannot reach: stage_key presses "
+            "keys (`keys`: \"ArrowLeft\", \"Enter\", \"Escape\", \"cmd+a\"; "
+            "`value`: text to type into what has focus). stage_click_at "
+            "clicks a point (`x`, `y` as fractions of the page, 0 to 1) for "
+            "a map, a board or a player. stage_find lists every element "
+            "whose words contain `value`, with refs. stage_scroll_to "
+            "scrolls to a ref or to the words in `value`. stage_scroll_run "
+            "keeps scrolling at a reading pace (`value`: slow, normal, "
+            "fast, or stop): \"scroll for me\" is this. stage_wait waits "
+            "for the words in `value` to appear, up to `seconds`. "
+            "stage_zoom (`value`: bigger, smaller, reset) makes the text "
+            "bigger, not the panel. stage_select picks an option by its "
+            "words (`ref`, `value`).\n"
             "OPEN, read, click, type, scroll and back are your own browser on "
             "the Mini. Chris cannot see it. Never use open to put something "
             "in front of him. The loop is open or read, then click or type, "
@@ -578,6 +591,10 @@ TOOLS = [
                                     "stage_media", "stage_back",
                                     "stage_forward", "stage_reload",
                                     "stage_pick", "close",
+                                    "stage_key", "stage_click_at",
+                                    "stage_find", "stage_scroll_to",
+                                    "stage_scroll_run", "stage_wait",
+                                    "stage_zoom", "stage_select",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "site": {"type": "string",
@@ -607,9 +624,26 @@ TOOLS = [
                                 "bottom-right"],
                        "description": "show and move: where it sits."},
                 "value": {"type": "string",
-                          "description": "show and open: the URL. type: the "
-                                         "text. scroll and stage_scroll: up, "
-                                         "down, top or bottom."},
+                          "description": "show and open: the URL. type and "
+                                         "stage_key: the text. scroll and "
+                                         "stage_scroll: up, down, top or "
+                                         "bottom. stage_find, stage_scroll_to "
+                                         "and stage_wait: the words. "
+                                         "stage_scroll_run: slow, normal, "
+                                         "fast or stop. stage_zoom: bigger, "
+                                         "smaller or reset. stage_select: "
+                                         "the option."},
+                "keys": {"type": "string",
+                         "description": "stage_key: the keys to press, space "
+                                        "separated: ArrowLeft, ArrowUp, "
+                                        "Enter, Escape, Tab, Space, "
+                                        "Backspace, cmd+a."},
+                "x": {"type": "number",
+                      "description": "stage_click_at: across the page, 0 "
+                                     "left to 1 right."},
+                "y": {"type": "number",
+                      "description": "stage_click_at: down the page, 0 top "
+                                     "to 1 bottom."},
                 "ref": {"type": "string",
                         "description": "which element, e.g. ref_3. Needed for "
                                        "click; optional for type."},
@@ -1360,6 +1394,33 @@ def _stage_call(a: dict):
         return "POST", "/stage/nav", {"how": action.split("_", 1)[1]}
     if action == "close":
         return "POST", "/stage/close", {}
+    # The hands (design/BROWSER.md). Same body both doors.
+    value = (a.get("value") or "").strip()
+    if action == "stage_key":
+        return "POST", "/stage/key", {"keys": (a.get("keys") or "").strip(),
+                                      "text": value,
+                                      "confirm": bool(a.get("confirm"))}
+    if action == "stage_click_at":
+        return "POST", "/stage/click-at", {"x": a.get("x"), "y": a.get("y"),
+                                           "confirm": bool(a.get("confirm"))}
+    if action == "stage_find":
+        return "POST", "/stage/find", {"text": value or (a.get("like") or "")}
+    if action == "stage_scroll_to":
+        return "POST", "/stage/scroll-to", {"ref": (a.get("ref") or "").strip(),
+                                            "text": value or (a.get("like") or "")}
+    if action == "stage_scroll_run":
+        stop = value.lower() in ("stop", "off", "halt", "pause")
+        return "POST", "/stage/scroll-run", ({"action": "stop"} if stop else
+                                             {"action": "start",
+                                              "rate": value or "normal"})
+    if action == "stage_wait":
+        return "POST", "/stage/wait", {"text": value,
+                                       "seconds": a.get("seconds") or 8}
+    if action == "stage_zoom":
+        return "POST", "/stage/zoom", {"level": value or "bigger"}
+    if action == "stage_select":
+        return "POST", "/stage/select", {"ref": (a.get("ref") or "").strip(),
+                                         "option": value}
     return None
 
 
@@ -1383,7 +1444,10 @@ def _no_such_action(action: str) -> dict:
                               "several on it; "
                               "stage_media plays and pauses video; "
                               "stage_back, stage_forward and stage_reload "
-                              "move through its history.")}
+                              "move through its history; stage_key, "
+                              "stage_click_at, stage_find, stage_scroll_to, "
+                              "stage_scroll_run, stage_wait, stage_zoom and "
+                              "stage_select are the hands.")}
 
 
 def _lookup_body(a: dict) -> dict:

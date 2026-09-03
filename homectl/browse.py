@@ -27,8 +27,11 @@ import re
 
 from . import kiosk
 
-MAX_ELEMENTS = 60
+MAX_ELEMENTS = 90
 MAX_TEXT = 1600
+# The visible region's text, on top of the document's opening text. What is
+# in front of him right now, which is what "what does it say" means.
+MAX_VISIBLE = 2500
 
 # Controls that do something Chris cannot easily undo, matched against the
 # element's own visible label so it works on a site nobody wrote a recipe for.
@@ -68,9 +71,22 @@ SECRET_FIELD = re.compile(r"password|passcode|\bpin\b|card|cvv|cvc|ssn|"
 SNAPSHOT_JS = r"""
 (() => {
   const MAX = %d;
+  const MAX_VISIBLE = %d;
+  /* Things a person can act on. The second line is the ones that do not
+     say so in their tag: play2048.co's "New Game" is an <a> with no href,
+     and a class with "button" in it is how half the web marks a button. A
+     container that merely holds buttons is skipped below. */
   const sel = 'a[href], button, input, textarea, select, summary, ' +
     '[role=button], [role=link], [role=textbox], [role=checkbox], ' +
-    '[role=tab], [role=menuitem], [contenteditable=true], [onclick]';
+    '[role=tab], [role=menuitem], [contenteditable=true], [onclick], ' +
+    '[role=option], [role=switch], [role=radio], [role=combobox], ' +
+    '[role=slider], [role=menuitemcheckbox], [role=menuitemradio], ' +
+    'a:not([href]), [class*="button"], [class*="btn"], ' +
+    '[tabindex]:not([tabindex="-1"])';
+  const SECRET = /password|passcode|\bpin\b|card|cvv|cvc|ssn|routing|account number/i;
+  const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
+  const frac = (r) => ({x: +(r.left / vw).toFixed(3), y: +(r.top / vh).toFixed(3),
+                        w: +(r.width / vw).toFixed(3), h: +(r.height / vh).toFixed(3)});
   /* Navigation, or the thing Chris actually asked about?
      A flat list in document order starts with the site's own furniture, so
      "choose the first video" landed on YouTube's hamburger menu: ref_1, the
@@ -95,23 +111,42 @@ SNAPSHOT_JS = r"""
 
      So `main` may demote, never dominate: it is dropped whenever believing
      it would leave nothing to choose from. */
+  const className_words = (el) => {
+    /* Plain word-like classes only. A Tailwind arbitrary value like
+       bg-[var(--button-bg)] carries the word and means nothing. */
+    const c = (typeof el.className === 'string' ? el.className : '').split(/\s+/)
+      .filter(x => /^[a-z][a-z0-9_-]{1,31}$/i.test(x)
+                && /button|btn|icon|close|menu|play|pause|next|prev|restart|undo|search|cart|submit|back|forward|toggle/i.test(x));
+    return c.length ? '[' + c[0].replace(/[-_]+/g, ' ').toLowerCase().slice(0, 40) + ']' : '';
+  };
   const isFurniture = (el) => !!el.closest(CHROME);
   const outsideMain = (el) => !!(main && !main.contains(el));
   const seen = [];
+  const taken = new Set();
   let n = 0;
   for (const el of document.querySelectorAll(sel)) {
+    if (taken.has(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     const st = getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none' || +st.opacity === 0)
       continue;
     if (el.disabled) continue;
+    /* A box that only holds other controls is furniture, not a control:
+       matched by a class like "buttons-row", and clicking it clicks
+       nothing. Anything with real controls inside is skipped. */
+    if (!/^(a|button|input|textarea|select|summary)$/i.test(el.tagName)
+        && el.querySelector('a[href], button, input, select, textarea')) continue;
     if (seen.length >= MAX) break;
+    taken.add(el);
     const ref = 'ref_' + (++n);
     el.setAttribute('data-jv', ref);
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
-    let kind = tag === 'a' ? 'link'
+    /* An <a> with no href goes nowhere: it is a button wearing a link's
+       tag, and calling it a link put it in the list of results a pick
+       counts and a harness chose. */
+    let kind = tag === 'a' ? (el.getAttribute('href') ? 'link' : 'button')
              : tag === 'input' ? (type || 'text') + ' field'
              : tag === 'textarea' ? 'text field'
              : tag === 'select' ? 'dropdown'
@@ -120,12 +155,75 @@ SNAPSHOT_JS = r"""
                  || el.getAttribute('title') || el.value || el.innerText || '')
                 .replace(/\s+/g, ' ').trim().slice(0, 70);
     if (!label && el.getAttribute('name')) label = el.getAttribute('name');
-    seen.push({ref, kind, label,
+    /* An icon button says nothing in words. Its class usually does
+       ("restart-button", "close-btn"), and a name from that beats a blank
+       the room cannot click safely. The same fallback lives in the
+       appliance's labelJS: the two must agree or every click is refused. */
+    if (!label) label = className_words(el);
+    const row = {ref, kind, label,
                furniture: isFurniture(el), outside: outsideMain(el),
                area: Math.round(r.width * r.height),
                top: Math.round(r.top), left: Math.round(r.left),
+               /* Where it is as fractions of the view, the same space a
+                  photograph and click_at use, so the tree and the picture
+                  describe one thing. */
+               box: frac(r),
                href: (el.getAttribute('href') || '').slice(0, 200),
-               onscreen: r.top < innerHeight && r.bottom > 0});
+               onscreen: r.top < innerHeight && r.bottom > 0};
+    /* An advert is not a result. YouTube and Google put them first, with
+       a tracking address and a small "Sponsored" word, and "the first one"
+       must never mean the advert. Marked here so the count can skip it. */
+    const href = el.getAttribute('href') || '';
+    const card = el.closest('[class*="ad-"], [class*="promoted"], [id*="ad-"], ytd-ad-slot-renderer, ytd-promoted-video-renderer, [data-component-type="sp-sponsored-result"]');
+    if (/google\.com\/aclk|doubleclick\.net|googleadservices|\/aclk\?/.test(href)
+        || (card && /sponsored|^ad$/i.test((card.innerText || '').slice(0, 400)))) row.sponsored = true;
+    if ((el.getAttribute('target') || '') === '_blank') row.newtab = true;
+    /* What a field holds and what state a control is in: the pilot has to
+       know a box is already filled, a checkbox already ticked. A secret
+       field's value never leaves the page. */
+    const meta = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('name') || '')
+                  + ' ' + type + ' ' + (el.getAttribute('autocomplete') || ''));
+    if ((tag === 'input' || tag === 'textarea') && type !== 'password' && !SECRET.test(meta)
+        && el.value) row.value = String(el.value).slice(0, 40);
+    if (tag === 'select') {
+      const opts = Array.prototype.slice.call(el.options, 0, 12).map(o => (o.text || '').trim().slice(0, 30));
+      row.options = opts;
+      const sel_o = el.options[el.selectedIndex];
+      if (sel_o) row.value = (sel_o.text || '').trim().slice(0, 40);
+    }
+    const states = [];
+    if (el.checked || el.getAttribute('aria-checked') === 'true') states.push('checked');
+    if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
+    if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) states.push('selected');
+    if (el.getAttribute('aria-pressed') === 'true') states.push('pressed');
+    if (states.length) row.state = states.join(' ');
+    seen.push(row);
+  }
+  /* The page's outline, and the words in front of him right now. The
+     document's opening text (below) is what it says at the top; this is
+     what is on the screen after a scroll, which is what "read this" means. */
+  const headings = [];
+  for (const h of document.querySelectorAll('h1, h2, h3')) {
+    const r = h.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    const t = (h.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!t) continue;
+    headings.push({level: +h.tagName[1], text: t, y: +(r.top / vh).toFixed(3)});
+    if (headings.length >= 24) break;
+  }
+  let visible = '';
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode()) && visible.length < MAX_VISIBLE) {
+    const t = node.nodeValue.replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    const p = node.parentElement;
+    if (!p || /^(script|style|noscript|template)$/i.test(p.tagName)) continue;
+    const r = p.getBoundingClientRect();
+    /* On screen, and big enough to be seen: a screen-reader label is one
+       pixel square and would otherwise read as the first thing on the page. */
+    if (r.bottom < 0 || r.top > vh || r.width < 6 || r.height < 6) continue;
+    visible += t + '\n';
   }
   /* What "the first one" has to mean, in four rules.
 
@@ -170,10 +268,14 @@ SNAPSHOT_JS = r"""
           elements: ranked,
           text: (body.innerText || '').replace(/\s*\n\s*/g, '\n')
                   .replace(/\n{3,}/g, '\n\n').trim().slice(0, %d),
+          visible: visible.trim().slice(0, MAX_VISIBLE),
+          headings,
           scrollY: Math.round(scrollY),
+          height: Math.round(document.body.scrollHeight),
+          viewport: {w: vw, h: vh},
           bottom: (innerHeight + scrollY) >= (document.body.scrollHeight - 40)};
 })()
-""" % (MAX_ELEMENTS, MAX_TEXT)
+""" % (MAX_ELEMENTS, MAX_VISIBLE, MAX_TEXT)
 
 
 def _fence(text: str) -> str:

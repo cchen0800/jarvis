@@ -9,6 +9,7 @@ Every route needs  Authorization: Bearer <HOMECTL_TOKEN>  except /health.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -2228,9 +2229,34 @@ def _panel_text_put(body: dict) -> dict:
     """The appliance reporting what its panel says. Observation, not intent."""
     text = str(body.get("text") or "")
     els = body.get("elements") or []
+    def _box(b):
+        if not isinstance(b, dict):
+            return None
+        try:
+            return {k: round(max(0.0, min(1.0, float(b.get(k) or 0))), 3)
+                    for k in ("x", "y", "w", "h")}
+        except (TypeError, ValueError):
+            return None
+
+    def _int(v):
+        try:
+            return int(v or 0)
+        except (TypeError, ValueError):
+            return 0
+
     _PANEL_TEXT.update({
         "text": text[:PANEL_TEXT_MAX],
         "truncated": len(text) > PANEL_TEXT_MAX,
+        # What is in front of him now, as opposed to the top of the document.
+        "visible": str(body.get("visible") or "")[:3000],
+        "headings": [{"level": _int(h.get("level")),
+                      "text": str(h.get("text") or "")[:80],
+                      "y": round(float(h.get("y") or 0), 3)}
+                     for h in (body.get("headings") or [])[:24]
+                     if isinstance(h, dict)],
+        "height": _int(body.get("height")),
+        "viewport": {"w": _int((body.get("viewport") or {}).get("w")),
+                     "h": _int((body.get("viewport") or {}).get("h"))},
         "url": str(body.get("url") or "")[:500],
         "title": str(body.get("title") or "")[:200],
         "y": int(body.get("y") or 0),
@@ -2255,8 +2281,15 @@ def _panel_text_put(body: dict) -> dict:
                       # link to a person, which is a distinction the label
                       # cannot make.
                       "href": str(e.get("href") or "")[:200],
-                      "onscreen": bool(e.get("onscreen"))}
-                     for e in els if isinstance(e, dict)][:80],
+                      "onscreen": bool(e.get("onscreen")),
+                      **({"sponsored": True} if e.get("sponsored") else {}),
+                      **({"newtab": True} if e.get("newtab") else {}),
+                      **({"box": _box(e.get("box"))} if _box(e.get("box")) else {}),
+                      **({"value": str(e["value"])[:40]} if e.get("value") else {}),
+                      **({"state": str(e["state"])[:32]} if e.get("state") else {}),
+                      **({"options": [str(o)[:30] for o in e["options"][:12]]}
+                         if isinstance(e.get("options"), list) else {})}
+                     for e in els if isinstance(e, dict)][:120],
         "at": time.time(),
     })
     return {"ok": True, "chars": len(_PANEL_TEXT["text"]),
@@ -2300,9 +2333,13 @@ def _not_an_image(url: str) -> str:
     return ""
 
 
-def _panel_text_get() -> dict:
+def _panel_text_get(full: bool = False) -> dict:
     """What the panel says, with its age, because a stale answer read out loud
-    as if it were live is worse than no answer."""
+    as if it were live is worse than no answer.
+
+    `full` carries everything the walker saw: boxes, values, the visible
+    text. The voice gets the compact read, because a tool result is context
+    the model has to read past before it can speak."""
     from homectl import browse
     # A closed page is not a stale page, it is no page. The cache used to
     # outlive the panel: seconds after "close that page" this still handed
@@ -2328,6 +2365,13 @@ def _panel_text_get() -> dict:
     # Fenced on the way out, the same way browse.read() fences Chrome's. This
     # is a web page, and a web page can be an email somebody else wrote.
     row["text"] = browse._fence(row["text"])
+    if full:
+        row["visible"] = browse._fence(row.get("visible") or "")
+    else:
+        row.pop("visible", None)
+        row.pop("viewport", None)
+        row["elements"] = [{k: v for k, v in e.items() if k != "box"}
+                           for e in row.get("elements") or []]
     row["age_s"] = round(time.time() - row["at"], 1)
     row["stale"] = row["age_s"] > 60
     # The same list stage_pick counts, with the same numbers on it. These were
@@ -2398,6 +2442,8 @@ def _results(els: list[dict]) -> list[dict]:
             continue
         if e.get("kind") != "link":
             continue          # a control is not a result, whatever its size
+        if e.get("sponsored"):
+            continue          # an advert is not a result either
         if _IS_SOMEBODY.search(e.get("href") or ""):
             # A channel banner is the biggest thing at the top of a YouTube
             # search and it is not something you can play. Asked for "the
@@ -2826,14 +2872,17 @@ def _act_id(snap: dict) -> int:
     return int(((snap or {}).get("act") or {}).get("id") or 0)
 
 
-def _await_act(act_id: int):
+def _await_act(act_id: int, timeout: float | None = None):
     """Wait for the screen to say what it did. None means it never said.
 
     Answering without this would be answering with the request. This route has
     no idea whether the element was still there, and "typed" for a keystroke
     that never landed is the worst direction to be wrong in.
+
+    `timeout` is for the acts that are slow by design: a wait, a photograph.
+    Everything else keeps the click's six seconds.
     """
-    deadline = time.time() + CLICK_WAIT_S
+    deadline = time.time() + (timeout or CLICK_WAIT_S)
     while time.time() < deadline:
         with _CLICK_LOCK:
             got = _CLICK["result"]
@@ -2862,19 +2911,45 @@ def _act_result(body: dict) -> dict:
     """
     got = {"id": int(body.get("id") or 0),
            "ok": bool(body.get("ok")),
-           "why": str(body.get("why") or "")[:80],
+           "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
-    for key in ("paused", "muted", "moved"):
+    for key in ("paused", "muted", "moved", "running", "stopped", "secret"):
         if key in body:
             got[key] = bool(body.get(key))
-    if body.get("url"):
-        got["url"] = str(body["url"])[:300]
-    for key in ("at", "length"):
+    for key in ("url", "clicked", "chose", "label", "tag", "href"):
+        if body.get(key):
+            got[key] = str(body[key])[:300]
+    for key in ("at", "length", "w", "h", "ms", "waited", "of", "pressed"):
         try:
             if body.get(key) is not None:
                 got[key] = int(body[key])
         except (TypeError, ValueError):
             pass
+    try:
+        if body.get("zoom") is not None:
+            got["zoom"] = round(float(body["zoom"]), 2)
+    except (TypeError, ValueError):
+        pass
+    if isinstance(body.get("options"), list):
+        got["options"] = [str(o)[:60] for o in body["options"][:20]]
+    if isinstance(body.get("found"), list):
+        # The same shape the read hands out, so a ref found here is a ref
+        # the click gate will recognise.
+        got["found"] = [{"ref": str(e.get("ref") or "")[:12],
+                         "label": str(e.get("label") or "")[:70],
+                         "kind": str(e.get("kind") or "")[:24],
+                         "where": str(e.get("where") or "")[:8],
+                         "onscreen": bool(e.get("onscreen")),
+                         "top": int(e.get("top") or 0)}
+                        for e in body["found"][:12] if isinstance(e, dict)]
+    if body.get("jpeg"):
+        # A photograph rides in as base64. Decoded here, once, and kept as
+        # bytes: nothing downstream should ever see a 130KB string.
+        try:
+            got["jpeg"] = base64.b64decode(str(body["jpeg"]), validate=False)
+        except Exception:
+            got["ok"] = False
+            got["why"] = "the photograph did not decode"
     with _CLICK_LOCK:
         _CLICK["result"] = got
     return {"ok": True}
@@ -3085,6 +3160,291 @@ def _panel_scroll(body: dict) -> dict:
             "at_end": bool(row.get("end")),
             "countable": len(_results(row.get("elements") or [])),
             "note": "stage_read for what is on screen now"}
+
+
+# --- the hands ---------------------------------------------------------------
+# The physical acts the pilot (homectl/pilot) is built on: keys, a click at a
+# point, a photograph, a wait, a find, a scroll to a phrase, a running scroll,
+# zoom. See design/BROWSER.md. Each one is one act on the long poll, one
+# answer on /stage/act-result, and one observation back to the caller.
+
+# The last photograph of the panel, for GET /stage/panel-shot.
+_PANEL_SHOT: dict = {"bytes": b"", "at": 0.0, "w": 0, "h": 0}
+_PANEL_ZOOM: dict = {"level": 1.0}
+# A reading pace, in pixels a second. Slow is a dense page across a room;
+# fast is skimming. The names are what he says; the numbers are ours.
+SCROLL_RATES = {"slow": 70.0, "normal": 130.0, "fast": 320.0}
+
+
+def _no_panel() -> dict | None:
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no browser panel is open"}
+    return None
+
+
+def _act(payload: dict, timeout: float | None = None) -> dict:
+    """Send one act to the screen and wait for its answer.
+
+    The answer, never the request: a missing one is reported as exactly that,
+    with the seconds it was given, so the caller can read the panel rather
+    than assume."""
+    with _CLICK_LOCK:
+        _CLICK["result"] = None
+    act_id = _act_id(stage.act(payload))
+    got = _await_act(act_id, timeout)
+    if got is None:
+        return {"ok": False, "answered": False,
+                "why": f"the screen did not answer within "
+                       f"{timeout or CLICK_WAIT_S:g}s; read the panel"}
+    return got
+
+
+def _fraction(body: dict, key: str) -> float | None:
+    try:
+        v = float(body.get(key))
+    except (TypeError, ValueError):
+        return None
+    # Percent is the way he says it out loud; a fraction is the way the
+    # screen takes it. Both land.
+    if v > 1.0:
+        v = v / 100.0
+    return max(0.0, min(1.0, v))
+
+
+def _panel_key(body: dict) -> dict:
+    """Press keys on the page: arrows for a game, Enter for a search box,
+    Escape for a dialog, or a run of text into whatever has focus.
+
+    Enter on his mail or money is an action, the same as it is for `type`,
+    so it needs the same yes. A password field refuses on the screen side,
+    where the focused element can actually be seen.
+    """
+    if (why := _no_panel()):
+        return why
+    keys = " ".join(str(body.get("keys") or "").split())
+    text = str(body.get("text") or "")[:500]
+    if not keys and not text:
+        return {"ok": False, "why": "say which keys, e.g. ArrowLeft, or text"}
+    url = _PANEL_TEXT.get("url") or ""
+    acts = "enter" in keys.lower() or "return" in keys.lower() or bool(text)
+    if acts and browse_mod.SENSITIVE.search(url) and not bool(body.get("confirm")):
+        return {"ok": False, "needs_confirm": True, "keys": keys,
+                "say": "Ask Chris out loud first: this is his mail or money, "
+                       "and a keystroke here can send something. Call again "
+                       "with confirm true only if he says yes."}
+    got = _act({"do": "key", "keys": keys, "text": text})
+    if not got.get("ok"):
+        return {"ok": False, "keys": keys, "why": got.get("why", "it failed")}
+    out = {"ok": True, "pressed": got.get("pressed", 0), "keys": keys}
+    if body.get("quick"):
+        # A game sends four of these a second. The read that `landed`
+        # waits for would make every move cost a page.
+        return out
+    return dict(out, **_landed())
+
+
+def _panel_peek(body: dict) -> dict:
+    """What is under a point, without touching it."""
+    if (why := _no_panel()):
+        return why
+    x, y = _fraction(body, "x"), _fraction(body, "y")
+    if x is None or y is None:
+        return {"ok": False, "why": "say x and y as fractions of the page"}
+    got = _act({"do": "peek", "x": x, "y": y})
+    return {k: got.get(k) for k in ("ok", "label", "tag", "href", "secret", "why")
+            if k in got}
+
+
+def _panel_click_at(body: dict) -> dict:
+    """Click a point on the page, given as fractions of what is visible.
+
+    For the things a handle cannot reach: a canvas, a map, a video player, a
+    board. The gate is the same as a handle click, and it runs BEFORE the
+    click: the screen is asked what is under the point, and a risky label
+    or a money site needs Chris's yes first. A click cannot be taken back.
+    """
+    if (why := _no_panel()):
+        return why
+    x, y = _fraction(body, "x"), _fraction(body, "y")
+    if x is None or y is None:
+        return {"ok": False, "why": "say x and y as fractions of the page"}
+    peek = _act({"do": "peek", "x": x, "y": y})
+    if not peek.get("ok"):
+        return {"ok": False, "why": peek.get("why", "could not see the point")}
+    label = peek.get("label") or ""
+    url = _PANEL_TEXT.get("url") or ""
+    why = ("this is his mail or money, where a button's words do not reliably "
+           "say what it does" if browse_mod.SENSITIVE.search(url) else
+           f"{label!r} reads like something I cannot undo"
+           if browse_mod.RISKY.search(label) else "")
+    if why and not bool(body.get("confirm")):
+        return {"ok": False, "needs_confirm": True, "label": label,
+                "x": x, "y": y,
+                "say": f"Ask Chris out loud before clicking {label!r}: {why}. "
+                       "Call this again with confirm true only if he says yes."}
+    got = _act({"do": "click_at", "x": x, "y": y})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    out = {"ok": True, "clicked": got.get("clicked", label), "x": x, "y": y}
+    if body.get("quick"):
+        return out
+    return dict(out, **_landed())
+
+
+def _panel_hover(body: dict) -> dict:
+    if (why := _no_panel()):
+        return why
+    x, y = _fraction(body, "x"), _fraction(body, "y")
+    if x is None or y is None:
+        return {"ok": False, "why": "say x and y as fractions of the page"}
+    got = _act({"do": "hover", "x": x, "y": y})
+    return {"ok": bool(got.get("ok")), "why": got.get("why", "")} if not got.get("ok") \
+        else dict({"ok": True, "x": x, "y": y}, **_landed(2.0))
+
+
+def _panel_shot(body: dict | None = None) -> dict:
+    """Photograph the panel now. The bytes wait at GET /stage/panel-shot.
+
+    This is how the pilot sees a page whose meaning is in its layout. It is
+    asked for, never streamed: a photo costs the appliance real work, and
+    the room only needs one when it is about to decide something.
+    """
+    if (why := _no_panel()):
+        return why
+    try:
+        width = float((body or {}).get("width") or 1280)
+    except (TypeError, ValueError):
+        width = 1280.0
+    got = _act({"do": "shot", "width": max(320.0, min(1600.0, width))}, timeout=10)
+    if not got.get("ok") or not got.get("jpeg"):
+        return {"ok": False, "why": got.get("why", "no photograph came back")}
+    _PANEL_SHOT.update(bytes=got["jpeg"], at=time.time(),
+                       w=got.get("w", 0), h=got.get("h", 0))
+    return {"ok": True, "w": got.get("w", 0), "h": got.get("h", 0),
+            "kb": len(got["jpeg"]) // 1024, "ms": got.get("ms", 0),
+            "url": "/stage/panel-shot"}
+
+
+def _panel_wait(body: dict) -> dict:
+    """Wait for the page to show a phrase, reach an address, or go quiet."""
+    if (why := _no_panel()):
+        return why
+    try:
+        seconds = float(body.get("seconds") or 8)
+    except (TypeError, ValueError):
+        seconds = 8.0
+    seconds = max(0.5, min(30.0, seconds))
+    got = _act({"do": "wait", "text": str(body.get("text") or "")[:120],
+                "url": str(body.get("url") or "")[:200], "seconds": seconds},
+               timeout=seconds + 3)
+    out = {"ok": bool(got.get("ok")), "url": got.get("url", "")}
+    if got.get("ok"):
+        out["waited_ms"] = got.get("waited", 0)
+    else:
+        out["why"] = got.get("why", "it failed")
+    return out
+
+
+def _panel_find(body: dict) -> dict:
+    """Every element on the page whose words contain a phrase, with handles
+    the click gate will accept. The read is refreshed after, so the handles
+    and the cache agree."""
+    if (why := _no_panel()):
+        return why
+    text = str(body.get("text") or "").strip()
+    if not text:
+        return {"ok": False, "why": "say what to look for"}
+    got = _act({"do": "find", "text": text[:120]})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    _read_panel_now(wait_s=2.5)
+    found = got.get("found") or []
+    return {"ok": True, "found": found, "count": len(found),
+            "of": got.get("of", 0),
+            "say": "" if found else f"nothing on the page says {text!r}"}
+
+
+def _panel_scroll_to(body: dict) -> dict:
+    """Scroll a handle or a phrase into the middle of the view."""
+    if (why := _no_panel()):
+        return why
+    ref = str(body.get("ref") or "").strip()
+    text = str(body.get("text") or "").strip()
+    if not ref and not text:
+        return {"ok": False, "why": "say a ref or the words to scroll to"}
+    got = _act({"do": "scroll_to", "ref": ref, "text": text[:120]})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    row = _read_panel_now(wait_s=2.5) or {}
+    return {"ok": True, "at_end": bool(row.get("end")),
+            "note": "stage_read for what is on screen now"}
+
+
+def _panel_scroll_run(body: dict) -> dict:
+    """Keep scrolling at a reading pace, or stop. "Scroll for me" is this.
+
+    A running scroll ends by itself at the bottom of the page, on "stop", or
+    the moment any other act needs the page still.
+    """
+    if (why := _no_panel()):
+        return why
+    action = str(body.get("action") or "start").strip().lower()
+    if action in ("stop", "off", "halt"):
+        got = _act({"do": "scroll_stop"})
+        return {"ok": bool(got.get("ok")), "stopped": bool(got.get("stopped"))}
+    rate = body.get("rate") or "normal"
+    try:
+        px = float(rate)
+    except (TypeError, ValueError):
+        px = SCROLL_RATES.get(str(rate).strip().lower(), SCROLL_RATES["normal"])
+    got = _act({"do": "scroll_run", "rate": max(10.0, min(1500.0, px))})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    return {"ok": True, "running": True, "rate": px,
+            "say": "scrolling; say stop to stop"}
+
+
+def _panel_zoom(body: dict) -> dict:
+    """How big the page draws. "Bigger text" is this, not a bigger panel."""
+    if (why := _no_panel()):
+        return why
+    level = body.get("level")
+    if isinstance(level, str):
+        word = level.strip().lower()
+        cur = float(_PANEL_ZOOM["level"])
+        level = {"bigger": cur * 1.2, "smaller": cur / 1.2, "reset": 1.0,
+                 "normal": 1.0}.get(word)
+        if level is None:
+            try:
+                level = float(word.rstrip("%")) / (100 if word.endswith("%") else 1)
+            except ValueError:
+                return {"ok": False, "why": "say bigger, smaller, reset or a level like 1.5"}
+    try:
+        level = max(0.5, min(3.0, float(level if level is not None else 1.0)))
+    except (TypeError, ValueError):
+        level = 1.0
+    got = _act({"do": "zoom", "level": level})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    _PANEL_ZOOM["level"] = float(got.get("zoom") or level)
+    return {"ok": True, "zoom": _PANEL_ZOOM["level"]}
+
+
+def _panel_select(body: dict) -> dict:
+    """Choose an option in a select by its words: a size, a colour, a count."""
+    if (why := _no_panel()):
+        return why
+    ref = str(body.get("ref") or "").strip()
+    option = str(body.get("option") or body.get("value") or "").strip()
+    if not ref or not option:
+        return {"ok": False, "why": "say the ref of the select and the option"}
+    got = _act({"do": "select", "ref": ref, "option": option[:80]})
+    if not got.get("ok"):
+        out = {"ok": False, "why": got.get("why", "it failed")}
+        if got.get("options"):
+            out["options"] = got["options"]
+        return out
+    return dict({"ok": True, "chose": got.get("chose", option)}, **_landed())
 
 
 def _stage_report() -> dict:
@@ -3750,7 +4110,7 @@ ROUTES = {
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
-        "/stage/panel-text": lambda q, b: _panel_text_get(),
+        "/stage/panel-text": lambda q, b: _panel_text_get(full=q.get("full") in ("1", "true")),
         "/stage/where": lambda q, b: _panel_where(),
         "/stage/panel-js": lambda q, b: _panel_js(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
@@ -3857,6 +4217,18 @@ ROUTES = {
         "/stage/search": lambda q, b: _panel_search(b),
         "/stage/type": lambda q, b: _panel_type(b),
         "/stage/act-result": lambda q, b: _act_result(b),
+        # The hands. See design/BROWSER.md.
+        "/stage/key": lambda q, b: _panel_key(b),
+        "/stage/peek": lambda q, b: _panel_peek(b),
+        "/stage/click-at": lambda q, b: _panel_click_at(b),
+        "/stage/hover": lambda q, b: _panel_hover(b),
+        "/stage/shot": lambda q, b: _panel_shot(b),
+        "/stage/wait": lambda q, b: _panel_wait(b),
+        "/stage/find": lambda q, b: _panel_find(b),
+        "/stage/scroll-to": lambda q, b: _panel_scroll_to(b),
+        "/stage/scroll-run": lambda q, b: _panel_scroll_run(b),
+        "/stage/zoom": lambda q, b: _panel_zoom(b),
+        "/stage/select": lambda q, b: _panel_select(b),
         # The appliance pushes here; nothing else should.
         "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
@@ -4087,6 +4459,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if method == "GET" and path == "/stage/panel-shot":
+            if not _PANEL_SHOT["bytes"]:
+                return self._reply(404, {"ok": False,
+                                         "error": "no photograph of the panel yet",
+                                         "why": "POST /stage/shot asks for one"})
+            body = _PANEL_SHOT["bytes"]
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Shot-Age", f"{time.time() - _PANEL_SHOT['at']:.1f}")
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
             return

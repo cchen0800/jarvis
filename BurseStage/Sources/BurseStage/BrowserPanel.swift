@@ -80,7 +80,8 @@ struct PanelPlace {
 /// Chrome window cannot be animated. A `WKWebView` is an ordinary `NSView`, so
 /// it navigates at top level *and* its frame can be animated like any other.
 final class BrowserPanel: NSView {
-    private let web: WKWebView
+    /// Internal, not private: the acts in BrowserPanel+Acts.swift drive it.
+    let web: WKWebView
     private let clip = NSView()
     private let glass = NSVisualEffectView()
     private let page = NSView()
@@ -94,7 +95,7 @@ final class BrowserPanel: NSView {
     /// value of a handle like ref_7 is that it means the same element whoever
     /// asked, so there is one script and it lives in one place. Nil until the
     /// room has been reached, which is fine: reading is best effort anyway.
-    nonisolated(unsafe) private static var snapshotJS: String?
+    nonisolated(unsafe) static var snapshotJS: String?
     /// When that copy arrived. It used to be fetched once and kept for the
     /// life of the process, and this app runs from login to shutdown, so a
     /// change to the walker never reached the screen. Two evenings were spent
@@ -133,6 +134,12 @@ final class BrowserPanel: NSView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()   // stays logged in between sites
         web = WKWebView(frame: .zero, configuration: cfg)
+        // Safari's own words, not WebKit's bare ones. A WKWebView introduces
+        // itself without "Version/x Safari/x", and Amazon answers that with
+        // an "unsupported browser" page before anything else can happen. The
+        // engine IS Safari's, so this is the truthful label, not a disguise.
+        web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
         super.init(frame: frame)
 
         // Two layers of view on purpose. A shadow is drawn outside the bounds
@@ -172,6 +179,8 @@ final class BrowserPanel: NSView {
         clip.addSubview(page)
 
         web.navigationDelegate = self
+        // New-window links land here, not nowhere. See createWebViewWith.
+        web.uiDelegate = self
         // No autoresizing mask. The frame is set once, to the size the panel
         // is going to be, before the animation starts: see `animate`.
         web.autoresizingMask = []
@@ -289,12 +298,18 @@ final class BrowserPanel: NSView {
     /// "search" to the room and as "" here. Every type was refused as a page
     /// that had changed, and Burse quietly worked around it by navigating to
     /// the URL instead.
-    private static let labelJS = """
+    static let labelJS = """
       function (el) {
         var s = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
                  || el.getAttribute('title') || el.value || el.innerText || '')
                 .replace(/\\s+/g, ' ').trim().slice(0, 70);
         if (!s && el.getAttribute('name')) s = el.getAttribute('name');
+        if (!s) {
+          var c = (typeof el.className === 'string' ? el.className : '').split(/\\s+/)
+            .filter(function (x) { return /^[a-z][a-z0-9_-]{1,31}$/i.test(x)
+              && /button|btn|icon|close|menu|play|pause|next|prev|restart|undo|search|cart|submit|back|forward|toggle/i.test(x); });
+          if (c.length) s = '[' + c[0].replace(/[-_]+/g, ' ').toLowerCase().slice(0, 40) + ']';
+        }
         return s;
       }
     """
@@ -505,10 +520,14 @@ final class BrowserPanel: NSView {
             }
             Home.post("/stage/panel-text", [
                 "text": d["text"] as? String ?? "",
+                "visible": d["visible"] as? String ?? "",
+                "headings": d["headings"] as? [[String: Any]] ?? [],
                 "url": d["url"] as? String ?? "",
                 "title": d["title"] as? String ?? "",
                 "elements": d["elements"] as? [[String: Any]] ?? [],
                 "y": d["scrollY"] as? Int ?? 0,
+                "height": d["height"] as? Int ?? 0,
+                "viewport": d["viewport"] as? [String: Any] ?? [:],
                 "end": d["bottom"] as? Bool ?? true,
                 "by": why,
             ])
@@ -863,6 +882,38 @@ final class BrowserPanel: NSView {
     }
 }
 
+
+/// A link that wants a new window gets this one instead.
+///
+/// There is one panel and no tabs. Without this, a `target="_blank"` link
+/// (every advert on YouTube, half the links on Amazon) was clicked, reported
+/// as clicked, and nothing happened: WebKit asked for a window to put it in,
+/// nobody answered, and the navigation was dropped on the floor.
+extension BrowserPanel: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            Log.say("panel keeps a new-window link here: \(url.host ?? "?")")
+            webView.load(navigationAction.request)
+        }
+        return nil
+    }
+
+    /// A page must never block the appliance with a dialog. Answered without
+    /// showing anything, the way a dismissed sheet would be.
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        Log.say("panel swallowed an alert: \(message.prefix(80))")
+        completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        Log.say("panel declined a confirm: \(message.prefix(80))")
+        completionHandler(false)
+    }
+}
 
 /// Load outcomes, in the log. A site that refuses, times out, or returns
 /// nothing is the single most likely failure here, and it is invisible from a
