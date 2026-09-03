@@ -150,3 +150,46 @@ The `/jobs` route still waits on `server.py`.
 Next: CORE-02, replaying the same completion event does not send or store a
 result twice. The ledger side is already idempotent by `event_id`; the story
 needs the result-delivery side (a fake outbox) and its proof.
+
+### CORE-02: replaying the same completion event does not send or store a result twice
+
+Selected 2026-09-02. Observable promise: when a job finishes, Chris gets one
+written result. If the finish arrives twice (a worker retried, a process
+restarted and replayed its last step, a webhook delivered again), he still
+gets one message and the ledger holds one result.
+
+- Seam: `jobs.apply` already treats a repeated `event_id` as a no-op. The
+  missing half is delivery. `initiative.notice` at rung 3 "hands back" text
+  to Burse because homectl has no message transport of its own; the real
+  transport is deferred decision 1 in `spec.md`. So the story adds the
+  transport-independent outbox with a fake transport, and one function that
+  finishes a job and reports it, which every door will call.
+- Files: `homectl/messaging.py` (outbox, fake transport, dev-mode refusal
+  of real transports), `homectl/results.py` (finish and report),
+  `tests/test_a_result_is_sent_once.py`.
+- Side effects: none. The fake transport is the only one that can load in
+  dev, and there is no real one to load.
+
+Landed 2026-09-02. `homectl/messaging.py` is the outbox (`var/outbox.jsonl`,
+append-only, keyed by idempotency key, states sending/sent/delivered/failed/
+uncertain) with `FakeTransport` (modes ok, fail, timeout, uncertain) and a
+`transport()` loader that gives dev the fake only and refuses any real name.
+`REAL_TRANSPORTS` is empty on purpose: deferred decision 1. `homectl/results.py`
+has `finish(job_id, result, error, event_id)`, the one door for "this job
+ended", which writes the ledger then the outbox under one key.
+
+Observed: process A finished job `msg-42` and the fake transport sent one
+message with receipt `fake-1`. Process B, a fresh interpreter, replayed the
+same finish: `replayed=True`, the same record came back, B's transport sent
+nothing, the outbox holds one record and the ledger one completed event.
+
+Proof: `tests/test_a_result_is_sent_once.py` (15 tests: replay, fresh event
+on a finished job, crash between ledger and outbox, fail/timeout/uncertain,
+explicit retry, restart, envelope, dev-mode refusal). Full suite green.
+
+Not done: quiet hours and the proactive ceiling on job results belong to
+TXT-01/TXT-02; nothing reads `initiative.ceiling()` here yet. No door calls
+`results.finish` yet because no job kind exists; the first one arrives with
+Stage 3 or 4.
+
+Next: CORE-03, "stop" reaches the active job without waiting on a model.
