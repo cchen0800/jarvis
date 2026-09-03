@@ -275,6 +275,26 @@ cannot be faked in the simulator: the whole point is two real voices.
       the TV screen paints, the panel loads, and music still plays.
 - [ ] Unplug the TV and plug it back in. He recovers the screen on his own.
 
+## 16. Background work
+
+Stage 0 of `spec.md` gave him a ledger for work that outlives one answer.
+These checks need the phone panel's jobs view and the spoken "stop" lane,
+which land with the browser work; until then `./qa.py` and the unit suite
+carry them. When they are in:
+
+- [ ] Start something slow ("find me three cheap monitors") and restart the
+      Mini while he is on it. When he is back, "what are you working on"
+      names the same job, still going, with what he had so far.
+- [ ] Leave a job alone past its time limit. He says it did not finish and
+      why, instead of "still looking" forever.
+- [ ] Say "stop" while a job runs. It ends within a second, before any
+      answer forms. "Stop the music" while a job runs stops the music only.
+- [ ] Let a job finish. One text arrives with the whole result. Kill and
+      restart the daemon around the moment it finishes: still one text.
+- [ ] He asks to text someone else. Say yes. Exactly that text goes, once.
+      Ask him to send the same text again: he asks again. Have someone else
+      say yes: nothing goes.
+
 ---
 
 ## 16. The browser

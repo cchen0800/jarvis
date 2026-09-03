@@ -274,3 +274,37 @@ Proof: `tests/test_a_yes_is_for_one_action.py` (17 tests). Full suite green.
 Integration note for the browser agent: the pilot's ceremony keeps its yes
 words and buy caps; when it lands, the order read from the review page is
 the `action`, `approve` takes the yes, `use` guards the click.
+
+## Stage 0 gate, 2026-09-03
+
+Four stories, four commits, each with its test. Full suite 1400 green
+(baseline was 1341). `QA.md` section 16 holds the human checks.
+
+A connected journey across three interpreters (the daemon "dying" between
+them): Chris asks for a text to Megan, gets `confirm` with the exact body,
+says yes; a text job and a scout job start; after the restart both read
+`running`; "Jarvis, stop the search." is a stop command and cancels the
+scout only; the text's yes is used once and the job finishes with one
+outbox message, receipt `fake-1`; after the second restart the replayed
+finish sends nothing, the same text needs a new yes, and the ledger reads
+scout cancelled by chris, text completed.
+
+Open, and why:
+
+- **Read-only status endpoints** (`/jobs`, `/jobs/<id>`, `/outbox`,
+  `/approvals/pending`) and the fast-lane line for "stop" wait on
+  `server.py`, which the browser agent holds dirty. Each is one lambda in
+  the route table once that work lands. Until then the phone panel cannot
+  see a job, so QA section 16 cannot be run.
+- **Fake calling transport**: not built. No Stage 0 story uses it and the
+  call state machine is Stage 6; building it now would be infrastructure
+  with no accepted story, which the harness forbids. It ships with CALL-01.
+- **`spec.md` checkboxes**: `spec.md` and `NEXT_SHAPE_HARNESS.md` are
+  untracked in the main checkout, so this branch does not carry them and
+  cannot tick CORE-01 to CORE-04. Tick them when the spec is committed.
+
+Next: Stage 1 starts with VIS-01, "put that on screen" selects a layout and
+keeps the prior screen in history. Its seam is `homectl/stage.py` and the
+display tool, both clean here. Read `design/PRESENCE.md` and the stage
+section of `ARCHITECTURE.md` first. Stage 0's endpoints and the stop lane
+are the first things to wire once `server.py` is free.
