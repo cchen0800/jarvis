@@ -195,7 +195,19 @@ WAKE_WORDS = ("jarvis", "jarvus", "jervis", "javis")
 
 # The speaker verifier, when one has been trained. See tools/train_verifier.py.
 VERIFIER = config.APP_DIR / "var" / "wake_verifier.pkl"
-VERIFIER_THRESHOLD = float(config.ENV.get("WAKE_VERIFIER_THRESHOLD", "0.15"))
+# This is the WORD model's own bar, not a "when to bother checking" knob.
+# openwakeword does not add the verifier as a second gate: once the word model
+# scores at least this much, it throws that score away and puts the verifier's
+# "is this Chris" probability in its place, and THAT is what wake_threshold()
+# is compared against. At 0.15 the real bar for the word had quietly dropped
+# from 0.5 to 0.15, and the verifier, which has only ever heard the word said
+# by Chris and by Mac voices, cannot say no to Chris talking or to the TV.
+# Measured on the Mini 2026-09-02: 6 of 38 wakes that day, and 6 of 54 the day
+# before, opened a session in which nobody spoke, firing at room-noise level
+# (-53 dBFS over a -42 dBFS room) with "scores" of 0.52 to 0.74. Keep this
+# equal to the default wake bar so the word must clear its own bar first and
+# the verifier only confirms who said it.
+VERIFIER_THRESHOLD = float(config.ENV.get("WAKE_VERIFIER_THRESHOLD", "0.5"))
 
 # Said alone in an open follow-up window, these end the conversation quietly.
 END_WORDS = {"stop", "never mind", "nevermind", "that's all", "thats all",
