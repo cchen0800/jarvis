@@ -89,3 +89,64 @@ the Codex review (record broadly, promote narrowly; evidence grades;
 promotion by evidence; fixer on review branches). `homectl/lessons.py`
 built and tested: observe/retire/lines/catalog, inject/inject_all,
 phrasebook, evidence with corrections. Nothing wired into the room yet.
+
+# Handoff: the next shape, Stage 0
+
+Started 2026-09-02 on branch `claude/stage-0-story-loop-b0167e` (worktree
+`.claude/worktrees/stage-0-story-loop-b0167e`). The contract is
+`NEXT_SHAPE_HARNESS.md`, the scope is `spec.md`. Both still live uncommitted
+in the main checkout beside the browser agent's dirty files, so this branch
+does not carry them yet.
+
+## Rules that held this session
+
+- `JARVIS_PROFILE=dev` only. Nothing pushed, nothing on the Mini, no TV.
+- The browser agent's dirty paths in main (`server.py`, `homectl/live.py`,
+  `homectl/browse.py`, `mcp_server.py`, `homectl/pilot/`, the Swift panel
+  files, `ui/src/bridge.js`, `web/os.html`, `tools/panel_e2e.py`) are not
+  edited here. Stage 0 stays in new modules and new tests.
+- `git add` explicit files only. The worktree carries an untracked `.venv`
+  symlink to the main checkout's venv.
+
+## Story log
+
+### CORE-01: a background job survives a server restart and can be queried
+
+Selected 2026-09-02. Observable promise: a job Jarvis started before the
+server died is still there, with the same id, state and progress, when the
+server comes back and is asked what is running. A job whose deadline passed
+while nobody was watching does not read as `running`; it reads as `failed`
+with the reason `deadline`.
+
+- Seam: none exists. The nearest conventions are `initiative.log` (an
+  append-only JSONL in `var/`) and `timers.py` (state that outlives the
+  daemon). `homectl/jobs.py` is new and follows both.
+- Files: `homectl/jobs.py`, `tests/test_a_job_survives_a_restart.py`.
+- Waiting: the read-only `/jobs` HTTP route for the phone panel needs
+  `server.py`, which the browser agent holds dirty. The domain function is
+  the door for now; the route is one lambda once that work lands.
+- Side effects: none. No transport, no room.
+
+Landed 2026-09-02. `homectl/jobs.py` is an append-only JSONL ledger
+(`var/jobs.jsonl`) with the shared event envelope (`event_id`, `job_id`,
+`event`, `at`, `seq`, `payload`), a transition table, deadline expiry by a
+real `failed` event, event_id replay as a no-op, and a bounded rewrite.
+`jobs.apply` is the one function every door goes through; `get`,
+`list_jobs` and `active` are the reads.
+
+Observed: process A wrote a scout job (started, progress 2 of 3) and a call
+job with a one-second deadline. Process B, a fresh interpreter, read the
+scout job `running` with the same id and progress, and the call job
+`failed` with reason `deadline`, matching the last line of the ledger file.
+
+Proof: `tests/test_a_job_survives_a_restart.py` (17 tests, every allowed and
+refused transition), neighbours `test_initiative` and
+`test_the_log_keeps_its_history` green, full suite green (see commit).
+
+Not done here: the `spec.md` checkbox. That file is untracked in the main
+checkout, so this branch cannot tick it; tick CORE-01 when the spec lands.
+The `/jobs` route still waits on `server.py`.
+
+Next: CORE-02, replaying the same completion event does not send or store a
+result twice. The ledger side is already idempotent by `event_id`; the story
+needs the result-delivery side (a fake outbox) and its proof.
