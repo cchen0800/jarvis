@@ -3,7 +3,7 @@
 The orb on the OS runs a fixed ramp: azure at the crown, pale in the middle,
 coral at the foot. This paints the same identity onto the lights around the
 TV: a slow azure breathe while a conversation is open, and while he talks the
-whole ramp flows through the bars and the backlight, phase-offset so the
+whole ramp flows through the TV backlight, phase-offset per light so the
 colour travels across the TV instead of blinking on it.
 
 It keys off the same two files the OS face keys off: var/listening_until and
@@ -25,8 +25,12 @@ Ground rules, all inherited from attention.py and express.py:
 - attention.py outranks this. If the room is escalating "I need you", a
   conversation does not repaint it.
 
-VOICE_LIGHTS names the lights that take part (default: the two at the TV).
-VOICE_LIGHTS=off disables the whole thing.
+VOICE_LIGHTS names the lights that take part. The default is the TV
+backlight alone: Chris asked for it on 2026-09-03, because the light bars
+moving while Jarvis talked read as fidgeting in the corner of his eye. The
+backlight sits behind the screen he is already looking at, so the same ramp
+there is ambient instead of distracting. Add names back to VOICE_LIGHTS to
+widen it again. VOICE_LIGHTS=off disables the whole thing.
 """
 from __future__ import annotations
 
@@ -44,7 +48,7 @@ AZURE = RAMP[1]
 SPEAK_FLAG = config.APP_DIR / "var" / "speaking_until"
 LISTEN_FLAG = config.APP_DIR / "var" / "listening_until"
 
-DEFAULT_LIGHTS = "Chris Light Bars,RGBIC TV Backlight"
+DEFAULT_LIGHTS = "RGBIC TV Backlight"
 POLL_S = 0.15            # how often the flags are read
 GRACE_S = 1.2            # both flags stale this long before the lights restore
 FRAME_S = 0.1            # 10 fps over LAN; free, and well under lan.py's rate

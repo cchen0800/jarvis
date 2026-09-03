@@ -840,6 +840,19 @@ The recordings it was measured on come from `tools/sample_sounds.py`, which
 coaches the takes on the TV (see its docstring for why it must run through
 JarvisAgent.app: an ssh session hears only zeros from the StreamCam).
 
+Some things are not fingers. Chris's GameCube controller passes the rule
+outright: the buttons are bright, they come out of quiet, and they stop dead.
+On 2026-09-03 it woke him 126 times in a day, one every thirty-five seconds
+while Chris played, and every one of those sessions came back with nought
+turns. So `homectl/snapguard.py` grades a snap by what it produced rather
+than by how it sounded: a snap Chris meant is followed by Chris talking, and
+a snap the room made is followed by silence. Three wakes in a row with
+nothing said, and snaps stop working for ten minutes; each time it trips
+again without a real one in between, the wait doubles, up to an hour. His
+name is never gated by any of it, the log always says what refused and when
+snaps come back, and a restart forgives everything, because a restart
+usually means the room changed.
+
 ### "Exit"
 
 "Exit", "never mind", "that's all", "go away" and their friends end the
@@ -936,7 +949,7 @@ claim registry for exactly this:
 
 Without this, a colour set during a conversation reverted about a second after
 Jarvis stopped talking, because the hand-back was older than the command. Only
-the two `VOICE_LIGHTS` reverted, which is why it looked like the command was
+the `VOICE_LIGHTS` reverted, which is why it looked like the command was
 ignored rather than undone.
 
 The clock-driven room mood in `ambient.py` is the one thing that still

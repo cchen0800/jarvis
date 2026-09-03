@@ -27,7 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from homectl import config, microle, net, settings, snaps, standby, voices
+from homectl import (config, microle, net, settings, snapguard, snaps,
+                     standby, voices)
 
 # Before anything opens a socket. This house's WiFi advertises IPv6 and has
 # no IPv6 route, so every connection stalled twenty seconds on a v6 address
@@ -891,6 +892,10 @@ class Session:
         self.sid = next(_SEQ)
         # Two snaps wake him, judged on the same chunks the word model gets.
         self.snaps = snaps.SnapDetector()
+        # Whether the conversation now opening was started by a snap. The
+        # guard grades a snap by what the session it opened came back with,
+        # so the verdict is written where the session ends, not here.
+        self.woke_by_snap = False
         # Loopback means this client is the appliance on this machine, and
         # the appliance is the one thing here that can be restarted. A phone
         # arrives over the LAN, and restarting the stage would not fix its
@@ -1372,13 +1377,23 @@ class Session:
         # this room has never forgiven.
         snapped = False
         if self.snaps.feed(chunk):
-            if snap_wake_enabled():
+            held = snapguard.GUARD.muted_for()
+            if not snap_wake_enabled():
+                log(f"two snaps at {dbfs(level)}, ignored: the snap wake is "
+                    "off in settings")
+            elif held:
+                # Not the sound. The last few snap wakes opened a session and
+                # got no words out of it, so something in the room is
+                # clicking. Say when they come back; a silent no reads as a
+                # broken ear. homectl/snapguard.py holds the reasoning.
+                log(f"two snaps at {dbfs(level)}, ignored: nothing was said "
+                    f"after the last few; snaps are back in {held / 60:.0f} "
+                    "min. Say his name.")
+            else:
                 log(f"wake by two snaps at {dbfs(level)} over a "
                     f"{dbfs(self.noise)} room")
                 snapped, score = True, 1.0
-            else:
-                log(f"two snaps at {dbfs(level)}, ignored: the snap wake is "
-                    "off in settings")
+                snapguard.GUARD.woke()
 
         # A loud room says so, with the best score it produced. Without this a
         # miss under NEAR_MISS leaves no trace at all, so "he cannot hear me
@@ -1552,6 +1567,7 @@ class Session:
                 self.recent = np.empty(0, dtype=np.int16)
                 self.pre_roll = np.empty(0, dtype=np.int16)
                 self.state = "waking"
+                self.woke_by_snap = snapped
                 loop.create_task(self.run_live())
                 return
             await self.begin_capture(prompted=False)
@@ -1773,6 +1789,17 @@ class Session:
                 pump.cancel()
             loop.run_in_executor(None, DUCK.restore)
             BRAIN.wake.reset()
+            # Grade the snap that opened this. A snap Chris meant is followed
+            # by Chris talking; a snap the room made is followed by nothing,
+            # and a run of those is a controller, not a hand.
+            if self.woke_by_snap:
+                self.woke_by_snap = False
+                muted = snapguard.GUARD.settled(
+                    bool(getattr(session, "transcript", None)))
+                if muted:
+                    log(f"{snapguard.DUDS} snap wakes in a row said nothing; "
+                        f"ignoring snaps for {muted / 60:.0f} min. His name "
+                        "still works.")
             if getattr(session, "ended_by_phrase", False):
                 # He said "exit". Nothing but a clean, confident wake word
                 # gets him back, and not for a few seconds even then.
