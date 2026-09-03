@@ -5,6 +5,7 @@ support it simply never answer the scan, and the caller falls back to cloud.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import socket
 import struct
@@ -28,6 +29,16 @@ _cache_at = 0.0
 CACHE_TTL = 6 * 3600        # how long a map may be SERVED
 REFRESH_AFTER = 600         # how old before a background rescan is kicked off
 CACHE_FILE = config.APP_DIR / "var" / "lan.cache.json"
+# Every Claude session gets its own mcp_server.py over SSH, so several of these
+# processes run at once, each with its own copy of this module. A Govee scan
+# reply always lands on LISTEN_PORT, never on whichever ephemeral port a socket
+# happens to pick, so two processes scanning at the same moment are two sockets
+# bound to that one port fighting over the same reply: only one of them ever
+# sees it, and it is not always this one. A light that answers can then look
+# permanently cloud-only to a process that lost that coin flip. This lock makes
+# the scan itself exclusive across processes, so there is only ever one socket
+# on LISTEN_PORT to begin with.
+LAN_SCAN_LOCK_FILE = config.APP_DIR / "var" / "lan.scan.lock"
 _refreshing = threading.Lock()
 
 
@@ -98,40 +109,57 @@ def discover(timeout: float = 3.0, refresh: bool = False) -> dict[str, dict]:
                 _rescan_soon()      # returns the old map now, fresh one later
             return _cache
 
-    msg = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
-    found: dict[str, dict] = {}
-    s = _socket()
-    try:
-        deadline = time.time() + timeout
-        next_send = 0.0
-        last_new = time.time()
-        while time.time() < deadline:
-            if time.time() >= next_send:
-                s.sendto(msg, (MCAST, SCAN_PORT))
-                next_send = time.time() + 1.0
-            try:
-                data, addr = s.recvfrom(4096)
-            except socket.timeout:
-                # Everything that was going to answer has answered: a full
-                # three second window is only needed when the room is silent.
-                if found and time.time() - last_new > QUIET_ENOUGH:
-                    break
-                continue
-            try:
-                d = json.loads(data.decode()).get("msg", {}).get("data", {})
-                if d.get("device"):
-                    if d["device"] not in found:
-                        last_new = time.time()
-                    found[d["device"]] = {"ip": d.get("ip", addr[0]), "sku": d.get("sku", "?")}
-            except (ValueError, KeyError):
-                continue
-    finally:
-        s.close()
+    LAN_SCAN_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(LAN_SCAN_LOCK_FILE, "w") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            # Another process may have just finished the scan we were about to
+            # do while we were waiting for the lock. Its answer is as fresh as
+            # ours would be, so use it instead of keying up the radio twice.
+            if not refresh:
+                _load_cache()
+                if _cache and time.time() - _cache_at < REFRESH_AFTER:
+                    return _cache
 
-    if found or refresh:
-        _cache, _cache_at = found, time.time()
-        _save_cache()
-    return found
+            msg = json.dumps({"msg": {"cmd": "scan",
+                                       "data": {"account_topic": "reserve"}}}).encode()
+            found: dict[str, dict] = {}
+            s = _socket()
+            try:
+                deadline = time.time() + timeout
+                next_send = 0.0
+                last_new = time.time()
+                while time.time() < deadline:
+                    if time.time() >= next_send:
+                        s.sendto(msg, (MCAST, SCAN_PORT))
+                        next_send = time.time() + 1.0
+                    try:
+                        data, addr = s.recvfrom(4096)
+                    except socket.timeout:
+                        # Everything that was going to answer has answered: a
+                        # full three second window is only needed when the
+                        # room is silent.
+                        if found and time.time() - last_new > QUIET_ENOUGH:
+                            break
+                        continue
+                    try:
+                        d = json.loads(data.decode()).get("msg", {}).get("data", {})
+                        if d.get("device"):
+                            if d["device"] not in found:
+                                last_new = time.time()
+                            found[d["device"]] = {"ip": d.get("ip", addr[0]),
+                                                   "sku": d.get("sku", "?")}
+                    except (ValueError, KeyError):
+                        continue
+            finally:
+                s.close()
+
+            if found or refresh:
+                _cache, _cache_at = found, time.time()
+                _save_cache()
+            return found
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 # One reusable send socket. Creating and closing a socket per packet capped
