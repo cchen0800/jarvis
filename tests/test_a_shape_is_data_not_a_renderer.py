@@ -266,5 +266,36 @@ class TwoDoorsTests(unittest.TestCase):
         self.assertEqual(seen["live"][1]["place"], "center")
 
 
+class CityTests(unittest.TestCase):
+    """Chris, 2026-09-03: "giving the capability to build like a city". A
+    city is a generator: knobs and a seed go over, the page lays it out.
+    Nothing about where a tower stands is ever data the model sends."""
+
+    def test_a_city_is_knobs_and_a_seed(self) -> None:
+        out = shape.normalize({"objects": [{"kind": "city"}]})["objects"][0]
+        self.assertEqual(out["kind"], "city")
+        self.assertEqual(out["spin"], "none", "a city does not turn, the camera moves")
+        self.assertEqual(out["fly"], shape.DEFAULT_FLY)
+        self.assertTrue(out["lights"] and out["traffic"])
+        self.assertEqual(set(out) & {"points", "heights", "towers"}, set())
+        self.assertGreater(out["seed"], 0)
+
+    def test_the_knobs_are_clamped_and_the_flight_is_named(self) -> None:
+        out = shape.normalize({"objects": [{
+            "kind": "city", "blocks": 500, "height": 9, "density": 0,
+            "lights": False, "fly": "zoom", "seed": 12}]})["objects"][0]
+        self.assertEqual((out["blocks"], out["height"], out["density"]), (24, 2.0, 0.3))
+        self.assertFalse(out["lights"])
+        self.assertEqual(out["fly"], shape.DEFAULT_FLY, "an unknown flight falls back")
+        self.assertEqual(out["seed"], 12)
+        self.assertEqual(shape.about([out]), "a city in cyan")
+
+    def test_the_idle_hand_can_build_one(self) -> None:
+        name, objects = shape._r_city(random.Random(5))
+        self.assertEqual(name, "a city")
+        self.assertIn(objects[0]["fly"], shape.FLIES)
+        shape.normalize({"objects": objects})       # drawable as it stands
+
+
 if __name__ == "__main__":
     unittest.main()

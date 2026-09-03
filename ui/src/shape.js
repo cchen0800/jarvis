@@ -54,6 +54,13 @@ const DENSE = 500            // edges; a lattice with more than this dims itself
                            // or two thousand additive strokes and the bloom
                            // on top of them wash out to a white blob
 const TRAIL = 0.86         // how much of the last frame survives into this one
+// A city is drawn crisp, not glowing: Chris, 2026-09-03, "the city should
+// not be glowing like that. It should allow me to see the details inside of
+// it." So with a city up the bloom only catches the brightest points (the
+// windows, the traffic), the lines run thinner, and the trail is nearly off.
+const CITY_BLOOM = { strength: 0.35, threshold: 0.55 }
+const CITY_TRAIL = 0.15
+const CITY_LINE = 0.55     // the towers' ink, as a fraction of the usual
 const TRAIL_DENSE = 0.4    // ...when a lattice is up. A sphere's 1300 edges
                            // sweep every pixel inside it every few frames, and
                            // at 0.86 the trail filled it in as a solid disc
@@ -359,7 +366,8 @@ const INK_VS = /* glsl */`
     vDepth = clamp(1.0 - (z - uNear) / uSpan, 0.0, 1.0);
     vIdx = aIdx;
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uPointSize * uRatio * (uCamD / max(z, 0.2)) * (0.7 + 0.6 * vDepth);
+    // A point right by the eye is a disc, not a blob: cap the growth.
+    gl_PointSize = uPointSize * uRatio * min(3.0, uCamD / max(z, 0.2)) * (0.7 + 0.6 * vDepth);
   }`
 
 const INK_FS = /* glsl */`
@@ -430,7 +438,7 @@ function makeThing(o, index) {
   geo.setAttribute('aIdx', new THREE.BufferAttribute(idx, 1))
 
   const group = new THREE.Group()
-  const th = { o, g, group, geo, position, index, mats: [] }
+  const th = { o, g, group, geo, position, index, mats: [], inks: [] }
   if (g.pts) {
     th.ink = inkMaterial(o, index, { point: true, count: n })
     th.draw = new THREE.Points(geo, th.ink)
@@ -447,6 +455,7 @@ function makeThing(o, index) {
   geo.setDrawRange(0, 0)
   group.add(th.draw)
   th.mats.push(th.ink)
+  th.inks.push(th.ink)
 
   if (o.faces && g.f.length) {
     const tris = []
@@ -578,11 +587,12 @@ function fit(s) {
   // the bloom's radius does not shrink with it, so a corner drawing dims and
   // glows a little less than the same drawing at the centre.
   s.dim = Math.sqrt(k)
-  s.bloom.strength = BLOOM.strength * (0.55 + 0.45 * k)
-  for (const th of s.things) {
-    th.ink.uniforms.uRatio.value = ratio
-    th.ink.uniforms.uPointSize.value = s.base * 1.8
-    th.ink.uniforms.uGain.value = (th.gain ?? 1) * (th.tunnel ? 1.1 : s.dim)
+  s.bloom.strength = (s.city ? CITY_BLOOM.strength : BLOOM.strength) * (0.55 + 0.45 * k)
+  s.bloom.threshold = s.city ? CITY_BLOOM.threshold : BLOOM.threshold
+  for (const th of s.things) for (const m of th.inks) {
+    m.uniforms.uRatio.value = ratio
+    m.uniforms.uPointSize.value = s.base * 1.8 * (m.userData.pointScale ?? 1)
+    m.uniforms.uGain.value = (m.userData.gain ?? th.gain ?? 1) * (th.tunnel ? 1.1 : s.dim)
   }
 }
 
@@ -591,7 +601,8 @@ function teardown(s) {
   clearTimeout(s.timer)
   window.removeEventListener('resize', s.onResize)
   for (const th of s.things) {
-    th.geo.dispose(); th.fgeo?.dispose()
+    th.geo?.dispose(); th.fgeo?.dispose()
+    for (const g of th.geos || []) g.dispose()
     for (const m of th.mats) m.dispose()
   }
   s.trail?.dispose()
@@ -636,23 +647,26 @@ export function showShapes(m) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100)
   scene.add(camera)                       // the tunnel hangs off the camera
   const things = []
+  let fly = 'orbit', city = null
   objects.forEach((o, i) => {
-    const th = o.kind === 'tunnel' ? makeTunnel(o, i, camera) : makeThing(o, i)
+    const th = o.kind === 'tunnel' ? makeTunnel(o, i, camera)
+             : o.kind === 'city' ? makeCity(o, i) : makeThing(o, i)
     if (th) { things.push(th); (th.onCamera ? camera : scene).add(th.group) }
+    if (th?.city && !city) { city = th.city; fly = o.fly || 'street' }
   })
   if (!things.length) { renderer.dispose(); canvas.remove(); return }
 
   const composer = new EffectComposer(renderer)
   composer.addPass(new RenderPass(scene, camera))
-  const dense = things.some((th) => !th.tunnel && th.g && !th.g.pts && th.g.e.length > DENSE)
-  const trail = REDUCE ? null : new TrailPass(dense ? TRAIL_DENSE : TRAIL)
+  const dense = things.some((th) => th.dense || (!th.tunnel && th.g && !th.g.pts && th.g.e.length > DENSE))
+  const trail = REDUCE ? null : new TrailPass(city ? CITY_TRAIL : dense ? TRAIL_DENSE : TRAIL)
   if (trail) composer.addPass(trail)
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
   composer.addPass(bloom)
   composer.addPass(new ShaderPass(ALPHA_SHADER))
 
   const s = {
-    canvas, renderer, scene, camera, composer, trail, bloom, things,
+    canvas, renderer, scene, camera, composer, trail, bloom, things, fly, city,
     place: m.place || 'bottom-right', t0: performance.now(),
     raf: 0, timer: 0, W: 0, H: 0, ratio: 1, region: null, base: 1, dim: 1,
   }
@@ -682,22 +696,20 @@ function paint(s, t) {
   const { camera } = s
   const pulse = beat(t)
 
-  // the camera: a slow orbit, a breath in and out, a nod
-  const yaw = t * CAM_YAW_RATE
-  const pitch = CAM_PITCH + 0.04 * Math.sin(t * 0.17)
-  const D = CAM_D * (1 + CAM_BREATHE * Math.sin(t * 0.23))
-  camera.position.set(D * Math.sin(yaw) * Math.cos(pitch), D * Math.sin(pitch),
-                      D * Math.cos(yaw) * Math.cos(pitch))
-  camera.lookAt(0, 0, 0)
+  const D = aimCamera(s, t)
 
   s.things.forEach((th, n) => {
     const p = smooth(clamp01((t - n * STAGGER_S) / ARRIVE_S))   // its arrival
     th.group.visible = p > 0
     if (p <= 0) return
+    for (const m of th.inks) {
+      const u = m.uniforms
+      u.uTime.value = t; u.uAlive.value = p; u.uCamD.value = D
+      if (m.userData.rainbow ?? th.o.rainbow) u.uHue.value = ((t * 50 + th.index * 70) % 360) / 360
+    }
     const u = th.ink.uniforms
-    u.uTime.value = t; u.uAlive.value = p; u.uCamD.value = D
-    if (th.o.rainbow) u.uHue.value = ((t * 50 + th.index * 70) % 360) / 360
     if (th.tunnel) return paintTunnel(s, th, t, p)
+    if (th.city) return paintCity(s, th, t, p)
 
     const o = th.o
     const spin = o.spin || 'xy'
@@ -742,6 +754,30 @@ function paint(s, t) {
   s.composer.render()
 }
 
+/* The camera. `orbit` is the CAD three-quarter view with a slow turn, a
+   breath in and out and a nod. `skyline` is the same orbit brought down low,
+   so towers stand against the dark. `street` drives down a city's boulevard
+   at head height and cuts back to the start when it runs out of road.
+   Returns the camera's distance, which the ink uses to fade far edges. */
+function aimCamera(s, t) {
+  const cam = s.camera
+  if (s.fly === 'street' && s.city) {
+    const { lane, ground } = s.city
+    const L = 3.4, x = -1.7 + ((t * 0.16) % L)
+    cam.position.set(x, ground + 0.07 + 0.01 * Math.sin(t * 0.3), lane + 0.015 * Math.sin(t * 0.5))
+    cam.lookAt(x + 1, ground + 0.17, lane)
+    return CAM_D
+  }
+  const low = s.fly === 'skyline'
+  const yaw = t * CAM_YAW_RATE
+  const pitch = (low ? 0.09 : CAM_PITCH) + 0.04 * Math.sin(t * 0.17)
+  const D = (low ? 2.9 : CAM_D) * (1 + CAM_BREATHE * Math.sin(t * 0.23))
+  cam.position.set(D * Math.sin(yaw) * Math.cos(pitch), D * Math.sin(pitch),
+                   D * Math.cos(yaw) * Math.cos(pitch))
+  cam.lookAt(0, 0, 0)
+  return D
+}
+
 /* The tunnel is the one thing the camera is inside of, so it hangs off the
    camera: rings recede down its axis and slide towards the eye, wrapping to
    the far end as they pass, with a slow twist so the rave is not a drill. */
@@ -770,8 +806,8 @@ function makeTunnel(o, index, camera) {
   const draw = new THREE.LineSegments(geo, ink)
   const group = new THREE.Group()
   group.add(draw)
-  return { o, group, geo, position, ink, index, mats: [ink], tunnel: true, onCamera: true,
-           rings, sides, spokes: flat, spokeAt: n * 2, total: n * 4 }
+  return { o, group, geo, position, ink, index, mats: [ink], inks: [ink], tunnel: true,
+           onCamera: true, rings, sides, spokes: flat, spokeAt: n * 2, total: n * 4 }
 }
 
 function paintTunnel(s, th, t, p) {
@@ -818,4 +854,204 @@ function paintTunnel(s, th, t, p) {
       for (let i = 0; i < sides; i++) arr[(k * sides + i) * 3 + 2] = 1
     }
   }
+}
+
+/* --- a city ---------------------------------------------------------------
+   Chris, 2026-09-03: "giving the capability to build like a city. Like three
+   D rendered city." A generator: the model sends a seed and a few knobs
+   (blocks, height, density, lights, traffic, fly) and the page lays the
+   city out. Lots on a grid with a street between each pair and a boulevard
+   through the middle each way; towers taller towards the centre, some with
+   a setback and some with a spire; windows as points with a third of them
+   lit; traffic as points sliding along the streets. The city spans -1..1
+   and stands on y = 0 in its own group, which sits at GROUND, so a tall
+   centre reaches about +1: the same footprint as every other object. */
+const GROUND = -0.35
+const CITY_DENSE = DENSE * 2      // a city is meant to be busy: dim it gently
+
+function geometryOf(verts, edges) {
+  const n = verts.length
+  const pos = new Float32Array(n * 3), idx = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const q = verts[i]
+    pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2]
+    idx[i] = i
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  geo.setAttribute('aIdx', new THREE.BufferAttribute(idx, 1))
+  if (edges) {
+    const flat = new Uint32Array(edges.length * 2)
+    edges.forEach(([a, b], k) => { flat[k * 2] = a; flat[k * 2 + 1] = b })
+    geo.setIndex(new THREE.BufferAttribute(flat, 1))
+  }
+  return geo
+}
+
+function makeCity(o, index) {
+  const rnd = seeded((o.seed || 1) * 0.001 + index)
+  const n = Math.max(4, Math.min(24, o.blocks || 10))
+  const lot = 2 / n
+  const mid = Math.floor(n / 2)
+  const hscale = o.height || 1
+  const density = o.density ?? 0.8
+  const lights = o.lights !== false, traffic = o.traffic !== false
+  const tv = [], te = [], tf = []          // towers
+  const wv = []                            // lit windows
+  const sv = [], se = []                   // streets
+  const cars = []
+
+  // streets run along every lot boundary; the one through the middle each
+  // way is a boulevard, twice as wide, and that is the one the camera drives
+  const road = (k) => (k === mid ? lot * 0.5 : lot * 0.26)
+  const edgeAt = (k) => -1 + k * lot
+  for (let k = 1; k < n; k++) {
+    const c = edgeAt(k), half = road(k) / 2
+    for (const off of [-half, half]) {
+      sv.push([c + off, 0, -1], [c + off, 0, 1]); se.push([sv.length - 2, sv.length - 1])
+      sv.push([-1, 0, c + off], [1, 0, c + off]); se.push([sv.length - 2, sv.length - 1])
+    }
+  }
+  sv.push([-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1])
+  const b0 = sv.length - 4
+  se.push([b0, b0 + 1], [b0 + 1, b0 + 2], [b0 + 2, b0 + 3], [b0 + 3, b0])
+
+  // a box is 8 corners, index x*4 + y*2 + z, 12 edges, 6 faces
+  const box = (x0, x1, y0, y1, z0, z1) => {
+    const b = tv.length
+    for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) tv.push([x, y, z])
+    te.push([b, b + 1], [b + 2, b + 3], [b + 4, b + 5], [b + 6, b + 7],
+            [b, b + 2], [b + 1, b + 3], [b + 4, b + 6], [b + 5, b + 7],
+            [b, b + 4], [b + 1, b + 5], [b + 2, b + 6], [b + 3, b + 7])
+    tf.push([b, b + 1, b + 3, b + 2], [b + 4, b + 5, b + 7, b + 6], [b + 2, b + 3, b + 7, b + 6],
+            [b, b + 2, b + 6, b + 4], [b + 1, b + 3, b + 7, b + 5])
+  }
+  const win = lot * 0.16
+  const windows = (x0, x1, y0, y1, z0, z1) => {
+    if (!lights) return
+    for (let y = y0 + win * 0.8; y < y1 - win * 0.3; y += win) {
+      for (let x = x0 + win * 0.6; x < x1 - win * 0.3; x += win) {
+        if (rnd() < 0.35) wv.push([x, y, z0 - 0.002])
+        if (rnd() < 0.35) wv.push([x, y, z1 + 0.002])
+      }
+      for (let z = z0 + win * 0.6; z < z1 - win * 0.3; z += win) {
+        if (rnd() < 0.35) wv.push([x0 - 0.002, y, z])
+        if (rnd() < 0.35) wv.push([x1 + 0.002, y, z])
+      }
+    }
+  }
+
+  // lots nearest the centre first, so the city grows outward as it arrives
+  // and a rainbow runs in rings from the middle
+  const lots = []
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) lots.push([i, j])
+  const c = (n - 1) / 2
+  lots.sort((a, b) => Math.hypot(a[0] - c, a[1] - c) - Math.hypot(b[0] - c, b[1] - c))
+  for (const [i, j] of lots) {
+    if (rnd() > density) continue
+    const pad = lot * 0.08
+    const x0 = edgeAt(i) + (i ? road(i) / 2 : 0) + pad, x1 = edgeAt(i + 1) - (i + 1 < n ? road(i + 1) / 2 : 0) - pad
+    const z0 = edgeAt(j) + (j ? road(j) / 2 : 0) + pad, z1 = edgeAt(j + 1) - (j + 1 < n ? road(j + 1) / 2 : 0) - pad
+    if (x1 - x0 < lot * 0.2 || z1 - z0 < lot * 0.2) continue
+    const d = Math.min(1, Math.hypot(i - c, j - c) / (n / 2))          // 0 centre, 1 edge
+    const h = hscale * lot * (1 + rnd() * 3.5) * (1.6 - 1.1 * d)
+    box(x0, x1, 0, h, z0, z1); windows(x0, x1, 0, h, z0, z1)
+    const roll = rnd()
+    if (roll < 0.3) {                       // a setback: a narrower tower on top
+      const sb = (x1 - x0) * 0.25, h2 = h * (0.4 + rnd() * 0.5)
+      box(x0 + sb, x1 - sb, h, h + h2, z0 + sb, z1 - sb)
+      windows(x0 + sb, x1 - sb, h, h + h2, z0 + sb, z1 - sb)
+    } else if (roll < 0.45) {               // a spire
+      const b = tv.length
+      tv.push([(x0 + x1) / 2, h, (z0 + z1) / 2], [(x0 + x1) / 2, h * 1.35, (z0 + z1) / 2])
+      te.push([b, b + 1])
+    }
+  }
+
+  if (traffic) {
+    for (let k = 0; k < n * 6; k++) {
+      const street = 1 + Math.floor(rnd() * (n - 1))
+      const side = rnd() < 0.5 ? -1 : 1
+      cars.push({ street, alongX: rnd() < 0.5, lane: side * road(street) * 0.22,
+                  off: rnd() * 3, speed: (0.12 + rnd() * 0.18) * side })
+    }
+  }
+
+  const group = new THREE.Group()
+  const th = { o, group, index, city: true, dense: true, mats: [], inks: [], geos: [], cars,
+               edgeAt, total: te.length * 2 }
+  th.gain = CITY_LINE * Math.min(1, Math.sqrt(CITY_DENSE / Math.max(1, te.length)))
+
+  const towers = geometryOf(tv, te)
+  th.ink = inkMaterial(o, index, { count: tv.length, gain: th.gain })
+  th.geo = towers
+  th.draw = new THREE.LineSegments(towers, th.ink)
+  group.add(th.draw); th.mats.push(th.ink); th.inks.push(th.ink)
+
+  const streets = geometryOf(sv, se)
+  const streetInk = inkMaterial({ color: o.color }, index, { count: sv.length })
+  streetInk.userData = { gain: 0.5 * th.gain, rainbow: false }
+  group.add(new THREE.LineSegments(streets, streetInk))
+  th.geos.push(streets); th.mats.push(streetInk); th.inks.push(streetInk)
+
+  if (wv.length) {
+    const wins = geometryOf(wv, null)
+    const winInk = inkMaterial({ color: o.color === 'amber' ? 'white' : 'amber' }, index,
+                               { point: true, count: wv.length })
+    winInk.userData = { gain: 0.8, pointScale: 0.32, rainbow: false }
+    group.add(new THREE.Points(wins, winInk))
+    th.geos.push(wins); th.mats.push(winInk); th.inks.push(winInk)
+    th.winInk = winInk
+  }
+
+  if (cars.length) {
+    const carGeo = geometryOf(cars.map(() => [0, -1, 0]), null)
+    const carInk = inkMaterial({ color: 'white' }, index, { point: true, count: cars.length })
+    carInk.userData = { gain: 1.2, pointScale: 0.6, rainbow: false }
+    group.add(new THREE.Points(carGeo, carInk))
+    th.geos.push(carGeo); th.mats.push(carInk); th.inks.push(carInk)
+    th.carPos = carGeo.getAttribute('position'); th.carInk = carInk
+  }
+
+  if (o.faces && tf.length) {
+    const tris = []
+    for (const f of tf) for (let i = 1; i + 1 < f.length; i++) tris.push(f[0], f[i], f[i + 1])
+    const fgeo = new THREE.BufferGeometry()
+    fgeo.setAttribute('position', towers.getAttribute('position'))
+    fgeo.setIndex(new THREE.BufferAttribute(new Uint32Array(tris), 1))
+    th.faceMat = faceMaterial(o)
+    group.add(new THREE.Mesh(fgeo, th.faceMat))
+    th.fgeo = fgeo; th.mats.push(th.faceMat)
+  }
+
+  // where the camera drives: the boulevard, in world units, once the group
+  // is placed and sized
+  const size = o.size || 1, at = o.at || [0, 0, 0]
+  th.city = { lane: at[2] + size * edgeAt(mid), ground: GROUND + at[1] }
+  return th
+}
+
+function paintCity(s, th, t, p) {
+  const o = th.o
+  const size = o.size || 1, at = o.at || [0, 0, 0]
+  // the towers rise out of the ground as the city arrives
+  th.group.scale.set(size, size * p, size)
+  th.group.position.set(at[0], GROUND + at[1], at[2])
+  if (o.spin && o.spin !== 'none') th.group.rotation.y = SPIN_RATE.y * (o.speed ?? 1) * t * 0.25
+  th.geo.setDrawRange(0, Math.floor(th.total * Math.min(1, p * 1.25)))
+  if (th.winInk) th.winInk.uniforms.uAlive.value = smooth(clamp01((p - 0.5) / 0.5))
+  if (th.carInk) {
+    th.carInk.uniforms.uAlive.value = smooth(clamp01((p - 0.8) / 0.2))
+    const arr = th.carPos.array
+    th.cars.forEach((car, i) => {
+      // a car that runs off one end of the road comes back on the other
+      const along = ((((car.off + t * car.speed) % 2) + 2) % 2) - 1
+      const across = th.edgeAt(car.street) + car.lane
+      arr[i * 3] = car.alongX ? along : across
+      arr[i * 3 + 1] = 0.012
+      arr[i * 3 + 2] = car.alongX ? across : along
+    })
+    th.carPos.needsUpdate = true
+  }
+  if (th.faceMat) th.faceMat.opacity = 0.035 * th.gain * s.dim * smooth(clamp01((p - 0.6) / 0.4))
 }

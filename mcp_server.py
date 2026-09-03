@@ -472,8 +472,9 @@ def shape(objects: list, place: str = "bottom-right", because: str = "",
              [lo, hi]; n 8-48), helix (turns 1-12), knot (p, q), curve (x,
              y, z expressions in t; trange [lo, hi]; n 16-600), grid (n),
              particles (count 50-1500; form sphere, ring, cube, spiral),
-             tunnel (rings, sides), morph (from, to: {"kind": sphere, torus,
-             cylinder or cone}). Every object takes color (cyan, magenta,
+             tunnel (rings, sides), city (blocks 4-24, height 0.3-2, density
+             0.3-1, lights, traffic, fly: street, skyline or orbit), morph
+             (from, to: {"kind": sphere, torus, cylinder or cone}). Every object takes color (cyan, magenta,
              violet, lime, amber, red, blue, white), rainbow (bool), size
              (0.2-2), at [x, y, z], spin (x, y, z, xy, xz, yz, xyz, none),
              speed (0-3), pulse (bool), faces (bool: translucent faces).

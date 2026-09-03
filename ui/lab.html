@@ -25,6 +25,9 @@
     window.benchShapes = benchShapes
 
     const RECIPES = [
+      ['a city, street', [{ kind: 'city', blocks: 10, height: 1.0, density: 0.8, fly: 'street', seed: 42, color: 'cyan' }]],
+      ['a city, skyline', [{ kind: 'city', blocks: 12, height: 1.3, density: 0.9, fly: 'skyline', seed: 7, rainbow: true }]],
+      ['a city, orbit', [{ kind: 'city', blocks: 8, height: 0.9, density: 0.7, fly: 'orbit', seed: 99, color: 'violet', faces: true }]],
       ['a torus knot', [{ kind: 'knot', p: 3, q: 5, spin: 'xyz', rainbow: true, size: 1.1 }]],
       ['a torus round a sphere', [
         { kind: 'torus', tube: 0.35, spin: 'xz', faces: true, color: 'cyan' },
@@ -84,8 +87,9 @@
       let name, objects
       if (q.get('json')) { name = 'json'; objects = JSON.parse(q.get('json')) }
       else { [name, objects] = RECIPES[i % RECIPES.length]; i++ }
-      document.getElementById('label').textContent = `${name} · ${place}`
-      showShapes({ objects, place: q.get('place') || PLACES[i % PLACES.length], hold: hold + 1 })
+      const at = q.get('place') || PLACES[i % PLACES.length]
+      document.getElementById('label').textContent = `${name} · ${at}`
+      showShapes({ objects, place: at, hold: hold + 1 })
       if (!q.get('json')) timer = setTimeout(next, hold * 1000)
     }
     addEventListener('keydown', (e) => { if (e.code === 'Space') next() })

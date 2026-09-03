@@ -699,8 +699,9 @@ TOOLS = [
         "description": (
             "Draw in three dimensions on the TV, turning and glowing like a "
             "rave visual: solids, spheres, a surface z = f(x, y), a curve in "
-            "space, helixes, knots, grids, particles, tunnels, or one shape "
-            "morphing into another. See `kind` for the list.\n"
+            "space, helixes, knots, grids, particles, tunnels, a whole city "
+            "the camera flies through, or one shape morphing into another. "
+            "See `kind` for the list.\n"
             "Use it when he asks to see a shape, when a picture explains "
             "better than a sentence, or when he wants something cool up. "
             "Prefer it over describing a shape out loud.\n"
@@ -725,7 +726,7 @@ TOOLS = [
                                               "torus", "cylinder", "cone",
                                               "surface", "helix", "knot",
                                               "curve", "grid", "particles",
-                                              "tunnel", "morph"]},
+                                              "tunnel", "city", "morph"]},
                             "color": {"type": "string",
                                       "enum": ["cyan", "magenta", "violet",
                                                "lime", "amber", "red", "blue",
@@ -775,7 +776,9 @@ TOOLS = [
                             "tube": {"type": "number",
                                      "description": "torus: 0.1-0.6."},
                             "height": {"type": "number",
-                                       "description": "cylinder/cone: 0.2-3."},
+                                       "description": "cylinder/cone: 0.2-3; "
+                                                      "city: how tall the "
+                                                      "towers run, 0.3-2."},
                             "turns": {"type": "integer",
                                       "description": "helix: 1-12."},
                             "p": {"type": "integer",
@@ -793,6 +796,26 @@ TOOLS = [
                                       "description": "tunnel: 6-40."},
                             "sides": {"type": "integer",
                                       "description": "tunnel: 3-64."},
+                            "blocks": {"type": "integer",
+                                       "description": "city: blocks per side, "
+                                                      "4-24. Default 10."},
+                            "density": {"type": "number",
+                                        "description": "city: how much of it "
+                                                       "is built, 0.3-1."},
+                            "lights": {"type": "boolean",
+                                       "description": "city: lit windows. "
+                                                      "Default true."},
+                            "traffic": {"type": "boolean",
+                                        "description": "city: moving lights "
+                                                       "on the streets. "
+                                                       "Default true."},
+                            "fly": {"type": "string",
+                                    "description": "city: how the camera "
+                                                   "takes it. street flies "
+                                                   "down the avenue, skyline "
+                                                   "circles low, orbit looks "
+                                                   "down.",
+                                    "enum": ["street", "skyline", "orbit"]},
                             "from": {"type": "object",
                                      "description": "morph only.",
                                      "properties": {

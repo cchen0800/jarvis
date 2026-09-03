@@ -105,9 +105,31 @@ Output format:
 - `ui/lab.html` shows every idle recipe in a loop for tuning, with no server.
   `npm run dev` in `ui/`, then open `/lab.html`.
 
+- `city`, the first generator (2026-09-03). The model sends knobs and a seed
+  (blocks, height, density, lights, traffic, fly: street, skyline, orbit)
+  and the page lays out towers, streets, windows and traffic. Chris on the
+  first look: "should not be glowing like that, it should allow me to see
+  the details inside of it", so a city is drawn crisp: bloom only on the
+  point lights, thin lines, almost no trail. That is the rule for anything
+  with structure.
+
+## Generators and figures: how a cat gets drawn
+
+Two mechanisms, both data only:
+
+- **A generator with knobs** for things that are patterns: city, forest,
+  terrain, crowd. Cheap, never the same twice. The city is the first.
+- **A figure library** for characters. A rigged low-poly mesh with clips
+  (walk, sit, stretch), drawn as crisp wireframe. `{"kind":"figure",
+  "name":"cat","do":"stretch"}`. First ones from free CC0 glTF models; later
+  ones Claude builds offline in the lab and we curate in. An unknown figure
+  goes to the overnight queue: "I do not know how to draw that yet, I will
+  learn it tonight."
+
 ## Not built yet, in order
 
-1. Music: beat and energy from the librespot stream to the page.
-2. Camera choreography: cuts and fly-throughs on the beat.
-3. New form families: superformula, attractors, raymarched SDFs.
-4. Evolve during the hold: morph into the next form every 30 to 45 s.
+1. The figure library and the cat.
+2. Music: beat and energy from the librespot stream to the page.
+3. Camera choreography: cuts and fly-throughs on the beat.
+4. New form families: superformula, attractors, raymarched SDFs.
+5. Evolve during the hold: morph into the next form every 30 to 45 s.

@@ -60,7 +60,12 @@ SOLIDS = ("cube", "tetrahedron", "octahedron", "icosahedron", "dodecahedron")
 LATTICES = ("sphere", "torus", "cylinder", "cone", "surface")
 CURVES = ("helix", "knot", "curve")
 FIELDS = ("grid", "particles", "tunnel")
-KINDS = SOLIDS + LATTICES + CURVES + FIELDS + ("morph",)
+# A generator is a whole scene the page builds from a seed and a few knobs:
+# the model says "a tall dense city, fly down the street", never where a
+# tower goes. Chris, 2026-09-03: "giving the capability to build like a
+# city. Like three D rendered city."
+GENERATORS = ("city",)
+KINDS = SOLIDS + LATTICES + CURVES + FIELDS + GENERATORS + ("morph",)
 # A morph walks two grids of the same size in step, so both ends have to be
 # lattices the page builds itself. A surface has its own grid size.
 MORPHABLE = ("sphere", "torus", "cylinder", "cone")
@@ -74,6 +79,8 @@ DEFAULT_PLACE = "bottom-right"
 SPINS = ("x", "y", "z", "xy", "xz", "yz", "xyz", "none")
 DEFAULT_SPIN = "xy"
 FORMS = ("sphere", "ring", "cube", "spiral")      # how particles are scattered
+FLIES = ("street", "skyline", "orbit")            # how the camera takes a city
+DEFAULT_FLY = "street"
 
 MAX_OBJECTS = 8
 MAX_GRID = 48              # a surface's samples per side
@@ -268,8 +275,9 @@ def _object(raw, depth: int = 0) -> dict | None:
         return None
     out: dict = {"kind": kind, "color": _color(raw.get("color"))}
     spin = str(raw.get("spin") or "").strip().lower()
-    # A floor does not turn: it is what everything else turns above.
-    default_spin = "none" if kind in ("grid", "tunnel") else DEFAULT_SPIN
+    # A floor does not turn: it is what everything else turns above. Nor
+    # does a city: the camera moves through it instead.
+    default_spin = "none" if kind in ("grid", "tunnel", "city") else DEFAULT_SPIN
     out["spin"] = spin if spin in SPINS else default_spin
     out["speed"] = _num(raw.get("speed"), 0.0, 3.0, 1.0)
     out["size"] = _num(raw.get("size"), 0.2, 2.0, 1.0)
@@ -308,6 +316,17 @@ def _object(raw, depth: int = 0) -> dict | None:
     elif kind == "tunnel":
         out["rings"] = _int(raw.get("rings"), 6, 40, 16)
         out["sides"] = _int(raw.get("sides"), 3, 64, 12)
+    elif kind == "city":
+        out["blocks"] = _int(raw.get("blocks"), 4, 24, 10)
+        out["height"] = _num(raw.get("height"), 0.3, 2.0, 1.0)
+        out["density"] = _num(raw.get("density"), 0.3, 1.0, 0.8)
+        out["lights"] = raw.get("lights") is not False
+        out["traffic"] = raw.get("traffic") is not False
+        fly = str(raw.get("fly") or "").strip().lower()
+        out["fly"] = fly if fly in FLIES else DEFAULT_FLY
+        # The page seeds its own random from this, so the same city comes
+        # back on every poll while it is up and a new one next time.
+        out["seed"] = _int(raw.get("seed"), 1, 999999, int(time.time()) % 999999)
     elif kind == "morph":
         if depth:
             return None                 # a morph of morphs is not a thing
@@ -345,6 +364,8 @@ def about(objects: list[dict]) -> str:
                     "tunnel": "a tunnel of rings"}[kind]
         elif kind == "surface":
             name = "a surface"
+        elif kind == "city":
+            name = "a city"
         else:
             name = ("an " if kind[0] in "aeiou" else "a ") + kind
         colour = "rainbow" if o.get("rainbow") else o["color"]
@@ -475,9 +496,17 @@ def _r_nested_solids(r: random.Random) -> tuple[str, list]:
          "faces": True, "pulse": True}]
 
 
+def _r_city(r: random.Random) -> tuple[str, list]:
+    return "a city", [
+        {"kind": "city", "blocks": r.choice([8, 10, 12, 14]),
+         "height": r.choice([0.8, 1.0, 1.3]), "density": r.choice([0.7, 0.8, 0.9]),
+         "fly": r.choice(FLIES), "rainbow": r.random() < 0.25,
+         "seed": r.randrange(1, 999999)}]
+
+
 RECIPES = (_r_knot, _r_torus_and_core, _r_solid_and_dust, _r_tunnel,
            _r_ripple, _r_double_helix, _r_morph, _r_lissajous, _r_galaxy,
-           _r_nested_solids)
+           _r_nested_solids, _r_city)
 
 _CORNERS = tuple(p for p in PLACES if p != "center")
 
