@@ -4,19 +4,30 @@
    at raves, i want it to blend into the background as well so no outline,
    just put it on top of the black like the rest of the screen."
 
+   Chris, 2026-09-03: "how can we make the doodling so much more impressive".
+   The answer was light, not more shapes: the Canvas 2D wireframe with one
+   faint glow stroke became this, three.js with a bloom pass and a feedback
+   buffer for trails. Bloom is what makes a line read as light rather than
+   paint; trails are what make a turning shape read as motion rather than a
+   sequence of stills.
+
    The server hands over a list of objects and nothing else (homectl/shape.py):
    names, sizes, colours, which way each one turns. Everything that makes it
    look like anything is here: the geometry of every solid, the camera, the
    glow, the beat, the way a shape draws itself on edge by edge.
 
-   Canvas, not SVG, and no library. Additive blending ('lighter') is what
-   makes lines read as light rather than paint on a black screen, and it is
-   commutative, so nothing is depth-sorted: a far edge and a near edge add up
-   the same in either order. A wide faint stroke under a thin bright one is
-   the glow. Edges are bucketed by depth into a handful of paths per object,
-   so a torus with two thousand edges is a dozen stroke calls, not two
-   thousand: the TV's WebKit has to do this sixty times a second while the
-   deck plays underneath. */
+   Blending is additive everywhere, so nothing is depth-sorted: a far edge
+   and a near edge add up the same in either order. The canvas is
+   transparent, and the last pass writes alpha = the brightest channel, so
+   pure black is see-through and the deck shows under the picture. */
+
+import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { CopyShader } from 'three/addons/shaders/CopyShader.js'
 
 const INK = {
   cyan: [25, 240, 255], magenta: [255, 43, 214], violet: [138, 92, 255],
@@ -32,10 +43,23 @@ const FADE_S = 0.7
 const CAM_D = 4            // camera distance, in unit radii
 const CAM_PITCH = 0.32     // looking a little down: the CAD three-quarter view
 const CAM_YAW_RATE = 0.06  // the room's own slow orbit, rad/s
-const BANDS = 7            // depth buckets per pass
+const CAM_BREATHE = 0.05   // the dolly drifts in and out by this much
 const LAT_U = 36, LAT_V = 18   // one lattice size for every round thing, so
                                // any two of them can morph into each other
-const MAX_DPR = 1.5
+const TARGET_ROWS = 1080   // render at about this many device rows: a GL
+                           // line is one pixel wide, so a 4K buffer is
+                           // hairlines, and it costs four times the fill
+const BLOOM = { strength: 0.9, radius: 0.55, threshold: 0.0 }
+const DENSE = 500            // edges; a lattice with more than this dims itself,
+                           // or two thousand additive strokes and the bloom
+                           // on top of them wash out to a white blob
+const TRAIL = 0.86         // how much of the last frame survives into this one
+const TRAIL_DENSE = 0.4    // ...when a lattice is up. A sphere's 1300 edges
+                           // sweep every pixel inside it every few frames, and
+                           // at 0.86 the trail filled it in as a solid disc
+
+// Every colour value passes through untouched: the ink table is the ink.
+THREE.ColorManagement.enabled = false
 
 /* The arrival easing: a sigmoid that sits at both ends, so a shape lands
    rather than stopping. */
@@ -47,6 +71,16 @@ const clamp01 = (x) => Math.min(1, Math.max(0, x))
 
 let live = null
 export function shapesAreUp() { return !!live }
+
+/* For the lab: paint `n` frames back to back and wait for the GPU after each,
+   so the number is what a frame really costs on this machine. */
+export function benchShapes(n = 60) {
+  if (!live) return null
+  const gl = live.renderer.getContext()
+  const t0 = performance.now()
+  for (let i = 0; i < n; i++) { paint(live, 3 + i / 60); gl.finish() }
+  return { ms: +((performance.now() - t0) / n).toFixed(2), rows: live.canvas.height }
+}
 
 /* --- a seeded random, so a cloud of particles is the same cloud on every
    frame and on every poll while the drawing is up ---------------------- */
@@ -308,22 +342,199 @@ function build(o, index) {
   }
 }
 
-/* --- the camera and the ink -------------------------------------------- */
+/* --- the ink: one shader for lines and points ----------------------------
+   Near bright, far dim: the one cue that makes a wireframe read as a solid
+   rather than a tangle. `uNear` and `uSpan` say where "near" starts and how
+   far it takes to fade; the tunnel, which the camera is inside of, sets its
+   own. Colour is a flat ink or a hue that walks along the object (aIdx) and
+   round the clock (uHue). Points are soft discs that twinkle. */
 
-const SPIN_RATE = { x: 0.55, y: 0.8, z: 0.35 }
+const INK_VS = /* glsl */`
+  uniform float uNear, uSpan, uCamD, uPointSize, uRatio;
+  attribute float aIdx;
+  varying float vDepth, vIdx;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    float z = -mv.z;
+    vDepth = clamp(1.0 - (z - uNear) / uSpan, 0.0, 1.0);
+    vIdx = aIdx;
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = uPointSize * uRatio * (uCamD / max(z, 0.2)) * (0.7 + 0.6 * vDepth);
+  }`
 
-function rotate(p, ax, ay, az) {
-  let [x, y, z] = p
-  if (ax) { const c = Math.cos(ax), s = Math.sin(ax); [y, z] = [y * c - z * s, y * s + z * c] }
-  if (ay) { const c = Math.cos(ay), s = Math.sin(ay); [x, z] = [x * c + z * s, -x * s + z * c] }
-  if (az) { const c = Math.cos(az), s = Math.sin(az); [x, y] = [x * c - y * s, x * s + y * c] }
-  return [x, y, z]
+const INK_FS = /* glsl */`
+  uniform vec3 uColor;
+  uniform float uAlive, uRainbow, uHue, uTime, uPoint, uCount, uGain;
+  varying float vDepth, vIdx;
+  vec3 hue2rgb(float h) {
+    vec3 k = mod(vec3(h * 6.0) + vec3(0.0, 4.0, 2.0), 6.0);
+    return 1.0 - clamp(min(k, 4.0 - k), 0.0, 1.0) * 0.72;   // 100% sat, 64% light
+  }
+  void main() {
+    float a = (0.35 + 0.65 * vDepth) * uAlive;
+    vec3 col = uColor;
+    if (uRainbow > 0.5) col = hue2rgb(fract(uHue + vIdx / max(uCount, 1.0) * 0.55));
+    if (uPoint > 0.5) {
+      float r = length(gl_PointCoord - 0.5) * 2.0;
+      if (r > 1.0) discard;
+      a *= smoothstep(1.0, 0.25, r) * (0.55 + 0.45 * sin(uTime * 3.0 + vIdx * 1.7));
+    }
+    gl_FragColor = vec4(col * a * uGain, a);
+  }`
+
+function inkMaterial(o, index, opts = {}) {
+  const [r, g, b] = INK[o.color] || INK.cyan
+  return new THREE.ShaderMaterial({
+    vertexShader: INK_VS, fragmentShader: INK_FS,
+    uniforms: {
+      uColor: { value: new THREE.Color(r / 255, g / 255, b / 255) },
+      uAlive: { value: 0 }, uRainbow: { value: o.rainbow ? 1 : 0 },
+      uHue: { value: (index * 70) / 360 }, uTime: { value: 0 },
+      uPoint: { value: opts.point ? 1 : 0 }, uCount: { value: opts.count || 1 },
+      uGain: { value: opts.gain ?? 1 },
+      uNear: { value: opts.near ?? CAM_D - 1 }, uSpan: { value: opts.span ?? 2 / 0.7 },
+      uCamD: { value: CAM_D }, uPointSize: { value: 4 }, uRatio: { value: 1 },
+    },
+    transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  })
 }
+
+function faceMaterial(o) {
+  const [r, g, b] = INK[o.color] || INK.cyan
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color(r / 255, g / 255, b / 255),
+    transparent: true, opacity: 0, side: THREE.DoubleSide,
+    depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+  })
+}
+
+const hueColor = (h) => new THREE.Color().setHSL(h % 1, 1, 0.64)
+
+/* One object on the stage: a group holding its lines (or points) and faces,
+   plus what paint() needs to move it each frame. */
+function makeThing(o, index) {
+  const g = build(o, index)
+  if (!g || !g.v.length) return null
+  const n = g.v.length
+  const pos = new Float32Array(n * 3), idx = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const q = g.v[i]
+    if (q) { pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2] }
+    idx[i] = i
+  }
+  const position = new THREE.BufferAttribute(pos, 3)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', position)
+  geo.setAttribute('aIdx', new THREE.BufferAttribute(idx, 1))
+
+  const group = new THREE.Group()
+  const th = { o, g, group, geo, position, index, mats: [] }
+  if (g.pts) {
+    th.ink = inkMaterial(o, index, { point: true, count: n })
+    th.draw = new THREE.Points(geo, th.ink)
+    th.total = n
+  } else {
+    const flat = new Uint32Array(g.e.length * 2)
+    g.e.forEach(([a, b], k) => { flat[k * 2] = a; flat[k * 2 + 1] = b })
+    geo.setIndex(new THREE.BufferAttribute(flat, 1))
+    th.gain = Math.min(1, Math.sqrt(DENSE / Math.max(1, g.e.length)))
+    th.ink = inkMaterial(o, index, { count: n, gain: th.gain })
+    th.draw = new THREE.LineSegments(geo, th.ink)
+    th.total = g.e.length * 2
+  }
+  geo.setDrawRange(0, 0)
+  group.add(th.draw)
+  th.mats.push(th.ink)
+
+  if (o.faces && g.f.length) {
+    const tris = []
+    for (const face of g.f) {
+      if (face.some((i) => !g.v[i])) continue
+      for (let i = 1; i + 1 < face.length; i++) tris.push(face[0], face[i], face[i + 1])
+    }
+    const fgeo = new THREE.BufferGeometry()
+    fgeo.setAttribute('position', position)             // shared: a morph moves both
+    fgeo.setIndex(new THREE.BufferAttribute(new Uint32Array(tris), 1))
+    th.faceMat = faceMaterial(o)
+    th.faces = new THREE.Mesh(fgeo, th.faceMat)
+    group.add(th.faces)
+    th.mats.push(th.faceMat)
+    th.fgeo = fgeo
+  }
+  return th
+}
+
+/* --- the post chain -----------------------------------------------------
+   render -> trails -> bloom -> alpha. The trail pass keeps a copy of the last
+   frame and lets it decay under the new one, so a turning knot smears into
+   light. three.js ships an AfterimagePass, but it cuts the tail off at a
+   threshold and the cut shows as a band; this one fades all the way out. */
+
+const TRAIL_FS = /* glsl */`
+  uniform sampler2D tOld, tNew; uniform float damp; varying vec2 vUv;
+  void main() {
+    vec4 o = texture2D(tOld, vUv) * damp;
+    vec4 n = texture2D(tNew, vUv);
+    gl_FragColor = max(n, o);
+  }`
+
+class TrailPass extends Pass {
+  constructor(damp) {
+    super()
+    this.damp = damp
+    const opts = { type: THREE.HalfFloatType, depthBuffer: false }
+    this.a = new THREE.WebGLRenderTarget(1, 1, opts)
+    this.b = new THREE.WebGLRenderTarget(1, 1, opts)
+    this.mix = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tOld: { value: null }, tNew: { value: null }, damp: { value: damp } },
+      vertexShader: CopyShader.vertexShader, fragmentShader: TRAIL_FS,
+      depthTest: false, depthWrite: false,
+    }))
+    this.copy = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms),
+      vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader,
+      depthTest: false, depthWrite: false,
+    }))
+  }
+  setSize(w, h) { this.a.setSize(w, h); this.b.setSize(w, h) }
+  render(renderer, writeBuffer, readBuffer) {
+    const u = this.mix.material.uniforms
+    u.tOld.value = this.a.texture; u.tNew.value = readBuffer.texture; u.damp.value = this.damp
+    renderer.setRenderTarget(this.b)
+    this.mix.render(renderer)
+    this.copy.material.uniforms.tDiffuse.value = this.b.texture
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer)
+    this.copy.render(renderer)
+    ;[this.a, this.b] = [this.b, this.a]
+  }
+  dispose() {
+    this.a.dispose(); this.b.dispose()
+    this.mix.dispose(); this.copy.dispose()
+  }
+}
+
+/* Black is see-through. The canvas is premultiplied, so alpha = the
+   brightest channel makes a bright line opaque and empty space clear, and
+   the deck shows through the dark. */
+const ALPHA_SHADER = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: CopyShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() {
+      vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(1.0));
+      gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
+    }`,
+}
+
+/* --- the camera --------------------------------------------------------- */
 
 /* Where the picture sits. A corner is the footprint the old scene card had
    (about a third of the width), so the deck keeps the middle; `center` is
    the whole frame. There is no box drawn: the region is only a centre and a
-   radius for the camera. */
+   radius, and the camera's view offset puts the scene there. */
 function region(place, W, H) {
   if (place === 'center') return { cx: W / 2, cy: H / 2, R: Math.min(W, H) * 0.34 }
   const w = W * 0.34, h = (w * 9) / 16
@@ -333,18 +544,6 @@ function region(place, W, H) {
   return { cx, cy, R }
 }
 
-function inkOf(o, index) {
-  if (o.rainbow) {
-    return (a, t, k = 0) => `hsla(${((t * 50 + index * 70 + k) % 360).toFixed(0)},100%,64%,${a.toFixed(3)})`
-  }
-  const [r, g, b] = INK[o.color] || INK.cyan
-  return (a) => `rgba(${r},${g},${b},${a.toFixed(3)})`
-}
-
-/* Near edges bright, far edges dim: the one cue that makes a wireframe read
-   as a solid rather than a tangle. z is the camera-space depth. */
-const depthAlpha = (z) => clamp01(1 - ((z - (CAM_D - 1)) / 2) * 0.7)
-
 function beat(t) {
   const ph = (t * BPM) / 60
   return Math.exp(-(ph - Math.floor(ph)) * 6)
@@ -352,25 +551,54 @@ function beat(t) {
 
 /* --- the show ----------------------------------------------------------- */
 
-function canvasEl() {
-  const c = document.createElement('canvas')
-  c.id = 'shapes'
-  document.body.appendChild(c)
-  return c
-}
-
 function fit(s) {
-  const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1)
   s.W = window.innerWidth; s.H = window.innerHeight
-  s.canvas.width = Math.round(s.W * dpr); s.canvas.height = Math.round(s.H * dpr)
-  s.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  if (!(s.W > 0 && s.H > 0)) return          // a hidden window: nothing to fit to
+  const ratio = Math.min(1, TARGET_ROWS / (s.H * (window.devicePixelRatio || 1)))
+                * (window.devicePixelRatio || 1)
+  s.ratio = ratio
+  s.renderer.setPixelRatio(ratio)
+  s.renderer.setSize(s.W, s.H, true)
+  s.composer.setSize(s.W, s.H)
+  s.composer.setPixelRatio(ratio)
   s.region = region(s.place, s.W, s.H)
+  const { cx, cy, R } = s.region
+  // One world unit at the camera's distance is 0.75 R on the screen, the
+  // footprint the Canvas version had. The full frame is calibrated for the
+  // centre and the view offset scales it down into a corner.
+  const Rc = Math.min(s.W, s.H) * 0.34
+  const hh = s.H / (1.5 * Rc)
+  s.camera.fov = (2 * Math.atan(hh / CAM_D) * 180) / Math.PI
+  s.camera.aspect = s.W / s.H
+  const k = R / Rc
+  s.camera.setViewOffset(k * s.W, k * s.H, (k * s.W) / 2 - cx, (k * s.H) / 2 - cy, s.W, s.H)
+  s.camera.updateProjectionMatrix()
+  s.base = Math.max(1, R * 0.012)
+  // A small picture is a dense one: the same edges land on fewer pixels, and
+  // the bloom's radius does not shrink with it, so a corner drawing dims and
+  // glows a little less than the same drawing at the centre.
+  s.dim = Math.sqrt(k)
+  s.bloom.strength = BLOOM.strength * (0.55 + 0.45 * k)
+  for (const th of s.things) {
+    th.ink.uniforms.uRatio.value = ratio
+    th.ink.uniforms.uPointSize.value = s.base * 1.8
+    th.ink.uniforms.uGain.value = (th.gain ?? 1) * (th.tunnel ? 1.1 : s.dim)
+  }
 }
 
 function teardown(s) {
   cancelAnimationFrame(s.raf)
   clearTimeout(s.timer)
   window.removeEventListener('resize', s.onResize)
+  for (const th of s.things) {
+    th.geo.dispose(); th.fgeo?.dispose()
+    for (const m of th.mats) m.dispose()
+  }
+  s.trail?.dispose()
+  s.bloom.dispose()
+  s.composer.dispose()
+  s.renderer.dispose()
+  s.renderer.forceContextLoss()
   s.canvas.remove()
 }
 
@@ -389,16 +617,45 @@ export function showShapes(m) {
   const objects = Array.isArray(m.objects) ? m.objects : []
   if (!objects.length) return
 
-  const canvas = canvasEl()
-  const ctx = canvas.getContext('2d')
-  if (!ctx) { canvas.remove(); return }
-  const s = {
-    canvas, ctx, place: m.place || 'bottom-right', t0: performance.now(),
-    raf: 0, timer: 0, W: 0, H: 0, region: null,
-    things: objects.map((o, i) => ({ o, g: build(o, i), ink: inkOf(o, i), i }))
-                   .filter((x) => x.g && x.g.v.length),
+  let renderer
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: true,
+                                         powerPreference: 'high-performance' })
+  } catch (e) {
+    console.warn('shapes: no WebGL', e)
+    return
   }
-  if (!s.things.length) { canvas.remove(); return }
+  renderer.setClearColor(0x000000, 0)
+  renderer.toneMapping = THREE.NoToneMapping
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+  const canvas = renderer.domElement
+  canvas.id = 'shapes'
+  document.body.appendChild(canvas)
+
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100)
+  scene.add(camera)                       // the tunnel hangs off the camera
+  const things = []
+  objects.forEach((o, i) => {
+    const th = o.kind === 'tunnel' ? makeTunnel(o, i, camera) : makeThing(o, i)
+    if (th) { things.push(th); (th.onCamera ? camera : scene).add(th.group) }
+  })
+  if (!things.length) { renderer.dispose(); canvas.remove(); return }
+
+  const composer = new EffectComposer(renderer)
+  composer.addPass(new RenderPass(scene, camera))
+  const dense = things.some((th) => !th.tunnel && th.g && !th.g.pts && th.g.e.length > DENSE)
+  const trail = REDUCE ? null : new TrailPass(dense ? TRAIL_DENSE : TRAIL)
+  if (trail) composer.addPass(trail)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
+  composer.addPass(bloom)
+  composer.addPass(new ShaderPass(ALPHA_SHADER))
+
+  const s = {
+    canvas, renderer, scene, camera, composer, trail, bloom, things,
+    place: m.place || 'bottom-right', t0: performance.now(),
+    raf: 0, timer: 0, W: 0, H: 0, ratio: 1, region: null, base: 1, dim: 1,
+  }
   s.onResize = () => fit(s)
   window.addEventListener('resize', s.onResize)
   fit(s)
@@ -419,25 +676,30 @@ export function showShapes(m) {
   s.timer = setTimeout(() => { if (live === s) hideShapes() }, hold)
 }
 
+const SPIN_RATE = { x: 0.55, y: 0.8, z: 0.35 }
+
 function paint(s, t) {
-  const { ctx, W, H } = s
-  const { cx, cy, R } = s.region
-  ctx.clearRect(0, 0, W, H)
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-  const base = Math.max(1, R * 0.012)
-  const f = R * (CAM_D - 1)
-  const yaw = t * CAM_YAW_RATE
+  const { camera } = s
   const pulse = beat(t)
 
-  s.things.forEach((th, n) => {
-    const { o, g, ink } = th
-    const p = smooth(clamp01((t - n * STAGGER_S) / ARRIVE_S))   // its arrival
-    if (p <= 0) return
-    if (o.kind === 'tunnel') return tunnel(s, th, t, p, base, ink)
+  // the camera: a slow orbit, a breath in and out, a nod
+  const yaw = t * CAM_YAW_RATE
+  const pitch = CAM_PITCH + 0.04 * Math.sin(t * 0.17)
+  const D = CAM_D * (1 + CAM_BREATHE * Math.sin(t * 0.23))
+  camera.position.set(D * Math.sin(yaw) * Math.cos(pitch), D * Math.sin(pitch),
+                      D * Math.cos(yaw) * Math.cos(pitch))
+  camera.lookAt(0, 0, 0)
 
-    // model: spin, then pulse and size, then offset
+  s.things.forEach((th, n) => {
+    const p = smooth(clamp01((t - n * STAGGER_S) / ARRIVE_S))   // its arrival
+    th.group.visible = p > 0
+    if (p <= 0) return
+    const u = th.ink.uniforms
+    u.uTime.value = t; u.uAlive.value = p; u.uCamD.value = D
+    if (th.o.rainbow) u.uHue.value = ((t * 50 + th.index * 70) % 360) / 360
+    if (th.tunnel) return paintTunnel(s, th, t, p)
+
+    const o = th.o
     const spin = o.spin || 'xy'
     const rate = (o.speed ?? 1)
     const ax = spin.includes('x') ? SPIN_RATE.x * rate * t + n * 0.7 : 0
@@ -445,143 +707,115 @@ function paint(s, t) {
     const az = spin.includes('z') ? SPIN_RATE.z * rate * t + n * 0.4 : 0
     const scale = (o.size || 1) * (o.pulse ? 1 + 0.09 * pulse : 1) * (0.6 + 0.4 * p)
     const at = o.at || [0, 0, 0]
+    th.group.rotation.set(ax, ay, az, 'ZYX')
+    th.group.scale.setScalar(scale)
+    th.group.position.set(at[0], at[1], at[2])
 
     // morph: walk between the two lattices, and rest at each end
-    let verts = g.v
-    if (g.morph) {
+    if (th.g.morph) {
       const ph = (t / 6) % 1
       const mix = ph < 0.5 ? smooth(ph * 2) : smooth((1 - ph) * 2)
-      const [a, b] = g.morph
-      verts = a.map((q, i) => [q[0] + (b[i][0] - q[0]) * mix, q[1] + (b[i][1] - q[1]) * mix,
-                               q[2] + (b[i][2] - q[2]) * mix])
-    }
-
-    // to the screen
-    const P = new Array(verts.length)
-    for (let i = 0; i < verts.length; i++) {
-      const q = verts[i]
-      if (!q) { P[i] = null; continue }
-      let r = rotate(q, ax, ay, az)
-      r = [r[0] * scale + at[0], r[1] * scale + at[1], r[2] * scale + at[2]]
-      r = rotate(r, 0, yaw, 0)
-      r = rotate(r, CAM_PITCH, 0, 0)
-      const z = r[2] + CAM_D
-      if (z < 0.2) { P[i] = null; continue }
-      P[i] = { x: cx + (f * r[0]) / z, y: cy - (f * r[1]) / z, z }
-    }
-
-    const alive = p                     // the whole thing fades in with its arrival
-    if (g.pts) {
-      const count = Math.floor(verts.length * p)
-      for (let i = 0; i < count; i++) {
-        const q = P[i]
-        if (!q) continue
-        const d = depthAlpha(q.z)
-        const tw = 0.55 + 0.45 * Math.sin(t * 3 + i * 1.7)
-        const r = base * 0.9 * (CAM_D / q.z) * (0.7 + 0.6 * d)
-        ctx.fillStyle = ink(0.06 * d * alive * tw, t, i)
-        ctx.fillRect(q.x - r * 3, q.y - r * 3, r * 6, r * 6)
-        ctx.fillStyle = ink(0.95 * d * alive * tw, t, i)
-        ctx.fillRect(q.x - r / 2, q.y - r / 2, r, r)
+      const [a, b] = th.g.morph
+      const arr = th.position.array
+      for (let i = 0; i < a.length; i++) {
+        const q = a[i], r = b[i]
+        if (!q || !r) continue
+        arr[i * 3] = q[0] + (r[0] - q[0]) * mix
+        arr[i * 3 + 1] = q[1] + (r[1] - q[1]) * mix
+        arr[i * 3 + 2] = q[2] + (r[2] - q[2]) * mix
       }
-      return
+      th.position.needsUpdate = true
     }
 
-    // edges, drawn on in build order and bucketed by depth
-    const count = Math.floor(g.e.length * p)
-    const buckets = Array.from({ length: BANDS }, () => [])
-    for (let k = 0; k < count; k++) {
-      const [a, b] = g.e[k]
-      const A = P[a], B = P[b]
-      if (!A || !B) continue
-      const d = depthAlpha((A.z + B.z) / 2)
-      buckets[Math.min(BANDS - 1, Math.floor(d * BANDS))].push(A, B)
-    }
-    for (let band = 0; band < BANDS; band++) {
-      const pts = buckets[band]
-      if (!pts.length) continue
-      const d = (band + 0.5) / BANDS
-      ctx.beginPath()
-      for (let i = 0; i < pts.length; i += 2) {
-        ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[i + 1].x, pts[i + 1].y)
-      }
-      const w = base * (0.6 + 0.8 * d)
-      ctx.lineWidth = w * 5
-      ctx.strokeStyle = ink(0.09 * d * alive, t)
-      ctx.stroke()
-      ctx.lineWidth = w
-      ctx.strokeStyle = ink((0.35 + 0.6 * d) * alive, t)
-      ctx.stroke()
-    }
+    // it draws itself on, edge by edge (or point by point)
+    th.geo.setDrawRange(0, Math.floor(th.total * p))
 
-    // faces, after the edges have landed
-    if (o.faces && g.f.length) {
-      /* Faint on purpose: with additive blending the front and back faces
-         stack, and a solid drawn at 0.07 read as a grey block in the
-         first preview rather than a glass one. */
-      const fa = 0.035 * smooth(clamp01((p - 0.6) / 0.4))
-      if (fa > 0.001) for (const face of g.f) {
-        let ok = true, z = 0
-        for (const i of face) { if (!P[i]) { ok = false; break } z += P[i].z }
-        if (!ok) continue
-        ctx.beginPath()
-        ctx.moveTo(P[face[0]].x, P[face[0]].y)
-        for (let i = 1; i < face.length; i++) ctx.lineTo(P[face[i]].x, P[face[i]].y)
-        ctx.closePath()
-        ctx.fillStyle = ink(fa * depthAlpha(z / face.length), t)
-        ctx.fill()
-      }
+    // faces, after the edges have landed. Faint on purpose: with additive
+    // blending the front and back faces stack, and a solid drawn at 0.07
+    // read as a grey block rather than a glass one.
+    if (th.faceMat) {
+      th.faceMat.opacity = 0.035 * (th.gain ?? 1) * s.dim * smooth(clamp01((p - 0.6) / 0.4))
+      if (o.rainbow) th.faceMat.color.copy(hueColor(u.uHue.value))
     }
   })
+
+  s.composer.render()
 }
 
-/* The tunnel is the one thing the camera is inside of, so it has its own
-   projection: rings recede down z and slide towards the eye, wrapping to the
-   far end as they pass, with a slow twist so the rave is not a drill. */
-function tunnel(s, th, t, p, base, ink) {
-  const { ctx } = s
-  const { cx, cy, R } = s.region
-  const o = th.o
+/* The tunnel is the one thing the camera is inside of, so it hangs off the
+   camera: rings recede down its axis and slide towards the eye, wrapping to
+   the far end as they pass, with a slow twist so the rave is not a drill. */
+const TUNNEL_L = 8, TUNNEL_EYE = 0.6
+
+function makeTunnel(o, index, camera) {
   const rings = o.rings || 16, sides = o.sides || 12
-  const L = 8, spacing = L / rings
+  const n = rings * sides
+  const pos = new Float32Array(n * 3), idx = new Float32Array(n)
+  for (let k = 0; k < rings; k++) for (let i = 0; i < sides; i++) idx[k * sides + i] = k * (sides / 2)
+  // ring edges, then the spokes between each ring and the next
+  const flat = new Uint32Array(n * 4)
+  let w = 0
+  for (let k = 0; k < rings; k++) for (let i = 0; i < sides; i++) {
+    flat[w++] = k * sides + i; flat[w++] = k * sides + ((i + 1) % sides)
+  }
+  for (let k = 0; k < rings; k++) for (let i = 0; i < sides; i++) {
+    flat[w++] = k * sides + i; flat[w++] = ((k + 1) % rings) * sides + i
+  }
+  const position = new THREE.BufferAttribute(pos, 3)
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', position)
+  geo.setAttribute('aIdx', new THREE.BufferAttribute(idx, 1))
+  geo.setIndex(new THREE.BufferAttribute(flat, 1))
+  const ink = inkMaterial(o, index, { count: n, near: TUNNEL_EYE, span: TUNNEL_L, gain: 1.1 })
+  const draw = new THREE.LineSegments(geo, ink)
+  const group = new THREE.Group()
+  group.add(draw)
+  return { o, group, geo, position, ink, index, mats: [ink], tunnel: true, onCamera: true,
+           rings, sides, spokes: flat, spokeAt: n * 2, total: n * 4 }
+}
+
+function paintTunnel(s, th, t, p) {
+  const o = th.o
+  const { rings, sides } = th
+  const spacing = TUNNEL_L / rings
   const off = (t * (o.speed ?? 1) * 1.5) % spacing
-  const f = R * 0.9
-  const eye = 0.6
   const scale = (o.size || 1) * (o.pulse ? 1 + 0.08 * beat(t) : 1)
-  const ringPts = []
+  const r = 0.3 * scale                     // 0.9 R on the screen at one unit out
+  const arr = th.position.array
+  const zs = new Array(rings)
   for (let k = 0; k < rings; k++) {
-    const z = (((k * spacing - off) % L) + L) % L
+    const z = (((k * spacing - off) % TUNNEL_L) + TUNNEL_L) % TUNNEL_L
+    zs[k] = z
     const twist = t * 0.3 + k * 0.12
-    const pts = []
     for (let i = 0; i < sides; i++) {
       const a = (i / sides) * TAU + twist
-      const zz = z + eye
-      pts.push({ x: cx + (f * Math.cos(a) * scale) / zz, y: cy + (f * Math.sin(a) * scale) / zz, z })
+      const at = (k * sides + i) * 3
+      arr[at] = r * Math.cos(a); arr[at + 1] = r * Math.sin(a); arr[at + 2] = -(z + TUNNEL_EYE)
     }
-    ringPts.push({ z, pts, k })
   }
-  ringPts.sort((a, b) => a.z - b.z)
-  const shown = Math.ceil(ringPts.length * p)
-  for (let r = 0; r < shown; r++) {
-    const { z, pts, k } = ringPts[r]
-    const d = clamp01(1 - z / L) * p
-    ctx.beginPath()
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i], b = pts[(i + 1) % pts.length]
-      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
+  th.position.needsUpdate = true
+  // a spoke only joins a ring to the one just behind it: the ring that has
+  // wrapped to the far end is not its neighbour any more
+  const idx = th.geo.index.array
+  for (let k = 0; k < rings; k++) {
+    const next = (k + 1) % rings
+    const gap = Math.abs(zs[next] - zs[k])
+    const ok = gap < spacing * 1.5
+    for (let i = 0; i < sides; i++) {
+      const at = th.spokeAt + (k * sides + i) * 2
+      idx[at + 1] = ok ? next * sides + i : k * sides + i
     }
-    const next = ringPts[r + 1]
-    if (next && next.z - z < spacing * 1.5) {
-      for (let i = 0; i < pts.length; i++) {
-        ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(next.pts[i].x, next.pts[i].y)
-      }
+  }
+  th.geo.index.needsUpdate = true
+  // rings arrive from the far end
+  const shown = Math.ceil(rings * p)
+  th.geo.setDrawRange(0, th.total)
+  th.ink.uniforms.uAlive.value = p
+  if (shown < rings) {
+    // hide the rings that have not arrived by parking them behind the eye
+    const cut = zs.slice().sort((a, b) => a - b)[shown - 1] ?? TUNNEL_L
+    for (let k = 0; k < rings; k++) if (zs[k] > cut) {
+      for (let i = 0; i < sides; i++) arr[(k * sides + i) * 3 + 2] = 1
     }
-    const w = base * (0.5 + 1.2 * d)
-    ctx.lineWidth = w * 5
-    ctx.strokeStyle = ink(0.08 * d, t, k * 25)
-    ctx.stroke()
-    ctx.lineWidth = w
-    ctx.strokeStyle = ink(0.25 + 0.7 * d, t, k * 25)
-    ctx.stroke()
   }
 }

@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- The shape lab: every idle recipe in a loop, on black, with no server.
+     `npm run dev` in ui/, open /lab.html. Space or click skips to the next
+     one; `?json=<objects list>` shows one drawing; `?place=center` moves it.
+     The recipes are copied from homectl/shape.py, colours fixed so a change
+     in the renderer is the only thing that changes between two looks. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>shape lab</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #9aa; font: 13px/1.4 -apple-system, sans-serif; }
+    #shapes { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 34; opacity: 0; }
+    #deck { position: fixed; inset: 0; display: grid; place-items: center; color: #222; font-size: 40px; letter-spacing: 0.3em; }
+    #label { position: fixed; left: 16px; top: 12px; z-index: 40; }
+    #fps { position: fixed; right: 16px; top: 12px; z-index: 40; }
+  </style>
+</head>
+<body>
+  <div id="deck">THE DECK</div>
+  <div id="label"></div>
+  <div id="fps"></div>
+  <script type="module">
+    import { showShapes, hideShapes, benchShapes } from './src/shape.js'
+    window.benchShapes = benchShapes
+
+    const RECIPES = [
+      ['a torus knot', [{ kind: 'knot', p: 3, q: 5, spin: 'xyz', rainbow: true, size: 1.1 }]],
+      ['a torus round a sphere', [
+        { kind: 'torus', tube: 0.35, spin: 'xz', faces: true, color: 'cyan' },
+        { kind: 'sphere', size: 0.38, spin: 'y', speed: 1.6, pulse: true, color: 'magenta' }]],
+      ['an icosahedron in a cloud', [
+        { kind: 'icosahedron', faces: true, pulse: true, spin: 'xyz', size: 0.9, color: 'violet' },
+        { kind: 'particles', count: 500, form: 'ring', spin: 'y', speed: 0.4, size: 1.6, color: 'amber' }]],
+      ['a tunnel', [{ kind: 'tunnel', rings: 20, sides: 8, speed: 1.0, rainbow: true }]],
+      ['a rippling surface', [
+        { kind: 'surface', heights: ripple(32), x: [-3, 3], y: [-3, 3], n: 32, spin: 'y', speed: 0.5, faces: true, color: 'lime' },
+        { kind: 'grid', n: 14, size: 1.3, at: [0, -0.7, 0], color: 'blue', spin: 'none' }]],
+      ['a double helix', [
+        { kind: 'helix', turns: 6, spin: 'y', speed: 0.8, color: 'cyan' },
+        { kind: 'helix', turns: 6, spin: 'y', speed: 0.8, color: 'magenta' }]],
+      ['a sphere becoming a torus', [{ kind: 'morph', from: { kind: 'sphere' }, to: { kind: 'torus', tube: 0.35 }, spin: 'xy', rainbow: true }]],
+      ['a lissajous curve', [
+        { kind: 'curve', points: lissajous(3, 4, 5, 480), n: 480, spin: 'xyz', speed: 0.6, rainbow: true },
+        { kind: 'particles', count: 200, form: 'cube', size: 1.2, spin: 'y', speed: 0.3, color: 'violet' }]],
+      ['a spiral of particles', [
+        { kind: 'particles', count: 1200, form: 'spiral', spin: 'y', speed: 0.5, size: 1.4, color: 'cyan' },
+        { kind: 'sphere', size: 0.25, pulse: true, color: 'white' }]],
+      ['a cube inside a dodecahedron', [
+        { kind: 'dodecahedron', spin: 'xy', speed: 0.6, size: 1.1, color: 'amber' },
+        { kind: 'cube', spin: 'yz', speed: 1.4, size: 0.55, faces: true, pulse: true, color: 'red' }]],
+    ]
+
+    function ripple(n) {
+      const rows = []
+      for (let j = 0; j < n; j++) {
+        const y = -3 + 6 * j / (n - 1), row = []
+        for (let i = 0; i < n; i++) {
+          const x = -3 + 6 * i / (n - 1), r = Math.hypot(x, y)
+          row.push(Math.sin(r * 2) * Math.exp(-r / 3))
+        }
+        rows.push(row)
+      }
+      return rows
+    }
+    function lissajous(a, b, c, n) {
+      const pts = []
+      for (let i = 0; i < n; i++) {
+        const t = (i / (n - 1)) * Math.PI * 2
+        pts.push([Math.sin(a * t), Math.sin(b * t), Math.sin(c * t)])
+      }
+      return pts
+    }
+
+    const q = new URLSearchParams(location.search)
+    const place = q.get('place') || 'bottom-right'
+    const hold = Number(q.get('hold') || 14)
+    const PLACES = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
+    let i = Number(q.get('i') || 0)
+    let timer = 0
+
+    function next() {
+      clearTimeout(timer)
+      let name, objects
+      if (q.get('json')) { name = 'json'; objects = JSON.parse(q.get('json')) }
+      else { [name, objects] = RECIPES[i % RECIPES.length]; i++ }
+      document.getElementById('label').textContent = `${name} · ${place}`
+      showShapes({ objects, place: q.get('place') || PLACES[i % PLACES.length], hold: hold + 1 })
+      if (!q.get('json')) timer = setTimeout(next, hold * 1000)
+    }
+    addEventListener('keydown', (e) => { if (e.code === 'Space') next() })
+    addEventListener('click', next)
+    next()
+
+    let frames = 0, last = performance.now()
+    const tick = () => {
+      frames++
+      const now = performance.now()
+      if (now - last > 1000) {
+        document.getElementById('fps').textContent = `${Math.round(frames * 1000 / (now - last))} fps`
+        frames = 0; last = now
+      }
+      requestAnimationFrame(tick)
+    }
+    tick()
+  </script>
+</body>
+</html>

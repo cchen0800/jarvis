@@ -4,8 +4,28 @@
     {
       "name": "jarvis-dev",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["JARVIS_PROFILE=dev", ".venv/bin/python", "-u", "server.py"],
+      "runtimeArgs": [
+        "JARVIS_PROFILE=dev",
+        ".venv/bin/python",
+        "-u",
+        "server.py"
+      ],
       "port": 18130
+    },
+    {
+      "name": "shape-lab",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "ui",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5177",
+        "--strictPort"
+      ],
+      "port": 5177
     }
   ]
 }
