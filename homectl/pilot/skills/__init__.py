@@ -21,7 +21,11 @@ def pick(goal: str, skill: str = "") -> object:
     name = (skill or "").strip().lower()
     text = f"{name} {goal}".lower()
     try:
-        if name == "amazon" or re.search(r"\bamazon\b", text):
+        # Anything that is a shop: named, or asked for in the words of
+        # buying. The skill is Amazon-shaped and fits every shop shaped
+        # like it, the pretend one included.
+        if name in ("amazon", "shop") or re.search(
+                r"\b(amazon|shop|buy|purchase|order|cart|checkout|cheapest|price of)\b", text):
             from . import amazon
             return amazon
     except ImportError:

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>2048</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  2048, the way Gabriele Cirulli's original drew it: every tile is an element
+  whose class says its value and its square (tile-8 tile-position-3-1), the
+  score is a .score-container, and game over is a .game-message.game-over.
+  Kept on the room rather than fetched from the web because the original
+  site now redirects to a version that draws the board in a canvas under an
+  advert, and a board nobody can read is a board nobody can play for him.
+  homectl/pilot/skills/game_2048.py reads this page and plays it.
+-->
+<style>
+  html, body { margin: 0; background: #faf8ef; color: #776e65;
+               font: 18px/1.4 "Helvetica Neue", Arial, sans-serif; }
+  .container { width: 500px; margin: 30px auto; }
+  .heading { display: flex; justify-content: space-between; align-items: center; }
+  h1.title { font-size: 64px; margin: 0; font-weight: 700; }
+  .scores-container { display: flex; gap: 6px; }
+  .score-container, .best-container { position: relative; background: #bbada0; color: #fff;
+    padding: 14px 24px 8px; border-radius: 4px; min-width: 60px; text-align: center;
+    font-weight: 700; font-size: 24px; }
+  .score-container::after, .best-container::after { position: absolute; top: 6px; left: 0; right: 0;
+    font-size: 12px; text-transform: uppercase; color: #eee4da; }
+  .score-container::after { content: "Score"; }
+  .best-container::after { content: "Best"; }
+  .above-game { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 20px; }
+  .restart-button { background: #8f7a66; color: #f9f6f2; padding: 10px 18px; border-radius: 4px;
+    font-weight: 700; cursor: pointer; text-decoration: none; }
+  .game-container { position: relative; width: 500px; height: 500px; background: #bbada0;
+    border-radius: 6px; padding: 15px; box-sizing: border-box; }
+  .grid-container { position: absolute; z-index: 1; }
+  .grid-row { display: flex; margin-bottom: 15px; }
+  .grid-cell { width: 106.25px; height: 106.25px; margin-right: 15px; background: rgba(238,228,218,.35);
+    border-radius: 3px; }
+  .grid-cell:last-child, .grid-row:last-child { margin-right: 0; margin-bottom: 0; }
+  .tile-container { position: absolute; z-index: 2; }
+  .tile { position: absolute; width: 106.25px; height: 106.25px; line-height: 106.25px;
+    text-align: center; font-weight: 700; font-size: 48px; border-radius: 3px;
+    background: #eee4da; transition: transform 100ms ease-in-out; }
+  .tile-2 { background: #eee4da; } .tile-4 { background: #ede0c8; }
+  .tile-8 { background: #f2b179; color: #f9f6f2; } .tile-16 { background: #f59563; color: #f9f6f2; }
+  .tile-32 { background: #f67c5f; color: #f9f6f2; } .tile-64 { background: #f65e3b; color: #f9f6f2; }
+  .tile-128, .tile-256, .tile-512 { background: #edcf72; color: #f9f6f2; font-size: 40px; }
+  .tile-1024, .tile-2048 { background: #edc22e; color: #f9f6f2; font-size: 34px; }
+  .tile-super { background: #3c3a32; color: #f9f6f2; font-size: 28px; }
+  .game-message { display: none; position: absolute; inset: 0; background: rgba(238,228,218,.73);
+    z-index: 100; text-align: center; border-radius: 6px; }
+  .game-message.game-over, .game-message.game-won { display: block; }
+  .game-message p { font-size: 60px; font-weight: 700; margin-top: 170px; }
+  .game-message .lower { display: flex; gap: 10px; justify-content: center; }
+  .game-message a { background: #8f7a66; color: #f9f6f2; padding: 10px 18px; border-radius: 4px;
+    font-weight: 700; cursor: pointer; }
+  .game-explanation { margin-top: 30px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="heading">
+    <h1 class="title">2048</h1>
+    <div class="scores-container">
+      <div class="score-container">0</div>
+      <div class="best-container">0</div>
+    </div>
+  </div>
+  <div class="above-game">
+    <p class="game-intro">Join the numbers and get to the <strong>2048 tile!</strong></p>
+    <a class="restart-button">New Game</a>
+  </div>
+  <div class="game-container">
+    <div class="game-message"><p></p>
+      <div class="lower"><a class="keep-playing-button">Keep going</a><a class="retry-button">Try again</a></div>
+    </div>
+    <div class="grid-container">
+      <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+      <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+      <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+      <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+    </div>
+    <div class="tile-container"></div>
+  </div>
+  <p class="game-explanation"><strong>How to play:</strong> use the arrow keys to move the tiles.
+    Tiles with the same number merge into one when they touch.</p>
+</div>
+<script>
+(function () {
+  var SIZE = 4, STEP = 121.25;
+  var grid, score = 0, best = +(localStorage.getItem('best2048') || 0), over = false, won = false, keepGoing = false;
+  var tiles = document.querySelector('.tile-container');
+  var scoreEl = document.querySelector('.score-container');
+  var bestEl = document.querySelector('.best-container');
+  var msg = document.querySelector('.game-message');
+
+  // Position rules the way the original wrote them: one class per square.
+  var css = '';
+  for (var x = 1; x <= SIZE; x++) for (var y = 1; y <= SIZE; y++)
+    css += '.tile-position-' + x + '-' + y + '{transform:translate(' + ((x - 1) * STEP) + 'px,' + ((y - 1) * STEP) + 'px)}';
+  var style = document.createElement('style'); style.textContent = css; document.head.appendChild(style);
+
+  function empty() { var e = []; for (var y = 0; y < SIZE; y++) for (var x = 0; x < SIZE; x++) if (!grid[y][x]) e.push([y, x]); return e; }
+  function spawn() { var e = empty(); if (!e.length) return; var c = e[Math.floor(Math.random() * e.length)]; grid[c[0]][c[1]] = Math.random() < 0.9 ? 2 : 4; }
+  function fresh() { grid = []; for (var y = 0; y < SIZE; y++) grid.push([0, 0, 0, 0]); score = 0; over = false; won = false; keepGoing = false; spawn(); spawn(); render(); }
+
+  function slide(row) {
+    var xs = row.filter(function (v) { return v; }), out = [], gained = 0;
+    for (var i = 0; i < xs.length; i++) {
+      if (i + 1 < xs.length && xs[i] === xs[i + 1]) { out.push(xs[i] * 2); gained += xs[i] * 2; i++; }
+      else out.push(xs[i]);
+    }
+    while (out.length < SIZE) out.push(0);
+    return { row: out, gained: gained };
+  }
+  function move(dir) {                       // 0 up, 1 right, 2 down, 3 left
+    if (over) return;
+    var moved = false, gained = 0, next = [];
+    for (var y = 0; y < SIZE; y++) next.push(grid[y].slice());
+    for (var i = 0; i < SIZE; i++) {
+      var line = [];
+      for (var j = 0; j < SIZE; j++) line.push(dir === 0 ? grid[j][i] : dir === 2 ? grid[SIZE - 1 - j][i] : dir === 3 ? grid[i][j] : grid[i][SIZE - 1 - j]);
+      var r = slide(line); gained += r.gained;
+      for (var k = 0; k < SIZE; k++) {
+        var v = r.row[k];
+        if (dir === 0) next[k][i] = v; else if (dir === 2) next[SIZE - 1 - k][i] = v;
+        else if (dir === 3) next[i][k] = v; else next[i][SIZE - 1 - k] = v;
+      }
+    }
+    for (var y2 = 0; y2 < SIZE; y2++) for (var x2 = 0; x2 < SIZE; x2++) if (next[y2][x2] !== grid[y2][x2]) moved = true;
+    if (!moved) return;
+    grid = next; score += gained; spawn();
+    if (!won && !keepGoing) for (var y3 = 0; y3 < SIZE; y3++) for (var x3 = 0; x3 < SIZE; x3++) if (grid[y3][x3] === 2048) won = true;
+    if (!canMove()) over = true;
+    render();
+  }
+  function canMove() {
+    if (empty().length) return true;
+    for (var y = 0; y < SIZE; y++) for (var x = 0; x < SIZE; x++) {
+      var v = grid[y][x];
+      if (x + 1 < SIZE && grid[y][x + 1] === v) return true;
+      if (y + 1 < SIZE && grid[y + 1][x] === v) return true;
+    }
+    return false;
+  }
+  function render() {
+    tiles.innerHTML = '';
+    for (var y = 0; y < SIZE; y++) for (var x = 0; x < SIZE; x++) {
+      var v = grid[y][x]; if (!v) continue;
+      var t = document.createElement('div');
+      t.className = 'tile tile-' + (v > 2048 ? 'super' : v) + ' tile-position-' + (x + 1) + '-' + (y + 1);
+      t.setAttribute('data-value', v);
+      t.textContent = v;
+      tiles.appendChild(t);
+    }
+    if (score > best) { best = score; localStorage.setItem('best2048', best); }
+    scoreEl.textContent = score; bestEl.textContent = best;
+    msg.className = 'game-message' + (over ? ' game-over' : (won && !keepGoing) ? ' game-won' : '');
+    msg.querySelector('p').textContent = over ? 'Game over!' : (won && !keepGoing) ? 'You win!' : '';
+  }
+  document.addEventListener('keydown', function (e) {
+    var map = { 38: 0, 39: 1, 40: 2, 37: 3, ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3,
+                87: 0, 68: 1, 83: 2, 65: 3 };
+    var d = map[e.key] !== undefined ? map[e.key] : map[e.keyCode];
+    if (d === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault(); move(d);
+  });
+  document.querySelector('.restart-button').addEventListener('click', fresh);
+  document.querySelector('.retry-button').addEventListener('click', fresh);
+  document.querySelector('.keep-playing-button').addEventListener('click', function () { keepGoing = true; render(); });
+  fresh();
+})();
+</script>
+</body>
+</html>

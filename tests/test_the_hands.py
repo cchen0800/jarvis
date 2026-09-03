@@ -254,5 +254,73 @@ class BothDoorsTests(unittest.TestCase):
         self.assertEqual(body["text"], "otters")
 
 
+class FastLaneTests(unittest.TestCase):
+    """The one-word commands never wait on a model while a page is up."""
+
+    def setUp(self):
+        _panel_up()
+        self.sent = []
+        self.p = patch.object(stage, "act", self._fake)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+
+    def _fake(self, payload):
+        self.sent.append(payload)
+        snap = _REAL_ACT(payload)
+        got = {"id": snap["act"]["id"], "ok": True, "zoom": 1.2, "running": True,
+               "stopped": True}
+        threading.Timer(0.05, lambda: server._CLICK.__setitem__("result", got)).start()
+        return snap
+
+    def test_bigger_text_is_a_zoom_not_a_model_call(self):
+        out = server._fast_intent("make the text bigger", speak=False)
+        self.assertEqual(out, "")
+        self.assertEqual(self.sent[-1]["do"], "zoom")
+
+    def test_scroll_for_me_starts_a_running_scroll(self):
+        out = server._fast_intent("scroll for me", speak=False)
+        self.assertEqual(out, "Scrolling.")
+        self.assertEqual(self.sent[-1]["do"], "scroll_run")
+        self.assertTrue(server._SCROLLING["on"])
+        out = server._fast_intent("stop", speak=False)
+        self.assertEqual(out, "Okay.")
+        self.assertEqual(self.sent[-1]["do"], "scroll_stop")
+        self.assertFalse(server._SCROLLING["on"])
+
+    def test_scroll_down_and_back_are_instant(self):
+        # A scroll is followed by a read of where it stopped, so the scroll
+        # is in the list, not last.
+        server._fast_intent("scroll down", speak=False)
+        self.assertIn("scroll", [p["do"] for p in self.sent])
+        server._fast_intent("go back", speak=False)
+        self.assertEqual(self.sent[-1]["do"], "nav")
+
+    def test_no_panel_means_no_lane(self):
+        stage.show("idle", {})
+        self.assertIsNone(server._fast_intent("scroll down", speak=False))
+
+
+class NoteAndDomTests(unittest.TestCase):
+    def setUp(self):
+        _panel_up()
+
+    def test_a_note_is_fire_and_forget(self):
+        sent = []
+        with patch.object(stage, "act", lambda p: (sent.append(p), _REAL_ACT(p))[1]):
+            out = server._panel_note({"text": "reading the board"})
+        self.assertTrue(out["ok"])
+        self.assertEqual(sent[-1], {"do": "note", "text": "reading the board"})
+
+    def test_dom_needs_a_selector_and_returns_the_shape(self):
+        self.assertFalse(server._panel_dom({})["ok"])
+        server._act_result({"id": 1, "ok": True, "dom": [
+            {"tag": "div", "cls": "tile tile-2 tile-position-1-1", "text": "2",
+             "box": {"x": 0.1, "y": 0.2, "w": 0.05, "h": 0.05}}], "of": 1})
+        got = server._CLICK["result"]
+        self.assertEqual(got["dom"][0]["cls"], "tile tile-2 tile-position-1-1")
+
+
 if __name__ == "__main__":
     unittest.main()

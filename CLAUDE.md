@@ -42,11 +42,12 @@ for the last physical inch.
   reason.
 - **No public URL, ever.** Tailscale only. There will be a camera.
 
-## Verify with these three, in this order
+## Verify with these, in this order
 
 ```
-.venv/bin/python -m unittest discover -s tests -t .   # ~1280, ~3 min, free
-tools/panel_e2e.py                                    # 21 steps, free
+.venv/bin/python -m unittest discover -s tests -t .   # ~1400, ~2 min, free
+tools/panel_e2e.py                                    # 32 steps (journey + hands), free
+tools/pilot_e2e.py                                    # wiki, 2048, the shop; model sessions, no money
 tools/e2e.py                                          # 12 scenarios, costs a live session
 ```
 
@@ -56,6 +57,12 @@ tools/e2e.py                                          # 12 scenarios, costs a li
 `tools/e2e.py` speaks through `tools/mouth.py`, which joins the room as an
 ordinary client, so the wake model, the transcriber, the router and the agent
 are all real. It is the only harness that proves the pieces connect.
+
+The browser pilot (`homectl/pilot`, `design/BROWSER.md`) runs as a job the
+voice starts with `browse(action="do", goal=...)`. Buying is off unless the
+`buy` setting is on, and even then it asks out loud and waits for Chris's
+own voice. Never switch `buy` on to test: `tools/pilot_e2e.py --only shop`
+does it against the pretend shop and puts it back.
 
 ## The traps that are invisible in the code
 

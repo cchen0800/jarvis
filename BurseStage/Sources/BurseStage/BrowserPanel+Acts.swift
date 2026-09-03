@@ -237,17 +237,66 @@ extension BrowserPanel {
                 guard let self else { return }
                 let d = value as? [String: Any] ?? [:]
                 let label = d["label"] as? String ?? ""
-                self.mouse(.mouseMoved, at: p.window, in: win)
-                self.mouse(.leftMouseDown, at: p.window, in: win)
-                self.mouse(.leftMouseUp, at: p.window, in: win)
-                Log.say("panel clicked at \(Int(fx * 100)),\(Int(fy * 100))% \"\(label)\"")
-                Home.post("/stage/act-result",
-                          ["id": id, "ok": true, "clicked": label,
-                           "tag": d["tag"] as? String ?? ""])
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    self.report(by: "click")
+                let spot = NSRect(x: p.window.x - 6, y: p.window.y - 6, width: 12, height: 12)
+                self.point(at: spot) {
+                    self.mouse(.mouseMoved, at: p.window, in: win)
+                    self.mouse(.leftMouseDown, at: p.window, in: win)
+                    self.mouse(.leftMouseUp, at: p.window, in: win)
+                    Log.say("panel clicked at \(Int(fx * 100)),\(Int(fy * 100))% \"\(label)\"")
+                    Home.post("/stage/act-result",
+                              ["id": id, "ok": true, "clicked": label,
+                               "tag": d["tag"] as? String ?? ""])
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                        self.report(by: "click")
+                    }
                 }
             }
+        }
+    }
+
+    /// The pilot's status line on the bar. No answer: nothing waits on it.
+    func note(_ text: String) {
+        chrome.show(note: text)
+        publish()
+    }
+
+    /// A read-only look at the page's own structure, for a skill that knows
+    /// the site: every element matching a selector, with its classes, its
+    /// words and its place. No script from the model runs here, only a
+    /// selector, and nothing is changed.
+    func dom(selector: String, id: Int) {
+        guard isShowing else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        let js = """
+          (function (sel) {
+            var out = [];
+            var vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
+            var els;
+            try { els = document.querySelectorAll(sel); } catch (e) { return {ok: false, why: 'bad selector'}; }
+            for (var i = 0; i < els.length && out.length < 120; i++) {
+              var el = els[i];
+              var r = el.getBoundingClientRect();
+              out.push({tag: el.tagName.toLowerCase(),
+                        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120),
+                        text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 60),
+                        box: {x: +(r.left / vw).toFixed(3), y: +(r.top / vh).toFixed(3),
+                              w: +(r.width / vw).toFixed(3), h: +(r.height / vh).toFixed(3)}});
+            }
+            return {ok: true, found: out, of: els.length};
+          })(\(Self.quoted(selector)))
+        """
+        web.evaluateJavaScript(js) { value, error in
+            let d = value as? [String: Any] ?? [:]
+            guard d["ok"] as? Bool == true else {
+                return Home.post("/stage/act-result",
+                                 ["id": id, "ok": false,
+                                  "why": d["why"] as? String ?? error?.localizedDescription ?? "failed"])
+            }
+            Home.post("/stage/act-result",
+                      ["id": id, "ok": true, "dom": d["found"] as? [[String: Any]] ?? [],
+                       "of": d["of"] as? Int ?? 0])
         }
     }
 

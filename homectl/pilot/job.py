@@ -39,7 +39,7 @@ def _new(goal: str, skill: str) -> dict:
     return {"id": uuid.uuid4().hex[:8], "goal": goal, "skill": skill,
             "status": "running", "started": time.time(), "ended": None,
             "steps": [], "line": "starting", "summary": "", "say": "",
-            "needs": "", "stop_asked": "", "model": "",
+            "needs": "", "stop_asked": "", "model": "", "waiting": None,
             "max_steps": MAX_STEPS, "max_seconds": MAX_SECONDS}
 
 
@@ -108,6 +108,18 @@ def note(job: dict, line: str, act: dict | None = None) -> None:
     job["steps"].append(row)
     _log(f"[{job['id']}] {row['t']:6.1f}s {job['line']}"
          + (f" :: {act}" if act else ""))
+    _bar(job["line"])
+
+
+def _bar(text: str) -> None:
+    """The line on the panel bar, best effort and off the loop's clock."""
+    def go():
+        try:
+            from . import act as hands
+            hands.note(text)
+        except Exception:
+            pass
+    threading.Thread(target=go, daemon=True).start()
 
 
 def over_budget(job: dict) -> str:
@@ -132,6 +144,7 @@ def end(job: dict, status: str, summary: str = "", say: str = "",
     job["needs"] = (needs or "")[:300]
     job["ended"] = time.time()
     _log(f"[{job['id']}] {status}: {job['summary'] or job['say']}")
+    _bar("")
 
 
 def stop(why: str = "Chris said stop") -> dict:
@@ -162,5 +175,6 @@ def status() -> dict:
            "steps": len([s for s in job["steps"] if s.get("act")]),
            "summary": job["summary"], "say": job["say"], "needs": job["needs"],
            "model": job["model"],
+           "waiting": (job.get("waiting") or {}).get("question", "") if job.get("waiting") else "",
            "recent": job["steps"][-6:]}
     return out

@@ -18,7 +18,7 @@ import json
 import time
 
 from .. import config
-from . import act, job as jobs, see, skills
+from . import act, ceremony, job as jobs, policy, see, skills
 
 DEFAULT_MODEL = "claude-opus-5"
 # Turns are the model's own count of assistant messages, not our steps, and
@@ -36,7 +36,17 @@ def _model() -> str:
 
 
 def run(job: dict) -> None:
-    """Work one job to its end. Blocks; job.py runs it on a thread."""
+    """Work one job to its end. Blocks; job.py runs it on a thread.
+
+    A skill that can play the whole job by itself (a game solver) does,
+    and the model is never started: that is the difference between four
+    moves a second and one every four."""
+    skill = skills.pick(job["goal"], job.get("skill", ""))
+    if callable(getattr(skill, "play", None)):
+        job["skill"] = getattr(skill, "NAME", "skill")
+        job["model"] = "none"
+        skill.play(job)
+        return
     asyncio.run(_run(job))
 
 
@@ -146,6 +156,13 @@ async def _run(job: dict) -> None:
             return r
         ref = str(args.get("ref", "")).strip()
         out = act.click(ref)
+        if out.get("needs_confirm"):
+            # The room's gate reads words; the policy reads the tier. A
+            # control that only navigates ("Proceed to checkout") is free
+            # here, and is clicked without a question.
+            label, url = out.get("label", ""), act.read(full=False).get("url", "")
+            if policy.tier(label, url) == "free":
+                out = act.click(ref, confirm=True)
         return answer(f"clicking {out.get('clicked') or ref}", out,
                       act_row={"do": "click", "ref": ref, "clicked": out.get("clicked", "")})
 
@@ -239,6 +256,104 @@ async def _run(job: dict) -> None:
         return answer(f"choosing {option[:30]!r}", out,
                       act_row={"do": "select", "ref": ref, "option": option[:40]})
 
+    def label_of(ref: str) -> tuple[str, str]:
+        page = act.read(full=False)
+        for e in page.get("elements") or []:
+            if e.get("ref") == ref:
+                return e.get("label") or "", page.get("url") or ""
+        return "", page.get("url") or ""
+
+    @tool("confirm_click", "Click something that came back needs_confirm, "
+                           "after asking Chris out loud. question: what you "
+                           "are asking, naming the thing and its price, under "
+                           "twenty words. Not for placing an order.",
+          {"ref": str, "question": str})
+    async def t_confirm_click(args):
+        if (r := refused_if_over()):
+            return r
+        ref = str(args.get("ref", "")).strip()
+        question = str(args.get("question", "")).strip()[:200]
+        label, url = label_of(ref)
+        if policy.tier(label, url) == "ceremony":
+            return answer("that is an order button", {"ok": False,
+                          "why": f"{label!r} places an order. Use place_order on the review page."},
+                          with_page=False, act_row={"do": "confirm_click", "ref": ref, "refused": "ceremony"})
+        if not question:
+            question = f"Click {label or ref}?"
+        yes = await asyncio.to_thread(ceremony.ask, job, question)
+        if not yes.get("ok"):
+            return answer("he did not say yes", {"ok": False, "why": yes.get("why", "no")},
+                          with_page=False, act_row={"do": "confirm_click", "ref": ref, "yes": False})
+        out = act.click(ref, confirm=True)
+        return answer(f"clicking {out.get('clicked') or label}", out,
+                      act_row={"do": "confirm_click", "ref": ref, "yes": True,
+                               "clicked": out.get("clicked", "")})
+
+    @tool("place_order", "On the review page only, the one showing the order "
+                         "total, the address and the card. Reads the order "
+                         "back to Chris from the page, waits for his yes under "
+                         "his spending caps, clicks the order button, and "
+                         "reports the order number. items: the things being "
+                         "bought, in a few words.",
+          {"items": str})
+    async def t_place_order(args):
+        if (r := refused_if_over()):
+            return r
+        items = str(args.get("items", "")).strip()[:120]
+        page = act.read(full=True)
+        visible = see._strip_fence(page.get("visible") or "") + "\n" + see._strip_fence(page.get("text") or "")
+        order = ceremony.read_order(visible)
+        if order.get("total") is None:
+            return answer("no total on this page", {"ok": False,
+                          "why": "this page shows no order total; go to the review page first"},
+                          with_page=False, act_row={"do": "place_order", "refused": "no total"})
+        may = policy.may_buy(order["total"])
+        if not may.get("ok"):
+            jobs.note(job, "buying refused")
+            act.say("I can't place that: " + may["why"])
+            return answer("buying refused", {"ok": False, "why": may["why"]},
+                          with_page=False, act_row={"do": "place_order", "refused": may["why"]})
+        button = None
+        for phrase in ("place your order", "place order", "buy now", "pay now",
+                       "complete purchase", "submit order", "confirm and pay"):
+            f = act.find(phrase)
+            for e in f.get("found") or []:
+                if policy.tier(e.get("label", ""), page.get("url", "")) == "ceremony":
+                    button = e
+                    break
+            if button:
+                break
+        if not button:
+            return answer("no order button", {"ok": False,
+                          "why": "no button here places an order"},
+                          with_page=False, act_row={"do": "place_order", "refused": "no button"})
+        question = ceremony.read_back(order, items)
+        if may.get("needs_amount"):
+            question += f" It is over your limit, so say the amount too: yes, buy it for {order['total']:.0f}."
+        yes = await asyncio.to_thread(ceremony.ask, job, question, order["total"],
+                                      bool(may.get("needs_amount")), 60.0)
+        if not yes.get("ok"):
+            act.say("Not placing it. " + (yes.get("why") or ""))
+            return answer("he did not say yes", {"ok": False, "why": yes.get("why", "no")},
+                          with_page=False, act_row={"do": "place_order", "yes": False})
+        out = act.click(button["ref"], confirm=True)
+        if not out.get("ok"):
+            return answer("the order click failed", out, with_page=False,
+                          act_row={"do": "place_order", "yes": True, "clicked": False})
+        act.wait(text="order", seconds=12)
+        after = act.read(full=True)
+        seen = see._strip_fence(after.get("visible") or "") + "\n" + see._strip_fence(after.get("text") or "")
+        number = ceremony.order_number(seen)
+        words = ((job.get("waiting") or {}).get("words") if job.get("waiting") else "") or "yes"
+        host = (page.get("url") or "").split("/")[2] if "//" in (page.get("url") or "") else ""
+        rec = policy.record(order["total"], items, number, words, site=host)
+        act.say(f"Order placed. {('Number ' + number + '.') if number else ''}")
+        return answer(f"order placed {number}",
+                      {"ok": True, "order": number, "total": order["total"],
+                       "filed": rec.get("filed", "")},
+                      act_row={"do": "place_order", "yes": True, "order": number,
+                               "total": order["total"]})
+
     @tool("done", "The goal is met. summary: what you found or did, complete "
                   "and plain. say: one spoken sentence for Chris, under "
                   "fifteen words, the answer itself.",
@@ -262,7 +377,7 @@ async def _run(job: dict) -> None:
 
     tools = [t_look, t_read, t_open, t_search, t_click, t_click_at, t_type,
              t_key, t_scroll, t_scroll_to, t_find, t_wait, t_back, t_select,
-             t_done, t_stuck]
+             t_confirm_click, t_place_order, t_done, t_stuck]
     server = create_sdk_mcp_server("pilot", tools=tools)
     allowed = [f"mcp__pilot__{t.name}" for t in tools]
 

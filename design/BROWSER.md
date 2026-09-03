@@ -1,7 +1,33 @@
 # The browser: Jarvis drives the web for Chris
 
-Written 2026-09-02. Status: Phase 0 and the first hands are built (laptop
-stage, 2026-09-02 night). Phases 2 to 6 are still the plan.
+Written 2026-09-02. Status on 2026-09-03: Phases 0 to 5 are built and pass
+on the laptop stage. Phase 6 (the Mini) is the one left: a push, a sign-in
+to Amazon by hand, and the QA section 16 on the real television.
+
+**What was built** (see README, "The browser pilot", for the shape):
+the hands and walker v2 (`tools/panel_e2e.py --hands` 11/11); the pilot as a
+job with `do`, stop words and the heartbeat (Wikipedia goals in 3 to 4
+steps, 35 seconds, 20 of them the session boot); the bar line, the pointer
+dot, the fast lanes and the TV zoom; 2048 on the room's own copy of the game
+with a local solver (256 tile in 90 seconds, no model); and buying, with
+the tiers, the caps, the ceremony and the receipt (`tools/pilot_e2e.py
+--only shop` places a pretend order; on the real Amazon with buying off it
+found the cheapest non-sponsored 24-pack with Prime and stopped at the
+cart, as designed).
+
+**Where it deviates from the plan below, and why:**
+- The ceremony shows no separate card: the stage holds one kind at a time,
+  and a card would replace the review page. The review page IS the card;
+  the bar shows what he is waiting for, and the read-back is spoken.
+- 2048 plays the room's own copy (`web/2048.html`). The original site now
+  redirects to a canvas nobody can read without a photograph per move.
+- Amazon's sign-in did not survive on the laptop's panel; the "signed in"
+  spike answer was the ZIP from location, not a login. The Mini's panel
+  must be signed in by hand, and QA checks for his name.
+- One more hand than planned: `dom`, a read-only selector probe, because
+  a game skill needs the page's structure and must not run a script.
+- The stage keeps a queue of acts. One slot lost a key press to the bar
+  note that followed it.
 
 **Phase 0 answers** (measured on the laptop stage, `tools/hands_spike.py`):
 

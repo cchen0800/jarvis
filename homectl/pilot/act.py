@@ -137,6 +137,11 @@ def close() -> dict:
     return room.post("/stage/close", {})
 
 
+def note(text: str) -> dict:
+    """The pilot's line on the panel bar. Nothing waits on it."""
+    return room.post("/stage/note", {"text": text}, timeout=5)
+
+
 def say(text: str) -> dict:
     """One spoken line in the room. The pilot's own voice, used sparingly."""
     return room.post("/say", {"text": text}, timeout=20)

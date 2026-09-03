@@ -79,6 +79,15 @@ sentences is one sentence too long, and he will talk over it. The same brevity
 rules on Telegram made him thin and useless, so tone gives way to substance
 when the two disagree. Cut words, never content.
 
+**A job, not a click.** Anything on a web page that takes more than a step or
+two is handed to the pilot (`homectl/pilot`) as one goal in Chris's words,
+and the pilot works the page while the voice keeps talking. The voice model
+used to drive a page one click per turn, four seconds a click, and a ten
+step job was a minute of him waiting on a model built to talk. His own
+words stay instant: "scroll", "back", "stop", "bigger" are fast lanes, and
+"stop" ends a job before any model hears it. Buying is behind a ceremony
+and a cap, never behind a prompt. See `design/BROWSER.md`.
+
 What he is not: a chatbot with a speaker, a smart-home app with a personality,
 or something that needs supervising. He is an appliance. The test is whether
 Chris can stop thinking about him.
@@ -259,7 +268,10 @@ The runner forces the dev profile and covers voice fast lanes, every integer
 light brightness from 0 through 100, TV power/input behavior, stage delivery,
 and the Home dispatch latency budget. Then run [QA.md](QA.md) on the Mini for
 the wake word, real light readback, TV panel/input, audio and across-the-room
-visual checks that software cannot honestly simulate.
+visual checks that software cannot honestly simulate. The browser has its own
+two: `tools/panel_e2e.py` for the hands (free) and `tools/pilot_e2e.py` for
+the pilot, 2048 and the buying ceremony on the pretend shop (model sessions,
+no money).
 
 The profile lives in `.env`, which is gitignored, so `git push` can never
 deploy dev mode to the Mini. Anything hardware-shaped - HDMI audio to the TV,
@@ -372,6 +384,59 @@ not memory. A dark panel or a TV parked on another input says so plainly,
 and the stage is then reported as what Chris *would* see, never as what he
 does. Power and input come from the wake watcher's poll, which is free but
 lags a power or input change by up to `TV_POLL_SECONDS`.
+
+## The browser pilot
+
+`design/BROWSER.md` is the plan and the record. Two layers.
+
+**The hands** are native acts in BurseStage (`BrowserPanel+Acts.swift`): a
+real key press, a click at a point, a photograph of the panel, a wait, a
+find, a scroll to a phrase, a running scroll, zoom, a dropdown pick, a line
+on the panel bar, and a read-only DOM probe. Keys and clicks are `NSEvent`s
+handed to the web view's own `keyDown` and `mouseDown`: a synthetic key
+cannot carry a `keyCode`, a synthetic click is untrusted, and through the
+window they were delivered and ignored. Every act answers on
+`/stage/act-result` with its id; the routes (`/stage/key`, `/stage/click-at`,
+`/stage/shot` + `GET /stage/panel-shot`, `/stage/wait`, `/stage/find`,
+`/stage/scroll-to`, `/stage/scroll-run`, `/stage/zoom`, `/stage/select`,
+`/stage/note`, `/stage/dom`) hand back the observation. The walker
+(`browse.SNAPSHOT_JS`) carries a box for every element in the same fractions
+a photo uses, values, states, headings, the visible text, and flags adverts.
+The stage keeps a short queue of acts (`acts`), because one slot lost a key
+press to the bar note that followed it.
+
+**The pilot** (`homectl/pilot/`) is a loop over the hands: it looks at the
+page (the tree as compact text, a photo when the layout is the meaning),
+picks an act, runs it, looks again. It runs on the Claude Agent SDK like the
+brain, with the hands as in-process tools, and it is a job: `/pilot/start`,
+`/pilot/status`, `/pilot/stop`, and `/pilot/run` which holds until the end.
+The voice's `browse` tool has one action for it, `do`, with the goal; the
+live session's slow-tool race says "on it" and delivers the result when it
+lands. After eight quiet seconds the room says the current step. Forty
+steps or four minutes ends a runaway. The bar on the panel shows the step,
+and a dot lands where the next click is going.
+
+**Skills** are what the pilot knows about a kind of page: `amazon.py` (any
+shop shaped like Amazon, the pretend one at `/shop` included) and
+`game_2048.py`, which plays the room's own copy of the game (`web/2048.html`,
+because the original site now draws its board in a canvas) with a local
+expectimax and no model: a 256 tile in ninety seconds.
+
+**Buying** is three tiers decided in code (`pilot/policy.py`): free
+(reading, moving along), confirm (add to cart, a risky word, anything on his
+mail or money: `confirm_click` asks him out loud and clicks on his yes), and
+the ceremony (`place_order`: reads the order back from the review page,
+total, address, card and delivery, waits for his yes under the caps, clicks,
+reads the order number, files the receipt to `var/purchases.jsonl` and
+`~/context/finances/purchases/`). Settings: `buy` (off by default),
+`buy_limit` ($100; above it the yes must say the amount), `buy_day_limit`
+($300). The yes has to be his voice (`voices.present`); a no with a yes in
+it is a no. Passwords, codes and cards are refused with no way through, and
+Amazon's sign-in is done once by hand on the Mini's stage.
+
+Harnesses: `tools/panel_e2e.py` (the hands, free), `tools/hands_spike.py`
+(the four Phase 0 questions), `tools/pilot_e2e.py` (Wikipedia, 2048 and the
+pretend shop with the ceremony; costs model sessions, spends no money).
 
 ## The OS
 

@@ -1570,6 +1570,13 @@ PILOT_STOP_RE = re.compile(
     r"(?:\s+(?:jarvis|please|now|that|it))*\s*$")
 
 
+# A yes or a no, loosely: the room checks whether a question is open and
+# whether the words are the yes it wants; this only decides what to carry.
+PILOT_ANSWER_RE = re.compile(
+    r"\b(yes|yeah|yep|buy it|place it|do it|go ahead|order it|confirm|"
+    r"approved|send it|no|nope|don't|do not|cancel)\b")
+
+
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
 
@@ -3349,6 +3356,18 @@ class LiveSession:
 
         threading.Thread(target=run, daemon=True, name=f"lane-{lane}").start()
 
+    def _answer_pilot(self, words: str) -> None:
+        def go():
+            body = {"words": words, "by": "voice"}
+            try:
+                if hasattr(self.tools, "_server_post"):
+                    self.tools._server_post("/pilot/yes", body, timeout=5)
+                else:
+                    self.tools._req("POST", "/pilot/yes", body, timeout=5)
+            except Exception as e:
+                log(f"pilot answer failed: {e}")
+        threading.Thread(target=go, daemon=True, name="pilot-yes").start()
+
     def _stop_pilot(self, words: str) -> None:
         """Ask the room to end a pilot job, off the audio thread."""
         def go():
@@ -3389,6 +3408,10 @@ class LiveSession:
         # say. The room checks whether one is running; this only asks.
         if PILOT_STOP_RE.match(norm):
             self._stop_pilot(norm)
+        elif PILOT_ANSWER_RE.search(norm):
+            # A yes or a no while the pilot holds a question open. The room
+            # decides whether one is open; this only carries the words.
+            self._answer_pilot(norm)
 
         # End the conversation on a standalone "all good" / "never mind". Do
         # NOT close on this fragment: the transcript streams, and "stop" would

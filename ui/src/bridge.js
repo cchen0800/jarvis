@@ -63,6 +63,8 @@ function act(a) {
   if (a.do === 'scroll_stop') return native({ action: 'panelScrollStop', id: a.id })
   if (a.do === 'zoom') return native({ action: 'panelZoom', level: a.level, id: a.id })
   if (a.do === 'select') return native({ action: 'panelSelect', ref: a.ref, option: a.option, id: a.id })
+  if (a.do === 'note') return native({ action: 'panelNote', text: a.text })
+  if (a.do === 'dom') return native({ action: 'panelDom', selector: a.selector, id: a.id })
 }
 
 /* --- marks ---------------------------------------------------------------
@@ -174,7 +176,16 @@ const TAKES_THE_SCREEN = new Set(['panel', 'url', 'html', 'image', 'text',
 export function sideEffects(s) {
   try {
     if (s.mark && s.mark.id !== lastMark) { lastMark = s.mark.id; mark(s.mark) }
-    if (s.act && s.act.id !== lastAct) { lastAct = s.act.id; act(s.act) }
+    /* Every act with an id above the last one run, in order. The room keeps
+       the last few, because two acts inside one poll used to leave only the
+       second, and the first was a key press nobody ever answered. */
+    const acts = (s.acts && s.acts.length ? s.acts : (s.act ? [s.act] : []))
+    /* The room restarted: its ids begin again at one. Without this every
+       act after a deploy was "already run" and nothing on the page moved. */
+    if (acts.length && acts[acts.length - 1].id < lastAct) lastAct = 0
+    for (const a of acts) {
+      if (a.id > lastAct) { lastAct = a.id; act(a) }
+    }
     /* A drawing comes down the moment Chris asks for something. It can hold
        for ten minutes over the deck, and a page he asked for must not have
        a torus turning over it. */

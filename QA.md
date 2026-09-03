@@ -277,6 +277,39 @@ cannot be faked in the simulator: the whole point is two real voices.
 
 ---
 
+## 16. The browser
+
+The panel is what he sees. Nothing here spends money: buying stays off
+unless the last three lines say otherwise, and those use the pretend shop.
+
+- [ ] "Jarvis, show me the Wikipedia page for Lima." A page comes up on
+      the panel, readable from the bed.
+- [ ] "Scroll for me." The page moves at a reading pace within 1 s. "Stop."
+      It stops within a beat and holds still.
+- [ ] "Scroll down." / "Go back." Each moves the page within 1 s, no model
+      pause.
+- [ ] "Bigger text." The words grow; the panel does not.
+- [ ] "Jarvis, find the population of Lima on Wikipedia." He says he is on
+      it inside six words. A dot lands on each thing he clicks. The bar on
+      the panel says what he is doing. Within a minute he says the number.
+- [ ] "Jarvis, play 2048." The game comes up and plays itself, several
+      moves a second, the score on the bar. "Stop." It stops.
+- [ ] Say "stop" in the middle of any job. It stops inside a second and the
+      page stays where it was.
+- [ ] Settings gear: "He may buy things" is OFF. Ask him to buy anything on
+      Amazon. He gets as far as the cart, asks before adding, and says buying
+      is off when asked to place the order.
+- [ ] Amazon's home page in the panel shows Chris's name (sign in by hand
+      once on the Mini if it does not).
+- [ ] Pretend shop: run `tools/pilot_e2e.py --only shop` on the Mini. It
+      asks out loud before the cart, reads the order back with the total,
+      refuses "yes wait no", places on "yes place it", says the order
+      number. Buying is switched back off after.
+- [ ] Over the limit: with `buy` on and the limit at $10, ask it to buy the
+      $149 lamp on the pretend shop. It asks for the amount in the yes;
+      "yes" alone is refused; "yes, buy it for 149" places it. Switch `buy`
+      off again.
+
 ## Results
 
 | Date | Run by | Passed | Failed | Wake p95 | Fast p95 | Warm p95 | Notes |

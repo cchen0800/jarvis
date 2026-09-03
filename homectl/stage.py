@@ -110,7 +110,14 @@ def act(payload: dict | None = None) -> dict:
     """
     with _COND:
         _ACTS["id"] += 1
-        _STATE["act"] = dict(payload or {}, id=_ACTS["id"])
+        row = dict(payload or {}, id=_ACTS["id"])
+        _STATE["act"] = row
+        # The last few, not only the last one. Two acts inside one poll used
+        # to leave only the second: a key press followed by the pilot's bar
+        # note was a key press the screen never saw, and the room waited six
+        # seconds for an answer that was never coming. The page runs every
+        # act with an id above the last one it ran.
+        _STATE["acts"] = ((_STATE.get("acts") or []) + [row])[-12:]
         _STATE["version"] += 1
         _touch()
         _persist()

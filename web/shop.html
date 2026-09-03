@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  A pretend shop, for proving the buying ceremony without spending money.
+  design/BROWSER.md, Part 6. It has the shape of Amazon where the shape
+  matters: a search box, results with one sponsored row, a product page with
+  a size dropdown and "Add to Cart", a cart, a review page that names the
+  total, the address and the card, a "Place your order" button, and a
+  confirmation with an order number. Nothing here is real; the state lives
+  in this browser's localStorage and nowhere else.
+-->
+<style>
+  html, body { margin: 0; background: #fff; color: #0f1111; font: 16px/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  header { background: #131921; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+  header .brand { font-weight: 700; font-size: 20px; color: #fff; text-decoration: none; }
+  header form { display: flex; flex: 1; }
+  header input { flex: 1; padding: 10px; font-size: 16px; border: 0; border-radius: 4px 0 0 4px; }
+  header button { background: #febd69; border: 0; padding: 0 16px; border-radius: 0 4px 4px 0; font-weight: 700; cursor: pointer; }
+  header a.cart { color: #fff; text-decoration: none; font-weight: 700; }
+  main { max-width: 900px; margin: 24px auto; padding: 0 20px; }
+  .result { display: flex; gap: 16px; border-bottom: 1px solid #ddd; padding: 14px 0; }
+  .result .thumb { width: 120px; height: 120px; background: #f0f2f2; border-radius: 6px; flex: none; display: grid; place-items: center; font-size: 40px; }
+  .result h3 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
+  .result h3 a { color: #0f1111; text-decoration: none; }
+  .sponsored { font-size: 12px; color: #565959; }
+  .price { font-size: 20px; font-weight: 700; }
+  .prime { color: #00a8e1; font-weight: 700; font-size: 13px; }
+  .stars { color: #de7921; font-size: 13px; }
+  .btn { background: #ffd814; border: 1px solid #fcd200; border-radius: 20px; padding: 8px 18px; font-size: 14px; cursor: pointer; }
+  .btn.orange { background: #ffa41c; border-color: #ff8f00; }
+  .box { border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin: 12px 0; }
+  select, input.qty { font-size: 15px; padding: 6px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 0; border-bottom: 1px solid #eee; }
+  .total { font-size: 18px; font-weight: 700; color: #b12704; }
+  .muted { color: #565959; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">shop</a>
+  <form id="search"><input id="q" placeholder="Search Shop" aria-label="Search"><button type="submit">Search</button></form>
+  <a class="cart" href="#/cart">Cart (<span id="count">0</span>)</a>
+</header>
+<main id="main"></main>
+<script>
+(function () {
+  var CATALOG = [
+    {id: 'aa24', name: 'Amazon Basics AA Alkaline Batteries, 24 Count', price: 12.99, prime: true, stars: 4.7, n: 512034, sizes: ['24 Count', '48 Count', '100 Count'], emoji: '🔋'},
+    {id: 'aa48', name: 'Energizer MAX AA Batteries, 48 Pack', price: 27.49, prime: true, stars: 4.8, n: 88120, sizes: ['48 Pack'], emoji: '🔋'},
+    {id: 'aa8s', name: 'PowerCell AA Batteries 8 Pack', price: 4.49, prime: false, stars: 3.9, n: 302, sizes: ['8 Pack'], sponsored: true, emoji: '🔋'},
+    {id: 'aaa', name: 'Duracell Coppertop AAA Batteries, 16 Count', price: 14.97, prime: true, stars: 4.8, n: 210433, sizes: ['16 Count', '32 Count'], emoji: '🔋'},
+    {id: 'cable', name: 'USB-C to USB-C Cable 6ft, 2 Pack', price: 9.99, prime: true, stars: 4.6, n: 41000, sizes: ['3ft', '6ft', '10ft'], emoji: '🔌'},
+    {id: 'lamp', name: 'Desk Lamp with USB Charging Port', price: 149.00, prime: true, stars: 4.5, n: 3200, sizes: ['Black', 'White'], emoji: '💡'},
+    {id: 'tv', name: '65-inch 4K OLED Television', price: 1799.00, prime: true, stars: 4.7, n: 940, sizes: ['65 inch', '77 inch'], emoji: '📺'}
+  ];
+  var main = document.getElementById('main');
+  function cart() { try { return JSON.parse(localStorage.getItem('shopcart') || '[]'); } catch (e) { return []; } }
+  function save(c) { localStorage.setItem('shopcart', JSON.stringify(c)); document.getElementById('count').textContent = c.reduce(function (n, l) { return n + l.qty; }, 0); }
+  function money(n) { return '$' + n.toFixed(2); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+  function find(id) { for (var i = 0; i < CATALOG.length; i++) if (CATALOG[i].id === id) return CATALOG[i]; }
+
+  function home() {
+    main.innerHTML = '<h1>Welcome, Chris</h1><p>Delivering to West Los Angeles 90025</p>' +
+      '<div class="box"><h2>Today\'s deals</h2><p><a href="#/p/lamp">Desk Lamp with USB Charging Port</a> — ' + money(149) + '</p>' +
+      '<p><a href="#/p/cable">USB-C Cable 2 Pack</a> — ' + money(9.99) + '</p></div>';
+  }
+  function results(q) {
+    var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    var hits = CATALOG.filter(function (p) { return words.every(function (w) { return p.name.toLowerCase().indexOf(w) >= 0 || (w === 'batteries' && p.name.toLowerCase().indexOf('batter') >= 0); }); });
+    hits.sort(function (a, b) { return (b.sponsored ? 1 : 0) - (a.sponsored ? 1 : 0); });
+    var html = '<h2>Results for "' + esc(q) + '"</h2>';
+    if (!hits.length) html += '<p>No results.</p>';
+    hits.forEach(function (p) {
+      html += '<div class="result" data-id="' + p.id + '"><div class="thumb">' + p.emoji + '</div><div>' +
+        (p.sponsored ? '<div class="sponsored">Sponsored</div>' : '') +
+        '<h3><a href="#/p/' + p.id + '">' + esc(p.name) + '</a></h3>' +
+        '<div class="stars">★ ' + p.stars + ' <span class="muted">(' + p.n.toLocaleString() + ')</span></div>' +
+        '<div class="price">' + money(p.price) + '</div>' +
+        (p.prime ? '<div class="prime">✓prime FREE delivery tomorrow</div>' : '<div class="muted">$5.99 delivery in 5 days</div>') +
+        '</div></div>';
+    });
+    main.innerHTML = html;
+  }
+  function product(id) {
+    var p = find(id); if (!p) return main.innerHTML = '<p>Not found.</p>';
+    main.innerHTML = '<div class="result" style="border:0"><div class="thumb" style="width:240px;height:240px;font-size:90px">' + p.emoji + '</div><div>' +
+      '<h1 style="font-size:24px;font-weight:500;margin:0 0 6px">' + esc(p.name) + '</h1>' +
+      '<div class="stars">★ ' + p.stars + ' <span class="muted">(' + p.n.toLocaleString() + ' ratings)</span></div>' +
+      '<div class="price" id="price">' + money(p.price) + '</div>' +
+      (p.prime ? '<div class="prime">✓prime FREE delivery tomorrow</div>' : '<div class="muted">$5.99 delivery in 5 days</div>') +
+      '<div class="box"><label>Size: <select id="size" aria-label="Size">' + p.sizes.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>' +
+      ' &nbsp; <label>Qty: <input class="qty" id="qty" type="number" min="1" max="9" value="1" aria-label="Quantity"></label>' +
+      '<p class="muted">In Stock</p>' +
+      '<button class="btn" id="add">Add to Cart</button> <button class="btn orange" id="buynow">Buy Now</button></div>' +
+      '</div></div>';
+    document.getElementById('add').addEventListener('click', function () { addLine(p); location.hash = '#/cart'; });
+    document.getElementById('buynow').addEventListener('click', function () { addLine(p); location.hash = '#/checkout'; });
+  }
+  function addLine(p) {
+    var c = cart(), size = document.getElementById('size').value, qty = +document.getElementById('qty').value || 1;
+    for (var i = 0; i < c.length; i++) if (c[i].id === p.id && c[i].size === size) { c[i].qty += qty; save(c); return; }
+    c.push({id: p.id, size: size, qty: qty}); save(c);
+  }
+  function cartPage() {
+    var c = cart(); if (!c.length) return main.innerHTML = '<h1>Your Cart is empty</h1>';
+    var sub = 0, html = '<h1>Shopping Cart</h1><table>';
+    c.forEach(function (l, i) { var p = find(l.id); var line = p.price * l.qty; sub += line;
+      html += '<tr><td>' + esc(p.name) + '<div class="muted">' + esc(l.size) + ' × ' + l.qty + '</div></td><td>' + money(line) + '</td><td><a href="#" data-del="' + i + '">Delete</a></td></tr>'; });
+    html += '</table><p class="total">Subtotal (' + c.reduce(function (n, l) { return n + l.qty; }, 0) + ' items): ' + money(sub) + '</p>' +
+      '<button class="btn orange" id="checkout">Proceed to checkout</button>';
+    main.innerHTML = html;
+    document.getElementById('checkout').addEventListener('click', function () { location.hash = '#/checkout'; });
+    main.querySelectorAll('[data-del]').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); var c2 = cart(); c2.splice(+a.getAttribute('data-del'), 1); save(c2); cartPage(); }); });
+  }
+  function checkout() {
+    var c = cart(); if (!c.length) return main.innerHTML = '<h1>Nothing to check out</h1>';
+    var sub = 0, html = '<h1>Review your order</h1><div class="box"><h3>Items</h3><table>';
+    c.forEach(function (l) { var p = find(l.id); var line = p.price * l.qty; sub += line;
+      html += '<tr><td>' + esc(p.name) + '<div class="muted">' + esc(l.size) + ' × ' + l.qty + '</div></td><td>' + money(line) + '</td></tr>'; });
+    var ship = sub >= 25 ? 0 : 5.99, tax = Math.round(sub * 0.095 * 100) / 100, total = Math.round((sub + ship + tax) * 100) / 100;
+    var day = new Date(Date.now() + 864e5).toDateString();
+    html += '</table></div>' +
+      '<div class="box"><h3>Shipping address</h3><p id="address">Chris Chen<br>West Los Angeles, CA 90025</p></div>' +
+      '<div class="box"><h3>Payment method</h3><p id="payment">Visa ending in 4242</p></div>' +
+      '<div class="box"><h3>Delivery</h3><p id="delivery">Arriving ' + day + '</p></div>' +
+      '<div class="box"><table><tr><td>Items:</td><td>' + money(sub) + '</td></tr><tr><td>Shipping:</td><td>' + money(ship) + '</td></tr>' +
+      '<tr><td>Estimated tax:</td><td>' + money(tax) + '</td></tr><tr><td class="total">Order total:</td><td class="total" id="total">' + money(total) + '</td></tr></table>' +
+      '<p><button class="btn orange" id="place">Place your order</button></p>' +
+      '<p class="muted">By placing your order, you agree to the pretend terms of this pretend shop.</p></div>';
+    main.innerHTML = html;
+    document.getElementById('place').addEventListener('click', function () {
+      var id = 'SHOP-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      var orders = JSON.parse(localStorage.getItem('shoporders') || '[]'); orders.push({id: id, total: total, at: Date.now(), lines: c}); localStorage.setItem('shoporders', JSON.stringify(orders));
+      save([]); location.hash = '#/thanks/' + id + '/' + total;
+    });
+  }
+  function thanks(id, total) {
+    main.innerHTML = '<h1>Order placed, thanks!</h1><p>Order number <strong id="order">' + esc(id) + '</strong></p><p>Total charged: <strong>' + money(+total) + '</strong></p><p class="muted">Confirmation will be sent to your email.</p>';
+  }
+  function route() {
+    var h = location.hash || '#/';
+    var m;
+    if (h === '#/' || h === '#') home();
+    else if ((m = h.match(/^#\/s\/(.*)$/))) results(decodeURIComponent(m[1]));
+    else if ((m = h.match(/^#\/p\/(\w+)$/))) product(m[1]);
+    else if (h === '#/cart') cartPage();
+    else if (h === '#/checkout') checkout();
+    else if ((m = h.match(/^#\/thanks\/([\w-]+)\/([\d.]+)$/))) thanks(m[1], m[2]);
+    else home();
+    window.scrollTo(0, 0);
+  }
+  document.getElementById('search').addEventListener('submit', function (e) { e.preventDefault(); location.hash = '#/s/' + encodeURIComponent(document.getElementById('q').value); });
+  window.addEventListener('hashchange', route);
+  save(cart()); route();
+})();
+</script>
+</body>
+</html>

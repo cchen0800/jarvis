@@ -88,6 +88,10 @@ final class BrowserPanel: NSView {
     let chrome = PanelChrome(frame: .zero)
     private(set) var place = PanelPlace()
     private(set) var isShowing = false
+    /// Where the next click is going, in window coordinates, so the stage can
+    /// put a dot there a beat before it lands. Set by the window, which owns
+    /// the drawing layer; nil on a stage with none.
+    var onPoint: ((NSRect) -> Void)?
 
     /// The DOM walker, fetched from homectl rather than written here.
     ///
@@ -140,6 +144,8 @@ final class BrowserPanel: NSView {
         // engine IS Safari's, so this is the truthful label, not a disguise.
         web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
+        // A television is read from across a room. A laptop is not.
+        if Config.windowSize == nil { web.pageZoom = 1.25 }
         super.init(frame: frame)
 
         // Two layers of view on purpose. A shadow is drawn outside the bounds
@@ -576,26 +582,45 @@ final class BrowserPanel: NSView {
             el = found;
             moved = true;
           }
-          el.click();
-          return {ok: true, moved: moved};
+          /* Not clicked yet. The element is held and its place reported, so
+             the stage can put a finger on it first; the click follows. */
+          window.__jvTarget = el;
+          var r = el.getBoundingClientRect();
+          return {ok: true, moved: moved, x: r.left, y: r.top, w: r.width, h: r.height};
         })(\(refArg), \(wantArg))
         """
 
         web.evaluateJavaScript(js) { [weak self] value, error in
             MainActor.assumeIsolated {
                 let d = value as? [String: Any]
-                if d?["ok"] as? Bool == true {
+                if d?["ok"] as? Bool == true, let self {
                     let moved = d?["moved"] as? Bool ?? false
-                    Log.say("panel clicked \(ref) \"\(expect)\""
-                            + (moved ? " (the page had moved it)" : ""))
-                    Home.post("/stage/act-result",
-                              ["id": id, "ok": true, "clicked": expect,
-                               "moved": moved])
-                    // The page is a different page now. Read it again, after a
-                    // beat, so what the room holds is where the click landed
-                    // rather than where it started.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                        self?.report(by: "click")
+                    let rect = self.rectInWindow(x: d?["x"] as? Double ?? 0,
+                                                 y: d?["y"] as? Double ?? 0,
+                                                 w: d?["w"] as? Double ?? 0,
+                                                 h: d?["h"] as? Double ?? 0)
+                    self.point(at: rect) {
+                        self.web.evaluateJavaScript(
+                            "(function(){var e=window.__jvTarget; if(!e) return false; e.click(); return true;})()") { ok, _ in
+                            MainActor.assumeIsolated {
+                                guard ok as? Bool == true else {
+                                    return Home.post("/stage/act-result",
+                                                     ["id": id, "ok": false, "why": "gone"])
+                                }
+                                Log.say("panel clicked \(ref) \"\(expect)\""
+                                        + (moved ? " (the page had moved it)" : ""))
+                                Home.post("/stage/act-result",
+                                          ["id": id, "ok": true, "clicked": expect,
+                                           "moved": moved])
+                                // The page is a different page now. Read it
+                                // again, after a beat, so what the room holds
+                                // is where the click landed rather than where
+                                // it started.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                    self.report(by: "click")
+                                }
+                            }
+                        }
                     }
                     return
                 }
@@ -679,6 +704,26 @@ final class BrowserPanel: NSView {
                           ["id": id, "ok": false, "why": why,
                            "now": d?["now"] as? String ?? ""])
             }
+        }
+    }
+
+    /// A page rectangle (CSS px, top-left origin) in window coordinates.
+    func rectInWindow(x: Double, y: Double, w: Double, h: Double) -> NSRect {
+        let z = max(0.1, web.pageZoom)
+        let px = x * z, pyTop = y * z, pw = w * z, ph = h * z
+        let inView = NSRect(x: px, y: web.isFlipped ? pyTop : web.bounds.height - pyTop - ph,
+                            width: pw, height: ph)
+        return web.convert(inView, to: nil)
+    }
+
+    /// Put the finger on the target, then do the thing. A quarter second is
+    /// enough for Chris to see where the click is going, and it is also how
+    /// a wrong click gets caught: he can say stop.
+    func point(at rect: NSRect, then: @escaping () -> Void) {
+        guard let onPoint, rect.width > 0 else { return then() }
+        onPoint(rect)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            MainActor.assumeIsolated { then() }
         }
     }
 

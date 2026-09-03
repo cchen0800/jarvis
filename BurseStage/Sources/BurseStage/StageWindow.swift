@@ -96,6 +96,10 @@ final class StageWindow: NSWindow {
 
         bridge.window = self
         setFrame(rect, display: true)
+        // The finger: a dot where the next click is about to land.
+        panel.onPoint = { [weak self] rect in
+            self?.doodle.draw(.point, around: rect, hold: 1.0, label: nil)
+        }
     }
 
     /// Borderless windows refuse key status unless we say otherwise, and
@@ -335,6 +339,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelZoom":
                 window.panel.zoom((body["level"] as? Double) ?? 1.0,
                                   id: (body["id"] as? Int) ?? 0)
+            case "panelNote":
+                window.panel.note((body["text"] as? String) ?? "")
+            case "panelDom":
+                window.panel.dom(selector: (body["selector"] as? String) ?? "",
+                                 id: (body["id"] as? Int) ?? 0)
             case "panelSelect":
                 window.panel.select(ref: (body["ref"] as? String) ?? "",
                                     option: (body["option"] as? String) ?? "",

@@ -13,6 +13,9 @@ final class PanelChrome: NSView {
     private let avatar = AvatarLayer()
     private let title = NSTextField(labelWithString: "")
     private let host = NSTextField(labelWithString: "")
+    /// What the pilot is doing right now, in a few words, at the right end
+    /// of the bar. Empty when nobody is driving.
+    private let note = NSTextField(labelWithString: "")
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -29,7 +32,11 @@ final class PanelChrome: NSView {
         host.font = .systemFont(ofSize: 11, weight: .regular)
         host.textColor = NSColor.white.withAlphaComponent(0.45)
         host.lineBreakMode = .byTruncatingTail
-        for t in [title, host] {
+        note.font = .systemFont(ofSize: 11.5, weight: .medium)
+        note.textColor = NSColor(srgbRed: 0.51, green: 0.89, blue: 0.76, alpha: 0.95)
+        note.lineBreakMode = .byTruncatingTail
+        note.alignment = .right
+        for t in [title, host, note] {
             t.translatesAutoresizingMaskIntoConstraints = false
             addSubview(t)
         }
@@ -38,10 +45,15 @@ final class PanelChrome: NSView {
             title.centerYAnchor.constraint(equalTo: centerYAnchor),
             host.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 10),
             host.centerYAnchor.constraint(equalTo: centerYAnchor),
-            host.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor,
-                                           constant: -14),
+            host.trailingAnchor.constraint(lessThanOrEqualTo: note.leadingAnchor,
+                                           constant: -12),
+            note.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            note.centerYAnchor.constraint(equalTo: centerYAnchor),
+            note.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.45),
         ])
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        note.setContentCompressionResistancePriority(.required, for: .horizontal)
+        note.setContentHuggingPriority(.required, for: .horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -76,10 +88,34 @@ final class PanelChrome: NSView {
         host.stringValue = site
     }
 
+    /// What the pilot is doing. Empty clears it. Set from the room, so a
+    /// terminal can check `bar_shows.note` in status.json.
+    /// The words asked for, before the fade has put them on the label.
+    private(set) var noteText = ""
+
+    func show(note text: String) {
+        let t = String(text.prefix(60))
+        guard t != noteText else { return }
+        noteText = t
+        // A quick fade between lines, so the words change rather than jump.
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.12
+            note.animator().alphaValue = 0
+        } completionHandler: { [note] in
+            MainActor.assumeIsolated {
+                note.stringValue = t
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.18
+                    note.animator().alphaValue = 1
+                }
+            }
+        }
+    }
+
     /// What the bar is actually displaying, for a terminal that cannot see it.
     var shown: [String: Any] {
         ["title": title.stringValue, "host": host.stringValue,
-         "mood": avatar.showing]
+         "mood": avatar.showing, "note": noteText]
     }
 
     /// What Jarvis is doing: "", "listening", "speaking", "thinking".

@@ -1116,6 +1116,14 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         if _SCROLLING["on"]:
             _panel_scroll_run({"action": "stop"})
             return "Okay."
+    # A question the pilot is holding open takes his yes or no, from the
+    # text door too. The ceremony speaks for itself, so nothing is said here.
+    from homectl.pilot import ceremony as pilot_ceremony, job as pilot_job
+    cur = pilot_job.current()
+    if cur and cur["status"] == "running" and cur.get("waiting") and (
+            pilot_ceremony.policy.YES.search(q) or pilot_ceremony.policy.NO.search(q)):
+        pilot_ceremony.answer(cur, q, by="text")
+        return ""
     if (stage.state() or {}).get("kind") == "panel":
         if _re.fullmatch(FAST_FILLER + r"(?:keep |start )?scroll(?:ing)? (?:for me|down for me|"
                          r"slowly|slow|fast|faster|quickly)(?: please)?", q):
@@ -1130,6 +1138,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
             return ""
         if _re.fullmatch(FAST_FILLER + r"(?:go )?back(?: a page| please)?", q):
             _panel_nav({"how": "back"})
+            return ""
+        m = _re.fullmatch(FAST_FILLER + r"(?:make (?:the |it )?)?(?:(bigger|larger|smaller) ?(?:text|font|words)?"
+                          r"|zoom (in|out)|(?:text|font|words) (bigger|larger|smaller))(?: please)?", q)
+        if m:
+            word = next(g for g in m.groups() if g)
+            level = "smaller" if word in ("smaller", "out") else "bigger"
+            _panel_zoom({"level": level})
             return ""
 
     m = (_re.fullmatch(FAST_FILLER + r"(?:turn |switch |power )?" + the +
@@ -2962,6 +2977,12 @@ def _act_result(body: dict) -> dict:
         pass
     if isinstance(body.get("options"), list):
         got["options"] = [str(o)[:60] for o in body["options"][:20]]
+    if isinstance(body.get("dom"), list):
+        got["dom"] = [{"tag": str(e.get("tag") or "")[:16],
+                       "cls": str(e.get("cls") or "")[:120],
+                       "text": str(e.get("text") or "")[:60],
+                       "box": e.get("box") if isinstance(e.get("box"), dict) else {}}
+                      for e in body["dom"][:120] if isinstance(e, dict)]
     if isinstance(body.get("found"), list):
         # The same shape the read hands out, so a ref found here is a ref
         # the click gate will recognise.
@@ -3214,16 +3235,23 @@ def _no_panel() -> dict | None:
     return None
 
 
+# One answered act at a time. The answer slot is a single slot, and two
+# callers (the pilot and a fast lane) racing through it clear each other's
+# answers. Held for the act's own wait only, which is short.
+_ACT_LOCK = threading.Lock()
+
+
 def _act(payload: dict, timeout: float | None = None) -> dict:
     """Send one act to the screen and wait for its answer.
 
     The answer, never the request: a missing one is reported as exactly that,
     with the seconds it was given, so the caller can read the panel rather
     than assume."""
-    with _CLICK_LOCK:
-        _CLICK["result"] = None
-    act_id = _act_id(stage.act(payload))
-    got = _await_act(act_id, timeout)
+    with _ACT_LOCK:
+        with _CLICK_LOCK:
+            _CLICK["result"] = None
+        act_id = _act_id(stage.act(payload))
+        got = _await_act(act_id, timeout)
     if got is None:
         return {"ok": False, "answered": False,
                 "why": f"the screen did not answer within "
@@ -3464,6 +3492,28 @@ def _panel_zoom(body: dict) -> dict:
     return {"ok": True, "zoom": _PANEL_ZOOM["level"]}
 
 
+def _panel_note(body: dict) -> dict:
+    """A line on the panel's bar: what the pilot is doing. Fire and forget."""
+    if (why := _no_panel()):
+        return why
+    stage.act({"do": "note", "text": str(body.get("text") or "")[:60]})
+    return {"ok": True}
+
+
+def _panel_dom(body: dict) -> dict:
+    """Every element matching a selector, read-only, for a skill that knows
+    the site. A selector, never a script."""
+    if (why := _no_panel()):
+        return why
+    sel = str(body.get("selector") or "").strip()[:200]
+    if not sel:
+        return {"ok": False, "why": "say a selector"}
+    got = _act({"do": "dom", "selector": sel})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "it failed")}
+    return {"ok": True, "found": got.get("dom") or [], "of": got.get("of", 0)}
+
+
 def _panel_select(body: dict) -> dict:
     """Choose an option in a select by its words: a size, a colour, a count."""
     if (why := _no_panel()):
@@ -3502,6 +3552,13 @@ def _pilot_status() -> dict:
 def _pilot_stop(body: dict | None = None) -> dict:
     from homectl.pilot import job as pilot_job
     return pilot_job.stop(str((body or {}).get("why") or "asked to stop"))
+
+
+def _pilot_yes(body: dict) -> dict:
+    """His answer to a question the pilot is holding open. Any door."""
+    from homectl.pilot import ceremony, job as pilot_job
+    return ceremony.answer(pilot_job.current(), str(body.get("words") or ""),
+                           by=str(body.get("by") or ""))
 
 
 def _pilot_run(body: dict) -> dict:
@@ -4295,6 +4352,7 @@ ROUTES = {
         # The pilot. See design/BROWSER.md.
         "/pilot/start": lambda q, b: _pilot_start(b),
         "/pilot/stop": lambda q, b: _pilot_stop(b),
+        "/pilot/yes": lambda q, b: _pilot_yes(b),
         "/pilot/run": lambda q, b: _pilot_run(b),
         # The hands. See design/BROWSER.md.
         "/stage/key": lambda q, b: _panel_key(b),
@@ -4308,6 +4366,8 @@ ROUTES = {
         "/stage/scroll-run": lambda q, b: _panel_scroll_run(b),
         "/stage/zoom": lambda q, b: _panel_zoom(b),
         "/stage/select": lambda q, b: _panel_select(b),
+        "/stage/note": lambda q, b: _panel_note(b),
+        "/stage/dom": lambda q, b: _panel_dom(b),
         # The appliance pushes here; nothing else should.
         "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),
@@ -4489,9 +4549,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
                                         "/stage", "/tv", "/room-sim", "/os",
-                                        "/weather-page"):
-            if not page_allowed(self.client_address[0],
-                                self._sent_token(query)):
+                                        "/weather-page", "/2048-page", "/shop"):
+            # Two pages carry no token and control nothing: the room's own
+            # 2048 and the pretend shop. The panel loads them with no
+            # header, and a token in their address would end up in a read
+            # the pilot's model sees.
+            public = path in ("/2048-page", "/shop")
+            if not public and not page_allowed(self.client_address[0],
+                                               self._sent_token(query)):
                 return self._reply(401, {
                     "ok": False,
                     "error": "this page carries the control token, so the "
@@ -4506,6 +4571,10 @@ class Handler(BaseHTTPRequestHandler):
                     "/stage": "os.html", "/tv": "os.html",
                     "/room-sim": "room.html",
                     "/weather-page": "weather.html",
+                    # The room's own 2048 (design/BROWSER.md, Part 5) and
+                    # the pretend shop the buying ceremony is proved on.
+                    "/2048-page": "2048.html",
+                    "/shop": "shop.html",
                     "/os": "os.html"}.get(
                         path, "index.html")
             if self._serve_app(page):
