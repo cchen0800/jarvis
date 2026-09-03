@@ -72,5 +72,27 @@ class TransientCounterTests(unittest.TestCase):
         self.assertIn("520 ms", said)
 
 
+class LauncherTests(unittest.TestCase):
+    """From ssh the StreamCam is digital silence (no microphone grant), so the
+    script runs itself under JarvisAgent.app through launchd instead."""
+
+    def test_the_child_runs_this_file_under_the_wrapper_with_direct(self):
+        plist = ss._plist(["--quick", "--no-wake"])
+        self.assertIn(str(ss.WRAPPER), plist)
+        self.assertIn("tools/sample_sounds.py", plist)
+        self.assertIn("<string>--direct</string>", plist)
+        self.assertIn("<string>--quick</string>", plist)
+        self.assertIn("<string>--no-wake</string>", plist)
+        self.assertIn(f"<string>{ss.LABEL}</string>", plist)
+        self.assertIn("PYTHONPATH", plist)
+        self.assertIn(str(ss.LOG), plist)
+
+    def test_a_silent_take_is_not_a_quiet_room(self):
+        # The exact failure from the first run: 20 s of zeros kept as "room".
+        pcm = np.zeros(ss.RATE * 2, dtype=np.int16)
+        self.assertEqual(int(np.abs(pcm).max()), 0)
+        self.assertEqual(ss.transients(pcm), [])
+
+
 if __name__ == "__main__":
     unittest.main()

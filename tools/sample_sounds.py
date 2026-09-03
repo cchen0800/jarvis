@@ -10,6 +10,16 @@ from the StreamCam, checks it heard what it asked for, and files the clips.
     ssh mac-mini 'cd ~/apps/homectl && .venv/bin/python tools/sample_sounds.py'
     ... --quick        a third of the reps, to try the flow
     ... --no-wake      leave the TV input alone (cards still land on the stage)
+    ... --direct       open the microphone in this process (see below)
+
+The microphone is the catch. macOS hands an ssh session digital silence from
+the StreamCam, with no error: the first run kept a 20 s "room" clip whose peak
+was exactly 0. The ears hear because they run as a LaunchAgent under
+JarvisAgent.app, which holds the microphone grant. So by default this script
+does not record itself: it writes a one-shot LaunchAgent that runs this same
+file under that wrapper, then follows its log in the terminal and unloads it
+when the take is done. --direct is what the child runs with, and what to use
+from a Terminal on the Mini itself.
 
 Clips land in var/snap_clips/<label>/ as 16 kHz mono WAV, one clip per take,
 with var/snap_clips/manifest.jsonl saying what each one is and what the
@@ -21,7 +31,11 @@ default; nothing else in the repo should copy that.
 from __future__ import annotations
 
 import json
+import os
+import signal
+import subprocess
 import sys
+import sysconfig
 import threading
 import time
 import urllib.request
@@ -38,6 +52,13 @@ RATE = 16000
 CHUNK = 1280                  # 80 ms, the same frame the ears use
 MIC = config.ENV.get("EARS_MIC_NAME", "streamcam")
 OUT = config.APP_DIR / "var" / "snap_clips"
+# The one-shot LaunchAgent that gives this script a microphone. Same wrapper
+# and same shape as launchd/com.chris.jarvis-ears.plist, so the grant carries.
+WRAPPER = config.APP_DIR / "JarvisAgent.app" / "Contents" / "MacOS" / "JarvisAgent"
+LABEL = "com.chris.sample-sounds"
+PLIST = config.APP_DIR / "var" / f"{LABEL}.plist"
+LOG = config.APP_DIR / "var" / "sample_sounds.log"
+DONE_MARK = "sampler exit"
 HOMECTL = f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}"
 TOKEN = config.ENV.get("HOMECTL_TOKEN", "")
 
@@ -219,10 +240,22 @@ def run(quick: bool, wake: bool) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     kept = {label: 0 for label, *_ in STEPS}
     with Mic() as mic:
-        print(f"recording from {mic.name} into {OUT}")
+        print(f"recording from {mic.name} into {OUT}", flush=True)
         card.show("Sound check", "A few minutes of snaps, claps and quiet. "
                   "Do what the screen says.")
-        time.sleep(4)
+        # Digital silence is the failure that looks like a working mic. Catch
+        # it here, before it coaches him through thirty snaps into nothing.
+        probe = mic.take(1.5)
+        if probe.size == 0 or int(np.abs(probe).max()) == 0:
+            card.show("No microphone", "The StreamCam gave silence. Nothing "
+                      "was recorded.")
+            print("the microphone gave pure zeros. From ssh that is the "
+                  "missing microphone grant: run without --direct so the "
+                  "script goes through JarvisAgent.app.", flush=True)
+            time.sleep(4)
+            card.home()
+            return 2
+        time.sleep(2.5)
         for label, title, body, secs, reps, expect in STEPS:
             reps = max(1, reps // 3) if quick else reps
             done = tries = 0
@@ -259,9 +292,84 @@ def run(quick: bool, wake: bool) -> int:
     return 0
 
 
+def _plist(args: list[str]) -> str:
+    items = "".join(f"<string>{a}</string>" for a in
+                    [str(WRAPPER), str(APP / "tools" / "sample_sounds.py"),
+                     "--direct", *args])
+    site = sysconfig.get_paths()["purelib"]
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{LABEL}</string>
+  <key>ProgramArguments</key><array>{items}</array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PYTHONPATH</key><string>{site}</string>
+    <key>HOME</key><string>{Path.home()}</string></dict>
+  <key>WorkingDirectory</key><string>{APP}</string>
+  <key>StandardOutPath</key><string>{LOG}</string>
+  <key>StandardErrorPath</key><string>{LOG}</string>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+"""
+
+
+def _launchctl(*args: str) -> int:
+    return subprocess.run(["launchctl", *args], capture_output=True).returncode
+
+
+def launch(args: list[str]) -> int:
+    """Run this script under JarvisAgent.app via launchd, and follow its log.
+
+    The child owns the microphone and the screen; this process only relays
+    what it prints. Ctrl-C here unloads the child and gives the screen back,
+    so a stopped run never leaves a card on the TV.
+    """
+    if not WRAPPER.exists():
+        print(f"no {WRAPPER}; pass --direct to record in this process")
+        return 1
+    domain = f"gui/{os.getuid()}"
+    PLIST.write_text(_plist(args))
+    LOG.write_text("")
+    _launchctl("bootout", f"{domain}/{LABEL}")
+    if _launchctl("bootstrap", domain, str(PLIST)) != 0:
+        print(f"launchctl could not start {LABEL}; is this the Mini?")
+        return 1
+    print(f"started {LABEL} under JarvisAgent.app; following {LOG.name}\n",
+          flush=True)
+
+    def stop(*_):
+        _launchctl("bootout", f"{domain}/{LABEL}")
+        Card(False).home()
+        print("\nstopped; the screen is back to home")
+        raise SystemExit(130)
+
+    signal.signal(signal.SIGINT, stop)
+    code = 1
+    with open(LOG) as f:
+        while True:
+            line = f.readline()
+            if not line:
+                time.sleep(0.2)
+                continue
+            if line.startswith(DONE_MARK):
+                code = int(line.split()[-1])
+                break
+            print(line, end="", flush=True)
+    _launchctl("bootout", f"{domain}/{LABEL}")
+    return code
+
+
 def main() -> int:
     args = sys.argv[1:]
-    return run(quick="--quick" in args, wake="--no-wake" not in args)
+    if "--direct" not in args:
+        return launch([a for a in args if a != "--direct"])
+    code = 1
+    try:
+        code = run(quick="--quick" in args, wake="--no-wake" not in args)
+    finally:
+        # The parent, following the log from ssh, stops on this line.
+        print(f"{DONE_MARK} {code}", flush=True)
+    return code
 
 
 if __name__ == "__main__":
