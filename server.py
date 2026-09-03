@@ -42,6 +42,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      shape as shape_mod, today, tvlock, wallpapers,
                      maps, projects, spotify, stage, standby, tvqueue,
                      voice_intents, voices, weather)
+from homectl import airmusic
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -399,7 +400,7 @@ def _music_action(b: dict) -> dict:
     over the wire when it runs off the Mini."""
     act = b.get("action", "")
     value = str(b.get("value", "") or "")
-    dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    dev = spotify.music_device()
     if act == "play":
         return spotify.play(query=value, device=dev)
     if act == "playlist":
@@ -422,6 +423,14 @@ def _music_action(b: dict) -> dict:
         return spotify.devices()
     if act == "playlists":
         return spotify.my_playlists()
+    if act == "bridge":
+        # The room's own player, so "why is the HomePod quiet" has an answer
+        # that is read rather than guessed.
+        return airmusic.status()
+    if act == "bridge_start":
+        return airmusic.start()
+    if act == "bridge_stop":
+        return airmusic.stop()
     raise ValueError(f"Unknown music action {act!r}")
 
 
@@ -1424,7 +1433,7 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         return _said(_queue_action({"action": "resume_watching"}))
 
     # --- music (Spotify Web API) ---
-    dev = config.ENV.get("SPOTIFY_DEVICE", "")
+    dev = spotify.music_device()
     # A bare "Pause." took 8.2s through the model on 2026-09-01. It is not
     # ambiguous: nothing else in this room pauses. A bare "stop" is left to
     # the model on purpose, because that one really can mean the light show,
@@ -3198,6 +3207,27 @@ def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     return out
 
 
+def _airmusic_boot() -> None:
+    """Bring up the room's own Spotify player, if this machine has one.
+
+    Off unless librespot is installed AND signed in, which is only true on the
+    Mini and only after Chris has done the one-time sign-in. Everywhere else
+    this is a no-op, so a laptop run does not put a second speaker called
+    "Bedroom" on his Spotify account.
+    """
+    if not airmusic.available():
+        return
+    if not airmusic.signed_in():
+        print("airmusic: librespot has no cached login; run "
+              f"`{airmusic.oauth_cmd()}` once", file=sys.stderr)
+        return
+    try:
+        out = airmusic.start()
+        print(f"airmusic: {out['name']} -> {out['speaker']}", file=sys.stderr)
+    except Exception as e:
+        print(f"airmusic: will not start ({e})", file=sys.stderr)
+
+
 def _lease_sweeper() -> None:
     """Send the screen home when whatever is on it has outlived its lease.
 
@@ -3740,6 +3770,7 @@ ROUTES = {
         "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
         "/scenes":   lambda q, b: scenes.list_scenes(),
         "/speakers": lambda q, b: speech.speakers(),
+        "/airmusic": lambda q, b: airmusic.status(),
         "/quota":    lambda q, b: cloud.usage_today(),
         "/state":    lambda q, b: lights.get_state(q["name"]),
         "/inbox":    lambda q, b: inbox(clear=q.get("clear") == "1"),
@@ -4125,6 +4156,7 @@ def main() -> int:
     threading.Thread(target=_tv_wake_worker, daemon=True).start()
     threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
+    threading.Thread(target=_airmusic_boot, daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()
     return 0

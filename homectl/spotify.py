@@ -206,6 +206,37 @@ def _device_id(name: str | None) -> str | None:
     return devs[0]["id"]
 
 
+def music_device() -> str:
+    """Which speaker a music request should land on.
+
+    The room's own player (homectl/airmusic.py) puts music on the HomePod, so
+    it is the first choice whenever Spotify can see it. It is a real Spotify
+    Connect device, which means it can also be missing: librespot not signed
+    in, the bridge not running, the HomePod off the network. Falling back to
+    the configured device is better than refusing to play, because the old
+    behaviour (music out of the TV) is still music.
+
+    Returns "" for "whatever is active", which is what `play` already means
+    by an empty device.
+    """
+    # One name, from the bridge itself, so the player and the chooser cannot
+    # disagree about what the speaker is called. No separate on switch: if the
+    # bridge is running its device is in the list, and if it is not, it isn't.
+    try:
+        from .airmusic import DEVICE_NAME as want
+        want = (want or "").strip()
+    except Exception:
+        want = ""
+    if want:
+        try:
+            names = [d["name"].strip().lower() for d in devices()]
+        except Exception:
+            names = []
+        if want.lower() in names:
+            return want
+    return (config.ENV.get("SPOTIFY_DEVICE") or "").strip()
+
+
 def my_playlists() -> list[dict]:
     if devmode.faking("music"):
         return [dict(p) for p in devmode.FAKE_PLAYLISTS]

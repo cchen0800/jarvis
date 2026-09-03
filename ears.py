@@ -844,7 +844,7 @@ def _resume_music() -> None:
         if spotify.asked_at() > _MUSIC_DUCKED_AT:
             log("left the music alone: Chris asked for it during the session")
             return
-        spotify.play(device=_cfg.ENV.get("SPOTIFY_DEVICE", ""),
+        spotify.play(device=spotify.music_device(),
                      claim_it=False)
         log("resumed music")
     except Exception as e:

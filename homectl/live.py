@@ -1667,7 +1667,9 @@ class Tools:
     def _music(self, a: dict):
         from . import spotify as sp
         action, value = a.get("action", ""), a.get("value", "") or ""
-        dev = config.ENV.get("SPOTIFY_DEVICE", "")
+        # The HomePod when the room's own player is up, the old speaker
+        # otherwise. See spotify.music_device.
+        dev = sp.music_device()
         if action == "play":
             return sp.play(query=value, device=dev)
         if action == "playlist":
@@ -1984,7 +1986,12 @@ class Tools:
             pass
         try:
             from . import spotify as sp
-            out["music"] = sp.current()
+            # player_state, not current: it costs the same one call and it
+            # also says which speaker and how loud. "Now playing" over a
+            # silent room was Spotify telling the truth about a track going
+            # out of a television at 12 percent, and he could not see either
+            # number. `speaker` is where the sound actually comes out.
+            out["music"] = sp.player_state()
         except Exception:
             pass
         # The TV's own record of what it is doing, drawing and `because`
