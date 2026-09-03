@@ -938,7 +938,8 @@ def say(text: str, speaker: str | None = None, volume: float | None = None,
 # room speaker over one kept-open AirPlay link, and falls back to say()'s TV
 # path when the speaker is not there. Conversation never comes here: AirPlay
 # runs ~2 s behind and cannot be cut mid-word, so an answer on it is an answer
-# Chris cannot interrupt.
+# Chris cannot interrupt. Under SPEECH_ROUTE=system (the Mini since
+# 2026-09-03) announcements take the TV path too; see far_speaker.
 _LINKS: dict[str, airplay.Link] = {}
 _LINKS_LOCK = threading.Lock()
 _FAR_DOWN = [False]     # the speaker failed last time; say so once per streak
@@ -946,9 +947,20 @@ _FAR_DOWN = [False]     # the speaker failed last time; say so once per streak
 
 def far_speaker(speaker: str | None = None) -> str:
     """The AirPlay speaker announcements go to, or "" when they stay on the
-    TV path: nothing configured, or a dev profile that must not scan the
-    bedroom's network for a speaker that is not here."""
-    want = (speaker or config.ENV.get("ANNOUNCE_SPEAKER", "")).strip()
+    TV path: nothing configured, a dev profile that must not scan the
+    bedroom's network for a speaker that is not here, or SPEECH_ROUTE=system.
+
+    Chris, 2026-09-03: everything Jarvis says plays where the picture is. The
+    HomePod had been carrying the brief, the timers and a browser job's
+    ending ("API Error: 529 Overloaded", read out loud) while conversation
+    went to the TV, so his voice came from two places. With the system route
+    the HomePod is for music. A caller that names a speaker still gets it.
+    """
+    want = (speaker or "").strip()
+    if not want:
+        if config.ENV.get("SPEECH_ROUTE", "") == "system":
+            return ""
+        want = config.ENV.get("ANNOUNCE_SPEAKER", "").strip()
     if not want or devmode.faking("speaker"):
         return ""
     return want
