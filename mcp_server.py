@@ -463,6 +463,28 @@ def project_note(action: str, text: str = "", project: str = "",
 
 
 @mcp.tool()
+def log_bug(action: str = "report", what: str = "", area: str = "",
+            severity: str = "", id: str = "", text: str = "", fix: str = "",
+            status: str = "", query: str = "", records: bool = False) -> str:
+    """Write down something Jarvis got wrong, with the evidence around it, or
+    read the list back. report (what: Chris's own words for what went wrong;
+    area: voice, lights, tv, screen, music, brain, room, phone, health,
+    other; severity: annoying, broken, unusable -- both only if he said them)
+    attaches the stage's screenshot, the last half hour of turns, the light
+    and TV states, the commit and the daemon log tails by itself, so `what`
+    is his sentence and nothing else. list (status, area, query: his words,
+    for "did I report this already"). get (id, records for the whole flight
+    recorder). note (id, text). resolve (id, status, fix: what fixed it, the
+    half worth keeping). Reporting the same thing twice in a day adds to the
+    first bug."""
+    body = {"action": action, "what": what, "area": area,
+            "severity": severity, "id": id, "text": text, "fix": fix,
+            "status": status, "query": query, "records": records,
+            "show": False, "source": "chat"}
+    return _homectl_post("/bug", body, timeout=30)
+
+
+@mcp.tool()
 def music(action: str, value: str = "") -> str:
     """Spotify control (Premium, Web API). Actions: play (value: a search query
     like an artist, song, album, or mood); playlist (value: one of Chris's

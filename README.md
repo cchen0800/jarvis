@@ -146,6 +146,23 @@ Chris can stop thinking about him.
   "Add an idea to this project" and "I'm done, wrap this up" are
   `project_note`. "This project" is the one touched last; two touched
   within twenty minutes are a question. See `design/CONTEXT.md`.
+- **homectl/bugs.py** - a bug Chris says out loud, with the evidence around
+  it. `bugs.db` (SQLite) in `~/context/jarvis/bugs/`, which Syncthing carries
+  to the laptop. "Log a bug, the lights didn't turn off" is the `log_bug`
+  tool: his sentence, and under it what the room could actually see at that
+  second, gathered by the machine and never by the model. The stage's
+  photograph of itself, copied out of the one file the app overwrites, with
+  its age (a frame taken after the screen recovered is labelled stale, out
+  loud); the last half hour of turns from `conversation.jsonl`, which is
+  where a tool that FAILED while Jarvis said it worked shows up; every light,
+  the TV, the music; what the room asked the screen for against what the
+  appliance reports; the commit, the branch and the age of `BurseStage.app`;
+  the tails of homectl, brain, ears and the stage. Every piece is guarded on
+  its own, and if SQLite itself will not open his sentence goes to
+  `unfiled.jsonl` and the answer says so: **the report always lands.** Said
+  twice in a day it is one bug seen twice. `homectl bugs` reads them back,
+  `homectl fixed <id> --fix ...` closes one, and `GET /bug/shot?id=` serves
+  the frame.
 - **homectl/tvqueue.py** - the TV queue, in `var/tvqueue.json`. Links,
   searches and "queue this" (the page open on the stage) collect all day;
   "play the queue", "next video", "pause the video", "what's next" are fast

@@ -31,7 +31,8 @@ from homectl import net
 # IPv6 addresses with no route behind them, and Python tries those first.
 net.prefer_ipv4()
 
-from homectl import (ambient, attention, audio, cloud, config, convo, costs,
+from homectl import (ambient, attention, audio, bugs, cloud, config, convo,
+                     costs,
                      dashboard,
                      browse as browse_mod, devmode, finhub, health,
                      journal,
@@ -607,6 +608,31 @@ def _project_action(b: dict | None = None) -> dict:
         w["say"] = w["said"]
         return w
     return projects.act(b)
+
+
+def _bug_action(b: dict | None = None) -> dict:
+    """A bug Chris describes, and the record around it.
+
+    One function behind the route, the CLI and both live doors, like
+    `_project_action`. Reporting is deliberately silent on the screen: he is
+    already annoyed, and a card is one more thing to look at. Reading them
+    back shows the card, because a list of bugs read aloud is the failure
+    this whole project is about.
+    """
+    b = b or {}
+    action = (b.get("action") or "report").strip().lower()
+    out = bugs.act(b)
+    if not out.get("ok") or not out.get("screen"):
+        return out
+    if action in ("list", "open", "bugs", "show", "get", "detail", "one") \
+            and b.get("show", True):
+        try:
+            out["shown"] = _stage_show({"kind": "text", **out["screen"],
+                                        "because": "Chris asked about the bugs",
+                                        "wake": bool(b.get("wake", True))})
+        except Exception as e:
+            out["shown"] = {"ok": False, "why": str(e)}
+    return out
 
 
 def _queue_landed(item: dict, wait_s: float = 8.0) -> dict:
@@ -3731,6 +3757,13 @@ ROUTES = {
                                                    "project": q.get("project", ""),
                                                    "show": q.get("show", "1") not in ("0", "no")}),
         "/projects": lambda q, b: _project_action({"action": "projects"}),
+        "/bugs":     lambda q, b: _bug_action({
+                        "action": "get" if q.get("id") else "list",
+                        "id": q.get("id", ""), "status": q.get("status", "open"),
+                        "area": q.get("area", ""), "query": q.get("q", ""),
+                        "limit": int(q.get("limit", "20")),
+                        "records": q.get("records") == "1",
+                        "show": q.get("show", "1") not in ("0", "no")}),
         "/weather":  lambda q, b: weather.forecast(
             days=int((q.get("days") or ["5"])[0])),
         "/power":    lambda q, b: _power_state(),
@@ -3781,6 +3814,7 @@ ROUTES = {
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
+        "/bug":      lambda q, b: _bug_action(dict(b, source=b.get("source") or "http")),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -4056,6 +4090,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if method == "GET" and path == "/bug/shot":
+            # The frame that was on the screen when the bug was filed. Raw
+            # bytes, so it cannot ride a JSON route: this is what makes a bug
+            # report something Chris can look at from the phone.
+            got = bugs.get(str(query.get("id") or ""))
+            shot = Path(got["bug"]["shot_path"]) if got.get("ok") and \
+                got["bug"].get("shot_path") else None
+            if not got.get("ok"):
+                return self._reply(404, {"ok": False, "error": got.get("why")})
+            if shot is None or not shot.exists():
+                return self._reply(404, {
+                    "ok": False,
+                    "error": f"{got['bug']['id']} has no screenshot",
+                    "why": "the stage was not photographing itself when it "
+                           "was filed"})
+            body = shot.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Shot-Age-At-Report",
+                             str(got["bug"].get("shot_age_s")))
+            self.send_header("Cache-Control", "private, max-age=86400")
             self.end_headers()
             self.wfile.write(body)
             return

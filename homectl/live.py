@@ -1037,6 +1037,63 @@ TOOLS = [
         },
     },
     {
+        "name": "log_bug",
+        "description": (
+            "Write down something of yours that went wrong, with the "
+            "evidence. This is for 'log a bug', 'that was wrong', 'file "
+            "that', 'you did that wrong, write it down', 'that is broken'.\n"
+            "report: put his complaint on the record. `what` is HIS words "
+            "for what went wrong, not your explanation of it. Fill `area` "
+            "and `severity` only if he said them; leave them empty "
+            "otherwise, because a guessed area is worse than none. The "
+            "screenshot of the screen, the last turns of conversation, the "
+            "light and TV states, the commit and the daemon logs are all "
+            "attached for you, so do NOT describe the room or repeat what "
+            "just happened into `what`.\n"
+            "list: what is still broken ('what bugs are open', 'what is "
+            "broken'); pass `query` for 'did I report this already'. get: "
+            "one bug by id. note: another line onto one. resolve: it is "
+            "fixed, with `fix` if he said what fixed it.\n"
+            "Never argue and never explain yourself first: he is already "
+            "annoyed, and the record is the apology. Say the `say` line "
+            "back, nothing more. Reporting twice about the same thing in a "
+            "day adds to the first bug instead of making a second."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string",
+                           "enum": ["report", "list", "get", "note",
+                                    "resolve"]},
+                "what": {"type": "string",
+                         "description": "report: what went wrong, in his "
+                                        "words."},
+                "area": {"type": "string",
+                         "enum": ["voice", "lights", "tv", "screen", "music",
+                                  "brain", "room", "phone", "health", "other"],
+                         "description": "Only if he said which part."},
+                "severity": {"type": "string",
+                             "enum": ["annoying", "broken", "unusable"],
+                             "description": "Only if he said how bad it is."},
+                "id": {"type": "string",
+                       "description": "get, note, resolve: the bug, e.g. "
+                                      "b-0007."},
+                "text": {"type": "string",
+                         "description": "note: the line to add."},
+                "fix": {"type": "string",
+                        "description": "resolve: what fixed it, if he said."},
+                "status": {"type": "string",
+                           "enum": ["open", "fixed", "wontfix",
+                                    "cannot_reproduce", "all"],
+                           "description": "list: which ones. resolve: how it "
+                                          "ended."},
+                "query": {"type": "string",
+                          "description": "list: match his words, for 'did I "
+                                         "report this already'."},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "tv_queue",
         "description": (
             "The TV queue: things to watch later, kept until watched. add: a "
@@ -1962,6 +2019,23 @@ class Tools:
         return projects.act({**a, "action": a.get("action") or "idea",
                              "source": "voice"})
 
+    def _log_bug(self, a: dict):
+        """Reporting goes straight onto the record, like project_note: the
+        commonest bug is the room's own server being wedged, and a report
+        that needs that server is no report at all. Reading them back wants
+        the screen, so that half goes through the route and falls back to the
+        record if the route is the thing that is broken."""
+        from . import bugs
+        body = {**a, "action": a.get("action") or "report",
+                "heard": getattr(self, "heard", "") or "", "source": "voice"}
+        if body["action"] in ("report", "log", "file", "note", "resolve",
+                              "fixed", "fix", "close"):
+            return bugs.act(body)
+        try:
+            return self._server_post("/bug", body, timeout=15)
+        except Exception:
+            return bugs.act(body)
+
     def _tv_queue(self, a: dict):
         """The queue lives in the server, with the stage: playing an item
         is a panel action, and only the server can read where it landed."""
@@ -2145,6 +2219,12 @@ class HTTPTools(Tools):
             "changed": a.get("changed") or "",
             "unresolved": a.get("unresolved") or "",
             "next": a.get("next") or "", "source": "voice"})
+
+    def _log_bug(self, a: dict):
+        return self._req("POST", "/bug", {**a,
+                                          "action": a.get("action") or "report",
+                                          "heard": getattr(self, "heard", "") or "",
+                                          "source": "voice"})
 
     def _tv_queue(self, a: dict):
         return self._req("POST", "/queue", _queue_body(a))
@@ -2462,6 +2542,14 @@ confirmation. "I'm done, wrap this up" is project_note wrap_up. "This
 project" means the one he touched last; the tool knows, and asks you when
 two are close. Videos and pages he wants later go in tv_queue; "queue this"
 is whatever is open on the screen.
+
+When something of yours goes wrong and he says so, log_bug report writes it
+down. Do not defend yourself, do not explain what you think happened, and do
+not ask him for steps to reproduce: the tool attaches the screenshot, the
+last turns, the light and TV states, the commit and the logs by itself, and
+it does a better job of it than your memory of the turn. `what` is his
+sentence, not yours. Then say the one line it hands back. "What is broken?"
+is log_bug list, and it puts the list on the screen.
 
 LENGTH
 Chris's own words: do not talk back too much, keep it minimal, follow the

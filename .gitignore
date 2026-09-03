@@ -26,3 +26,7 @@ design/phone/jarvis-phone-app.html
 
 # .env backups carry the same token the .env does.
 .env.bak.*
+
+# runtime files the stage writes beside its source
+BurseStage/shot.jpg
+BurseStage/status.json

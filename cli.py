@@ -41,6 +41,27 @@ def main() -> int:
     sp.add_argument("--problems", action="store_true",
                     help="only turns that look wrong")
 
+    sp = sub.add_parser("bugs", help="what Jarvis got wrong, and the evidence")
+    sp.add_argument("id", nargs="?", help="one bug, e.g. b-0007")
+    sp.add_argument("--status", default="open",
+                    help="open, fixed, wontfix, cannot_reproduce, all")
+    sp.add_argument("--area")
+    sp.add_argument("-q", "--query", help="match the words of the report")
+    sp.add_argument("--limit", type=int, default=20)
+    sp.add_argument("--records", action="store_true",
+                    help="the whole flight recorder for one bug")
+
+    sp = sub.add_parser("bug", help="write one down from the terminal")
+    sp.add_argument("what", help="what went wrong, in plain words")
+    sp.add_argument("--area")
+    sp.add_argument("--severity", help="annoying, broken, unusable")
+
+    sp = sub.add_parser("fixed", help="close a bug out")
+    sp.add_argument("id")
+    sp.add_argument("--fix", default="", help="what actually fixed it")
+    sp.add_argument("--status", default="fixed",
+                    help="fixed, wontfix, cannot_reproduce, open")
+
     sp = sub.add_parser("say", help="speak on a HomePod")
     sp.add_argument("text")
     sp.add_argument("--speaker")
@@ -110,6 +131,32 @@ def main() -> int:
                 print(f"\n{len(rows)} entries, {len(bad)} worth a look "
                       f"(homectl log --problems)")
             return 0
+        elif a.cmd == "bugs":
+            from homectl import bugs
+            if a.id:
+                out = bugs.get(a.id, with_records=a.records)
+                if out.get("ok") and not a.records:
+                    print(out["screen"]["title"])
+                    print(out["screen"]["body"])
+                    if out["bug"].get("shot_path"):
+                        print(f"\nscreenshot: {out['bug']['shot_path']}")
+                    return 0
+            else:
+                out = bugs.listing(status=a.status, area=a.area or "",
+                                   limit=a.limit, query=a.query or "")
+                if out.get("ok"):
+                    print(out["screen"]["body"])
+                    counts = ", ".join(f"{v} {k}" for k, v in
+                                       sorted(out["counts"].items()))
+                    print(f"\n{counts or 'nothing filed'}")
+                    return 0
+        elif a.cmd == "bug":
+            from homectl import bugs
+            out = bugs.report(a.what, area=a.area or "",
+                              severity=a.severity or "", source="cli")
+        elif a.cmd == "fixed":
+            from homectl import bugs
+            out = bugs.resolve(a.id, status=a.status, fix=a.fix, source="cli")
         elif a.cmd == "say":
             out = speech.announce(a.text, speaker=a.speaker, volume=a.volume,
                                   voice=a.voice, rate=a.rate)
