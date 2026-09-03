@@ -270,7 +270,7 @@ def brain(prompt: str, timeout: float = 60.0, background: bool = False,
 
     `background` is the important one. Set it for anything nobody is waiting
     on: the daemon then answers it on a session of its own instead of the one
-    a spoken question uses. Without it, a doodle that takes eighty seconds is
+    a spoken question uses. Without it, a brief that takes eighty seconds is
     eighty seconds in which the room cannot answer Chris.
     """
     return _brain(prompt, timeout, background=background, tools=tools)
@@ -754,176 +754,58 @@ def wake_tick(now: float | None = None) -> dict | None:
 
 # ---------------------------------------------------------------------- tick
 
-# --- idle doodles ----------------------------------------------------------
-# Once in a while, when nobody asked, he draws something small on the idle
-# deck: a stick figure, an arrow at the clock, a cat. It is rung 1 on the
-# initiative ladder (the screen, nothing louder), so the ceiling, the power
-# switch and the TV lock all apply, and every doodle is logged with the
-# `because` written at the time, which is what "what are you doing?" reads
-# back. The deep brain draws, not the live model: this is idle time, a slow
-# careful hand is fine, and it costs a few cents a day at most.
-DOODLE_ENABLED = config.ENV.get("AMBIENT_DOODLE", "on").lower() != "off"
+# --- idle drawings ----------------------------------------------------------
+# Once in a while, when nobody asked, he draws on the idle deck: a torus knot
+# turning in a corner, a tunnel of rings, a surface rippling over a floor
+# grid. It is rung 1 on the initiative ladder (the screen, nothing louder),
+# so the ceiling, the power switch and the TV lock all apply, and every
+# drawing is logged with the `because` written at the time, which is what
+# "what are you doing?" reads back.
+#
+# No model draws this. Until 2026-09-02 the deep brain wrote a hundred SVG
+# strokes by hand every ten minutes, 20 to 85 seconds a time, and the picture
+# was a cat as often as not. Chris asked for 3D shapes instead, and a shape
+# is a name and a few numbers, so a seeded recipe (homectl/shape.py) picks
+# one for free and it is on the screen inside a second.
+SHAPES_ENABLED = config.ENV.get(
+    "AMBIENT_SHAPES", config.ENV.get("AMBIENT_DOODLE", "on")).lower() != "off"
 # Every ten minutes in the daytime, and each drawing stays up until the next
 # one, so he is always drawing while the room is awake (Chris, 2026-09-01).
-DOODLE_EVERY_S = float(config.ENV.get("AMBIENT_DOODLE_EVERY_S", "600"))
-DOODLE_HOLD_S = int(DOODLE_EVERY_S)
-DOODLE_RETRY_S = 300.0           # after an empty answer, not the whole hour
+SHAPES_EVERY_S = float(config.ENV.get(
+    "AMBIENT_SHAPES_EVERY_S", config.ENV.get("AMBIENT_DOODLE_EVERY_S", "600")))
+SHAPES_HOLD_S = int(SHAPES_EVERY_S)
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
 # room paints itself counts as his own deck too; /room marks it `ambient`.
-_DOODLE_DECK = ("idle", "os", "dashboard")
-
-DOODLE_PROMPT = """You are Jarvis's drawing hand. The bedroom TV is on its
-idle screen and nobody asked for anything, so you draw something on it: a
-cat asleep on a windowsill, a wave curling over, a skyline at dusk, a scene
-from Chris's day, a visual joke. No information and no chart; this is play.
-Answer from this text only; do not open files or use tools.
-
-Draw like an illustrator, not a stick-figure cartoonist. Use smooth curves
-(C and Q) rather than straight segments. Build the picture in layers: big
-filled silhouettes first (a stroke with "fill"), then the outlines over
-them, then thin details last. Shade with a second darker filled shape or
-with a few hatching lines. Vary the line: a thick outer contour (width 6
-to 8), thin inner detail (width 2 to 3). A cat has a body, a curled tail,
-ears, whiskers and a face; a wave has a body of water, a curling crest and
-foam; a skyline has buildings of different heights with lit windows. Use
-40 to 100 strokes. It should read as a drawing from across a room.
-
-Draw from the world as readily as from his day. A flood in the news is a
-wave; a heat wave is a melting sun; a rocket launch is a rocket; a market
-crash is a little figure at the edge of a cliff; the song that is playing
-is a scene from it; rain outside is rain. Pick ONE thing below and make
-one picture of it. The caption may name what it is about.
-
-Now: {now}.
-Going on right now, in the room and in the world:
-{world}
-{carried}
-Recent doodles, do not repeat them: {recent}
-
-Answer with ONE JSON object and nothing else:
-{{"strokes": [
-   {{"d": "M15 70 C30 55 50 85 85 65 L85 90 L15 90 Z", "color": "azure",
-    "width": 3, "fill": "azure", "opacity": 0.55}},
-   {{"d": "M15 70 C30 55 50 85 85 65", "color": "ink", "width": 7}}],
- "caption": "a few words under it, or empty",
- "because": "one plain sentence for Chris on why you drew this"}}
-
-Rules: d is SVG path data (M, L, Q, C, Z) in a 100 by 100 square, keep
-everything between 8 and 92, each d under 1000 characters; color and fill
-are one of chalk, ink, coral, azure, peri, flame, blush; fill is optional
-and opacity (0.1 to 1) only matters with a fill; width 2 to 8."""
+_OWN_DECK = ("idle", "os", "dashboard")
 
 
-def _salvage(body: str) -> dict | None:
-    """A hand-written drawing with one typo in it must not cost the picture.
-
-    The brain writes a hundred stroke objects by hand and now and then one
-    carries a stray quote after a number or a trailing comma, which makes
-    the whole answer invalid JSON. Take every stroke that parses on its own
-    (after the two common typos are undone), drop the one that does not,
-    and read the caption and the because by pattern."""
-    strokes = []
-    for m in re.finditer(r'\{[^{}]*"d"\s*:[^{}]*\}', body):
-        piece = m.group(0)
-        try:
-            strokes.append(json.loads(piece))
-            continue
-        except ValueError:
-            pass
-        # A quote after a bare number value (`"opacity": 0.15"`), never the
-        # quote that closes a string that happens to end in a digit.
-        fixed = re.sub(r'(:\s*-?\d+(?:\.\d+)?)"(\s*[,}])', r'\1\2', piece)
-        fixed = re.sub(r",\s*}", "}", fixed)
-        try:
-            strokes.append(json.loads(fixed))
-        except ValueError:
-            continue
-    if not strokes:
-        return None
-
-    def field(name: str) -> str:
-        hit = re.search(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"' % name, body)
-        return hit.group(1) if hit else ""
-
-    return {"strokes": strokes, "caption": field("caption"),
-            "because": field("because"), "salvaged": True}
-
-
-def _doodle_spec(text: str) -> dict | None:
-    """The one JSON object in a brain answer, or None. The brain is asked for
-    nothing else, but a stray sentence around it, a code fence, or one typo
-    inside it must not cost the doodle."""
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    body = text[start:end + 1]
-    try:
-        spec = json.loads(body)
-    except ValueError:
-        spec = _salvage(body)
-    if not isinstance(spec, dict) or not isinstance(spec.get("strokes"), list):
-        return None
-    return spec
-
-
-def _recent_doodles(limit: int = 5) -> list[str]:
+def _recent_drawings(limit: int = 3) -> list[str]:
+    """What he drew lately, so the recipe does not come round twice."""
     from . import initiative
     out = []
-    for row in initiative.recent(limit=80, hours=48.0):
-        if row.get("kind") != "doodle":
+    for row in initiative.recent(limit=40, hours=6.0):
+        if row.get("kind") != "drawing":
             continue
-        line = str(row.get("caption") or row.get("because") or "").strip()
+        line = str(row.get("recipe") or "").strip()
         if line:
-            out.append(line[:60])
+            out.append(line)
         if len(out) >= limit:
             break
     return out
 
 
-def _world_lines(room: dict) -> list[str]:
-    """What the room already knows, as plain lines for the drawing hand: the
-    headlines the deck shows, the forecast, the song. Each source fails on
-    its own; a dead feed costs a line, never the doodle."""
-    lines: list[str] = []
-    try:
-        from . import dashboard
-        for item in (dashboard.news().get("items") or [])[:6]:
-            title = str(item.get("title") or "").strip()
-            if title:
-                lines.append(f"news ({item.get('source') or 'news'}): {title}")
-    except Exception:
-        pass
-    try:
-        from . import weather
-        data = weather.forecast()
-        if data.get("days"):
-            lines.append("weather in Los Angeles: " + weather.spoken(data))
-    except Exception:
-        pass
-    try:
-        from . import spotify as sp
-        cur = sp.current()
-        if cur.get("playing"):
-            lines.append(f"playing: {cur.get('track')} by {cur.get('artist')}")
-    except Exception:
-        pass
-    if room.get("scene"):
-        lines.append(f"the lights are set to: {room['scene']}")
-    return lines
-
-
-def doodle_tick(now: float | None = None) -> dict | None:
-    """Draw on the idle deck when it is his turn: at most once an hour, room
-    lit, TV on its own deck and unlocked, nothing else drawn there, daytime.
+def shape_tick(now: float | None = None) -> dict | None:
+    """Draw on the idle deck when it is his turn: on the cadence, room lit,
+    TV on its own deck and unlocked, nothing else drawn there, daytime.
     Returns what happened, or None when it was not his turn."""
     now = now or time.time()
-    if not DOODLE_ENABLED or is_quiet(now):
+    if not SHAPES_ENABLED or is_quiet(now):
         return None
     state = config.read_state()
-    if now - float(state.get("last_doodle_at") or 0) < DOODLE_EVERY_S:
+    if now - float(state.get("last_drawing_at") or 0) < SHAPES_EVERY_S:
         return None
-    from . import doodle, initiative, tvlock
+    from . import initiative, shape, tvlock
     if tvlock.locked() or initiative.ceiling() < 1:
         return None                     # the screen is not his right now
     try:
@@ -934,54 +816,31 @@ def doodle_tick(now: float | None = None) -> dict | None:
         return None                     # a dark room: nobody is looking
     screen = room.get("screen") or {}
     showing = screen.get("showing")
-    own_deck = (showing in _DOODLE_DECK
+    own_deck = (showing in _OWN_DECK
                 or (showing == "cards" and screen.get("ambient")))
     if not own_deck:
         return None                     # never over a page he is reading
-    if (screen.get("doodle") or {}).get("still_up"):
+    if (screen.get("drawing") or {}).get("still_up"):
         return None
-    # Stamped before the ask, so a brain that hangs or answers nonsense is
-    # asked once an hour, not once a minute.
-    config.update_state(last_doodle_at=now)
-    from . import journal
-    prompt = DOODLE_PROMPT.format(
-        now=now_line(now),
-        world="\n".join(_world_lines(room)) or "(nothing in particular)",
-        carried=journal._yesterday_state()[:600],
-        recent=", ".join(_recent_doodles()) or "none yet")
-    # A long leash, as the nightly distill has: a drawing with a hundred
-    # strokes is a long answer, and a brain restarted by a deploy pays its
-    # full boot on the first ask. Nobody is waiting for a doodle.
-    # Background, and with no tools at all. This is the call that hogged the
-    # room: 20 to 85 seconds of stroke JSON, every ten minutes, on the same
-    # session a spoken question needs. The prompt already tells it to answer
-    # from its own text and open nothing, so taking the tools away costs it
-    # nothing and makes that true rather than requested.
-    spec = _doodle_spec(brain(prompt, timeout=300, background=True,
-                              tools=False))
-    if not spec:
-        # Nothing came back: the brain is down or cold. Try again in a few
-        # minutes rather than losing the hour, but never every minute.
-        config.update_state(last_doodle_at=now - DOODLE_EVERY_S + DOODLE_RETRY_S)
-        return {"skipped": "the brain drew nothing"}
+    config.update_state(last_drawing_at=now)
+    spec = shape.compose(seed=now, avoid=_recent_drawings(), hold=SHAPES_HOLD_S)
     try:
-        body = doodle.normalize(spec, now=now)
+        body = shape.normalize(spec, now=now)
     except ValueError as e:
         return {"skipped": f"undrawable: {e}"}
     try:
-        _post("/tv/mark", {"strokes": body["strokes"], "caption": body["caption"],
-                           "because": body["because"], "hold": DOODLE_HOLD_S})
+        _post("/tv/mark", spec)
     except Exception as e:
         return {"error": f"the stage refused it: {e}"}
-    # No `text` key on purpose: noticing() would otherwise put the caption on
-    # the home screen as a notice, and a doodle is not news.
-    initiative.log({"kind": "doodle", "rung": 1, "asked": 1,
-                    "ceiling": initiative.ceiling(), "caption": body["caption"],
-                    "because": body["because"], "strokes": len(body["strokes"]),
+    # No `text` key on purpose: noticing() would otherwise put the line on
+    # the home screen as a notice, and a drawing is not news.
+    initiative.log({"kind": "drawing", "rung": 1, "asked": 1,
+                    "ceiling": initiative.ceiling(), "about": body["about"],
+                    "recipe": spec.get("recipe", ""),
+                    "because": body["because"], "objects": len(body["objects"]),
                     "did": "drew on the idle deck", "reason": "idle"})
-    return {"ok": True, "caption": body["caption"], "because": body["because"],
-            "strokes": len(body["strokes"])}
-
+    return {"ok": True, "about": body["about"], "because": body["because"],
+            "objects": len(body["objects"])}
 
 _LAST_TICK = 0.0
 
@@ -1034,11 +893,11 @@ def tick(now: float | None = None, force: bool = False) -> dict:
     except Exception as e:
         out["screen_error"] = str(e)
     try:
-        drew = doodle_tick(now)
+        drew = shape_tick(now)
         if drew:
-            out["doodle"] = drew
+            out["drawing"] = drew
     except Exception as e:
-        out["doodle_error"] = str(e)
+        out["drawing_error"] = str(e)
     return out
 
 
@@ -1059,7 +918,7 @@ def status(now: float | None = None) -> dict:
             "wake_scene": WAKE_SCENE,
             "wake_done_on": state.get("wake_done_on"),
             "brief_done_on": state.get("brief_done_on"),
-            "doodle_enabled": DOODLE_ENABLED,
-            "doodle_every_s": DOODLE_EVERY_S,
-            "last_doodle_at": state.get("last_doodle_at"),
+            "shapes_enabled": SHAPES_ENABLED,
+            "shapes_every_s": SHAPES_EVERY_S,
+            "last_drawing_at": state.get("last_drawing_at"),
             "held": len(held())}

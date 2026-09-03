@@ -33,13 +33,13 @@ net.prefer_ipv4()
 
 from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
-                     browse as browse_mod, devmode, doodle, finhub, health,
+                     browse as browse_mod, devmode, finhub, health,
                      journal,
                      kiosk,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
-                     scene as scene_mod, today, tvlock, wallpapers,
+                     shape as shape_mod, today, tvlock, wallpapers,
                      maps, spotify, stage, standby, voice_intents, voices, weather)
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -3229,17 +3229,12 @@ def _panel_place(body: dict) -> dict:
 
 def _stage_mark(body: dict) -> dict:
     """Draw a mark on top of whatever is showing."""
-    if body.get("steps") is not None:
-        # Mathematics that draws itself, in Manim's language. The grammar
-        # lives in homectl/scene.py for the same reason doodle.py exists and
-        # harder: the model says what is in the picture and in what order,
-        # and the page owns the easing, the palette and every frame.
-        return stage.mark(scene_mod.normalize(body))
-    if body.get("strokes") is not None:
-        # Freehand: his own hand, not a mark on something. The grammar lives
-        # in homectl/doodle.py because path data a model wrote is the only
-        # markup the screen renders as-is.
-        return stage.mark(doodle.normalize(body))
+    if body.get("objects") is not None:
+        # Jarvis drawing, in three dimensions: his one drawing system since
+        # 2026-09-02, when the freehand doodle and the 2D scene both went.
+        # The grammar lives in homectl/shape.py: the model names the shapes
+        # and the page owns the camera, the glow and every frame.
+        return stage.mark(shape_mod.normalize(body))
     shape = str(body.get("shape") or "circle").strip().lower()
     if shape not in SHAPES:
         shape = "circle"

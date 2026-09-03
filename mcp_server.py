@@ -86,7 +86,7 @@ def display(kind: str, content: str = "", title: str = "") -> str:
       several things   -> `present`, a deck of cards
       a real web page  -> `browse`, the embedded browser panel
       a reaction       -> `emote`, one big symbol with movement
-      a drawing        -> `doodle`, your own hand over whatever is showing
+      a drawing        -> `shape`, 3D wireframes glowing in a corner
       one thing        -> `display` with kind "text"
 
     kind:
@@ -373,33 +373,34 @@ def annotate(shape: str = "circle", x: float = 0.35, y: float = 0.4,
 
 
 @mcp.tool()
-def doodle(strokes: list, caption: str = "", because: str = "",
-           hold: int = 10) -> str:
-    """Draw on the TV with your own hand, over whatever is showing.
+def shape(objects: list, place: str = "bottom-right", because: str = "",
+          hold: int = 60) -> str:
+    """Draw in three dimensions on the TV: glowing wireframes on black, no
+    frame round them, spinning and pulsing like a rave visual.
 
-    This is you drawing: a cat on a windowsill, a wave, a skyline, a heart,
-    a scene from his day, a visual joke. Not a picture search and not a
-    chart of data. Draw like an illustrator: smooth curves, filled
-    silhouettes under outlines, a thick contour and thin detail. It draws
-    itself, holds, then fades, and the screen underneath never changes.
+    objects  up to 8, each {"kind": ..., ...}. Kinds: cube, tetrahedron,
+             octahedron, icosahedron, dodecahedron, sphere, torus (tube
+             0.1-0.6), cylinder, cone (height 0.2-3), surface (fn: z as an
+             expression in x and y, e.g. "sin(x) * cos(y)"; xrange, yrange
+             [lo, hi]; n 8-48), helix (turns 1-12), knot (p, q), curve (x,
+             y, z expressions in t; trange [lo, hi]; n 16-600), grid (n),
+             particles (count 50-1500; form sphere, ring, cube, spiral),
+             tunnel (rings, sides), morph (from, to: {"kind": sphere, torus,
+             cylinder or cone}). Every object takes color (cyan, magenta,
+             violet, lime, amber, red, blue, white), rainbow (bool), size
+             (0.2-2), at [x, y, z], spin (x, y, z, xy, xz, yz, xyz, none),
+             speed (0-3), pulse (bool), faces (bool: translucent faces).
+             Never hand-write points; write the expression, the server
+             samples it.
+    place    bottom-right (default), bottom-left, top-right, top-left, or
+             center when he asks to see it properly. The deck keeps the middle.
+    because  one plain sentence, for Chris, on why you drew it. Never shown;
+             read back when he asks what you are doing.
+    hold     seconds on screen, 1-600. Default 60.
 
-    strokes  a list of path strokes in a 100 by 100 square centred on the
-             screen. Each is {"d": "M20 80 C30 50 70 50 80 80 Z", "color":
-             "chalk", "width": 5, "fill": "azure", "opacity": 0.6} or just
-             the path string. d is SVG path data (M, L, Q, C, Z); color and
-             fill are chalk, ink, coral, azure, peri, flame or blush; fill
-             is optional and makes the path a shape; width is pixels, 1-10.
-             Thirty to a hundred strokes is a drawing. A stroke that is not
-             path data is dropped.
-    caption  a few words under the drawing. Optional.
-    because  one plain sentence, for Chris, on why you drew it. Always fill
-             it: when he asks what you are doing, this line is what the room
-             reads back to him. Nothing else is.
-    hold     seconds on screen, 1-60. Default 10.
-
-    Do not also describe the drawing out loud. One channel.
+    No words on the picture and do not describe it out loud. One channel.
     """
-    return _homectl_post("/tv/mark", {"strokes": strokes, "caption": caption,
+    return _homectl_post("/tv/mark", {"objects": objects, "place": place,
                                       "because": because, "hold": hold})
 
 

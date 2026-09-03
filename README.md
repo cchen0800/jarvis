@@ -378,14 +378,22 @@ is **synthesised**: Jarvis speaks through the HomePod, so the browser never
 sees the waveform. A thing Chris ASKED to see (a text card, an image, a page)
 stays up while he talks about it; only the room's own deck yields.
 
-**He draws all day.** `ambient.doodle_tick` asks the deep brain for a drawing
+**He draws all day, in 3D.** `ambient.shape_tick` puts a drawing in a corner
 every ten minutes in the daytime and each one holds until the next, so there
-is always a doodle over the deck while the room is awake.
+is always something turning over the deck while the room is awake: a torus
+knot, a tunnel of rings, a surface rippling over a floor grid. No model draws
+it. `homectl/shape.py` picks a seeded recipe for free; the same grammar is
+what the `shape` tool takes when Chris asks to see a thing ("show me a
+saddle", "what does a damped wave look like"). The page (`ui/src/shape.js`)
+owns the camera, the glow and the beat, and draws light on the black of the
+screen with no frame round it. Chris, 2026-09-02: "no outline, just put it on
+top of the black like the rest of the screen." The freehand doodle and the
+2D Manim scene both went that day.
 
 **The brain can read the screen.** The page acks every card it draws to
 `POST /stage/ack` with an `about` line; `stage.summary()` puts that in
 `room_state.screen.on_screen`, with the rest of the deck under `deck` and the
-current doodle under `doodle`. "What's that on the screen?" is answered from
+current drawing under `drawing`. "What's that on the screen?" is answered from
 what was drawn, never from what was meant.
 
 - `speaking` and `listening` come off `/tv/state`, polled every **400ms**.

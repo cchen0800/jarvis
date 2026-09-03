@@ -297,9 +297,9 @@ def summary(now: float | None = None) -> dict:
     """What the screen is doing, in words a model can read back.
 
     Built for "what are you doing?": the answer comes from the stage's own
-    record (what kind is up, and the last doodle with the `because` written
+    record (what kind is up, and the last drawing with the `because` written
     when it was drawn), never from the model remembering what it meant.
-    A doodle older than its hold is reported as gone, with its age, so a
+    A drawing older than its hold is reported as gone, with its age, so a
     three-hour-old drawing is never described as on the screen."""
     now = now or time.time()
     with _COND:
@@ -330,12 +330,12 @@ def summary(now: float | None = None) -> dict:
             elif payload.get("title") or payload.get("body"):
                 out["on_screen"] = f"{payload.get('title') or ''}: {payload.get('body') or ''}"[:240]
     m = st.get("mark") or {}
-    if m.get("strokes"):
+    if m.get("objects"):
         age = max(0.0, now - float(m.get("at") or now))
-        out["doodle"] = {"caption": m.get("caption", ""),
-                         "because": m.get("because", ""),
-                         "ago_s": int(age),
-                         "still_up": age < float(m.get("hold") or 0)}
+        out["drawing"] = {"about": m.get("about", ""),
+                          "because": m.get("because", ""),
+                          "ago_s": int(age),
+                          "still_up": age < float(m.get("hold") or 0)}
     return out
 
 

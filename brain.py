@@ -24,8 +24,8 @@ PORT = 18134
 IDLE_RESET_S = 1800
 MAX_TURNS = 40
 ANSWER_TIMEOUT_S = 90
-# Background work is slow on purpose and nobody is waiting on it. A doodle of
-# a hundred strokes has taken 85 s and the nightly journal reads a whole day.
+# Background work is slow on purpose and nobody is waiting on it. The morning
+# brief takes about 75 s and the nightly journal reads a whole day.
 BACKGROUND_TIMEOUT_S = 420
 MAX_BODY_BYTES = 64 * 1024
 # How often the keeper looks at the session. Rebuilding costs a `claude` and
@@ -231,20 +231,22 @@ async def ask_background(text: str, tools: bool = True) -> str:
 
     The idle doodle, the morning brief and the nightly journal all went
     through the same warm session a spoken question uses, and all three are
-    slow by nature. Measured on the Mini: a doodle is 20 to 85 seconds of
+    slow by nature. Measured on the Mini: a doodle was 20 to 85 seconds of
     stroke JSON, every ten minutes, all day; the brief is about 75. There is
     ONE session behind a lock, so for all of that time a question asked out
-    loud queued behind a drawing nobody had asked for.
+    loud queued behind a drawing nobody had asked for. (The doodle has since
+    gone: the idle screen draws 3D shapes from a seeded recipe with no model
+    at all. The brief and the journal are still slow, and still here.)
 
     Nothing is waiting on any of them, so they get their own connection and
     hand it back when they are done. The voice session is never held, never
-    cancelled, and never has to be rebuilt because of a picture of a cat.
-    Two `claude` processes overlap while this runs, which is the price, and
-    it is paid by the half of the room that nobody is listening to.
+    cancelled, and never has to be rebuilt because of background work. Two
+    `claude` processes overlap while this runs, which is the price, and it
+    is paid by the half of the room that nobody is listening to.
 
-    `tools` is off for the doodle, which is told to answer from its prompt
-    and open nothing. The brief and the journal read the context files, so
-    they keep them.
+    `tools` can be left off for a job told to answer from its prompt and open
+    nothing. The brief and the journal read the context files, so they keep
+    them.
     """
     from claude_agent_sdk import AssistantMessage, ClaudeSDKClient, TextBlock
     async with BACKGROUND:

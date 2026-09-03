@@ -9,8 +9,6 @@
   --ink-3: rgb(255 252 225 / .36);
   --ink-4: rgb(255 252 225 / .16);
   --line:  rgb(255 252 225 / .12);
-  /* the doodle palette (bridge.js draws into #doodle) */
-  --coral: #f07a52; --azure: #1a8ed2; --peri: #b9b8d8; --flame: #e64a22; --blush: #f7e6e5;
   --sans: "Inter Tight", -apple-system, "SF Pro Display", system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -285,67 +283,18 @@ body.pointer-live .gear, .gear:hover, .gear:focus-visible {
 #ink .draw { stroke-dasharray: 1200; animation: inkDraw .45s cubic-bezier(0.23,1,0.32,1) both; }
 #ink .gone { opacity: 0; transition: opacity .35s ease; }
 
-/* --- doodles: his own hand (bridge.js draws into #doodle) -----------------
-   A 100x100 square that fits the screen, so his circles stay round.
-   Everything on a path is in path units: width, dash and offset. bridge.js
-   sets the dash per stroke from the path's measured length and animates
-   the offset with WAAPI, then drops the dash array once drawn, so the
-   finished line is solid in Chrome and in the TV's WebKit alike. Reduced
-   motion never dashes at all. */
-#doodle {
-  position: fixed; inset: 0; width: 100vw; height: 100vh;
-  pointer-events: none; overflow: visible; z-index: 34;
-}
-#doodle path {
-  fill: none; stroke: #ffd60a; stroke-width: .5;
-  stroke-linecap: round; stroke-linejoin: round;
-}
-/* One shadow for the whole drawing, not one per path: a filled drawing is
-   a hundred paths, and a hundred drop-shadows is what makes the TV lag. */
-#doodle .sketch { filter: drop-shadow(0 0 5px rgba(0,0,0,.6)); }
-#doodle .f-chalk { fill: #ffd60a; }
-#doodle .f-ink   { fill: var(--ink); }
-#doodle .f-coral { fill: var(--coral); }
-#doodle .f-azure { fill: var(--azure); }
-#doodle .f-peri  { fill: var(--peri); }
-#doodle .f-flame { fill: var(--flame); }
-#doodle .f-blush { fill: var(--blush); }
-#doodle .c-chalk { stroke: #ffd60a; }
-#doodle .c-ink   { stroke: var(--ink); }
-#doodle .c-coral { stroke: var(--coral); }
-#doodle .c-azure { stroke: var(--azure); }
-#doodle .c-peri  { stroke: var(--peri); }
-#doodle .c-flame { stroke: var(--flame); }
-#doodle .c-blush { stroke: var(--blush); }
-#doodle text {
-  fill: var(--ink); font-size: 4px; text-anchor: middle;
-  stroke: rgba(0,0,0,.85); stroke-width: .8px; paint-order: stroke fill;
-}
-#doodle .gone { opacity: 0; transition: opacity .35s ease; }
-@keyframes doodleFade { from { opacity: 0; } to { opacity: 1; } }
-
 @media (prefers-reduced-motion: reduce) {
   .circle-wrap, .stage-view, .stage-glyph, .clock { animation: none !important; }
 }
 
-/* --- his other hand: mathematics that draws itself -----------------------
-   Manim's ground, and Manim's frame. The scene owns the whole screen while
-   it is up, which is the difference between it and a doodle: a doodle is a
-   few strokes over the deck, and a coordinate plane needs a plane. */
-/* A small screen in a corner, on Manim's own ground. It is deliberately
-   NOT the whole frame: the deck is in the middle and Chris is reading it.
-   34vw is about a third of the width, which is big enough to read a curve
-   from a bed and small enough to leave the card alone. */
-#scene {
-  position: fixed; z-index: 34; pointer-events: none; opacity: 0;
-  width: 34vw; aspect-ratio: 16 / 9;
-  background: #0E1525; border-radius: 1.2vh; overflow: hidden;
-  box-shadow: 0 1.4vh 4vh rgba(0,0,0,.55);
-  border: 1px solid rgba(255,255,255,.07);
+/* --- his hand, in three dimensions (shape.js draws into #shapes) ---------
+   Chris, 2026-09-02: "blend into the background as well so no outline, just
+   put it on top of the black like the rest of the screen." So there is no
+   card, no ground colour and no border: one transparent canvas over the
+   whole frame, and the picture sits wherever shape.js puts the camera (a
+   corner by default, so the deck keeps the middle). Additive lines on the
+   same black as everything else. */
+#shapes {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  pointer-events: none; z-index: 34; opacity: 0;
 }
-#scene[data-corner="bottom-right"] { right: 3vw; bottom: 4vh; }
-#scene[data-corner="bottom-left"]  { left: 3vw; bottom: 4vh; }
-#scene[data-corner="top-right"]    { right: 3vw; top: 4vh; }
-#scene[data-corner="top-left"]     { left: 3vw; top: 4vh; }
-#scene svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-#scene text { paint-order: stroke fill; }

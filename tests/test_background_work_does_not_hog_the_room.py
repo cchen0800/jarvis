@@ -1,4 +1,4 @@
-"""A drawing nobody asked for used to make the room unanswerable.
+"""Work nobody asked for used to make the room unanswerable.
 
 The warm brain holds ONE Claude session behind a lock, and three slow jobs
 went through it. Measured on the Mini, 2026-09-02, from brain.log:
@@ -8,14 +8,13 @@ went through it. Measured on the Mini, 2026-09-02, from brain.log:
     the nightly journal a whole day of transcript
 
 For every one of those seconds a question asked out loud queued behind work
-nobody was waiting for. The doodle is the worst of the three because it is
-the only one that runs while Chris is awake and in the room.
+nobody was waiting for. The slow jobs have their own connection now, taken
+per job and given straight back. The voice session is never held, never
+cancelled, and never has to be rebuilt because of background work.
 
-They have their own connection now, taken per job and given straight back.
-The voice session is never held, never cancelled, and never has to be
-rebuilt because of a picture of a cat. The doodle also loses its tools: its
-prompt already tells it to answer from its own text and open nothing, so
-taking them away costs nothing and makes it true rather than requested.
+The doodle itself is gone since 2026-09-02: the idle screen draws 3D shapes
+from a seeded recipe with no model at all (test_idle_shapes_wait_their_turn).
+The brief and the journal are still slow, still real, and still routed here.
 """
 from __future__ import annotations
 
@@ -88,10 +87,9 @@ class TheSlowJobsAskThatWayTests(unittest.TestCase):
         import inspect
         return inspect.getsource(fn)
 
-    def test_the_doodle_is_background_and_tool_less(self) -> None:
-        body = self._source(ambient.doodle_tick)
-        self.assertIn("background=True", body)
-        self.assertIn("tools=False", body)
+    def test_the_idle_drawing_asks_no_brain_at_all(self) -> None:
+        body = self._source(ambient.shape_tick)
+        self.assertNotIn("brain(", body, "the idle drawing is back on the brain")
 
     def test_the_morning_brief_is_background_and_keeps_its_tools(self) -> None:
         """It reads INDEX.md and the branches that matter; that IS the job."""
@@ -148,21 +146,21 @@ class TheDaemonRoutesItElsewhereTests(unittest.TestCase):
         self.assertEqual(sent[0], 200)
 
     def test_background_work_goes_somewhere_else(self) -> None:
-        name, sent = self._post({"text": "draw a cat", "background": True,
+        name, sent = self._post({"text": "write the journal", "background": True,
                                  "tools": False})
         self.assertIn("ask_background", name)
         self.assertEqual(sent[0], 200)
 
     def test_it_gets_a_longer_leash(self) -> None:
-        """A hundred strokes has taken 85 s and the journal reads a whole
-        day. The voice ceiling would cut both off."""
+        """The brief has taken 75 s and the journal reads a whole day. The
+        voice ceiling would cut both off."""
         self.assertGreater(brain.BACKGROUND_TIMEOUT_S,
                            brain.ANSWER_TIMEOUT_S)
 
 
 class TheVoiceSessionIsLeftAloneTests(unittest.IsolatedAsyncioTestCase):
 
-    async def test_a_doodle_in_flight_does_not_hold_the_voice_lock(self) -> None:
+    async def test_background_work_in_flight_does_not_hold_the_voice_lock(self) -> None:
         """The whole point, stated as the thing that used to be false."""
         async with brain.BACKGROUND:
             self.assertFalse(brain.BRAIN.lock.locked(),
@@ -170,7 +168,7 @@ class TheVoiceSessionIsLeftAloneTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_two_background_jobs_do_not_overlap(self) -> None:
         """One at a time: two `claude` processes for unwatched work is a
-        waste, and the nightly journal and a doodle can collide at 03:30."""
+        waste, and the nightly journal and the brief can collide."""
         async with brain.BACKGROUND:
             got = await asyncio.gather(
                 asyncio.wait_for(brain.BACKGROUND.acquire(), 0.05),

@@ -9,7 +9,7 @@
    Absent in an ordinary browser, which is why every call goes through
    native() and every caller has a fallback.
    =========================================================================== */
-import { showScene, hideScene } from './scene'
+import { showShapes, hideShapes } from './shape'
 import { TOKEN } from './api'
 
 export const NATIVE = !!(window.webkit?.messageHandlers?.burse)
@@ -52,7 +52,7 @@ function act(a) {
 }
 
 /* --- marks ---------------------------------------------------------------
-   Native when the app is hosting us, SVG when it is not, so a doodle written
+   Native when the app is hosting us, SVG when it is not, so a mark written
    for the TV is visible in the simulator. */
 let lastMark = 0
 const SVGNS = 'http://www.w3.org/2000/svg'
@@ -114,118 +114,11 @@ function inkFallback(m) {
   }, hold)
 }
 
-/* --- doodles: his own hand ------------------------------------------------
-   A freehand doodle is Jarvis drawing, not a mark on something the panel
-   shows, so it is drawn by this page on the TV and in the simulator alike:
-   one renderer, the same drawing everywhere, nothing native to keep in step.
-   The server already reduced the strokes to path data and nothing else
-   (homectl/doodle.py), so `d` goes straight onto the attribute.
-
-   Motion: each stroke draws itself for as long as a hand would take, length
-   over speed, and starts when the one before it ends. Linear, because a
-   moving pen is constant motion. The animation is CSS, so it holds up while
-   the page is busy. Reduced motion draws the whole thing at once. */
-let doodleEl = null
-const REDUCE = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-const DRAW_S = 8   // the whole drawing appears inside this, however many strokes
-
-function doodleSvg() {
-  if (doodleEl) return doodleEl
-  doodleEl = document.createElementNS(SVGNS, 'svg')
-  doodleEl.setAttribute('id', 'doodle')
-  /* A square that fits the screen, centred. `meet` keeps his circles round
-     on a 16:9 panel; the price is that a doodle cannot reach the far edges,
-     which is where nothing should be drawn anyway. */
-  doodleEl.setAttribute('viewBox', '0 0 100 100')
-  doodleEl.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-  document.body.appendChild(doodleEl)
-  return doodleEl
-}
-
-function inkDoodle(m) {
-  const svg = doodleSvg()
-  const g = document.createElementNS(SVGNS, 'g')
-  g.classList.add('sketch')
-  svg.appendChild(g)
-  /* Two passes: measure every stroke first, so the whole drawing can be
-     paced to finish inside DRAW_S however many strokes it has. A hundred
-     strokes at a hand's pace would take a minute; Chris glances, he does
-     not wait. */
-  const paths = []
-  for (const s of m.strokes || []) {
-    const p = document.createElementNS(SVGNS, 'path')
-    p.setAttribute('d', s.d)
-    p.classList.add(`c-${s.color || 'chalk'}`)
-    /* Width in path units, like everything else on this path. The model
-       thinks in pixels at roughly 10 px a unit; one space for widths and
-       dashes is what keeps the engines agreeing. */
-    p.setAttribute('stroke-width', String((s.width || 5) / 10))
-    const filled = !!s.fill
-    if (filled) {
-      p.classList.add(`f-${s.fill}`)
-      p.style.fillOpacity = String(s.opacity ?? 1)
-    }
-    g.appendChild(p)
-    let len = 60
-    try { len = p.getTotalLength() } catch { /* a degenerate path still draws */ }
-    paths.push({ p, len, filled, opacity: s.opacity ?? 1 })
-  }
-  let t = 0
-  if (!REDUCE) {
-    const natural = paths.map(({ len }) => Math.max(0.12, Math.min(1.1, len / 90)))
-    const total = natural.reduce((a, b) => a + b, 0)
-    const pace = Math.min(1, DRAW_S / Math.max(total, 0.001))
-    paths.forEach(({ p, len, filled, opacity }, i) => {
-      const dur = natural[i] * pace
-      /* Hidden until its turn: dash and gap each the path's own length,
-         offset by one length, then the offset runs to zero. The numbers are
-         per stroke, so this is WAAPI rather than a stylesheet keyframe, and
-         `both` keeps the hidden state through the delay. The first version
-         used pathLength="100" with a fixed 100-unit dash: Chrome normalises
-         that, WebKit does not, and under non-scaling-stroke it measures
-         dashes in screen pixels, so the TV showed permanent dashes. */
-      p.style.strokeDasharray = String(len)
-      p.style.strokeDashoffset = String(len)
-      if (filled) p.style.fillOpacity = '0'   // ink first, wash after
-      const draw = p.animate(
-        [{ strokeDashoffset: String(len) }, { strokeDashoffset: '0' }],
-        { duration: dur * 1000, delay: t * 1000, easing: 'linear', fill: 'both' })
-      draw.onfinish = () => {
-        /* A path with no dash array cannot be dashed anywhere. */
-        p.style.strokeDasharray = 'none'
-        p.style.strokeDashoffset = '0'
-        draw.cancel()
-        if (filled) {
-          const wash = p.animate(
-            [{ fillOpacity: '0' }, { fillOpacity: String(opacity) }],
-            { duration: 320, easing: 'cubic-bezier(0.23,1,0.32,1)', fill: 'both' })
-          wash.onfinish = () => { p.style.fillOpacity = String(opacity); wash.cancel() }
-        }
-      }
-      t += dur
-    })
-  }
-  if (m.caption) {
-    const text = document.createElementNS(SVGNS, 'text')
-    text.setAttribute('x', '50')
-    text.setAttribute('y', '96')
-    text.textContent = m.caption
-    if (!REDUCE) text.style.animation = `doodleFade .35s cubic-bezier(0.23,1,0.32,1) ${t.toFixed(2)}s both`
-    g.appendChild(text)
-  }
-  const hold = Math.max(1, Math.min(60, Number(m.hold) || 10)) * 1000
-  setTimeout(() => {
-    g.classList.add('gone')
-    setTimeout(() => g.remove(), 400)
-  }, hold + t * 1000)
-}
-
 function mark(m) {
-  /* A scene, before the native check for the same reason a doodle is: it is
-     Jarvis drawing rather than a mark on something the panel shows, so one
-     renderer draws it on the TV and in the simulator alike. */
-  if (m.steps) return showScene(m)
-  if (m.strokes) return inkDoodle(m)
+  /* A drawing (homectl/shape.py) is Jarvis drawing, not a mark on something
+     the panel shows, so it goes before the native check: one renderer draws
+     it on the TV and in the simulator alike. */
+  if (m.objects) return showShapes(m)
   if (NATIVE) return native({ action: 'doodle', ...m })
   if (m.text) return   // finding an element by its words needs the app
   inkFallback(m)
@@ -268,10 +161,10 @@ export function sideEffects(s) {
   try {
     if (s.mark && s.mark.id !== lastMark) { lastMark = s.mark.id; mark(s.mark) }
     if (s.act && s.act.id !== lastAct) { lastAct = s.act.id; act(s.act) }
-    /* A scene comes down the moment Chris asks for something. A doodle can
-       ride over a page for a few seconds because it is a few strokes; a lit
-       coordinate plane holds for a minute and owns the whole frame. */
-    if (TAKES_THE_SCREEN.has(s.kind)) hideScene()
+    /* A drawing comes down the moment Chris asks for something. It can hold
+       for ten minutes over the deck, and a page he asked for must not have
+       a torus turning over it. */
+    if (TAKES_THE_SCREEN.has(s.kind)) hideShapes()
     syncPanel(s)
   } catch (e) {
     trouble('sideEffects', e)
