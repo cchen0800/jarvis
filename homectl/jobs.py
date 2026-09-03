@@ -22,6 +22,10 @@ The rules are structural, not prose:
 - Replaying an event with an event_id the job has seen is a no-op, and a
   request with a job_id that exists returns that job. A webhook delivered
   twice makes one job and one result.
+- "Stop" is a ledger write and a wake-up, never a plan. `stop()` cancels
+  every live job in one call and sets the in-process signal a worker blocks
+  on (`watch`). A worker in another process asks `should_stop`, a cheap
+  read of the file. No model is anywhere on that path.
 
 Reads replay the file each time. The ledger is small, and the alternative
 is a cache that can be fresh-looking and stale, which this room has had
@@ -68,6 +72,9 @@ TRANSITIONS: dict[str, dict[str, str]] = {
 }
 
 _LOCK = threading.RLock()
+# In-process wake-ups for workers blocked on a job. Convenience only: the
+# ledger is the truth, and should_stop() reads it.
+_WATCHERS: dict[str, threading.Event] = {}
 
 
 class InvalidTransition(ValueError):
@@ -209,6 +216,14 @@ def _envelope(job_id: str, event: str, payload: dict, seq: int,
             "event": event, "at": now(), "seq": seq, "payload": payload}
 
 
+def _settle(job: dict) -> None:
+    """A job that is over frees whoever was waiting on it."""
+    if is_terminal(job):
+        event = _WATCHERS.get(job["id"])
+        if event is not None:
+            event.set()
+
+
 def _sweep(rows: list[dict], jobs: dict[str, dict]) -> None:
     """Fail every queued or running job whose deadline has passed. A real
     event, so the file and the answer agree."""
@@ -221,6 +236,7 @@ def _sweep(rows: list[dict], jobs: dict[str, dict]) -> None:
                 "by": "deadline"}, job["seq"] + 1, None)
             _append(row, rows)
             _fold(job, row)
+            _settle(job)
 
 
 def _load() -> tuple[list[dict], dict[str, dict], dict[str, set]]:
@@ -281,7 +297,9 @@ def apply(job_id: str, event: str, payload: dict | None = None,
         row = _envelope(job_id, event, dict(payload or {}), job["seq"] + 1,
                         event_id)
         _append(row, rows)
-        return _copy(_fold(job, row))
+        _fold(job, row)
+        _settle(job)
+        return _copy(job)
 
 
 def start(job_id: str, event_id: str | None = None) -> dict:
@@ -313,6 +331,53 @@ def fail(job_id: str, reason: str, event_id: str | None = None,
 
 def cancel(job_id: str, by: str = "", event_id: str | None = None) -> dict:
     return apply(job_id, "cancelled", {"by": str(by)}, event_id=event_id)
+
+
+# ------------------------------------------------------------------- stopping
+
+def stop(by: str = "", job_id: str | None = None) -> dict:
+    """"Stop." Cancel every live job, or the one named, and wake its workers.
+
+    One ledger write per job and no model. A job already over is left as it
+    is; nothing running is not an error. Returns what was stopped.
+    """
+    with _locked():
+        rows, jobs, _ = _load()
+        stopped = []
+        for job in jobs.values():
+            if is_terminal(job) or (job_id is not None and job["id"] != job_id):
+                continue
+            row = _envelope(job["id"], "cancelled", {"by": str(by)},
+                            job["seq"] + 1, None)
+            _append(row, rows)
+            _fold(job, row)
+            _settle(job)
+            stopped.append(job["id"])
+    return {"ok": True, "stopped": stopped, "by": str(by)}
+
+
+def watch(job_id: str) -> threading.Event:
+    """The signal a worker blocks on between steps. Set the moment the job
+    is over, by stop, cancel, completion, failure or deadline. Already set
+    for a job that is over or does not exist."""
+    with _LOCK:
+        event = _WATCHERS.get(job_id)
+        if event is None:
+            event = _WATCHERS[job_id] = threading.Event()
+    should_stop(job_id)
+    return event
+
+
+def should_stop(job_id: str) -> bool:
+    """True when the job is over, from the ledger. The question a worker in
+    another process asks between steps; also sets this process's signal."""
+    job = get(job_id)
+    over = job is None or is_terminal(job)
+    if over:
+        event = _WATCHERS.get(job_id)
+        if event is not None:
+            event.set()
+    return over
 
 
 # ------------------------------------------------------------------ the reads

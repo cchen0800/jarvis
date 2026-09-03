@@ -46,6 +46,28 @@ def bedtime_lane(text: str) -> str | None:
     return None
 
 
+# --- stop ------------------------------------------------------------------
+# "Stop" for a background job: a scout run, a call, a search. Whole-utterance,
+# like the bedtime lanes, and deliberately narrow. "Stop the music", "stop
+# following the screen", "stop the light show" and "stop scrolling" are lanes
+# that already exist and mean something else; a bare "stop" with a job live
+# is the one this catches. Both doors agree here so jobs.stop() is reached
+# from the fast lane, never from a plan.
+_STOP_RE = re.compile(
+    _LANE_FILLER + r"(?:stop|cancel|never ?mind|forget it)"
+    r"(?: (?:that|it|this|everything))?"
+    r"(?: (?:the |that |this )?(?:job|search|searching|scout|scouting|call|calls"
+    r"|calling|task|work|looking|hunt))?"
+    r"(?: now)?(?: please)?(?: jarvis)?")
+
+
+def is_stop_command(text: str) -> bool:
+    """True for the whole utterance "stop" aimed at a running job."""
+    norm = re.sub(r"[^a-z0-9 ]", " ", (text or "").lower().replace("'", " "))
+    norm = re.sub(r"\s+", " ", norm).strip()
+    return bool(norm) and _STOP_RE.fullmatch(norm) is not None
+
+
 # --- hearing the name through a bad transcript -----------------------------
 # Parakeet almost never spells "jarvis". Every string below is a real thing it
 # wrote in this bedroom while Chris was saying the name, taken from the logs:

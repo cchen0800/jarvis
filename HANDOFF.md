@@ -193,3 +193,45 @@ TXT-01/TXT-02; nothing reads `initiative.ceiling()` here yet. No door calls
 Stage 3 or 4.
 
 Next: CORE-03, "stop" reaches the active job without waiting on a model.
+
+### CORE-03: "stop" reaches the active job without waiting on a model
+
+Selected 2026-09-03. Observable promise: Chris says "stop" while a job is
+running; the job ends as `cancelled` by him within a second, its worker
+thread lets go at once, and no model was asked anything on the way.
+
+- Seam: the fast lanes. `server._fast_intent` already stops the light show,
+  the music and a running scroll with regexes and no model; the ear's
+  `END_WORDS` end a conversation the same way. A job needs the same door.
+- Files: `homectl/jobs.py` gains `stop()` (cancel every live job by a
+  ledger write, wake every in-process worker) and the worker contract
+  (`watch`, `should_stop`); `homectl/voice_intents.py` gains
+  `is_stop_command`, the regex the lane will use;
+  `tests/test_stop_reaches_the_job.py`.
+- Waiting: the one line in `server._fast_intent` that calls `jobs.stop()`
+  needs `server.py`, which the browser agent holds dirty. The ear's
+  `_fast_dispatch` posts to a server route for the same reason.
+- Side effects: none.
+
+Landed 2026-09-03. `jobs.stop(by, job_id=None)` cancels every live job (or
+the one named) by a ledger write and sets the in-process signal from
+`jobs.watch(job_id)`; `jobs.should_stop(job_id)` is the cheap cross-process
+read a worker makes between steps. Completion, failure and the deadline
+sweep free watchers too. `voice_intents.is_stop_command` is the
+whole-utterance regex for a bare "stop"/"cancel that"/"stop the search",
+and it leaves "stop the music", "stop talking", "stop scrolling" and "stop
+following the screen" to the lanes that already own them.
+
+Observed: process A polled its job every 100 ms; process B heard "Jarvis,
+stop.", recognised it as a stop command, and `jobs.stop` returned in under
+a millisecond; A let go on its next poll with state `cancelled`, by chris.
+No model was reachable in the test (brain patched to raise).
+
+Proof: `tests/test_stop_reaches_the_job.py` (10 tests). Full suite green.
+
+Still waiting: the one line in `server._fast_intent` that calls
+`jobs.stop(by="chris")` when `is_stop_command` matches and `jobs.active()`
+is not empty. Until then a spoken stop reaches the music and the light show
+but not a job, because no job kind exists yet either.
+
+Next: CORE-04, an approval is valid only for the exact action shown to Chris.
