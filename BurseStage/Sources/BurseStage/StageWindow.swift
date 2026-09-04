@@ -272,6 +272,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 guard let ref = body["ref"] as? String else { break }
                 window.panel.type(ref: ref,
                                   expect: (body["expect"] as? String) ?? "",
+                                  expectURL: (body["expectURL"] as? String) ?? "",
                                   text: (body["text"] as? String) ?? "",
                                   enter: (body["enter"] as? Bool) ?? false,
                                   id: (body["id"] as? Int) ?? 0)
@@ -280,6 +281,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 guard let ref = body["ref"] as? String else { break }
                 window.panel.click(ref: ref,
                                    expect: (body["expect"] as? String) ?? "",
+                                   expectURL: (body["expectURL"] as? String) ?? "",
+                                   orderSelector: (body["orderSelector"] as? String) ?? "",
+                                   expectOrder: (body["expectOrder"] as? [String]) ?? [],
                                    id: (body["id"] as? Int) ?? 0)
 
             case "trouble":
@@ -311,6 +315,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelClickAt":
                 window.panel.clickAt(fx: (body["x"] as? Double) ?? 0.5,
                                      fy: (body["y"] as? Double) ?? 0.5,
+                                     expect: (body["expect"] as? String) ?? "",
+                                     expectURL: (body["expectURL"] as? String) ?? "",
                                      id: (body["id"] as? Int) ?? 0)
             case "panelHover":
                 window.panel.hover(fx: (body["x"] as? Double) ?? 0.5,
@@ -346,8 +352,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                                  id: (body["id"] as? Int) ?? 0)
             case "panelSelect":
                 window.panel.select(ref: (body["ref"] as? String) ?? "",
+                                    expect: (body["expect"] as? String) ?? "",
+                                    expectURL: (body["expectURL"] as? String) ?? "",
                                     option: (body["option"] as? String) ?? "",
                                     id: (body["id"] as? Int) ?? 0)
+            case "panelSilence":
+                window.panel.silence((body["on"] as? Bool) ?? true,
+                                     id: (body["id"] as? Int) ?? 0)
 
             case "hello":
                 // The page was served by homectl with the token already in it,

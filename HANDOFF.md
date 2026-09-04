@@ -1,3 +1,75 @@
+# Handoff: Jarvis's next shape
+
+Updated 2026-09-02. This is the current handoff. The completed learning-loop
+handoff is retained below for historical context.
+
+## Goal
+
+Build the staged product described in [spec.md](spec.md): exceptional screen
+presentation and highlighting, deeper companion context, two-way texting,
+an enriched personal queue, curiosity and boredom behavior, a sandboxed Toy
+Forge, and delegated outbound calling with a text report.
+
+Builder Jarvis is already built and is not part of this project. Browser
+navigation is being implemented concurrently and is an integration dependency,
+not work for this agent.
+
+## Current progress
+
+- [spec.md](spec.md) is the approved product and technical scope, including
+  stories, acceptance criteria, release proofs, non-goals, and deferred
+  external-provider decisions.
+- [NEXT_SHAPE_HARNESS.md](NEXT_SHAPE_HARNESS.md) is the execution contract for Claude: source order,
+  story loop, safety rules, verification ladder, permission checkpoints,
+  browser coordination, and completion gates.
+- No product code was changed for this roadmap.
+- The current checkout was already dirty with parallel browser work when these
+  documents were written. `git status` must be read before any implementation.
+
+## What worked
+
+- Treating the stage as Jarvis's visual faculty, rather than adding more
+  dashboard screens.
+- Treating highlighting as semantic state that speech and every renderer can
+  share.
+- Extending the existing journal, context layer, stage, Messages watcher, and
+  TV queue instead of designing replacements.
+- Keeping the Curiosity Scout above the browser adapter: the browser owns
+  navigation; Jarvis owns selection, memory, presentation, and taste.
+- Making external side effects fake-first, exact-action permissioned,
+  idempotent, and independently observed.
+
+## What did not work, and should not be repeated
+
+- A greenfield roadmap incorrectly treated Builder Jarvis and the TV queue as
+  missing. Both exist; read [design/CONTEXT.md](design/CONTEXT.md).
+- The referenced video pulled the scope toward calendar, email, CRM, invoices,
+  Drive, model switching, and broad SaaS integrations. Chris explicitly
+  excluded those. Only texting and delegated calling were deliberately kept.
+- Folding browser implementation into this plan would collide with active
+  work and duplicate a separate product. Use [design/BROWSER.md](design/BROWSER.md)
+  only to honor its adapter boundary.
+- Do not test external communication by actually sending or dialing. The real
+  provider and first live journey are permission checkpoints.
+
+## Next steps
+
+1. Read `CLAUDE.md`, `NEXT_SHAPE_HARNESS.md`, and `spec.md` in that order.
+2. Inspect the branch, worktrees, dirty files, and recent commits. Do not touch,
+   stash, reset, stage, or commit the browser agent's work.
+3. Use a separate worktree/branch or wait for the browser changes to land.
+4. Establish the development-profile baseline with targeted tests and the full
+   unit suite.
+5. Start with the first unblocked Stage 0 story. State the observable pass
+   condition before editing and follow the story loop in
+   `NEXT_SHAPE_HARNESS.md`.
+6. Stop at the first provider, credential, live-message, live-call, room, or
+   deployment permission checkpoint and ask Chris.
+
+## Previous handoff retained for history
+
+---
+
 # Handoff: the learning loop, night shift
 
 Updated 2026-09-01, replacing the backend-sprint handoff (that work deployed

@@ -1640,6 +1640,11 @@ PILOT_ANSWER_RE = re.compile(
     r"\b(yes|yeah|yep|buy it|place it|do it|go ahead|order it|confirm|"
     r"approved|send it|no|nope|don't|do not|cancel)\b")
 
+# Gemini emits input transcription in fragments. Wait beyond one configured
+# end-of-speech pause before treating a fragment as authorization, so
+# "yes ... wait, no" is one no and an early "yes" can never race ahead.
+PILOT_ANSWER_SETTLE_S = max(0.75, SILENCE_MS / 1000.0 + 0.15)
+
 
 def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     """What `show` and `move` send to /tv/show.
@@ -2788,6 +2793,9 @@ class LiveSession:
     # fields it needs and no others. A zero here means "hold nothing", which
     # is the right answer for an object that has never opened a floor.
     _floor_ends = 0.0
+    _pilot_answer_serial = 0
+    _pilot_answer_task = None
+    _pilot_voice_future = None
 
     def __init__(self, tools: Tools | None = None, device: str | None = None,
                  on_event=None, extra_context: str = "", sink=None,
@@ -2825,6 +2833,9 @@ class LiveSession:
         self._heard_buf = ""          # the current utterance, for overrides
         self._said_buf = ""           # his own turn so far, for the ? test
         self._heard_at = 0.0          # when the last transcript chunk arrived
+        self._pilot_answer_serial = 0 # invalidates earlier transcript fragments
+        self._pilot_answer_task = None
+        self._pilot_voice_future = None
         self._home_fired = 0.0        # debounce the go-home override
         self._end_at = 0.0            # utterance looked like an end phrase since
         self._lane = None             # ("night"|"morning", heard_at) pending
@@ -3478,9 +3489,9 @@ class LiveSession:
 
         threading.Thread(target=run, daemon=True, name=f"lane-{lane}").start()
 
-    def _answer_pilot(self, words: str) -> None:
+    def _answer_pilot(self, words: str, speaker: str = "") -> None:
         def go():
-            body = {"words": words, "by": "voice"}
+            body = {"words": words, "by": "voice", "speaker": speaker}
             try:
                 if hasattr(self.tools, "_server_post"):
                     self.tools._server_post("/pilot/yes", body, timeout=5)
@@ -3489,6 +3500,26 @@ class LiveSession:
             except Exception as e:
                 log(f"pilot answer failed: {e}")
         threading.Thread(target=go, daemon=True, name="pilot-yes").start()
+
+    async def _settle_pilot_answer(self, serial: int, words: str,
+                                   voice_future=None) -> None:
+        """Deliver one complete utterance and its own voice identity."""
+        try:
+            await asyncio.sleep(PILOT_ANSWER_SETTLE_S)
+            if serial != self._pilot_answer_serial:
+                return
+            speaker = ""
+            if voice_future is not None:
+                try:
+                    who = await asyncio.wait_for(asyncio.shield(voice_future), 2.0)
+                    if isinstance(who, dict):
+                        speaker = str(who.get("speaker") or "")
+                except Exception as e:
+                    log(f"pilot answer voice check failed: {type(e).__name__}: {e}")
+            if serial == self._pilot_answer_serial:
+                self._answer_pilot(words, speaker=speaker)
+        except asyncio.CancelledError:
+            return
 
     def _stop_pilot(self, words: str) -> None:
         """Ask the room to end a pilot job, off the audio thread."""
@@ -3505,7 +3536,7 @@ class LiveSession:
                 log(f"pilot stop failed: {e}")
         threading.Thread(target=go, daemon=True, name="pilot-stop").start()
 
-    def _on_heard(self, text: str, loop) -> None:
+    def _on_heard(self, text: str, loop, voice_check=None) -> None:
         """Deterministic overrides on Chris's own words, whatever the model
         decides to do with them: go home, and end the conversation.
 
@@ -3526,14 +3557,27 @@ class LiveSession:
         norm = re.sub(r"[^\w\s']", " ", self._heard_buf.lower())
         norm = re.sub(r"\s+", " ", norm).strip()
 
+        if voice_check is not None:
+            self._pilot_voice_future = voice_check
+
         # A pilot job in flight ends on his word, before the model has a
         # say. The room checks whether one is running; this only asks.
         if PILOT_STOP_RE.match(norm):
+            self._pilot_answer_serial += 1
+            if self._pilot_answer_task is not None:
+                self._pilot_answer_task.cancel()
             self._stop_pilot(norm)
         elif PILOT_ANSWER_RE.search(norm):
             # A yes or a no while the pilot holds a question open. The room
-            # decides whether one is open; this only carries the words.
-            self._answer_pilot(norm)
+            # decides whether one is open. Settle the whole utterance first;
+            # a streaming prefix is never an authorization.
+            self._pilot_answer_serial += 1
+            if self._pilot_answer_task is not None:
+                self._pilot_answer_task.cancel()
+            if loop is not None:
+                self._pilot_answer_task = loop.create_task(
+                    self._settle_pilot_answer(self._pilot_answer_serial, norm,
+                                              self._pilot_voice_future))
 
         # End the conversation on a standalone "all good" / "never mind". Do
         # NOT close on this fragment: the transcript streams, and "stop" would
@@ -3627,8 +3671,8 @@ class LiveSession:
                             speech.earcon()
                         else:
                             self.on_event("earcon", "heard")
-                    self.on_event("heard", heard.text)
-                    self._on_heard(heard.text, loop)
+                    voice_check = self.on_event("heard", heard.text)
+                    self._on_heard(heard.text, loop, voice_check=voice_check)
                 if said and said.text:
                     self.transcript.append(("jarvis", said.text))
                     self._turn_log().say(said.text)

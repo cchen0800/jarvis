@@ -179,7 +179,11 @@ class AnnounceTests(unittest.TestCase):
             mock.patch.object(airplay, "_pyatv", return_value=self.fake),
             mock.patch.object(airplay, "known_address", return_value=None),
             mock.patch.object(airplay, "remember"),
-            mock.patch.dict(speech.config.ENV, {"ANNOUNCE_SPEAKER": "Main Bedroom"}),
+            # This class tests the legacy explicit-speaker path. The machine's
+            # real .env may select the system/TV route; do not let that host
+            # setting silently change which branch this unit test exercises.
+            mock.patch.dict(speech.config.ENV, {"ANNOUNCE_SPEAKER": "Main Bedroom",
+                                                "SPEECH_ROUTE": ""}),
             mock.patch.object(speech.devmode, "faking", lambda part: False),
             mock.patch.object(speech, "synthesize", return_value=self.clip),
             mock.patch.object(speech, "SPEAK_FLAG", self.flag),

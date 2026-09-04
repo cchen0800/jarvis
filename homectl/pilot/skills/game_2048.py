@@ -181,8 +181,6 @@ def choose(g: list[list[int]]) -> str | None:
 
 def play(job: dict) -> None:
     """Take the job from start to game over with no model at all."""
-    job["max_seconds"] = max(job["max_seconds"], 900.0)
-    job["max_steps"] = 10_000
     jobs.note(job, "opening 2048")
     page = act.open(HOME, size="half", at="center")
     if page.get("ok") is False:

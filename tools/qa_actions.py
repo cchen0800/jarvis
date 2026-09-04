@@ -182,6 +182,7 @@ def qa_lightshow() -> None:
 def qa_glow() -> None:
     """The backlight takes the picture's colour while the setting is on, and
     goes back when it is off."""
+    from unittest import mock
     from homectl import glow, settings
     devmode.reset()
     glow.reset()
@@ -190,11 +191,16 @@ def qa_glow() -> None:
         lights.set_light("all", on=True, brightness=40, color="warm")
         lights.clear_claims()
         settings.update({"glow": True})
-        check("tv_glow", "on -> the backlight is tinted",
-              lambda: glow.on_ack("ff0000"),
-              expect=lambda r: r["glow"] == "painted" and r["lights"])
-        check("tv_glow", "same colour again -> held",
-              lambda: glow.on_ack("ff0000"), expect=lambda r: r["glow"] == "held")
+        # This is an actuator contract walk, not a voice-light integration
+        # test. A real speaking flag may be fresh because another suite test
+        # just talked, so hold that independent borrower out of the result.
+        with mock.patch("homectl.express._voice_flag_fresh", return_value=False):
+            check("tv_glow", "on -> the backlight is tinted",
+                  lambda: glow.on_ack("ff0000"),
+                  expect=lambda r: r["glow"] == "painted" and r["lights"])
+            check("tv_glow", "same colour again -> held",
+                  lambda: glow.on_ack("ff0000"),
+                  expect=lambda r: r["glow"] == "held")
         settings.update({"glow": False})
         check("tv_glow", "off -> put back",
               lambda: glow.on_ack("ff0000"), expect=lambda r: r["glow"] == "off")

@@ -37,15 +37,38 @@ native({ action: 'hello', base: location.origin, token: TOKEN })
 /* --- acts ----------------------------------------------------------------
    Things done TO the page, not shown on it. Firing on the id rather than the
    version stops one scroll repeating on every reconnect. */
+const ACT_CURSOR_KEY = 'burse-last-act-v1'
 let lastAct = 0
+let lastActEpoch = ""
+
+/* The stage page itself can reload while the native panel and the server keep
+   running. The room retains twelve acts to bridge missed polls, so forgetting
+   this cursor on reload would perform all twelve again. Persist before
+   dispatch for at-most-once effects: after an ambiguous crash, declining to
+   repeat a click is safer than silently clicking twice. */
+try {
+  const saved = JSON.parse(localStorage.getItem(ACT_CURSOR_KEY) || '{}')
+  lastActEpoch = String(saved.epoch || '')
+  lastAct = Math.max(0, Number(saved.id) || 0)
+} catch { /* storage can be disabled; the live page still deduplicates */ }
+
+function rememberAct(epoch, id) {
+  lastActEpoch = epoch
+  lastAct = id
+  try { localStorage.setItem(ACT_CURSOR_KEY, JSON.stringify({ epoch, id })) }
+  catch { /* see above */ }
+}
 
 function act(a) {
   if (a.do === 'scroll') return native({ action: 'panelScroll', to: a.to, amount: a.amount })
   if (a.do === 'read') return native({ action: 'panelRead' })
-  if (a.do === 'click') return native({ action: 'panelClick', ref: a.ref, expect: a.expect, id: a.id })
+  if (a.do === 'click') return native({ action: 'panelClick', ref: a.ref, expect: a.expect,
+                                        expectURL: a.expect_url,
+                                        orderSelector: a.order_selector,
+                                        expectOrder: a.expect_order, id: a.id })
   if (a.do === 'type') {
     return native({ action: 'panelType', ref: a.ref, expect: a.expect,
-                    text: a.text, enter: a.enter, id: a.id })
+                    expectURL: a.expect_url, text: a.text, enter: a.enter, id: a.id })
   }
   if (a.do === 'media') return native({ action: 'panelMedia', verb: a.verb, seconds: a.seconds, id: a.id })
   if (a.do === 'nav') return native({ action: 'panelNav', how: a.how, id: a.id })
@@ -53,7 +76,8 @@ function act(a) {
      in StageWindow.swift, and this only carries them across. */
   if (a.do === 'key') return native({ action: 'panelKey', keys: a.keys, text: a.text, id: a.id })
   if (a.do === 'peek') return native({ action: 'panelPeek', x: a.x, y: a.y, id: a.id })
-  if (a.do === 'click_at') return native({ action: 'panelClickAt', x: a.x, y: a.y, id: a.id })
+  if (a.do === 'click_at') return native({ action: 'panelClickAt', x: a.x, y: a.y,
+                                           expect: a.expect, expectURL: a.expect_url, id: a.id })
   if (a.do === 'hover') return native({ action: 'panelHover', x: a.x, y: a.y, id: a.id })
   if (a.do === 'shot') return native({ action: 'panelShot', width: a.width, id: a.id })
   if (a.do === 'wait') return native({ action: 'panelWait', text: a.text, url: a.url, seconds: a.seconds, id: a.id })
@@ -62,9 +86,11 @@ function act(a) {
   if (a.do === 'scroll_run') return native({ action: 'panelScrollRun', rate: a.rate, id: a.id })
   if (a.do === 'scroll_stop') return native({ action: 'panelScrollStop', id: a.id })
   if (a.do === 'zoom') return native({ action: 'panelZoom', level: a.level, id: a.id })
-  if (a.do === 'select') return native({ action: 'panelSelect', ref: a.ref, option: a.option, id: a.id })
+  if (a.do === 'select') return native({ action: 'panelSelect', ref: a.ref, expect: a.expect,
+                                        expectURL: a.expect_url, option: a.option, id: a.id })
   if (a.do === 'note') return native({ action: 'panelNote', text: a.text })
   if (a.do === 'dom') return native({ action: 'panelDom', selector: a.selector, id: a.id })
+  if (a.do === 'silence') return native({ action: 'panelSilence', on: a.on, id: a.id })
 }
 
 /* --- marks ---------------------------------------------------------------
@@ -180,11 +206,21 @@ export function sideEffects(s) {
        the last few, because two acts inside one poll used to leave only the
        second, and the first was a key press nobody ever answered. */
     const acts = (s.acts && s.acts.length ? s.acts : (s.act ? [s.act] : []))
-    /* The room restarted: its ids begin again at one. Without this every
-       act after a deploy was "already run" and nothing on the page moved. */
-    if (acts.length && acts[acts.length - 1].id < lastAct) lastAct = 0
+    /* The room restarted: its ids begin again at one. Equality matters too:
+       a client that last ran id 1 must run the new process's id 1. An epoch
+       gives each process an exact identity; the numeric check remains only
+       for a rolling deploy from an older server. */
+    const epoch = acts.length ? (acts[acts.length - 1].epoch || "") : ""
+    if (epoch && epoch !== lastActEpoch) {
+      rememberAct(epoch, 0)
+    } else if (!epoch && acts.length && acts[acts.length - 1].id < lastAct) {
+      lastAct = 0
+    }
     for (const a of acts) {
-      if (a.id > lastAct) { lastAct = a.id; act(a) }
+      if (a.id > lastAct) {
+        rememberAct(epoch, a.id)
+        act(a)
+      }
     }
     /* A drawing comes down the moment Chris asks for something. It can hold
        for ten minutes over the deck, and a page he asked for must not have

@@ -22,6 +22,8 @@ MAX_SECONDS = 240.0
 
 _LOCK = threading.Lock()
 _CUR: dict | None = None
+_BOOT = uuid.uuid4().hex[:10]
+_RECOVERED = False
 
 _LOG = config.APP_DIR / "var" / "pilot.log"
 
@@ -35,19 +37,117 @@ def _log(line: str) -> None:
         pass
 
 
+def _durable_enabled() -> bool:
+    """The dev pilot is disposable; the room pilot is ledger-backed."""
+    return str(config.ENV.get("JARVIS_PROFILE") or "").strip().lower() != "dev"
+
+
+def _recover_stale() -> None:
+    """Turn browser jobs from an earlier server process into honest failures."""
+    global _RECOVERED
+    if _RECOVERED or not _durable_enabled():
+        return
+    try:
+        from .. import jobs as ledger, results
+        for old in ledger.active():
+            if old.get("kind") != "browser":
+                continue
+            if old.get("requested_by") == f"pilot:{_BOOT}":
+                continue
+            results.finish(old["id"], error="the server restarted while the browser job was running",
+                           event_id=f"restart:{old['id']}")
+        _RECOVERED = True
+    except Exception as e:
+        _log(f"durable recovery failed: {type(e).__name__}: {e}")
+
+
+def _durable_start(job: dict) -> None:
+    if not _durable_enabled():
+        return
+    _recover_stale()
+    from .. import jobs as ledger
+    ledger.request("browser", job["goal"], requested_by=f"pilot:{_BOOT}",
+                   limits={"deadline_s": job["max_seconds"] + 45},
+                   job_id=job["id"])
+    ledger.start(job["id"], event_id=f"start:{job['id']}")
+    job["_durable"] = True
+
+
+def _durable_note(job: dict, line: str, act: dict | None = None) -> None:
+    if not job.get("_durable"):
+        return
+    try:
+        from .. import jobs as ledger
+        row = ledger.get(job["id"])
+        if row and row.get("state") == "running":
+            ledger.progress(job["id"], note=line,
+                            steps=len([s for s in job["steps"] if s.get("act")]),
+                            act=act or {})
+    except Exception as e:
+        _log(f"[{job['id']}] durable progress failed: {type(e).__name__}: {e}")
+
+
+def durable_wait(job: dict, question: str) -> None:
+    if not job.get("_durable"):
+        return
+    try:
+        from .. import jobs as ledger
+        row = ledger.get(job["id"])
+        if row and row.get("state") == "running":
+            ledger.wait_for_chris(job["id"], question,
+                                  event_id=f"wait:{job['id']}:{int(time.time() * 1000)}")
+    except Exception as e:
+        _log(f"[{job['id']}] durable wait failed: {type(e).__name__}: {e}")
+
+
+def durable_resume(job: dict) -> None:
+    if not job.get("_durable"):
+        return
+    try:
+        from .. import jobs as ledger
+        row = ledger.get(job["id"])
+        if row and row.get("state") == "waiting_for_chris":
+            ledger.start(job["id"], event_id=f"resume:{job['id']}:{int(time.time() * 1000)}")
+    except Exception as e:
+        _log(f"[{job['id']}] durable resume failed: {type(e).__name__}: {e}")
+
+
+def _durable_end(job: dict) -> None:
+    if not job.get("_durable"):
+        return
+    try:
+        from .. import jobs as ledger, results
+        if job["status"] == "done":
+            results.finish(job["id"], {"summary": job["summary"],
+                                       "say": job["say"],
+                                       "steps": len(job["steps"])},
+                           event_id=f"finish:{job['id']}")
+        elif job["status"] == "stopped":
+            ledger.cancel(job["id"], by=job["summary"] or "stopped",
+                          event_id=f"cancel:{job['id']}")
+        else:
+            results.finish(job["id"], error=job["summary"] or job["status"],
+                           event_id=f"finish:{job['id']}")
+    except Exception as e:
+        _log(f"[{job['id']}] durable end failed: {type(e).__name__}: {e}")
+
+
 def _new(goal: str, skill: str) -> dict:
     return {"id": uuid.uuid4().hex[:8], "goal": goal, "skill": skill,
             "status": "running", "started": time.time(), "ended": None,
             "steps": [], "line": "starting", "summary": "", "say": "",
             "needs": "", "stop_asked": "", "model": "", "waiting": None,
-            "max_steps": MAX_STEPS, "max_seconds": MAX_SECONDS}
+            "max_steps": MAX_STEPS, "max_seconds": MAX_SECONDS,
+            "_done": threading.Event(), "_durable": False}
 
 
 def start(goal: str, skill: str = "", runner=None, voice: bool = True) -> dict:
     """Begin a job. Returns at once with the job's id and a line to say.
 
-    A job already running is stopped first: Chris said something new, and
-    the new thing is what he wants. `runner` is the loop to run it with;
+    A second job is refused while one is running. Marking the old job stopped
+    and immediately starting another let their threads share the same panel,
+    click gate and model session until the first one noticed its flag.
+    `runner` is the loop to run it with;
     the default is the model loop, and a test can hand in its own. `voice`
     is whether this job speaks its own ending: the live session says no,
     because it reports the result itself, in character.
@@ -58,11 +158,18 @@ def start(goal: str, skill: str = "", runner=None, voice: bool = True) -> dict:
         return {"ok": False, "why": "say what to do"}
     with _LOCK:
         old = _CUR
-        if old and old["status"] == "running":
-            old["stop_asked"] = "a new job replaced it"
-            old["status"] = "stopped"
-            old["ended"] = time.time()
+        if old and not old.get("_done", threading.Event()).is_set():
+            return {"ok": False,
+                    "why": ("another browser job is already running"
+                            if old["status"] == "running" else
+                            "the previous browser job is still disconnecting"),
+                    "id": old["id"], "running": True}
         job = _new(goal, skill)
+        try:
+            _durable_start(job)
+        except Exception as e:
+            _log(f"durable start failed: {type(e).__name__}: {e}")
+            return {"ok": False, "why": "the durable job ledger is unavailable"}
         _CUR = job
     _log(f"[{job['id']}] start: {goal!r}" + (f" ({skill})" if skill else ""))
     if runner is None:
@@ -89,6 +196,7 @@ def _guard(job: dict, runner) -> None:
     finally:
         if job["status"] == "running":
             end(job, "failed", summary="the loop ended without saying why")
+        job["_done"].set()
 
 
 def current() -> dict | None:
@@ -109,6 +217,7 @@ def note(job: dict, line: str, act: dict | None = None) -> None:
     _log(f"[{job['id']}] {row['t']:6.1f}s {job['line']}"
          + (f" :: {act}" if act else ""))
     _bar(job["line"])
+    _durable_note(job, job["line"], act)
 
 
 def _bar(text: str) -> None:
@@ -144,6 +253,7 @@ def end(job: dict, status: str, summary: str = "", say: str = "",
     job["needs"] = (needs or "")[:300]
     job["ended"] = time.time()
     _log(f"[{job['id']}] {status}: {job['summary'] or job['say']}")
+    _durable_end(job)
     _bar("")
 
 
@@ -152,6 +262,17 @@ def stop(why: str = "Chris said stop") -> dict:
     running scroll, which has no steps, is stopped here and now."""
     job = current()
     if not job or job["status"] != "running":
+        if _durable_enabled():
+            try:
+                from .. import jobs as ledger
+                browser = [j for j in ledger.active() if j.get("kind") == "browser"]
+                stopped = []
+                for row in browser:
+                    stopped.extend(ledger.stop(by=why, job_id=row["id"])["stopped"])
+                if stopped:
+                    return {"ok": True, "stopped": True, "id": stopped[0]}
+            except Exception as e:
+                _log(f"durable stop failed: {type(e).__name__}: {e}")
         return {"ok": True, "stopped": False, "why": "nothing is running"}
     job["stop_asked"] = why
     try:
@@ -164,8 +285,38 @@ def stop(why: str = "Chris said stop") -> dict:
 
 
 def status() -> dict:
+    _recover_stale()
     job = current()
     if not job:
+        if _durable_enabled():
+            try:
+                from .. import jobs as ledger
+                latest = next((j for j in ledger.list_jobs()
+                               if j.get("kind") == "browser"), None)
+                if latest:
+                    state = latest["state"]
+                    progress = latest.get("progress") or {}
+                    error = (latest.get("error") or {}).get("reason", "")
+                    return {"ok": True,
+                            "running": state in ("queued", "running",
+                                                 "waiting_for_chris"),
+                            "id": latest["id"], "status": {
+                                "queued": "running", "running": "running",
+                                "waiting_for_chris": "running",
+                                "completed": "done", "cancelled": "stopped",
+                                "failed": "failed"}.get(state, state),
+                            "goal": latest.get("goal", ""), "skill": "",
+                            "line": progress.get("note", ""), "for_s": 0,
+                            "steps": progress.get("steps", 0),
+                            "summary": ((latest.get("result") or {}).get("summary", "")
+                                        if isinstance(latest.get("result"), dict)
+                                        else latest.get("result") or error),
+                            "say": ((latest.get("result") or {}).get("say", "")
+                                    if isinstance(latest.get("result"), dict) else ""),
+                            "needs": "", "model": "", "waiting":
+                            progress.get("question", ""), "recent": []}
+            except Exception as e:
+                _log(f"durable status failed: {type(e).__name__}: {e}")
         return {"ok": True, "running": False, "status": "idle"}
     now = job["ended"] or time.time()
     out = {"ok": True, "running": job["status"] == "running",

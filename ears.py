@@ -1597,7 +1597,7 @@ class Session:
                 # answers, and nothing comes out.
                 log(f"his voice is going to {self.device['name']}")
 
-    def _live_event(self, kind: str, text: str) -> None:
+    def _live_event(self, kind: str, text: str):
         mark_listening(20)
         loop = asyncio.get_running_loop()
         if kind == "heard":
@@ -1607,7 +1607,10 @@ class Session:
             # friend talked is recognised the moment it addresses Jarvis.
             pcm, self.live_recent = self.live_recent, np.zeros(0, np.int16)
             if len(pcm):
-                loop.run_in_executor(None, self._heard_voice, pcm, text)
+                # Hand the classifier future to the live session. A purchase
+                # yes must be bound to this utterance's PCM, not to ambient
+                # presence left over from a prior speaker.
+                return loop.run_in_executor(None, self._heard_voice, pcm, text)
         elif kind == "earcon":
             # Not audio on the wire: a word, so the appliance makes the tone
             # itself. Streaming 200 ms of PCM ahead of the answer would race
@@ -1841,15 +1844,17 @@ class Session:
         else:
             await self.begin_capture(prompted=True)
 
-    def _heard_voice(self, pcm: np.ndarray, text: str) -> None:
+    def _heard_voice(self, pcm: np.ndarray, text: str) -> dict:
         if (self.device or {}).get("id", "").startswith(self.TEST_DEVICE):
-            return
+            return {"speaker": "", "test": True}
         try:
             who = voices.observe(pcm, text)
             if who.get("new"):
                 log(f"a voice I have not heard before ({who['speaker']})")
+            return who
         except Exception as e:
             log(f"voice fingerprint failed: {e}")
+            return {"speaker": "", "error": type(e).__name__}
 
     async def begin_capture(self, prompted: bool) -> None:
         self.state = "capturing"

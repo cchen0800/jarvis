@@ -224,9 +224,9 @@ class PanelClickGateTests(unittest.TestCase):
     def test_a_missing_ref_is_refused(self) -> None:
         self.assertFalse(self.server._panel_click({})["ok"])
 
-    def test_an_irreversible_label_needs_chris(self) -> None:
+    def test_an_irreversible_label_needs_a_dedicated_ceremony(self) -> None:
         out = self.server._panel_click({"ref": "ref_2"})
-        self.assertTrue(out["needs_confirm"])
+        self.assertTrue(out["needs_ceremony"])
         self.assertFalse(out["ok"])
         self.assertIn("Delete account", out["say"])
 

@@ -17,18 +17,31 @@ here at the moment of the click, not at the start of the job.
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import time
+import urllib.parse
 
 from .. import browse, config
 
 # Words on a control that end in money leaving or something being gone.
 CEREMONY = re.compile(
-    r"\b(place (?:your |the )?order|buy now|pay now|pay \$|complete (?:your |the )?"
+    r"\b(place (?:your |the )?order|buy now|buy with (?:one|1)[ -]?click|pay now|pay \$|complete (?:your |the )?"
     r"(?:purchase|order|payment)|confirm (?:and )?pay|submit (?:your |the )?order|"
     r"place order|purchase now|order now|confirm (?:your |the )?(?:order|purchase)|"
+    r"(?:finish|complete) (?:your |the )?(?:checkout|purchase|order)|"
     r"send (?:money|payment)|transfer now|confirm transfer|"
     r"close (?:my |the )?account|delete (?:my |the )?account|deactivate)\b", re.I)
+
+# The subset a purchase approval may activate. CEREMONY also contains account
+# deletion and transfers; `place_order` must never interpret those as an order
+# button merely because both need Chris in the loop.
+ORDER_BUTTON = re.compile(
+    r"\b(place (?:your |the )?order|buy now|buy with (?:one|1)[ -]?click|"
+    r"pay now|pay \$|complete (?:your |the )?(?:purchase|order|payment)|"
+    r"confirm (?:and )?pay|submit (?:your |the )?order|place order|"
+    r"purchase now|order now|confirm (?:your |the )?(?:order|purchase)|"
+    r"(?:finish|complete) (?:your |the )?(?:checkout|purchase|order))\b", re.I)
 
 # "Yes" the way Chris says it. The amount, when the cap wants it, is a
 # number in the same breath: "yes, buy it for 140".
@@ -50,9 +63,135 @@ NAVIGATION = re.compile(
     r"see all|show more|view details|proceed|review order|review your order)"
     r"\s*(?:\(\d+ items?\))?\s*$", re.I)
 
+# A checkout is the one place where a page-authored label is never authority.
+# Every activation there is the ceremony unless it carries the exact purchase
+# permission minted after the read-back. This deliberately errs toward making
+# Chris go back and change an option rather than letting a renamed button buy.
+CHECKOUT_URL = re.compile(
+    r"(?:^https?://checkout\.|/(?:checkout|buy|order(?:s)?|payment|pay|cart/review)"
+    r"(?:[/?#]|$)|[?&](?:step|page|view)=(?:review|checkout|payment|order))", re.I)
+
+
+def canonical_url(url: str) -> str:
+    """A page identity including its client-side route.
+
+    Fragments do not reach an HTTP server, but they do select pages in SPAs
+    (including the test shop). An approval for one route must not cover
+    another route at the same path.
+    """
+    try:
+        p = urllib.parse.urlsplit(url or "")
+        return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(),
+                                        p.path or "/", p.query, p.fragment))
+    except Exception:
+        return str(url or "")
+
+
+def is_checkout_url(url: str) -> bool:
+    return CHECKOUT_URL.search(canonical_url(url)) is not None
+
+
+def trusted_order_page(url: str) -> bool:
+    """Only the site-specific ceremony and Jarvis's own fake shop may buy."""
+    try:
+        p = urllib.parse.urlsplit(url or "")
+        host = (p.hostname or "").lower()
+        if p.path == "/shop" and host in ("127.0.0.1", "localhost", "::1"):
+            return True
+        return (host == "amazon.com" or host.endswith(".amazon.com")) and is_checkout_url(url)
+    except Exception:
+        return False
+
+
+def order_selector(url: str) -> str:
+    """Checkout-owned containers whose text may participate in a ceremony.
+
+    Product descriptions and arbitrary page prose are intentionally absent.
+    A site change fails closed until its checkout adapter is updated.
+    """
+    try:
+        p = urllib.parse.urlsplit(url or "")
+        host = (p.hostname or "").lower()
+        if p.path == "/shop" and host in ("127.0.0.1", "localhost", "::1"):
+            return ("#main .box h3, #main .box td, #address, #payment, "
+                    "#delivery, #total, #place")
+        if host == "amazon.com" or host.endswith(".amazon.com"):
+            return ("#subtotals-marketplace-table, #checkout-item-block, "
+                    "[data-testid*='line-item'], [data-testid*='checkout-item'], "
+                    "[data-testid*='order-total'], [data-testid*='grand-total'], "
+                    "[data-testid*='shipping-address'], "
+                    "[data-testid*='payment'], [data-testid*='delivery'], "
+                    "#placeYourOrder, #submitOrderButtonId")
+    except Exception:
+        pass
+    return ""
+
+
+def _is_line_item(url: str, element: dict) -> bool:
+    try:
+        host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
+    except Exception:
+        return False
+    cls = str(element.get("cls") or "").lower()
+    eid = str(element.get("id") or "").lower()
+    testid = str(element.get("testid") or "").lower()
+    if host in ("127.0.0.1", "localhost", "::1"):
+        return "order-item" in cls
+    return (eid == "checkout-item-block" or "line-item" in testid
+            or "checkout-item" in testid or "checkout-item" in cls)
+
+
+def reviewed_items(url: str, elements: list[dict]) -> str:
+    """Line items from checkout-owned containers, never from model prose."""
+    found: list[str] = []
+    for e in elements or []:
+        text = " ".join(str(e.get("text") or "").split())
+        if _is_line_item(url, e) and text and text not in found:
+            found.append(text)
+    return "; ".join(found)[:400]
+
+
+def order_fact_text(url: str, elements: list[dict]) -> str:
+    """Order facts with line-item prose removed before total parsing.
+
+    A seller controls its product title. If a title says "Order total: $0.01"
+    it is still an item, never a source for the amount, address or card.
+    """
+    return "\n".join(str(e.get("text") or "") for e in (elements or [])
+                     if not _is_line_item(url, e))
+
+
+def click_action(ref: str, label: str, url: str) -> dict:
+    return {"url": canonical_url(url), "ref": str(ref), "label": str(label)}
+
+
+def purchase_action(ref: str, label: str, url: str, order: dict,
+                    items: str, review: list[str] | None = None) -> dict:
+    """The exact external effect a spoken yes authorises."""
+    review = [" ".join(str(v or "").split()) for v in (review or [])]
+    return dict(click_action(ref, label, url),
+                total=round(float(order["total"]), 2),
+                card=str(order.get("card") or ""),
+                address=" ".join(str(order.get("address") or "").split()),
+                delivery=" ".join(str(order.get("delivery") or "").split()),
+                items=" ".join(str(items or "").lower().split()),
+                review_hash=hashlib.sha256(
+                    json.dumps(review, ensure_ascii=False,
+                               separators=(",", ":")).encode()).hexdigest()[:32])
+
+
+def items_match(items: str, page_text: str) -> bool:
+    """The model may name the item, but every meaningful word must be visible."""
+    words = re.findall(r"[a-z0-9]+", (items or "").lower())
+    meaningful = [w for w in words if len(w) >= 2]
+    hay = set(re.findall(r"[a-z0-9]+", (page_text or "").lower()))
+    return bool(meaningful) and all(w in hay for w in meaningful)
+
 
 def tier(label: str, url: str) -> str:
     """Which tier a click on this label, on this page, falls in."""
+    if is_checkout_url(url):
+        return "ceremony"
     if CEREMONY.search(label or ""):
         return "ceremony"
     if NAVIGATION.match(label or "") and not browse.SENSITIVE.search(url or ""):

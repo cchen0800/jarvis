@@ -9,6 +9,7 @@ budget that ends a runaway, a picture the model can act on, and the word
 """
 import threading
 import time
+import types
 import unittest
 from unittest.mock import patch
 
@@ -49,17 +50,29 @@ class JobTests(unittest.TestCase):
     def test_an_empty_goal_is_refused(self):
         self.assertFalse(job.start("   ", runner=lambda j: None)["ok"])
 
-    def test_a_new_job_replaces_a_running_one(self):
+    def test_a_second_job_is_refused_while_one_is_running(self):
         gate = threading.Event()
         def slow(j):
             gate.wait(2)
             job.end(j, "done", summary="late")
         first = job.start("first", runner=slow)
         second = job.start("second", runner=lambda j: job.end(j, "done", summary="quick"))
-        time.sleep(0.2)
-        st = job.status()
-        self.assertEqual(st["id"], second["id"])
-        self.assertNotEqual(first["id"], second["id"])
+        self.assertFalse(second["ok"])
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual(job.status()["id"], first["id"])
+        gate.set()
+
+    def test_a_terminal_job_still_disconnecting_cannot_overlap_a_new_one(self):
+        gate = threading.Event()
+        def slow_disconnect(j):
+            job.end(j, "failed", summary="timed out")
+            gate.wait(2)
+        first = job.start("first", runner=slow_disconnect)
+        time.sleep(0.05)
+        second = job.start("second", runner=lambda j: job.end(j, "done"))
+        self.assertFalse(second["ok"])
+        self.assertEqual(second["id"], first["id"])
+        self.assertIn("disconnecting", second["why"])
         gate.set()
 
     def test_stop_lands_between_steps(self):
@@ -110,6 +123,27 @@ class JobTests(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertFalse(out["stopped"])
 
+    def test_a_person_taking_the_page_stops_the_pilot(self):
+        gate = threading.Event()
+        def runner(j):
+            gate.wait(2)
+            job.end(j, "stopped", summary=j.get("stop_asked", ""))
+        with patch("homectl.pilot.act.scroll_run", lambda *a, **k: {"ok": True}):
+            job.start("work the page", runner=runner)
+            server._person_took_page({"source": "live"})
+        self.assertEqual(job.current()["stop_asked"], "Chris took control of the page")
+        gate.set()
+
+    def test_the_pilots_own_page_action_does_not_stop_it(self):
+        gate = threading.Event()
+        def runner(j):
+            gate.wait(2)
+            job.end(j, "done")
+        job.start("work the page", runner=runner)
+        server._person_took_page({"source": "pilot"})
+        self.assertFalse(job.current()["stop_asked"])
+        gate.set()
+
 
 class PictureTests(unittest.TestCase):
     def test_the_page_reads_as_one_screen(self):
@@ -130,8 +164,9 @@ class PictureTests(unittest.TestCase):
         self.assertIn("ref_2 link 'Buy now' SPONSORED @(0.50,0.40)", text)
         self.assertIn("ref_1 text field 'Search' value='otters' (site menu) offscreen", text)
         self.assertIn("1=ref_2 'Buy now'", text)
-        # The page's words are fenced, and only once per section.
-        self.assertEqual(text.count(see.FENCE_OPEN), 2)
+        # Every page-authored field, including URL and title, is in one fence.
+        self.assertEqual(text.count(see.FENCE_OPEN), 1)
+        self.assertEqual(text.count(see.FENCE_CLOSE), 1)
 
     def test_no_page_says_so(self):
         self.assertTrue(see.describe({"ok": False, "why": "no page is open"})
@@ -208,6 +243,28 @@ class DoorTests(unittest.TestCase):
         for path in ("/pilot/start", "/pilot/stop", "/pilot/run"):
             self.assertIn(path, server.ROUTES["POST"])
         self.assertIn("/pilot/status", server.ROUTES["GET"])
+
+
+class StreamingPilotAnswerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_yes_wait_no_is_delivered_once_as_the_whole_no(self):
+        s = object.__new__(live.LiveSession)
+        s.tools = types.SimpleNamespace(heard="")
+        s._heard_buf, s._heard_at, s._home_fired = "", 0.0, 0.0
+        s._end_at, s._lane, s._lane_fired = 0.0, None, None
+        s._pilot_answer_serial, s._pilot_answer_task = 0, None
+        s._pilot_voice_future = None
+        calls = []
+        s._answer_pilot = lambda words, speaker="": calls.append((words, speaker))
+        loop = __import__("asyncio").get_running_loop()
+        voice = loop.create_future()
+        voice.set_result({"speaker": "voice-chris"})
+
+        s._on_heard("yes", loop, voice_check=voice)
+        await __import__("asyncio").sleep(0.05)
+        s._on_heard("wait no", loop)
+        await __import__("asyncio").sleep(live.PILOT_ANSWER_SETTLE_S + 0.1)
+
+        self.assertEqual(calls, [("yes wait no", "voice-chris")])
 
 
 if __name__ == "__main__":

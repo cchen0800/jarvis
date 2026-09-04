@@ -151,9 +151,14 @@ SNAPSHOT_JS = r"""
              : tag === 'textarea' ? 'text field'
              : tag === 'select' ? 'dropdown'
              : el.getAttribute('role') || tag;
-    let label = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
-                 || el.getAttribute('title') || el.value || el.innerText || '')
-                .replace(/\s+/g, ' ').trim().slice(0, 70);
+    const visibleLabel = (el.innerText || '').replace(/\s+/g, ' ').trim();
+    const semanticLabel = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
+                           || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+    let label = visibleLabel;
+    if (semanticLabel && semanticLabel.toLowerCase() !== visibleLabel.toLowerCase())
+      label = visibleLabel ? visibleLabel + ' / ' + semanticLabel : semanticLabel;
+    if (!label) label = String(el.value || '').replace(/\s+/g, ' ').trim();
+    label = label.slice(0, 70);
     if (!label && el.getAttribute('name')) label = el.getAttribute('name');
     /* An icon button says nothing in words. Its class usually does
        ("restart-button", "close-btn"), and a name from that beats a blank

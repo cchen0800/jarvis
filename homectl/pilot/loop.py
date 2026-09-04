@@ -17,7 +17,7 @@ import base64
 import json
 import time
 
-from .. import config
+from .. import config, permissions
 from . import act, ceremony, job as jobs, policy, see, skills
 
 DEFAULT_MODEL = "claude-opus-5"
@@ -200,13 +200,24 @@ async def _run(job: dict) -> None:
                       act_row={"do": "type", "ref": ref, "text": text[:60],
                                "enter": bool(args.get("enter"))})
 
-    @tool("key", "Press keys: ArrowLeft ArrowUp Enter Escape Tab Space "
-                 "Backspace PageDown, or a chord like cmd+a. text types into "
-                 "what has focus.", {"keys": str, "text": str})
+    @tool("key", "Move a game, page or focus with ArrowLeft ArrowRight "
+                 "ArrowUp ArrowDown Escape Tab PageUp PageDown Home or End. "
+                 "This tool cannot type or activate a focused control.",
+          {"keys": str})
     async def t_key(args):
         if (r := refused_if_over()):
             return r
         keys, text = str(args.get("keys", "")), str(args.get("text", ""))
+        names = {part.rsplit("+", 1)[-1].lower() for part in keys.split()}
+        safe = {"arrowleft", "arrowright", "arrowup", "arrowdown", "escape",
+                "tab", "pageup", "pagedown", "home", "end"}
+        if text or not names or not names <= safe:
+            return answer("refusing keyboard activation",
+                          {"ok": False, "refused": True,
+                           "why": "the pilot key tool only moves focus, pages or games; use a checked ref to type or activate"},
+                          with_page=False,
+                          act_row={"do": "key", "keys": keys,
+                                   "refused": "activation"})
         out = act.key(keys, text)
         return answer(f"pressing {keys or text[:20]}", out,
                       act_row={"do": "key", "keys": keys, "text": text[:40]})
@@ -274,28 +285,51 @@ async def _run(job: dict) -> None:
                 return e.get("label") or "", page.get("url") or ""
         return "", page.get("url") or ""
 
-    @tool("confirm_click", "Click something that came back needs_confirm, "
-                           "after asking Chris out loud. question: what you "
-                           "are asking, naming the thing and its price, under "
-                           "twenty words. Not for placing an order.",
-          {"ref": str, "question": str})
+    @tool("confirm_click", "Click something that came back needs_confirm. "
+                           "The tool itself asks Chris using the current exact "
+                           "label and site. Not for placing an order.",
+          {"ref": str})
     async def t_confirm_click(args):
         if (r := refused_if_over()):
             return r
         ref = str(args.get("ref", "")).strip()
-        question = str(args.get("question", "")).strip()[:200]
         label, url = label_of(ref)
+        if not label:
+            return answer("the control changed", {"ok": False,
+                          "why": "that handle is no longer in the latest read"},
+                          with_page=False,
+                          act_row={"do": "confirm_click", "ref": ref,
+                                   "refused": "changed"})
         if policy.tier(label, url) == "ceremony":
             return answer("that is an order button", {"ok": False,
                           "why": f"{label!r} places an order. Use place_order on the review page."},
                           with_page=False, act_row={"do": "confirm_click", "ref": ref, "refused": "ceremony"})
-        if not question:
-            question = f"Click {label or ref}?"
+        try:
+            host = url.split("/", 3)[2]
+        except IndexError:
+            host = "this page"
+        # The model does not compose the authorization prompt. It can ask for
+        # this tool, but Chris hears the exact DOM label and site that the
+        # permission will later be bound to.
+        question = f"Allow this exact click: {label[:100]}, on {host or 'this page'}?"
+        action = policy.click_action(ref, label, url)
         yes = await asyncio.to_thread(ceremony.ask, job, question)
-        if not yes.get("ok"):
+        if not yes.get("ok") or yes.get("verified_by") != permissions.CHRIS:
             return answer("he did not say yes", {"ok": False, "why": yes.get("why", "no")},
                           with_page=False, act_row={"do": "confirm_click", "ref": ref, "yes": False})
-        out = act.click(ref, confirm=True)
+        fresh_label, fresh_url = label_of(ref)
+        fresh_action = policy.click_action(ref, fresh_label, fresh_url)
+        if fresh_action != action or policy.tier(fresh_label, fresh_url) != "confirm":
+            return answer("the control changed", {"ok": False,
+                          "why": "the page, control or label changed after the yes; ask again"},
+                          with_page=False,
+                          act_row={"do": "confirm_click", "ref": ref,
+                                   "refused": "changed after yes"})
+        fp = permissions.fingerprint("browser_click", action)
+        permissions.approve(fp, by=yes["verified_by"], shown=question,
+                            capability="browser_click")
+        out = act.click(ref, permission={"capability": "browser_click",
+                                        "action": action})
         return answer(f"clicking {out.get('clicked') or label}", out,
                       act_row={"do": "confirm_click", "ref": ref, "yes": True,
                                "clicked": out.get("clicked", "")})
@@ -304,36 +338,43 @@ async def _run(job: dict) -> None:
                          "total, the address and the card. Reads the order "
                          "back to Chris from the page, waits for his yes under "
                          "his spending caps, clicks the order button, and "
-                         "reports the order number. items: the things being "
-                         "bought, in a few words.",
-          {"items": str})
+                         "reports the order number. The item names come from "
+                         "the checkout, never from your arguments.", {})
     async def t_place_order(args):
         if (r := refused_if_over()):
             return r
-        items = str(args.get("items", "")).strip()[:120]
         page = act.read(full=True)
-        visible = see._strip_fence(page.get("visible") or "") + "\n" + see._strip_fence(page.get("text") or "")
+        url = page.get("url") or ""
+        selector = policy.order_selector(url)
+        structured = act.dom(selector) if selector else {"ok": False}
+        structured_elements = structured.get("found") or []
+        review = [str(e.get("text") or "") for e in structured_elements]
+        visible = policy.order_fact_text(url, structured_elements)
         order = ceremony.read_order(visible)
-        if order.get("total") is None:
-            return answer("no total on this page", {"ok": False,
-                          "why": "this page shows no order total; go to the review page first"},
-                          with_page=False, act_row={"do": "place_order", "refused": "no total"})
+        items = policy.reviewed_items(url, structured_elements)
+        valid, why = ceremony.valid_order(order)
+        if not policy.trusted_order_page(url):
+            return answer("not a trusted order page", {"ok": False,
+                          "why": "orders are only supported on the site-specific checkout and the local test shop"},
+                          with_page=False, act_row={"do": "place_order",
+                                                   "refused": "untrusted page"})
+        if not valid:
+            return answer("the order review is incomplete", {"ok": False,
+                          "why": why}, with_page=False,
+                          act_row={"do": "place_order", "refused": why})
+        if not items:
+            return answer("the order has no trusted line items", {"ok": False,
+                          "why": "the checkout adapter could not read the line items; do not place this order"},
+                          with_page=False, act_row={"do": "place_order",
+                                                   "refused": "no line items"})
         may = policy.may_buy(order["total"])
         if not may.get("ok"):
             jobs.note(job, "buying refused")
             act.say("I can't place that: " + may["why"])
             return answer("buying refused", {"ok": False, "why": may["why"]},
                           with_page=False, act_row={"do": "place_order", "refused": may["why"]})
-        button = None
-        for phrase in ("place your order", "place order", "buy now", "pay now",
-                       "complete purchase", "submit order", "confirm and pay"):
-            f = act.find(phrase)
-            for e in f.get("found") or []:
-                if policy.tier(e.get("label", ""), page.get("url", "")) == "ceremony":
-                    button = e
-                    break
-            if button:
-                break
+        button = next((e for e in page.get("elements") or []
+                       if policy.ORDER_BUTTON.search(e.get("label") or "")), None)
         if not button:
             return answer("no order button", {"ok": False,
                           "why": "no button here places an order"},
@@ -343,11 +384,46 @@ async def _run(job: dict) -> None:
             question += f" It is over your limit, so say the amount too: yes, buy it for {order['total']:.0f}."
         yes = await asyncio.to_thread(ceremony.ask, job, question, order["total"],
                                       bool(may.get("needs_amount")), 60.0)
-        if not yes.get("ok"):
+        if not yes.get("ok") or yes.get("verified_by") != permissions.CHRIS:
             act.say("Not placing it. " + (yes.get("why") or ""))
             return answer("he did not say yes", {"ok": False, "why": yes.get("why", "no")},
                           with_page=False, act_row={"do": "place_order", "yes": False})
-        out = act.click(button["ref"], confirm=True)
+        # A yes is for the review that was read, not merely for this URL. Read
+        # everything again and require the button, total, card, address,
+        # delivery and items to be the same exact action.
+        action = policy.purchase_action(button["ref"], button.get("label", ""),
+                                        url, order, items, review)
+        fresh = act.read(full=True)
+        fresh_selector = policy.order_selector(fresh.get("url") or "")
+        fresh_structured = (act.dom(fresh_selector) if fresh_selector
+                            else {"ok": False})
+        fresh_elements = fresh_structured.get("found") or []
+        fresh_review = [str(e.get("text") or "") for e in fresh_elements]
+        fresh_text = policy.order_fact_text(fresh.get("url") or "", fresh_elements)
+        fresh_items = policy.reviewed_items(fresh.get("url") or "", fresh_elements)
+        fresh_order = ceremony.read_order(fresh_text)
+        fresh_valid, fresh_why = ceremony.valid_order(fresh_order)
+        fresh_button = next((e for e in fresh.get("elements") or []
+                             if e.get("ref") == button.get("ref")
+                             and e.get("label") == button.get("label")), None)
+        fresh_action = (policy.purchase_action(fresh_button["ref"],
+                                               fresh_button.get("label", ""),
+                                               fresh.get("url") or "", fresh_order,
+                                               fresh_items, fresh_review)
+                        if fresh_valid and fresh_button else None)
+        if (fresh_action != action
+                or not policy.trusted_order_page(fresh.get("url") or "")
+                or not fresh_items):
+            return answer("the order changed", {"ok": False,
+                          "why": fresh_why or "the order review changed after the yes; read it back again"},
+                          with_page=False,
+                          act_row={"do": "place_order", "yes": True,
+                                   "refused": "changed after yes"})
+        fp = permissions.fingerprint("purchase", action)
+        permissions.approve(fp, by=yes["verified_by"], shown=question,
+                            capability="purchase")
+        out = act.click(button["ref"], permission={"capability": "purchase",
+                                                   "action": action})
         if not out.get("ok"):
             return answer("the order click failed", out, with_page=False,
                           act_row={"do": "place_order", "yes": True, "clicked": False})
@@ -355,7 +431,7 @@ async def _run(job: dict) -> None:
         after = act.read(full=True)
         seen = see._strip_fence(after.get("visible") or "") + "\n" + see._strip_fence(after.get("text") or "")
         number = ceremony.order_number(seen)
-        words = ((job.get("waiting") or {}).get("words") if job.get("waiting") else "") or "yes"
+        words = yes.get("words") or "yes"
         host = (page.get("url") or "").split("/")[2] if "//" in (page.get("url") or "") else ""
         rec = policy.record(order["total"], items, number, words, site=host)
         act.say(f"Order placed. {('Number ' + number + '.') if number else ''}")
@@ -422,7 +498,7 @@ async def _run(job: dict) -> None:
     last_text = ""
     started = time.time()
 
-    async def watchdog(client):
+    async def watchdog(client, work: asyncio.Task):
         # The hard stop: the budget in the tools is polite, this is not.
         limit = job["max_seconds"] + 30
         while job["status"] == "running" and time.time() - started < limit:
@@ -430,13 +506,31 @@ async def _run(job: dict) -> None:
             if job.get("stop_asked"):
                 break
         if job["status"] == "running":
+            if job.get("stop_asked"):
+                jobs.end(job, "stopped", summary=job["stop_asked"], say="Stopped.")
+            else:
+                jobs.end(job, "failed", summary=jobs.over_budget(job) or
+                         f"the model did not stop within {int(limit)} seconds",
+                         say="The browser job ran out of time.")
             try:
-                await client.interrupt()
+                await asyncio.wait_for(client.interrupt(), 5.0)
             except Exception:
                 pass
+        # `interrupt` is an SDK request, not proof that a blocked query or
+        # response iterator returned. Cancel our await too. Every operation
+        # below still goes through the bounded disconnect in `finally`.
+        if not work.done():
+            work.cancel()
 
     client = ClaudeSDKClient(opts)
     jobs.note(job, "starting the model")
+
+    async def disconnect() -> None:
+        try:
+            await asyncio.wait_for(client.disconnect(), 5.0)
+        except Exception:
+            pass
+
     try:
         await asyncio.wait_for(client.connect(), CONNECT_S)
     except asyncio.TimeoutError:
@@ -444,17 +538,18 @@ async def _run(job: dict) -> None:
                  summary=f"the model session did not start in {int(CONNECT_S)}s "
                          f"(model {job['model']}, cwd {_cwd()})",
                  say="I couldn't start the model.")
-        try:
-            await client.disconnect()
-        except Exception:
-            pass
+        await disconnect()
         return
     except Exception as e:
         jobs.end(job, "failed", summary=f"the model session failed to start: "
                                         f"{type(e).__name__}: {e}")
+        await disconnect()
         return
-    try:
-        dog = asyncio.create_task(watchdog(client))
+    dog = None
+    work = None
+
+    async def exchange() -> None:
+        nonlocal last_text
         await client.query(prompt)
         async for msg in client.receive_response():
             if isinstance(msg, AssistantMessage):
@@ -473,20 +568,39 @@ async def _run(job: dict) -> None:
                         jobs.end(job, "failed", summary=text[:300] or "the model failed",
                                  say="The model is having trouble; try again in a minute.")
                 break
-            if job["status"] != "running" and job.get("stop_asked"):
+            if job["status"] != "running":
                 break
-        dog.cancel()
+
+    try:
+        work = asyncio.create_task(exchange())
+        dog = asyncio.create_task(watchdog(client, work))
+        # A second boundary around the SDK itself. If its interrupt path ever
+        # regresses, the query/stream await is still cancelled shortly after
+        # the hard watchdog deadline instead of owning this job forever.
+        hard_left = max(1.0, job["max_seconds"] + 36 - (time.time() - started))
+        await asyncio.wait_for(asyncio.shield(work), hard_left)
+    except asyncio.TimeoutError:
+        if job["status"] == "running":
+            jobs.end(job, "failed", summary="the model session would not stop after its deadline",
+                     say="The browser job ran out of time.")
+    except asyncio.CancelledError:
+        # The watchdog cancelled the exchange after recording the real reason
+        # (done, stopped or timed out). Only an unexplained cancellation needs
+        # a failure of its own.
+        if job["status"] == "running":
+            jobs.end(job, "failed", summary="the model session was cancelled")
     except Exception as e:
         if job["status"] == "running":
             jobs.end(job, "failed", summary=f"the model session failed: "
                                             f"{type(e).__name__}: {e}")
         return
     finally:
+        if dog is not None:
+            dog.cancel()
+        if work is not None and not work.done():
+            work.cancel()
         # Whatever happened, no CLI is left behind holding a session.
-        try:
-            await client.disconnect()
-        except Exception:
-            pass
+        await disconnect()
 
     if job["status"] == "running":
         if job.get("stop_asked"):

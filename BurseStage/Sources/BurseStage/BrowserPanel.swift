@@ -158,19 +158,31 @@ final class BrowserPanel: NSView {
         }
     }
 
+    /// WKWebView's default macOS agent omits the Safari product tokens, which
+    /// makes Amazon serve its unsupported-browser page. Append the version of
+    /// Safari actually installed on this Mac instead of freezing a browser
+    /// version in source. `Safari/605.1.15` is Apple's stable compatibility
+    /// token; the meaningful release number is the dynamic `Version/` value.
+    private static func safariAgentSuffix() -> String {
+        let app = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.apple.Safari")
+        let version = app.flatMap { Bundle(url: $0) }?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return "Version/\(version ?? "18.0") Safari/605.1.15"
+    }
+
     override init(frame: NSRect) {
         // A configuration of its own, with NO script message handler. The
         // stage's bridge must never be reachable from a page on the internet,
         // and a shared configuration is exactly how that would happen.
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()   // stays logged in between sites
+        cfg.applicationNameForUserAgent = Self.safariAgentSuffix()
         web = WKWebView(frame: .zero, configuration: cfg)
         // Safari's own words, not WebKit's bare ones. A WKWebView introduces
         // itself without "Version/x Safari/x", and Amazon answers that with
         // an "unsupported browser" page before anything else can happen. The
         // engine IS Safari's, so this is the truthful label, not a disguise.
-        web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15"
         // A television is read from across a room. A laptop is not.
         if Config.windowSize == nil { web.pageZoom = 1.25 }
         super.init(frame: frame)
@@ -333,9 +345,14 @@ final class BrowserPanel: NSView {
     /// the URL instead.
     static let labelJS = """
       function (el) {
-        var s = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
-                 || el.getAttribute('title') || el.value || el.innerText || '')
-                .replace(/\\s+/g, ' ').trim().slice(0, 70);
+        var visible = (el.innerText || '').replace(/\\s+/g, ' ').trim();
+        var semantic = (el.getAttribute('aria-label') || el.getAttribute('placeholder')
+                        || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim();
+        var s = visible;
+        if (semantic && semantic.toLowerCase() !== visible.toLowerCase())
+          s = visible ? visible + ' / ' + semantic : semantic;
+        if (!s) s = String(el.value || '').replace(/\\s+/g, ' ').trim();
+        s = s.slice(0, 70);
         if (!s && el.getAttribute('name')) s = el.getAttribute('name');
         if (!s) {
           var c = (typeof el.className === 'string' ? el.className : '').split(/\\s+/)
@@ -576,45 +593,45 @@ final class BrowserPanel: NSView {
     /// could have moved onto a button that sends something. Comparing before
     /// clicking closes the gap, and it is a check the room cannot do because
     /// only this side has the live page.
-    func click(ref: String, expect: String, id: Int) {
+    func click(ref: String, expect: String, expectURL: String,
+               orderSelector: String, expectOrder: [String], id: Int) {
         guard isShowing,
               let refArg = try? String(data: JSONEncoder().encode(ref), encoding: .utf8),
-              let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8)
+              let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8),
+              let urlArg = try? String(data: JSONEncoder().encode(expectURL), encoding: .utf8),
+              let selectorArg = try? String(data: JSONEncoder().encode(orderSelector), encoding: .utf8),
+              let orderArg = try? String(data: JSONEncoder().encode(expectOrder), encoding: .utf8)
         else { return }
 
-        // The handle is a number the page never agreed to. What Chris
-        // approved, and what the risky-label check vetted, is the words. A
-        // results page that re-renders while he is deciding used to make
-        // every click impossible: ref_25 stopped saying what it said a
-        // second ago and the click was refused, correctly but uselessly.
-        // So: try the handle, and if it moved, click whatever still says
-        // exactly the same thing. Same words, same approval.
         let js = """
-        (function (ref, want) {
+        (function (ref, want, wantURL, orderSelector, expectOrder) {
           var label = \(Self.labelJS);
+          var review = function () {
+            if (!orderSelector) return [];
+            var els;
+            try { els = document.querySelectorAll(orderSelector); }
+            catch (e) { return null; }
+            return Array.prototype.map.call(els, function (el) {
+              return (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 500);
+            });
+          };
+          if (location.href !== wantURL)
+            return {ok: false, why: 'changed', now: location.href};
           var el = document.querySelector('[data-jv="' + ref + '"]');
-          var moved = false;
-          if (!el || label(el) !== want) {
-            var was = el ? label(el) : '';
-            var all = document.querySelectorAll(
-              'a, button, [role="button"], [role="link"], [role="tab"], ' +
-              'input, select, textarea, [onclick]');
-            var found = null;
-            for (var i = 0; i < all.length; i++) {
-              if (label(all[i]) === want) { found = all[i]; break; }
-            }
-            // Nothing on the page says it any more. That is a real refusal:
-            // clicking the nearest thing would be guessing at his behalf.
-            if (!found) return {ok: false, why: el ? 'changed' : 'gone', now: was};
-            el = found;
-            moved = true;
-          }
+          if (!el) return {ok: false, why: 'gone', now: ''};
+          var was = label(el);
+          if (was !== want) return {ok: false, why: 'changed', now: was};
+          var actualOrder = review();
+          if (orderSelector && JSON.stringify(actualOrder) !== JSON.stringify(expectOrder))
+            return {ok: false, why: 'order changed', now: ''};
           /* Not clicked yet. The element is held and its place reported, so
              the stage can put a finger on it first; the click follows. */
           window.__jvTarget = el;
+          window.__jvClickGuard = {want: want, url: wantURL,
+                                   selector: orderSelector, order: expectOrder};
           var r = el.getBoundingClientRect();
-          return {ok: true, moved: moved, x: r.left, y: r.top, w: r.width, h: r.height};
-        })(\(refArg), \(wantArg))
+          return {ok: true, moved: false, x: r.left, y: r.top, w: r.width, h: r.height};
+        })(\(refArg), \(wantArg), \(urlArg), \(selectorArg), \(orderArg))
         """
 
         web.evaluateJavaScript(js) { [weak self] value, error in
@@ -628,11 +645,33 @@ final class BrowserPanel: NSView {
                                                  h: d?["h"] as? Double ?? 0)
                     self.point(at: rect) {
                         self.web.evaluateJavaScript(
-                            "(function(){var e=window.__jvTarget; if(!e) return false; e.click(); return true;})()") { ok, _ in
+                            """
+                            (function(){
+                              var e=window.__jvTarget, g=window.__jvClickGuard;
+                              if(!e || !g || location.href !== g.url)
+                                return {ok:false, why:'changed'};
+                              var label=\(Self.labelJS);
+                              if(!e.isConnected || label(e) !== g.want)
+                                return {ok:false, why:'changed'};
+                              if(g.selector){
+                                var els;
+                                try { els=document.querySelectorAll(g.selector); }
+                                catch(x) { return {ok:false, why:'order changed'}; }
+                                var now=Array.prototype.map.call(els,function(n){
+                                  return (n.innerText||n.value||'').replace(/\\s+/g,' ').trim().slice(0,500);
+                                });
+                                if(JSON.stringify(now)!==JSON.stringify(g.order))
+                                  return {ok:false, why:'order changed'};
+                              }
+                              e.click(); return {ok:true};
+                            })()
+                            """) { checked, _ in
                             MainActor.assumeIsolated {
-                                guard ok as? Bool == true else {
+                                let check = checked as? [String: Any]
+                                guard check?["ok"] as? Bool == true else {
                                     return Home.post("/stage/act-result",
-                                                     ["id": id, "ok": false, "why": "gone"])
+                                                     ["id": id, "ok": false,
+                                                      "why": check?["why"] as? String ?? "gone"])
                                 }
                                 Log.say("panel clicked \(ref) \"\(expect)\""
                                         + (moved ? " (the page had moved it)" : ""))
@@ -674,20 +713,29 @@ final class BrowserPanel: NSView {
     ///
     /// The same live-label check as clicking: the room decided this was
     /// allowed against a label read some time ago, and a page can move.
-    func type(ref: String, expect: String, text: String, enter: Bool, id: Int) {
+    func type(ref: String, expect: String, expectURL: String,
+              text: String, enter: Bool, id: Int) {
         guard isShowing,
               let refArg = try? String(data: JSONEncoder().encode(ref), encoding: .utf8),
               let wantArg = try? String(data: JSONEncoder().encode(expect), encoding: .utf8),
+              let urlArg = try? String(data: JSONEncoder().encode(expectURL), encoding: .utf8),
               let textArg = try? String(data: JSONEncoder().encode(text), encoding: .utf8)
         else { return }
 
         let js = """
-        (function (ref, want, text, enter) {
+        (function (ref, want, wantURL, text, enter) {
           var label = \(Self.labelJS);
+          if (location.href !== wantURL)
+            return {ok: false, why: 'changed', now: location.href};
           var el = document.querySelector('[data-jv="' + ref + '"]');
           if (!el) return {ok: false, why: 'gone'};
           var now = label(el);
           if (now !== want) return {ok: false, why: 'changed', now: now};
+          var inputType = String(el.type || '').toLowerCase();
+          var autocomplete = String(el.autocomplete || '').toLowerCase();
+          if (inputType === 'password' ||
+              /(?:^|\\s)(?:cc-|one-time-code|current-password|new-password)/.test(autocomplete))
+            return {ok: false, why: 'secret', now: now};
           el.focus();
           if (el.isContentEditable) {
             el.textContent = text;
@@ -711,7 +759,7 @@ final class BrowserPanel: NSView {
             }
           }
           return {ok: true};
-        })(\(refArg), \(wantArg), \(textArg), \(enter))
+        })(\(refArg), \(wantArg), \(urlArg), \(textArg), \(enter))
         """
 
         web.evaluateJavaScript(js) { [weak self] value, error in
@@ -975,13 +1023,15 @@ extension BrowserPanel: WKUIDelegate {
     /// A page must never block the appliance with a dialog. Answered without
     /// showing anything, the way a dismissed sheet would be.
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable () -> Void) {
         Log.say("panel swallowed an alert: \(message.prefix(80))")
         completionHandler()
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
         Log.say("panel declined a confirm: \(message.prefix(80))")
         completionHandler(false)
     }

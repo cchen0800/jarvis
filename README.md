@@ -392,18 +392,21 @@ lags a power or input change by up to `TV_POLL_SECONDS`.
 **The hands** are native acts in BurseStage (`BrowserPanel+Acts.swift`): a
 real key press, a click at a point, a photograph of the panel, a wait, a
 find, a scroll to a phrase, a running scroll, zoom, a dropdown pick, a line
-on the panel bar, and a read-only DOM probe. Keys and clicks are `NSEvent`s
+on the panel bar, a read-only DOM probe, and whole-page media suspension for
+confirmation windows. Keys and clicks are `NSEvent`s
 handed to the web view's own `keyDown` and `mouseDown`: a synthetic key
 cannot carry a `keyCode`, a synthetic click is untrusted, and through the
 window they were delivered and ignored. Every act answers on
 `/stage/act-result` with its id; the routes (`/stage/key`, `/stage/click-at`,
 `/stage/shot` + `GET /stage/panel-shot`, `/stage/wait`, `/stage/find`,
 `/stage/scroll-to`, `/stage/scroll-run`, `/stage/zoom`, `/stage/select`,
-`/stage/note`, `/stage/dom`) hand back the observation. The walker
+`/stage/note`, `/stage/dom`, `/stage/silence`) hand back the observation. The walker
 (`browse.SNAPSHOT_JS`) carries a box for every element in the same fractions
 a photo uses, values, states, headings, the visible text, and flags adverts.
 The stage keeps a short queue of acts (`acts`), because one slot lost a key
-press to the bar note that followed it.
+press to the bar note that followed it. Acts carry a process epoch and the
+stage page durably remembers the last dispatched id for that epoch, so a
+server restart runs new ids while a UI/app reload never repeats old clicks.
 
 **The pilot** (`homectl/pilot/`) is a loop over the hands: it looks at the
 page (the tree as compact text, a photo when the layout is the meaning),
@@ -412,12 +415,14 @@ brain, with the hands as in-process tools, and it is a job: `/pilot/start`,
 `/pilot/status`, `/pilot/stop`, and `/pilot/run` which holds until the end.
 The voice's `browse` tool has one action for it, `do`, with the goal; the
 live session's slow-tool race says "on it" and delivers the result when it
-lands. After eight quiet seconds the room says the current step. Forty
-steps or four minutes ends a runaway. The bar on the panel shows the step,
+lands. After eight quiet seconds the room says the current step. Only one job
+may own the page, including while the prior model session is disconnecting.
+Forty steps or four minutes ends a runaway, with bounded SDK query, interrupt
+and disconnect paths. The bar on the panel shows the step,
 and a dot lands where the next click is going.
 
-**Skills** are what the pilot knows about a kind of page: `amazon.py` (any
-shop shaped like Amazon, the pretend one at `/shop` included) and
+**Skills** are what the pilot knows about a kind of page: `amazon.py` (real
+Amazon plus the pretend one at `/shop`) and
 `game_2048.py`, which plays the room's own copy of the game (`web/2048.html`,
 because the original site now draws its board in a canvas) with a local
 expectimax and no model: a 256 tile in ninety seconds.
@@ -430,9 +435,16 @@ total, address, card and delivery, waits for his yes under the caps, clicks,
 reads the order number, files the receipt to `var/purchases.jsonl` and
 `~/context/finances/purchases/`). Settings: `buy` (off by default),
 `buy_limit` ($100; above it the yes must say the amount), `buy_day_limit`
-($300). The yes has to be his voice (`voices.present`); a no with a yes in
-it is a no. Passwords, codes and cards are refused with no way through, and
-Amazon's sign-in is done once by hand on the Mini's stage.
+($300). Only the Amazon adapter and local fake shop may place an order. The
+line items and order facts come from adapter-owned checkout containers; the
+approval binds the exact URL (including an SPA fragment), ref, label, items,
+total, card, address, delivery and review hash, is single-use, and is checked
+again in WebKit immediately before the click. The yes has to carry the voice
+fingerprint made from that same utterance and match a voice explicitly named
+Chris; page media is suspended while the question is open. Missing identity
+or media suspension fails closed to the authenticated text control, and a no
+with a yes in it is a no. Passwords, codes and cards are refused with no way
+through, and Amazon's sign-in is done once by hand on the Mini's stage.
 
 Harnesses: `tools/panel_e2e.py` (the hands, free), `tools/hands_spike.py`
 (the four Phase 0 questions), `tools/pilot_e2e.py` (Wikipedia, 2048 and the

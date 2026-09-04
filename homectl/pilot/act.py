@@ -60,7 +60,8 @@ def open(url: str, size: str = "half", at: str = "center") -> dict:
 def search(site: str, what: str) -> dict:
     """Search a named site. The room builds the address, never the model."""
     before = read(full=False).get("url") or ""
-    out = room.post("/stage/search", {"site": site, "what": what})
+    out = room.post("/stage/search", {"site": site, "what": what,
+                                      "source": "pilot"})
     if out.get("ok", True) and not out.get("error"):
         landed = _settle(before)
         out = dict(out, landed=landed.get("url", ""), title=landed.get("title", ""))
@@ -79,35 +80,41 @@ def photo(width: int = 1280) -> tuple[dict, bytes]:
     return meta, room.get_bytes("/stage/panel-shot")
 
 
-def click(ref: str, confirm: bool = False) -> dict:
-    return room.post("/stage/click", {"ref": ref, "confirm": confirm})
+def click(ref: str, confirm: bool = False, permission: dict | None = None) -> dict:
+    body = {"ref": ref, "confirm": confirm, "source": "pilot"}
+    if permission:
+        body["permission"] = permission
+    return room.post("/stage/click", body)
 
 
 def click_at(x: float, y: float, confirm: bool = False) -> dict:
-    return room.post("/stage/click-at", {"x": x, "y": y, "confirm": confirm})
+    return room.post("/stage/click-at", {"x": x, "y": y, "confirm": confirm,
+                                         "source": "pilot"})
 
 
 def type(ref: str, text: str, enter: bool = False, confirm: bool = False) -> dict:
     return room.post("/stage/type", {"ref": ref, "text": text, "enter": enter,
-                                     "confirm": confirm})
+                                     "confirm": confirm, "source": "pilot"})
 
 
 def key(keys: str = "", text: str = "", quick: bool = False,
         confirm: bool = False) -> dict:
     return room.post("/stage/key", {"keys": keys, "text": text, "quick": quick,
-                                    "confirm": confirm})
+                                    "confirm": confirm, "source": "pilot"})
 
 
 def scroll(to: str = "down") -> dict:
-    return room.post("/stage/scroll", {"to": to})
+    return room.post("/stage/scroll", {"to": to, "source": "pilot"})
 
 
 def scroll_to(text: str = "", ref: str = "") -> dict:
-    return room.post("/stage/scroll-to", {"text": text, "ref": ref})
+    return room.post("/stage/scroll-to", {"text": text, "ref": ref,
+                                           "source": "pilot"})
 
 
 def scroll_run(action: str = "stop", rate: str = "normal") -> dict:
-    return room.post("/stage/scroll-run", {"action": action, "rate": rate})
+    return room.post("/stage/scroll-run", {"action": action, "rate": rate,
+                                            "source": "pilot"})
 
 
 def find(text: str) -> dict:
@@ -120,17 +127,28 @@ def wait(text: str = "", url: str = "", seconds: float = 8) -> dict:
 
 
 def back() -> dict:
-    out = room.post("/stage/nav", {"how": "back"})
+    out = room.post("/stage/nav", {"how": "back", "source": "pilot"})
     time.sleep(0.8)
     return out
 
 
 def select(ref: str, option: str) -> dict:
-    return room.post("/stage/select", {"ref": ref, "option": option})
+    return room.post("/stage/select", {"ref": ref, "option": option,
+                                        "source": "pilot"})
+
+
+def dom(selector: str) -> dict:
+    """Read site-specific structure. Selectors are chosen by policy code."""
+    return room.post("/stage/dom", {"selector": selector})
+
+
+def silence(on: bool) -> dict:
+    """Suspend every kind of page audio while Chris answers a question."""
+    return room.post("/stage/silence", {"on": bool(on), "source": "pilot"})
 
 
 def zoom(level: str = "bigger") -> dict:
-    return room.post("/stage/zoom", {"level": level})
+    return room.post("/stage/zoom", {"level": level, "source": "pilot"})
 
 
 def close() -> dict:

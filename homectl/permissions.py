@@ -54,6 +54,7 @@ POLICY: dict[str, str] = {
     "message_other": "confirm",     # anyone else: exact recipient and body
     "call": "confirm",              # exact number and plan
     "purchase": "confirm",          # exact item and total
+    "browser_click": "confirm",     # exact URL, ref and visible label
     "queue_clear": "confirm",       # the one queue action that cannot be undone
     "secret_field": "deny",         # passwords, cards, codes: never typed
     "public_url": "deny",           # Tailscale only, always

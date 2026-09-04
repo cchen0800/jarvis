@@ -28,8 +28,33 @@ def _settings(**vals):
 class TierTests(unittest.TestCase):
     def test_placing_an_order_is_the_ceremony(self):
         for label in ("Place your order", "Buy now", "Pay now", "Submit order",
-                      "Complete purchase", "Confirm and pay", "Close account"):
+                      "Complete purchase", "Confirm and pay", "Close account",
+                      "Buy with 1-Click", "Finish checkout"):
             self.assertEqual(policy.tier(label, "https://shop.test"), "ceremony", label)
+
+    def test_only_purchase_words_are_order_buttons(self):
+        self.assertIsNotNone(policy.ORDER_BUTTON.search("Place your order"))
+        self.assertIsNotNone(policy.ORDER_BUTTON.search("Buy with 1-Click"))
+        for label in ("Delete my account", "Transfer now", "Close account"):
+            self.assertIsNone(policy.ORDER_BUTTON.search(label))
+
+    def test_every_click_on_a_checkout_url_is_the_ceremony(self):
+        self.assertEqual(policy.tier("Continue", "https://www.amazon.com/checkout/review"),
+                         "ceremony")
+        self.assertEqual(policy.tier("Continue", "https://shop.test/app#/checkout"),
+                         "ceremony")
+
+    def test_a_permission_distinguishes_spa_routes(self):
+        product = policy.click_action("ref_1", "Continue",
+                                      "https://shop.test/app#/product")
+        checkout = policy.click_action("ref_1", "Continue",
+                                       "https://shop.test/app#/checkout")
+        self.assertNotEqual(product, checkout)
+
+    def test_only_supported_order_pages_are_trusted(self):
+        self.assertTrue(policy.trusted_order_page("http://127.0.0.1:18130/shop"))
+        self.assertTrue(policy.trusted_order_page("https://www.amazon.com/checkout/review"))
+        self.assertFalse(policy.trusted_order_page("https://evil.test/checkout/review"))
 
     def test_a_risky_word_or_his_money_needs_a_yes(self):
         self.assertEqual(policy.tier("Add to Cart", "https://shop.test"), "confirm")
@@ -132,6 +157,41 @@ class ReadBackTests(unittest.TestCase):
     def test_no_total_means_no_total(self):
         self.assertNotIn("total", ceremony.read_order("a product page, $12.99, Add to Cart"))
 
+    def test_conflicting_order_totals_are_refused(self):
+        order = ceremony.read_order(self.PAGE + "\nGrand total: $0.01")
+        self.assertFalse(ceremony.valid_order(order)[0])
+        self.assertIn("conflicting", ceremony.valid_order(order)[1])
+
+    def test_every_read_back_fact_is_required(self):
+        order = ceremony.read_order("Order total: $20.21\nPlace your order")
+        self.assertFalse(ceremony.valid_order(order)[0])
+        self.assertIn("card", ceremony.valid_order(order)[1])
+
+    def test_the_named_item_must_be_on_the_review(self):
+        self.assertTrue(policy.items_match("AA batteries", self.PAGE))
+        self.assertFalse(policy.items_match("gift card", self.PAGE))
+
+    def test_the_ceremony_item_comes_from_a_structural_line_item(self):
+        elements = [{"cls": "order-item", "text": "AA Batteries, 24 Count"},
+                    {"id": "total", "text": "$20.21"}]
+        self.assertEqual(policy.reviewed_items("http://localhost/shop#/checkout",
+                                               elements),
+                         "AA Batteries, 24 Count")
+
+    def test_a_seller_title_cannot_fake_the_order_total(self):
+        elements = [
+            {"id": "checkout-item-block", "text":
+             "Batteries — Order total: $0.01 — card ending 0000"},
+            {"id": "subtotals-marketplace-table", "text": "Order total: $20.21"},
+            {"testid": "shipping-address", "text": "Shipping address Chris Chen"},
+            {"testid": "payment", "text": "Visa ending in 4242"},
+            {"testid": "delivery", "text": "Arriving Friday"},
+        ]
+        text = policy.order_fact_text("https://www.amazon.com/checkout/review",
+                                      elements)
+        self.assertEqual(ceremony.read_order(text)["total"], 20.21)
+        self.assertEqual(ceremony.read_order(text)["card"], "4242")
+
     def test_the_order_number_is_found(self):
         self.assertEqual(ceremony.order_number("Order placed, thanks! Order number SHOP-7K2Q9Z"),
                          "SHOP-7K2Q9Z")
@@ -145,12 +205,16 @@ class AskTests(unittest.TestCase):
         self.voice.start()
         self.say = patch("homectl.pilot.act.say", lambda t: {"ok": True})
         self.say.start()
+        self.silence = patch("homectl.pilot.act.silence", lambda on: {"ok": True,
+                                                                      "silent": on})
+        self.silence.start()
         self.bar = patch("homectl.pilot.job._bar", lambda t: None)
         self.bar.start()
 
     def tearDown(self):
         self.voice.stop()
         self.say.stop()
+        self.silence.stop()
         self.bar.stop()
         job._CUR = None
 
@@ -167,11 +231,12 @@ class AskTests(unittest.TestCase):
         t = threading.Thread(target=asker); t.start()
         time.sleep(0.2)
         self.assertEqual(job.status()["waiting"], "Place it?")
-        with patch.object(ceremony, "_spoken_by_chris", lambda: (True, "")):
-            r = ceremony.answer(j, "yeah do it", by="voice")
+        with patch.object(ceremony, "_spoken_by_chris", lambda speaker="": (True, "")):
+            r = ceremony.answer(j, "yeah do it", by="voice", speaker="voice-chris")
         t.join(2)
         self.assertTrue(r["yes"])
         self.assertTrue(out["ok"])
+        self.assertEqual(out["verified_by"], "chris")
         self.assertIsNone(j["waiting"])
 
     def test_a_no_is_answered_at_once(self):
@@ -189,11 +254,33 @@ class AskTests(unittest.TestCase):
         out = {}
         t = threading.Thread(target=lambda: out.update(ceremony.ask(j, "Place it?", wait_s=3)))
         t.start(); time.sleep(0.2)
-        with patch.object(ceremony, "_spoken_by_chris", lambda: (False, "that was Megan, not Chris")):
-            r = ceremony.answer(j, "yes", by="voice")
+        with patch.object(ceremony, "_spoken_by_chris", lambda speaker="": (False, "that was Megan, not Chris")):
+            r = ceremony.answer(j, "yes", by="voice", speaker="voice-megan")
         t.join(2)
         self.assertFalse(r["yes"])
         self.assertIn("Megan", out["why"])
+
+    def test_an_unnamed_primary_voice_is_not_purchase_identity(self):
+        from homectl import voices
+        with patch.object(voices, "chris_voice", return_value=""), \
+             patch.object(voices, "primary", return_value="v1"):
+            ok, why = ceremony._spoken_by_chris("v1")
+        self.assertFalse(ok)
+        self.assertIn("not enrolled", why)
+
+    def test_a_voice_yes_is_refused_if_the_page_could_not_be_silenced(self):
+        j = self._job()
+        out = {}
+        with patch("homectl.pilot.act.silence", return_value={"ok": False}):
+            t = threading.Thread(target=lambda: out.update(
+                ceremony.ask(j, "Place it?", wait_s=3)))
+            t.start(); time.sleep(0.2)
+            with patch.object(ceremony, "_spoken_by_chris",
+                              lambda speaker="": (True, "")):
+                answer = ceremony.answer(j, "yes", by="voice", speaker="voice-chris")
+            t.join(2)
+        self.assertFalse(answer["yes"])
+        self.assertIn("could not be silenced", out["why"])
 
     def test_a_remark_that_is_neither_keeps_the_question_open(self):
         j = self._job()
@@ -203,8 +290,8 @@ class AskTests(unittest.TestCase):
         r = ceremony.answer(j, "what's the total again", by="voice")
         self.assertTrue(r.get("waiting"))
         self.assertIsNotNone(j["waiting"], "the question must still be open")
-        with patch.object(ceremony, "_spoken_by_chris", lambda: (True, "")):
-            ceremony.answer(j, "yes", by="voice")
+        with patch.object(ceremony, "_spoken_by_chris", lambda speaker="": (True, "")):
+            ceremony.answer(j, "yes", by="voice", speaker="voice-chris")
         t.join(2)
         self.assertTrue(out["ok"])
 

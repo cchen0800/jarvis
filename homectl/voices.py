@@ -353,6 +353,18 @@ def primary() -> str:
     return max(row["speakers"].items(), key=lambda kv: kv[1].get("turns", 0))[0]
 
 
+def chris_voice() -> str:
+    """The explicitly named Chris voice, for authorization boundaries.
+
+    `primary()` deliberately guesses the resident from turn counts so casual
+    conversation can feel natural before naming. Money may not rest on that
+    guess: no voice explicitly named Chris means no voice authorization.
+    """
+    row = _load()
+    return next((sid for sid, sp in row["speakers"].items()
+                 if (sp.get("name") or "").strip().lower() == "chris"), "")
+
+
 def name_of(sid: str) -> str:
     if not sid:
         return ""

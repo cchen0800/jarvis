@@ -2279,6 +2279,8 @@ PANEL_TEXT_MAX = 4000
 # a way around them.
 _CLICK: dict = {"result": None}
 _CLICK_LOCK = threading.Lock()
+_ACT_RESULTS: dict[int, dict] = {}
+_ACT_RESULT_COND = threading.Condition()
 CLICK_WAIT_S = 6.0
 
 # How many screens down a described pick will look before it gives up. Four
@@ -2812,6 +2814,7 @@ def _search_url(site: str, what: str) -> str:
 
 
 def _panel_search(body: dict) -> dict:
+    _person_took_page(body)
     """Search a named site, on the screen Chris is looking at."""
     site = str(body.get("site") or "google").strip().lower()
     what = str(body.get("what") or body.get("value") or "").strip()
@@ -2834,7 +2837,8 @@ def _panel_search(body: dict) -> dict:
             return {"ok": False, "why": "say what to search for"}
         out = _stage_show({"kind": "panel", "src": home,
                            "size": body.get("size") or "full",
-                           "at": body.get("at") or "center"})
+                           "at": body.get("at") or "center",
+                           "source": body.get("source")})
         return {"ok": True, "opened": site,
                 "showing": (out.get("payload") or {}).get("src", ""),
                 "note": f"{site} is up on his screen. He can name something "
@@ -2842,7 +2846,8 @@ def _panel_search(body: dict) -> dict:
                 "say": f"{site.title()} is up."}
     out = _stage_show({"kind": "panel", "src": _search_url(site, what),
                        "size": body.get("size") or "half",
-                       "at": body.get("at") or "bottom-right"})
+                       "at": body.get("at") or "bottom-right",
+                       "source": body.get("source")})
     return {"ok": True, "searched": site, "for": what[:80],
             "showing": (out.get("payload") or {}).get("src", ""),
             "note": "the page is on his screen. Use stage_pick to choose one, "
@@ -2866,6 +2871,7 @@ def _panel_pick(body: dict) -> dict:
     about spy cameras" needs no counting at all, and when nothing on screen
     matches, this scrolls and looks again rather than refusing.
     """
+    _person_took_page(body)
     like = str(body.get("like") or "").strip()
     raw = body.get("nth")
     nth = 1
@@ -2941,7 +2947,7 @@ def _panel_click(body: dict) -> dict:
     that. Otherwise a page that changed between the read and the click could
     move an innocent label onto a button that sends something.
     """
-    from homectl import browse
+    _person_took_page(body)
     ref = str(body.get("ref") or "").strip()
     like = str(body.get("like") or "").strip()
     if not ref and not like:
@@ -2979,21 +2985,56 @@ def _panel_click(body: dict) -> dict:
         return {"ok": False, "why": f"{ref} is not on the page any more; read again"}
 
     label, url = found["label"], _PANEL_TEXT["url"]
-    why = ("this is his mail or money, where a button's words do not reliably "
-           "say what it does" if browse.SENSITIVE.search(url or "") else
-           f"{label!r} reads like something I cannot undo"
-           if browse.RISKY.search(label or "") else "")
-    if why and not bool(body.get("confirm")):
+    from homectl.pilot import ceremony as pilot_ceremony, policy as pilot_policy
+    tier = pilot_policy.tier(label, url)
+    permission = body.get("permission") if isinstance(body.get("permission"), dict) else None
+    allowed = False
+    order_selector = ""
+    order_review: list[str] = []
+    if permission:
+        capability = str(permission.get("capability") or "")
+        supplied = permission.get("action") if isinstance(permission.get("action"), dict) else {}
+        actual = pilot_policy.click_action(ref, label, url)
+        action_valid = tier != "ceremony"
+        if tier == "ceremony" and capability == "purchase":
+            order_selector = pilot_policy.order_selector(url)
+            structured = (_act({"do": "dom", "selector": order_selector})
+                          if order_selector else {"ok": False})
+            structured_elements = structured.get("dom") or []
+            order_review = [str(e.get("text") or "") for e in structured_elements]
+            raw = pilot_policy.order_fact_text(url, structured_elements)
+            order = pilot_ceremony.read_order(raw)
+            valid, _ = pilot_ceremony.valid_order(order)
+            items = pilot_policy.reviewed_items(url, structured_elements)
+            if (valid and pilot_policy.trusted_order_page(url)
+                    and pilot_policy.ORDER_BUTTON.search(label)
+                    and items):
+                actual = pilot_policy.purchase_action(ref, label, url, order,
+                                                      items, order_review)
+                action_valid = True
+        required = "purchase" if tier == "ceremony" else "browser_click"
+        if capability == required and action_valid and supplied == actual:
+            from homectl import permissions
+            allowed = permissions.use(capability, actual).get("decision") == "allow"
+    # The live conversational tool still carries its old boolean confirmation
+    # for ordinary risky clicks. The pilot must use an exact permission, and a
+    # ceremony action never accepts a boolean from any caller.
+    if tier == "confirm" and not allowed:
+        allowed = bool(body.get("confirm")) and body.get("source") != "pilot"
+    if tier == "ceremony" and not allowed:
+        return {"ok": False, "needs_ceremony": True, "ref": ref, "label": label,
+                "say": f"{label!r} is a ceremony action; use place_order."}
+    if tier == "confirm" and not allowed:
         return {"ok": False, "needs_confirm": True, "ref": ref, "label": label,
-                "say": f"Ask Chris out loud before clicking {label!r}: {why}. "
-                       "Call this again with confirm true only if he says yes."}
+                "say": f"Ask Chris out loud before clicking {label!r}."}
 
-    with _CLICK_LOCK:
-        _CLICK["result"] = None
-    click_id = _act_id(stage.act({"do": "click", "ref": ref, "expect": label}))
-
-    got = _await_act(click_id)
-    if got is None:
+    click_act = {"do": "click", "ref": ref, "expect": label,
+                 "expect_url": url}
+    if tier == "ceremony":
+        click_act.update(order_selector=order_selector,
+                         expect_order=order_review)
+    got = _act(click_act)
+    if not got.get("answered", True):
         return {"ok": False, "ref": ref, "label": label,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s. "
                        "It may or may not have clicked; read the panel."}
@@ -3024,6 +3065,7 @@ def _panel_type(body: dict) -> dict:
     money it needs him first. Typing without Enter there is just filling a box
     he can still look at.
     """
+    _person_took_page(body)
     from homectl import browse
     ref = str(body.get("ref") or "").strip()
     text = str(body.get("text") or body.get("value") or "")
@@ -3049,6 +3091,11 @@ def _panel_type(body: dict) -> dict:
                        "past; do not ask him, just say you will not."}
 
     url = _PANEL_TEXT["url"]
+    from homectl.pilot import policy as pilot_policy
+    if enter and pilot_policy.is_checkout_url(url):
+        return {"ok": False, "needs_ceremony": True, "ref": ref,
+                "label": found["label"],
+                "say": "Enter is disabled on a checkout page; use place_order."}
     if enter and browse.SENSITIVE.search(url or "") and not bool(body.get("confirm")):
         return {"ok": False, "needs_confirm": True, "ref": ref,
                 "label": found["label"],
@@ -3056,13 +3103,9 @@ def _panel_type(body: dict) -> dict:
                        "his money can send something. Ask Chris out loud, and "
                        "call again with confirm true only if he says yes."}
 
-    with _CLICK_LOCK:
-        _CLICK["result"] = None
-    act_id = _act_id(stage.act({"do": "type", "ref": ref,
-                                "expect": found["label"], "text": text,
-                                "enter": enter}))
-    got = _await_act(act_id)
-    if got is None:
+    got = _act({"do": "type", "ref": ref, "expect": found["label"],
+                "expect_url": url, "text": text, "enter": enter})
+    if not got.get("answered", True):
         return {"ok": False, "ref": ref,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s; "
                        "read the panel"}
@@ -3100,12 +3143,18 @@ def _await_act(act_id: int, timeout: float | None = None):
     Everything else keeps the click's six seconds.
     """
     deadline = time.time() + (timeout or CLICK_WAIT_S)
-    while time.time() < deadline:
-        with _CLICK_LOCK:
-            got = _CLICK["result"]
-            if got and got.get("id") == act_id:
+    with _ACT_RESULT_COND:
+        while time.time() < deadline:
+            got = _ACT_RESULTS.pop(act_id, None)
+            if got is not None:
                 return got
-        time.sleep(0.05)
+            # Compatibility for old test fakes and an appliance answering
+            # during a rolling deploy. Production answers also live above.
+            with _CLICK_LOCK:
+                got = _CLICK["result"]
+                if got and got.get("id") == act_id:
+                    return got
+            _ACT_RESULT_COND.wait(min(0.05, max(0.0, deadline - time.time())))
     return None
 
 
@@ -3130,7 +3179,8 @@ def _act_result(body: dict) -> dict:
            "ok": bool(body.get("ok")),
            "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
-    for key in ("paused", "muted", "moved", "running", "stopped", "secret"):
+    for key in ("paused", "muted", "moved", "running", "stopped", "secret",
+                "silent"):
         if key in body:
             got[key] = bool(body.get(key))
     for key in ("url", "clicked", "chose", "label", "tag", "href"):
@@ -3151,8 +3201,10 @@ def _act_result(body: dict) -> dict:
         got["options"] = [str(o)[:60] for o in body["options"][:20]]
     if isinstance(body.get("dom"), list):
         got["dom"] = [{"tag": str(e.get("tag") or "")[:16],
+                       "id": str(e.get("id") or "")[:120],
+                       "testid": str(e.get("testid") or "")[:120],
                        "cls": str(e.get("cls") or "")[:120],
-                       "text": str(e.get("text") or "")[:60],
+                       "text": str(e.get("text") or "")[:500],
                        "box": e.get("box") if isinstance(e.get("box"), dict) else {}}
                       for e in body["dom"][:120] if isinstance(e, dict)]
     if isinstance(body.get("found"), list):
@@ -3175,6 +3227,12 @@ def _act_result(body: dict) -> dict:
             got["why"] = "the photograph did not decode"
     with _CLICK_LOCK:
         _CLICK["result"] = got
+    with _ACT_RESULT_COND:
+        _ACT_RESULTS[got["id"]] = got
+        # A dead caller cannot make this cache grow forever.
+        for old in sorted(_ACT_RESULTS)[:-64]:
+            _ACT_RESULTS.pop(old, None)
+        _ACT_RESULT_COND.notify_all()
     return {"ok": True}
 
 
@@ -3278,6 +3336,7 @@ def _panel_close(body: dict) -> dict:
     and is never a blank screen. `asked` because a person is behind this: he
     is awake and looking at it, so the quiet-hours clock would be wrong.
     """
+    _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": True, "note": "there was no page open"}
     _stage_home(asked=True)
@@ -3291,6 +3350,7 @@ def _panel_media(body: dict) -> dict:
     for a film and not pause it, which made the whole feature a demo rather
     than something to use.
     """
+    _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
     verb = str(body.get("verb") or "toggle").strip().lower()
@@ -3301,12 +3361,9 @@ def _panel_media(body: dict) -> dict:
     except (TypeError, ValueError):
         seconds = 30.0
 
-    with _CLICK_LOCK:
-        _CLICK["result"] = None
-    act_id = _act_id(stage.act({"do": "media", "verb": verb,
-                                "seconds": max(1.0, min(600.0, seconds))}))
-    got = _await_act(act_id)
-    if got is None:
+    got = _act({"do": "media", "verb": verb,
+                "seconds": max(1.0, min(600.0, seconds))})
+    if not got.get("answered", True):
         return {"ok": False, "verb": verb,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
     if not got.get("ok"):
@@ -3331,17 +3388,15 @@ def _panel_nav(body: dict) -> dict:
     used to be a one-way door: the only way out of the page was to name
     another whole URL, which nobody does out loud.
     """
+    _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
     how = str(body.get("how") or "back").strip().lower()
     if how not in NAV_WAYS:
         return {"ok": False, "why": f"I can go {', '.join(NAV_WAYS)}"}
 
-    with _CLICK_LOCK:
-        _CLICK["result"] = None
-    act_id = _act_id(stage.act({"do": "nav", "how": how}))
-    got = _await_act(act_id)
-    if got is None:
+    got = _act({"do": "nav", "how": how})
+    if not got.get("answered", True):
         return {"ok": False, "how": how,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
     if not got.get("ok"):
@@ -3358,6 +3413,7 @@ def _panel_nav(body: dict) -> dict:
 
 def _panel_scroll(body: dict) -> dict:
     """Scroll the page in the panel. Nothing else on the screen changes."""
+    _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
     how = str(body.get("to") or body.get("direction") or "down").strip().lower()
@@ -3366,7 +3422,8 @@ def _panel_scroll(body: dict) -> dict:
     # Pages, not pixels: Burse says "down", the screen decides how far, and
     # the same word works on a television and in a laptop window.
     amount = max(0.1, min(1.0, float(body.get("amount") or 0.8)))
-    stage.act({"do": "scroll", "to": how, "amount": amount})
+    with _ACT_LOCK:
+        stage.act({"do": "scroll", "to": how, "amount": amount})
     # The same shape as click, type, media and nav. This one used to answer
     # with the raw stage snapshot: no `ok` at all, so anything checking the
     # obvious field read every successful scroll as a failure, and the whole
@@ -3407,9 +3464,30 @@ def _no_panel() -> dict | None:
     return None
 
 
-# One answered act at a time. The answer slot is a single slot, and two
-# callers (the pilot and a fast lane) racing through it clear each other's
-# answers. Held for the act's own wait only, which is short.
+def _person_took_page(body: dict | None) -> None:
+    """A direct room action owns the page and ends any autonomous pilot.
+
+    The pilot marks all of its own mutating calls. Everything else is Chris
+    taking the controls through the live session or a fast lane. Setting the
+    stop flag before the direct act, plus the act lock below, prevents the
+    pilot from fighting the person for focus or navigation.
+    """
+    body = body or {}
+    if body.get("source") == "pilot" or body.get("because") == "the pilot":
+        return
+    try:
+        from homectl.pilot import job as pilot_job
+        cur = pilot_job.current()
+        if cur and cur.get("status") == "running":
+            pilot_job.stop("Chris took control of the page")
+    except Exception:
+        pass
+
+
+# One answered act at a time. Results are keyed by act id, but WebKit itself
+# is still one page with one focus and one navigation stream; serializing an
+# act through its answer keeps a pilot and a fast lane from interleaving the
+# physical effects.
 _ACT_LOCK = threading.Lock()
 
 
@@ -3423,7 +3501,8 @@ def _act(payload: dict, timeout: float | None = None) -> dict:
         with _CLICK_LOCK:
             _CLICK["result"] = None
         act_id = _act_id(stage.act(payload))
-        got = _await_act(act_id, timeout)
+        got = (_await_act(act_id, timeout) if timeout is not None
+               else _await_act(act_id))
     if got is None:
         return {"ok": False, "answered": False,
                 "why": f"the screen did not answer within "
@@ -3451,6 +3530,7 @@ def _panel_key(body: dict) -> dict:
     so it needs the same yes. A password field refuses on the screen side,
     where the focused element can actually be seen.
     """
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     keys = " ".join(str(body.get("keys") or "").split())
@@ -3458,6 +3538,17 @@ def _panel_key(body: dict) -> dict:
     if not keys and not text:
         return {"ok": False, "why": "say which keys, e.g. ArrowLeft, or text"}
     url = _PANEL_TEXT.get("url") or ""
+    from homectl.pilot import policy as pilot_policy
+    names = {part.rsplit("+", 1)[-1].lower() for part in keys.split()}
+    activation = bool(names & {"enter", "return", "space"})
+    pilot_safe = {"arrowleft", "arrowright", "arrowup", "arrowdown", "escape",
+                  "tab", "pageup", "pagedown", "home", "end"}
+    if body.get("source") == "pilot" and (text or not names or not names <= pilot_safe):
+        return {"ok": False, "refused": True,
+                "why": "the pilot key tool only moves focus, pages or games; use a checked ref to type or activate"}
+    if pilot_policy.is_checkout_url(url) and (activation or text):
+        return {"ok": False, "needs_ceremony": True,
+                "why": "keyboard activation is disabled on checkout pages; use place_order"}
     acts = "enter" in keys.lower() or "return" in keys.lower() or bool(text)
     if acts and browse_mod.SENSITIVE.search(url) and not bool(body.get("confirm")):
         return {"ok": False, "needs_confirm": True, "keys": keys,
@@ -3495,6 +3586,7 @@ def _panel_click_at(body: dict) -> dict:
     click: the screen is asked what is under the point, and a risky label
     or a money site needs Chris's yes first. A click cannot be taken back.
     """
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     x, y = _fraction(body, "x"), _fraction(body, "y")
@@ -3505,16 +3597,23 @@ def _panel_click_at(body: dict) -> dict:
         return {"ok": False, "why": peek.get("why", "could not see the point")}
     label = peek.get("label") or ""
     url = _PANEL_TEXT.get("url") or ""
+    from homectl.pilot import policy as pilot_policy
+    tier = pilot_policy.tier(label, url)
+    if tier == "ceremony":
+        return {"ok": False, "needs_ceremony": True, "label": label,
+                "x": x, "y": y,
+                "say": "Point clicks are disabled for ceremony actions; use place_order."}
     why = ("this is his mail or money, where a button's words do not reliably "
            "say what it does" if browse_mod.SENSITIVE.search(url) else
            f"{label!r} reads like something I cannot undo"
-           if browse_mod.RISKY.search(label) else "")
-    if why and not bool(body.get("confirm")):
+           if tier == "confirm" else "")
+    if why and not (bool(body.get("confirm")) and body.get("source") != "pilot"):
         return {"ok": False, "needs_confirm": True, "label": label,
                 "x": x, "y": y,
                 "say": f"Ask Chris out loud before clicking {label!r}: {why}. "
                        "Call this again with confirm true only if he says yes."}
-    got = _act({"do": "click_at", "x": x, "y": y})
+    got = _act({"do": "click_at", "x": x, "y": y,
+                "expect": label, "expect_url": url})
     if not got.get("ok"):
         return {"ok": False, "why": got.get("why", "it failed")}
     out = {"ok": True, "clicked": got.get("clicked", label), "x": x, "y": y}
@@ -3524,6 +3623,7 @@ def _panel_click_at(body: dict) -> dict:
 
 
 def _panel_hover(body: dict) -> dict:
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     x, y = _fraction(body, "x"), _fraction(body, "y")
@@ -3598,6 +3698,7 @@ def _panel_find(body: dict) -> dict:
 
 def _panel_scroll_to(body: dict) -> dict:
     """Scroll a handle or a phrase into the middle of the view."""
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     ref = str(body.get("ref") or "").strip()
@@ -3618,6 +3719,7 @@ def _panel_scroll_run(body: dict) -> dict:
     A running scroll ends by itself at the bottom of the page, on "stop", or
     the moment any other act needs the page still.
     """
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     action = str(body.get("action") or "start").strip().lower()
@@ -3640,6 +3742,7 @@ def _panel_scroll_run(body: dict) -> dict:
 
 def _panel_zoom(body: dict) -> dict:
     """How big the page draws. "Bigger text" is this, not a bigger panel."""
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     level = body.get("level")
@@ -3686,15 +3789,39 @@ def _panel_dom(body: dict) -> dict:
     return {"ok": True, "found": got.get("dom") or [], "of": got.get("of", 0)}
 
 
+def _panel_silence(body: dict) -> dict:
+    """Suspend page-produced sound while a browser confirmation is open."""
+    if (why := _no_panel()):
+        return why
+    got = _act({"do": "silence", "on": bool(body.get("on"))})
+    if not got.get("ok"):
+        return {"ok": False, "why": got.get("why", "could not silence the page")}
+    return {"ok": True, "silent": bool(got.get("silent", body.get("on")))}
+
+
 def _panel_select(body: dict) -> dict:
     """Choose an option in a select by its words: a size, a colour, a count."""
+    _person_took_page(body)
     if (why := _no_panel()):
         return why
     ref = str(body.get("ref") or "").strip()
     option = str(body.get("option") or body.get("value") or "").strip()
     if not ref or not option:
         return {"ok": False, "why": "say the ref of the select and the option"}
-    got = _act({"do": "select", "ref": ref, "option": option[:80]})
+    url = _PANEL_TEXT.get("url") or ""
+    from homectl.pilot import policy as pilot_policy
+    found = next((e for e in _PANEL_TEXT.get("elements") or []
+                  if e.get("ref") == ref), None)
+    if not found:
+        return {"ok": False, "why": f"{ref} was not in the last read; read again"}
+    if pilot_policy.is_checkout_url(url) or browse_mod.SENSITIVE.search(url):
+        return {"ok": False, "refused": True,
+                "why": "dropdown changes are disabled on checkout, mail and money pages"}
+    if pilot_policy.tier(f"{found.get('label', '')} {option}", url) != "free":
+        return {"ok": False, "refused": True,
+                "why": "that dropdown choice reads like an irreversible action"}
+    got = _act({"do": "select", "ref": ref, "expect": found.get("label", ""),
+                "expect_url": url, "option": option[:80]})
     if not got.get("ok"):
         out = {"ok": False, "why": got.get("why", "it failed")}
         if got.get("options"):
@@ -3730,7 +3857,8 @@ def _pilot_yes(body: dict) -> dict:
     """His answer to a question the pilot is holding open. Any door."""
     from homectl.pilot import ceremony, job as pilot_job
     return ceremony.answer(pilot_job.current(), str(body.get("words") or ""),
-                           by=str(body.get("by") or ""))
+                           by=str(body.get("by") or ""),
+                           speaker=str(body.get("speaker") or ""))
 
 
 def _pilot_run(body: dict) -> dict:
@@ -3741,13 +3869,23 @@ def _pilot_run(body: dict) -> dict:
     if not out.get("ok"):
         return out
     job_id = out["id"]
-    deadline = time.time() + pilot_job.MAX_SECONDS + 40
+    active = pilot_job.current() or {}
+    deadline = time.time() + float(active.get("max_seconds") or
+                                   pilot_job.MAX_SECONDS) + 40
     while time.time() < deadline:
         st = pilot_job.status()
         if st.get("id") != job_id or not st.get("running"):
             return pilot_loop.describe_for_tool(st)
         time.sleep(0.5)
-    return {"ok": False, "status": "timeout", "say": "It is taking too long."}
+    pilot_job.stop("the synchronous pilot request timed out")
+    active = pilot_job.current()
+    if active and active.get("id") == job_id:
+        active.get("_done", threading.Event()).wait(5.0)
+        if active.get("status") == "running":
+            pilot_job.end(active, "failed",
+                          summary="the model session did not stop after its deadline",
+                          say="The browser job ran out of time.")
+    return pilot_loop.describe_for_tool(pilot_job.status())
 
 
 def _stage_report() -> dict:
@@ -4207,6 +4345,7 @@ def _stage_mark(body: dict) -> dict:
 
 
 def _stage_show(body: dict) -> dict:
+    _person_took_page(body)
     kind = (body.get("kind") or "text").strip().lower()
 
     # "wake" is the difference between changing the screen and seizing it.
@@ -4543,6 +4682,7 @@ ROUTES = {
         "/stage/select": lambda q, b: _panel_select(b),
         "/stage/note": lambda q, b: _panel_note(b),
         "/stage/dom": lambda q, b: _panel_dom(b),
+        "/stage/silence": lambda q, b: _panel_silence(b),
         # The appliance pushes here; nothing else should.
         "/stage/panel-text": lambda q, b: _panel_text_put(b),
         "/tv/pop":   lambda q, b: _tv_pop(),

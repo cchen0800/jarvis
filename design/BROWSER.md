@@ -15,6 +15,19 @@ not, so `pilot_model` in settings is the switch to flip when he says the
 model is having trouble. A deploy restarts homectl and loses a job in
 flight; the page stays where it was.
 
+Review hardening on 2026-09-04 made the safety boundaries structural. Every
+page/tool string is inside one untrusted envelope. A purchase works only on
+the Amazon checkout adapter or `/shop`, binds a single-use approval to the
+complete structured review, and rechecks it in WebKit at the instant of the
+click. Keyboard activation, point clicks and dropdowns cannot bypass the
+checkout ceremony. A voice yes is classified from that utterance's own PCM,
+must match a voice explicitly named Chris, and is accepted only while all
+page media is confirmed suspended. Act results are keyed by id; acts carry a
+process epoch and a durable client cursor so neither concurrency nor a stage
+reload repeats one. Model exchange, interrupt and disconnect all have hard
+bounds, and a durable job record turns a prior-process browser run into an
+explicit failure after a restart.
+
 **What was built** (see README, "The browser pilot", for the shape):
 the hands and walker v2 (`tools/panel_e2e.py --hands` 11/11); the pilot as a
 job with `do`, stop words and the heartbeat (Wikipedia goals in 3 to 4
@@ -38,7 +51,9 @@ cart, as designed).
 - One more hand than planned: `dom`, a read-only selector probe, because
   a game skill needs the page's structure and must not run a script.
 - The stage keeps a queue of acts. One slot lost a key press to the bar
-  note that followed it.
+  note that followed it. Each process now stamps an epoch, and the stage page
+  persists the last dispatched cursor per epoch so a reload does not replay
+  that queue.
 
 **Phase 0 answers** (measured on the laptop stage, `tools/hands_spike.py`):
 
@@ -52,7 +67,8 @@ cart, as designed).
    trip. A photo taken while a page is still loading comes back white, so
    `wait` first.
 4. Amazon renders in the panel: **yes**, signed in (it knows the ZIP), no
-   captcha, no "unsupported browser" page, with the Safari user agent set.
+   captcha, no "unsupported browser" page, with the installed Safari version
+   appended to WebKit's native user agent.
 
 One thing learned that the plan did not know: play2048.co draws its board
 in a canvas, opens a welcome dialog over it, and its "New Game" is an `<a>`

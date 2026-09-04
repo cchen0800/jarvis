@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+import uuid
 
 from . import config
 
@@ -30,7 +31,7 @@ _MARKS = {"id": 0}
 # Same idea for anything done TO the page rather than shown on it. Scrolling
 # is an event, not a state: "scrolled down" is not a thing the screen is, and
 # publishing it as one would re-scroll on every reconnect.
-_ACTS = {"id": 0}
+_ACTS = {"id": 0, "epoch": uuid.uuid4().hex[:12]}
 _STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time(),
                 "expires_at": None}
 # What the page last confirmed drawing. See ack().
@@ -110,7 +111,7 @@ def act(payload: dict | None = None) -> dict:
     """
     with _COND:
         _ACTS["id"] += 1
-        row = dict(payload or {}, id=_ACTS["id"])
+        row = dict(payload or {}, id=_ACTS["id"], epoch=_ACTS["epoch"])
         _STATE["act"] = row
         # The last few, not only the last one. Two acts inside one poll used
         # to leave only the second: a key press followed by the pilot's bar

@@ -132,20 +132,18 @@ extension BrowserPanel {
                 MainActor.assumeIsolated { next() }
             }
         }
-        if text.isEmpty {
-            next()
-        } else {
-            web.evaluateJavaScript(focusedIsSecret) { value, _ in
-                MainActor.assumeIsolated {
-                    if value as? Bool == true {
-                        Log.say("panel refused to type: the focused field is secret")
-                        return Home.post("/stage/act-result",
-                                         ["id": id, "ok": false,
-                                          "why": "that is a password, code or card field. "
-                                                 + "Chris types those himself, never me."])
-                    }
-                    next()
+        // Named keys may themselves be printable characters, so the secret
+        // check applies to every key request, not only the separate text field.
+        web.evaluateJavaScript(focusedIsSecret) { value, _ in
+            MainActor.assumeIsolated {
+                if value as? Bool == true {
+                    Log.say("panel refused to type: the focused field is secret")
+                    return Home.post("/stage/act-result",
+                                     ["id": id, "ok": false,
+                                      "why": "that is a password, code or card field. "
+                                             + "Chris types those himself, never me."])
                 }
+                next()
             }
         }
     }
@@ -185,7 +183,7 @@ extension BrowserPanel {
         var t = a || el;
         var s = label(t);
         if (!s) s = (el.innerText || el.alt || '').replace(/\\s+/g, ' ').trim().slice(0, 70);
-        return {label: s, tag: (t.tagName || '').toLowerCase(),
+        return {label: s, tag: (t.tagName || '').toLowerCase(), url: location.href,
                 href: (t.getAttribute && t.getAttribute('href') || '').slice(0, 200),
                 secret: /password|passcode|\\bpin\\b|card|cvv|cvc|ssn|routing|account number/i
                           .test((t.getAttribute && ((t.getAttribute('aria-label')||'') + ' ' +
@@ -225,7 +223,7 @@ extension BrowserPanel {
 
     /// Click a point. A real press and release, so a canvas, a video player
     /// and a page that only listens to trusted events all take it.
-    func clickAt(fx: Double, fy: Double, id: Int) {
+    func clickAt(fx: Double, fy: Double, expect: String, expectURL: String, id: Int) {
         scrollStop(why: "click")
         guard isShowing, let win = window else {
             return Home.post("/stage/act-result",
@@ -237,17 +235,41 @@ extension BrowserPanel {
                 guard let self else { return }
                 let d = value as? [String: Any] ?? [:]
                 let label = d["label"] as? String ?? ""
+                let url = d["url"] as? String ?? ""
+                guard label == expect && url == expectURL else {
+                    return Home.post("/stage/act-result",
+                                     ["id": id, "ok": false, "why": "changed",
+                                      "now": label])
+                }
                 let spot = NSRect(x: p.window.x - 6, y: p.window.y - 6, width: 12, height: 12)
                 self.point(at: spot) {
-                    self.mouse(.mouseMoved, at: p.window, in: win)
-                    self.mouse(.leftMouseDown, at: p.window, in: win)
-                    self.mouse(.leftMouseUp, at: p.window, in: win)
-                    Log.say("panel clicked at \(Int(fx * 100)),\(Int(fy * 100))% \"\(label)\"")
-                    Home.post("/stage/act-result",
-                              ["id": id, "ok": true, "clicked": label,
-                               "tag": d["tag"] as? String ?? ""])
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                        self.report(by: "click")
+                    // The pointer animation deliberately waits a quarter
+                    // second. Re-peek after it: a page may replace what is
+                    // under the coordinate during that interval, and the
+                    // old label must not authorise the new target.
+                    self.web.evaluateJavaScript(
+                        "\(Self.atPointJS)(\(p.css.0), \(p.css.1))") { finalValue, _ in
+                        MainActor.assumeIsolated {
+                            let final = finalValue as? [String: Any] ?? [:]
+                            let finalLabel = final["label"] as? String ?? ""
+                            let finalURL = final["url"] as? String ?? ""
+                            guard finalLabel == expect && finalURL == expectURL else {
+                                return Home.post("/stage/act-result",
+                                                 ["id": id, "ok": false,
+                                                  "why": "changed",
+                                                  "now": finalLabel])
+                            }
+                            self.mouse(.mouseMoved, at: p.window, in: win)
+                            self.mouse(.leftMouseDown, at: p.window, in: win)
+                            self.mouse(.leftMouseUp, at: p.window, in: win)
+                            Log.say("panel clicked at \(Int(fx * 100)),\(Int(fy * 100))% \"\(finalLabel)\"")
+                            Home.post("/stage/act-result",
+                                      ["id": id, "ok": true, "clicked": finalLabel,
+                                       "tag": final["tag"] as? String ?? ""])
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                self.report(by: "click")
+                            }
+                        }
                     }
                 }
             }
@@ -279,8 +301,10 @@ extension BrowserPanel {
               var el = els[i];
               var r = el.getBoundingClientRect();
               out.push({tag: el.tagName.toLowerCase(),
+                        id: (el.id || '').slice(0, 120),
+                        testid: (el.getAttribute('data-testid') || '').slice(0, 120),
                         cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120),
-                        text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 60),
+                        text: (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 500),
                         box: {x: +(r.left / vw).toFixed(3), y: +(r.top / vh).toFixed(3),
                               w: +(r.width / vw).toFixed(3), h: +(r.height / vh).toFixed(3)}});
             }
@@ -297,6 +321,20 @@ extension BrowserPanel {
             Home.post("/stage/act-result",
                       ["id": id, "ok": true, "dom": d["found"] as? [[String: Any]] ?? [],
                        "of": d["of"] as? Int ?? 0])
+        }
+    }
+
+    /// Stop page, video and WebAudio output while a spoken authorization is
+    /// open. A page must not be able to play a recording into the room mic
+    /// and thereby answer its own question.
+    func silence(_ on: Bool, id: Int) {
+        guard isShowing else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        web.setAllMediaPlaybackSuspended(on) {
+            Home.post("/stage/act-result",
+                      ["id": id, "ok": true, "silent": on])
         }
     }
 
@@ -579,15 +617,19 @@ extension BrowserPanel {
     }
 
     /// Choose an option in a select by its words.
-    func select(ref: String, option: String, id: Int) {
+    func select(ref: String, expect: String, expectURL: String,
+                option: String, id: Int) {
         guard isShowing else {
             return Home.post("/stage/act-result",
                              ["id": id, "ok": false, "why": "no panel is open"])
         }
         let js = """
-          (function (ref, want) {
+          (function (ref, expect, want, wantURL) {
+            var label = \(BrowserPanel.labelJS);
+            if (location.href !== wantURL) return {ok: false, why: 'changed'};
             var el = document.querySelector('[data-jv="' + ref + '"]');
             if (!el) return {ok: false, why: 'gone'};
+            if (label(el) !== expect) return {ok: false, why: 'changed'};
             if (el.tagName !== 'SELECT') return {ok: false, why: 'not a select'};
             want = want.toLowerCase();
             var hit = null;
@@ -603,7 +645,8 @@ extension BrowserPanel {
             el.dispatchEvent(new Event('input', {bubbles: true}));
             el.dispatchEvent(new Event('change', {bubbles: true}));
             return {ok: true, chose: hit.text};
-          })(\(Self.quoted(ref)), \(Self.quoted(option)))
+          })(\(Self.quoted(ref)), \(Self.quoted(expect)), \(Self.quoted(option)),
+             \(Self.quoted(expectURL)))
         """
         web.evaluateJavaScript(js) { [weak self] value, _ in
             MainActor.assumeIsolated {

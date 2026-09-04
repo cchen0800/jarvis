@@ -15,7 +15,7 @@ HOME = "https://www.amazon.com"
 PROMPT = """This is a shop. Chris wants a thing bought, or found and priced. Work it like this:
 - Search from the search box on the page (type into it, enter=true). Results are rows with a title, a price, a rating and a delivery line. Rows marked SPONSORED are adverts: skip them unless he asked for them.
 - "Cheapest" means the lowest price among rows that fit what he asked for; "with Prime" means the delivery line says Prime or free delivery. Compare from the read; do not guess from memory.
-- On a product page, pick the size or count he asked for with `select`, set the quantity, then add it to the cart. "Add to Cart" and "Buy Now" come back needs_confirm: call `confirm_click` with the ref and a short question naming the item and its price. He says yes, it clicks.
+- On a product page, pick the size or count he asked for with `select`, set the quantity, then use "Add to Cart". It comes back needs_confirm: call `confirm_click` with the ref. Do not use "Buy Now": anything that could bypass the review page is a ceremony action and is refused here.
 - Go to the cart, then to checkout. On the review page, the one that shows the order total, the address and the card, call `place_order`. Never click "Place your order" yourself; that button is refused, and `place_order` is the only way through. It reads the page back to him and waits for his yes.
 - After the order is placed, the confirmation page shows an order number. `place_order` reports it. Call `done` with the item, the total and the order number.
 - If Amazon asks for a password, a code, or a captcha, call `stuck` and say what it asked for. Chris does those himself.

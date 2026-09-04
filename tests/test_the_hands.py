@@ -7,13 +7,16 @@ hands back from the appliance's answer. The screen's side is proved by
 `tools/hands_spike.py` and `tools/panel_e2e.py`, which need a stage.
 """
 import threading
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import support  # dev profile before any actuator import  # noqa: F401
 
 import server
-from homectl import live, stage
+from homectl import live, permissions, stage
+from homectl.pilot import ceremony, policy
 
 # The real act, held before any test patches the name: a fake that calls
 # `stage.act` after patching it is calling itself.
@@ -69,6 +72,25 @@ class KeyTests(unittest.TestCase):
             out = server._panel_key({"keys": "ArrowDown", "quick": True})
         self.assertTrue(out["ok"])
 
+    def test_the_pilot_cannot_press_enter_even_on_an_ordinary_page(self):
+        out = server._panel_key({"keys": "Enter", "source": "pilot"})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out.get("refused"))
+
+    def test_the_pilot_cannot_type_or_edit_through_focused_keys(self):
+        for body in ({"text": "secret", "source": "pilot"},
+                     {"keys": "Backspace", "source": "pilot"},
+                     {"keys": "a", "source": "pilot"}):
+            out = server._panel_key(body)
+            self.assertFalse(out["ok"])
+            self.assertTrue(out.get("refused"))
+
+    def test_checkout_keyboard_activation_requires_the_ceremony(self):
+        _panel_up("https://www.amazon.com/checkout/review")
+        out = server._panel_key({"keys": "Enter"})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out.get("needs_ceremony"))
+
     def test_the_screens_refusal_comes_back_as_its_own_words(self):
         with patch.object(stage, "act", _answer(ok=False, why="that is a password field")):
             out = server._panel_key({"text": "hunter2", "quick": True})
@@ -107,8 +129,10 @@ class ClickAtTests(unittest.TestCase):
 
     def test_a_plain_label_is_clicked_and_reported(self):
         step = {"n": 0}
+        sent = []
         def fake_act(payload):
             step["n"] += 1
+            sent.append(dict(payload))
             snap = _REAL_ACT(payload)
             got = ({"id": snap["act"]["id"], "ok": True, "label": "Next page"}
                    if payload["do"] == "peek" else
@@ -119,12 +143,20 @@ class ClickAtTests(unittest.TestCase):
             out = server._panel_click_at({"x": 0.5, "y": 0.5, "quick": True})
         self.assertTrue(out["ok"])
         self.assertEqual(out["clicked"], "Next page")
+        self.assertEqual(sent[1]["expect"], "Next page")
+        self.assertEqual(sent[1]["expect_url"], "https://example.com/page")
 
     def test_his_money_needs_a_yes_whatever_the_label(self):
         _panel_up("https://www.chase.com/accounts")
         with patch.object(stage, "act", _answer(ok=True, label="Details")):
             out = server._panel_click_at({"x": 0.5, "y": 0.5})
         self.assertTrue(out.get("needs_confirm"))
+
+    def test_a_point_on_checkout_never_accepts_a_boolean_confirm(self):
+        _panel_up("https://www.amazon.com/checkout/review")
+        with patch.object(stage, "act", _answer(ok=True, label="Continue")):
+            out = server._panel_click_at({"x": 0.5, "y": 0.5, "confirm": True})
+        self.assertTrue(out.get("needs_ceremony"))
 
 
 class ResultTests(unittest.TestCase):
@@ -160,6 +192,114 @@ class ResultTests(unittest.TestCase):
         got = server._CLICK["result"]
         self.assertNotIn("w", got)
         self.assertNotIn("zoom", got)
+
+    def test_each_act_id_gets_its_own_answer(self):
+        server._act_result({"id": 901, "ok": True, "clicked": "first"})
+        server._act_result({"id": 902, "ok": True, "clicked": "second"})
+        self.assertEqual(server._await_act(901, timeout=0.01)["clicked"], "first")
+        self.assertEqual(server._await_act(902, timeout=0.01)["clicked"], "second")
+
+    def test_act_ids_carry_a_process_epoch(self):
+        first = _REAL_ACT({"do": "note"})["act"]
+        second = _REAL_ACT({"do": "note"})["act"]
+        self.assertTrue(first["epoch"])
+        self.assertEqual(first["epoch"], second["epoch"])
+        self.assertGreater(second["id"], first["id"])
+
+    def test_the_stage_remembers_its_act_cursor_across_a_page_reload(self):
+        bridge = (Path(__file__).resolve().parent.parent / "ui" / "src"
+                  / "bridge.js").read_text()
+        self.assertIn("localStorage.getItem(ACT_CURSOR_KEY)", bridge)
+        self.assertIn("localStorage.setItem(ACT_CURSOR_KEY", bridge)
+        self.assertLess(bridge.index("rememberAct(epoch, a.id)"),
+                        bridge.index("act(a)", bridge.index("rememberAct(epoch, a.id)")),
+                        "the cursor must be durable before an irreversible act is dispatched")
+
+
+class PurchasePermissionTests(unittest.TestCase):
+    REVIEW_FACTS = ["Review your order", "AA batteries", "Shipping address",
+                    "Chris Chen West Los Angeles CA 90025", "Payment method",
+                    "Visa ending in 4242", "Delivery", "Arriving Friday",
+                    "Order total:", "$20.21", "Place your order"]
+    REVIEW = "\n".join(REVIEW_FACTS)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.file = patch.object(permissions, "FILE", Path(self.tmp.name) / "approvals.jsonl")
+        self.file.start()
+        _panel_up("http://127.0.0.1:18130/shop")
+        server._PANEL_TEXT.update(visible=self.REVIEW, text=self.REVIEW,
+                                  elements=[{"ref": "ref_buy", "kind": "button",
+                                             "label": "Place your order",
+                                             "onscreen": True}])
+
+    def tearDown(self):
+        self.file.stop()
+        self.tmp.cleanup()
+
+    def test_a_purchase_permission_is_exact_and_single_use(self):
+        order = ceremony.read_order(self.REVIEW)
+        action = policy.purchase_action("ref_buy", "Place your order",
+                                        "http://127.0.0.1:18130/shop", order,
+                                        "AA batteries", self.REVIEW_FACTS)
+        permissions.approve(permissions.fingerprint("purchase", action),
+                            by="chris", capability="purchase", shown="review")
+        body = {"ref": "ref_buy", "source": "pilot",
+                "permission": {"capability": "purchase", "action": action}}
+        def fake_act(payload):
+            snap = _REAL_ACT(payload)
+            got = ({"id": snap["act"]["id"], "ok": True,
+                    "dom": [{"tag": "div", "text": text,
+                             "cls": "order-item" if text == "AA batteries" else ""}
+                            for text in self.REVIEW_FACTS],
+                    "of": len(self.REVIEW_FACTS)}
+                   if payload["do"] == "dom" else
+                   {"id": snap["act"]["id"], "ok": True,
+                    "clicked": "Place your order"})
+            threading.Timer(0.05, lambda: server._act_result(got)).start()
+            return snap
+        with patch.object(stage, "act", fake_act), \
+                patch.object(server, "_landed", lambda *a, **k: {}):
+            first = server._panel_click(body)
+            second = server._panel_click(body)
+        self.assertTrue(first["ok"])
+        self.assertTrue(second.get("needs_ceremony"))
+
+    def test_purchase_permission_cannot_authorise_another_ceremony_action(self):
+        server._PANEL_TEXT["elements"] = [{"ref": "ref_buy", "kind": "button",
+                                           "label": "Delete my account",
+                                           "onscreen": True}]
+        order = ceremony.read_order(self.REVIEW)
+        action = policy.purchase_action("ref_buy", "Delete my account",
+                                        "http://127.0.0.1:18130/shop", order,
+                                        "AA batteries", self.REVIEW_FACTS)
+        permissions.approve(permissions.fingerprint("purchase", action),
+                            by="chris", capability="purchase", shown="review")
+        body = {"ref": "ref_buy", "source": "pilot",
+                "permission": {"capability": "purchase", "action": action}}
+        with patch.object(server, "_act", return_value={"ok": True,
+                           "dom": [{"tag": "div", "text": text,
+                                    "cls": "order-item" if text == "AA batteries" else ""}
+                                   for text in self.REVIEW_FACTS]}):
+            out = server._panel_click(body)
+        self.assertFalse(out["ok"])
+        self.assertTrue(out.get("needs_ceremony"))
+
+
+class SelectSafetyTests(unittest.TestCase):
+    def test_select_is_disabled_on_checkout(self):
+        _panel_up("https://www.amazon.com/checkout/review")
+        out = server._panel_select({"ref": "ref_1", "option": "Place order"})
+        self.assertFalse(out["ok"])
+        self.assertTrue(out.get("refused"))
+
+
+class CeremonySilenceTests(unittest.TestCase):
+    def test_page_audio_is_suspended_by_an_answered_native_act(self):
+        _panel_up()
+        with patch.object(stage, "act", _answer(ok=True, silent=True)):
+            out = server._panel_silence({"on": True, "source": "pilot"})
+        self.assertEqual(out, {"ok": True, "silent": True})
 
 
 class ShotTests(unittest.TestCase):
