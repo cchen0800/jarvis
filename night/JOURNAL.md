@@ -74,3 +74,12 @@ Files: tests/test_the_two_brains_think_at_the_same_time.py, night/BACKLOG.md, ni
 Commit: 8d759e4 (the guard), c5bc089, b9aa563, 8da5843, 6d26ea5, 2cb1a82 (re-landed), and this block with the backlog
 Deferred: why the laptop stretches timers tonight (lid, low power mode, or the night loop's own process class); Chris compares the probe in daylight.
 Next: BUILD 5 takes OP-03b (he says the number, the click lands, no model). tools/headless.py is the harness. Do not rebuild OP-01, OP-02, OP-03a or OP-12: they are on the branch now.
+
+## BUILD 5, 03:12
+Story: OP-03b, he says the number, the click lands, no model
+Outcome: With a page on the panel, "twelve", "click twelve", "press 12", "one two" or "number twelve please" clicks badge 12 straight away, with no model in the loop, from the text door and from the ear's /ask path. He hears where it landed ("Opened Skateboarding Tricks 101"), or "Clicked <label>" when the address did not change, in one short sentence. A number the page no longer carries gets "The page changed, say the number again." A click that needs his yes still goes to the model, which asks as before. "At twelve", "twelve dollars", "wake me at 12" and "scroll down 12" are left alone.
+Proof: tests/test_he_says_the_number_and_the_click_lands.py, 8 tests (16 phrasings, 11 non-matches, the click act carries ref_12 and the expected label, the stale refusal, the answer under two sentences, a bare number with no panel falls through to the model). Before the change: 6 failures and 29 errors; after: OK in 2.0 s. Neighbours tests.test_the_hands, tests.test_a_room_command_does_not_wait_on_the_model, tests.test_panel_controls: 126 tests, OK. Full suite: "Ran 1552 tests in 151.036s, OK (skipped=1)", the skip being the clock-guarded test. No screenshot: nothing visual changed; the badges are OP-03a's.
+Files: homectl/voice_intents.py (click_number), server.py (_click_number, the lane in _fast_intent), tests/test_he_says_the_number_and_the_click_lands.py
+Commit: b619fbb
+Deferred: the live session does not run the number lane yet; inside a live session the words stream to the model, which still has to call browse. Wire voice_intents.click_number as a lane beside bedtime_lane in live.py (fire after the utterance settles, run stage_click with ref_N through self.tools). A dev-server replay of "click twelve" belongs in OP-09.
+Next: OP-03c (numbers come on by themselves when a click by words finds nothing or several), then the live-session lane above as part of OP-06's fast words.

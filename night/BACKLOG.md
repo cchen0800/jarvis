@@ -82,7 +82,7 @@ strings. Every OP item's proof replays those strings.
   the badge for "I am 18 or older" sits inside that element's box; a shot
   of the age gate with badges looked at by the session. Read
   `design/BROWSER.md` Part 1 and 3 first. Size M.
-- [ ] **OP-03b: he says the number, the click lands, no model.** Promise:
+- [x] b619fbb (text door and the ear's /ask path; the grammar is voice_intents.click_number, but the live session does not call it yet: wire it as a lane next to bedtime_lane in live.py, and OP-09 should replay "click twelve" against the dev server) **OP-03b: he says the number, the click lands, no model.** Promise:
   "twelve", "click twelve", "number twelve", "press 12", "12 please", "one
   two" click ref 12 in under a second from any door, and the answer is the
   landed observation ("Opened Skateboarding Tricks 101"). A number from a
