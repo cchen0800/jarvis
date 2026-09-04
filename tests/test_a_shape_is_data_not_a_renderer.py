@@ -320,6 +320,16 @@ class TheRoomFollowsTheDrawingTests(unittest.TestCase):
         self.assertIn("glow: litBy", main)
         self.assertIn("RAINBOW_S = 8", js, "a rainbow must not paint the bulb every frame")
 
+    def test_a_corner_drawing_stays_in_its_box(self) -> None:
+        """Chris, 2026-09-03: "make it so the city stays in a specified border
+        and doesn't interfere with what's on the screen." The last pass masks
+        the picture to the corner's box with a feathered edge; the centre has
+        no box because the deck dims there instead."""
+        js = (self.ROOT / "ui" / "src" / "shape.js").read_text()
+        self.assertIn("uniform vec4 uBox", js)
+        self.assertIn("smoothstep(0.0, uFeather", js)
+        self.assertIn("R: Math.min(W, H) * 0.34, box: null", js)
+
     def test_the_built_page_carries_both(self) -> None:
         built = (self.ROOT / "web" / "os.html").read_text()
         self.assertIn("shapes-center", built, "web/os.html was not rebuilt")

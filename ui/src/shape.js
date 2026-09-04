@@ -550,13 +550,21 @@ class TrailPass extends Pass {
    brightest channel makes a bright line opaque and empty space clear, and
    the deck shows through the dark. */
 const ALPHA_SHADER = {
-  uniforms: { tDiffuse: { value: null } },
+  uniforms: { tDiffuse: { value: null }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+              uRes: { value: new THREE.Vector2(1, 1) }, uFeather: { value: 0 } },
   vertexShader: CopyShader.vertexShader,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec4 uBox; uniform vec2 uRes; uniform float uFeather;
+    varying vec2 vUv;
     void main() {
       vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(1.0));
-      gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
+      // inside the box: how many pixels to the nearest edge, faded over uFeather
+      float m = 1.0;
+      if (uFeather > 0.0) {
+        vec2 d = min(vUv - uBox.xy, uBox.zw - vUv) * uRes;
+        m = smoothstep(0.0, uFeather, min(d.x, d.y));
+      }
+      gl_FragColor = vec4(c * m, max(c.r, max(c.g, c.b)) * m);
     }`,
 }
 
@@ -567,12 +575,16 @@ const ALPHA_SHADER = {
    the whole frame. There is no box drawn: the region is only a centre and a
    radius, and the camera's view offset puts the scene there. */
 function region(place, W, H) {
-  if (place === 'center') return { cx: W / 2, cy: H / 2, R: Math.min(W, H) * 0.34 }
+  if (place === 'center') return { cx: W / 2, cy: H / 2, R: Math.min(W, H) * 0.34, box: null }
   const w = W * 0.34, h = (w * 9) / 16
   const R = Math.min(w, h) * 0.46
   const cx = String(place).endsWith('left') ? W * 0.03 + w / 2 : W - W * 0.03 - w / 2
   const cy = String(place).startsWith('top') ? H * 0.04 + h / 2 : H - H * 0.04 - h / 2
-  return { cx, cy, R }
+  // The box the picture stays inside. Chris, 2026-09-03: "make it so the
+  // city stays in a specified border and doesn't interfere with what's on
+  // the screen." Nothing is drawn outside it; the edge is feathered, not
+  // ruled, so there is still no frame. `center` has no box: the deck dims.
+  return { cx, cy, R, box: { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 } }
 }
 
 function beat(t) {
@@ -593,7 +605,16 @@ function fit(s) {
   s.composer.setSize(s.W, s.H)
   s.composer.setPixelRatio(ratio)
   s.region = region(s.place, s.W, s.H)
-  const { cx, cy, R } = s.region
+  const { cx, cy, R, box } = s.region
+  // the mask: the box in texture space (y runs up), feathered over 8% of its height
+  const mu = s.mask.uniforms
+  mu.uRes.value.set(s.W, s.H)
+  if (box) {
+    mu.uBox.value.set(box.x0 / s.W, 1 - box.y1 / s.H, box.x1 / s.W, 1 - box.y0 / s.H)
+    mu.uFeather.value = (box.y1 - box.y0) * 0.08
+  } else {
+    mu.uBox.value.set(0, 0, 1, 1); mu.uFeather.value = 0
+  }
   // One world unit at the camera's distance is 0.75 R on the screen, the
   // footprint the Canvas version had. The full frame is calibrated for the
   // centre and the view offset scales it down into a corner.
@@ -686,10 +707,11 @@ export function showShapes(m) {
   if (trail) composer.addPass(trail)
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
   composer.addPass(bloom)
-  composer.addPass(new ShaderPass(ALPHA_SHADER))
+  const mask = new ShaderPass(ALPHA_SHADER)
+  composer.addPass(mask)
 
   const s = {
-    canvas, renderer, scene, camera, composer, trail, bloom, things, fly, city,
+    canvas, renderer, scene, camera, composer, trail, bloom, mask, things, fly, city,
     place: m.place || 'bottom-right', t0: performance.now(),
     raf: 0, timer: 0, W: 0, H: 0, ratio: 1, region: null, base: 1, dim: 1,
   }
