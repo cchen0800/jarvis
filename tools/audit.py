@@ -34,9 +34,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Text that is a payload, not a sentence: `response:queue{...}`, or a brace
-# run of key:value pairs. Tonight (00:24:01) one was read out loud.
-PAYLOAD = re.compile(r"\b\w+:\w*\{|\{\s*\w+\s*:[^}]{3,}\}")
+# Text that is a payload, not a sentence. One pattern, shared with the live
+# session that cuts a turn on it; this flags the one that got through.
+sys.path.insert(0, str(ROOT))
+from homectl.style import PAYLOAD  # noqa: E402
 # Words that say a click happened.
 CLAIMS_CLICK = re.compile(
     r"\b(clicked|clicking|pressed|pressing|hit enter|hit it|tapped)\b", re.I)

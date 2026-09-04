@@ -34,6 +34,7 @@ import threading
 import time
 
 from . import config
+from .style import PAYLOAD
 
 # "Go home" and "close the video" spoken mid-conversation. Gemini, deep in a
 # video-watching context, keeps mis-selecting the watch controls (play, mute)
@@ -2841,6 +2842,7 @@ class LiveSession:
         self._turn_row = None         # the conversation.jsonl turn in flight
         self._heard_buf = ""          # the current utterance, for overrides
         self._said_buf = ""           # his own turn so far, for the ? test
+        self._muted_turn = False      # this turn read like a payload: unspoken
         self._heard_at = 0.0          # when the last transcript chunk arrived
         self._pilot_answer_serial = 0 # invalidates earlier transcript fragments
         self._pilot_answer_task = None
@@ -3055,8 +3057,9 @@ class LiveSession:
         self._engaged_until = max(time.time(), _speaking_until()) + window
         self._floor_ends = self._engaged_until
 
-    def interrupt(self) -> None:
-        """Chris said the wake word over the TV voice: stop talking now."""
+    def _cut_voice(self) -> None:
+        """Stop whatever he is saying, now: the TV sentences in flight and
+        the phone's buffered audio."""
         for sp in (self._tv_sp, self._tv_last_sp):
             if sp is not None:
                 try:
@@ -3066,6 +3069,10 @@ class LiveSession:
         self._tv_sp, self._tv_text = None, ""
         self.sink.flush()
         self._last_voice = time.time()
+
+    def interrupt(self) -> None:
+        """Chris said the wake word over the TV voice: stop talking now."""
+        self._cut_voice()
         self.engage(HOLD_WHILE_HEARD_S, "he cut in")
         if self._turn_row is not None:
             # Chris cutting him off is the loudest signal that a turn missed.
@@ -3294,6 +3301,56 @@ class LiveSession:
             self.on_event("close", "")
             log(self._close_note(time.time() - started))
         return self.transcript
+
+    def _on_said(self, said) -> None:
+        """A piece of his own reply, as the transcript hands it over
+        (`said.text` is the piece).
+
+        The transcript is the speech path on the TV, so a payload can be
+        kept off it here. 2026-09-04 00:24:01 he read `response:queue{
+        action:resume_watching,...,say:Playing "React State..."}` aloud, word
+        for word, to a man who had just said "this thing sucks". Once a turn
+        reads like a payload, nothing more of that turn is spoken and what is
+        already in flight is cut; the log says "cut a payload".
+        """
+        self.transcript.append(("jarvis", said.text))
+        self._turn_log().say(said.text)
+        if self._end_at:
+            # An end phrase is pending: swallow this reply so "all good"
+            # exits in silence. Keep _end_at and the buffer so the run loop
+            # still closes; just never speak it.
+            return
+        # Jarvis speaking is a turn boundary: drop Chris's buffered words so
+        # the next utterance starts clean.
+        self._heard_buf = ""
+        self._said_buf = (self._said_buf + said.text)[-400:]
+        if self._muted_turn:
+            return
+        if PAYLOAD.search(self._said_buf):
+            self._muted_turn = True
+            log("cut a payload: " + self._said_buf[-100:].replace("\n", " "))
+            self._cut_voice()
+            self.on_event("cut", "payload")
+            return
+        # A question is a request for an answer, so it earns a reply window
+        # even in strict mode. Without this he could ask "which lamp?" and
+        # then stop listening. Judged on the whole turn, not on the fragment
+        # that just arrived. Transcripts come in pieces, so "what's up?"
+        # reaches here as "what's" and then "up?", and a test against one
+        # piece is a coin toss.
+        whole = self._said_buf.rstrip()
+        if whole.endswith("?") and not IDLE_QUESTION.search(whole):
+            self._asked = True
+        elif whole:
+            self._asked = False
+        if self.route == "tv":
+            self._tv_feed(said.text)
+        self.on_event("said", said.text)
+
+    def _reset_said(self) -> None:
+        """A new turn of his own speech: the buffer and the mute start over."""
+        self._said_buf = ""
+        self._muted_turn = False
 
     def _turn_log(self):
         """The turn being assembled, created on first use."""
@@ -3683,38 +3740,12 @@ class LiveSession:
                     voice_check = self.on_event("heard", heard.text)
                     self._on_heard(heard.text, loop, voice_check=voice_check)
                 if said and said.text:
-                    self.transcript.append(("jarvis", said.text))
-                    self._turn_log().say(said.text)
-                    if self._end_at:
-                        # An end phrase is pending: swallow this reply so "all
-                        # good" exits in silence. Keep _end_at and the buffer so
-                        # the run loop still closes; just never speak it.
-                        pass
-                    else:
-                        # Jarvis speaking is a turn boundary: drop Chris's
-                        # buffered words so the next utterance starts clean.
-                        self._heard_buf = ""
-                        # A question is a request for an answer, so it earns a
-                        # reply window even in strict mode. Without this he
-                        # could ask "which lamp?" and then stop listening.
-                        # Judged on the whole turn, not on the fragment that
-                        # just arrived. Transcripts come in pieces, so "what's
-                        # up?" reaches here as "what's" and then "up?", and a
-                        # test against one piece is a coin toss.
-                        self._said_buf = (self._said_buf + said.text)[-400:]
-                        whole = self._said_buf.rstrip()
-                        if whole.endswith("?") and not IDLE_QUESTION.search(whole):
-                            self._asked = True
-                        elif whole:
-                            self._asked = False
-                        if self.route == "tv":
-                            self._tv_feed(said.text)
-                    self.on_event("said", said.text)
+                    self._on_said(said)
                 if getattr(content, "turn_complete", False):
                     if self.route == "tv":
                         self._tv_turn_done()
                     self._acked = False
-                    self._said_buf = ""
+                    self._reset_said()
                     await self._claim_floor(session, types)
                     self._flush_turn()
                     # He has said his piece. The room gets the floor back for

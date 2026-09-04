@@ -179,3 +179,12 @@ def no_plumbing(text: str | None, instead: str = _CANT) -> str:
     kept = [p for p in parts if not leaks_plumbing(p)]
     out = "".join(kept).strip()
     return out or instead
+
+
+# Text that is a payload, not a sentence: `response:queue{...}`, a brace run
+# of key:value pairs, or the open brace and the first two pairs of one, which
+# is all a transcript piece holds before the rest arrives. 2026-09-04
+# 00:24:01 one was read out loud, word for word. The live session cuts a
+# turn on it, and tools/audit.py flags one that got through.
+PAYLOAD = re.compile(
+    r"\b\w+:\w*\{|\{\s*\w+\s*:[^}]{3,}\}|\{\s*\w+\s*:[^{}]{0,80},\s*\w+\s*:")
