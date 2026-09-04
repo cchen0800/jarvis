@@ -27,7 +27,9 @@ import re
 
 from . import kiosk
 
-MAX_ELEMENTS = 90
+# The room's read, not the model's: the model sees at most 40 rows of it.
+# 150 fits YouTube's sidebar (56 controls, all on screen) and ten videos.
+MAX_ELEMENTS = 150
 MAX_TEXT = 1600
 # The visible region's text, on top of the document's opening text. What is
 # in front of him right now, which is what "what does it say" means.
@@ -138,9 +140,16 @@ SNAPSHOT_JS = r"""
     }
   };
   collect(document, 0);
+  /* Which element a row came from, so the cut below can take its stamp
+     back. A row that is not in the read must not wear a number. */
+  const owner = new Map();
   for (const el of candidates) {
     if (taken.has(el)) continue;
-    if (seen.length >= MAX) break;
+    /* Walk well past the cap. The cap is applied after the ranking, or a
+       page whose sidebar comes first in the markup fills the read with
+       furniture: 2026-09-04, YouTube's sidebar and header were the first
+       63 of 90 and "the third one" got "there are only 2 to choose from". */
+    if (seen.length >= MAX * 3) break;
     /* One element that throws must not take the page with it. 2026-09-04
        01:37: "panel read failed: A JavaScript exception occurred" on a
        YouTube results page, the model chose from nothing, and the click hit
@@ -230,6 +239,7 @@ SNAPSHOT_JS = r"""
     if (el.getAttribute('aria-pressed') === 'true') states.push('pressed');
     if (states.length) row.state = states.join(' ');
     seen.push(row);
+    owner.set(row, el);
     } catch (e) {
       if (errors.length < 10)
         errors.push(((el.tagName || '?') + ' ' + (e && e.message || e)).slice(0, 160));
@@ -301,9 +311,20 @@ SNAPSHOT_JS = r"""
   }
   const ranked = body_els.sort(rank)
                      .concat(seen.filter(e => !chosen.has(e)));
+  /* The cap. What he can see comes first, content before furniture, so a
+     number on the screen is always in the read; then the content below the
+     fold, so "the tenth one" can be counted; the furniture below the fold
+     is what falls off. A row that falls off loses its stamp so the badges
+     draw only the read. */
+  const order = ranked.filter(e => e.onscreen).concat(ranked.filter(e => !e.onscreen));
+  const kept = order.slice(0, MAX);
+  for (const e of order.slice(MAX)) {
+    const el = owner.get(e);
+    if (el) try { el.removeAttribute('data-jv'); } catch (x) {}
+  }
   const body = main || document.body;
   return {url: location.href, title: document.title,
-          elements: ranked,
+          elements: kept,
           text: (body.innerText || '').replace(/\s*\n\s*/g, '\n')
                   .replace(/\n{3,}/g, '\n\n').trim().slice(0, %d),
           visible: visible.trim().slice(0, MAX_VISIBLE),
@@ -347,7 +368,9 @@ HINTS_JS = r"""
     let r;
     try { r = el.getBoundingClientRect(); } catch (e) { continue; }
     if (r.width < 2 || r.height < 2) continue;
-    if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+    /* The walker's own idea of on screen (a box that ends at the top edge
+       is off it), so the count of badges is the count of on-screen rows. */
+    if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
     const n = (el.getAttribute('data-jv') || '').replace('ref_', '');
     if (!n) continue;
     const b = document.createElement('div');
