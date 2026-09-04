@@ -421,10 +421,11 @@ def ambient_cards(data: dict, now: float) -> list[dict]:
     except Exception:
         pass
 
-    # What is waiting on the TV, and where he left off. Both come from the
-    # server as finished cards so the deck cannot disagree with the tool that
-    # answers "what's next?" or "where was I?".
-    for key in ("queue", "desk"):
+    # What is waiting on the TV. It comes from the server as a finished card
+    # so the deck cannot disagree with the tool that answers "what's next?".
+    # The "where you left off" card used to ride along as `desk`; Chris asked
+    # for it off the stage (2026-09-04). "Where was I?" still answers out loud.
+    for key in ("queue",):
         card = data.get(key)
         if isinstance(card, dict) and card.get("headline"):
             cards.append(dict(card))
