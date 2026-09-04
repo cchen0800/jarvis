@@ -243,12 +243,22 @@ case "$MODE" in
 esac
 
 [[ -f "$MAIN/night/PAUSED" ]] && { log "PAUSED file present, not running"; exit 0; }
+# A night runs once. launchctl submit restarts a job that exits, so without
+# this marker every restart began a new night, re-ran the wrap-up and
+# overwrote the report (2026-09-04, ten times).
+if [[ -f "$LOGDIR/DONE" ]]; then
+  log "night $DATE already finished (DONE marker); not starting again"
+  launchctl remove com.chris.jarvis-night 2>/dev/null
+  exit 0
+fi
 rm -f "$MAIN/night/STOP"
 
 log "login check"
-if ! with_timeout 120 "$CLAUDE" -p "Reply with exactly: ok" --strict-mcp-config --mcp-config "$MAIN/night/mcp-none.json" --settings "$MAIN/night/settings.json" ${MODEL:+--model "$MODEL"} 2>&1 | grep -qi ok; then
-  { print "# Night report $DATE"; print ""; print "The night could not start: headless Claude did not answer the login check. Nothing ran."; } > "$REPORT_OUT"
-  die "login check failed"
+if ! with_timeout 120 "$CLAUDE" -p "Reply with exactly: ok" --strict-mcp-config --mcp-config "$MAIN/night/mcp-none.json" --settings "$MAIN/night/settings.json" ${MODEL:+--model "$MODEL"} > "$LOGDIR/login.txt" 2>&1 || ! grep -qi ok "$LOGDIR/login.txt"; then
+  if [[ ! -s "$REPORT_OUT" ]]; then
+    { print "# Night report $DATE"; print ""; print "The night could not start: headless Claude did not answer the login check. Nothing ran."; print ""; cat "$LOGDIR/login.txt"; } > "$REPORT_OUT"
+  fi
+  die "login check failed: $(head -c 200 "$LOGDIR/login.txt")"
 fi
 
 log "night starts: base $BASE, ends at $END, model ${MODEL:-default}"
@@ -278,4 +288,7 @@ while :; do
   fi
 done
 finish
+touch "$LOGDIR/DONE"
 log "night ends"
+launchctl remove com.chris.jarvis-night 2>/dev/null
+exit 0
