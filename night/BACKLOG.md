@@ -38,7 +38,7 @@ strings. Every OP item's proof replays those strings.
 
 ## Operator (Chris's ask tonight)
 
-- [ ] **OP-01: the headless eye and hands.** Promise: a BUILD session can
+- [x] 6d26ea5 (tools/headless.py, re-landed by CRITIC 4 from BUILD 2's rejected 77e02cf) **OP-01: the headless eye and hands.** Promise: a BUILD session can
   load a page with no window and no sound, run the walker on it, click by
   ref, and photograph it. Seam: `tools/cdp_probe.py` (DevTools over
   `websockets`), `browse.SNAPSHOT_JS`. Build: `tools/headless.py` with
@@ -56,7 +56,7 @@ strings. Every OP item's proof replays those strings.
   `tests/test_the_headless_eye.py` opens each fixture, asserts the walker
   returns rows, and a shot is nonblank. Skips clean when Chrome is missing.
   Size M.
-- [ ] **OP-02: the walker survives YouTube.** Promise: on the YouTube
+- [x] 6d26ea5 (proved on a hostile fixture, not on youtube.com; a saved real results page is still worth adding) **OP-02: the walker survives YouTube.** Promise: on the YouTube
   results fixture the page reader returns the result rows with their
   titles, never "A JavaScript exception occurred". Seam: `browse.SNAPSHOT_JS`
   (`homectl/browse.py:71`), the Swift read at `BrowserPanel.swift:567`.
@@ -67,7 +67,7 @@ strings. Every OP item's proof replays those strings.
   on `shadow_and_throw.html` fails before the change (the read throws or the
   shadow button is missing) and passes after; the YouTube fixture returns
   at least ten rows whose labels are video titles. Size M.
-- [ ] **OP-03a: every clickable thing wears a number.** Promise: when a page
+- [x] 2cb1a82 (HINTS_JS and HINTS_OFF_JS in homectl/browse.py; the badge hides the first letters, move it outside the box when there is room) **OP-03a: every clickable thing wears a number.** Promise: when a page
   is on the panel, each clickable element carries a numbered badge (1, 2,
   3...) that is readable from the bed: high contrast, about 28 px at 1080p,
   drawn on the element's top-left corner, redrawn on scroll and after a page
@@ -169,7 +169,7 @@ strings. Every OP item's proof replays those strings.
   at the wake" fix), the `recent` audio fed to the session. Proof: unit test
   with a synthetic snap wake and audio before and after it. Size M. Careful:
   `ears.py` runs the Mini's ear; smallest diff.
-- [ ] **OP-12: the audit timeline.** Promise: `tools/audit.py [--since 3h]`
+- [x] b9aa563 and 8da5843 (tools/audit.py; the Swift clock and exception text compiled, not run on a WKWebView tonight) **OP-12: the audit timeline.** Promise: `tools/audit.py [--since 3h]`
   merges `var/conversation.jsonl`, `stage.log`, the act results and
   `pilot.log` into one timeline like FINDINGS.md and flags claim-vs-landed
   mismatches, spoken payloads, interrupted long answers and walker errors.
