@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- A Spotify Connect device in the bedroom, hidden from the TV.
+
+     The Spotify Web API is a remote control, not a speaker. It can only aim
+     at a player that already exists, so with nothing running on the Mini
+     every request to play music failed, which is what Chris had been hitting
+     all week. This runs Spotify.app so the device "MAC CHEN DE MARCO MINI"
+     exists, and hides it so the TV never shows it. tools/spotify_device.sh
+     explains why the login item's own hide flag could not be used.
+
+     KeepAlive is deliberately NOT set: this is a one-shot at login, and
+     relaunching the app every time Chris quits it would be the Mini arguing
+     with him. StartInterval puts it back within the hour if it does die. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.chris.spotify-device</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/chris/apps/homectl/tools/spotify_device.sh</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>WorkingDirectory</key><string>/Users/chris/apps/homectl</string>
+  <key>StandardOutPath</key><string>/Users/chris/apps/homectl/var/spotify-device.log</string>
+  <key>StandardErrorPath</key><string>/Users/chris/apps/homectl/var/spotify-device.log</string>
+</dict>
+</plist>

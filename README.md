@@ -174,7 +174,9 @@ Chris can stop thinking about him.
 - **web/os.html** - the stage at `/os`, `/stage` and `/tv`: a clock, a gear,
   the room's own rotating deck, and a circle that swells when Jarvis speaks.
   **It is a build artifact** - see *The OS* below.
-- **launchd/** - the four LaunchAgent plists (server, ears, brain, watcher).
+- **launchd/** - the LaunchAgent plists (server, ears, brain, watcher, the
+  stage, and `spotify-device`, which keeps a Spotify Connect player in the
+  room because the Web API is a remote control and not a speaker).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
 
