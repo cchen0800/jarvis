@@ -141,7 +141,7 @@ strings. Every OP item's proof replays those strings.
   fast path (Mini file: smallest diff). Proof: tests that speak each phrase
   to the dev server and read the stage state after (panel frame, home),
   and the compound sentence. Size M.
-- [ ] **OP-07: a spoken payload is cut off.** Promise: when the output
+- [x] 144db37 (the TV route speaks the output transcript, so the cut is a mute of the rest of the turn; on the phone route only the buffered audio is flushed) **OP-07: a spoken payload is cut off.** Promise: when the output
   transcript of the live session starts to read like a payload
   (`response:queue{`, a brace with `key:value` runs), playback stops within
   a second and he hears the model's real sentence after it, or nothing.
