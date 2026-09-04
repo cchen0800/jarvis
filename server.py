@@ -2029,6 +2029,12 @@ STATIC_FILES = {
     "/icon-180.png": "image/png",
     "/icon-192.png": "image/png",
     "/icon-512.png": "image/png",
+    # The orb's gradient (ui/src/Circle.jsx). A file rather than something
+    # baked into web/os.html: vite inlines every asset into that one page, so
+    # 600 KB of video would arrive as 800 KB of base64 on every single load
+    # of the stage, and it could never be cached on its own. Unauthenticated,
+    # like the icons and the face clips, because the page that wants it is.
+    "/orb.mp4": "video/mp4",
 }
 EARS_CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
 

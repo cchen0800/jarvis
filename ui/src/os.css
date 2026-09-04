@@ -42,10 +42,54 @@ body.pointer-live { cursor: auto; }    /* a moving mouse is a person */
   opacity: .92;
   transition: opacity 600ms ease, background-color 600ms ease;
   will-change: transform;
+  overflow: hidden;                    /* the clip that makes the video a disc */
+  position: relative;
+}
+/* The gradient IS the orb (web/orb.mp4, a seamless 20 s loop). It fills the
+   disc and is clipped by the border-radius above, so the circle layout is
+   unchanged: this only replaces what the circle is made of. object-fit keeps
+   it square whatever the disc's size, and the cream fill stays underneath as
+   the fallback for a clip that will not load or will not autoplay. */
+.circle-grad {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+  pointer-events: none;
 }
 .circle-wrap.listening .circle { opacity: 1; }
 .circle-wrap.thinking .circle { opacity: .8; }
 .circle-wrap.off .circle { opacity: .18; }
+/* Off is nearly still and nearly colourless, so a sleeping room does not have
+   a lava lamp in the corner of it. */
+.circle-wrap.off .circle-grad { filter: saturate(.2) brightness(.5); }
+.circle-grad { transition: filter 700ms ease; }
+
+/* === the orb, docked ========================================================
+   Chris, 2026-09-04: "always keep the orb on screen, even when there is a
+   browser on the screen; the orb should go to the side."
+
+   So the orb never leaves. When something takes the frame it stops being the
+   whole screen and becomes a small disc in the bottom-left corner, opposite
+   the clock, which sits top-left, and clear of the gear, which sits
+   bottom-right. It keeps breathing and keeps speaking there: the point is
+   that Chris can always see whether Jarvis is listening, even mid-page. */
+.circle-wrap.docked {
+  inset: auto auto 26px 32px;
+  display: block;
+  z-index: 40;
+  transition: none;
+}
+.circle-wrap.docked .circle {
+  width: 8vmin; height: 8vmin;
+  min-width: 54px; min-height: 54px;
+  opacity: .95;
+  /* A dark page behind it would swallow the disc's own edge, so it gets a
+     faint ring and a shadow: enough to read as an object on top of a page,
+     not enough to be chrome. */
+  box-shadow: 0 0 0 1px rgb(255 252 225 / .10), 0 6px 22px rgb(0 0 0 / .55);
+}
 
 @keyframes oled-drift {
   0%   { transform: translate(0, 0); }

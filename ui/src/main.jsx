@@ -75,8 +75,15 @@ function App() {
      him. A thing he ASKED to see stays up while he talks about it. */
   const ambientDeck = shown.kind === 'cards' && !!p.ambient
   const busy = state !== 'idle' && state !== 'off'
-  const circleUp = !takeover || (ambientDeck && busy)
   const contentUp = !!takeover && !(ambientDeck && busy)
+  /* The orb never leaves. Chris, 2026-09-04: "always keep the orb on screen,
+     even when there is a browser on the screen; the orb should go to the
+     side." It used to unmount the moment anything took the frame, so the one
+     thing that says whether Jarvis is listening disappeared exactly when
+     Chris was most likely to talk to a page. Now it docks instead: the same
+     orb, small, in the bottom-left corner. */
+  const circleUp = true
+  const docked = contentUp
 
   /* The cursor is hidden for the TV, but a moving mouse is a person at a
      desk: show it while it moves, hide it a few seconds after it stops. */
@@ -159,7 +166,7 @@ function App() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {circleUp && <Circle key="circle" state={state} />}
+        {circleUp && <Circle key="circle" state={state} docked={docked} />}
       </AnimatePresence>
       {stage.kind === 'symbol' && <SymbolOverlay p={stage.payload || {}} />}
       {stage.kind === 'echo' && <EchoOverlay p={stage.payload || {}} />}

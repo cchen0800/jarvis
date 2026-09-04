@@ -42,6 +42,33 @@ enum PanelAnchor: String, CaseIterable {
     }
 }
 
+extension NSRect {
+    /// The stage, minus the corner the orb sits in.
+    ///
+    /// Chris, 2026-09-04: "always keep the orb on screen, even when there is a
+    /// browser on the screen." The orb docks to the bottom-left of the stage
+    /// page (`.circle-wrap.docked` in ui/src/os.css) and a full-size panel is
+    /// a native view over the whole window, so at `.full` alone the orb would
+    /// be covered by the very thing it is meant to sit beside.
+    ///
+    /// So a full page stops short of that one corner. Top and right still run
+    /// to the edge, because the point is to give up as little of the page as
+    /// the orb actually needs, and the numbers here are the CSS ones: 32 and
+    /// 26 points of margin, a disc of 8vmin with a 54 point floor, and a gap.
+    /// If either side changes, change both; there is no way for the panel to
+    /// ask the page how big its orb is.
+    func insetForOrb() -> NSRect {
+        let side = max(54, 0.08 * min(width, height))
+        let left = 32 + side + 18
+        let bottom = 26 + side + 18
+        guard width - left > width * 0.5, height - bottom > height * 0.5 else {
+            return self          // too small to share; the page wins
+        }
+        return NSRect(x: origin.x + left, y: origin.y + bottom,
+                      width: width - left, height: height - bottom)
+    }
+}
+
 /// A resolved place for the panel: a size and an anchor, or explicit fractions
 /// when Burse wants somewhere the grid does not name.
 struct PanelPlace {
@@ -61,7 +88,7 @@ struct PanelPlace {
             // the top, because that is how a model reads a screen.
             return NSRect(x: x, y: b.height - yTop - h, width: w, height: h)
         }
-        if size == .full { return b }
+        if size == .full { return b.insetForOrb() }
         let f = size.fraction
         let w = f.width * b.width, h = f.height * b.height
         let m = b.width * 0.035               // breathing room at the edges
