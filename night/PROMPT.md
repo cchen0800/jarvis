@@ -25,11 +25,10 @@ how he behaves. They are the taste this night is scored against.
   checkout at `~/dev/by-domain/personal/jarvis` belongs to other sessions and
   to Chris. Never edit it, never `cd` into it.
 - The first commit on the night branch is a snapshot of main's uncommitted
-  work (another agent's browser work). Those files are listed as read-only in
-  the header. Read them, build against them, do not edit them. The gate
-  rejects any commit that touches one. The one exception is `web/os.html`,
-  which is generated: rebuild it with `cd ui && npm run build` and commit it
-  with your `ui/` change.
+  browser work, taken at 01:28. You may edit those files here; the morning
+  rebase replays the night's commits onto main. `web/os.html` is generated:
+  rebuild it with `cd ui && npm run build` and commit it with your `ui/`
+  change, never edit it by hand.
 - `.venv` and `ui/node_modules` are symlinks into the main checkout. Do not
   install packages. The suite is `.venv/bin/python -m unittest discover -s
   tests -t .` (about 2 minutes, about 1500 tests). `unittest`, never pytest.
@@ -41,6 +40,25 @@ how he behaves. They are the taste this night is scored against.
   serves the simulated room on `http://127.0.0.1:18150` (`/os`, `/app`,
   `/room-sim`, `/state`, `/screen`); `night/devserver.sh stop` when done.
   Nothing else may start a server or a daemon.
+- Your hands, for browser work: the real panel is a `WKWebView` inside
+  `BurseStage`, which is not running tonight (it would light the room and
+  take the microphone). Test the page-side code (the walker
+  `browse.SNAPSHOT_JS`, hint overlays, click targeting) in headless Chrome
+  through the DevTools protocol instead: start Chrome with
+  `--headless=new --remote-debugging-port=9333 --user-data-dir=<tmp>`
+  (the binary is `/Applications/Google Chrome.app/Contents/MacOS/Google
+  Chrome`), talk to it with the `websockets` package already in `.venv`
+  (`Page.navigate`, `Runtime.evaluate`, `Page.captureScreenshot`,
+  `Input.dispatchMouseEvent`). Build that harness once (`tools/headless.py`)
+  and reuse it. Real sites (youtube.com, wikipedia.org) may be loaded
+  read-only; saved fixtures under `tests/fixtures/pages/` are better because
+  they do not change. Anything the Swift side needs
+  (`BrowserPanel+Acts.swift`) you write and compile with `swift build` in
+  `BurseStage/`, and you mark it "not run on a WKWebView tonight" in the
+  journal so Chris runs `tools/panel_e2e.py` in the morning.
+- The Mini's own logs from tonight are summarized in `night/FINDINGS.md`,
+  and the raw copies are in `night/logs/mini/` (read-only). Read the
+  findings first: they are what actually went wrong for Chris, in his words.
 - Reference material: `spec.md` (approved stories and invariants),
   `NEXT_SHAPE_HARNESS.md` (the story loop you follow), `design/*.md`,
   `QA.md`, `HANDOFF.md`, `LEARNING.md`, `HARNESS.md`. For visual work also
@@ -76,6 +94,29 @@ how he behaves. They are the taste this night is scored against.
 10. **Blocked twice is blocked.** After two focused attempts fail for the same
     reason, write the blocker in `night/JOURNAL.md`, mark the backlog item
     `[!]` with the reason, and move on.
+
+## The loop, and what "works" means
+
+Chris's words: "Once you figure out what's going wrong, make the fix, then
+see if the fix works with your own testing, which simulates my own behavior.
+If that doesn't work, fix the code again and repeat until it does. Be really
+good at defining what works."
+
+So for every fix:
+
+1. **Reproduce first.** Turn the failure into a test that replays what Chris
+   actually said (`night/FINDINGS.md` has the exact strings) against the
+   simulated room or a page fixture, and watch it fail.
+2. **Define "works" before editing.** Write the assertion in terms of what
+   the room did, never what a function returned: the page the panel landed
+   on, the element that was clicked (its label and box), the text on the
+   screen, the sentence he heard. A spoken claim must match the observation.
+   A spoken answer is at most two short sentences.
+3. **Fix, run, look.** Run the replay, the neighbours, the suite. Look at the
+   screenshot. If it fails, fix again. Do not stop at "it should work now".
+4. **Widen.** When the replay passes, add the next-nearest way Chris says the
+   same thing (his strings are messy: "the screen, dumb", "first, I think",
+   "last corner, click that one"). Then commit.
 
 ## The journal
 

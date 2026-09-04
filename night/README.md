@@ -25,8 +25,9 @@ The roles, in the order the night uses them:
 
 - **No hands.** `--strict-mcp-config` with an empty MCP file, so the `home`
   tools do not exist in the session. No `.env` in the worktree, so no token.
-- **No push.** The session's git sees a push URL that cannot resolve, and
-  `git push` is a denied command as well.
+- **No push.** Inside the worktree, git rewrites every GitHub and Mini URL to
+  a path that does not exist, so push and fetch both die. `git push` is a
+  denied command as well. The main checkout's remotes are untouched.
 - **No room.** `ssh`, `scp`, `launchctl`, `osascript`, `say`, `afplay`,
   `open`, `kill` are denied. Tests run in `JARVIS_PROFILE=dev`.
 - **No other agent's files.** Paths dirty in the main checkout when the night

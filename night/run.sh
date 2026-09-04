@@ -10,8 +10,6 @@
 set -u
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin"
 export JARVIS_PROFILE=dev
-# Every git in the night sees a push URL that cannot exist. Fetch still works.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=/nonexistent/no-push-at-night
 unset HOMECTL_TOKEN BURSE_BIN 2>/dev/null
 
 MAIN="${NIGHT_MAIN:-$HOME/dev/by-domain/personal/jarvis}"
@@ -67,14 +65,32 @@ setup() {
     fi
     log "worktree $WORK on $BRANCH"
   fi
+  # The night worktree's own git config rewrites every remote URL (GitHub in
+  # any form, the Mini) to a path that cannot exist, so push and fetch both
+  # die at name resolution inside the worktree. Main's remotes are untouched:
+  # this lives in the per-worktree config file. (pushInsteadOf is ignored
+  # when explicit pushurls exist, so insteadOf it is.)
+  git -C "$MAIN" config extensions.worktreeConfig true
+  git -C "$WORK" config --worktree --unset-all url./nonexistent/no-push-at-night/.insteadOf 2>/dev/null
+  for u in https://github.com/ git@github.com: ssh://github.com/ ssh:// mac-mini chris@; do
+    git -C "$WORK" config --worktree --add url./nonexistent/no-push-at-night/.insteadOf "$u"
+  done
+  git -C "$WORK" push --dry-run origin "$BRANCH" >/dev/null 2>&1 && die "the worktree can still push; refusing to run"
   ln -sfn "$MAIN/.venv" "$WORK/.venv"
   ln -sfn "$MAIN/ui/node_modules" "$WORK/ui/node_modules"
   mkdir -p "$WORK/var" "$WORK/night/reports" "$LOGDIR/shots"
 
-  # The fence list: what is dirty in main right now, plus the fixed untouchables.
+  # The fence list: the fixed untouchables. Main's dirty files are NOT on it:
+  # the snapshot commit below carries them onto the night branch, so the night
+  # may edit them there, and the morning rebase (night/README.md) replays the
+  # night's commits onto whatever main commits. NIGHT_LOCK_DIRTY=1 restores
+  # the strict rule (dirty paths read-only) for a night when another agent is
+  # known to be mid-edit.
   {
-    git -C "$MAIN" status --porcelain | grep -E '^( M|M |MM| D|D |A |AM|RM|R )' | awk '{print $NF}' \
-      | grep -v -E '^(night/|web/os\.html$)'
+    if [[ "${NIGHT_LOCK_DIRTY:-0}" == "1" ]]; then
+      git -C "$MAIN" status --porcelain | grep -E '^( M|M |MM| D|D |A |AM|RM|R )' | awk '{print $NF}' \
+        | grep -v -E '^(night/|web/os\.html$)'
+    fi
     print -l var/ launchd/ .git/ dev.sh tools/exam.py tools/trial.py tools/qa_persona.py tools/fixer.py \
       night/run.sh night/gate.sh night/PROMPT.md night/settings.json night/mcp-none.json \
       night/devserver.sh night/devserver.py night/shot.sh night/stop.sh night/README.md
