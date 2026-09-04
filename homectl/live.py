@@ -116,6 +116,21 @@ IDLE_CLOSE_S = float(config.ENV.get("LIVE_IDLE_S", "5"))
 # A question Jarvis asked buys a little longer, because hanging up on your own
 # "which lamp?" is worse than lingering. Still short.
 IDLE_ASKED_S = float(config.ENV.get("LIVE_IDLE_ASKED_S", "12"))
+# Tools that are a command, not a conversation: the room and the panel doing
+# what he said. A turn that ran only these gets ONE short sentence out loud,
+# and nothing more until he speaks again. Chris, 2026-09-04 08:49: "Jarvis
+# talks too much. 'Done, I have turned on the lights for you.' That's way too
+# excessive." At 08:48:47 "work lights" earned "Done. Lights are on." and then,
+# with nothing heard, "Work lights are on." At 08:53 on Amazon every act came
+# with three sentences and a question. The budget is code, not a prompt line,
+# because the prompt already said all of this and he read it anyway.
+COMMAND_TOOLS = frozenset({
+    "set_light", "apply_scene", "light_show", "tv", "go_home", "music",
+    "watch", "browse", "tv_queue", "set_voice", "display", "shape", "clear",
+    "stage_hints", "tv_lock", "tv_glow", "point_at", "annotate", "present",
+})
+# A run-on with no full stop in it is cut at this many words.
+COMMAND_WORDS = 16
 # Before the first word of the conversation, neither clock has anything to
 # count from. The wake word fires, the session opens, and it is several
 # seconds before the model reports what it heard, so five seconds killed every
@@ -2843,6 +2858,15 @@ class LiveSession:
         self._heard_buf = ""          # the current utterance, for overrides
         self._said_buf = ""           # his own turn so far, for the ? test
         self._muted_turn = False      # this turn read like a payload: unspoken
+        # The command budget (COMMAND_TOOLS). Counted since Chris last spoke,
+        # so a second generation after a tool result gets nothing.
+        self._turn_tools: set[str] = set()  # tools run since he last spoke
+        self._cmd_spoken = 0          # sentences spoken since he last spoke
+        self._cmd_extra = 0           # sentences earned back: a failure, a landing
+        self._cmd_pending = ""        # this generation's text, unjudged
+        self._cmd_fed = 0             # how much of _cmd_pending already went out
+        self._cmd_capped = False      # "cut chatter" logged for this stretch
+        self._spoken_buf = ""         # what actually went out this generation
         self._heard_at = 0.0          # when the last transcript chunk arrived
         self._pilot_answer_serial = 0 # invalidates earlier transcript fragments
         self._pilot_answer_task = None
@@ -2994,6 +3018,15 @@ class LiveSession:
         else:
             limit = IDLE_ASKED_S if self._asked else IDLE_CLOSE_S
         last = max(self._last_heard, self._last_voice)
+        # The clock starts when the room speaker goes quiet, not when the
+        # model handed over the text. 2026-09-04 08:15: a fifteen-second
+        # answer about his knee ended in a question, and the session closed
+        # two seconds after the question was spoken ("15s of quiet after a
+        # question"), because the twelve seconds had been counted while
+        # Jarvis was still talking. Chris answered a closed session. His own
+        # voice does not buy him more than its own length: the window after
+        # it is still IDLE_ASKED_S or IDLE_CLOSE_S.
+        last = max(last, _speaking_until())
         # Sound in the room is Chris still being here, and it is the only
         # signal that arrives while he is speaking rather than after. It stops
         # counting once the model has gone quiet for a long time, because
@@ -3338,18 +3371,80 @@ class LiveSession:
         # that just arrived. Transcripts come in pieces, so "what's up?"
         # reaches here as "what's" and then "up?", and a test against one
         # piece is a coin toss.
-        whole = self._said_buf.rstrip()
+        piece = said.text
+        if self._command_turn():
+            piece = self._within_budget(piece)
+            if not piece:
+                return
+        self._spoken_buf += piece
+        whole = self._spoken_buf.rstrip()
         if whole.endswith("?") and not IDLE_QUESTION.search(whole):
             self._asked = True
         elif whole:
             self._asked = False
         if self.route == "tv":
-            self._tv_feed(said.text)
-        self.on_event("said", said.text)
+            self._tv_feed(piece)
+        self.on_event("said", piece)
+
+    def _command_turn(self) -> bool:
+        """The turn so far ran only room or panel tools: a command, not a
+        conversation. Its spoken confirmation is one short sentence."""
+        return bool(self._turn_tools) and self._turn_tools <= COMMAND_TOOLS
+
+    def _within_budget(self, piece: str) -> str:
+        """The part of this transcript piece a command turn may speak.
+
+        One sentence per thing he asked for, plus one for each failure or
+        landing that earned a line (`_cmd_extra`), counted since he last
+        spoke. What is over the budget is dropped, never spoken, and the log
+        says "cut chatter" once per stretch. A run-on with no full stop in it
+        stops at COMMAND_WORDS words: what is out plays, nothing follows."""
+        budget = 1 + self._cmd_extra
+        if self._cmd_spoken >= budget:
+            self._cmd_pending += piece
+            if not self._cmd_capped:
+                self._cmd_capped = True
+                log("cut chatter: " + self._cmd_pending[:120].replace("\n", " "))
+            return ""
+        self._cmd_pending += piece
+        m = re.match(r"\s*[^.!?]*[.!?]+", self._cmd_pending)
+        if m is None:
+            if len(self._cmd_pending.split()) > COMMAND_WORDS:
+                self._cmd_spoken = budget
+                if not self._cmd_capped:
+                    self._cmd_capped = True
+                    log("cut chatter: " + self._cmd_pending[:120].replace("\n", " "))
+                return ""
+            out = self._cmd_pending[self._cmd_fed:]
+            self._cmd_fed = len(self._cmd_pending)
+            return out
+        sentence = m.group(0)
+        out = sentence[self._cmd_fed:]
+        rest = self._cmd_pending[len(sentence):]
+        self._cmd_pending, self._cmd_fed = "", 0
+        self._cmd_spoken += 1
+        if rest.strip():
+            out += self._within_budget(rest)
+        else:
+            # The space after the full stop belongs to the next sentence, if
+            # one is allowed: "Tried. Spotify..." must not become "Tried.Spotify".
+            self._cmd_pending = rest
+        return out
+
+    def _heard_him(self) -> None:
+        """Chris spoke: a new thing to answer, and a fresh command budget."""
+        self._turn_tools = set()
+        self._cmd_spoken = 0
+        self._cmd_extra = 0
+        self._cmd_pending, self._cmd_fed = "", 0
+        self._cmd_capped = False
 
     def _reset_said(self) -> None:
-        """A new turn of his own speech: the buffer and the mute start over."""
+        """A new turn of his own speech: the buffer and the mute start over.
+        The command budget does not: it is counted from Chris's last word."""
         self._said_buf = ""
+        self._spoken_buf = ""
+        self._cmd_pending, self._cmd_fed = "", 0
         self._muted_turn = False
 
     def _turn_log(self):
@@ -3436,6 +3531,17 @@ class LiveSession:
             out = {"error": f"{type(e).__name__}: {e}"}
         if self._closing:
             return
+        failed = isinstance(out, dict) and bool(out.get("error"))
+        # A light, a scene, the TV or home landing after he already said "on
+        # it" is not news. 2026-09-04 08:45: "Got some videos of mokies coming
+        # up." and then "Monkeys are on the TV." The panel is different: what
+        # the click landed on IS the answer (README: report what happened),
+        # so browse and watch keep their one landing sentence, and every
+        # failure is heard. Either way the landing earns exactly one sentence.
+        if not failed and name not in ("browse", "watch") and self._cmd_spoken:
+            log(f"{name} landed; he already said so, saying nothing more")
+            return
+        self._cmd_extra += 1
         blob = json.dumps(out, default=str)[:1200]
         log(f"{name} finished in the background; delivering its result")
         try:
@@ -3713,6 +3819,7 @@ class LiveSession:
                 if heard and heard.text:
                     self.transcript.append(("chris", heard.text))
                     self._turn_log().hear(heard.text)
+                    self._heard_him()
                     self._last_voice = time.time()
                     self._last_heard = time.time()
                     # He answered. A question is owed a reply, and this is it.
@@ -3777,6 +3884,11 @@ class LiveSession:
                 for fc, out in zip(calls, outs):
                     self._turn_log().tool(fc.name, dict(fc.args or {}),
                                           out, took)
+                    self._turn_tools.add(fc.name)
+                    if isinstance(out, dict) and out.get("error"):
+                        # The failure is the one thing worth hearing: it
+                        # earns a sentence of its own.
+                        self._cmd_extra += 1
                 replies = [types.FunctionResponse(id=fc.id, name=fc.name,
                                                   response=out)
                            for fc, out in zip(calls, outs)]

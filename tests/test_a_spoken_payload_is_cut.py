@@ -59,6 +59,7 @@ def _session():
     s._turn_row = None
     s.session_id = "test"
     s.transcript = []
+    s._heard_him()  # a fresh command budget, as a real session has after his words
     s._reset_said()
     return s
 
