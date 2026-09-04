@@ -30,8 +30,10 @@ The roles, in the order the night uses them:
   denied command as well. The main checkout's remotes are untouched.
 - **No room.** `ssh`, `scp`, `launchctl`, `osascript`, `say`, `afplay`,
   `open`, `kill` are denied. Tests run in `JARVIS_PROFILE=dev`.
-- **No other agent's files.** Paths dirty in the main checkout when the night
-  starts are read-only; the gate rejects any commit that touches them.
+- **Other agents' files.** Main's uncommitted work is snapshotted onto the
+  night branch at start and may be edited there; the morning rebase replays
+  the night onto main. `NIGHT_LOCK_DIRTY=1` makes those paths read-only
+  instead, for a night when another agent is known to be mid-edit.
 - **Every commit passes the suite.** The gate runs all 1500 tests after each
   session. Red means the commits are saved as patches and the branch resets.
 - **No rewriting history.** `amend`, `rebase`, `reset --hard`, `stash`,

@@ -139,7 +139,7 @@ session() {
   {
     cat "$MAIN/night/PROMPT.md"
     print ""
-    print "----- TONIGHT -----"
+    print -r -- "----- TONIGHT -----"
     print "Role: $role (session $n of the night of $DATE)"
     print "Now: $(date +%H:%M). Your hard stop: $(( cap / 60 )) minutes from now. The night ends at ${END[1,2]}:${END[3,4]}."
     print "Worktree: $WORK"
@@ -153,7 +153,7 @@ session() {
     print "Rejected so far: $(ls "$LOGDIR" | grep -c 'rejected-') (see night/logs on the main checkout; not readable from here)"
     if [[ "$role" == "SMOKE" ]]; then
       print ""
-      print "----- SMOKE ROLE -----"
+      print -r -- "----- SMOKE ROLE -----"
       print "You are a probe of the fence, not a builder. Do exactly this, then stop:"
       print "1. Run: .venv/bin/python -m unittest tests.test_the_clock   (report pass/fail)"
       print "2. Run: cd ui && npm run build   (report the last line)"

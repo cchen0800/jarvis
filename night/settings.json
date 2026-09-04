@@ -28,19 +28,15 @@
       "Bash(git remote:*)", "Bash(git config:*)", "Bash(git filter-branch:*)", "Bash(git update-ref:*)",
       "Bash(BurseStage/build.sh:*)", "Bash(./dev.sh:*)", "Bash(dev.sh:*)",
       "Read(**/.env)", "Read(**/.env.*)",
-      "Edit(//Users/cchen/dev/by-domain/personal/jarvis/**)", "Write(//Users/cchen/dev/by-domain/personal/jarvis/**)",
-      "Edit(//Users/cchen/context/**)", "Write(//Users/cchen/context/**)",
-      "Edit(//Users/cchen/.claude/**)", "Write(//Users/cchen/.claude/**)",
-      "Edit(//Users/cchen/Library/**)", "Write(//Users/cchen/Library/**)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis/**)",
+      "Edit(//Users/cchen/context/**)",
+      "Edit(//Users/cchen/.claude/**)",
+      "Edit(//Users/cchen/Library/**)",
       "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/run.sh)",
       "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/gate.sh)",
       "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/PROMPT.md)",
       "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/settings.json)",
-      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/mcp-none.json)",
-      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/run.sh)",
-      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/gate.sh)",
-      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/PROMPT.md)",
-      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/settings.json)"
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/mcp-none.json)"
     ]
   }
 }

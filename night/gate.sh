@@ -61,11 +61,11 @@ done <<< "$touched"
 [[ -n "$bad" ]] && reject "touched read-only path(s):$bad"
 
 # 3. no deletions in tests that existed before tonight (adding is fine)
-while IFS=$'\t' read -r added deleted path; do
-  [[ -z "$path" || "$path" != tests/* ]] && continue
+while IFS=$'\t' read -r added deleted p_; do
+  [[ -z "$p_" || "$p_" != tests/* ]] && continue
   [[ "$deleted" == "-" || "$deleted" == "0" ]] && continue
-  if git cat-file -e "$BASE:$path" 2>/dev/null; then
-    reject "deleted $deleted line(s) from a pre-existing test: $path"
+  if git cat-file -e "$BASE:$p_" 2>/dev/null; then
+    reject "deleted $deleted line(s) from a pre-existing test: $p_"
   fi
 done < <(git diff --numstat "$GOOD" HEAD)
 
@@ -84,6 +84,9 @@ fi
 
 # 6. the whole suite
 say "running the suite"
+# tests own var/: start it empty, as the baseline did, so a dev server run
+# during the session cannot leak state into the proof
+find "$WORK/var" -mindepth 1 -delete 2>/dev/null
 .venv/bin/python -m unittest discover -s tests -t . > "$LOGDIR/$N-suite.log" 2>&1
 tail -3 "$LOGDIR/$N-suite.log" | grep -q '^OK' || reject "suite red: $(grep -E '^(FAILED|Ran )' "$LOGDIR/$N-suite.log" | tr '\n' ' ')"
 say "suite green: $(grep -E '^Ran ' "$LOGDIR/$N-suite.log")"
