@@ -201,3 +201,12 @@ Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the numbers fix and the new line for Chris
 Deferred: the stop in night/run.sh, which only Chris can edit
 Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## WRAP 17, 07:54
+Story: none (the morning report was written by WRAP 8 and checked by WRAP 9 through 16)
+Outcome: Nothing new. The report stands, and this is the tenth WRAP the loop started after the night ended at 07:30. The line for Chris about the missing stop in night/run.sh is already in the report and at the top of this journal. This block only keeps the numbers table honest.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. `git log e790a9a..HEAD` shows 27 commits before this one. The working tree was clean at the start. No em dashes in the report.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the numbers fix
+Deferred: the stop in night/run.sh, which only Chris can edit
+Next: stop the loop. The next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
