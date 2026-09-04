@@ -9,6 +9,9 @@ from the StreamCam, checks it heard what it asked for, and files the clips.
 
     ssh mac-mini 'cd ~/apps/homectl && .venv/bin/python tools/sample_sounds.py'
     ... --quick        a third of the reps, to try the flow
+    ... --only pad,padbtn   record only these takes (the rest are already in
+                       var/snap_clips; the room take is the honest floor, so
+                       keep it if the room has changed)
     ... --no-wake      leave the TV input alone (cards still land on the stage)
     ... --direct       open the microphone in this process (see below)
 
@@ -46,7 +49,7 @@ import numpy as np
 
 APP = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(APP))
-from homectl import config  # noqa: E402
+from homectl import config, settings  # noqa: E402
 
 RATE = 16000
 CHUNK = 1280                  # 80 ms, the same frame the ears use
@@ -81,6 +84,15 @@ STEPS = [
     ("knock", "Knock once", "Knock the desk or a door, once.", 3, 8, 1),
     ("keys",  "Type",       "Type on the keyboard the whole time.", 15, 1, None),
     ("talk",  "Talk",       "Say anything, normal voice, the whole time.", 15, 1, None),
+    # The GameCube controller. It passes the snap rule outright and woke him
+    # 126 times on 2026-09-03, so it is the loudest thing the rule gets wrong
+    # and it needs its own recordings. Two takes, because the two sounds are
+    # different: a game is a fast run of clicks, and a slow press is one
+    # click on its own, which is the pair the rule actually has to refuse.
+    ("pad",   "Play",       "Play on the controller, normally, the whole "
+                            "time.", 20, 2, None),
+    ("padbtn", "Press buttons", "Press one button at a time, about half a "
+                                "second apart. Every button.", 15, 2, None),
 ]
 # Every ten double snaps the card sends him somewhere else in the room, so
 # the detector learns a snap from across the room and not only from the desk.
@@ -235,11 +247,48 @@ def countdown(card: Card, title: str, body: str, secs: int = 3) -> None:
         time.sleep(1)
 
 
-def run(quick: bool, wake: bool) -> int:
+class SnapWakeOff:
+    """Hold the snap wake off for the length of the take.
+
+    Without this the recording fights the room. Thirty double snaps is thirty
+    wakes: Jarvis pops the OS over the coach card, and worse, he answers, so
+    his own voice lands inside the clip that is supposed to be a snap. The
+    controller takes are the same problem twice over, because a controller is
+    what taught us the rule is wrong.
+
+    It puts the setting back whatever happens, including a crash, because a
+    room left unable to hear a snap is a bug Chris would find days later.
+    """
+
+    def __enter__(self):
+        self.before = settings.get("snap_wake")
+        try:
+            settings.update({"snap_wake": False})
+            print("snap wake held off for the take", flush=True)
+        except Exception as e:
+            print(f"could not hold the snap wake off ({e}); "
+                  "he will wake during the take", flush=True)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            settings.update({"snap_wake": self.before})
+            print(f"snap wake put back to {self.before}", flush=True)
+        except Exception as e:
+            print(f"COULD NOT PUT THE SNAP WAKE BACK ({e}). "
+                  "Turn 'Two snaps wake him' back on in settings.", flush=True)
+        return False
+
+
+def run(quick: bool, wake: bool, only: set[str] | None = None) -> int:
     card = Card(wake)
     OUT.mkdir(parents=True, exist_ok=True)
-    kept = {label: 0 for label, *_ in STEPS}
-    with Mic() as mic:
+    steps = [s for s in STEPS if not only or s[0] in only]
+    if not steps:
+        print(f"no such take. try: {', '.join(s[0] for s in STEPS)}")
+        return 2
+    kept = {label: 0 for label, *_ in steps}
+    with SnapWakeOff(), Mic() as mic:
         print(f"recording from {mic.name} into {OUT}", flush=True)
         card.show("Sound check", "A few minutes of snaps, claps and quiet. "
                   "Do what the screen says.")
@@ -256,7 +305,7 @@ def run(quick: bool, wake: bool) -> int:
             card.home()
             return 2
         time.sleep(2.5)
-        for label, title, body, secs, reps, expect in STEPS:
+        for label, title, body, secs, reps, expect in steps:
             reps = max(1, reps // 3) if quick else reps
             done = tries = 0
             place = ""
@@ -365,7 +414,12 @@ def main() -> int:
         return launch([a for a in args if a != "--direct"])
     code = 1
     try:
-        code = run(quick="--quick" in args, wake="--no-wake" not in args)
+        only = None
+        for i, a in enumerate(args):
+            if a == "--only" and i + 1 < len(args):
+                only = {x.strip() for x in args[i + 1].split(",") if x.strip()}
+        code = run(quick="--quick" in args, wake="--no-wake" not in args,
+                   only=only)
     finally:
         # The parent, following the log from ssh, stops on this line.
         print(f"{DONE_MARK} {code}", flush=True)
