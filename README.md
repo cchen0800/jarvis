@@ -840,11 +840,27 @@ The recordings it was measured on come from `tools/sample_sounds.py`, which
 coaches the takes on the TV (see its docstring for why it must run through
 JarvisAgent.app: an ssh session hears only zeros from the StreamCam).
 
-Some things are not fingers. Chris's GameCube controller passes the rule
+Some things are not fingers. Chris's GameCube controller passed the rule
 outright: the buttons are bright, they come out of quiet, and they stop dead.
 On 2026-09-03 it woke him 126 times in a day, one every thirty-five seconds
 while Chris played, and every one of those sessions came back with nought
-turns. So `homectl/snapguard.py` grades a snap by what it produced rather
+turns.
+
+He recorded the controller that evening, at the desk, at the same distance as
+his snaps. The two sounds are the same shape: the same brightness, the same
+centre pitch within 15 Hz, the same rolloff, both out of quiet and both gone
+inside 50 ms. A button really does sound like a snap. It is only quieter, and
+that is the whole difference: his snaps peak around 0.55 and the buttons
+around 0.20, so `PEAK_MIN` went from 0.08 to 0.30 and refuses 13 of the
+controller's 14 waking pairs while keeping 8 of his 10. It has to be that
+absolute bar and not `OVER_FLOOR`, which separates them just as well on the
+recordings and quietly breaks snapping over music, because quiet Spotify
+lifts the floor a firm snap is measured against. Two tests pin both halves.
+
+It costs range: a snap now has to land within roughly twice his desk distance
+from the microphone, so the desk and the bed work and the far corner does
+not. And it does not catch everything, so `homectl/snapguard.py` still grades
+a snap by what it produced rather
 than by how it sounded: a snap Chris meant is followed by Chris talking, and
 a snap the room made is followed by silence. Three wakes in a row with
 nothing said, and snaps stop working for ten minutes; each time it trips

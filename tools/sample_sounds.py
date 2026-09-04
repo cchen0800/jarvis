@@ -93,6 +93,14 @@ STEPS = [
                             "time.", 20, 2, None),
     ("padbtn", "Press buttons", "Press one button at a time, about half a "
                                 "second apart. Every button.", 15, 2, None),
+    # Snaps from wherever the controller is. Measured 2026-09-03: the only
+    # thing that separates a snap from a controller click is how loud it is,
+    # by a factor of three, and every snap recording so far is from the desk
+    # while the controller was somewhere else. So the gap might be the hand
+    # or it might be the distance, and a threshold built on it would fail the
+    # first time Chris snapped from the couch. These takes settle that.
+    ("snapgame", "Snap twice", "From where you sit when you play. Two snaps, "
+                               "half a second apart.", 3, 10, 2),
 ]
 # Every ten double snaps the card sends him somewhere else in the room, so
 # the detector learns a snap from across the room and not only from the desk.

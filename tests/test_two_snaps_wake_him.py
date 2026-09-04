@@ -92,6 +92,29 @@ class RuleTests(unittest.TestCase):
         weak = burst(burst(music, 800, level=0.1), 1300, level=0.1)
         self.assertFalse(snaps.is_double(snaps.snaps_in(weak)))
 
+    def test_a_game_controller_is_too_quiet_to_be_a_snap(self):
+        # Measured 2026-09-03 on the StreamCam, Chris at the desk with the
+        # GameCube controller: his snaps peaked around 0.55 and the buttons
+        # around 0.20, and nothing else separated them. The buttons are as
+        # bright and as sharp as a snap, so the ONLY thing this can key off
+        # is how loud they are. See homectl/snaps.py.
+        pad = burst(burst(room(), 800, level=0.20), 1300, level=0.20)
+        self.assertFalse(snaps.is_double(snaps.snaps_in(pad)),
+                         "the controller still wakes him")
+        hand = burst(burst(room(), 800, level=0.55), 1300, level=0.55)
+        self.assertTrue(snaps.is_double(snaps.snaps_in(hand)),
+                        "his own snap stopped working")
+
+    def test_the_quiet_bar_is_absolute_so_music_cannot_lift_it(self):
+        # The trap that cost an hour: raising OVER_FLOOR instead separates the
+        # controller just as well on the recordings, and silently kills
+        # snapping over music, because quiet Spotify lifts the floor a firm
+        # snap is measured against. PEAK_MIN does not move with the room.
+        loud_room = room(level=0.02)          # Spotify at volume 12
+        firm = burst(burst(loud_room, 800, level=0.6), 1300, level=0.6)
+        self.assertTrue(snaps.is_double(snaps.snaps_in(firm)),
+                        "music swallowed a firm snap")
+
 
 class StreamTests(unittest.TestCase):
     def test_fed_in_80ms_chunks_it_fires_once_for_a_double(self):

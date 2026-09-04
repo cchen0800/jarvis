@@ -9,7 +9,13 @@ claps, knocks, typing, talking, and 167 clips of people saying "hey Jarvis":
   - it is bright: over half its energy sits above 2 kHz, centroid 2.5 to 4 kHz
     (a knock is 700 Hz with nothing above 2 kHz; a key press 1.5 kHz);
   - it is gone: 40 to 100 ms later the room is under 55% of the peak (a clap
-    rings at 60 to 70%, speech carries on at 110%).
+    rings at 60 to 70%, speech carries on at 110%);
+  - and it is LOUD. Measured 2026-09-03 against Chris's GameCube controller,
+    at the same desk, on the same microphone: his snaps peak around 0.55,
+    the controller's buttons around 0.20. Nothing else told them apart.
+    They have the same brightness (0.95 against 0.78), the same centre pitch
+    (3372 Hz against 3358 Hz), the same rolloff, and both come out of quiet
+    and stop dead. A button really does sound like a snap; it is just quiet.
 
 Two of those 150 to 900 ms apart is a double snap. One is nothing, and so is
 one plus a stranger: both have to pass. The bar moves with the room: an onset
@@ -31,7 +37,22 @@ RATE = 16000
 FRAME = 160                    # 10 ms
 FLOOR_FRAMES = 100             # the floor is the median peak over the last 1 s
 OVER_FLOOR = 8.0               # an onset stands 8x (18 dB) above it
-PEAK_MIN = 0.08                # ...and is at least this loud, whatever the floor
+# 0.08 until 2026-09-03, when the controller arrived. This is the one number
+# that separates them, and it has to be the ABSOLUTE one, not OVER_FLOOR.
+# Raising OVER_FLOOR to 12x works on the recordings and quietly breaks
+# snapping over music: quiet Spotify lifts the floor, so a firm snap stands
+# only about 10x over it and would stop counting. The controller is not
+# relatively quiet, it is quiet full stop, so the absolute bar is where it
+# belongs. At 0.30 it keeps 8 of Chris's 10 recorded pairs and refuses 13 of
+# the controller's 14, with the music case and every other clip unchanged.
+#
+# It costs range, because a distant snap really is a quiet one: a snap has to
+# land within roughly twice his desk distance from the microphone. The desk
+# and the bed still work; the far corner does not. Whatever still leaks is
+# caught by homectl/snapguard.py, which grades a snap by what was said after
+# it. Ten clips of his and four of the controller: enough to find the knee,
+# not enough to place it to the decimal.
+PEAK_MIN = 0.30                # ...and is at least this loud, whatever the floor
 # 0.15 measured on a quiet room; 0.25 so a desk snap carries over Spotify at
 # volume 12 (7 of 10 recorded pairs instead of 5), with still 0 false doubles
 # across 173 clips of talk, claps, knocks and keys.

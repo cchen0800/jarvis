@@ -160,6 +160,20 @@ MIC_CLOSE = object()
 # while four seconds after "putting it on now" reads as instant.
 DEFER_AFTER_S = float(config.ENV.get("LIVE_DEFER_AFTER_S", "0.9"))
 
+
+def _plain_error(err: str) -> str:
+    """An exception, as a sentence a room can hear.
+
+    `RuntimeError: No Spotify device matching 'mac chen de marco mini';
+    available: ...` is a true and useless thing to say out loud. Strip the
+    class name, take the part before the semicolon, and stop. Chris does not
+    need the device list; he needs to know it did not play.
+    """
+    text = err.split(": ", 1)[-1] if ": " in err.split(";")[0] else err
+    text = text.split(";")[0].strip().rstrip(".")
+    return (text[:1].upper() + text[1:] + ".") if text else "I do not know why."
+
+
 # 16 kHz mono 16-bit is 32000 bytes a second, so this is 150 ms. Below it the
 # key was tapped rather than held, and an activity with no speech in it is
 # another way to earn a 1011.
@@ -3345,6 +3359,18 @@ class LiveSession:
                 words = inner.strip()
             elif isinstance(inner, dict):
                 words = str(inner.get("say") or inner.get("answer") or "").strip()
+            # A failure is the thing most worth saying, and it was the one
+            # thing this stayed quiet about: an error carries no `say`, so it
+            # fell through to "nothing speakable". Chris asked for music every
+            # day for a week and heard silence each time, while the log held
+            # "No Spotify device matching" all along. Say the plain half of it
+            # and leave the exception class out of the room.
+            if not words:
+                err = str(out.get("error") or
+                          (inner.get("error") if isinstance(inner, dict) else "")
+                          or "").strip()
+                if err:
+                    words = f"{name} failed. {_plain_error(err)}"
         if not words or len(words) > 700:
             log(f"{name} landed with nothing speakable; staying quiet")
             return

@@ -10,8 +10,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import pathlib
 import re
 import secrets
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -109,10 +112,22 @@ def _save(tok: dict) -> None:
     old.update(tok)
     old["expires_at"] = time.time() + int(tok.get("expires_in", 3600)) - 60
     TOKENS.parent.mkdir(parents=True, exist_ok=True)
-    tmp = TOKENS.with_suffix(".tmp")
-    tmp.write_text(json.dumps(old))
-    tmp.chmod(0o600)
-    tmp.replace(TOKENS)
+    # A unique temp file, not spotify_tokens.tmp. The fixed name is one file
+    # shared by every thread, and the ear runs the duck, the tool and the
+    # watcher's poll at once: two refreshes overlap, the first rename moves
+    # the temp away, and the second dies on a file that is no longer there.
+    # It showed up as "could not pause music: No such file or directory"
+    # several times a day, and read like a missing token rather than a race.
+    fd, tmp_name = tempfile.mkstemp(dir=str(TOKENS.parent), suffix=".tmp")
+    tmp = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            json.dump(old, fh)
+        tmp.chmod(0o600)
+        tmp.replace(TOKENS)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _access(force_refresh: bool = False) -> str:
@@ -181,6 +196,31 @@ def devices() -> list[dict]:
             for d in _call("GET", "/me/player/devices").get("devices", [])]
 
 
+def _why_no_speaker(name: str) -> str:
+    """Why nothing can play, in words Chris can act on.
+
+    "No Spotify device matching 'mac chen de marco mini'" is true and tells
+    him nothing: he never chose that name and cannot do anything about it.
+    Spotify needs SOMETHING running to play on, the bedroom's something is
+    librespot, and librespot has never been signed in. That sign-in is the
+    only step here a person has to do, so it is the sentence to say.
+
+    Found 2026-09-03. Every "play some music" for days ended in this error,
+    ninety seconds after he asked, into a session that had already closed.
+    """
+    try:
+        from . import airmusic
+        if not airmusic.available():
+            return ("The bedroom has no Spotify player: "
+                    + ", ".join(airmusic.missing()) + " is not installed")
+        if not airmusic.signed_in():
+            return ("The bedroom's Spotify player is not signed in yet. "
+                    "That one is yours to do, in a browser")
+        return "The bedroom's Spotify player is not running"
+    except Exception:
+        return f"No Spotify device matching {name!r}"
+
+
 def _device_id(name: str | None) -> str | None:
     devs = devices()
     if name:
@@ -196,8 +236,7 @@ def _device_id(name: str | None) -> str | None:
             raise RuntimeError(
                 f"Spotify device {name!r} is ambiguous; matches: {names}")
         available = ", ".join(d["name"] for d in devs) or "none"
-        raise RuntimeError(
-            f"No Spotify device matching {name!r}; available: {available}")
+        raise RuntimeError(f"{_why_no_speaker(name)}; available: {available}")
     if not devs:
         return None
     for d in devs:
@@ -256,10 +295,31 @@ def my_playlists() -> list[dict]:
     return out
 
 
-def _claim_speaker() -> None:
+def _claim_speaker(device: str = "") -> None:
     """Music and podcasts are the HomePod's job, so take the system output
     back from the TV before playing. A video may have claimed it; see
-    homectl/audioout.py for the whole rule."""
+    homectl/audioout.py for the whole rule.
+
+    Not when the room's own player is the speaker. homectl/airmusic.py sends
+    librespot's samples to the HomePod over AirPlay itself and deliberately
+    leaves the system output alone, so that conversation stays on HDMI where
+    it can be interrupted: AirPlay buffers about two seconds and cannot be cut
+    mid-word. Claiming the output here would drag Jarvis's voice onto the
+    HomePod too, which is the exact arrangement that module exists to avoid.
+
+    It is also the slow path. When AirPlay has dropped off CoreAudio's device
+    list the only way back is driving the System Settings GUI, and that took
+    ninety seconds on 2026-09-03 while Chris waited for music that was never
+    going to play. Ninety seconds is longer than the conversation that asked
+    for it, so the answer arrived after the socket had closed and he heard
+    nothing at all.
+    """
+    try:
+        from .airmusic import DEVICE_NAME as bridge
+        if device and device.strip().lower() == (bridge or "").strip().lower():
+            return
+    except Exception:
+        pass
     try:
         from . import audioout
         audioout.to_speaker()
@@ -325,8 +385,13 @@ def play(query: str = "", playlist: str = "", device: str = "",
     if devmode.faking("music"):
         return devmode.spotify_play(playlist or query or "",
                                     "playlist" if playlist else "search")
-    _claim_speaker()
+    # The device first. It is the step that fails, and it fails in a tenth of
+    # a second, so it has to come before anything slow: on 2026-09-03 every
+    # "play some music" spent ninety seconds claiming a speaker and THEN said
+    # there was no player to play on, by which time the conversation was over
+    # and Chris had been told nothing.
     dev = _device_id(device or None)
+    _claim_speaker(device)
     q: dict = {"device_id": dev} if dev else {}
     body: dict = {}
 
@@ -365,14 +430,14 @@ def play(query: str = "", playlist: str = "", device: str = "",
 
 
 def play_show(query: str, device: str = "") -> dict:
-    if devmode.faking("music"):
-        return devmode.spotify_play(query, "podcast")
-    _claim_speaker()
     """Find a podcast and play it. A show match wins (Spotify resumes shows
     where Chris left off); a lone episode match plays that episode."""
+    if devmode.faking("music"):
+        return devmode.spotify_play(query, "podcast")
     if not query.strip():
         raise ValueError("Say which podcast.")
-    dev = _device_id(device or None)
+    dev = _device_id(device or None)       # fails fast; see play()
+    _claim_speaker(device)
     q: dict = {"device_id": dev} if dev else {}
     found = _call("GET", "/search", query={
         "q": query, "type": "show,episode", "limit": 3})
@@ -394,9 +459,6 @@ def play_show(query: str, device: str = "") -> dict:
 
 
 def play_liked(device: str = "") -> dict:
-    if devmode.faking("music"):
-        return devmode.spotify_play("Liked Songs", "liked")
-    _claim_speaker()
     """Play Liked Songs.
 
     Spotify documents spotify:collection:tracks, but the Web API will not
@@ -406,7 +468,10 @@ def play_liked(device: str = "") -> dict:
     "play my liked songs" does not open on the same track every time.
     """
     import random
-    dev = _device_id(device or None)
+    if devmode.faking("music"):
+        return devmode.spotify_play("Liked Songs", "liked")
+    dev = _device_id(device or None)       # fails fast; see play()
+    _claim_speaker(device)
     q: dict = {"device_id": dev} if dev else {}
     total = _call("GET", "/me/tracks", query={"limit": 1}).get("total", 0)
     if not total:
