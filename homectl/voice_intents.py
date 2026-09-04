@@ -68,6 +68,60 @@ def is_stop_command(text: str) -> bool:
     return bool(norm) and _STOP_RE.fullmatch(norm) is not None
 
 
+# --- a number on a badge ---------------------------------------------------
+# Every clickable thing on the panel wears its ref number (browse.HINTS_JS).
+# The number is the whole command: "twelve", "click twelve", "press 12",
+# "one two". Whole-utterance, like the lanes above, so "twelve dollars" and
+# "wake me at 12" stay sentences for the model. Numbers, never letters: the
+# transcriber confuses B, D, E and P, and "twelve" is unambiguous.
+_UNITS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+          "seven": 7, "eight": 8, "nine": 9}
+_TEENS = {"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+          "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+          "eighteen": 18, "nineteen": 19}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+         "seventy": 70, "eighty": 80, "ninety": 90}
+_NUM_WORD = "|".join(list(_UNITS) + ["zero"] + list(_TEENS) + list(_TENS))
+_CLICK_NUMBER_RE = re.compile(
+    _LANE_FILLER +
+    r"(?:(?:click|press|hit|tap|open|choose|pick|select|go to)(?: on)?(?: the)? )?"
+    r"(?:number |the number |badge |key )?"
+    r"(?P<n>\d{1,3}|(?:" + _NUM_WORD + r")(?: (?:" + _NUM_WORD + r")){0,2})"
+    r"(?: please| i think| now| jarvis| thanks)*")
+
+
+def _badge_number(words: str) -> int | None:
+    """"12", "twelve", "twenty three" or "one two" (digits said one at a
+    time, which is how he reads a badge aloud) as one number, or None."""
+    if words.isdigit():
+        return int(words)
+    parts = words.split()
+    if parts[0] in _TENS:
+        if len(parts) == 1:
+            return _TENS[parts[0]]
+        if len(parts) == 2 and parts[1] in _UNITS:
+            return _TENS[parts[0]] + _UNITS[parts[1]]
+        return None
+    if len(parts) == 1 and parts[0] in _TEENS:
+        return _TEENS[parts[0]]
+    digits = {**_UNITS, "zero": 0}
+    if all(p in digits for p in parts):
+        return int("".join(str(digits[p]) for p in parts))
+    return None
+
+
+def click_number(text: str) -> int | None:
+    """The badge number Chris said, or None when the utterance is not a
+    bare number to click. Zero is not a badge, so it is None too."""
+    norm = re.sub(r"[^a-z0-9 ]", " ", (text or "").lower().replace("'", " "))
+    norm = re.sub(r"\s+", " ", norm).strip()
+    m = _CLICK_NUMBER_RE.fullmatch(norm) if norm else None
+    if not m:
+        return None
+    n = _badge_number(m.group("n"))
+    return n if n else None
+
+
 # --- hearing the name through a bad transcript -----------------------------
 # Parakeet almost never spells "jarvis". Every string below is a real thing it
 # wrote in this bedroom while Chris was saying the name, taken from the logs:

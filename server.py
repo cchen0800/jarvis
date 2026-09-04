@@ -1148,6 +1148,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
         pilot_ceremony.answer(cur, q, by="text")
         return ""
     if (stage.state() or {}).get("kind") == "panel":
+        # "Twelve", "click twelve", "press 12", "one two": the badge number
+        # from HINTS_JS is the walker's ref, so the click needs no model.
+        # A number the page no longer carries is refused in one sentence; a
+        # click that needs his yes falls through to the model, which asks.
+        n = voice_intents.click_number(q)
+        if n:
+            return _click_number(n)
         if _re.fullmatch(FAST_FILLER + r"(?:keep |start )?scroll(?:ing)? (?:for me|down for me|"
                          r"slowly|slow|fast|faster|quickly)(?: please)?", q):
             pace = "fast" if _re.search(r"fast|quick", q) else "slow" if "slow" in q else "normal"
@@ -3050,6 +3057,36 @@ def _panel_click(body: dict) -> dict:
         out["matched"] = label
         out["others"] = int(chose.get("others") or 0)
     return out
+
+
+# "Skateboarding Tricks 101 - YouTube": the site's name after the dash is
+# not something to say out loud.
+_SITE_SUFFIX = re.compile(r"\s+[-|:]\s+[^-|:]{1,40}$")
+
+
+def _click_number(n: int) -> str | None:
+    """Click badge `n` and say where it landed, in one short sentence.
+
+    The sentence is built from the observation after the click, never from
+    the request: "Opened <new page>" when the address changed, "Clicked
+    <label>" when it did not. Returns None only when the click needs his yes,
+    so the model can ask him the way it always has.
+    """
+    if not _PANEL_TEXT["at"]:
+        _read_panel_now()
+    before = _PANEL_TEXT["url"]
+    out = _panel_click({"ref": f"ref_{n}"})
+    if out.get("needs_confirm") or out.get("needs_ceremony"):
+        return None
+    if not out.get("ok"):
+        why = str(out.get("why") or "")
+        if "not on the page any more" in why or "nothing has been read" in why:
+            return "The page changed, say the number again."
+        return "That did not click, say the number again."
+    title = _SITE_SUFFIX.sub("", (out.get("landed_title") or "").strip())
+    if out.get("landed") and out["landed"] != before and title:
+        return f"Opened {title[:60]}."
+    return f"Clicked {str(out.get('clicked') or '')[:60]}."
 
 
 def _panel_type(body: dict) -> dict:
