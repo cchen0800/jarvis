@@ -173,3 +173,12 @@ Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the numbers fix
 Deferred: none
 Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## WRAP 14, 07:33
+Story: none (the morning report was written by WRAP 8 and checked by WRAP 9 through 13)
+Outcome: The report at night/reports/2026-09-04.md was read back against the branch a seventh time. No commit landed after WRAP 13, so the words stand. The numbers table now counts this session and its commit. The night ended at 07:30, so this is the last block.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. `git log e790a9a..HEAD` shows 24 commits before this one. The working tree was clean at the start. No em dashes in the report.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the numbers fix
+Deferred: none
+Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
