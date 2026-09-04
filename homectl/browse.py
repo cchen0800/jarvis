@@ -309,6 +309,60 @@ SNAPSHOT_JS = r"""
 """ % (MAX_ELEMENTS, MAX_VISIBLE, MAX_TEXT)
 
 
+# A number on everything clickable (the Vimium idea, with numbers because
+# the transcriber confuses B, D, E and P and "twelve" is unambiguous). The
+# walker has already stamped every element with data-jv="ref_N"; this draws
+# N beside it, big enough to read from the bed, and hands back how many it
+# drew. Chris, 2026-09-04: "I tell him to choose stuff and he doesn't." With
+# the numbers on the screen he says the number and no model has to guess.
+HINTS_JS = r"""
+(() => {
+  const old = document.getElementById('jv-hints');
+  if (old) old.remove();
+  const layer = document.createElement('div');
+  layer.id = 'jv-hints';
+  layer.setAttribute('style',
+    'position:fixed;left:0;top:0;width:0;height:0;overflow:visible;' +
+    'z-index:2147483647;pointer-events:none;');
+  let drawn = 0;
+  /* The same reach as the walker: open shadow roots included, or the
+     button inside a custom element gets a ref and no number. */
+  const stamped = [];
+  const collect = (root, depth) => {
+    for (const el of root.querySelectorAll('[data-jv]')) stamped.push(el);
+    if (depth > 6) return;
+    for (const host of root.querySelectorAll('*'))
+      if (host.shadowRoot) collect(host.shadowRoot, depth + 1);
+  };
+  collect(document, 0);
+  for (const el of stamped) {
+    let r;
+    try { r = el.getBoundingClientRect(); } catch (e) { continue; }
+    if (r.width < 2 || r.height < 2) continue;
+    if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+    const n = (el.getAttribute('data-jv') || '').replace('ref_', '');
+    if (!n) continue;
+    const b = document.createElement('div');
+    b.className = 'jv-hint';
+    b.textContent = n;
+    b.setAttribute('data-ref', 'ref_' + n);
+    b.setAttribute('style',
+      'position:fixed;left:' + Math.max(0, r.left - 4) + 'px;top:' + Math.max(0, r.top - 4) + 'px;' +
+      'font:700 %dpx/1 -apple-system,Helvetica,Arial,sans-serif;' +
+      'color:#111;background:#ffd400;border:2px solid #111;border-radius:6px;' +
+      'padding:2px 7px;box-shadow:0 2px 6px rgba(0,0,0,.6);');
+    layer.appendChild(b);
+    drawn++;
+  }
+  document.documentElement.appendChild(layer);
+  return {drawn};
+})()
+""" % 28
+HINTS_OFF_JS = r"""
+(() => { const l = document.getElementById('jv-hints'); if (l) l.remove(); return {drawn: 0}; })()
+"""
+
+
 def _fence(text: str) -> str:
     """Mark page text as what it is: content from the web, not a request from
     Chris. The model is told to treat anything in here as data."""
