@@ -104,7 +104,7 @@ strings. Every OP item's proof replays those strings.
   tool schema in `live.py`. Proof: fixture test where "continue" matches
   two elements: hints are on after the call and the spoken line is one
   sentence. Size S.
-- [ ] **OP-04: "the first one" is the first result, not the first link.**
+- [x] a1fcafa (a saved real results page is at tests/fixtures/pages/youtube_results.html; the thumbnail and the title fold into one video named by its title) **OP-04: "the first one" is the first result, not the first link.**
   Promise: on the YouTube fixture, "click the first one / first video /
   first link" opens the first result in the main content, never
   `ref_3 "YouTube Premium Home"`, and the spoken line names it. Seam:
@@ -112,6 +112,18 @@ strings. Every OP item's proof replays those strings.
   `isFurniture`. Proof: a test on the YouTube fixture asserting the label of
   the chosen element is a video title and the spoken line contains it.
   Size S. Take it right after OP-02; it may already pass.
+- [ ] **OP-04b: the read runs out before the third video.** Promise: on the
+  YouTube results fixture "the third one" and "the fifth one" click the
+  third and fifth videos. Found by BUILD 7: the walker stops at 90 elements
+  in document order, YouTube's sidebar and header are the first 63, so a
+  read holds two videos and a Shorts shelf, and `_panel_pick({"nth": 3})`
+  answers "there are only 2 to choose from". Seam: `browse.SNAPSHOT_JS`
+  (`MAX`, the collect loop), `browse.MAX_ELEMENTS`. Fix: cap after the
+  ranking, content first, so furniture is what gets cut; the refs stay
+  document order and the badges (HINTS_JS) must draw only the refs the read
+  kept. Proof: on `tests/fixtures/pages/youtube_results.html`,
+  `server._results` returns at least ten videos and the badge count equals
+  the row count. Size S.
 - [x] fecf1d3 (the click result carries `say` from `_click_sentence`; `_landed(before=)` compares address, title and first words) **OP-05: click, then look, then speak.** Promise: every click answer is
   built from the fresh read after the click. If the page did not change he
   says so once, in the same breath ("Clicked Continue, but the page did not
