@@ -2663,7 +2663,15 @@ def _clickable_like(want: str, els: list[dict]) -> dict | None:
     return best
 
 
-def _landed(wait_s: float = 3.0) -> dict:
+def _page_mark(row: dict | None) -> tuple:
+    """What a page looks like from here: address, title and its first words.
+    Two marks that agree mean the click changed nothing he can see."""
+    row = row or {}
+    return (row.get("url") or "", row.get("title") or "",
+            (row.get("text") or "")[:2000])
+
+
+def _landed(wait_s: float = 3.0, before: tuple | None = None) -> dict:
     """Where the page ended up, read off the screen after the fact.
 
     Every action here used to answer with its own request: "clicked" is a
@@ -2671,15 +2679,39 @@ def _landed(wait_s: float = 3.0) -> dict:
     "first one, coming right up" about a channel page with no video on it.
     This is the observation instead, and it is deliberately the same three
     fields everywhere so there is one thing to say and no arithmetic.
+
+    `before` is the page's mark from just before the act. With it, the
+    answer also says whether anything he can see changed, so "Clicked
+    Continue" and "the page did not change" arrive in the same breath.
     """
     time.sleep(1.2)
     row = _read_panel_now(wait_s=wait_s)
     if not row:
         return {"landed": "", "landed_title": "",
                 "landed_note": "the screen did not say where it went"}
-    return {"landed": row.get("url") or "",
-            "landed_title": row.get("title") or "",
-            "landed_kind": _page_kind(row)}
+    out = {"landed": row.get("url") or "",
+           "landed_title": row.get("title") or "",
+           "landed_kind": _page_kind(row)}
+    if before is not None:
+        out["landed_changed"] = _page_mark(row) != before
+    return out
+
+
+def _click_sentence(out: dict, before_url: str) -> str:
+    """The one sentence a click earns, built from the read after it.
+
+    "Opened <page>" when the address moved, "Clicked <label>, but the page
+    did not change" when the read after looks like the read before, and
+    "Clicked <label>" when it changed in place (a menu, a modal, a tab).
+    Never a claim followed by a correction.
+    """
+    title = _SITE_SUFFIX.sub("", (out.get("landed_title") or "").strip())
+    label = str(out.get("clicked") or "")[:60]
+    if out.get("landed") and out["landed"] != before_url and title:
+        return f"Opened {title[:60]}."
+    if out.get("landed_changed") is False:
+        return f"Clicked {label}, but the page did not change."
+    return f"Clicked {label}."
 
 
 # A page whose address carries a query. Deliberately the parameter names, not
@@ -3059,6 +3091,7 @@ def _panel_click(body: dict) -> dict:
     if tier == "ceremony":
         click_act.update(order_selector=order_selector,
                          expect_order=order_review)
+    before = _page_mark(_PANEL_TEXT)
     got = _act(click_act)
     if not got.get("answered", True):
         return {"ok": False, "ref": ref, "label": label,
@@ -3071,7 +3104,11 @@ def _panel_click(body: dict) -> dict:
     # one, Burse clicked a channel banner, landed on a page with no video on
     # it and said "first one, coming right up". A click that reports only its
     # own label lets him narrate the intention; this hands him the outcome.
-    out = dict({"ok": True, "clicked": label, "ref": ref}, **_landed())
+    out = dict({"ok": True, "clicked": label, "ref": ref},
+               **_landed(before=before))
+    # Look, then speak: the sentence is the observation, and it carries the
+    # "nothing changed" in the same breath instead of a correction later.
+    out["say"] = _click_sentence(out, url)
     if chose is not None:
         out["matched"] = label
         out["others"] = int(chose.get("others") or 0)
@@ -3102,10 +3139,7 @@ def _click_number(n: int) -> str | None:
         if "not on the page any more" in why or "nothing has been read" in why:
             return "The page changed, say the number again."
         return "That did not click, say the number again."
-    title = _SITE_SUFFIX.sub("", (out.get("landed_title") or "").strip())
-    if out.get("landed") and out["landed"] != before and title:
-        return f"Opened {title[:60]}."
-    return f"Clicked {str(out.get('clicked') or '')[:60]}."
+    return _click_sentence(out, before)
 
 
 def _panel_type(body: dict) -> dict:
