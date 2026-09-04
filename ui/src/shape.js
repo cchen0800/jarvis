@@ -623,12 +623,17 @@ function fit(s) {
   s.composer.setPixelRatio(ratio)
   s.region = region(s.place, s.W, s.H)
   const { cx, cy, R, box } = s.region
-  // the mask: the box in texture space (y runs up), feathered over 8% of its height
+  // The mask: the box in texture space (y runs up), feathered over 15% of
+  // its height. It is a vignette, not a crop: Chris, 2026-09-03, on a tunnel
+  // cut off at the band's edge, "I don't like how it looks cut off. I want
+  // it to naturally wrap around the center." So the drawing is FITTED to
+  // the box (below, the tunnel's eye) and the mask only softens what is
+  // left.
   const mu = s.mask.uniforms
   mu.uRes.value.set(s.W, s.H)
   if (box) {
     mu.uBox.value.set(box.x0 / s.W, 1 - box.y1 / s.H, box.x1 / s.W, 1 - box.y0 / s.H)
-    mu.uFeather.value = (box.y1 - box.y0) * 0.08
+    mu.uFeather.value = (box.y1 - box.y0) * 0.15
   } else {
     mu.uBox.value.set(0, 0, 1, 1); mu.uFeather.value = 0
   }
@@ -643,6 +648,12 @@ function fit(s) {
   s.camera.setViewOffset(k * s.W, k * s.H, (k * s.W) / 2 - cx, (k * s.H) / 2 - cy, s.W, s.H)
   s.camera.updateProjectionMatrix()
   s.base = Math.max(1, R * 0.012)
+  // The tunnel is the one thing the camera is inside of, so it fills any
+  // box. In a box the eye moves back until the ring passing it is 44% of
+  // the box's height: the mouth of the tunnel fits the band, and the rings
+  // recede from there rather than being cut at the edge.
+  s.eye = box ? Math.max(TUNNEL_EYE, (0.9 * R) / (0.44 * (box.y1 - box.y0))) : TUNNEL_EYE
+  for (const th of s.things) if (th.tunnel) th.ink.uniforms.uNear.value = s.eye
   // A small picture is a dense one: the same edges land on fewer pixels, and
   // the bloom's radius does not shrink with it, so a corner drawing dims and
   // glows a little less than the same drawing at the centre.
@@ -895,7 +906,7 @@ function paintTunnel(s, th, t, p) {
     for (let i = 0; i < sides; i++) {
       const a = (i / sides) * TAU + twist
       const at = (k * sides + i) * 3
-      arr[at] = r * Math.cos(a); arr[at + 1] = r * Math.sin(a); arr[at + 2] = -(z + TUNNEL_EYE)
+      arr[at] = r * Math.cos(a); arr[at + 1] = r * Math.sin(a); arr[at + 2] = -(z + s.eye)
     }
   }
   th.position.needsUpdate = true
