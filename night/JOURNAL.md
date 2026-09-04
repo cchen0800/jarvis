@@ -210,3 +210,12 @@ Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the numbers fix
 Deferred: the stop in night/run.sh, which only Chris can edit
 Next: stop the loop. The next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## WRAP 18, 07:58
+Story: none (the morning report was written by WRAP 8 and checked by WRAP 9 through 17)
+Outcome: Nothing new. This is the eleventh WRAP the loop started after the night ended at 07:30. The numbers row in the report now says the count keeps growing and gives the git command that counts it, so no later WRAP needs to touch the report again. Later WRAPs: read the report, confirm it stands, and do not commit.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. `git log e790a9a..HEAD` shows 28 commits before this one. The working tree was clean at the start. No em dashes in the report.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the self-counting numbers row
+Deferred: the stop in night/run.sh, which only Chris can edit
+Next: stop the loop. The next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
