@@ -96,7 +96,7 @@ strings. Every OP item's proof replays those strings.
   twelve" and "twelve dollars"), the fast lane never calling the model, and
   the stale refusal; a dev-server test that speaks "click twelve" and reads
   the stage act row. Size M.
-- [ ] **OP-03c: numbers come on by themselves.** Promise: when a click by
+- [x] 4ad90df (server, live tool `stage_hints`, bridge.js, Swift `panelHints` compiled and not run on a WKWebView tonight; a tie is two on-screen controls with the same words) **OP-03c: numbers come on by themselves.** Promise: when a click by
   words finds nothing or several ("press continue" with two Continues), the
   badges come on and he hears "say the number". The `browse` tool gains
   `action="hints"` with `value` on or off so he can ask for them too. Seam:
@@ -112,7 +112,7 @@ strings. Every OP item's proof replays those strings.
   `isFurniture`. Proof: a test on the YouTube fixture asserting the label of
   the chosen element is a video title and the spoken line contains it.
   Size S. Take it right after OP-02; it may already pass.
-- [ ] **OP-05: click, then look, then speak.** Promise: every click answer is
+- [x] fecf1d3 (the click result carries `say` from `_click_sentence`; `_landed(before=)` compares address, title and first words) **OP-05: click, then look, then speak.** Promise: every click answer is
   built from the fresh read after the click. If the page did not change he
   says so once, in the same breath ("Clicked Continue, but the page did not
   change"), never "Clicked it" followed by a correction. At most two short
