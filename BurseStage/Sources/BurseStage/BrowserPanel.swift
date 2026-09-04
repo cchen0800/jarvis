@@ -564,7 +564,17 @@ final class BrowserPanel: NSView {
         web.evaluateJavaScript(js) { value, error in
             guard let d = value as? [String: Any], error == nil else {
                 if let error {
-                    Log.say("panel read failed: \(error.localizedDescription)")
+                    // "A JavaScript exception occurred" is WebKit's summary.
+                    // The message, the line and the file are in userInfo,
+                    // and they are the only thing that says which part of
+                    // the walker YouTube's page broke (2026-09-04, 01:37).
+                    let info = (error as NSError).userInfo
+                    let message = info["WKJavaScriptExceptionMessage"] as? String
+                    let line = info["WKJavaScriptExceptionLineNumber"] as? Int
+                    var text = error.localizedDescription
+                    if let message { text += ": \(message)" }
+                    if let line { text += " (line \(line))" }
+                    Log.say("panel read failed: \(text)")
                 }
                 return
             }

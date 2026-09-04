@@ -171,6 +171,56 @@ class TimelineTests(unittest.TestCase):
             audit.parse_since("soon")
 
 
+class StampedStageLogTests(unittest.TestCase):
+    """Since 2026-09-04 BurseStage writes the clock and the real exception
+    on every line, so the panel's lines land between the turns."""
+
+    STAMPED = (
+        "2026-09-04 01:37:10.100 BurseStage: panel full center "
+        "https://www.youtube.com/results?search_query=skateboarding\n"
+        "2026-09-04 01:37:11.500 BurseStage: panel read failed: A JavaScript "
+        "exception occurred: TypeError: null is not an object (evaluating "
+        "'el.getBoundingClientRect') (line 212)\n"
+        "2026-09-04 01:37:14.000 BurseStage: panel clicked ref_3 "
+        "\"YouTube Premium Home\"\n")
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "stage.log").write_text(self.STAMPED)
+        self.t0 = audit._stamp_to_t("2026-09-04 01:37:10.100")
+
+    def test_the_stamp_and_the_exception_text_are_read(self) -> None:
+        events = audit.load_stage(self.dir / "stage.log")
+        self.assertAlmostEqual(events[0]["t"], self.t0, places=3)
+        self.assertAlmostEqual(events[1]["t"] - events[0]["t"], 1.4, places=3)
+        self.assertIn("null is not an object", events[1]["error"])
+        self.assertIn("(line 212)", events[1]["error"])
+
+    def test_panel_lines_land_between_the_turns(self) -> None:
+        rows = [turn("Play the first one.", "On it.", t=self.t0 + 1.0),
+                turn("What happened?", "It went to YouTube Premium.",
+                     t=self.t0 + 5.0)]
+        text = audit.render(rows, audit.load_stage(self.dir / "stage.log"))
+        lines = text.splitlines()
+        order = [i for i, line in enumerate(lines)
+                 if "panel: full" in line or "chris: Play" in line
+                 or "panel: read failed" in line or "panel: clicked" in line
+                 or "chris: What" in line]
+        self.assertEqual(
+            [lines[i].split("  ", 1)[1][:14] for i in order],
+            ["panel: full ce", "chris: Play th", "panel: read fa",
+             "panel: clicked", "chris: What ha"])
+        self.assertNotIn("no clock", text)
+
+    def test_an_old_log_without_a_clock_still_lists(self) -> None:
+        (self.dir / "stage.log").write_text(STAGE_LOG)
+        text = audit.render([], audit.load_stage(self.dir / "stage.log"))
+        self.assertIn("no clock", text)
+        self.assertIn('clicked ref_3 "YouTube Premium Home"', text)
+
+
 class TurnLogKeepsTheLandingTests(unittest.TestCase):
     def test_a_click_result_keeps_the_element_and_the_landing(self) -> None:
         t = convo.Turn("s")

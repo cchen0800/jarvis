@@ -6,9 +6,10 @@ panel did, and which turns went wrong.
     .venv/bin/python tools/audit.py --since 8h --dir night/logs/mini
 
 The sources are `conversation.jsonl` (one row per turn, homectl/convo.py) and
-`BurseStage/stage.log` (what the panel loaded, read and clicked). The stage
-log carries no clock yet, so its panel lines print as their own list after
-the turns, in order, with the walker failures counted. The findings at the
+`BurseStage/stage.log` (what the panel loaded, read and clicked). Since
+2026-09-04 every stage line carries the clock, so the panel's lines land
+between the turns they fell between; an older log without a clock prints as
+its own ordered list after the turns. The findings at the
 end are the failures of 2026-09-04 turned into rules, so the next evening's
 review leads with them instead of reading everything:
 
@@ -46,9 +47,14 @@ UNREADABLE = re.compile(r"\bcan(no|')t\s+(read|make\s+out|parse)\b", re.I)
 CLICK_ACTIONS = frozenset(("stage_click", "click", "choose", "press"))
 LONG_WORDS = 30                      # spoken; more than two short sentences
 
+# A stage.log line, with the clock BurseStage writes since 2026-09-04
+# ("2026-09-04 01:37:12.345 BurseStage: panel ...") or without it (older
+# logs, which then print as their own ordered list).
 PANEL_LINE = re.compile(
-    r"^(?:\S+: )?panel (?P<what>read failed|clicked|loaded|hidden|full|half"
+    r"^(?:(?P<stamp>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) )?"
+    r"(?:\S+: )?panel (?P<what>read failed|clicked|loaded|hidden|full|half"
     r"|frame|mute refused)(?P<rest>.*)$")
+STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 def parse_since(text: str) -> float:
@@ -91,6 +97,8 @@ def load_stage(path: Path) -> list[dict]:
             continue
         what, rest = m.group("what"), m.group("rest").strip()
         ev = {"line": n, "what": what, "text": rest}
+        if m.group("stamp"):
+            ev["t"] = _stamp_to_t(m.group("stamp"))
         if what == "clicked":
             hit = re.match(r'(?:(ref_\d+)|at ([\d,%]+))\s+"(.*)"$', rest)
             if hit:
@@ -100,6 +108,14 @@ def load_stage(path: Path) -> list[dict]:
             ev["error"] = rest.lstrip(": ").strip()
         out.append(ev)
     return out
+
+
+def _stamp_to_t(stamp: str) -> float:
+    """'2026-09-04 01:37:12.345' (local time, as the Mini writes it) to epoch
+    seconds on the turn log's clock."""
+    whole, _, frac = stamp.partition(".")
+    t = time.mktime(time.strptime(whole, STAMP_FORMAT))
+    return t + (float("0." + frac) if frac else 0.0)
 
 
 def _clicks(row: dict) -> list[dict]:
@@ -148,9 +164,23 @@ def _mentions(said: str, title: str, clicked: str) -> bool:
     return sum(w in low for w in words) >= min(2, len(words)) and bool(words)
 
 
+def _panel_line(ev: dict) -> str:
+    return f"{ev['what']} {ev['text']}"[:160]
+
+
 def render(rows: list[dict], stage: list[dict]) -> str:
+    # Stamped panel events take their place between the turns they fell
+    # between; unstamped ones (older logs) are listed after, in order.
+    clocked = sorted((ev for ev in stage if "t" in ev
+                      and ev["what"] not in ("frame", "mute refused")),
+                     key=lambda ev: ev["t"])
+    unclocked = [ev for ev in stage if "t" not in ev]
     out = []
     for r in rows:
+        while clocked and clocked[0]["t"] <= r.get("t", 0):
+            ev = clocked.pop(0)
+            stamp = time.strftime("%H:%M:%S", time.localtime(ev["t"]))
+            out.append(f"{stamp}  panel: {_panel_line(ev)}")
         stamp = time.strftime("%H:%M:%S", time.localtime(r.get("t", 0)))
         if r.get("kind") != "turn":
             out.append(f"{stamp}  -- {r.get('kind')} "
@@ -171,13 +201,16 @@ def render(rows: list[dict], stage: list[dict]) -> str:
         out.append(f"           jarvis: {r.get('said') or '(said nothing)'}")
         for e in r.get("errors") or []:
             out.append(f"           !! {e}")
-    if stage:
+    for ev in clocked:                 # after the last turn
+        stamp = time.strftime("%H:%M:%S", time.localtime(ev["t"]))
+        out.append(f"{stamp}  panel: {_panel_line(ev)}")
+    if unclocked:
         out.append("")
         out.append("panel (stage.log, no clock; in order):")
-        for ev in stage:
+        for ev in unclocked:
             if ev["what"] in ("frame", "mute refused"):
                 continue
-            out.append(f"  {ev['line']:>5}  {ev['what']} {ev['text']}"[:160])
+            out.append(f"  {ev['line']:>5}  {_panel_line(ev)}")
     return "\n".join(out)
 
 
