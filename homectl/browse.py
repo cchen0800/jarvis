@@ -87,6 +87,18 @@ SNAPSHOT_JS = r"""
     '[tabindex]:not([tabindex="-1"])';
   const SECRET = /password|passcode|\bpin\b|card|cvv|cvc|ssn|routing|account number/i;
   const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
+  /* A page with no body yet is a page still loading, not an error. The
+     stage reads the moment the panel opens, before WebKit has a body, and
+     on 2026-09-04 08:45 that read threw ("createTreeWalker must be an
+     instance of Node") twice per video, the model chose from nothing, and
+     the click landed on a thumbnail's "1:51 Now playing". Say "loading"
+     and let the caller read again. */
+  if (!document.body) {
+    return {url: location.href, title: document.title, elements: [],
+            text: '', visible: '', headings: [], errors: ['the page has no body yet'],
+            loading: true, scrollY: 0, height: 0, viewport: {w: vw, h: vh},
+            bottom: true};
+  }
   const frac = (r) => ({x: +(r.left / vw).toFixed(3), y: +(r.top / vh).toFixed(3),
                         w: +(r.width / vw).toFixed(3), h: +(r.height / vh).toFixed(3)});
   /* Navigation, or the thing Chris actually asked about?
@@ -348,6 +360,7 @@ HINTS_JS = r"""
 (() => {
   const old = document.getElementById('jv-hints');
   if (old) old.remove();
+  if (!document.body) return 0;  /* still loading: nothing to number yet */
   const layer = document.createElement('div');
   layer.id = 'jv-hints';
   layer.setAttribute('style',
