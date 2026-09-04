@@ -119,3 +119,12 @@ Files: homectl/live.py (_on_said, _reset_said, _cut_voice shared with interrupt,
 Commit: 144db37
 Deferred: on the phone route the model's audio for the payload may already be past the sink when the transcript piece arrives; the phone is not the bedroom, so it is left as is. Whether the model then says a real sentence after the payload, or nothing, is the model's choice; both are accepted.
 Next: OP-06 (the panel words as fast lanes, and the live-session number lane BUILD 5 deferred), then OP-08 (look_up comes back readable).
+
+## WRAP 8, 07:14
+Story: none (the morning report)
+Outcome: night/reports/2026-09-04.md is written for Chris: the number lane and the badges first, one bullet per kept commit, the rejected and open items, the four decisions, the merge commands with the real base sha, and the numbers table.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. The report was read back once for em dashes and jargon; none.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the report
+Deferred: none
+Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
