@@ -338,6 +338,33 @@ extension BrowserPanel {
         }
     }
 
+    /// A number on everything clickable, or none. The script arrives inside
+    /// the act (homectl's `browse.HINTS_JS`), so there is no copy here to
+    /// drift; the number it draws is the walker's own ref.
+    func hints(js: String, on: Bool, id: Int) {
+        guard isShowing else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        guard !js.isEmpty else {
+            return Home.post("/stage/act-result",
+                             ["id": id, "ok": false, "why": "no hints script in the act"])
+        }
+        web.evaluateJavaScript(js) { value, error in
+            if let error = error {
+                Log.say("panel hints failed: \(error.localizedDescription)")
+                return Home.post("/stage/act-result",
+                                 ["id": id, "ok": false,
+                                  "why": error.localizedDescription])
+            }
+            let d = value as? [String: Any] ?? [:]
+            let drawn = d["drawn"] as? Int ?? 0
+            Log.say("panel hints \(on ? "on" : "off"): \(drawn) drawn")
+            Home.post("/stage/act-result",
+                      ["id": id, "ok": true, "on": on, "drawn": drawn])
+        }
+    }
+
     /// Move the pointer over a point, for menus and cards that open on hover.
     func hover(fx: Double, fy: Double, id: Int) {
         guard isShowing, let win = window else {

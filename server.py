@@ -2653,6 +2653,13 @@ def _clickable_like(want: str, els: list[dict]) -> dict | None:
     scored.sort(key=lambda r: r[0], reverse=True)
     best = dict(scored[0][1])
     best["others"] = len(scored) - 1
+    # Two buttons that say the same words ("Continue" and "Continue") are a
+    # tie that only their position breaks, and position is a guess. The
+    # caller turns the numbers on for a tie instead of guessing.
+    same = re.sub(r"\s+", " ", (best.get("label") or "").strip().lower())
+    best["ties"] = sum(1 for _, e in scored[1:]
+                       if e.get("onscreen", True)
+                       and re.sub(r"\s+", " ", (e.get("label") or "").strip().lower()) == same)
     return best
 
 
@@ -2973,9 +2980,21 @@ def _panel_click(body: dict) -> dict:
         if not row:
             return {"ok": False, "why": "the screen did not answer; try again"}
         chose = _clickable_like(like, row.get("elements") or [])
+        # Nothing says it, or two things say exactly it: the numbers come on
+        # and he says one. Tonight 2026-09-04 both cases ended with the model
+        # asking "which one?" and him answering a question the screen could
+        # have settled. The badge number is the ref, so his answer is a click
+        # with no model in it (OP-03b).
         if not chose:
-            return {"ok": False, "why": f"nothing on the screen says {like!r}",
-                    "note": "stage_read to see what is there, or stage_find"}
+            return dict(_hints_on(), ok=False,
+                        why=f"nothing on the screen says {like!r}",
+                        say=f"Nothing here says {like[:30]}, say the number.",
+                        note="stage_read to see what is there, or stage_find")
+        if chose.get("ties"):
+            n = int(chose["ties"]) + 1
+            return dict(_hints_on(), ok=False, several=n,
+                        why=f"{n} things on the screen say {like!r}",
+                        say=f"{_count_word(n)} say {like[:30]}, say the number.")
         ref = chose["ref"]
     if not _PANEL_TEXT["at"]:
         return {"ok": False, "why": "nothing has been read yet; read first"}
@@ -3834,6 +3853,45 @@ def _panel_silence(body: dict) -> dict:
     if not got.get("ok"):
         return {"ok": False, "why": got.get("why", "could not silence the page")}
     return {"ok": True, "silent": bool(got.get("silent", body.get("on")))}
+
+
+def _count_word(n: int) -> str:
+    return {2: "Two", 3: "Three", 4: "Four", 5: "Five"}.get(n, str(n))
+
+
+def _hints_on() -> dict:
+    """Turn the numbers on for a refusal, and say how many were drawn.
+
+    A failure here must not hide the refusal it decorates, so it answers
+    `hints: 0` instead of raising."""
+    got = _panel_hints({"on": True})
+    return {"hints": int(got.get("drawn") or 0)}
+
+
+def _panel_hints(body: dict) -> dict:
+    """A number on everything clickable, or none.
+
+    The script is `browse.HINTS_JS`, the same one the headless harness proves,
+    handed to the appliance inside the act so there is no second copy in
+    Swift. The number it draws is the walker's ref, so "twelve" is `ref_12`
+    with no model in between.
+    """
+    if (why := _no_panel()):
+        return why
+    on = body.get("on", True)
+    if isinstance(on, str):
+        on = on.strip().lower() not in ("off", "false", "no", "0", "hide", "away")
+    on = bool(on)
+    from homectl import browse
+    got = _act({"do": "hints", "on": on,
+                "js": browse.HINTS_JS if on else browse.HINTS_OFF_JS}, timeout=3.0)
+    if not got.get("ok"):
+        return {"ok": False, "on": on,
+                "why": got.get("why", "the screen did not draw the numbers")}
+    drawn = int(got.get("drawn") or 0)
+    return {"ok": True, "on": on, "drawn": drawn,
+            "say": (f"Numbers are on, {drawn} of them, say one." if on
+                    else "Numbers are off.")}
 
 
 def _panel_select(body: dict) -> dict:
@@ -4718,6 +4776,7 @@ ROUTES = {
         "/stage/zoom": lambda q, b: _panel_zoom(b),
         "/stage/select": lambda q, b: _panel_select(b),
         "/stage/note": lambda q, b: _panel_note(b),
+        "/stage/hints": lambda q, b: _panel_hints(b),
         "/stage/dom": lambda q, b: _panel_dom(b),
         "/stage/silence": lambda q, b: _panel_silence(b),
         # The appliance pushes here; nothing else should.

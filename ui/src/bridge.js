@@ -91,6 +91,7 @@ function act(a) {
   if (a.do === 'note') return native({ action: 'panelNote', text: a.text })
   if (a.do === 'dom') return native({ action: 'panelDom', selector: a.selector, id: a.id })
   if (a.do === 'silence') return native({ action: 'panelSilence', on: a.on, id: a.id })
+  if (a.do === 'hints') return native({ action: 'panelHints', on: a.on, js: a.js, id: a.id })
 }
 
 /* --- marks ---------------------------------------------------------------

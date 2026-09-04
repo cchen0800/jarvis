@@ -359,6 +359,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelSilence":
                 window.panel.silence((body["on"] as? Bool) ?? true,
                                      id: (body["id"] as? Int) ?? 0)
+            case "panelHints":
+                window.panel.hints(js: (body["js"] as? String) ?? "",
+                                   on: (body["on"] as? Bool) ?? true,
+                                   id: (body["id"] as? Int) ?? 0)
 
             case "hello":
                 // The page was served by homectl with the token already in it,

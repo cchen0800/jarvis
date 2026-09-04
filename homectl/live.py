@@ -589,7 +589,11 @@ TOOLS = [
             "for the words in `value` to appear, up to `seconds`. "
             "stage_zoom (`value`: bigger, smaller, reset) makes the text "
             "bigger, not the panel. stage_select picks an option by its "
-            "words (`ref`, `value`).\n"
+            "words (`ref`, `value`). stage_hints (`value`: on or off) puts "
+            "a big number on everything clickable; he says the number and "
+            "the room clicks it with no help from you. A stage_click by "
+            "words that finds nothing or several turns them on by itself: "
+            "say its `say` and stop.\n"
             "OPEN, read, click, type, scroll and back are your own browser on "
             "the Mini. Chris cannot see it. Never use open to put something "
             "in front of him. The loop is open or read, then click or type, "
@@ -615,7 +619,8 @@ TOOLS = [
                                     "stage_key", "stage_click_at",
                                     "stage_find", "stage_scroll_to",
                                     "stage_scroll_run", "stage_wait",
-                                    "stage_zoom", "stage_select", "do",
+                                    "stage_zoom", "stage_select",
+                                    "stage_hints", "do",
                                     "open", "read", "click", "type", "scroll",
                                     "back"]},
                 "site": {"type": "string",
@@ -1495,6 +1500,9 @@ def _stage_call(a: dict):
     if action == "stage_select":
         return "POST", "/stage/select", {"ref": (a.get("ref") or "").strip(),
                                          "option": value}
+    if action == "stage_hints":
+        off = value.lower() in ("off", "no", "hide", "away", "false", "0")
+        return "POST", "/stage/hints", {"on": not off}
     return None
 
 
@@ -1521,7 +1529,8 @@ def _no_such_action(action: str) -> dict:
                               "move through its history; stage_key, "
                               "stage_click_at, stage_find, stage_scroll_to, "
                               "stage_scroll_run, stage_wait, stage_zoom and "
-                              "stage_select are the hands.")}
+                              "stage_select are the hands; stage_hints puts "
+                              "a number on everything clickable.")}
 
 
 def _lookup_body(a: dict) -> dict:
