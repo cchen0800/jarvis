@@ -297,5 +297,33 @@ class CityTests(unittest.TestCase):
         shape.normalize({"objects": objects})       # drawable as it stands
 
 
+class TheRoomFollowsTheDrawingTests(unittest.TestCase):
+    """Chris, 2026-09-03: "dim the deck when it's centered" and "coordinate
+    the lights sometimes with the visual". Both ride paths that exist: a
+    body class the deck's CSS reads, and the ack's `glow`, which the glow
+    module paints under its own rules (the setting, a light he set, a light
+    that is off)."""
+
+    ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+
+    def test_a_centred_drawing_dims_the_deck(self) -> None:
+        js = (self.ROOT / "ui" / "src" / "shape.js").read_text()
+        css = (self.ROOT / "ui" / "src" / "os.css").read_text()
+        self.assertIn("classList.toggle('shapes-center'", js)
+        self.assertIn("body.shapes-center .stage-view", css)
+
+    def test_the_drawing_colour_rides_the_ack(self) -> None:
+        js = (self.ROOT / "ui" / "src" / "shape.js").read_text()
+        main = (self.ROOT / "ui" / "src" / "main.jsx").read_text()
+        self.assertIn("new CustomEvent('shapes'", js)
+        self.assertIn("addEventListener('shapes'", main)
+        self.assertIn("glow: litBy", main)
+        self.assertIn("RAINBOW_S = 8", js, "a rainbow must not paint the bulb every frame")
+
+    def test_the_built_page_carries_both(self) -> None:
+        built = (self.ROOT / "web" / "os.html").read_text()
+        self.assertIn("shapes-center", built, "web/os.html was not rebuilt")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,13 +11,15 @@
   <style>
     html, body { margin: 0; height: 100%; background: #000; color: #9aa; font: 13px/1.4 -apple-system, sans-serif; }
     #shapes { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 34; opacity: 0; }
-    #deck { position: fixed; inset: 0; display: grid; place-items: center; color: #222; font-size: 40px; letter-spacing: 0.3em; }
+    #deck { position: fixed; inset: 0; display: grid; place-items: center; color: #555; font-size: 40px; letter-spacing: 0.3em; }
+    .stage-view { transition: opacity 900ms ease; }
+    body.shapes-center .stage-view { opacity: .1; }
     #label { position: fixed; left: 16px; top: 12px; z-index: 40; }
     #fps { position: fixed; right: 16px; top: 12px; z-index: 40; }
   </style>
 </head>
 <body>
-  <div id="deck">THE DECK</div>
+  <div id="deck" class="stage-view">THE DECK</div>
   <div id="label"></div>
   <div id="fps"></div>
   <script type="module">
@@ -93,6 +95,7 @@
       if (!q.get('json')) timer = setTimeout(next, hold * 1000)
     }
     addEventListener('keydown', (e) => { if (e.code === 'Space') next() })
+    addEventListener('shapes', (e) => { document.getElementById('fps').textContent = JSON.stringify(e.detail) })
     addEventListener('click', next)
     next()
 

@@ -79,6 +79,28 @@ const clamp01 = (x) => Math.min(1, Math.max(0, x))
 let live = null
 export function shapesAreUp() { return !!live }
 
+/* The page hears about the drawing (main.jsx): `up` and `place`, so the
+   deck can dim under a centred one (Chris, 2026-09-03: "dim the deck when
+   it's centered"), and `glow`, one hex colour of the ink, so the light
+   behind the TV can wear it the way it wears a photo's colour ("coordinate
+   the lights sometimes with the visual"). The glow module keeps its own
+   rules: the setting, a light Chris set himself, a light that is off. A
+   rainbow drawing re-sends its hue every RAINBOW_S, no faster: every send
+   is a cloud call to a bulb. */
+const RAINBOW_S = 8
+function glowOf(s, t) {
+  const o = s.things[0]?.o
+  if (!o) return null
+  if (o.rainbow) return new THREE.Color().setHSL(((t * 50) % 360) / 360, 1, 0.55).getHexString()
+  const [r, g, b] = INK[o.color] || INK.cyan
+  return new THREE.Color(r / 255, g / 255, b / 255).getHexString()
+}
+function tell(s, up, t = 0) {
+  document.body.classList.toggle('shapes-center', up && s.place === 'center')
+  window.dispatchEvent(new CustomEvent('shapes', {
+    detail: { up, place: s.place, glow: up ? glowOf(s, t) : null } }))
+}
+
 /* For the lab: paint `n` frames back to back and wait for the GPU after each,
    so the number is what a frame really costs on this machine. */
 export function benchShapes(n = 60) {
@@ -617,6 +639,7 @@ export function hideShapes(immediate = false) {
   if (!live) return
   const s = live
   live = null
+  tell(s, false)
   if (immediate || REDUCE) return teardown(s)
   s.canvas.animate([{ opacity: 1 }, { opacity: 0 }],
                    { duration: FADE_S * 1000, easing: 'linear', fill: 'forwards' })
@@ -674,14 +697,18 @@ export function showShapes(m) {
   window.addEventListener('resize', s.onResize)
   fit(s)
 
+  const rainbow = things.some((th) => th.o.rainbow)
+  let told = 0
   const frame = () => {
     if (live !== s) return
     const t = (performance.now() - s.t0) / 1000
     paint(s, REDUCE ? ARRIVE_S * 4 : t)
+    if (rainbow && t - told >= RAINBOW_S) { told = t; tell(s, true, t) }
     if (!REDUCE) s.raf = requestAnimationFrame(frame)
   }
 
   live = s
+  tell(s, true)
   canvas.animate([{ opacity: 0 }, { opacity: 1 }],
                  { duration: 400, easing: 'linear', fill: 'forwards' })
   frame()

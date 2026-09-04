@@ -49,6 +49,15 @@ function App() {
   /* The colour of the picture on the screen, for the light behind the TV.
      Null when what is up has no picture; the server then holds the last. */
   const [glow, setGlow] = useState(null)
+  /* While Jarvis is drawing (shape.js), the light wears the drawing's ink,
+     not the card's photo. shape.js says so on a window event. */
+  const [drawGlow, setDrawGlow] = useState(null)
+  useEffect(() => {
+    const on = (e) => setDrawGlow(e.detail?.up ? e.detail.glow || null : null)
+    window.addEventListener('shapes', on)
+    return () => window.removeEventListener('shapes', on)
+  }, [])
+  const litBy = drawGlow || glow
 
   /* A transient overlay plays over the last real thing, so remember it. */
   const lastShow = useRef({ kind: 'idle', payload: {} })
@@ -119,17 +128,17 @@ function App() {
     if (!stage.version) return
     ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
                source: shown.kind === 'cards' ? source : '',
-               glow, ok: true, fps: fps.current })
-  }, [stage.version, stage.kind, screen, said, source, glow])
+               glow: litBy, ok: true, fps: fps.current })
+  }, [stage.version, stage.kind, screen, said, source, litBy])
   useEffect(() => {
     const id = setInterval(() => {
       if (stage.version) {
         ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
-                   glow, ok: true, fps: fps.current })
+                   glow: litBy, ok: true, fps: fps.current })
       }
     }, 15000)
     return () => clearInterval(id)
-  }, [stage.version, stage.kind, screen, said, glow])
+  }, [stage.version, stage.kind, screen, said, litBy])
 
   /* Off is off: a lit screen while the switch is off is the room lying. The
      clock stays, dim, so a dark TV is not mistaken for a broken one. */

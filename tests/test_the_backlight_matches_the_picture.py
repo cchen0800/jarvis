@@ -213,7 +213,7 @@ class ThePageDoesTheLookingTests(unittest.TestCase):
         self.assertIn("onGlow", src)
         main = (ROOT / "ui" / "src" / "main.jsx").read_text()
         self.assertIn("onGlow={setGlow}", main)
-        self.assertIn("glow, ok: true", main)
+        self.assertIn("glow: litBy, ok: true", main)   # the drawing outranks the card
         built = (ROOT / "web" / "os.html").read_text()
         self.assertIn("getImageData", built, "web/os.html was not rebuilt")
 
