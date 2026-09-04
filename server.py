@@ -2534,8 +2534,19 @@ def _results(els: list[dict], shorts: bool = False) -> list[dict]:
     top of the screen, and the ranked read is deliberately not in that order:
     it puts the most prominent thing first so a model reading it starts
     somewhere sensible.
+
+    Links to one address are one thing, whatever cell they sit in. YouTube's
+    thumbnail and title are a hand's width apart and both open the same
+    video, so on 2026-09-04 "the first one" was the thumbnail ("14:38 Now
+    playing") and "the second one" was the same video again. The one that
+    carries words wins over the one that is a picture: it is the name he
+    hears, and the click lands on the same page.
     """
-    best: dict[tuple[int, int], dict] = {}
+    best: dict[tuple, dict] = {}
+    # The addresses that a picture link opens. Only those fold: the walker
+    # marks the thumbnail, and any link with words to the same place is its
+    # title.
+    pictured = {e.get("href") for e in els if e.get("picture") and e.get("href")}
     for e in els:
         if e.get("where") != "content" or not (e.get("label") or "").strip():
             continue
@@ -2555,9 +2566,21 @@ def _results(els: list[dict], shorts: bool = False) -> list[dict]:
         # for a grid: YouTube's home page puts three videos in a row at the
         # same height, and they collapsed into one.
         cell = (int(e.get("top") or 0) // 24, int(e.get("left") or 0) // 40)
-        if e["area"] > best.get(cell, {}).get("area", -1):
-            best[cell] = e
-    return [best[k] for k in sorted(best)]
+        key = ("href", e["href"]) if e.get("href") in pictured else ("cell",) + cell
+        cur = best.get(key)
+        if cur is None or _worth_more(e, cur):
+            best[key] = e
+    return sorted(best.values(),
+                  key=lambda e: (int(e.get("top") or 0) // 24,
+                                 int(e.get("left") or 0) // 40))
+
+
+def _worth_more(e: dict, cur: dict) -> bool:
+    """Which of two handles to one thing stands for it: words before a
+    picture, then the bigger one."""
+    if bool(cur.get("picture")) != bool(e.get("picture")):
+        return not e.get("picture")
+    return e["area"] > cur["area"]
 
 
 # Words that carry no meaning in "the one about spy cameras". Stripping them
@@ -2706,7 +2729,10 @@ def _click_sentence(out: dict, before_url: str) -> str:
     Never a claim followed by a correction.
     """
     title = _SITE_SUFFIX.sub("", (out.get("landed_title") or "").strip())
-    label = str(out.get("clicked") or "")[:60]
+    # The words on the element, not its screen-reader name after them:
+    # "etnies PROMO / etnies PROMO 14 minutes, 38 seconds" is one title said
+    # twice, and he hears it once.
+    label = str(out.get("clicked") or "").split(" / ")[0][:60]
     if out.get("landed") and out["landed"] != before_url and title:
         return f"Opened {title[:60]}."
     if out.get("landed_changed") is False:

@@ -202,6 +202,14 @@ SNAPSHOT_JS = r"""
     if (/google\.com\/aclk|doubleclick\.net|googleadservices|\/aclk\?/.test(href)
         || (card && /sponsored|^ad$/i.test((card.innerText || '').slice(0, 400)))) row.sponsored = true;
     if ((el.getAttribute('target') || '') === '_blank') row.newtab = true;
+    /* A link that is a picture. YouTube hands one result out as two links
+       to the same address: the thumbnail, whose words are "14:38 Now
+       playing", and the title. Counted apart, "the first one" was the
+       thumbnail and he heard a duration; "the second one" was the same
+       video. Marked here so the count can fold them and name the title. */
+    if (tag === 'a' && visibleLabel.length < 40
+        && el.querySelector('img, picture, video, svg, canvas, yt-image, yt-img-shadow'))
+      row.picture = true;
     /* What a field holds and what state a control is in: the pilot has to
        know a box is already filled, a checkbox already ticked. A secret
        field's value never leaves the page. */
