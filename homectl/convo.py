@@ -13,6 +13,7 @@ lead with them instead of making Chris read everything.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 
@@ -26,6 +27,35 @@ _LOCK = threading.Lock()
 # What counts as worth a second look.
 SLOW_REPLY_S = 3.0                 # he started talking this long after Chris
 NO_REPLY_S = 0.0                   # said nothing at all
+
+# A sentence that says the screen changed. Chris, 2026-09-04: "you said you
+# put something on the screen but it didn't put anything on the screen." The
+# turn was "Google how to talk dirty and give me examples"; he answered "I put
+# some examples on the screen" and called no tool at all. Nothing can make a
+# spoken sentence true after the fact, but the room can notice, flag the
+# turn, and tell the model at once so the next sentence is the fix.
+CLAIMS_SCREEN = re.compile(
+    r"\b(on|onto|up on|to) (the|your) (screen|tv|stage|display)\b"
+    r"|\bput (it|that|them|some|a few|the \w+|\w+) up\b"
+    r"|\bpulled (it|that|them|some|a few|the \w+|\w+) up\b"
+    r"|\bpulled up\b|\bloaded (it|that|them|up)\b"
+    r"|\b(it's|its|it is|they're|they are) (showing|up|on) (now|there)\b",
+    re.I)
+# Every tool that can change what the screen shows. A turn that claims the
+# screen and called none of these is a claim with nothing under it.
+SCREEN_TOOLS = frozenset((
+    "display", "browse", "watch", "shape", "present", "fill_screen",
+    "annotate", "tv", "go_home", "tv_queue", "point_at", "notice", "express",
+    "emote", "weather", "project", "where_was_i", "finances", "health",
+    "owes", "today", "recall"))
+
+
+def claimed_screen(said: str, tools: list[dict]) -> bool:
+    """True when the words say the screen changed and no tool could have
+    changed it."""
+    if not said or not CLAIMS_SCREEN.search(said):
+        return False
+    return not any((t.get("name") or "") in SCREEN_TOOLS for t in tools)
 
 
 def _archive() -> None:
@@ -127,6 +157,8 @@ class Turn:
         if any((t.get("observed") or {}).get("matched") is False
                for t in self.tools):
             out.append("mismatch")     # the adapter said done; the room said no
+        if claimed_screen(said, self.tools):
+            out.append("claimed-screen")   # said the screen changed; nothing ran
         return out
 
     def write(self) -> None:

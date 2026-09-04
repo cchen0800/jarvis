@@ -5,8 +5,12 @@ import { newEnvelope, rateFor, scaleFor, step } from './voice'
 /* ===========================================================================
    THE ORB
 
-   One disc, and it is Jarvis. A gradient loop (web/orb.mp4: coral, amber and
-   teal turning over black) clipped to a circle, and its motion is his voice.
+   One disc, and it is Jarvis. A gradient loop (web/orb.mp4: pink, orange and
+   blue swirling into a spiral) clipped to a circle, and its motion is his
+   voice. The clip is the last five seconds of the source, centre cropped
+   square, run forward then backward so the loop never jumps. The first five
+   seconds were a coil on black and wisps of smoke, and a disc that is mostly
+   black is not an orb.
 
      idle       a slow breath; the gradient turns over gently
      listening  a little larger, brighter, still slow

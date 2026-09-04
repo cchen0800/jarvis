@@ -676,11 +676,15 @@ TOOLS = [
                                        "the top, 1 first. For when he says "
                                        "first, second, third."},
                 "like": {"type": "string",
-                         "description": "stage_pick: which one, in the words "
-                                        "Chris used, e.g. \"spy cameras\". "
+                         "description": "stage_pick or stage_click: which "
+                                        "one, in the words Chris used, e.g. "
+                                        "\"spy cameras\" or \"continue\". "
                                         "Preferred over nth whenever he "
                                         "described the thing rather than its "
-                                        "position. Scrolls to look."},
+                                        "position; preferred over ref when he "
+                                        "named a button. The room chooses the "
+                                        "best match itself; never ask him "
+                                        "which one. Scrolls to look."},
                 "enter": {"type": "boolean",
                           "description": "type: press Enter afterwards."},
                 "confirm": {"type": "boolean",
@@ -1186,8 +1190,22 @@ def _scroll_body(a: dict) -> dict:
 def _click_body(a: dict) -> dict:
     """What `stage_click` sends. `confirm` is only ever true after Chris has
     said yes out loud, and the room refuses without it where it matters."""
-    return {"ref": (a.get("ref") or a.get("value") or "").strip(),
-            "confirm": bool(a.get("confirm"))}
+    ref = (a.get("ref") or "").strip()
+    value = (a.get("value") or "").strip()
+    like = (a.get("like") or "").strip()
+    if not ref and re.fullmatch(r"ref_\d+", value):
+        ref = value
+    elif not ref and value and not like:
+        # "Click continue" arrives as value="Continue" as often as like=. Words
+        # are words wherever the model put them; the room resolves them.
+        like = value
+    out = {"ref": ref, "confirm": bool(a.get("confirm"))}
+    if like:
+        # Used to be dropped here, so "press continue" reached the room as an
+        # empty ref, came back "say which ref", and he told Chris there were
+        # "a couple of things that could be Continue". There was one.
+        out["like"] = like
+    return out
 
 
 def _pick_body(a: dict) -> dict:
@@ -1394,8 +1412,15 @@ def _panel_only(browse_tool: dict) -> dict:
         "things are countable on it, cheaply. stage_read returns the "
         "page as text plus handles ref_1, ref_2 for what can be acted on; "
         "stage_click, stage_type and stage_scroll act on those handles; "
+        "stage_click also takes `like`, the words on the button (\"press "
+        "continue\" is stage_click like=continue, no read needed); "
         "stage_pick chooses one of several, by `like` (the words Chris used "
-        "about it, which is how he talks) or by `nth` when he counts; "
+        "about it, which is how he talks) or by `nth` when he counts. When "
+        "a browser is up, room_state.screen already carries the page, its "
+        "kind and `choices`, the first results numbered as stage_pick counts "
+        "them, so \"the third one\" or \"the one about otters\" needs no "
+        "read first. A YouTube Short is never chosen unless he says short; "
+
         "stage_media plays, pauses, skips and mutes whatever video is "
         "showing; stage_back, stage_forward and stage_reload move through "
         "its history.\n"
@@ -2147,6 +2172,19 @@ class Tools:
         try:
             from . import stage
             out["screen"] = stage.summary()
+        except Exception:
+            pass
+        # The brain is not the server: its copy of the stage is what it read
+        # at start, and the page's last read lives over there. So ask. What
+        # comes back is {} with no browser up, else the page, its kind and
+        # the first few things a person would count, numbered as stage_pick
+        # counts them. "Click the third one" is answerable from this alone,
+        # and "I put it on the screen" is checkable against it.
+        try:
+            got = self._server_get("/stage/summary", timeout=3)
+            got.pop("ok", None)
+            if got.get("page") or got.get("on_screen_url"):
+                out.setdefault("screen", {}).update(got)
         except Exception:
             pass
         return out
@@ -3335,6 +3373,38 @@ class LiveSession:
             log(f"could not deliver {name} result: {e}")
             self._say_it_anyway(name, out)
 
+    async def _claim_floor(self, session, types) -> None:
+        """Said the screen changed, and nothing ran: tell him, right now.
+
+        Chris, 2026-09-04: "you said you put something on the screen but it
+        didn't put anything on the screen." The turn was a Google-and-show
+        request answered with "I put some examples on the screen" and no tool
+        call at all. The sentence is already spoken; what the room can do is
+        refuse to let it stand. The model gets the fact as a user-role line,
+        the same way a slow tool's result arrives, and the instruction is to
+        do the thing now and say one short sentence about it.
+        """
+        row = self._turn_row
+        if row is None or self._closing:
+            return
+        from . import convo
+        said = " ".join(row.said).strip()
+        if not convo.claimed_screen(said, row.tools):
+            return
+        log("claimed the screen changed with no screen tool; sending him back")
+        try:
+            await session.send_client_content(
+                turns=types.Content(role="user", parts=[types.Part(
+                    text="[room: nothing went on the screen this turn. You "
+                         "said it did, and no display, browse, watch or shape "
+                         "call ran. This is the room, not Chris speaking. Put "
+                         "it on the screen now with the right tool, then say "
+                         "one short sentence about what is up. If you cannot, "
+                         "say plainly that nothing is on the screen.]")]),
+                turn_complete=True)
+        except Exception as e:
+            log(f"could not send the claim floor: {e}")
+
     def _say_it_anyway(self, name: str, out) -> None:
         """The socket died between asking and answering. Say it in the room.
 
@@ -3592,6 +3662,7 @@ class LiveSession:
                         self._tv_turn_done()
                     self._acked = False
                     self._said_buf = ""
+                    await self._claim_floor(session, types)
                     self._flush_turn()
                     # He has said his piece. The room gets the floor back for
                     # the reply window, and then he stops hearing it.

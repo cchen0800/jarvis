@@ -543,19 +543,42 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
         # search that had worked perfectly ended in a refusal about
         # subscribing. `like` matches on the words instead, which is both what
         # Chris said and what the video is called.
-        picked = _panel_pick({"like": value})
+        #
+        # A Short never counts unless he said "short": the shelf of them sits
+        # between the first and second real result with the search words in
+        # every title, and it won the word match every time (_IS_A_SHORT).
+        shorts = bool(_ASKS_FOR_SHORTS.search(value))
+        picked = _panel_pick({"like": value, "shorts": shorts})
         if not picked.get("ok"):
             # Position as a second try, since a title rarely repeats the query
-            # exactly. Skip the first two: on this page they are chrome.
-            picked = _panel_pick({"nth": 3})
+            # exactly. The first countable thing is the first real video now
+            # that adverts, channels and Shorts are out of the count.
+            picked = _panel_pick({"nth": 1, "shorts": shorts})
         if not picked.get("ok"):
             return {**picked, "searched": value[:80],
                     "note": "the search worked and the results are up; only "
                             "choosing one failed. stage_read to see them."}
-        return {"ok": True, "playing": picked.get("clicked")
-                or ready.get("title", "")[:80], "on": "the stage",
-                "note": "playing on the screen Chris is looking at. "
-                        "play, pause, forward, back and mute all work."}
+        # The observation, not the click. `landed` rode back on the click;
+        # a click that reached anything but a video page is not "playing".
+        landed_kind = picked.get("landed_kind") or ""
+        landed_url = picked.get("landed") or ""
+        title = (picked.get("landed_title") or picked.get("clicked")
+                 or ready.get("title", ""))[:80]
+        if landed_kind and landed_kind != "video":
+            return {"ok": False, "searched": value[:80],
+                    "clicked": picked.get("clicked", ""),
+                    "landed": landed_url, "landed_kind": landed_kind,
+                    "why": f"I clicked {picked.get('clicked', '')!r} and the "
+                           f"screen went to a {landed_kind} page, not a video",
+                    "note": "say that plainly; stage_read to see what is up."}
+        out = {"ok": True, "playing": title, "on": "the screen",
+               "landed": landed_url,
+               "note": "playing on the TV, the screen Chris is looking at. "
+                       "play, pause, forward, back and mute all work."}
+        if _IS_A_SHORT.search(landed_url):
+            out["short"] = True
+            out["note"] = "this is a Short, because he asked for one. " + out["note"]
+        return out
     if action == "page":
         if not value:
             return {"ok": False, "why": "say which page"}
@@ -2472,9 +2495,25 @@ def _read_panel_now(wait_s: float = 4.0) -> dict | None:
 # occasionally offering a profile.
 _IS_SOMEBODY = re.compile(r"(^|/)(@[^/]+|channel/|user/|profile/)")
 
+# A vertical clip, not a video. YouTube puts a shelf of five Shorts between
+# the first and second real result, and their titles are stuffed with the
+# words people search for. Asked for "how to ollie on a skateboard" the
+# 4-minute lesson scored two words of three and the Short "How to Ollie on a
+# Skateboard in Slow Motion" scored three, so `like` picked the Short. Every
+# time. Chris, 2026-09-04: "every time I ask Jarvis to play a YouTube video,
+# he always plays a short." A Short is only a result when he says the word.
+_IS_A_SHORT = re.compile(r"youtube\.com/shorts/|(^|/)shorts/", re.I)
+_ASKS_FOR_SHORTS = re.compile(r"\bshorts?\b", re.I)
 
-def _results(els: list[dict]) -> list[dict]:
+
+def _is_short(e: dict) -> bool:
+    return bool(_IS_A_SHORT.search(e.get("href") or ""))
+
+
+def _results(els: list[dict], shorts: bool = False) -> list[dict]:
     """The things on the page a person would count, top to bottom.
+
+    `shorts` lets a Short count. Off by default: see _IS_A_SHORT.
 
     A page offers the same card under several handles: YouTube gives one
     search result a thumbnail link, a title link and a channel link, all
@@ -2501,6 +2540,8 @@ def _results(els: list[dict]) -> list[dict]:
             # first one" Burse opened /@KOTARO_OTTER and reported it as a
             # video coming right up. A link to a person is navigation.
             continue
+        if not shorts and _is_short(e):
+            continue          # a Short is not a video unless he asked for one
         # Both axes. Keying on height alone was right for a list and wrong
         # for a grid: YouTube's home page puts three videos in a row at the
         # same height, and they collapsed into one.
@@ -2562,6 +2603,48 @@ def _like(want: str, found: list[dict]) -> list[dict]:
         scored.append((score, e))
     scored.sort(key=lambda r: (-r[0], int(r[1].get("top") or 0)))
     return [e for _, e in scored]
+
+
+def _clickable_like(want: str, els: list[dict]) -> dict | None:
+    """The one control on the page that a description means, or None.
+
+    `_like` scores the countable results, which are links. This scores every
+    control the page has (a button, a tab, a checkbox, a link in the header),
+    because "press continue" is about a button and "the first one" is about
+    a result, and they are different lists.
+
+    When several match, choose; never ask. Ranked:
+      an exact phrase over a partial one ("I am 18 or older" over "18"),
+      the whole description over half of it,
+      on the screen over off it,
+      the content over the chrome,
+      bigger over smaller (a button over the same word in a footer link),
+      higher over lower.
+    """
+    want_w = _words(want)
+    phrase = re.sub(r"\s+", " ", (want or "").strip().lower())
+    if not want_w and not phrase:
+        return None
+    scored = []
+    for e in els:
+        label = (e.get("label") or "").strip()
+        if not label:
+            continue          # an unlabelled control cannot be clicked safely
+        low = re.sub(r"\s+", " ", label.lower())
+        exact = 1 if phrase and phrase in low else 0
+        hit = want_w & _words(label)
+        score = len(hit) / len(want_w) if want_w else 0.0
+        if not exact and score < 0.5:
+            continue
+        scored.append(((exact, score, 1 if e.get("onscreen", True) else 0,
+                        1 if e.get("where", "content") == "content" else 0,
+                        int(e.get("area") or 0), -int(e.get("top") or 0)), e))
+    if not scored:
+        return None
+    scored.sort(key=lambda r: r[0], reverse=True)
+    best = dict(scored[0][1])
+    best["others"] = len(scored) - 1
+    return best
 
 
 def _landed(wait_s: float = 3.0) -> dict:
@@ -2631,15 +2714,67 @@ def _panel_where(body: dict | None = None) -> dict:
     if not row:
         return {"ok": False, "why": "the screen did not answer; try again"}
     found = _results(row.get("elements") or [])
-    return {"ok": True,
-            "kind": _page_kind(row),
-            "title": row.get("title") or "",
-            "url": row.get("url") or "",
-            "countable": len(found),
-            "at_end": bool(row.get("end")),
-            "scrolled": int(row.get("y") or 0),
-            "note": "countable is what stage_pick counts. Use stage_read for "
-                    "what the page says."}
+    out = {"ok": True,
+           "kind": _page_kind(row),
+           "title": row.get("title") or "",
+           "url": row.get("url") or "",
+           "countable": len(found),
+           "at_end": bool(row.get("end")),
+           "scrolled": int(row.get("y") or 0),
+           "note": "countable is what stage_pick counts. Use stage_read for "
+                   "what the page says."}
+    shorts = sum(1 for e in row.get("elements") or [] if _is_short(e))
+    if shorts:
+        out["shorts_skipped"] = shorts
+    return out
+
+
+def _panel_summary(now: float | None = None) -> dict:
+    """What the browser panel shows, for room_state.screen, from the cache.
+
+    Every turn the model reads room_state, and until now a browser on the
+    screen came back as `showing: panel` and nothing else. So "click the
+    third one" or "the one about otters" cost a read of four thousand
+    characters first, or more often did not happen: the model answered from
+    memory of what it had opened, which is how "I put some examples on the
+    screen" got said about a screen showing the news.
+
+    This is the cheap version, from the last read the screen posted, with no
+    round trip: the page, what kind of page, and the first few things a
+    person would count on it, numbered the way stage_pick counts them. A
+    Short is named as one, so he can be asked for by name and never by
+    accident.
+    """
+    now = now or time.time()
+    row = _PANEL_TEXT
+    # The cache outlives the panel. A closed browser must read as closed.
+    if not row.get("at") or (stage.state() or {}).get("kind") != "panel":
+        return {}
+    out: dict = {"showing": "panel",
+                 "page": (row.get("title") or "")[:120],
+                 "on_screen_url": row.get("url") or "",
+                 "page_kind": _page_kind(row),
+                 "read_ago_s": int(max(0.0, now - float(row.get("at") or now)))}
+    els = row.get("elements") or []
+    found = _results(els)
+    if found:
+        out["choices"] = [f"{i}. {(e.get('label') or '')[:70]}"
+                          for i, e in enumerate(found[:8], 1)]
+        out["countable"] = len(found)
+    shorts = [e for e in els if _is_short(e) and (e.get("label") or "").strip()]
+    if shorts:
+        out["shorts"] = [(e.get("label") or "")[:50] for e in shorts[:4]]
+        out["shorts_note"] = ("Shorts are not counted and never picked unless "
+                              "Chris says the word short")
+    heads = [h.get("text") for h in row.get("headings") or [] if h.get("text")]
+    if heads:
+        out["headings"] = [str(h)[:80] for h in heads[:6]]
+    return out
+
+
+# The stage's own summary carries this when a panel is up. Registered rather
+# than imported: stage.py must not know server.py, and the cache lives here.
+stage.panel_summary = _panel_summary
 
 
 # Where a search goes, per site. The model names the site and says the words;
@@ -2749,7 +2884,10 @@ def _panel_pick(body: dict) -> dict:
     row = _read_panel_now() or (dict(_PANEL_TEXT) if _PANEL_TEXT["at"] else None)
     if not row:
         return {"ok": False, "why": "the screen did not answer; try again"}
-    found = _results(row.get("elements") or [])
+    # A Short only counts when he said the word. `shorts` on the body is the
+    # watch route passing his words along; `like` is his words themselves.
+    shorts = bool(body.get("shorts")) or bool(_ASKS_FOR_SHORTS.search(like))
+    found = _results(row.get("elements") or [], shorts=shorts)
     if not found:
         return {"ok": False, "why": "nothing on this page is countable; "
                                     "read it and click a ref instead"}
@@ -2764,7 +2902,7 @@ def _panel_pick(body: dict) -> dict:
             stage.act({"do": "scroll", "to": "down", "amount": 0.8})
             looked += 1
             row = _read_panel_now() or row
-            found = _results(row.get("elements") or [])
+            found = _results(row.get("elements") or [], shorts=shorts)
             hits = _like(like, found)
         if not hits:
             return {"ok": False, "why": f"nothing on this page matches "
@@ -2805,16 +2943,40 @@ def _panel_click(body: dict) -> dict:
     """
     from homectl import browse
     ref = str(body.get("ref") or "").strip()
-    if not ref:
-        return {"ok": False, "why": "say which ref"}
+    like = str(body.get("like") or "").strip()
+    if not ref and not like:
+        return {"ok": False, "why": "say which ref, or the words on it"}
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
+    chose = None
+    if not ref:
+        # By its words. "Press continue", "click I am 18 or older": Chris
+        # names the control, and the model used to hand that name to a route
+        # that only took handles, get "say which ref" back, and tell him
+        # "which Continue? there are a couple." There was one on the screen.
+        # Choosing is the room's job; a description picks the best match and
+        # never asks him to count.
+        row = _read_panel_now() or (dict(_PANEL_TEXT) if _PANEL_TEXT["at"] else None)
+        if not row:
+            return {"ok": False, "why": "the screen did not answer; try again"}
+        chose = _clickable_like(like, row.get("elements") or [])
+        if not chose:
+            return {"ok": False, "why": f"nothing on the screen says {like!r}",
+                    "note": "stage_read to see what is there, or stage_find"}
+        ref = chose["ref"]
     if not _PANEL_TEXT["at"]:
         return {"ok": False, "why": "nothing has been read yet; read first"}
 
     found = next((e for e in _PANEL_TEXT["elements"] if e["ref"] == ref), None)
     if not found:
-        return {"ok": False, "why": f"{ref} was not in the last read; read again"}
+        # A handle from a read that is gone. The page moved since, and the
+        # model is not wrong to have used what it was given. One fresh read
+        # before refusing: the same ref is usually still there.
+        row = _read_panel_now()
+        if row:
+            found = next((e for e in row.get("elements") or [] if e["ref"] == ref), None)
+    if not found:
+        return {"ok": False, "why": f"{ref} is not on the page any more; read again"}
 
     label, url = found["label"], _PANEL_TEXT["url"]
     why = ("this is his mail or money, where a button's words do not reliably "
@@ -2842,7 +3004,11 @@ def _panel_click(body: dict) -> dict:
     # one, Burse clicked a channel banner, landed on a page with no video on
     # it and said "first one, coming right up". A click that reports only its
     # own label lets him narrate the intention; this hands him the outcome.
-    return dict({"ok": True, "clicked": label, "ref": ref}, **_landed())
+    out = dict({"ok": True, "clicked": label, "ref": ref}, **_landed())
+    if chose is not None:
+        out["matched"] = label
+        out["others"] = int(chose.get("others") or 0)
+    return out
 
 
 def _panel_type(body: dict) -> dict:
@@ -4250,6 +4416,9 @@ ROUTES = {
         "/stage/panel-text": lambda q, b: _panel_text_get(full=q.get("full") in ("1", "true")),
         "/pilot/status": lambda q, b: _pilot_status(),
         "/stage/where": lambda q, b: _panel_where(),
+        # The brain runs in its own process and has no panel cache; this is
+        # how its room_state learns what the browser shows. {} when no panel.
+        "/stage/summary": lambda q, b: {"ok": True, **_panel_summary()},
         "/stage/panel-js": lambda q, b: _panel_js(),
         "/tv/state": lambda q, b: stage.wait(int(q.get("since", "0")),
                                              float(q.get("wait", "0"))),

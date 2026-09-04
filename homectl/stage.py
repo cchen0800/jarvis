@@ -336,6 +336,21 @@ def summary(now: float | None = None) -> dict:
                 out["deck"] = [str(a)[:120] for a in abouts if a][:14]
             elif payload.get("title") or payload.get("body"):
                 out["on_screen"] = f"{payload.get('title') or ''}: {payload.get('body') or ''}"[:240]
+    if st.get("kind") == "panel":
+        # A browser is up. Say which page at the least, and when the room's
+        # server is in this process (it registers `panel_summary`), what is
+        # on it: the page's kind and the first things a person would count,
+        # numbered as stage_pick counts them. `showing: panel` alone left the
+        # brain describing a screen it could not see.
+        src = str(payload.get("src") or "")
+        if src:
+            out["on_screen_url"] = src
+        hook = globals().get("panel_summary")
+        if callable(hook):
+            try:
+                out.update(hook(now) or {})
+            except Exception:
+                pass
     m = st.get("mark") or {}
     if m.get("objects"):
         age = max(0.0, now - float(m.get("at") or now))
