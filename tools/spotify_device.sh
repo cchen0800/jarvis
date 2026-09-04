@@ -36,7 +36,12 @@ set -u
 # "yes" and this exits without a device. That is a test running quit-then-
 # start in the same second, not anything that happens at login, and the
 # hourly StartInterval covers it either way.
-if pgrep -f "Spotify.app/Contents/MacOS/Spotify" >/dev/null 2>&1; then
+# `pgrep -x Spotify`, matching the executable's name, NOT `pgrep -f` against
+# the path. -f matches any process whose command line merely CONTAINS the
+# string, and that includes the shell of anyone testing this: on 2026-09-04
+# it matched the ssh command running the test and reported Spotify as running
+# while it was not, three times, which looked like a launchd bug for an hour.
+if pgrep -x Spotify >/dev/null 2>&1; then
     echo "$(date '+%Y-%m-%d %H:%M:%S') already running; leaving it alone"
     exit 0
 fi
@@ -48,7 +53,7 @@ fi
 
 for _ in $(seq 1 20); do
     sleep 1
-    if pgrep -f "Spotify.app/Contents/MacOS/Spotify" >/dev/null 2>&1; then
+    if pgrep -x Spotify >/dev/null 2>&1; then
         echo "$(date '+%Y-%m-%d %H:%M:%S') Spotify is up in the background"
         exit 0
     fi
