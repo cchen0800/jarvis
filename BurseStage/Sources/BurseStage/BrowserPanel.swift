@@ -578,6 +578,12 @@ final class BrowserPanel: NSView {
                 }
                 return
             }
+            // The walker now survives a bad element and names it instead of
+            // throwing. Those names belong in the log, or the partial read
+            // looks like a whole one.
+            if let errs = d["errors"] as? [String], !errs.isEmpty {
+                Log.say("panel read skipped \(errs.count): \(errs.prefix(3).joined(separator: " | "))")
+            }
             Home.post("/stage/panel-text", [
                 "text": d["text"] as? String ?? "",
                 "visible": d["visible"] as? String ?? "",

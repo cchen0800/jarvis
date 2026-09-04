@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+<title>Results that fight the walker</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  header { padding: 12px; background: #eee; }
+  main { padding: 24px; }
+  .card { display: block; width: 600px; height: 90px; margin: 12px 0;
+          background: #ddd; text-decoration: none; color: #000; }
+</style>
+</head>
+<body>
+<header><a href="/premium">Premium Home</a></header>
+<main>
+  <h1>Search results</h1>
+  <a class="card" href="/watch?v=1">Skateboarding Tricks 101</a>
+  <a class="card" id="poison" href="/watch?v=2">A card whose box throws</a>
+  <a class="card" href="/watch?v=3">Nine Club Episode 4</a>
+  <shadow-host></shadow-host>
+</main>
+<script>
+  // YouTube's way: an element whose getter throws mid-walk. One bad element
+  // used to take the whole read down with it.
+  const bad = document.getElementById('poison');
+  Object.defineProperty(bad, 'getBoundingClientRect', {
+    get() { throw new TypeError("null is not an object (evaluating 'el.rect')"); }
+  });
+  // And a custom element with a button inside a shadow root.
+  const host = document.querySelector('shadow-host');
+  const root = host.attachShadow({mode: 'open'});
+  root.innerHTML = '<button style="display:block;width:200px;height:40px">Shadow Play</button>';
+</script>
+</body>
+</html>

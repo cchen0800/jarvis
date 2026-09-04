@@ -123,9 +123,29 @@ SNAPSHOT_JS = r"""
   const outsideMain = (el) => !!(main && !main.contains(el));
   const seen = [];
   const taken = new Set();
+  const errors = [];
   let n = 0;
-  for (const el of document.querySelectorAll(sel)) {
+  /* Every candidate, including the ones inside open shadow roots: YouTube
+     is custom elements all the way down, and querySelectorAll stops at a
+     shadow boundary. Depth-capped so a pathological page cannot run away. */
+  const candidates = [];
+  const collect = (root, depth) => {
+    for (const el of root.querySelectorAll(sel)) candidates.push(el);
+    if (depth > 6) return;
+    for (const host of root.querySelectorAll('*')) {
+      if (host.shadowRoot) collect(host.shadowRoot, depth + 1);
+      if (candidates.length > MAX * 4) return;
+    }
+  };
+  collect(document, 0);
+  for (const el of candidates) {
     if (taken.has(el)) continue;
+    if (seen.length >= MAX) break;
+    /* One element that throws must not take the page with it. 2026-09-04
+       01:37: "panel read failed: A JavaScript exception occurred" on a
+       YouTube results page, the model chose from nothing, and the click hit
+       "YouTube Premium Home". The bad one is named and the rest come back. */
+    try {
     const r = el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) continue;
     const st = getComputedStyle(el);
@@ -137,7 +157,6 @@ SNAPSHOT_JS = r"""
        nothing. Anything with real controls inside is skipped. */
     if (!/^(a|button|input|textarea|select|summary)$/i.test(el.tagName)
         && el.querySelector('a[href], button, input, select, textarea')) continue;
-    if (seen.length >= MAX) break;
     taken.add(el);
     const ref = 'ref_' + (++n);
     el.setAttribute('data-jv', ref);
@@ -203,13 +222,18 @@ SNAPSHOT_JS = r"""
     if (el.getAttribute('aria-pressed') === 'true') states.push('pressed');
     if (states.length) row.state = states.join(' ');
     seen.push(row);
+    } catch (e) {
+      if (errors.length < 10)
+        errors.push(((el.tagName || '?') + ' ' + (e && e.message || e)).slice(0, 160));
+    }
   }
   /* The page's outline, and the words in front of him right now. The
      document's opening text (below) is what it says at the top; this is
      what is on the screen after a scroll, which is what "read this" means. */
   const headings = [];
   for (const h of document.querySelectorAll('h1, h2, h3')) {
-    const r = h.getBoundingClientRect();
+    let r;
+    try { r = h.getBoundingClientRect(); } catch (e) { continue; }
     if (r.width < 2 || r.height < 2) continue;
     const t = (h.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     if (!t) continue;
@@ -224,7 +248,8 @@ SNAPSHOT_JS = r"""
     if (!t) continue;
     const p = node.parentElement;
     if (!p || /^(script|style|noscript|template)$/i.test(p.tagName)) continue;
-    const r = p.getBoundingClientRect();
+    let r;
+    try { r = p.getBoundingClientRect(); } catch (e) { continue; }
     /* On screen, and big enough to be seen: a screen-reader label is one
        pixel square and would otherwise read as the first thing on the page. */
     if (r.bottom < 0 || r.top > vh || r.width < 6 || r.height < 6) continue;
@@ -275,6 +300,7 @@ SNAPSHOT_JS = r"""
                   .replace(/\n{3,}/g, '\n\n').trim().slice(0, %d),
           visible: visible.trim().slice(0, MAX_VISIBLE),
           headings,
+          errors,
           scrollY: Math.round(scrollY),
           height: Math.round(document.body.scrollHeight),
           viewport: {w: vw, h: vh},
