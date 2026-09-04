@@ -557,7 +557,11 @@ const ALPHA_SHADER = {
     uniform sampler2D tDiffuse; uniform vec4 uBox; uniform vec2 uRes; uniform float uFeather;
     varying vec2 vUv;
     void main() {
-      vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(1.0));
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // Bloom leaves a haze of a percent or two everywhere it reaches, and
+      // against the deck's black that haze showed the box as a grey
+      // rectangle. Everything under the floor is black.
+      c = min(max(c - 0.015, 0.0) / 0.985, vec3(1.0));
       // inside the box: how many pixels to the nearest edge, faded over uFeather
       float m = 1.0;
       if (uFeather > 0.0) {
@@ -574,8 +578,21 @@ const ALPHA_SHADER = {
    (about a third of the width), so the deck keeps the middle; `center` is
    the whole frame. There is no box drawn: the region is only a centre and a
    radius, and the camera's view offset puts the scene there. */
+const DEFAULT_PLACE = 'bottom'
+const BAND_TOP = 0.78        // the band starts here; the deck's headline and
+                             // its "news" eyebrow end just above (seen at 76%
+                             // and 79% on the TV, 2026-09-03)
 function region(place, W, H) {
   if (place === 'center') return { cx: W / 2, cy: H / 2, R: Math.min(W, H) * 0.34, box: null }
+  if (place === 'bottom') {
+    // A band across the bottom of the screen. Chris, 2026-09-03, with a line
+    // drawn on a screenshot: "populate the bottom quarter of the screen ...
+    // I want stuff to populate in there". Wide, so a city stretches along
+    // it and the camera sways rather than orbits.
+    const x0 = W * 0.03, x1 = W * 0.97, y0 = H * BAND_TOP, y1 = H * 0.985
+    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, R: (y1 - y0) * 0.62,
+             box: { x0, y0, x1, y1 }, wide: true, aspect: 4 }
+  }
   const w = W * 0.34, h = (w * 9) / 16
   const R = Math.min(w, h) * 0.46
   const cx = String(place).endsWith('left') ? W * 0.03 + w / 2 : W - W * 0.03 - w / 2
@@ -692,9 +709,11 @@ export function showShapes(m) {
   scene.add(camera)                       // the tunnel hangs off the camera
   const things = []
   let fly = 'orbit', city = null
+  const place = m.place || DEFAULT_PLACE
+  const aspect = region(place, window.innerWidth || 1, window.innerHeight || 1).aspect || 1
   objects.forEach((o, i) => {
     const th = o.kind === 'tunnel' ? makeTunnel(o, i, camera)
-             : o.kind === 'city' ? makeCity(o, i) : makeThing(o, i)
+             : o.kind === 'city' ? makeCity(o, i, aspect) : makeThing(o, i)
     if (th) { things.push(th); (th.onCamera ? camera : scene).add(th.group) }
     if (th?.city && !city) { city = th.city; fly = o.fly || 'street' }
   })
@@ -712,7 +731,7 @@ export function showShapes(m) {
 
   const s = {
     canvas, renderer, scene, camera, composer, trail, bloom, mask, things, fly, city,
-    place: m.place || 'bottom-right', t0: performance.now(),
+    place, t0: performance.now(),
     raf: 0, timer: 0, W: 0, H: 0, ratio: 1, region: null, base: 1, dim: 1,
   }
   s.onResize = () => fit(s)
@@ -811,14 +830,15 @@ function paint(s, t) {
 function aimCamera(s, t) {
   const cam = s.camera
   if (s.fly === 'street' && s.city) {
-    const { lane, ground } = s.city
-    const L = 3.4, x = -1.7 + ((t * 0.16) % L)
+    const { lane, ground, span } = s.city
+    const L = 2 * span + 1.4, x = -(span + 0.7) + ((t * 0.16) % L)
     cam.position.set(x, ground + 0.07 + 0.01 * Math.sin(t * 0.3), lane + 0.015 * Math.sin(t * 0.5))
     cam.lookAt(x + 1, ground + 0.17, lane)
     return CAM_D
   }
   const low = s.fly === 'skyline'
-  const yaw = t * CAM_YAW_RATE
+  // a wide band: a slow sway, so the ends of a long city stay in the band
+  const yaw = s.region?.wide ? 0.3 * Math.sin(t * 0.07) : t * CAM_YAW_RATE
   const pitch = (low ? 0.09 : CAM_PITCH) + 0.04 * Math.sin(t * 0.17)
   const D = (low ? 2.9 : CAM_D) * (1 + CAM_BREATHE * Math.sin(t * 0.23))
   cam.position.set(D * Math.sin(yaw) * Math.cos(pitch), D * Math.sin(pitch),
@@ -937,11 +957,13 @@ function geometryOf(verts, edges) {
   return geo
 }
 
-function makeCity(o, index) {
+function makeCity(o, index, aspect = 1) {
   const rnd = seeded((o.seed || 1) * 0.001 + index)
-  const n = Math.max(4, Math.min(24, o.blocks || 10))
-  const lot = 2 / n
-  const mid = Math.floor(n / 2)
+  const nz = Math.max(4, Math.min(24, o.blocks || 10))
+  const nx = Math.max(nz, Math.round(nz * aspect))     // a wide place gets a long city
+  const lot = 2 / nz
+  const X = (nx * lot) / 2                              // the city spans -X..X by -1..1
+  const midX = Math.floor(nx / 2), midZ = Math.floor(nz / 2)
   const hscale = o.height || 1
   const density = o.density ?? 0.8
   const lights = o.lights !== false, traffic = o.traffic !== false
@@ -951,21 +973,29 @@ function makeCity(o, index) {
   const cars = []
 
   // streets run along every lot boundary; the one through the middle each
-  // way is a boulevard, twice as wide, and that is the one the camera drives
-  const road = (k) => (k === mid ? lot * 0.5 : lot * 0.26)
-  const edgeAt = (k) => -1 + k * lot
-  for (let k = 1; k < n; k++) {
-    const c = edgeAt(k), half = road(k) / 2
+  // way is a boulevard, twice as wide, and the one along x is what the
+  // camera drives
+  const roadX = (i) => (i === midX ? lot * 0.5 : lot * 0.26)     // crossing x at edgeX(i)
+  const roadZ = (j) => (j === midZ ? lot * 0.5 : lot * 0.26)     // crossing z at edgeZ(j)
+  const edgeX = (i) => -X + i * lot
+  const edgeZ = (j) => -1 + j * lot
+  for (let i = 1; i < nx; i++) {
+    const c = edgeX(i), half = roadX(i) / 2
     for (const off of [-half, half]) {
       sv.push([c + off, 0, -1], [c + off, 0, 1]); se.push([sv.length - 2, sv.length - 1])
-      sv.push([-1, 0, c + off], [1, 0, c + off]); se.push([sv.length - 2, sv.length - 1])
     }
   }
-  sv.push([-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1])
+  for (let j = 1; j < nz; j++) {
+    const c = edgeZ(j), half = roadZ(j) / 2
+    for (const off of [-half, half]) {
+      sv.push([-X, 0, c + off], [X, 0, c + off]); se.push([sv.length - 2, sv.length - 1])
+    }
+  }
+  sv.push([-X, 0, -1], [X, 0, -1], [X, 0, 1], [-X, 0, 1])
   const b0 = sv.length - 4
   se.push([b0, b0 + 1], [b0 + 1, b0 + 2], [b0 + 2, b0 + 3], [b0 + 3, b0])
 
-  // a box is 8 corners, index x*4 + y*2 + z, 12 edges, 6 faces
+  // a box is 8 corners, index x*4 + y*2 + z, 12 edges, 5 faces (no floor)
   const box = (x0, x1, y0, y1, z0, z1) => {
     const b = tv.length
     for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) tv.push([x, y, z])
@@ -993,16 +1023,17 @@ function makeCity(o, index) {
   // lots nearest the centre first, so the city grows outward as it arrives
   // and a rainbow runs in rings from the middle
   const lots = []
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) lots.push([i, j])
-  const c = (n - 1) / 2
-  lots.sort((a, b) => Math.hypot(a[0] - c, a[1] - c) - Math.hypot(b[0] - c, b[1] - c))
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) lots.push([i, j])
+  const cx = (nx - 1) / 2, cz = (nz - 1) / 2
+  const far = (i, j) => Math.hypot((i - cx) / (nx / 2), (j - cz) / (nz / 2))   // 0 centre, 1 edge
+  lots.sort((a, b) => far(...a) - far(...b))
   for (const [i, j] of lots) {
     if (rnd() > density) continue
     const pad = lot * 0.08
-    const x0 = edgeAt(i) + (i ? road(i) / 2 : 0) + pad, x1 = edgeAt(i + 1) - (i + 1 < n ? road(i + 1) / 2 : 0) - pad
-    const z0 = edgeAt(j) + (j ? road(j) / 2 : 0) + pad, z1 = edgeAt(j + 1) - (j + 1 < n ? road(j + 1) / 2 : 0) - pad
+    const x0 = edgeX(i) + (i ? roadX(i) / 2 : 0) + pad, x1 = edgeX(i + 1) - (i + 1 < nx ? roadX(i + 1) / 2 : 0) - pad
+    const z0 = edgeZ(j) + (j ? roadZ(j) / 2 : 0) + pad, z1 = edgeZ(j + 1) - (j + 1 < nz ? roadZ(j + 1) / 2 : 0) - pad
     if (x1 - x0 < lot * 0.2 || z1 - z0 < lot * 0.2) continue
-    const d = Math.min(1, Math.hypot(i - c, j - c) / (n / 2))          // 0 centre, 1 edge
+    const d = Math.min(1, far(i, j))
     const h = hscale * lot * (1 + rnd() * 3.5) * (1.6 - 1.1 * d)
     box(x0, x1, 0, h, z0, z1); windows(x0, x1, 0, h, z0, z1)
     const roll = rnd()
@@ -1018,17 +1049,19 @@ function makeCity(o, index) {
   }
 
   if (traffic) {
-    for (let k = 0; k < n * 6; k++) {
-      const street = 1 + Math.floor(rnd() * (n - 1))
+    for (let k = 0; k < (nx + nz) * 3; k++) {
+      const alongX = rnd() < 0.5                       // driving along x, on a z-edge street
+      const street = 1 + Math.floor(rnd() * ((alongX ? nz : nx) - 1))
       const side = rnd() < 0.5 ? -1 : 1
-      cars.push({ street, alongX: rnd() < 0.5, lane: side * road(street) * 0.22,
-                  off: rnd() * 3, speed: (0.12 + rnd() * 0.18) * side })
+      const road = alongX ? roadZ(street) : roadX(street)
+      cars.push({ street, alongX, lane: side * road * 0.22, off: rnd() * 3,
+                  speed: (0.12 + rnd() * 0.18) * side })
     }
   }
 
   const group = new THREE.Group()
   const th = { o, group, index, city: true, dense: true, mats: [], inks: [], geos: [], cars,
-               edgeAt, total: te.length * 2 }
+               edgeX, edgeZ, X, total: te.length * 2 }
   th.gain = CITY_LINE * Math.min(1, Math.sqrt(CITY_DENSE / Math.max(1, te.length)))
 
   const towers = geometryOf(tv, te)
@@ -1076,7 +1109,7 @@ function makeCity(o, index) {
   // where the camera drives: the boulevard, in world units, once the group
   // is placed and sized
   const size = o.size || 1, at = o.at || [0, 0, 0]
-  th.city = { lane: at[2] + size * edgeAt(mid), ground: GROUND + at[1] }
+  th.city = { lane: at[2] + size * edgeZ(midZ), ground: GROUND + at[1], span: size * X }
   return th
 }
 
@@ -1094,8 +1127,9 @@ function paintCity(s, th, t, p) {
     const arr = th.carPos.array
     th.cars.forEach((car, i) => {
       // a car that runs off one end of the road comes back on the other
-      const along = ((((car.off + t * car.speed) % 2) + 2) % 2) - 1
-      const across = th.edgeAt(car.street) + car.lane
+      const span = car.alongX ? th.X : 1
+      const along = ((((car.off + t * car.speed) % (2 * span)) + 2 * span) % (2 * span)) - span
+      const across = car.alongX ? th.edgeZ(car.street) + car.lane : th.edgeX(car.street) + car.lane
       arr[i * 3] = car.alongX ? along : across
       arr[i * 3 + 1] = 0.012
       arr[i * 3 + 2] = car.alongX ? across : along

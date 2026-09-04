@@ -460,7 +460,7 @@ def annotate(shape: str = "circle", x: float = 0.35, y: float = 0.4,
 
 
 @mcp.tool()
-def shape(objects: list, place: str = "bottom-right", because: str = "",
+def shape(objects: list, place: str = "bottom", because: str = "",
           hold: int = 60) -> str:
     """Draw in three dimensions on the TV: glowing wireframes on black, no
     frame round them, spinning and pulsing like a rave visual.
@@ -480,8 +480,10 @@ def shape(objects: list, place: str = "bottom-right", because: str = "",
              speed (0-3), pulse (bool), faces (bool: translucent faces).
              Never hand-write points; write the expression, the server
              samples it.
-    place    bottom-right (default), bottom-left, top-right, top-left, or
-             center when he asks to see it properly. The deck keeps the middle.
+    place    bottom (default: a band across the bottom of the screen, under
+             the deck), a corner (bottom-right, bottom-left, top-right,
+             top-left), or center when he asks to see it properly (the deck
+             dims under it).
     because  one plain sentence, for Chris, on why you drew it. Never shown;
              read back when he asks what you are doing.
     hold     seconds on screen, 1-600. Default 60.

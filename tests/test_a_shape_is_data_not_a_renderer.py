@@ -330,6 +330,17 @@ class TheRoomFollowsTheDrawingTests(unittest.TestCase):
         self.assertIn("smoothstep(0.0, uFeather", js)
         self.assertIn("R: Math.min(W, H) * 0.34, box: null", js)
 
+    def test_drawings_live_in_the_band_by_default(self) -> None:
+        """Chris, 2026-09-03: "populate the bottom quarter of the screen ...
+        I want stuff to populate in there". The default place is the band,
+        the idle hand draws there, and the page knows the same name."""
+        self.assertEqual(shape.DEFAULT_PLACE, "bottom")
+        self.assertEqual(shape.normalize({"objects": ["knot"]})["place"], "bottom")
+        self.assertEqual(shape.compose(seed=7)["place"], "bottom")
+        js = (self.ROOT / "ui" / "src" / "shape.js").read_text()
+        self.assertIn("const DEFAULT_PLACE = 'bottom'", js)
+        self.assertIn("if (place === 'bottom')", js)
+
     def test_the_built_page_carries_both(self) -> None:
         built = (self.ROOT / "web" / "os.html").read_text()
         self.assertIn("shapes-center", built, "web/os.html was not rebuilt")

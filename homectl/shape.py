@@ -70,11 +70,15 @@ KINDS = SOLIDS + LATTICES + CURVES + FIELDS + GENERATORS + ("morph",)
 # lattices the page builds itself. A surface has its own grid size.
 MORPHABLE = ("sphere", "torus", "cylinder", "cone")
 
-# Where it sits. The corners keep the middle of the screen for the deck
-# (Chris, 2026-09-02: "keep the center visible, cause there's good stuff in
-# the center"); `center` is for when he asks to see a thing properly.
-PLACES = ("bottom-right", "bottom-left", "top-right", "top-left", "center")
-DEFAULT_PLACE = "bottom-right"
+# Where it sits. `bottom` is a band across the bottom fifth of the screen,
+# full width, and the default: Chris, 2026-09-03, drawing the line on a
+# screenshot, "I wanted to populate the bottom quarter of the screen ... I
+# want stuff to populate in there". The corners are the old card footprint
+# and keep the middle for the deck (Chris, 2026-09-02: "keep the center
+# visible, cause there's good stuff in the center"); `center` is for when
+# he asks to see a thing properly, and the deck dims under it.
+PLACES = ("bottom", "bottom-right", "bottom-left", "top-right", "top-left", "center")
+DEFAULT_PLACE = "bottom"
 
 SPINS = ("x", "y", "z", "xy", "xz", "yz", "xyz", "none")
 DEFAULT_SPIN = "xy"
@@ -508,7 +512,6 @@ RECIPES = (_r_knot, _r_torus_and_core, _r_solid_and_dust, _r_tunnel,
            _r_ripple, _r_double_helix, _r_morph, _r_lissajous, _r_galaxy,
            _r_nested_solids, _r_city)
 
-_CORNERS = tuple(p for p in PLACES if p != "center")
 
 
 def compose(seed: int | float | None = None, avoid: list[str] | None = None,
@@ -533,6 +536,6 @@ def compose(seed: int | float | None = None, avoid: list[str] | None = None,
     r.shuffle(colours)
     for i, o in enumerate(objects):
         o.setdefault("color", colours[i % len(colours)])
-    return {"objects": objects, "place": r.choice(_CORNERS), "hold": hold,
+    return {"objects": objects, "place": DEFAULT_PLACE, "hold": hold,
             "recipe": name,
             "because": f"nobody asked, so I drew {name} while the room was quiet"}

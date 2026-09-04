@@ -837,10 +837,12 @@ TOOLS = [
                     },
                 },
                 "place": {"type": "string",
-                          "description": "Where it sits. Default bottom-right; "
-                                         "center when he asks to see it "
-                                         "properly.",
-                          "enum": ["bottom-right", "bottom-left",
+                          "description": "Where it sits. Default bottom, a "
+                                         "band across the bottom of the "
+                                         "screen under the deck; a corner; "
+                                         "or center when he asks to see it "
+                                         "properly (the deck dims).",
+                          "enum": ["bottom", "bottom-right", "bottom-left",
                                    "top-right", "top-left", "center"]},
                 "because": {"type": "string",
                             "description": "Why you drew it, one plain sentence "

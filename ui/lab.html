@@ -80,7 +80,7 @@
     const q = new URLSearchParams(location.search)
     const place = q.get('place') || 'bottom-right'
     const hold = Number(q.get('hold') || 14)
-    const PLACES = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
+    const PLACES = ['bottom', 'bottom', 'bottom-right', 'top-left', 'center']
     let i = Number(q.get('i') || 0)
     let timer = 0
 
