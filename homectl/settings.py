@@ -73,7 +73,17 @@ SCHEMA = [
              "the app is open."},
     {"name": "announce", "label": "Spoken announcements", "kind": "toggle",
      "default": True, "env": "AMBIENT_ANNOUNCE", "true": "on", "false": "off",
-     "hint": "Whether Jarvis speaks up on his own about texts and events."},
+     "hint": "Whether Jarvis speaks up on his own about calls and events."},
+    # Texts have their own switch, and it starts off. Chris, 2026-09-04: "make
+    # him stop announcing all messages." By then 153 texts had been read into
+    # the bedroom, two purchase codes and a login code among them, some with
+    # his girlfriend in the room. Turning "Spoken announcements" back on for
+    # missed calls must not bring the texts back with it.
+    {"name": "announce_texts", "label": "Read texts aloud", "kind": "toggle",
+     "default": False,
+     "hint": "Whether a text message is read out loud in the room. Off, and "
+             "texts stay on your phone. Missed calls follow Spoken "
+             "announcements either way."},
     {"name": "pilot_model", "label": "Browser pilot model", "kind": "choice",
      "default": "claude-opus-5",
      "options": [["claude-opus-5", "Opus 5 (careful)"],

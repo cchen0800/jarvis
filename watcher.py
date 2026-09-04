@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from homectl import ambient, contacts, journal, voicelight
+from homectl import ambient, contacts, journal, settings, voicelight
 
 CHAT_DB = Path.home() / "Library" / "Messages" / "chat.db"
 CALL_DB = (Path.home() / "Library" / "Application Support" / "CallHistoryDB"
@@ -104,6 +104,7 @@ class Source:
 
     name = "source"
     signal = "alert"
+    switch = ""                 # the phone-panel label of the switch that mutes it
 
     def __init__(self, path: Path):
         self.path = path
@@ -124,6 +125,11 @@ class Source:
 
     def phrase(self, events: list[dict]) -> str:
         raise NotImplementedError
+
+    def enabled(self) -> bool:
+        """May this source reach the room at all? Read at the moment of use,
+        so a switch flipped on the phone applies to the next burst."""
+        return True
 
     def poll(self) -> list[dict]:
         if not self.available():
@@ -167,6 +173,20 @@ class Source:
 class Messages(Source):
     name = "messages"
     signal = "message"
+    switch = "Read texts aloud"
+
+    def enabled(self) -> bool:
+        # Off until Chris says otherwise. On 2026-09-04 he asked: "make him
+        # stop announcing all messages." The log by then held 153 texts read
+        # into the bedroom: Megan's, a friend's, two purchase codes, a login
+        # code, some with his girlfriend in the room. "Spoken announcements"
+        # also covers missed calls, so texts get a switch of their own, and
+        # drain() drops a burst before it can phrase, pulse, or be remembered
+        # as the last thing the room heard.
+        try:
+            return bool(settings.get("announce_texts"))
+        except Exception:
+            return False
 
     def query(self, conn):
         if self.high_water is None:
@@ -274,6 +294,13 @@ def drain(source: Source, now: float) -> None:
     events, source.pending = source.pending, []
     source.pending_since = 0.0
     source.last_fired = now
+    if not source.enabled():
+        # Dropped, not held: a text he did not want read now is not one he
+        # wants read later. The rows are consumed all the same, so flipping
+        # the switch on never replays a backlog.
+        log(f"{source.name}: {len(events)} new event(s), not read aloud: "
+            f"'{source.switch}' is off")
+        return
     log(f"{source.name}: {len(events)} new event(s)")
     announce_later(source, events)
 

@@ -106,6 +106,9 @@ Chris can stop thinking about him.
   music (Spotify), display (put text/html/image/url/face on the TV).
 - **watcher.py** - Messages/call watcher. A burst becomes one spoken
   announcement with the sender's real name, gated by `homectl/ambient.py`.
+  Texts are off by default ("Read texts aloud" in the phone panel): by
+  2026-09-04 he had read 153 of them into the room, purchase codes included,
+  and Chris asked him to stop. Missed calls follow "Spoken announcements".
 - **watchdog.py** - the one process whose job is to say the room is dead:
   agents loaded, `/health`, the ear and brain ports, the stage report, the
   stage binary's freshness against its source, the installed deploy hook. It
