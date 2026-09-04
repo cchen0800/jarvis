@@ -26,10 +26,20 @@
 # Spotify's device list, which is what SPOTIFY_DEVICE in .env already names.
 set -u
 
-# No "is it already running?" guard. `open -g` on a running app does nothing
-# except not take the front, so asking is pure risk: a pgrep run while Spotify
-# is still shutting down answers "yes", the script exits, and the device Chris
-# wanted is not there. That happened three times while this was being written.
+# The guard is load-bearing, and it is about the TV, not about tidiness.
+# `open -g` declines the front only when it actually LAUNCHES the app. Run
+# against one that is already up it sends a reopen event, and Spotify answers
+# by activating itself: measured 2026-09-04, the app jumped onto the TV in
+# front of the stage. So the running case must not call open at all.
+#
+# The cost of the guard is that a pgrep run while Spotify is quitting answers
+# "yes" and this exits without a device. That is a test running quit-then-
+# start in the same second, not anything that happens at login, and the
+# hourly StartInterval covers it either way.
+if pgrep -f "Spotify.app/Contents/MacOS/Spotify" >/dev/null 2>&1; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') already running; leaving it alone"
+    exit 0
+fi
 
 if ! open -g -a Spotify; then
     echo "$(date '+%Y-%m-%d %H:%M:%S') could not open Spotify.app"
