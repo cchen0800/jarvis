@@ -26,3 +26,11 @@ design/phone/jarvis-phone-app.html
 
 # .env backups carry the same token the .env does.
 .env.bak.*
+
+# the night shift: logs and state stay local; the .venv and node_modules
+# symlinks a worktree borrows from the main checkout are not source
+night/logs/
+night/STOP
+night/PAUSED
+.venv
+ui/node_modules

@@ -1,0 +1,46 @@
+{
+  "agentPushNotifEnabled": false,
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Read", "Glob", "Grep", "Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite",
+      "WebSearch", "WebFetch", "Agent", "Task",
+      "Bash(git:*)", "Bash(npm:*)", "Bash(npx:*)", "Bash(node:*)",
+      "Bash(python3:*)", "Bash(python:*)", "Bash(.venv/bin/python:*)", "Bash(.venv/bin/pip:*)", "Bash(pip3:*)", "Bash(pip:*)",
+      "Bash(swift:*)", "Bash(make:*)",
+      "Bash(cd:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(rg:*)",
+      "Bash(find:*)", "Bash(diff:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(sed:*)", "Bash(awk:*)", "Bash(cut:*)", "Bash(tr:*)",
+      "Bash(xargs:*)", "Bash(mkdir:*)", "Bash(cp:*)", "Bash(mv:*)", "Bash(touch:*)", "Bash(chmod:*)", "Bash(rm:*)",
+      "Bash(curl:*)", "Bash(jq:*)", "Bash(date:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(which:*)", "Bash(sqlite3:*)",
+      "Bash(test:*)", "Bash(true:*)", "Bash(sleep:*)", "Bash(env:*)", "Bash(file:*)", "Bash(stat:*)", "Bash(du:*)",
+      "Bash(night/devserver.sh:*)", "Bash(night/shot.sh:*)", "Bash(zsh night/devserver.sh:*)", "Bash(zsh night/shot.sh:*)",
+      "Bash(time:*)", "Bash(tee:*)", "Bash(md5:*)", "Bash(shasum:*)", "Bash(base64:*)"
+    ],
+    "deny": [
+      "Bash(sudo:*)", "Bash(launchctl:*)", "Bash(osascript:*)", "Bash(say:*)", "Bash(afplay:*)", "Bash(open:*)",
+      "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)", "Bash(brew:*)", "Bash(docker:*)",
+      "Bash(kill:*)", "Bash(pkill:*)", "Bash(killall:*)", "Bash(shutdown:*)", "Bash(reboot:*)", "Bash(pmset:*)", "Bash(caffeinate:*)",
+      "Bash(rm -r:*)", "Bash(rm -rf:*)", "Bash(rm -fr:*)", "Bash(rm -Rf:*)",
+      "Bash(git push:*)", "Bash(git stash:*)", "Bash(git reset:*)", "Bash(git clean:*)", "Bash(git worktree:*)",
+      "Bash(git switch:*)", "Bash(git checkout main:*)", "Bash(git checkout -b:*)", "Bash(git checkout -B:*)",
+      "Bash(git rebase:*)", "Bash(git merge:*)", "Bash(git commit --amend:*)", "Bash(git commit -a:*)", "Bash(git commit -am:*)",
+      "Bash(git add -A:*)", "Bash(git add .:*)", "Bash(git add --all:*)", "Bash(git branch -D:*)", "Bash(git branch -d:*)",
+      "Bash(git remote:*)", "Bash(git config:*)", "Bash(git filter-branch:*)", "Bash(git update-ref:*)",
+      "Bash(BurseStage/build.sh:*)", "Bash(./dev.sh:*)", "Bash(dev.sh:*)",
+      "Read(**/.env)", "Read(**/.env.*)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis/**)", "Write(//Users/cchen/dev/by-domain/personal/jarvis/**)",
+      "Edit(//Users/cchen/context/**)", "Write(//Users/cchen/context/**)",
+      "Edit(//Users/cchen/.claude/**)", "Write(//Users/cchen/.claude/**)",
+      "Edit(//Users/cchen/Library/**)", "Write(//Users/cchen/Library/**)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/run.sh)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/gate.sh)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/PROMPT.md)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/settings.json)",
+      "Edit(//Users/cchen/dev/by-domain/personal/jarvis-night/night/mcp-none.json)",
+      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/run.sh)",
+      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/gate.sh)",
+      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/PROMPT.md)",
+      "Write(//Users/cchen/dev/by-domain/personal/jarvis-night/night/settings.json)"
+    ]
+  }
+}
