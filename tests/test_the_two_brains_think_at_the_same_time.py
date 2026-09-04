@@ -28,6 +28,32 @@ from . import support  # noqa: F401  (dev profile before any actuator import)
 import server
 
 
+def _timers_stretch() -> float:
+    """How far this machine stretches a sleep once two threads are asleep.
+
+    The night of 2026-09-04: a bare `time.sleep(0.15)` took 0.29s in every
+    process on the laptop, with no Jarvis code loaded, so the sum-versus-max
+    test below read 0.88s for two stages that overlapped exactly as they
+    should. Three sessions of work were thrown away on that reading. A
+    wall-clock assertion can only judge the code when the clock is honest,
+    so the test measures the clock first and steps aside when it is not.
+    On a healthy machine this returns about 1.0 and nothing changes.
+    """
+    import threading
+    took: list[float] = []
+
+    def nap() -> None:
+        t = time.perf_counter()
+        time.sleep(0.05)
+        took.append(time.perf_counter() - t)
+
+    th = threading.Thread(target=nap)
+    th.start()
+    nap()
+    th.join()
+    return max(took) / 0.05
+
+
 class FakeResponse:
     """The brain's ndjson stream, paced so a test can put it before or after
     Burse on the clock."""
@@ -131,6 +157,10 @@ class TheyStartTogetherTests(RouteTestCase):
 
     def test_the_route_costs_the_slower_of_the_two_not_the_sum(self) -> None:
         """The whole point. Burse 0.4s and the brain 0.3s used to be 0.7s."""
+        stretch = _timers_stretch()
+        if stretch > 1.5:
+            self.skipTest(f"this machine stretches a sleep {stretch:.1f}x, "
+                          "so the wall clock cannot judge the route now")
         r = FakeResponse(["It is ", "Tuesday."], final="It is Tuesday.",
                          per_line_s=0.15)
         out, elapsed = self._route(None, 0.40, r)
@@ -251,6 +281,38 @@ class TheHeldTextTests(unittest.TestCase):
         w.open_mouth()
         self.assertEqual(FakeSpeaker.made, [])
         self.assertEqual(w.close(), ("", None, False))
+
+
+class TheClockIsCheckedBeforeItJudgesTests(unittest.TestCase):
+    """The sum-versus-max test measures wall time, so it must know whether
+    the wall clock is worth reading first."""
+
+    def _run_timing_test(self) -> unittest.TestResult:
+        case = TheyStartTogetherTests(
+            "test_the_route_costs_the_slower_of_the_two_not_the_sum")
+        result = unittest.TestResult()
+        case.run(result)
+        return result
+
+    def test_the_probe_reads_this_machine(self) -> None:
+        stretch = _timers_stretch()
+        self.assertGreaterEqual(stretch, 0.9)
+        self.assertLess(stretch, 50.0)
+
+    def test_a_stretched_clock_steps_aside_instead_of_lying(self) -> None:
+        with mock.patch(__name__ + "._timers_stretch", return_value=2.0):
+            result = self._run_timing_test()
+        self.assertEqual(len(result.skipped), 1, result.failures)
+        self.assertIn("stretches a sleep 2.0x", result.skipped[0][1])
+        self.assertEqual(result.failures, [])
+
+    def test_an_honest_clock_still_judges_the_route(self) -> None:
+        """With the clock reported honest, the assertion runs as it always
+        did: two stages that really overlap pass, and the route is judged."""
+        with mock.patch(__name__ + "._timers_stretch", return_value=1.0):
+            result = self._run_timing_test()
+        self.assertEqual(result.skipped, [])
+        self.assertEqual(result.testsRun, 1)
 
 
 if __name__ == "__main__":
