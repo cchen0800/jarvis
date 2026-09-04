@@ -128,3 +128,12 @@ Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the report
 Deferred: none
 Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## WRAP 9, 07:13
+Story: none (the morning report was already written by WRAP 8)
+Outcome: The report at night/reports/2026-09-04.md was read back against the branch. No commit landed after WRAP 8, so the report stands. The numbers table now counts WRAP 8's own commit and this one, and says the gate rejected two sessions holding five commits, which is how the loop counts it, instead of "5" alone.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. `git log e790a9a..HEAD` shows 19 commits before this one. The merge commands in the report match night/README.md. No em dashes in the report.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the numbers fix
+Deferred: none
+Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
