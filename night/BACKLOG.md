@@ -112,7 +112,7 @@ strings. Every OP item's proof replays those strings.
   `isFurniture`. Proof: a test on the YouTube fixture asserting the label of
   the chosen element is a video title and the spoken line contains it.
   Size S. Take it right after OP-02; it may already pass.
-- [ ] **OP-04b: the read runs out before the third video.** Promise: on the
+- [x] bcaa077 (cap after ranking, on-screen first, then content below the fold; MAX_ELEMENTS 150; dropped rows lose their stamp) **OP-04b: the read runs out before the third video.** Promise: on the
   YouTube results fixture "the third one" and "the fifth one" click the
   third and fifth videos. Found by BUILD 7: the walker stops at 90 elements
   in document order, YouTube's sidebar and header are the first 63, so a
