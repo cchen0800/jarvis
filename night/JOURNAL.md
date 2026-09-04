@@ -5,6 +5,7 @@
 (questions and decisions, one line each)
 
 - The laptop stretched every `time.sleep` to about double tonight (a bare 0.15 s sleep took 0.29 s, no Jarvis code loaded), so tests.test_the_two_brains_think_at_the_same_time was red at the base commit and the gate rejected SCOUT 1 and all of BUILD 2. CRITIC 4 added a clock check that skips only that one wall-clock assertion when the machine cannot keep time, and re-landed the work. Decide in the morning whether you want that guard kept (it changes nothing on a healthy machine) or the bar raised instead. The cause looks like macOS timer coalescing for a background process (lid closed or low power mode?); run `.venv/bin/python night/logs/sleep_probe.py` in daylight to compare.
+- The loop kept starting WRAP sessions after the night ended at 07:30 (WRAP 13 at 07:30, 14 at 07:33, 15 at 07:40, 16 at 07:47). Each one only re-read the report and added a journal commit, so nothing broke, but night/run.sh needs a stop once the end time passes and the report exists. The night scripts are read-only for sessions, so this is yours to fix.
 - OP-01b and OP-02 compiled Swift (`BurseStage/Log.swift`, `BrowserPanel.swift`) that has not run on a WKWebView tonight: run `BurseStage/build.sh` and `tools/panel_e2e.py` in the morning, then read one fresh stamped line in stage.log.
 
 ---
@@ -190,4 +191,13 @@ Proof: no product code changed, so the suite was not rerun; the last full run on
 Files: night/reports/2026-09-04.md, night/JOURNAL.md
 Commit: this block with the numbers fix
 Deferred: none
+Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
+
+## WRAP 16, 07:47
+Story: none (the morning report was written by WRAP 8 and checked by WRAP 9 through 15)
+Outcome: The report at night/reports/2026-09-04.md was read back against the branch a ninth time. No commit landed after WRAP 15, so the words stand. The report and the journal now carry one new line for Chris: the loop kept starting WRAP sessions after the night ended at 07:30, and night/run.sh needs a stop that the sessions cannot add. The numbers table counts this session and its commit.
+Proof: no product code changed, so the suite was not rerun; the last full run on the branch was BUILD 7's "Ran 1579 tests, OK (skipped=1)" at 144db37. `git log e790a9a..HEAD` shows 26 commits before this one. The working tree was clean at the start. No em dashes in the report.
+Files: night/reports/2026-09-04.md, night/JOURNAL.md
+Commit: this block with the numbers fix and the new line for Chris
+Deferred: the stop in night/run.sh, which only Chris can edit
 Next: the next night takes OP-06 (the panel words as fast lanes, and the live-session number lane), once the browser work in main is committed.
