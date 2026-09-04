@@ -50,6 +50,13 @@ SCREEN_TOOLS = frozenset((
     "owes", "today", "recall"))
 
 
+# The panel's own answer to an act, kept on the tool row: the element it hit
+# and the page it landed on (server._landed), so `tools/audit.py` can put the
+# claim and the landing side by side.
+PANEL_KEYS = ("ref", "clicked", "chose", "label", "landed", "landed_title",
+              "landed_note", "why", "matched")
+
+
 def claimed_screen(said: str, tools: list[dict]) -> bool:
     """True when the words say the screen changed and no tool could have
     changed it."""
@@ -125,6 +132,16 @@ class Turn:
             # `ok` says the adapter did not throw, `observed` says what the
             # room did. Any tool that verifies itself lands here.
             row["observed"] = result["observed"]
+        if isinstance(result, dict) and any(
+                k in result for k in ("ref", "clicked", "chose", "landed")):
+            # What the panel did, beside what was asked of it. On 2026-09-04
+            # the log held fifteen click rows with only their arguments, so a
+            # morning review could not tell "clicked Continue" from "clicked
+            # Continue with Apple by mistake". The click seam already hands
+            # back the element and where the page went; keep them.
+            for key in PANEL_KEYS:
+                if result.get(key) not in (None, ""):
+                    row[key] = str(result[key])[:200]
         self.tools.append(row)
 
     def error(self, text: str) -> None:
