@@ -1,8 +1,8 @@
 {
   "name": "Jarvis",
   "short_name": "Jarvis",
-  "description": "The room agent: microphone, state, and settings.",
-  "start_url": "/jarvis",
+  "description": "The room in the hand: the lights, the TV, and him.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
