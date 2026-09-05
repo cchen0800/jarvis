@@ -67,6 +67,85 @@ class ApiGateTests(unittest.TestCase):
             self.assertFalse(server.api_allowed("/set", "192.168.1.50", ""))
 
 
+class PublicDoorTests(unittest.TestCase):
+    """room.leveragedxlabs.com, added 2026-09-05 so the phone needs no
+    Tailscale. It arrives through Caddy, so its peer address is 127.0.0.1 --
+    the one address the rules above trust with no token. These tests pin down
+    that the public door earns nothing from that, and that the Google login
+    is what it is judged on instead.
+    """
+
+    def test_caddys_loopback_address_buys_nothing(self) -> None:
+        """The hole this whole change exists to close: a proxied request
+        looks local, and looking local used to mean the whole room."""
+        with mock.patch.object(server, "TOKEN", "secret"), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset({"chris@x.com"})), \
+             mock.patch.object(server, "SSO_EMAILS_FILE", ""):
+            self.assertFalse(
+                server.page_allowed("127.0.0.1", "", proxied=True, sso=""))
+            self.assertFalse(
+                server.api_allowed("/finances", "127.0.0.1", "secret",
+                                   proxied=True, sso=""))
+
+    def test_the_gate_naming_chris_opens_it(self) -> None:
+        with mock.patch.object(server, "TOKEN", "secret"), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset({"chris@x.com"})), \
+             mock.patch.object(server, "SSO_EMAILS_FILE", ""):
+            self.assertTrue(
+                server.page_allowed("127.0.0.1", "", proxied=True,
+                                    sso="Chris@X.com"))
+            self.assertTrue(
+                server.api_allowed("/set", "127.0.0.1", "", proxied=True,
+                                   sso="chris@x.com"))
+
+    def test_a_stranger_the_gate_named_is_still_refused(self) -> None:
+        with mock.patch.object(server, "TOKEN", "secret"), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset({"chris@x.com"})), \
+             mock.patch.object(server, "SSO_EMAILS_FILE", ""):
+            self.assertFalse(
+                server.page_allowed("127.0.0.1", "", proxied=True,
+                                    sso="someone@else.com"))
+
+    def test_an_empty_allow_list_fails_shut(self) -> None:
+        """Same rule as an empty token: misconfigured means locked."""
+        with mock.patch.object(server, "TOKEN", "secret"), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset()), \
+             mock.patch.object(server, "SSO_EMAILS_FILE", ""):
+            self.assertFalse(
+                server.page_allowed("127.0.0.1", "", proxied=True,
+                                    sso="chris@x.com"))
+
+    def test_the_appliance_is_untouched(self) -> None:
+        """The kiosk and dev.sh are genuinely local: no forwarded header, so
+        they never take the public door's rule, and an empty allow-list does
+        not lock the room out of itself."""
+        with mock.patch.object(server, "TOKEN", "secret"), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset()):
+            self.assertTrue(server.page_allowed("127.0.0.1", ""))
+            self.assertTrue(server.api_allowed("/set", "127.0.0.1", "secret"))
+        with mock.patch.object(server, "TOKEN", ""), \
+             mock.patch.object(server, "SSO_EMAILS", frozenset()):
+            self.assertTrue(server.api_allowed("/set", "127.0.0.1", ""))
+
+    def test_a_forged_header_from_the_wifi_changes_nothing(self) -> None:
+        """_proxied() needs a loopback peer as well as the header, so a LAN
+        client that invents X-Forwarded-For stays on the token rule."""
+        handler = server.Handler.__new__(server.Handler)
+        handler.client_address = ("192.168.1.99", 5000)
+        handler.headers = {"X-Forwarded-For": "1.2.3.4",
+                           "X-Auth-Request-Email": "chris@x.com"}
+        self.assertFalse(handler._proxied())
+
+    def test_caddy_is_recognised_as_the_proxy(self) -> None:
+        handler = server.Handler.__new__(server.Handler)
+        handler.client_address = ("127.0.0.1", 5000)
+        handler.headers = {"X-Forwarded-For": "1.2.3.4",
+                           "X-Auth-Request-Email": "chris@x.com"}
+        self.assertTrue(handler._proxied())
+        with mock.patch.object(server, "SSO_HEADER", "X-Auth-Request-Email"):
+            self.assertEqual(handler._sso(), "chris@x.com")
+
+
 class EarDoorTests(unittest.TestCase):
     def test_a_remote_hello_needs_the_exact_token(self) -> None:
         with mock.patch.object(ears, "TOKEN", "secret"):

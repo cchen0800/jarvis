@@ -59,7 +59,59 @@ def _loopback(ip: str) -> bool:
     return ip.startswith("127.") or ip == "::1"
 
 
-def page_allowed(ip: str, sent: str) -> bool:
+# ---------------------------------------------------------------------------
+# THE PUBLIC DOOR.
+#
+# room.leveragedxlabs.com puts this app on the open internet behind Chris's
+# Google login, so his phone works with no Tailscale. That is his call, made
+# 2026-09-05, and it is the same trade he already took for FinHub and Basis.
+#
+# It needs care here for one reason: that door arrives through Caddy on the
+# Mini, so the request's peer address is 127.0.0.1 -- the single address
+# page_allowed trusts with no token at all. A proxied request must therefore
+# never inherit that trust. It gets its own rule: the Google gate in front has
+# to name the person, and the name has to be on the list.
+#
+# The list is the one oauth2-proxy itself reads, so there is one list, in one
+# place, and adding a person is still one line in one file. Everything fails
+# shut: no gate means no header, no header means no match, no match means 401.
+# ---------------------------------------------------------------------------
+SSO_HEADER = config.ENV.get("HOMECTL_SSO_HEADER", "X-Auth-Request-Email")
+SSO_EMAILS_FILE = config.ENV.get("HOMECTL_SSO_EMAILS_FILE", "")
+SSO_EMAILS = frozenset(
+    e.strip().lower()
+    for e in config.ENV.get("HOMECTL_SSO_EMAILS", "").split(",") if e.strip())
+
+_SSO_CACHE: tuple[float, frozenset] = (0.0, frozenset())
+
+
+def sso_emails() -> frozenset:
+    """Who the Google gate may let in. Re-read when the file changes, so a
+    name added to the gate's list reaches Jarvis without a restart."""
+    global _SSO_CACHE
+    if not SSO_EMAILS_FILE:
+        return SSO_EMAILS
+    try:
+        stamp = os.path.getmtime(SSO_EMAILS_FILE)
+        if stamp != _SSO_CACHE[0]:
+            _SSO_CACHE = (stamp, frozenset(
+                line.strip().lower()
+                for line in Path(SSO_EMAILS_FILE).read_text().splitlines()
+                if line.strip() and not line.lstrip().startswith("#")))
+    except OSError:
+        # The list is unreadable. Say no rather than guess: the whole room is
+        # on the other side of this.
+        return SSO_EMAILS
+    return _SSO_CACHE[1] | SSO_EMAILS
+
+
+def sso_ok(email: str) -> bool:
+    """Did the gate name someone who is allowed in?"""
+    return bool(email) and email.strip().lower() in sso_emails()
+
+
+def page_allowed(ip: str, sent: str, proxied: bool = False,
+                 sso: str = "") -> bool:
     """May this client have a page with the control token baked into it?
 
     The pages ARE the token: serving one unauthenticated hands the whole room
@@ -68,19 +120,28 @@ def page_allowed(ip: str, sent: str) -> bool:
     Everything else must present the token to get the page (phone bookmarks
     carry ?token=). With no token configured, nothing remote gets a page at
     all: an unlocked door fails shut, never open.
+
+    A request through the public door is judged on the Google login instead,
+    because it has no token to carry and its peer address is only Caddy's.
     """
+    if proxied:
+        return sso_ok(sso)
     if _loopback(ip):
         return True
     return bool(TOKEN) and bool(sent) and sent == TOKEN
 
 
-def api_allowed(path: str, ip: str, sent: str) -> bool:
+def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
+                sso: str = "") -> bool:
     """One rule for every route. /health and the static assets (icons, face
     clips) hold no secrets and stay open; everything else needs the token.
     An empty HOMECTL_TOKEN used to authorise everyone; now it authorises
-    only the machine itself."""
+    only the machine itself. Through the public door, the Google login is
+    the rule, and Caddy's own loopback address earns nothing."""
     if path == "/health" or path in STATIC_FILES:
         return True
+    if proxied:
+        return sso_ok(sso)
     if not TOKEN:
         return _loopback(ip)
     return bool(sent) and sent == TOKEN
@@ -4973,9 +5034,25 @@ class Handler(BaseHTTPRequestHandler):
             return sent[7:]
         return str(query.get("token", ""))
 
+    def _proxied(self) -> bool:
+        """Did this arrive through the Mini's Caddy rather than straight at
+        the port? Caddy always sets X-Forwarded-For, and only the machine
+        itself can be 127.0.0.1, so nothing on the wifi can pretend to be the
+        proxy. A forged header from the LAN leaves the client on the ordinary
+        token rule, where it started."""
+        return (bool(self.headers.get("X-Forwarded-For"))
+                and _loopback(self.client_address[0]))
+
+    def _sso(self) -> str:
+        """The person the Google gate says is on the other side. Caddy strips
+        any copy the client sent before the gate runs, so this is the gate's
+        word, not the caller's."""
+        return self.headers.get(SSO_HEADER, "")
+
     def _authorised(self, path: str, query: dict) -> bool:
         return api_allowed(path, self.client_address[0],
-                           self._sent_token(query))
+                           self._sent_token(query),
+                           self._proxied(), self._sso())
 
     def _handle(self, method: str) -> None:
         from urllib.parse import parse_qs, urlparse
@@ -5027,7 +5104,8 @@ class Handler(BaseHTTPRequestHandler):
             # the pilot's model sees.
             public = path in ("/2048-page", "/shop")
             if not public and not page_allowed(self.client_address[0],
-                                               self._sent_token(query)):
+                                               self._sent_token(query),
+                                               self._proxied(), self._sso()):
                 return self._reply(401, {
                     "ok": False,
                     "error": "this page carries the control token, so the "
