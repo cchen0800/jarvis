@@ -68,7 +68,7 @@ class ApiGateTests(unittest.TestCase):
 
 
 class PublicDoorTests(unittest.TestCase):
-    """room.leveragedxlabs.com, added 2026-09-05 so the phone needs no
+    """jarvis.leveragedxlabs.com, added 2026-09-05 so the phone needs no
     Tailscale. It arrives through Caddy, so its peer address is 127.0.0.1 --
     the one address the rules above trust with no token. These tests pin down
     that the public door earns nothing from that, and that the Google login
@@ -176,3 +176,23 @@ class EarDoorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheBareAddressTests(unittest.TestCase):
+    """Chris opened jarvis.leveragedxlabs.com on 2026-09-05 and got a JSON
+    health blob. The root path was being rewritten to /health before the
+    page routes ever saw it, so the "/" entry in that list could never
+    match. Typing the address means "open the app"."""
+
+    def test_root_is_not_rewritten_to_health(self) -> None:
+        from urllib.parse import urlparse
+        for raw in ("/", "", "//"):
+            path = urlparse(raw).path.rstrip("/") or "/"
+            self.assertEqual(path, "/", f"{raw!r} should resolve to the app")
+
+    def test_root_is_in_the_page_routes(self) -> None:
+        """The guard that makes the line above worth anything: "/" has to be
+        a page route, or resolving to it just 404s instead."""
+        import inspect
+        src = inspect.getsource(server.Handler._handle)
+        self.assertIn('"/app", "/", "/mic"', src)

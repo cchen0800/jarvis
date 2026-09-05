@@ -5057,7 +5057,13 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         from urllib.parse import parse_qs, urlparse
         parsed = urlparse(self.path)
-        path = parsed.path.rstrip("/") or "/health"
+        # The bare root is the app, because that is what typing the address
+        # into a phone means. It used to default to /health, which made the
+        # "/" entry in the page list below dead code and answered Chris's
+        # first visit to jarvis.leveragedxlabs.com with a JSON health blob.
+        # Nothing depends on the old default: the watchdog asks for /health
+        # by name, and so does every tool.
+        path = parsed.path.rstrip("/") or "/"
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
 
         # The face clips for /os, packed into web/face/ by tools/facegen.py.
