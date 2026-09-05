@@ -9,13 +9,36 @@ Repo: github.com/cchen0800/jarvis (private). Primary dev happens on the
 MacBook Air; `git push` backs up to GitHub and deploys to the Mini (bare repo
 `~/git/jarvis.git`, post-receive hook restarts the four daemons).
 
-Exposure is Tailscale-only. No public URL, ever (there will be a camera).
-The wifi is shared, so the door is locked in code, not just in this sentence:
-a page that carries the control token (`/app`, `/jarvis`, `/stage`, `/tv`,
-`/os`, `/room-sim`) is served only to the machine itself or to a client that
-sends the token (`/app?token=<HOMECTL_TOKEN>`; phone bookmarks carry it), the
-API takes it by header or query, an empty token authorises loopback only, and
-the ear refuses a remote hello without it.
+There are three doors, and each has its own lock. The wifi is shared and a
+camera is coming, so every lock is code, not this sentence.
+
+**The wifi.** A page that carries the control token (`/app`, `/jarvis`,
+`/stage`, `/tv`, `/os`, `/room-sim`) is served only to the machine itself or
+to a client that sends the token (`/app?token=<HOMECTL_TOKEN>`; phone
+bookmarks carry it), the API takes it by header or query, an empty token
+authorises loopback only, and the ear refuses a remote hello without it.
+
+**Tailscale.** Still there, still works, and still the only way to reach the
+ear, the stage or any port but 18130 from outside the flat.
+
+**The public door**, added 2026-09-05 at `jarvis.leveragedxlabs.com`, because
+needing Tailscale on a phone to turn off a light was the thing Chris actually
+hated. It is the Mini's shared Caddy, gated by the same Google login as
+FinHub and Basis. It reaches `:18130` only, so the phone app is public and
+nothing else is.
+
+That gate is not the only lock, and this is the part to be careful with: the
+request arrives from Caddy, so its address is `127.0.0.1`, which is the one
+address `page_allowed` used to trust with no token at all. A proxied request
+is therefore judged on its own rule and inherits nothing from that address.
+The gate in front must name the person, and the name must be on the list
+`oauth2-proxy` itself reads, so the list stays in one place. A client on the
+wifi that invents `X-Forwarded-For` stays on the token rule, because only the
+machine itself can be `127.0.0.1`. No gate, no header, no match, 401.
+
+Jarvis himself still may not publish a URL: `public_url` stays `deny` in
+`homectl/permissions.py`. That rule is about what the agent may do on his
+own, and it did not change. This door is Chris's, opened by hand.
 
 ## The assistant he is asking for
 

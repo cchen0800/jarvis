@@ -40,7 +40,15 @@ for the last physical inch.
   account.** An unsandboxed local run is not a test, it is a second Jarvis in
   the same bedroom. `JARVIS_PROFILE=dev` (via `./dev.sh`) is the default for a
   reason.
-- **No public URL, ever.** Tailscale only. There will be a camera.
+- **One public URL, and it is not yours to widen.** Since 2026-09-05 the phone
+  app is at `jarvis.leveragedxlabs.com`, behind the shared Google login, so
+  Chris's phone needs no Tailscale. It reaches port 18130 and nothing else.
+  The ear, the stage and every other port stay Tailscale-only, and a camera is
+  still coming. Do not put a second thing on that door, and do not remove the
+  `forward_auth` block from the Caddy route: `server.py` will refuse the
+  request, but a route without it is a bug you would not see until it mattered.
+  Jarvis's own `public_url` permission stays `deny`, which is a different
+  question and did not change.
 
 ## Verify with these, in this order
 

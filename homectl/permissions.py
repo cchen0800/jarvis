@@ -57,7 +57,10 @@ POLICY: dict[str, str] = {
     "browser_click": "confirm",     # exact URL, ref and visible label
     "queue_clear": "confirm",       # the one queue action that cannot be undone
     "secret_field": "deny",         # passwords, cards, codes: never typed
-    "public_url": "deny",           # Tailscale only, always
+    "public_url": "deny",           # Jarvis never publishes one himself. Chris
+                                    # opened jarvis.leveragedxlabs.com by hand
+                                    # on 2026-09-05; that is his door, not a
+                                    # licence for this one. See README.
     "delete_context": "deny",       # his context directory is not Jarvis's to erase
 }
 
