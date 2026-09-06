@@ -29,15 +29,21 @@ class SystemWiringContractTests(unittest.TestCase):
                 out.append(plistlib.load(fh))
         return out
 
-    def test_every_launch_agent_starts_at_login_and_stays_up(self) -> None:
+    def test_every_launch_agent_starts_at_login_and_comes_back(self) -> None:
         """Whatever a daemon runs, it restarts on its own. A room appliance
-        that dies quietly at 3am is indistinguishable from a broken one."""
+        that dies quietly at 3am is indistinguishable from a broken one.
+
+        KeepAlive is the usual way. StartInterval is the other one, and it is
+        for a job that must not be relaunched the instant Chris quits it by
+        hand: the Mini would be arguing with him. Such a job still comes back
+        on the next tick, so one of the two must be set."""
         agents = self._plists()
         self.assertGreaterEqual(len(agents), 5)
         for data in agents:
             with self.subTest(label=data["Label"]):
                 self.assertTrue(data["RunAtLoad"])
-                self.assertTrue(data["KeepAlive"])
+                self.assertTrue(data.get("KeepAlive")
+                                or data.get("StartInterval"))
 
     def test_the_python_daemons_point_at_repo_entrypoints(self) -> None:
         entrypoints = set()
