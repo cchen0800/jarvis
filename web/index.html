@@ -4,64 +4,57 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Jarvis">
-<meta name="theme-color" content="#090822">
+<meta name="theme-color" content="#17181f">
 <meta name="color-scheme" content="dark">
 <title>Jarvis</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <style>
 /* ===========================================================================
-   JARVIS IN THE HAND. One app: the glance, the room, the TV, and him.
+   JARVIS IN THE HAND, second system: THE INSTRUMENT PANEL.
+   design/phone-v2/ holds the boards this implements; the kit board there is
+   the source of every value below.
 
-   The system is not new. Every colour, hairline and radius comes from
-   ui/src/os.css, which is the TV, so a glance at the TV and a glance at the
-   phone are the same glance. design/phone/ holds the boards this implements.
+   Flat. No pods, no glass, no drifting sky. Every reading sits on one plate
+   of graphite and is separated from the next by air and a 6% hairline, the
+   way a cockpit at night separates its dials. The eye finds the numbers
+   because they are the only large things on the screen.
 
-   WHAT CHANGES FOR A PHONE, and only these four things:
-     1. THE ORB IS CHROME. It lives in a 44px dock above the tabs, always
-        visible, always saying what he is doing, and only goes big (236px) on
-        the Talk takeover when he is actually being talked to.
-     2. THE TYPE SCALE STEPS DOWN. The TV is read across a room at 60/40/30/17;
-        this is read at arm's length, so 32/24/19/16 with a 10.5px eyebrow.
-     3. EVERYTHING IS TOUCHABLE. Nothing is under 44px: scene cards are 52,
-        tab cells 62 tall, and every slider carries a 44px grab pad over a
-        4px track.
-     4. THE SCREEN HAS EDGES. The TV deck is inset 12.5% to clear overscan.
-        Here content runs to a 20px gutter, and the safe-area insets are left
-        EMPTY: the phone paints its own status bar and home indicator there.
+     1. SURFACES ARE GONE. A section is a hairline and a mono label.
+     2. ONE ACCENT. The orb's coral marks the live thing: the active tab, the
+        filled part of a slider, an on toggle, the look in use. Azure only
+        ever means "cool white". Green means alive, salmon means wrong.
+     3. NUMBERS LEAD. A reading is a 56px light numeral, its unit small.
+     4. CONTROLS ARE KEYS. 40px rectangles, 8px corners, outlined; a segment
+        where the choice is one of n.
+     5. SAME BONES. Five tabs, the dock above them, 20px gutters, the phone's
+        own status bar and home indicator left their room. Keys sit in 52px
+        rows, so every target is 44px once its row is counted.
+     6. ON A LAPTOP the tabs become a rail and Now, Room and Me stand side by
+        side, so the page stops stretching every card to 2000px.
    =========================================================================== */
 
 :root {
-  --canvas: #090822;
+  --canvas: #17181f;
 
-  --ink:   #fffce1;                /* cream, from his dark colorway. never #fff */
-  --ink-2: rgb(255 252 225 / .60);
-  --ink-3: rgb(255 252 225 / .36);
+  --ink:   #fffce1;                       /* cream. never #fff */
+  --ink-2: rgb(255 252 225 / .62);
+  --ink-3: rgb(255 252 225 / .38);
   --ink-4: rgb(255 252 225 / .20);
 
-  /* the mouth's ramp, sampled top to bottom */
-  --azure: #1a8ed2;  --azure-d: #0b6ba8; --deep: #0f4665;
-  --peri:  #b9b8d8;  --blush: #f7e6e5;   --pink: #f8dcd9;
-  --coral: #f07a52;  --flame: #e64a22;
+  --line:   rgb(255 252 225 / .10);
+  --line-2: rgb(255 252 225 / .06);
+  --fill:   rgb(255 252 225 / .05);
+  --fill-2: rgb(255 252 225 / .10);
 
-  --grad: linear-gradient(114.41deg, #e64a22 20.74%, #f8dcd9 65.5%);
-
-  /* the taxonomy, four tints by KIND, all off the ramp */
-  --t-live: #f07a52;  --t-data: #1a8ed2;
-  --t-soft: #b9b8d8;  --t-self: #f8dcd9;
-  --tint: var(--t-self);
-
-  --line:       rgb(255 252 225 / .15);
-  --line-quiet: rgb(255 252 225 / .08);
-  --line-loud:  rgb(255 252 225 / .32);
-  --pod:        rgb(9 8 30 / .56);
-  --pod-2:      rgb(9 8 30 / .40);
-
-  --up: #9ce8b4;  --dn: #f07a52;
+  --accent:   #f07a52;                    /* the orb's coral */
+  --accent-2: rgb(240 122 82 / .16);
+  --azure:    #1a8ed2;                    /* cool white, and only that */
+  --up:  #9ce8b4;
   --bad: #ff8f7a;
 
-  --sans: "Inter Tight", -apple-system, "SF Pro Display", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: -apple-system, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
 
   --sp: 1;      /* speech clock. 1 = idle. lower = faster. */
   --wp: 19s;    /* corner-warp clock, shared by every layer that warps */
@@ -75,162 +68,225 @@
 html, body { height: 100%; overscroll-behavior: none; }
 body {
   background: var(--canvas); color: var(--ink);
-  font-family: var(--sans); font-size: 16px; line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
+  font-family: var(--sans); font-size: 15px; line-height: 1.4;
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
   overflow: hidden;
   -webkit-user-select: none; user-select: none;
 }
 button, input, select { font: inherit; color: inherit; background: none; border: 0; }
+button { cursor: pointer; text-align: left; }
 svg { width: 20px; height: 20px; flex: 0 0 auto; }
 [hidden] { display: none !important; }
+a { color: var(--ink); text-decoration: none; }
 
-/* === the gradient background ==============================================
-   Five masses on periods of 68 / 84 / 76 / 92 / 58s that never line up, so no
-   frame repeats. No blur filter: a 66% falloff is this soft already, and a
-   blur on a viewport-sized layer costs half a phone's frame budget. */
-.sky { position: fixed; inset: -22% -18%; z-index: 0; pointer-events: none;
-  opacity: .5; transition: opacity 620ms ease; }
-.sky i { position: absolute; inset: 0; display: block; will-change: transform; }
-.sky .a1 { background: radial-gradient(40% 30% at 16% 14%, rgb(var(--s1) / .42) 0%, rgb(var(--s1) / 0) 66%);
-           animation: sky1 68s ease-in-out infinite alternate; }
-.sky .a2 { background: radial-gradient(36% 26% at 84% 12%, rgb(var(--s2) / .38) 0%, rgb(var(--s2) / 0) 66%);
-           animation: sky2 84s ease-in-out infinite alternate; }
-.sky .a3 { background: radial-gradient(44% 32% at 78% 62%, rgb(var(--s3) / .34) 0%, rgb(var(--s3) / 0) 66%);
-           animation: sky3 76s ease-in-out infinite alternate; }
-.sky .a4 { background: radial-gradient(48% 34% at 18% 86%, rgb(var(--s4) / .32) 0%, rgb(var(--s4) / 0) 68%);
-           animation: sky4 92s ease-in-out infinite alternate; }
-.sky .a5 { background: radial-gradient(56% 40% at 50% 44%, rgb(var(--s2) / .12) 0%, rgb(var(--s2) / 0) 70%);
-           animation: sky5 58s ease-in-out infinite alternate; }
-@keyframes sky1 { to { transform: translate(7%, 5%)   scale(1.20) rotate(8deg);  } }
-@keyframes sky2 { to { transform: translate(-6%, 6%)  scale(.84)  rotate(-7deg); } }
-@keyframes sky3 { to { transform: translate(-8%, -4%) scale(1.16) rotate(6deg);  } }
-@keyframes sky4 { to { transform: translate(5%, -6%)  scale(1.24) rotate(-9deg); } }
-@keyframes sky5 { to { transform: scale(1.14); opacity: .6; } }
-
-/* mood presets, sampled off the mouth. The clock picks, as api.js does. */
-body           { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
-body.m-dawn    { --s1: 230 74 34;  --s2: 214 160 168; --s3: 185 184 216; --s4: 208 100 68; }
-body.m-day     { --s1: 26 142 210; --s2: 143 156 214; --s3: 185 184 216; --s4: 11 107 168; }
-body.m-dusk    { --s1: 11 107 168; --s2: 230 74 34;  --s3: 185 184 216; --s4: 15 70 101; }
-body.m-night   { --s1: 15 70 101;  --s2: 26 24 38;   --s3: 11 107 168;  --s4: 9 8 34; }
-body.m-night .sky { opacity: .38; }
-
-.grain { position: fixed; inset: 0; z-index: 1; pointer-events: none;
-  opacity: .05; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
-
-/* === the plate ============================================================
-   The safe-area bands are left empty: the phone paints its own status bar and
-   home indicator there, and a drawn copy would sit under the real one. */
+/* === the plate ============================================================ */
 .plate { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; }
 .notch { height: calc(var(--top) + 10px); flex: 0 0 auto; }
-
-.bar { min-height: 46px; flex: 0 0 auto; padding: 0 20px; display: flex;
+.bar { min-height: 48px; flex: 0 0 auto; padding: 0 20px; display: flex;
   align-items: center; gap: 10px; }
-.bar .ttl { font-size: 21px; font-weight: 600; letter-spacing: -.022em; }
-
+.bar .ttl { font-size: 22px; font-weight: 500; letter-spacing: -.024em; }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  -webkit-overflow-scrolling: touch; padding: 0 20px 4px; }
-.view { display: flex; flex-direction: column; gap: 12px; padding-bottom: 6px; }
+  -webkit-overflow-scrolling: touch; padding: 0 20px 8px; }
+.view { display: flex; flex-direction: column; }
+.sec { display: flex; flex-direction: column; gap: 10px; padding: 14px 0;
+  border-top: 1px solid var(--line-2); }
+.sec.first { border-top: 0; padding-top: 4px; }
+.sec.tight { gap: 0; }
 
-/* === the pod. Glass, hairline, 14px, no shadow: the gradient comes through. */
-.pod { position: relative; background: var(--pod); border: 1px solid var(--line);
-  border-radius: 14px; padding: 15px 16px;
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
-  display: flex; flex-direction: column; gap: 11px; min-width: 0; }
-.pod-q { background: var(--pod-2); border-color: var(--line-quiet); }
-.pod-t::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px;
-  width: 2px; border-radius: 2px; background: var(--tint); opacity: .8; }
-.rule { height: 1px; background: var(--line-quiet); border: 0; }
+/* === type =================================================================== */
+.lab { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; }
+.lab.acc { color: var(--accent); }
+.val { font-family: var(--mono); font-size: 12px; letter-spacing: .02em;
+  color: var(--ink-2); white-space: nowrap; }
+.big { font-size: 56px; line-height: 1; font-weight: 300; letter-spacing: -.035em;
+  display: flex; align-items: baseline; gap: 6px; }
+.big small { font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.dsp { font-size: 30px; line-height: 1.05; font-weight: 500; letter-spacing: -.028em; }
+.hd  { font-size: 20px; line-height: 1.15; font-weight: 500; letter-spacing: -.018em; }
+.hd-s { font-size: 16.5px; line-height: 1.2; font-weight: 500; letter-spacing: -.012em; }
+.bd  { font-size: 15px; line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+.sm  { font-size: 13px; line-height: 1.35; color: var(--ink-3); text-wrap: pretty; }
+.up  { color: var(--up); } .bad { color: var(--bad); }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txt { -webkit-user-select: text; user-select: text; }
 
-/* === type: the TV scale, stepped down for arm's length ================== */
-.eb { font-family: var(--mono); font-size: 10.5px; font-weight: 400;
-  letter-spacing: .13em; text-transform: uppercase; color: var(--tint);
-  display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.eb::before { content: '{'; opacity: .5; }
-.eb::after  { content: '}'; opacity: .5; }
-
-.dsp  { font-size: 32px; line-height: 1.02; letter-spacing: -.028em; font-weight: 600; }
-.hd   { font-size: 24px; line-height: 1.1;  letter-spacing: -.02em;  font-weight: 600; }
-.hd-s { font-size: 19px; line-height: 1.2;  letter-spacing: -.015em; font-weight: 500; }
-.bd   { font-size: 16px; line-height: 1.42; color: var(--ink-2); }
-.bd-s { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
-.mono { font-family: var(--mono); font-size: 10.5px; letter-spacing: .11em;
-        text-transform: uppercase; color: var(--ink-3); }
-.num  { font-variant-numeric: tabular-nums; }
-/* A numeric readout beside a control. Mono, but NOT uppercased: "1.12x" and
-   "8s" are units, and .mono would shout them as 1.12X and 8S. */
-.val  { font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
-        font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.up { color: var(--up); } .dn { color: var(--dn); }
-.t-self { --tint: var(--t-self); } .t-live { --tint: var(--t-live); }
-.t-soft { --tint: var(--t-soft); } .t-data { --tint: var(--t-data); }
-
-/* === controls: every one a pill, every one at least 44px ================ */
-.pill { position: relative; isolation: isolate; display: inline-flex;
-  align-items: center; justify-content: center; gap: 8px; border-radius: 100px;
-  min-height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600;
-  line-height: 1.05; letter-spacing: -.01em; color: var(--ink);
-  border: 1px solid transparent; width: fit-content; white-space: nowrap;
-  cursor: pointer; }
-/* the one gradient-stroked pill per screen: a masked ::before, so it stays
-   see-through over the gradient instead of punching a hole in it */
-.pill::before { content: ''; position: absolute; inset: 0; border-radius: inherit;
-  padding: 1.5px; background: var(--grad);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-          mask-composite: exclude; }
-.pill-q { border: 1px solid var(--line-loud); color: var(--ink-2); }
-.pill-q::before { display: none; }
-.pill-g { border-color: transparent; color: var(--ink-3); font-weight: 400; }
-.pill-g::before { display: none; }
-.pill-i { padding: 0; width: 44px; }
-.pill-bad { border-color: rgb(255 143 122 / .40); color: var(--bad); }
-.pill svg { width: 17px; height: 17px; }
-.pill:disabled { opacity: .45; }
-.pill:active { opacity: .72; }
-.pill-s { min-height: 36px; padding: 0 14px; font-size: 13px; font-weight: 500; }
-
-/* a labelled gap where content is owed. Never filled with invention. */
-.blank { display: inline-flex; align-items: center; border: 1px dashed var(--line-loud);
-  border-radius: 100px; padding: 5px 12px; font-family: var(--mono); font-size: 10px;
-  letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
-
-/* a row of pills that scrolls sideways rather than wrapping: four controls
-   must stay reachable without turning the pod into a paragraph */
-.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
-  margin: 0 -16px; padding: 2px 16px; }
-.chips::-webkit-scrollbar { display: none; }
-.chips > * { flex: 0 0 auto; }
-.chips .wide { flex: 1 1 0; min-width: 76px; }
-
-/* === small parts ======================================================== */
+/* === small parts ============================================================ */
 .row { display: flex; align-items: center; gap: 10px; }
-.col { display: flex; flex-direction: column; }
+.col { display: flex; flex-direction: column; min-width: 0; }
 .sp  { flex: 1 1 auto; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tint); flex: 0 0 auto; }
-.dot-live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
-.dot-off { background: var(--ink-4); }
-.dot-bad { background: var(--bad); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.grid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); flex: 0 0 auto; }
+.dot.live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
+.dot.acc  { background: var(--accent); }
+.dot.bad  { background: var(--bad); }
 @keyframes alive { 50% { opacity: .3; } }
+.chev { color: var(--ink-4); width: 16px; height: 16px; }
 
-.list { display: flex; flex-direction: column; }
-.list > * { display: flex; align-items: center; gap: 11px; padding: 11px 0;
-  border-bottom: 1px solid var(--line-quiet); }
-.list > *:first-child { padding-top: 0; }
-.list > *:last-child { border-bottom: 0; padding-bottom: 0; }
+/* a reading: label left, the value and its note, a chevron. 60px. */
+.inst { display: flex; align-items: center; gap: 14px; min-height: 60px; width: 100%;
+  padding: 7px 0; border-bottom: 1px solid var(--line-2); color: var(--ink); }
+.inst:last-child { border-bottom: 0; }
+.inst .k { width: 60px; flex: 0 0 60px; }
+.inst .v { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.inst .quote { font-size: 17px; line-height: 1.3; letter-spacing: -.012em; text-wrap: pretty; }
+.inst:active { opacity: .7; }
 
-.meter { height: 3px; border-radius: 100px; background: rgb(255 252 225 / .12);
-  overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: 100px; background: var(--tint);
+/* a row you can act on: 52px, hairline below */
+.cell { display: flex; align-items: center; gap: 12px; min-height: 52px; width: 100%;
+  padding: 6px 0; border-bottom: 1px solid var(--line-2); color: var(--ink); }
+.cell:last-child { border-bottom: 0; }
+.cell .col { gap: 2px; flex: 1 1 auto; }
+.cell .t { font-size: 15px; letter-spacing: -.008em; }
+button.cell:active { opacity: .7; }
+
+/* === controls: keys, segments, toggles, sliders ============================= */
+.key { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line);
+  font-size: 14px; font-weight: 500; letter-spacing: -.005em; color: var(--ink);
+  white-space: nowrap; flex: 0 0 auto; }
+.key.pri { background: var(--ink); color: var(--canvas); border-color: transparent; }
+.key.acc { background: var(--accent); color: #1a0a05; border-color: transparent; }
+.key.q   { color: var(--ink-2); }
+.key.bad { color: var(--bad); border-color: rgb(255 143 122 / .35); }
+.key.ic  { width: 40px; padding: 0; }
+.key.tall { height: 52px; border-radius: 10px; font-size: 15px; }
+.key.wide { flex: 1 1 0; }
+.key.app { padding: 0; font-size: 12.5px; }
+.key svg { width: 17px; height: 17px; }
+.key:active { opacity: .7; }
+.key:disabled { opacity: .45; }
+.keys { display: flex; gap: 8px; }
+.keys.wrap { flex-wrap: wrap; }
+
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg > * { flex: 1 1 0; height: 40px; display: flex; align-items: center;
+  justify-content: center; gap: 6px; font-size: 13.5px; font-weight: 500;
+  color: var(--ink-3); border-left: 1px solid var(--line); white-space: nowrap;
+  text-align: center; }
+.seg > *:first-child { border-left: 0; }
+.seg > .on { background: var(--fill-2); color: var(--ink); }
+.seg > *:active { opacity: .7; }
+.seg svg { width: 16px; height: 16px; }
+.seg.s { height: 32px; }
+.seg.s > * { height: 30px; font-size: 12.5px; }
+
+.tgl { width: 46px; height: 26px; border-radius: 100px; flex: 0 0 auto;
+  background: var(--fill-2); border: 1px solid var(--line); position: relative; }
+.tgl::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px;
+  height: 20px; border-radius: 50%; background: var(--ink-3);
+  transition: transform 180ms cubic-bezier(.22, 1, .36, 1); }
+.tgl[aria-pressed="true"] { background: var(--accent); border-color: transparent; }
+.tgl[aria-pressed="true"]::after { background: var(--canvas); transform: translateX(20px); }
+
+/* A real range input wearing the design: a 2px track, an 18px ring for a
+   thumb, and a 44px tall input as the grab pad. --p is the filled fraction. */
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%;
+  height: 44px; background: transparent; display: block; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 2px; border-radius: 1px;
+  background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--fill-2) var(--p, 50%)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--canvas); border: 2px solid var(--ink); margin-top: -8px; }
+input[type=range]::-moz-range-track { height: 2px; border-radius: 1px;
+  background: linear-gradient(90deg, var(--accent) var(--p, 50%), var(--fill-2) var(--p, 50%)); }
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%;
+  background: var(--canvas); border: 2px solid var(--ink); }
+/* the white slider's track is the warm-to-cool ramp itself */
+input[type=range].warm::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #ff9329, #fff3ef 55%, #cfe0ff); }
+input[type=range].warm::-moz-range-track {
+  background: linear-gradient(90deg, #ff9329, #fff3ef 55%, #cfe0ff); }
+.ctl { display: block; }
+.ctl .lab { justify-content: space-between; }
+
+.meter { height: 2px; background: var(--fill-2); border-radius: 1px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent);
   transition: width 400ms cubic-bezier(.22, 1, .36, 1); }
 
+.sw { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+  flex: 0 0 auto; padding: 0; position: relative; }
+.sw::before { content: ''; position: absolute; inset: -6px; }   /* the 44px hit pad */
+.sws { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.fld { width: 100%; min-height: 40px; padding: 0 12px; border-radius: 8px; flex: 1 1 auto;
+  background: transparent; border: 1px solid var(--line); color: var(--ink); font-size: 14px;
+  -webkit-user-select: text; user-select: text; }
+.fld::placeholder { color: var(--ink-3); }
+.fld:focus { outline: none; border-color: rgb(255 252 225 / .3); }
+select.fld { -webkit-appearance: none; appearance: none; padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23fffce1' stroke-width='1.6'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; }
+option { background: #1f2028; color: var(--ink); }
+
+/* a look: a 2px stripe in its colour, a name, a description. 60px. */
+.tile { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px;
+  border: 1px solid var(--line-2); border-radius: 10px; min-height: 60px;
+  color: var(--ink); position: relative; }
+.tile .stripe { height: 2px; width: 26px; border-radius: 1px; display: flex; gap: 2px; }
+.tile .stripe i { flex: 1 1 0; height: 100%; }
+.tile .n { font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; color: var(--ink-2); }
+.tile .d { font-size: 11px; line-height: 1.3; color: var(--ink-3);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile.on { border-color: var(--accent); }
+.tile.on .n { color: var(--ink); }
+.tile.new { border-style: dashed; align-items: center; justify-content: center;
+  color: var(--ink-3); gap: 4px; }
+.tile:active { opacity: .7; }
+.tile .kill { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px;
+  border-radius: 50%; background: var(--bad); color: var(--canvas); display: grid;
+  place-items: center; font-size: 15px; line-height: 1; font-weight: 600;
+  border: 2px solid var(--canvas); }
+
+/* a fixed-day weather column */
+.wx { display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 4px 0; border-radius: 8px; }
+.wx .lab { font-size: 9.5px; }
+.wx svg { width: 18px; height: 18px; color: var(--ink-2); }
+.wx .t { font-size: 13px; }
+.wx .t small { color: var(--ink-3); font-size: 12px; }
+.wx.today { background: var(--fill); }
+
+/* a labelled gap where content is owed. Never filled with invention. */
+.blank { display: inline-flex; align-items: center; border: 1px dashed var(--line);
+  border-radius: 8px; padding: 6px 12px; font-family: var(--mono); font-size: 10px;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+
+/* === the dock and the tabs ================================================== */
+.dock { flex: 0 0 auto; height: 60px; margin: 0 20px; display: flex; align-items: center;
+  gap: 12px; border-top: 1px solid var(--line-2); width: calc(100% - 40px);
+  color: var(--ink); text-align: left; }
+.dock .col { flex: 1 1 auto; gap: 2px; }
+.dock .dst { font-family: var(--mono); font-size: 10px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--accent); }
+.dock .dsb { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.dock.off .dst { color: var(--ink-3); }
+.dock:active { opacity: .75; }
+
+.tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, 1fr);
+  border-top: 1px solid var(--line-2); padding-bottom: var(--bot); }
+.tab { height: 56px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 5px; color: var(--ink-3); position: relative; }
+.tab span { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+.tab svg { width: 20px; height: 20px; }
+.tab.on { color: var(--ink); }
+.tab.on::before { content: ''; position: absolute; top: -1px; left: 50%; width: 18px;
+  height: 2px; background: var(--accent); transform: translateX(-50%); }
+
+/* === the off switch. Top right, on every tab, one tap. ===================== */
+.pwr { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+  display: grid; place-items: center; color: var(--ink-2); flex: 0 0 auto; padding: 0; }
+.pwr svg { width: 15px; height: 15px; }
+.pwr:active { opacity: .6; }
+.pwr[aria-pressed="false"] { border-color: rgb(255 143 122 / .5); color: var(--bad);
+  background: rgb(255 143 122 / .10); }
+.plate.sleeping .body { opacity: .45; }
+
 .lvl { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
-.lvl i { width: 3px; border-radius: 2px; background: var(--pink);
+.lvl i { width: 3px; border-radius: 2px; background: var(--accent);
   animation: lv .68s ease-in-out infinite alternate; }
 .lvl i:nth-child(1) { height: 6px;  animation-delay: -.42s; animation-duration: .61s; }
 .lvl i:nth-child(2) { height: 13px; animation-delay: -.16s; animation-duration: .79s; }
@@ -239,95 +295,11 @@ body.m-night .sky { opacity: .38; }
 .lvl i:nth-child(5) { height: 7px;  animation-delay: -.05s; animation-duration: .89s; }
 @keyframes lv { to { height: 18px; } }
 .s-listen .lvl i { background: var(--azure); }
-.s-speak  .lvl i { background: var(--coral); }
-
-/* === a real range input, wearing the design ============================= */
-/* The track is 4px so it reads as a hairline; the input itself is 44px tall,
-   which is the grab pad. --p is the filled fraction, repainted on input. */
-input[type=range] { -webkit-appearance: none; appearance: none; width: 100%;
-  height: 44px; background: transparent; display: block; cursor: pointer; }
-input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 100px;
-  background: linear-gradient(90deg, var(--tint) var(--p, 50%),
-    rgb(255 252 225 / .12) var(--p, 50%)); }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
-  height: 24px; border-radius: 50%; background: var(--ink); margin-top: -10px; }
-input[type=range]::-moz-range-track { height: 4px; border-radius: 100px;
-  background: linear-gradient(90deg, var(--tint) var(--p, 50%),
-    rgb(255 252 225 / .12) var(--p, 50%)); }
-input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border: 0;
-  border-radius: 50%; background: var(--ink); }
-.ctl { display: block; }
-.ctl .lab { display: flex; align-items: baseline; gap: 10px; }
-.ctl .lab .sp { flex: 1 1 auto; }
-
-/* === the toggle. 52 x 32, the whole row is the target. ================== */
-.tgl { width: 52px; height: 32px; border-radius: 100px; flex: 0 0 auto;
-  background: rgb(255 252 225 / .14); border: 1px solid var(--line);
-  position: relative; cursor: pointer; }
-.tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px;
-  height: 24px; border-radius: 50%; background: var(--ink-3);
-  transition: transform 180ms cubic-bezier(.22, 1, .36, 1); }
-.tgl[aria-pressed="true"] { background: var(--grad); border-color: transparent; }
-.tgl[aria-pressed="true"]::after { background: var(--canvas); transform: translateX(20px); }
-
-/* text fields: the one place that is a box rather than a pill, because a
-   caret needs a corner to sit in */
-.fld { width: 100%; min-height: 44px; padding: 0 14px; border-radius: 11px;
-  background: rgb(255 252 225 / .05); border: 1px solid var(--line);
-  color: var(--ink); font-size: 15px; -webkit-user-select: text; user-select: text; }
-.fld::placeholder { color: var(--ink-3); }
-.fld:focus { outline: none; border-color: var(--line-loud); }
-select.fld { -webkit-appearance: none; appearance: none; padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23fffce1' stroke-width='1.6'%3E%3Cpath d='M1 1.5 6 6.5l5-5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 13px center; }
-option { background: #14122c; color: var(--ink); }
-
-/* === the voice dock: the orb, always there, always saying what he does === */
-.dock { flex: 0 0 auto; height: 60px; margin: 10px 16px 0; border-radius: 100px;
-  background: var(--pod); border: 1px solid var(--line);
-  backdrop-filter: blur(26px) saturate(1.25);
-  -webkit-backdrop-filter: blur(26px) saturate(1.25);
-  display: flex; align-items: center; gap: 11px; padding: 0 16px 0 8px;
-  width: calc(100% - 32px); cursor: pointer; text-align: left; }
-.dock .col { min-width: 0; flex: 1 1 auto; gap: 2px; }
-.dock .dst { font-family: var(--mono); font-size: 10px; letter-spacing: .13em;
-  text-transform: uppercase; color: var(--tint); }
-.dock .dsb { font-size: 13.5px; color: var(--ink-2); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-.dock.off { border-style: dashed; border-color: var(--line-quiet); }
-.dock.off .dst { color: var(--ink-3); }
-.dock:active { opacity: .78; }
-
-/* === the off switch ===================================================== *
- * Top right, on every tab, one tap. It is the loudest control in the app on
- * purpose: the thing Chris reaches for is the thing that makes Jarvis stop. */
-.pwr { width: 34px; height: 34px; margin: -6px -4px -6px 2px; border-radius: 100px;
-       display: inline-flex; align-items: center; justify-content: center;
-       border: 1px solid var(--line-loud); background: transparent;
-       color: var(--ink-2); -webkit-tap-highlight-color: transparent; }
-.pwr svg { width: 17px; height: 17px; }
-.pwr:active { opacity: .6; }
-.pwr[aria-pressed="false"] { border-color: rgb(255 143 122 / .55); color: var(--bad);
-                             background: rgb(255 143 122 / .12); }
-/* Off has to be unmistakable across the room, so the whole panel says it. */
-.plate.sleeping .body { opacity: .45; }
-.plate.sleeping .dock { border-style: dashed; }
-
-/* === the tab bar: four cells, nothing under 44px ======================== */
-.tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(4, 1fr);
-  border-top: 1px solid var(--line-quiet); padding-bottom: var(--bot); }
-.tab { height: 62px; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 5px; color: var(--ink-3); cursor: pointer; }
-.tab span { font-family: var(--mono); font-size: 9.5px; letter-spacing: .1em;
-  text-transform: uppercase; }
-.tab svg { width: 21px; height: 21px; }
-.tab.on { color: var(--ink); }
-.tab.on svg { color: var(--tint); }
 
 /* ===========================================================================
-   THE MOUTH, one component at any size. On the TV these radii and blurs are
-   hard pixels tuned to a 550px orb. Here every one is a fraction of --d, so
-   the same six layers read correctly at 44px in the dock and 236px on Talk.
+   THE MOUTH, one component at any size. Six layers, every blur a fraction of
+   --d, so it reads at 40px in the dock and 200px on Talk. Lifted unchanged
+   from the first system: it is the one piece of identity the redesign keeps.
      bloom  the coral light escaping the bottom edge
      glow   the wide halo
      haze   the airbrushed edge, a blurred copy just outside the skin
@@ -348,14 +320,11 @@ option { background: #14122c; color: var(--ink); }
 .orb .haze { filter: blur(calc(var(--d) * .037)); opacity: .30; transform: scale(1.02);
   mix-blend-mode: screen; }
 .orb .skin { filter: blur(calc(var(--d) * .0022)); }
-
-/* off-centre on purpose: in the original the spill leans left */
 .orb .bloom { position: absolute; left: -34%; right: -30%; bottom: -26%; height: 66%;
   border-radius: 50%;
   background: radial-gradient(closest-side at 46% 50%, rgb(238 84 36 / 1),
     rgb(219 60 24 / .42) 44%, rgb(198 46 16 / 0) 78%);
   filter: blur(calc(var(--d) * .051)); mix-blend-mode: screen; z-index: -1; }
-
 .orb .grit { position: absolute; inset: 0; border-radius: 31% / 27%;
   pointer-events: none; mix-blend-mode: overlay; opacity: .42;
   background-image:
@@ -380,14 +349,10 @@ option { background: #14122c; color: var(--ink); }
           mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
           mask-composite: exclude;
   pointer-events: none; animation: warp var(--wp) ease-in-out infinite; }
-
 .orb .glow, .orb .haze { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate; }
 .orb .skin { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate,
                         warp var(--wp) ease-in-out infinite; }
 @keyframes ramp { to { background-position: 50% 78%; } }
-
-/* Eight radii on six stops, so the silhouette is never twice the same shape.
-   Skin, grit and rim only: glow and haze are blurred past any corner shape. */
 @keyframes warp {
   0%, 100% { border-radius: 31% 31% 31% 31% / 27% 27% 27% 27%; }
   17%      { border-radius: 36% 29% 33% 30% / 30% 25% 26% 29%; }
@@ -396,12 +361,10 @@ option { background: #14122c; color: var(--ink); }
   68%      { border-radius: 29% 33% 31% 35% / 26% 26% 30% 30%; }
   85%      { border-radius: 33% 31% 30% 32% / 31% 28% 27% 26%; }
 }
-
 .breathe { position: relative; display: block; width: var(--d); height: var(--d);
-  animation: breathe calc(9s * var(--sp)) ease-in-out infinite; }
+  animation: breathe calc(9s * var(--sp)) ease-in-out infinite; flex: 0 0 auto; }
 .breathe > .orb { position: absolute; inset: 0; width: auto; height: auto; }
 @keyframes breathe { 50% { transform: translateY(calc(var(--d) * -.011)) scale(1.026); } }
-
 .s-listen { --sp: 1.9; --wp: 13s; }
 .s-listen .orb .glow { opacity: .90; transform: scale(1.05); }
 .s-think  { --sp: .34; --wp: 5.5s; }
@@ -413,66 +376,94 @@ option { background: #14122c; color: var(--ink); }
 .s-speak  .orb .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
 .s-wake   { --sp: .8; --wp: 9s; }
 .s-wake   .orb .glow { opacity: .95; transform: scale(1.10); }
-/* Nothing on the other end: the mouth is still there, but the colour is gone
-   out of it. The same read the TV gives when the Mini stops answering. */
 .s-gone .orb { filter: grayscale(1) brightness(.5); }
 .s-gone .orb .grit { animation: none; }
 
 /* ===========================================================================
-   THE TALK TAKEOVER. The dock's 44px mouth becomes 236px and nothing else is
+   THE TALK TAKEOVER. The dock's 40px mouth becomes 200px and nothing else is
    on the screen, the same move the TV makes when he speaks.
    =========================================================================== */
 #talk { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column;
   background: var(--canvas); transform: translateY(100%);
   transition: transform 320ms cubic-bezier(.22, 1, .36, 1); }
 #talk.open { transform: translateY(0); }
-#talk .sheetbg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-#talk > *:not(.sheetbg) { position: relative; z-index: 1; }
-#talkOrb { display: grid; place-items: center; padding: 6px 0 14px; flex: 0 0 auto;
+#talkOrb { display: grid; place-items: center; padding: 10px 0 16px; flex: 0 0 auto;
   transition: padding 320ms ease; }
-#talk.busy #talkOrb { padding: 2px 0 10px; }
+#talk.busy #talkOrb { padding: 4px 0 10px; }
 #log { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
   padding: 0 24px 12px; display: flex; flex-direction: column; gap: 12px; }
-.msg { max-width: 88%; font-size: 16px; line-height: 1.4; -webkit-user-select: text;
+.msg { max-width: 88%; font-size: 15px; line-height: 1.4; -webkit-user-select: text;
   user-select: text; white-space: pre-wrap; word-wrap: break-word; }
-.msg.me { align-self: flex-end; padding: 11px 15px; border-radius: 15px 15px 5px 15px;
-  background: rgb(255 252 225 / .08); border: 1px solid var(--line); }
-.msg.ai { align-self: flex-start; font-size: 19px; line-height: 1.36;
-  letter-spacing: -.012em; text-wrap: pretty; }
+.msg.me { align-self: flex-end; padding: 10px 14px; border-radius: 12px 12px 4px 12px;
+  border: 1px solid var(--line); color: var(--ink-2); }
+.msg.ai { align-self: flex-start; font-size: 21px; line-height: 1.34; letter-spacing: -.014em;
+  text-wrap: pretty; }
 .msg.sys { align-self: center; text-align: center; font-family: var(--mono);
   font-size: 10.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--ink-3); }
 .msg.err { align-self: flex-start; color: var(--bad); font-size: 15px; }
 #compose { flex: 0 0 auto; padding: 0 20px calc(var(--bot) + 12px);
   display: flex; flex-direction: column; gap: 10px; }
-#compose .opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-#compose .opts .sp { min-width: 0; }
-#compose form { display: flex; gap: 9px; align-items: flex-end; }
+#compose form { display: flex; gap: 8px; align-items: center; }
 
 /* ===========================================================================
-   The name sheet (saving a look) and the toast.
+   THE SHEET. One level down from any tab: a light opened, a group of
+   settings, a log to write, a look to name. The way out is the top left.
    =========================================================================== */
-#sheet { position: fixed; inset: 0; z-index: 30; background: rgb(4 3 14 / .62);
-  display: none; align-items: flex-end; -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px); }
+#sheet { position: fixed; inset: 0; z-index: 30; background: rgb(8 8 12 / .6);
+  display: none; align-items: flex-end; -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px); }
 #sheet.open { display: flex; }
-#sheet form { width: 100%; background: #14122c; border-top: 1px solid var(--line);
-  border-radius: 18px 18px 0 0; padding: 20px 20px calc(var(--bot) + 20px);
-  display: flex; flex-direction: column; gap: 12px; }
+#sheet .panel { width: 100%; max-height: 88%; background: var(--canvas);
+  border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+  display: flex; flex-direction: column; }
+#sheet .shead { display: flex; align-items: center; gap: 6px; padding: 10px 14px 0 12px;
+  min-height: 48px; flex: 0 0 auto; }
+#sheet .shead .ttl { font-size: 20px; font-weight: 500; letter-spacing: -.02em; }
+#sheetBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 0 20px calc(var(--bot) + 20px); display: flex; flex-direction: column; }
+#sheetBody form { display: flex; flex-direction: column; gap: 10px; }
+
 #toast { position: fixed; left: 50%; bottom: calc(var(--bot) + 84px);
   transform: translateX(-50%); z-index: 40; max-width: 86vw;
-  background: rgb(20 18 44 / .94); border: 1px solid var(--line); color: var(--ink);
-  font-size: 13.5px; padding: 10px 16px; border-radius: 100px; opacity: 0;
-  transition: opacity 200ms ease; pointer-events: none;
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  background: #262730; border: 1px solid var(--line); color: var(--ink);
+  font-size: 13.5px; padding: 10px 16px; border-radius: 8px; opacity: 0;
+  transition: opacity 200ms ease; pointer-events: none; }
 #toast.show { opacity: 1; }
 
 /* ===========================================================================
-   Nobody can ask a docked phone for reduced motion, but a browser can carry
-   the preference in. Hold the ramp, still the bars, stop the drift.
+   ON A LAPTOP: the tabs become a rail on the left, and Now, Room and Me stand
+   side by side as three columns. Screen and Setup keep one column, capped.
    =========================================================================== */
+@media (min-width: 900px) {
+  .plate { display: grid; grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .notch, .bar, .body, .dock { grid-column: 2; }
+  .notch { height: 14px; }
+  .bar { padding: 0 44px; min-height: 56px; }
+  .body { padding: 0 44px 16px; }
+  .body.single .view { max-width: 720px; }
+  .body.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 40px; align-items: start; }
+  .body.trio .view { display: flex !important; }
+  .body.trio .view + .view { border-left: 1px solid var(--line-2); padding-left: 40px;
+    margin-left: -20px; }
+  .dock { margin: 0 44px; width: calc(100% - 88px); }
+  .tabs { grid-column: 1; grid-row: 1 / 5; display: flex; flex-direction: column;
+    align-items: center; padding: 26px 0 22px; gap: 6px; border-top: 0;
+    border-right: 1px solid var(--line-2); }
+  .tab { width: 56px; height: 56px; border-radius: 12px; gap: 4px; }
+  .tab.on::before { top: 50%; left: -10px; width: 2px; height: 22px; transform: translateY(-50%); }
+  #sheet { align-items: center; justify-content: center; }
+  #sheet .panel { width: 520px; max-height: 80%; border-radius: 16px; border: 1px solid var(--line); }
+  #sheetBody { padding-bottom: 20px; }
+  #talk { left: 76px; }
+  #log { max-width: 720px; margin: 0 auto; width: 100%; }
+  #compose { max-width: 720px; margin: 0 auto; width: 100%; padding-bottom: 20px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sky i, .orb .skin, .orb .glow, .orb .haze, .orb .grit, .orb .rim,
-  .breathe, .lvl i, .dot-live { animation: none !important; }
+  .orb .skin, .orb .glow, .orb .haze, .orb .grit, .orb .rim,
+  .breathe, .lvl i, .dot.live { animation: none !important; }
   #talk { transition: none; }
 }
 </style>
@@ -481,268 +472,246 @@ option { background: #14122c; color: var(--ink); }
 <g id="i-home"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></g>
 <g id="i-bulb"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 1 3.6 10.8c-.6.5-.9 1-1 1.7H9.4c-.1-.7-.4-1.2-1-1.7A6 6 0 0 1 12 3z"/></g>
 <g id="i-tv"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></g>
+<g id="i-me"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></g>
 <g id="i-gear"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></g>
-<g id="i-clock"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.2 2"/></g>
-<g id="i-sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></g>
-<g id="i-bell"><path d="M6 9a6 6 0 0 1 12 0c0 4 1.4 5.5 1.4 5.5H4.6S6 13 6 9z"/><path d="M10 18a2 2 0 0 0 4 0"/></g>
-<g id="i-spark"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></g>
-<g id="i-chev"><path d="M9 6l6 6-6 6"/></g>
-<g id="i-x"><path d="M6 6l12 12M18 6 6 18"/></g>
 <g id="i-mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 12a6.5 6.5 0 0 0 13 0"/><path d="M12 18.5V21"/></g>
-<g id="i-cast"><path d="M3 19h.01"/><path d="M3 15.5A5.5 5.5 0 0 1 8.5 21"/><path d="M3 11a10 10 0 0 1 10 10"/><rect x="3" y="4" width="18" height="10" rx="2"/></g>
-<g id="i-wifi"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10.5 10.5 0 0 1 14 0"/><path d="M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/></g>
+<g id="i-sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></g>
+<g id="i-cloud"><path d="M7 18.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 9z"/></g>
+<g id="i-rain"><path d="M7 15.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 6.5a4.5 4.5 0 0 1-.5 9z"/><path d="M8 19v2M12 18v3M16 19v2"/></g>
+<g id="i-snow"><path d="M7 15.5a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 6.5a4.5 4.5 0 0 1-.5 9z"/><path d="M8 19.5h.01M12 21h.01M16 19.5h.01"/></g>
 <g id="i-power"><path d="M12 3v9"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/></g>
-<g id="i-send"><path d="M4 12h14"/><path d="M12 6l6 6-6 6"/></g>
+<g id="i-x"><path d="M6 6l12 12M18 6 6 18"/></g>
+<g id="i-chev"><path d="M9 6l6 6-6 6"/></g>
+<g id="i-back"><path d="M15 6l-6 6 6 6"/></g>
 <g id="i-plus"><path d="M12 5v14M5 12h14"/></g>
-<g id="i-speaker"><rect x="6" y="3" width="12" height="18" rx="3"/><circle cx="12" cy="14" r="3"/><path d="M12 7h.01"/></g>
+<g id="i-minus"><path d="M5 12h14"/></g>
+<g id="i-play"><path d="M8 5.5v13l11-6.5z"/></g>
+<g id="i-pause"><path d="M9 5v14M15 5v14"/></g>
+<g id="i-next"><path d="M6 5.5v13l9-6.5z"/><path d="M18 5v14"/></g>
+<g id="i-prev"><path d="M18 5.5v13l-9-6.5z"/><path d="M6 5v14"/></g>
+<g id="i-send"><path d="M4 12h14"/><path d="M12 6l6 6-6 6"/></g>
+<g id="i-mute"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></g>
+<g id="i-type"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 14h12"/></g>
+<g id="i-check"><path d="M4.5 12.5 9.5 17.5 19.5 7"/></g>
 </defs></svg>
 
-<div class="sky" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i><i class="a4"></i><i class="a5"></i></div>
-<div class="grain" aria-hidden="true"></div>
-
-<div class="plate">
+<div class="plate" id="plate">
   <div class="notch"></div>
 
   <div class="bar">
     <span class="ttl" id="barTitle">Jarvis</span>
     <span class="sp"></span>
-    <span id="barRight" class="row" style="gap:7px">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-           stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;color:var(--ink-3)"><use href="#i-wifi"/></svg>
-      <span class="mono" id="barState">connecting</span>
-      <button class="pwr" id="power" aria-pressed="true" aria-label="Turn Jarvis off">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-             stroke-linecap="round" stroke-linejoin="round"><use href="#i-power"/></svg>
-      </button>
-    </span>
+    <div class="seg s" id="screenSwitch" style="width:136px" hidden>
+      <button data-face="tv" class="on">TV</button><button data-face="music">Music</button>
+    </div>
+    <span class="val" style="color:var(--ink-3)" id="barState">connecting</span>
+    <button class="pwr" id="power" aria-pressed="true" aria-label="Turn Jarvis off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round"><use href="#i-power"/></svg>
+    </button>
   </div>
 
-  <div class="body" id="scroller">
+  <div class="body single" id="scroller">
 
     <!-- ==================================================== NOW: the glance -->
     <section class="view" id="view-now">
-      <div class="col" style="gap:9px;padding:2px 0 0">
-        <span class="eb">right now</span>
+      <div class="sec first" style="gap:8px;padding-bottom:12px">
+        <span class="lab" id="nowClock">&nbsp;</span>
         <span class="dsp" id="nowGreeting">Hello.</span>
-        <span class="bd" style="font-size:15px" id="nowSummary">Reading the room&hellip;</span>
+        <span class="bd" id="nowSummary">Reading the room&hellip;</span>
       </div>
-
-      <div class="grid2" style="gap:12px">
-        <button class="pod pod-t t-live" id="nowRoom" style="text-align:left;cursor:pointer">
-          <div class="row"><span class="eb">the room</span><span class="sp"></span>
-            <span class="dot dot-off" id="nowRoomDot"></span></div>
-          <span class="hd-s" id="nowScene">&mdash;</span>
-          <span class="bd-s" id="nowLights">&nbsp;</span>
-          <div class="meter"><i id="nowMeter" style="width:0%"></i></div>
-          <span class="sp"></span>
-          <span class="mono" id="nowRoomFoot">&nbsp;</span>
-        </button>
-
-        <button class="pod pod-t t-soft" id="nowScreen" style="text-align:left;cursor:pointer">
-          <div class="row"><span class="eb">on screen</span><span class="sp"></span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-tv"/></svg></div>
-          <span class="hd-s" id="nowTv">&mdash;</span>
-          <span class="bd-s" id="nowTvSub">&nbsp;</span>
-          <span class="sp"></span>
-          <div class="row"><span class="dot dot-off" id="nowTvDot"></span>
-            <span class="mono" id="nowTvFoot">&nbsp;</span></div>
-        </button>
-      </div>
-
-      <div class="pod pod-t t-live">
-        <div class="row"><span class="eb">today</span><span class="sp"></span>
-          <span class="mono">what&rsquo;s next</span></div>
-        <div class="col" style="gap:10px" id="nowAgenda"></div>
-      </div>
-
-      <div class="pod pod-q">
-        <div class="row"><span class="eb" style="color:var(--ink-3)">latest from jarvis</span>
-          <span class="sp"></span><span class="mono num" id="nowWordAt"></span></div>
-        <span style="font-size:17px;line-height:1.32;letter-spacing:-.012em" id="nowWord">
-          Nothing to catch up on.</span>
-      </div>
+      <div class="col" id="dials"></div>
     </section>
 
     <!-- =========================================== ROOM: the looks and lights -->
     <section class="view" id="view-room" hidden>
-      <div class="pod pod-t t-live">
-        <div class="row"><span class="eb">looks</span><span class="sp"></span>
-          <span class="mono" id="roomScene">&mdash;</span></div>
-        <div class="grid2" id="lookGrid"></div>
-        <div class="row" style="gap:9px">
-          <button class="pill" id="capture" style="flex:1 1 auto">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg>
-            Save this look</button>
-          <button class="pill pill-q" id="editMode">Edit</button>
-        </div>
-        <span class="bd-s" style="font-size:12.5px">A saved look stores every light
-          exactly as it is now. Jarvis reads the description to decide when to use it.</span>
+      <div class="sec first" style="gap:6px">
+        <div class="row"><span class="lab">the look</span><span class="sp"></span>
+          <span class="val" style="color:var(--ink-3)" id="roomSince"></span></div>
+        <div class="row"><span class="dsp" id="roomScene">&mdash;</span><span class="sp"></span>
+          <button class="key q" id="editMode">Edit</button></div>
       </div>
-
-      <div class="pod">
-        <div class="row"><span class="eb">lights</span><span class="sp"></span>
-          <span class="mono" id="lightCount">&mdash;</span></div>
-        <div class="list" id="lightList"></div>
+      <div class="sec" style="padding-top:10px">
+        <div class="grid3" id="lookGrid"></div>
+      </div>
+      <div class="sec tight">
+        <div class="row" style="min-height:36px"><span class="lab">lights</span>
+          <span class="val" style="color:var(--ink-3)" id="lightCount">&mdash;</span>
+          <span class="sp"></span>
+          <button class="tgl" id="allLights" aria-pressed="false" aria-label="All lights"></button></div>
+        <div class="col" id="lightList"></div>
+        <button class="cell" id="lightShow">
+          <span class="col"><span class="t">Light show</span>
+            <span class="sm" id="showState">medley, wave, rainbow, party, fire, ocean</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round" stroke-linejoin="round"><use href="#i-chev"/></svg>
+        </button>
       </div>
     </section>
 
-    <!-- ================================== SCREEN: the TV, the music, the room -->
+    <!-- ================================== SCREEN: the TV face and the music face -->
     <section class="view" id="view-screen" hidden>
-      <div class="pod pod-t t-soft" id="pc-tv">
-        <div class="row"><span class="eb">on screen</span><span class="sp"></span>
-          <span class="row" style="gap:6px"><span class="dot dot-off" id="tvDot"></span>
-            <span class="mono" id="tvState">reading</span></span></div>
-        <span class="bd-s" id="tvStatus">Reading the TV&hellip;</span>
-        <div class="chips">
-          <button class="pill pill-s" data-tv="on">Wake it</button>
-          <button class="pill pill-s pill-q pill-bad" data-tv="off">Off</button>
-          <button class="pill pill-s pill-q" data-tv="home">Home</button>
-          <button class="pill pill-s pill-q" data-tv="page_close">Close page</button>
+      <div id="face-tv">
+        <div class="sec first" style="gap:6px" id="pc-tv">
+          <div class="row"><span class="lab">the tv</span><span class="sp"></span>
+            <span class="row" style="gap:6px"><span class="dot" id="tvDot"></span>
+              <span class="val" style="color:var(--ink-3)" id="tvState">reading</span></span></div>
+          <span class="dsp" id="tvShowing">&mdash;</span>
+          <span class="sm" id="tvStatus">Reading the TV&hellip;</span>
+          <div class="keys" style="margin-top:6px">
+            <button class="key pri" data-tv="on">Wake</button>
+            <button class="key bad" data-tv="off">Off</button>
+            <button class="key q" data-tv="home">Home</button>
+            <button class="key q" data-tv="page_close">Close page</button>
+          </div>
+          <span class="lab" style="margin-top:8px">input</span>
+          <div class="seg" id="tvInputs">
+            <button data-tv="input" data-val="mini">Mini</button>
+            <button data-tv="input" data-val="hdmi1">HDMI 1</button>
+            <button data-tv="input" data-val="hdmi2">HDMI 2</button>
+            <button data-tv="input" data-val="hdmi3">HDMI 3</button>
+          </div>
+          <span class="lab" style="margin-top:8px">apps</span>
+          <div class="grid5">
+            <button class="key q app" data-tv="app" data-val="spotify">Spotify</button>
+            <button class="key q app" data-tv="app" data-val="netflix">Netflix</button>
+            <button class="key q app" data-tv="app" data-val="youtube">YouTube</button>
+            <button class="key q app" data-tv="app" data-val="hulu">Hulu</button>
+            <button class="key q app" data-tv="app" data-val="disney">Disney+</button>
+          </div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:flex-end">
+            <div class="seg" style="flex:1 1 0">
+              <button data-tv="volume_down" aria-label="Volume down">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-minus"/></svg></button>
+              <button data-tv="mute" aria-label="Mute">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-mute"/></svg></button>
+              <button data-tv="volume_up" aria-label="Volume up">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
+            </div>
+            <label class="ctl" style="flex:1.4 1 0">
+              <span class="lab"><span>backlight</span><span class="val" id="tvBriVal">&mdash;</span></span>
+              <input type="range" id="tvBri" min="10" max="255" step="1" value="102">
+            </label>
+          </div>
         </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-tv="input" data-val="mini">The Mini</button>
-          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi1">HDMI 1</button>
-          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi2">HDMI 2</button>
-          <button class="pill pill-s pill-q" data-tv="input" data-val="hdmi3">HDMI 3</button>
-        </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-tv="app" data-val="spotify">Spotify</button>
-          <button class="pill pill-s pill-q" data-tv="app" data-val="netflix">Netflix</button>
-          <button class="pill pill-s pill-q" data-tv="app" data-val="youtube">YouTube</button>
-          <button class="pill pill-s pill-q" data-tv="app" data-val="hulu">Hulu</button>
-          <button class="pill pill-s pill-q" data-tv="app" data-val="disney">Disney+</button>
-        </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q wide" data-tv="volume_down">Vol &minus;</button>
-          <button class="pill pill-s pill-q wide" data-tv="mute">Mute</button>
-          <button class="pill pill-s pill-q wide" data-tv="volume_up">Vol +</button>
-        </div>
-        <label class="ctl t-data">
-          <span class="lab"><span class="bd-s">Panel brightness</span><span class="sp"></span>
-            <span class="val" id="tvBriVal">&mdash;</span></span>
-          <input type="range" id="tvBri" min="10" max="255" step="1" value="102">
-        </label>
-      </div>
-
-      <div class="pod pod-t t-soft" id="pc-music">
-        <div class="row"><span class="eb">music</span><span class="sp"></span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-               stroke-linecap="round" stroke-linejoin="round"
-               style="width:15px;height:15px;color:var(--ink-3)"><use href="#i-speaker"/></svg></div>
-        <span class="bd-s" id="mNow">Nothing playing.</span>
-        <div class="row" style="gap:8px">
-          <input type="text" class="fld" id="mQ" placeholder="Artist, song, album or mood"
-                 enterkeyhint="go" autocomplete="off">
-          <button class="pill pill-i" data-music="play" data-from="mQ" aria-label="Play">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
-        </div>
-        <div class="row" style="gap:8px">
-          <input type="text" class="fld" id="mPl" placeholder="Playlist name"
-                 enterkeyhint="go" autocomplete="off">
-          <button class="pill pill-i pill-q" data-music="playlist" data-from="mPl" aria-label="Play playlist">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
-        </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q wide" data-music="previous">Prev</button>
-          <button class="pill pill-s pill-q wide" data-music="resume">Play</button>
-          <button class="pill pill-s pill-q wide" data-music="pause">Pause</button>
-          <button class="pill pill-s pill-q wide" data-music="next">Next</button>
-        </div>
-        <label class="ctl t-soft">
-          <span class="lab"><span class="bd-s">Volume</span><span class="sp"></span>
-            <span class="val" id="mVolVal">&mdash;</span></span>
-          <input type="range" id="mVol" min="0" max="100" step="1" value="40">
-        </label>
-      </div>
-
-      <div class="pod" id="pc-screen">
-        <div class="row"><span class="eb">put it on the tv</span><span class="sp"></span>
-          <span class="mono">the stage</span></div>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-disp="dashboard">Dashboard</button>
-          <button class="pill pill-s pill-q" data-disp="face">Face</button>
-          <button class="pill pill-s pill-q" data-disp="black">Black</button>
-          <button class="pill pill-s pill-q" data-disp="clear">Clear</button>
-        </div>
-        <input type="text" class="fld" id="dTitle" placeholder="Card title" enterkeyhint="next" autocomplete="off">
-        <div class="row" style="gap:8px">
-          <input type="text" class="fld" id="dText" placeholder="Text to put on the TV"
-                 enterkeyhint="go" autocomplete="off">
-          <button class="pill pill-i" data-disp="text" aria-label="Show text">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
-        </div>
-        <div class="row" style="gap:8px">
-          <input type="text" class="fld" id="dUrl" placeholder="Image or page URL"
-                 enterkeyhint="go" autocomplete="off" inputmode="url">
-          <button class="pill pill-i pill-q" data-disp="url-or-image" aria-label="Open URL">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-                 stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+        <div class="sec tight" style="padding-top:6px">
+          <div class="cell"><span class="col"><span class="t">Hands off the TV</span>
+              <span class="sm">Jarvis leaves the input and the power alone</span></span>
+            <button class="tgl" id="tvLock" aria-pressed="false" aria-label="Lock the TV"></button></div>
+          <div class="cell"><span class="col"><span class="t">Glow</span>
+              <span class="sm">the light behind the TV follows the picture</span></span>
+            <button class="tgl" id="glow" aria-pressed="false" aria-label="TV glow"></button></div>
         </div>
       </div>
 
-      <div class="pod pod-q" id="pc-signal">
-        <span class="eb" style="color:var(--ink-3)">signals</span>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-ex="working">Working</button>
-          <button class="pill pill-s pill-q" data-ex="thinking">Thinking</button>
-          <button class="pill pill-s pill-q" data-ex="needs_you">Needs you</button>
-          <button class="pill pill-s pill-q" data-ex="listening">Listening</button>
-          <button class="pill pill-s pill-q" data-ex="idle">Idle</button>
+      <div id="face-music" hidden>
+        <div class="sec first" style="gap:6px" id="pc-music">
+          <div class="row"><span class="lab">music</span><span class="sp"></span>
+            <span class="val" style="color:var(--ink-3)" id="mVolVal">&mdash;</span></div>
+          <span class="dsp ell" id="mTrack">Nothing playing.</span>
+          <span class="sm ell" id="mArtist">&nbsp;</span>
+          <div class="row" style="gap:10px;margin-top:6px">
+            <div class="seg" style="flex:0 0 150px">
+              <button data-music="previous" aria-label="Previous">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-prev"/></svg></button>
+              <button data-music="resume" id="mPlay" aria-label="Play">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-play"/></svg></button>
+              <button data-music="pause" id="mPause" aria-label="Pause">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-pause"/></svg></button>
+              <button data-music="next" aria-label="Next">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-next"/></svg></button>
+            </div>
+            <input type="range" id="mVol" min="0" max="100" step="1" value="40" aria-label="Volume">
+          </div>
+          <div class="row" style="gap:8px">
+            <input type="text" class="fld" id="mQ" placeholder="Artist, song, album or mood"
+                   enterkeyhint="go" autocomplete="off">
+            <button class="key ic" data-music="play" data-from="mQ" aria-label="Play">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+          </div>
+          <div class="row" style="gap:8px">
+            <input type="text" class="fld" id="mPl" placeholder="Playlist name"
+                   enterkeyhint="go" autocomplete="off">
+            <button class="key ic q" data-music="playlist" data-from="mPl" aria-label="Play playlist">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+          </div>
         </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-ex="success">Success</button>
-          <button class="pill pill-s pill-q" data-ex="error">Error</button>
-          <button class="pill pill-s pill-q" data-ex="message">Message</button>
-          <button class="pill pill-s pill-q" data-ex="call">Call</button>
-          <button class="pill pill-s pill-q" data-ex="alert">Alert</button>
+        <div class="sec tight" id="pc-queue">
+          <div class="row" style="min-height:36px"><span class="lab">to watch</span><span class="sp"></span>
+            <span class="val" style="color:var(--ink-3)" id="queueCount"></span></div>
+          <div class="col" id="queueList"></div>
+          <div class="row" style="gap:8px;padding-top:10px">
+            <input type="text" class="fld" id="qAdd" placeholder="A link or a search to save"
+                   enterkeyhint="go" autocomplete="off" inputmode="url">
+            <button class="key ic q" id="qAddGo" aria-label="Save to the queue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-plus"/></svg></button>
+          </div>
         </div>
-      </div>
-
-      <div class="pod pod-q" id="pc-show">
-        <span class="eb" style="color:var(--ink-3)">light show</span>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-show="medley">Medley</button>
-          <button class="pill pill-s pill-q" data-show="wave">Wave</button>
-          <button class="pill pill-s pill-q" data-show="rainbow">Rainbow</button>
-          <button class="pill pill-s pill-q" data-show="party">Party</button>
-        </div>
-        <div class="chips">
-          <button class="pill pill-s pill-q" data-show="fire">Fire</button>
-          <button class="pill pill-s pill-q" data-show="ocean">Ocean</button>
-          <button class="pill pill-s pill-q" data-show="stop">Stop</button>
+        <div class="sec" style="gap:8px" id="pc-screen">
+          <span class="lab">put on the tv</span>
+          <div class="row" style="gap:8px">
+            <input type="text" class="fld" id="dText" placeholder="Text, an image or a link"
+                   enterkeyhint="go" autocomplete="off">
+            <button class="key ic pri" data-disp="smart" aria-label="Show it">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
+          </div>
+          <div class="keys">
+            <button class="key q wide" data-disp="dashboard">Dashboard</button>
+            <button class="key q wide" data-disp="face">Face</button>
+            <button class="key q wide" data-disp="black">Black</button>
+            <button class="key q wide" data-disp="clear">Clear</button>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ============================================ SETUP: his voice and ears -->
-    <section class="view" id="view-setup" hidden>
-      <div id="setupRows"></div>
-      <div class="pod pod-t t-data" id="pc-voices">
-        <div class="row"><span class="eb">voices he knows</span><span class="sp"></span>
-          <span class="mono" id="voiceClips">&mdash;</span></div>
-        <div class="list" id="voiceList"></div>
-        <span class="bd-s" id="voiceHint">Every voice the room produces gets a
-          fingerprint, on the Mini, so he can tell when you are not alone.</span>
-      </div>
-      <div class="pod pod-q" id="pc-system">
-        <span class="eb" style="color:var(--ink-3)">system</span>
-        <div class="chips">
-          <button class="pill pill-s pill-q wide" data-sys="quota">Cloud quota</button>
-          <button class="pill pill-s pill-q wide" data-sys="speakers">Speakers</button>
-          <button class="pill pill-s pill-q wide" data-sys="refresh">Refresh</button>
+    <!-- ================================ ME: the body, the money, the desk, the sky -->
+    <section class="view" id="view-me" hidden>
+      <div class="sec first" style="gap:6px">
+        <div class="row"><span class="lab">body</span><span class="sp"></span>
+          <span class="val" style="color:var(--ink-3)" id="bodyWhen"></span></div>
+        <div class="grid3" style="gap:12px" id="bodyBigs"></div>
+        <span class="sm" id="bodyLine">Reading Basis&hellip;</span>
+        <div class="keys" id="bodyKeys">
+          <button class="key q wide" data-log="drink">+ Drink</button>
+          <button class="key q wide" data-log="sleep">Sleep</button>
+          <button class="key q wide" data-log="knee">Knee</button>
+          <button class="key q wide" data-log="set">Set</button>
         </div>
-        <span class="bd-s" id="sysOut">Govee cloud budget and AirPlay speakers.</span>
       </div>
+      <div class="sec" style="gap:6px">
+        <div class="row"><span class="lab">money</span><span class="sp"></span>
+          <span class="val" style="color:var(--ink-3)" id="moneyWhen"></span></div>
+        <div class="row" style="align-items:baseline;gap:12px">
+          <span class="big" style="font-size:48px" id="netWorth">&mdash;</span>
+          <span class="val" id="netDelta"></span></div>
+        <div class="col" id="moneyRows"></div>
+      </div>
+      <div class="sec tight" id="deskSec"></div>
+      <div class="sec" style="gap:6px">
+        <div class="row"><span class="lab" id="wxPlace">weather</span><span class="sp"></span>
+          <span class="val" style="color:var(--ink-3)" id="wxNow"></span></div>
+        <div class="grid5" id="wxDays"></div>
+      </div>
+    </section>
+
+    <!-- ============================================ SETUP: the microphone, then rows -->
+    <section class="view" id="view-setup" hidden>
+      <div class="sec first" style="gap:8px">
+        <span class="lab">microphone</span>
+        <div class="row"><span class="col" style="gap:2px"><span class="hd-s" id="micWhere">&mdash;</span>
+            <span class="sm">listening for &ldquo;hey jarvis&rdquo;</span></span>
+          <span class="sp"></span>
+          <a class="key q" href="/jarvis?borrow=1" id="borrowMic">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Borrow</a></div>
+        <button class="key q" id="useMic" style="width:100%" hidden>Keep the microphone on this phone</button>
+      </div>
+      <div class="sec tight" style="padding-top:6px" id="setupRows"></div>
     </section>
   </div>
 
   <button class="dock off" id="dock">
-    <span class="breathe" id="dockOrbWrap" style="--d:44px">
+    <span class="breathe" id="dockOrbWrap" style="--d:40px">
       <span class="orb"><i class="bloom"></i><i class="glow"></i><i class="haze"></i>
         <i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span>
     <span class="col">
@@ -750,9 +719,8 @@ option { background: #14122c; color: var(--ink); }
       <span class="dsb" id="dockSub">reaching the Mini&hellip;</span>
     </span>
     <span class="lvl" id="dockLvl" hidden><i></i><i></i><i></i><i></i><i></i></span>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-         stroke-linecap="round" stroke-linejoin="round"
-         style="width:17px;height:17px;color:var(--ink-3)"><use href="#i-chev"/></svg>
+    <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+         stroke-linecap="round" stroke-linejoin="round"><use href="#i-chev"/></svg>
   </button>
 
   <nav class="tabs">
@@ -762,6 +730,8 @@ option { background: #14122c; color: var(--ink); }
       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-bulb"/></svg><span>Room</span></button>
     <button class="tab" data-view="screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-tv"/></svg><span>Screen</span></button>
+    <button class="tab" data-view="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-me"/></svg><span>Me</span></button>
     <button class="tab" data-view="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gear"/></svg><span>Setup</span></button>
   </nav>
@@ -769,50 +739,47 @@ option { background: #14122c; color: var(--ink); }
 
 <!-- ====================================================== the Talk takeover -->
 <div id="talk" aria-hidden="true">
-  <div class="sheetbg"><div class="sky"><i class="a1"></i><i class="a2"></i><i class="a3"></i>
-    <i class="a4"></i><i class="a5"></i></div><div class="grain"></div></div>
   <div class="notch"></div>
   <div class="bar">
-    <span class="eb" id="talkState">talk</span>
+    <span class="lab acc" id="talkState">talk</span>
     <span class="sp"></span>
-    <button class="pill pill-q pill-i" id="talkClose" aria-label="Close">
+    <button class="key ic q" id="talkClose" aria-label="Close">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
            stroke-linecap="round" stroke-linejoin="round"><use href="#i-x"/></svg></button>
   </div>
   <div id="talkOrb">
-    <span class="breathe" id="talkOrbWrap" style="--d:216px">
+    <span class="breathe" id="talkOrbWrap" style="--d:200px">
       <span class="orb"><i class="bloom"></i><i class="glow"></i><i class="haze"></i>
         <i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span>
   </div>
   <div id="log"></div>
   <div id="compose">
-    <div class="opts">
-      <button class="pill pill-s pill-q" id="optHp" aria-pressed="false">Answer on the TV</button>
-      <button class="pill pill-s pill-q" id="optTts" aria-pressed="true">Read aloud here</button>
-      <span class="sp"></span>
-      <a class="pill pill-s pill-q" href="/jarvis?borrow=1" id="handsFree">
+    <div class="seg" id="talkOpts">
+      <button id="optHp" aria-pressed="false">Answer on the TV</button>
+      <button id="optTts" aria-pressed="true" class="on">Read aloud here</button>
+      <a href="/jarvis?borrow=1" id="handsFree">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Hands free</a>
     </div>
     <form id="f">
       <input class="fld" id="q" placeholder="Ask or tell him something"
              autocomplete="off" enterkeyhint="send">
-      <button class="pill pill-i" id="go" aria-label="Send">
+      <button class="key ic pri" id="go" aria-label="Send">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round" stroke-linejoin="round"><use href="#i-send"/></svg></button>
     </form>
   </div>
 </div>
 
-<div id="sheet"><form id="sheetForm">
-  <span class="eb">name this look</span>
-  <input class="fld" id="sheetLabel" placeholder="Name it, like Reading" maxlength="40" enterkeyhint="next">
-  <input class="fld" id="sheetDesc" placeholder="When should Jarvis pick this?" maxlength="160" enterkeyhint="done">
-  <div class="row" style="gap:9px">
-    <button type="button" class="pill pill-q" id="sheetCancel" style="flex:1 1 0">Cancel</button>
-    <button type="submit" class="pill" id="sheetSave" style="flex:1 1 0">Save</button>
+<div id="sheet"><div class="panel">
+  <div class="shead">
+    <button class="key ic q" id="sheetClose" aria-label="Close" style="border:0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round" style="width:22px;height:22px"><use href="#i-back"/></svg></button>
+    <span class="ttl" id="sheetTitle"></span>
   </div>
-</form></div>
+  <div id="sheetBody"></div>
+</div></div>
 
 <div id="toast"></div>
 
@@ -831,7 +798,8 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g,
   c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 let room = {lights: []}, looks = [], editing = false, refreshTimer = null;
-let view = "now", online = false;
+let view = "now", online = false, face = "tv";
+const DESK = matchMedia("(min-width: 900px)");
 
 async function api(path, body){
   const opt = {headers: {"Authorization": "Bearer " + TOKEN}};
@@ -851,29 +819,22 @@ function toast(text){
   toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
-/* The gradient's mood follows the actual hour, so the room's colour is the
-   room's colour and nobody has to set it. Same slots as ui/src/api.js. */
-function paintMood(){
-  const h = new Date().getHours();
-  const m = h < 5 ? "night" : h < 9 ? "dawn" : h < 17 ? "day" : h < 21 ? "dusk" : "night";
-  document.body.className = "m-" + m;
-}
-paintMood();
-setInterval(paintMood, 300000);
-
 function ago(t){
   if (!t) return "";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
   if (s < 60) return s + "s ago";
   if (s < 3600) return Math.floor(s / 60) + " min ago";
-  if (s < 86400) return Math.floor(s / 3600) + "h ago";
-  return Math.floor(s / 86400) + "d ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return Math.floor(s / 86400) + " d ago";
 }
 const title = s => s ? String(s).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : "";
 const daypart = () => { const h = new Date().getHours();
   return h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"; };
 const localDay = (d = new Date()) => [d.getFullYear(),
   String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const clock = (d = new Date()) => d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}).toLowerCase();
+const money = n => (n < 0 ? "-" : "") + "$" + Math.abs(Math.round(n)).toLocaleString();
+const money2 = n => (n < 0 ? "-" : "") + "$" + Math.abs(n).toFixed(2);
 
 // A white temperature, drawn as the colour the eye actually sees.
 function kelvinHex(k){
@@ -887,14 +848,14 @@ function kelvinHex(k){
   return [r, g, b].map(clamp).map(v => v.toString(16).padStart(2, "0")).join("");
 }
 function lightColour(l){
-  if (l.reachable === false) return "#3a2020";
-  if (!l.on) return "rgb(255 252 225 / .14)";
+  if (l.reachable === false) return "var(--bad)";
+  if (!l.on) return "var(--ink-4)";
   if (l.color_temp) return "#" + kelvinHex(l.color_temp);
   if (l.color) return "#" + l.color;
   return "#fffce1";
 }
 function lookColour(entry){
-  if (!entry || entry.on === false) return "rgb(255 252 225 / .12)";
+  if (!entry || entry.on === false) return "rgb(255 252 225 / .18)";
   if (entry.color) return "#" + entry.color;
   if (entry.color_temp) return "#" + kelvinHex(entry.color_temp);
   return "#fffce1";
@@ -910,171 +871,189 @@ document.addEventListener("input", e => {
   if (e.target.type === "range") paintRange(e.target);
 }, true);
 
-/* ------------------------------------------------------------------- icons */
 const ic = (name, size, colour) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
   'stroke-linecap="round" stroke-linejoin="round" style="width:' + (size || 20) + 'px;height:' +
   (size || 20) + 'px' + (colour ? ";color:" + colour : "") + '"><use href="#i-' + name + '"/></svg>';
+const chev = () => ic("chev", 16, "var(--ink-4)");
 
 /* ===========================================================================
-   NOW: the glance. Room, TV, what is coming, and the last thing he said.
+   THE SHEET. One component, many uses. openSheet(title, html) paints it; the
+   body delegates clicks and submits by data-* names below.
+   =========================================================================== */
+let sheetKind = null;
+function openSheet(kind, ttl, html){
+  sheetKind = kind;
+  $("#sheetTitle").textContent = ttl;
+  $("#sheetBody").innerHTML = html;
+  $("#sheetBody").querySelectorAll('input[type=range]').forEach(paintRange);
+  $("#sheet").classList.add("open");
+  const first = $("#sheetBody").querySelector("input[type=text],input[type=number]");
+  if (first) setTimeout(() => first.focus({preventScroll: true}), 60);
+}
+function closeSheet(){ $("#sheet").classList.remove("open"); sheetKind = null; }
+$("#sheetClose").addEventListener("click", closeSheet);
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+
+const fld = (id, ph, extra) => '<input class="fld" id="' + id + '" placeholder="' + esc(ph) + '" ' +
+  'autocomplete="off" ' + (extra || "") + '>';
+const numfld = (id, ph, extra) => fld(id, ph, 'type="number" inputmode="decimal" ' + (extra || ""));
+const submitKeys = (label) => '<div class="keys" style="margin-top:4px">' +
+  '<button type="button" class="key q wide" data-cancel>Cancel</button>' +
+  '<button type="submit" class="key pri wide">' + esc(label) + '</button></div>';
+const hint = (t) => '<span class="sm">' + esc(t) + '</span>';
+
+/* ===========================================================================
+   NOW: the glance. One reading per line: room, screen, next, body, money,
+   the desk, and the last thing he said. Each is a door to its tab.
    =========================================================================== */
 let screenData = null, tvData = null, ambientData = null, timerData = [];
+let bodyData = null, finData = null, deskData = null, wxData = null;
+
+function dial(k, v, note, opts){
+  opts = opts || {};
+  const tail = opts.tail != null ? opts.tail : chev();
+  const meter = opts.meter != null
+    ? '<div class="meter" style="margin-top:4px"><i style="width:' + opts.meter + '%"></i></div>' : "";
+  return '<button class="inst" data-go="' + esc(opts.go || "") + '">' +
+    '<span class="lab k">' + esc(k) + '</span>' +
+    '<span class="v"><span class="' + (opts.quote ? "quote" : "hd ell") + '">' + v + '</span>' +
+    '<span class="sm ell">' + note + '</span>' + meter + '</span>' + tail + '</button>';
+}
 
 function paintNow(){
+  const d = new Date();
+  $("#nowClock").textContent = d.toLocaleDateString([], {weekday: "long"}).toLowerCase()
+    + " · " + clock(d);
   $("#nowGreeting").textContent = "Good " + daypart() + ".";
 
   const lights = room.lights || [];
   const on = lights.filter(l => l.on);
   const avg = on.length ? Math.round(on.reduce((a, l) => a + (l.brightness || 0), 0) / on.length) : 0;
+  const temps = on.map(l => l.color_temp).filter(Boolean);
   const scene = title(room.scene);
 
   const bits = [];
-  bits.push("The bedroom is " + (scene ? "in " + scene : "waiting for a look") + ".");
-  bits.push(on.length ? on.length + (on.length === 1 ? " light" : " lights") + " at " + avg + "%."
-                      : "The lights are off.");
+  if (wxData && wxData.ok) bits.push(wxData.now.temp + "° and " + wxData.now.sky
+    + (wxData.place ? " in " + wxData.place : "") + ".");
+  bits.push("The room is " + (scene ? "in " + scene : "waiting for a look") + ".");
   if (tvData && tvData.reachable !== false)
     bits.push("The TV is " + (tvData.awake ? "showing " + (tvData.showing || "something") : "off") + ".");
   $("#nowSummary").textContent = bits.join(" ");
 
-  $("#nowScene").textContent = scene || "No look";
-  $("#nowLights").textContent = lights.length
-    ? on.length + " of " + lights.length + " lights on" : "No lights reported";
-  $("#nowMeter").style.width = avg + "%";
-  $("#nowRoomDot").className = "dot " + (on.length ? "dot-live" : "dot-off");
-  $("#nowRoomFoot").textContent = room.at ? "read " + ago(room.at) : "";
-
-  if (!tvData) { $("#nowTv").textContent = "—"; $("#nowTvSub").textContent = ""; }
-  else if (tvData.reachable === false){
-    $("#nowTv").textContent = "Unreachable";
-    $("#nowTvSub").textContent = "The TV is not answering adb.";
-  } else {
-    $("#nowTv").textContent = tvData.awake ? title(tvData.showing) || "Awake" : "Asleep";
-    $("#nowTvSub").textContent = tvData.awake ? "Fire TV · 4K" : "Tap Screen to wake it";
-  }
-  $("#nowTvDot").className = "dot " + (tvData && tvData.awake ? "dot-live"
-    : tvData && tvData.reachable === false ? "dot-bad" : "dot-off");
-  $("#nowTvFoot").textContent = tvData ? (tvData.reachable === false ? "no answer"
-    : tvData.awake ? "awake" : "standby") : "reading";
-
-  // the agenda: only rows that are actually true right now
   const rows = [];
-  const next = timerData[0];
-  if (next) rows.push(["clock", next.label || "Timer",
-    "In " + (next.in_minutes < 1 ? "under a minute"
-      : Math.ceil(next.in_minutes) + " min") + " · " + next.fires]);
-  const briefDone = ambientData && ambientData.brief_done_on === localDay();
-  rows.push(["sun", "Morning brief", briefDone ? "Delivered today."
-    : ambientData && ambientData.brief_hour != null
-      ? "Waiting for you after " + ambientData.brief_hour + ":00." : "Not scheduled."]);
-  const held = screenData ? screenData.held : 0;
-  rows.push(["bell", "Held updates", held
-    ? held + " waiting for a quiet moment." : "You’re all caught up."]);
-  // The TV queue and where he left off: the same list and the same record
-  // the voice answers from, so the phone never disagrees with the room.
-  const q = screenData && screenData.queue;
-  if (q && q.headline) rows.unshift(["tv", "Up next on the TV", q.headline
-    + (q.meta ? " · " + q.meta : "")]);
-  const desk = screenData && screenData.desk;
-  if (desk && desk.headline) rows.push(["clock", "Where you left off", desk.headline
-    + (desk.meta ? " · " + desk.meta : "")]);
+  rows.push(dial("room", esc(scene || "No look"),
+    lights.length ? on.length + " of " + lights.length + " lights on · " + avg + "%"
+      + (temps.length ? " · " + Math.round(temps.reduce((a, b) => a + b) / temps.length) + "K" : "")
+      : "No lights reported", {meter: avg, go: "room"}));
 
-  $("#nowAgenda").innerHTML = rows.slice(0, 4).map(([icon, t, sub]) =>
-    '<div class="row" style="gap:11px">' +
-      '<span style="width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;' +
-      'border-radius:50%;color:var(--tint);background:rgb(255 252 225 / .055);' +
-      'border:1px solid var(--line-quiet)">' + ic(icon, 16) + '</span>' +
-      '<span class="col" style="gap:2px;min-width:0">' +
-        '<span style="font-size:15.5px;line-height:1.2">' + esc(t) + '</span>' +
-        '<span class="bd-s" style="color:var(--ink-3)">' + esc(sub) + '</span></span></div>').join("");
+  const tvOn = tvData && tvData.awake;
+  rows.push(dial("screen",
+    tvData ? (tvData.reachable === false ? "Unreachable" : tvOn ? esc(title(tvData.showing) || "Awake") : "Asleep") : "—",
+    tvData ? (tvData.reachable === false ? "the TV is not answering" : tvOn ? "awake" : "tap to wake it") : "reading",
+    {tail: '<span class="dot ' + (tvOn ? "live" : tvData && tvData.reachable === false ? "bad" : "") + '"></span>',
+     go: "screen"}));
+
+  const next = timerData[0];
+  const alarm = ambientData && ambientData.brief_hour != null
+    ? "brief after " + ambientData.brief_hour + ":00" : "";
+  rows.push(dial("next", next ? esc(next.label || "Timer") + ", " + esc(next.fires) : "Nothing set",
+    [next ? "in " + (next.in_minutes < 1 ? "under a minute" : Math.ceil(next.in_minutes) + " min") : "",
+     alarm].filter(Boolean).join(" · ") || "tap to set a timer", {go: "timers"}));
+
+  if (bodyData && !bodyData.error){
+    const s = bodyData.sleep || {}, dr = bodyData.drinks || {}, w = bodyData.workout || {}, k = bodyData.knee || {};
+    const parts = [];
+    if (w.today) parts.push("Day " + w.letter + (w.finished ? " done" : " started"));
+    if (dr.cap != null) parts.push(dr.used + " of " + dr.cap + " drinks");
+    if (k.logged && k.next_am != null) parts.push("knee " + k.during + " / " + k.next_am);
+    rows.push(dial("body", s.logged ? "Slept " + s.hours + " h" : "Sleep not logged",
+      parts.join(" · ") || "nothing logged today", {go: "me"}));
+  }
+  if (finData && finData.net_worth != null){
+    const bills = finData.unpaid_bills || [];
+    rows.push(dial("money", bills.length ? bills.length + (bills.length === 1 ? " bill open, " : " bills open, ")
+      + money(finData.unpaid_total) : "No bills open",
+      (finData.owed_to_chris ? money2(finData.owed_to_chris) + " owed to you" : "nobody owes you")
+      + (finData.chris_owes ? " · you owe " + money2(finData.chris_owes) : ""), {go: "me"}));
+  }
+  const desk = screenData && screenData.desk;
+  if (desk && desk.headline) rows.push(dial("desk", esc(desk.headline), esc(desk.meta || ""), {go: "me"}));
 
   const word = screenData && screenData.word;
-  $("#nowWord").textContent = word && word.text ? "“" + word.text + "”"
-    : "Nothing to catch up on.";
-  $("#nowWordAt").textContent = word && word.text ? ago(word.at) : "";
+  if (word && word.text) rows.push(dial("he said", "“" + esc(word.text) + "”", esc(ago(word.at)),
+    {tail: "", quote: true, go: "talk"}));
+  $("#dials").innerHTML = rows.join("");
 }
+
+$("#dials").addEventListener("click", e => {
+  const b = e.target.closest("[data-go]"); if (!b) return;
+  const go = b.dataset.go;
+  if (go === "talk") return openTalk();
+  if (go === "timers") return openTimers();
+  if (go) show(go);
+});
 
 async function loadNow(){
   const [scr, tv, amb, tim] = await Promise.all([
     api("/screen").catch(() => null),
-    api("/tv").catch(() => null),
+    tvStatus().catch(() => null),
     api("/ambient").catch(() => null),
     api("/timers").catch(() => []),
   ]);
   screenData = scr; tvData = tv; ambientData = amb;
   timerData = Array.isArray(tim) ? tim : [];
+  const w = scr && scr.word;
+  if (w && w.text) lastWord = w.text;
   paintNow();
 }
 
+/* ------------------------------------------------------------------ timers */
+function openTimers(){
+  const rows = timerData.length ? timerData.map(t =>
+    '<div class="cell"><span class="col"><span class="t">' + esc(t.label || "Timer") + '</span>' +
+    '<span class="sm">' + esc(t.fires) + ' · in ' + Math.ceil(t.in_minutes) + ' min</span></span>' +
+    '<button class="key q" data-cancel-timer="' + esc(t.id) + '">Cancel</button></div>').join("")
+    : '<div class="cell"><span class="sm">Nothing is set.</span></div>';
+  openSheet("timers", "Timers",
+    '<div class="col" style="padding-bottom:12px">' + rows + '</div>' +
+    '<form data-form="timer"><span class="lab">new timer</span>' +
+    '<div class="row" style="gap:8px">' + numfld("tMin", "Minutes", 'min="1" step="1" style="flex:0 0 110px"') +
+    fld("tLabel", "What for") + '</div>' + submitKeys("Set") + '</form>');
+}
+
 /* ===========================================================================
-   ROOM: the looks and the lights.
-
-   A light is a compact row until you tap it. That keeps four devices on one
-   screen, which the old full-height cards did not, and still gives every
-   control the old panel had: power, brightness, thirteen colours, the picker
-   and the white temperature.
+   ROOM: the looks and the lights. A light is a row until you tap it; the
+   sheet has every control the old panel had.
    =========================================================================== */
-let openLight = null;
-
 function lightRow(l){
-  const name = l.name;
-  const isOpen = openLight === name;
-  const master = name === "all";
-  const on = master ? (room.lights || []).some(x => x.on) : !!l.on;
-  const pct = master ? 60 : (l.brightness == null ? 0 : l.brightness);
-  const temp = master ? 4000 : l.color_temp;
-  const el = document.createElement("div");
-  el.className = "col";
-  el.style.cssText = "gap:0;align-items:stretch";
-  el.dataset.name = name;
-  el.innerHTML =
-    '<div class="row light-head" style="gap:11px;min-height:44px">' +
-      '<span class="dot" style="background:' + (master ? "var(--tint)" : lightColour(l)) + '"></span>' +
-      '<span class="col" style="flex:1 1 auto;gap:6px;min-width:0">' +
-        '<span class="row"><span style="font-size:15px;white-space:nowrap;overflow:hidden;' +
-          'text-overflow:ellipsis">' + esc(master ? "All lights" : name) + '</span>' +
-          '<span class="sp"></span>' +
-          '<span class="val">' + (master ? "set all" : on ? pct + "%" : "off") + '</span></span>' +
-        '<div class="meter"><i style="width:' + (on ? pct : 0) + '%"></i></div></span>' +
-      (l.reachable === false
-        ? '<span class="mono" style="color:var(--bad)">no answer</span>'
-        : '<button class="tgl" data-power aria-pressed="' + on + '" aria-label="Power"></button>') +
-    '</div>' +
-    (isOpen ?
-      '<div class="col" style="gap:8px;padding:12px 0 4px">' +
-        '<label class="ctl"><span class="lab"><span class="bd-s">Brightness</span>' +
-          '<span class="sp"></span><span class="val" data-out="bri">' + pct + '%</span></span>' +
-          '<input type="range" class="bri" min="1" max="100" value="' + (pct || 60) + '"></label>' +
-        '<div class="chips" style="margin:0;padding:2px 0">' +
-          QUICK.map(c => '<button data-colour="' + c + '" aria-label="Colour" style="width:44px;' +
-            'height:34px;border-radius:10px;border:1px solid var(--line);background:#' + c + '"></button>').join("") +
-          '<label style="width:44px;height:34px;border-radius:10px;border:1px solid var(--line);' +
-            'position:relative;overflow:hidden;flex:0 0 auto;background:conic-gradient(#f44,#fb4,#ff4,#4f6,#4cf,#46f,#a4f,#f44)">' +
-            '<input type="color" class="pick" value="#ffffff" style="position:absolute;inset:0;' +
-            'opacity:0;width:100%;height:100%"></label>' +
-        '</div>' +
-        '<label class="ctl"><span class="lab"><span class="bd-s">White</span>' +
-          '<span class="sp"></span><span class="val" data-out="cct">' +
-          (temp ? temp + "K" : "colour") + '</span></span>' +
-          '<input type="range" class="cct" min="2000" max="9000" step="100" value="' +
-          (temp || 4000) + '"></label>' +
-      '</div>' : "");
-  return el;
+  const on = !!l.on;
+  const pct = l.brightness == null ? 0 : l.brightness;
+  const val = l.reachable === false ? '<span class="val bad">no answer</span>'
+    : '<span class="val">' + (on ? pct + "%" + (l.color_temp ? " · " + l.color_temp + "K" : "") : "off") + '</span>';
+  return '<div class="cell" data-name="' + esc(l.name) + '">' +
+    '<span class="dot" style="width:8px;height:8px;background:' + lightColour(l) + '"></span>' +
+    '<button class="col" data-open style="flex:1 1 auto;gap:4px;text-align:left;color:var(--ink);min-height:40px">' +
+      '<span class="t ell">' + esc(l.name) + '</span>' +
+      '<span class="meter" style="width:120px"><i style="width:' + (on ? pct : 0) + '%"></i></span></button>' +
+    val +
+    (l.reachable === false ? "" :
+      '<button class="tgl" data-power aria-pressed="' + on + '" aria-label="Power"></button>') +
+    '</div>';
 }
 
 function paintLights(){
-  const list = $("#lightList");
-  list.textContent = "";
-  list.appendChild(lightRow({name: "all"}));
-  (room.lights || []).forEach(l => list.appendChild(lightRow(l)));
-  list.querySelectorAll('input[type=range]').forEach(paintRange);
   const lights = room.lights || [];
+  $("#lightList").innerHTML = lights.map(lightRow).join("")
+    || '<div class="cell"><span class="blank">no lights reported</span></div>';
   const bad = lights.filter(l => l.reachable === false).length;
   $("#lightCount").textContent = lights.length
     ? (lights[0].transport || "govee") + " · " + lights.length + " device" +
       (lights.length === 1 ? "" : "s") + (bad ? " · " + bad + " quiet" : "")
-    : "none reported";
-  $("#roomScene").textContent = room.scene ? title(room.scene) : "no look set";
+    : "";
+  $("#allLights").setAttribute("aria-pressed", String(lights.some(l => l.on)));
+  $("#roomScene").textContent = room.scene ? title(room.scene) : "No look";
+  $("#roomSince").textContent = room.at ? "read " + ago(room.at) : "";
 }
 
 async function send(name, patch, note){
@@ -1089,86 +1068,78 @@ function scheduleRefresh(delay){
   refreshTimer = setTimeout(loadRoom, delay || 900);
 }
 
-$("#lightList").addEventListener("click", e => {
-  const wrap = e.target.closest("[data-name]");
-  if (!wrap) return;
-  const name = wrap.dataset.name;
+$("#allLights").addEventListener("click", e => {
+  const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  e.currentTarget.setAttribute("aria-pressed", on);
+  send("all", {on}, on ? "All lights on" : "All lights off");
+});
 
+$("#lightList").addEventListener("click", e => {
+  const wrap = e.target.closest("[data-name]"); if (!wrap) return;
+  const name = wrap.dataset.name;
   const power = e.target.closest("[data-power]");
   if (power){
     const on = power.getAttribute("aria-pressed") !== "true";
     power.setAttribute("aria-pressed", on);
     return send(name, {on}, null);
   }
-  const swatch = e.target.closest("[data-colour]");
-  if (swatch) return send(name, {on: true, color: swatch.dataset.colour}, null);
-  if (e.target.closest("input") || e.target.closest("label")) return;
-
-  // Tapping the row opens it. One at a time: two open cards do not fit.
-  openLight = openLight === name ? null : name;
-  paintLights();
+  if (e.target.closest("[data-open]")) openLight(name);
 });
 
-$("#lightList").addEventListener("input", e => {
-  const lab = e.target.closest(".ctl");
-  if (!lab) return;
-  if (e.target.classList.contains("bri")) lab.querySelector('[data-out]').textContent = e.target.value + "%";
-  if (e.target.classList.contains("cct")) lab.querySelector('[data-out]').textContent = e.target.value + "K";
-});
-
-// Commit on release, not on every pixel: each change is a real command.
-$("#lightList").addEventListener("change", e => {
-  const wrap = e.target.closest("[data-name]");
-  if (!wrap) return;
-  const name = wrap.dataset.name;
-  if (e.target.classList.contains("bri"))
-    return send(name, {on: true, brightness: +e.target.value});
-  if (e.target.classList.contains("cct"))
-    return send(name, {on: true, color_temp: +e.target.value});
-  if (e.target.classList.contains("pick"))
-    return send(name, {on: true, color: e.target.value.replace("#", "")});
-});
-
-async function loadRoom(){
-  try {
-    room = await api("/room");
-    setOnline(true);
-    if (view === "room") { paintLights(); paintLooks(); }
-    if (view === "now") paintNow();
-  } catch(e){ setOnline(false); }
+function openLight(name){
+  const l = (room.lights || []).find(x => x.name === name); if (!l) return;
+  const on = !!l.on, pct = l.brightness == null ? 0 : l.brightness, temp = l.color_temp;
+  openSheet("light", name,
+    '<div data-name="' + esc(name) + '" class="col" style="gap:0">' +
+    '<div class="sec first" style="gap:4px"><div class="row"><span class="col" style="gap:2px">' +
+      '<span class="hd">' + esc(name) + '</span><span class="sm" data-out="state">' +
+      (on ? "on · " + pct + "%" + (temp ? " · " + temp + "K" : "") : "off") + '</span></span>' +
+      '<span class="sp"></span><button class="tgl" data-power aria-pressed="' + on + '" aria-label="Power"></button></div></div>' +
+    '<div class="sec" style="gap:0"><label class="ctl"><span class="lab"><span>brightness</span>' +
+      '<span class="val" data-out="bri">' + pct + '%</span></span>' +
+      '<input type="range" class="bri" min="1" max="100" value="' + (pct || 60) + '"></label></div>' +
+    '<div class="sec" style="gap:0"><label class="ctl"><span class="lab"><span>white</span>' +
+      '<span class="val" data-out="cct">' + (temp ? temp + "K" : "colour") + '</span></span>' +
+      '<input type="range" class="cct warm" min="2000" max="9000" step="100" value="' + (temp || 4000) + '"></label></div>' +
+    '<div class="sec"><span class="lab">colour</span><div class="sws">' +
+      QUICK.map(c => '<button class="sw" data-colour="' + c + '" aria-label="Colour" style="background:#' + c + '"></button>').join("") +
+      '<label class="sw" style="background:conic-gradient(#f44,#fb4,#ff4,#4f6,#4cf,#46f,#a4f,#f44);overflow:hidden">' +
+        '<input type="color" class="pick" value="#ffffff" style="position:absolute;inset:0;opacity:0;width:100%;height:100%"></label>' +
+    '</div></div></div>');
 }
 
-/* ------------------------------------------------------------------- looks */
+/* the sheet's light controls: commit on release, not on every pixel */
+$("#sheetBody").addEventListener("input", e => {
+  const lab = e.target.closest(".ctl"); if (!lab) return;
+  const out = lab.querySelector("[data-out]"); if (!out) return;
+  if (e.target.classList.contains("bri")) out.textContent = e.target.value + "%";
+  if (e.target.classList.contains("cct")) out.textContent = e.target.value + "K";
+});
+$("#sheetBody").addEventListener("change", e => {
+  const wrap = e.target.closest("[data-name]"); if (!wrap || sheetKind !== "light") return;
+  const name = wrap.dataset.name;
+  if (e.target.classList.contains("bri")) return send(name, {on: true, brightness: +e.target.value});
+  if (e.target.classList.contains("cct")) return send(name, {on: true, color_temp: +e.target.value});
+  if (e.target.classList.contains("pick")) return send(name, {on: true, color: e.target.value.replace("#", "")});
+});
 
+/* ------------------------------------------------------------------- looks */
 function paintLooks(){
   const grid = $("#lookGrid");
-  grid.textContent = "";
-  if (!looks.length){
-    grid.innerHTML = '<span class="bd-s" style="grid-column:1/-1">No looks saved yet.</span>';
-    return;
-  }
-  looks.forEach(p => {
+  const tiles = looks.map(p => {
     const live = room.scene === p.name;
-    const strip = Object.values(p.lights || {}).slice(0, 4).map(v =>
-      '<i style="flex:1;height:100%;border-radius:3px;background:' + lookColour(v) + '"></i>').join("");
-    const b = document.createElement("button");
-    b.className = "pill " + (live ? "" : "pill-q");
-    b.dataset.name = p.name;
-    b.style.cssText = "min-height:64px;width:auto;flex-direction:column;align-items:stretch;" +
-      "justify-content:center;gap:5px;padding:9px 12px;border-radius:12px;position:relative";
-    b.innerHTML =
-      '<span style="display:flex;gap:3px;height:10px">' + strip + '</span>' +
-      '<span style="font-size:14.5px;font-weight:600;text-align:left;color:' +
-        (live ? "var(--ink)" : "var(--ink-2)") + '">' + esc(p.label) + '</span>' +
-      '<span class="bd-s" style="font-size:11px;color:var(--ink-3);text-align:left;' +
-        'white-space:normal;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;' +
-        '-webkit-box-orient:vertical;overflow:hidden">' + esc(p.desc || "No description yet") + '</span>' +
-      (editing ? '<span data-kill="' + esc(p.name) + '" style="position:absolute;top:-7px;' +
-        'right:-7px;width:26px;height:26px;border-radius:50%;background:var(--flame);' +
-        'color:#fffce1;border:2px solid var(--canvas);font-size:15px;line-height:22px;' +
-        'text-align:center;font-weight:700">&times;</span>' : "");
-    grid.appendChild(b);
+    const vals = Object.values(p.lights || {}).slice(0, 4);
+    const strip = (vals.length ? vals : [{}]).map(v =>
+      '<i style="background:' + lookColour(v) + '"></i>').join("");
+    return '<button class="tile' + (live ? " on" : "") + '" data-name="' + esc(p.name) + '">' +
+      '<span class="stripe">' + strip + '</span>' +
+      '<span class="n">' + esc(p.label) + '</span>' +
+      '<span class="d">' + esc(p.desc || "no description yet") + '</span>' +
+      (editing ? '<span class="kill" data-kill="' + esc(p.name) + '">&times;</span>' : "") + '</button>';
   });
+  tiles.push('<button class="tile new" id="capture">' + ic("plus", 16) +
+    '<span class="n" style="color:var(--ink-3)">' + (editing ? "Save this look" : "New look") + '</span></button>');
+  grid.innerHTML = tiles.join("");
 }
 
 async function loadLooks(){
@@ -1177,6 +1148,7 @@ async function loadLooks(){
 }
 
 $("#lookGrid").addEventListener("click", async e => {
+  if (e.target.closest("#capture")) return openLookSheet(null);
   const kill = e.target.closest("[data-kill]");
   if (kill){
     e.stopPropagation();
@@ -1186,15 +1158,14 @@ $("#lookGrid").addEventListener("click", async e => {
     catch(err){ toast("Failed: " + err.message); }
     return;
   }
-  const card = e.target.closest("[data-name]");
-  if (!card) return;
-  if (editing) return openSheet(looks.find(p => p.name === card.dataset.name));
+  const card = e.target.closest("[data-name]"); if (!card) return;
+  if (editing) return openLookSheet(looks.find(p => p.name === card.dataset.name));
   card.style.opacity = ".5";
   try {
     const r = await api("/presets/apply", {name: card.dataset.name});
     toast(r.ok ? r.label : "Applied, but a light did not answer");
     room.scene = card.dataset.name;
-    paintLooks();
+    paintLooks(); paintLights();
     scheduleRefresh(600);
   } catch(err){ toast("Failed: " + err.message); }
   finally { card.style.opacity = ""; }
@@ -1206,73 +1177,84 @@ $("#editMode").addEventListener("click", () => {
   paintLooks();
 });
 
-/* ------------------------------------------------------------------- sheet */
 let sheetTarget = null;
-function openSheet(preset){
+function openLookSheet(preset){
   sheetTarget = preset || null;
-  $("#sheetLabel").value = preset ? preset.label : "";
-  $("#sheetDesc").value = preset ? preset.desc : "";
-  $("#sheet").classList.add("open");
-  setTimeout(() => $("#sheetLabel").focus(), 60);
+  openSheet("look", preset ? "Rename the look" : "Save this look",
+    '<form data-form="look">' +
+    hint(preset ? "Renaming keeps the lights as they were saved."
+      : "A saved look stores every light exactly as it is now. Jarvis reads the description to decide when to use it.") +
+    fld("sheetLabel", "Name it, like Reading", 'maxlength="40" value="' + esc(preset ? preset.label : "") + '"') +
+    fld("sheetDesc", "When should Jarvis pick this?", 'maxlength="160" value="' + esc(preset ? preset.desc : "") + '"') +
+    submitKeys("Save") + '</form>');
 }
-function closeSheet(){ $("#sheet").classList.remove("open"); sheetTarget = null; }
-$("#sheetCancel").addEventListener("click", closeSheet);
-$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
-$("#capture").addEventListener("click", () => openSheet(null));
 
-$("#sheetForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const label = $("#sheetLabel").value.trim();
-  const desc = $("#sheetDesc").value.trim();
-  if (!label) return toast("Give it a name");
-  $("#sheetSave").disabled = true;
-  try {
-    if (sheetTarget){
-      // Editing only renames: the lights stay as they were saved.
-      await api("/presets/save", Object.assign({}, sheetTarget, {label, desc}));
-      toast("Updated");
-    } else {
-      await api("/presets/capture", {label, desc});
-      toast('Saved "' + label + '"');
-    }
-    closeSheet();
-    await loadLooks();
-  } catch(err){ toast("Failed: " + err.message); }
-  finally { $("#sheetSave").disabled = false; }
+/* --------------------------------------------------------------- light show */
+$("#lightShow").addEventListener("click", () => {
+  const shows = ["medley", "wave", "rainbow", "party", "fire", "ocean"];
+  openSheet("show", "Light show",
+    '<div class="sec first"><span class="sm">Every light runs the pattern until you stop it.</span>' +
+    '<div class="keys wrap">' + shows.map(s =>
+      '<button class="key q" data-show="' + s + '">' + title(s) + '</button>').join("") +
+    '<button class="key bad" data-show="stop">Stop</button></div></div>');
 });
 
+async function loadRoom(){
+  try {
+    room = await api("/room");
+    setOnline(true);
+    if (visible("room")) { paintLights(); paintLooks(); }
+    if (visible("now")) paintNow();
+  } catch(e){ setOnline(false); }
+}
+
 /* ===========================================================================
-   SCREEN: the TV, the music, the stage, the signals.
-   Every button maps one-to-one to a tool Jarvis can call, over the same HTTP
-   routes his own tools use. Fire the action, then re-read the group, so the
-   readout reflects the room rather than the tap.
+   SCREEN: the TV face and the music face. Every key maps one-to-one to a
+   tool Jarvis can call, over the same HTTP routes his own tools use. Fire
+   the action, then re-read the group, so the readout reflects the room
+   rather than the tap.
    =========================================================================== */
 async function act(path, body, ok){
   try { const r = await api(path, body); if (ok) toast(ok); return r; }
   catch (e){ toast("Failed: " + e.message); throw e; }
 }
 
+function paintTv(s){
+  tvData = s;
+  const bad = s.reachable === false;
+  $("#tvShowing").textContent = bad ? "Unreachable" : s.awake ? (title(s.showing) || "Awake") : "Asleep";
+  $("#tvStatus").textContent = bad ? "The TV is not answering adb."
+    : s.awake ? "Fire TV · 4K" : "Off. Wake brings it back on the Mini.";
+  $("#tvState").textContent = bad ? "no answer" : s.awake ? "awake" : "standby";
+  $("#tvDot").className = "dot " + (bad ? "bad" : s.awake ? "live" : "");
+  const showing = String(s.showing || "");
+  const m = showing.match(/hdmi (\d)/);
+  const sel = showing.includes("Mac Mini") ? "mini" : m ? "hdmi" + m[1] : "";
+  $$("#tvInputs [data-val]").forEach(b => b.classList.toggle("on", b.dataset.val === sel));
+  const l = s.lock || {};
+  $("#tvLock").setAttribute("aria-pressed", String(!!(l.locked || l.on || l.active)));
+}
+
+/* GET /tv is the TV's own page, so the status is asked for as an action, the
+   way Jarvis's tools ask. The lock has a door of its own. */
+const tvStatus = () => api("/tv", {action: "status"});
+
 async function loadTvStatus(){
   try {
-    const s = await api("/tv");                       // GET -> firetv.status()
-    tvData = s;
-    const bits = [s.reachable === false ? "unreachable" : (s.awake ? "on" : "off")];
-    if (s.showing && s.showing !== "unknown") bits.push(s.showing);
-    $("#tvStatus").textContent = "The TV is " + bits.join(", ") + ".";
-    $("#tvState").textContent = s.reachable === false ? "no answer"
-      : s.awake ? "awake" : "standby";
-    $("#tvDot").className = "dot " + (s.reachable === false ? "dot-bad"
-      : s.awake ? "dot-live" : "dot-off");
-  } catch {
+    const [s, l] = await Promise.all([tvStatus(), api("/tv/lock").catch(() => null)]);
+    paintTv(Object.assign({}, s, {lock: l}));
+  }
+  catch {
+    $("#tvShowing").textContent = "—";
     $("#tvStatus").textContent = "TV status unavailable.";
     $("#tvState").textContent = "no answer";
-    $("#tvDot").className = "dot dot-bad";
+    $("#tvDot").className = "dot bad";
   }
   try {
     const b = await api("/tv", {action: "brightness"});   // no value -> read
     if (typeof b.brightness === "number"){
       $("#tvBri").value = b.brightness;
-      $("#tvBriVal").textContent = b.brightness + " / 255";
+      $("#tvBriVal").textContent = Math.round(b.brightness / 255 * 100) + "%";
       paintRange($("#tvBri"));
     }
   } catch {}
@@ -1281,23 +1263,54 @@ async function loadTvStatus(){
 async function loadMusicNow(){
   try {
     const c = await api("/music", {action: "current"});
-    $("#mNow").textContent = c && c.track
-      ? (c.playing ? "Playing " : "Paused on ") + c.track + (c.artist ? " — " + c.artist : "")
-      : "Nothing playing.";
+    const has = c && c.track;
+    $("#mTrack").textContent = has ? c.track : "Nothing playing.";
+    $("#mArtist").textContent = has ? (c.artist || "") + (c.playing ? "" : " · paused") : "on the HomePod";
+    $("#mPlay").classList.toggle("on", !!(has && c.playing));
+    $("#mPause").classList.toggle("on", !!(has && !c.playing));
     if (c && typeof c.volume === "number"){
       $("#mVol").value = c.volume;
-      $("#mVolVal").textContent = c.volume + "%";
+      $("#mVolVal").textContent = "homepod · " + c.volume + "%";
       paintRange($("#mVol"));
     }
-  } catch { $("#mNow").textContent = "Spotify unavailable."; }
+  } catch { $("#mTrack").textContent = "Spotify unavailable."; $("#mArtist").textContent = ""; }
 }
 
-function loadPanel(){ loadTvStatus(); loadMusicNow(); }
+async function loadQueue(){
+  try {
+    const q = await api("/queue");
+    const items = q.items || [];
+    $("#queueCount").textContent = items.length ? items.length + " saved" : "nothing saved";
+    $("#queueList").innerHTML = items.map((it, i) => {
+      const label = it.title || it.query || it.url || "untitled";
+      const meta = [it.kind === "search" ? "search" : it.kind === "youtube" ? "YouTube" : "page",
+                    it.author, it.added_at ? "saved " + ago(it.added_at) : ""].filter(Boolean).join(" · ");
+      return '<div class="cell"><span class="col"><span class="t ell">' + esc(label) + '</span>' +
+        '<span class="sm ell">' + esc(meta) + '</span></span>' +
+        '<button class="key ic q" data-qplay="' + (i + 1) + '" aria-label="Play">' + ic("play", 17) + '</button>' +
+        '<button class="key ic q" data-qdrop="' + (i + 1) + '" aria-label="Remove">' + ic("x", 15) + '</button></div>';
+    }).join("") || (q.now ? "" : '<div class="cell"><span class="sm">Say "queue this" to a video, or add a link below.</span></div>');
+    if (q.now) $("#queueList").insertAdjacentHTML("afterbegin",
+      '<div class="cell"><span class="dot live"></span><span class="col"><span class="t ell">' +
+      esc(q.now.title || q.now.query || "playing") + '</span><span class="sm">playing on the TV</span></span>' +
+      '<button class="key q" data-qstop>Stop</button></div>');
+  } catch { $("#queueCount").textContent = "unavailable"; }
+}
+
+async function loadGlow(){
+  try {
+    const conf = await api("/settings");
+    schema = conf.schema; values = conf.values;
+    $("#glow").setAttribute("aria-pressed", String(!!values.glow));
+  } catch {}
+}
+
+function loadPanel(){ loadTvStatus(); loadMusicNow(); loadQueue(); loadGlow(); }
 
 $("#pc-tv").addEventListener("click", async e => {
   const b = e.target.closest("[data-tv]"); if (!b) return;
   const r = await act("/tv", {action: b.dataset.tv, value: b.dataset.val || ""},
-                      b.textContent.trim());
+                      b.getAttribute("aria-label") || b.textContent.trim());
   // "on" returns the moment the work starts: waking a dark panel and walking
   // the input picker is ~20s of hardware time. Say so, and re-read until it
   // lands, rather than showing a stale "off" next to a TV that is waking.
@@ -1309,19 +1322,34 @@ $("#pc-tv").addEventListener("click", async e => {
   }
   loadTvStatus();
 });
-$("#tvBri").addEventListener("input", e => $("#tvBriVal").textContent = e.target.value + " / 255");
+$("#tvBri").addEventListener("input", e =>
+  $("#tvBriVal").textContent = Math.round(e.target.value / 255 * 100) + "%");
 $("#tvBri").addEventListener("change", e =>
-  act("/tv", {action: "brightness", value: e.target.value}, "Brightness set"));
+  act("/tv", {action: "brightness", value: e.target.value}, "Backlight set"));
+
+$("#tvLock").addEventListener("click", async e => {
+  const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  e.currentTarget.setAttribute("aria-pressed", on);
+  try { await api("/tv/lock", {on, by: "phone", why: on ? "locked from the phone" : ""});
+        toast(on ? "Hands off the TV" : "TV unlocked"); }
+  catch (err){ e.currentTarget.setAttribute("aria-pressed", !on); toast("Failed: " + err.message); }
+});
+$("#glow").addEventListener("click", e => {
+  const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+  e.currentTarget.setAttribute("aria-pressed", on);
+  saveSetting("glow", on);
+});
 
 $("#pc-music").addEventListener("click", async e => {
   const b = e.target.closest("[data-music]"); if (!b) return;
   const value = b.dataset.from ? $("#" + b.dataset.from).value.trim() : "";
   if (b.dataset.from && !value){ toast("Type something first"); return; }
   await act("/music", {action: b.dataset.music, value},
-            b.dataset.from ? "Asked for it" : b.textContent.trim());
-  loadMusicNow();
+            b.dataset.from ? "Asked for it" : (b.getAttribute("aria-label") || b.textContent.trim()));
+  if (b.dataset.from) $("#" + b.dataset.from).value = "";
+  setTimeout(loadMusicNow, 800);
 });
-$("#mVol").addEventListener("input", e => $("#mVolVal").textContent = e.target.value + "%");
+$("#mVol").addEventListener("input", e => $("#mVolVal").textContent = "homepod · " + e.target.value + "%");
 $("#mVol").addEventListener("change", e =>
   act("/music", {action: "volume", value: e.target.value}, "Volume set"));
 ["mQ", "mPl"].forEach(id => $("#" + id).addEventListener("keydown", e => {
@@ -1329,70 +1357,246 @@ $("#mVol").addEventListener("change", e =>
     const btn = $('#pc-music [data-from="' + id + '"]'); if (btn) btn.click(); }
 }));
 
+$("#pc-queue").addEventListener("click", async e => {
+  const play = e.target.closest("[data-qplay]");
+  if (play){ await act("/queue", {action: "play", which: play.dataset.qplay}, "On the TV"); return loadQueue(); }
+  const drop = e.target.closest("[data-qdrop]");
+  if (drop){ await act("/queue", {action: "remove", which: drop.dataset.qdrop}, "Removed"); return loadQueue(); }
+  if (e.target.closest("[data-qstop]")){ await act("/queue", {action: "stop"}, "Stopped"); return loadQueue(); }
+  if (e.target.closest("#qAddGo")){
+    const what = $("#qAdd").value.trim(); if (!what){ toast("Paste a link or type a search"); return; }
+    const r = await act("/queue", {action: "add", what, source: "phone"});
+    toast(r.say || (r.ok ? "Saved" : r.why || "Not saved"));
+    $("#qAdd").value = "";
+    loadQueue();
+  }
+});
+$("#qAdd").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); $("#qAddGo").click(); } });
+
 $("#pc-screen").addEventListener("click", async e => {
   const b = e.target.closest("[data-disp]"); if (!b) return;
   const kind = b.dataset.disp;
-  if (kind === "text"){
-    const body = $("#dText").value.trim();
-    if (!body){ toast("Type something first"); return; }
-    await act("/tv/show", {kind: "text", title: $("#dTitle").value.trim() || "Note", body},
-              "On the TV");
-    return;
-  }
-  if (kind === "url-or-image"){
-    const src = $("#dUrl").value.trim();
-    if (!src){ toast("Paste a URL first"); return; }
-    const isImg = /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(src);
-    await act("/tv/show", {kind: isImg ? "image" : "url", src}, "On the TV");
+  if (kind === "smart"){
+    const text = $("#dText").value.trim();
+    if (!text){ toast("Type something first"); return; }
+    const isUrl = /^https?:\/\//i.test(text);
+    const isImg = /\.(png|jpe?g|gif|webp|svg|avif)(\?|$)/i.test(text);
+    await act("/tv/show", isUrl ? {kind: isImg ? "image" : "url", src: text}
+                                : {kind: "text", title: "Note", body: text}, "On the TV");
+    $("#dText").value = "";
     return;
   }
   await act("/tv/show", {kind}, b.textContent.trim());
 });
+$("#dText").addEventListener("keydown", e => {
+  if (e.key === "Enter"){ e.preventDefault(); $('#pc-screen [data-disp="smart"]').click(); } });
 
-$("#pc-signal").addEventListener("click", e => {
-  const b = e.target.closest("[data-ex]"); if (!b) return;
-  act("/express", {state: b.dataset.ex}, b.textContent.trim());
+$("#screenSwitch").addEventListener("click", e => {
+  const b = e.target.closest("[data-face]"); if (!b) return;
+  setFace(b.dataset.face);
+});
+function setFace(next){
+  face = next;
+  $("#face-tv").hidden = face !== "tv";
+  $("#face-music").hidden = face !== "music";
+  $$("#screenSwitch [data-face]").forEach(b => b.classList.toggle("on", b.dataset.face === face));
+  $("#barTitle").textContent = face === "tv" ? "The TV" : "Music";
+}
+
+/* ===========================================================================
+   ME: the body (Basis), the money (FinHub), the desk, the sky. Four things
+   that were voice-only, each a tap from a log.
+   =========================================================================== */
+function big(n, unit, cap){
+  return '<span class="col" style="gap:4px"><span class="big">' + esc(n) +
+    (unit ? '<small>' + esc(unit) + '</small>' : "") + '</span><span class="sm">' + esc(cap) + '</span></span>';
+}
+
+function paintBody(){
+  const b = bodyData;
+  if (!b || b.error){
+    $("#bodyBigs").innerHTML = "";
+    $("#bodyLine").textContent = b && b.error ? "Basis did not answer: " + b.error : "Basis did not answer.";
+    $("#bodyWhen").textContent = "";
+    return;
+  }
+  const s = b.sleep || {}, d = b.drinks || {}, w = b.workout || {}, k = b.knee || {}, p = b.plan || {};
+  $("#bodyWhen").textContent = "basis · " + (b.weekday || "").toLowerCase();
+  $("#bodyBigs").innerHTML =
+    big(s.logged ? s.hours : "—", s.logged ? "h" : "", "slept") +
+    big(d.cap != null ? d.used : "—", d.cap != null ? "of " + d.cap : "", "drinks") +
+    big(w.today ? w.letter : "—", "", w.today ? (w.finished ? "gym, done" : "gym, started") : "no gym yet");
+  const line = [];
+  if (k.pending) line.push("The knee score for " + k.day + " is still owed.");
+  else if (k.logged && k.next_am != null) line.push("Knee " + k.during + " during, " + k.next_am + " the next morning.");
+  if (s.week_avg) line.push("Week averages " + s.week_avg + " h.");
+  if (p.found) line.push("Today: " + p.what + (p.extra ? ". " + p.extra : "") + ".");
+  else if (p.why) line.push("No plan row for today.");
+  $("#bodyLine").textContent = line.join(" ") || "Nothing logged yet today.";
+}
+
+function paintMoney(){
+  const f = finData;
+  if (!f || f.net_worth == null){
+    $("#netWorth").textContent = "—"; $("#netDelta").textContent = "";
+    $("#moneyRows").innerHTML = '<div class="cell"><span class="sm">FinHub did not answer.</span></div>';
+    $("#moneyWhen").textContent = "";
+    return;
+  }
+  $("#moneyWhen").textContent = "finhub · " + (f.month || "");
+  $("#netWorth").textContent = money(f.net_worth);
+  const ch = f.change_vs_last_month;
+  $("#netDelta").textContent = ch == null ? "" : (ch >= 0 ? "+" : "") + money(ch) + " vs last month";
+  $("#netDelta").className = "val " + (ch == null ? "" : ch >= 0 ? "up" : "bad");
+  const bills = f.unpaid_bills || [];
+  const rows = [];
+  rows.push('<button class="cell" data-money="bills"><span class="col"><span class="t">' +
+    (bills.length ? bills.length + (bills.length === 1 ? " bill open, " : " bills open, ") + money(f.unpaid_total) : "No bills open") +
+    '</span><span class="sm ell">' + esc(bills.map(b => b.name).join(", ") || "everything for the month is paid") +
+    '</span></span>' + chev() + '</button>');
+  rows.push('<button class="cell" data-money="owes"><span class="col"><span class="t">' +
+    (f.owed_to_chris ? money2(f.owed_to_chris) + " owed to you" : "Nobody owes you") + '</span><span class="sm">' +
+    (f.chris_owes ? "you owe " + money2(f.chris_owes) : "you owe nothing") + '</span></span>' + chev() + '</button>');
+  $("#moneyRows").innerHTML = rows.join("");
+}
+
+function paintDesk(){
+  const w = deskData;
+  const host = $("#deskSec");
+  if (!w || !w.ok){
+    host.innerHTML = '<div class="cell"><span class="col"><span class="t">Where you left off</span>' +
+      '<span class="sm">' + esc(w && (w.why || w.said) || "no record yet") + '</span></span></div>';
+    return;
+  }
+  const p = w.project || {};
+  const obj = w.objective || {};
+  host.innerHTML = '<button class="cell" data-desk><span class="col"><span class="t">' +
+    esc(p.name || p.slug || "desk") + (obj.ago ? ' · ' + esc(obj.ago) : "") + '</span>' +
+    '<span class="sm ell">' + esc(w.said || obj.text || "") + '</span></span>' + chev() + '</button>';
+}
+
+function wxIcon(sky){
+  sky = String(sky || "");
+  if (/snow/.test(sky)) return "snow";
+  if (/rain|drizzle|shower|thunder/.test(sky)) return "rain";
+  if (/cloud|overcast|fog|unsettled/.test(sky)) return "cloud";
+  return "sun";
+}
+function paintWeather(){
+  const w = wxData;
+  if (!w || !w.ok){
+    $("#wxNow").textContent = w && w.why ? "unavailable" : "";
+    $("#wxDays").innerHTML = "";
+    $("#wxPlace").textContent = "weather";
+    return;
+  }
+  $("#wxPlace").textContent = (w.place || "weather").toLowerCase();
+  $("#wxNow").textContent = w.now.sky + " · " + w.now.temp + "°";
+  const today = localDay();
+  $("#wxDays").innerHTML = (w.days || []).slice(0, 5).map(d => {
+    const day = new Date(d.date + "T12:00:00").toLocaleDateString([], {weekday: "short"}).toLowerCase();
+    return '<div class="wx' + (d.date === today ? " today" : "") + '"><span class="lab">' + esc(day) + '</span>' +
+      ic(wxIcon(d.sky), 18) + '<span class="t">' + d.high + '° <small>' + d.low + '°</small></span></div>';
+  }).join("");
+}
+
+async function loadMe(){
+  const [b, f, d, w] = await Promise.all([
+    api("/body").catch(e => ({error: e.message})),
+    api("/finances").catch(() => null),
+    api("/where?show=0").catch(() => null),
+    api("/weather").catch(() => null),
+  ]);
+  bodyData = b; finData = f; deskData = d; wxData = w;
+  paintBody(); paintMoney(); paintDesk(); paintWeather();
+  if (visible("now")) paintNow();
+}
+
+$("#bodyKeys").addEventListener("click", async e => {
+  const b = e.target.closest("[data-log]"); if (!b) return;
+  const kind = b.dataset.log;
+  if (kind === "drink"){
+    try {
+      const r = await api("/body/log", {action: "log_drinks", count: 1});
+      toast(r.error ? "Basis refused: " + r.error : "Logged a drink" +
+        (r.now && r.now.left != null ? ", " + r.now.left + " left this week" : ""));
+      loadMe();
+    } catch (err){ toast("Failed: " + err.message); }
+    return;
+  }
+  if (kind === "sleep") return openSheet("log", "Last night's sleep",
+    '<form data-form="sleep">' + numfld("hours", "Hours, like 7.5", 'step="0.1" min="0" max="16"') + submitKeys("Log") + '</form>');
+  if (kind === "knee") return openSheet("log", "Knee score",
+    '<form data-form="knee">' + hint("Out of ten. During the session, and the next morning.") +
+    '<div class="row" style="gap:8px">' + numfld("during", "During", 'min="0" max="10"') +
+    numfld("next_am", "Next morning", 'min="0" max="10"') + '</div>' +
+    fld("note", "A note, if any") + submitKeys("Log") + '</form>');
+  if (kind === "set") return openSheet("log", "A set",
+    '<form data-form="set">' + fld("exercise", "Exercise, like squat") +
+    '<div class="row" style="gap:8px">' + numfld("weight_lb", "lb", 'step="2.5" min="0"') +
+    numfld("reps", "reps", 'min="1"') + numfld("rir", "RIR", 'min="0" max="10"') + '</div>' +
+    '<div class="seg" id="letterSeg"><button type="button" data-letter="A">Day A</button>' +
+    '<button type="button" data-letter="B">Day B</button><button type="button" data-letter="C">Day C</button></div>' +
+    submitKeys("Log the set") +
+    '<button type="button" class="key q" data-finish style="width:100%">Finish the session</button></form>');
 });
 
-$("#pc-show").addEventListener("click", e => {
-  const b = e.target.closest("[data-show]"); if (!b) return;
-  const show = b.dataset.show;
-  if (show === "stop") act("/lightshow", {action: "stop"}, "Show over");
-  else act("/lightshow", {show}, b.textContent.trim() + " on");
+$("#moneyRows").addEventListener("click", async e => {
+  const b = e.target.closest("[data-money]"); if (!b) return;
+  let d;
+  try { d = await api("/finances?full=1"); } catch { return toast("FinHub did not answer"); }
+  if (b.dataset.money === "bills"){
+    const bills = d.bills || [];
+    openSheet("bills", "Bills this month",
+      '<div class="col">' + (bills.map(x =>
+        '<div class="cell"><span class="col"><span class="t">' + esc(x.name) + '</span>' +
+        '<span class="sm">' + money2(x.amount || 0) + (x.paid ? " · paid" : "") + '</span></span>' +
+        (x.paid ? '<span class="val up">paid</span>'
+          : '<button class="key q" data-paybill="' + esc(x.name) + '">Paid</button>') + '</div>').join("")
+        || '<div class="cell"><span class="sm">No bills on record for ' + esc(d.month || "this month") + '.</span></div>') + '</div>');
+  } else {
+    const recs = d.receivables || [];
+    openSheet("owes", "Who owes what",
+      '<div class="col">' + (recs.map(r =>
+        '<div class="cell"><span class="col"><span class="t">' + esc(r.person) +
+        (r.direction === "out" ? " · you owe" : " · owes you") + '</span>' +
+        '<span class="sm">' + money2(r.outstanding || 0) + (r.description ? " · " + esc(r.description) : "") + '</span></span>' +
+        '<button class="key q" data-payowes="' + esc(r.person) + '" data-amount="' + (r.outstanding || 0) + '">Settled</button></div>').join("")
+        || '<div class="cell"><span class="sm">Nothing open.</span></div>') + '</div>' +
+      '<form data-form="owes" style="padding-top:14px"><span class="lab">add one</span>' +
+      '<div class="row" style="gap:8px">' + fld("person", "Who") + numfld("amount", "$", 'step="0.01" min="0" style="flex:0 0 100px"') + '</div>' +
+      '<div class="seg" id="dirSeg"><button type="button" data-dir="in" class="on">Owes you</button>' +
+      '<button type="button" data-dir="out">You owe</button></div>' +
+      fld("description", "For what") + submitKeys("Add") + '</form>');
+  }
 });
 
-$("#pc-system").addEventListener("click", async e => {
-  const b = e.target.closest("[data-sys]"); if (!b) return;
-  const out = $("#sysOut");
-  if (b.dataset.sys === "refresh"){ loadPanel(); loadSetup(); toast("Refreshed"); return; }
-  out.textContent = "Reading…";
-  try {
-    if (b.dataset.sys === "quota"){
-      const q = await api("/quota");
-      out.textContent = "Govee cloud: " + (q.count || 0) + " of " + q.limit
-        + " used today, " + q.remaining + " left.";
-    } else {
-      const s = await api("/speakers");
-      const rows = Array.isArray(s) ? s : (s && s.speakers) || [];
-      out.textContent = rows.length
-        ? "Speakers: " + rows.map(x => x.name || x).join(", ") + "."
-        : (s && s.error ? "Speakers unavailable: " + s.error : "No AirPlay speakers found.");
-    }
-  } catch (err){ out.textContent = "Unavailable: " + err.message; }
+$("#deskSec").addEventListener("click", e => {
+  if (!e.target.closest("[data-desk]") || !deskData) return;
+  const w = deskData;
+  const tagRow = (t, k) => t && t.text ? '<div class="cell"><span class="col"><span class="lab">' + esc(k) + '</span>' +
+    '<span class="bd txt">' + esc(t.text) + '</span><span class="sm">' + esc([t.ago, t.source].filter(Boolean).join(" · ")) +
+    '</span></span></div>' : "";
+  openSheet("desk", (w.project && (w.project.name || w.project.slug)) || "Where you left off",
+    '<div class="col">' + tagRow(w.objective, "working on") + tagRow(w.next, "next") +
+    (w.changes || []).slice(0, 4).map(c => tagRow(c, "changed")).join("") +
+    (w.problems || []).map(p => tagRow(p, "problem")).join("") +
+    (w.said ? '<div class="cell"><span class="bd txt">' + esc(w.said) + '</span></div>' : "") + '</div>');
 });
 
 /* ===========================================================================
-   SETUP: the schema in homectl/settings.py, in his words, at 44px a row.
-   The rows are drawn from the server so a new setting appears here without a
-   change to this page.
+   SETUP: the microphone, then seven rows that say the current state, so the
+   tab reads as a status page before it is a settings page. Each row opens a
+   sheet of the schema rows in homectl/settings.py, in his words.
    =========================================================================== */
 const GROUPS = [
-  {eb: "his voice", tint: "t-self", names: ["engine", "voice_id", "speech_speed"]},
-  {eb: "his ears",  tint: "t-data", names: ["wake_sensitivity", "followup_s", "mic_device"]},
-  {eb: "butting in", tint: "t-self", names: ["address_mode", "engage_s"]},
-  {eb: "mornings",  tint: "t-live", names: ["alarm", "alarm_time", "alarm_days", "announce", "announce_texts"]},
+  {id: "voice",    label: "His voice",         names: ["engine", "voice_id", "speech_speed"]},
+  {id: "ears",     label: "His ears",          names: ["wake_sensitivity", "snap_wake", "followup_s"]},
+  {id: "answer",   label: "When he answers",   names: ["address_mode", "engage_s"]},
+  {id: "mornings", label: "Mornings",          names: ["alarm", "alarm_time", "alarm_days", "announce", "announce_texts"]},
+  {id: "pilot",    label: "The browser pilot", names: ["pilot_model", "buy", "buy_limit", "buy_day_limit", "pilot_voice"]},
 ];
-let schema = [], values = {}, voices = [], devices = [], saveTimer = null;
+let schema = [], values = {}, voices = [], devices = [], voiceData = null, saveTimer = null;
 
 const DEVICE = (() => {
   let id = localStorage.getItem("jarvis_device_id");
@@ -1404,128 +1608,89 @@ const DEVICE = (() => {
 })();
 
 function fmt(row, v){
-  if (row.format === "s") return Math.round(v) + "s";
-  if (row.format === "x") return (+v).toFixed(2) + "x";
+  if (v == null) return "—";
+  if (row.format === "s") return Math.round(v) + " s";
+  if (row.format === "x") return (+v).toFixed(2) + "×";
   return v;
+}
+function optionLabel(row, v){
+  if (row.kind === "voice"){ const x = voices.find(o => String(o.id) === String(v)); return x ? x.name : (v || "default"); }
+  const o = (row.options || []).find(([val]) => String(val) === String(v));
+  return o ? o[1] : String(v == null ? "" : v);
+}
+function deviceLabel(v){
+  if (v === DEVICE) return "this phone";
+  const d = devices.find(x => x.id === v);
+  return d ? d.name : (v ? "another phone" : "the room's own microphone");
 }
 
 function settingRow(row){
   const v = values[row.name];
-  const wrap = document.createElement("div");
-  wrap.dataset.name = row.name;
-
   if (row.kind === "range"){
-    wrap.className = "ctl";
-    wrap.innerHTML = '<span class="lab"><span class="bd-s">' + esc(row.label) + '</span>' +
-      '<span class="sp"></span><span class="val" data-out style="color:var(--tint)">' +
-      fmt(row, v) + '</span></span>' +
-      '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step +
-      '" value="' + v + '">';
-    return wrap;
+    return '<label class="ctl" data-name="' + esc(row.name) + '" style="padding:6px 0">' +
+      '<span class="lab" style="text-transform:none;letter-spacing:0;font-family:var(--sans);font-size:15px;color:var(--ink)">' +
+      '<span>' + esc(row.label) + '</span><span class="val" data-out>' + fmt(row, v) + '</span></span>' +
+      '<input type="range" min="' + row.min + '" max="' + row.max + '" step="' + row.step + '" value="' + v + '">' +
+      (row.hint ? '<span class="sm" style="display:block;margin-top:-6px">' + esc(row.hint) + '</span>' : "") + '</label>';
   }
-
-  wrap.className = "col";
-  wrap.style.cssText = "gap:6px";
-  const head = '<div class="row" style="min-height:44px">' +
-    '<span class="col" style="gap:1px;min-width:0;flex:1 1 auto">' +
-      '<span style="font-size:15px">' + esc(row.label) + '</span>' +
-      '<span class="bd-s" style="color:var(--ink-3);font-size:12.5px">' +
-        esc(row.hint || "") + '</span></span>' +
-    (row.kind === "toggle"
-      ? '<button class="tgl" data-toggle aria-pressed="' + (!!v) + '" aria-label="' +
-        esc(row.label) + '"></button>'
-      : row.kind === "device"
-        ? '<span class="val" data-out>' + esc(deviceLabel(v)) + '</span>' : "") +
-    '</div>';
-
-  if (row.kind === "toggle" || row.kind === "device"){
-    // Two different things, and the difference is how long they last.
-    // Borrowing is a loan that ends when the app closes; pinning changes
-    // where the microphone lives.
-    wrap.innerHTML = head + (row.kind === "device"
-      ? '<a class="pill pill-q" href="/jarvis?borrow=1" data-borrowmic ' +
-        'style="width:100%">Borrow the mic on this phone</a>' +
-        (v !== DEVICE
-          ? '<button class="pill pill-q" data-usemic style="width:100%;' +
-            'margin-top:8px">Keep it here for good</button>' : "") : "");
-    return wrap;
-  }
-
-  if (row.kind === "time"){
-    wrap.innerHTML = head + '<input type="time" class="fld" value="' + esc(v) + '">';
-    return wrap;
-  }
-
-  const opts = row.kind === "voice"
-    ? voices.map(x => [x.id, x.name])
-    : (row.options || []);
-  wrap.innerHTML = head + '<select class="fld">' +
-    (opts.length ? opts.map(([val, text]) =>
-      '<option value="' + esc(val) + '"' +
-      (String(v) === String(val) ? " selected" : "") + '>' + esc(text) + "</option>").join("")
-      : '<option>no voices found</option>') + "</select>";
-  return wrap;
+  const head = '<span class="col"><span class="t">' + esc(row.label) + '</span>' +
+    (row.hint ? '<span class="sm">' + esc(row.hint) + '</span>' : "") + '</span>';
+  if (row.kind === "toggle")
+    return '<div class="cell" data-name="' + esc(row.name) + '">' + head +
+      '<button class="tgl" data-toggle aria-pressed="' + (!!v) + '" aria-label="' + esc(row.label) + '"></button></div>';
+  if (row.kind === "time")
+    return '<div class="cell" data-name="' + esc(row.name) + '">' + head +
+      '<input type="time" class="fld" style="flex:0 0 120px;width:120px" value="' + esc(v) + '"></div>';
+  const opts = row.kind === "voice" ? voices.map(x => [x.id, x.name]) : (row.options || []);
+  return '<div class="col" data-name="' + esc(row.name) + '" style="gap:6px;padding:8px 0;border-bottom:1px solid var(--line-2)">' +
+    head + '<select class="fld">' + (opts.length ? opts.map(([val, text]) =>
+      '<option value="' + esc(val) + '"' + (String(v) === String(val) ? " selected" : "") + '>' + esc(text) + "</option>").join("")
+      : '<option>no voices found</option>') + "</select></div>";
 }
 
-function deviceLabel(v){
-  if (v === DEVICE) return "this phone";
-  const d = devices.find(x => x.id === v);
-  return d ? d.name : (v ? "another phone" : "whoever connects");
+function groupStatus(g){
+  const byName = Object.fromEntries(schema.map(r => [r.name, r]));
+  const has = n => byName[n] && values[n] != null;
+  const on = n => values[n] ? "on" : "off";
+  if (g.id === "voice") return [has("engine") && optionLabel(byName.engine, values.engine),
+    has("voice_id") && optionLabel(byName.voice_id, values.voice_id),
+    has("speech_speed") && fmt(byName.speech_speed, values.speech_speed)].filter(Boolean).join(" · ");
+  if (g.id === "ears") return [has("wake_sensitivity") && "wake " + values.wake_sensitivity,
+    has("snap_wake") && "snaps " + on("snap_wake"),
+    has("followup_s") && fmt(byName.followup_s, values.followup_s) + " follow-up"].filter(Boolean).join(" · ");
+  if (g.id === "answer") return [has("address_mode") && optionLabel(byName.address_mode, values.address_mode).toLowerCase(),
+    has("engage_s") && fmt(byName.engage_s, values.engage_s) + " reply window"].filter(Boolean).join(" · ");
+  if (g.id === "mornings") return [has("alarm") && (values.alarm ? "alarm " + (values.alarm_time || "") + " " +
+      (has("alarm_days") ? optionLabel(byName.alarm_days, values.alarm_days).toLowerCase() : "") : "alarm off"),
+    has("announce") && "announcements " + on("announce"),
+    has("announce_texts") && "texts " + on("announce_texts")].filter(Boolean).join(" · ");
+  if (g.id === "pilot") return [has("pilot_model") && optionLabel(byName.pilot_model, values.pilot_model),
+    has("buy") && "buying " + on("buy")].filter(Boolean).join(" · ");
+  return "";
 }
-
-/* A borrowed microphone is a loan, so the button is a link: it opens the
-   hands-free page, and the loan lives and dies with that page. */
 
 function paintSetup(){
-  const host = $("#setupRows");
-  host.textContent = "";
   const byName = Object.fromEntries(schema.map(r => [r.name, r]));
-  GROUPS.forEach(g => {
-    const rows = g.names.map(n => byName[n]).filter(Boolean);
-    if (!rows.length) return;
-    const pod = document.createElement("div");
-    pod.className = "pod pod-t " + g.tint;
-    pod.style.cssText = "padding:12px 16px;gap:9px;margin-bottom:12px";
-    pod.innerHTML = '<span class="eb">' + g.eb + "</span>";
-    rows.forEach(r => pod.appendChild(settingRow(r)));
-    host.appendChild(pod);
-  });
-  host.querySelectorAll('input[type=range]').forEach(paintRange);
+  const mic = values.mic_device;
+  const where = deviceLabel(mic);
+  $("#micWhere").textContent = mic === undefined ? "—" : where.charAt(0).toUpperCase() + where.slice(1);
+  $("#useMic").hidden = mic === undefined || mic === DEVICE;
+  const rows = GROUPS.filter(g => g.names.some(n => byName[n])).map(g =>
+    '<button class="cell" data-group="' + g.id + '"><span class="col"><span class="t">' + esc(g.label) + '</span>' +
+    '<span class="sm ell">' + esc(groupStatus(g)) + '</span></span>' + chev() + '</button>');
+  const vc = voiceData || {};
+  rows.push('<button class="cell" data-group="voices"><span class="col"><span class="t">Voices he knows</span>' +
+    '<span class="sm ell">' + ((vc.speakers || []).length) + " voice" + ((vc.speakers || []).length === 1 ? "" : "s") +
+    " · " + (vc.count || 0) + " wake clips</span></span>" + chev() + '</button>');
+  rows.push('<button class="cell" data-group="system"><span class="col"><span class="t">System</span>' +
+    '<span class="sm ell" id="sysLine">Govee quota, speakers, what Jarvis costs</span></span>' + chev() + '</button>');
+  $("#setupRows").innerHTML = rows.join("");
 }
 
-/* ------------------------------------------------------------- the voices */
 async function loadVoices(){
-  let v;
-  try { v = await api("/voices"); } catch { return; }
-  $("#voiceClips").textContent = (v.count || 0) + " wake clips";
-  const host = $("#voiceList");
-  host.textContent = "";
-  if (!(v.speakers || []).length){
-    host.innerHTML = '<div><span class="blank">nobody has spoken yet</span></div>';
-    return;
-  }
-  v.speakers.forEach(sp => {
-    const here = (v.present || []).includes(sp.id);
-    const row = document.createElement("div");
-    row.dataset.vid = sp.id;
-    row.innerHTML =
-      '<span class="dot ' + (here ? "" : "dot-off") + '"></span>' +
-      '<span class="bd-s" style="flex:1 1 auto;min-width:0">' +
-        esc(sp.name || "unnamed voice") + "</span>" +
-      '<span class="mono num">' + (sp.turns || 0) + "</span>" +
-      '<button class="pill pill-s pill-q" data-vname>Name</button>';
-    host.appendChild(row);
-  });
+  try { voiceData = await api("/voices"); } catch { return; }
+  if (visible("setup")) paintSetup();
 }
-
-$("#voiceList").addEventListener("click", async e => {
-  const row = e.target.closest("[data-vid]");
-  if (!row || !e.target.closest("[data-vname]")) return;
-  const name = prompt("Who is this voice?");
-  if (name === null) return;
-  try { await api("/voices", {id: row.dataset.vid, name}); loadVoices(); }
-  catch (err){ toast("Could not save that name"); }
-});
 
 async function loadSetup(){
   const [conf, vs, devs] = await Promise.all([
@@ -1534,7 +1699,7 @@ async function loadSetup(){
     api("/devices").catch(() => ({devices: []})),
   ]);
   if (!conf) { $("#setupRows").innerHTML =
-    '<div class="pod pod-q"><span class="blank">settings unavailable</span></div>'; return; }
+    '<div class="cell"><span class="blank">settings unavailable</span></div>'; return; }
   schema = conf.schema; values = conf.values;
   voices = (vs && vs.voices) || [];
   devices = (devs && devs.devices) || [];
@@ -1546,39 +1711,201 @@ function saveSetting(name, value){
   values[name] = value;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
-    try { await api("/settings", {[name]: value}); toast("Saved"); }
+    try { await api("/settings", {[name]: value}); toast("Saved"); if (visible("setup")) paintSetup(); }
     catch (e){ toast("Could not save"); }
   }, 250);
 }
 
-$("#setupRows").addEventListener("input", e => {
+$("#useMic").addEventListener("click", async () => {
+  try { await api("/devices/mic", {id: DEVICE}); toast("Microphone moved to this phone"); loadSetup(); }
+  catch (err){ toast("Failed: " + err.message); }
+});
+
+$("#setupRows").addEventListener("click", async e => {
+  const b = e.target.closest("[data-group]"); if (!b) return;
+  const id = b.dataset.group;
+  const g = GROUPS.find(x => x.id === id);
+  if (g){
+    const byName = Object.fromEntries(schema.map(r => [r.name, r]));
+    return openSheet("settings", g.label,
+      '<div class="col">' + g.names.map(n => byName[n]).filter(Boolean).map(settingRow).join("") + '</div>');
+  }
+  if (id === "voices"){
+    const v = voiceData || {};
+    return openSheet("voices", "Voices he knows",
+      hint("Every voice the room produces gets a fingerprint, on the Mini, so he can tell when you are not alone. "
+        + (v.count || 0) + " wake clips so far.") +
+      '<div class="col" style="padding-top:8px">' + ((v.speakers || []).map(sp => {
+        const here = (v.present || []).includes(sp.id);
+        return '<div class="cell" data-vid="' + esc(sp.id) + '"><span class="dot' + (here ? " live" : "") + '"></span>' +
+          '<span class="col"><span class="t">' + esc(sp.name || "unnamed voice") + '</span>' +
+          '<span class="sm">' + (sp.turns || 0) + ' turns' + (here ? " · in the room" : "") + '</span></span>' +
+          '<button class="key q" data-vname>Name</button></div>';
+      }).join("") || '<div class="cell"><span class="blank">nobody has spoken yet</span></div>') + '</div>');
+  }
+  if (id === "system"){
+    openSheet("system", "System",
+      '<div class="col"><div class="cell"><span class="col"><span class="t">Govee cloud</span>' +
+      '<span class="sm" id="sysQuota">reading…</span></span></div>' +
+      '<div class="cell"><span class="col"><span class="t">Speakers</span><span class="sm" id="sysSpeakers">reading…</span></span></div>' +
+      '<div class="cell"><span class="col"><span class="t">What Jarvis costs</span><span class="sm" id="sysCost">reading…</span></span></div></div>' +
+      '<div class="sec"><span class="lab">signals on the tv</span><div class="keys wrap">' +
+      ["working", "thinking", "needs_you", "listening", "idle", "success", "error", "message", "call", "alert"].map(s =>
+        '<button class="key q" data-ex="' + s + '">' + title(s) + '</button>').join("") + '</div></div>' +
+      '<div class="sec"><button class="key q" data-refresh style="width:100%">Refresh everything</button></div>');
+    api("/quota").then(q => $("#sysQuota").textContent = (q.count || 0) + " of " + q.limit + " calls used today, " + q.remaining + " left")
+      .catch(() => $("#sysQuota").textContent = "unavailable");
+    api("/speakers").then(s => { const rows = Array.isArray(s) ? s : (s && s.speakers) || [];
+      $("#sysSpeakers").textContent = rows.length ? rows.map(x => x.name || x).join(", ")
+        : (s && s.error ? "unavailable: " + s.error : "no AirPlay speakers found"); })
+      .catch(() => $("#sysSpeakers").textContent = "unavailable");
+    api("/costs").then(c => { const g = c.gemini || {}; const e = c.elevenlabs || {};
+      $("#sysCost").textContent = "$" + (g.spent || 0).toFixed(2) + " this month, on track for $" +
+        (c.projected_month_usd || 0).toFixed(2) + (e.percent != null ? " · voice plan " + e.percent + "% used" : ""); })
+      .catch(() => $("#sysCost").textContent = "unavailable");
+  }
+});
+
+/* ---------------------------------------------------- the sheet's own events */
+$("#sheetBody").addEventListener("input", e => {
+  if (sheetKind !== "settings") return;
   const wrap = e.target.closest("[data-name]"); if (!wrap) return;
   const row = schema.find(r => r.name === wrap.dataset.name);
   const out = wrap.querySelector("[data-out]");
   if (row && out && e.target.type === "range") out.textContent = fmt(row, e.target.value);
 });
-$("#setupRows").addEventListener("change", e => {
+$("#sheetBody").addEventListener("change", e => {
+  if (sheetKind !== "settings") return;
   const wrap = e.target.closest("[data-name]"); if (!wrap) return;
   const name = wrap.dataset.name;
   if (e.target.type === "range") return saveSetting(name, parseFloat(e.target.value));
   if (e.target.type === "time"){ if (e.target.value) saveSetting(name, e.target.value); return; }
   if (e.target.tagName === "SELECT") return saveSetting(name, e.target.value);
 });
-$("#setupRows").addEventListener("click", async e => {
-  const wrap = e.target.closest("[data-name]"); if (!wrap) return;
+$("#sheetBody").addEventListener("click", async e => {
+  if (e.target.closest("[data-cancel]")) return closeSheet();
+  const wrap = e.target.closest("[data-name]");
   const tgl = e.target.closest("[data-toggle]");
-  if (tgl){
+  if (tgl && wrap && sheetKind === "settings"){
     const next = tgl.getAttribute("aria-pressed") !== "true";
     tgl.setAttribute("aria-pressed", next);
     return saveSetting(wrap.dataset.name, next);
   }
-  if (e.target.closest("[data-usemic]")){
-    try {
-      await api("/devices/mic", {id: DEVICE});
-      toast("Microphone moved to this phone");
-      loadSetup();
-    } catch (err){ toast("Failed: " + err.message); }
+  if (sheetKind === "light" && wrap){
+    const power = e.target.closest("[data-power]");
+    if (power){
+      const on = power.getAttribute("aria-pressed") !== "true";
+      power.setAttribute("aria-pressed", on);
+      return send(wrap.dataset.name, {on}, null);
+    }
+    const swatch = e.target.closest("[data-colour]");
+    if (swatch) return send(wrap.dataset.name, {on: true, color: swatch.dataset.colour}, null);
   }
+  const show = e.target.closest("[data-show]");
+  if (show){
+    if (show.dataset.show === "stop") act("/lightshow", {action: "stop"}, "Show over");
+    else act("/lightshow", {show: show.dataset.show}, show.textContent.trim() + " on");
+    return;
+  }
+  const ex = e.target.closest("[data-ex]");
+  if (ex) return act("/express", {state: ex.dataset.ex}, ex.textContent.trim());
+  if (e.target.closest("[data-refresh]")){ loadPanel(); loadSetup(); loadNow(); loadMe(); toast("Refreshed"); return; }
+  const cancelTimer = e.target.closest("[data-cancel-timer]");
+  if (cancelTimer){
+    try { await api("/timers/cancel", {which: cancelTimer.dataset.cancelTimer}); toast("Cancelled");
+          await loadNow(); openTimers(); } catch (err){ toast("Failed: " + err.message); }
+    return;
+  }
+  const row = e.target.closest("[data-vid]");
+  if (row && e.target.closest("[data-vname]")){
+    const name = prompt("Who is this voice?");
+    if (name === null) return;
+    try { await api("/voices", {id: row.dataset.vid, name}); await loadVoices(); closeSheet(); }
+    catch (err){ toast("Could not save that name"); }
+    return;
+  }
+  const bill = e.target.closest("[data-paybill]");
+  if (bill){
+    if (!confirm('Mark "' + bill.dataset.paybill + '" as paid?')) return;
+    try { await api("/finances/bill", {bill: bill.dataset.paybill, paid: true}); toast("Marked paid"); closeSheet(); loadMe(); }
+    catch (err){ toast("Failed: " + err.message); }
+    return;
+  }
+  const owes = e.target.closest("[data-payowes]");
+  if (owes){
+    const amt = parseFloat(owes.dataset.amount);
+    if (!confirm("Settle " + money2(amt) + " with " + owes.dataset.payowes + "?")) return;
+    try { await api("/finances/owes", {action: "paid", person: owes.dataset.payowes, amount: amt, note: "settled from the phone"});
+          toast("Settled"); closeSheet(); loadMe(); }
+    catch (err){ toast("Failed: " + err.message); }
+    return;
+  }
+  const seg = e.target.closest("[data-letter],[data-dir]");
+  if (seg){
+    seg.parentElement.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === seg));
+    return;
+  }
+  if (e.target.closest("[data-finish]")){
+    try { const r = await api("/body/log", {action: "finish_session"});
+          toast(r.error ? "Basis refused: " + r.error : "Session finished"); closeSheet(); loadMe(); }
+    catch (err){ toast("Failed: " + err.message); }
+  }
+});
+
+$("#sheetBody").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.target.closest("form"); if (!form) return;
+  const kind = form.dataset.form;
+  const v = id => { const el = form.querySelector("#" + id); return el ? el.value.trim() : ""; };
+  const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+  try {
+    if (kind === "look"){
+      const label = v("sheetLabel"), desc = v("sheetDesc");
+      if (!label) return toast("Give it a name");
+      if (sheetTarget){ await api("/presets/save", Object.assign({}, sheetTarget, {label, desc})); toast("Updated"); }
+      else { await api("/presets/capture", {label, desc}); toast('Saved "' + label + '"'); }
+      closeSheet(); await loadLooks();
+    } else if (kind === "timer"){
+      const minutes = parseFloat(v("tMin"));
+      if (!(minutes > 0)) return toast("How many minutes?");
+      const r = await api("/timers/set", {minutes, label: v("tLabel")});
+      toast(r.ok ? "Set for " + r.fires : "Not set");
+      closeSheet(); loadNow();
+    } else if (kind === "sleep"){
+      const hours = parseFloat(v("hours"));
+      if (!(hours > 0)) return toast("How many hours?");
+      const r = await api("/body/log", {action: "log_sleep", hours});
+      toast(r.error ? "Basis refused: " + r.error : "Logged " + hours + " h");
+      closeSheet(); loadMe();
+    } else if (kind === "knee"){
+      const body = {action: "log_knee", note: v("note")};
+      if (v("during") !== "") body.during = parseInt(v("during"), 10);
+      if (v("next_am") !== "") body.next_am = parseInt(v("next_am"), 10);
+      if (body.during == null && body.next_am == null) return toast("Give a number out of ten");
+      const r = await api("/body/log", body);
+      toast(r.error ? "Basis refused: " + r.error : "Knee logged");
+      closeSheet(); loadMe();
+    } else if (kind === "set"){
+      const exercise = v("exercise"); if (!exercise) return toast("Which exercise?");
+      const letter = (form.querySelector("[data-letter].on") || {}).dataset;
+      const body = {action: "log_set", exercise};
+      if (v("weight_lb")) body.weight_lb = parseFloat(v("weight_lb"));
+      if (v("reps")) body.reps = parseInt(v("reps"), 10);
+      if (v("rir")) body.rir = parseInt(v("rir"), 10);
+      if (letter && letter.letter) body.letter = letter.letter;
+      const r = await api("/body/log", body);
+      toast(r.error ? "Basis refused: " + r.error : "Set logged");
+      form.querySelector("#weight_lb").value = ""; form.querySelector("#reps").value = "";
+      loadMe();
+    } else if (kind === "owes"){
+      const person = v("person"), amount = parseFloat(v("amount"));
+      if (!person || !(amount > 0)) return toast("Who, and how much?");
+      const dir = (form.querySelector("[data-dir].on") || {}).dataset;
+      await api("/finances/owes", {person, amount, direction: dir && dir.dir || "in", description: v("description")});
+      toast("Added"); closeSheet(); loadMe();
+    }
+  } catch (err){ toast("Failed: " + err.message); }
+  finally { if (btn) btn.disabled = false; }
 });
 
 /* ===========================================================================
@@ -1613,7 +1940,7 @@ function paintPower(on){
   powerOn = on !== false;
   $("#power").setAttribute("aria-pressed", String(powerOn));
   $("#power").setAttribute("aria-label", powerOn ? "Turn Jarvis off" : "Turn Jarvis on");
-  document.querySelector(".plate").classList.toggle("sleeping", !powerOn);
+  $("#plate").classList.toggle("sleeping", !powerOn);
   if (online) $("#barState").textContent = powerOn ? "on the mini" : "off";
   // Answer the tap now. pollFace corrects this within a second anyway, but a
   // dock that still says "off" after you switched him on reads as a dead tap.
@@ -1638,10 +1965,9 @@ function applyFace(next, sub){
   faceState = next;
   const [eb, defSub, cls] = STATES[next];
   const dock = $("#dock");
-  dock.classList.toggle("off", next === "gone");
   $("#dockOrbWrap").className = "breathe " + cls;
   $("#talkOrbWrap").className = "breathe " + cls;
-  dock.className = "dock " + cls + (next === "gone" ? " off" : "");
+  dock.className = "dock " + cls + (next === "gone" || next === "sleep" ? " off" : "");
   $("#dockState").textContent = eb;
   $("#dockSub").textContent = sub || defSub;
   $("#talkState").textContent = next === "gone" ? "talk" : eb;
@@ -1699,13 +2025,12 @@ function closeTalk(){
 }
 $("#dock").addEventListener("click", openTalk);
 $("#talkClose").addEventListener("click", closeTalk);
-[["#optHp", false], ["#optTts", true]].forEach(([sel]) =>
+["#optHp", "#optTts"].forEach(sel =>
   $(sel).addEventListener("click", e => {
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
     e.currentTarget.setAttribute("aria-pressed", on);
-    e.currentTarget.classList.toggle("pill-q", !on);
+    e.currentTarget.classList.toggle("on", on);
   }));
-$("#optTts").classList.remove("pill-q");
 
 $("#f").addEventListener("submit", async e => {
   e.preventDefault();
@@ -1729,48 +2054,50 @@ $("#f").addEventListener("submit", async e => {
 });
 
 /* --------------------------------------------------------------------- nav */
-const VIEWS = ["now", "room", "screen", "setup"];
-const TITLES = {now: "Jarvis", room: "The bedroom", screen: "The TV", setup: "Setup"};
+const VIEWS = ["now", "room", "screen", "me", "setup"];
+const TRIO = ["now", "room", "me"];
+const TITLES = {now: "Jarvis", room: "The bedroom", me: "Me", setup: "Setup"};
 let loaded = {};
+
+/* On a laptop Now, Room and Me stand side by side, so all three are visible
+   whenever one of them is the current tab. */
+const visible = v => !$("#view-" + v).hidden;
 
 function show(next){
   view = next;
-  VIEWS.forEach(v => $("#view-" + v).hidden = (v !== next));
+  const trio = DESK.matches && TRIO.includes(next);
+  VIEWS.forEach(v => $("#view-" + v).hidden = trio ? !TRIO.includes(v) : v !== next);
+  $("#scroller").classList.toggle("trio", trio);
+  $("#scroller").classList.toggle("single", !trio);
   $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.view === next));
-  $("#barTitle").textContent = TITLES[next];
+  $("#screenSwitch").hidden = next !== "screen";
+  if (next === "screen") setFace(face); else $("#barTitle").textContent = TITLES[next];
   $("#scroller").scrollTop = 0;
-  if (next === "now") loadNow();
-  if (next === "room"){ paintLights(); paintLooks(); loadLooks(); }
-  if (next === "screen") loadPanel();
-  if (next === "setup" && !loaded.setup){ loaded.setup = true; loadSetup(); }
+  if (visible("now")) { loadNow(); if (!loaded.me){ loaded.me = true; loadMe(); } }
+  if (visible("room")){ paintLights(); paintLooks(); loadLooks(); }
+  if (visible("screen")) loadPanel();
+  if (visible("me")){ if (loaded.me) loadMe(); else { loaded.me = true; loadMe(); } }
+  if (visible("setup") && !loaded.setup){ loaded.setup = true; loadSetup(); }
 }
 document.querySelector(".tabs").addEventListener("click", e => {
   const b = e.target.closest(".tab"); if (b) show(b.dataset.view);
 });
-$("#nowRoom").addEventListener("click", () => show("room"));
-$("#nowScreen").addEventListener("click", () => show("screen"));
+DESK.addEventListener("change", () => show(view));
 
 /* -------------------------------------------------------------------- boot */
 loadRoom();
 loadLooks();
-loadNow().then(() => {
-  const w = screenData && screenData.word;
-  if (w && w.text) lastWord = w.text;
-});
+show("now");                              // loads Now, and Me behind it
 pollFace();
 
 // The face flags are cheap and need to be fast; everything else is a screen
 // across a room, not a trading terminal.
 setInterval(() => { if (!document.hidden) pollFace(); }, 900);
 setInterval(() => { if (!document.hidden) loadRoom(); }, 20000);
-setInterval(() => {
-  if (document.hidden || view !== "now") return;
-  loadNow().then(() => {
-    const w = screenData && screenData.word;
-    if (w && w.text) lastWord = w.text;
-  });
-}, 15000);
+setInterval(() => { if (!document.hidden && visible("now")) loadNow(); }, 15000);
+setInterval(() => { if (!document.hidden && visible("me")) loadMe(); }, 120000);
+setInterval(() => { if (!document.hidden && visible("now")) paintNow(); }, 30000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden){ pollFace(); loadRoom(); if (view === "now") loadNow(); }
+  if (!document.hidden){ pollFace(); loadRoom(); if (visible("now")) loadNow(); }
 });
 </script>
