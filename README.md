@@ -36,6 +36,22 @@ The gate in front must name the person, and the name must be on the list
 wifi that invents `X-Forwarded-For` stays on the token rule, because only the
 machine itself can be `127.0.0.1`. No gate, no header, no match, 401.
 
+**And that second lock was the only one.** On 2026-09-06 Megan signed in with
+Google, walked through the gate, and Jarvis refused her: the gate had
+`email_domains = [ "*" ]` in its config, and a `*` there overrides the
+allow-list, so the list was loaded, watched and ignored while every Google
+account on earth got in. Jarvis said no because Jarvis reads that list
+itself; FinHub, Basis, the CRM and the rest read nothing and would have
+served their whole page. The gate is fixed (the list is now the only rule)
+and each app names who it answers to in the Caddyfile as well, because a gate
+can fail and one lock is not a lock.
+
+Megan is on the list now, at Chris's ask, and she is on it for this app only.
+The Caddyfile keeps her out of the others. And the refusal she read was JSON
+telling her to append `<HOMECTL_TOKEN>` to the address, which is both useless
+and alarming, so someone the gate named and this room did not now gets a page
+that says so in words.
+
 Jarvis himself still may not publish a URL: `public_url` stays `deny` in
 `homectl/permissions.py`. That rule is about what the agent may do on his
 own, and it did not change. This door is Chris's, opened by hand.

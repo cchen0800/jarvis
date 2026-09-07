@@ -5014,6 +5014,59 @@ class Handler(BaseHTTPRequestHandler):
             # an error and must not become one for the caller.
             self.close_connection = True
 
+    def _page_denied(self, path: str) -> None:
+        """Turn a caller away in words that fit the caller.
+
+        Two different people are refused here. A client on the wifi is
+        missing the token, and a token is a thing it can go and get. Someone
+        who arrived through the public door has already signed in with
+        Google and can fix nothing: the gate said yes and this room's own
+        list said no. That person used to be handed JSON telling them to
+        append a secret they will never have. Megan read exactly that on her
+        phone on 2026-09-06, which is the whole reason this method exists.
+
+        So name her, name the one person who can change it, and stop. The
+        list itself stays where it is: this is only the wording of a no.
+        """
+        if not self._proxied():
+            return self._reply(401, {
+                "ok": False,
+                "error": "this page carries the control token, so the "
+                         "token is needed to fetch it: open "
+                         f"{path}?token=<HOMECTL_TOKEN>"})
+        # Her own address, echoed back so she can see which account signed
+        # in -- the usual cause is the wrong one of several Google accounts.
+        who = (self._sso().strip()
+               .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+        signed = (f"You are signed in as <b>{who}</b>." if who
+                  else "You are signed in.")
+        body = ("<!doctype html><meta charset=utf-8>"
+                "<meta name=viewport content=\"width=device-width,"
+                "initial-scale=1\"><title>Jarvis</title>"
+                "<style>html{background:#000;color:#eee;"
+                "font:17px/1.5 -apple-system,system-ui,sans-serif}"
+                "body{margin:0;min-height:100vh;display:flex;"
+                "align-items:center;justify-content:center;padding:28px}"
+                "div{max-width:22em;text-align:center}"
+                "h1{font-size:19px;margin:0 0 14px}"
+                "p{margin:0 0 10px;color:#aaa}b{color:#eee;"
+                "font-weight:600;word-break:break-all}</style>"
+                f"<div><h1>Jarvis is Chris's room.</h1><p>{signed} "
+                "That is not on the list of people this room answers to, so "
+                "there is nothing here for you to open.</p>"
+                "<p>Chris can add you. Nobody else can.</p></div>").encode()
+        try:
+            # 403, not 401: we know who this is, and the answer is still no.
+            # A 401 would invite the browser to try another credential.
+            self.send_response(403)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        except GONE:
+            self.close_connection = True
+
     def _serve_app(self, name: str = "index.html") -> bool:
         """Serve a phone page with the token baked in."""
         page = config.APP_DIR / "web" / name
@@ -5112,11 +5165,7 @@ class Handler(BaseHTTPRequestHandler):
             if not public and not page_allowed(self.client_address[0],
                                                self._sent_token(query),
                                                self._proxied(), self._sso()):
-                return self._reply(401, {
-                    "ok": False,
-                    "error": "this page carries the control token, so the "
-                             "token is needed to fetch it: open "
-                             f"{path}?token=<HOMECTL_TOKEN>"})
+                return self._page_denied(path)
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
                     # One stage page. The OS (built from ui/ into one
                     # self-contained file, no build step on the Mini) renders
