@@ -1,0 +1,93 @@
+/* ===========================================================================
+   THE MOUTH, one component at any size. On the TV these radii and blurs are
+   hard pixels tuned to a 550px orb. Here every one is a fraction of --d, so
+   the same six layers read correctly at 44px in the dock and 236px on Talk.
+     bloom  the coral light escaping the bottom edge
+     glow   the wide halo
+     haze   the airbrushed edge, a blurred copy just outside the skin
+     skin   the squircle, blurred so the edge is diffuse
+     grit   film grain at two scales, masked to the shape
+     rim    the specular along the top-left arc
+   =========================================================================== */
+.orb { position: relative; width: var(--d); height: var(--d); flex: 0 0 auto; }
+.orb .skin, .orb .glow, .orb .haze {
+  position: absolute; inset: 0; border-radius: 31% / 27%;
+  background: linear-gradient(180deg,
+    #1782c6  0%,   #1a8ed2  7%,   #2c96d6 16%,  #3f9ed9 26%,
+    #6fa8d8 35%,   #9db2d9 42%,   #b9b8d8 48%,  #ded3dc 55%,
+    #f2e3e4 61%,   #f7e6e5 67%,   #f8dcd9 74%,  #f6b9a6 81%,
+    #f07a52 88%,   #e64a22 94%,   #cf3d19 100%);
+  background-size: 100% 112%; background-position: 50% 22%; }
+.orb .glow { filter: blur(calc(var(--d) * .09));  opacity: .58; transform: scale(1.08); }
+.orb .haze { filter: blur(calc(var(--d) * .037)); opacity: .30; transform: scale(1.02);
+  mix-blend-mode: screen; }
+.orb .skin { filter: blur(calc(var(--d) * .0022)); }
+
+/* off-centre on purpose: in the original the spill leans left */
+.orb .bloom { position: absolute; left: -34%; right: -30%; bottom: -26%; height: 66%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side at 46% 50%, rgb(238 84 36 / 1),
+    rgb(219 60 24 / .42) 44%, rgb(198 46 16 / 0) 78%);
+  filter: blur(calc(var(--d) * .051)); mix-blend-mode: screen; z-index: -1; }
+
+.orb .grit { position: absolute; inset: 0; border-radius: 31% / 27%;
+  pointer-events: none; mix-blend-mode: overlay; opacity: .42;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='4'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23c)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E");
+  background-size: calc(var(--d) * .364) calc(var(--d) * .364),
+                   calc(var(--d) * .164) calc(var(--d) * .164);
+  animation: grit 3.2s steps(4) infinite, warp var(--wp) ease-in-out infinite; }
+@keyframes grit {
+  0%   { background-position:   0px   0px,   0px   0px; }
+  25%  { background-position: -37px  19px,  23px -14px; }
+  50%  { background-position:  21px -31px, -17px  26px; }
+  75%  { background-position: -14px -22px,  31px  11px; }
+  100% { background-position:   0px   0px,   0px   0px; }
+}
+.orb .rim { position: absolute; inset: 0; border-radius: 31% / 27%;
+  padding: max(1px, calc(var(--d) * .0027));
+  background: linear-gradient(158deg, rgb(255 255 255 / .52) 0%,
+    rgb(255 255 255 / .04) 17%, transparent 38%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  pointer-events: none; animation: warp var(--wp) ease-in-out infinite; }
+
+.orb .glow, .orb .haze { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate; }
+.orb .skin { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate,
+                        warp var(--wp) ease-in-out infinite; }
+@keyframes ramp { to { background-position: 50% 78%; } }
+
+/* Eight radii on six stops, so the silhouette is never twice the same shape.
+   Skin, grit and rim only: glow and haze are blurred past any corner shape. */
+@keyframes warp {
+  0%, 100% { border-radius: 31% 31% 31% 31% / 27% 27% 27% 27%; }
+  17%      { border-radius: 36% 29% 33% 30% / 30% 25% 26% 29%; }
+  34%      { border-radius: 30% 36% 29% 35% / 25% 29% 31% 26%; }
+  51%      { border-radius: 34% 30% 36% 29% / 29% 31% 25% 27%; }
+  68%      { border-radius: 29% 33% 31% 35% / 26% 26% 30% 30%; }
+  85%      { border-radius: 33% 31% 30% 32% / 31% 28% 27% 26%; }
+}
+
+.breathe { position: relative; display: block; width: var(--d); height: var(--d);
+  animation: breathe calc(9s * var(--sp)) ease-in-out infinite; }
+.breathe > .orb { position: absolute; inset: 0; width: auto; height: auto; }
+@keyframes breathe { 50% { transform: translateY(calc(var(--d) * -.011)) scale(1.026); } }
+
+.s-listen { --sp: 1.9; --wp: 13s; }
+.s-listen .orb .glow { opacity: .90; transform: scale(1.05); }
+.s-think  { --sp: .34; --wp: 5.5s; }
+.s-think  .orb .glow { animation: swim 1.6s ease-in-out infinite alternate; }
+@keyframes swim { to { transform: scale(1.16) translateY(4px); opacity: .78; } }
+.s-speak  { --sp: .22; --wp: 2.7s; }
+.s-speak  .orb .glow { opacity: .96; animation: gpulse .33s ease-in-out infinite alternate; }
+@keyframes gpulse { to { transform: scale(1.20); opacity: .70; } }
+.s-speak  .orb .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
+.s-wake   { --sp: .8; --wp: 9s; }
+.s-wake   .orb .glow { opacity: .95; transform: scale(1.10); }
+/* Nothing on the other end: the mouth is still there, but the colour is gone
+   out of it. The same read the TV gives when the Mini stops answering. */
+.s-gone .orb { filter: grayscale(1) brightness(.5); }
+.s-gone .orb .grit { animation: none; }

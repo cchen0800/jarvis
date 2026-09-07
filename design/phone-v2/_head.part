@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <!-- No webfont <link>, on purpose. design/os/_head.part measured a request
+       to fonts.googleapis.com as render blocking inside the preview iframe:
+       the artboard paints white. The stack is the phone's own SF Pro, which
+       is also what web/index.html renders, so the board and the app match
+       and PNG export matches both. -->
+  <style>
+    body { margin: 0; }
+    a { color: #f07a52; text-decoration: none; }
+    a:hover { color: #fffce1; }
+  </style>
+</helmet>

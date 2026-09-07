@@ -1,0 +1,408 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <!-- No webfont <link>, on purpose. design/os/_head.part measured a request
+       to fonts.googleapis.com as render blocking inside the preview iframe:
+       the artboard paints white. The stack is the phone's own SF Pro, which
+       is also what web/index.html renders, so the board and the app match
+       and PNG export matches both. -->
+  <style>
+    body { margin: 0; }
+    a { color: #f07a52; text-decoration: none; }
+    a:hover { color: #fffce1; }
+  </style>
+</helmet>
+
+<div class="f" style="width: 1280px; height: 760px">
+  <div class="kit">
+    <div class="blk"><h2>colour</h2><div class="chip"><i style="background: #0a0a12"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">canvas</span><span class="val">#0a0a12</span></span></div><div class="chip"><i style="background: #fffce1"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">ink</span><span class="val">#fffce1, cream</span></span></div><div class="chip"><i style="background: rgb(255 252 225 / .62)"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">ink-2</span><span class="val">62%</span></span></div><div class="chip"><i style="background: rgb(255 252 225 / .38)"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">ink-3</span><span class="val">38%</span></span></div><div class="chip"><i style="background: rgb(255 252 225 / .10)"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">line</span><span class="val">10% &middot; line-2 at 6%</span></span></div><div class="chip"><i style="background: #f07a52"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">accent</span><span class="val">#f07a52, the orb&rsquo;s coral</span></span></div><div class="chip"><i style="background: #1a8ed2"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">azure</span><span class="val">cool white only</span></span></div><div class="chip"><i style="background: #9ce8b4"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">up</span><span class="val">alive, better</span></span></div><div class="chip"><i style="background: #ff8f7a"></i><span class="col" style="gap: 1px"><span style="font-size: 13.5px">bad</span><span class="val">off, wrong, owed</span></span></div></div>
+    <div class="blk"><h2>type</h2>
+    <div class="col" style="gap: 12px">
+      <span class="big">56<small>light 300, &minus;.035em</small></span>
+      <span class="dsp">Display 30 / 500</span>
+      <span class="hd">Head 20 / 500</span>
+      <span class="hd-s">Head small 16.5</span>
+      <span class="bd">Body 15, ink-2. SF Pro on the phone and the Mac, Helvetica Neue elsewhere.</span>
+      <span class="sm">Small 13, ink-3</span>
+      <span class="lab">label &middot; mono 10.5 &middot; .12em</span>
+      <span class="val">value &middot; mono 12 &middot; tabular</span>
+    </div></div>
+    <div class="blk"><h2>controls</h2>
+    <div class="keys"><span class="key pri">Primary</span><span class="key q">Quiet</span>
+      <span class="key bad">Off</span><span class="key ic q"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h14"/><path d="M12 6l6 6-6 6"/></svg></span></div>
+    <div class="seg"><span class="on">One</span><span>Of</span><span>Three</span></div>
+    <div class="row" style="gap: 14px"><span class="tgl on"></span><span class="tgl"></span><span class="val">toggle 46 &times; 26</span></div>
+    <div class="col" style="gap: 2px"><div class="row"><span class="lab">brightness</span><span class="sp"></span><span class="val" style="color: var(--ink-3)">62%</span></div><div class="rng"><div class="tr"><div class="fl" style="width: 62%"></div><div class="th" style="left: 62%"></div></div></div></div>
+    <div class="col" style="gap: 2px"><div class="row"><span class="lab">white</span><span class="sp"></span><span class="val" style="color: var(--ink-3)">4000K</span></div><div class="rng warm"><div class="tr"><div class="fl" style="width: 44%"></div><div class="th" style="left: 44%"></div></div></div></div>
+    <div class="grid2"><div class="tile on"><span class="stripe" style="background: #ff9227"></span><span class="n">Wind down</span><span class="d">low and warm</span></div><div class="tile"><span class="stripe" style="background: #6020ff"></span><span class="n">Movie</span><span class="d">backlight only</span></div></div>
+    <div class="row" style="gap: 12px"><span class="dot live"></span><span class="dot acc"></span>
+      <span class="dot"></span><span class="dot bad"></span><span class="val">alive &middot; live &middot; quiet &middot; wrong</span></div>
+    <span class="fld">A field</span></div>
+    <div class="blk"><h2>the dock, in every state</h2>
+      <div class="col" style="gap: 0"><div class="dock "><span class="breathe " style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="col"><span class="dst">listening</span><span class="dsb">for &ldquo;hey jarvis&rdquo;</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div><div class="dock s-listen"><span class="breathe s-listen" style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="col"><span class="dst">listening</span><span class="dsb">&hellip;</span></span><span class="lvl"><i></i><i></i><i></i><i></i><i></i></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div><div class="dock s-think"><span class="breathe s-think" style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="col"><span class="dst">thinking</span><span class="dsb">reading the room</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div><div class="dock s-speak"><span class="breathe s-speak" style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="col"><span class="dst">answering</span><span class="dsb">&ldquo;Aaron paid the internet share.&rdquo;</span></span><span class="lvl"><i></i><i></i><i></i><i></i><i></i></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div><div class="dock s-gone off"><span class="breathe s-gone" style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="col"><span class="dst">off</span><span class="dsb">tap the power button</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div></div>
+      <div style="margin-top: 22px"><div class="tabs"><span class="tab"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg><span>Now</span></span><span class="tab on"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 1 3.6 10.8c-.6.5-.9 1-1 1.7H9.4c-.1-.7-.4-1.2-1-1.7A6 6 0 0 1 12 3z"/></svg><span>Room</span></span><span class="tab"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/></svg><span>Screen</span></span><span class="tab"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span>Me</span></span><span class="tab"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg><span>Setup</span></span></div></div>
+      <div class="row orbs" style="margin-top: 22px; gap: 14px"><span class="breathe " style="--d: 40px; display: block; position: relative; width: 40px; height: 40px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="breathe s-listen" style="--d: 64px; display: block; position: relative; width: 64px; height: 64px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span><span class="breathe s-speak" style="--d: 96px; display: block; position: relative; width: 96px; height: 96px; flex: 0 0 auto"><span class="orb" style="position: absolute; inset: 0; width: auto; height: auto"><i class="bloom"></i><i class="glow"></i><i class="haze"></i><i class="skin"></i><i class="grit"></i><i class="rim"></i></span></span>
+        <span class="sm">the mouth at 40, 64 and 96. Six layers, every blur a fraction of the diameter.</span></div>
+    </div>
+  </div>
+</div>
+
+<style>
+
+/* ===========================================================================
+   JARVIS IN THE HAND, second system: THE INSTRUMENT PANEL.
+
+   Flat. No pods, no glass, no drifting sky. Every reading sits on the same
+   near-black plate and is separated from the next by air and a 6% hairline,
+   the way a cockpit at night separates its dials. The eye finds the numbers
+   because they are the only large things on the screen.
+
+   What changed from design/phone/:
+     1. SURFACES ARE GONE. A section is a hairline and a mono label, not a
+        box. The whole screen is one plate at #0a0a12.
+     2. ONE ACCENT. The orb's coral (#f07a52) marks the live thing: the
+        active tab, the filled part of a slider, an on toggle, the look in
+        use. Azure only ever means "cool white". Green means alive, salmon
+        means wrong. Nothing else is coloured.
+     3. NUMBERS LEAD. A reading is a 56px light numeral with its unit small
+        beside it. Labels are 10.5px mono, uppercase, quiet.
+     4. CONTROLS ARE KEYS. 40px rectangles with an 8px corner, outlined, and
+        a segment control where the choice is one-of-n. No gradient pill.
+     5. SAME BONES. Five tabs, the dock above them, 20px gutters, and the top
+        58px / bottom 30px left empty for the phone's own status bar and home
+        indicator. Nothing under 44px is a target.
+   =========================================================================== */
+
+.f {
+  --canvas: #0a0a12;
+
+  --ink:   #fffce1;                       /* cream. never #fff */
+  --ink-2: rgb(255 252 225 / .62);
+  --ink-3: rgb(255 252 225 / .38);
+  --ink-4: rgb(255 252 225 / .20);
+
+  --line:   rgb(255 252 225 / .10);
+  --line-2: rgb(255 252 225 / .06);
+  --fill:   rgb(255 252 225 / .05);
+  --fill-2: rgb(255 252 225 / .10);
+
+  --accent:   #f07a52;                    /* the orb's coral */
+  --accent-2: rgb(240 122 82 / .16);
+  --azure:    #1a8ed2;                    /* cool white, and only that */
+  --up:  #9ce8b4;
+  --bad: #ff8f7a;
+
+  --sans: -apple-system, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --sp: 1;      /* speech clock. 1 = idle. lower = faster. */
+  --wp: 19s;    /* corner-warp clock, shared by every layer that warps */
+
+  position: relative; overflow: hidden;
+  background: var(--canvas); color: var(--ink);
+  font-family: var(--sans); font-size: 15px; line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+.f *, .f *::before, .f *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.f svg { width: 20px; height: 20px; flex: 0 0 auto; }
+
+/* === the plate ============================================================ */
+.plate { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.notch { height: 58px; flex: 0 0 auto; }
+.ind   { height: 30px; flex: 0 0 auto; }
+.bar { height: 48px; flex: 0 0 auto; padding: 0 20px; display: flex;
+  align-items: center; gap: 10px; }
+.bar .ttl { font-size: 22px; font-weight: 500; letter-spacing: -.024em; }
+.body { flex: 1 1 auto; min-height: 0; padding: 0 20px; display: flex;
+  flex-direction: column; }
+.sec { display: flex; flex-direction: column; gap: 10px; padding: 14px 0;
+  border-top: 1px solid var(--line-2); }
+.sec.first { border-top: 0; padding-top: 4px; }
+
+/* === type =================================================================== */
+.lab { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; }
+.lab.acc { color: var(--accent); }
+.val { font-family: var(--mono); font-size: 12px; letter-spacing: .02em;
+  color: var(--ink-2); white-space: nowrap; }
+.big { font-size: 56px; line-height: 1; font-weight: 300; letter-spacing: -.035em;
+  display: flex; align-items: baseline; gap: 6px; }
+.big small { font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.dsp { font-size: 30px; line-height: 1.05; font-weight: 500; letter-spacing: -.028em; }
+.hd  { font-size: 20px; line-height: 1.15; font-weight: 500; letter-spacing: -.018em; }
+.hd-s { font-size: 16.5px; line-height: 1.2; font-weight: 500; letter-spacing: -.012em; }
+.bd  { font-size: 15px; line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+.sm  { font-size: 13px; line-height: 1.35; color: var(--ink-3); text-wrap: pretty; }
+.up  { color: var(--up); } .bad { color: var(--bad); }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* === small parts ============================================================ */
+.row { display: flex; align-items: center; gap: 10px; }
+.col { display: flex; flex-direction: column; min-width: 0; }
+.sp  { flex: 1 1 auto; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.grid5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); flex: 0 0 auto; }
+.dot.live { background: var(--up); animation: alive 2.2s ease-in-out infinite; }
+.dot.acc  { background: var(--accent); }
+.dot.bad  { background: var(--bad); }
+@keyframes alive { 50% { opacity: .3; } }
+.chev { color: var(--ink-4); width: 16px; height: 16px; }
+
+/* a reading: label left, the value and its note, a chevron. 64px. */
+.inst { display: flex; align-items: center; gap: 14px; min-height: 60px;
+  padding: 7px 0; border-bottom: 1px solid var(--line-2); }
+.inst .quote { font-size: 17px; line-height: 1.3; font-weight: 400; letter-spacing: -.012em; text-wrap: pretty; }
+.inst:last-child { border-bottom: 0; }
+.inst .k { width: 60px; flex: 0 0 60px; }
+.inst .v { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+
+/* a row you can act on: 52px, hairline below */
+.cell { display: flex; align-items: center; gap: 12px; min-height: 52px;
+  padding: 6px 0; border-bottom: 1px solid var(--line-2); }
+.cell:last-child { border-bottom: 0; }
+.cell .col { gap: 2px; flex: 1 1 auto; }
+
+/* === controls: keys, segments, toggles, sliders ============================= */
+.key { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line);
+  font-size: 14px; font-weight: 500; letter-spacing: -.005em; color: var(--ink);
+  white-space: nowrap; flex: 0 0 auto; }
+.key.pri { background: var(--ink); color: var(--canvas); border-color: transparent; }
+.key.acc { background: var(--accent); color: #1a0a05; border-color: transparent; }
+.key.q   { color: var(--ink-2); }
+.key.bad { color: var(--bad); border-color: rgb(255 143 122 / .35); }
+.key.ic  { width: 40px; padding: 0; }
+.key.tall { height: 52px; border-radius: 10px; font-size: 15px; }
+.key.wide { flex: 1 1 0; }
+.key.app { padding: 0; font-size: 12.5px; }
+.key svg { width: 17px; height: 17px; }
+.keys { display: flex; gap: 8px; }
+
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg > * { flex: 1 1 0; height: 40px; display: flex; align-items: center;
+  justify-content: center; gap: 6px; font-size: 13.5px; font-weight: 500;
+  color: var(--ink-3); border-left: 1px solid var(--line); white-space: nowrap; }
+.seg > *:first-child { border-left: 0; }
+.seg > .on { background: var(--fill-2); color: var(--ink); }
+.seg svg { width: 16px; height: 16px; }
+
+.tgl { width: 46px; height: 26px; border-radius: 100px; flex: 0 0 auto;
+  background: var(--fill-2); border: 1px solid var(--line); position: relative; }
+.tgl::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px;
+  height: 20px; border-radius: 50%; background: var(--ink-3); }
+.tgl.on { background: var(--accent); border-color: transparent; }
+.tgl.on::after { background: var(--canvas); transform: translateX(20px); }
+
+.rng { position: relative; height: 28px; display: flex; align-items: center; width: 100%; }
+.rng .tr { position: relative; height: 2px; width: 100%; background: var(--fill-2); border-radius: 1px; }
+.rng .fl { position: absolute; left: 0; top: 0; height: 100%; background: var(--accent); }
+.rng .th { position: absolute; top: 50%; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--canvas); border: 2px solid var(--ink); transform: translate(-50%, -50%); }
+.rng.warm .tr { background: linear-gradient(90deg, #ff9329, #fff3ef 55%, #cfe0ff); }
+.rng.warm .fl { display: none; }
+
+.meter { height: 2px; background: var(--fill-2); border-radius: 1px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+
+.sw { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: 0 0 auto; }
+.sws { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.fld { display: flex; align-items: center; height: 40px; padding: 0 12px; flex: 1 1 auto;
+  border-radius: 8px; border: 1px solid var(--line); color: var(--ink-3); font-size: 14px; }
+
+/* a look: a 2px stripe in its colour, a name, a description. 66px. */
+.tile { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px;
+  border: 1px solid var(--line-2); border-radius: 10px; min-height: 60px; }
+.tile .stripe { height: 2px; width: 26px; border-radius: 1px; }
+.tile .n { font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; }
+.tile .d { font-size: 11px; line-height: 1.3; color: var(--ink-3); }
+.tile.on { border-color: var(--accent); }
+.tile.on .n { color: var(--ink); }
+.tile.new { border-style: dashed; align-items: center; justify-content: center;
+  color: var(--ink-3); gap: 4px; }
+
+/* a fixed-day weather column */
+.wx { display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 5px 0; border-radius: 8px; }
+.wx .lab { font-size: 9.5px; }
+.wx svg { width: 18px; height: 18px; color: var(--ink-2); }
+.wx .t { font-size: 13px; }
+.wx .t small { color: var(--ink-3); font-size: 12px; }
+.wx.today { background: var(--fill); }
+
+/* === the dock and the tabs ================================================== */
+.dock { flex: 0 0 auto; height: 60px; margin: 0 20px; display: flex; align-items: center;
+  gap: 12px; border-top: 1px solid var(--line-2); }
+.dock .col { flex: 1 1 auto; gap: 2px; }
+.dock .dst { font-family: var(--mono); font-size: 10px; letter-spacing: .13em;
+  text-transform: uppercase; color: var(--accent); }
+.dock .dsb { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.dock.off .dst { color: var(--ink-3); }
+
+.tabs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: 56px;
+  border-top: 1px solid var(--line-2); }
+.tab { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; color: var(--ink-3); position: relative; }
+.tab span { font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+.tab svg { width: 20px; height: 20px; }
+.tab.on { color: var(--ink); }
+.tab.on::before { content: ''; position: absolute; top: -1px; left: 50%; width: 18px;
+  height: 2px; background: var(--accent); transform: translateX(-50%); }
+
+.pwr { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+  display: grid; place-items: center; color: var(--ink-2); flex: 0 0 auto; }
+.pwr svg { width: 15px; height: 15px; }
+.pwr.off { border-color: rgb(255 143 122 / .5); color: var(--bad); background: rgb(255 143 122 / .10); }
+
+.lvl { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
+.lvl i { width: 3px; border-radius: 2px; background: var(--accent);
+  animation: lv .68s ease-in-out infinite alternate; }
+.lvl i:nth-child(1) { height: 6px;  animation-delay: -.42s; animation-duration: .61s; }
+.lvl i:nth-child(2) { height: 13px; animation-delay: -.16s; animation-duration: .79s; }
+.lvl i:nth-child(3) { height: 9px;  animation-delay: -.60s; animation-duration: .53s; }
+.lvl i:nth-child(4) { height: 16px; animation-delay: -.30s; animation-duration: .71s; }
+.lvl i:nth-child(5) { height: 7px;  animation-delay: -.05s; animation-duration: .89s; }
+@keyframes lv { to { height: 18px; } }
+.s-listen .lvl i { background: var(--azure); }
+
+/* === desktop: a rail instead of tabs, three columns instead of a scroll ===== */
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 76px; display: flex;
+  flex-direction: column; align-items: center; padding: 26px 0 22px; gap: 6px;
+  border-right: 1px solid var(--line-2); }
+.rail .tab { width: 56px; height: 56px; border-radius: 12px; gap: 4px; }
+.rail .tab.on::before { top: 50%; left: -1px; width: 2px; height: 22px;
+  transform: translateY(-50%); }
+.dtop { position: absolute; left: 76px; right: 0; top: 0; height: 64px; display: flex;
+  align-items: center; gap: 14px; padding: 0 44px; border-bottom: 1px solid var(--line-2); }
+.cols { position: absolute; left: 76px; right: 0; top: 64px; bottom: 0; display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 0 44px; }
+.cols > .colx { padding: 24px 28px 24px 0; display: flex; flex-direction: column;
+  border-left: 1px solid var(--line-2); padding-left: 28px; }
+.cols > .colx:first-child { border-left: 0; padding-left: 0; }
+.desk .dsp { font-size: 40px; }
+
+/* kit sheet */
+.kit { padding: 40px 44px; display: grid; grid-template-columns: 230px 220px 300px minmax(0, 1fr);
+  gap: 44px; }
+.kit .dock { margin: 0; }
+.kit .fld { flex: 0 0 auto; }
+.kit .orbs .sm { flex: 1 1 120px; }
+.kit h2 { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--ink-3); font-weight: 400; margin-bottom: 18px; }
+.kit .blk { display: flex; flex-direction: column; gap: 14px; }
+.chip { display: flex; align-items: center; gap: 12px; }
+.chip i { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); flex: 0 0 auto; }
+.chip .val { color: var(--ink-3); }
+
+/* ===========================================================================
+   THE MOUTH, one component at any size. On the TV these radii and blurs are
+   hard pixels tuned to a 550px orb. Here every one is a fraction of --d, so
+   the same six layers read correctly at 44px in the dock and 236px on Talk.
+     bloom  the coral light escaping the bottom edge
+     glow   the wide halo
+     haze   the airbrushed edge, a blurred copy just outside the skin
+     skin   the squircle, blurred so the edge is diffuse
+     grit   film grain at two scales, masked to the shape
+     rim    the specular along the top-left arc
+   =========================================================================== */
+.orb { position: relative; width: var(--d); height: var(--d); flex: 0 0 auto; }
+.orb .skin, .orb .glow, .orb .haze {
+  position: absolute; inset: 0; border-radius: 31% / 27%;
+  background: linear-gradient(180deg,
+    #1782c6  0%,   #1a8ed2  7%,   #2c96d6 16%,  #3f9ed9 26%,
+    #6fa8d8 35%,   #9db2d9 42%,   #b9b8d8 48%,  #ded3dc 55%,
+    #f2e3e4 61%,   #f7e6e5 67%,   #f8dcd9 74%,  #f6b9a6 81%,
+    #f07a52 88%,   #e64a22 94%,   #cf3d19 100%);
+  background-size: 100% 112%; background-position: 50% 22%; }
+.orb .glow { filter: blur(calc(var(--d) * .09));  opacity: .58; transform: scale(1.08); }
+.orb .haze { filter: blur(calc(var(--d) * .037)); opacity: .30; transform: scale(1.02);
+  mix-blend-mode: screen; }
+.orb .skin { filter: blur(calc(var(--d) * .0022)); }
+
+/* off-centre on purpose: in the original the spill leans left */
+.orb .bloom { position: absolute; left: -34%; right: -30%; bottom: -26%; height: 66%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side at 46% 50%, rgb(238 84 36 / 1),
+    rgb(219 60 24 / .42) 44%, rgb(198 46 16 / 0) 78%);
+  filter: blur(calc(var(--d) * .051)); mix-blend-mode: screen; z-index: -1; }
+
+.orb .grit { position: absolute; inset: 0; border-radius: 31% / 27%;
+  pointer-events: none; mix-blend-mode: overlay; opacity: .42;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='4'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23c)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='2'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23f)'/%3E%3C/svg%3E");
+  background-size: calc(var(--d) * .364) calc(var(--d) * .364),
+                   calc(var(--d) * .164) calc(var(--d) * .164);
+  animation: grit 3.2s steps(4) infinite, warp var(--wp) ease-in-out infinite; }
+@keyframes grit {
+  0%   { background-position:   0px   0px,   0px   0px; }
+  25%  { background-position: -37px  19px,  23px -14px; }
+  50%  { background-position:  21px -31px, -17px  26px; }
+  75%  { background-position: -14px -22px,  31px  11px; }
+  100% { background-position:   0px   0px,   0px   0px; }
+}
+.orb .rim { position: absolute; inset: 0; border-radius: 31% / 27%;
+  padding: max(1px, calc(var(--d) * .0027));
+  background: linear-gradient(158deg, rgb(255 255 255 / .52) 0%,
+    rgb(255 255 255 / .04) 17%, transparent 38%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+          mask-composite: exclude;
+  pointer-events: none; animation: warp var(--wp) ease-in-out infinite; }
+
+.orb .glow, .orb .haze { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate; }
+.orb .skin { animation: ramp calc(26s * var(--sp)) ease-in-out infinite alternate,
+                        warp var(--wp) ease-in-out infinite; }
+@keyframes ramp { to { background-position: 50% 78%; } }
+
+/* Eight radii on six stops, so the silhouette is never twice the same shape.
+   Skin, grit and rim only: glow and haze are blurred past any corner shape. */
+@keyframes warp {
+  0%, 100% { border-radius: 31% 31% 31% 31% / 27% 27% 27% 27%; }
+  17%      { border-radius: 36% 29% 33% 30% / 30% 25% 26% 29%; }
+  34%      { border-radius: 30% 36% 29% 35% / 25% 29% 31% 26%; }
+  51%      { border-radius: 34% 30% 36% 29% / 29% 31% 25% 27%; }
+  68%      { border-radius: 29% 33% 31% 35% / 26% 26% 30% 30%; }
+  85%      { border-radius: 33% 31% 30% 32% / 31% 28% 27% 26%; }
+}
+
+.breathe { position: relative; display: block; width: var(--d); height: var(--d);
+  animation: breathe calc(9s * var(--sp)) ease-in-out infinite; }
+.breathe > .orb { position: absolute; inset: 0; width: auto; height: auto; }
+@keyframes breathe { 50% { transform: translateY(calc(var(--d) * -.011)) scale(1.026); } }
+
+.s-listen { --sp: 1.9; --wp: 13s; }
+.s-listen .orb .glow { opacity: .90; transform: scale(1.05); }
+.s-think  { --sp: .34; --wp: 5.5s; }
+.s-think  .orb .glow { animation: swim 1.6s ease-in-out infinite alternate; }
+@keyframes swim { to { transform: scale(1.16) translateY(4px); opacity: .78; } }
+.s-speak  { --sp: .22; --wp: 2.7s; }
+.s-speak  .orb .glow { opacity: .96; animation: gpulse .33s ease-in-out infinite alternate; }
+@keyframes gpulse { to { transform: scale(1.20); opacity: .70; } }
+.s-speak  .orb .grit { opacity: .50; animation-duration: 1.4s, var(--wp); }
+.s-wake   { --sp: .8; --wp: 9s; }
+.s-wake   .orb .glow { opacity: .95; transform: scale(1.10); }
+/* Nothing on the other end: the mouth is still there, but the colour is gone
+   out of it. The same read the TV gives when the Mini stops answering. */
+.s-gone .orb { filter: grayscale(1) brightness(.5); }
+.s-gone .orb .grit { animation: none; }
+
+</style>
+</x-dc>
+<script data-dc-script data-props='{"$preview": {"width": 1280, "height": 760}}'>
+class Component extends DCLogic {}
+</script>
+</body>
+</html>

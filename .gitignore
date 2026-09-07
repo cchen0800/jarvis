@@ -34,3 +34,5 @@ night/STOP
 night/PAUSED
 .venv
 ui/node_modules
+design/phone-v2/_preview*.html
+design/phone-v2/jarvis-instrument-panel.html

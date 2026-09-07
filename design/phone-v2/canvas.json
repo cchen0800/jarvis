@@ -1,0 +1,38 @@
+{
+  "pages": [
+    { "id": "page-1", "name": "The app" },
+    { "id": "page-2", "name": "The kit" }
+  ],
+  "artboards": [
+    { "file": "Main.dc.html",     "x": 0,    "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Now" },
+    { "file": "Room.dc.html",     "x": 490,  "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Room" },
+    { "file": "Light.dc.html",    "x": 980,  "y": 0,    "w": 390,  "h": 470, "page": "page-1", "title": "Room: one light, opened" },
+    { "file": "TV.dc.html",       "x": 1470, "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Screen: the TV" },
+    { "file": "Music.dc.html",    "x": 1960, "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Screen: music and the queue" },
+    { "file": "Me.dc.html",       "x": 2450, "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Me: body, money, desk, weather" },
+    { "file": "Setup.dc.html",    "x": 2940, "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Setup" },
+    { "file": "Mornings.dc.html", "x": 3430, "y": 0,    "w": 390,  "h": 520, "page": "page-1", "title": "Setup: Mornings, opened" },
+    { "file": "Talk.dc.html",     "x": 3920, "y": 0,    "w": 390,  "h": 844, "page": "page-1", "title": "Talk: the takeover" },
+    { "file": "Desktop.dc.html",  "x": 0,    "y": 1000, "w": 1440, "h": 900, "page": "page-1", "title": "On a laptop" },
+    { "file": "Kit.dc.html",      "x": 0,    "y": 0,    "w": 1280, "h": 760, "page": "page-2", "title": "Kit" }
+  ],
+  "annotations": [
+    {
+      "id": "what-changed",
+      "page": "page-1",
+      "x": 0,
+      "y": -400,
+      "w": 1360,
+      "text": "THE INSTRUMENT PANEL. Same app, second system.\n\nThe boxes are gone. A section is a hairline and a small mono label, not a glass card, and the whole screen is one near-black plate. Numbers lead: a reading is a 56px light numeral with its unit small beside it. One accent, the orb's coral, marks the live thing: the active tab, the filled part of a slider, an on toggle, the look in use. The orb itself stays; it is the one piece of identity kept from the first system.\n\nWHAT THE APP GAINS. A fifth tab, Me, puts four voice-only faculties in the hand: the body (Basis: sleep, drinks, knee, the gym day, today's plan, with one-tap logging), the money (FinHub: net worth, open bills, who owes you), the desk (where you left off), and the weather. The Screen tab gains the TV queue, the hands-off lock and the glow switch. Now becomes a column of seven readings. Setup becomes eight rows that read as status first.\n\nON A LAPTOP the tabs become a rail and the three screens you glance at most stand side by side, so the page stops stretching every card to 2000px.\n\nEVERY NUMBER HERE IS A SAMPLE, sized and formatted the way the real one will be: the looks, lights, settings rows, apps and inputs are the real ones out of homectl; the sleep hours, drinks, knee scores, dollar figures, timers, queue titles and weather are placeholders for the live values. The top 58px and bottom 30px are left empty for the phone's own status bar and home indicator."
+    },
+    {
+      "id": "kit-note",
+      "page": "page-2",
+      "x": 0,
+      "y": -220,
+      "w": 1280,
+      "text": "THE KIT. Nine colours, eight type sizes, and every control the app uses, so web/index.html can be rebuilt from this sheet without guessing a value. Controls are keys: 40px, 8px corners, outlined; a segment where the choice is one of n. Toggle 46 x 26. Slider track 2px with an 18px ring for a thumb; the white slider's track is the warm-to-cool ramp itself. Nothing a finger touches is under 44px once the row padding is counted."
+    }
+  ],
+  "launch": { "view": "canvas", "page": "page-1" }
+}
