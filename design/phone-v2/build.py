@@ -36,7 +36,9 @@ SYS = r"""
 
    What changed from design/phone/:
      1. SURFACES ARE GONE. A section is a hairline and a mono label, not a
-        box. The whole screen is one plate at #0a0a12.
+        box. The whole screen is one plate of graphite, #17181f: dark, but
+        lifted off black the way a dimmed screen is. Chris asked for the
+        lighter plate on 2026-09-06 after seeing the near-black first draft.
      2. ONE ACCENT. The orb's coral (#f07a52) marks the live thing: the
         active tab, the filled part of a slider, an on toggle, the look in
         use. Azure only ever means "cool white". Green means alive, salmon
@@ -47,11 +49,13 @@ SYS = r"""
         a segment control where the choice is one-of-n. No gradient pill.
      5. SAME BONES. Five tabs, the dock above them, 20px gutters, and the top
         58px / bottom 30px left empty for the phone's own status bar and home
-        indicator. Nothing under 44px is a target.
+        indicator. Keys are 40px tall inside 52px rows, so every target is
+        44px or more once its row is counted; the 32px swatches get a 44px
+        hit pad in code.
    =========================================================================== */
 
 .f {
-  --canvas: #0a0a12;
+  --canvas: #17181f;
 
   --ink:   #fffce1;                       /* cream. never #fff */
   --ink-2: rgb(255 252 225 / .62);
@@ -185,7 +189,7 @@ SYS = r"""
 .meter { height: 2px; background: var(--fill-2); border-radius: 1px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 
-.sw { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: 0 0 auto; }
+.sw { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); flex: 0 0 auto; }
 .sws { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .fld { display: flex; align-items: center; height: 40px; padding: 0 12px; flex: 1 1 auto;
@@ -204,7 +208,7 @@ SYS = r"""
 
 /* a fixed-day weather column */
 .wx { display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 5px 0; border-radius: 8px; }
+  padding: 4px 0; border-radius: 8px; }
 .wx .lab { font-size: 9.5px; }
 .wx svg { width: 18px; height: 18px; color: var(--ink-2); }
 .wx .t { font-size: 13px; }
@@ -465,8 +469,14 @@ def rng(pct, warm=False):
             f'<div class="th" style="left: {pct}%"></div></div></div>')
 
 
-def big(n, unit):
-    return f'<span class="big">{n}<small>{unit}</small></span>'
+def big(n, unit, cap=None):
+    """A reading: the numeral, its unit small beside it, and a caption under
+    it when the unit alone does not say what the number is."""
+    u = f'<small>{unit}</small>' if unit else ""
+    if cap is None:
+        return f'<span class="big">{n}{u}</span>'
+    return (f'<span class="col" style="gap: 4px"><span class="big">{n}{u}</span>'
+            f'<span class="sm">{cap}</span></span>')
 
 
 def tile(name, desc, colour, on=False):
@@ -482,9 +492,9 @@ def wx(day, hi, lo, sky, today=False):
 # The eight looks in homectl/scenes.py, with their own descriptions, and the
 # colour each one puts on the room. No invented scene.
 LOOKS = [
-    ("Deep work", "bright neutral", kelvin(5000), False),
+    ("Deep Work", "bright neutral", kelvin(5000), False),
     ("Trading", "cool blue-white", kelvin(6500), False),
-    ("Wind down", "low and warm", kelvin(2200), True),
+    ("Wind Down", "low and warm", kelvin(2200), True),
     ("Movie", "backlight only", "#6020ff", False),
     ("Workout", "bright and cold", kelvin(6000), False),
     ("Evening", "warm and easy", kelvin(2700), False),
@@ -524,20 +534,20 @@ def lights_list(master=True):
 def board_now():
     hero = '''
   <div class="sec first" style="gap: 8px; padding-bottom: 12px">
-    <span class="lab">sunday &middot; 10:35 pm</span>
+    <span class="lab">sunday &middot; 7:48 pm</span>
     <span class="dsp">Good evening.</span>
     <span class="bd">72&deg; and clear in West LA. The room is in Wind Down
       and the TV is on the Mini.</span>
   </div>'''
     dials = (
         inst("room", "Wind Down", "2 of 3 lights on &middot; 22% &middot; 2200K", meter=22) +
-        inst("screen", "The Mini", "Jarvis OS on HDMI 1 &middot; awake",
+        inst("screen", "The Mini", "Jarvis OS &middot; awake",
              tail='<span class="dot live"></span>') +
         inst("next", "Laundry, 8:12 PM", "in 24 min &middot; alarm 7:30 AM, weekdays") +
         inst("body", "Slept 7.4 h", "Day B done &middot; 2 of 4 drinks &middot; knee 2 / 1") +
         inst("money", "3 bills open, $412", "Aaron owes you $58.40") +
         inst("desk", "jarvis, 4 h ago", "phone door public; next, the camera") +
-        inst("he said", "&ldquo;Aaron paid the internet share. You are square through August.&rdquo;",
+        inst("he said", "&ldquo;Half an hour on the laundry. I will tell you at 8:12.&rdquo;",
              "9 min ago", tail="", quote=True)
     )
     return screen("Jarvis", hero + f'<div class="col">{dials}</div>', "now")
@@ -549,13 +559,13 @@ def board_now():
 def board_room():
     hero = f'''
   <div class="sec first" style="gap: 6px">
-    {lab("the look", "since 7:48 pm")}
+    {lab("the look", "since 6:30 pm")}
     <div class="row"><span class="dsp">Wind Down</span><span class="sp"></span>
       <span class="key q">Edit</span></div>
   </div>
   <div class="sec" style="padding-top: 10px">{looks_grid()}</div>'''
     lights = f'''<div class="sec" style="gap: 0">{lights_list()}
-    {cell("Light show", "off &middot; medley, wave, rainbow, party, fire, ocean", ic("chev", "chev"))}
+    {cell("Light show", "off &middot; medley, wave, rainbow, fire, ocean", ic("chev", "chev"))}
   </div>'''
     return screen("The bedroom", hero + lights, "room")
 
@@ -586,7 +596,7 @@ def board_light():
     {lab("colour")}
     <div class="sws">{sws}{picker}</div>
   </div>'''
-    return sheet("Light", body, h=470)
+    return sheet("Light", body, h=480)
 
 
 # ===========================================================================
@@ -598,7 +608,7 @@ def board_screen_tv():
   <div class="sec first" style="gap: 6px">
     {lab("the tv", "awake")}
     <span class="dsp">The Mini</span>
-    <span class="sm">Jarvis OS on HDMI 1 &middot; backlight 40%</span>
+    <span class="sm">Jarvis OS &middot; backlight 40%</span>
     <div class="keys" style="margin-top: 6px">
       <span class="key pri">Wake</span><span class="key bad">Off</span>
       <span class="key q">Home</span><span class="key q">Close page</span></div>
@@ -646,8 +656,8 @@ def board_screen_music():
   <div class="sec" style="gap: 0">
     {lab("to watch", "3 saved")}
     {cell("How LA gets its water", "YouTube &middot; 24 min &middot; saved Friday", '<span class="key ic q">' + ic("play") + '</span>')}
-    {cell("Tokyo at night, a 4K walk", "YouTube &middot; 1 h 12 &middot; saved Thursday", '<span class="key ic q">' + ic("play") + '</span>')}
-    {cell("Fed press conference", "search &middot; saved Wednesday", '<span class="key ic q">' + ic("play") + '</span>')}
+    {cell("Tokyo at night, a 4K walk", "YouTube &middot; 1 h 12 min &middot; saved Thursday", '<span class="key ic q">' + ic("play") + '</span>')}
+    {cell("Fed press conference", "YouTube search &middot; saved Wednesday", '<span class="key ic q">' + ic("play") + '</span>')}
   </div>
   <div class="sec" style="gap: 8px">
     {lab("put on the tv")}
@@ -665,12 +675,12 @@ def board_screen_music():
 # ===========================================================================
 def board_me():
     body = f'''
-  <div class="sec first" style="gap: 8px">
+  <div class="sec first" style="gap: 6px">
     {lab("body", "basis &middot; sunday")}
     <div class="grid3" style="gap: 12px">
-      {big("7.4", "h slept")}{big("2", "of 4 drinks")}{big("B", "done")}
+      {big("7.4", "h", "slept")}{big("2", "of 4", "drinks")}{big("B", "", "gym, done")}
     </div>
-    <span class="sm">Knee 2 during, 1 the next morning. Today: Lower B, squat 5&times;5,
+    <span class="sm">Knee 2 during, 1 the next morning. Lower B done: squat 5&times;5,
       RDL, split squat.</span>
     <div class="keys"><span class="key q wide">+ Drink</span><span class="key q wide">Sleep</span>
       <span class="key q wide">Knee</span><span class="key q wide">Set</span></div>
@@ -694,23 +704,24 @@ def board_me():
 
 
 # ===========================================================================
-# SETUP: eight groups, one row each. The rows say the current state, so the
-# tab reads as a status page before it is a settings page.
+# SETUP: the microphone, then seven groups, one row each. The rows say the
+# current state, so the tab reads as a status page before it is a settings
+# page. "His" is Jarvis; "you" is Chris, as everywhere in the app.
 # ===========================================================================
 def board_setup():
     body = f'''
   <div class="sec first" style="gap: 8px">
     {lab("microphone")}
-    <div class="row"><span class="col" style="gap: 2px"><span class="hd-s">The StreamCam on the Mini</span>
+    <div class="row"><span class="col" style="gap: 2px"><span class="hd-s">StreamCam on the Mini</span>
       <span class="sm">listening for &ldquo;hey jarvis&rdquo; and two snaps</span></span>
-      <span class="sp"></span><span class="key q">{ic("mic")} Borrow it here</span></div>
+      <span class="sp"></span><span class="key q">{ic("mic")} Borrow</span></div>
   </div>
   <div class="sec" style="gap: 0; padding-top: 6px">
     {cell("His voice", "ElevenLabs &middot; Chris&rsquo;s pick &middot; 1.05&times;", ic("chev", "chev"))}
     {cell("His ears", "wake 0.5 &middot; snaps on &middot; 8 s follow-up", ic("chev", "chev"))}
     {cell("When he answers", "smart &middot; 20 s reply window", ic("chev", "chev"))}
-    {cell("Mornings", "alarm 7:30 weekdays &middot; announcements on &middot; texts off", ic("chev", "chev"))}
-    {cell("The browser pilot", "Astra &middot; may not buy", ic("chev", "chev"))}
+    {cell("Mornings", "alarm 7:30 AM weekdays &middot; announcements on &middot; texts off", ic("chev", "chev"))}
+    {cell("The browser pilot", "Astra &middot; buying off", ic("chev", "chev"))}
     {cell("Voices he knows", "4 voices &middot; 167 wake clips", ic("chev", "chev"))}
     {cell("System", "Govee 62 of 10,000 today &middot; $6.20 this month", ic("chev", "chev"))}
   </div>'''
@@ -731,7 +742,7 @@ def board_setup_mornings():
   </div>
   <div class="sec" style="gap: 0">
     {cell("Spoken announcements", "he speaks up on his own about calls and events", tgl(True))}
-    {cell("Read texts aloud", "off, and a text stays on your phone", tgl(False))}
+    {cell("Read texts aloud", "a text stays on your phone", tgl(False))}
   </div>'''
     return sheet("Mornings", body, h=520)
 
@@ -750,10 +761,10 @@ def board_talk():
     <div class="col" style="align-items: center; gap: 34px; padding-top: 30px">
       {orb(200, "")}
       <div class="col" style="align-items: center; gap: 14px; text-align: center">
-        <span class="sm" style="font-size: 14px">&ldquo;what did aaron say about the internet bill&rdquo;</span>
+        <span class="sm" style="font-size: 14px">&ldquo;what have I saved to watch&rdquo;</span>
         <span style="font-size: 21px; line-height: 1.34; letter-spacing: -.014em; text-wrap: pretty">
-          He sent the $58.40 for August this morning. That clears the internet
-          through the end of the month.</span>
+          Three things: how LA gets its water, a Tokyo night walk, and the Fed
+          press conference. They are on the screen. Want the first one?</span>
       </div>
     </div>
     <div class="col" style="gap: 14px; padding-bottom: 6px">
@@ -780,17 +791,17 @@ def board_desktop():
                    for t, l, i in TABS)
     now_col = f'''
   <div class="colx">
-    <span class="lab">sunday &middot; 10:35 pm</span>
+    <span class="lab">sunday &middot; 7:48 pm</span>
     <span class="dsp" style="margin-top: 10px">Good evening.</span>
     <span class="bd" style="margin: 8px 0 18px">72&deg; and clear in West LA. The room is in Wind Down
       and the TV is on the Mini.</span>
-    {inst("screen", "The Mini", "Jarvis OS on HDMI 1 &middot; awake", tail='<span class="dot live"></span>')}
+    {inst("screen", "The Mini", "Jarvis OS &middot; awake", tail='<span class="dot live"></span>')}
     {inst("next", "Laundry, 8:12 PM", "in 24 min &middot; alarm 7:30 AM, weekdays")}
-    {inst("desk", "jarvis, 4 h ago", "the phone door is public; next is the camera")}
-    {inst("he said", "&ldquo;Aaron paid the internet share.&rdquo;", "9 min ago", tail="")}
+    {inst("desk", "jarvis, 4 h ago", "phone door public; next, the camera")}
+    {inst("he said", "&ldquo;Half an hour on the laundry. I will tell you at 8:12.&rdquo;", "9 min ago", tail="", quote=True)}
     <span class="sp"></span>
     <div class="row" style="gap: 12px; border-top: 1px solid var(--line-2); padding-top: 16px">
-      {orb(40)}<span class="col" style="gap: 2px"><span class="dock-dst lab acc">listening</span>
+      {orb(40)}<span class="col" style="gap: 2px"><span class="lab acc">listening</span>
       <span class="sm">for &ldquo;hey jarvis&rdquo;</span></span><span class="sp"></span>
       <span class="fld" style="flex: 1 1 auto; max-width: 260px">Ask or tell him something</span></div>
   </div>'''
@@ -805,10 +816,10 @@ def board_desktop():
     me_col = f'''
   <div class="colx" style="gap: 12px">
     {lab("body", "basis")}
-    <div class="grid3" style="gap: 12px">{big("7.4", "h slept")}{big("2", "of 4")}{big("B", "done")}</div>
-    <span class="sm">Knee 2 during, 1 the next morning. Today: Lower B.</span>
-    {lab("money", "finhub")}
-    <div class="row" style="align-items: baseline; gap: 12px">{big("$142,800", "")}
+    <div class="grid3" style="gap: 12px">{big("7.4", "h", "slept")}{big("2", "of 4", "drinks")}{big("B", "", "gym, done")}</div>
+    <span class="sm">Knee 2 during, 1 the next morning. Lower B done.</span>
+    {lab("money", "finhub &middot; vs august")}
+    <div class="row" style="align-items: baseline; gap: 12px"><span class="big" style="font-size: 48px">$142,800</span>
       <span class="val up">+$3,120</span></div>
     <div class="col" style="gap: 0">
       {cell("3 bills open, $412", "Rent, internet, gym", ic("chev", "chev"))}
@@ -836,7 +847,7 @@ def board_kit():
                 f'<span class="col" style="gap: 1px"><span style="font-size: 13.5px">{name}</span>'
                 f'<span class="val">{value}</span></span></div>')
     colours = (
-        chip("#0a0a12", "canvas", "#0a0a12") +
+        chip("#17181f", "canvas", "#17181f, graphite") +
         chip("#fffce1", "ink", "#fffce1, cream") +
         chip("rgb(255 252 225 / .62)", "ink-2", "62%") +
         chip("rgb(255 252 225 / .38)", "ink-3", "38%") +
@@ -862,14 +873,17 @@ def board_kit():
       <span class="key bad">Off</span><span class="key ic q">{ic("send")}</span></div>
     <div class="seg"><span class="on">One</span><span>Of</span><span>Three</span></div>
     <div class="row" style="gap: 14px">{tgl(True)}{tgl(False)}<span class="val">toggle 46 &times; 26</span></div>
+    <div class="row" style="gap: 8px"><span class="sw" style="background: #ff7a00"></span>
+      <span class="sw" style="background: #00dcff"></span><span class="sw" style="background: {kelvin(2700)}"></span>
+      <span class="val">swatch 32, 44 hit pad</span></div>
     <div class="col" style="gap: 2px">{lab("brightness", "62%")}{rng(62)}</div>
     <div class="col" style="gap: 2px">{lab("white", "4000K")}{rng(44, warm=True)}</div>
     <div class="grid2">{tile("Wind down", "low and warm", kelvin(2200), True)}{tile("Movie", "backlight only", "#6020ff")}</div>
     <div class="row" style="gap: 12px"><span class="dot live"></span><span class="dot acc"></span>
       <span class="dot"></span><span class="dot bad"></span><span class="val">alive &middot; live &middot; quiet &middot; wrong</span></div>
     <span class="fld">A field</span>'''
-    docks = (dock() + dock("s-listen", "listening", "&hellip;", level=True) +
-             dock("s-think", "thinking", "reading the room") +
+    docks = (dock() + dock("s-listen", "listening", "go ahead", level=True) +
+             dock("s-think", "thinking", "working on it") +
              dock("s-speak", "answering", "&ldquo;Aaron paid the internet share.&rdquo;", level=True) +
              dock("s-gone", "off", "tap the power button", off=True))
     return f'''<div class="f" style="width: 1280px; height: 760px">
@@ -891,7 +905,7 @@ if __name__ == "__main__":
     print("composing", HERE.name)
     write("Main", board_now())
     write("Room", board_room())
-    write("Light", board_light(), (W, 470))
+    write("Light", board_light(), (W, 480))
     write("TV", board_screen_tv())
     write("Music", board_screen_music())
     write("Me", board_me())

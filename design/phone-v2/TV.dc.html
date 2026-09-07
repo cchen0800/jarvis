@@ -27,7 +27,7 @@
   <div class="sec first" style="gap: 6px">
     <div class="row"><span class="lab">the tv</span><span class="sp"></span><span class="val" style="color: var(--ink-3)">awake</span></div>
     <span class="dsp">The Mini</span>
-    <span class="sm">Jarvis OS on HDMI 1 &middot; backlight 40%</span>
+    <span class="sm">Jarvis OS &middot; backlight 40%</span>
     <div class="keys" style="margin-top: 6px">
       <span class="key pri">Wake</span><span class="key bad">Off</span>
       <span class="key q">Home</span><span class="key q">Close page</span></div>
@@ -70,7 +70,9 @@
 
    What changed from design/phone/:
      1. SURFACES ARE GONE. A section is a hairline and a mono label, not a
-        box. The whole screen is one plate at #0a0a12.
+        box. The whole screen is one plate of graphite, #17181f: dark, but
+        lifted off black the way a dimmed screen is. Chris asked for the
+        lighter plate on 2026-09-06 after seeing the near-black first draft.
      2. ONE ACCENT. The orb's coral (#f07a52) marks the live thing: the
         active tab, the filled part of a slider, an on toggle, the look in
         use. Azure only ever means "cool white". Green means alive, salmon
@@ -81,11 +83,13 @@
         a segment control where the choice is one-of-n. No gradient pill.
      5. SAME BONES. Five tabs, the dock above them, 20px gutters, and the top
         58px / bottom 30px left empty for the phone's own status bar and home
-        indicator. Nothing under 44px is a target.
+        indicator. Keys are 40px tall inside 52px rows, so every target is
+        44px or more once its row is counted; the 32px swatches get a 44px
+        hit pad in code.
    =========================================================================== */
 
 .f {
-  --canvas: #0a0a12;
+  --canvas: #17181f;
 
   --ink:   #fffce1;                       /* cream. never #fff */
   --ink-2: rgb(255 252 225 / .62);
@@ -219,7 +223,7 @@
 .meter { height: 2px; background: var(--fill-2); border-radius: 1px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); }
 
-.sw { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: 0 0 auto; }
+.sw { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); flex: 0 0 auto; }
 .sws { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .fld { display: flex; align-items: center; height: 40px; padding: 0 12px; flex: 1 1 auto;
@@ -238,7 +242,7 @@
 
 /* a fixed-day weather column */
 .wx { display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 5px 0; border-radius: 8px; }
+  padding: 4px 0; border-radius: 8px; }
 .wx .lab { font-size: 9.5px; }
 .wx svg { width: 18px; height: 18px; color: var(--ink-2); }
 .wx .t { font-size: 13px; }
