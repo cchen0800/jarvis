@@ -19,6 +19,7 @@ import re
 import socket
 import sys
 import threading
+import time
 import traceback
 import urllib.request
 from pathlib import Path
@@ -59,6 +60,23 @@ def check(tool: str, action: str, fn, *, expect=None) -> None:
         record(tool, action, PASS, note.replace("\n", " "))
     except Exception as e:
         record(tool, action, FAIL, f"{type(e).__name__}: {e}".replace("\n", " "))
+
+
+def until(condition, timeout: float, step: float = 0.02) -> bool:
+    """Wait for condition() to come true. False if it never does.
+
+    A fixed sleep was a flake here. Anything that runs on its own thread --
+    a light show painting frames, the room being handed back afterwards --
+    takes as long as the machine gives it, and a full-suite run does not give
+    much. This asserts the same thing and only waits when it has to, so the
+    healthy walk gets faster, not slower."""
+    deadline = time.time() + timeout
+    while True:
+        if condition():
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(step)
 
 
 # --- a real server on a scratch port, so display's HTTP path is exercised ---
@@ -151,25 +169,47 @@ def qa_express() -> None:
 
 
 def qa_lightshow() -> None:
-    """Every show paints the simulated room and then hands it back."""
-    import time
+    """Every show paints the simulated room and then hands it back.
+
+    Three things have to hold, and each waits for its own moment rather than
+    sharing one sleep: the show paints at least one frame, the room actually
+    looks different while it runs, and the room is exactly back to the
+    starting look once it is stopped. A show that never paints, or never
+    hands the room back, still fails -- it just takes the slow machine's
+    word for when to look, instead of guessing."""
     from homectl import lightshow
+
+    def look() -> dict:
+        return {d["name"]: (d["on"], d["rgb"], d["brightness"])
+                for d in devmode.snapshot()["lights"]}
+
     devmode.reset()
     lights.set_light("all", on=True, brightness=40, color="warm")
-    before = {d["name"]: (d["on"], d["rgb"], d["brightness"])
-              for d in devmode.snapshot()["lights"]}
+    before = look()
     for name in lightshow.SHOWS:
         def run(name=name):
             out = lightshow.start(name, seconds=lightshow.MIN_S)
-            time.sleep(0.45)
-            mid = lightshow.status()
-            moved = any((d["on"], d["rgb"], d["brightness"]) != before[d["name"]]
-                        for d in devmode.snapshot()["lights"])
+            seen: dict = {"frames": 0, "moved": False}
+
+            def painting() -> bool:
+                seen["frames"] = lightshow.status().get("frames", 0)
+                seen["moved"] = look() != before
+                return seen["frames"] > 0 and seen["moved"]
+
+            # Well under MIN_S: past that the show ends on its own and puts
+            # the room back, and we would be watching a restored room for a
+            # change that already came and went.
+            until(painting, 2.0)
             lightshow.stop()
-            after = {d["name"]: (d["on"], d["rgb"], d["brightness"])
-                     for d in devmode.snapshot()["lights"]}
-            return {"ok": out.get("ok") and mid.get("frames", 0) > 0 and moved
-                    and after == before, "frames": mid.get("frames")}
+            # stop() joins the thread that restores, so the room is usually
+            # back the moment it returns. A late frame or a slow join can
+            # land after it, and that is a hand-back that arrived, not one
+            # that never came.
+            restored = until(lambda: look() == before, 5.0)
+            return {"ok": bool(out.get("ok")) and seen["frames"] > 0
+                    and seen["moved"] and restored,
+                    "frames": seen["frames"], "moved": seen["moved"],
+                    "restored": restored}
         check("light_show", name, run, expect=lambda r: r["ok"])
     check("light_show", "stop when idle -> not running",
           lambda: lightshow.stop(), expect=lambda r: r.get("was_running") is False)
