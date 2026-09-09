@@ -336,59 +336,85 @@ def _d_waves(r: random.Random):
 
 
 def _d_mountains(r: random.Random):
-    def ridge(base, lo, hi):
-        """A ridge with flanks that lean and peaks that do not repeat. The
-        old one was a perfect zigzag, and a perfect zigzag is a sawtooth."""
-        pts, x = [(4.0, base)], 4.0
-        while x < 94:
-            w = r.uniform(13, 24)
-            px = x + w * r.uniform(0.35, 0.62)
-            py = base - r.uniform(lo, hi)
-            pts.append((x + (px - x) * 0.5, base - (base - py) * r.uniform(0.3, 0.5)))
-            pts.append((px, py))
-            pts.append((px + (x + w - px) * 0.45, base - (base - py) * r.uniform(0.4, 0.6)))
-            x += w
-            pts.append((min(96, x), base - r.uniform(0, 5)))
-        return pts
+    """Overlapping mountains, each drawn as two strokes the way a hand does
+    it: up one flank and down the other.
 
-    far = ridge(66, 12, 26)
-    near = ridge(78, 22, 40)
-    strokes = [{"d": _line(far), "width": 2.8, "alpha": 0.26, "color": "accent"},
-               {"d": _line(near), "width": 5.5},
-               {"d": _line([(4, 79), (96, 79)]), "width": 3, "alpha": 0.4}]
-    # Snow, on the two tallest peaks of the near ridge.
-    peaks = sorted((pt for pt in near if pt[1] < 52), key=lambda q: q[1])[:2]
-    for px, py in peaks:
-        strokes.append({"d": _line([(px - 7, py + 9), (px - 3.5, py + 5.5),
-                                    (px - 1, py + 8), (px, py + 1.5),
-                                    (px + 2, py + 7), (px + 4.5, py + 5),
-                                    (px + 7, py + 9.5)]),
-                        "width": 2.6, "alpha": 0.75, "color": "accent"})
-    strokes += _hatch(r, 14, 62, 38, 78, 9, slant=0.42, alpha=0.26)
-    strokes += _hatch(r, 64, 60, 86, 78, 7, slant=-0.35, alpha=0.2)
-    for i in range(r.randrange(3, 6)):        # the lake, broken lines
-        y = 84 + i * 3.2
-        x0 = r.uniform(14, 30)
-        strokes.append({"d": _curve([(x0, y), (x0 + 18, y - 0.8),
-                                     (x0 + 34, y + 0.6), (x0 + 48, y)]),
-                        "width": 3 - i * 0.3, "alpha": 0.5 - i * 0.08})
-    for i in range(2):                        # two birds, the whole sky
-        bx, by = r.uniform(58, 84), r.uniform(20, 34)
+    Two earlier versions drew one continuous ridge line across the page, and
+    both came out as a sawtooth. A ridge is a sawtooth. Separate masses that
+    overlap are mountains."""
+    ground = 82.0
+    hills, x = [], 6.0
+    while x < 92:
+        w = r.uniform(20, 36)
+        hills.append((x + w / 2, r.uniform(16, 46), w))
+        x += w * r.uniform(0.5, 0.8)
+    hills.sort(key=lambda m: m[1])           # the short ones stand behind
+    strokes = []
+    for i, (px, h, w) in enumerate(hills):
+        top, near = ground - h, i >= len(hills) - 2
+        line = 5.2 if near else 3.0
+        faint = {} if near else {"alpha": round(0.2 + 0.06 * i, 2),
+                                 "color": "accent"}
+        strokes.append(dict({"d": _curve([(px - w / 2, ground),
+                                          (px - w * 0.3, ground - h * 0.44),
+                                          (px - w * 0.08, ground - h * 0.86),
+                                          (px, top)]),
+                             "width": line}, **faint))
+        strokes.append(dict({"d": _curve([(px, top),
+                                          (px + w * 0.11, ground - h * 0.82),
+                                          (px + w * 0.33, ground - h * 0.4),
+                                          (px + w / 2, ground)]),
+                             "width": line}, **faint))
+        if near and h > 30:                  # snow, only on the tall ones
+            k = 0.26
+            strokes.append({"d": _line([(px - w * 0.16, ground - h * (1 - k)),
+                                        (px - w * 0.09, ground - h * (1 - k * 0.5)),
+                                        (px - w * 0.03, ground - h * (1 - k * 0.85)),
+                                        (px + w * 0.04, ground - h * (1 - k * 0.4)),
+                                        (px + w * 0.13, ground - h * (1 - k))]),
+                            "width": 2.6, "alpha": 0.8, "color": "accent"})
+        if near:
+            strokes += _hatch(r, px + w * 0.06, top + h * 0.25,
+                              px + w * 0.42, ground - 2, 6, slant=-0.3, alpha=0.24)
+    strokes.append({"d": _line([(4, ground), (96, ground)]), "width": 3,
+                    "alpha": 0.45})
+    for i in range(r.randrange(2, 4)):       # a lake, in broken lines
+        y, x0 = ground + 3 + i * 3.4, r.uniform(16, 30)
+        strokes.append({"d": _curve([(x0, y), (x0 + 16, y - 0.7),
+                                     (x0 + 32, y + 0.6), (x0 + 46, y)]),
+                        "width": 2.8 - i * 0.3, "alpha": 0.45 - i * 0.09})
+    for i in range(2):                       # two birds, the whole sky
+        bx, by = r.uniform(58, 84), r.uniform(16, 30)
         strokes.append({"d": _curve([(bx - 5, by), (bx - 2, by - 2.5), (bx, by),
                                      (bx + 2, by - 2.5), (bx + 5, by)]),
-                        "width": 2.2, "alpha": 0.55, "color": "accent"})
+                        "width": 2.2, "alpha": 0.6, "color": "accent"})
     return "mountains", strokes
 
 
 def _d_constellation(r: random.Random):
-    stars = [(r.uniform(16, 84), r.uniform(16, 84)) for _ in range(r.randrange(7, 11))]
-    strokes = [{"d": _line(stars), "width": 1.6, "alpha": 0.3, "color": "accent"}]
-    for x, y in stars:
-        s = r.uniform(2.2, 4.5)
-        strokes.append({"d": _curve([(x - s, y), (x - s * 0.22, y - s * 0.22), (x, y - s)]),
-                        "width": 3})
-        strokes.append({"d": _curve([(x, y + s), (x + s * 0.22, y + s * 0.22), (x + s, y)]),
-                        "width": 3})
+    """A named shape joined up, with dust round it. The first version drew
+    thin sparkles on a nearly invisible line, which on a television across a
+    room is a blank screen with a smudge on it."""
+    n = r.randrange(6, 9)
+    stars = []
+    for i in range(n):                       # a rough arc, so it joins up as
+        a = 2.6 * i / (n - 1) + r.uniform(-0.2, 0.2)   # a shape, not a scribble
+        rad = r.uniform(22, 34)
+        stars.append((50 + rad * math.cos(a) * 1.1, 46 + rad * math.sin(a) * 0.8))
+    strokes = [{"d": _line(stars), "width": 2.4, "alpha": 0.45,
+                "color": "accent"}]
+    for i, (x, y) in enumerate(stars):
+        s = r.uniform(3.4, 6.5)
+        strokes.append({"d": _curve([(x - s, y), (x - s * 0.2, y - s * 0.2), (x, y - s)]),
+                        "width": 4})
+        strokes.append({"d": _curve([(x, y + s), (x + s * 0.2, y + s * 0.2), (x + s, y)]),
+                        "width": 4})
+        strokes.append({"d": _curve([(x - s * 0.7, y + s * 0.7), (x, y), (x + s * 0.7, y - s * 0.7)]),
+                        "width": 2, "alpha": 0.5})
+    for _ in range(r.randrange(9, 16)):      # dust
+        strokes.append(_dot(r.uniform(8, 92), r.uniform(8, 90),
+                            r.uniform(0.6, 1.3), "accent",
+                            round(r.uniform(0.35, 0.9), 2)))
     return "a constellation", strokes
 
 

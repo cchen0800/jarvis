@@ -81,6 +81,16 @@ function tell(s, up) {
     detail: { up, place: s.place, glow: up ? hex : null } }))
 }
 
+/* For the lab: paint one frame at a chosen moment, without waiting for the
+   animation to reach it. A page the browser has decided is hidden gets no
+   requestAnimationFrame at all, so anything that photographs a canvas has to
+   be able to ask for the finished frame directly. */
+export function paintDoodleAt(t) {
+  if (!live) return null
+  paint(live, t)
+  return { canvas: live.canvas, drawn: live.drawn }
+}
+
 /* --- a seeded random, so the same doodle wobbles the same way on every
    frame and on every poll while it is up ---------------------------------- */
 function seeded(seed) {
@@ -496,4 +506,7 @@ export function showDoodle(m) {
   tick()
   s.timer = setTimeout(() => { if (live === s) s.fadeAt = (performance.now() - s.t0) / 1000 },
                        (drawn + hold) * 1000)
+  // How long the hand will take. Nothing in the room waits on it; the lab
+  // uses it to know when a drawing is finished enough to photograph.
+  return drawn
 }

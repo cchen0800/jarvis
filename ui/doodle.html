@@ -31,7 +31,7 @@
   <div id="label"></div>
   <div id="fps"></div>
   <script type="module">
-    import { showDoodle, hideDoodle } from './src/doodle.js'
+    import { showDoodle, hideDoodle, paintDoodleAt } from './src/doodle.js'
 
     const q = new URLSearchParams(location.search)
     /* Dumped by tools/doodle_lab.py, and gitignored: it is derived from
@@ -51,19 +51,36 @@
     let i = Number(q.get('i') || 0), timer = 0
 
     if (q.get('grid')) {
-      /* Every recipe at once, each in its own square, all drawn together.
-         The loop below is for the pacing; this is for the ink. */
+      /* Every recipe on one page. The renderer keeps exactly one drawing
+         alive, so they are drawn one at a time and each finished canvas is
+         photographed into its cell. That is also the only honest way to do
+         it: the picture in the grid is the picture the TV would show. */
       document.body.classList.add('grid')
       const grid = document.getElementById('grid')
-      for (const row of rows) {
+      const cells = rows.map((row) => {
         const cell = document.createElement('div')
         cell.className = 'cell'
         cell.innerHTML = `<b>${row.name}</b>`
         grid.appendChild(cell)
-        const host = document.createElement('div')
-        cell.appendChild(host)
-        drawInto(cell, row)
+        return cell
+      })
+      for (let n = 0; n < rows.length; n++) {
+        document.getElementById('label').textContent = `drawing ${n + 1} of ${rows.length}`
+        const drawn = showDoodle({ strokes: rows[n].strokes, place: 'center',
+                                   hold: 600, at: Date.now() / 1000 })
+        // Ask for the finished frame rather than waiting for it: a hidden
+        // tab gets no animation frames, and every snapshot came out blank.
+        const got = paintDoodleAt((drawn || 6) + 0.8)
+        const c = got && got.canvas
+        if (c) {
+          const img = new Image()
+          img.src = c.toDataURL()
+          img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'
+          cells[n].appendChild(img)
+        }
+        hideDoodle(true)
       }
+      document.getElementById('label').textContent = `${rows.length} recipes`
     } else {
       addEventListener('keydown', (e) => { if (e.code === 'Space') next() })
       addEventListener('click', next)
@@ -80,19 +97,6 @@
       showDoodle({ strokes: row.strokes, place, hold, hand: q.get('hand') || 'loose',
                    at: Date.now() / 1000 })
       timer = setTimeout(next, (hold + 7) * 1000)
-    }
-
-    /* The grid borrows the renderer by letting it draw full-screen into a
-       throwaway body, then moving its canvas into the cell. Crude, and it
-       keeps the lab from owning a second copy of the paint loop. */
-    function drawInto(cell, row) {
-      showDoodle({ strokes: row.strokes, place: 'center', hold: 100000,
-                   at: Date.now() / 1000 })
-      const c = document.getElementById('doodle')
-      if (!c) return
-      c.removeAttribute('id')
-      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:1'
-      cell.appendChild(c)
     }
 
     let frames = 0, last = performance.now()
