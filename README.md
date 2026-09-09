@@ -932,6 +932,45 @@ quietly dropped to 0.15 and he woke on the television. Keep it at the wake
 bar (0.5), and sort the pile with `tools/train_verifier.py sort` before you
 train, because every false wake is in it labelled "Chris".
 
+### Was that a voice at all
+
+Added 2026-09-08. The wake model answers "did that sound like his name" and
+cannot answer the question underneath it. A GameCube button, a knuckle on the
+headboard and a fan bearing all arrive as sound and all get scored, and on
+2026-09-02 six of thirty-eight wakes fired at room-noise level, opened a
+session, muted the room for thirty seconds and came back with nought turns.
+Real wakes score in the same band, 0.5 to 0.75, so no threshold separates
+them: loudness and word-likeness are the only two axes the ear had, and both
+sounds sit in the same place on both.
+
+Silero VAD is a third axis. 2 MB, on the onnxruntime openwakeword already
+loaded, answering one question every 32 ms: is a human vocal tract making
+this sound? Measured here on Chris's own wake clips: a real "hey jarvis"
+reads 1.00, two snaps 0.01, loud hiss 0.03, a 60 Hz hum 0.02, a quiet room
+0.14. It costs 0.15 ms per 80 ms frame.
+
+**A refused wake is demoted, not deleted.** It is set just under the bar,
+which drops it into the near-miss branch, where Parakeet transcribes the last
+1.6 s and the literal word wakes him anyway. So the worst this gate can cost
+is 0.06 s of local speech-to-text, and it can never cost him his name.
+
+What it deliberately cannot do:
+
+- **It is not a speaker gate.** A television talking is speech and this says
+  so. Telling Chris from the TV is the trained verifier's job, above.
+- **It cannot hear past Jarvis.** His own voice returns through the same
+  microphone, so the barge-in gate is no tighter than it was, only no longer
+  open to a click.
+- **It never touches the snaps.** A snap is precisely a sound with no voice
+  in it, so a VAD in front of that rule would delete the feature. Whether a
+  snap was a finger is `homectl/snapguard.py`, judged on what came back.
+- **A confident wake goes through regardless** (`vad.TRUST`, 0.9). The false
+  wakes worth stopping are all below it.
+
+Every failure opens the gate: a missing model, a bad file, an exception
+mid-frame, `EARS_VAD=0`. The room has forgiven a false wake every time and
+has never forgiven him going quiet.
+
 ### Two snaps
 
 Snap twice, about half a second apart, and he wakes as if you said his name.
@@ -1122,6 +1161,9 @@ is video audio in the wrong room, never a broken speaker. Check it with
 5. Voice (`SPEECH_ENGINE=kokoro`): download `kokoro-v1.0.onnx` and
    `voices-v1.0.bin` from the kokoro-onnx GitHub releases into `var/models/`.
    Falls back to the macOS `say` voice if missing.
+6. The speech gate: `mkdir -p var/models && curl -sL -o
+   var/models/silero_vad.onnx https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx`
+   (2 MB). Missing, the ear works exactly as it did before it existed.
 
 The full plan of record, decisions, and the expensive gotchas live in the
 owner's context OS (`~/context/jarvis.md`, `HANDOFF-jarvis.md`), not here.

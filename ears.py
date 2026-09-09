@@ -29,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from homectl import (config, microle, net, settings, snapguard, snaps,
-                     standby, voices)
+                     standby, vad, voices)
 
 # Before anything opens a socket. This house's WiFi advertises IPv6 and has
 # no IPv6 route, so every connection stalled twenty seconds on a v6 address
@@ -911,6 +911,11 @@ class Session:
         self.sid = next(_SEQ)
         # Two snaps wake him, judged on the same chunks the word model gets.
         self.snaps = snaps.SnapDetector()
+        # And the other question about those same chunks: was that a voice at
+        # all. Deliberately not asked of the snaps, which are a sound with no
+        # voice in them by definition. homectl/vad.py holds the reasoning.
+        self.vad = vad.Gate()
+        self.vad_note = 0.0      # last time a refusal said so in the log
         # Whether the conversation now opening was started by a snap. The
         # guard grades a snap by what the session it opened came back with,
         # so the verdict is written where the session ends, not here.
@@ -1019,6 +1024,27 @@ class Session:
         The floor moves, so the answer has to move with it.
         """
         return level > max(3.0 * self.noise, VOICE_OVER_ROOM)
+
+    def voice_backs(self, score: float) -> bool:
+        """A wake needs a word and a throat. This asks about the throat.
+
+        The word model cannot tell a knuckle on the headboard from his name
+        said quietly, and no threshold can, because both of them land at 0.6.
+        So this is a second axis, not a higher bar: homectl/vad.py asks
+        whether a human vocal tract has made a sound in this room lately, and
+        it answers yes whenever it does not know.
+        """
+        if score >= vad.TRUST or self.vad.voiced_recently():
+            return True
+        age = self.vad.silence_age()
+        since = ("no voice since it started listening" if age < 0
+                 else f"{age:.1f}s since the last voice")
+        now = time.time()
+        if now - self.vad_note > 2.0:
+            self.vad_note = now
+            log(f"wake refused at {score:.2f}: nothing in the room is a "
+                f"voice ({since})")
+        return False
 
     def near_miss_floor(self, level: float) -> float:
         """How unsure the wake model may be before the transcriber gets a look.
@@ -1285,13 +1311,19 @@ class Session:
                 await self.send(state="off")
             return
 
+        # Every frame, in order, before any branch takes it. The gate is
+        # asked in five places below and each of them sits in a different
+        # state; only the top of this function sees them all. 0.15 ms.
+        self.vad.feed(chunk)
+
         if self.live is not None:
             if self.live_to_room and time.time() < speaking_until():
                 # Half-duplex: the TV is talking and the mic would only hear
                 # Jarvis. Feed nothing, but keep scanning for the wake word,
                 # which is the barge-in: "jarvis" mid-sentence cuts him off.
                 score = BRAIN.wake.predict(chunk)["hey_jarvis"]
-                if score >= min(BARGE_THRESHOLD, wake_threshold()):
+                if (score >= min(BARGE_THRESHOLD, wake_threshold())
+                        and self.voice_backs(score)):
                     log(f"barge-in wake ({score:.2f})")
                     BRAIN.wake.reset()
                     self.live.interrupt()
@@ -1310,7 +1342,7 @@ class Session:
                 self.pre_roll = np.concatenate(
                     [self.pre_roll, chunk])[-int(PRE_ROLL_S * RATE):]
                 score = BRAIN.wake.predict(chunk)["hey_jarvis"]
-                if score >= wake_threshold():
+                if score >= wake_threshold() and self.voice_backs(score):
                     log(f"named mid-session ({score:.2f}); listening again")
                     BRAIN.wake.reset()
                     if _media_playing():
@@ -1335,7 +1367,7 @@ class Session:
                 # nothing, but keep listening for the wake word: "hey jarvis"
                 # over a video pauses it and hands the turn back to Chris.
                 score = BRAIN.wake.predict(chunk)["hey_jarvis"]
-                if score >= wake_threshold():
+                if score >= wake_threshold() and self.voice_backs(score):
                     log(f"wake over media ({score:.2f}); pausing it")
                     BRAIN.wake.reset()
                     await asyncio.get_running_loop().run_in_executor(
@@ -1386,8 +1418,9 @@ class Session:
             # an announcement, the morning brief or a fallback answer talked
             # over Chris to the end however loudly he said it. That is the
             # whole of "he doesn't stop".
-            if BRAIN.wake.predict(chunk)["hey_jarvis"] >= min(
-                    BARGE_THRESHOLD, wake_threshold()):
+            barge = BRAIN.wake.predict(chunk)["hey_jarvis"]
+            if (barge >= min(BARGE_THRESHOLD, wake_threshold())
+                    and self.voice_backs(barge)):
                 BRAIN.wake.reset()
                 self.stop_talking("he said the name")
                 # His name alone is a turn opener, so hold the floor for him
@@ -1469,6 +1502,24 @@ class Session:
         self.frames += 1
         self.best_score = max(self.best_score, score)
         self.loudest = max(self.loudest, level)
+
+        # Was that a voice? Asked here, after the room line has already
+        # recorded what the word model really thought, and after the snap
+        # rule has had its say, because a snap is a sound with no voice in it
+        # by design and this may never touch it.
+        #
+        # **Demoted, not deleted.** A refused wake is set just under the bar
+        # instead of to zero, which drops it into the near-miss branch below,
+        # where Parakeet transcribes the last 1.6 s and the literal word
+        # wakes him anyway. So the worst this gate can cost Chris is 0.06 s
+        # of local speech-to-text, and it can never cost him his name. What
+        # it removes is the instant wake on a sound no throat made: the
+        # session that opens, mutes the room for thirty seconds and comes
+        # back with nought turns.
+        if (not snapped and score >= wake_threshold()
+                and not self.voice_backs(score)):
+            score = min(score, wake_threshold() - 0.01)
+
         now = time.time()
         if self.last_room == 0.0:
             self.last_room = now
