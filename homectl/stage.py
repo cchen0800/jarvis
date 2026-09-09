@@ -24,6 +24,11 @@ _FLAG = config.APP_DIR / "var" / "speaking_until"
 # Jarvis is listening rather than leaving Chris guessing whether he woke.
 _EARS = config.APP_DIR / "var" / "listening_until"
 
+# Media verbs that leave something running. `pause`, `stop` and `mute` do
+# not, so they get the ordinary idle clock.
+_PLAYS = frozenset({"play", "resume", "unpause", "forward", "back", "seek",
+                    "skip", "next"})
+
 _COND = threading.Condition()
 # Marks have their own counter so the page can tell "a new doodle" from "the
 # same doodle, seen again on the next poll".
@@ -121,6 +126,14 @@ def act(payload: dict | None = None) -> dict:
         _STATE["acts"] = ((_STATE.get("acts") or []) + [row])[-12:]
         _STATE["version"] += 1
         _touch()
+        # Starting something playing is not the same as touching the screen:
+        # it is the last thing that will happen to it for the length of the
+        # video. Pausing is, so a pause drops back to the ordinary clock.
+        if (row.get("do") == "media"
+                and str(row.get("verb") or "").lower() in _PLAYS):
+            _STATE["expires_at"] = (time.time() + PLAYING_LEASE
+                                    if _STATE.get("expires_at") is not None
+                                    else None)
         _persist()
         _COND.notify_all()
         return _snap()
@@ -146,6 +159,28 @@ def touch() -> dict:
     with _COND:
         _touch()
         _persist()
+        return _snap()
+
+
+# For a screen that is RUNNING rather than sitting there. The browser's idle
+# clock counts time since anybody drove it, and nobody drives a video: it
+# plays for ten minutes with nothing touched, so a one-minute lease collects
+# it before the first chorus. Three hours covers a film and still means an
+# abandoned browser goes away the same evening.
+PLAYING_LEASE = 3 * 3600.0
+
+
+def hold(seconds: float = PLAYING_LEASE) -> dict:
+    """Give the screen a longer lease than its kind's default.
+
+    Only for a thing Chris asked to run. A screen with no lease at all (home,
+    the deck, a black frame he asked for) is left alone: those ARE home, and
+    handing them an expiry would send home home.
+    """
+    with _COND:
+        if _STATE.get("expires_at") is not None:
+            _STATE["expires_at"] = time.time() + max(0.0, float(seconds))
+            _persist()
         return _snap()
 
 
@@ -184,7 +219,15 @@ def mark(payload: dict | None = None) -> dict:
 # right for states that ARE home, and for a black screen Chris asked for.
 LEASE = {
     "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
-    "url": 300.0, "cards": 600.0, "panel": 900.0, "symbol": 60.0, "echo": 30.0,
+    "url": 300.0, "cards": 600.0, "symbol": 60.0, "echo": 30.0,
+    # The browser. Chris, 2026-09-08: "get rid of the browser if it is idle
+    # for more than one minute." It was fifteen, which is how a page opened
+    # to answer one question stayed up through the evening. A minute is only
+    # short if the clock is wrong, and it is not: `_touch` restamps on every
+    # scroll, click, type and read (see `act`), so this counts time since
+    # anybody last drove it, and the sweeper will not collect it while the
+    # room is talking to it or while the pilot has a job in flight.
+    "panel": 60.0,
     # The wake screen has a lease now. It never used to: /tv/pop shows "os",
     # the circle owns the frame, and the room's own deck was gone until
     # something else replaced it -- which, if Chris only ever asked a

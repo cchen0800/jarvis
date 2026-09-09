@@ -633,6 +633,10 @@ def _watch_on_panel(action: str, value: str, b: dict) -> dict:
                     "why": f"I clicked {picked.get('clicked', '')!r} and the "
                            f"screen went to a {landed_kind} page, not a video",
                     "note": "say that plainly; stage_read to see what is up."}
+        # It is playing, and nothing will touch the screen again until it
+        # ends. Without this the browser's one-minute idle clock (2026-09-08)
+        # collects the video a minute in.
+        stage.hold()
         out = {"ok": True, "playing": title, "on": "the screen",
                "landed": landed_url,
                "note": "playing on the TV, the screen Chris is looking at. "
@@ -4252,6 +4256,42 @@ def _airmusic_boot() -> None:
         print(f"airmusic: will not start ({e})", file=sys.stderr)
 
 
+def _pilot_is_working() -> bool:
+    """True while the browser pilot has a job in flight.
+
+    The panel's lease is a minute since 2026-09-08, and one pilot step can
+    take longer than that: it photographs the page, asks a model what to do,
+    and acts. Collecting the browser between two steps of a job Chris asked
+    for would read as a crash. A job waiting on his voice for a purchase
+    counts as in flight too, which is the case that matters most.
+    """
+    try:
+        from homectl import jobs
+        return any(j.get("kind") == "browser" for j in jobs.active())
+    except Exception:
+        return False        # never let the guard be the thing that breaks
+
+
+def _sweep_once() -> str:
+    """One pass of the lease rule. Returns what it did, so this is a thing a
+    test can ask rather than a thing a test has to read the source of."""
+    if not stage.expired():
+        return "fresh"
+    # Not while he is talking to it, and not mid-job. The wake screen has a
+    # lease now, so this collects the circle as well as Burse's pages, and a
+    # question Chris is halfway through asking must not send the screen home
+    # under him.
+    if stage.busy() or _pilot_is_working():
+        # Held, and the clock starts again: the screen gets a full term after
+        # the conversation ends rather than dying the instant he stops
+        # speaking. At fifteen minutes nobody noticed; with the browser at one
+        # minute, a page he just asked about would vanish mid-sentence.
+        stage.touch()
+        return "held"
+    _stage_home()
+    return "home"
+
+
 def _lease_sweeper() -> None:
     """Send the screen home when whatever is on it has outlived its lease.
 
@@ -4261,12 +4301,7 @@ def _lease_sweeper() -> None:
     while True:
         time.sleep(5)
         try:
-            # Not while he is talking to it. The wake screen has a lease now,
-            # so this collects the circle as well as Burse's pages, and a
-            # question Chris is halfway through asking must not send the
-            # screen home under him.
-            if stage.expired() and not stage.busy():
-                _stage_home()
+            _sweep_once()
         except Exception as e:
             print(f"lease sweeper: {e}", file=sys.stderr)
 

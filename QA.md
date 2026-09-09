@@ -332,6 +332,14 @@ unless the last three lines say otherwise, and those use the pretend shop.
 
 - [ ] "Jarvis, show me the Wikipedia page for Lima." A page comes up on
       the panel, readable from the bed.
+- [ ] Leave it alone. The browser goes away and the deck comes back after
+      about a minute, not fifteen (Chris, 2026-09-08).
+- [ ] Bring a page up and keep scrolling it. It does NOT go away while you
+      are driving it: the minute counts from the last scroll, not from when
+      the page opened.
+- [ ] "Jarvis, play <a song> on YouTube." Watch past two minutes without
+      saying anything. The video is still playing. This is the one that a
+      one-minute browser breaks, and no test can see it.
 - [ ] "Scroll for me." The page moves at a reading pace within 1 s. "Stop."
       It stops within a beat and holds still.
 - [ ] "Scroll down." / "Go back." Each moves the page within 1 s, no model
