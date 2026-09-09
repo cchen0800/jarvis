@@ -126,7 +126,8 @@ IDLE_ASKED_S = float(config.ENV.get("LIVE_IDLE_ASKED_S", "12"))
 # because the prompt already said all of this and he read it anyway.
 COMMAND_TOOLS = frozenset({
     "set_light", "apply_scene", "light_show", "tv", "go_home", "music",
-    "watch", "browse", "tv_queue", "set_voice", "display", "shape", "clear",
+    "watch", "browse", "tv_queue", "set_voice", "display", "shape", "doodle",
+    "clear",
     "stage_hints", "tv_lock", "tv_glow", "point_at", "annotate", "present",
 })
 # A run-on with no full stop in it is cut at this many words.
@@ -894,6 +895,99 @@ TOOLS = [
         },
     },
     {
+        "name": "doodle",
+        "description": (
+            "Draw freehand on the TV, by hand, in ink: a cat, an arrow, a "
+            "diagram, a face, whatever a person would sketch on a napkin. "
+            "The other drawing tool, `shape`, is for turning 3D wireframes; "
+            "this one is for anything a pen can draw.\n"
+            "Use it when a quick picture answers better than a sentence, and "
+            "prefer it over describing a picture out loud.\n"
+            "You supply path data only. THE PAGE OWNS THE PEN: it adds the "
+            "taper, the wobble, the pressure and the pacing, and it rounds "
+            "every corner. So write EXACT geometry -- a real circle, a "
+            "straight line -- and never fake a shaky hand by jittering your "
+            "numbers. Two hands fighting each other looks like neither.\n"
+            "Draw the way a person does: the big shapes first, then the "
+            "detail, then the shading. Curves ('C', 'Q') read far better "
+            "than long straight 'L' runs. Ten confident strokes beat sixty "
+            "careful ones.\n"
+            "No words on it and no narrating it out loud. Always write "
+            "`because`: never drawn, read back if he asks."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "strokes": {
+                    "type": "array",
+                    "description": "The strokes, in the order a hand would "
+                                   "draw them. Up to 120.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "d": {"type": "string",
+                                  "description": "SVG path data in a 0-100 "
+                                                 "square, e.g. 'M20 80 C30 "
+                                                 "40 70 40 80 80'. Path data "
+                                                 "only: it is parsed, not "
+                                                 "rendered as markup."},
+                            "color": {"type": "string",
+                                      "enum": ["chalk", "ink", "coral",
+                                               "azure", "peri", "flame",
+                                               "blush", "moss"],
+                                      "description": "chalk is the default "
+                                                     "cream. Two colours in "
+                                                     "one drawing, not eight."},
+                            "width": {"type": "number",
+                                      "description": "Nib, 1-14. Default 5."},
+                            "fill": {"type": "string",
+                                     "enum": ["chalk", "ink", "coral",
+                                              "azure", "peri", "flame",
+                                              "blush", "moss"],
+                                     "description": "Wash this closed stroke "
+                                                    "in. Deliberately does "
+                                                    "not sit exactly inside "
+                                                    "the line."},
+                            "opacity": {"type": "number",
+                                        "description": "The wash, 0.05-1. "
+                                                       "Default 0.5; 0.15 "
+                                                       "reads as a tint."},
+                            "alpha": {"type": "number",
+                                      "description": "The stroke itself, "
+                                                     "0.05-1. Below 1 for a "
+                                                     "guide line or a thing "
+                                                     "behind another thing."},
+                        },
+                        "required": ["d"],
+                    },
+                },
+                "subject": {"type": "string",
+                            "description": "What it is, in a few words. Never "
+                                           "drawn; it is how the room can say "
+                                           "what is on its own screen."},
+                "place": {"type": "string",
+                          "description": "Where it sits. Default center, "
+                                         "where the deck dims under it; a "
+                                         "corner or the bottom band to leave "
+                                         "the middle alone.",
+                          "enum": ["center", "bottom", "bottom-right",
+                                   "bottom-left", "top-right", "top-left"]},
+                "hand": {"type": "string",
+                         "description": "How steady the pen is. loose is a "
+                                        "doodle; steady is for a chart axis "
+                                        "or an arrow, where a wobble reads "
+                                        "as a mistake.",
+                         "enum": ["loose", "steady"]},
+                "because": {"type": "string",
+                            "description": "Why you drew it, one plain sentence "
+                                           "written for Chris. Never shown on "
+                                           "screen; read back only if he asks."},
+                "hold": {"type": "integer",
+                         "description": "Seconds on screen, 1-600. Default 20."},
+            },
+            "required": ["strokes", "because"],
+        },
+    },
+    {
         "name": "ask_brain",
         "description": "Chris's deep memory and researcher: his life, work, "
                        "money, health, people, projects, files, and any "
@@ -1625,6 +1719,18 @@ def _grow_because(heard: str) -> str:
     return f"Chris said {said.strip()[-90:]!r}" if hit else ""
 
 
+def _doodle_body(a: dict) -> dict:
+    """What `doodle` sends to /tv/mark. The route owns the grammar
+    (homectl/doodle.py), so both transports send the same raw request and
+    get the same refusal for the same unusable stroke."""
+    return {"strokes": a.get("strokes") or [],
+            "subject": a.get("subject", "") or "",
+            "place": a.get("place", "") or "",
+            "hand": a.get("hand", "") or "",
+            "because": a.get("because", "") or "",
+            "hold": a.get("hold") or 20}
+
+
 def _shape_body(a: dict) -> dict:
     """What `shape` sends to /tv/mark. The route owns the grammar
     (homectl/shape.py), so both transports send the same raw request and get
@@ -2045,6 +2151,9 @@ class Tools:
     def _shape(self, a: dict):
         return self._server_post("/tv/mark", _shape_body(a))
 
+    def _doodle(self, a: dict):
+        return self._server_post("/tv/mark", _doodle_body(a))
+
     def _remember(self, a: dict):
         from . import journal
         return journal.remember(a.get("fact", ""))
@@ -2357,6 +2466,9 @@ class HTTPTools(Tools):
 
     def _shape(self, a: dict):
         return self._req("POST", "/tv/mark", _shape_body(a))
+
+    def _doodle(self, a: dict):
+        return self._req("POST", "/tv/mark", _doodle_body(a))
 
     def _set_voice(self, a: dict):
         return self._req("POST", "/speech/voice", {"name": a.get("name") or ""})

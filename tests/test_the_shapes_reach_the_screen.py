@@ -35,7 +35,9 @@ class TheModelIsOfferedAShapeTests(unittest.TestCase):
     def test_a_shape_tool_exists_and_the_old_ones_do_not(self):
         names = [t["name"] for t in declarations()]
         self.assertIn("shape", names)
-        self.assertNotIn("doodle", names, "the freehand doodle is back")
+        # The freehand doodle came back on 2026-09-08 at Chris's ask, as the
+        # other hand rather than as a replacement. The 2D scene did not.
+        self.assertIn("doodle", names, "the freehand doodle went again")
         self.assertNotIn("scene", names, "the 2D scene is back")
 
     def test_it_asks_for_objects_and_a_reason(self):

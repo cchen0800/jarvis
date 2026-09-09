@@ -235,9 +235,11 @@ async def ask_background(text: str, tools: bool = True) -> str:
     slow by nature. Measured on the Mini: a doodle was 20 to 85 seconds of
     stroke JSON, every ten minutes, all day; the brief is about 75. There is
     ONE session behind a lock, so for all of that time a question asked out
-    loud queued behind a drawing nobody had asked for. (The doodle has since
-    gone: the idle screen draws 3D shapes from a seeded recipe with no model
-    at all. The brief and the journal are still slow, and still here.)
+    loud queued behind a drawing nobody had asked for. (No drawing costs
+    a model anything now: the idle screen picks a seeded recipe, freehand or
+    in three dimensions, and is up inside a second. That is what let the
+    doodle come back on 2026-09-08 after Chris missed it. The brief and the
+    journal are still slow, and still here.)
 
     Nothing is waiting on any of them, so they get their own connection and
     hand it back when they are done. The voice session is never held, never

@@ -40,7 +40,8 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
-                     shape as shape_mod, today, tvlock, wallpapers,
+                     doodle as doodle_mod, shape as shape_mod, today,
+                     tvlock, wallpapers,
                      maps, projects, spotify, stage, standby, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic
@@ -4541,6 +4542,12 @@ def _panel_place(body: dict) -> dict:
 
 def _stage_mark(body: dict) -> dict:
     """Draw a mark on top of whatever is showing."""
+    if body.get("strokes") is not None:
+        # Jarvis drawing freehand, his other hand. Back on 2026-09-08 at
+        # Chris's ask; the grammar lives in homectl/doodle.py, and the page
+        # owns the pen -- the taper, the tremor and the pacing that keep it
+        # from looking like a plotter.
+        return stage.mark(doodle_mod.normalize(body))
     if body.get("objects") is not None:
         # Jarvis drawing, in three dimensions: his one drawing system since
         # 2026-09-02, when the freehand doodle and the 2D scene both went.

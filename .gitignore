@@ -36,3 +36,7 @@ night/PAUSED
 ui/node_modules
 design/phone-v2/_preview*.html
 design/phone-v2/jarvis-instrument-panel.html
+
+# The doodle lab's data, dumped from homectl/doodle.py by
+# tools/doodle_lab.py. Derived, one command to rebuild, and never deployed.
+ui/doodles.json

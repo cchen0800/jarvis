@@ -529,17 +529,40 @@ is **synthesised**: Jarvis speaks through the HomePod, so the browser never
 sees the waveform. A thing Chris ASKED to see (a text card, an image, a page)
 stays up while he talks about it; only the room's own deck yields.
 
-**He draws all day, in 3D.** `ambient.shape_tick` puts a drawing in a corner
+**He draws all day, with two hands.** `ambient.shape_tick` puts a drawing up
 every ten minutes in the daytime and each one holds until the next, so there
-is always something turning over the deck while the room is awake: a torus
-knot, a tunnel of rings, a surface rippling over a floor grid. No model draws
-it. `homectl/shape.py` picks a seeded recipe for free; the same grammar is
-what the `shape` tool takes when Chris asks to see a thing ("show me a
-saddle", "what does a damped wave look like"). The page (`ui/src/shape.js`)
-owns the camera, the glow and the beat, and draws light on the black of the
-screen with no frame round it. Chris, 2026-09-02: "no outline, just put it on
-top of the black like the rest of the screen." The freehand doodle and the
-2D Manim scene both went that day.
+is always something over the deck while the room is awake. It tosses a coin
+between the hands, and no model draws either one.
+
+*In three dimensions* (`homectl/shape.py`, `ui/src/shape.js`): a torus knot,
+a tunnel of rings, a city the camera flies down. The page owns the camera,
+the glow and the beat, and draws light on the black of the screen with no
+frame round it. Chris, 2026-09-02: "no outline, just put it on top of the
+black like the rest of the screen."
+
+*Freehand* (`homectl/doodle.py`, `ui/src/doodle.js`): a fern, a skyline, a
+cup of coffee, a line that wanders across the page and loops twice. Drawn in
+ink, stroke by stroke, at the speed a hand moves. This one was deleted on
+2026-09-02 and brought back on 2026-09-08, because Chris missed it: "Bring
+back doodling. I like the doodling ... it kinda looked a little too robotic.
+I kinda want something more actually elegant and cool."
+
+Robotic was the renderer, not the drawings. The first version put the model's
+path data on an SVG `d` attribute and swept a dash offset along it: one
+width end to end, dead straight between the typed points, the same constant
+speed on every stroke. So **the pen now lives in the page and the data stays
+exact**. `doodle.py` emits a real circle and a real spiral; `doodle.js` gives
+every stroke a tapered ribbon, two octaves of tremor, an overshoot where a
+closed shape crosses its own start, rounded corners because no hand makes a
+sharp one, ink that pools where the line turns, a wash that does not quite
+sit inside its outline, and a pace that goes as the stroke's length to the
+0.72 with a real gap while the pen travels. Never fake a hand in the data:
+two hands fighting each other look like neither.
+
+Both tools are offered to the model (`shape`, `doodle`) for when Chris asks
+to see a thing. `tools/doodle_lab.py` dumps every recipe to `ui/doodles.json`
+and `ui/doodle.html` draws them on a laptop, so the ink can be judged without
+taking the television off him.
 
 **The brain can read the screen.** The page acks every card it draws to
 `POST /stage/ack` with an `about` line; `stage.summary()` puts that in

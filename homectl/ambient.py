@@ -783,6 +783,10 @@ SHAPES_ENABLED = config.ENV.get(
 SHAPES_EVERY_S = float(config.ENV.get(
     "AMBIENT_SHAPES_EVERY_S", config.ENV.get("AMBIENT_DOODLE_EVERY_S", "600")))
 SHAPES_HOLD_S = int(SHAPES_EVERY_S)
+# How often the idle hand is freehand rather than three-dimensional. Half,
+# because Chris asked for the doodling back without asking for the shapes to
+# go (2026-09-08).
+DOODLE_SHARE = float(config.ENV.get("AMBIENT_DOODLE_SHARE", "0.5"))
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
 # room paints itself counts as his own deck too; /room marks it `ambient`.
@@ -814,7 +818,7 @@ def shape_tick(now: float | None = None) -> dict | None:
     state = config.read_state()
     if now - float(state.get("last_drawing_at") or 0) < SHAPES_EVERY_S:
         return None
-    from . import initiative, shape, tvlock
+    from . import doodle, initiative, shape, tvlock
     if tvlock.locked() or initiative.ceiling() < 1:
         return None                     # the screen is not his right now
     try:
@@ -832,9 +836,14 @@ def shape_tick(now: float | None = None) -> dict | None:
     if (screen.get("drawing") or {}).get("still_up"):
         return None
     config.update_state(last_drawing_at=now)
-    spec = shape.compose(seed=now, avoid=_recent_drawings(), hold=SHAPES_HOLD_S)
+    # Two hands, and they take turns. Chris, 2026-09-08: "Bring back
+    # doodling. I like the doodling." The 3D shapes are the other one and he
+    # likes those too, so the idle screen alternates rather than choosing.
+    hand = doodle if random.Random(now).random() < DOODLE_SHARE else shape
+    which = "freehand" if hand is doodle else "shapes"
+    spec = hand.compose(seed=now, avoid=_recent_drawings(), hold=SHAPES_HOLD_S)
     try:
-        body = shape.normalize(spec, now=now)
+        body = hand.normalize(spec, now=now)
     except ValueError as e:
         return {"skipped": f"undrawable: {e}"}
     try:
@@ -843,13 +852,14 @@ def shape_tick(now: float | None = None) -> dict | None:
         return {"error": f"the stage refused it: {e}"}
     # No `text` key on purpose: noticing() would otherwise put the line on
     # the home screen as a notice, and a drawing is not news.
+    marks = len(body.get("objects") or body["strokes"])
     initiative.log({"kind": "drawing", "rung": 1, "asked": 1,
                     "ceiling": initiative.ceiling(), "about": body["about"],
-                    "recipe": spec.get("recipe", ""),
-                    "because": body["because"], "objects": len(body["objects"]),
+                    "recipe": spec.get("recipe", ""), "hand": which,
+                    "because": body["because"], "objects": marks,
                     "did": "drew on the idle deck", "reason": "idle"})
     return {"ok": True, "about": body["about"], "because": body["because"],
-            "objects": len(body["objects"])}
+            "hand": which, "objects": marks}
 
 _LAST_TICK = 0.0
 
@@ -929,5 +939,6 @@ def status(now: float | None = None) -> dict:
             "brief_done_on": state.get("brief_done_on"),
             "shapes_enabled": SHAPES_ENABLED,
             "shapes_every_s": SHAPES_EVERY_S,
+            "doodle_share": DOODLE_SHARE,
             "last_drawing_at": state.get("last_drawing_at"),
             "held": len(held())}

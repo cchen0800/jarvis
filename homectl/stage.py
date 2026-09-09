@@ -353,7 +353,7 @@ def summary(now: float | None = None) -> dict:
             except Exception:
                 pass
     m = st.get("mark") or {}
-    if m.get("objects"):
+    if m.get("objects") or m.get("strokes"):
         age = max(0.0, now - float(m.get("at") or now))
         out["drawing"] = {"about": m.get("about", ""),
                           "because": m.get("because", ""),

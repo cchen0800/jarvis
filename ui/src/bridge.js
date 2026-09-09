@@ -9,6 +9,7 @@
    Absent in an ordinary browser, which is why every call goes through
    native() and every caller has a fallback.
    =========================================================================== */
+import { showDoodle, hideDoodle } from './doodle'
 import { showShapes, hideShapes } from './shape'
 import { TOKEN } from './api'
 
@@ -158,10 +159,12 @@ function inkFallback(m) {
 }
 
 function mark(m) {
-  /* A drawing (homectl/shape.py) is Jarvis drawing, not a mark on something
-     the panel shows, so it goes before the native check: one renderer draws
-     it on the TV and in the simulator alike. */
-  if (m.objects) return showShapes(m)
+  /* A drawing is Jarvis drawing, not a mark on something the panel shows, so
+     both hands go before the native check: one renderer draws them on the TV
+     and in the simulator alike. Freehand is homectl/doodle.py, three
+     dimensions is homectl/shape.py; only one is ever up. */
+  if (m.strokes) { hideShapes(true); return showDoodle(m) }
+  if (m.objects) { hideDoodle(true); return showShapes(m) }
   if (NATIVE) return native({ action: 'doodle', ...m })
   if (m.text) return   // finding an element by its words needs the app
   inkFallback(m)
@@ -226,7 +229,7 @@ export function sideEffects(s) {
     /* A drawing comes down the moment Chris asks for something. It can hold
        for ten minutes over the deck, and a page he asked for must not have
        a torus turning over it. */
-    if (TAKES_THE_SCREEN.has(s.kind)) hideShapes()
+    if (TAKES_THE_SCREEN.has(s.kind)) { hideShapes(); hideDoodle() }
     syncPanel(s)
   } catch (e) {
     trouble('sideEffects', e)

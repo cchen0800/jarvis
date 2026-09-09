@@ -86,7 +86,8 @@ def display(kind: str, content: str = "", title: str = "") -> str:
       several things   -> `present`, a deck of cards
       a real web page  -> `browse`, the embedded browser panel
       a reaction       -> `emote`, one big symbol with movement
-      a drawing        -> `shape`, 3D wireframes glowing in a corner
+      a drawing        -> `doodle` freehand in ink, or `shape` for a
+                          turning 3D wireframe
       one thing        -> `display` with kind "text"
 
     kind:
@@ -491,6 +492,45 @@ def shape(objects: list, place: str = "bottom", because: str = "",
     No words on the picture and do not describe it out loud. One channel.
     """
     return _homectl_post("/tv/mark", {"objects": objects, "place": place,
+                                      "because": because, "hold": hold})
+
+
+@mcp.tool()
+def doodle(strokes: list, subject: str = "", place: str = "center",
+           hand: str = "loose", because: str = "", hold: int = 20) -> str:
+    """Draw freehand on the TV, by hand, in ink: a cat, an arrow, a diagram,
+    a face, whatever a person would sketch on a napkin. `shape` is the other
+    hand, for turning 3D wireframes; this one is for anything a pen can draw.
+
+    strokes  up to 120, in the order a hand would draw them. Each is
+             {"d": SVG path data in a 0-100 square, e.g. "M20 80 C30 40 70
+             40 80 80"}, plus optional color (chalk, ink, coral, azure,
+             peri, flame, blush, moss; chalk is the default cream), width
+             (1-14, default 5), fill plus opacity (a wash inside a closed
+             stroke), and alpha (a fainter stroke, for a guide line or a
+             thing behind another thing).
+    subject  what it is, in a few words. Never drawn: it is how the room
+             says what is on its own screen.
+    place    center (default; the deck dims under it), the bottom band, or
+             a corner to leave the middle alone.
+    hand     loose (a doodle) or steady (a chart axis, an arrow).
+    because  one plain sentence, for Chris, on why you drew it. Never shown;
+             read back when he asks what you are doing.
+    hold     seconds on screen, 1-600. Default 20.
+
+    THE PAGE OWNS THE PEN. It adds the taper, the wobble, the pressure and
+    the pacing, and it rounds every corner. Write EXACT geometry -- a real
+    circle, a straight line -- and never fake a shaky hand by jittering the
+    numbers: two hands fighting each other looks like neither.
+
+    Draw the way a person does: the big shapes first, then the detail, then
+    the shading. Curves ("C", "Q") read far better than long straight "L"
+    runs. Ten confident strokes beat sixty careful ones.
+
+    No words on the picture and do not describe it out loud. One channel.
+    """
+    return _homectl_post("/tv/mark", {"strokes": strokes, "subject": subject,
+                                      "place": place, "hand": hand,
                                       "because": because, "hold": hold})
 
 

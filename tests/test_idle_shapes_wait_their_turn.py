@@ -73,7 +73,8 @@ class IdleShapeTests(unittest.TestCase):
         self.assertEqual(len(self.posted), 1)
         path, body = self.posted[0]
         self.assertEqual(path, "/tv/mark")
-        self.assertTrue(body["objects"], "an empty drawing was posted")
+        self.assertTrue(body.get("objects") or body.get("strokes"),
+                        "an empty drawing was posted")
         self.assertEqual(body["hold"], ambient.SHAPES_HOLD_S)
         self.assertIn("nobody asked", body["because"])
         self.assertNotIn("caption", body)
@@ -85,6 +86,20 @@ class IdleShapeTests(unittest.TestCase):
         self.assertEqual(config.read_state().get("last_drawing_at"), self.now)
         self.assertEqual(initiative.noticing(), [],
                          "a drawing leaked onto the home screen as news")
+
+    def test_both_hands_come_round(self) -> None:
+        """Two hands share the idle screen since 2026-09-08: the 3D shapes
+        and the freehand doodle. A tick that could only ever draw one of them
+        is the bug Chris reported as "bring back doodling"."""
+        drew = set()
+        for i in range(40):
+            self.posted.clear()
+            out = ambient.shape_tick(self.now + i * ambient.SHAPES_EVERY_S)
+            if out and out.get("ok"):
+                drew.add(out["hand"])
+                body = self.posted[0][1]
+                self.assertEqual("strokes" in body, out["hand"] == "freehand")
+        self.assertEqual(drew, {"freehand", "shapes"}, "one hand never drew")
 
     def test_it_is_free_and_instant(self) -> None:
         """No model call: the brain doubles above raise if touched, and the

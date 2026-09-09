@@ -348,4 +348,13 @@ body.pointer-live .gear, .gear:hover, .gear:focus-visible {
    gear stay. The rule is on .stage-view, not .layer: framer-motion owns
    .layer's opacity inline and would win. */
 .stage-view { transition: opacity 900ms ease; }
-body.shapes-center .stage-view { opacity: .1; }
+body.shapes-center .stage-view, body.doodle-center .stage-view { opacity: .1; }
+
+/* --- his hand, freehand (doodle.js draws into #doodle) -------------------
+   Chris, 2026-09-08: "Bring back doodling." One canvas, sized and placed to
+   the drawing itself rather than to the window, so a doodle in a corner
+   costs a corner's worth of fill. Same rules as the shapes: no card, no
+   ground colour, no border, ink on the same black as everything else. */
+#doodle {
+  position: fixed; pointer-events: none; z-index: 34; opacity: 0;
+}

@@ -217,15 +217,15 @@ class StageTests(unittest.TestCase):
                          "a ten-minute-old drawing described as on screen")
         self.assertGreaterEqual(stale["drawing"]["ago_s"], 599)
 
-    def test_the_old_grammars_are_gone(self) -> None:
-        """A stroke list or a step list is not a drawing any more. The route
-        falls through to the plain mark, which wants a place on the screen,
-        so both are refused outright and nothing is drawn."""
+    def test_the_scene_grammar_is_still_gone(self) -> None:
+        """A step list is not a drawing. The route falls through to the plain
+        mark, which wants a place on the screen, so it is refused outright
+        and nothing is drawn. A stroke list is a drawing again since
+        2026-09-08: it belongs to homectl/doodle.py, tested next door."""
         stage.show("os", {"screen": "home"}, ttl=None)
-        for old in ({"strokes": ["M1 1 L2 2"], "caption": "a cat"},
-                    {"steps": [{"kind": "dot", "at": [0, 0]}]}):
-            with self.assertRaises(ValueError, msg=old):
-                server._stage_mark(dict(old, because="old"))
+        with self.assertRaises(ValueError):
+            server._stage_mark({"steps": [{"kind": "dot", "at": [0, 0]}],
+                                "because": "old"})
         self.assertNotIn("drawing", stage.summary())
         self.assertIsNone(stage.state().get("mark"))
 
