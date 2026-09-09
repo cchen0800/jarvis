@@ -1,0 +1,309 @@
+"""The eye records, forgets on time, and only shouts when nobody is home.
+
+guard.py is the one daemon that watches the room with a camera instead of a
+microphone, and every rule in it is a guess about pixels. These tests pin the
+guesses, and three of them pin a failure that already happened elsewhere in
+this house:
+
+- a camera that opens and sends nothing still looks healthy, so `growing()`
+  has to call a zero byte clip "not recording"
+- a frame read mid-write differs from the last one in every pixel, so a
+  short buffer has to be no frame rather than a room full of people
+- the TV animates whether or not anyone is home, so a masked rectangle has
+  to be genuinely uncounted
+"""
+import time
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import guard
+
+
+def pgm(width, height, fill=100, blob=None):
+    """A binary PGM the way ffmpeg writes one, optionally with a bright box.
+
+    `blob` is (x, y, w, h, value): the thing that moved.
+    """
+    pixels = bytearray([fill]) * (width * height)
+    if blob:
+        x, y, w, h, value = blob
+        for row in range(y, y + h):
+            start = row * width + x
+            pixels[start:start + w] = bytes([value]) * w
+    return b"P5\n%d %d\n255\n" % (width, height) + bytes(pixels)
+
+
+class TheFrameIsReadOrItIsNotAFrame(unittest.TestCase):
+
+    def test_a_whole_frame_reads_back_at_its_own_size(self):
+        got = guard.parse_pgm(pgm(160, 90))
+        self.assertIsNotNone(got)
+        width, height, pixels = got
+        self.assertEqual((width, height), (160, 90))
+        self.assertEqual(len(pixels), 160 * 90)
+
+    def test_a_half_written_frame_is_no_frame(self):
+        whole = pgm(160, 90)
+        for cut in (0, 4, 12, len(whole) - 1):
+            self.assertIsNone(guard.parse_pgm(whole[:cut]),
+                              f"{cut} bytes should not parse")
+
+    def test_a_comment_in_the_header_does_not_derail_it(self):
+        blob = b"P5\n# made by ffmpeg\n8 4\n255\n" + bytes(32)
+        got = guard.parse_pgm(blob)
+        self.assertEqual(got[:2], (8, 4))
+
+    def test_anything_that_is_not_a_pgm_is_refused(self):
+        self.assertIsNone(guard.parse_pgm(b"\xff\xd8\xff\xe0 a jpeg"))
+        self.assertIsNone(guard.parse_pgm(b""))
+
+
+class WhatCountsAsMovement(unittest.TestCase):
+
+    def test_a_still_room_scores_zero(self):
+        frame = guard.parse_pgm(pgm(160, 90))[2]
+        score, mean = guard.motion_score(frame, frame)
+        self.assertEqual(score, 0.0)
+        self.assertAlmostEqual(mean, 100.0, places=0)
+
+    def test_a_person_sized_blob_clears_the_bar(self):
+        before = guard.parse_pgm(pgm(160, 90))[2]
+        after = guard.parse_pgm(pgm(160, 90, blob=(40, 30, 24, 30, 200)))[2]
+        score, _ = guard.motion_score(before, after)
+        self.assertGreaterEqual(score, guard.MOTION_AREA)
+
+    def test_the_whole_frame_getting_brighter_is_not_movement(self):
+        """A lamp coming on, or the camera's own auto-exposure. Every pixel
+        moves together, and together is the signature of neither a person."""
+        before = guard.parse_pgm(pgm(160, 90, fill=90))[2]
+        after = guard.parse_pgm(pgm(160, 90, fill=130))[2]
+        score, _ = guard.motion_score(before, after)
+        self.assertLess(score, guard.MOTION_AREA)
+
+    def test_a_speck_of_noise_does_not_clear_the_bar(self):
+        before = guard.parse_pgm(pgm(160, 90))[2]
+        after = guard.parse_pgm(pgm(160, 90, blob=(10, 10, 3, 3, 255)))[2]
+        score, _ = guard.motion_score(before, after)
+        self.assertLess(score, guard.MOTION_AREA)
+
+
+class TheTvIsMaskedOut(unittest.TestCase):
+
+    def test_a_rectangle_takes_the_right_pixels_out(self):
+        skip = guard.parse_ignore("0.5,0,0.5,1", 160, 90)
+        self.assertEqual(len(skip), 80 * 90)
+        self.assertIn(0 * 160 + 120, skip)
+        self.assertNotIn(0 * 160 + 40, skip)
+
+    def test_a_screen_animating_inside_the_mask_is_not_movement(self):
+        before = guard.parse_pgm(pgm(160, 90))[2]
+        after = guard.parse_pgm(pgm(160, 90, blob=(100, 20, 50, 50, 240)))[2]
+        loud, _ = guard.motion_score(before, after)
+        self.assertGreater(loud, guard.MOTION_AREA)
+        masked = guard.parse_ignore("0.6,0.15,0.4,0.7", 160, 90)
+        quiet, _ = guard.motion_score(before, after, masked)
+        self.assertLess(quiet, guard.MOTION_AREA)
+
+    def test_an_unreadable_rectangle_is_skipped_not_fatal(self):
+        self.assertEqual(guard.parse_ignore("nonsense", 160, 90), set())
+        self.assertEqual(guard.parse_ignore("", 160, 90), set())
+
+
+class TheDecisionItself(unittest.TestCase):
+
+    def test_two_frames_in_a_row_are_needed(self):
+        score = guard.MOTION_AREA * 2
+        self.assertFalse(guard.is_motion(score, 100.0, hits=1))
+        self.assertTrue(guard.is_motion(score, 100.0, hits=2))
+
+    def test_a_dark_room_cannot_be_judged(self):
+        """Sensor noise in the dark clears any area threshold, so the answer
+        is 'cannot tell', never 'someone is here'."""
+        score = guard.MOTION_AREA * 5
+        self.assertFalse(guard.is_motion(score, guard.DARK_MEAN - 1, hits=9))
+        self.assertTrue(guard.is_motion(score, guard.DARK_MEAN + 1, hits=9))
+
+    def test_a_small_change_never_counts_however_long_it_lasts(self):
+        score = guard.MOTION_AREA / 2
+        self.assertFalse(guard.is_motion(score, 100.0, hits=50))
+
+
+class TheDiskNeverGrows(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.clips = Path(self.tmp.name) / "clips"
+        self.clips.mkdir()
+        self._real = guard.CLIPS
+        guard.CLIPS = self.clips
+
+    def tearDown(self):
+        guard.CLIPS = self._real
+        self.tmp.cleanup()
+
+    def clip(self, name, age_h, size=1024):
+        path = self.clips / name
+        path.write_bytes(b"\0" * size)
+        stamp = time.time() - age_h * 3600
+        import os
+        os.utime(path, (stamp, stamp))
+        return path
+
+    def test_anything_past_the_window_is_deleted(self):
+        old = self.clip("2026-09-05_10-00-00.mp4", age_h=72)
+        keep = self.clip("2026-09-08_10-00-00.mp4", age_h=1)
+        self.assertEqual(guard.prune(keep_h=48), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(keep.exists())
+
+    def test_two_days_of_clips_is_reported_in_gigabytes(self):
+        self.clip("a.mp4", age_h=1, size=2_000_000_000)
+        self.assertEqual(round(guard.disk_bytes() / 1e9, 2), 2.0)
+
+    def test_a_camera_with_no_grant_is_not_recording(self):
+        """The trap this whole file exists for. ffmpeg stays alive and happy
+        with no camera permission and writes a zero byte clip forever, so a
+        live process is not evidence of anything."""
+        self.clip("2026-09-08_10-00-00.mp4", age_h=0, size=0)
+        self.assertFalse(guard.growing())
+
+    def test_an_empty_folder_is_not_recording(self):
+        self.assertFalse(guard.growing())
+
+    def test_a_clip_that_grew_a_moment_ago_is_recording(self):
+        self.clip("2026-09-08_10-00-00.mp4", age_h=0, size=4096)
+        self.assertTrue(guard.growing())
+
+    def test_a_clip_that_stopped_growing_an_hour_ago_is_not(self):
+        self.clip("2026-09-08_09-00-00.mp4", age_h=1, size=4096)
+        self.assertFalse(guard.growing())
+
+
+class WhoIsHome(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.saved = (guard.HOME_FILE, guard.AWAY_FILE, guard.CONVERSATION,
+                      guard.HOME_DEVICES)
+        guard.HOME_FILE = root / "home"
+        guard.AWAY_FILE = root / "away"
+        guard.CONVERSATION = root / "conversation.jsonl"
+        guard.HOME_DEVICES = []
+
+    def tearDown(self):
+        (guard.HOME_FILE, guard.AWAY_FILE, guard.CONVERSATION,
+         guard.HOME_DEVICES) = self.saved
+        self.tmp.cleanup()
+
+    def test_the_home_file_wins_over_everything(self):
+        guard.HOME_FILE.touch()
+        home, why = guard.look_for_him()
+        self.assertTrue(home)
+        self.assertIn("home", why)
+
+    def test_the_away_file_forces_away_for_a_test(self):
+        guard.AWAY_FILE.touch()
+        home, _ = guard.look_for_him()
+        self.assertFalse(home)
+
+    def test_a_recent_conversation_means_he_is_in_the_room(self):
+        """The signal that costs nothing and covers the case that matters:
+        he is home with his phone off the WiFi."""
+        guard.CONVERSATION.write_text("{}\n")
+        home, why = guard.look_for_him()
+        self.assertTrue(home)
+        self.assertIn("conversation", why)
+
+    def test_an_old_conversation_does_not(self):
+        import os
+        guard.CONVERSATION.write_text("{}\n")
+        stale = time.time() - (guard.AWAY_AFTER_MIN * 60 + 120)
+        os.utime(guard.CONVERSATION, (stale, stale))
+        home, _ = guard.look_for_him()
+        self.assertFalse(home)
+
+    def test_with_no_device_list_it_says_so_rather_than_guessing(self):
+        home, why = guard.look_for_him()
+        self.assertFalse(home)
+        self.assertIn("GUARD_HOME_DEVICES", why)
+
+
+class TheThrottle(unittest.TestCase):
+
+    def test_a_second_alert_inside_the_cooldown_is_held(self):
+        now = 1_000_000.0
+        self.assertFalse(guard.may_alert(now, now - 60, [now - 60]))
+
+    def test_past_the_cooldown_it_goes(self):
+        now = 1_000_000.0
+        old = now - guard.COOLDOWN_MIN * 60 - 1
+        self.assertTrue(guard.may_alert(now, old, [old]))
+
+    def test_the_hourly_ceiling_stops_a_phone_meltdown(self):
+        now = 1_000_000.0
+        recent = [now - 60 * i for i in range(1, guard.ALERTS_PER_H + 1)]
+        self.assertFalse(guard.may_alert(now, now - 9999, recent))
+
+    def test_alerts_from_over_an_hour_ago_do_not_count(self):
+        now = 1_000_000.0
+        recent = [now - 3600 - i for i in range(guard.ALERTS_PER_H * 2)]
+        self.assertTrue(guard.may_alert(now, now - 9999, recent))
+
+    def test_there_are_no_quiet_hours(self):
+        """The watchdog holds a dead daemon until morning, because a dead
+        daemon can wait. Someone in an empty apartment at three in the
+        morning is the one message that must never be held."""
+        three_am = time.mktime((2026, 9, 8, 3, 0, 0, 0, 0, -1))
+        self.assertTrue(guard.may_alert(three_am, 0.0, []))
+
+
+class ThePictureHeIsSent(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "snap.jpg"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_complete_jpeg_is_sent(self):
+        self.path.write_bytes(b"\xff\xd8" + b"\x00" * 2000 + b"\xff\xd9")
+        self.assertIsNotNone(guard.whole_jpeg(self.path, tries=1))
+
+    def test_a_jpeg_caught_mid_write_is_not(self):
+        """ffmpeg overwrites this file every second. Better no picture than
+        one that is grey below the middle."""
+        self.path.write_bytes(b"\xff\xd8" + b"\x00" * 2000)
+        self.assertIsNone(guard.whole_jpeg(self.path, tries=1))
+
+    def test_a_missing_file_is_not_fatal(self):
+        self.assertIsNone(guard.whole_jpeg(self.path / "nope", tries=1))
+
+
+class TheCaptureItself(unittest.TestCase):
+
+    def test_one_input_feeds_three_outputs(self):
+        cmd = guard.ffmpeg_command()
+        self.assertEqual(cmd.count("-i"), 1, "the camera opens exactly once")
+        self.assertEqual(cmd.count("-map"), 3)
+
+    def test_it_records_hevc_that_quicktime_will_open(self):
+        cmd = guard.ffmpeg_command()
+        self.assertIn("hevc_videotoolbox", cmd)
+        self.assertIn("hvc1", cmd, "without this tag the files play black")
+
+    def test_the_clips_are_named_by_the_clock(self):
+        cmd = guard.ffmpeg_command()
+        self.assertIn("-strftime", cmd)
+        self.assertTrue(any("%Y-%m-%d_%H-%M-%S.mp4" in a for a in cmd))
+
+    def test_the_motion_frame_is_a_grey_pgm_this_file_can_read(self):
+        cmd = guard.ffmpeg_command()
+        self.assertTrue(any("format=gray" in a for a in cmd))
+        self.assertTrue(any(a.endswith("motion.pgm") for a in cmd))
+
+
+if __name__ == "__main__":
+    unittest.main()

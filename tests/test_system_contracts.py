@@ -56,7 +56,7 @@ class SystemWiringContractTests(unittest.TestCase):
             self.assertTrue((ROOT / script).is_file(), script)
         self.assertEqual(entrypoints,
                          {"server.py", "ears.py", "brain.py", "watcher.py",
-                          "watchdog.py"})
+                          "watchdog.py", "guard.py"})
 
     def test_the_stage_appliance_launches_the_signed_bundle(self) -> None:
         """A bare binary cannot hold a TCC grant, only a bundle id can. That is

@@ -43,8 +43,11 @@ for the last physical inch.
 - **One public URL, and it is not yours to widen.** Since 2026-09-05 the phone
   app is at `jarvis.leveragedxlabs.com`, behind the shared Google login, so
   Chris's phone needs no Tailscale. It reaches port 18130 and nothing else.
-  The ear, the stage and every other port stay Tailscale-only, and a camera is
-  still coming. Do not put a second thing on that door, and do not remove the
+  The ear, the stage and every other port stay Tailscale-only. The camera
+  arrived on 2026-09-08 and listens on no port at all: `guard.py` writes two
+  days of the bedroom to `var/cam/clips` and sends movement to Telegram, so
+  the footage never crosses the network and nothing new points at that door.
+  Do not put a second thing on that door, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.
   Jarvis's own `public_url` permission stays `deny`, which is a different
@@ -94,3 +97,30 @@ does it against the pretend shop and puts it back.
 `git push` goes to two places at once: GitHub, and the Mini's bare repo, whose
 hook restarts four daemons. **A push is a deploy.** Commit freely, push only
 when Chris asks. No PRs, this is a solo repo and the history has no merges.
+
+## The camera
+
+`guard.py` is the eye: one ffmpeg on the StreamCam, three outputs off that
+single capture (the HEVC archive, a grey PGM for motion, a JPEG for the
+alert), a pruner that keeps 48 hours, and a Telegram message when something
+moves while nobody is home. Stdlib only and no homectl import, like
+`watchdog.py`, so it survives the day the app code is broken.
+
+- **The camera opens and sends nothing.** It is the microphone failure with
+  a different device. ffmpeg lists every mode the StreamCam has, opens it,
+  reports no error, and writes a zero byte clip forever at 0% CPU. Only
+  `JarvisAgent.app` holds the grant, so the LaunchAgent runs through that
+  bundle. `recording` in `var/cam/status.json` means "a clip grew in the last
+  minute", never "ffmpeg is alive", because the second one is always true.
+- **Read `var/cam/status.json`, do not reason about it.** It carries
+  `recording`, `home_because`, `brightness`, `motion_score` and the alert
+  count. Every question about the eye is answered there.
+- **The TV is in shot and animates all day.** `GUARD_IGNORE` blanks
+  rectangles out of the motion frame. Without a rectangle over the TV, an
+  empty apartment sends alerts all afternoon.
+- **`touch var/cam/off`** stops recording outright. That is the switch to
+  reach for when the answer to "is the camera on" has to be no.
+  `var/cam/home` and `var/cam/away` force the presence guess either way.
+- **Never open the camera by hand.** A second ffmpeg holding the device
+  starves the recorder, and a stray one-shot capture that hangs keeps
+  holding it after the shell that started it is gone.
