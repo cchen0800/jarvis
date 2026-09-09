@@ -79,6 +79,9 @@ DEVICE = ENV.get("GUARD_DEVICE", "0")
 SIZE = ENV.get("GUARD_SIZE", "1920x1080")
 FPS = ENV.get("GUARD_FPS", "30")
 BITRATE = ENV.get("GUARD_BITRATE", "1M")
+MAXRATE = ENV.get("GUARD_MAXRATE", "1200k")
+BUFSIZE = ENV.get("GUARD_BUFSIZE", "2400k")
+STATS_PERIOD_S = ENV.get("GUARD_STATS_PERIOD_S", "60")
 SEGMENT_S = int(ENV.get("GUARD_SEGMENT_S", "600"))
 KEEP_H = float(ENV.get("GUARD_KEEP_H", "48"))
 
@@ -318,24 +321,57 @@ def ffmpeg_command() -> list[str]:
     """
     return [
         FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "warning",
+        # One progress line a minute in guard.log. On a recorder that runs
+        # for weeks this is the only cheap way to see the frame rate the
+        # camera is really delivering, which is not the rate it was asked
+        # for: ffprobe read the first clips as a million frames a second.
+        "-stats", "-stats_period", str(STATS_PERIOD_S),
         # nv12 is one of the five formats the StreamCam actually offers, and
         # the one VideoToolbox wants. Left unset, ffmpeg asks for yuv420p,
         # is refused, and settles on uyvy422, paying for a conversion on
         # every frame of a stream that runs all day.
         "-f", "avfoundation", "-pixel_format", "nv12",
-        "-video_size", SIZE, "-framerate", FPS, "-i", DEVICE,
+        "-video_size", SIZE, "-framerate", FPS,
+        # The StreamCam hands ffmpeg timestamps it cannot make sense of: the
+        # log says "not enough frames to estimate rate", and the two small
+        # outputs below each wrote exactly one frame and then stalled
+        # forever while the archive kept growing. `fps=2` was waiting for a
+        # clock that never advanced. Wall clock timestamps give the filter
+        # graph a real one.
+        "-use_wallclock_as_timestamps", "1", "-i", DEVICE,
         # 1. the archive
         "-map", "0:v", "-c:v", "hevc_videotoolbox", "-b:v", BITRATE,
+        # VideoToolbox treats -b:v as a suggestion and shot to 2.1 Mbps
+        # against a 1M target, which is 46 GB for two days rather than 22.
+        # The ceiling is what actually binds it.
+        "-maxrate", MAXRATE, "-bufsize", BUFSIZE,
         "-tag:v", "hvc1", "-g", "60", "-realtime", "1",
         "-f", "segment", "-segment_time", str(SEGMENT_S),
-        "-segment_format", "mp4", "-reset_timestamps", "1", "-strftime", "1",
+        "-segment_format", "mp4",
+        # A plain mp4 only gets its moov atom when the file closes, so a clip
+        # interrupted by a crash, a reboot or a kill is not a short clip: it
+        # is "moov atom not found" and nothing plays it at all. For a
+        # security recorder the most valuable ten minutes are exactly the
+        # ones the interruption lands in. Fragmenting makes a truncated file
+        # play up to the point it stops.
+        "-segment_format_options",
+        "movflags=+frag_keyframe+empty_moov+default_base_moof",
+        "-reset_timestamps", "1", "-strftime", "1",
         str(CLIPS / "%Y-%m-%d_%H-%M-%S.mp4"),
         # 2. the motion frame
-        "-map", "0:v", "-vf", "fps=2,scale=160:90,format=gray",
-        "-update", "1", "-f", "image2", "-y", str(MOTION_PGM),
+        # `-r 2` rather than an `fps=2` filter. The filter reads the input's
+        # own timestamps to decide what to drop, and the StreamCam's
+        # timestamps do not advance in a way it can use: both small outputs
+        # wrote exactly one frame and then stalled for minutes while the
+        # archive kept growing. The same three outputs against a synthetic
+        # source ran forever, which is what proved it was the camera and not
+        # the shape of the command.
+        "-map", "0:v", "-vf", "scale=160:90,format=gray", "-r", "2",
+        "-fps_mode", "cfr", "-update", "1", "-f", "image2", "-y",
+        str(MOTION_PGM),
         # 3. the alert frame
-        "-map", "0:v", "-vf", "fps=1,scale=960:-2", "-q:v", "5",
-        "-update", "1", "-f", "image2", "-y", str(SNAP_JPG),
+        "-map", "0:v", "-vf", "scale=960:-2", "-r", "1", "-fps_mode", "cfr",
+        "-q:v", "5", "-update", "1", "-f", "image2", "-y", str(SNAP_JPG),
     ]
 
 
