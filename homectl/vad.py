@@ -44,7 +44,9 @@ onnxruntime that openwakeword already loaded.
 **Every failure here is silence, so every failure opens the gate.** A missing
 model file, a bad download, an onnxruntime that will not load, an exception
 mid-frame: each one turns the gate off for the life of the process and says so
-once. The room has forgiven a false wake every time and has never once
+once. `EARS_VAD=0` turns it off by hand, and like every other knob in this
+repo that means a line in `.env`, not a shell variable: `config.ENV` reads
+that file and never `os.environ`. The room has forgiven a false wake every time and has never once
 forgiven Jarvis going quiet, so the safe direction is only one way.
 
 The model is not in git. `var/` never deploys, so after a fresh checkout on
@@ -107,7 +109,7 @@ def log(msg: str) -> None:
 
 
 def enabled() -> bool:
-    """Off with EARS_VAD=0, and off by absence of the model."""
+    """Off with `EARS_VAD=0` in .env, and off by absence of the model."""
     if config.ENV.get("EARS_VAD", "1") in ("0", "false", "no"):
         return False
     return not _BROKEN
@@ -203,6 +205,21 @@ class Gate:
                 f"({type(e).__name__}: {e}); it now hears a voice in "
                 "everything")
             return 1.0
+
+    def voice_now(self) -> bool:
+        """Is a voice in THIS frame? The question the roster asks.
+
+        `voiced_recently` answers a wake, which happens after the word and so
+        has to look back. Deciding whether to keep a frame as part of
+        somebody's utterance is about the frame in hand: a cough, a door and
+        a laugh track have to fall out of the middle of an utterance, not
+        just off the front of it.
+
+        True when the gate is off, missing, broken or has not yet decided.
+        """
+        if self.broken or not enabled() or not self.windows:
+            return True
+        return self.last_prob >= SPEECH
 
     def voiced_recently(self, window_s: float = RECENT_S) -> bool:
         """Has a human voice been in this microphone in the last window?

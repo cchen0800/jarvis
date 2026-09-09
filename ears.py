@@ -1256,7 +1256,28 @@ class Session:
             self.room = np.zeros(0, dtype=np.int16)
             self.room_quiet = self.room_voiced = 0.0
             return
-        speaking = level > max(3.0 * self.noise, 0.008)
+        # Loud enough, AND a voice. Loudness alone cannot tell a throat
+        # from a laugh track, and overheard audio is judged as somebody in
+        # the room: it may not mint or teach a speaker (voices.observe), but
+        # a fragment nobody can place still reads as "there is someone new
+        # here", which is what makes his name mandatory and collapses his
+        # reply window.
+        #
+        # Measured 2026-09-08, gate off then on, through this function:
+        # 3.5 s of loud broadband hiss came back as one whole utterance, and
+        # now comes back as nothing. What was already handled and is not the
+        # gate's doing: four loud thuds, which never clear the 0.7 s minimum,
+        # and the quarter-second cough, which the voiced-frame count fixed.
+        # So this is about SUSTAINED noise that is not a voice: a fan, a
+        # laugh track, a shower, music with no words in it.
+        #
+        # Asked per frame, not per utterance, so a cough in the middle of
+        # Chris's sentence falls out of it rather than joining it. What this
+        # cannot do is help with a television that is genuinely talking:
+        # dialogue is speech, and this says so. Telling the TV from Chris
+        # stays homectl/voices.py's problem and the trained verifier's.
+        speaking = (level > max(3.0 * self.noise, 0.008)
+                    and self.vad.voice_now())
         dur = CHUNK / RATE
         if speaking:
             self.room_quiet = 0.0

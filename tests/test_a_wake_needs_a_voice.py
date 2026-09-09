@@ -60,6 +60,9 @@ class _Verdict:
         self.fed += 1
         return 1.0 if self.voice else 0.0
 
+    def voice_now(self):
+        return self.voice
+
     def voiced_recently(self, window_s=vad.RECENT_S):
         return self.voice
 
@@ -189,6 +192,35 @@ class PolicyTests(unittest.IsolatedAsyncioTestCase):
         make every refusal look like a quiet room."""
         await self._feed(room(0.5), voice=False, scores=[UNSURE] * 8)
         self.assertAlmostEqual(self.sess.best_score, UNSURE, places=3)
+
+    async def _room_utterance(self, voice: bool) -> list:
+        """Loud enough to collect, long enough to flush. Returns the
+        utterances that reached the fingerprint."""
+        seen: list = []
+        self.sess._overheard = lambda pcm, playing=False: seen.append(pcm)
+        self.sess.vad = _Verdict(voice)
+        ears.BRAIN.wake = _Wake()
+        for _ in range(12):                       # ~1 s of sound
+            await self.sess.on_chunk(FRAME)
+        for _ in range(8):                        # ~0.6 s of quiet, to flush
+            await self.sess.on_chunk(np.zeros(ears.CHUNK, dtype=np.int16))
+        import asyncio
+        await asyncio.sleep(0.05)                 # it runs in an executor
+        return seen
+
+    async def test_a_voice_in_the_room_is_still_fingerprinted(self) -> None:
+        seen = await self._room_utterance(voice=True)
+        self.assertEqual(len(seen), 1, "he stopped noticing people")
+
+    async def test_a_loud_sound_that_is_not_a_voice_is_not_a_person(self) -> None:
+        """Sustained noise that is not a voice: a fan, a laugh track, a
+        shower. Measured through this path on 2026-09-08, 3.5 s of loud
+        broadband hiss came back as one whole utterance with the gate off.
+        Overheard audio cannot mint a speaker, but a fragment nobody can
+        place still reads as somebody new, and that is what makes his name
+        mandatory and collapses his reply window."""
+        seen = await self._room_utterance(voice=False)
+        self.assertEqual(seen, [], "a laugh track joined the roster")
 
     async def test_every_frame_reaches_the_gate(self) -> None:
         """Fed at the top of on_chunk, before any state can return early, or

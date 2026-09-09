@@ -968,8 +968,9 @@ What it deliberately cannot do:
   wakes worth stopping are all below it.
 
 Every failure opens the gate: a missing model, a bad file, an exception
-mid-frame, `EARS_VAD=0`. The room has forgiven a false wake every time and
-has never forgiven him going quiet.
+mid-frame, or `EARS_VAD=0` in `.env` (a line in that file, not a shell
+variable: `config.ENV` never reads the environment). The room has forgiven a
+false wake every time and has never forgiven him going quiet.
 
 ### Two snaps
 
