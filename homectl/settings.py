@@ -66,6 +66,17 @@ SCHEMA = [
      "options": [["weekdays", "Weekdays"], ["every", "Every day"],
                  ["weekends", "Weekends"], ["never", "Never"]],
      "hint": "Weekdays means Monday to Friday."},
+    # The camera's microphone, and the only one that listens all day. Off,
+    # and the room hears nothing at all: no wake word, no snaps, no near-miss
+    # second opinion. Chris asked for that on 2026-09-08, because the thing
+    # he actually wanted was a button he presses on his phone, not a bedroom
+    # that is always listening. Hold-to-talk on the Talk screen still works
+    # with this off; it is the whole point of turning it off.
+    {"name": "room_mic", "label": "Room microphone", "kind": "toggle",
+     "default": True,
+     "hint": "The microphone on the camera, listening for \u201chey "
+             "jarvis\u201d all day. Off, and the room hears nothing. Hold "
+             "the button on Talk to say something instead."},
     {"name": "mic_device", "label": "Microphone", "kind": "device",
      "default": "",
      "hint": "The phone that listens when nobody has borrowed the "

@@ -227,6 +227,32 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] Chat with him from the panel. The answer arrives there.
 - [ ] Every tab loads. Nothing is blank, nothing overflows the phone screen.
 
+### Hold to talk
+
+Do this section from an https address. Over plain http the browser hides the
+microphone entirely, and the button says so instead of failing quietly.
+
+- [ ] Open Talk and hold the button. It turns coral, the bars move with your
+      voice, and the header says LISTENING.
+- [ ] Say a sentence, let go. What he heard appears above his answer. Getting
+      the wrong sentence back is the failure worth seeing.
+- [ ] Hold it again straight away. It says "Listening" at once this time; the
+      microphone is still warm.
+- [ ] Tap it instead of holding. It says to hold it down, and sends nothing.
+- [ ] Hold it, then swipe your thumb off the button. It ends the sentence
+      rather than staying open.
+- [ ] Turn "Answer on the TV" on and ask again. The answer comes out of the
+      room, not the phone.
+- [ ] Close Talk. The phone's microphone indicator goes out.
+
+### The room microphone, off
+
+- [ ] Setup > His ears > Room microphone, off. The microphone line at the top
+      reads "Off" and the Borrow link is gone.
+- [ ] Say "hey jarvis" out loud. Nothing happens, from anywhere in the room.
+- [ ] Hold the button on Talk and ask for something. He answers.
+- [ ] Turn it back on. Say "hey jarvis". He wakes again with no restart.
+
 ## 13. Butting in
 
 This is the section that matters. It needs a second person in the room, and it

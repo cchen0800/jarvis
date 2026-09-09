@@ -13,6 +13,7 @@ The phone never does any speech processing; it is a dumb microphone with a UI.
 from __future__ import annotations
 
 import asyncio
+import base64
 import itertools
 import json
 import math
@@ -60,6 +61,9 @@ PRE_ROLL_S = 0.4              # audio kept from just before the trigger
 SILENCE_END_S = 0.75           # this much quiet ends the utterance
 MIN_UTTER_S = 0.3
 MAX_UTTER_S = 14.0
+MAX_CLIP_S = 30.0             # a held button, not a room: a longer leash, and
+                              # a hard one, because the whole clip arrives at
+                              # once and Parakeet is asked for it in one go
 PROMPT_WINDOW_S = 6.0         # after a bare "hey jarvis" + "Yes?", listen this long
 FOLLOWUP_GRACE_S = 45.0       # a second thing Jarvis says this soon after an
                               # answer re-opens the window: he is still talking
@@ -107,6 +111,20 @@ def followup_s() -> float:
 def snap_wake_enabled() -> bool:
     """Two snaps wake him (homectl/snaps.py). A phone-panel toggle."""
     return bool(settings.get("snap_wake"))
+
+
+def room_mic_enabled() -> bool:
+    """Whether the camera's microphone listens at all.
+
+    Off, and this daemon closes the capture stream and stops claiming the
+    room: nothing is scored, nothing is transcribed, and `microle` hands the
+    ear to a phone or to nobody. It is not a mute inside a hot microphone,
+    which is the only version of this switch worth having in a bedroom.
+
+    Hold-to-talk on the phone is unaffected: that audio arrives over HTTP as
+    a finished clip and never passes through this stream.
+    """
+    return bool(settings.get("room_mic"))
 
 
 # Live conversation. Off by default: flipping this changes where Jarvis's voice
@@ -629,7 +647,7 @@ def _live(sess, now: float | None = None) -> bool:
 def _claims() -> list[dict]:
     return [{"id": _claim_id(s), "borrowing": s.borrowing, "ready": s.ready,
              "live": _live(s)}
-            for s in _SESSIONS]
+            for s in _SESSIONS if s.listens]
 
 
 async def _reassign(force=None) -> None:
@@ -653,9 +671,10 @@ async def _reassign(force=None) -> None:
     # house is then deaf with a working microphone sitting in it. That is a
     # decision, so it gets a line; it used to be a silence indistinguishable
     # from every other silence.
-    if ears is None and _SESSIONS:
+    listening = [s for s in _SESSIONS if s.listens]
+    if ears is None and listening:
         pin = str(settings.get("mic_device") or "")
-        if pin and not any(_claim_id(s) == pin for s in _SESSIONS):
+        if pin and not any(_claim_id(s) == pin for s in listening):
             log(f"nobody holds the microphone: the pin names {pin!r} and it "
                 "is not here. Clear mic_device to let the room hear again.")
 
@@ -693,7 +712,7 @@ def _publish_clients() -> None:
              "seen": round(time.time()), "frames": s.frames,
              "bytes_in": s.bytes_in, "live": _live(s),
              "loudest": round(s.loudest, 5)}
-            for s in _SESSIONS if s.device]}))
+            for s in _SESSIONS if s.device and s.listens]}))
     except Exception:
         pass
 
@@ -909,6 +928,13 @@ class Session:
         self.authed = self.local
         self.device: dict | None = None
         self.role = "pending"
+        # Whether this client is offering a microphone at all. Everything that
+        # ever connected here was one, so True is the only safe default; the
+        # hold-to-talk relay says False, because it opens a socket to use the
+        # transcriber and would otherwise sit in the arbitration as a phone
+        # that never sends a frame. Left in, it can win the room during its
+        # grace window and the house goes deaf for twelve seconds.
+        self.listens = True
         self.borrowing = False    # holds the microphone only while its page is open
         # None until the client says. A client that declares this is believed;
         # one that does not falls back to the name list, which is how every
@@ -1087,6 +1113,8 @@ class Session:
         # as it stays open. It never touches the pin, so the arrangement it
         # interrupts is still there when it lets go.
         self.borrowing = bool(device.get("borrow"))
+        if "listens" in device:
+            self.listens = bool(device.get("listens"))
         # Whether this client IS the room. The name list below guesses from an
         # id, which is fine for pages nobody configures and wrong for an app
         # that runs on two machines under two names. Let it just say.
@@ -1104,6 +1132,45 @@ class Session:
         await _reassign(force=self)
         log(f"{self.device['name']} joined as {self.role}"
             + (", borrowing" if self.borrowing else ""))
+
+    async def transcribe_clip(self, b64: str) -> None:
+        """Turn a finished recording into words, for a caller with no model.
+
+        Hold-to-talk on the phone: the app records while the button is held
+        and posts the clip to server.py, which keeps no speech model. This
+        process keeps Parakeet warm all day, so the words come from the one
+        model in the house instead of a second copy of it in another daemon.
+
+        The clip is not room audio. It is not scored for the wake word, it is
+        not fingerprinted into the voice roster, and it does not touch the
+        microphone arbitration: somebody held a button and said a sentence.
+        """
+        try:
+            raw = base64.b64decode(b64, validate=True)
+            pcm = np.frombuffer(raw, dtype=np.int16)
+        except Exception as e:
+            await self.send_self(stt_error=f"not 16 kHz mono audio: {e}")
+            return
+        if not len(pcm):
+            await self.send_self(stt_error="the clip was empty")
+            return
+        if len(pcm) > int(MAX_CLIP_S * RATE):
+            pcm = pcm[:int(MAX_CLIP_S * RATE)]
+        if not BRAIN.ready():
+            # Said, not swallowed. A restart leaves Parakeet loading for
+            # several seconds, and "nothing happened" is the one answer that
+            # sends Chris looking at the microphone instead of the clock.
+            await self.send_self(stt_error="the transcriber is still loading; "
+                                           "try that again in a moment")
+            return
+        try:
+            text = await BRAIN.transcribe(pcm)
+        except Exception as e:
+            log(f"hold-to-talk: transcription failed ({e})")
+            await self.send_self(stt_error=f"transcription failed: {e}")
+            return
+        log(f"hold-to-talk: {len(pcm) / RATE:.1f}s -> {text!r}")
+        await self.send_self(stt_text=text)
 
     async def set_borrowing(self, want: bool) -> None:
         """Take the microphone, or give it back. The page calls this when it
@@ -2032,6 +2099,10 @@ async def handle(ws) -> None:
                     "take", "release"):
                 if session.authed:
                     await session.set_borrowing(payload["mic"] == "take")
+            elif isinstance(payload, dict) and isinstance(
+                    payload.get("stt"), str):
+                if session.authed:
+                    await session.transcribe_clip(payload["stt"])
     except websockets.ConnectionClosed:
         pass
     finally:
@@ -2171,6 +2242,59 @@ async def _hand_back(session) -> None:
         log(f"local mic: silent; {ears.device['name']} has the microphone")
 
 
+def _capture_pass(sd, on_frame) -> None:
+    """One open-capture-close of the room's own microphone.
+
+    Returns when the stream should be reopened: the device was swapped, the
+    room microphone was switched off, or PortAudio stopped it. Raising is a
+    reopen too; the caller catches everything.
+    """
+    stream = None
+    try:
+        if not room_mic_enabled():
+            # The switch is off, so nothing is opened. The microphone is
+            # genuinely shut rather than open-and-ignored, which is the only
+            # version of this switch worth having in a bedroom. The drain
+            # loop has already given the room away.
+            _publish_mics(sd, None)
+            time.sleep(2)
+            return
+        want = _wanted_mic()
+        idx, name = _pick_input(want)
+        _publish_mics(sd, name)
+        if idx is None:
+            log(f"local mic: no input matching {want!r}; "
+                "phone keeps the microphone. Retrying in 30s.")
+            time.sleep(30)
+            return
+        # 16 kHz straight from CoreAudio: its converter is anti-aliased,
+        # which the phone page's JS resampler was not.
+        stream = sd.RawInputStream(
+            samplerate=RATE, channels=1, dtype="int16",
+            blocksize=CHUNK, device=idx,
+            callback=lambda indata, *a: on_frame(bytes(indata)))
+        stream.start()
+        log(f"local mic: capturing from {name}")
+        while stream.active:
+            time.sleep(2)
+            if not room_mic_enabled():
+                log("local mic: the room microphone was switched off; "
+                    "closing it")
+                break
+            if _wanted_mic() != want:
+                log("local mic: a different microphone was chosen; reopening")
+                break
+        else:
+            log("local mic: stream stopped; reopening")
+        time.sleep(1)              # never spin on a device that will not hold
+    finally:
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+
 async def local_mic() -> None:
     """Drain frames the capture thread produces and feed the session.
 
@@ -2197,47 +2321,18 @@ async def local_mic() -> None:
         # restarted. That is exactly what happened: PortAudio raised
         # `Invalid stream pointer` out of `stream.active` when something else
         # in this process re-initialised it, the exception escaped, and the
-        # mic stayed dead. Every step is inside the try now, and the only way
-        # out is a reopen.
+        # mic stayed dead. Every step is inside _capture_pass now, and the
+        # only way out of it is a reopen.
+        def offer(data: bytes) -> None:
+            loop.call_soon_threadsafe(_offer, data)
+
         while True:
-            stream = None
             try:
-                want = _wanted_mic()
-                idx, name = _pick_input(want)
-                _publish_mics(sd, name)
-                if idx is None:
-                    log(f"local mic: no input matching {want!r}; "
-                        "phone keeps the microphone. Retrying in 30s.")
-                    time.sleep(30)
-                    continue
-                # 16 kHz straight from CoreAudio: its converter is
-                # anti-aliased, which the phone page's JS resampler was not.
-                stream = sd.RawInputStream(
-                    samplerate=RATE, channels=1, dtype="int16",
-                    blocksize=CHUNK, device=idx,
-                    callback=lambda indata, *a: loop.call_soon_threadsafe(
-                        _offer, bytes(indata)))
-                stream.start()
-                log(f"local mic: capturing from {name}")
-                while stream.active:
-                    time.sleep(2)
-                    if _wanted_mic() != want:
-                        log("local mic: a different microphone was chosen; "
-                            "reopening")
-                        break
-                else:
-                    log("local mic: stream stopped; reopening")
-                time.sleep(1)          # never spin on a device that will not hold
+                _capture_pass(sd, offer)
             except Exception as e:
                 log(f"local mic: capture failed ({type(e).__name__}: {e}); "
                     "reopening in 3s")
                 time.sleep(3)
-            finally:
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except Exception:
-                        pass
 
     def _offer(data: bytes) -> None:
         try:
@@ -2259,6 +2354,27 @@ async def _drain(q, session) -> None:
     while True:
         try:
             while True:
+                if not room_mic_enabled():
+                    # Give the room away the moment the switch moves, rather
+                    # than waiting for the stall clock: `ready` False is how
+                    # every other path here takes the local ear out of the
+                    # running, and microle then hands the microphone to a
+                    # phone, or to nobody, which is what off means.
+                    if session.ready:
+                        session.ready = False
+                        heard_sound = False
+                        await _reassign()
+                        log("local mic: the room microphone is off; nothing "
+                            "in this room is being listened to")
+                    # Throw away whatever the capture thread queued on its way
+                    # out. Five seconds of the room survives in here, and
+                    # feeding it when the switch comes back would score a wake
+                    # word that was spoken while he was switched off.
+                    while not q.empty():
+                        q.get_nowait()
+                    last_frame = silent_since = time.time()
+                    await asyncio.sleep(1.0)
+                    continue
                 try:
                     data = await asyncio.wait_for(q.get(), timeout=MIC_POLL_S)
                 except asyncio.TimeoutError:
@@ -2333,7 +2449,10 @@ async def main() -> None:
     asyncio.create_task(_arbitration_clock())
     if EARS_MIC == "local":
         asyncio.create_task(local_mic())
-    async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 20):
+    # 4 MB, not 1: a hold-to-talk clip arrives as one base64 message, and
+    # thirty seconds of 16 kHz mono is 1.3 MB of it. Audio frames are 2.5 KB
+    # and never came near either number.
+    async with websockets.serve(handle, "0.0.0.0", PORT, max_size=2 ** 22):
         log(f"ears listening on :{PORT}")
         await asyncio.Future()
 

@@ -36,7 +36,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      dashboard,
                      browse as browse_mod, devmode, finhub, health,
                      journal,
-                     kiosk,
+                     kiosk, listen,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
                      firetv, initiative, lights, presets, scenes, settings, speech,
@@ -2128,6 +2128,12 @@ STATIC_FILES = {
     "/orb.mp4": "video/mp4",
 }
 EARS_CLIENTS_FILE = config.APP_DIR / "var" / "ears_clients.json"
+
+# The hold-to-talk cap, in bytes of 16 kHz mono 16-bit PCM: 32,000 a second.
+# Thirty seconds is a long sentence and a small upload (960 KB); the ear cuts
+# at the same number, so a phone that ignores this gets a shortened clip
+# rather than a refused one.
+LISTEN_MAX_BYTES = int(listen.MAX_S * listen.RATE) * 2
 
 
 def _power_action(body: dict) -> dict:
@@ -5214,6 +5220,54 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+
+        # Hold-to-talk. The phone posts what it recorded while the button
+        # was down: raw 16 kHz mono 16-bit PCM, no container, so nothing here
+        # has to decode anything. The words come from ears.py, which is the
+        # only process in the house with a speech model in it; after that
+        # this is an ordinary question, answered by the same router the text
+        # box on the Talk screen already uses.
+        #
+        # This is what makes the camera microphone optional. With the room
+        # microphone off, nothing in the bedroom is listening, and Chris can
+        # still say a sentence by holding a button.
+        if method == "POST" and path == "/listen":
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0:
+                return self._reply(400, {"ok": False,
+                                         "error": "no audio was posted"})
+            if length > LISTEN_MAX_BYTES:
+                # Hang up rather than read a clip this size to throw it away.
+                # The body is still arriving, and leaving it in the socket
+                # would make the next request start halfway through somebody's
+                # audio.
+                self.close_connection = True
+                return self._reply(413, {
+                    "ok": False,
+                    "error": f"that clip is {length // 32000}s; "
+                             f"{int(LISTEN_MAX_BYTES // 32000)}s is the cap"})
+            pcm = self.rfile.read(length)
+            # Where the answer comes out, on the phone's own terms: the same
+            # "Answer on the TV" switch the typed question obeys.
+            speak = str(query.get("speak", "")) in ("1", "true", "yes")
+            try:
+                heard = listen.transcribe(pcm)
+            except listen.NotHeard as e:
+                return self._reply(200, {"ok": False, "heard": "",
+                                         "error": str(e)})
+            if not heard:
+                # Parakeet answers a silent clip with an empty string, and an
+                # empty answer on the phone reads as a dead app. Say what
+                # happened instead of asking the router to answer nothing.
+                return self._reply(200, {
+                    "ok": False, "heard": "",
+                    "error": "nothing was said; hold the button while you talk"})
+            try:
+                result = ask(heard, speak=speak)
+            except Exception as e:
+                return self._reply(200, {"ok": False, "heard": heard,
+                                         "error": str(e)})
+            return self._reply(200, {**result, "heard": heard})
 
         if method == "GET" and path == "/stage/panel-shot":
             if not _PANEL_SHOT["bytes"]:

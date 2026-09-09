@@ -139,6 +139,17 @@ Chris can stop thinking about him.
 - **ears.py** (`:18132`) - wake word ("hey jarvis", openwakeword) + local
   STT (Parakeet on MLX). The phone page streams 16 kHz PCM over a WebSocket.
   Ducks Spotify while listening; deaf while Jarvis's own voice plays.
+  The camera's own microphone has an off switch ("Room microphone" in the
+  phone panel): off closes the capture stream and drops the local ear out of
+  the arbitration, so the room genuinely hears nothing. It is the half of a
+  pair - the other half is the button below.
+- **`POST /listen`** - hold to talk, and the way in when the room microphone
+  is off. The phone records while the button is held, resamples to 16 kHz and
+  posts the whole clip; `homectl/listen.py` hands it to ears.py, which owns
+  the only speech model in the house, and the sentence then goes through the
+  same `/ask` router the Talk screen's text box uses. HTTP on purpose: the
+  ear's port is Tailscale-only, and this works from anywhere through the one
+  public door.
 - **brain.py** (`127.0.0.1:18134`) - one warm Claude Agent SDK session
   (haiku). No-tool answers in ~2 s. Recycles after 30 min idle or 40 turns.
 - **mcp_server.py** - MCP tools for the brain: lights, scenes, say, tv,

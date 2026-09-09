@@ -405,6 +405,24 @@ option { background: #1f2028; color: var(--ink); }
   display: flex; flex-direction: column; gap: 10px; }
 #compose form { display: flex; gap: 8px; align-items: center; }
 
+/* HOLD TO TALK. The one control on this screen that still works with the
+   room microphone off: press it, say the thing, let go. It is the tallest
+   key in the app on purpose, because it is aimed at with a thumb and held,
+   not tapped. Coral while it is listening, since coral means live
+   everywhere else here. touch-action: none, or a thumb that drifts a
+   millimetre scrolls the log and cancels the press mid-sentence. */
+#ptt { width: 100%; height: 56px; border-radius: 10px; touch-action: none;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: transparent; border: 1px solid var(--line); color: var(--ink);
+  font-family: var(--sans); font-size: 15px; font-weight: 500;
+  letter-spacing: -.01em; -webkit-user-select: none; user-select: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+#ptt svg { width: 18px; height: 18px; }
+#ptt.on { background: var(--accent); border-color: transparent; color: #1a0a05; }
+#ptt.on .lvl i { background: #1a0a05; }
+#ptt:disabled { opacity: .4; }
+#ptt.warn { color: var(--bad); border-color: rgb(255 143 122 / .35); }
+
 /* ===========================================================================
    THE SHEET. One level down from any tab: a light opened, a group of
    settings, a log to write, a look to name. The way out is the top left.
@@ -754,6 +772,12 @@ option { background: #1f2028; color: var(--ink); }
   </div>
   <div id="log"></div>
   <div id="compose">
+    <button id="ptt">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+           stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>
+      <span id="pttLab">Hold to talk</span>
+      <span class="lvl" id="pttLvl" hidden><i></i><i></i><i></i><i></i><i></i></span>
+    </button>
     <div class="seg" id="talkOpts">
       <button id="optHp" aria-pressed="false">Answer on the TV</button>
       <button id="optTts" aria-pressed="true" class="on">Read aloud here</button>
@@ -1591,7 +1615,7 @@ $("#deskSec").addEventListener("click", e => {
    =========================================================================== */
 const GROUPS = [
   {id: "voice",    label: "His voice",         names: ["engine", "voice_id", "speech_speed"]},
-  {id: "ears",     label: "His ears",          names: ["wake_sensitivity", "snap_wake", "followup_s"]},
+  {id: "ears",     label: "His ears",          names: ["room_mic", "wake_sensitivity", "snap_wake", "followup_s"]},
   {id: "answer",   label: "When he answers",   names: ["address_mode", "engage_s"]},
   {id: "mornings", label: "Mornings",          names: ["alarm", "alarm_time", "alarm_days", "announce", "announce_texts"]},
   {id: "pilot",    label: "The browser pilot", names: ["pilot_model", "buy", "buy_limit", "buy_day_limit", "pilot_voice"]},
@@ -1655,7 +1679,8 @@ function groupStatus(g){
   if (g.id === "voice") return [has("engine") && optionLabel(byName.engine, values.engine),
     has("voice_id") && optionLabel(byName.voice_id, values.voice_id),
     has("speech_speed") && fmt(byName.speech_speed, values.speech_speed)].filter(Boolean).join(" · ");
-  if (g.id === "ears") return [has("wake_sensitivity") && "wake " + values.wake_sensitivity,
+  if (g.id === "ears") return [has("room_mic") && "room mic " + on("room_mic"),
+    has("wake_sensitivity") && "wake " + values.wake_sensitivity,
     has("snap_wake") && "snaps " + on("snap_wake"),
     has("followup_s") && fmt(byName.followup_s, values.followup_s) + " follow-up"].filter(Boolean).join(" · ");
   if (g.id === "answer") return [has("address_mode") && optionLabel(byName.address_mode, values.address_mode).toLowerCase(),
@@ -1673,8 +1698,16 @@ function paintSetup(){
   const byName = Object.fromEntries(schema.map(r => [r.name, r]));
   const mic = values.mic_device;
   const where = deviceLabel(mic);
-  $("#micWhere").textContent = mic === undefined ? "—" : where.charAt(0).toUpperCase() + where.slice(1);
-  $("#useMic").hidden = mic === undefined || mic === DEVICE;
+  // With the room microphone off, naming a device here is a lie: nothing in
+  // the bedroom is listening, and the way in is the button on Talk.
+  const roomOff = values.room_mic === false;
+  $("#micWhere").textContent = roomOff ? "Off"
+    : mic === undefined ? "—" : where.charAt(0).toUpperCase() + where.slice(1);
+  $("#micWhere").nextElementSibling.textContent = roomOff
+    ? "nothing is listening; hold the button on Talk"
+    : "listening for \u201chey jarvis\u201d";
+  $("#useMic").hidden = roomOff || mic === undefined || mic === DEVICE;
+  $("#borrowMic").hidden = roomOff;
   const rows = GROUPS.filter(g => g.names.some(n => byName[n])).map(g =>
     '<button class="cell" data-group="' + g.id + '"><span class="col"><span class="t">' + esc(g.label) + '</span>' +
     '<span class="sm ell">' + esc(groupStatus(g)) + '</span></span>' + chev() + '</button>');
@@ -2022,6 +2055,8 @@ function closeTalk(){
   $("#talk").classList.remove("open");
   $("#talk").setAttribute("aria-hidden", "true");
   $("#q").blur();
+  // The microphone does not outlive the screen that opened it.
+  if (typeof pttRelease === "function") pttRelease();
 }
 $("#dock").addEventListener("click", openTalk);
 $("#talkClose").addEventListener("click", closeTalk);
@@ -2051,6 +2086,252 @@ $("#f").addEventListener("submit", async e => {
     pending.className = "msg err";
     pending.textContent = "Could not reach the Mini: " + err.message;
   } finally { $("#go").disabled = false; }
+});
+
+/* ------------------------------------------------------------ hold to talk
+   The camera's microphone can be switched off (Setup > His ears), and then
+   this button is the only way into Jarvis by voice. It records while it is
+   held, resamples to the 16 kHz the Mini's transcriber wants, and posts the
+   whole clip at once.
+
+   HTTP, not a websocket. The ear's port is on Tailscale only; this app has
+   one public door and it is this HTTP server, so the audio goes through the
+   same door as every other request and works from anywhere.
+
+   The microphone needs a secure origin. Over plain http on the LAN,
+   navigator.mediaDevices does not exist at all, and the failure is silent
+   unless it is said out loud. */
+const PTT_RATE = 16000;
+const PTT_MAX_S = 30;            // the Mini cuts at the same number
+const PTT_MIN_MS = 220;          // shorter than this is a tap, not a sentence
+const PTT_IDLE_MS = 60000;       // let the microphone go after a quiet minute
+
+let pttCtx = null, pttStream = null, pttSrc = null, pttGuard = null, pttTap = null;
+let pttCarry = new Float32Array(0), pttParts = [], pttSamples = 0;
+let pttHeld = false, pttBusy = false, pttDownAt = 0, pttIdle = null;
+let pttLive = false, pttFloor = 0.02;
+
+/* The five bars, driven by the loudest sample in the frame rather than by an
+   animation. A hold-to-talk button whose bars move in a silent room answers
+   "did it hear me?" with a lie, and that is the only question it is asked.
+   The scale is a decaying peak, so a whisper and a shout both fill it. */
+function pttMeter(frame){
+  let peak = 0;
+  for (let i = 0; i < frame.length; i += 8){
+    const v = frame[i] < 0 ? -frame[i] : frame[i];
+    if (v > peak) peak = v;
+  }
+  pttFloor = Math.max(peak, pttFloor * 0.94, 0.02);
+  const level = Math.min(1, peak / pttFloor);
+  const bars = $("#pttLvl").children;
+  for (let i = 0; i < bars.length; i++){
+    const shape = [0.55, 1, 0.75, 0.95, 0.6][i];
+    bars[i].style.height = (3 + level * shape * 15).toFixed(1) + "px";
+    bars[i].style.animation = "none";
+  }
+}
+
+function pttSay(label, cls){
+  $("#pttLab").textContent = label;
+  $("#ptt").classList.toggle("warn", cls === "warn");
+}
+
+/* Linear resample to 16 kHz, carrying the remainder between callbacks so no
+   sample is dropped at a chunk boundary. Lifted from web/jarvis.html, which
+   has fed this same transcriber from a phone for months. */
+function pttResample(input, inRate){
+  if (inRate === PTT_RATE){
+    const out = new Int16Array(input.length);
+    for (let i = 0; i < input.length; i++)
+      out[i] = Math.max(-32768, Math.min(32767, input[i] * 32768));
+    return out;
+  }
+  const merged = new Float32Array(pttCarry.length + input.length);
+  merged.set(pttCarry); merged.set(input, pttCarry.length);
+  const ratio = inRate / PTT_RATE;
+  const outLen = Math.floor(merged.length / ratio);
+  const out = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++){
+    const pos = i * ratio, lo = Math.floor(pos), hi = Math.min(lo + 1, merged.length - 1);
+    const s = merged[lo] + (merged[hi] - merged[lo]) * (pos - lo);
+    out[i] = Math.max(-32768, Math.min(32767, s * 32768));
+  }
+  pttCarry = merged.slice(Math.floor(outLen * ratio));
+  return out;
+}
+
+async function pttOpen(){
+  if (pttStream){
+    pttStream.getAudioTracks().forEach(t => t.enabled = true);
+    if (pttCtx && pttCtx.state === "suspended") await pttCtx.resume();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error("this address is not https, so the browser hides the microphone");
+  // The permission prompt has to happen inside the press that asked for it.
+  pttStream = await navigator.mediaDevices.getUserMedia({
+    audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+  const AC = window.AudioContext || window.webkitAudioContext;
+  // Ask the browser for 16 kHz directly: its resampler is a real one, and the
+  // hand-rolled fallback above only interpolates.
+  try { pttCtx = new AC({sampleRate: PTT_RATE}); } catch (e){ pttCtx = new AC(); }
+  await pttCtx.resume();
+  const code = 'class Tap extends AudioWorkletProcessor{process(i){const c=i[0][0];' +
+    'if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("tap",Tap)';
+  const url = URL.createObjectURL(new Blob([code], {type: "application/javascript"}));
+  await pttCtx.audioWorklet.addModule(url);
+  URL.revokeObjectURL(url);
+  // Just under the 8 kHz Nyquist of 16 kHz, so the interpolating fallback
+  // cannot fold high frequencies down into the voice.
+  pttGuard = pttCtx.createBiquadFilter();
+  pttGuard.type = "lowpass"; pttGuard.frequency.value = 7200; pttGuard.Q.value = 0.707;
+  pttTap = new AudioWorkletNode(pttCtx, "tap");
+  pttTap.port.onmessage = ev => {
+    if (!pttHeld) return;
+    if (pttSamples >= PTT_RATE * PTT_MAX_S){
+      // Full. Say so rather than keep saying "Listening" at somebody who is
+      // still talking into a recorder that stopped half a minute ago.
+      pttSay("That is all I can take, let go", "warn");
+      return;
+    }
+    const pcm = pttResample(ev.data, pttCtx.sampleRate);
+    pttParts.push(pcm); pttSamples += pcm.length;
+    // The first frame is the moment the microphone is really open. Until it
+    // lands, saying "Listening" is a small lie, and the word Chris speaks
+    // into that lie is the one that gets lost.
+    if (!pttLive){ pttLive = true; pttSay("Listening"); }
+    pttMeter(ev.data);
+  };
+  pttGuard.connect(pttTap);
+  pttSrc = pttCtx.createMediaStreamSource(pttStream);
+  pttSrc.connect(pttGuard);
+}
+
+/* Let the microphone go. iOS shows an orange dot for as long as it is open,
+   and an app that keeps one open while nobody is talking is the thing this
+   whole feature exists to get rid of. */
+function pttRelease(){
+  clearTimeout(pttIdle); pttIdle = null;
+  if (!pttStream) return;
+  pttStream.getTracks().forEach(t => t.stop());
+  if (pttSrc){ pttSrc.disconnect(); pttSrc = null; }
+  pttStream = null;
+  if (pttCtx){ try { pttCtx.close(); } catch (e){} pttCtx = null; }
+  pttGuard = pttTap = null;
+  pttCarry = new Float32Array(0);
+}
+
+async function pttDown(e){
+  e.preventDefault();
+  if (pttBusy || pttHeld) return;
+  clearTimeout(pttIdle); pttIdle = null;
+  pttDownAt = Date.now();
+  pttParts = []; pttSamples = 0; pttCarry = new Float32Array(0);
+  pttHeld = true;
+  pttLive = false;
+  $("#ptt").classList.add("on");
+  $("#pttLvl").hidden = false;
+  // Flat until real audio moves them. Bars bouncing at a room that has not
+  // been heard yet is the same lie as the label.
+  for (const bar of $("#pttLvl").children){
+    bar.style.height = "3px"; bar.style.animation = "none";
+  }
+  // Coral at once, because the press must feel answered. The word waits for
+  // the first frame: opening a microphone on a phone costs a few hundred
+  // milliseconds, and "Listening" is not true yet.
+  pttSay(pttStream ? "Listening" : "One moment");
+  $("#talkState").textContent = "listening";
+  try { await pttOpen(); }
+  catch (err){
+    pttHeld = false;
+    $("#ptt").classList.remove("on"); $("#pttLvl").hidden = true;
+    $("#talkState").textContent = "talk";
+    pttSay(err.name === "NotAllowedError"
+      ? "Microphone blocked in Settings" : "No microphone: " + err.message, "warn");
+    setTimeout(() => pttSay("Hold to talk"), 4000);
+  }
+}
+
+async function pttUp(){
+  if (!pttHeld) return;
+  pttHeld = false;
+  const held = Date.now() - pttDownAt;
+  $("#ptt").classList.remove("on");
+  $("#pttLvl").hidden = true;
+  $("#talkState").textContent = "talk";
+  if (pttStream) pttStream.getAudioTracks().forEach(t => t.enabled = false);
+  // Keep the graph warm for a minute: the second question in a conversation
+  // should not pay for opening the microphone again.
+  pttIdle = setTimeout(pttRelease, PTT_IDLE_MS);
+  pttLive = false;
+  if (held < PTT_MIN_MS || !pttSamples){
+    pttSay("Hold it down while you talk", "warn");
+    setTimeout(() => pttSay("Hold to talk"), 2200);
+    return;
+  }
+  const pcm = new Int16Array(pttSamples);
+  let at = 0;
+  for (const part of pttParts){ pcm.set(part, at); at += part.length; }
+  pttParts = [];
+  await pttSend(pcm);
+}
+
+async function pttSend(pcm){
+  pttBusy = true;
+  $("#ptt").disabled = true;
+  pttSay("Thinking");
+  $("#talkState").textContent = "thinking";
+  const onTv = $("#optHp").getAttribute("aria-pressed") === "true";
+  const pending = addMsg("…", "ai");
+  let mine = null;
+  try {
+    const r = await fetch("/listen?speak=" + (onTv ? "1" : "0"), {
+      method: "POST",
+      headers: {"Authorization": "Bearer " + TOKEN,
+                "Content-Type": "application/octet-stream"},
+      body: pcm.buffer,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const out = await r.json();
+    if (out.heard){
+      // What he heard goes in above the answer, in the same place a typed
+      // question would be. Getting the wrong sentence back is the failure
+      // worth seeing, and it is invisible if only the answer is shown.
+      mine = addMsg(out.heard, "me");
+      $("#log").insertBefore(mine, pending);
+    }
+    if (!out.ok){
+      pending.className = "msg err";
+      pending.textContent = out.error || "he did not catch that";
+    } else {
+      pending.textContent = out.answer;
+      if (!onTv) speak(out.answer);
+      scheduleRefresh(1200);
+      loadNow();
+    }
+  } catch (err){
+    pending.className = "msg err";
+    pending.textContent = "Could not reach the Mini: " + err.message;
+  } finally {
+    pttBusy = false;
+    $("#ptt").disabled = false;
+    pttSay("Hold to talk");
+    $("#talkState").textContent = "talk";
+    $("#log").scrollTop = $("#log").scrollHeight;
+  }
+}
+
+$("#ptt").addEventListener("pointerdown", pttDown);
+$("#ptt").addEventListener("pointerup", pttUp);
+$("#ptt").addEventListener("pointercancel", pttUp);
+// A thumb that slides off the key still ends the sentence rather than
+// leaving the microphone open with nothing watching it.
+$("#ptt").addEventListener("pointerleave", pttUp);
+$("#ptt").addEventListener("contextmenu", e => e.preventDefault());
+// Switching apps mid-sentence ends the sentence. Without this the button
+// stays coral behind a hidden screen and the next press does nothing.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden){ if (pttHeld) pttUp(); else pttRelease(); }
 });
 
 /* --------------------------------------------------------------------- nav */
