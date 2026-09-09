@@ -721,7 +721,10 @@ option { background: #1f2028; color: var(--ink); }
             <span class="sm">listening for &ldquo;hey jarvis&rdquo;</span></span>
           <span class="sp"></span>
           <a class="key q" href="/jarvis?borrow=1" id="borrowMic">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Borrow</a></div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Hands free</a></div>
+        <span class="sm" id="borrowHint">Hands free lends the room this phone’s microphone and listens
+          for “hey jarvis”, for as long as that page is open. To say one thing, hold the button
+          on Talk instead.</span>
         <button class="key q" id="useMic" style="width:100%" hidden>Keep the microphone on this phone</button>
       </div>
       <div class="sec tight" style="padding-top:6px" id="setupRows"></div>
@@ -778,12 +781,15 @@ option { background: #1f2028; color: var(--ink); }
       <span id="pttLab">Hold to talk</span>
       <span class="lvl" id="pttLvl" hidden><i></i><i></i><i></i><i></i><i></i></span>
     </button>
+    <!-- Where the answer comes out. One choice, because it is one question.
+         This was two independent switches and a link to another page, sitting
+         in a row that looks like one choice: both switches on answered twice
+         in two voices, both off answered in silence, and the third item was
+         not a setting at all. -->
+    <span class="lab" style="margin:-2px 0 -4px">answer</span>
     <div class="seg" id="talkOpts">
-      <button id="optHp" aria-pressed="false">Answer on the TV</button>
-      <button id="optTts" aria-pressed="true" class="on">Read aloud here</button>
-      <a href="/jarvis?borrow=1" id="handsFree">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-             stroke-linecap="round" stroke-linejoin="round"><use href="#i-mic"/></svg>Hands free</a>
+      <button id="optHere" class="on" aria-pressed="true">Here</button>
+      <button id="optRoom" aria-pressed="false">In the room</button>
     </div>
     <form id="f">
       <input class="fld" id="q" placeholder="Ask or tell him something"
@@ -1708,6 +1714,7 @@ function paintSetup(){
     : "listening for \u201chey jarvis\u201d";
   $("#useMic").hidden = roomOff || mic === undefined || mic === DEVICE;
   $("#borrowMic").hidden = roomOff;
+  $("#borrowHint").hidden = roomOff;
   const rows = GROUPS.filter(g => g.names.some(n => byName[n])).map(g =>
     '<button class="cell" data-group="' + g.id + '"><span class="col"><span class="t">' + esc(g.label) + '</span>' +
     '<span class="sm ell">' + esc(groupStatus(g)) + '</span></span>' + chev() + '</button>');
@@ -1949,8 +1956,9 @@ $("#sheetBody").addEventListener("submit", async e => {
    flags the TV reads, off /tv/state?wait=0, which stage.py updates without
    bumping `version`: a version-gated long poll would only notice he had
    started talking when the 25s request timed out, so the OS polls this fast
-   and small instead. Tapping the dock opens Talk; "Hands free" goes to
-   /jarvis, which is where the microphone actually is.
+   and small instead. Tapping the dock opens Talk. Talk holds the button and
+   nothing else; "Hands free" lives in Setup, next to the microphone it
+   lends, and goes to /jarvis, which is where the streaming microphone is.
    =========================================================================== */
 const STATES = {
   gone:   ["no link",   "reaching the Mini…",        "s-gone"],
@@ -2035,8 +2043,26 @@ function addMsg(text, cls){
   $("#log").scrollTop = $("#log").scrollHeight;
   return d;
 }
+/* Where the answer comes out. One value, because it is one question: the
+   phone's own voice, or Jarvis speaking in the bedroom. It used to be two
+   independent toggles drawn as one segment, so "both" said it twice in two
+   voices and "neither" said it in silence, and nothing on the screen
+   admitted either state was possible. */
+let answerInRoom = false;
+
+function setAnswerWhere(room){
+  answerInRoom = !!room;
+  for (const [el, want] of [[$("#optHere"), !answerInRoom],
+                            [$("#optRoom"), answerInRoom]]){
+    el.classList.toggle("on", want);
+    el.setAttribute("aria-pressed", String(want));
+  }
+  try { localStorage.setItem("jarvis_answer_room", answerInRoom ? "1" : "0"); }
+  catch (e){}
+}
+
 function speak(text){
-  if ($("#optTts").getAttribute("aria-pressed") !== "true") return;
+  if (answerInRoom) return;      // the Mini is already saying it out loud
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -2060,12 +2086,10 @@ function closeTalk(){
 }
 $("#dock").addEventListener("click", openTalk);
 $("#talkClose").addEventListener("click", closeTalk);
-["#optHp", "#optTts"].forEach(sel =>
-  $(sel).addEventListener("click", e => {
-    const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
-    e.currentTarget.setAttribute("aria-pressed", on);
-    e.currentTarget.classList.toggle("on", on);
-  }));
+$("#optHere").addEventListener("click", () => setAnswerWhere(false));
+$("#optRoom").addEventListener("click", () => setAnswerWhere(true));
+try { setAnswerWhere(localStorage.getItem("jarvis_answer_room") === "1"); }
+catch (e){ setAnswerWhere(false); }
 
 $("#f").addEventListener("submit", async e => {
   e.preventDefault();
@@ -2075,7 +2099,7 @@ $("#f").addEventListener("submit", async e => {
   addMsg(text, "me");
   const pending = addMsg("…", "ai");
   $("#go").disabled = true;
-  const onTv = $("#optHp").getAttribute("aria-pressed") === "true";
+  const onTv = answerInRoom;
   try {
     const r = await api("/ask", {text, speak: onTv});
     pending.textContent = r.answer;
@@ -2281,7 +2305,7 @@ async function pttSend(pcm){
   $("#ptt").disabled = true;
   pttSay("Thinking");
   $("#talkState").textContent = "thinking";
-  const onTv = $("#optHp").getAttribute("aria-pressed") === "true";
+  const onTv = answerInRoom;
   const pending = addMsg("…", "ai");
   let mine = null;
   try {

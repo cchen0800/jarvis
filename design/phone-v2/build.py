@@ -771,7 +771,7 @@ def board_talk():
       <div class="row" style="justify-content: center; gap: 10px">
         <span class="lvl"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="val" style="color: var(--ink-3)">speaking &middot; 0:04</span></div>
-      <div class="seg"><span class="on">Answer on the TV</span><span>Read aloud here</span></div>
+      <div class="seg"><span class="on">Here</span><span>In the room</span></div>
       <div class="keys"><span class="key tall wide">{ic("stop")} Interrupt</span>
         <span class="key tall ic q" style="width: 52px">{ic("type")}</span></div>
     </div>

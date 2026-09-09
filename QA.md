@@ -241,8 +241,10 @@ microphone entirely, and the button says so instead of failing quietly.
 - [ ] Tap it instead of holding. It says to hold it down, and sends nothing.
 - [ ] Hold it, then swipe your thumb off the button. It ends the sentence
       rather than staying open.
-- [ ] Turn "Answer on the TV" on and ask again. The answer comes out of the
-      room, not the phone.
+- [ ] Set Answer to "In the room" and ask again. He speaks it in the bedroom
+      and the phone stays quiet. Set it back to "Here" and only the phone
+      reads it. Never both.
+- [ ] Reopen the app. Answer is still where you left it.
 - [ ] Close Talk. The phone's microphone indicator goes out.
 
 ### The room microphone, off
