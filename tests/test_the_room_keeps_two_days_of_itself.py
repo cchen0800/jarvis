@@ -13,6 +13,7 @@ this house:
   to be genuinely uncounted
 """
 import time
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -303,6 +304,73 @@ class TheCaptureItself(unittest.TestCase):
         cmd = guard.ffmpeg_command()
         self.assertTrue(any("format=gray" in a for a in cmd))
         self.assertTrue(any(a.endswith("motion.pgm") for a in cmd))
+
+    def test_every_output_owns_its_frame_rate(self):
+        # avfoundation cannot guess the camera's rate (one 3 MB frame fits in
+        # the probe budget), so an output without `-r` inherits 1/timebase
+        # and becomes a million frames a second of duplicates.
+        cmd = guard.ffmpeg_command()
+        rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
+        self.assertEqual(len(rates), 3, "one -r per output")
+        self.assertEqual(rates[0], guard.FPS, "the archive records at the camera's rate")
+
+
+class TheRecorderLeavesNothingBehind(unittest.TestCase):
+    """On 2026-09-08 a restart left the old ffmpeg holding the camera for
+    twenty minutes: it ignored SIGINT and only SIGKILL moved it."""
+
+    class Wedged:
+        pid = 4242
+
+        def __init__(self, dies_on_kill=True):
+            self.signals = []
+            self.dies_on_kill = dies_on_kill
+            self.killed = False
+
+        def send_signal(self, sig):
+            self.signals.append(sig)
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout=None):
+            if self.killed and self.dies_on_kill:
+                return 0
+            raise subprocess.TimeoutExpired("ffmpeg", timeout)
+
+    class Polite(Wedged):
+        def wait(self, timeout=None):
+            return 0
+
+    def test_a_polite_ffmpeg_stops_on_sigint(self):
+        proc = self.Polite()
+        self.assertEqual(guard.ended(proc, kill_after_s=0.01), "stopped on SIGINT")
+        self.assertFalse(proc.killed)
+
+    def test_a_wedged_ffmpeg_gets_sigkill(self):
+        proc = self.Wedged()
+        self.assertEqual(guard.ended(proc, kill_after_s=0.01),
+                         "ignored SIGINT, died on SIGKILL")
+        self.assertTrue(proc.killed)
+
+    def test_it_says_so_when_even_sigkill_fails(self):
+        proc = self.Wedged(dies_on_kill=False)
+        self.assertEqual(guard.ended(proc, kill_after_s=0.01), "survived SIGKILL")
+
+    def test_strays_are_ffmpegs_on_the_camera_writing_our_clips(self):
+        clips = str(guard.CLIPS)
+        ps = "\n".join([
+            f"  101 /opt/homebrew/bin/ffmpeg -f avfoundation -i 0 {clips}/%Y.mp4",
+            f"  102 /opt/homebrew/bin/ffmpeg -f avfoundation -i 0 {clips}/%Y.mp4",
+            "  103 /opt/homebrew/bin/ffmpeg -i /tmp/x.mp4 /tmp/y.mp4",
+            "  104 /opt/homebrew/bin/ffmpeg -f avfoundation -i 0 /tmp/other.mp4",
+            "  105 python3 guard.py",
+        ])
+        self.assertEqual(guard.strays(exclude=101, ps_text=ps), [102])
+        self.assertEqual(guard.strays(ps_text=ps), [101, 102])
+
+    def test_strays_survive_garbage(self):
+        self.assertEqual(guard.strays(ps_text="no pids here\n\n  x y"), [])
 
 
 if __name__ == "__main__":

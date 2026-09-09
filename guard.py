@@ -5,7 +5,8 @@ can only be opened once, so everything downstream has to come off the same
 stream:
 
 - the archive: 1080p30 HEVC at one megabit, cut into ten minute files named
-  by the clock. Two days of that is about 22 GB, and the pruner deletes
+  by the clock. Two days of that measured 18 GB on 2026-09-08 (0.84 Mbps
+  in a lit room, the camera giving 13 real frames a second), and the pruner deletes
   anything older, so the disk cost never grows.
 - the motion frame: a 160x90 grey PGM, twice a second. PGM because this file
   imports nothing, and Python cannot decode a JPEG without help. Sixteen
@@ -332,15 +333,22 @@ def ffmpeg_command() -> list[str]:
         # every frame of a stream that runs all day.
         "-f", "avfoundation", "-pixel_format", "nv12",
         "-video_size", SIZE, "-framerate", FPS,
-        # The StreamCam hands ffmpeg timestamps it cannot make sense of: the
-        # log says "not enough frames to estimate rate", and the two small
-        # outputs below each wrote exactly one frame and then stalled
-        # forever while the archive kept growing. `fps=2` was waiting for a
-        # clock that never advanced. Wall clock timestamps give the filter
-        # graph a real one.
+        # Wall clock timestamps so every output's rate control has a real
+        # clock, whatever the device hands over. This was NOT the fix for
+        # the million frames a second clips; `-r` on the archive below was.
         "-use_wallclock_as_timestamps", "1", "-i", DEVICE,
         # 1. the archive
-        "-map", "0:v", "-c:v", "hevc_videotoolbox", "-b:v", BITRATE,
+        # The archive must carry its own frame rate. Without `-r`, ffmpeg
+        # takes the input's guess, and avfoundation cannot make one: probing
+        # sees a single 3 MB nv12 frame inside its 5 MB budget, logs "not
+        # enough frames to estimate rate", and the guess falls back to the
+        # 1/1000000 timebase. The archive then became a million frames a
+        # second: ffmpeg filled every gap between real frames with
+        # duplicates until VideoToolbox choked at about 110 fps, ffprobe
+        # read a two minute clip as 14 ms, segments never rolled, and the two
+        # small outputs starved behind the storm and each wrote one frame.
+        # One missing flag, four symptoms.
+        "-map", "0:v", "-r", FPS, "-c:v", "hevc_videotoolbox", "-b:v", BITRATE,
         # VideoToolbox treats -b:v as a suggestion and shot to 2.1 Mbps
         # against a 1M target, which is 46 GB for two days rather than 22.
         # The ceiling is what actually binds it.
@@ -359,13 +367,8 @@ def ffmpeg_command() -> list[str]:
         "-reset_timestamps", "1", "-strftime", "1",
         str(CLIPS / "%Y-%m-%d_%H-%M-%S.mp4"),
         # 2. the motion frame
-        # `-r 2` rather than an `fps=2` filter. The filter reads the input's
-        # own timestamps to decide what to drop, and the StreamCam's
-        # timestamps do not advance in a way it can use: both small outputs
-        # wrote exactly one frame and then stalled for minutes while the
-        # archive kept growing. The same three outputs against a synthetic
-        # source ran forever, which is what proved it was the camera and not
-        # the shape of the command.
+        # `-r 2 -fps_mode cfr` rather than an `fps=2` filter: the output owns
+        # its rate, so it does not depend on the input guess described above.
         "-map", "0:v", "-vf", "scale=160:90,format=gray", "-r", "2",
         "-fps_mode", "cfr", "-update", "1", "-f", "image2", "-y",
         str(MOTION_PGM),
@@ -429,6 +432,51 @@ def growing(within_s: float = 90.0) -> bool:
     return time.time() - newest.st_mtime < within_s and newest.st_size > 0
 
 
+def ended(proc: subprocess.Popen, kill_after_s: float = 5.0) -> str:
+    """Stop a child: SIGINT, a short wait, then SIGKILL. Returns a word for
+    the log: what it took."""
+    try:
+        proc.send_signal(signal.SIGINT)
+    except OSError:
+        return "was already gone"
+    try:
+        proc.wait(timeout=kill_after_s)
+        return "stopped on SIGINT"
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.kill()
+        proc.wait(timeout=kill_after_s)
+        return "ignored SIGINT, died on SIGKILL"
+    except subprocess.TimeoutExpired:
+        return "survived SIGKILL"
+    except OSError:
+        return "was already gone"
+
+
+def strays(exclude: int | None = None, ps_text: str | None = None) -> list[int]:
+    """PIDs of ffmpeg processes on the camera writing into our clips folder,
+    other than `exclude`. `ps_text` is for tests."""
+    if ps_text is None:
+        try:
+            ps_text = subprocess.run(
+                ["ps", "-axo", "pid=,command="], capture_output=True,
+                text=True, timeout=5).stdout
+        except Exception:
+            return []
+    found = []
+    for line in ps_text.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        pid, cmd = int(parts[0]), parts[1]
+        if pid == exclude or pid == os.getpid():
+            continue
+        if "ffmpeg" in cmd and "avfoundation" in cmd and str(CLIPS) in cmd:
+            found.append(pid)
+    return found
+
+
 class Recorder:
     """Keeps exactly one ffmpeg alive, with a backoff so a broken camera
     does not become a spin loop."""
@@ -458,6 +506,16 @@ class Recorder:
 
     def start(self) -> None:
         CLIPS.mkdir(parents=True, exist_ok=True)
+        # A second ffmpeg holding the StreamCam starves this one, and the
+        # usual second ffmpeg is our own previous self, left behind by a
+        # restart. Anything on the camera writing into our clips folder is
+        # ours to kill.
+        for pid in strays(exclude=self.proc.pid if self.proc else None):
+            try:
+                os.kill(pid, signal.SIGKILL)
+                log(f"killed stray ffmpeg {pid} that still held the camera")
+            except OSError:
+                pass
         try:
             self.proc = subprocess.Popen(
                 ffmpeg_command(), stdout=subprocess.DEVNULL,
@@ -473,14 +531,13 @@ class Recorder:
         if not self.proc:
             return
         log(f"stopping ffmpeg{': ' + why if why else ''}")
-        try:
-            self.proc.send_signal(signal.SIGINT)
-            self.proc.wait(timeout=10)
-        except Exception:
-            try:
-                self.proc.kill()
-            except Exception:
-                pass
+        # SIGINT is the polite one and ffmpeg closes the clip on it. But an
+        # ffmpeg that is wedged ignores it, and on 2026-09-08 a restart left
+        # the old one running for twenty minutes with the camera open, at
+        # 17% CPU, as an orphan of launchd. Only SIGKILL moved it. So: ask
+        # once, briefly, then kill, and say which one it took.
+        how = ended(self.proc, kill_after_s=5.0)
+        log(f"ffmpeg {self.proc.pid} {how}")
         self.proc = None
 
     def settling(self) -> bool:
