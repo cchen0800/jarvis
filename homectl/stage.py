@@ -398,10 +398,26 @@ def summary(now: float | None = None) -> dict:
     m = st.get("mark") or {}
     if m.get("objects") or m.get("strokes"):
         age = max(0.0, now - float(m.get("at") or now))
+        up = age < float(m.get("hold") or 0)
         out["drawing"] = {"about": m.get("about", ""),
                           "because": m.get("because", ""),
                           "ago_s": int(age),
-                          "still_up": age < float(m.get("hold") or 0)}
+                          "still_up": up}
+        # And it goes in `on_screen` too, because it IS on the screen.
+        #
+        # Chris, 2026-09-08: asked what he was doodling, Jarvis did not know.
+        # Everything needed was already here and in the tool description, and
+        # it still did not work, because `on_screen` is the field the prompt
+        # calls "the thing on the screen" and the drawing was in a key beside
+        # it. Over the bare circle there was no `on_screen` at all, so a
+        # doodle he had just drawn read as an empty screen.
+        #
+        # One fact, one field. Every reader that already asks what is on the
+        # screen -- the brain, the phone, the exam -- gets the drawing for
+        # free, and none of them had to be taught a second key.
+        if up and m.get("about"):
+            out["on_screen"] = (f"{out['on_screen']}, with {m['about']} drawn "
+                                "over it") if out.get("on_screen") else m["about"]
     return out
 
 

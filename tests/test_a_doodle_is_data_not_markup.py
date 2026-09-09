@@ -171,6 +171,12 @@ class StageTests(unittest.TestCase):
         saved = dict(stage._STATE)
         self.addCleanup(lambda: (stage._STATE.clear(),
                                  stage._STATE.update(saved)))
+        # The ack too. An ack left behind makes `_appliance_is_drawing` true
+        # for an hour of test time, and `tools_here` then offers `watch` to a
+        # machine with no screen: two tests in test_panel_controls failed
+        # somewhere else in the suite because of one ack in here.
+        acked = dict(stage._ACK)
+        self.addCleanup(lambda: (stage._ACK.clear(), stage._ACK.update(acked)))
 
     def test_a_doodle_leaves_the_page_under_it_alone(self) -> None:
         stage.show("os", {"screen": "money"}, ttl=None)
@@ -195,6 +201,48 @@ class StageTests(unittest.TestCase):
         self.assertFalse(stale["drawing"]["still_up"],
                          "a ten-minute-old doodle described as on screen")
         self.assertGreaterEqual(stale["drawing"]["ago_s"], 599)
+
+    def test_the_drawing_is_part_of_what_is_on_the_screen(self) -> None:
+        """Chris, 2026-09-08: asked what he was doodling, Jarvis did not know.
+
+        Everything he needed was already in `screen.drawing` and the tool
+        description already named it, and it still did not work: `on_screen`
+        is the field the prompt calls "the thing on the screen", and the
+        drawing sat in a key beside it. Over the bare circle there was no
+        `on_screen` at all, so a doodle he had just drawn read as an empty
+        screen."""
+        stage.show("os", {"screen": "home"}, ttl=None)
+        server._stage_mark({"strokes": ["M10 10 L90 90"], "subject": "a rocket",
+                            "because": "the news", "hold": 600})
+        got = stage.summary()
+        self.assertEqual(got["on_screen"], "a doodle of a rocket",
+                         "a doodle over the circle read as an empty screen")
+
+    def test_it_rides_beside_the_card_it_is_drawn_over(self) -> None:
+        stage.show("cards", {"cards": [{"headline": "Rain tomorrow"}]})
+        server._stage_mark({"strokes": ["M1 1 L9 9"], "subject": "a cloud",
+                            "because": "the weather", "hold": 600})
+        # The ack comes after the mark because a mark bumps the version and
+        # the page acks every version it commits. Ack the earlier one and the
+        # room stops knowing which card is up until the next poll, which is
+        # the real behaviour and not this test's business.
+        stage.ack({"version": stage.state()["version"], "about": "a card about rain"})
+        got = stage.summary()
+        self.assertIn("a card about rain", got["on_screen"])
+        self.assertIn("a doodle of a cloud", got["on_screen"])
+
+    def test_a_drawing_that_has_gone_is_not_on_the_screen(self) -> None:
+        """`drawing` still reports it, with its age, so "what did you draw
+        earlier" works. `on_screen` must not: it is the present tense."""
+        stage.show("os", {"screen": "home"}, ttl=None)
+        now = time.time()
+        server._stage_mark({"strokes": ["M1 1 L9 9"], "subject": "a fern",
+                            "because": "quiet room", "hold": 20})
+        later = stage.summary(now=now + 600)
+        self.assertFalse(later["drawing"]["still_up"])
+        self.assertNotIn("a doodle of a fern", str(later.get("on_screen") or ""),
+                         "a drawing that came down ten minutes ago was "
+                         "described as on the screen")
 
     def test_room_state_carries_the_screen_on_both_doors(self) -> None:
         server._stage_mark({"strokes": ["M1 1 L2 2"],

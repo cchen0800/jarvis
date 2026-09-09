@@ -164,9 +164,12 @@ def _about(subject: str, drew: list[str]) -> str:
     seen = list(dict.fromkeys(n.replace("-", " ") for n in drew))[:4]
     if not seen:
         return "a doodle"
+    # With articles. This line is read out loud when Chris asks what is on
+    # the screen, and "a doodle of rocket and moon" is not a sentence.
+    seen = [("an " if w[0] in "aeiou" else "a ") + w for w in seen]
     if len(seen) > 1:
         return "a doodle of " + ", ".join(seen[:-1]) + " and " + seen[-1]
-    return f"a doodle of a {seen[0]}"
+    return f"a doodle of {seen[0]}"
 
 
 def normalize(body: dict, now: float | None = None) -> dict:

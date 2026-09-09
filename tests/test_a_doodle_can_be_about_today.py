@@ -104,7 +104,7 @@ class TheGrammarTakesANameTests(unittest.TestCase):
             {"icon": "a moon", "x": 78, "y": 24, "size": 18},
         ], "because": "for the test"})
         self.assertEqual(out["drew"], ["rocket", "moon"])
-        self.assertEqual(out["about"], "a doodle of rocket and moon")
+        self.assertEqual(out["about"], "a doodle of a rocket and a moon")
         self.assertGreater(len(out["strokes"]), 3)
         for s in out["strokes"]:
             self.assertNotIn("icon", s, "an icon reached the page unresolved")

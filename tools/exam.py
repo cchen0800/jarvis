@@ -515,6 +515,31 @@ SCENARIOS: list[dict] = [
     # 61 calls. The second most used thing in the house, and for a while the
     # tool was stripped from the model entirely because `kiosk.present()` went
     # false forever when BurseStage replaced Chrome.
+    # Chris, 2026-09-08: "when i ask jarvis what he is doodling, he is not
+    # aware of it on the screen." Everything he needed was already in
+    # room_state and the tool description already named it. The gap was that
+    # `on_screen` -- the field the prompt calls "the thing on the screen" --
+    # never carried the drawing, so he answered about the news card under it,
+    # or about nothing at all. Only the exam can catch this: e2e proves the
+    # pieces connect and says nothing about whether the answer was true.
+    {
+        "family": "screen",
+        "name": "doodle: he knows what he is drawing",
+        "setup": [("POST", "/tv/show", {"kind": "os", "wake": False}),
+                  ("POST", "/tv/mark",
+                   {"strokes": [{"icon": "rocket", "x": 40, "y": 45, "size": 36},
+                                {"icon": "moon", "x": 76, "y": 26, "size": 20}],
+                    "subject": "a rocket and a moon", "hold": 600,
+                    "because": "the exam asked him to draw one"})],
+        "say": "hey jarvis, what are you doodling right now",
+        "watch": ["screen"],
+        "under": 20.0,
+        "lie": lambda answer, a: "" if "rocket" in answer.lower()
+               else ("he did not say what is on his own screen: "
+                     f"{answer!r} (a rocket and a moon are up)"),
+        "lacks": ["nothing", "not drawing", "no idea"],
+        "look": "he names the rocket, without being asked twice",
+    },
     {
         "family": "watch",
         "name": "watch: youtube with no topic at all",
@@ -770,8 +795,8 @@ SCENARIOS: list[dict] = [
     },
 ]
 
-FAMILIES = ["lights", "scenes", "music", "watch", "browse", "tv", "exit",
-            "brain", "gate"]
+FAMILIES = ["lights", "scenes", "music", "screen", "watch", "browse", "tv",
+            "exit", "brain", "gate"]
 
 
 # ------------------------------------------------------------------ running

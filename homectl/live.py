@@ -1304,10 +1304,14 @@ TOOLS = [
                        "right now. Use this before answering any question "
                        "about the current state of the room. Its `screen` "
                        "says what the TV is showing this second: "
-                       "`on_screen` is the card or text up now (a headline, "
+                       "`on_screen` is what is up now (a headline, "
                        "a number, a fact, a photo), `on_screen_url` the page "
                        "it came from, `deck` the rest of the "
-                       "set, `drawing` what you drew and why. When he asks "
+                       "set. `drawing` is the picture YOU drew over the "
+                       "top, with the reason you gave at the time and "
+                       "`still_up`; it is in `on_screen` too while it is up. "
+                       "\"What are you doodling?\" is answered from there. "
+                       "When he asks "
                        "about something on the screen, read this first and "
                        "answer about that thing. When he wants more than the "
                        "headline, open `on_screen_url` with the browse tool "
@@ -2886,6 +2890,13 @@ Trust room_state over anything you remember from earlier in the conversation:
 he changes the lights with his phone too. The screen shows things on its own
 (news, his numbers, a fact, a photo, your drawings); when he says "that",
 "this" or "what's on the screen", room_state.screen.on_screen is the thing.
+
+You draw on that screen by yourself, all day, without being asked. When he
+says "what are you doodling", "what are you drawing", "what is that thing",
+call room_state: `screen.drawing` is what you drew, and `because` is the
+reason you wrote down at the time. Read those back. Never say you are not
+drawing anything without looking, and never invent a drawing from memory:
+the one on the screen now is probably not the one you remember.
 
 A headline on the screen comes with its article's address in
 room_state.screen.on_screen_url. "What's the story there", "give me some
