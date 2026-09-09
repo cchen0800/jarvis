@@ -912,6 +912,13 @@ TOOLS = [
             "detail, then the shading. Curves ('C', 'Q') read far better "
             "than long straight 'L' runs. Ten confident strokes beat sixty "
             "careful ones.\n"
+            "You do not have to draw everything. A stroke can NAME a thing "
+            "instead: {\"icon\": \"rocket\", \"x\": 40, \"y\": 45, "
+            "\"size\": 36}. There are 4,231 things, named in plain English "
+            "(rocket, rain cloud, coffee, laptop, trending down); ask for "
+            "what you want and the nearest one is drawn, or nothing is if "
+            "there is none. Two or three named things arranged on a hand-"
+            "drawn ground line beats twenty strokes of your own.\n"
             "No words on it and no narrating it out loud. Always write "
             "`because`: never drawn, read back if he asks."),
         "parameters": {
@@ -929,7 +936,23 @@ TOOLS = [
                                                  "square, e.g. 'M20 80 C30 "
                                                  "40 70 40 80 80'. Path data "
                                                  "only: it is parsed, not "
-                                                 "rendered as markup."},
+                                                 "rendered as markup. Give "
+                                                 "this or `icon`, not both."},
+                            "icon": {"type": "string",
+                                     "description": "A thing to draw, named "
+                                                    "in plain English, "
+                                                    "instead of `d`. Up to 8 "
+                                                    "in one doodle."},
+                            "x": {"type": "number",
+                                  "description": "icon: its centre across, "
+                                                 "0-100. Default 50."},
+                            "y": {"type": "number",
+                                  "description": "icon: its centre down, "
+                                                 "0-100. Default 50."},
+                            "size": {"type": "number",
+                                     "description": "icon: how big, 6-100 in "
+                                                    "the same square. Default "
+                                                    "30; 40 is the subject."},
                             "color": {"type": "string",
                                       "enum": ["chalk", "ink", "coral",
                                                "azure", "peri", "flame",

@@ -787,6 +787,13 @@ SHAPES_HOLD_S = int(SHAPES_EVERY_S)
 # because Chris asked for the doodling back without asking for the shapes to
 # go (2026-09-08).
 DOODLE_SHARE = float(config.ENV.get("AMBIENT_DOODLE_SHARE", "0.5"))
+# And how often the freehand hand draws TODAY rather than a recipe. Chris,
+# 2026-09-08: "I like the doodles that were also representative of things
+# that were going on in this world, as if it was a custom doodle every
+# time." A headline does not always contain a drawable thing, so this is how
+# often he TRIES; when nothing in the story can be drawn he falls back to a
+# recipe rather than putting a blank on the television.
+TODAY_SHARE = float(config.ENV.get("AMBIENT_DOODLE_TODAY_SHARE", "0.6"))
 # Only over his own deck. A page Chris is reading, a card he asked for, a
 # face mid-sentence: none of those get drawn on. The ambient card deck the
 # room paints itself counts as his own deck too; /room marks it `ambient`.
@@ -806,6 +813,33 @@ def _recent_drawings(limit: int = 3) -> list[str]:
         if len(out) >= limit:
             break
     return out
+
+
+def _headlines() -> list[str]:
+    """Today's stories. Its own function because dashboard.news() reaches
+    four RSS feeds, and a test of the idle screen must not."""
+    from . import dashboard
+    return [str(row.get("title") or "").strip()
+            for row in (dashboard.news().get("items") or [])
+            if str(row.get("title") or "").strip()]
+
+
+def _todays_doodle(now: float, hold: int) -> dict | None:
+    """A doodle about something in today's news, or None when nothing in it
+    can be drawn. Tries a few stories: plenty of headlines are about a
+    council vote or a person's name and hold no drawable thing at all."""
+    from . import doodle
+    try:
+        heads = _headlines()
+    except Exception as e:
+        print(f"today's doodle: no news ({e})", file=sys.stderr)
+        return None
+    r = random.Random(now)
+    for title in r.sample(heads, min(6, len(heads))):
+        spec = doodle.about_today(title, seed=now, hold=hold)
+        if spec:
+            return spec
+    return None
 
 
 def shape_tick(now: float | None = None) -> dict | None:
@@ -839,9 +873,18 @@ def shape_tick(now: float | None = None) -> dict | None:
     # Two hands, and they take turns. Chris, 2026-09-08: "Bring back
     # doodling. I like the doodling." The 3D shapes are the other one and he
     # likes those too, so the idle screen alternates rather than choosing.
-    hand = doodle if random.Random(now).random() < DOODLE_SHARE else shape
-    which = "freehand" if hand is doodle else "shapes"
-    spec = hand.compose(seed=now, avoid=_recent_drawings(), hold=SHAPES_HOLD_S)
+    # Three hands, and they take turns: a doodle about today, a doodle from
+    # a recipe, or a turning 3D shape.
+    r = random.Random(now)
+    spec, hand, which = None, doodle, "freehand"
+    if r.random() < TODAY_SHARE:
+        spec = _todays_doodle(now, SHAPES_HOLD_S)
+        if spec:
+            which = "today"
+    if spec is None:
+        hand = doodle if r.random() < DOODLE_SHARE else shape
+        which = "freehand" if hand is doodle else "shapes"
+        spec = hand.compose(seed=now, avoid=_recent_drawings(), hold=SHAPES_HOLD_S)
     try:
         body = hand.normalize(spec, now=now)
     except ValueError as e:
@@ -940,5 +983,6 @@ def status(now: float | None = None) -> dict:
             "shapes_enabled": SHAPES_ENABLED,
             "shapes_every_s": SHAPES_EVERY_S,
             "doodle_share": DOODLE_SHARE,
+            "doodle_today_share": TODAY_SHARE,
             "last_drawing_at": state.get("last_drawing_at"),
             "held": len(held())}

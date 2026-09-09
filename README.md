@@ -559,10 +559,30 @@ sit inside its outline, and a pace that goes as the stroke's length to the
 0.72 with a real gap while the pen travels. Never fake a hand in the data:
 two hands fighting each other look like neither.
 
+*About today* (`homectl/tabler.py`), which is the freehand hand pointed at
+the news. Chris, 2026-09-08: "I like the doodles that were also
+representative of things that were going on in this world, as if it was a
+custom doodle every time." A recipe cannot do that, because a fern is a fern
+and today is not. What today needs is a **vocabulary**: 4,231 Tabler line
+icons (MIT, baked into `data/tabler.json`), named in plain English. A stroke
+can be a name instead of path data (`{"icon": "rocket", "x": 40, "y": 45}`)
+and the server turns it into path data before the page ever sees it, so the
+renderer never learns an icon set exists. Tabler works and a prettier set
+would not: it is 24 by 24 line art drawn for a 2px pen with round caps, which
+is exactly what the pen above expects. Feed it anything filled or detailed
+and you get clip art with the shakes.
+
+So `ambient.shape_tick` takes a headline off the deck's own news feed, finds
+the things in it that can be drawn, and arranges two or three of them on a
+hand-drawn ground line. No model, nothing to wait for. Plenty of headlines
+are about a council vote and hold nothing a pen can draw; those fall back to
+a recipe rather than putting a blank on the television.
+
 Both tools are offered to the model (`shape`, `doodle`) for when Chris asks
-to see a thing. `tools/doodle_lab.py` dumps every recipe to `ui/doodles.json`
-and `ui/doodle.html` draws them on a laptop, so the ink can be judged without
-taking the television off him.
+to see a thing, and `doodle` can name things from the vocabulary too.
+`tools/doodle_lab.py` dumps the recipes to `ui/doodles.json` (`--news` dumps
+topical scenes instead) and `ui/doodle.html` draws them on a laptop, so the
+ink can be judged without taking the television off him.
 
 **The brain can read the screen.** The page acks every card it draws to
 `POST /stage/ack` with an `about` line; `stage.summary()` puts that in

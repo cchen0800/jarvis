@@ -509,6 +509,14 @@ def doodle(strokes: list, subject: str = "", place: str = "center",
              (1-14, default 5), fill plus opacity (a wash inside a closed
              stroke), and alpha (a fainter stroke, for a guide line or a
              thing behind another thing).
+
+             A stroke can NAME a thing instead of drawing it:
+             {"icon": "rocket", "x": 40, "y": 45, "size": 36}. There are
+             4,231 things named in plain English (rocket, rain cloud,
+             coffee, laptop, trending down); the nearest one is drawn, or
+             nothing is if there is none. Up to 8 per doodle. Two or three
+             named things on a hand-drawn ground line beats twenty strokes
+             of your own.
     subject  what it is, in a few words. Never drawn: it is how the room
              says what is on its own screen.
     place    center (default; the deck dims under it), the bottom band, or

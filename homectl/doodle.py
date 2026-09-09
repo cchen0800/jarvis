@@ -41,7 +41,7 @@ import random
 import re
 import time
 
-from . import style
+from . import style, tabler
 
 # Named after the ink the page keeps; the page maps names to colour, so a
 # theme change needs no server change and the log stays readable. `chalk`
@@ -71,6 +71,8 @@ HANDS = ("loose", "steady")
 DEFAULT_HAND = "loose"
 
 MAX_STROKES = 120                # a drawing with layers, not a render
+MAX_ICONS = 8                    # a scene, not a sticker sheet
+MIN_ICON, MAX_ICON = 6.0, 100.0  # how big one may be drawn, in path units
 MAX_PATH_CHARS = 1600            # a long curve, not a whole picture in one d
 MAX_TOTAL_CHARS = 24000          # and not a whole picture in a hundred either
 MAX_SUBJECT = 80
@@ -127,6 +129,46 @@ def _stroke(raw) -> dict | None:
     return out
 
 
+def _icon(raw: dict) -> tuple[list[dict], str | None]:
+    """A named thing, placed. Returns its strokes and the icon actually used.
+
+    A stroke can BE an icon instead of carrying path data:
+
+        {"icon": "rocket", "x": 62, "y": 34, "size": 30, "color": "coral"}
+
+    One list, so the order a scene is drawn in is the order it was written
+    in, and the page never learns that an icon set exists: by the time this
+    returns it is path data like anything else (homectl/tabler.py).
+    """
+    name = tabler.find(str(raw.get("icon") or ""))
+    if not name:
+        return [], None
+    def num(key, default, lo, hi):
+        try:
+            return max(lo, min(hi, float(raw.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+    paths = tabler.strokes(name, num("x", 50, 0, 100), num("y", 50, 0, 100),
+                           num("size", 30, MIN_ICON, MAX_ICON))
+    common = {k: raw[k] for k in ("color", "width", "alpha") if k in raw}
+    out = [s for s in (_stroke(dict(common, d=d)) for d in paths) if s]
+    return out, (name if out else None)
+
+
+def _about(subject: str, drew: list[str]) -> str:
+    """What the room says is on its own screen. The model's words when it
+    wrote any, and otherwise the things actually drawn -- never the things
+    asked for, because some of them will not have been found."""
+    if subject:
+        return f"a doodle of {subject}"
+    seen = list(dict.fromkeys(n.replace("-", " ") for n in drew))[:4]
+    if not seen:
+        return "a doodle"
+    if len(seen) > 1:
+        return "a doodle of " + ", ".join(seen[:-1]) + " and " + seen[-1]
+    return f"a doodle of a {seen[0]}"
+
+
 def normalize(body: dict, now: float | None = None) -> dict:
     """A doodle as the mark layer will carry it.
 
@@ -136,18 +178,35 @@ def normalize(body: dict, now: float | None = None) -> dict:
     if not isinstance(raw, list) or not raw:
         raise ValueError("a doodle needs a non-empty strokes list")
     strokes, budget = [], MAX_TOTAL_CHARS
+    drew: list[str] = []
+    missed: list[str] = []
+    icons = 0
     for row in raw[:MAX_STROKES]:
-        got = _stroke(row)
-        if not got:
-            continue
-        budget -= len(got["d"])
+        if isinstance(row, dict) and row.get("icon"):
+            if icons >= MAX_ICONS:
+                continue
+            icons += 1
+            got, used = _icon(row)
+            if not used:
+                missed.append(str(row.get("icon"))[:40])
+                continue
+            drew.append(used)
+        else:
+            one = _stroke(row)
+            got = [one] if one else []
+        for s in got:
+            budget -= len(s["d"])
+            if budget < 0:
+                break                   # a poll payload has a size, too
+            strokes.append(s)
         if budget < 0:
-            break                       # a poll payload has a size, too
-        strokes.append(got)
+            break
     if not strokes:
-        raise ValueError("no stroke was drawable: strokes are SVG path data "
-                         "such as 'M10 10 C40 5 60 5 90 10', in a 0-100 "
-                         "square. Curves draw better than straight lines.")
+        raise ValueError(
+            "no stroke was drawable: a stroke is SVG path data such as "
+            "'M10 10 C40 5 60 5 90 10' in a 0-100 square, or a named thing "
+            "such as {\"icon\": \"rocket\", \"x\": 50, \"y\": 40}."
+            + (f" Nothing is drawn for: {', '.join(missed)}." if missed else ""))
     try:
         hold = int(body.get("hold") or DEFAULT_HOLD)
     except (TypeError, ValueError):
@@ -164,7 +223,8 @@ def normalize(body: dict, now: float | None = None) -> dict:
         "strokes": strokes,
         "place": place if place in PLACES else DEFAULT_PLACE,
         "hand": hand if hand in HANDS else DEFAULT_HAND,
-        "about": f"a doodle of {subject}" if subject else "a doodle",
+        "about": _about(subject, drew),
+        "drew": drew,
         "because": style.plain(str(body.get("because") or ""))[:MAX_BECAUSE],
         "hold": max(1, min(MAX_HOLD, hold)),
         "at": now or time.time(),
@@ -644,3 +704,170 @@ def compose(seed: int | float | None = None, avoid: list[str] | None = None,
             "hand": DEFAULT_HAND, "subject": name,
             "recipe": name,
             "because": f"nobody asked, so I doodled {name} while the room was quiet"}
+
+
+# --- a doodle about today ----------------------------------------------------
+# Chris, 2026-09-08: "I like the doodles that were also representative of
+# things that were going on in this world, as if it was a custom doodle every
+# time."
+#
+# A recipe cannot do that: a fern is a fern, and today is not. What today
+# needs is a vocabulary, and homectl/tabler.py is 4,231 things that can be
+# named and drawn. So the job here is only the two halves a vocabulary does
+# not cover: which things a sentence is about, and where to put them.
+#
+# No model is involved. A headline is words, and the words are matched
+# against the vocabulary. That is worse than a model at understanding a
+# story and much better than nothing, and it is free and instant, which is
+# what killed the doodle the first time round.
+
+_STOP = frozenset("""
+a an the and or but of for to in on at by with from as is are was were be been
+being it its this that these those he she they them his her their we you your
+i my me us our not no so if then than too very just about into over under out
+up down off new news say says said report reports after before while when what
+which who whom how why can could will would should may might must do does did
+more most less least first last next best worst big small get got make made
+one two three four five six seven eight nine ten million billion percent year
+years day days week weeks month months time times people man woman men women
+""".split())
+
+
+def words_to_icons(text: str, limit: int = 3) -> list[str]:
+    """The things in a sentence that can be drawn, in the order they appear.
+
+    Pairs of words are tried before single ones, because "stock market" and
+    "rain cloud" name a thing and "stock" and "cloud" name a category.
+    """
+    words = [w for w in re.split(r"[^A-Za-z]+", str(text or "").lower())
+             if len(w) > 1 and w not in _STOP]
+    out: list[str] = []
+    i = 0
+    while i < len(words) and len(out) < limit:
+        pair = " ".join(words[i:i + 2]) if i + 1 < len(words) else ""
+        hit = tabler.find(pair, strict=True) if pair else None
+        step = 2 if hit else 1
+        if not hit:
+            hit = tabler.find(words[i], strict=True)
+        if hit and hit not in out:
+            out.append(hit)
+            i += step
+        else:
+            i += 1
+    return out
+
+
+def _ground(r: random.Random, y: float = 79.0) -> list[dict]:
+    """A line under the thing, and some shading. Without it an icon floats in
+    the middle of a television looking like a loading spinner."""
+    x0, x1 = r.uniform(8, 16), r.uniform(84, 93)
+    out = [{"d": _curve([(x0, y), ((x0 + x1) / 2, y + r.uniform(-1.2, 1.2)),
+                         (x1, y)]), "width": 4, "alpha": 0.55}]
+    out += _hatch(r, x0 + 6, y + 1.5, x1 - 14, y + 10, r.randrange(6, 11),
+                  slant=0.45, alpha=0.22)
+    return out
+
+
+def _sparks(r: random.Random, n: int = 4) -> list[dict]:
+    return [_dot(r.uniform(10, 90), r.uniform(10, 70), r.uniform(0.7, 1.6),
+                 "accent", round(r.uniform(0.4, 0.9), 2)) for _ in range(n)]
+
+
+def _arrow(x0, y0, x1, y1) -> list[dict]:
+    a = math.atan2(y1 - y0, x1 - x0)
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2 - 6
+    return [{"d": _curve([(x0, y0), (mx, my), (x1, y1)]), "width": 3.5,
+             "alpha": 0.7, "color": "accent"},
+            {"d": _line([(x1 - 5 * math.cos(a - 0.5), y1 - 5 * math.sin(a - 0.5)),
+                         (x1, y1),
+                         (x1 - 5 * math.cos(a + 0.5), y1 - 5 * math.sin(a + 0.5))]),
+             "width": 3.5, "alpha": 0.7, "color": "accent"}]
+
+
+def _lay_hero(r, icons):
+    """One big thing, with the others orbiting it."""
+    out = [{"icon": icons[0], "x": 42, "y": 45, "size": r.uniform(38, 46),
+            "width": 5.5}]
+    for i, spot in zip(icons[1:], [(78, 24, 22), (76, 66, 19)]):
+        out.append({"icon": i, "x": spot[0], "y": spot[1], "size": spot[2],
+                    "color": "accent", "width": 4})
+    return out + _ground(r) + _sparks(r, r.randrange(2, 5))
+
+
+def _lay_row(r, icons):
+    """Things standing on a line, the size of a sentence. They lean and they
+    overlap a little: three the same size on even centres is a toolbar."""
+    xs = {1: [50], 2: [33, 68], 3: [23, 51, 79]}[len(icons)]
+    out = []
+    for n, (i, x) in enumerate(zip(icons, xs)):
+        big = 46 if len(icons) == 1 else (40 if n == 0 else 32)
+        out.append({"icon": i, "x": x + r.uniform(-2.5, 2.5),
+                    "y": 46 + r.uniform(-4, 4),
+                    "size": big * r.uniform(0.92, 1.08),
+                    "color": "lead" if n == 0 else "accent",
+                    "width": 5.5 if n == 0 else 4.2})
+    return out + _ground(r, 74) + _sparks(r, 3)
+
+
+def _lay_arrow(r, icons):
+    """This thing, therefore that thing. Two icons and a drawn arrow."""
+    a, b = icons[0], icons[1]
+    out = [{"icon": a, "x": 25, "y": 48, "size": 30, "width": 5},
+           {"icon": b, "x": 75, "y": 48, "size": 30, "color": "accent",
+            "width": 5}]
+    out += _arrow(41, 48, 59, 48)
+    if len(icons) > 2:
+        out.append({"icon": icons[2], "x": 50, "y": 78, "size": 17,
+                    "color": "accent", "width": 3.5, "alpha": 0.7})
+    return out + _sparks(r, 3)
+
+
+def _lay_badge(r, icons):
+    """One thing, ringed and rayed, the way a doodle shouts."""
+    out = [{"icon": icons[0], "x": 50, "y": 47, "size": r.uniform(34, 40),
+            "width": 5.5}]
+    out.append({"d": _ring(50, 47, r.uniform(30, 34), r.uniform(28, 32), n=14),
+                "width": 3.4, "alpha": 0.5, "color": "accent"})
+    for k in range(r.randrange(6, 10)):      # rays
+        a = 2 * math.pi * k / 11 + r.uniform(-0.1, 0.1)
+        r0, r1 = r.uniform(36, 38), r.uniform(41, 46)
+        out.append({"d": _line([(50 + r0 * math.cos(a), 47 + r0 * math.sin(a) * 0.94),
+                                (50 + r1 * math.cos(a), 47 + r1 * math.sin(a) * 0.94)]),
+                    "width": 2.8, "alpha": 0.6, "color": "accent"})
+    for i, spot in zip(icons[1:], [(18, 18, 16), (84, 80, 15)]):
+        out.append({"icon": i, "x": spot[0], "y": spot[1], "size": spot[2],
+                    "color": "accent", "width": 3.5})
+    return out
+
+
+def scene(icons: list[str], seed: int | float | None = None,
+          subject: str = "", because: str = "", hold: int = DEFAULT_HOLD,
+          place: str | None = None) -> dict:
+    """Arrange named things into a doodle. Raises ValueError when there is
+    nothing nameable in `icons`, so a caller never draws an empty screen."""
+    icons = [i for i in (icons or []) if i][:3]
+    if not icons:
+        raise ValueError("a scene needs at least one thing that can be drawn")
+    r = random.Random(seed if seed is not None else time.time())
+    # Weighted, not evenly picked. The badge is the loudest of the four and
+    # four badges in nine drawings reads as one template, not as a hand.
+    lays = [_lay_hero] * 4 + [_lay_row] * 4 + [_lay_badge]
+    if len(icons) >= 2:
+        lays += [_lay_arrow] * 3
+    strokes = r.choice(lays)(r, icons)
+    ink(strokes, *r.choice(PAIRS))
+    return {"strokes": strokes, "place": place or DEFAULT_PLACE, "hold": hold,
+            "hand": DEFAULT_HAND, "subject": subject,
+            "recipe": "today: " + ", ".join(icons),
+            "because": because or "it is what is going on today"}
+
+
+def about_today(text: str, seed: int | float | None = None,
+                hold: int = DEFAULT_HOLD, place: str | None = None) -> dict | None:
+    """A doodle about a headline, or None when nothing in it can be drawn."""
+    icons = words_to_icons(text)
+    if not icons:
+        return None
+    return scene(icons, seed=seed, hold=hold, place=place,
+                 subject=", ".join(n.replace("-", " ") for n in icons),
+                 because=f"today's news: {style.plain(str(text))[:110]}")

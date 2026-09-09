@@ -47,6 +47,8 @@ class IdleShapeTests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.posted: list[tuple] = []
         self.room = _room()
+        self.headlines = ["SpaceX launches 60 satellites into orbit",
+                          "Heavy rain expected across Los Angeles"]
 
         def no_brain(*a, **kw):
             raise AssertionError("the idle drawing asked the brain")
@@ -58,6 +60,10 @@ class IdleShapeTests(unittest.TestCase):
                 (ambient, "_post", lambda path, body, timeout=15.0:
                     self.posted.append((path, body)) or {"ok": True}),
                 (ambient, "is_quiet", lambda now=None: False),
+                # The topical doodle reads the news. Four RSS feeds is not
+                # something a test of the idle rules should touch, so the
+                # headlines are handed over instead.
+                (ambient, "_headlines", lambda: list(self.headlines)),
                 (ambient, "SHAPES_ENABLED", True),
                 (tvlock, "locked", lambda: False)]:
             p = mock.patch.object(target, attr, value)
@@ -76,7 +82,10 @@ class IdleShapeTests(unittest.TestCase):
         self.assertTrue(body.get("objects") or body.get("strokes"),
                         "an empty drawing was posted")
         self.assertEqual(body["hold"], ambient.SHAPES_HOLD_S)
-        self.assertIn("nobody asked", body["because"])
+        # Whichever hand drew, the line reads back as an answer to "what
+        # are you doing?": nobody asked, or here is what today is about.
+        self.assertTrue(body["because"].startswith(("nobody asked", "today's news")),
+                        body["because"])
         self.assertNotIn("caption", body)
         rows = initiative.recent()
         self.assertEqual(rows[0]["kind"], "drawing")
@@ -87,10 +96,11 @@ class IdleShapeTests(unittest.TestCase):
         self.assertEqual(initiative.noticing(), [],
                          "a drawing leaked onto the home screen as news")
 
-    def test_both_hands_come_round(self) -> None:
-        """Two hands share the idle screen since 2026-09-08: the 3D shapes
-        and the freehand doodle. A tick that could only ever draw one of them
-        is the bug Chris reported as "bring back doodling"."""
+    def test_every_hand_comes_round(self) -> None:
+        """Three hands share the idle screen: a doodle about today's news, a
+        doodle from a recipe, and a turning 3D shape. A tick that could only
+        ever draw one of them is the bug Chris reported as "bring back
+        doodling"."""
         drew = set()
         for i in range(40):
             self.posted.clear()
@@ -98,8 +108,31 @@ class IdleShapeTests(unittest.TestCase):
             if out and out.get("ok"):
                 drew.add(out["hand"])
                 body = self.posted[0][1]
-                self.assertEqual("strokes" in body, out["hand"] == "freehand")
-        self.assertEqual(drew, {"freehand", "shapes"}, "one hand never drew")
+                self.assertEqual("strokes" in body, out["hand"] != "shapes")
+        self.assertEqual(drew, {"today", "freehand", "shapes"},
+                         "one of the three hands never drew")
+
+    def test_a_day_with_no_drawable_news_still_draws(self) -> None:
+        """Half the headlines are about a council vote or somebody's name and
+        hold nothing a pen can draw. That is a recipe, never a blank TV."""
+        self.headlines = ["He said she said and they all agreed",
+                          "Council approves the motion after long debate"]
+        drew = set()
+        for i in range(20):
+            out = ambient.shape_tick(self.now + i * ambient.SHAPES_EVERY_S)
+            if out and out.get("ok"):
+                drew.add(out["hand"])
+        self.assertTrue(drew, "nothing drew at all")
+        self.assertNotIn("today", drew, "it drew a headline with nothing in it")
+
+    def test_the_news_never_reaches_the_room_over_the_wire(self) -> None:
+        """The idle doodle must stay free and instant. It reads the feed the
+        deck already caches; it does not ask a model what today is about."""
+        def boom():
+            raise RuntimeError("the news feed was unreachable")
+        with mock.patch.object(ambient, "_headlines", boom):
+            out = ambient.shape_tick(self.now)
+        self.assertTrue(out and out.get("ok"), "a dead feed stopped him drawing")
 
     def test_it_is_free_and_instant(self) -> None:
         """No model call: the brain doubles above raise if touched, and the
