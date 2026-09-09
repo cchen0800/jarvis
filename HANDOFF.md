@@ -1,24 +1,20 @@
 # Handoff: the room camera
 
-Updated 2026-09-08. This is the current handoff. The "next shape" handoff
-that was current on 2026-09-02 is retained below it, and the completed
-learning-loop handoff below that.
+Updated 2026-09-08, late. This is the current handoff. The "next shape"
+handoff that was current on 2026-09-02 is retained below it, and the
+completed learning-loop handoff below that.
 
-## Read this first: two things are switched off right now
+## Read this first: one thing is still switched off
 
 - **BurseStage is unloaded.** Chris asked for the stage off the TV so he
   could reach System Settings on the Mini, and it has not been put back.
   `ssh mac-mini "launchctl load ~/Library/LaunchAgents/com.chris.burse-stage.plist"`.
   It was unloaded WITHOUT `-w`, so it is not disabled and that one command is
-  the whole job.
-- **Camera alerts are held off.** `var/cam/home` exists on the Mini, which
-  forces the presence guess to "home" so nothing pages Chris while the
-  presence rule is still unconfigured. Delete it only after the two open
-  questions at the bottom are answered.
+  the whole job. The TV is shared: ask him before you run it.
 
-Also on the Mini's `.env`, and both are temporary test values that must go
-back before this is called done: `GUARD_SEGMENT_S=30` (should be 600) and
-`GUARD_STATS_PERIOD_S=5` (should be 60).
+Camera alerts are ON since 2026-09-08 23:48, with both his phones as the
+presence key. `var/cam/home` is gone and the two temporary `.env` values
+(`GUARD_SEGMENT_S`, `GUARD_STATS_PERIOD_S`) are back at 600 and 60.
 
 ## Goal
 
@@ -28,46 +24,74 @@ moves while he is out. He chose 1080p HEVC after being shown the disk cost.
 
 ## Current progress
 
-`guard.py` is built, tested, committed and deployed. Two commits, d8a6756 and
-35957b3, **neither pushed**. A push is a deploy in this repo, so pushing is
-Chris's call.
+Done and deployed. Four commits, **none pushed**; a push is a deploy in this
+repo, so pushing is Chris's call. The last one, 2f71756, is the fix that
+made the footage real.
 
 - One ffmpeg on the StreamCam with three outputs off the single capture: the
-  HEVC archive in ten minute segments, a 160x90 grey PGM for motion, and a
-  960 wide JPEG for the alert picture.
+  HEVC archive in ten minute segments, a 160x90 grey PGM for motion twice a
+  second, and a 960 wide JPEG for the alert picture once a second.
 - A pruner deletes clips older than 48 hours, every minute.
 - Movement while nobody is home sends a Telegram message with the picture,
   reusing the token pair `watchdog.py` already had. One alert per five
   minutes, six an hour, and deliberately no quiet hours.
-- Presence is a slow guess: his phone answering on the LAN, or a
+- Presence is a slow guess: either of his phones answering on the LAN, or a
   conversation in the room, or `var/cam/home`, and none of them for ten
   minutes before anything is sent.
 - Running on the Mini as the LaunchAgent `com.chris.jarvis-guard`, deployed
   by hand with `scp` to `~/apps/homectl/guard.py`.
-- 1,744 tests pass, 37 of them new, in
+- 1,750 tests pass, 43 of them in
   `tests/test_the_room_keeps_two_days_of_itself.py`.
 
-**It records, and the footage is not yet usable.** That is the one open
-problem, and it is described in its own section below.
+Measured after the fix, in a lit room with Chris in the chair:
+
+| clip length | frame rate | disk | two days |
+|---|---|---|---|
+| 30.000 s, 900 frames | 30 fps | 0.84 Mbps | 18 GB |
+
+Chris was told 22 GB. The measured figure is under it.
+
+## The clock fault, solved
+
+`ffprobe` read the first clips as `avg_frame_rate=1000000/1`, a two minute
+clip lasting 14 ms. It was one missing flag. The archive output had no
+`-r`, so ffmpeg took the input's frame rate guess, and avfoundation cannot
+make one: probing sees a single 3 MB nv12 frame inside its 5 MB budget,
+logs "not enough frames to estimate rate", and the guess falls back to the
+1/1000000 timebase. ffmpeg then filled every gap between real frames with
+duplicates until VideoToolbox choked at about 110 fps.
+
+That one fault was every symptom: the useless timeline, segments that never
+rolled, and the two small outputs each writing one frame and starving
+behind the storm. The four dead ends of the earlier evening (`fps=2`,
+`-r 2 -fps_mode cfr`, wallclock timestamps, `-b:v` alone) were all
+downstream of it and measured nothing. `-r 30` on the archive fixed all of
+it, and a test now insists every output carries its own `-r`.
+
+The camera delivers about 13 real frames a second in the evening light and
+ffmpeg pads to 30 (`dup=` climbs by ~17 a second in the stats line). That
+is the StreamCam's auto exposure, it is fine for a security archive, and
+nobody should spend an evening on it.
 
 ## What worked
 
 - **Running through `JarvisAgent.app`.** Only that bundle can open the
-  camera. Chris granted it camera access in System Settings at about 23:00 on
-  2026-09-08 and frames started arriving immediately.
-- **Defining "recording" as a clip that grew in the last minute**, never as a
-  live ffmpeg. That single decision is what caught the blind period instead
-  of reporting a healthy camera for half an hour.
-- **`-stats -stats_period`** in the ffmpeg arguments. One progress line a
-  minute in `guard.log` is what finally revealed the frame rate.
-- **`ffprobe` on a finished clip.** It named the real fault in one command
-  after four wrong guesses.
-- **Reproducing against a synthetic source** (`-f lavfi -i testsrc`). It runs
-  over ssh with no camera and no room, and it is what proved the three output
-  command was never the problem.
-- **Fragmented mp4 segments.** A clip interrupted by a kill used to be "moov
-  atom not found", not a short clip.
-- **`launchctl load` and `unload`** over ssh, without `-w`.
+  camera.
+- **Defining "recording" as a clip that grew in the last minute**, never as
+  a live ffmpeg.
+- **`ffprobe` on a finished clip** is the health check:
+  `-show_entries stream=avg_frame_rate,duration -count_packets`. A 30 s
+  clip must say 30 s.
+- **Pulling frames out of the archive** to see the room:
+  `ffmpeg -i clip.mp4 -vf "select=not(mod(n\,600)),scale=480:-2" -fps_mode passthrough /tmp/f_%03d.jpg`
+  over ssh, no camera involved. The picture was always real; the
+  duplicates were ffmpeg's.
+- **`launchctl load` and `unload`** over ssh, without `-w`. Give the unload
+  about 8 s before the load, or the new guard starts while the old one is
+  still in its stop wait.
+- **mDNS reverse lookup** to name a phone:
+  `dig -x 192.168.1.162 @224.0.0.251 -p 5353` from the Mini answers
+  `Chriss-iPhone.local.` in one line.
 
 ## What did not work
 
@@ -76,85 +100,55 @@ Do not spend the evening measuring these again.
 - **`launchctl bootstrap` and `launchctl kickstart` over ssh.** Both fail
   with "125: Domain does not support specified action". `load` and `unload`
   work.
-- **Opening the camera from ssh, at all.** ffmpeg lists every StreamCam mode,
-  opens the device, reports no error, and writes a zero byte file forever at
-  0.0% CPU. It is the microphone-zeros failure with a different device. Every
-  camera experiment has to go through the LaunchAgent, which makes each round
-  trip about ninety seconds.
-- **A one-shot `ffmpeg -f avfoundation` capture by hand.** It hangs, and it
-  keeps holding the camera after the shell that started it is gone, which
-  starves the real recorder. One of those cost twenty minutes of a wrong
-  diagnosis.
-- **`fps=2` as a filter**, for the motion output. One frame, then nothing.
-- **`-r 2 -fps_mode cfr`** instead of that filter. Same.
-- **`-use_wallclock_as_timestamps 1`** on the input. No effect.
-- **`-b:v 1M` alone.** VideoToolbox shot to 2.13 Mbps. Adding `-maxrate
-  1200k -bufsize 2400k` pulled it to 1.54 Mbps, still over, and the
-  overshoot is duplicated frames rather than the encoder.
+- **Opening the camera from ssh, at all.** ffmpeg opens the device, reports
+  no error, and writes a zero byte file forever at 0.0% CPU. Every camera
+  experiment goes through the LaunchAgent.
+- **A one-shot `ffmpeg -f avfoundation` capture by hand.** It hangs and
+  keeps holding the camera after the shell is gone.
+- **Trusting SIGINT to stop ffmpeg.** The restart that deployed the fix left
+  the old, wedged ffmpeg holding the camera for twenty minutes as an orphan
+  of launchd, at 17% CPU, beside the new one. Only SIGKILL moved it.
+  `stop()` now asks once, waits 5 s, then kills, and logs which it took;
+  `start()` kills any stray ffmpeg on the camera that writes into our clips
+  folder. After any restart, `pgrep -fl "ffmpeg.*avfoundation"` on the Mini
+  must show exactly one pid, the one in `status.json`.
+- **`mpdecimate` as a "is the picture frozen" test.** It kept 7 of 14,507
+  frames of a real, still room, because a still room with sensor noise is
+  below its threshold. Look at frames instead.
 
-## The open problem: the camera has no clock
+## The two questions, answered by measurement
 
-`ffprobe` on a finished clip says `avg_frame_rate=1000000/1`, 7,800 frames,
-`duration=0.0078`. The StreamCam hands ffmpeg timestamps one microsecond
-apart, so a thirty second recording claims to be a million frames a second
-lasting eight milliseconds. Three consequences, and all the confusing
-symptoms are one of them:
+- **Which phone is his: both.** `192.168.1.162` is `Chriss-iPhone.local`
+  (MAC `c6:49:ff:d6:f2:01`) and `192.168.1.218` is `Chriss-iPhone-Air.local`
+  (MAC `52:6c:5b:4b:bc:01`). Both MACs are in `GUARD_HOME_DEVICES` on the
+  Mini's `.env`. `192.168.1.174` is someone else's iPhone. **The question
+  left for Chris:** does he carry both? A phone that stays home keeps the
+  guard thinking he is home, and alerts never fire. `home_because` in
+  `status.json` names which device answered, so the log will show it.
+- **Where the TV sits in the frame: it does not.** The camera sees the
+  chair, the closet, the dresser and the edge of the bed, with something
+  pink close to the lens on the left. `GUARD_IGNORE` stays empty. If the
+  camera moves, pull `var/cam/snap.jpg` and look before an empty apartment
+  sends alerts all afternoon.
 
-1. Nothing that reads the input clock works, which is why every rate filter
-   above emitted one frame and stopped.
-2. Segments never roll, because stream time barely advances. Only one clip
-   ever appears.
-3. The archive has no timeline. It plays instantly and is useless as video
-   even though the bytes are there.
+## Next steps
 
-`-stats` says the camera delivers **105 fps** when asked for 30, which no
-1080p StreamCam mode offers, so frames are being duplicated somewhere
-between the device and the encoder.
-
-The last measurement of the evening, and it is **ambiguous, do not build on
-it**: `mpdecimate` on a 12,900 frame clip kept only **7** distinct frames.
-That is either a frozen image being handed over repeatedly, or a genuinely
-still bedroom with the TV dark. Settle that question before anything else,
-because the two readings need opposite fixes.
-
-## Next steps, in order
-
-1. **Put BurseStage back**, then decide with Chris whether the camera work
-   continues tonight. Pushing stage state takes the TV off him.
-2. **Find out whether the picture is real or frozen.** Get one JPEG out of
-   the running recorder and look at it, then get a second one a minute later
-   and compare. `GET /stage/shot` is not the tool here; the camera snapshot
-   is `var/cam/snap.jpg`, which is currently never written because of the
-   clock fault, so this probably means a fourth output or a one-shot read of
-   the archive.
-3. **Give the stream a timeline.** The untried candidate is re-timing from
-   the frame counter in the filter graph, `setpts=N/30/TB` at the head of
-   every output's chain, with `-r 30` on the archive. Whether the divisor is
-   30 or 105 depends entirely on step 2. If the 105 fps are duplicates, 30 is
-   right; if they are distinct frames, 30 gives slow motion.
-4. **Re-measure the disk cost and correct the number Chris was given.** He
-   was told 22 GB for two days, from 1 Mbps. The measured rate is 1.54 Mbps,
-   which is 33 GB. Once the duplicate frames are gone it should fall back
-   toward the promise, but tell him the measured figure, not the target.
-5. **Put `GUARD_SEGMENT_S` and `GUARD_STATS_PERIOD_S` back** to 600 and 60.
-6. **Then, and only then, turn the alerts on.** Two questions for Chris are
-   still open and both are his to answer:
-   - **Which phone is his**, `192.168.1.162` or `192.168.1.218`. Both answer
-     on port 62078 like iPhones and both use a private MAC. The answer goes
-     in `GUARD_HOME_DEVICES`, preferably as the MAC from the router rather
-     than the IP.
-   - **Where the TV sits in the camera frame.** That screen animates all day
-     whether or not anyone is home, so without a rectangle in `GUARD_IGNORE`
-     an empty apartment sends alerts all afternoon. Answerable from a frame
-     once step 2 produces one.
-   Then delete `var/cam/home`.
+1. **Put BurseStage back**, with Chris's say so.
+2. **Push when Chris asks.** Four commits are waiting.
+3. **Watch the first day of alerts.** `status.json` carries `last_alert`
+   and `alerts_this_hour`; `guard.log` has the reason for each one. A
+   false alert means the presence guess failed (a phone dropped off WiFi
+   for ten minutes), and `AWAY_AFTER_MIN` is the knob.
+4. **Optional:** the stats line in `guard.log` is `\r` separated, so the
+   log is one enormous line a day. `tr "\r" "\n" < guard.log` reads it.
 
 ## How to verify
 
 ```
-.venv/bin/python -m unittest discover -s tests -t .        # 1744, ~2 min
+.venv/bin/python -m unittest discover -s tests -t .        # 1750, ~2 min
 ssh mac-mini "cat ~/apps/homectl/var/cam/status.json"      # the eye's report
-ssh mac-mini "tail -30 ~/apps/homectl/guard.log"
+ssh mac-mini "pgrep -fl 'ffmpeg.*avfoundation'"            # exactly one pid
+ssh mac-mini "cd ~/apps/homectl/var/cam/clips && /opt/homebrew/bin/ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate,duration -of flat \$(ls *.mp4 | tail -2 | head -1)"
 ```
 
 `status.json` is the answer to every question about the camera: `recording`,
@@ -162,8 +156,8 @@ ssh mac-mini "tail -30 ~/apps/homectl/guard.log"
 gigabytes on disk. Read it. Do not reason about what the camera ought to be
 doing, and do not tell Chris a thing is recording because ffmpeg is alive.
 
-`touch var/cam/off` stops recording outright, and that is the switch to reach
-for if the answer to "is the camera on" ever has to be no.
+`touch var/cam/off` stops recording outright, and that is the switch to
+reach for if the answer to "is the camera on" ever has to be no.
 
 ---
 

@@ -115,9 +115,16 @@ moves while nobody is home. Stdlib only and no homectl import, like
 - **Read `var/cam/status.json`, do not reason about it.** It carries
   `recording`, `home_because`, `brightness`, `motion_score` and the alert
   count. Every question about the eye is answered there.
-- **The TV is in shot and animates all day.** `GUARD_IGNORE` blanks
-  rectangles out of the motion frame. Without a rectangle over the TV, an
-  empty apartment sends alerts all afternoon.
+- **Look at the frame before you blame the TV.** `GUARD_IGNORE` blanks
+  rectangles out of the motion frame for anything that moves on its own.
+  On 2026-09-08 the camera saw the chair, the closet and the dresser, and
+  the TV was not in shot at all, so no rectangle is set. If the camera
+  moves, pull `var/cam/snap.jpg` and look again before an empty apartment
+  sends alerts all afternoon.
+- **Every ffmpeg output needs its own `-r`.** avfoundation cannot guess the
+  camera's rate (one 3 MB frame fills the probe budget), so an output
+  without one becomes a million frames a second of duplicates, and the
+  other outputs starve behind it. That was the "camera has no clock" day.
 - **`touch var/cam/off`** stops recording outright. That is the switch to
   reach for when the answer to "is the camera on" has to be no.
   `var/cam/home` and `var/cam/away` force the presence guess either way.
