@@ -152,6 +152,113 @@ QUEUE_FILE = config.APP_DIR / "var" / "inbox.jsonl"
 ROOM_SNAPSHOT_FILE = config.APP_DIR / "var" / "room_snapshot.json"
 ROOM_SNAPSHOT_MAX_AGE = 10.0
 
+
+# ------------------------------------------------------------------ the camera
+# guard.py owns the StreamCam and writes everything the phone can see into
+# var/cam: status.json every five seconds, snap.jpg once a second, and the
+# ten minute HEVC clips. This server only reads that folder. It never opens
+# the camera, and nothing here imports guard, so a broken app still leaves
+# the eye recording.
+CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")))
+# A clip is named by its start time and nothing else. The name is the only
+# thing the phone sends back, and this is the whole of what it may say, so
+# the path can never walk out of the clips folder.
+CLIP_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$")
+CLIP_CHUNK = 1 << 20
+CLIP_SEGMENT_S = float(config.ENV.get("GUARD_SEGMENT_S", "600"))
+
+
+def clip_path(name: str) -> Path | None:
+    """The clip on disk for a name the phone sent, or None."""
+    if not CLIP_NAME.match(name or ""):
+        return None
+    path = CAM_ROOT / "clips" / name
+    return path if path.is_file() else None
+
+
+def clip_started(name: str) -> float:
+    """When the clip began, from its name, as local epoch seconds."""
+    m = CLIP_NAME.match(name)
+    if not m:
+        return 0.0
+    y, mo, d, h, mi, sec = (int(x) for x in m.groups())
+    try:
+        return datetime(y, mo, d, h, mi, sec).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def cam_report() -> dict:
+    """What the eye says about itself, plus the clips it has kept.
+
+    Every field but `clips` and `snap_at` is guard.py's own status.json,
+    passed through unread, because that file is the answer to every question
+    about the camera and this route must not start reasoning about it. A
+    missing file means guard is not running, and says so.
+    """
+    out: dict = {"ok": True, "guard": False, "clips": [], "snap_at": None}
+    try:
+        out.update(json.loads((CAM_ROOT / "status.json").read_text()))
+        out["guard"] = True
+    except (OSError, ValueError):
+        pass
+    try:
+        out["snap_at"] = (CAM_ROOT / "snap.jpg").stat().st_mtime
+    except OSError:
+        pass
+    clips = []
+    try:
+        files = sorted((CAM_ROOT / "clips").glob("*.mp4"), reverse=True)
+    except OSError:
+        files = []
+    for f in files:
+        if not CLIP_NAME.match(f.name):
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        started = clip_started(f.name)
+        # How long the clip runs, from the file's last write. Capped at the
+        # segment length, because a copy of the file carries the copy's
+        # time, and the phone was told a 30 s clip ran 21 minutes that way.
+        seconds = max(0.0, min(st.st_mtime - started, CLIP_SEGMENT_S))
+        clips.append({"name": f.name, "bytes": st.st_size,
+                      "started": started, "seconds": seconds})
+    out["clips"] = clips
+    return out
+
+
+def byte_range(header: str, size: int) -> tuple[int, int] | None:
+    """Parse `Range: bytes=a-b` against a file of `size` bytes.
+
+    Returns (first, last) inclusive, None for no usable range at all, and
+    raises ValueError for a range that asks past the end, which is the one
+    case that must be a 416 rather than the whole file. Safari on an iPhone
+    will not play a <video> from a server that ignores this header: it asks
+    for the first two bytes, and if it gets the whole file back it gives up.
+    """
+    if not header or not header.startswith("bytes="):
+        return None
+    spec = header[len("bytes="):].split(",")[0].strip()
+    if "-" not in spec:
+        return None
+    a, b = spec.split("-", 1)
+    try:
+        if a == "":
+            # The last N bytes.
+            n = int(b)
+            if n <= 0:
+                raise ValueError("empty suffix")
+            return max(0, size - n), size - 1
+        first = int(a)
+        last = int(b) if b else size - 1
+    except ValueError:
+        raise ValueError(f"bad range {header!r}")
+    if first >= size or first < 0:
+        raise ValueError("range starts past the end")
+    return first, min(last, size - 1)
+
 _ROOM_SNAPSHOT_LOCK = threading.Lock()
 _ROOM_SNAPSHOT_VALUE = ""
 _ROOM_SNAPSHOT_AT = 0.0
@@ -5129,6 +5236,52 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    def _serve_clip(self, name: str) -> None:
+        """One clip, with HTTP ranges, streamed a megabyte at a time.
+
+        A ten minute clip is about 60 MB. Read whole, that is 60 MB of
+        memory per viewer and a phone that cannot seek; streamed in ranges
+        it is what <video> on an iPhone actually asks for. The server is
+        threaded, so a slow download blocks nothing else in the room.
+        """
+        clip = clip_path(name)
+        if clip is None:
+            return self._reply(404, {"ok": False, "error": "no such clip"})
+        size = clip.stat().st_size
+        try:
+            span = byte_range(self.headers.get("Range", ""), size)
+        except ValueError:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        first, last = span if span else (0, size - 1)
+        length = last - first + 1
+        self.send_response(206 if span else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(max(length, 0)))
+        if span:
+            self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+        # The newest clip is still being written; a cached copy of it would
+        # be a shorter clip than the one on disk.
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            with clip.open("rb") as fh:
+                fh.seek(first)
+                left = length
+                while left > 0:
+                    chunk = fh.read(min(CLIP_CHUNK, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except GONE:
+            # The viewer scrubbed or closed the player. Normal.
+            self.close_connection = True
+
     def _sent_token(self, query: dict) -> str:
         sent = self.headers.get("Authorization", "")
         if sent.startswith("Bearer "):
@@ -5262,6 +5415,31 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+
+
+        # The camera, read only. guard.py writes the folder; the phone reads
+        # it here, behind the same token or Google login as every other view
+        # of the room. Two days of the bedroom are on the other side of
+        # this, which is why none of it is in STATIC_FILES.
+        if method == "GET" and path == "/cam":
+            return self._reply(200, cam_report())
+
+        if method == "GET" and path == "/cam/snap.jpg":
+            try:
+                body = (CAM_ROOT / "snap.jpg").read_bytes()
+            except OSError:
+                return self._reply(404, {"ok": False,
+                                         "error": "the camera has no picture"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if method == "GET" and path == "/cam/clip":
+            return self._serve_clip(str(query.get("name") or ""))
 
         # Hold-to-talk. The phone posts what it recorded while the button
         # was down: raw 16 kHz mono 16-bit PCM, no container, so nothing here

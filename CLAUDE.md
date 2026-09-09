@@ -44,9 +44,12 @@ for the last physical inch.
   app is at `jarvis.leveragedxlabs.com`, behind the shared Google login, so
   Chris's phone needs no Tailscale. It reaches port 18130 and nothing else.
   The ear, the stage and every other port stay Tailscale-only. The camera
-  arrived on 2026-09-08 and listens on no port at all: `guard.py` writes two
-  days of the bedroom to `var/cam/clips` and sends movement to Telegram, so
-  the footage never crosses the network and nothing new points at that door.
+  arrived on 2026-09-08 and listens on no port of its own: `guard.py` writes
+  two days of the bedroom to `var/cam/clips` and sends movement to Telegram.
+  Since 2026-09-09 the phone app plays those clips (`/cam`, `/cam/snap.jpg`,
+  `/cam/clip`), behind the same token or Google login as the rest of the
+  room, by Chris's choice. That is the footage crossing the network through
+  the one gated door, and it is the only way it does.
   Do not put a second thing on that door, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.

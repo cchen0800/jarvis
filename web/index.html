@@ -139,6 +139,10 @@ a { color: var(--ink); text-decoration: none; }
 .cell { display: flex; align-items: center; gap: 12px; min-height: 52px; width: 100%;
   padding: 6px 0; border-bottom: 1px solid var(--line-2); color: var(--ink); }
 .cell:last-child { border-bottom: 0; }
+/* the camera sheet: one picture or player, then the clips under it */
+.shot { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px;
+  background: #000; object-fit: cover; }
+.clip.on .t { color: var(--accent); }
 .cell .col { gap: 2px; flex: 1 1 auto; }
 .cell .t { font-size: 15px; letter-spacing: -.008em; }
 button.cell:active { opacity: .7; }
@@ -561,6 +565,15 @@ option { background: #1f2028; color: var(--ink); }
         <button class="cell" id="lightShow">
           <span class="col"><span class="t">Light show</span>
             <span class="sm" id="showState">medley, wave, rainbow, party, fire, ocean</span></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round" stroke-linejoin="round"><use href="#i-chev"/></svg>
+        </button>
+        <!-- The eye. guard.py records the bedroom around the clock and keeps
+             two days; this cell opens what it kept. Read only: nothing here
+             can point, pause or erase the camera. -->
+        <button class="cell" id="camCell">
+          <span class="col"><span class="t">Camera</span>
+            <span class="sm" id="camState">&mdash;</span></span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
                stroke-linecap="round" stroke-linejoin="round"><use href="#i-chev"/></svg>
         </button>
@@ -1239,6 +1252,94 @@ async function loadRoom(){
 }
 
 /* ===========================================================================
+   CAMERA. guard.py on the Mini writes var/cam; /cam is that folder read
+   back. The cell's one line comes from status.json, never from a guess
+   about what the camera ought to be doing. A <video> cannot send a header,
+   so the picture and the clips carry the token in their address, the way
+   the phone's own bookmark does.
+   =========================================================================== */
+let cam = null;
+const camUrl = (path, extra) => path + "?" + (extra || "") +
+  (TOKEN ? (extra ? "&" : "") + "token=" + encodeURIComponent(TOKEN) : "");
+
+function camLine(c){
+  if (!c || !c.guard) return "Guard is not running.";
+  if (c.off) return "Off. var/cam/off is set.";
+  const gb = (c.gigabytes || 0).toFixed(1);
+  const n = (c.clips || []).length;
+  return (c.recording ? "Recording" : "Not recording") + " · " + n +
+    (n === 1 ? " clip" : " clips") + " · " + gb + " GB" +
+    (c.home ? " · home" : " · away") + (c.last_alert ? " · alert " + c.last_alert : "");
+}
+
+async function loadCam(){
+  try { cam = await api("/cam"); }
+  catch (e){ cam = null; }
+  $("#camState").textContent = camLine(cam);
+  if (sheetKind === "cam") paintCam();
+}
+
+function clipLabel(c){
+  const d = new Date(c.started * 1000), now = new Date();
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  const day = sameDay(d, now) ? "Today" : sameDay(d, y) ? "Yesterday"
+    : d.toLocaleDateString([], {weekday: "short"});
+  const hm = d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  const mins = Math.max(1, Math.round((c.seconds || 0) / 60));
+  const mb = Math.round(c.bytes / 1048576);
+  return {top: day + " " + hm, sub: mins + " min · " + mb + " MB"};
+}
+
+let camPlaying = null;
+function camHead(){
+  const c = cam || {};
+  if (camPlaying) return '<video class="shot" id="camVideo" controls playsinline autoplay preload="auto" src="' +
+    camUrl("/cam/clip", "name=" + encodeURIComponent(camPlaying)) + '"></video>';
+  return c.snap_at ? '<img class="shot" alt="the room now" src="' +
+    camUrl("/cam/snap.jpg", "t=" + Math.floor(c.snap_at)) + '">' : "";
+}
+function camList(){
+  const clips = (cam || {}).clips || [];
+  return clips.length ? clips.map(k => {
+    const l = clipLabel(k);
+    return '<button class="cell clip' + (k.name === camPlaying ? " on" : "") +
+      '" data-clip="' + esc(k.name) + '">' +
+      '<span class="col"><span class="t">' + esc(l.top) + '</span>' +
+      '<span class="sm">' + esc(l.sub) + '</span></span></button>';
+  }).join("") : '<span class="sm">No clips yet.</span>';
+}
+function paintCam(){
+  const c = cam || {};
+  const why = c.guard && c.home_because ? esc(c.home_because) : "";
+  if (sheetKind === "cam" && $("#camHead")){
+    // A refresh touches the words and the list, never the player: replacing
+    // a <video> that is playing restarts it from nothing every 20 s.
+    if (!camPlaying) $("#camHead").innerHTML = camHead();
+    $("#camLine").textContent = camLine(c);
+    $("#camWhy").textContent = why;
+    $("#camCount").textContent = (c.clips || []).length;
+    $("#camList").innerHTML = camList();
+    return;
+  }
+  const html =
+    '<div class="sec first" style="gap:8px"><div id="camHead">' + camHead() + '</div>' +
+    '<div class="row"><span class="lab" id="camLine">' + esc(camLine(c)) + '</span></div>' +
+    '<span class="sm" id="camWhy">' + why + '</span></div>' +
+    '<div class="sec tight"><div class="row" style="min-height:36px">' +
+    '<span class="lab">clips, newest first</span><span class="sp"></span>' +
+    '<span class="val" style="color:var(--ink-3)" id="camCount">' + (c.clips || []).length + '</span></div>' +
+    '<div id="camList">' + camList() + '</div></div>';
+  openSheet("cam", "Camera", html);
+}
+
+$("#camCell").addEventListener("click", async () => {
+  camPlaying = null;
+  paintCam();
+  await loadCam();
+});
+
+/* ===========================================================================
    SCREEN: the TV face and the music face. Every key maps one-to-one to a
    tool Jarvis can call, over the same HTTP routes his own tools use. Fire
    the action, then re-read the group, so the readout reflects the room
@@ -1824,6 +1925,14 @@ $("#sheetBody").addEventListener("change", e => {
 });
 $("#sheetBody").addEventListener("click", async e => {
   if (e.target.closest("[data-cancel]")) return closeSheet();
+  const clip = e.target.closest("[data-clip]");
+  if (clip && sheetKind === "cam"){
+    camPlaying = clip.dataset.clip;
+    $("#camHead").innerHTML = camHead();
+    $("#camList").innerHTML = camList();
+    $("#sheetBody").scrollTop = 0;
+    return;
+  }
   const wrap = e.target.closest("[data-name]");
   const tgl = e.target.closest("[data-toggle]");
   if (tgl && wrap && sheetKind === "settings"){
@@ -2391,6 +2500,7 @@ DESK.addEventListener("change", () => show(view));
 
 /* -------------------------------------------------------------------- boot */
 loadRoom();
+loadCam();
 loadLooks();
 show("now");                              // loads Now, and Me behind it
 pollFace();
@@ -2398,7 +2508,7 @@ pollFace();
 // The face flags are cheap and need to be fast; everything else is a screen
 // across a room, not a trading terminal.
 setInterval(() => { if (!document.hidden) pollFace(); }, 900);
-setInterval(() => { if (!document.hidden) loadRoom(); }, 20000);
+setInterval(() => { if (!document.hidden){ loadRoom(); if (visible("room")) loadCam(); } }, 20000);
 setInterval(() => { if (!document.hidden && visible("now")) loadNow(); }, 15000);
 setInterval(() => { if (!document.hidden && visible("me")) loadMe(); }, 120000);
 setInterval(() => { if (!document.hidden && visible("now")) paintNow(); }, 30000);
