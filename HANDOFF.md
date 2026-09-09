@@ -24,9 +24,25 @@ moves while he is out. He chose 1080p HEVC after being shown the disk cost.
 
 ## Current progress
 
-Done and deployed. Four commits, **none pushed**; a push is a deploy in this
-repo, so pushing is Chris's call. The last one, 2f71756, is the fix that
-made the footage real.
+Done and deployed. Six commits, **none pushed**; a push is a deploy in this
+repo, so pushing is Chris's call. 2f71756 is the fix that made the footage
+real, and 6a352fb put the clips in the phone app (deployed by `scp` of
+`server.py` and `web/index.html`, then `launchctl unload`/`load` of
+`com.chris.homectl`, at 00:06 on 2026-09-09).
+
+- **The phone plays the clips.** Room tab, the Camera cell under Light
+  show: one line from `status.json`, then a sheet with the snapshot, why he
+  counts as home, and the clips newest first. Tap one and it plays in
+  place. Three read-only routes behind the usual token or Google login:
+  `/cam`, `/cam/snap.jpg`, `/cam/clip?name=` (HTTP ranges, streamed a
+  megabyte at a time; Safari asks for two bytes first). A clip name is the
+  only thing the phone sends back, and a strict pattern is all it may say.
+- **Chrome under the browser extension plays no `<video>` at all**, not even
+  the orb. Do not debug the player there. AVFoundation says the clips are
+  playable (30 s, 30 fps), and that is the iPhone's own answer.
+- **One unrelated test fails after midnight:**
+  `test_idle_shapes_wait_their_turn ... does_not_come_round_again`, on the
+  untouched tree too. It picks "today's" topics and the date rolled over.
 
 - One ffmpeg on the StreamCam with three outputs off the single capture: the
   HEVC archive in ten minute segments, a 160x90 grey PGM for motion twice a
@@ -40,8 +56,8 @@ made the footage real.
   minutes before anything is sent.
 - Running on the Mini as the LaunchAgent `com.chris.jarvis-guard`, deployed
   by hand with `scp` to `~/apps/homectl/guard.py`.
-- 1,750 tests pass, 43 of them in
-  `tests/test_the_room_keeps_two_days_of_itself.py`.
+- 1,774 tests, 43 in `tests/test_the_room_keeps_two_days_of_itself.py` and
+  24 in `tests/test_the_footage_reaches_the_phone.py`.
 
 Measured after the fix, in a lit room with Chris in the chair:
 
@@ -134,7 +150,8 @@ Do not spend the evening measuring these again.
 ## Next steps
 
 1. **Put BurseStage back**, with Chris's say so.
-2. **Push when Chris asks.** Four commits are waiting.
+2. **Push when Chris asks.** Six commits are waiting. The Mini already runs
+   all of it by `scp`, so the push changes nothing in the room.
 3. **Watch the first day of alerts.** `status.json` carries `last_alert`
    and `alerts_this_hour`; `guard.log` has the reason for each one. A
    false alert means the presence guess failed (a phone dropped off WiFi
