@@ -40,3 +40,6 @@ design/phone-v2/jarvis-instrument-panel.html
 # The doodle lab's data, dumped from homectl/doodle.py by
 # tools/doodle_lab.py. Derived, one command to rebuild, and never deployed.
 ui/doodles.json
+
+# JarvisKeys: swiftc output, rebuilt by keys.sh
+JarvisKeys/build/

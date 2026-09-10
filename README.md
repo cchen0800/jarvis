@@ -291,6 +291,37 @@ follow the asker: `say` text comes back on the socket and is spoken by
 `Voice.swift`, and a live conversation streams his voice back as 24 kHz PCM
 for `Speaker.swift` to play.
 
+### The lights on the laptop keyboard
+
+Since 2026-09-10 the bedroom lights answer to the number row, with no wake
+word and no window. ctrl+option+1, 2, 3 flip the lights in the order the room
+is laid out from the desk (the bars behind the monitor, the strip behind the
+TV, the lamp) and ctrl+option+4 flips all of them: a half-lit room is lit
+first, a lit room goes dark.
+
+```
+JarvisKeys/keys.sh install
+```
+
+That builds `JarvisKeys/main.swift` with `swiftc`, puts it in
+`~/apps/jarvis-keys`, and loads it at login as `com.chris.jarvis-keys`.
+`keys.sh run` does the same in the foreground with the log on the terminal,
+`keys.sh keys` asks the room which number is which, `keys.sh status` shows the
+last presses, and `keys.sh stop` unloads it.
+
+The agent knows nothing about the room. At launch it reads `GET /lights/keys`,
+and every press sends its number to `POST /lights/toggle`; `lights.keyed()`
+and `lights.toggle()` decide what a number means, so a fourth bulb some day
+becomes key 4 and "all" moves to 5 with no change on the laptop. The log line
+for a press is what the room read back, never what was asked: a light that
+did not move says so.
+
+It uses Carbon's `RegisterEventHotKey` on purpose, because that is the one
+global-shortcut API on macOS that asks for no Accessibility or Input Monitoring
+grant. A rebuild loses nothing, which is the opposite of BurseStage and its
+microphone. `cli.py keys` and `cli.py toggle <n>` are the same two calls from
+a shell on the Mini.
+
 **Echo cancellation is off**, on measured evidence rather than preference.
 `setVoiceProcessingEnabled(true)` was meant to be the reason this is native
 rather than a browser tab. On the MacBook it delivers perfect silence: the tap

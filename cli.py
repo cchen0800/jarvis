@@ -24,6 +24,9 @@ def main() -> int:
     sp.add_argument("--color")
     sp.add_argument("--temp", type=int, dest="color_temp")
 
+    sub.add_parser("keys", help="which number reaches which light")
+    sp = sub.add_parser("toggle", help="flip a numbered light, or 'all'"); sp.add_argument("key")
+
     sp = sub.add_parser("scene", help="apply a named scene"); sp.add_argument("name", nargs="?")
     sub.add_parser("scenes", help="list scenes")
 
@@ -75,6 +78,10 @@ def main() -> int:
             on = True if a.on else False if a.off else None
             out = lights.set_light(a.name, on=on, brightness=a.brightness,
                                    color=a.color, color_temp=a.color_temp)
+        elif a.cmd == "keys":
+            out = lights.keyed()
+        elif a.cmd == "toggle":
+            out = lights.toggle(a.key)
         elif a.cmd == "scene":
             out = scenes.apply_scene(a.name) if a.name else {"current": scenes.current()}
         elif a.cmd == "scenes":

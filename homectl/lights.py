@@ -631,3 +631,56 @@ def get_state(name: str) -> dict:
             elif k in ("brightness", "color", "colorTemInKelvin"):
                 out[k] = v
     return out
+
+
+# ---------------------------------------------------------------- the keys
+# The lights, numbered, for a keyboard.
+#
+# Chris asked on 2026-09-10 for ctrl+option+1, 2, 3, 4 on the laptop to flip
+# the room's lights without saying a word. The numbers follow the inventory,
+# which is the order the room is laid out in from his desk: the bars behind
+# the monitor, the strip behind the TV, the lamp. "all" takes the number after
+# the last light, so a fourth bulb some day pushes it to 5 rather than
+# stealing 4. JarvisKeys on the laptop reads this list and knows nothing else.
+
+def keyed() -> list[dict]:
+    """Every light with the number that reaches it, and "all" last."""
+    out = [{"key": i + 1, "name": t["name"]}
+           for i, t in enumerate(inventory())]
+    out.append({"key": len(out) + 1, "name": "all"})
+    return out
+
+
+def toggle(key) -> dict:
+    """Flip one numbered light, or every light, and say what happened.
+
+    One light: on becomes off, anything else becomes on, at whatever look it
+    had. All: every light off when every reachable light is on, otherwise
+    every light on, so a half-lit room is lit before it is darkened. The
+    number is looked up in `keyed()`, and a name or the word "all" works too.
+    """
+    keys = keyed()
+    want = str(key).strip().lower()
+    hit = next((k for k in keys
+                if str(k["key"]) == want or k["name"].lower() == want), None)
+    if hit is None:
+        raise ValueError(f"No light on key {key!r}. Keys: " + ", ".join(
+            f"{k['key']} {k['name']}" for k in keys))
+    if hit["name"] == "all":
+        states = [get_state(t["name"]) for t in inventory()]
+        reachable = [s for s in states
+                     if s.get("reachable", True) and s.get("online", True)]
+        lit = [s for s in reachable if s.get("on")]
+        turn_on = len(lit) < len(reachable)
+        res = set_light("all", on=turn_on)
+        return {"ok": bool(res.get("ok")), "key": hit["key"], "name": "all",
+                "on": turn_on, "results": res.get("results", [])}
+    before = get_state(hit["name"])
+    turn_on = not before.get("on")
+    res = set_light(hit["name"], on=turn_on)
+    out = {"ok": bool(res.get("ok")), "key": hit["key"], "name": hit["name"],
+           "on": turn_on}
+    # What the room actually did, not what was asked of it.
+    if res.get("observed") is not None:
+        out["observed"] = res["observed"]
+    return out

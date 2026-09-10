@@ -4950,6 +4950,8 @@ ROUTES = {
         "/airmusic": lambda q, b: airmusic.status(),
         "/quota":    lambda q, b: cloud.usage_today(),
         "/state":    lambda q, b: lights.get_state(q["name"]),
+        # The lights numbered for a keyboard; JarvisKeys reads this at launch.
+        "/lights/keys": lambda q, b: lights.keyed(),
         "/inbox":    lambda q, b: inbox(clear=q.get("clear") == "1"),
         "/attention": lambda q, b: attention.status(),
         "/reactive": lambda q, b: audio.status(),
@@ -4994,6 +4996,9 @@ ROUTES = {
                         brightness=b.get("brightness"), color=b.get("color"),
                         color_temp=b.get("color_temp"),
                         keep=b.get("keep")),
+        # ctrl+option+<key> on the laptop. One number flips one light, the
+        # number after the last light flips them all.
+        "/lights/toggle": lambda q, b: lights.toggle(b["key"]),
         "/scene":    lambda q, b: scenes.apply_scene(b["name"]),
         "/express":  lambda q, b: (express_mod.signal(b["state"])
                                    if b["state"] in express_mod.SIGNALS
