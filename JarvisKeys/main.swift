@@ -1,13 +1,14 @@
 import AppKit
 import Carbon
 
-/// JarvisKeys: the room's lights on the laptop keyboard.
+/// JarvisKeys: the room's looks on the laptop keyboard.
 ///
-/// ctrl+option+1, 2, 3 flip the bedroom lights in the order the room is laid
-/// out from the desk (the bars behind the monitor, the strip behind the TV,
-/// the lamp), and ctrl+option+4 flips all of them. The numbers come from the
-/// room itself (GET /lights/keys), so this file knows nothing about which
-/// light is which, and a bulb added later needs no change here.
+/// ctrl+option+1 through 9 put on the looks from the phone's grid, in the
+/// order the phone shows them: Deep Work, Trading, Wind Down, Movie, Workout,
+/// Evening, Sleep, Night, and whatever Chris saves next. The numbers come
+/// from the room itself (GET /keys), so this file knows nothing about which
+/// look is which, and a look added or dragged to a new place on the phone
+/// needs no change here.
 ///
 /// Carbon's RegisterEventHotKey is used on purpose. It is the one way to own
 /// a global shortcut on macOS that asks for no Accessibility or Input
@@ -69,20 +70,14 @@ func room(_ method: String, _ path: String, body: [String: Any]? = nil,
     }.resume()
 }
 
-/// A press. The room decides what the number means and reports what it did;
-/// the log line is that report, never the intent.
+/// A press. The room decides what the number means and reports which look
+/// it put on; the log line is that report, never the intent.
 func press(_ n: Int) {
-    room("POST", "/lights/toggle", body: ["key": n]) { reply in
+    room("POST", "/keys/press", body: ["key": n]) { reply in
         guard let reply else { return log("ctrl+option+\(n): the room did not answer") }
-        let name = reply["name"] as? String ?? "?"
-        let on = (reply["on"] as? Bool ?? false) ? "on" : "off"
-        var line = "ctrl+option+\(n) -> \(name) \(on)"
-        if let seen = reply["observed"] as? [String: Any], let really = seen["on"] as? Bool {
-            if really != (reply["on"] as? Bool ?? false) {
-                line += " (asked, but the light reads \(really ? "on" : "off"))"
-            }
-        }
-        if reply["ok"] as? Bool != true { line += " (the room reported a failure)" }
+        let label = reply["label"] as? String ?? reply["name"] as? String ?? "?"
+        var line = "ctrl+option+\(n) -> \(label)"
+        if reply["ok"] as? Bool != true { line += " (a light did not take it)" }
         log(line)
     }
 }
@@ -93,7 +88,7 @@ func press(_ n: Int) {
 // The route answers a bare list, which room() would not unwrap, so this
 // reads the raw shape itself.
 func sayKeys() {
-    guard let url = URL(string: base + "/lights/keys") else { return }
+    guard let url = URL(string: base + "/keys") else { return }
     var req = URLRequest(url: url)
     req.timeoutInterval = 6
     if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -102,7 +97,7 @@ func sayKeys() {
         guard let data, error == nil, code < 400,
               let keys = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
         else { return log("could not read the keys from \(base) (\(code)); presses still ask the room") }
-        let words = keys.map { "\($0["key"] ?? "?") \($0["name"] ?? "?")" }
+        let words = keys.map { "\($0["key"] ?? "?") \($0["label"] ?? $0["name"] ?? "?")" }
         log("keys at \(base): " + words.joined(separator: ", "))
     }.resume()
 }

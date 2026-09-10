@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from homectl import audio, cloud, express, lights, scenes, speech
+from homectl import audio, cloud, express, keys, lights, scenes, speech
 
 
 def main() -> int:
@@ -24,8 +24,8 @@ def main() -> int:
     sp.add_argument("--color")
     sp.add_argument("--temp", type=int, dest="color_temp")
 
-    sub.add_parser("keys", help="which number reaches which light")
-    sp = sub.add_parser("toggle", help="flip a numbered light, or 'all'"); sp.add_argument("key")
+    sub.add_parser("keys", help="which number reaches which look")
+    sp = sub.add_parser("press", help="apply the look on a number (or its name)"); sp.add_argument("key")
 
     sp = sub.add_parser("scene", help="apply a named scene"); sp.add_argument("name", nargs="?")
     sub.add_parser("scenes", help="list scenes")
@@ -79,9 +79,9 @@ def main() -> int:
             out = lights.set_light(a.name, on=on, brightness=a.brightness,
                                    color=a.color, color_temp=a.color_temp)
         elif a.cmd == "keys":
-            out = lights.keyed()
-        elif a.cmd == "toggle":
-            out = lights.toggle(a.key)
+            out = keys.keyed()
+        elif a.cmd == "press":
+            out = keys.press(a.key)
         elif a.cmd == "scene":
             out = scenes.apply_scene(a.name) if a.name else {"current": scenes.current()}
         elif a.cmd == "scenes":

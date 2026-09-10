@@ -1,16 +1,16 @@
 #!/bin/zsh
-# The room's lights on the laptop keyboard.
+# The room's looks on the laptop keyboard.
 #
 #   ./keys.sh run              build and run in the foreground, log here
 #   ./keys.sh --local run      the same, against a server on this machine
 #   ./keys.sh install          build, install to ~/apps/jarvis-keys, load at login
 #   ./keys.sh stop             unload the LaunchAgent
 #   ./keys.sh status           loaded or not, and the last lines of its log
-#   ./keys.sh keys             which number reaches which light, from the room
+#   ./keys.sh keys             which number reaches which look, from the room
 #
-# ctrl+option+1, 2, 3 flip the bedroom lights in the order the room is laid
-# out from the desk, and ctrl+option+4 flips all of them. The room decides the
-# numbers (GET /lights/keys); main.swift only sends them.
+# ctrl+option+1 through 9 put on the looks from the phone's grid, in the order
+# the phone shows them. The room decides the numbers (GET /keys); main.swift
+# only sends them.
 #
 # The agent asks macOS for no permission at all, so unlike BurseStage a
 # rebuild loses nothing. `install` is enough; `run` is for watching it work.
@@ -58,7 +58,7 @@ case "${1:-run}" in
     echo "==> stopped"
     exit 0 ;;
   keys)
-    curl -fsS -m 6 -H "Authorization: Bearer $JARVIS_TOKEN" "$JARVIS_URL/lights/keys"
+    curl -fsS -m 6 -H "Authorization: Bearer $JARVIS_TOKEN" "$JARVIS_URL/keys"
     echo
     exit 0 ;;
 esac
