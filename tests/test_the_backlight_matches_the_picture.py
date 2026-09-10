@@ -18,7 +18,8 @@ from pathlib import Path
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import devmode, express, glow, lights, lightshow, settings, stage
+from homectl import (ambient, config, devmode, express, glow, keys, lights,
+                     lightshow, presets, scenes, settings, stage)
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKLIGHT = "RGBIC TV Backlight"
@@ -162,6 +163,78 @@ class SwitchingItOffPutsTheLightBackTests(GlowTestCase):
         settings.update({"glow": False})
         glow.refresh()
         self.assertEqual(light(BACKLIGHT)[2], 22, "back to the clock's look")
+
+
+
+class ALookIsLawTests(GlowTestCase):
+    """Chris, 2026-09-10: the keys on the laptop "should be law. It should
+    override whatever is on the TV." The glow waited ten minutes after a
+    look and then painted the photo's colour back over it. Now a look he
+    picks switches the glow off and the TV light keeps the look; the clock,
+    which is not Chris, leaves the glow on."""
+
+    def _a_look_that_lights_the_backlight(self) -> dict:
+        for p in presets.all_presets():
+            spec = presets._settings_for(BACKLIGHT, p["lights"]) or {}
+            if spec.get("on", True) and (spec.get("color") or spec.get("color_temp")):
+                return p
+        self.skipTest("no look lights the backlight with a colour")
+
+    def test_a_key_press_switches_the_glow_off_and_keeps_the_look(self):
+        look = self._a_look_that_lights_the_backlight()
+        glow.on_ack("ff0000")
+        self.assertEqual(light(BACKLIGHT)[1], (255, 0, 0))
+        out = keys.press(look["name"])
+        self.assertEqual(out.get("glow"), "switched off")
+        self.assertFalse(settings.get("glow"), "the gear would still say on")
+        after = light(BACKLIGHT)
+        self.assertNotEqual(after[1], (255, 0, 0), "the glow colour stayed")
+        # The next picture, and the next refresh, leave the look alone.
+        self.assertEqual(glow.on_ack("00ff00")["glow"], "off")
+        glow.refresh()
+        self.assertEqual(light(BACKLIGHT), after)
+
+    def test_the_phone_tile_and_the_voice_are_law_too(self):
+        import server
+        look = self._a_look_that_lights_the_backlight()
+        glow.on_ack("ff0000")
+        server.ROUTES["POST"]["/presets/apply"]({}, {"name": look["name"]})
+        self.assertFalse(settings.get("glow"))
+        settings.update({"glow": True})
+        glow.on_ack("0000ff")
+        scenes.apply_scene(look["name"])
+        self.assertFalse(settings.get("glow"))
+
+    def test_off_from_elsewhere_does_not_undo_his_look(self):
+        """The live session may put the look on in another process. The
+        glow here only sees the setting go off, and must not paint its saved
+        colour from before over the light he just set."""
+        glow.on_ack("ff0000")
+        lights.set_light(BACKLIGHT, on=True, color="blue")   # his, claimed
+        settings.update({"glow": False})
+        out = glow.on_ack("ff0000")
+        self.assertEqual(out["kept"], [BACKLIGHT])
+        self.assertEqual(out["restored"], [])
+        self.assertEqual(light(BACKLIGHT)[1], (0, 0, 255))
+
+    def test_the_clock_is_not_chris(self):
+        look = self._a_look_that_lights_the_backlight()
+        glow.on_ack("ff0000")
+        presets.apply(look["name"], chosen=False)
+        self.assertTrue(settings.get("glow"))
+        now = time.time()
+        config.update_state(mood_slot=None, last_manual_at=0)
+        with mock.patch.object(ambient, "MOOD_ENABLED", True), \
+                mock.patch.object(ambient, "_slot_for",
+                                  return_value=(look["name"], now - 5)), \
+                mock.patch.object(ambient, "_room_is_lit", return_value=True):
+            self.assertIsNotNone(ambient.mood_tick(now))
+        self.assertTrue(settings.get("glow"), "the clock switched the glow off")
+
+    def test_a_look_with_the_glow_already_off_says_nothing_about_it(self):
+        settings.update({"glow": False})
+        look = self._a_look_that_lights_the_backlight()
+        self.assertNotIn("glow", presets.apply(look["name"]))
 
 
 class ThePageDoesTheLookingTests(unittest.TestCase):

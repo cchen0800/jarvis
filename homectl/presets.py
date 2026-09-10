@@ -393,7 +393,14 @@ def _tv_part(preset: dict) -> dict:
     return out
 
 
-def apply(name: str) -> dict:
+def apply(name: str, chosen: bool = True) -> dict:
+    """Put on a look.
+
+    `chosen` says Chris picked it: a key, a tile, a sentence. A look he picks
+    is law, so the TV glow stands down and the light behind the TV keeps what
+    the look says. The clock's mood passes chosen=False, because the clock is
+    not Chris and the glow goes back on top of whatever it picks.
+    """
     preset = get(name)
     results = []
     for light in lights.inventory():
@@ -408,6 +415,15 @@ def apply(name: str) -> dict:
     # Read the preset we are leaving before publishing the new one.
     tv = _tv_part(preset)
     config.update_state(scene=preset["name"], last_manual_at=time.time())
-    return {"ok": all(r["ok"] for r in results), "scene": preset["name"],
-            "label": preset["label"], "desc": preset["desc"],
-            "results": results, "tv": tv}
+    out = {"ok": all(r["ok"] for r in results), "scene": preset["name"],
+           "label": preset["label"], "desc": preset["desc"],
+           "results": results, "tv": tv}
+    if chosen:
+        # After the claims above, so the glow sees the look as his.
+        from . import glow
+        try:
+            if glow.stand_down(f"the {preset['label']} look").get("was_on"):
+                out["glow"] = "switched off"
+        except Exception as e:
+            out["glow"] = f"could not switch off: {e}"
+    return out

@@ -77,7 +77,12 @@ func press(_ n: Int) {
         guard let reply else { return log("ctrl+option+\(n): the room did not answer") }
         let label = reply["label"] as? String ?? reply["name"] as? String ?? "?"
         var line = "ctrl+option+\(n) -> \(label)"
-        if reply["ok"] as? Bool != true { line += " (a light did not take it)" }
+        if let glow = reply["glow"] as? String { line += " (TV glow \(glow))" }
+        if let missed = reply["missed"] as? [String], !missed.isEmpty {
+            line += " (\(missed.joined(separator: ", ")) did not take it)"
+        } else if reply["ok"] as? Bool != true {
+            line += " (a light did not take it)"
+        }
         log(line)
     }
 }

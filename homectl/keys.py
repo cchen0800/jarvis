@@ -37,6 +37,14 @@ def press(key) -> dict:
         raise ValueError(f"No look on key {key!r}. Keys: " + ", ".join(
             f"{k['key']} {k['label']}" for k in keys))
     out = presets.apply(hit["name"])
-    return {"ok": bool(out.get("ok")), "key": hit["key"], "name": hit["name"],
-            "label": hit["label"], "results": out.get("results", []),
-            "tv": out.get("tv")}
+    reply = {"ok": bool(out.get("ok")), "key": hit["key"], "name": hit["name"],
+             "label": hit["label"], "results": out.get("results", []),
+             "tv": out.get("tv")}
+    # Which light did not take it, by name, so the log says "Bedroom bulb"
+    # rather than "a light". An offline bulb is the usual answer.
+    missed = [r.get("light") for r in out.get("results", []) if not r.get("ok")]
+    if missed:
+        reply["missed"] = missed
+    if out.get("glow"):
+        reply["glow"] = out["glow"]
+    return reply

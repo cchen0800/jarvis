@@ -59,8 +59,8 @@ def list_scenes() -> list[dict]:
             for p in presets.all_presets()]
 
 
-def apply_scene(name: str) -> dict:
-    return presets.apply(name)
+def apply_scene(name: str, chosen: bool = True) -> dict:
+    return presets.apply(name, chosen=chosen)
 
 
 def current() -> str | None:

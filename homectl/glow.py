@@ -16,6 +16,10 @@ Rules, mostly inherited from the other borrowers:
 - It tints, it never wakes. A backlight that is off stays off. Movie night
   and sleep are somebody's decision and a photograph does not outrank it.
 - A light Chris set himself in the last ten minutes is his. Glow waits.
+- A look Chris picks is law (2026-09-10). A key on the laptop, a tile on the
+  phone, or a look said out loud switches the glow off, and the TV light
+  stays where the look put it. The clock's mood is not Chris, so the glow
+  stays on top of that. Asking for the glow again turns it back on.
 - It yields to everything that is already animating the room: a light show,
   the voice lights, the attention breathe. The colour is held and painted
   when they are done.
@@ -108,12 +112,43 @@ def _paint_locked(colour: str, force: bool = False) -> dict:
 
 
 def _release_locked() -> dict:
+    """Stop painting and give back the look from before the glow.
+
+    Except on a light Chris set after the glow last painted it. That light
+    is wearing his choice, and the look from before the glow is older than
+    his choice, so putting it back would undo what he just asked for. On
+    2026-09-10 a key press put on a look and the glow, switched off, would
+    have painted its saved colour straight over it. Claims live on disk, so
+    this holds when the look was put on from another process as well.
+    """
     saved = _state["saved"]
-    if saved:
-        express._restore(saved)
+    since = _state["at"]
+    give_back = {n: s for n, s in saved.items() if lights.claimed_at(n) <= since}
+    kept = sorted(set(saved) - set(give_back))
+    if give_back:
+        express._restore(give_back)
     was = list(_state["lights"])
     _state.update(painting=False, saved={}, colour=None, held=None, lights=[])
-    return {"ok": True, "glow": "off", "restored": was}
+    return {"ok": True, "glow": "off",
+            "restored": [n for n in was if n in give_back], "kept": kept}
+
+
+def stand_down(why: str = "a look") -> dict:
+    """Chris picked a look, and a look is law over the glow.
+
+    The setting goes off, so the gear and the phone show it off rather than
+    showing a glow that is on and never paints. The light he just set keeps
+    his look (see _release_locked). "Match the TV" turns the glow on again.
+    """
+    with _lock:
+        was_on = enabled()
+        if was_on:
+            settings.update({"glow": False})
+        out = (_release_locked() if _state["painting"]
+               else {"ok": True, "glow": "off"})
+        _state["held"] = None
+    out.update(was_on=was_on, because=why)
+    return out
 
 
 def on_ack(colour) -> dict:

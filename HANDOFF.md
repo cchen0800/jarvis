@@ -4,13 +4,13 @@ Updated 2026-09-08, late. This is the current handoff. The "next shape"
 handoff that was current on 2026-09-02 is retained below it, and the
 completed learning-loop handoff below that.
 
-## Read this first: one thing is still switched off
+## Read this first: the stage is back on
 
-- **BurseStage is unloaded.** Chris asked for the stage off the TV so he
-  could reach System Settings on the Mini, and it has not been put back.
-  `ssh mac-mini "launchctl load ~/Library/LaunchAgents/com.chris.burse-stage.plist"`.
-  It was unloaded WITHOUT `-w`, so it is not disabled and that one command is
-  the whole job. The TV is shared: ask him before you run it.
+- **BurseStage is loaded again** since 2026-09-10 09:02, at Chris's ask. It
+  was off from 2026-09-08 22:58 so he could reach System Settings on the
+  Mini. If it has to come off again, `launchctl unload` it WITHOUT `-w`, and
+  the same `launchctl load ~/Library/LaunchAgents/com.chris.burse-stage.plist`
+  puts it back. The TV is shared: ask him before either.
 
 Camera alerts are ON since 2026-09-08 23:48, with both his phones as the
 presence key. `var/cam/home` is gone and the two temporary `.env` values

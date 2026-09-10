@@ -247,7 +247,8 @@ def mood_tick(now: float | None = None) -> dict | None:
     if not _room_is_lit():
         return None                      # dark room, leave it dark
     prior_manual = state.get("last_manual_at", 0)
-    result = scenes.apply_scene(scene)
+    # chosen=False: the clock is not Chris, so the TV glow stays on.
+    result = scenes.apply_scene(scene, chosen=False)
     # apply_scene stamps last_manual_at. This change was the clock, not Chris,
     # so put his own last touch back.
     config.update_state(mood_slot=tag, mood_result="applied",

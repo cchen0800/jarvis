@@ -195,7 +195,9 @@ Chris can stop thinking about him.
   this paints it. A setting (`glow`, off by default), flipped from the gear,
   the phone, "match the TV", or the `tv_glow` tool. It tints a light that is
   on and never wakes one, yields to a light show and the voice lights, and
-  puts the light back when switched off.
+  puts the light back when switched off. A look Chris picks is law over it
+  (2026-09-10): a key, a phone tile or a spoken look switches the glow off
+  and the TV light keeps the look. The clock's mood does not.
 - **homectl/projects.py** - where he left off. One record per project in
   `~/context/jarvis/projects/<slug>/`, which Syncthing carries to the Mini:
   a snapshot of the checkout (branch, uncommitted files, recent commits, the
