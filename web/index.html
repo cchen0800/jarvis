@@ -1304,8 +1304,19 @@ function camHead(){
   // room arrives as fast as the camera sees it. Asking for a still once a
   // second looked live on the wifi and ran ten seconds behind through the
   // tunnel, because the requests queued behind each other.
-  return '<img class="shot" id="camShot" alt="the room now" src="' +
+  return '<img class="shot" id="camShot" alt="the room now" onerror="camNoStream()" src="' +
     camUrl("/cam/live.mjpg", "t=" + Date.now()) + '">';
+}
+
+/* If the stream will not open, one still is a better answer than a broken
+   picture. One still, not a loop: the poll is what this replaced. */
+function camNoStream(){
+  const img = $("#camShot");
+  if (!img || img.dataset.still) return;
+  img.dataset.still = "1";
+  img.src = camUrl("/cam/snap.jpg", "t=" + Date.now());
+  const line = $("#camWhy");
+  if (line) line.textContent = "the live picture would not open; this is the last frame";
 }
 
 /* The stream is a held connection, so it must be let go: a closed sheet, a
