@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -177,6 +178,15 @@ LIVE_BOUNDARY = "jarviseye"
 LIVE_MAX_S = float(config.ENV.get("CAM_LIVE_MAX_S", "900"))
 LIVE_IDLE_S = float(config.ENV.get("CAM_LIVE_IDLE_S", "10"))
 LIVE_POLL_S = 0.02
+# go2rtc turns guard's H.264 copy into WebRTC. Its own API listens on the
+# loopback and nothing else, so this is the only way in, behind the same
+# login as every other view of the room. The handshake comes through here;
+# the video does not. The video goes straight from the Mini to the phone
+# over Tailscale, which is why the camera is the one thing in the app that
+# needs Tailscale and everything else still needs none.
+GO2RTC_API = config.ENV.get("GO2RTC_API", "http://127.0.0.1:1984")
+GO2RTC_STREAM = config.ENV.get("GO2RTC_STREAM", "room")
+GO2RTC_TIMEOUT_S = 8.0
 
 
 def whole_jpeg(blob: bytes) -> bool:
@@ -249,6 +259,35 @@ def cam_report() -> dict:
                       "started": started, "seconds": seconds})
     out["clips"] = clips
     return out
+
+
+def webrtc_offer(body: dict) -> dict:
+    """Hand one SDP offer to go2rtc and give back its answer.
+
+    The page sends its offer, go2rtc answers with the address the video will
+    come from, and the browser then talks to that address directly over
+    Tailscale. This route carries the handshake only: no video passes
+    through the server, and go2rtc listens on the loopback, so the camera is
+    the one part of the app that wants Tailscale and every other part still
+    wants none.
+    """
+    offer = str((body or {}).get("sdp") or "")
+    if not offer:
+        return {"ok": False, "error": "no offer"}
+    url = f"{GO2RTC_API}/api/webrtc?src={urllib.parse.quote(GO2RTC_STREAM)}"
+    req = urllib.request.Request(
+        url, data=json.dumps({"type": "offer", "sdp": offer}).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=GO2RTC_TIMEOUT_S) as r:
+            answer = json.loads(r.read())
+    except Exception as e:
+        # go2rtc is down, or the camera is not feeding it. Say so plainly:
+        # the page has a second way to show the room and needs to know to
+        # take it rather than showing him a black rectangle.
+        return {"ok": False, "error": f"go2rtc: {e}"}
+    return {"ok": True, "type": answer.get("type", "answer"),
+            "sdp": answer.get("sdp", "")}
 
 
 def byte_range(header: str, size: int) -> tuple[int, int] | None:
@@ -5142,6 +5181,7 @@ ROUTES = {
                         keep=b.get("keep")),
         # ctrl+option+<key> on the laptop: the look in that place on the phone.
         "/keys/press": lambda q, b: keys.press(b["key"]),
+        "/cam/webrtc": lambda q, b: webrtc_offer(b),
         "/scene":    lambda q, b: scenes.apply_scene(b["name"]),
         "/express":  lambda q, b: (express_mod.signal(b["state"])
                                    if b["state"] in express_mod.SIGNALS

@@ -90,6 +90,16 @@ SEGMENT_S = int(ENV.get("GUARD_SEGMENT_S", "600"))
 LIVE_FPS = ENV.get("GUARD_LIVE_FPS", "10")
 LIVE_WIDTH = ENV.get("GUARD_LIVE_WIDTH", "640")
 LIVE_QUALITY = ENV.get("GUARD_LIVE_QUALITY", "7")
+# The H.264 copy go2rtc turns into WebRTC, for the one view that has to be
+# quick rather than universal. UDP, and never TCP: a socket nothing is
+# reading drops packets, where a pipe nothing is reading stalls ffmpeg and
+# takes the recorder down with it. An empty GUARD_WEBRTC_SINK turns the
+# whole output off, and the camera goes on recording exactly as before.
+WEBRTC_SINK = ENV.get("GUARD_WEBRTC_SINK",
+                      "udp://127.0.0.1:8890?pkt_size=1316")
+WEBRTC_WIDTH = ENV.get("GUARD_WEBRTC_WIDTH", "960")
+WEBRTC_FPS = ENV.get("GUARD_WEBRTC_FPS", "15")
+WEBRTC_BITRATE = ENV.get("GUARD_WEBRTC_BITRATE", "1500k")
 KEEP_H = float(ENV.get("GUARD_KEEP_H", "48"))
 
 ROOT = Path(ENV.get("GUARD_ROOT", str(VAR / "cam")))
@@ -327,7 +337,7 @@ def ffmpeg_command() -> list[str]:
     `-tag:v hvc1` is what makes the HEVC files open in QuickTime and Photos
     instead of showing a black rectangle, and it costs nothing.
     """
-    return [
+    cmd = [
         FFMPEG, "-hide_banner", "-nostdin", "-loglevel", "warning",
         # One progress line a minute in guard.log. On a recorder that runs
         # for weeks this is the only cheap way to see the frame rate the
@@ -392,6 +402,26 @@ def ffmpeg_command() -> list[str]:
         "-fps_mode", "cfr", "-q:v", LIVE_QUALITY, "-update", "1",
         "-atomic_writing", "1", "-f", "image2", "-y", str(LIVE_JPG),
     ]
+    if WEBRTC_SINK:
+        cmd += [
+            # 5. the quick one. H.264 because that is what a browser will
+            # take over WebRTC, baseline because that is what every browser
+            # takes, and a keyframe every second so the picture appears when
+            # he opens the sheet instead of a second and a half later.
+            # `-bf 0` matters more than it looks: a B frame cannot be shown
+            # until the frame after it arrives, which is latency bought for
+            # a bitrate saving nobody asked for.
+            "-map", "0:v", "-vf", "scale=" + WEBRTC_WIDTH + ":-2",
+            "-r", WEBRTC_FPS, "-fps_mode", "cfr",
+            "-c:v", "h264_videotoolbox", "-profile:v", "baseline",
+            "-b:v", WEBRTC_BITRATE, "-realtime", "1",
+            "-g", WEBRTC_FPS, "-bf", "0",
+            # Send each packet as it is made. The default holds them until a
+            # buffer fills, which on a quiet room is most of a second.
+            "-flush_packets", "1", "-muxdelay", "0", "-muxpreload", "0",
+            "-f", "mpegts", WEBRTC_SINK,
+        ]
+    return cmd
 
 
 def clips() -> list[Path]:

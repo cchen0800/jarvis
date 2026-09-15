@@ -160,3 +160,50 @@ class TheDoor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheHandshake(unittest.TestCase):
+    """The WebRTC offer goes through jarvis, the video does not. go2rtc
+    listens on the loopback, so this route is the only way to it, and it
+    carries no video at all: that comes straight from the Mini over
+    Tailscale, which is why the camera is the one part of the app that wants
+    Tailscale and every other part still wants none."""
+
+    def test_an_empty_offer_is_refused(self):
+        self.assertFalse(server.webrtc_offer({})["ok"])
+        self.assertFalse(server.webrtc_offer({"sdp": ""})["ok"])
+
+    def test_go2rtc_being_down_is_an_answer_not_a_crash(self):
+        with mock.patch.object(server, "GO2RTC_API", "http://127.0.0.1:1"):
+            out = server.webrtc_offer({"sdp": "v=0"})
+        self.assertFalse(out["ok"])
+        self.assertIn("go2rtc", out["error"])
+
+    def test_the_answer_comes_back_whole(self):
+        sent = {}
+
+        class Fake:
+            def read(self):
+                return b'{"type": "answer", "sdp": "v=0 answered"}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_open(req, timeout=0):
+            sent["url"] = req.full_url
+            sent["body"] = req.data
+            return Fake()
+
+        with mock.patch.object(server.urllib.request, "urlopen", fake_open):
+            out = server.webrtc_offer({"sdp": "v=0 offered"})
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["sdp"], "v=0 answered")
+        self.assertIn("src=room", sent["url"])
+        self.assertIn(b"v=0 offered", sent["body"])
+
+    def test_the_handshake_is_behind_the_lock(self):
+        self.assertIn("/cam/webrtc", server.ROUTES["POST"])
+        self.assertNotIn("/cam/webrtc", server.STATIC_FILES)

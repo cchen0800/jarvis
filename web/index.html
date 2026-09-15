@@ -934,7 +934,7 @@ function openSheet(kind, ttl, html){
   const first = $("#sheetBody").querySelector("input[type=text],input[type=number]");
   if (first) setTimeout(() => first.focus({preventScroll: true}), 60);
 }
-function closeSheet(){ $("#sheet").classList.remove("open"); sheetKind = null; camLiveStop(); }
+function closeSheet(){ $("#sheet").classList.remove("open"); sheetKind = null; camStop(); }
 $("#sheetClose").addEventListener("click", closeSheet);
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
 
@@ -1305,7 +1305,8 @@ function camHead(){
   // second looked live on the wifi and ran ten seconds behind through the
   // tunnel, because the requests queued behind each other.
   return '<img class="shot" id="camShot" alt="the room now" onerror="camNoStream()" src="' +
-    camUrl("/cam/live.mjpg", "t=" + Date.now()) + '">';
+    camUrl("/cam/live.mjpg", "t=" + Date.now()) + '">' +
+    '<video class="shot" id="camRtc" autoplay muted playsinline hidden></video>';
 }
 
 /* If the stream will not open, one still is a better answer than a broken
@@ -1319,6 +1320,63 @@ function camNoStream(){
   if (line) line.textContent = "the live picture would not open; this is the last frame";
 }
 
+/* WEBRTC. The quick picture, about a fifth of a second behind the room,
+   where the MJPEG stream is a second and a half. The handshake goes through
+   the ordinary door; the video comes straight from the Mini over Tailscale.
+   That is the whole bargain Chris asked for on 2026-09-14: the camera is the
+   one thing that wants Tailscale, and every other part of the app wants
+   none. Off Tailscale the connection never reaches `connected`, and the
+   MJPEG picture that is already playing underneath it simply stays. */
+let camPeer = null;
+function camRtcStop(){
+  if (camPeer){ try { camPeer.close(); } catch (e){} camPeer = null; }
+  const v = $("#camRtc");
+  if (v){ v.srcObject = null; v.hidden = true; }
+}
+async function camRtcTry(){
+  camRtcStop();
+  const video = $("#camRtc");
+  if (!video || !window.RTCPeerConnection) return;
+  const pc = new RTCPeerConnection({iceServers: []});
+  camPeer = pc;
+  const mine = pc;
+  pc.addTransceiver("video", {direction: "recvonly"});
+  pc.ontrack = e => { if (camPeer === mine) video.srcObject = e.streams[0]; };
+  pc.onconnectionstatechange = () => {
+    if (camPeer !== mine) return;
+    if (pc.connectionState === "connected"){
+      // Only now is there a picture to show. Swapping sooner leaves him
+      // looking at a black rectangle where a working one used to be.
+      video.hidden = false;
+      camLiveStop();
+      const line = $("#camWhy");
+      if (line) line.textContent = "live over Tailscale";
+    }
+    if (["failed", "disconnected", "closed"].includes(pc.connectionState)){
+      camRtcStop();
+      camLiveStart();
+    }
+  };
+  try {
+    await pc.setLocalDescription(await pc.createOffer());
+    // Let the browser finish gathering, but never wait on it: a phone with
+    // no route to the Mini gathers nothing and would wait forever.
+    await new Promise(done => {
+      if (pc.iceGatheringState === "complete") return done();
+      const t = setTimeout(done, 1500);
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === "complete"){ clearTimeout(t); done(); }
+      };
+    });
+    const r = await api("/cam/webrtc", {sdp: pc.localDescription.sdp});
+    if (camPeer !== mine) return;
+    if (!r || !r.ok || !r.sdp) return camRtcStop();
+    await pc.setRemoteDescription({type: "answer", sdp: r.sdp});
+  } catch (e){
+    if (camPeer === mine) camRtcStop();
+  }
+}
+
 /* The stream is a held connection, so it must be let go: a closed sheet, a
    clip, or a phone in a pocket would otherwise keep a thread on the Mini and
    a megabit on the wire for the rest of the evening. Removing the <img> is
@@ -1327,13 +1385,14 @@ function camLiveStop(){
   const img = $("#camShot");
   if (img) img.remove();
 }
+function camStop(){ camRtcStop(); camLiveStop(); }
 function camLiveStart(){
   if (sheetKind !== "cam" || camPlaying || document.hidden) return;
   if (!$("#camShot") && $("#camHead")) $("#camHead").innerHTML = camHead();
 }
 document.addEventListener("visibilitychange", () => {
   if (sheetKind !== "cam" || camPlaying) return;
-  if (document.hidden) camLiveStop(); else camLiveStart();
+  if (document.hidden){ camStop(); } else { camLiveStart(); camRtcTry(); }
 });
 function camList(){
   const clips = (cam || {}).clips || [];
@@ -1373,7 +1432,11 @@ function paintCam(){
 $("#camCell").addEventListener("click", async () => {
   camPlaying = null;
   paintCam();
+  // Both at once, on purpose. The MJPEG picture paints in a moment and is
+  // the answer on any device with no Tailscale; the quick one takes over
+  // only once it is actually connected.
   camLiveStart();
+  camRtcTry();
   await loadCam();
 });
 
@@ -1965,6 +2028,7 @@ $("#sheetBody").addEventListener("click", async e => {
   if (e.target.closest("[data-cancel]")) return closeSheet();
   const clip = e.target.closest("[data-clip]");
   if (clip && sheetKind === "cam"){
+    camRtcStop();
     camPlaying = clip.dataset.clip;
     $("#camHead").innerHTML = camHead();
     $("#camList").innerHTML = camList();
@@ -1976,6 +2040,7 @@ $("#sheetBody").addEventListener("click", async e => {
     $("#camHead").innerHTML = camHead();
     $("#camList").innerHTML = camList();
     camLiveStart();
+    camRtcTry();
     return;
   }
   const wrap = e.target.closest("[data-name]");

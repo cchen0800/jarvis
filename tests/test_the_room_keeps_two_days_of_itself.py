@@ -17,6 +17,7 @@ import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 import guard
 
@@ -285,12 +286,29 @@ class ThePictureHeIsSent(unittest.TestCase):
 
 class TheCaptureItself(unittest.TestCase):
 
-    def test_one_input_feeds_four_outputs(self):
+    def test_one_input_feeds_five_outputs(self):
         cmd = guard.ffmpeg_command()
         self.assertEqual(cmd.count("-i"), 1, "the camera opens exactly once")
-        # The archive, the motion frame, the alert frame, and since
-        # 2026-09-14 the small fast one the phone watches as video.
+        # The archive, the motion frame, the alert frame, the MJPEG picture,
+        # and the H.264 copy go2rtc turns into WebRTC.
+        self.assertEqual(cmd.count("-map"), 5)
+
+    def test_the_quick_copy_cannot_take_the_recorder_down(self):
+        """UDP, and never a pipe or a TCP push: a socket nothing reads drops
+        packets, where a pipe nothing reads stalls ffmpeg and stops the
+        recording. go2rtc is allowed to be down."""
+        cmd = guard.ffmpeg_command()
+        self.assertTrue(cmd[-1].startswith("udp://"), cmd[-1])
+        self.assertIn("mpegts", cmd)
+        self.assertIn("h264_videotoolbox", cmd, "WebRTC will not take HEVC")
+        self.assertEqual(cmd[cmd.index("-bf") + 1], "0",
+                         "a B frame is latency bought for bitrate")
+
+    def test_the_quick_copy_can_be_switched_off(self):
+        with mock.patch.object(guard, "WEBRTC_SINK", ""):
+            cmd = guard.ffmpeg_command()
         self.assertEqual(cmd.count("-map"), 4)
+        self.assertNotIn("h264_videotoolbox", cmd)
 
     def test_the_live_picture_is_renamed_into_place(self):
         """Ten rewrites a second of one path is a torn read every other
@@ -300,8 +318,10 @@ class TheCaptureItself(unittest.TestCase):
         self.assertTrue(any(a.endswith("live.jpg") for a in cmd))
         self.assertIn("-atomic_writing", cmd)
         rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
-        self.assertEqual(rates[-1], guard.LIVE_FPS,
-                         "the live picture owns the fastest rate")
+        self.assertEqual(rates[3], guard.LIVE_FPS,
+                         "the live picture owns its own rate")
+        self.assertEqual(rates[4], guard.WEBRTC_FPS,
+                         "so does the quick copy")
 
     def test_it_records_hevc_that_quicktime_will_open(self):
         cmd = guard.ffmpeg_command()
@@ -324,7 +344,7 @@ class TheCaptureItself(unittest.TestCase):
         # and becomes a million frames a second of duplicates.
         cmd = guard.ffmpeg_command()
         rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
-        self.assertEqual(len(rates), 4, "one -r per output")
+        self.assertEqual(len(rates), 5, "one -r per output")
         self.assertEqual(rates[0], guard.FPS, "the archive records at the camera's rate")
 
 
