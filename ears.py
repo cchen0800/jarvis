@@ -704,7 +704,9 @@ async def _reassign(force=None) -> None:
 def _publish_clients() -> None:
     """Write who is connected so the settings panel can list the devices."""
     try:
-        CLIENTS_FILE.write_text(json.dumps({"voice_gate": vad.status(), "transcriber_ready": BRAIN.ready(), "at": time.time(), "devices": [
+        CLIENTS_FILE.write_text(json.dumps({"voice_gate": vad.status(), "transcriber_ready": BRAIN.ready(),
+            "voice_path": "local-first" if config.ENV.get("EARS_LOCAL_FIRST", "0") == "1" else "streaming",
+            "at": time.time(), "devices": [
             # frames is the only positive signal that audio is arriving. A
             # quiet room logs nothing, so "connected" and "connected but
             # sending silence" used to look identical from outside.
@@ -923,6 +925,8 @@ class Session:
         # so the verdict is written where the session ends, not here.
         self.woke_by_snap = False
         self.local_first = False
+        self.handoff_is_request = False
+        self.wake_started = 0.0
         # Loopback means this client is the appliance on this machine, and
         # the appliance is the one thing here that can be restarted. A phone
         # arrives over the LAN, and restarting the stage would not fix its
@@ -1612,6 +1616,7 @@ class Session:
 
         dismissed = time.time() < self.sleep_until
         fast_home = False
+        heard = ""
         if dismissed and score < wake_threshold():
             # He said "exit". The transcript second opinion is deliberately
             # generous, and the sentence right after a dismissal is almost
@@ -1662,6 +1667,7 @@ class Session:
                     log(f"near miss ({score:.2f}) at {dbfs(level)} over a "
                         f"{dbfs(self.noise)} room: nothing transcribable")
         if score >= wake_threshold():
+            self.wake_started = time.monotonic()
             log(f"wake ({score:.2f}) at {dbfs(level)} over a "
                 f"{dbfs(self.noise)} room")
             BRAIN.wake.reset()
@@ -1718,6 +1724,7 @@ class Session:
                 # session exists; whatever the room says in that gap lands
                 # in the "waking" branch above and joins this buffer.
                 self.handoff = self.recent.copy()
+                self.handoff_is_request = bool(heard and not is_only_the_name(heard))
                 self.recent = np.empty(0, dtype=np.int16)
                 self.pre_roll = np.empty(0, dtype=np.int16)
                 self.state = "waking"
@@ -1754,6 +1761,8 @@ class Session:
     def _live_event(self, kind: str, text: str):
         mark_listening(20)
         loop = asyncio.get_running_loop()
+        if kind == "open" and self.wake_started:
+            log(f"voice timing: wake_to_live_ms={int((time.monotonic() - self.wake_started) * 1000)}")
         if kind == "heard":
             loop.create_task(self.send(state="live", heard=text))
             # Whoever just spoke to him, learn them. This is the same store
@@ -1816,6 +1825,7 @@ class Session:
         if not claim_live(self):
             log("a conversation is already open; ignoring this wake")
             self.handoff = np.zeros(0, dtype=np.int16)
+            self.handoff_is_request = False
             if self.state == "waking":
                 self.state = "idle"
             return
@@ -1823,18 +1833,18 @@ class Session:
         loop = asyncio.get_running_loop()
         resume_music = False
         resume_video = False
+        context_future = loop.run_in_executor(
+            None, lambda: live_mod.persona_context(fresh_today=False))
+        startup = time.monotonic()
         if live_mod.PAUSE_MUSIC:
             # Ducked music still reaches the microphone as continuous audio,
             # and the model reads that as Chris never stopping talking. The
             # TV video gets the same treatment for the same reason.
-            try:
-                resume_music = await loop.run_in_executor(None, _pause_music)
-            except Exception:
-                resume_music = False
-            try:
-                resume_video = await loop.run_in_executor(None, _pause_video)
-            except Exception:
-                resume_video = False
+            paused = await asyncio.gather(
+                loop.run_in_executor(None, _pause_music),
+                loop.run_in_executor(None, _pause_video), return_exceptions=True)
+            resume_music, resume_video = (r is True for r in paused)
+        media_done = time.monotonic()
         # Whatever the pause did, the room starts this session unguarded: a
         # stale True from a previous conversation would make Jarvis look deaf.
         _MEDIA.update({"playing": False, "at": time.time()})
@@ -1842,9 +1852,10 @@ class Session:
         loop.run_in_executor(None, _pop_os)
         pump = None
         try:
-            context = await loop.run_in_executor(None, live_mod.persona_context)
+            context = await context_future
         except Exception:
             context = ""
+        context_done = time.monotonic()
 
         # LIVE_VOICE_ROUTE says where the ROOM's voice goes. It is not a
         # global answer, and treating it as one is why a question asked at the
@@ -1899,8 +1910,12 @@ class Session:
         # and by this line `recent` had slid on by however long those awaits
         # took: the model was handed the room AFTER the command.
         handoff, self.handoff = self.handoff, np.zeros(0, dtype=np.int16)
-        if len(handoff) and await self._handoff_carries_a_request(handoff):
+        known_request, self.handoff_is_request = self.handoff_is_request, False
+        if len(handoff) and (known_request or await self._handoff_carries_a_request(handoff)):
             session.feed(handoff.tobytes(), speech=True)
+        log(f"voice startup: media_ms={int((media_done-startup)*1000)} "
+            f"context_wait_ms={int((context_done-media_done)*1000)} "
+            f"handoff_ms={int((time.monotonic()-context_done)*1000)}")
         # Keep a copy of everything handed to the session until it proves it
         # opened. A session that dies at the door swallows the wake breath
         # and the command inside it; the mirror is how the local pipeline
@@ -2138,6 +2153,7 @@ class Session:
                 if not result or not result.get("matched"):
                     self.local_first = False
                     self.handoff = pcm.copy()
+                    self.handoff_is_request = True
                     self.state = "waking"
                     loop.create_task(self.run_live())
                     return

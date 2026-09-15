@@ -962,7 +962,8 @@ def watch_reminder(action: str = "list", text: str = "", due_at: str = "",
 
     Use an ISO local date/time for due_at. For a page, provide its HTTPS URL
     and exact text whose appearance matters. list shows ids; dismiss stops
-    one; snooze defers it by minutes. No invented commitments or deadlines.
+    one; complete marks it done and cancels queued reminders; snooze defers
+    it by minutes while preserving page conditions. No invented deadlines.
     """
     return _homectl_post("/watches", dict(action=action, text=text, due_at=due_at,
         url=url, contains=contains, watch_id=watch_id, minutes=minutes))

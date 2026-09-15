@@ -1464,9 +1464,9 @@ def _appliance_is_drawing(within_s: float = 3600.0) -> bool:
 
 
 TOOLS[1]["function_declarations"].extend([
-    {"name": "watch_reminder", "description": "Save an explicit reminder or HTTPS page condition. Use ISO local date/time for due_at; never invent a deadline. List ids before dismiss or snooze. Phone notices respect quiet hours and a daily limit.",
+    {"name": "watch_reminder", "description": "Save an explicit reminder or HTTPS page condition. Use ISO local date/time for due_at; never invent a deadline. List ids before dismiss, complete or snooze. Complete marks something Chris says is already done and cancels queued reminders; snooze preserves page conditions. Phone notices respect quiet hours and a daily limit.",
      "parameters": {"type": "object", "properties": {
-        "action": {"type": "string", "enum": ["list", "add", "dismiss", "snooze"]},
+        "action": {"type": "string", "enum": ["list", "add", "dismiss", "snooze", "complete"]},
         "text": {"type": "string"}, "due_at": {"type": "string"},
         "url": {"type": "string"}, "contains": {"type": "string"},
         "watch_id": {"type": "string"}, "minutes": {"type": "integer"}}, "required": ["action"]}},
@@ -2716,7 +2716,7 @@ def _speaking_until() -> float:
     return _SPEAK_CACHE[0]
 
 
-def persona_context() -> str:
+def persona_context(fresh_today: bool = True) -> str:
     """What this session should know beyond the standing persona: who Chris
     is (a daily brief the deep brain writes to var/persona.txt), the clock,
     and the room facts worth having without a tool call."""
@@ -2766,7 +2766,7 @@ def persona_context() -> str:
             pass
     try:
         from . import today
-        block = today.block()
+        block = today.block() if fresh_today else today.cached_block()
         if block:
             parts.append(block)
     except Exception:

@@ -24,12 +24,35 @@ from __future__ import annotations
 
 import calendar
 import time
+import threading
 from datetime import date, datetime
 
 from . import config
 
 CACHE_S = float(config.ENV.get("TODAY_CACHE_S", "300"))
 _CACHE: dict = {"at": 0.0, "facts": None}
+_REFRESH_LOCK = threading.Lock()
+
+
+def cached_block(now: float | None = None) -> str:
+    """Open voice with cached context while source I/O runs in the background."""
+    t = now or time.time()
+    snapshot = _CACHE.copy()
+    f, at = snapshot.get("facts"), snapshot.get("at", 0)
+    if (f is None or t - at >= CACHE_S) and _REFRESH_LOCK.acquire(blocking=False):
+        def refresh():
+            try:
+                facts()
+            finally:
+                _REFRESH_LOCK.release()
+        threading.Thread(target=refresh, daemon=True, name="voice-context").start()
+    # Never call yesterday's facts today, or carry an old outage snapshot
+    # indefinitely. Tools can still fetch current details when asked.
+    if not f or t - at > 1800 or f.get("day") != _stamp(t).strftime("%Y-%m-%d"):
+        return ""
+    block = _block(f)
+    return (f"Snapshot collected at {_stamp(at).strftime('%H:%M')} local; "
+            "check current facts with tools when needed.\n" + block) if block else ""
 
 
 def _stamp(now: float | None) -> datetime:
@@ -142,7 +165,10 @@ def lines(f: dict) -> list[str]:
 def block(now: float | None = None) -> str:
     """The TODAY block for a system prompt. Empty string when there is
     nothing to say, so the caller can skip it without a check."""
-    f = facts(now)
+    return _block(facts(now))
+
+
+def _block(f: dict) -> str:
     if not f["lines"]:
         return ""
     head = (f"TODAY ({f['weekday']} {f['day']}), what you know about Chris's "

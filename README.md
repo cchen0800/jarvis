@@ -1210,10 +1210,20 @@ authenticated read of the ear's fresh status: model loaded, transcription
 ready, active microphone and speech windows processed. `/health` remains the
 small public liveness check.
 
-`EARS_LOCAL_FIRST=1` transcribes a completed wake utterance locally and tries
+Use **`EARS_LOCAL_FIRST=0`** for the room's streaming conversation. Enabling
+the local-first experiment made general questions slower: it waits for a full
+utterance and a local transcription before opening Live on a miss. It is
+disabled on the Mini after the September 14 latency regression.
+
+`EARS_LOCAL_FIRST=1` is an opt-in experiment that transcribes a completed utterance and tries
 `/ask/fast`. Exact room commands and clock questions skip the conversational
 model. A miss preserves the audio and opens the usual live conversation;
 a failed action is reported instead of blindly executing it a second time.
+Recognized requests are handed to Live without a duplicate transcription.
+Live startup refreshes daily context in the background; dated same-day cached
+facts can be used for up to thirty minutes. Exact/current facts remain available
+through tools. The ear logs `wake_to_live_ms` (connection latency, not audible
+response time).
 The live audio buffer keeps at most one second of recent audio once the opening
 utterance has been sent. Activity boundaries survive congestion.
 

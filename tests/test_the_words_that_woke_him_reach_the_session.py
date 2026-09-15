@@ -182,6 +182,41 @@ class WakeHandoffTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sess.state, "idle")
         self.assertEqual(len(self.sess.handoff), 0)
 
+    async def test_already_transcribed_request_is_not_transcribed_again(self):
+        ears.BRAIN.wake = _Wake(fire_on=999)
+        self.sess.handoff = frame(42)
+        self.sess.handoff_is_request = True
+        self.sess.state = "waking"
+        with mock.patch.object(self.sess, '_handoff_carries_a_request',
+                               new=mock.AsyncMock()) as transcribe:
+            await self.sess.run_live()
+        transcribe.assert_not_awaited()
+        self.assertIn(42, numbers(_Session.made[0].fed))
+        self.assertFalse(self.sess.handoff_is_request)
+
+    async def test_media_pause_requests_start_together(self):
+        import threading
+        music, video = threading.Event(), threading.Event()
+        def pause_music():
+            music.set()
+            return video.wait(1)
+        def pause_video():
+            video.set()
+            return music.wait(1)
+        ears.BRAIN.wake = _Wake(fire_on=999)
+        self.sess.state = 'waking'
+        with mock.patch.object(live_mod, 'PAUSE_MUSIC', True), \
+             mock.patch.object(ears, '_pause_music', side_effect=pause_music) as m, \
+             mock.patch.object(ears, '_pause_video', side_effect=pause_video) as v, \
+             mock.patch.object(ears, '_resume_music') as rm, \
+             mock.patch.object(ears, '_resume_video') as rv:
+            await self.sess.run_live()
+            await asyncio.sleep(0.05)
+            m.assert_called_once()
+            v.assert_called_once()
+            rm.assert_called_once()
+            rv.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,15 +78,19 @@ def action(action="list", text="", due_at="", url="", contains="", watch_id="", 
     found = next((r for r in rows() if r["id"] == watch_id), None)
     if found is None:
         raise ValueError("choose an existing watch id")
-    if action not in ("dismiss", "snooze"):
-        raise ValueError("use add, list, dismiss or snooze")
+    if action not in ("dismiss", "snooze", "complete"):
+        raise ValueError("use add, list, dismiss, complete or snooze")
     messaging.cancel(f"watch:{found['id']}:{found['generation']}")
     found["generation"] += 1
     if action == "dismiss":
         found["state"] = "dismissed"
+    elif action == "complete":
+        found.update(state="completed", completed_at=time.time())
     else:
-        found.update(state="active", due=time.time() + max(1, min(10080, int(minutes))) * 60,
-                     url="", contains="")
+        resume = time.time() + max(1, min(10080, int(minutes))) * 60
+        found.update(state="active", snoozed_until=resume)
+        if not found.get("url"):
+            found["due"] = resume
     _save(found)
     return {"ok": True, "watch": found}
 
@@ -112,6 +116,8 @@ def tick(now=None):
     checks = 0
     active = [r for r in rows() if r["state"] == "active"]
     for row in sorted(active, key=lambda r: r.get("last_check", 0)):
+        if now < row.get("snoozed_until", 0):
+            continue
         ready = row["due"] is not None and row["due"] <= now
         if row["url"] and now - row["last_check"] >= 300 and checks < 3:
             checks += 1

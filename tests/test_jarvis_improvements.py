@@ -142,7 +142,25 @@ class PersistentWatches(IsolatedStores):
             self.assertEqual(watches.tick(now+602), [])
         snoozed = watches.action('snooze', watch_id=row['id'], minutes=15)['watch']
         self.assertEqual(snoozed['generation'], 1)
-        self.assertEqual(snoozed['url'], '')
+        self.assertEqual(snoozed['url'], row['url'])
+        self.assertEqual(snoozed['contains'], row['contains'])
+        self.assertIsNone(snoozed['due'])
+        with mock.patch.object(watches, '_page', return_value='not yet') as page:
+            self.assertEqual(watches.tick(snoozed['snoozed_until']-1), [])
+            page.assert_not_called()
+            self.assertEqual(watches.tick(snoozed['snoozed_until']+1), [])
+        with mock.patch.object(watches, '_page', return_value='buy tickets'):
+            self.assertEqual(len(watches.tick(snoozed['snoozed_until']+302)), 1)
+
+    def test_completed_reminder_cancels_queued_followthrough(self):
+        row = watches.action('add', text='Send the report',
+            due_at=datetime.fromtimestamp(time.time()+60).isoformat())['watch']
+        with mock.patch('homectl.ambient.is_quiet', return_value=True):
+            notice = watches.tick(row['due']+1)[0]
+        completed = watches.action('complete', watch_id=row['id'])['watch']
+        self.assertEqual(completed['state'], 'completed')
+        self.assertEqual(messaging.lookup(notice['key'])['state'], 'cancelled')
+        self.assertEqual(watches.tick(row['due']+400), [])
 
     def test_invalid_watch_cannot_silently_become_active(self):
         for kw in ({}, {'url': 'http://example.com', 'contains': 'yes'},
@@ -226,6 +244,7 @@ class LocalCommandFallback(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
         self.assertEqual(post.call_args.args[0], '/ask/fast')
         self.assertTrue(np.array_equal(pcm, sess.handoff))
+        self.assertTrue(sess.handoff_is_request)
         sess.run_live.assert_awaited_once()
 
     def test_fast_miss_never_calls_a_conversation_model(self):
