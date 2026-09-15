@@ -19,6 +19,9 @@ FILE = config.APP_DIR / "var" / "settings.json"
 # One row per adjustable thing. `env` names the .env key that supplies the
 # default when Chris has never touched the setting.
 SCHEMA = [
+    {"name": "proactive", "label": "Helpful reminders", "kind": "toggle",
+     "default": False, "env": "PROACTIVE_ENABLED", "true": "1", "false": "0",
+     "hint": "Deadline and watched-page notices, plus one useful morning plan. At most two unsolicited phone messages a day."},
     {"name": "speech_speed", "label": "Speaking speed", "kind": "range",
      "min": 0.7, "max": 1.2, "step": 0.01, "default": 1.12,
      "env": "ELEVEN_SPEED", "format": "x",

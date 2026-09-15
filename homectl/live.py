@@ -719,7 +719,7 @@ TOOLS = [
     {
         "name": "show_on_tv",
         "description": "Put something on the TV. Wakes it and switches to the "
-                       "Mini. Prefer html for anything visual. Kind dashboard "
+                       "Mini. Use visual_answer for structured information; html is for art. Kind dashboard "
                        "is Chris's board: clock, music, Kalshi, net worth, "
                        "the room, with my face in the corner.",
         "parameters": {
@@ -1463,6 +1463,26 @@ def _appliance_is_drawing(within_s: float = 3600.0) -> bool:
     return (time.time() - float(row.get("at") or 0)) < within_s
 
 
+TOOLS[1]["function_declarations"].extend([
+    {"name": "watch_reminder", "description": "Save an explicit reminder or HTTPS page condition. Use ISO local date/time for due_at; never invent a deadline. List ids before dismiss or snooze. Phone notices respect quiet hours and a daily limit.",
+     "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["list", "add", "dismiss", "snooze"]},
+        "text": {"type": "string"}, "due_at": {"type": "string"},
+        "url": {"type": "string"}, "contains": {"type": "string"},
+        "watch_id": {"type": "string"}, "minutes": {"type": "integer"}}, "required": ["action"]}},
+    {"name": "visual_answer", "description": "Answer with one short spoken summary and a structured visual: compare choices, explain steps, show a checklist, chart, or progress. Use this for information instead of inventing HTML. Read rendered before claiming it is on screen. Previous, keep and send act on the current saved answer.",
+     "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["show", "list", "previous", "keep", "send"]},
+        "layout": {"type": "string", "enum": ["text", "comparison", "checklist", "timeline", "chart", "progress"]},
+        "title": {"type": "string"}, "summary": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "object", "properties": {
+            "label": {"type": "string"}, "detail": {"type": "string"},
+            "value": {"type": "number"}, "done": {"type": "boolean"}}, "required": ["label", "detail"]}},
+        "sources": {"type": "array", "items": {"type": "object", "properties": {
+            "label": {"type": "string"}, "url": {"type": "string"}}, "required": ["label", "url"]}}}, "required": ["action"]}}
+])
+
+
 def _taught(groups: list) -> list:
     """Tool declarations with their lessons appended, only when Chris has
     flipped `LESSONS_INJECT=1`. Off is the default: the nightly pass writes
@@ -1856,6 +1876,12 @@ class Tools:
             # Hand the model the failure rather than dropping the turn: it can
             # say "that light is unreachable" instead of going silent.
             return {"error": f"{type(e).__name__}: {e}"}
+
+    def _watch_reminder(self, a):
+        return self._server_post("/watches", a, timeout=10)
+
+    def _visual_answer(self, a):
+        return self._server_post("/answers", a, timeout=15)
 
     def _set_light(self, a: dict):
         from . import lights
@@ -2359,6 +2385,12 @@ class Tools:
 class HTTPTools(Tools):
     """The same tools over homectl's HTTP API, for driving the real bedroom
     from a laptop during testing. Only the routes server.py exposes."""
+
+    def _watch_reminder(self, a):
+        return self._req("POST", "/watches", a)
+
+    def _visual_answer(self, a):
+        return self._req("POST", "/answers", a)
 
     def __init__(self, base: str, token: str):
         self.base, self.token = base.rstrip("/"), token
@@ -2982,7 +3014,8 @@ class LiveSession:
         self.sink = sink
         self.on_event = on_event or (lambda kind, text: None)
         self.extra_context = extra_context
-        self._audio_in: asyncio.Queue = asyncio.Queue(maxsize=256)
+        from .audioqueue import AudioQueue
+        self._audio_in = AudioQueue(max_seconds=1.0, bytes_per_second=IN_RATE * 2, startup=True)
         self._mic_open = not PUSH_TO_TALK
         self._mic_started = not PUSH_TO_TALK
         self._held: list[bytes] = []
@@ -3292,15 +3325,7 @@ class LiveSession:
         a MIC_OPEN lost to a full queue leaves the following MIC_CLOSE
         arriving as an activity_end with nothing open, and the session dies
         with a 1011. So make room rather than drop."""
-        for _ in range(4):
-            try:
-                self._audio_in.put_nowait(item)
-                return
-            except asyncio.QueueFull:
-                try:
-                    self._audio_in.get_nowait()   # oldest audio gives way
-                except Exception:
-                    return
+        self._audio_in.put_nowait(item)
 
     def feed(self, pcm: bytes, speech: bool | None = None) -> None:
         """Push 16 kHz mono PCM. Safe to call from any thread.
@@ -3340,9 +3365,18 @@ class LiveSession:
         try:
             self._audio_in.put_nowait(pcm)
         except asyncio.QueueFull:
-            # The uplink is behind. Dropping the oldest frame beats growing an
-            # unbounded queue and answering a question from ten seconds ago.
-            pass
+            # Compatibility with a bounded queue supplied by a caller.
+            held = []
+            while not self._audio_in.empty():
+                held.append(self._audio_in.get_nowait())
+            for i, item in enumerate(held):
+                if isinstance(item, bytes):
+                    del held[i]
+                    break
+            for item in held:
+                self._audio_in.put_nowait(item)
+            if not self._audio_in.full():
+                self._audio_in.put_nowait(pcm)
 
     def close(self) -> None:
         self._closing = True
@@ -3469,7 +3503,8 @@ class LiveSession:
             from . import convo
             convo.session_event(self.session_id, "close",
                                 seconds=round(time.time() - started, 1),
-                                turns=len(self.transcript))
+                                turns=len(self.transcript),
+                                audio_dropped=getattr(self._audio_in, "dropped", 0))
             # A session that dies mid-turn still speaks what it had queued.
             if self.route == "tv":
                 try:
@@ -3618,9 +3653,13 @@ class LiveSession:
             if pcm is MIC_CLOSE:
                 await session.send_realtime_input(
                     activity_end=types.ActivityEnd())
+                if hasattr(self._audio_in, "settled"):
+                    self._audio_in.settled()
                 continue
             await session.send_realtime_input(
                 audio=types.Blob(data=pcm, mime_type=f"audio/pcm;rate={IN_RATE}"))
+            if hasattr(self._audio_in, "settled"):
+                self._audio_in.settled()
 
     async def _receive(self, session, types) -> None:
         loop = asyncio.get_running_loop()

@@ -200,7 +200,7 @@ function syncPanel(s) {
 
 /* Every state the feed delivers passes through here once, before React sees
    it. api.js calls this from its dispatch. */
-const TAKES_THE_SCREEN = new Set(['panel', 'url', 'html', 'image', 'text',
+const TAKES_THE_SCREEN = new Set(['panel', 'url', 'html', 'image', 'text', 'answer',
                                   'black'])
 
 export function sideEffects(s) {

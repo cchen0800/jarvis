@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -84,6 +85,9 @@ class _Session:
 
 class WakeHandoffTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        context = mock.patch.object(live_mod, "persona_context", return_value="")
+        context.start()
+        self.addCleanup(context.stop)
         self.saved = {n: getattr(ears, n) for n in (
             "speaking_until", "live_enabled", "_pause_music", "_pause_video",
             "_pop_os", "_resume_music", "_resume_video")}
@@ -118,6 +122,14 @@ class WakeHandoffTests(unittest.IsolatedAsyncioTestCase):
         self.sess.role = "ears"
         self.sess.device = {"id": "qa-handoff", "name": "test"}
         ears._SESSIONS.append(self.sess)
+
+    async def asyncTearDown(self):
+        # Close the session while its fake wake model still exists. unittest
+        # otherwise cancels background tasks only after tearDown restores it.
+        pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
 
     def tearDown(self) -> None:
         for n, v in self.saved.items():

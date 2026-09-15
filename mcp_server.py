@@ -953,5 +953,33 @@ def tv_lock(on: bool = True, why: str = "", hours: float = 0) -> str:
                                       "hours": float(hours) or None})
 
 
+
+@mcp.tool()
+def watch_reminder(action: str = "list", text: str = "", due_at: str = "",
+                   url: str = "", contains: str = "", watch_id: str = "",
+                   minutes: int = 60) -> str:
+    """Save an explicitly requested reminder or watched-page condition.
+
+    Use an ISO local date/time for due_at. For a page, provide its HTTPS URL
+    and exact text whose appearance matters. list shows ids; dismiss stops
+    one; snooze defers it by minutes. No invented commitments or deadlines.
+    """
+    return _homectl_post("/watches", dict(action=action, text=text, due_at=due_at,
+        url=url, contains=contains, watch_id=watch_id, minutes=minutes))
+
+
+@mcp.tool()
+def visual_answer(action: str = "show", layout: str = "text", title: str = "",
+                  summary: str = "", items: list[dict] | None = None,
+                  sources: list[dict] | None = None) -> str:
+    """Show a structured answer and keep its history. Say one sentence; put
+    the detail here. layout: comparison, checklist, timeline, chart, progress
+    or text. Items have label/detail and optional numeric value or done.
+    Sources have label/url. Check rendered before claiming it is on screen.
+    previous, keep, send and list operate on saved answers.
+    """
+    return _homectl_post("/answers", dict(action=action, layout=layout,
+        title=title, summary=summary, items=items or [], sources=sources or []))
+
 if __name__ == "__main__":
     mcp.run()

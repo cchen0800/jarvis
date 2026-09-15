@@ -7,8 +7,9 @@
 # each, and it threw away the brain's warm Claude session, so the next question
 # after any push paid a cold start. 68 pushes in one day meant 68 cold starts.
 #
-# Web pages are read from disk per request and the launchd plists are read by
-# launchd, so a push touching only web/, docs, or tests restarts nothing at all.
+# Most web pages are read per request. The stage keeps its WebView alive,
+# so its built UI must reload when web/os.html changes. Docs and tests still
+# restart nothing.
 #
 # Hardened 2026-08-30, because a deploy that half-applies with a printed
 # warning is a deploy that half-applied silently: nobody reads push output
@@ -60,6 +61,13 @@ if needs '^requirements\.txt'; then
   fi
 fi
 
+# Model data is not in git. Verify it before restarting the ear, on every
+# deployment, so a fresh checkout cannot silently lose the speech gate.
+if ! "$APP/.venv/bin/python" "$APP/tools/install_voice_models.py"; then
+  tell "FAILED: the speech model could not be installed or verified; daemons not restarted."
+  exit 1
+fi
+
 # Which daemon owns which files. homectl/ is shared library code, so a change
 # there restarts everything that imports it. watchdog.py is standalone on
 # purpose and restarts alone. The warm brain is the exception, below.
@@ -70,6 +78,7 @@ needs '^(ears\.py|miclink\.py)'                   && restart+=(com.chris.jarvis-
 needs '^brain\.py'                                && restart+=(com.chris.jarvis-brain)
 needs '^watcher\.py'                              && restart+=(com.chris.homectl-watcher)
 needs '^watchdog\.py'                             && restart+=(com.chris.jarvis-watchdog)
+needs '^web/os\.html$'                            && restart+=(com.chris.burse-stage)
 
 # The warm brain is the one daemon whose whole value is NOT being restarted.
 # It holds a live Claude session and a SIGTERM throws it away, so the next

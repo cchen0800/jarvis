@@ -1200,3 +1200,45 @@ is video audio in the wrong room, never a broken speaker. Check it with
 
 The full plan of record, decisions, and the expensive gotchas live in the
 owner's context OS (`~/context/jarvis.md`, `HANDOFF-jarvis.md`), not here.
+
+## Voice, saved answers and reminders (2026-09-14)
+
+The deploy hook now installs and verifies the pinned Silero speech model before
+restarting the ear. For a fresh local checkout, run
+`.venv/bin/python tools/install_voice_models.py`. `/voice/health` is an
+authenticated read of the ear's fresh status: model loaded, transcription
+ready, active microphone and speech windows processed. `/health` remains the
+small public liveness check.
+
+`EARS_LOCAL_FIRST=1` transcribes a completed wake utterance locally and tries
+`/ask/fast`. Exact room commands and clock questions skip the conversational
+model. A miss preserves the audio and opens the usual live conversation;
+a failed action is reported instead of blindly executing it a second time.
+The live audio buffer keeps at most one second of recent audio once the opening
+utterance has been sent. Activity boundaries survive congestion.
+
+`visual_answer` shows text, comparisons, checklists, timelines, charts or
+progress with sources. Twenty answers survive restarts. Say **“previous
+answer”**, **“keep this up”** (one hour), or **“send this to my phone”**. A screen
+claim needs a recent acknowledgment for that answer; stale acknowledgments
+no longer mean the page is drawing.
+
+Phone delivery uses `MESSAGING_TRANSPORT=telegram`. The destination is Chris's
+existing alert chat (`WATCHDOG_TG_TOKEN` and `WATCHDOG_TG_CHAT`), or dedicated
+`MESSAGING_TG_TOKEN` / `MESSAGING_TG_CHAT` credentials. `MESSAGING_POLICY=1`
+enforces power, initiative ceiling, quiet hours and at most two unsolicited
+messages per day. Queued messages survive restarts; an uncertain send is never
+automatically repeated. Long answers arrive as one text document.
+
+Enable **Helpful reminders** in settings (`PROACTIVE_ENABLED=1` supplies the
+initial default). `watch_reminder` saves a future deadline or an explicit text
+condition on an HTTPS page, and supports list, snooze and dismiss. Page checks
+run at most every five minutes. A morning prompt between 9 and noon uses the
+existing task list or recorded plan only when one exists. **“Pause reminders”**
+and **“resume reminders”** act locally. Announcements remain a separate setting;
+these reminders do not turn on unsolicited speech.
+
+The speech model distinguishes speech from noise. It does not identify Chris
+against TV dialogue or provide acoustic echo cancellation. Those improvements
+still need room recordings and measured interruption trials before changing
+the trained verifier or the audio capture path.

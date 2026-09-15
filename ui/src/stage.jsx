@@ -1,3 +1,4 @@
+import Answer from './Answer'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import { NATIVE } from './bridge'
@@ -261,6 +262,7 @@ function Unknown({ s }) {
 export default function StageLayer({ s, onCard, onGlow }) {
   const p = s.payload || {}
   switch (s.kind) {
+    case 'answer': return <Answer p={p} />
     case 'cards': return <Deck p={p} onCard={onCard} onGlow={onGlow} />
     case 'text': return <TextCard p={p} />
     case 'image': return <Image p={p} />

@@ -213,7 +213,7 @@ class TheOutboxIsHonest(Sandbox):
         for row in self.outbox_rows():
             self.assertEqual(set(row), {"key", "to", "kind", "body", "job_id",
                                         "state", "attempts", "receipt",
-                                        "error", "at"})
+                                        "error", "at", "urgent", "expires_at"})
         self.assertEqual([r["state"] for r in self.outbox_rows()],
                          ["sending", "sent"])
 
@@ -236,10 +236,9 @@ class DevModeHasNoRealTransport(unittest.TestCase):
                     with self.assertRaises(messaging.RealTransportRefused):
                         messaging.transport()
 
-    def test_no_real_transport_exists_to_load_yet(self):
-        # Deferred decision 1 in spec.md. When Chris picks one, this test is
-        # replaced by the one that proves the fake and the real share a door.
-        self.assertEqual(messaging.REAL_TRANSPORTS, {})
+    def test_telegram_uses_the_transport_registry(self):
+        from homectl.telegram import TelegramTransport
+        self.assertIs(messaging.REAL_TRANSPORTS["telegram"], TelegramTransport)
 
 
 if __name__ == "__main__":

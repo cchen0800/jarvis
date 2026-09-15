@@ -49,13 +49,11 @@ repo that means a line in `.env`, not a shell variable: `config.ENV` reads
 that file and never `os.environ`. The room has forgiven a false wake every time and has never once
 forgiven Jarvis going quiet, so the safe direction is only one way.
 
-The model is not in git. `var/` never deploys, so after a fresh checkout on
-the Mini it must be fetched by hand, the same as the wake verifier:
+The model is not in git. The deploy hook runs tools/install_voice_models.py,
+which installs a pinned, checksum-verified artifact and checks real inference
+before the ear restarts. Run that installer after a fresh local checkout too.
+Without it the gate is off and the health report says why.
 
-    mkdir -p var/models && curl -sL -o var/models/silero_vad.onnx \
-      https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx
-
-Without it the gate is off and the ear behaves exactly as it did before.
 """
 from __future__ import annotations
 
@@ -237,3 +235,8 @@ class Gate:
         if not self.last_speech:
             return -1.0
         return time.time() - self.last_speech
+
+
+def status() -> dict:
+    return {"enabled": enabled(), "loaded": _SESSION is not None,
+            "model_present": MODEL.exists(), "failed": _BROKEN}

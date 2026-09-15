@@ -44,7 +44,7 @@ CLAIMS_SCREEN = re.compile(
 # Every tool that can change what the screen shows. A turn that claims the
 # screen and called none of these is a claim with nothing under it.
 SCREEN_TOOLS = frozenset((
-    "display", "browse", "watch", "shape", "present", "fill_screen",
+    "display", "show_on_tv", "visual_answer", "browse", "watch", "shape", "present", "fill_screen",
     "annotate", "tv", "go_home", "tv_queue", "point_at", "notice", "express",
     "emote", "weather", "project", "where_was_i", "finances", "health",
     "owes", "today", "recall"))

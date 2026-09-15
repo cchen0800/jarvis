@@ -218,7 +218,7 @@ def mark(payload: dict | None = None) -> dict:
 # morning. None means it holds until something replaces it, which is only
 # right for states that ARE home, and for a black screen Chris asked for.
 LEASE = {
-    "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
+    "answer": 600.0, "text": 120.0, "image": 180.0, "html": 180.0, "dashboard": 180.0,
     "url": 300.0, "cards": 600.0, "symbol": 60.0, "echo": 30.0,
     # The browser. Chris, 2026-09-08: "get rid of the browser if it is idle
     # for more than one minute." It was fifteen, which is how a page opened
@@ -330,6 +330,7 @@ def ack(payload: dict | None = None) -> dict:
                     # the best it could do was search for it. This is the
                     # real address of the thing he is looking at.
                     source=str(p.get("source") or "")[:400],
+                    answer_id=str(p.get("answer_id") or "")[:64],
                     t=time.time())
     return {"ok": True}
 

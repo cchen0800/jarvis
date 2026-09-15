@@ -23,7 +23,7 @@ import { useStage, faceState, ackScene, clock, longDate } from './api'
 /* The kinds that take the whole frame. `symbol` and `echo` are overlays,
    never takeovers, and every other kind (idle, face, os, dashboard) is the
    circle. */
-const TAKEOVER = new Set(['cards', 'text', 'image', 'url', 'html', 'panel', 'black'])
+const TAKEOVER = new Set(['answer', 'cards', 'text', 'image', 'url', 'html', 'panel', 'black'])
 const OVERLAY = new Set(['symbol', 'echo'])
 const EASE = [0.22, 1, 0.36, 1]
 
@@ -118,7 +118,8 @@ function App() {
      Deck calls setAbout on every swap); a text card is its own words. The
      server keeps this next to the stage state, so "what's that?" is answered
      from what was actually drawn. */
-  const said = shown.kind === 'text'
+  const said = shown.kind === 'answer' ? `${p.title || ''}: ${p.summary || ''}`.slice(0, 240)
+    : shown.kind === 'text'
     ? `${p.title || ''}${p.title && (p.body || p.text) ? ': ' : ''}${p.body || p.text || ''}`.slice(0, 240)
     : shown.kind === 'image' ? 'an image'
       : shown.kind === 'cards' ? about : ''
@@ -134,18 +135,20 @@ function App() {
   useEffect(() => {
     if (!stage.version) return
     ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
+               answer_id: contentUp && stage.powerOn !== false ? p.answer_id || '' : '',
                source: shown.kind === 'cards' ? source : '',
                glow: litBy, ok: true, fps: fps.current })
-  }, [stage.version, stage.kind, screen, said, source, litBy])
+  }, [stage.version, stage.kind, screen, said, source, litBy, p.answer_id, contentUp, stage.powerOn])
   useEffect(() => {
     const id = setInterval(() => {
       if (stage.version) {
         ackScene({ version: stage.version, kind: stage.kind, screen, about: said,
+               answer_id: contentUp && stage.powerOn !== false ? p.answer_id || '' : '',
                    glow: litBy, ok: true, fps: fps.current })
       }
     }, 15000)
     return () => clearInterval(id)
-  }, [stage.version, stage.kind, screen, said, litBy])
+  }, [stage.version, stage.kind, screen, said, litBy, p.answer_id, contentUp, stage.powerOn])
 
   /* Off is off: a lit screen while the switch is off is the room lying. The
      clock stays, dim, so a dark TV is not mistaken for a broken one. */

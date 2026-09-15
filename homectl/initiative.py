@@ -245,7 +245,7 @@ def notice(text: str, rung: int, reason: str = "", watching: str = "",
         rung = min(rung, 1)
         notes.append("quiet hours, held to the screen")
 
-    did, hand_back = DID[rung], None
+    did, hand_back, message = DID[rung], None, None
     if dry:
         did = "nothing, this was a dry run"
     try:
@@ -254,9 +254,20 @@ def notice(text: str, rung: int, reason: str = "", watching: str = "",
         if rung == 2:
             express.signal("alert" if urgent else "message")
         elif rung == 3:
-            # homectl cannot reach Telegram. Burse can: he is the one holding
-            # the channel, so the text goes back to him to put in his reply.
-            hand_back = text
+            # Configured rooms deliver through the durable outbox. Older
+            # installations can still hand the message back to Burse.
+            if config.ENV.get("MESSAGING_TRANSPORT"):
+                import hashlib
+                from . import messaging
+                key = hashlib.sha256(_key(text).encode()).hexdigest()[:24]
+                message = messaging.send("chris", text,
+                    f"notice:{time.strftime('%Y-%m-%d')}:{key}",
+                    kind="proactive", urgent=urgent)
+                did = "phone message " + message["state"]
+                if message["state"] in ("failed", "uncertain"):
+                    notes.append(message.get("error") or "delivery not confirmed")
+            else:
+                hand_back = text
         elif rung == 4:
             ambient.announce(text, signal="alert", urgent=urgent)
     except _Dry:
@@ -270,7 +281,9 @@ def notice(text: str, rung: int, reason: str = "", watching: str = "",
          "urgent": bool(urgent), "did": did, "dry": bool(dry),
          "suppressed": said is not None})
 
-    return {"ok": True, "rung": rung, "asked_for": asked, "ceiling": cap,
+    return {"ok": message is None or message["state"] in ("sent", "delivered", "queued"),
+            "delivery": message["state"] if message is not None else None,
+            "rung": rung, "asked_for": asked, "ceiling": cap,
             "clamped": rung < asked, "did": did, "dry": bool(dry),
             "already_said": said, "say_on_channel": hand_back,
             "why": "; ".join(notes) if notes else "",

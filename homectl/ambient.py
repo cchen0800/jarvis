@@ -838,7 +838,7 @@ def _todays_doodle(now: float, hold: int) -> dict | None:
     r = random.Random(now)
     for title in r.sample(heads, min(6, len(heads))):
         spec = doodle.about_today(title, seed=now, hold=hold)
-        if spec:
+        if spec and spec.get("recipe") not in _recent_drawings():
             return spec
     return None
 
@@ -922,6 +922,12 @@ def tick(now: float | None = None, force: bool = False) -> dict:
         # Off is off: no mood repaint, no alarm, no morning brief. The room
         # keeps whatever look it has and waits for the switch.
         return {"off": True}
+    try:
+        from . import messaging, watches
+        out["delivered"] = messaging.drain()
+        out["watches"] = watches.tick(now)
+    except Exception as e:
+        out["delivery_error"] = type(e).__name__
     try:
         # The wallpaper pool, topped up here and nowhere else. Reading it is
         # on the path that paints the deck; filling it is two HTTP calls and

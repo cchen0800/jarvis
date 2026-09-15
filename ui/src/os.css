@@ -358,3 +358,16 @@ body.shapes-center .stage-view, body.doodle-center .stage-view { opacity: .1; }
 #doodle {
   position: fixed; pointer-events: none; z-index: 34; opacity: 0;
 }
+
+/* Structured answers: readable from across the room, with room for sources. */
+.answer { text-align: left; justify-content: flex-start; padding: clamp(116px, 14vh, 180px) 12vw 10vh; overflow: auto; align-items: stretch; display: flex; flex-direction: column; gap: 2vh; }
+.answer h1 { font-size: clamp(30px, 3.5vw, 72px); line-height: 1.12; margin: .5vh 0; }
+.answer-summary { font-size: clamp(20px, 2vw, 42px); line-height: 1.4; white-space: pre-wrap; margin: 0; }
+.answer-items { display: grid; grid-template-columns: 1fr; gap: 2vw; }
+.answer-comparison .answer-items { grid-template-columns: repeat(auto-fit,minmax(22vw,1fr)); }
+.answer article { border-top: 1px solid #ffffff30; padding: 1.5vh 0; }
+.answer h2 { font-size: clamp(20px, 2vw, 42px); margin: 0 0 .5vh; }
+.answer article p { font-size: clamp(18px, 1.6vw, 32px); white-space: pre-wrap; line-height: 1.4; margin: 0; color: #dfded4; }
+.answer footer { display: flex; gap: 2vw; flex-wrap: wrap; margin-top: auto; font-size: 1.2vw; color: #bdbcb2; }
+.answer footer a { color: inherit; }
+.answer-bar { background: #6b9b8e; padding: .4vh 1vw; box-sizing: border-box; border-radius: 4px; font-size: 1.5vw; margin: 1vh 0; min-width: 4vw; }

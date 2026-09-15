@@ -1,10 +1,8 @@
 """The outbox: one written message to Chris, sent once, whatever the transport.
 
-Jarvis has no phone channel of his own yet. Burse holds Telegram, and which
-channel Jarvis gets is deferred decision 1 in spec.md, Chris's call. What is
-built here is everything around that choice: a durable outbox keyed by an
-idempotency key, a fake transport that can fail, time out or lose the reply,
-and a rule that dev mode loads nothing real.
+Telegram uses Chris's established alert chat. The durable outbox prevents
+repeating an external effect after a restart or an uncertain response. Dev
+mode loads only the fake transport.
 
 The rules are structural:
 
@@ -16,7 +14,7 @@ The rules are structural:
   whether the first one landed.
 - `failed` never reads as sent. A timeout is a failure with that reason.
 - In dev the only transport that loads is the fake. A real name is refused,
-  and there is no real transport to load until Chris picks one.
+  and no Telegram request is made.
 
 The outbox is var/outbox.jsonl, append-only, one line per state change, the
 same convention as jobs.jsonl. Reads replay the file.
@@ -34,12 +32,12 @@ from . import config, devmode, style
 
 FILE = config.APP_DIR / "var" / "outbox.jsonl"
 
-STATES = ("sending", "sent", "delivered", "failed", "uncertain")
+STATES = ("cancelled", "queued", "sending", "sent", "delivered", "failed", "uncertain")
 SETTLED = frozenset({"sent", "delivered", "uncertain"})
 
-# name -> factory. Empty on purpose: the first real transport is Chris's
-# decision. When it lands it registers here and shares the fake's door.
-REAL_TRANSPORTS: dict[str, type] = {}
+# Every real transport shares the same outbox and simulator gate.
+from .telegram import TelegramTransport
+REAL_TRANSPORTS: dict[str, type] = {"telegram": TelegramTransport}
 
 _LOCK = threading.RLock()
 _TRANSPORT = None
@@ -166,7 +164,7 @@ def _fold(rows: list[dict]) -> dict[str, dict]:
 def _row(record: dict, **changes) -> dict:
     row = {k: record.get(k) for k in ("key", "to", "kind", "body", "job_id",
                                        "state", "attempts", "receipt",
-                                       "error")}
+                                       "error", "urgent", "expires_at")}
     row.update(changes)
     row["at"] = now()
     return row
@@ -176,6 +174,10 @@ def _row(record: dict, **changes) -> dict:
 
 def _attempt(record: dict) -> dict:
     """One try at the transport, written down before and after."""
+    if not delivery_allowed(record):
+        queued = _row(record, state="queued", error="waiting for delivery window")
+        _append(queued)
+        return queued
     sending = _row(record, state="sending", attempts=record["attempts"] + 1,
                    receipt=None, error=None)
     _append(sending)
@@ -199,7 +201,7 @@ def lookup(key: str) -> dict | None:
 
 
 def send(to: str, body: str, key: str, kind: str = "text",
-         job_id: str = "") -> dict:
+         job_id: str = "", urgent: bool = False, expires_at: float | None = None) -> dict:
     """Send once. The same key twice returns the first record."""
     with _locked():
         records = _fold(_rows())
@@ -214,7 +216,7 @@ def send(to: str, body: str, key: str, kind: str = "text",
         fresh = {"key": str(key), "to": str(to), "kind": str(kind),
                  "body": style.plain(body), "job_id": str(job_id or ""),
                  "state": "sending", "attempts": 0, "receipt": None,
-                 "error": None}
+                 "error": None, "urgent": bool(urgent), "expires_at": expires_at}
         return _attempt(fresh)
 
 
@@ -236,3 +238,47 @@ def outbox(limit: int | None = None) -> list[dict]:
         rows = sorted(_fold(_rows()).values(), key=lambda r: r["at"],
                       reverse=True)
     return rows[:limit] if limit else rows
+
+
+def delivery_allowed(record: dict) -> bool:
+    """Shared policy for the configured room outbox, including delayed sends."""
+    if config.ENV.get("MESSAGING_POLICY", "0") != "1":
+        return True
+    from . import ambient, initiative, standby, settings
+    if standby.is_off() or initiative.ceiling() < 3:
+        return False
+    if ambient.is_quiet() and not record.get("urgent"):
+        return False
+    if record.get("kind") == "proactive":
+        if not settings.get("proactive"):
+            return False
+        day = time.strftime("%Y-%m-%d", time.localtime(now()))
+        sent = sum(1 for r in _fold(_rows()).values()
+                   if r.get("kind") == "proactive" and r.get("state") in SETTLED
+                   and time.strftime("%Y-%m-%d", time.localtime(r["at"])) == day)
+        if sent >= 2:
+            return False
+    return True
+
+
+def drain(limit: int = 4) -> list[dict]:
+    """Send deferred messages once. Failed/uncertain sends require an explicit retry."""
+    with _locked():
+        pending = [r for r in _fold(_rows()).values() if r["state"] == "queued"]
+        out = []
+        for r in pending:
+            if len(out) >= limit:
+                break
+            if r.get("expires_at") and r["expires_at"] <= now():
+                done = _row(r, state="cancelled", error="delivery window expired")
+                _append(done)
+            elif delivery_allowed(r):
+                out.append(_attempt(r))
+        return out
+
+
+def cancel(key: str):
+    with _locked():
+        record = _fold(_rows()).get(key)
+        if record and record["state"] == "queued":
+            _append(_row(record, state="cancelled", error="dismissed by Chris"))

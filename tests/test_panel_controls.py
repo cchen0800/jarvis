@@ -193,7 +193,9 @@ class OnlyTheToolsThisMachineHasTests(unittest.TestCase):
                 for f in g["function_declarations"]]
 
     def test_the_television_tool_is_absent_when_there_is_no_screen(self) -> None:
-        self.assertNotIn("watch", self._names(live.tools_here()))
+        from unittest import mock
+        with mock.patch.object(live, "_has_a_screen", return_value=False):
+            self.assertNotIn("watch", self._names(live.tools_here()))
 
     def test_a_stage_that_is_drawing_is_a_screen_enough_for_video(self) -> None:
         """The regression that cost an evening: no kiosk, but a TV right there.
@@ -224,8 +226,10 @@ class OnlyTheToolsThisMachineHasTests(unittest.TestCase):
         self.assertIn("browse", self._names(live.tools_here()))
 
     def test_nothing_else_is_taken_away(self) -> None:
-        here, all_of_them = set(self._names(live.tools_here())), set(self._names(live.TOOLS))
-        self.assertEqual(all_of_them - here, {"watch"})
+        from unittest import mock
+        with mock.patch.object(live, "_has_a_screen", return_value=False):
+            here, all_of_them = set(self._names(live.tools_here())), set(self._names(live.TOOLS))
+            self.assertEqual(all_of_them - here, {"watch"})
 
     def test_the_search_lane_survives(self) -> None:
         # google_search is not a function declaration and must not be dropped

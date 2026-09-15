@@ -704,14 +704,15 @@ async def _reassign(force=None) -> None:
 def _publish_clients() -> None:
     """Write who is connected so the settings panel can list the devices."""
     try:
-        CLIENTS_FILE.write_text(json.dumps({"devices": [
+        CLIENTS_FILE.write_text(json.dumps({"voice_gate": vad.status(), "transcriber_ready": BRAIN.ready(), "at": time.time(), "devices": [
             # frames is the only positive signal that audio is arriving. A
             # quiet room logs nothing, so "connected" and "connected but
             # sending silence" used to look identical from outside.
             {"id": s.device["id"], "name": s.device["name"], "role": s.role,
              "seen": round(time.time()), "frames": s.frames,
              "bytes_in": s.bytes_in, "live": _live(s),
-             "loudest": round(s.loudest, 5)}
+             "loudest": round(s.loudest, 5), "state": s.state,
+             "speech_windows": s.vad.windows, "speech_gate_failed": s.vad.broken}
             for s in _SESSIONS if s.device and s.listens]}))
     except Exception:
         pass
@@ -915,11 +916,13 @@ class Session:
         # all. Deliberately not asked of the snaps, which are a sound with no
         # voice in them by definition. homectl/vad.py holds the reasoning.
         self.vad = vad.Gate()
+        self.health_published = 0.0
         self.vad_note = 0.0      # last time a refusal said so in the log
         # Whether the conversation now opening was started by a snap. The
         # guard grades a snap by what the session it opened came back with,
         # so the verdict is written where the session ends, not here.
         self.woke_by_snap = False
+        self.local_first = False
         # Loopback means this client is the appliance on this machine, and
         # the appliance is the one thing here that can be restarted. A phone
         # arrives over the LAN, and restarting the stage would not fix its
@@ -1336,6 +1339,9 @@ class Session:
         # asked in five places below and each of them sits in a different
         # state; only the top of this function sees them all. 0.15 ms.
         self.vad.feed(chunk)
+        if time.time() - self.health_published >= 15:
+            self.health_published = time.time()
+            _publish_clients()
 
         if self.live is not None:
             if self.live_to_room and time.time() < speaking_until():
@@ -1697,6 +1703,15 @@ class Session:
             # back whether or not this wake becomes a live conversation. The
             # ADB wake takes seconds; the conversation must not wait on it.
             loop.run_in_executor(None, _pop_os)
+            if (live_enabled() and BRAIN.ready()
+                    and config.ENV.get("EARS_LOCAL_FIRST", "0") == "1"):
+                self.local_first = True
+                self.woke_by_snap = snapped
+                seed = self.recent.copy()
+                await self.begin_capture(prompted=False)
+                self.utter = [seed]
+                self.utter_s = len(seed) / RATE
+                return
             if live_enabled():
                 # Take the words NOW, on the frame that fired. run_live is a
                 # task and it awaits the music and the video before the
@@ -1827,7 +1842,7 @@ class Session:
         loop.run_in_executor(None, _pop_os)
         pump = None
         try:
-            context = live_mod.persona_context()
+            context = await loop.run_in_executor(None, live_mod.persona_context)
         except Exception:
             context = ""
 
@@ -2024,8 +2039,11 @@ class Session:
         if voiced_s < MIN_UTTER_S:
             # A bare "hey jarvis": answer, then listen again without the wake word.
             await self.send(state="answer", text="Yes?")
-            await asyncio.get_running_loop().run_in_executor(
-                None, lambda: _post("/say", {"text": "Yes?"}, 30))
+            if self.in_room:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, lambda: _post("/say", {"text": "Yes?"}, 30))
+            else:
+                await self.send_self(say="Yes?")
             self.last_answer_at = time.time()
             self.prompt_until = max(time.time(),
                                     speaking_until()) + PROMPT_WINDOW_S
@@ -2045,7 +2063,20 @@ class Session:
             await self.send(state="idle", heard="")
             return
         stt_started = time.perf_counter()
-        text = await BRAIN.transcribe(pcm)
+        try:
+            text = await BRAIN.transcribe(pcm)
+        except Exception as exc:
+            log(f"transcription failed: {type(exc).__name__}")
+            if self.local_first and live_enabled():
+                self.local_first = False
+                self.handoff = pcm.copy()
+                self.state = "waking"
+                loop.create_task(self.run_live())
+                return
+            self.state = "idle"
+            self.prompt_until = time.time() + PROMPT_WINDOW_S
+            await self.send(state="idle", listening="prompted")
+            return
         stt_s = time.perf_counter() - stt_started
         log(f"heard in {stt_s:.3f}s: {text!r}")
         # The live-fallback mirror still opens with "hey jarvis", and the
@@ -2055,7 +2086,15 @@ class Session:
         if not text or len(text) < 2:
             loop.run_in_executor(None, DUCK.restore)
             self.state = "idle"
-            await self.send(state="idle")
+            if self.local_first:
+                self.prompt_until = time.time() + PROMPT_WINDOW_S
+                await self.send(state="answer", text="Yes?")
+                if self.in_room:
+                    await loop.run_in_executor(None, lambda: _post("/say", {"text": "Yes?"}, 30))
+                else:
+                    await self.send_self(say="Yes?")
+                self.prompt_until = max(time.time(), speaking_until()) + PROMPT_WINDOW_S
+            await self.send(state="idle", listening="prompted" if self.local_first else None)
             return
 
         norm = text.lower().strip(" .,!?")
@@ -2091,8 +2130,20 @@ class Session:
         try:
             ask_started = time.perf_counter()
             room = self.in_room
-            result = await loop.run_in_executor(
-                None, lambda: _post("/ask", {"text": text, "speak": room}, 120))
+            result = None
+            if self.local_first and live_enabled():
+                if self.utter_s < MAX_UTTER_S:
+                    result = await loop.run_in_executor(
+                        None, lambda: _post("/ask/fast", {"text": text, "speak": room}, 30))
+                if not result or not result.get("matched"):
+                    self.local_first = False
+                    self.handoff = pcm.copy()
+                    self.state = "waking"
+                    loop.create_task(self.run_live())
+                    return
+            if result is None:
+                result = await loop.run_in_executor(
+                    None, lambda: _post("/ask", {"text": text, "speak": room}, 120))
             log(f"answer returned in {time.perf_counter() - ask_started:.3f}s "
                 f"via {result.get('source', 'unknown')}"
                 + (f" ({result['spent']})" if result.get("spent") else ""))

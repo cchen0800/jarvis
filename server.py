@@ -1298,6 +1298,24 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     q = _re.sub(r"\bt (?:v|vee)\b|\btee ve+\b", "tv", q)
     the = r"(?:the |all |all of |my )*"
 
+    if q in ("what time is it", "what is the time", "tell me the time"):
+        return "It is " + time.strftime("%I:%M %p").lstrip("0") + "."
+    if q in ("what is today s date", "what date is it", "what is the date today"):
+        return time.strftime("Today is %A, %B %d.").replace(" 0", " ")
+
+    if q in ("previous answer", "show the previous answer", "go back to the previous answer"):
+        return _answer_action({"action": "previous"})["said"]
+    if q in ("keep this up", "keep that up", "keep this on screen"):
+        return _answer_action({"action": "keep"})["said"]
+    if q in ("send this to my phone", "send that to my phone", "send this result to my phone"):
+        return _answer_action({"action": "send"})["said"]
+    if q in ("stop reminders", "stop the reminders", "pause reminders", "turn off reminders"):
+        settings.update({"proactive": False})
+        return "Reminders paused."
+    if q in ("resume reminders", "turn on reminders"):
+        settings.update({"proactive": True})
+        return "Reminders on."
+
     # "Stop", "wait", "hold on" while the pilot is working a page, or while
     # the page is scrolling for him. Before every other lane: the thing that
     # must never wait on a model is the word that stops the machine.
@@ -2021,6 +2039,78 @@ def ask(question: str, speak: bool = True, speaker: str | None = None) -> dict:
     turn.session = f"ask/{result.get('source', 'unknown')}"
     turn.write()
     return result
+
+
+def _watch_reminder(b):
+    from homectl import watches
+    return watches.action(**{k: v for k, v in b.items() if k in
+        ("action", "text", "due_at", "url", "contains", "watch_id", "minutes")})
+
+
+def _confirm_answer(out):
+    until = time.monotonic() + 2.5
+    while time.monotonic() < until:
+        ack = stage.last_ack()
+        if (ack.get("answer_id") == out["answer_id"] and ack.get("ok")
+                and int(ack.get("version") or 0) >= int(out.get("version") or 0)
+                and 0 <= time.time() - ack.get("t", 0) < 45):
+            return dict(out, rendered=True)
+        time.sleep(0.05)
+    return dict(out, rendered=False,
+                note="Saved, but the screen has not confirmed this answer. Do not claim it is displayed.")
+
+
+def _answer_action(b):
+    from homectl import answers, messaging
+    action = b.get("action", "show")
+    if action == "show":
+        return _confirm_answer(_stage_show(dict(b, kind="answer")))
+    rows = answers.history()
+    if action == "list":
+        return {"ok": True, "answers": rows}
+    current = (stage.state().get("payload") or {}).get("answer_id")
+    at = next((i for i, r in enumerate(rows) if r["answer_id"] == current), -1)
+    if action == "previous":
+        if at + 1 >= len(rows):
+            return {"ok": False, "said": "There is no earlier saved answer."}
+        row = rows[at + 1]
+        out = _confirm_answer(dict(stage.show("answer", row), ok=True,
+                                   answer_id=row["answer_id"]))
+        return dict(out, said="Previous answer." if out["rendered"] else
+                    "The previous answer is saved, but the screen has not confirmed it.")
+    if at < 0:
+        return {"ok": False, "said": "There is no saved answer on screen."}
+    if action == "keep":
+        stage.hold(3600)
+        return {"ok": True, "said": "Keeping this up for an hour."}
+    if action == "send":
+        row = rows[at]
+        msg = messaging.send("chris", answers.written(row), "answer:" + row["answer_id"], kind="requested_result")
+        return {"ok": msg["state"] == "sent", "message": msg,
+                "said": "Sent to your phone." if msg["state"] == "sent" else "Phone delivery is " + msg["state"] + "."}
+    raise ValueError("use show, list, previous, keep or send")
+
+
+def ask_fast(question: str, speak: bool = True) -> dict:
+    """Execute a complete local command once; a miss never calls a model."""
+    turn = convo.Turn("ask/local-first")
+    turn.hear(question)
+    try:
+        answer = _fast_intent(question, speak=speak)
+    except Exception as e:
+        turn.error(type(e).__name__)
+        turn.write()
+        return {"matched": True, "ok": False,
+                "answer": "That command did not finish. Check the room before trying again."}
+    if answer is None:
+        return {"ok": True, "matched": False}
+    config.update_state(last_voice_at=time.time())
+    _schedule_room_snapshot_refresh(force=True)
+    spoken = speech.say_cached(answer) if speak and answer else None
+    turn.say(answer, timed=False)
+    turn.write()
+    return {"ok": True, "matched": True, "source": "local-first",
+            "answer": answer, "spoken": spoken}
 
 
 def _ask_route(question: str, speak: bool = True,
@@ -4295,8 +4385,15 @@ def _page_drawn(row: dict) -> dict:
                 + (f"last ack was v{page.get('version')}" if page
                    else "no page has ever acked"))
     else:
-        row["drawn"] = bool(page.get("ok", True))
-        if not row["drawn"]:
+        answer_id = (want.get("payload") or {}).get("answer_id")
+        if answer_id and page.get("answer_id") != answer_id:
+            row["drawn"] = False
+            row["why_page"] = "the page has not confirmed this answer"
+            return row
+        row["drawn"] = bool(page.get("ok", True)) and page["age_s"] <= 45.0
+        if page["age_s"] > 45.0:
+            row["why_page"] = f"the page stopped confirming its render {int(page['age_s'])}s ago"
+        elif not row["drawn"]:
             row["why_page"] = page.get("why") or "the page reported a failed render"
     return row
 
@@ -4737,6 +4834,12 @@ def _stage_show(body: dict) -> dict:
         if wake:
             _ensure_stage()
 
+    if kind == "answer":
+        from homectl import answers
+        payload = answers.save(body.get("payload") or body)
+        out = stage.show("answer", payload, ttl=ttl)
+        settle()
+        return dict(out, ok=True, answer_id=payload["answer_id"], submitted=True)
     if kind in ("clear", "idle", "home"):
         return _stage_home(wake=wake)
     if kind == "face":
@@ -4886,6 +4989,10 @@ def _stage_show(body: dict) -> dict:
         why = _not_an_image(payload.get("src", ""))
         if why:
             raise ValueError(why)
+    if kind == "text":
+        from homectl import answers
+        saved = answers.save(payload)
+        payload["answer_id"] = saved["answer_id"]
     out = stage.show(kind, payload)
     settle()
     return out
@@ -4915,11 +5022,26 @@ def _mic_set(body: dict) -> dict:
     return {"ok": True, "mic_name": name}
 
 
+def _voice_health():
+    try:
+        row = json.loads(EARS_CLIENTS_FILE.read_text())
+    except (OSError, ValueError):
+        return {"ok": False, "why": "The ear has not published its status."}
+    age = max(0, time.time() - float(row.get("at") or 0))
+    gate = row.get("voice_gate") or {}
+    active = next((d for d in row.get("devices", []) if d.get("role") == "ears"), None)
+    return {**row, "age_s": round(age, 1), "ok": bool(age < 45 and active
+            and active.get("frames") and active.get("speech_windows")
+            and not active.get("speech_gate_failed") and row.get("transcriber_ready")
+            and gate.get("loaded") and not gate.get("failed"))}
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
                                    "profile": devmode.PROFILE or "prod",
                                    "announce": speech.far_status()},
+        "/voice/health": lambda q, b: _voice_health(),
         "/dev/room": lambda q, b: devmode.wait(int(q.get("since", "0")),
                                                float(q.get("wait", "0"))),
         "/tv/report": lambda q, b: _stage_report(),
@@ -5081,6 +5203,9 @@ ROUTES = {
         "/mic/inputs": lambda q, b: _mic_set(b),
         "/say":      lambda q, b: speech.announce(
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
+        "/answers": lambda q, b: _answer_action(b),
+        "/watches": lambda q, b: _watch_reminder(b),
+        "/ask/fast": lambda q, b: ask_fast(b["text"], speak=b.get("speak", True)),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker")),
         "/initiative": lambda q, b: initiative.notice(
