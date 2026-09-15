@@ -163,12 +163,23 @@ def run(host: str, quiet: bool) -> list[dict]:
                 video["label"][:50] if video else ""):
         return out
 
-    _call(host, "/stage/click", {"ref": video["ref"], "expect": video["label"]})
+    clicked = _call(host, "/stage/click", {"ref": video["ref"], "expect": video["label"]})
     page = _settled(host, "/watch")
     watching = page.get("url") or ""
-    step("clicking one opens it", "/watch" in watching, watching[:60])
+    step("clicking one opens it", clicked.get("ok") and "/watch" in watching,
+         str(clicked.get("why") or watching)[:120])
 
     d = _call(host, "/stage/media", {"verb": "play"})
+    # A search result can start with an advert. Seeking sixty seconds into
+    # a fifteen-second ad tests YouTube's ad player, not the chosen video.
+    # Wait for the real long-form result; never skip or click an advert.
+    content_deadline = time.monotonic() + 60
+    while time.monotonic() < content_deadline:
+        ads = _call(host, "/stage/dom", {"selector": ".html5-video-player.ad-showing"})
+        if ads.get("ok") and not ads.get("found") and (d.get("length") or 0) > 60:
+            break
+        time.sleep(2)
+        d = _call(host, "/stage/media", {"verb": "play"})
     step("it plays", d.get("ok") and not d.get("paused"), d.get("say", d.get("why", "")))
 
     d = _call(host, "/stage/media", {"verb": "forward", "seconds": 60})
@@ -201,17 +212,19 @@ def run(host: str, quiet: bool) -> list[dict]:
     # YouTube's side panel twice: the walker had marked all sixty controls on
     # the page as furniture, so the read came back in document order and the
     # first entry was the hamburger. The count is the room's job now.
+    # Check the results page before clicking into a video. A watch page
+    # may have zero countable results, which is an equally honest refusal.
+    d = _call(host, "/stage/pick", {"nth": 999})
+    step("and it says so when there are not that many",
+         d.get("ok") is False and "only" in str(d.get("why", "")),
+         d.get("why", ""))
+
     d = _call(host, "/stage/pick", {"nth": 1})
     named = str(d.get("clicked") or "").lower()
     step("the first one is a result, not the menu",
          bool(d.get("ok")) and not any(w in named for w in
                                        ("guide", "skip navigation", "search")),
          f"{d.get('clicked', d.get('why', ''))!r} of {d.get('offered', 0)}")
-
-    d = _call(host, "/stage/pick", {"nth": 999})
-    step("and it says so when there are not that many",
-         d.get("ok") is False and "only" in str(d.get("why", "")),
-         d.get("why", ""))
 
     # Searching the site he named. "Search YouTube for otters" built a Google
     # image search and put that on the screen, and nothing downstream could
@@ -372,8 +385,11 @@ def hands(host: str, quiet: bool) -> list[dict]:
              bool(r.get("ok")) and str(r.get("landed") or "").rstrip("/") not in
              ("", "https://en.wikipedia.org/wiki/Lima"),
              str(r.get("landed") or r.get("why", ""))[:60])
-        _call(host, "/stage/nav", {"how": "back"})
-        _settled(host, lambda u: "wiki/Lima" in u, 10)
+        # A failed click has not added a history entry. Going back then
+        # leaves Wikipedia altogether and obscures every later assertion.
+        if r.get("landed") and r["landed"].rstrip("/") != full.get("url", "").rstrip("/"):
+            _call(host, "/stage/nav", {"how": "back"})
+            _settled(host, lambda u: "wiki/Lima" in u, 10)
 
     # A photo, small and quick.
     t0 = time.time()

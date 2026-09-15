@@ -17,7 +17,7 @@ from tests import support  # dev profile before any actuator import  # noqa: F40
 
 import server
 from homectl import live, stage
-from homectl.pilot import job, see, skills
+from homectl.pilot import job, narrate, see, skills
 
 
 def _quiet_voice():
@@ -50,6 +50,25 @@ class JobTests(unittest.TestCase):
     def test_an_empty_goal_is_refused(self):
         self.assertFalse(job.start("   ", runner=lambda j: None)["ok"])
 
+    def test_spoken_completion_waits_for_the_browser_to_be_available(self):
+        done = threading.Event()
+        spoke = threading.Event()
+        finished = {"status": "done", "line": "finished", "say": "Found it.",
+                    "_done": done}
+        with patch.object(narrate, "_wants_voice", return_value=True), \
+             patch("homectl.pilot.act.say", side_effect=lambda s: spoke.set()) as say:
+            watcher = threading.Thread(target=narrate._watch, args=(finished, True))
+            watcher.start()
+            try:
+                self.assertFalse(spoke.wait(0.05))
+                done.set()
+                watcher.join(1)
+                self.assertFalse(watcher.is_alive())
+                say.assert_called_once_with("Found it.")
+            finally:
+                done.set()
+                watcher.join(1)
+
     def test_a_second_job_is_refused_while_one_is_running(self):
         gate = threading.Event()
         def slow(j):
@@ -64,16 +83,31 @@ class JobTests(unittest.TestCase):
 
     def test_a_terminal_job_still_disconnecting_cannot_overlap_a_new_one(self):
         gate = threading.Event()
+        ended = threading.Event()
         def slow_disconnect(j):
             job.end(j, "failed", summary="timed out")
+            ended.set()
             gate.wait(2)
         first = job.start("first", runner=slow_disconnect)
-        time.sleep(0.05)
+        worker = job.current()
+        try:
+            self.assertTrue(ended.wait(1))
+            st = job.status()
+            self.assertEqual(st["status"], "failed")
+            self.assertTrue(st["running"], "pollers must await cleanup")
+            self.assertTrue(st["disconnecting"])
+            second = job.start("second", runner=lambda j: job.end(j, "done"))
+            self.assertFalse(second["ok"])
+            self.assertEqual(second["id"], first["id"])
+            self.assertIn("disconnecting", second["why"])
+        finally:
+            gate.set()
+            self.assertTrue(worker["_done"].wait(1))
+        self.assertFalse(job.status()["running"])
+        self.assertFalse(job.status()["disconnecting"])
         second = job.start("second", runner=lambda j: job.end(j, "done"))
-        self.assertFalse(second["ok"])
-        self.assertEqual(second["id"], first["id"])
-        self.assertIn("disconnecting", second["why"])
-        gate.set()
+        self.assertTrue(second["ok"])
+        self.assertTrue(job.current()["_done"].wait(1))
 
     def test_stop_lands_between_steps(self):
         def runner(j):

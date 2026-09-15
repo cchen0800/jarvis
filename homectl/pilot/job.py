@@ -319,7 +319,12 @@ def status() -> dict:
                 _log(f"durable status failed: {type(e).__name__}: {e}")
         return {"ok": True, "running": False, "status": "idle"}
     now = job["ended"] or time.time()
-    out = {"ok": True, "running": job["status"] == "running",
+    # A terminal result is available before the worker releases the panel
+    # and model session. Pollers must keep waiting through that cleanup or
+    # their next request is refused as "still disconnecting".
+    disconnecting = job["status"] != "running" and not job["_done"].is_set()
+    out = {"ok": True, "running": job["status"] == "running" or disconnecting,
+           "disconnecting": disconnecting,
            "id": job["id"], "status": job["status"], "goal": job["goal"],
            "skill": job["skill"], "line": job["line"],
            "for_s": round(now - job["started"], 1),

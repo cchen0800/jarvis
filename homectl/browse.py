@@ -101,6 +101,16 @@ SNAPSHOT_JS = r"""
   }
   const frac = (r) => ({x: +(r.left / vw).toFixed(3), y: +(r.top / vh).toFixed(3),
                         w: +(r.width / vw).toFixed(3), h: +(r.height / vh).toFixed(3)});
+  /* A wrapped inline link's bounding box includes the gap between lines.
+     Its center can hit the paragraph instead of the link. Aim inside the
+     largest visible fragment, clipped to the viewport for partial links.
+     Keep the full bounds separately for ranking and offscreen scrolling. */
+  const visibleBox = (el) => Array.from(el.getClientRects()).map(r => {
+    const left = Math.max(0, r.left), top = Math.max(0, r.top);
+    return {left, top, width: Math.max(0, Math.min(vw, r.right) - left),
+                       height: Math.max(0, Math.min(vh, r.bottom) - top)};
+  }).filter(r => r.width >= 2 && r.height >= 2)
+    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
   /* Navigation, or the thing Chris actually asked about?
      A flat list in document order starts with the site's own furniture, so
      "choose the first video" landed on YouTube's hamburger menu: ref_1, the
@@ -138,7 +148,12 @@ SNAPSHOT_JS = r"""
   const seen = [];
   const taken = new Set();
   const errors = [];
-  let n = 0;
+  /* DOM order changes during loading and scrolling. A handle belongs to
+     one element for this document's lifetime, never its current position.
+     Weak keys let discarded result cards be collected without reusing
+     their numbers for a different control. */
+  const handles = window.__jvHandles ||
+    (window.__jvHandles = {next: 0, refs: new WeakMap()});
   /* Every candidate, including the ones inside open shadow roots: YouTube
      is custom elements all the way down, and querySelectorAll stops at a
      shadow boundary. Depth-capped so a pathological page cannot run away. */
@@ -179,7 +194,11 @@ SNAPSHOT_JS = r"""
     if (!/^(a|button|input|textarea|select|summary)$/i.test(el.tagName)
         && el.querySelector('a[href], button, input, select, textarea')) continue;
     taken.add(el);
-    const ref = 'ref_' + (++n);
+    let ref = handles.refs.get(el);
+    if (!ref) {
+      ref = 'ref_' + (++handles.next);
+      handles.refs.set(el, ref);
+    }
     el.setAttribute('data-jv', ref);
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
@@ -205,6 +224,7 @@ SNAPSHOT_JS = r"""
        the room cannot click safely. The same fallback lives in the
        appliance's labelJS: the two must agree or every click is refused. */
     if (!label) label = className_words(el);
+    const visibleRect = visibleBox(el);
     const row = {ref, kind, label,
                furniture: isFurniture(el), outside: outsideMain(el),
                area: Math.round(r.width * r.height),
@@ -212,9 +232,9 @@ SNAPSHOT_JS = r"""
                /* Where it is as fractions of the view, the same space a
                   photograph and click_at use, so the tree and the picture
                   describe one thing. */
-               box: frac(r),
+               box: frac(visibleRect || r),
                href: (el.getAttribute('href') || '').slice(0, 200),
-               onscreen: r.top < innerHeight && r.bottom > 0};
+               onscreen: !!visibleRect};
     /* An advert is not a result. YouTube and Google put them first, with
        a tracking address and a small "Sponsored" word, and "the first one"
        must never mean the advert. Marked here so the count can skip it. */

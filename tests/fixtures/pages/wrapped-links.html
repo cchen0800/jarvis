@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clickable fragments</title>
+<style>
+  body { margin: 0; font: 20px/32px monospace; }
+  main { width: 360px; margin: 80px 24px; }
+  .partial { position: fixed; right: -150px; bottom: -20px; width: 200px; height: 40px; }
+  .outside { position: fixed; left: -300px; top: 200px; width: 100px; height: 40px; }
+  .below { position: absolute; top: 2000px; }
+</style>
+<main><p>Some words occupy most of this first line <a id="wrapped" href="#arrived">two linked words</a> then more text.</p></main>
+<a id="partial" class="partial" href="#partial">Partly visible</a>
+<a id="outside" class="outside" href="#outside">Outside view</a>
+<a id="below" class="below" href="#below">Below view</a>

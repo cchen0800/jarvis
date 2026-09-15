@@ -46,6 +46,11 @@ def _watch(job: dict, speak_end: bool) -> None:
             act.say(line)
             last_spoke = now
             last_line = line
+    # The ending is also the invitation to ask for the next job. Wait until
+    # the worker has released the browser before announcing it.
+    done = job.get("_done")
+    if done is not None:
+        done.wait()
     if speak_end and _wants_voice():
         said = job.get("say") or job.get("summary") or ""
         if job["status"] == "stuck" and job.get("needs"):
