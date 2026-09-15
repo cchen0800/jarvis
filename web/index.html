@@ -934,7 +934,7 @@ function openSheet(kind, ttl, html){
   const first = $("#sheetBody").querySelector("input[type=text],input[type=number]");
   if (first) setTimeout(() => first.focus({preventScroll: true}), 60);
 }
-function closeSheet(){ $("#sheet").classList.remove("open"); sheetKind = null; }
+function closeSheet(){ $("#sheet").classList.remove("open"); sheetKind = null; camLiveStop(); }
 $("#sheetClose").addEventListener("click", closeSheet);
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
 
@@ -1295,9 +1295,31 @@ let camPlaying = null;
 function camHead(){
   const c = cam || {};
   if (camPlaying) return '<video class="shot" id="camVideo" controls playsinline autoplay preload="auto" src="' +
-    camUrl("/cam/clip", "name=" + encodeURIComponent(camPlaying)) + '"></video>';
-  return c.snap_at ? '<img class="shot" alt="the room now" src="' +
-    camUrl("/cam/snap.jpg", "t=" + Math.floor(c.snap_at)) + '">' : "";
+    camUrl("/cam/clip", "name=" + encodeURIComponent(camPlaying)) + '"></video>' +
+    '<div class="row"><button class="key" data-live>' + ic("back", 14) +
+    'Live</button><span class="sp"></span></div>';
+  if (!c.snap_at) return '<span class="sm">No picture yet.</span>';
+  return '<img class="shot" id="camShot" alt="the room now" src="' +
+    camUrl("/cam/snap.jpg", "t=" + Math.floor(c.snap_at)) + '">';
+}
+
+/* The still is live while the sheet is open: guard.py writes snap.jpg once a
+   second, so ask for it once a second. The new picture is loaded off screen
+   and swapped in only when it has arrived, because setting src on the visible
+   <img> blanks it for as long as the request takes. The twenty second /cam
+   poll must not touch the picture either, or the room jumps backwards. */
+let camLiveTimer = null;
+function camLiveStop(){ if (camLiveTimer){ clearInterval(camLiveTimer); camLiveTimer = null; } }
+function camLiveStart(){ camLiveStop(); camLiveTimer = setInterval(camLiveTick, 1000); }
+function camLiveTick(){
+  if (sheetKind !== "cam" || camPlaying || document.hidden) return;
+  const img = $("#camShot"); if (!img) return;
+  const next = new Image();
+  next.onload = () => {
+    const live = $("#camShot");
+    if (live && !camPlaying) live.src = next.src;
+  };
+  next.src = camUrl("/cam/snap.jpg", "t=" + Date.now());
 }
 function camList(){
   const clips = (cam || {}).clips || [];
@@ -1315,7 +1337,7 @@ function paintCam(){
   if (sheetKind === "cam" && $("#camHead")){
     // A refresh touches the words and the list, never the player: replacing
     // a <video> that is playing restarts it from nothing every 20 s.
-    if (!camPlaying) $("#camHead").innerHTML = camHead();
+    if (!camPlaying && !$("#camShot")) $("#camHead").innerHTML = camHead();
     $("#camLine").textContent = camLine(c);
     $("#camWhy").textContent = why;
     $("#camCount").textContent = (c.clips || []).length;
@@ -1336,6 +1358,7 @@ function paintCam(){
 $("#camCell").addEventListener("click", async () => {
   camPlaying = null;
   paintCam();
+  camLiveStart();
   await loadCam();
 });
 
@@ -1931,6 +1954,13 @@ $("#sheetBody").addEventListener("click", async e => {
     $("#camHead").innerHTML = camHead();
     $("#camList").innerHTML = camList();
     $("#sheetBody").scrollTop = 0;
+    return;
+  }
+  if (e.target.closest("[data-live]") && sheetKind === "cam"){
+    camPlaying = null;
+    $("#camHead").innerHTML = camHead();
+    $("#camList").innerHTML = camList();
+    camLiveStart();
     return;
   }
   const wrap = e.target.closest("[data-name]");
