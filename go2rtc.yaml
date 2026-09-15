@@ -1,0 +1,32 @@
+# go2rtc: the bedroom camera as WebRTC, and nothing else.
+#
+# guard.py owns the StreamCam and always will; this never opens a device. It
+# reads the H.264 copy guard sends to a local UDP port and hands it to a
+# browser. The API listens on the loopback only, so nothing new is on any
+# network: jarvis proxies the handshake through the door that already has
+# the Google login on it. The media is the one hop that needs Tailscale,
+# which is the whole point of the design: everything else in the app still
+# works with no Tailscale at all.
+api:
+  listen: "127.0.0.1:1984"
+
+# The ffmpeg source hands its output to go2rtc over RTSP, so this module has
+# to exist. On the loopback, where only the machine itself can reach it: it
+# is plumbing between two processes on one Mini, not a service.
+rtsp:
+  listen: "127.0.0.1:8554"
+srtp:
+  listen: ""
+hass:
+  config: ""
+
+webrtc:
+  listen: ":8555"
+  candidates:
+    - 100.103.148.19:8555
+
+log:
+  level: warn
+
+streams:
+  room: ffmpeg:udp://127.0.0.1:8890#video=copy
