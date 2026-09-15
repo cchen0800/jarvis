@@ -285,10 +285,23 @@ class ThePictureHeIsSent(unittest.TestCase):
 
 class TheCaptureItself(unittest.TestCase):
 
-    def test_one_input_feeds_three_outputs(self):
+    def test_one_input_feeds_four_outputs(self):
         cmd = guard.ffmpeg_command()
         self.assertEqual(cmd.count("-i"), 1, "the camera opens exactly once")
-        self.assertEqual(cmd.count("-map"), 3)
+        # The archive, the motion frame, the alert frame, and since
+        # 2026-09-14 the small fast one the phone watches as video.
+        self.assertEqual(cmd.count("-map"), 4)
+
+    def test_the_live_picture_is_renamed_into_place(self):
+        """Ten rewrites a second of one path is a torn read every other
+        frame. `-atomic_writing` writes a temporary file and renames it, and
+        the reader gets the whole old frame or the whole new one."""
+        cmd = guard.ffmpeg_command()
+        self.assertTrue(any(a.endswith("live.jpg") for a in cmd))
+        self.assertIn("-atomic_writing", cmd)
+        rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
+        self.assertEqual(rates[-1], guard.LIVE_FPS,
+                         "the live picture owns the fastest rate")
 
     def test_it_records_hevc_that_quicktime_will_open(self):
         cmd = guard.ffmpeg_command()
@@ -311,7 +324,7 @@ class TheCaptureItself(unittest.TestCase):
         # and becomes a million frames a second of duplicates.
         cmd = guard.ffmpeg_command()
         rates = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-r"]
-        self.assertEqual(len(rates), 3, "one -r per output")
+        self.assertEqual(len(rates), 4, "one -r per output")
         self.assertEqual(rates[0], guard.FPS, "the archive records at the camera's rate")
 
 

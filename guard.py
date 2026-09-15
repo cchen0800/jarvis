@@ -84,12 +84,19 @@ MAXRATE = ENV.get("GUARD_MAXRATE", "1200k")
 BUFSIZE = ENV.get("GUARD_BUFSIZE", "2400k")
 STATS_PERIOD_S = ENV.get("GUARD_STATS_PERIOD_S", "60")
 SEGMENT_S = int(ENV.get("GUARD_SEGMENT_S", "600"))
+# The live picture: small and often, for the phone to watch as video. Ten a
+# second at 640 wide is about 200 KB a second, which the tunnel carries and a
+# phone can decode; the archive and the alert frame are untouched by it.
+LIVE_FPS = ENV.get("GUARD_LIVE_FPS", "10")
+LIVE_WIDTH = ENV.get("GUARD_LIVE_WIDTH", "640")
+LIVE_QUALITY = ENV.get("GUARD_LIVE_QUALITY", "7")
 KEEP_H = float(ENV.get("GUARD_KEEP_H", "48"))
 
 ROOT = Path(ENV.get("GUARD_ROOT", str(VAR / "cam")))
 CLIPS = ROOT / "clips"
 MOTION_PGM = ROOT / "motion.pgm"
 SNAP_JPG = ROOT / "snap.jpg"
+LIVE_JPG = ROOT / "live.jpg"
 STATUS_FILE = ROOT / "status.json"
 OFF_FILE = ROOT / "off"
 HOME_FILE = ROOT / "home"
@@ -375,6 +382,15 @@ def ffmpeg_command() -> list[str]:
         # 3. the alert frame
         "-map", "0:v", "-vf", "scale=960:-2", "-r", "1", "-fps_mode", "cfr",
         "-q:v", "5", "-update", "1", "-f", "image2", "-y", str(SNAP_JPG),
+        # 4. the live picture, which /cam/live.mjpg sends on to the phone.
+        # `-atomic_writing` writes a temporary file and renames it, and a
+        # rename is atomic: the reader either gets the whole old frame or the
+        # whole new one. Without it, ten rewrites a second of the same path
+        # means the phone shows a picture that is grey below the middle
+        # roughly every other frame.
+        "-map", "0:v", "-vf", "scale=" + LIVE_WIDTH + ":-2", "-r", LIVE_FPS,
+        "-fps_mode", "cfr", "-q:v", LIVE_QUALITY, "-update", "1",
+        "-atomic_writing", "1", "-f", "image2", "-y", str(LIVE_JPG),
     ]
 
 

@@ -1299,46 +1299,31 @@ function camHead(){
     '<div class="row"><button class="key" data-live>' + ic("back", 14) +
     'Live</button><span class="sp"></span></div>';
   if (!c.snap_at) return '<span class="sm">No picture yet.</span>';
+  // Moving video, not a picture asked for again and again. The connection
+  // stays open and the browser repaints on every frame guard writes, so the
+  // room arrives as fast as the camera sees it. Asking for a still once a
+  // second looked live on the wifi and ran ten seconds behind through the
+  // tunnel, because the requests queued behind each other.
   return '<img class="shot" id="camShot" alt="the room now" src="' +
-    camUrl("/cam/snap.jpg", "t=" + Math.floor(c.snap_at)) + '">';
+    camUrl("/cam/live.mjpg", "t=" + Date.now()) + '">';
 }
 
-/* The still is live while the sheet is open: guard.py writes snap.jpg once a
-   second, so ask for it once a second. The new picture is loaded off screen
-   and swapped in only when it has arrived, because setting src on the visible
-   <img> blanks it for as long as the request takes. The twenty second /cam
-   poll must not touch the picture either, or the room jumps backwards. */
-let camLiveOn = false, camLiveGen = 0;
-function camLiveStop(){ camLiveOn = false; camLiveGen++; }
-function camLiveStart(){ camLiveGen++; camLiveOn = true; camLiveTick(camLiveGen); }
-function camLiveTick(gen){
-  // A closed sheet opened again must not leave the old loop running beside
-  // the new one, asking twice a second for the rest of the evening.
-  if (gen !== camLiveGen) return;
-  if (!camLiveOn || sheetKind !== "cam" || camPlaying){ camLiveOn = false; return; }
-  const again = (ms) => setTimeout(() => camLiveTick(gen), ms);
-  if (document.hidden || !$("#camShot")) return again(1000);
-  const next = new Image();
-  const asked = Date.now();
-  let settled = false;
-  // One picture in flight at a time. A second a picture is the rate on the
-  // wifi and far too fast through the tunnel on a phone: the requests queue
-  // behind each other, and what he watches falls further behind the room the
-  // longer he watches it. Asking again only once the last one has arrived
-  // makes the picture as fresh as the link allows and never staler.
-  const settle = () => {
-    if (settled) return;
-    settled = true;
-    again(Math.max(0, 1000 - (Date.now() - asked)));
-  };
-  next.onload = () => {
-    const live = $("#camShot");
-    if (live && !camPlaying) live.src = next.src;
-    settle();
-  };
-  next.onerror = settle;
-  next.src = camUrl("/cam/snap.jpg", "t=" + asked);
+/* The stream is a held connection, so it must be let go: a closed sheet, a
+   clip, or a phone in a pocket would otherwise keep a thread on the Mini and
+   a megabit on the wire for the rest of the evening. Removing the <img> is
+   what closes it; nothing else does. */
+function camLiveStop(){
+  const img = $("#camShot");
+  if (img) img.remove();
 }
+function camLiveStart(){
+  if (sheetKind !== "cam" || camPlaying || document.hidden) return;
+  if (!$("#camShot") && $("#camHead")) $("#camHead").innerHTML = camHead();
+}
+document.addEventListener("visibilitychange", () => {
+  if (sheetKind !== "cam" || camPlaying) return;
+  if (document.hidden) camLiveStop(); else camLiveStart();
+});
 function camList(){
   const clips = (cam || {}).clips || [];
   return clips.length ? clips.map(k => {
@@ -1355,7 +1340,8 @@ function paintCam(){
   if (sheetKind === "cam" && $("#camHead")){
     // A refresh touches the words and the list, never the player: replacing
     // a <video> that is playing restarts it from nothing every 20 s.
-    if (!camPlaying && !$("#camShot")) $("#camHead").innerHTML = camHead();
+    if (!camPlaying && !$("#camShot") && !document.hidden)
+      $("#camHead").innerHTML = camHead();
     $("#camLine").textContent = camLine(c);
     $("#camWhy").textContent = why;
     $("#camCount").textContent = (c.clips || []).length;

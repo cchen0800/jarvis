@@ -166,6 +166,28 @@ CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")
 CLIP_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$")
 CLIP_CHUNK = 1 << 20
 CLIP_SEGMENT_S = float(config.ENV.get("GUARD_SEGMENT_S", "600"))
+# The live stream. guard.py rewrites live.jpg ten times a second; this sends
+# each new one down a connection that stays open, which is what a browser
+# calls video when the type is multipart/x-mixed-replace.
+LIVE_JPG = "live.jpg"
+LIVE_BOUNDARY = "jarviseye"
+# A watcher who walks away holds a thread until one of these ends it. The
+# idle one is the honest signal that guard died; the long one is the cap on
+# a phone left face down in a pocket with the sheet open.
+LIVE_MAX_S = float(config.ENV.get("CAM_LIVE_MAX_S", "900"))
+LIVE_IDLE_S = float(config.ENV.get("CAM_LIVE_IDLE_S", "10"))
+LIVE_POLL_S = 0.02
+
+
+def whole_jpeg(blob: bytes) -> bool:
+    """A complete picture, not half of one.
+
+    guard.py renames each frame into place, so a torn read should be
+    impossible. This is the belt to that braces: a frame that fails it is
+    skipped, never sent, because half a picture in a stream is a grey band
+    the viewer keeps.
+    """
+    return len(blob) > 512 and blob[:2] == b"\xff\xd8" and blob[-2:] == b"\xff\xd9"
 
 
 def clip_path(name: str) -> Path | None:
@@ -5365,6 +5387,65 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    def _serve_live(self) -> None:
+        """The room as video: every new live.jpg, down one open connection.
+
+        multipart/x-mixed-replace is the oldest trick in the camera book and
+        the only moving picture that needs no player, no second daemon and no
+        port of its own: an <img> holds the connection open and repaints on
+        every part. The lag is the camera's own, about two seconds, where
+        asking for a still once a second through the tunnel was ten and grew.
+
+        The loop sends a frame only when the file's mtime moves, so a phone
+        watching costs one read per frame written and nothing in between.
+        """
+        live = CAM_ROOT / LIVE_JPG
+        try:
+            seen = live.stat().st_mtime_ns
+        except OSError:
+            return self._reply(404, {"ok": False,
+                                     "error": "the camera has no picture"})
+        self.send_response(200)
+        self.send_header("Content-Type",
+                         f"multipart/x-mixed-replace; boundary={LIVE_BOUNDARY}")
+        self.send_header("Cache-Control", "no-store")
+        # Nothing between here and the phone may hold frames back waiting for
+        # a buffer to fill: a stream that arrives in bursts is worse to watch
+        # than the still it replaced.
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        started = time.time()
+        last_frame = started
+        seen = 0
+        try:
+            while time.time() - started < LIVE_MAX_S:
+                try:
+                    stamp = live.stat().st_mtime_ns
+                except OSError:
+                    stamp = 0
+                if stamp and stamp != seen:
+                    seen = stamp
+                    blob = live.read_bytes()
+                    if whole_jpeg(blob):
+                        last_frame = time.time()
+                        head = (f"--{LIVE_BOUNDARY}\r\n"
+                                f"Content-Type: image/jpeg\r\n"
+                                f"Content-Length: {len(blob)}\r\n\r\n")
+                        self.wfile.write(head.encode())
+                        self.wfile.write(blob)
+                        self.wfile.write(b"\r\n")
+                        continue
+                # The eye stopped writing. Hang up rather than hold a dead
+                # connection open: the page falls back to the last still and
+                # says so, which is the true state of the room.
+                if time.time() - last_frame > LIVE_IDLE_S:
+                    break
+                time.sleep(LIVE_POLL_S)
+        except GONE:
+            # He closed the sheet, or the phone went to sleep. Normal.
+            pass
+        self.close_connection = True
+
     def _serve_clip(self, name: str) -> None:
         """One clip, with HTTP ranges, streamed a megabyte at a time.
 
@@ -5566,6 +5647,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+
+        if method == "GET" and path == "/cam/live.mjpg":
+            return self._serve_live()
 
         if method == "GET" and path == "/cam/clip":
             return self._serve_clip(str(query.get("name") or ""))
