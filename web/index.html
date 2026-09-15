@@ -1308,18 +1308,36 @@ function camHead(){
    and swapped in only when it has arrived, because setting src on the visible
    <img> blanks it for as long as the request takes. The twenty second /cam
    poll must not touch the picture either, or the room jumps backwards. */
-let camLiveTimer = null;
-function camLiveStop(){ if (camLiveTimer){ clearInterval(camLiveTimer); camLiveTimer = null; } }
-function camLiveStart(){ camLiveStop(); camLiveTimer = setInterval(camLiveTick, 1000); }
-function camLiveTick(){
-  if (sheetKind !== "cam" || camPlaying || document.hidden) return;
-  const img = $("#camShot"); if (!img) return;
+let camLiveOn = false, camLiveGen = 0;
+function camLiveStop(){ camLiveOn = false; camLiveGen++; }
+function camLiveStart(){ camLiveGen++; camLiveOn = true; camLiveTick(camLiveGen); }
+function camLiveTick(gen){
+  // A closed sheet opened again must not leave the old loop running beside
+  // the new one, asking twice a second for the rest of the evening.
+  if (gen !== camLiveGen) return;
+  if (!camLiveOn || sheetKind !== "cam" || camPlaying){ camLiveOn = false; return; }
+  const again = (ms) => setTimeout(() => camLiveTick(gen), ms);
+  if (document.hidden || !$("#camShot")) return again(1000);
   const next = new Image();
+  const asked = Date.now();
+  let settled = false;
+  // One picture in flight at a time. A second a picture is the rate on the
+  // wifi and far too fast through the tunnel on a phone: the requests queue
+  // behind each other, and what he watches falls further behind the room the
+  // longer he watches it. Asking again only once the last one has arrived
+  // makes the picture as fresh as the link allows and never staler.
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    again(Math.max(0, 1000 - (Date.now() - asked)));
+  };
   next.onload = () => {
     const live = $("#camShot");
     if (live && !camPlaying) live.src = next.src;
+    settle();
   };
-  next.src = camUrl("/cam/snap.jpg", "t=" + Date.now());
+  next.onerror = settle;
+  next.src = camUrl("/cam/snap.jpg", "t=" + asked);
 }
 function camList(){
   const clips = (cam || {}).clips || [];
