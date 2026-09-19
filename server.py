@@ -135,10 +135,16 @@ def sso_ok(email: str) -> bool:
 OWNER = "owner"
 LIVING_ROOM_GUEST = "living_room"
 
+# Everyone who gets the living room and nothing else. Aaron because that is
+# what the page was built for; Megan because she has been on the gate's list
+# since 2026-09-06 and, under the old yes-or-no rule, that silently gave her
+# the bedroom lights, the TV and the camera. Nobody decided that, it was just
+# what "allowed in" used to mean. Chris scoped her on 2026-09-19.
 GUEST_EMAILS = frozenset(
     e.strip().lower()
-    for e in config.ENV.get("HOMECTL_LIVING_ROOM_EMAILS",
-                            "aaronmhung@gmail.com").split(",") if e.strip())
+    for e in config.ENV.get(
+        "HOMECTL_LIVING_ROOM_EMAILS",
+        "aaronmhung@gmail.com,megannkangg@gmail.com").split(",") if e.strip())
 
 GUEST_PATHS = frozenset({
     "/health",

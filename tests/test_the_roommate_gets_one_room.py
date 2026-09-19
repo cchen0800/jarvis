@@ -20,6 +20,7 @@ from homectl import config, devmode, lights
 import server
 
 AARON = "aaronmhung@gmail.com"
+MEGAN = "megannkangg@gmail.com"
 CHRIS = "chris@example.com"
 
 
@@ -32,7 +33,7 @@ class WhoIsAtTheDoor(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()
         self._owner = patch.object(server, "sso_emails",
-                                   return_value=frozenset({CHRIS, AARON}))
+                                   return_value=frozenset({CHRIS, AARON, MEGAN}))
         self._owner.start()
 
     def tearDown(self) -> None:
@@ -54,12 +55,33 @@ class WhoIsAtTheDoor(unittest.TestCase):
                          config.LIVING_ROOM)
         self.assertIsNone(server.guest_room(server.sso_role(CHRIS)))
 
+    def test_megan_is_a_guest_too(self) -> None:
+        """She was on the gate's list from 2026-09-06, which under the old
+        yes-or-no rule quietly gave her the bedroom and the camera. Nobody
+        chose that. Chris scoped her on 2026-09-19."""
+        self.assertEqual(server.sso_role(MEGAN), server.LIVING_ROOM_GUEST)
+        self.assertEqual(server.guest_room(server.sso_role(MEGAN)),
+                         config.LIVING_ROOM)
+
+    def test_megan_cannot_reach_the_camera_either(self) -> None:
+        for path in ("/cam", "/cam/live.mjpg", "/finances", "/settings", "/tv"):
+            self.assertFalse(
+                server.api_allowed(path, "127.0.0.1", "", proxied=True,
+                                   sso=MEGAN), path)
+
+    def test_chris_is_still_the_owner_with_guests_beside_him(self) -> None:
+        """The check that matters most when a name is added: adding people
+        must never cost Chris his own house."""
+        self.assertEqual(server.sso_role(CHRIS), server.OWNER)
+        self.assertTrue(server.api_allowed("/cam", "127.0.0.1", "",
+                                           proxied=True, sso=CHRIS))
+
 
 class WhatAaronCannotReach(unittest.TestCase):
     def setUp(self) -> None:
         devmode.reset()
         self._owner = patch.object(server, "sso_emails",
-                                   return_value=frozenset({CHRIS, AARON}))
+                                   return_value=frozenset({CHRIS, AARON, MEGAN}))
         self._owner.start()
 
     def tearDown(self) -> None:
@@ -122,7 +144,7 @@ class WhatAaronCanDo(unittest.TestCase):
         devmode.reset()
         lights.clear_claims()
         self._owner = patch.object(server, "sso_emails",
-                                   return_value=frozenset({CHRIS, AARON}))
+                                   return_value=frozenset({CHRIS, AARON, MEGAN}))
         self._owner.start()
 
     def tearDown(self) -> None:
