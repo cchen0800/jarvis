@@ -134,27 +134,44 @@ def sso_ok(email: str) -> bool:
 # ---------------------------------------------------------------------------
 OWNER = "owner"
 LIVING_ROOM_GUEST = "living_room"
+LIVING_ROOM_AND_TV = "living_room_and_tv"
 
-# Everyone who gets the living room and nothing else. Aaron because that is
-# what the page was built for; Megan because she has been on the gate's list
-# since 2026-09-06 and, under the old yes-or-no rule, that silently gave her
-# the bedroom lights, the TV and the camera. Nobody decided that, it was just
-# what "allowed in" used to mean. Chris scoped her on 2026-09-19.
+# The living room and nothing else. Aaron, because that is what the page was
+# built for.
 GUEST_EMAILS = frozenset(
     e.strip().lower()
-    for e in config.ENV.get(
-        "HOMECTL_LIVING_ROOM_EMAILS",
-        "aaronmhung@gmail.com,megannkangg@gmail.com").split(",") if e.strip())
+    for e in config.ENV.get("HOMECTL_LIVING_ROOM_EMAILS",
+                            "aaronmhung@gmail.com").split(",") if e.strip())
+
+# The living room and the television. Megan, who watches that TV when she is
+# here, and who had the run of the whole app until 2026-09-19 because the gate
+# only knew yes and no. Nobody had decided she should see the camera; it was
+# just what "allowed in" used to mean. She keeps the screen and loses the eye.
+TV_GUEST_EMAILS = frozenset(
+    e.strip().lower()
+    for e in config.ENV.get("HOMECTL_TV_GUEST_EMAILS",
+                            "megannkangg@gmail.com").split(",") if e.strip())
 
 GUEST_PATHS = frozenset({
     "/health",
     "/livingroom",      # the page itself
+    "/whoami",          # what the page may show, asked of the server
     "/room",            # the readout, clamped to the living room
     "/lights",          # the catalogue, clamped
-    "/scenes",          # the looks he may put on, by name only
+    "/scenes",          # the looks they may put on, by name only
     "/set",             # one light, clamped
     "/scene",           # a look, clamped
     "/presets/apply",   # the same, by its other name
+})
+
+# The television, for a guest who is allowed it. Working the screen, and
+# nothing that reports on it: /stage/shot is a photograph of the panel and
+# /tv/report is what the appliance believes it is showing, which are ways of
+# watching the room rather than watching television. /tv/lock is left out too
+# because locking the TV is a thing done TO somebody, not with it.
+TV_PATHS = frozenset({
+    "/tv",              # POST: on, off, input, app, volume, mute, home, status
+    "/tv/state",        # the long poll the buttons need to stay honest
 })
 
 
@@ -163,6 +180,8 @@ def sso_role(email: str) -> str | None:
     if not email:
         return None
     who = email.strip().lower()
+    if who in TV_GUEST_EMAILS:
+        return LIVING_ROOM_AND_TV
     if who in GUEST_EMAILS:
         return LIVING_ROOM_GUEST
     if who in sso_emails():
@@ -170,11 +189,43 @@ def sso_role(email: str) -> str | None:
     return None
 
 
+GUEST_ROLES = (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV)
+
+
+def allowed_paths(role: str | None) -> frozenset:
+    """Exactly what this person may reach. Always a list of what is allowed,
+    never a list of what is banned, so a route added next month is shut to a
+    guest until somebody decides otherwise."""
+    if role == LIVING_ROOM_AND_TV:
+        return GUEST_PATHS | TV_PATHS
+    return GUEST_PATHS
+
+
+def whoami(role: str | None) -> dict:
+    """What the page in front of this person should offer them.
+
+    The page asks rather than assuming, because there are three kinds of
+    viewer now and one page. This decides nothing: api_allowed is the gate,
+    and a page that showed a button it should not have would simply get a
+    401 when it was pressed."""
+    role = role or OWNER
+    can = ["lights"]
+    if role == OWNER:
+        can = ["lights", "tv", "everything"]
+    elif role == LIVING_ROOM_AND_TV:
+        can = ["lights", "tv"]
+    return {"ok": True, "role": role,
+            "room": guest_room(role) or config.EVERYWHERE, "can": can}
+
+
 def guest_room(role: str | None) -> str | None:
     """The one room this person is confined to, or None for the run of the
     house. Every clamp in the request path reads this, so a second guest room
-    later is one line here and nothing else."""
-    return config.LIVING_ROOM if role == LIVING_ROOM_GUEST else None
+    later is one line here and nothing else. A guest with the television is
+    still confined for lights: the TV is a thing she may work, not a room she
+    may reach into."""
+    return (config.LIVING_ROOM
+            if role in (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV) else None)
 
 
 def page_allowed(ip: str, sent: str, proxied: bool = False,
@@ -193,7 +244,7 @@ def page_allowed(ip: str, sent: str, proxied: bool = False,
     """
     if proxied:
         role = sso_role(sso)
-        if role == LIVING_ROOM_GUEST:
+        if role in GUEST_ROLES:
             # A guest gets his own page and not the app. The app's page bakes
             # in the control token, which would hand him every route this
             # careful gate just refused him.
@@ -217,8 +268,8 @@ def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
         role = sso_role(sso)
         if role == OWNER:
             return True
-        if role == LIVING_ROOM_GUEST:
-            return path in GUEST_PATHS
+        if role in GUEST_ROLES:
+            return path in allowed_paths(role)
         return False
     if not TOKEN:
         return _loopback(ip)
@@ -5212,6 +5263,7 @@ ROUTES = {
                         refresh=q.get("refresh") == "1",
                         room=q.get("room", config.EVERYWHERE)),
         "/scenes":   lambda q, b: scenes.list_scenes(),
+        "/whoami":   lambda q, b: whoami(q.get("role")),
         "/speakers": lambda q, b: speech.speakers(),
         "/airmusic": lambda q, b: airmusic.status(),
         "/quota":    lambda q, b: cloud.usage_today(),
@@ -5704,7 +5756,7 @@ class Handler(BaseHTTPRequestHandler):
         # The door is shared, so the address is shared; what differs is where
         # it lands you.
         if (method == "GET" and path in ("/", "/app") and self._proxied()
-                and sso_role(self._sso()) == LIVING_ROOM_GUEST):
+                and sso_role(self._sso()) in GUEST_ROLES):
             self.send_response(302)
             self.send_header("Location", "/livingroom")
             self.send_header("Content-Length", "0")
@@ -5748,7 +5800,7 @@ class Handler(BaseHTTPRequestHandler):
         # and this one has a single key on it.
         if method == "GET" and path == "/livingroom":
             role = sso_role(self._sso()) if self._proxied() else None
-            if role == LIVING_ROOM_GUEST:
+            if role in GUEST_ROLES:
                 if self._serve_app("livingroom.html", token=""):
                     return
                 return self._reply(404, {"ok": False,
@@ -5770,7 +5822,15 @@ class Handler(BaseHTTPRequestHandler):
         # so naming a light in another room is refused rather than helpfully
         # found. The query can be done here; the body is not read until
         # further down, and is clamped the moment it is.
-        confined = guest_room(sso_role(self._sso()) if self._proxied() else None)
+        here = sso_role(self._sso()) if self._proxied() else None
+        # Only the server may say who this is. A client sending ?role=owner
+        # would change nothing that matters, because api_allowed is the gate
+        # and not this, but a page drawing buttons off a forged answer is a
+        # confusing way to find that out.
+        query.pop("role", None)
+        if here:
+            query["role"] = here
+        confined = guest_room(here)
         if confined:
             query["room"] = confined
             query["guest"] = "1"

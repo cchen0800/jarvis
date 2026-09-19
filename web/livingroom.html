@@ -88,6 +88,14 @@ input[type=range].warm { accent-color: #ffd7a1; }
 .ctl .lab { display: block; margin-bottom: 2px; }
 .light { padding: 14px 0 16px; }
 .quiet { color: var(--bad); }
+.keys { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.key {
+  appearance: none; border: 1px solid var(--line); background: var(--fill);
+  color: var(--ink); border-radius: 10px; padding: 9px 14px; font: inherit;
+  font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.key:active { background: var(--fill-2); }
+.key.bad { color: var(--bad); }
 #toast {
   position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
   background: var(--ink); color: var(--canvas); padding: 9px 16px;
@@ -113,6 +121,41 @@ input[type=range].warm { accent-color: #ffd7a1; }
   <div id="lights"></div>
 </div>
 
+<!-- Only for a viewer the server says may work the television. Hidden is
+     not the same as forbidden: the gate refuses the routes whatever this
+     page draws, and this only decides whether to draw a button that would
+     answer 401. -->
+<div class="sec" id="tvSec" hidden>
+  <div class="row"><span class="lab">the tv</span><span class="sp"></span>
+    <span class="sm" id="tvState">reading&hellip;</span></div>
+  <div class="keys" id="tvKeys">
+    <button class="key" data-tv="on">Wake</button>
+    <button class="key bad" data-tv="off">Off</button>
+    <button class="key" data-tv="home">Home</button>
+  </div>
+  <span class="lab" style="margin-top:12px;display:block">input</span>
+  <div class="keys">
+    <button class="key" data-tv="input" data-val="mini">Mini</button>
+    <button class="key" data-tv="input" data-val="hdmi1">HDMI 1</button>
+    <button class="key" data-tv="input" data-val="hdmi2">HDMI 2</button>
+    <button class="key" data-tv="input" data-val="hdmi3">HDMI 3</button>
+  </div>
+  <span class="lab" style="margin-top:12px;display:block">apps</span>
+  <div class="keys">
+    <button class="key" data-tv="app" data-val="spotify">Spotify</button>
+    <button class="key" data-tv="app" data-val="netflix">Netflix</button>
+    <button class="key" data-tv="app" data-val="youtube">YouTube</button>
+    <button class="key" data-tv="app" data-val="hulu">Hulu</button>
+    <button class="key" data-tv="app" data-val="disney">Disney+</button>
+  </div>
+  <span class="lab" style="margin-top:12px;display:block">sound</span>
+  <div class="keys">
+    <button class="key" data-tv="volume_down">Quieter</button>
+    <button class="key" data-tv="volume_up">Louder</button>
+    <button class="key" data-tv="mute">Mute</button>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -126,7 +169,7 @@ const ROOM = "living room";
 const QUICK = ["ffaa5a", "ffffff", "c8dcff", "ff5a5a", "ffb400",
                "6ee7a8", "4cc9ff", "9b5ac8", "ff5aa0"];
 
-let room = {lights: []}, looks = [], timer = null;
+let room = {lights: []}, looks = [], timer = null, can = [];
 
 function esc(s){ return String(s).replace(/[&<>"]/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
@@ -236,6 +279,38 @@ async function load(){
     room = r; looks = s; paint();
   } catch(e){ document.getElementById("summary").textContent = e.message; }
 }
+
+/* What this viewer may do, asked of the server rather than guessed from the
+   address. One page serves the roommate, who gets lights, and Megan, who
+   gets lights and the television. */
+async function loadWho(){
+  try {
+    const who = await api("/whoami");
+    can = who.can || [];
+  } catch(e){ can = []; }
+  document.getElementById("tvSec").hidden = !can.includes("tv");
+  if (can.includes("tv")) loadTv();
+}
+
+async function loadTv(){
+  const out = document.getElementById("tvState");
+  try {
+    const s = await api("/tv", {action: "status"});
+    out.textContent = s.reachable === false ? "not answering"
+      : (s.awake ? "on" : "asleep") + (s.showing ? " \u00b7 " + s.showing : "");
+  } catch(e){ out.textContent = e.message; }
+}
+
+document.getElementById("tvKeys").parentElement.addEventListener("click", async e => {
+  const b = e.target.closest("[data-tv]"); if (!b) return;
+  const body = {action: b.dataset.tv};
+  if (b.dataset.val) body.value = b.dataset.val;   // the route reads "value"
+  document.getElementById("tvState").textContent = "\u2026";
+  try { await api("/tv", body); } catch(err){ toast(err.message); }
+  // The panel takes about twenty seconds to wake and walk its input picker,
+  // so ask once now and once after it has had time to land.
+  loadTv(); setTimeout(loadTv, 4000);
+});
 function soon(ms){ clearTimeout(timer); timer = setTimeout(load, ms || 900); }
 
 async function send(name, patch, note){
@@ -277,5 +352,7 @@ lightList.addEventListener("change", e => {
 });
 
 load();
+loadWho();
 setInterval(() => { if (!document.hidden) load(); }, 8000);
+setInterval(() => { if (!document.hidden && can.includes("tv")) loadTv(); }, 15000);
 </script>

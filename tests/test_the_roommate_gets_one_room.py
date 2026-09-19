@@ -58,16 +58,48 @@ class WhoIsAtTheDoor(unittest.TestCase):
     def test_megan_is_a_guest_too(self) -> None:
         """She was on the gate's list from 2026-09-06, which under the old
         yes-or-no rule quietly gave her the bedroom and the camera. Nobody
-        chose that. Chris scoped her on 2026-09-19."""
-        self.assertEqual(server.sso_role(MEGAN), server.LIVING_ROOM_GUEST)
+        chose that. Chris scoped her on 2026-09-19, then gave her the
+        television back the same day, because she watches it when she is
+        here and losing it was a side effect rather than the point."""
+        self.assertEqual(server.sso_role(MEGAN), server.LIVING_ROOM_AND_TV)
+        self.assertIn(server.sso_role(MEGAN), server.GUEST_ROLES)
         self.assertEqual(server.guest_room(server.sso_role(MEGAN)),
-                         config.LIVING_ROOM)
+                         config.LIVING_ROOM,
+                         "the television is hers to work, not a room to reach into")
 
     def test_megan_cannot_reach_the_camera_either(self) -> None:
-        for path in ("/cam", "/cam/live.mjpg", "/finances", "/settings", "/tv"):
+        for path in ("/cam", "/cam/live.mjpg", "/finances", "/settings"):
             self.assertFalse(
                 server.api_allowed(path, "127.0.0.1", "", proxied=True,
                                    sso=MEGAN), path)
+
+    def test_megan_keeps_the_television(self) -> None:
+        """She watches that TV when she is here. Scoping her out of the
+        camera should not have cost her the screen."""
+        self.assertEqual(server.sso_role(MEGAN), server.LIVING_ROOM_AND_TV)
+        for path in ("/tv", "/tv/state"):
+            self.assertTrue(_allowed(path, MEGAN), path)
+
+    def test_the_television_is_hers_to_work_not_to_watch_through(self) -> None:
+        """A photograph of the panel, and the appliance's report of what it
+        believes it is showing, are ways of looking into the bedroom rather
+        than ways of using a television. Locking the TV is done TO somebody."""
+        for path in ("/stage/shot", "/tv/report", "/tv/lock", "/stage/summary",
+                     "/queue", "/tv/pop"):
+            self.assertFalse(_allowed(path, MEGAN), path)
+
+    def test_the_roommate_gets_no_television(self) -> None:
+        for path in ("/tv", "/tv/state"):
+            self.assertFalse(_allowed(path, AARON), path)
+
+    def test_the_page_asks_the_server_what_to_draw(self) -> None:
+        """One page, three kinds of viewer. It asks rather than guessing."""
+        self.assertEqual(server.whoami(server.sso_role(AARON))["can"], ["lights"])
+        self.assertEqual(server.whoami(server.sso_role(MEGAN))["can"],
+                         ["lights", "tv"])
+        self.assertIn("everything", server.whoami(server.OWNER)["can"])
+        for who in (AARON, MEGAN):
+            self.assertTrue(_allowed("/whoami", who))
 
     def test_chris_is_still_the_owner_with_guests_beside_him(self) -> None:
         """The check that matters most when a name is added: adding people
