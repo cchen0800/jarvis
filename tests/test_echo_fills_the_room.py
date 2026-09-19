@@ -19,7 +19,15 @@ from pathlib import Path
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import devmode, echo, lights, stage
+from homectl import config, devmode, echo, lights, stage
+
+
+def bedroom() -> list[dict]:
+    """The lights an echo plays on. Rooms arrived 2026-09-19 and the
+    simulator gained a living room; an echo correctly leaves it dark, so
+    "every light is on" has to mean every light in here."""
+    return [d for d in devmode.snapshot()["lights"]
+            if config.room_of(d["name"]) == config.DEFAULT_ROOM]
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -109,14 +117,14 @@ class ThePerformanceTests(unittest.TestCase):
         lights.set_light("all", on=True, brightness=30, color="warm")
         lights.clear_claims()
         self.before = {d["name"]: (d["on"], tuple(d["rgb"]), d["brightness"])
-                       for d in devmode.snapshot()["lights"]}
+                       for d in bedroom()}
 
     def test_it_says_the_word_once_per_step_and_hits_the_lights(self):
         with mock.patch.object(echo, "_render", return_value=tone(0.3)):
             out = echo.start("Steven", "🔥")
             self.assertEqual(out["takes"], len(echo.STEPS))
             time.sleep(0.25)
-            mid = devmode.snapshot()["lights"]
+            mid = bedroom()
             self.assertTrue(all(d["on"] for d in mid))
             self.assertNotEqual(
                 {d["name"]: tuple(d["rgb"]) for d in mid},
@@ -136,14 +144,14 @@ class ThePerformanceTests(unittest.TestCase):
             echo.start("hey", "")
             echo.wait()
         after = {d["name"]: (d["on"], tuple(d["rgb"]), d["brightness"])
-                 for d in devmode.snapshot()["lights"]}
+                 for d in bedroom()}
         self.assertEqual(after, self.before)
 
     def test_an_emoji_alone_still_beats_the_lights(self):
         with mock.patch.object(echo, "_render") as render:
             echo.start("", "🔥")
             time.sleep(0.2)
-            self.assertTrue(all(d["on"] for d in devmode.snapshot()["lights"]))
+            self.assertTrue(all(d["on"] for d in bedroom()))
             echo.wait()
         render.assert_not_called()
         self.assertEqual([s for s in devmode.snapshot()["said"]

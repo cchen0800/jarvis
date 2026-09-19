@@ -1,4 +1,10 @@
-"""One light API over two transports: LAN when available, cloud otherwise."""
+"""One light API over three drivers, in two rooms.
+
+Govee over the LAN when it answers, Govee over the cloud when it does not,
+and the TP-Link plug in the living room, which speaks neither and gets its
+own module. A caller names a light and a room; nothing above here needs to
+know which wire the command goes down.
+"""
 from __future__ import annotations
 
 import json
@@ -7,7 +13,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, lan
+from . import cloud, config, devmode, kasa, lan
 
 # The room's own colours, tuned for these bulbs. They win over the CSS name of
 # the same word on purpose: CSS yellow is 255,255,0, which reads sickly green
@@ -285,29 +291,56 @@ def clear_claims() -> None:
         _CLAIMS_CACHE.update(stamp=None, data={})
 
 
-def inventory(refresh: bool = False) -> list[dict]:
-    """Every light Jarvis controls, with the transport that will be used.
+def _plug_entries() -> list[dict]:
+    """The living room lamp's smart plug, which is not on the Govee account
+    and so has to be added to the catalogue by hand. No network call here:
+    this is the catalogue, and reading the plug is snapshot()'s job."""
+    if config.light_hidden(kasa.ALIAS):
+        return []
+    return [{"name": kasa.ALIAS, "id": f"kasa:{kasa.MAC}", "model": kasa.MODEL,
+             "transport": "lan", "ip": None, "supports": ["turn"],
+             "driver": "kasa"}]
 
-    Lights outside the bedroom are dropped here, and here only. Everything
-    downstream reads this list, so one filter keeps them out of scenes, out of
+
+def inventory(refresh: bool = False, room: str | None = None) -> list[dict]:
+    """Every light Jarvis controls, with its room and the wire it answers on.
+
+    A light in no room is dropped here, and here only. Everything downstream
+    reads this list, so one filter keeps such a light out of scenes, out of
     "all lights", out of room state, and out of anything he can say.
+
+    Nothing said means the bedroom, the same as every command. That default
+    is not a convenience, it is the safety rule: ambient, echo, express,
+    lightshow, voicelight and presets all read this list and then drive what
+    is in it, so a catalogue that quietly reached the whole apartment would
+    animate a living room Chris is sitting in. Pass config.EVERYWHERE to
+    really mean every room.
     """
     if devmode.faking("lights"):
-        return devmode.inventory()
-    on_lan = lan.discover(refresh=refresh)
-    out = []
-    for d in cloud.devices(refresh=refresh):
-        if config.light_hidden(d["deviceName"]):
-            continue
-        lan_info = on_lan.get(d["device"])
-        out.append({
-            "name": d["deviceName"],
-            "id": d["device"],
-            "model": d["model"],
-            "transport": "lan" if lan_info else "cloud",
-            "ip": lan_info["ip"] if lan_info else None,
-            "supports": d.get("supportCmds", []),
-        })
+        out = [dict(d) for d in devmode.inventory()]
+    else:
+        on_lan = lan.discover(refresh=refresh)
+        out = []
+        for d in cloud.devices(refresh=refresh):
+            if config.light_hidden(d["deviceName"]):
+                continue
+            lan_info = on_lan.get(d["device"])
+            out.append({
+                "name": d["deviceName"],
+                "id": d["device"],
+                "model": d["model"],
+                "transport": "lan" if lan_info else "cloud",
+                "ip": lan_info["ip"] if lan_info else None,
+                "supports": d.get("supportCmds", []),
+                "driver": "govee",
+            })
+        out.extend(_plug_entries())
+    for item in out:
+        item.setdefault("driver", "govee")
+        item["room"] = config.room_of(item["name"]) or config.DEFAULT_ROOM
+    want = config.resolve_room(room)
+    if want != config.EVERYWHERE:
+        out = [d for d in out if d["room"] == want]
     return out
 
 
@@ -331,6 +364,16 @@ ALIASES = {
     "RGBIC TV Backlight": ("tv", "tv light", "tv lights", "tv backlight",
                            "backlight", "back light", "tv strip",
                            "behind the tv"),
+    # The living room, added 2026-09-19. These words are safe to leave in one
+    # flat table because a name is looked up inside a room first: "lamp" in
+    # the bedroom is the bulb, and "lamp" in the living room is the Govee one,
+    # with no argument between them.
+    "Living room ikea lamp": ("ikea lamp", "the ikea lamp", "ikea",
+                              "floor lamp", "the floor lamp", "plug",
+                              "the plug", "smart plug"),
+    "Living room lamp": ("living room lamp", "the living room lamp"),
+    "living room TV light": ("living room tv", "living room tv light",
+                             "living room backlight", "living room strip"),
 }
 
 
@@ -343,13 +386,67 @@ def _alias_map() -> dict:
     return out
 
 
-def resolve(name: str, refresh: bool = False) -> dict:
-    if config.light_hidden(name):
-        # Say why, rather than "no light matches" followed by a list. Jarvis
-        # reads this back, and the reason is the useful half.
-        raise ValueError(f"{name} is not in the bedroom, so it is not one of "
-                         "the lights Jarvis controls.")
-    items = inventory(refresh=refresh)
+def resolve(name: str, refresh: bool = False, room: str | None = None,
+            strict: bool = False) -> dict:
+    """Find one light by any word Chris uses for it.
+
+    `room` is looked in first and the rest of the apartment second, so a word
+    that names a light in both rooms means the one he is talking about, and a
+    word that names a light in only the other room still works instead of
+    being refused.
+
+    `strict` removes that second look. It is for a caller who is only allowed
+    one room: the roommate's living room page, where reaching past the room
+    is not a helpful convenience but the whole thing the page must not do.
+    Asking for "Bedroom bulb" there is refused, not quietly granted.
+    """
+    if _norm(name) in config.EXCLUDED_LIGHTS:
+        raise ValueError(f"{name} is switched out of service in .env, so "
+                         "Jarvis cannot reach it.")
+    if room is not None and config.resolve_room(room) != config.EVERYWHERE:
+        here = _match(name, inventory(refresh=refresh, room=room),
+                      or_none=not strict)
+        if here is not None:
+            return here
+        # Nothing of that name in this room. Look at the rest of the
+        # apartment rather than refusing: "turn off the ikea lamp" said in
+        # bed is a sentence about the living room, and it should work.
+        # Unless the caller is confined to this room, in which case the line
+        # above has already raised and we never get here.
+    hit = _match(name, inventory(refresh=refresh, room=config.EVERYWHERE),
+                 or_none=True)
+    if hit is not None:
+        return hit
+    # Only now is it worth asking whether this is a real light with no room.
+    # Doing it first treated every spoken word Jarvis does not know, "lamp"
+    # included, as a roomless light and refused it with the wrong reason.
+    stray = _named_but_roomless(name, refresh=refresh)
+    if stray:
+        raise ValueError(f"{stray} is in no room, so Jarvis cannot reach it. "
+                         "Rooms are set in homectl/config.py.")
+    return _match(name, inventory(refresh=refresh, room=config.EVERYWHERE))
+
+
+def _named_but_roomless(name: str, refresh: bool = False) -> str | None:
+    """The real light of this name that no room claims, if there is one."""
+    if devmode.faking("lights"):
+        return None
+    want = _norm(name)
+    try:
+        catalogue = cloud.devices(refresh=refresh)
+    except Exception:
+        return None
+    for device in catalogue:
+        real = device.get("deviceName", "")
+        if _norm(real) == want and config.room_of(real) is None:
+            return real
+    return None
+
+
+def _match(name: str, items: list[dict], or_none: bool = False) -> dict | None:
+    """One light out of these. `or_none` returns None when the name matches
+    nothing here, but still raises when it matches more than one: a word that
+    is ambiguous in this room must not quietly reach into another."""
     want = _norm(name)
     exact = [d for d in items if _norm(d["name"]) == want]
     if len(exact) == 1:
@@ -363,6 +460,8 @@ def resolve(name: str, refresh: bool = False) -> dict:
     if len(hits) == 1:
         return hits[0]
     if not hits:
+        if or_none:
+            return None
         # The list Jarvis reads back should be the words that work, not the
         # strings a bulb was sold under.
         spoken = ", ".join(f"{d['name']} ({ALIASES[d['name']][0]})"
@@ -372,8 +471,15 @@ def resolve(name: str, refresh: bool = False) -> dict:
     raise ValueError(f"{name!r} is ambiguous: " + ", ".join(d["name"] for d in hits))
 
 
-def targets(name: str | None, keep: str | list | None = None) -> list[dict]:
-    """A single light by name, or every light when name is None/'all'.
+def targets(name: str | None, keep: str | list | None = None,
+            room: str | None = None, strict: bool = False) -> list[dict]:
+    """A single light by name, or every light in one room when name is 'all'.
+
+    `room` is the room the command was meant for. Nothing means the bedroom,
+    because that is where Chris and the microphone are, so a sleepy "turn off
+    all the lights" cannot reach a living room he is sitting in. The words
+    for the whole apartment are listed in config._EVERYWHERE_WORDS and have
+    to be said on purpose.
 
     `keep` is the exception in a sentence like Chris's own "turn off all the
     other lights but the TV lights". Asked that on 2026-08-31 the room went
@@ -383,10 +489,14 @@ def targets(name: str | None, keep: str | list | None = None) -> list[dict]:
 
     One call cannot half-obey. The exception rides with the command.
     """
+    room = config.resolve_room(room)
+    if strict and room == config.EVERYWHERE:
+        raise ValueError("A caller confined to one room cannot ask for every "
+                         "room.")
     if name is None or str(name).strip().lower() in ("all", "*", "everything"):
-        picked = inventory()
+        picked = inventory(room=room)
     else:
-        picked = [resolve(name)]
+        picked = [resolve(name, room=room, strict=strict)]
     if not keep:
         return picked
     words = [keep] if isinstance(keep, str) else list(keep)
@@ -395,7 +505,8 @@ def targets(name: str | None, keep: str | list | None = None) -> list[dict]:
         if not str(word).strip():
             continue
         try:
-            spared.add(_norm(resolve(str(word))["name"]))
+            spared.add(_norm(resolve(str(word), room=room,
+                                     strict=strict)["name"]))
         except ValueError:
             # A name for nothing in this room. Say so rather than turning off
             # the light he was protecting: this is the one argument where
@@ -415,6 +526,9 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
     if devmode.faking("lights"):
         return devmode.apply_light(light["name"], on=on, brightness=brightness,
                                    color=color, color_temp=color_temp)
+    if light.get("driver") == "kasa":
+        return _apply_plug(light, on=on, brightness=brightness,
+                           color=color, color_temp=color_temp)
     use_lan = light["transport"] == "lan"
     applied, errors = [], []
 
@@ -473,6 +587,35 @@ def apply(light: dict, on: bool | None = None, brightness: int | None = None,
             "applied": applied, "errors": errors, "ok": not errors}
 
 
+def _apply_plug(light: dict, on: bool | None = None,
+                brightness: int | None = None, color: str | None = None,
+                color_temp: int | None = None) -> dict:
+    """The plug has one knob. A room command that also asks for a colour is
+    not an error here: the plug does the part it can and says plainly which
+    part it could not, so "make the room warm and dim" still switches it on
+    instead of failing the whole room."""
+    if on is None and (brightness is not None or color or color_temp):
+        on = True
+    skipped = [word for word, asked in
+               (("brightness", brightness is not None), ("colour", bool(color)),
+                ("white", color_temp is not None)) if asked]
+    out = {"light": light["name"], "via": "kasa", "applied": [],
+           "errors": [], "ok": True}
+    if skipped:
+        out["ignored"] = skipped
+        out["note"] = (f"{light['name']} is a plug: it switches on and off and "
+                       f"cannot change {', '.join(skipped)}.")
+    if on is None:
+        return out
+    try:
+        kasa.set_on(bool(on))
+        out["applied"].append("on" if on else "off")
+    except Exception as e:
+        out["errors"].append(str(e))
+        out["ok"] = False
+    return out
+
+
 def _read_back(light: dict, want: dict) -> dict:
     """Read the one bulb just set and say whether the room matches the ask.
 
@@ -521,16 +664,22 @@ def _read_back(light: dict, want: dict) -> dict:
 
 
 def set_light(name: str | None, claim_look: bool = True,
-              keep: str | list | None = None, **kw) -> dict:
-    """Set one light or every light, sparing any named in `keep`.
+              keep: str | list | None = None, room: str | None = None,
+              strict: bool = False, **kw) -> dict:
+    """Set one light, or every light in one room, sparing any named in `keep`.
 
-    claim_look=False marks this as a hand-back rather than a command:
-    express._restore passes it so putting a borrowed look back does not read
-    as Chris choosing that look."""
-    picked = targets(name, keep)
+    `room` defaults to the bedroom, so "all" never reaches a room Chris did
+    not name. claim_look=False marks this as a hand-back rather than a
+    command: express._restore passes it so putting a borrowed look back does
+    not read as Chris choosing that look."""
+    picked = targets(name, keep, room=room, strict=strict)
     if not picked:
-        return {"ok": False, "error": f"{name!r} minus {keep!r} is no lights "
-                                      "at all, so nothing changed"}
+        where = config.resolve_room(room)
+        if keep:
+            return {"ok": False, "error": f"{name!r} minus {keep!r} is no "
+                                          "lights at all, so nothing changed"}
+        return {"ok": False, "error": f"There are no lights in the {where} to "
+                                      "change, so nothing changed"}
     observed = None
     if len(picked) == 1:
         results = [apply(picked[0], **kw)]
@@ -555,8 +704,12 @@ def set_light(name: str | None, claim_look: bool = True,
     return out
 
 
-def snapshot() -> list[dict]:
-    """Every light and how it looks right now: on, brightness, colour.
+def snapshot(room: str | None = None) -> list[dict]:
+    """Every light in one room and how it looks right now.
+
+    `room` defaults to every room, because a snapshot is a readout and not a
+    command: showing Chris a light he did not ask about is harmless, while
+    switching one off is not.
 
     `inventory()` is the catalogue. It names the bulbs and says nothing about
     what they are doing, and for a while that catalogue was what the live
@@ -566,12 +719,12 @@ def snapshot() -> list[dict]:
     exactly like an answer. Anything that reports the room reads this.
     """
     out = []
-    for target in inventory():
+    for target in inventory(room=config.EVERYWHERE if room is None else room):
         entry = {"name": target["name"], "id": target["id"],
-                 "transport": target["transport"],
+                 "transport": target["transport"], "room": target["room"],
                  "supports": target.get("supports", [])}
         try:
-            state = get_state(target["name"])
+            state = get_state(target["name"], room=target["room"])
         except Exception as e:
             entry.update(reachable=False, error=str(e))
             out.append(entry)
@@ -591,10 +744,17 @@ def snapshot() -> list[dict]:
     return out
 
 
-def get_state(name: str) -> dict:
-    light = resolve(name)
+def get_state(name: str, room: str | None = None) -> dict:
+    light = resolve(name, room=room)
     if devmode.faking("lights"):
         return devmode.light_state(light["name"])
+
+    if light.get("driver") == "kasa":
+        try:
+            return kasa.state()
+        except Exception as e:
+            return {"name": light["name"], "transport": "lan",
+                    "reachable": False, "online": False, "error": str(e)}
 
     # A LAN device must be read over LAN. Govee's cloud never sees LAN commands,
     # so its /devices/state keeps reporting the last cloud-set value forever.

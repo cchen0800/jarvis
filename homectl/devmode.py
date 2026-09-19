@@ -41,15 +41,25 @@ def faking(part: str) -> bool:
     return ACTIVE and part not in _REAL
 
 
-# The real bedroom, so scene names and light names resolve exactly as they do
-# on the Mini. `kind` is how the simulator draws it, not a Govee concept.
+# The real apartment, so scene names and light names resolve exactly as they
+# do on the Mini. `kind` is how the simulator draws it, not a Govee concept.
 SEED = [
-    {"name": "Chris Light Bars",   "model": "H6056", "kind": "bars"},
-    {"name": "RGBIC TV Backlight", "model": "H6167", "kind": "strip"},
-    {"name": "Living room lamp",   "model": "H6008", "kind": "bulb"},
-    {"name": "Bedroom bulb",       "model": "H6008", "kind": "bulb"},
+    {"name": "Chris Light Bars",    "model": "H6056", "kind": "bars"},
+    {"name": "RGBIC TV Backlight",  "model": "H6167", "kind": "strip"},
+    {"name": "Bedroom bulb",        "model": "H6008", "kind": "bulb"},
+    {"name": "Living room lamp",    "model": "H6008", "kind": "bulb"},
+    {"name": "living room TV light", "model": "H6167", "kind": "strip"},
 ]
-KINDS = {"H6056": "bars", "H6167": "strip", "H6008": "bulb"}
+KINDS = {"H6056": "bars", "H6167": "strip", "H6008": "bulb", "EP10": "plug"}
+
+# Not a Govee device, so it is never in the account cache and has to be added
+# on its own. It switches and nothing else, which is the point of simulating
+# it: a scene that asks the whole room for a colour has to cope with a light
+# that cannot have one.
+PLUGS = [
+    {"name": "Living room ikea lamp", "model": "EP10", "kind": "plug",
+     "supports": ["turn"], "driver": "kasa"},
+]
 
 _COND = threading.Condition()
 _VERSION = 1
@@ -77,13 +87,17 @@ def _seed() -> None:
             items = found
     except Exception:
         pass
+    known = {d["name"] for d in items}
+    items = items + [d for d in PLUGS if d["name"] not in known]
     items = [d for d in items if not config.light_hidden(d["name"])]
     for i, d in enumerate(items):
         _LIGHTS[d["name"]] = {
             "name": d["name"], "id": f"DEV:{i:02d}", "model": d["model"],
             "kind": d.get("kind") or KINDS.get(d["model"], "bulb"),
             "transport": "sim", "ip": None,
-            "supports": ["turn", "brightness", "color", "colorTem"],
+            "supports": d.get("supports",
+                              ["turn", "brightness", "color", "colorTem"]),
+            "driver": d.get("driver", "govee"),
             "on": False, "brightness": 60, "rgb": [255, 170, 90],
             "kelvin": None,
         }
@@ -139,7 +153,8 @@ def light_names() -> list[str]:
 def inventory() -> list[dict]:
     with _COND:
         return [{k: v for k, v in d.items()
-                 if k in ("name", "id", "model", "transport", "ip", "supports")}
+                 if k in ("name", "id", "model", "transport", "ip",
+                          "supports", "driver")}
                 for d in _LIGHTS.values()]
 
 

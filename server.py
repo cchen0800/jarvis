@@ -112,6 +112,65 @@ def sso_ok(email: str) -> bool:
     return bool(email) and email.strip().lower() in sso_emails()
 
 
+# ---------------------------------------------------------------------------
+# WHO, NOT WHETHER.
+#
+# The gate answered yes or no for as long as Chris was the only person
+# through it, and yes meant the whole app: the bedroom lights, the TV, the
+# microphone, /finances, and /cam, which is 48 hours of his bedroom.
+#
+# Aaron got the living room on 2026-09-19, through this same door, by Chris's
+# choice. Adding his address to the list under the old rule would have handed
+# him all of that, quietly, with no line of code looking wrong. So the gate
+# now says who is there, and what that person may reach.
+#
+# Guests are checked BEFORE owners on purpose. Aaron has to be on the gate's
+# own list to get past Caddy at all, so he is in sso_emails() too, and an
+# owner-first test would promote him to the run of the house.
+#
+# GUEST_PATHS is a list of what is allowed, never a list of what is banned.
+# A route added next month is closed to guests until somebody decides
+# otherwise; with a ban list it would be open until somebody remembered.
+# ---------------------------------------------------------------------------
+OWNER = "owner"
+LIVING_ROOM_GUEST = "living_room"
+
+GUEST_EMAILS = frozenset(
+    e.strip().lower()
+    for e in config.ENV.get("HOMECTL_LIVING_ROOM_EMAILS",
+                            "aaronmhung@gmail.com").split(",") if e.strip())
+
+GUEST_PATHS = frozenset({
+    "/health",
+    "/livingroom",      # the page itself
+    "/room",            # the readout, clamped to the living room
+    "/lights",          # the catalogue, clamped
+    "/scenes",          # the looks he may put on, by name only
+    "/set",             # one light, clamped
+    "/scene",           # a look, clamped
+    "/presets/apply",   # the same, by its other name
+})
+
+
+def sso_role(email: str) -> str | None:
+    """Who the gate named. None for anyone this app does not know."""
+    if not email:
+        return None
+    who = email.strip().lower()
+    if who in GUEST_EMAILS:
+        return LIVING_ROOM_GUEST
+    if who in sso_emails():
+        return OWNER
+    return None
+
+
+def guest_room(role: str | None) -> str | None:
+    """The one room this person is confined to, or None for the run of the
+    house. Every clamp in the request path reads this, so a second guest room
+    later is one line here and nothing else."""
+    return config.LIVING_ROOM if role == LIVING_ROOM_GUEST else None
+
+
 def page_allowed(ip: str, sent: str, proxied: bool = False,
                  sso: str = "") -> bool:
     """May this client have a page with the control token baked into it?
@@ -127,7 +186,13 @@ def page_allowed(ip: str, sent: str, proxied: bool = False,
     because it has no token to carry and its peer address is only Caddy's.
     """
     if proxied:
-        return sso_ok(sso)
+        role = sso_role(sso)
+        if role == LIVING_ROOM_GUEST:
+            # A guest gets his own page and not the app. The app's page bakes
+            # in the control token, which would hand him every route this
+            # careful gate just refused him.
+            return False
+        return role == OWNER
     if _loopback(ip):
         return True
     return bool(TOKEN) and bool(sent) and sent == TOKEN
@@ -143,7 +208,12 @@ def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
     if path == "/health" or path in STATIC_FILES:
         return True
     if proxied:
-        return sso_ok(sso)
+        role = sso_role(sso)
+        if role == OWNER:
+            return True
+        if role == LIVING_ROOM_GUEST:
+            return path in GUEST_PATHS
+        return False
     if not TOKEN:
         return _loopback(ip)
     return bool(sent) and sent == TOKEN
@@ -530,19 +600,24 @@ def _room_brightness() -> int | None:
     return max(levels) if levels else None
 
 
-def _room() -> dict:
+def _room(room: str | None = None, screen: bool = True) -> dict:
     """Every light and how it looks right now, in one call. The phone panel
-    paints itself from this and nothing else."""
-    out = lights.snapshot()
+    paints itself from this and nothing else, and the living room page paints
+    itself from this with `room` set, which is the only thing it ever sees."""
+    out = lights.snapshot(room=room)
     # `at` is an epoch float, which is the right thing for the phone panel
     # and unreadable to the model that calls this on nearly every turn. It
     # answered "6:28 AM, you're up early" at half past eleven at night,
     # because its own clock is UTC and nothing here was in local words.
-    return {"now": ambient.now_line(), "lights": out,
-            "scene": scenes.current(), "at": time.time(),
-            # What the TV is doing, so "what are you doing?" is answered from
-            # the screen's own record rather than from memory of intent.
-            "screen": stage.summary()}
+    out_room = {"now": ambient.now_line(), "lights": out,
+                "scene": scenes.current(room), "at": time.time()}
+    if screen:
+        # What the TV is doing, so "what are you doing?" is answered from
+        # the screen's own record rather than from memory of intent. Left
+        # out for a guest: the living room page has no business reporting
+        # what is on the screen in Chris's bedroom.
+        out_room["screen"] = stage.summary()
+    return out_room
 
 
 def _tv_action(b: dict) -> dict:
@@ -5127,7 +5202,9 @@ ROUTES = {
         "/voices":   lambda q, b: dict(voices.roster(), **voices.clips()),
         "/settings/voices": lambda q, b: _voice_options(),
         "/devices": lambda q, b: _devices(),
-        "/lights":   lambda q, b: lights.inventory(refresh=q.get("refresh") == "1"),
+        "/lights":   lambda q, b: lights.inventory(
+                        refresh=q.get("refresh") == "1",
+                        room=q.get("room", config.EVERYWHERE)),
         "/scenes":   lambda q, b: scenes.list_scenes(),
         "/speakers": lambda q, b: speech.speakers(),
         "/airmusic": lambda q, b: airmusic.status(),
@@ -5154,7 +5231,8 @@ ROUTES = {
             "means": initiative.RUNGS[initiative.ceiling()],
             "recent": initiative.recent(int(q.get("limit", "40")),
                                         float(q.get("hours", "72")))},
-        "/room":     lambda q, b: _room(),
+        "/room":     lambda q, b: _room(room=q.get("room"),
+                                        screen=q.get("guest") != "1"),
         "/presets":  lambda q, b: presets.all_presets(),
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
@@ -5178,11 +5256,13 @@ ROUTES = {
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
                         color_temp=b.get("color_temp"),
-                        keep=b.get("keep")),
+                        keep=b.get("keep"), room=b.get("room"),
+                        strict=bool(b.get("strict"))),
         # ctrl+option+<key> on the laptop: the look in that place on the phone.
         "/keys/press": lambda q, b: keys.press(b["key"]),
         "/cam/webrtc": lambda q, b: webrtc_offer(b),
-        "/scene":    lambda q, b: scenes.apply_scene(b["name"]),
+        "/scene":    lambda q, b: scenes.apply_scene(b["name"],
+                                                     room=b.get("room")),
         "/express":  lambda q, b: (express_mod.signal(b["state"])
                                    if b["state"] in express_mod.SIGNALS
                                    else express_mod.express(
@@ -5294,7 +5374,8 @@ ROUTES = {
                         b.get("text", ""), signal=b.get("signal", "alert"),
                         urgent=bool(b.get("urgent"))),
         "/brief":    lambda q, b: ambient.deliver_brief(),
-        "/presets/apply":   lambda q, b: presets.apply(b["name"]),
+        "/presets/apply":   lambda q, b: presets.apply(b["name"],
+                                                       room=b.get("room")),
         "/presets/capture": lambda q, b: presets.capture(
                         b["label"], desc=b.get("desc", ""),
                         name=b.get("name"), tv=b.get("tv")),
@@ -5413,12 +5494,20 @@ class Handler(BaseHTTPRequestHandler):
         except GONE:
             self.close_connection = True
 
-    def _serve_app(self, name: str = "index.html") -> bool:
-        """Serve a phone page with the token baked in."""
+    def _serve_app(self, name: str = "index.html",
+                   token: str | None = None) -> bool:
+        """Serve a phone page with the token baked in.
+
+        A guest's page gets an empty one. His requests are authorised by the
+        Google gate's own header, which Caddy puts on and a client cannot,
+        so he needs no token; handing him one would give him the very routes
+        the gate refuses him.
+        """
         page = config.APP_DIR / "web" / name
         if not page.exists():
             return False
-        body = page.read_text().replace("__TOKEN__", TOKEN).encode()
+        baked = TOKEN if token is None else token
+        body = page.read_text().replace("__TOKEN__", baked).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -5605,6 +5694,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._reply(404, {"ok": False, "error": f"{path} missing"})
 
+        # Aaron typing the bare address gets his own room, not a refusal.
+        # The door is shared, so the address is shared; what differs is where
+        # it lands you.
+        if (method == "GET" and path in ("/", "/app") and self._proxied()
+                and sso_role(self._sso()) == LIVING_ROOM_GUEST):
+            self.send_response(302)
+            self.send_header("Location", "/livingroom")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
                                         "/stage", "/tv", "/room-sim", "/os",
                                         "/weather-page", "/2048-page", "/shop"):
@@ -5636,8 +5736,38 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._reply(404, {"ok": False, "error": f"web/{page} missing"})
 
+        # Aaron's page. Served to him through the public door, and to Chris
+        # on the ordinary rule so he can see what his roommate sees. It is a
+        # separate file from the app on purpose: the app's page is a key ring,
+        # and this one has a single key on it.
+        if method == "GET" and path == "/livingroom":
+            role = sso_role(self._sso()) if self._proxied() else None
+            if role == LIVING_ROOM_GUEST:
+                if self._serve_app("livingroom.html", token=""):
+                    return
+                return self._reply(404, {"ok": False,
+                                         "error": "web/livingroom.html missing"})
+            if not page_allowed(self.client_address[0],
+                                self._sent_token(query),
+                                self._proxied(), self._sso()):
+                return self._page_denied(path)
+            if self._serve_app("livingroom.html"):
+                return
+            return self._reply(404, {"ok": False,
+                                     "error": "web/livingroom.html missing"})
+
         if not self._authorised(path, query):
             return self._reply(401, {"ok": False, "error": "bad or missing token"})
+
+        # A guest is confined to one room. Two things get forced into his
+        # request: the room, so "all" cannot mean the apartment, and strict,
+        # so naming a light in another room is refused rather than helpfully
+        # found. The query can be done here; the body is not read until
+        # further down, and is clamped the moment it is.
+        confined = guest_room(sso_role(self._sso()) if self._proxied() else None)
+        if confined:
+            query["room"] = confined
+            query["guest"] = "1"
 
         # The photograph the stage takes of itself, straight through as
         # bytes. Behind the token, like every other page that can see the
@@ -5788,6 +5918,9 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     # Shortcuts sometimes posts form-encoded text; treat it as the text field.
                     body = {"text": raw}
+        if confined and isinstance(body, dict):
+            body["room"] = confined
+            body["strict"] = True
         try:
             self._reply(200, handler(query, body))
         except GONE:
@@ -5797,6 +5930,13 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         except KeyError as e:
             self._reply(400, {"ok": False, "error": f"missing field {e}"})
+        except ValueError as e:
+            # The caller asked for something that does not exist or is not
+            # theirs: an unknown light, a light in a room they are confined
+            # out of. That is a bad request, not a broken server, and a guest
+            # page reading 500 would tell Aaron to report a fault when the
+            # answer is simply no.
+            self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             self._reply(500, {"ok": False, "error": str(e)})
 

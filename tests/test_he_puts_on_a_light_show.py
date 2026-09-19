@@ -18,15 +18,21 @@ import unittest
 from unittest import mock
 
 from . import support  # noqa: F401  (dev profile before any actuator import)
-from homectl import devmode, express, lights, lightshow
+from homectl import config, devmode, express, lights, lightshow
 
 
 def room() -> dict:
     """What the room looks like. An off light is just off: a real bulb keeps
-    whatever colour it last wore, and nobody can see it."""
+    whatever colour it last wore, and nobody can see it.
+
+    The bedroom, because that is the room a show plays in. Rooms arrived on
+    2026-09-19 and the simulator gained a living room, which this used to
+    sweep in and then fail on: the show had correctly left it alone.
+    """
     return {d["name"]: ((True, tuple(d["rgb"]), d["brightness"]) if d["on"]
                         else (False,))
-            for d in devmode.snapshot()["lights"]}
+            for d in devmode.snapshot()["lights"]
+            if config.room_of(d["name"]) == config.DEFAULT_ROOM}
 
 
 def settle():

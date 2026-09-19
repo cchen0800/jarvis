@@ -393,8 +393,12 @@ def _tv_part(preset: dict) -> dict:
     return out
 
 
-def apply(name: str, chosen: bool = True) -> dict:
-    """Put on a look.
+def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
+    """Put on a look, in one room.
+
+    `room` defaults to the bedroom. A look says "*" for "every light", and
+    before rooms existed that meant the whole apartment: "make it night"
+    would have switched off a living room Chris was sitting in.
 
     `chosen` says Chris picked it: a key, a tile, a sentence. A look he picks
     is law, so the TV glow stands down and the light behind the TV keeps what
@@ -403,7 +407,7 @@ def apply(name: str, chosen: bool = True) -> dict:
     """
     preset = get(name)
     results = []
-    for light in lights.inventory():
+    for light in lights.inventory(room=config.resolve_room(room)):
         settings = _settings_for(light["name"], preset["lights"])
         if settings is None:
             continue
@@ -414,7 +418,16 @@ def apply(name: str, chosen: bool = True) -> dict:
         lights.claim([light["name"]], look=settings)
     # Read the preset we are leaving before publishing the new one.
     tv = _tv_part(preset)
-    config.update_state(scene=preset["name"], last_manual_at=time.time())
+    # Which look each room is wearing. `scene` stays the bedroom's, because
+    # ambient and the TV-restore below have read that one key for months and
+    # the bedroom is what they mean. Other rooms go in the map beside it.
+    where = config.resolve_room(room)
+    wearing = dict(config.read_state().get("room_scenes") or {})
+    wearing[where] = preset["name"]
+    fields = {"room_scenes": wearing, "last_manual_at": time.time()}
+    if where == config.DEFAULT_ROOM:
+        fields["scene"] = preset["name"]
+    config.update_state(**fields)
     out = {"ok": all(r["ok"] for r in results), "scene": preset["name"],
            "label": preset["label"], "desc": preset["desc"],
            "results": results, "tv": tv}

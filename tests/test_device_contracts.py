@@ -39,9 +39,15 @@ class LightContractTests(unittest.TestCase):
             lights.set_light(name, brightness=999)
         self.assertEqual(lights.get_state(name)["brightness"], 100)
 
-    def test_all_never_includes_hidden_non_bedroom_lights(self) -> None:
-        names = {item["name"] for item in lights.inventory()}
-        self.assertNotIn("Living room lamp", names)
+    def test_all_means_the_bedroom_unless_another_room_is_named(self) -> None:
+        """This used to assert the living room was hidden outright. Rooms
+        replaced hiding on 2026-09-19: the lights are reachable now, and what
+        protects the living room is that a command without a room named means
+        the bedroom."""
+        default = {item["name"] for item in lights.inventory()}
+        self.assertNotIn("Living room lamp", default)
+        living = {item["name"] for item in lights.inventory(room="living room")}
+        self.assertIn("Living room lamp", living)
 
 
 class FireTVContractTests(unittest.TestCase):

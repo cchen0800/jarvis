@@ -14,7 +14,8 @@ from __future__ import annotations
 
 from . import config, firetv, presets
 
-# Values are matched loosely against light names, so "*" means every light.
+# Values are matched loosely against light names, so "*" means every light in
+# the room the look is applied to, never the whole apartment.
 SCENES: dict[str, dict] = {
     "deep_work": {
         "desc": "bright neutral light for focus",
@@ -59,9 +60,20 @@ def list_scenes() -> list[dict]:
             for p in presets.all_presets()]
 
 
-def apply_scene(name: str, chosen: bool = True) -> dict:
-    return presets.apply(name, chosen=chosen)
+def apply_scene(name: str, chosen: bool = True,
+                room: str | None = None) -> dict:
+    """A look, in one room. Nothing said means the bedroom."""
+    return presets.apply(name, chosen=chosen, room=room)
 
 
-def current() -> str | None:
-    return config.read_state().get("scene")
+def current(room: str | None = None) -> str | None:
+    """The look a room is wearing. Each room wears its own: showing the
+    living room "Night" because the bedroom is in Night is a lie the page
+    told on its first afternoon."""
+    state = config.read_state()
+    where = config.resolve_room(room)
+    wearing = state.get("room_scenes") or {}
+    if where in wearing:
+        return wearing[where]
+    # The bedroom's look was a single key long before rooms existed.
+    return state.get("scene") if where == config.DEFAULT_ROOM else None

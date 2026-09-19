@@ -13,18 +13,34 @@ One call cannot half-obey.
 import unittest
 from unittest import mock
 
-from homectl import lights
+from homectl import config, lights
 
 ROOM = [{"name": "Chris Light Bars", "id": "a", "transport": "lan"},
         {"name": "RGBIC TV Backlight", "id": "b", "transport": "lan"},
         {"name": "Bedroom bulb", "id": "c", "transport": "cloud"}]
 
 
+def _as_inventory(rows, room):
+    """Stand in for lights.inventory(), rooms and all.
+
+    Since 2026-09-19 inventory() takes a room and every caller passes one, so
+    a stub that ignores it throws a TypeError from deep inside resolve() and
+    52 tests report as broken code when the only thing wrong is the fake.
+    Each row is placed by the real room table, so the fake cannot drift from
+    where the lights actually are.
+    """
+    want = config.resolve_room(room)
+    rows = [dict(d, room=config.room_of(d["name"]) or config.DEFAULT_ROOM)
+            for d in rows]
+    if want == config.EVERYWHERE:
+        return rows
+    return [d for d in rows if d["room"] == want]
+
 class TheOneHeKeepsTests(unittest.TestCase):
 
     def setUp(self):
         self._real = lights.inventory
-        lights.inventory = lambda refresh=False: list(ROOM)
+        lights.inventory = lambda refresh=False, room=None: _as_inventory(ROOM, room)
 
     def tearDown(self):
         lights.inventory = self._real

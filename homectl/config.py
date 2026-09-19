@@ -16,13 +16,39 @@ STATE_FILE = APP_DIR / "var" / "state.json"
 
 DEFAULT_SPEAKER = "Main Bedroom"
 
-# Jarvis is a bedroom agent. The Govee account also holds lights in other
-# rooms, and he kept bringing them up and folding them into "all lights".
-# These are hidden from him entirely: they never reach inventory(), so they
-# are absent from scenes, from "everything off", from room state, and from
-# anything he can say. Override with LIGHTS_EXCLUDE in .env (empty restores
-# every light; names are matched loosely, the way spoken names are).
-DEFAULT_EXCLUDED_LIGHTS = ("Living room lamp",)
+# Which room each light is in. This is the only place that is decided.
+#
+# Jarvis used to be a bedroom agent with one flat list of lights, and the
+# living room ones were simply hidden, because "turn off all the lights" meant
+# the whole list and he kept switching off a room Chris was sitting in. Rooms
+# replace that hiding: a command now means the room it was meant for, and the
+# bedroom is what it means when nobody says otherwise, because that is where
+# Chris and the microphone are.
+#
+# A light that is not named here is in no room, and a light in no room is
+# invisible to Jarvis: it never reaches inventory(), so it is absent from
+# scenes, from "everything off", from room state, and from anything he can
+# say. That is the same escape hatch the old hide list was, kept for a light
+# Chris adds to the Govee account and does not want in here yet.
+DEFAULT_ROOM = "bedroom"
+LIVING_ROOM = "living room"
+# Not a room: the word for deliberately meaning every room at once. It has to
+# be asked for by name, because the whole point of rooms is that an ordinary
+# command does not reach past the one Chris is in.
+EVERYWHERE = "everywhere"
+ROOMS = {
+    "Bedroom bulb":          DEFAULT_ROOM,
+    "Chris Light Bars":      DEFAULT_ROOM,
+    "RGBIC TV Backlight":    DEFAULT_ROOM,
+    "Living room lamp":      LIVING_ROOM,
+    "living room TV light":  LIVING_ROOM,
+    "Living room ikea lamp": LIVING_ROOM,
+}
+
+# An extra hide on top of the rooms, for taking one light out of service
+# without editing the table above. Set LIGHTS_EXCLUDE in .env; names are
+# matched loosely, the way spoken names are.
+DEFAULT_EXCLUDED_LIGHTS = ()
 DEFAULT_ANNOUNCE_VOLUME = 50.0   # speaker volume is restored after each announcement
 CLOUD_DAILY_BUDGET = 10000        # Govee's hard cap
 CLOUD_RESERVE = 2000              # leave headroom for Homebridge's own polling
@@ -62,11 +88,57 @@ def _excluded_lights() -> frozenset:
 
 
 EXCLUDED_LIGHTS = _excluded_lights()
+_ROOM_BY_LIGHT = {_norm_light(k): v for k, v in ROOMS.items()}
+
+
+def room_of(name: str) -> str | None:
+    """Which room this light is in, or None for a light in no room."""
+    return _ROOM_BY_LIGHT.get(_norm_light(name))
+
+
+def rooms() -> list[str]:
+    """Every room with a light in it, the default one first."""
+    out = [DEFAULT_ROOM]
+    for room in ROOMS.values():
+        if room not in out:
+            out.append(room)
+    return out
+
+
+# The words that mean the whole apartment rather than one room.
+_EVERYWHERE_WORDS = frozenset(_norm_light(w) for w in (
+    "everywhere", "every room", "all rooms", "both rooms", "the whole place",
+    "whole apartment", "the whole apartment", "apartment", "the apartment",
+    "the house", "house", "whole house", "the whole house"))
+
+
+def resolve_room(name: str | None) -> str:
+    """A spoken room name to the one this code uses.
+
+    Nothing said means the default room, and so does a room name nobody
+    recognises: guessing a different room is worse than answering about the
+    one Chris is standing in. Only the words listed above reach every room.
+    """
+    if not name:
+        return DEFAULT_ROOM
+    want = _norm_light(name)
+    if want in _EVERYWHERE_WORDS:
+        return EVERYWHERE
+    for room in rooms():
+        if _norm_light(room) == want:
+            return room
+    for room in rooms():
+        if _norm_light(room) in want or want in _norm_light(room):
+            return room
+    return DEFAULT_ROOM
 
 
 def light_hidden(name: str) -> bool:
-    """True for a light outside the bedroom, which Jarvis must not see."""
-    return _norm_light(name) in EXCLUDED_LIGHTS
+    """True for a light Jarvis must not see: one in no room, or one taken out
+    of service with LIGHTS_EXCLUDE."""
+    if _norm_light(name) in EXCLUDED_LIGHTS:
+        return True
+    return room_of(name) is None
 
 
 def api_key() -> str:
