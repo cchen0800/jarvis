@@ -287,7 +287,12 @@ option { background: #1f2028; color: var(--ink); }
 .pwr:active { opacity: .6; }
 .pwr[aria-pressed="false"] { border-color: rgb(255 143 122 / .5); color: var(--bad);
   background: rgb(255 143 122 / .10); }
-.plate.sleeping .body { opacity: .45; }
+/* Jarvis being off used to grey the whole app down to 45%, which read as
+   "nothing here works" when in fact everything does: the power switch stops
+   him listening and speaking, and never stopped a light, the TV or the
+   camera. Chris switches him off to work in peace and still wants the room.
+   The power button, the status word and the sleeping face already say he is
+   off, so the dimming was saying it a fourth time and lying while it did. */
 
 .lvl { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
 .lvl i { width: 3px; border-radius: 2px; background: var(--accent);

@@ -143,14 +143,23 @@ GUEST_EMAILS = frozenset(
     for e in config.ENV.get("HOMECTL_LIVING_ROOM_EMAILS",
                             "aaronmhung@gmail.com").split(",") if e.strip())
 
-# The living room and the television. Megan, who watches that TV when she is
-# here, and who had the run of the whole app until 2026-09-19 because the gate
-# only knew yes and no. Nobody had decided she should see the camera; it was
-# just what "allowed in" used to mean. She keeps the screen and loses the eye.
+# The living room and the television. Nobody, today.
+#
+# Megan was here for an afternoon on 2026-09-19. She had the run of the whole
+# app before that, camera included, only because the old gate knew yes and no
+# and nothing else; scoping her was about making that a decision rather than
+# an accident. Chris made the decision the other way the same day: she is an
+# owner, deliberately this time, which is a different thing from never having
+# been asked.
+#
+# The role stays because the next guest may want it, and because it is the
+# worked example of a person who may use a thing in Chris's room without
+# being able to watch the room through it. Add an address to
+# HOMECTL_TV_GUEST_EMAILS in .env and it applies with no code change.
 TV_GUEST_EMAILS = frozenset(
     e.strip().lower()
-    for e in config.ENV.get("HOMECTL_TV_GUEST_EMAILS",
-                            "megannkangg@gmail.com").split(",") if e.strip())
+    for e in config.ENV.get("HOMECTL_TV_GUEST_EMAILS", "").split(",")
+    if e.strip())
 
 GUEST_PATHS = frozenset({
     "/health",
