@@ -21,6 +21,44 @@ from . import support  # noqa: F401  (dev profile before any actuator import)
 from homectl import config, keys, presets
 
 
+class TheLetterTests(unittest.TestCase):
+    """ctrl+option+X is good night, asked for 2026-09-20.
+
+    A letter and not a number because the numbers follow the phone's grid:
+    Night is 8 only because it is eighth, and dragging one tile would move
+    it. Good night is reached for in the dark, so it must not wander.
+    """
+
+    def test_x_is_good_night(self) -> None:
+        self.assertEqual(keys.LETTERS["x"], "night")
+        self.assertEqual(keys.press("x")["name"], "night")
+
+    def test_the_chord_and_the_sentence_are_the_same_act(self) -> None:
+        """Said out loud, good night is presets.apply("night") and nothing
+        else. The key must not grow its own idea of bedtime."""
+        with mock.patch.object(keys.presets, "apply",
+                               wraps=keys.presets.apply) as applied:
+            keys.press("x")
+        applied.assert_called_once_with("night")
+
+    def test_a_letter_beats_a_look_that_steals_its_name(self) -> None:
+        """A look called "X" must not shadow the chord: the chord is the
+        thing Chris's hand knows in the dark."""
+        with mock.patch.object(keys, "LETTERS", {"x": "night"}), \
+             mock.patch.object(keys, "keyed", return_value=[
+                 {"key": 1, "name": "x", "label": "X"},
+                 {"key": 2, "name": "night", "label": "Night"}]), \
+             mock.patch.object(keys.presets, "apply",
+                               return_value={"ok": True}) as applied:
+            keys.press("x")
+        applied.assert_called_once_with("night")
+
+    def test_an_unbound_letter_says_what_the_letters_are(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            keys.press("q")
+        self.assertIn("x night", str(caught.exception))
+
+
 class TheKeysTests(unittest.TestCase):
     def setUp(self) -> None:
         self.looks = presets.all_presets()

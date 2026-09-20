@@ -10,6 +10,12 @@ import Carbon
 /// look is which, and a look added or dragged to a new place on the phone
 /// needs no change here.
 ///
+/// ctrl+option+X is good night. A letter because a number would wander: Night
+/// is 8 only because it is eighth in the grid, and good night is a thing you
+/// reach for in the dark. This file claims the chord and sends the letter;
+/// homectl/keys.py decides what the letter means, the same split as the
+/// numbers.
+///
 /// Carbon's RegisterEventHotKey is used on purpose. It is the one way to own
 /// a global shortcut on macOS that asks for no Accessibility or Input
 /// Monitoring grant, so a rebuilt binary never loses a permission the way
@@ -70,13 +76,13 @@ func room(_ method: String, _ path: String, body: [String: Any]? = nil,
     }.resume()
 }
 
-/// A press. The room decides what the number means and reports which look
-/// it put on; the log line is that report, never the intent.
-func press(_ n: Int) {
-    room("POST", "/keys/press", body: ["key": n]) { reply in
-        guard let reply else { return log("ctrl+option+\(n): the room did not answer") }
+/// A press. The room decides what the key means and reports which look it
+/// put on; the log line is that report, never the intent.
+func press(_ key: Any, called chord: String) {
+    room("POST", "/keys/press", body: ["key": key]) { reply in
+        guard let reply else { return log("\(chord): the room did not answer") }
         let label = reply["label"] as? String ?? reply["name"] as? String ?? "?"
-        var line = "ctrl+option+\(n) -> \(label)"
+        var line = "\(chord) -> \(label)"
         if let glow = reply["glow"] as? String { line += " (TV glow \(glow))" }
         if let missed = reply["missed"] as? [String], !missed.isEmpty {
             line += " (\(missed.joined(separator: ", ")) did not take it)"
@@ -115,6 +121,12 @@ let numberRow: [(UInt32, UInt32)] = [
     (4, UInt32(kVK_ANSI_4)), (5, UInt32(kVK_ANSI_5)), (6, UInt32(kVK_ANSI_6)),
     (7, UInt32(kVK_ANSI_7)), (8, UInt32(kVK_ANSI_8)), (9, UInt32(kVK_ANSI_9)),
 ]
+
+// Letters, sent as letters. Ids start at 100 so a press can be told from a
+// number without a second table. What "x" does is the room's business.
+let letterKeys: [(UInt32, UInt32, String)] = [
+    (100, UInt32(kVK_ANSI_X), "x"),
+]
 let modifiers = UInt32(controlKey | optionKey)
 let signature = OSType(0x4A4B_4559)   // 'JKEY'
 nonisolated(unsafe) var claimed: [EventHotKeyRef?] = []
@@ -127,11 +139,15 @@ InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ -> OSStatus in
                                 EventParamType(typeEventHotKeyID), nil,
                                 MemoryLayout<EventHotKeyID>.size, nil, &id)
     guard got == noErr, id.signature == signature else { return OSStatus(eventNotHandledErr) }
-    press(Int(id.id))
+    if let letter = letterKeys.first(where: { $0.0 == id.id }) {
+        press(letter.2, called: "ctrl+option+\(letter.2)")
+    } else {
+        press(Int(id.id), called: "ctrl+option+\(id.id)")
+    }
     return noErr
 }, 1, &pressed, nil, nil)
 
-var taken: [Int] = []
+var taken: [String] = []
 for (n, code) in numberRow {
     var ref: EventHotKeyRef?
     let status = RegisterEventHotKey(code, modifiers,
@@ -139,14 +155,26 @@ for (n, code) in numberRow {
                                      GetEventDispatcherTarget(), 0, &ref)
     if status == noErr {
         claimed.append(ref)
-        taken.append(Int(n))
+        taken.append(String(n))
     } else {
         // Another app owns that chord. Say which, and carry on with the rest.
         log("could not claim ctrl+option+\(n) (status \(status))")
     }
 }
-log("listening for ctrl+option+" + taken.map(String.init).joined(separator: "/")
-    + " -> \(base)")
+for (hotId, code, letter) in letterKeys {
+    var ref: EventHotKeyRef?
+    let status = RegisterEventHotKey(code, modifiers,
+                                     EventHotKeyID(signature: signature, id: hotId),
+                                     GetEventDispatcherTarget(), 0, &ref)
+    if status == noErr {
+        claimed.append(ref)
+        taken.append(letter)
+    } else {
+        log("could not claim ctrl+option+\(letter) (status \(status))")
+    }
+}
+
+log("listening for ctrl+option+" + taken.joined(separator: "/") + " -> \(base)")
 
 // A run loop that the window server can deliver hot keys into. No window, no
 // menu bar, no Dock icon: accessory is the policy a menu-bar app uses, and

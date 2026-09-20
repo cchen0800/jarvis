@@ -1,4 +1,4 @@
-"""The looks, numbered, for a keyboard.
+"""The looks, numbered, for a keyboard, and a letter for good night.
 
 Chris asked on 2026-09-10 for ctrl+option+1, 2, 3, 4 on the laptop to reach
 the room without a word. The first cut numbered the lights; then he looked at
@@ -13,6 +13,18 @@ from __future__ import annotations
 
 from . import presets
 
+# A letter is a fixed binding, which is the whole reason it exists beside the
+# numbers. The numbers follow the phone's order, so Night is 8 today only
+# because it is eighth in the grid, and dragging one tile would move it.
+# Chris asked on 2026-09-20 for ctrl+option+X to be good night, and good
+# night is a thing you reach for in the dark: it cannot be allowed to wander.
+#
+# "Good night" said out loud is `presets.apply("night")` and nothing else
+# (server.py, the bedtime lane), so the chord and the sentence are the same
+# act: lights out, a black frame, the TV left on so his voice still has a
+# speaker. Editing the night preset edits both.
+LETTERS = {"x": "night"}
+
 
 def keyed() -> list[dict]:
     """Every look with the number that reaches it, in the phone's order."""
@@ -22,20 +34,24 @@ def keyed() -> list[dict]:
 
 
 def press(key) -> dict:
-    """Apply the look on a number, and say which one it was.
+    """Apply the look on a number or a letter, and say which one it was.
 
-    A name or a label works as well as the number, so "night" and "Night"
-    reach the same look as 8. A number past the last look is refused with
-    the numbers that exist, which is the line the agent's log will show.
+    A name or a label works as well, so "night" and "Night" reach the same
+    look as 8. A number past the last look is refused with the numbers that
+    exist, which is the line the agent's log will show.
     """
     keys = keyed()
     want = str(key).strip().lower()
+    # A letter first, so a bound chord cannot be shadowed by a look somebody
+    # names "X" later.
+    want = LETTERS.get(want, want)
     hit = next((k for k in keys
                 if str(k["key"]) == want or k["name"].lower() == want
                 or k["label"].lower() == want), None)
     if hit is None:
         raise ValueError(f"No look on key {key!r}. Keys: " + ", ".join(
-            f"{k['key']} {k['label']}" for k in keys))
+            [f"{k['key']} {k['label']}" for k in keys]
+            + [f"{letter} {name}" for letter, name in LETTERS.items()]))
     out = presets.apply(hit["name"])
     reply = {"ok": bool(out.get("ok")), "key": hit["key"], "name": hit["name"],
              "label": hit["label"], "results": out.get("results", []),
