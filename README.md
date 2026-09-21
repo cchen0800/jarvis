@@ -56,6 +56,53 @@ Jarvis himself still may not publish a URL: `public_url` stays `deny` in
 `homectl/permissions.py`. That rule is about what the agent may do on his
 own, and it did not change. This door is Chris's, opened by hand.
 
+## Music curation
+
+Jarvis can inspect saved Spotify playlists and albums with `music(library)`;
+a name/artist narrows the results and a returned URI opens track samples.
+`music(curate)` replaces the current playback context with a real library
+selection. Chris's explicit preference in `data/music_preferences.json` is
+peaceful music at home, starting with his **bassanova** playlist. A specific
+request takes precedence. An unclear mood or ambiguous selection gets one
+short question, without starting a guessed album.
+
+“Change the music” and rejection of the style go through curation; “next song”
+still skips one track. Curation avoids the current track and prefers a
+different artist among the available samples. Confirmation waits for Spotify
+to report a different playing track in the requested context. Skip also
+checks track identity, and failure reaches the spoken reply. Library reads
+cache for six hours; session startup reads only local preferences.
+
+Playlist parsing supports Spotify's [renamed playlist fields](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
+and the legacy fields. This is library metadata and explicit preference-based
+selection, not audio analysis or automatic mood detection. These commands
+change playback, not the contents of saved playlists.
+
+## Camera clip reports
+
+The phone app's **Room → Camera** view includes a Sentry report of all retained
+clips, with total motion events, activity while away, day and activity filters,
+and a CSV export of the complete history. Select a clip to see its event times;
+tap an event to start playback two seconds before the movement.
+
+`guard.py` records five-minute segments by default (`GUARD_SEGMENT_S=300`) and
+keeps the existing 48-hour window. A stop or restart may leave a shorter clip.
+Motion observations are saved beside each MP4 in a JSON file, including the
+observed interval and low-light limitations. Nearby movement is grouped into
+one event; activity is recorded at home as well as away. Existing Telegram
+alerts still follow the away and cooldown rules.
+
+Older clips without event history remain visible as **Activity not recorded**.
+They are not retroactively analyzed. Clip durations are estimates from file
+timestamps, with the original segment limit preserved for older recordings.
+The clip and its activity report expire together. All camera routes keep the
+existing authentication.
+
+Deploy both `guard.py` and `server.py` with `web/index.html`; restart the guard
+and server. If the Mini's `.env` explicitly sets `GUARD_SEGMENT_S=600`, change
+it to `300` so it does not override the new default. The report's segment size
+comes from the running guard's status.
+
 ## The assistant he is asking for
 
 Nobody wrote this brief in advance. Every rule below is the residue of a
@@ -134,8 +181,10 @@ Chris can stop thinking about him.
 ## Components
 
 - **server.py** (`:18130`) - the room API. Regex fast lanes run plain
-  commands (lights, scenes, music, TV) with no model call. Everything else
-  goes to the warm brain. Owns the TV stage state.
+  commands (lights, scenes, music, TV) with no model call. A sentence the
+  lanes miss gets a tenth-of-a-second guess from Jev first (see "The
+  quick guess" below). Everything else goes to the warm brain. Owns the
+  TV stage state.
 - **ears.py** (`:18132`) - wake word ("hey jarvis", openwakeword) + local
   STT (Parakeet on MLX). The phone page streams 16 kHz PCM over a WebSocket.
   Ducks Spotify while listening; deaf while Jarvis's own voice plays.
@@ -234,6 +283,47 @@ Chris can stop thinking about him.
   room because the Web API is a remote control and not a speaker).
 - **tools/cdp_probe.py** - screenshot/inspect the kiosk Chrome through its
   local DevTools port (9223). This is how the agent verifies the TV.
+
+## The quick guess (Jev, since 2026-09-20)
+
+The regex fast lanes catch the sentence he says most; they cannot catch every
+way he says it. "Make the lights brighter" missed by one word and cost 9.1
+seconds through the brain; "turn everything off" cost 24. So between the lanes
+and the brain there is now one guess.
+
+**What it is.** Jev is a model from TypeSafe AI that does not write text. It
+reads the sentence and answers typed questions about it in about a tenth of a
+second: which lane was this (lights, music, TV, a website, a question, not for
+Jarvis at all), and if it was a room command, which action. `homectl/jev.py`
+is the one HTTP call; `homectl/lanepick.py` turns the answers into a decision;
+`server._jev_intent` runs a sure decision with the same calls the regex lane
+would have used, so the room cannot tell which one heard him.
+
+**What it may do.** Only three lanes are ever acted on: lights (on, off,
+brighter, dimmer, a named colour), music (pause, resume, next, previous) and
+the TV (on, off, louder, quieter, mute). Everything else falls through to the
+brain, and so does any guess below the bar ("How sure the guess must be" in
+the phone panel, default 0.75), any action Jev calls "other", and any failure:
+no key, no network, a slow reply (capped at 1.5 s), a bad answer.
+
+**What it may never do.** Silence him. Jev also answers "was that even said to
+Jarvis", and the answer goes in the log and nowhere else. A sentence Jev
+thinks was the television still reaches the brain, because being quiet is the
+failure this room has never forgiven.
+
+**Turning it on.** `TYPESAFE_API_KEY` in the Mini's `.env` (the key comes from
+typesafe.ai, waitlist as of September 2026). No key, and the room is exactly
+as it was. The panel gear has the toggle and the bar. `JEV_MODEL` is pinned
+to the version that answered on 2026-09-20 (`jev-1.13.0`) so the guesses do
+not drift; move the pin on purpose, after reading the report. In the dev
+profile Jev is off, like every other cloud, so a test run never leaves the
+machine; `JARVIS_DEV_REAL=jev ./dev.sh` turns it on for a laptop session.
+
+**Judging it.** Every guess is one row in `var/jev.jsonl`, acted on or not.
+`.venv/bin/python tools/jev_report.py --days 7` says how often it was sure,
+what it ran, how long it took, and what it saw but would not touch. If the
+"not sure enough" list is full of sentences that look right, lower the bar; if
+it ran something he did not mean, raise it or turn it off.
 
 ## Developing on the laptop
 
@@ -711,13 +801,49 @@ machine fact, `AMBIENT_WAKE_SCENE`, default `deep_work`.
 The morning brief still waits for Chris to stir. The alarm is the one thing
 allowed to start the day on its own.
 
-## TV wake protocol
+## Whose television is it
 
-The server polls the TV every 5 s over ADB. The moment it sees the TV go from
-asleep to awake, by the remote or by anything else, Jarvis claims the screen:
-he flips to the Mini's input and puts his face up. A wake within 45 s of one of
-his own TV actions is skipped, so a page, an app or a dashboard he just opened
-is never overwritten.
+The input moves for two things: Chris saying so, and Chris pressing it in the
+app. Nothing else. `firetv.his_screen()` is the one place that decides, and
+every door asks it: a panel that is lit and showing anything other than the
+Mini is his, and Jarvis leaves it alone.
+
+Netflix and YouTube run on the Fire TV itself, so there is no HDMI session at
+all and `current_input()` answers `None`. A native app and a foreign socket
+therefore give the same answer, which is the right one. Both are Chris
+watching. A **dark** panel is not his, because behind a black screen the input
+is stale state rather than a programme, and claiming it is how the room comes
+back. An **unreachable** TV is unknown, not busy: guessing "busy" from an adb
+hiccup would lock Jarvis out of his own screen with no way back.
+
+When the TV is held, the stage keeps painting behind it. The Mini's HDMI output
+never stops rendering, so what Burse put up is waiting on the input whenever
+Chris turns to it, and he can pull it up from his phone. The refusal carries
+`held`, and `/tv/show` answers `tv_held` with a `say` line, because Burse
+saying "it's on the TV" over a screen still playing Netflix is worse than him
+saying nothing at all.
+
+`switch_input(asked=True)` is the escape hatch, and the list of callers that
+pass it is short on purpose: the app's input buttons, the `tv` tool with an
+input named out loud, "switch the TV to the Mac", "go home", "turn on",
+"show the clock", "show your face", and `firetv.on()`, which always means a
+person asked for the television.
+
+This is separate from `tv_lock`, which is the heavier switch: hands off the
+hardware entirely, including power and volume, for when someone else is
+watching. See *The television, when it is not his*.
+
+### The TV coming on
+
+The server polls the TV every 5 s over ADB. When it sees the TV go from asleep
+to awake, it waits 6 s for the panel to land on whatever it resumes, then puts
+his face up **if the TV came up on the Mini**. A wake within 45 s of one of his
+own TV actions is skipped, so a page, an app or a dashboard he just opened is
+never overwritten.
+
+It used to flip the input too, and that was the bug: Chris turned the TV on to
+watch something and five seconds later he was looking at HDMI 2. Powering on a
+television is not a request for Jarvis.
 
 ## Live conversation (Gemini Live)
 
@@ -863,6 +989,13 @@ stale state, not a screen Chris is using. Quiet hours and an explicit blackout
 hold either way. An unreachable TV counts as unknown, not busy. `_POP_LOCK`
 keeps two wakes from walking the input picker at once, which is how the TV used
 to land on the wrong socket.
+
+These rules were right and they were also the only copy. Everything else that
+reached the television (the TV powering on, a card Burse painted, a page he
+opened) skipped straight past them, so the wake word politely declined the
+screen and the next thing through the door took it anyway. `firetv.his_screen()`
+is the same judgement moved somewhere every door has to pass it: see *Whose
+television is it*.
 
 ## Being addressed, and the off switch
 

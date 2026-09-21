@@ -120,6 +120,18 @@ SCHEMA = [
     {"name": "glow", "label": "TV glow", "kind": "toggle", "default": False,
      "hint": "The light behind the TV takes the colour of the photo on the "
              "screen. It only tints a light that is already on."},
+    # The guess between the regex lanes and the brain (homectl/lanepick.py).
+    # Off, or no TYPESAFE_API_KEY in .env, and the room works as it did
+    # before 2026-09-20: a missed lane goes straight to the brain.
+    {"name": "jev", "label": "Quick guess at room commands", "kind": "toggle",
+     "default": True, "env": "JEV_ENABLED", "true": "1", "false": "0",
+     "hint": "A sentence the fast lanes miss gets a tenth-of-a-second guess "
+             "before the brain. A sure guess about the lights, music or TV "
+             "runs at once; anything else still goes to the brain."},
+    {"name": "jev_confidence", "label": "How sure the guess must be",
+     "kind": "range", "min": 0.5, "max": 0.99, "step": 0.01, "default": 0.75,
+     "env": "JEV_CONFIDENCE",
+     "hint": "Below this he asks the brain instead of acting on the guess."},
 ]
 BY_NAME = {row["name"]: row for row in SCHEMA}
 

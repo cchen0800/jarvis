@@ -31,8 +31,15 @@ for the last physical inch.
 
 ## Ask before you touch the room
 
-- **The TV is shared.** Chris watches it. Pushing stage state switches the
-  input and takes the screen off him. Ask first, every time.
+- **The TV is shared.** Chris watches it. Pushing stage state used to switch
+  the input and take the screen off him. Ask first, every time.
+- **The input is his, not Jarvis's.** Since 2026-09-19 nothing moves the TV to
+  HDMI 2 unless Chris says so or presses it in the app. `firetv.his_screen()`
+  decides, and a lit panel showing anything but the Mini is his: Netflix and
+  YouTube run on the Fire TV itself, so `current_input()` answers `None` and
+  that counts as him watching. New code that reaches the television passes
+  `asked=True` only if a person is behind it. Everything else paints the stage
+  and lets it wait behind the programme.
 - **The Mini drives the real bedroom.** It was muted on 2026-08-30 so Chris
   could work on the laptop. Confirm that is still what he wants before waking
   anything there.
@@ -94,6 +101,12 @@ does it against the pretend shop and puts it back.
   you doubt the microphone.
 - **Report the observation, not the intent.** Do not tell Chris a light moved.
   Read `/state` and tell him what it says.
+- **Jev is a guess with a network behind it.** `homectl/lanepick.py` sits
+  between the regex lanes and the brain and may run a lights, music or TV
+  command on a sure guess. It must never be the reason he goes quiet: a
+  "not for Jarvis" verdict is logged, never acted on, and every failure
+  falls through. `var/jev.jsonl` says what it guessed; `tools/jev_report.py`
+  reads it. No `TYPESAFE_API_KEY` in `.env` means it is off.
 
 ## Deploying
 

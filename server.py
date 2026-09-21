@@ -10,6 +10,8 @@ Every route needs  Authorization: Bearer <HOMECTL_TOKEN>  except /health.
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import json
 import os
 import re
@@ -40,7 +42,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      kiosk, listen,
                      sites, timers,
                      express as express_mod, lightshow, echo as echo_mod, glow,
-                     firetv, initiative, keys, lights, presets, scenes, settings, speech,
+                     firetv, initiative, keys, lanepick, lights, presets, scenes, settings, speech,
                      doodle as doodle_mod, shape as shape_mod, today,
                      tvlock, wallpapers,
                      maps, projects, spotify, stage, standby, tvqueue,
@@ -293,7 +295,7 @@ ROOM_SNAPSHOT_MAX_AGE = 10.0
 # ------------------------------------------------------------------ the camera
 # guard.py owns the StreamCam and writes everything the phone can see into
 # var/cam: status.json every five seconds, snap.jpg once a second, and the
-# ten minute HEVC clips. This server only reads that folder. It never opens
+# five minute HEVC clips. This server only reads that folder. It never opens
 # the camera, and nothing here imports guard, so a broken app still leaves
 # the eye recording.
 CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")))
@@ -302,7 +304,7 @@ CAM_ROOT = Path(config.ENV.get("GUARD_ROOT", str(config.APP_DIR / "var" / "cam")
 # the path can never walk out of the clips folder.
 CLIP_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$")
 CLIP_CHUNK = 1 << 20
-CLIP_SEGMENT_S = float(config.ENV.get("GUARD_SEGMENT_S", "600"))
+CLIP_SEGMENT_S = float(config.ENV.get("GUARD_SEGMENT_S", "300"))
 # The live stream. guard.py rewrites live.jpg ten times a second; this sends
 # each new one down a connection that stays open, which is what a browser
 # calls video when the type is multipart/x-mixed-replace.
@@ -357,17 +359,13 @@ def clip_started(name: str) -> float:
 
 
 def cam_report() -> dict:
-    """What the eye says about itself, plus the clips it has kept.
-
-    Every field but `clips` and `snap_at` is guard.py's own status.json,
-    passed through unread, because that file is the answer to every question
-    about the camera and this route must not start reasoning about it. A
-    missing file means guard is not running, and says so.
-    """
+    """Recorder status and a report of every retained clip and observation."""
     out: dict = {"ok": True, "guard": False, "clips": [], "snap_at": None}
     try:
-        out.update(json.loads((CAM_ROOT / "status.json").read_text()))
-        out["guard"] = True
+        status = json.loads((CAM_ROOT / "status.json").read_text())
+        if isinstance(status, dict):
+            out.update(status)
+            out["guard"] = True
     except (OSError, ValueError):
         pass
     try:
@@ -387,14 +385,80 @@ def cam_report() -> dict:
         except OSError:
             continue
         started = clip_started(f.name)
-        # How long the clip runs, from the file's last write. Capped at the
-        # segment length, because a copy of the file carries the copy's
-        # time, and the phone was told a 30 s clip ran 21 minutes that way.
-        seconds = max(0.0, min(st.st_mtime - started, CLIP_SEGMENT_S))
+        if not started:
+            continue
+        activity = clip_activity(f, started)
+        # Legacy footage used ten-minute segments. Its missing sidecar is
+        # not evidence of either a five-minute duration or a quiet room.
+        segment = activity.pop("segment_seconds", 600)
+        seconds = max(0.0, min(st.st_mtime - started, segment))
+        writing = bool(out.get("recording") and not out.get("off") and
+                       out.get("newest") == f.name and time.time() - st.st_mtime < 60)
         clips.append({"name": f.name, "bytes": st.st_size,
-                      "started": started, "seconds": seconds})
+                      "started": started, "seconds": seconds,
+                      "duration_estimated": True, "recording": writing,
+                      **activity})
     out["clips"] = clips
+    out["report"] = {
+        "clips": len(clips),
+        "events": sum(len(c["events"]) for c in clips),
+        "motion_clips": sum(bool(c["events"]) for c in clips),
+        "away_events": sum(e["away"] for c in clips for e in c["events"]),
+        "unobserved_clips": sum(c["activity"] == "unavailable" for c in clips),
+        "seconds": round(sum(c["seconds"] for c in clips)),
+        "bytes": sum(c["bytes"] for c in clips),
+        "oldest": min((c["started"] for c in clips), default=None),
+        "newest": max((c["started"] for c in clips), default=None),
+    }
     return out
+
+
+def clip_activity(path: Path, started: float) -> dict:
+    """Read observed motion, keeping missing/corrupt history explicitly unknown."""
+    unknown = {"activity": "unavailable", "events": [], "dark": False,
+               "observed_from": None, "observed_until": None}
+    try:
+        data = json.loads(path.with_suffix(".json").read_text())
+        if data["version"] != 1 or data["samples"] <= 0:
+            return unknown
+        segment = float(data["segment_seconds"])
+        first, last = float(data["observed_from"]), float(data["observed_until"])
+        if not (0 < segment <= 86400 and started <= first <= last <= started + segment + 60):
+            return unknown
+        events = []
+        for event in data["events"]:
+            at, until = float(event["at"]), float(event["until"])
+            if not first <= at <= until <= last or not isinstance(event["away"], bool):
+                return unknown
+            events.append({"at": at, "until": until, "away": event["away"],
+                           "offset": max(0, round(at - started, 1))})
+        dark = data["dark_samples"] > 0
+        return {"activity": "motion" if events else "quiet", "events": events,
+                "dark": dark, "observed_from": first, "observed_until": last,
+                "segment_seconds": segment}
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        return unknown
+
+
+def cam_report_csv() -> bytes:
+    """Export the whole retained history, independently of the UI filters."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["Clip", "Started (local)", "Approximate seconds", "Bytes",
+                     "Recording", "Activity", "Low light", "Observed from (local)",
+                     "Observed until (local)", "Motion events (local)"])
+    def local(at):
+        return datetime.fromtimestamp(at).isoformat(sep=" ", timespec="seconds") if at else ""
+    for clip in cam_report()["clips"]:
+        writer.writerow([clip["name"], local(clip["started"]), round(clip["seconds"]),
+                         clip["bytes"], clip["recording"],
+                         {"unavailable": "Activity not recorded", "quiet": "No motion observed",
+                          "motion": "Motion detected"}[clip["activity"]], clip["dark"],
+                         local(clip["observed_from"]), local(clip["observed_until"]),
+                         "; ".join(f'{local(e["at"])} - {local(e["until"])} '
+                                   f'({"away" if e["away"] else "home"})'
+                                   for e in clip["events"])])
+    return output.getvalue().encode("utf-8-sig")
 
 
 def webrtc_offer(body: dict) -> dict:
@@ -720,7 +784,9 @@ def _tv_action(b: dict) -> dict:
     if act in ("volume_up", "volume_down", "mute"):
         return firetv.volume(act.replace("volume_", ""))
     if act == "input":
-        return firetv.switch_input(b.get("value", "mini"))
+        # The app's own input buttons. A finger on one of them is the whole
+        # permission: this is the door Chris keeps when the rest are shut.
+        return firetv.switch_input(b.get("value", "mini"), asked=True)
     if act == "app":
         return firetv.launch(b.get("value", ""))
     if act == "page":
@@ -763,7 +829,7 @@ def _home_offthread() -> None:
         kiosk.go_home(f"http://127.0.0.1:{PORT}/os")
     except Exception as e:
         print(f"go_home: {e}", file=sys.stderr)
-    _ensure_stage()
+    _ensure_stage(asked=True)
 
 
 def _music_action(b: dict) -> dict:
@@ -772,7 +838,14 @@ def _music_action(b: dict) -> dict:
     over the wire when it runs off the Mini."""
     act = b.get("action", "")
     value = str(b.get("value", "") or "")
+    from homectl import musiccurator
+    if act == "library":
+        return musiccurator.library(value, offset=b.get("offset", 0))
+    if act in ("next", "play") and voice_intents.is_music_change_request(b.get("heard", "")):
+        act, value = "curate", ""
     dev = spotify.music_device()
+    if act == "curate":
+        return musiccurator.curate(value, device=dev)
     if act == "play":
         return spotify.play(query=value, device=dev)
     if act == "playlist":
@@ -1042,7 +1115,11 @@ def _queue_play(item: dict) -> dict:
     if item.get("url"):
         src = tvqueue.play_url(item)
         out = _stage_show({"kind": "panel", "src": src, "size": "full",
-                           "at": "center", "because": "the TV queue"})
+                           "at": "center", "because": "the TV queue",
+                           # He asked to watch something. That is a request
+                           # for the television, so it takes the input even
+                           # from a programme already playing.
+                           "asked": True})
         if not out.get("ok", True) and out.get("why"):
             return {"ok": False, "why": out["why"], "item": item,
                     "say": f"I could not open {tvqueue.label(item)}: {out['why']}."}
@@ -1444,7 +1521,8 @@ def _wake_screen() -> dict:
     # The stage state is already right, so the TV work (wake, picker, kiosk)
     # runs off-thread: "I'm up." must not wait on a 4K panel booting.
     _tv_acted()              # stamped now, so the wake watcher stays out of it
-    threading.Thread(target=_ensure_stage, daemon=True).start()
+    threading.Thread(target=lambda: _ensure_stage(asked=True),
+                     daemon=True).start()
     return out
 
 
@@ -1734,12 +1812,12 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     if _re.fullmatch(FAST_FILLER + r"(?:switch |go |flip )?(?:back )?(?:the tv )?"
                      r"(?:to )?the (?:mac|mac mini|mini|computer)"
                      r"(?: input| screen)?(?: please)?", q):
-        firetv.switch_input("mini")
+        firetv.switch_input("mini", asked=True)
         return "TV on the Mac."
 
     if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?the orb"
                      r"(?: on the tv)?(?: please)?", q):
-        firetv.show_page("http://localhost:18130/jarvis")
+        firetv.show_page("http://localhost:18130/jarvis", asked=True)
         return "Orb up."
 
     # "show me the weather", "what's the weather", "weather". All the same
@@ -1839,13 +1917,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?the "
                      r"(?:time|clock)(?: on the tv)?(?: please)?", q):
         stage.show("idle")
-        _ensure_stage()
+        _ensure_stage(asked=True)
         return "Clock is up."
 
     if _re.fullmatch(FAST_FILLER + r"(?:show |put up )?(?:me )?(?:your |the )?"
                      r"face(?: on the tv)?(?: please)?", q):
         stage.show("face")
-        _ensure_stage()
+        _ensure_stage(asked=True)
         return "Face on."
 
     # Home is a navigation command, not an open-ended model turn. Publish the
@@ -1903,6 +1981,9 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
 
     # --- music (Spotify Web API) ---
     dev = spotify.music_device()
+    if voice_intents.is_music_change_request(q):
+        from homectl import musiccurator
+        return _said(musiccurator.curate(device=dev))
     # A bare "Pause." took 8.2s through the model on 2026-09-01. It is not
     # ambiguous: nothing else in this room pauses. A bare "stop" is left to
     # the model on purpose, because that one really can mean the light show,
@@ -1915,13 +1996,13 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
 
     if _re.fullmatch(FAST_FILLER + r"(?:next|skip)(?: this)?"
                      r"(?: song| track)?(?: please)?", q):
-        spotify.skip()
-        return "Skipped."
+        out = spotify.skip()
+        return _said(out, "Skipped." if out.get("ok") else out.get("error", "The track did not change."))
 
     if _re.fullmatch(FAST_FILLER + r"(?:previous|last|go back a?) ?"
                      r"(?:song|track)(?: please)?", q):
-        spotify.skip(back=True)
-        return "Back one."
+        out = spotify.skip(back=True)
+        return _said(out, "Back one." if out.get("ok") else out.get("error", "The track did not change."))
 
     # "what's" arrives as "what s" once the apostrophe is stripped above,
     # so all three spellings are accepted: what's, whats, what is.
@@ -1957,6 +2038,83 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
                      r"(?: the)?(?: music| song)?(?: please)?", q):
         spotify.play(device=dev)
         return "Resumed."
+    return None
+
+
+def _jev_intent(question: str) -> str | None:
+    """The guess between the regex lanes and the brain. See lanepick.py.
+
+    Returns the short answer when Jev is sure the sentence was a lights,
+    music or TV command and the room has done it, or None to fall through.
+    It never silences him: a sentence Jev thinks was not for Jarvis still
+    goes to the brain, and only the log knows what Jev thought.
+    """
+    d = lanepick.decide(voice_intents.strip_wake_prefix(question))
+    if not d:
+        return None
+    said = None
+    if d.get("sure"):
+        try:
+            said = _jev_execute(d)
+        except Exception as e:
+            lanepick.log(d, acted=False, error=str(e)[:200])
+            return None
+    lanepick.log(d, acted=bool(said), said=said)
+    return said
+
+
+def _jev_execute(d: dict) -> str | None:
+    """Run a sure guess the way the matching regex lane would. Same calls,
+    same short answers, so the room cannot tell which one heard him."""
+    lane, action = d.get("lane"), d.get("action")
+    if lane == "lights":
+        if action == "on":
+            lights.set_light("all", on=True)
+            return "Lights on."
+        if action == "off":
+            lights.set_light("all", on=False)
+            return "Lights off."
+        if action in ("brighter", "dimmer"):
+            up = action == "brighter"
+            now = _room_brightness()
+            level = (90 if up else 25) if now is None else max(
+                5, min(100, now + (25 if up else -25)))
+            lights.set_light("all", on=True, brightness=level)
+            return f"Brightness {level}."
+        if action == "colour" and d.get("colour"):
+            lights.set_light("all", on=True, color=d["colour"])
+            return f"{d['colour'].capitalize()}."
+    elif lane == "music":
+        if action == "pause":
+            spotify.pause()
+            return "Paused."
+        if action == "resume":
+            spotify.play(device=spotify.music_device())
+            return "Resumed."
+        if action == "next":
+            out = spotify.skip()
+            return _said(out, "Skipped." if out.get("ok")
+                         else out.get("error", "The track did not change."))
+        if action == "previous":
+            out = spotify.skip(back=True)
+            return _said(out, "Back one." if out.get("ok")
+                         else out.get("error", "The track did not change."))
+    elif lane == "tv":
+        if action == "on":
+            threading.Thread(target=firetv.on, daemon=True).start()
+            return "TV on."
+        if action == "off":
+            firetv.power(False)
+            return "TV off."
+        if action == "louder":
+            firetv.volume("up")
+            return "TV volume up."
+        if action == "quieter":
+            firetv.volume("down")
+            return "TV volume down."
+        if action == "mute":
+            firetv.volume("mute")
+            return "TV muted or unmuted."
     return None
 
 
@@ -2342,6 +2500,24 @@ def _ask_route(question: str, speak: bool = True,
                 "answer": fast, "spoken": spoken}
 
     clock = _Clock(ASK_DEADLINE)
+    # The near misses. A sentence the lanes above did not recognise used to
+    # go straight to the brain, and the ear log priced that at nine to
+    # twenty-four seconds for "make the lights brighter". Jev is a tenth of a
+    # second's guess at which lane he meant (lanepick.py); a sure guess about
+    # the lights, the music or the TV runs here, and anything else, or any
+    # failure, goes to the brain exactly as before. It cannot silence him.
+    try:
+        guessed = _jev_intent(question)
+    except Exception:
+        guessed = None
+    clock.mark("jev")
+    if guessed is not None:
+        _schedule_room_snapshot_refresh(force=True)
+        print(f"ask: {clock.trail()}", file=sys.stderr)
+        spoken = speech.say_cached(guessed, speaker=speaker) if speak else None
+        return {"ok": True, "source": "jev-lane", "question": question,
+                "answer": guessed, "spoken": spoken, "spent": clock.trail()}
+
     ASK_TIMEOUT = ASK_STAGE_TIMEOUT
     COOLDOWN = 600
     # Follow-ups should work ("what about tomorrow?"), but a thread from this
@@ -2648,23 +2824,37 @@ WEATHER_PAGE = (f"http://127.0.0.1:{config.ENV.get('HOMECTL_PORT', '18130')}"
                 "/weather-page")
 
 
-def _ensure_stage() -> None:
+def _ensure_stage(asked: bool = False) -> dict:
     """Make the TV show the Mini: wake the panel, flip to HDMI 2, and make
     sure the kiosk browser is up. Never closes tabs and never relaunches a
     live browser: this runs on the wake word too, and must not kill a video
     Chris is watching. Use kiosk.alive(), not the Chrome process cmdline: the
     cmdline still shows the launch URL after the tab has navigated away, which
-    used to fool this into thinking the browser was gone (or present)."""
+    used to fool this into thinking the browser was gone (or present).
+
+    `asked` is the difference between Chris moving the television and Jarvis
+    moving it for him. Without it the input only lands on a panel that is dark
+    or already on the Mini; Netflix, YouTube and another socket are his, and
+    the stage paints behind them. With it (he said so, or he pressed it in the
+    app) the input moves whatever is on.
+
+    Returns what actually happened, because the caller has to be able to tell
+    Burse he did not get the screen. A confirmation that the TV moved, when it
+    did not, is the failure this room keeps paying for.
+    """
     try:
-        firetv.switch_input("mini")
+        sw = firetv.switch_input("mini", asked=asked)
     except Exception:
-        pass
+        sw = {}
+    if sw.get("held") is True or sw.get("locked") is True:
+        return {"took_tv": False, "why": sw.get("why", "the TV is not free")}
     try:
         if not kiosk.alive():
-            firetv.show_page(STAGE_URL)
+            firetv.show_page(STAGE_URL, asked=asked)
     except Exception:
         pass
     _tv_acted()
+    return {"took_tv": True, "why": ""}
 
 
 # --- the active screen ---
@@ -4600,6 +4790,20 @@ def _page_drawn(row: dict) -> dict:
     return row
 
 
+TV_HELD_SAY = ("Do not say it is on the television. He is watching something "
+               "there and the input stayed put. It is on the stage behind it, "
+               "and he can pull it up from his phone or by asking for the TV.")
+
+
+def _held_note(out: dict, got: dict) -> dict:
+    """Attach the fact that the TV did not move. Reporting the observation
+    rather than the intent is the whole rule here: a spoken "it's on the TV"
+    over a screen still playing Netflix is worse than saying nothing."""
+    if got.get("took_tv"):
+        return out
+    return dict(out, tv_held=True, tv=got.get("why", ""), say=TV_HELD_SAY)
+
+
 def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     """Go home: put the room's own ambient screen back.
 
@@ -4637,7 +4841,7 @@ def _stage_home(wake: bool = False, asked: bool = False) -> dict:
     else:
         out = stage.show("idle")
     if wake:
-        _ensure_stage()
+        out = _held_note(out, _ensure_stage(asked=asked))
     return out
 
 
@@ -4816,11 +5020,16 @@ def _stage_line() -> str:
 
 
 # --- the TV wake protocol ---
-# Whenever the TV comes on, by the remote or by anything else, Jarvis takes the
-# screen: flip to the Mini's input and put his face up. A wake that Jarvis
-# caused himself is left alone, so a dashboard, an app or a page he just opened
-# is never overwritten.
+# When the TV comes on and lands on the Mini, Jarvis puts his face up. A wake
+# that Jarvis caused himself is left alone, so a dashboard, an app or a page he
+# just opened is never overwritten.
+#
+# It used to flip the input as well, and that was the bug Chris reported on
+# 2026-09-19: he turned the TV on for Netflix, and five seconds later he was
+# looking at HDMI 2. Powering on a television is not a request for Jarvis. The
+# input now moves only when Chris asks for it or presses it in the app.
 TV_POLL_SECONDS = 5
+TV_SETTLE_SECONDS = 6        # let a TV that just woke land on its own app
 TV_ACT_GRACE = 45            # hands off this long after a Jarvis TV action
 _TV_ACT_AT = 0.0
 
@@ -4845,6 +5054,13 @@ def _tv_wake_worker() -> None:
         if not edge or time.time() - _TV_ACT_AT < TV_ACT_GRACE:
             continue
         try:
+            # Let the panel finish coming up. A TV resumes its last app a
+            # second or two after the screen lights, so reading the input any
+            # sooner answers with whatever was on last night, and Netflix
+            # looks like an empty screen worth taking.
+            time.sleep(TV_SETTLE_SECONDS)
+            if firetv.his_screen():
+                continue         # Netflix, YouTube, another socket: his.
             stage.show("face")
             _ensure_stage()          # this marks the action as Jarvis's own
         except Exception as e:
@@ -5015,6 +5231,19 @@ def _stage_mark(body: dict) -> dict:
 
 
 def _stage_show(body: dict) -> dict:
+    """Paint the stage, and say whether the television came with it.
+
+    The painting happens in _stage_paint. This wrapper exists only to carry
+    one fact back out of it: when Chris is watching Netflix the stage still
+    updates, but the TV does not turn to it, and Burse has to hear that or he
+    will tell Chris to look at a screen showing something else.
+    """
+    held: dict = {}
+    out = _stage_paint(body, held)
+    return dict(out, **held) if held else out
+
+
+def _stage_paint(body: dict, held: dict) -> dict:
     _person_took_page(body)
     kind = (body.get("kind") or "text").strip().lower()
 
@@ -5024,6 +5253,11 @@ def _stage_show(body: dict) -> dict:
     # something, and wrong when a developer is testing the page from a laptop
     # or a browser elsewhere. Default stays True so nothing changes for Burse.
     wake = bool(body.get("wake", True))
+    # `asked` is narrower than `wake`, and it is the one that moves the
+    # television off a programme. Chris asking a question Burse answers with a
+    # card is not asking for the TV; asking to watch something is. Almost
+    # nothing sets this, and that is the point.
+    asked = bool(body.get("asked"))
     # Burse can hold the screen longer than the default for this kind, or ask
     # for it to stay until something replaces it. Capped: "forever" has to be
     # deliberate, and an hour is already a long time to leave a room alone.
@@ -5033,8 +5267,11 @@ def _stage_show(body: dict) -> dict:
         ttl = None if raw in (0, "0", None, False) else max(10.0, min(3600.0, float(raw)))
 
     def settle() -> None:
-        if wake:
-            _ensure_stage()
+        if not wake:
+            return
+        got = _ensure_stage(asked=asked)
+        if not got["took_tv"]:
+            held.update(tv_held=True, tv=got["why"], say=TV_HELD_SAY)
 
     if kind == "answer":
         from homectl import answers
@@ -5043,7 +5280,10 @@ def _stage_show(body: dict) -> dict:
         settle()
         return dict(out, ok=True, answer_id=payload["answer_id"], submitted=True)
     if kind in ("clear", "idle", "home"):
-        return _stage_home(wake=wake)
+        out = _stage_home(wake=wake, asked=asked)
+        if out.pop("tv_held", False):
+            held.update(tv_held=True, tv=out.pop("tv", ""), say=out.pop("say", ""))
+        return out
     if kind == "face":
         out = stage.show("face")
         settle()
@@ -5878,6 +6118,17 @@ class Handler(BaseHTTPRequestHandler):
         # this, which is why none of it is in STATIC_FILES.
         if method == "GET" and path == "/cam":
             return self._reply(200, cam_report())
+
+        if method == "GET" and path == "/cam/report.csv":
+            body = cam_report_csv()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="camera-report.csv"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if method == "GET" and path == "/cam/snap.jpg":
             try:
