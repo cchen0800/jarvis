@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_the_last_drawing_does_not_come_round_again (tests.test_idle_shapes_wait_their_turn.IdleShapeTests.test_the_last_drawing_does_not_come_round_again)
+Ten minutes apart, the same recipe twice reads as a stuck screen.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/cchen/dev/by-domain/personal/jarvis/tests/test_idle_shapes_wait_their_turn.py", line 197, in test_the_last_drawing_does_not_come_round_again
+    self.assertNotEqual(a, b, seen)
+AssertionError: 'today: cloud-rain' == 'today: cloud-rain' : ['today: rocket, satellite', 'a lissajous curve', 'today: cloud-rain', 'today: cloud-rain']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.012s
+
+FAILED (failures=1)

@@ -601,15 +601,26 @@ def project_note(action: str, text: str = "", project: str = "",
 
 
 @mcp.tool()
-def music(action: str, value: str = "") -> str:
+def music(action: str, value: str = "", offset: int = 0) -> str:
     """Spotify control (Premium, Web API). Actions: play (value: a search query
     like an artist, song, album, or mood); playlist (value: one of Chris's
     playlist names, fuzzy matched); podcast (value: a show or episode to
     search for); resume; pause; next; previous; volume
-    (value: 0-100); current (what is playing); devices; playlists."""
+    (value: 0-100); current (what is playing); devices; playlists;
+    library (inspect saved playlists/albums; value filters names or a URI
+    returns track samples); curate (replace the queue with a library URI/name,
+    or leave value empty for Chris's peaceful home preference, bassanova).
+    For a different mood, inspect library, ask one short question if unsure,
+    and curate a returned selection. Do not substitute next for a mood change.
+    Confirm playback only when verified; otherwise read the returned say."""
     from homectl import spotify as sp
+    from homectl import musiccurator
     import os
     dev = os.environ.get("SPOTIFY_DEVICE", "")
+    if action == "library":
+        return _j(musiccurator.library(value, offset=offset))
+    if action == "curate":
+        return _j(musiccurator.curate(value, device=dev or sp.music_device()))
     if action == "play":
         return _j(sp.play(query=value, device=dev))
     if action == "playlist":
@@ -665,11 +676,14 @@ def tv(action: str, value: str = "") -> str:
     if action in ("volume_up", "volume_down", "mute"):
         return _j(firetv.volume(action.replace("volume_", "")))
     if action == "input":
-        return _j(firetv.switch_input(value or "mini"))
+        # Naming an input IS the request. Anything that moves the television
+        # without Chris naming it goes the quiet way instead; see
+        # firetv.his_screen().
+        return _j(firetv.switch_input(value or "mini", asked=True))
     if action == "app":
         return _j(firetv.launch(value))
     if action == "page":
-        return _j(firetv.show_page(value))
+        return _j(firetv.show_page(value, asked=True))
     if action == "page_close":
         return _j(firetv.close_page())
     return _j({"error": f"unknown action {action!r}"})

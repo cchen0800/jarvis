@@ -167,7 +167,8 @@ class VoiceFastPathContractTests(unittest.TestCase):
         to do. Doing the hardware first left the video up and read as broken."""
         order = []
         with (patch.object(server, "_ensure_stage",
-                           side_effect=lambda: order.append("panel")),
+                           side_effect=lambda **kw: order.append(
+                               "panel" if kw.get("asked") else "panel:unasked")),
               patch.object(server.kiosk, "go_home",
                            side_effect=lambda url: order.append(f"tab:{url}"))):
             server._home_offthread()
@@ -178,10 +179,13 @@ class VoiceFastPathContractTests(unittest.TestCase):
         must still run, or "go home" leaves a dark TV on the wrong input."""
         order = []
         with (patch.object(server, "_ensure_stage",
-                           side_effect=lambda: order.append("panel")),
+                           side_effect=lambda **kw: order.append(
+                               "panel" if kw.get("asked") else "panel:unasked")),
               patch.object(server.kiosk, "go_home",
                            side_effect=RuntimeError("kiosk down"))):
             server._home_offthread()
+        # "panel", not "panel:unasked": "go home" is Chris asking, so this is
+        # one of the few paths allowed to take the TV off what he is watching.
         self.assertEqual(order, ["panel"])
 
     def test_one_breath_home_survives_a_mangled_wake_word(self) -> None:

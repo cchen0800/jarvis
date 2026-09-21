@@ -448,19 +448,32 @@ TOOLS = [
             "got the speaker, with nothing on the television to show him "
             "anything went wrong.\n"
             "Use this for play, pause, skip, volume, a playlist, or a podcast "
-            "he asked to LISTEN to."),
+            "he asked to LISTEN to. For curation, library lists his actual saved "
+            "playlists and albums; value filters by name/artist, or a returned URI "
+            "inspects track samples. Continue listing using next_offset as offset. "
+            "Curate replaces the queue with a library "
+            "selection (value: returned URI or exact name). Empty value uses his "
+            "peaceful home preference, bassanova. Ask one short mood question "
+            "when unsure, and use library before choosing an unfamiliar mood. "
+            "Change the music or dislike of the style means curate, not next. "
+            "An explicit different mood overrides the home default. Never claim "
+            "a change when ok or verified is false; read the returned say."),
         "parameters": {
             "type": "object",
             "properties": {
                 "action": {"type": "string",
                            "enum": ["play", "playlist", "podcast", "resume",
                                     "pause", "next", "previous", "volume",
-                                    "current"]},
+                                    "current", "library", "curate"]},
                 "value": {"type": "string",
                           "description": "play: a search query for music. "
                                          "playlist: one of Chris's playlist "
                                          "names. podcast: a show or episode "
-                                         "to search for. volume: 0-100."},
+                                         "to search for. volume: 0-100. "
+                                         "library: optional name, artist, or URI. "
+                                         "curate: a library URI/name or mood; "
+                                         "empty means the peaceful home default."},
+                "offset": {"type": "integer", "description": "library only: next_offset from the previous page; default 0."},
             },
             "required": ["action"],
         },
@@ -2022,10 +2035,17 @@ class Tools:
 
     def _music(self, a: dict):
         from . import spotify as sp
+        from . import musiccurator, voice_intents
         action, value = a.get("action", ""), a.get("value", "") or ""
+        if action == "library":
+            return musiccurator.library(value, offset=a.get("offset", 0))
+        if action in ("next", "play") and voice_intents.is_music_change_request(getattr(self, "heard", "")):
+            action, value = "curate", ""
         # The HomePod when the room's own player is up, the old speaker
         # otherwise. See spotify.music_device.
         dev = sp.music_device()
+        if action == "curate":
+            return musiccurator.curate(value, device=dev)
         if action == "play":
             return sp.play(query=value, device=dev)
         if action == "playlist":
@@ -2062,11 +2082,13 @@ class Tools:
         if action in ("volume_up", "volume_down", "mute"):
             return firetv.volume(action.replace("volume_", ""))
         if action == "input":
-            return firetv.switch_input(value or "mini")
+            # He named the socket out loud. That is the ask; nothing else in
+            # this room may move the television. See firetv.his_screen().
+            return firetv.switch_input(value or "mini", asked=True)
         if action == "app":
             return firetv.launch(value)
         if action == "page":
-            return firetv.show_page(value)
+            return firetv.show_page(value, asked=True)
         if action == "page_close":
             return firetv.close_page()
         return _no_such_action(action)
@@ -2437,7 +2459,9 @@ class HTTPTools(Tools):
 
     def _music(self, a: dict):
         return self._req("POST", "/music", {"action": a.get("action", ""),
-                                            "value": a.get("value", "")})
+                                            "value": a.get("value", ""),
+                                            "offset": a.get("offset", 0),
+                                            "heard": getattr(self, "heard", "")})
 
     def _ask_brain(self, a: dict):
         out = self._req("POST", "/ask", {"text": a.get("question", ""),
@@ -2721,6 +2745,8 @@ def persona_context(fresh_today: bool = True) -> str:
     is (a daily brief the deep brain writes to var/persona.txt), the clock,
     and the room facts worth having without a tool call."""
     parts = []
+    from . import musiccurator
+    parts.append(musiccurator.context())
     try:
         brief = (config.APP_DIR / "var" / "persona.txt").read_text().strip()
         if brief:

@@ -174,6 +174,23 @@ failure is a failure—"usually fast" is not the contract.
 - [ ] Ask for a screen that does not exist. He falls back to home rather than
       blanking the TV.
 
+### The TV stays on what he is watching
+
+The rule: the input moves for his words or for the app, and for nothing else.
+
+- [ ] Open Netflix or YouTube on the TV itself (the native app, not a socket).
+      Say "hey jarvis" and ask him something with an answer he would show.
+      He answers out loud, the programme keeps playing, and the input never
+      moves. He does not say it is on the television.
+- [ ] Still in the app, turn the TV off with the remote and back on. Wait a
+      full minute. The TV stays on the app; his face does not appear.
+- [ ] Still in the app, say "Jarvis, go home." The input switches to HDMI 2
+      and Home comes up. His own words are the whole permission.
+- [ ] Still in the app, press Mini in the app's TV controls. The input
+      switches. This is the second door and it must always work.
+- [ ] Turn the TV off, then on, with HDMI 2 as the last input. His face comes
+      up within ~15 s. The wake protocol is not gone, only the stealing.
+
 ## 8. Music
 
 - [ ] "Play something." Music starts on the HomePod.

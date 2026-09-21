@@ -1,0 +1,34 @@
+PASS  a page lands on the stage          https://www.youtube.com
+PASS  the page comes back readable       120 elements
+PASS  typing reaches the page            https://www.youtube.com/results?search_query=lofi+hip+hop+ra
+PASS  the first thing offered is a result ref_206 link 'Now playing'
+PASS  there are videos to choose from    lofi hip hop radio – beats to sleep/study/relax to
+PASS  clicking one opens it              https://www.youtube.com/watch?v=rPjez8z61rI
+PASS  it plays                           playing at 12:59:51 of 13:59:50
+PASS  it skips ahead                     playing at 13:00:51 of 13:59:50
+PASS  it pauses                          paused at 13:00:51 of 13:59:50
+PASS  it starts over                     playing at 1:00:05 of 13:59:50
+PASS  he can get back out                went back
+PASS  and it says so when there are not that many there are only 30 to choose from
+PASS  the first one is a result, not the menu 'Now playing' of 30
+PASS  a search goes to the site he named https://www.youtube.com/results?search_query=lofi+hip+hop+ra
+PASS  a site he made up is refused by name there is no site called 'bandcamp'
+PASS  it knows what sort of page is up   results, 29 countable
+PASS  the read numbers what the pick counts 29 numbered
+PASS  he can ask for the one he described 'Relaxing' -> 'Lofi Hip Hop - Lofi beats to study - Stu'
+PASS  and the click says where it landed https://www.youtube.com/watch?v=A7uNvvAKsYU&list=PLXIclLvfET
+PASS  and it says so when nothing matches nothing on this page matches 'zqxjkvbwphg'
+PASS  a verb he made up is refused clearly I can play, pause, toggle, forward, back, restart, mute, unmute
+PASS  a key press moves a tile           ['2048', '4', '2'] -> ['2048', '8', '2']
+PASS  the read carries boxes             
+PASS  peek names what is under the point 'Lurín Rivers / Lurín River'
+PASS  a click at a point follows the link https://en.wikipedia.org/wiki/Lur%C3%ADn_River
+PASS  a photo comes back small and quick 203KB in 46ms
+PASS  wait finds a word that is there    7ms
+PASS  wait gives up honestly             timed out after 1s
+PASS  find lists what says the word      12 of 150
+PASS  scroll to a phrase moves the page  y=17380
+PASS  scroll for me moves and stop holds y 600 then 600
+PASS  zoom bigger then reset             1.2 -> 1.0
+
+32/32 passed

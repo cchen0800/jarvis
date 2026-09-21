@@ -4,7 +4,7 @@ One camera, one ffmpeg, three outputs from that single capture. The StreamCam
 can only be opened once, so everything downstream has to come off the same
 stream:
 
-- the archive: 1080p30 HEVC at one megabit, cut into ten minute files named
+- the archive: 1080p30 HEVC at one megabit, cut into five minute files named
   by the clock. Two days of that measured 18 GB on 2026-09-08 (0.84 Mbps
   in a lit room, the camera giving 13 real frames a second), and the pruner deletes
   anything older, so the disk cost never grows.
@@ -83,7 +83,7 @@ BITRATE = ENV.get("GUARD_BITRATE", "1M")
 MAXRATE = ENV.get("GUARD_MAXRATE", "1200k")
 BUFSIZE = ENV.get("GUARD_BUFSIZE", "2400k")
 STATS_PERIOD_S = ENV.get("GUARD_STATS_PERIOD_S", "60")
-SEGMENT_S = int(ENV.get("GUARD_SEGMENT_S", "600"))
+SEGMENT_S = int(ENV.get("GUARD_SEGMENT_S", "300"))
 # The live picture: small and often, for the phone to watch as video. Ten a
 # second at 640 wide is about 200 KB a second, which the tunnel carries and a
 # phone can decode; the archive and the alert frame are untouched by it.
@@ -371,12 +371,13 @@ def ffmpeg_command() -> list[str]:
         # The ceiling is what actually binds it.
         "-maxrate", MAXRATE, "-bufsize", BUFSIZE,
         "-tag:v", "hvc1", "-g", "60", "-realtime", "1",
+        "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_S})",
         "-f", "segment", "-segment_time", str(SEGMENT_S),
         "-segment_format", "mp4",
         # A plain mp4 only gets its moov atom when the file closes, so a clip
         # interrupted by a crash, a reboot or a kill is not a short clip: it
         # is "moov atom not found" and nothing plays it at all. For a
-        # security recorder the most valuable ten minutes are exactly the
+        # security recorder the most valuable five minutes are exactly the
         # ones the interruption lands in. Fragmenting makes a truncated file
         # play up to the point it stops.
         "-segment_format_options",
@@ -431,6 +432,65 @@ def clips() -> list[Path]:
         return []
 
 
+class ClipActivity:
+    """Persist observations beside each clip, independently of phone visits.
+
+    Nearby motion samples form one event; an away/home change starts another.
+    Atomic writes keep the phone from seeing a half-written report. Missing
+    reports mean unknown activity, never a claim that an old clip was quiet.
+    """
+
+    def __init__(self):
+        self.path: Path | None = None
+        self.data: dict = {}
+        self.next_write = 0.0
+
+    def observe(self, now: float, motion: bool, mean: float,
+                score: float, away: bool) -> None:
+        files = clips()
+        if not files:
+            return
+        clip = files[-1]
+        try:
+            st = clip.stat()
+            if not st.st_size or now - st.st_mtime > 60:
+                return
+        except OSError:
+            return
+        path = clip.with_suffix(".json")
+        if path != self.path:
+            self.flush()
+            self.path = path
+            self.data = {"version": 1, "segment_seconds": SEGMENT_S,
+                         "observed_from": now, "observed_until": now,
+                         "samples": 0, "dark_samples": 0, "events": []}
+            self.next_write = 0.0
+        self.data["observed_until"] = now
+        self.data["samples"] += 1
+        self.data["dark_samples"] += int(mean < DARK_MEAN)
+        if motion:
+            events = self.data["events"]
+            if events and now - events[-1]["until"] <= 10 and events[-1]["away"] == away:
+                events[-1]["until"] = now
+                events[-1]["peak"] = max(events[-1]["peak"], round(score, 5))
+            else:
+                events.append({"at": now, "until": now, "away": away,
+                               "peak": round(score, 5)})
+        if now >= self.next_write:
+            self.flush()
+            self.next_write = now + STATUS_EVERY_S
+
+    def flush(self) -> None:
+        if self.path is None or not self.path.with_suffix(".mp4").exists():
+            return
+        try:
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(self.data))
+            tmp.replace(self.path)
+        except OSError as e:
+            log(f"could not write clip activity: {e}")
+
+
 def prune(now: float | None = None, keep_h: float | None = None) -> int:
     """Delete clips older than the window. Returns how many went.
 
@@ -444,6 +504,7 @@ def prune(now: float | None = None, keep_h: float | None = None) -> int:
         try:
             if now - clip.stat().st_mtime > keep_s:
                 clip.unlink()
+                clip.with_suffix(".json").unlink(missing_ok=True)
                 gone += 1
         except OSError:
             pass
@@ -681,6 +742,7 @@ def main() -> int:
         f"telegram {'on' if TG_TOKEN and TG_CHAT else 'log only'}")
 
     recorder = Recorder()
+    activity = ClipActivity()
     stopping = False
 
     def bye(*_):
@@ -703,6 +765,7 @@ def main() -> int:
     next_prune = 0.0
     next_presence = 0.0
     next_status = 0.0
+    last_frame_mtime = 0
 
     while not stopping:
         now = time.time()
@@ -717,7 +780,14 @@ def main() -> int:
 
         frame = None
         try:
-            frame = parse_pgm(MOTION_PGM.read_bytes())
+            stamp = MOTION_PGM.stat().st_mtime_ns
+            if stamp != last_frame_mtime and now - stamp / 1e9 < 5:
+                if (stamp - last_frame_mtime) / 1e9 > 5:
+                    previous = None
+                    hits = 0
+                frame = parse_pgm(MOTION_PGM.read_bytes())
+                if frame:
+                    last_frame_mtime = stamp
         except OSError:
             pass
         if frame:
@@ -731,9 +801,12 @@ def main() -> int:
             if previous is not None and len(previous) == len(pixels):
                 score, mean = motion_score(previous, pixels, skip)
                 hits = hits + 1 if score >= MOTION_AREA else 0
-                if recorder.settling():
+                moving = is_motion(score, mean, hits)
+                if recorder.settling() or OFF_FILE.exists():
                     hits = 0
-                elif is_motion(score, mean, hits):
+                else:
+                    activity.observe(now, moving, mean, score, away)
+                if moving and hits:
                     last_motion_at = now
                     if away and may_alert(now, last_alert_at, alerts):
                         last_alert_at = now
@@ -766,6 +839,8 @@ def main() -> int:
                 "ffmpeg_pid": recorder.proc.pid if recorder.proc else None,
                 "ffmpeg_failures": recorder.failures,
                 "clips": len(files),
+                "segment_seconds": SEGMENT_S,
+                "retention_hours": KEEP_H,
                 "gigabytes": round(disk_bytes() / 1e9, 2),
                 "oldest": files[0].name if files else None,
                 "newest": files[-1].name if files else None,
@@ -788,6 +863,7 @@ def main() -> int:
 
         time.sleep(TICK_S)
 
+    activity.flush()
     recorder.stop("guard is shutting down")
     log("guard down")
     return 0

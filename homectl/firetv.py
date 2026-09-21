@@ -141,6 +141,32 @@ def current_input() -> str | None:
     return None
 
 
+def his_screen() -> bool:
+    """True when the panel is lit and showing something that is not the Mini.
+
+    One question, one answer, for every door into the room. Chris, 2026-09-19:
+    "jarvis keeps switching the tv away from the native youtube netflix apps to
+    hdmi 2." The taste rule existed, but only inside the wake word, so every
+    other path still seized the screen: the TV coming on, a card Burse painted,
+    a page he wanted to show.
+
+    current_input() answers None while a Fire TV app owns the screen, so the
+    native apps and a foreign HDMI socket give the same answer, and it is the
+    right one. Both are Chris watching. Neither is Jarvis's to take.
+
+    A dark panel is NOT his: that is stale state behind a black screen, and
+    claiming it is how the room comes back. An unreachable TV is unknown, not
+    busy, because guessing "busy" from an adb hiccup would lock Jarvis out of
+    his own screen with no way back.
+    """
+    try:
+        if awake() is not True:
+            return False
+        return current_input() != MINI_HW
+    except Exception:
+        return False
+
+
 def status() -> dict:
     try:
         wake = _adb("shell", "dumpsys power | grep -m1 mWakefulness")
@@ -232,7 +258,7 @@ def on() -> dict:
     woke = power(True)
     if not woke.get("ok"):
         return woke
-    sw = switch_input("mini")
+    sw = switch_input("mini", asked=True)
     # The input can be on HDMI 2 yet show black, because the browser that
     # draws his home page is not running. Make sure it is. Never relaunch a
     # kiosk that is already on the stage or the OS: that would blank a screen
@@ -330,8 +356,14 @@ def _settle(seconds: float = 2.5) -> None:
 PICKER_ORDER = ["HW5", "HW6", "HW4"]     # HDMI2, HDMI3, HDMI1
 
 
-def switch_input(which: str = "mini") -> dict:
+def switch_input(which: str = "mini", asked: bool = False) -> dict:
     """Put an HDMI input on screen, HDMI 2 (the Mac Mini) by default.
+
+    `asked` is Chris. The television moves for his own words or for a button
+    in the app, and for nothing else. Everything that runs on its own (the TV
+    powering on, the wake word, a card Burse decided to paint) leaves a
+    programme he is watching alone and lets the stage update behind it. See
+    his_screen(), which is the one place that decides whose screen it is.
 
     Walk Amazon's on-screen input picker: the direct-tune intent and every
     other API need the TUNE_INPUT / LAUNCH_INPUTS permission, which adb is
@@ -354,6 +386,14 @@ def switch_input(which: str = "mini") -> dict:
     if target is None:
         raise ValueError(f"Unknown input {which!r}; use mini or hdmi1..hdmi3")
     label = f"hdmi {PORT[target]}" + (" (the Mac Mini)" if target == MINI_HW else "")
+    if not asked and his_screen():
+        return {"ok": False, "held": True, "wanted": label, "retry": False,
+                "why": "Chris is watching something on the TV, so the input "
+                       "stayed where it is",
+                "say": "Do not say it is on the television. The stage has it, "
+                       "and he can reach it from his phone or by asking for "
+                       "the TV out loud.",
+                "move_it": "he has to ask, or press the input in the app"}
     if devmode.faking("tv"):
         devmode.tv(power=True, input=target, app="input")
         return {"ok": True, "input": label, "via": "sim"}
@@ -466,12 +506,17 @@ def _launch_kiosk(url: str) -> bool:
     return True
 
 
-def show_page(url: str) -> dict:
-    """Flip the TV to the Mini's input and open a fullscreen browser there."""
+def show_page(url: str, asked: bool = False) -> dict:
+    """Flip the TV to the Mini's input and open a fullscreen browser there.
+
+    `asked` rides along to switch_input: opening a page is not a reason to
+    take the television off something Chris is watching."""
     if devmode.faking("tv"):
         devmode.tv(power=True, input=MINI_HW, app="page", page=url)
         return {"ok": True, "page": url, "simulated": True}
-    switch_input("mini")
+    sw = switch_input("mini", asked=asked)
+    if sw.get("held") is True:
+        return dict(sw, page=url)
     if not _launch_kiosk(url):
         return {"ok": False, "page": url, "why": "the kiosk is retired; "
                 "BurseStage.app owns the screen. Use the browser panel."}

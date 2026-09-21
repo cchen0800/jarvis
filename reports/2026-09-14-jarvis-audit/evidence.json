@@ -1,0 +1,94 @@
+{
+  "checked_at": "2026-09-14 20:20\u201320:27 America/Los_Angeles",
+  "commit_local_and_remote": "c0682ca",
+  "production_read_only": true,
+  "voice": {
+    "silero_model_present": false,
+    "startup_confirmed_disabled": true,
+    "wake_verifier_present": true,
+    "wake_verifier_file_modified": "2026-08-30",
+    "active_mic": "local-mic / Logitech StreamCam",
+    "stage_mic_role": "viewer",
+    "stage_aec": false,
+    "live_enabled": true,
+    "speaker_profiles": 5,
+    "named_chris_profiles": 0
+  },
+  "conversation_7_days": {
+    "opens": 50,
+    "closes": 50,
+    "closes_without_transcript": 34,
+    "turn_rows": 42,
+    "turn_ms": {
+      "n": 42,
+      "median": 2597,
+      "p90_lower_order_statistic": 11804,
+      "max": 18499
+    },
+    "reply_ms": {
+      "n": 18,
+      "median": 1247,
+      "p90_lower_order_statistic": 2416,
+      "max": 11470
+    },
+    "limitations": [
+      "Empty transcript does not establish cause.",
+      "reply_ms measures incoming to outgoing transcript; it excludes actual audible onset.",
+      "turn_ms is whole-turn duration."
+    ]
+  },
+  "initiative_7_days": {
+    "rows": 238,
+    "idle_drawings": 238,
+    "other_notice_rows": 0,
+    "ceiling": 3,
+    "announce": false,
+    "heartbeat_every": "4h",
+    "heartbeat_active_hours": "08:00\u201322:00 America/Los_Angeles",
+    "active_watchlist_empty": true,
+    "real_outbox_transports": 0,
+    "messaging_transport_configured": false,
+    "separate_camera_and_watchdog_alerts_excluded": true
+  },
+  "stage_sample": {
+    "drawn": true,
+    "agrees": true,
+    "fps": 29,
+    "render_ack_age_s": 4.9,
+    "native_report_age_s": 0.1,
+    "visible": true,
+    "note": "Software stage observation; not proof of TV physical input or sustained frame rate."
+  },
+  "source_availability_sample": {
+    "today_plan_found": false,
+    "today_sleep_logged": false
+  },
+  "tests": {
+    "run": 1788,
+    "passed": 1787,
+    "failed": 1,
+    "seconds": 126,
+    "failure": "tests.test_idle_shapes_wait_their_turn.IdleShapeTests.test_the_last_drawing_does_not_come_round_again",
+    "reproduced_in_isolation": true
+  },
+  "isolated_reproductions": {
+    "queue_inputs": [
+      "oldest",
+      "old",
+      "fresh"
+    ],
+    "queue_capacity": 2,
+    "queue_retained": [
+      "oldest",
+      "old"
+    ],
+    "stage_ack_age_s": 600,
+    "same_version_drawn_result": true
+  },
+  "upstream_sources": [
+    "https://github.com/snakers4/silero-vad",
+    "https://github.com/dscripka/openWakeWord",
+    "https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb",
+    "https://ai.google.dev/gemini-api/docs/live-api/capabilities"
+  ]
+}

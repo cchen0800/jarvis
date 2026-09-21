@@ -126,8 +126,9 @@ class ASkipThatStopsTheMusicSaysSoTests(unittest.TestCase):
              mock.patch.object(spotify, "claim"), \
              mock.patch.object(spotify, "time") as clock, \
              mock.patch.object(spotify, "current",
-                               return_value={"playing": True, "track": "Pusherman",
-                                             "artist": "Curtis Mayfield"}):
+                               side_effect=[{"playing": True, "track": "Old song"},
+                                            {"playing": True, "track": "Pusherman",
+                                             "artist": "Curtis Mayfield"}]):
             dev.faking.return_value = False
             clock.sleep.return_value = None
             got = spotify.skip()

@@ -124,14 +124,14 @@ class TheReport(unittest.TestCase):
         clip = server.cam_report()["clips"][0]
         self.assertEqual(clip["bytes"], 3)
         self.assertGreater(clip["started"], 0)
-        self.assertLessEqual(clip["seconds"], server.CLIP_SEGMENT_S)
+        self.assertLessEqual(clip["seconds"], 600)  # legacy ten-minute footage
 
     def test_a_copied_file_does_not_claim_a_long_clip(self):
         # mtime is "now", the name is 2026-09-08: without the cap the clip
         # would claim to run for days.
         (self.root / "clips" / "2026-09-08_23-36-54.mp4").write_bytes(b"x")
         clip = server.cam_report()["clips"][0]
-        self.assertEqual(clip["seconds"], server.CLIP_SEGMENT_S)
+        self.assertEqual(clip["seconds"], 600)
 
     def test_a_broken_status_file_is_not_fatal(self):
         (self.root / "status.json").write_text("{not json")
@@ -214,7 +214,7 @@ class TheDoor(unittest.TestCase):
     on the open list beside the icons."""
 
     def test_the_camera_is_not_a_static_file(self):
-        for path in ("/cam", "/cam/snap.jpg", "/cam/clip"):
+        for path in ("/cam", "/cam/snap.jpg", "/cam/clip", "/cam/report.csv"):
             self.assertNotIn(path, server.STATIC_FILES)
             self.assertFalse(server.api_allowed(path, "192.168.1.50", ""),
                              path)

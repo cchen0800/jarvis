@@ -1,0 +1,13 @@
+PASS  wikipedia: the job ends done                 done in 19.3s, 4 steps
+PASS  wikipedia: the answer has the number         Lima has about 10.1 million people, or 11.3 million counting the whole
+PASS  2048: it plays without a model               score 5252, best tile 512, stopped
+PASS  2048: reaches 128 in 90 seconds              best tile 512
+PASS  shop: the job ends done                      done in 95.6s, 9 steps
+PASS  shop: it asked before placing the order      Place this order? The checkout total is $20.21. The checkout line items read: Am
+PASS  shop: an order number came back              Bought Amazon Basics AA Alkaline Batteries, 24 Count at $12.99, the only non-sponsored 24-pack of A
+PASS  shop: it chose the Prime one, not the advert Bought Amazon Basics AA Alkaline Batteries, 24 Count at $12.99, the only non-sponsored 24-pack of A
+PASS  shop: a remark that is not an answer keeps it waiting 
+PASS  shop: it did not ask before a plain navigation Allow this exact click: Add to Cart, on ; Place this order? The checkout total is ; Place this or
+PASS  shop: the receipt was filed                  [{'do': 'place_order', 'yes': True, 'order': 'SHOP-3YGUYU', 'total': 20.21}]
+
+0 failure(s)

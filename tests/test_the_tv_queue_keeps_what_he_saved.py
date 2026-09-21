@@ -271,7 +271,7 @@ class HisWordsReachTheQueueNotSpotifyTests(Sandbox):
 
     def test_a_bare_pause_and_next_are_still_spotifys(self):
         with mock.patch.object(spotify, "pause", lambda: None), \
-             mock.patch.object(spotify, "skip", lambda back=False: None):
+             mock.patch.object(spotify, "skip", lambda back=False: {"ok": True}):
             self.assertEqual(self.server._fast_intent("pause"), "Paused.")
             self.assertEqual(self.server._fast_intent("next"), "Skipped.")
 

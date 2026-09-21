@@ -172,17 +172,20 @@ class FireTVLatencyContractTests(unittest.TestCase):
              patch.object(firetv, "_key"), \
              patch.object(firetv, "_settle"), \
              patch.object(firetv.time, "sleep"):
-            result = firetv.switch_input("mini")
+            result = firetv.switch_input("mini", asked=True)
         self.assertTrue(result["ok"])
         self.assertEqual(result["via"], "picker")
         self.assertEqual(len(seen), 1, "the fast walk should run once, not twice")
         self.assertEqual(seen[0][1], ("KEYCODE_DPAD_UP",) * 6)
 
     def test_a_real_switch_still_lands_on_the_wanted_socket(self) -> None:
+        """asked=True throughout: a lit TV on HDMI 3 is Chris watching, and
+        walking it back to the Mini unasked is the thing that is now refused.
+        See test_the_tv_stays_on_what_hes_watching."""
         firetv.on()
-        self.assertTrue(firetv.switch_input("hdmi3")["ok"])
+        self.assertTrue(firetv.switch_input("hdmi3", asked=True)["ok"])
         self.assertEqual(devmode.snapshot()["tv"]["input"], firetv.HDMI["hdmi3"])
-        self.assertTrue(firetv.switch_input("mini")["ok"])
+        self.assertTrue(firetv.switch_input("mini", asked=True)["ok"])
         self.assertEqual(devmode.snapshot()["tv"]["input"], firetv.MINI_HW)
 
     def test_batched_keys_deliver_every_key_in_one_call(self) -> None:

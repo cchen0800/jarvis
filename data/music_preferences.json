@@ -1,0 +1,10 @@
+{
+  "home_mood": "peaceful",
+  "home_selection": {
+    "name": "bassanova",
+    "uri": "spotify:playlist:0uOLyKImtBuTrOdwwGucRs",
+    "aliases": ["bossa nova", "bossanova", "basinova", "bassanova"]
+  },
+  "guidance": "Chris usually wants peaceful music at home, like his bassanova playlist. Use his saved library to curate. Ask one short mood question when the request is unclear or several choices fit. A current explicit request overrides this default. A rejection of heavy metal means change the selection, not another song from the same album.",
+  "source": "Chris, 2026-09-15"
+}

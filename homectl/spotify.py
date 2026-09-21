@@ -288,7 +288,8 @@ def my_playlists() -> list[dict]:
             if not p:
                 continue
             out.append({"name": p["name"], "uri": p["uri"],
-                        "tracks": (p.get("tracks") or {}).get("total", 0)})
+                        "tracks": (p.get("items") or p.get("tracks") or {}).get("total"),
+                        "description": p.get("description", "")})
         if not data.get("next") or not items:
             break
         offset += len(items)
@@ -558,14 +559,34 @@ def skip(back: bool = False, claim_it: bool = True) -> dict:
         claim("previous" if back else "next")
     if devmode.faking("music"):
         return devmode.spotify_play("skip-back" if back else "skip", "skip")
+    before = current()
     _call("POST", "/me/player/previous" if back else "/me/player/next")
-    time.sleep(0.8)
-    now = current()
-    if not now.get("playing"):
-        return {"ok": False, "error": "the skip ended the queue and the music "
-                                      "stopped; ask for something to play",
-                "playing": False}
-    return {"ok": True, "track": now.get("track"), "artist": now.get("artist")}
+    return verify_change(before, allow_restart=back)
+
+
+def verify_change(before: dict, allow_restart: bool = False,
+                  context_uri: str = "") -> dict:
+    """A successful command is not proof that the audible track changed."""
+    def identity(track):
+        return track.get("uri") or ((track.get("track"), track.get("artist"))
+                                     if track.get("track") else None)
+    now = {}
+    for delay in (0.4, 0.6, 1.0):
+        time.sleep(delay)
+        now = current()
+        changed = bool(identity(now) and identity(now) != identity(before))
+        restarted = (allow_restart and (before.get("progress_ms") or 0) > 3000 and
+                     now.get("progress_ms") is not None and
+                     now["progress_ms"] < before["progress_ms"] - 1500)
+        context_ok = not context_uri or now.get("context_uri") == context_uri
+        if now.get("playing") and (changed or restarted) and context_ok:
+            return {"ok": True, "verified": True, "track": now.get("track"),
+                    "artist": now.get("artist"), "uri": now.get("uri"),
+                    "say": f'Playing {now.get("track")}.'}
+    error = ("The music stopped; choose something else to play." if not now.get("playing")
+             else "Spotify has not confirmed a different track yet.")
+    return {"ok": False, "verified": False, "playing": bool(now.get("playing")),
+            "error": error, "say": error}
 
 
 def set_volume(percent: int) -> dict:
@@ -623,6 +644,8 @@ def current() -> dict:
     art = (images[len(images) // 2] if images else {}).get("url")
     return {"playing": data.get("is_playing", False),
             "track": item.get("name"),
+            "uri": item.get("uri"), "progress_ms": data.get("progress_ms"),
+            "context_uri": (data.get("context") or {}).get("uri"),
             "artist": ", ".join(a["name"] for a in item.get("artists", [])),
             "album": album.get("name"),
             "art": art}

@@ -143,6 +143,16 @@ a { color: var(--ink); text-decoration: none; }
 .shot { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px;
   background: #000; object-fit: cover; }
 .clip.on .t { color: var(--accent); }
+.cam-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; }
+.cam-stat { background:var(--line-2); border-radius:10px; padding:12px; }
+.cam-stat strong { display:block; font-size:24px; font-weight:500; }
+.cam-stat span { font-size:12px; color:var(--ink-3); }
+.cam-filters, .cam-events { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.cam-filters .key[aria-pressed="true"] { background:var(--ink); color:var(--canvas); }
+.cam-day { display:block; margin-top:20px; padding-bottom:8px; font-size:13px; color:var(--ink-3); }
+.cam-event { font-size:12px; height:32px; }
+.cam-badge { color:var(--accent); font-size:12px; white-space:nowrap; }
+.cam-report-note { line-height:1.5; }
 .cell .col { gap: 2px; flex: 1 1 auto; }
 .cell .t { font-size: 15px; letter-spacing: -.008em; }
 button.cell:active { opacity: .7; }
@@ -1291,18 +1301,51 @@ function clipLabel(c){
   const day = sameDay(d, now) ? "Today" : sameDay(d, y) ? "Yesterday"
     : d.toLocaleDateString([], {weekday: "short"});
   const hm = d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-  const mins = Math.max(1, Math.round((c.seconds || 0) / 60));
+  const seconds = Math.max(0, Math.round(c.seconds || 0));
+  const duration = seconds < 60 ? seconds + " sec" : Math.floor(seconds / 60) + " min" +
+    (seconds % 60 ? " " + seconds % 60 + " sec" : "");
   const mb = Math.round(c.bytes / 1048576);
-  return {top: day + " " + hm, sub: mins + " min · " + mb + " MB"};
+  return {top: day + " " + hm, sub: (c.recording ? "Recording · " : "") +
+    "~" + duration + " · " + mb + " MB"};
 }
 
 let camPlaying = null;
+let camFilter = "all", camDay = "all";
+const camTime = t => new Date(t * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"});
+const camDate = t => new Date(t * 1000).toLocaleDateString([], {weekday:"short", month:"short", day:"numeric", year:"numeric"});
+function camActivity(c){
+  if (c.activity === "unavailable" || !c.activity) return "Activity not recorded";
+  const n = (c.events || []).length, away = (c.events || []).filter(e => e.away).length;
+  return (n ? n + (n === 1 ? " motion event" : " motion events") +
+    (away ? " · " + away + " while away" : "") : "No motion observed") +
+    (c.dark ? " · low light limits detection" : "");
+}
+function camSummary(){
+  const c = cam || {}, r = c.report || {}, clips = c.clips || [];
+  const from = r.oldest ? camDate(r.oldest) : "", to = r.newest ? camDate(r.newest) : "";
+  const stats = [[clips.length,"clips"],[r.events || 0,"motion events"],[r.away_events || 0,"while away"]];
+  return '<div class="cam-stats">' + stats.map(([n,label]) => '<div class="cam-stat"><strong>' + n +
+    '</strong><span>' + label + '</span></div>').join("") + '</div>' +
+    '<p class="sm cam-report-note">' + (from ? esc(from) + (to !== from ? ' – ' + esc(to) : '') + '. ' : '') +
+    (c.segment_seconds ? Math.round(c.segment_seconds / 60) + '-minute segments. ' : '') +
+    (c.retention_hours ? c.retention_hours + '-hour history. ' : 'All retained clips. ') +
+    'Durations are approximate.' +
+    (r.unobserved_clips ? '<br>' + r.unobserved_clips + (r.unobserved_clips === 1 ? ' clip has' : ' clips have') + ' no activity history.' : '') + '</p>';
+}
+function camFilters(){
+  const days = [...new Set(((cam || {}).clips || []).map(c => camDate(c.started)))];
+  return '<div class="cam-filters">' + [["all","All clips"],["motion","Motion"],["away","While away"]].map(([id,label]) =>
+    '<button class="key" data-cam-filter="' + id + '" aria-pressed="' + (camFilter === id) + '">' + label + '</button>').join("") +
+    '<select class="key" id="camDay" aria-label="Filter clips by day"><option value="all">All days</option>' +
+    days.map(d => '<option' + (camDay === d ? ' selected' : '') + ' value="' + esc(d) + '">' + esc(d) + '</option>').join("") +
+    '</select><a class="key" href="' + camUrl('/cam/report.csv') + '" download="camera-report.csv">Export report</a></div>';
+}
 function camHead(){
   const c = cam || {};
   if (camPlaying) return '<video class="shot" id="camVideo" controls playsinline autoplay preload="auto" src="' +
     camUrl("/cam/clip", "name=" + encodeURIComponent(camPlaying)) + '"></video>' +
     '<div class="row"><button class="key" data-live>' + ic("back", 14) +
-    'Live</button><span class="sp"></span></div>';
+    'Live</button><span class="sp"></span><span class="sm">' + esc(camPlaying.replace(".mp4", "")) + '</span></div>';
   if (!c.snap_at) return '<span class="sm">No picture yet.</span>';
   // Moving video, not a picture asked for again and again. The connection
   // stays open and the browser repaints on every frame guard writes, so the
@@ -1401,13 +1444,24 @@ document.addEventListener("visibilitychange", () => {
 });
 function camList(){
   const clips = (cam || {}).clips || [];
-  return clips.length ? clips.map(k => {
+  let day = "";
+  const filtered = clips.filter(k => (camDay === "all" || camDate(k.started) === camDay) &&
+    (camFilter === "all" || (k.events || []).some(e => camFilter === "motion" || e.away)));
+  return filtered.length ? filtered.map(k => {
     const l = clipLabel(k);
-    return '<button class="cell clip' + (k.name === camPlaying ? " on" : "") +
+    const d = camDate(k.started), heading = d !== day ? '<span class="cam-day">' + esc(d) + '</span>' : "";
+    day = d;
+    const events = k.name === camPlaying ? '<div class="cam-events">' + (k.events || []).map(e =>
+      '<button class="key cam-event" data-clip="' + esc(k.name) + '" data-offset="' + Math.max(0, e.offset - 2) + '">' +
+      esc(camTime(e.at)) + (e.away ? ' · away' : ' · motion') + '</button>').join("") + '</div>' +
+      (k.observed_from ? '<p class="sm">Observed ' + esc(camTime(k.observed_from)) + '–' + esc(camTime(k.observed_until)) +
+        '. Tap an event to play from just before the movement.</p>' : '') : '';
+    return heading + '<button class="cell clip' + (k.name === camPlaying ? " on" : "") +
       '" data-clip="' + esc(k.name) + '">' +
       '<span class="col"><span class="t">' + esc(l.top) + '</span>' +
-      '<span class="sm">' + esc(l.sub) + '</span></span></button>';
-  }).join("") : '<span class="sm">No clips yet.</span>';
+      '<span class="sm">' + esc(l.sub) + '</span><span class="sm">' + esc(camActivity(k)) + '</span></span>' +
+      '<span class="cam-badge">' + (k.name === camPlaying ? 'Playing' : 'Play') + '</span></button>' + events;
+  }).join("") : '<p class="sm">' + (clips.length ? 'No clips match these filters.' : 'No clips yet. Recorded clips will appear here.') + '</p>';
 }
 function paintCam(){
   const c = cam || {};
@@ -1420,22 +1474,26 @@ function paintCam(){
     $("#camLine").textContent = camLine(c);
     $("#camWhy").textContent = why;
     $("#camCount").textContent = (c.clips || []).length;
+    $("#camSummary").innerHTML = camSummary();
+    $("#camFilters").innerHTML = camFilters();
     $("#camList").innerHTML = camList();
     return;
   }
   const html =
-    '<div class="sec first" style="gap:8px"><div id="camHead">' + camHead() + '</div>' +
+    '<div class="sec first"><span class="lab">Sentry report</span><div id="camSummary">' + camSummary() + '</div></div>' +
+    '<div class="sec tight" style="gap:8px"><div id="camHead">' + camHead() + '</div>' +
     '<div class="row"><span class="lab" id="camLine">' + esc(camLine(c)) + '</span></div>' +
     '<span class="sm" id="camWhy">' + why + '</span></div>' +
     '<div class="sec tight"><div class="row" style="min-height:36px">' +
-    '<span class="lab">clips, newest first</span><span class="sp"></span>' +
+    '<span class="lab">Clip history · newest first</span><span class="sp"></span>' +
     '<span class="val" style="color:var(--ink-3)" id="camCount">' + (c.clips || []).length + '</span></div>' +
-    '<div id="camList">' + camList() + '</div></div>';
-  openSheet("cam", "Camera", html);
+    '<div id="camFilters">' + camFilters() + '</div><div id="camList">' + camList() + '</div></div>';
+  openSheet("cam", "Camera · Sentry", html);
 }
 
 $("#camCell").addEventListener("click", async () => {
   camPlaying = null;
+  camFilter = "all"; camDay = "all";
   paintCam();
   // Both at once, on purpose. The MJPEG picture paints in a moment and is
   // the answer on any device with no Tailscale; the quick one takes over
@@ -2022,6 +2080,11 @@ $("#sheetBody").addEventListener("input", e => {
   if (row && out && e.target.type === "range") out.textContent = fmt(row, e.target.value);
 });
 $("#sheetBody").addEventListener("change", e => {
+  if (sheetKind === "cam" && e.target.id === "camDay"){
+    camDay = e.target.value;
+    $("#camList").innerHTML = camList();
+    return;
+  }
   if (sheetKind !== "settings") return;
   const wrap = e.target.closest("[data-name]"); if (!wrap) return;
   const name = wrap.dataset.name;
@@ -2031,11 +2094,23 @@ $("#sheetBody").addEventListener("change", e => {
 });
 $("#sheetBody").addEventListener("click", async e => {
   if (e.target.closest("[data-cancel]")) return closeSheet();
+  const filter = e.target.closest("[data-cam-filter]");
+  if (filter && sheetKind === "cam"){
+    camFilter = filter.dataset.camFilter;
+    $("#camFilters").innerHTML = camFilters();
+    $("#camList").innerHTML = camList();
+    return;
+  }
   const clip = e.target.closest("[data-clip]");
   if (clip && sheetKind === "cam"){
     camRtcStop();
     camPlaying = clip.dataset.clip;
     $("#camHead").innerHTML = camHead();
+    const video = $("#camVideo"), offset = Number(clip.dataset.offset || 0);
+    video.play().catch(() => {}); // Controls remain available if autoplay is blocked.
+    if (offset > 0) video.addEventListener("loadedmetadata", () => {
+      video.currentTime = Number.isFinite(video.duration) ? Math.min(offset, Math.max(0, video.duration - .1)) : offset;
+    }, {once:true});
     $("#camList").innerHTML = camList();
     $("#sheetBody").scrollTop = 0;
     return;

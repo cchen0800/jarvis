@@ -283,7 +283,7 @@ def qa_tv() -> None:
     check("tv", "home", lambda: firetv.home(), expect=lambda r: r.get("ok"))
     for which in ("mini", "hdmi1", "hdmi2", "hdmi3"):
         check("tv", f"input {which}",
-              lambda which=which: firetv.switch_input(which),
+              lambda which=which: firetv.switch_input(which, asked=True),
               expect=lambda r: r.get("ok") is not False)
     for app in ("spotify", "netflix", "youtube", "hulu", "disney"):
         check("tv", f"app {app}", lambda app=app: firetv.launch(app),
@@ -299,7 +299,8 @@ def qa_tv() -> None:
           expect=lambda r: "brightness" in r)
     check("tv", "brightness set 102", lambda: firetv.brightness(102),
           expect=lambda r: r.get("brightness") == 102)
-    check("tv", "page (url)", lambda: firetv.show_page("http://127.0.0.1/x"),
+    check("tv", "page (url)",
+          lambda: firetv.show_page("http://127.0.0.1/x", asked=True),
           expect=lambda r: r.get("ok"))
     check("tv", "page_close", lambda: firetv.close_page(),
           expect=lambda r: r.get("ok"))

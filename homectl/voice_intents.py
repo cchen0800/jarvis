@@ -14,6 +14,18 @@ def is_go_home_command(text: str) -> bool:
     return bool(_GO_HOME_RE.search(" ".join(text.lower().split())))
 
 
+def is_music_change_request(text: str) -> bool:
+    """A change of selection or mood, rather than an explicit single-track skip."""
+    norm = re.sub(r"[^a-z0-9 ]", " ", strip_wake_prefix(text).lower())
+    norm = " ".join(norm.split())
+    return bool(re.fullmatch(
+        _LANE_FILLER + r"(?:(?:change|switch) (?:the |this |that )?music"
+        r"|(?:play|put on) (?:some )?(?:different music|something else|something peaceful|something calmer|peaceful music)"
+        r"|i (?:don t|do not) like (?:this|that|the) music"
+        r"|why are you playing (?:like )?heavy metal(?: i (?:don t|do not) like (?:that|those|these) songs?)?)"
+        r"(?: please)?", norm))
+
+
 # --- good night and good morning -------------------------------------------
 # The two phrases that bracket his day. Both are whole-utterance matches, so
 # "good night, turn the tv off" and "good morning, what's the weather" are
