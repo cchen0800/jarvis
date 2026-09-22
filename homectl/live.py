@@ -1187,6 +1187,53 @@ TOOLS = [
         },
     },
     {
+        "name": "health_log",
+        "description": "Log one fact about Chris's body straight into Basis, "
+                       "his health app: 'log bench 3x8 at 135' is kind set, "
+                       "'weight 178' is kind weight, 'slept 6 hours' is kind "
+                       "sleep, 'knee is a three this morning' is kind knee "
+                       "with next_am 3, 'two drinks' is kind drink, 'had a "
+                       "burrito for lunch' is kind meal. You parse the "
+                       "sentence into kind plus its fields; this tool never "
+                       "reads text itself. The answer is whatever Basis "
+                       "wrote back or refused, so report that, not a made-up "
+                       "confirmation. Never invent a number.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string",
+                         "enum": ["weight", "set", "meal", "sleep", "drink",
+                                  "knee"]},
+                "weight_lb": {"type": "number",
+                              "description": "kind weight, or kind set"},
+                "exercise": {"type": "string", "description": "kind set"},
+                "reps": {"type": "integer", "description": "kind set"},
+                "rir": {"type": "integer",
+                        "description": "kind set: reps left in the tank"},
+                "letter": {"type": "string", "enum": ["A", "B", "C"],
+                           "description": "kind set: only if he named the "
+                                          "day"},
+                "note": {"type": "string", "description": "kind meal or knee"},
+                "meal_type": {"type": "string",
+                              "description": "kind meal: breakfast, lunch, "
+                                             "dinner or snack, only if he "
+                                             "said one"},
+                "hours": {"type": "number", "description": "kind sleep"},
+                "day": {"type": "string",
+                        "description": "kind sleep, only if he is logging a "
+                                       "night other than last night"},
+                "count": {"type": "integer", "description": "kind drink"},
+                "during": {"type": "integer",
+                           "description": "kind knee: worst pain 0-10 during"},
+                "next_am": {"type": "integer",
+                            "description": "kind knee: 0-10 the next "
+                                           "morning; this one decides the "
+                                           "next dose"},
+            },
+            "required": ["kind"],
+        },
+    },
+    {
         "name": "running_cost",
         "description": "What Jarvis himself costs to run: Gemini tokens and "
                        "dollars this month, ElevenLabs characters against the "
@@ -2337,6 +2384,10 @@ class Tools:
         from . import health
         return health.run(a)
 
+    def _health_log(self, a: dict):
+        from . import basislog
+        return basislog.run(a)
+
     def _where_was_i(self, a: dict):
         """Through the room's route, like weather: the card goes on the
         screen there, and the sentence comes back with it."""
@@ -2582,6 +2633,9 @@ class HTTPTools(Tools):
         if action in ("today", "plan", "workout"):
             return self._req("GET", f"/body?what={action}")
         return self._req("POST", "/body/log", dict(a))
+
+    def _health_log(self, a: dict):
+        return self._req("POST", "/body/log_kind", dict(a))
 
 
 # ------------------------------------------------------------- the speaker

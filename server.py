@@ -35,7 +35,8 @@ from homectl import net
 # IPv6 addresses with no route behind them, and Python tries those first.
 net.prefer_ipv4()
 
-from homectl import (ambient, attention, audio, cloud, config, convo, costs,
+from homectl import (ambient, attention, audio, basislog, cloud, config, convo,
+                     costs,
                      dashboard,
                      browse as browse_mod, devmode, finhub, health,
                      journal,
@@ -5670,6 +5671,7 @@ ROUTES = {
         "/finances/bill": lambda q, b: finhub.set_bill_paid(
                         b["bill"], paid=bool(b.get("paid", True))),
         "/body/log": lambda q, b: health.run(dict(b)),
+        "/body/log_kind": lambda q, b: basislog.run(dict(b)),
         "/finances/owes": lambda q, b: (
             finhub.owes_paid(b["person"], float(b["amount"]),
                              note=b.get("note", ""))
