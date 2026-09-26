@@ -19,9 +19,12 @@ FILE = config.APP_DIR / "var" / "settings.json"
 # One row per adjustable thing. `env` names the .env key that supplies the
 # default when Chris has never touched the setting.
 SCHEMA = [
+    {"name": "personal_enabled", "label": "Personal follow-through", "kind": "toggle",
+     "default": True, "env": "PERSONAL_ENABLED", "true": "1", "false": "0",
+     "hint": "Keep explicitly assigned personal tasks and preparation running while the room is off. Phone delivery respects quiet hours. Turn off to pause new work and delivery."},
     {"name": "proactive", "label": "Helpful reminders", "kind": "toggle",
      "default": False, "env": "PROACTIVE_ENABLED", "true": "1", "false": "0",
-     "hint": "Deadline and watched-page notices, plus one useful morning plan. At most two unsolicited phone messages a day."},
+     "hint": "Deadline, watched-page and personal check-ins, plus today's recorded training plan. At most two unsolicited phone messages a day."},
     {"name": "speech_speed", "label": "Speaking speed", "kind": "range",
      "min": 0.7, "max": 1.2, "step": 0.01, "default": 1.12,
      "env": "ELEVEN_SPEED", "format": "x",

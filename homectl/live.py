@@ -1477,6 +1477,14 @@ def _appliance_is_drawing(within_s: float = 3600.0) -> bool:
 
 
 TOOLS[1]["function_declarations"].extend([
+    {"name": "personal_task", "description": "Track an explicitly requested private personal commitment, next action, or delegated preparation. Never turn source-document facts into tasks or invent deadlines. Undated items stay on the list quietly. follow_up_at is an ISO local time Chris chose. work requests a draft, checklist, plan or research summary in a read-only background session, now or at follow_up_at; only set it when Chris delegates that work. It cannot send, book, buy, edit files or control the room. At most two preparations start per day. List ids before changes. get retrieves saved results; prepare with work starts a new preparation. complete means Chris says the real task is done; a prepared result does not complete it. snooze defers a check-in by minutes. wait marks waiting on someone. Never display this private list on the TV without being asked.",
+     "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["list", "add", "get", "update", "complete", "dismiss", "snooze", "wait", "prepare", "pause", "resume"]},
+        "task_id": {"type": "string"}, "title": {"type": "string"},
+        "project": {"type": "string"}, "next_action": {"type": "string"},
+        "follow_up_at": {"type": "string"}, "work": {"type": "string"},
+        "priority": {"type": "string", "enum": ["high", "normal", "low"]},
+        "minutes": {"type": "integer"}}, "required": ["action"]}},
     {"name": "watch_reminder", "description": "Save an explicit reminder or HTTPS page condition. Use ISO local date/time for due_at; never invent a deadline. List ids before dismiss, complete or snooze. Complete marks something Chris says is already done and cancels queued reminders; snooze preserves page conditions. Phone notices respect quiet hours and a daily limit.",
      "parameters": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["list", "add", "dismiss", "snooze", "complete"]},
@@ -1892,6 +1900,9 @@ class Tools:
 
     def _watch_reminder(self, a):
         return self._server_post("/watches", a, timeout=10)
+
+    def _personal_task(self, a):
+        return self._server_post("/personal", a, timeout=10)
 
     def _visual_answer(self, a):
         return self._server_post("/answers", a, timeout=15)
@@ -2411,6 +2422,9 @@ class HTTPTools(Tools):
     def _watch_reminder(self, a):
         return self._req("POST", "/watches", a)
 
+    def _personal_task(self, a):
+        return self._req("POST", "/personal", a)
+
     def _visual_answer(self, a):
         return self._req("POST", "/answers", a)
 
@@ -2745,6 +2759,13 @@ def persona_context(fresh_today: bool = True) -> str:
     is (a daily brief the deep brain writes to var/persona.txt), the clock,
     and the room facts worth having without a tool call."""
     parts = []
+    try:
+        from . import personal
+        block = personal.context()
+        if block:
+            parts.append(block)
+    except Exception:
+        pass
     from . import musiccurator
     parts.append(musiccurator.context())
     try:

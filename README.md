@@ -1383,6 +1383,44 @@ reminders; use an explicit watch to request a reminder for one. **“Pause remin
 and **“resume reminders”** act locally. Announcements remain a separate setting;
 these reminders do not turn on unsolicited speech.
 
+## Personal follow-through (2026-09-26)
+
+Voice and the phone's **Talk** screen can now keep private personal items
+through `personal_task`: a title, project, next action, priority, optional
+follow-up time, and open/waiting/completed/dismissed status. These are separate
+from the room-visible home list. An undated item stays on the list quietly;
+a timed check-in sends once. Done, drop it, and later update the same item
+and cancel or replace its queued notification.
+
+For example, say “Track renewing my lease; the next step is reviewing the
+offer,” “Check back on that tomorrow at 1,” or “Prepare a comparison of the
+options tomorrow at 10.” These are example requests, not seeded commitments.
+`get` retrieves saved preparation; `prepare` explicitly requests another pass.
+Preparation leaves the real-world commitment open until Chris marks it done.
+
+Requested preparation runs separately from live conversation with only Read,
+Glob, Grep, WebSearch and WebFetch. It has no inherited MCP integrations,
+shell, file editing, room controls, sending, booking or buying. Each session
+has an eight-turn, four-minute, $0.50 SDK budget; at most two start per local
+day and one runs at a time. Unfinished work after a restart is reported as
+failed when its six-minute job deadline expires, never automatically replayed.
+Quiet hours defer new starts. Result text is stored in the existing job ledger.
+
+Personal work continues while the bedroom is off. Settings → **Personal
+follow-through**, or “pause/resume personal tasks” in Talk, controls new work
+and message delivery. Work already running can finish and be saved while
+paused. **Helpful reminders** separately controls personal check-ins; they
+share the two-per-day unsolicited-message limit. Explicitly requested work
+results do not consume that limit. All personal messages respect quiet hours.
+
+Results arrive through the configured Telegram outbox. Telegram is still
+outbound-only: name the item in Jarvis Talk or by voice to change it. Nothing
+automatically appears on the TV. `GET/POST /personal` requires the same owner
+authentication as other private APIs; it is unavailable to guest roles.
+The authoritative task store is the Mini's `var/personal.sqlite3`; dev uses
+`var/dev-context/personal.sqlite3`. New items appear in conversation context
+immediately. No automatic import of old journals or home tasks is performed.
+
 The speech model distinguishes speech from noise. It does not identify Chris
 against TV dialogue or provide acoustic echo cancellation. Those improvements
 still need room recordings and measured interruption trials before changing

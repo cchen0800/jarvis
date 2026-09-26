@@ -969,6 +969,33 @@ def tv_lock(on: bool = True, why: str = "", hours: float = 0) -> str:
 
 
 @mcp.tool()
+def personal_task(action: str = "list", task_id: str = "", title: str | None = None,
+                  project: str | None = None, next_action: str | None = None,
+                  follow_up_at: str | None = None, work: str | None = None,
+                  priority: str | None = None, minutes: int = 60) -> str:
+    """Manage Chris's private commitments and delegated preparation across the day.
+
+    Use add only for a commitment Chris asks to track, not facts in a document.
+    Undated items stay on the list without reminders. follow_up_at is an ISO
+    local date/time Chris chose; never invent timing. work is an explicitly
+    delegated draft, checklist, plan or research task, run once in a read-only
+    background session, immediately or at follow_up_at. It cannot send, book,
+    buy, edit files or drive the room. Use prepare with work to request new
+    preparation on an existing item. At most two preparations start per day.
+    List ids before get/update/complete/dismiss/snooze/wait/prepare. get returns
+    saved work. Done completes the commitment; a prepared draft does not.
+    Snooze defers the check-in by minutes; wait records waiting on someone.
+    pause/resume controls new personal work and messages. Running preparation
+    may finish and be saved while paused, without sending its result.
+    Use project/next_action/priority (high, normal, low) to keep the list useful.
+    Never put this private list on the TV without a request to display it.
+    """
+    return _homectl_post("/personal", dict(action=action, task_id=task_id,
+        title=title, project=project, next_action=next_action, follow_up_at=follow_up_at,
+        work=work, priority=priority, minutes=minutes))
+
+
+@mcp.tool()
 def watch_reminder(action: str = "list", text: str = "", due_at: str = "",
                    url: str = "", contains: str = "", watch_id: str = "",
                    minutes: int = 60) -> str:

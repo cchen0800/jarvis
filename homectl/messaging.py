@@ -242,29 +242,34 @@ def outbox(limit: int | None = None) -> list[dict]:
 
 def delivery_allowed(record: dict) -> bool:
     """Shared policy for the configured room outbox, including delayed sends."""
-    if config.ENV.get("MESSAGING_POLICY", "0") != "1":
+    personal = record.get("kind") in ("personal_reminder", "personal_result")
+    if not personal and config.ENV.get("MESSAGING_POLICY", "0") != "1":
         return True
     from . import ambient, initiative, standby, settings
-    if standby.is_off() or initiative.ceiling() < 3:
+    if personal:
+        if not settings.get("personal_enabled"):
+            return False
+    elif standby.is_off() or initiative.ceiling() < 3:
         return False
     if ambient.is_quiet() and not record.get("urgent"):
         return False
-    if record.get("kind") == "proactive":
+    if record.get("kind") in ("proactive", "personal_reminder"):
         if not settings.get("proactive"):
             return False
         day = time.strftime("%Y-%m-%d", time.localtime(now()))
         sent = sum(1 for r in _fold(_rows()).values()
-                   if r.get("kind") == "proactive" and r.get("state") in SETTLED
+                   if r.get("kind") in ("proactive", "personal_reminder") and r.get("state") in SETTLED
                    and time.strftime("%Y-%m-%d", time.localtime(r["at"])) == day)
         if sent >= 2:
             return False
     return True
 
 
-def drain(limit: int = 4) -> list[dict]:
+def drain(limit: int = 4, key_prefix: str = "") -> list[dict]:
     """Send deferred messages once. Failed/uncertain sends require an explicit retry."""
     with _locked():
-        pending = [r for r in _fold(_rows()).values() if r["state"] == "queued"]
+        pending = [r for r in _fold(_rows()).values() if r["state"] == "queued"
+                   and r['key'].startswith(key_prefix)]
         out = []
         for r in pending:
             if len(out) >= limit:

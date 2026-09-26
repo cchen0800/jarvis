@@ -691,11 +691,18 @@ def _schedule_room_snapshot_refresh(force: bool = False) -> None:
 def _today_context() -> str:
     """Chris's day, in one parenthesis, riding with the room snapshot. The
     same facts the live persona and the morning brief speak from."""
+    personal_block = ""
+    try:
+        from homectl import personal
+        personal_block = personal.context()
+    except Exception:
+        pass
     try:
         line = today.inline()
     except Exception:
-        return ""
-    return (" (Today: " + line + ")") if line else ""
+        line = ""
+    return ((" (Today: " + line + ")") if line else "") + (
+        "\n" + personal_block if personal_block else "")
 
 
 def _room_snapshot() -> str:
@@ -1595,6 +1602,12 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
     if q in ("resume reminders", "turn on reminders"):
         settings.update({"proactive": True})
         return "Reminders on."
+    if q in ("pause personal tasks", "pause personal follow through"):
+        _personal_task({"action": "pause"})
+        return "Personal follow-through paused."
+    if q in ("resume personal tasks", "resume personal follow through"):
+        _personal_task({"action": "resume"})
+        return "Personal follow-through resumed."
 
     # "Stop", "wait", "hold on" while the pilot is working a page, or while
     # the page is scrolling for him. Before every other lane: the thing that
@@ -2405,6 +2418,13 @@ def _watch_reminder(b):
     from homectl import watches
     return watches.action(**{k: v for k, v in b.items() if k in
         ("action", "text", "due_at", "url", "contains", "watch_id", "minutes")})
+
+
+def _personal_task(b):
+    from homectl import personal
+    return personal.action(**{k: v for k, v in b.items() if k in
+        ("action", "task_id", "title", "project", "next_action", "follow_up_at",
+         "work", "priority", "minutes")})
 
 
 def _confirm_answer(out):
@@ -5556,6 +5576,7 @@ ROUTES = {
         "/body": lambda q, b: health.run({"action": q.get("what", "today")}),
         "/recall": lambda q, b: journal.recall(q.get("q", ""),
                                                int(q.get("limit", "6"))),
+        "/personal": lambda q, b: _personal_task({"action": "list"}),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
@@ -5654,6 +5675,7 @@ ROUTES = {
                         b["text"], speaker=b.get("speaker"), volume=b.get("volume")),
         "/answers": lambda q, b: _answer_action(b),
         "/watches": lambda q, b: _watch_reminder(b),
+        "/personal": lambda q, b: _personal_task(b),
         "/ask/fast": lambda q, b: ask_fast(b["text"], speak=b.get("speak", True)),
         "/ask":      lambda q, b: ask(b["text"], speak=b.get("speak", True),
                                       speaker=b.get("speaker")),

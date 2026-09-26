@@ -917,11 +917,22 @@ def tick(now: float | None = None, force: bool = False) -> dict:
         return {}
     _LAST_TICK = now
     out = {}
+    try:
+        from . import personal
+        out["personal"] = personal.tick(now)
+    except Exception as e:
+        out["personal_error"] = type(e).__name__
     from . import standby
     if standby.is_off():
         # Off is off: no mood repaint, no alarm, no morning brief. The room
         # keeps whatever look it has and waits for the switch.
-        return {"off": True}
+        # Personal work is on the phone and continues while the bedroom is off.
+        try:
+            from . import messaging
+            out['delivered'] = messaging.drain(key_prefix='personal:')
+        except Exception as e:
+            out['delivery_error'] = type(e).__name__
+        return {"off": True, **{k: v for k, v in out.items() if v}}
     try:
         from . import messaging, watches
         out["delivered"] = messaging.drain()

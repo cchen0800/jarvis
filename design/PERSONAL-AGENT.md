@@ -1,7 +1,8 @@
 # Personal agent: priorities and follow-through
 
-Investigation: 2026-09-26. The reminder fix is local; the larger changes below
-are a proposed next iteration, not implemented behavior.
+Investigation: 2026-09-26. The reminder fix was deployed as `f29caf7`.
+The first personal-task implementation is described below; the remaining
+roadmap is explicitly identified as proposed work.
 
 ## Why the flour message repeated
 
@@ -19,7 +20,7 @@ Read-only checks on the Mini at commit `c391048` found:
   messages, including September 21–25. These were separately generated
   reminders, not transport retries or model-generated advice.
 
-The local fix removes home-list items from automatic morning notifications.
+The deployed fix removes home-list items from automatic morning notifications.
 Explicit deadline/page watches remain available. The morning slot only uses
 today's recorded training plan, skips completed training, names its source
 in the message, and retains the existing once-per-day key.
@@ -44,7 +45,28 @@ in the message, and retains the existing once-per-day key.
 
 The morning reminder bypassed the project and journal systems entirely.
 
-## Proposed next iteration
+## First implementation
+
+`homectl/personal.py` provides private commitments and explicitly requested
+preparation through a shared voice/MCP/HTTP API. Undated items remain quiet;
+scheduled check-ins are keyed by item and generation, independent of the day.
+Completion, dismissal and snooze cancel queued notifications. Preparation is
+a separate durable job, with saved results and failure recovery. A draft
+never marks its associated real-world task complete.
+
+The watcher services these items even while the room is off. A separate
+pause setting holds new preparation and personal delivery. Quiet hours,
+the existing unsolicited-message budget, and an independent two-job daily
+preparation budget apply. The isolated preparation session exposes only
+read/search tools, with no inherited MCP servers or settings. Full operating
+details and example phrases are in the README's Personal follow-through section.
+
+This first version does not repair project collectors, import commitments
+from journals, connect calendar/email providers, receive Telegram replies,
+or execute external transactions. Its task store is authoritative on the
+Mini; it reads life-OS context when preparing explicitly delegated work.
+
+## Remaining direction
 
 Start with one private view of active commitments, backed by the existing
 life OS (`~/context/INDEX.md` and domain files). Keep household display items
