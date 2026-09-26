@@ -141,16 +141,22 @@ def tick(now=None):
         initiative.log({"rung": 1, "asked": 3, "text": body[:400], "watching": row["text"][:80],
                         "did": "watch result saved; phone " + msg["state"], "event_key": key})
         out.append(msg)
-    # One daily prompt based on explicit current work, with no made-up plan.
+    # A room-visible list item is not a commitment to do it today. In
+    # particular, groceries must not become daily phone reminders forever.
+    # Only a plan explicitly dated for today belongs in this automatic slot;
+    # other tasks get reminders through the explicit watch flow above.
     stamp = datetime.fromtimestamp(now)
     key = "plan:" + stamp.date().isoformat()
     if 9 <= stamp.hour < 12 and messaging.lookup(key) is None and not ambient.is_quiet(now):
-        from . import today
-        facts = today.facts(now)
-        tasks = facts.get("tasks") or []
-        plan = (facts.get("health") or {}).get("plan") or {}
-        next_step = tasks[0] if tasks else plan.get("what") if plan.get("found") else None
+        from . import health
+        day = stamp.date().isoformat()
+        facts = health.today(day)
+        plan = facts.get("plan") or {}
+        workout = facts.get("workout") or {}
+        finished = workout.get("today") and workout.get("finished")
+        next_step = (plan.get("what") if facts.get("day") == day
+                     and plan.get("found") and not finished else None)
         if next_step:
-            out.append(messaging.send("chris", "For today: " + str(next_step), key,
+            out.append(messaging.send("chris", "Today's recorded training plan: " + str(next_step), key,
                                       kind="proactive", expires_at=now + 10800))
     return out

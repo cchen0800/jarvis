@@ -170,6 +170,74 @@ class PersistentWatches(IsolatedStores):
         self.assertEqual(watches.rows(), [])
 
 
+class MorningPlans(IsolatedStores):
+    def setUp(self):
+        super().setUp()
+        self.now = datetime(2026, 9, 26, 9, 0).timestamp()
+        self.facts = {'day': '2026-09-26', 'plan': {'found': False}}
+        patch = mock.patch('homectl.health.today', side_effect=lambda day: self.facts)
+        self.health = patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(messaging, 'now', side_effect=lambda: self.now)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_home_list_does_not_become_a_recurring_phone_reminder(self):
+        with mock.patch('homectl.today.facts', return_value={
+                'tasks': ['sifted flour'], 'health': {}}), \
+             mock.patch('homectl.dashboard.tasks', return_value=[{
+                 'id': '80e15dcc', 'text': 'sifted flour', 'done': False}]):
+            for offset in range(4):
+                self.assertEqual(watches.tick(self.now + offset * 86400), [])
+        self.assertEqual(self.fake.attempts, 0)
+        self.assertEqual(messaging.outbox(), [])
+
+    def test_dated_plan_sends_once_even_after_another_tick(self):
+        self.facts['plan'] = {'found': True, 'what': 'Day B'}
+        out = watches.tick(self.now)
+        self.assertEqual(out[0]['body'], "Today's recorded training plan: Day B")
+        self.assertEqual(watches.tick(self.now + 60), [])
+        self.assertEqual(self.fake.attempts, 1)
+        self.health.assert_called_once_with('2026-09-26')
+
+    def test_yesterdays_snapshot_is_not_a_plan_for_today(self):
+        self.facts.update(day='2026-09-25', plan={'found': True, 'what': 'Day B'})
+        self.assertEqual(watches.tick(self.now), [])
+        self.assertEqual(self.fake.attempts, 0)
+
+    def test_completed_training_does_not_get_a_nudge(self):
+        self.facts.update(plan={'found': True, 'what': 'Day B'},
+                          workout={'today': True, 'finished': True})
+        self.assertEqual(watches.tick(self.now), [])
+        self.assertEqual(self.fake.attempts, 0)
+
+    def test_legacy_message_for_today_still_prevents_a_second_send(self):
+        messaging.send('chris', 'For today: sifted flour', 'plan:2026-09-26', kind='proactive')
+        self.facts['plan'] = {'found': True, 'what': 'Day B'}
+        self.assertEqual(watches.tick(self.now), [])
+        self.assertEqual(self.fake.attempts, 1)
+        self.health.assert_not_called()
+
+    def test_quiet_hours_and_morning_window_still_apply(self):
+        self.facts['plan'] = {'found': True, 'what': 'Day B'}
+        for hour in (8, 12):
+            self.assertEqual(watches.tick(datetime(2026, 9, 26, hour).timestamp()), [])
+        with mock.patch('homectl.ambient.is_quiet', return_value=True):
+            self.assertEqual(watches.tick(self.now), [])
+        self.health.assert_not_called()
+        self.assertEqual(self.fake.attempts, 0)
+
+    def test_an_explicit_reminder_still_sends_without_a_daily_plan(self):
+        with mock.patch.object(watches.time, 'time', return_value=self.now - 120):
+            watches.action('add', text='Buy flour',
+                           due_at=datetime.fromtimestamp(self.now - 60).isoformat())
+        out = watches.tick(self.now)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]['body'], 'Buy flour')
+        self.assertEqual(watches.tick(self.now + 86400), [])
+        self.assertEqual(self.fake.attempts, 1)
+
+
 class StageHonesty(IsolatedStores):
     def test_same_version_old_ack_is_not_a_render_confirmation(self):
         with mock.patch.object(server.stage, 'state', return_value={'version': 2, 'at': 0}), \

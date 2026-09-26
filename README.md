@@ -1376,8 +1376,10 @@ automatically repeated. Long answers arrive as one text document.
 Enable **Helpful reminders** in settings (`PROACTIVE_ENABLED=1` supplies the
 initial default). `watch_reminder` saves a future deadline or an explicit text
 condition on an HTTPS page, and supports list, snooze and dismiss. Page checks
-run at most every five minutes. A morning prompt between 9 and noon uses the
-existing task list or recorded plan only when one exists. **“Pause reminders”**
+run at most every five minutes. A morning prompt between 9 and noon uses only
+today's recorded training plan, and skips it when today's workout is already
+finished. Home-screen tasks are display items, not automatic daily phone
+reminders; use an explicit watch to request a reminder for one. **“Pause reminders”**
 and **“resume reminders”** act locally. Announcements remain a separate setting;
 these reminders do not turn on unsolicited speech.
 
