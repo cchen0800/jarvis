@@ -93,10 +93,13 @@ A failed refresh marks the cached forecast as old and hides now-playing.
 The sky follows the real forecast's condition and the P3's local day/night.
 
 Geist is bundled for offline use under its [OFL license](public/fonts/OFL.txt).
-Each catalogue ID has a local 16:9 SVG tile. Brand paths come from
-[Simple Icons](https://github.com/simple-icons/simple-icons); unavailable logos
-use outlined Geist identification wordmarks. Asset provenance is recorded in
-`public/logos/sources.json`. These are packaged assets, not external image slots.
+Each of the 26 catalogue IDs has a local 16:9 SVG tile containing real brand
+artwork from service websites, official publisher app icons, or (for The Roku
+Channel) Wikimedia Commons. The bedroom launcher serves this same collection
+at `/tvos/logos/`; the living-room launcher uses `/logos/`. Original sources,
+publisher identities and artwork hashes are recorded in `public/logos/sources.json`.
+These are packaged assets, not external image slots; names remain accessible
+labels, and the bedroom tiles fall back to text if an asset cannot load.
 
 The TV pointer is drawn in the browser, not the Windows desktop. Controls
 are restricted to Jarvis's dedicated browser profile. Home closes its other

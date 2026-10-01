@@ -168,7 +168,8 @@
     focusFirst();
   }
   function tile(app,small) {
-    const face=el('span',{class:'face'},app.logo?el('img',{src:app.logo,alt:''}):el('span',{class:'word'},app.name));
+    const logo=el('img',{src:app.logo || '/tvos/logos/'+encodeURIComponent(app.id)+'.svg',alt:'',onerror:()=>logo.replaceWith(el('span',{class:'word'},app.name))});
+    const face=el('span',{class:'face'},logo);
     const node=el('button',{type:'button',class:'tile focusable'+(small?' small':''),data:{service:app.id},'aria-label':'Open '+app.name,
       onclick:()=>send({type:'launch',service:app.id}),onmouseenter:()=>focusOn(node),
       onfocus:()=>{if(small) $('#more-caption').textContent=app.name;}},face);
