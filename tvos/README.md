@@ -87,13 +87,14 @@ How it works, in one line each:
 - **Where the segments sit** is in `data/strips.json`. It comes from a photo of the calibration pattern: `tools/strip_calibrate.py` paints segment 0 white and the rest red to magenta.
 - **The page is the clock.** It posts each frame to `/tvos/api/strip/frame` about 30 times a second. `homectl/strip.py` streams it to the strip over Govee's local "razer" command. Two seconds after the page stops posting, the strips get their old look back.
 - **A strip you set yourself during a sync is yours.** It stops taking frames, and it keeps what you chose.
-- **Only strips on LAN can animate.** The cloud takes a second for each change. The living room strip is cloud only until LAN Control is on for it in the Govee app.
+- **Only strips on LAN can animate.** The cloud takes a second for each change. Both TV strips have LAN Control on since 2026-10-01.
+- **The living room runs the same page** from `livingroom/lightsync.mjs` on the P3, which sends the same packets. It is a helper of its own, because the P3 runs an older living room UI that is not in this repo.
 - **The strips trail the screen.** The TV spends time on its picture before it shows it, and a strip shows its colour almost at once. On 2026-10-01 Chris saw the strips about half a second early. So each strip shows the picture from `lead_s` seconds ago (`data/strips.json`, -0.4 to start). To tune it by eye, open the page with `&lead=-0.5`, or post `{"lead": -0.5}` to `/tvos/api/strip/show`, then write the number that looks right into `lead_s`.
 - **`/tvos/lightsync?preview`** shows the picture small, with the strips drawn round it as glows on a wall. Add `&dry` to send nothing. `&mode=pulse` holds one effect.
 
 ## Not built yet
 
-- **Light sync in the living room:** the page is shared, but the P3 needs its own `/api/strip/frame` that sends the same UDP packets, and the strip needs LAN Control switched on first.
+- **A Light sync button on the living room remote.** Until then it is started from the P3 (see `livingroom/README.md`).
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.
 - **Logos for Spotify, Apple Music, Twitch and PBS** are drawn wordmarks, not the services' own artwork.
 - **The P3 remote's Continue row** still opens the front door; its own page (`livingroom/public/app.js`) does not read `resume` yet. The living room server records and resumes already.
