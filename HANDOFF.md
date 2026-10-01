@@ -82,7 +82,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 11:10. The TV OS night build handoff above it is newer work by another session. The camera handoff
+Updated 2026-10-01, 15:40. The TV OS night build handoff above it is newer work by another session. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -114,6 +114,34 @@ light bars (his words, 2026-10-01: "just the strips on the TV").
 - **Other lights are off on purpose.** At 01:00 Chris asked for every light
   off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
   Living room ikea lamp are off. Leave them off.
+
+## Done 15:40: the screensaver is the orb (committed 6ad086a, not deployed)
+
+Chris asked: make these animations screensavers, a black screen with one
+coloured orb moving over it, and the strips lit by the orb. Built and tested,
+**not pushed and not on the P3**. Push only when he asks.
+
+- **Orb** is a fifth effect in `tvos/lightsync.js`. Each segment gets the
+  orb's colour, brighter the nearer the orb is (`light()`, not the screen's
+  `at()`), so the wall glows on the side the orb is passing.
+- **Both home screens frame the page** after the idle minutes: bedroom
+  `tvos/os.js` (`startOrb`), living room `livingroom/public/app.js`
+  (`startOrb`, scene `orb`). The first press removes the frame, and the strip
+  is back 2 seconds later. No answer from the frame in 5 seconds: the old
+  pictures show instead.
+- **It asks first, because nobody pressed anything.** Only a strip that is on
+  (the bedroom server checks; the living room page passes `?lit=`). Bedroom:
+  only while the TV is lit and on the Mini, checked again every 15 s, and
+  never under an app or the night screen. A no is held for 30 s, so the TV
+  gets one adb question every 30 s at most.
+- **Tested:** 24 strip tests, 23 living room node tests (5 of them run the
+  page itself), and both rooms in the browser pane on scratch servers. Not
+  yet seen on a real TV or a real strip.
+- **To deploy:** push (the hook reloads the bedroom screen app), then copy to
+  the P3: `livingroom/` files to `C:\Users\Public\JarvisLivingRoom`, and
+  `tvos/lightsync.js` plus `livingroom/lightsync.mjs` to
+  `C:\Users\Public\JarvisLightSync`. Restart the P3 server only while
+  nobody watches (see the open question below).
 
 ## Done 01:40: the strips trail the screen
 
