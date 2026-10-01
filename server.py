@@ -6186,6 +6186,22 @@ class Handler(BaseHTTPRequestHandler):
         # and the style carry nothing secret and are open like the icons; the
         # two pages carry the token and pass the ordinary page rule. The home
         # screen is what the stage's own browser panel loads, from loopback.
+        if method == "GET" and path.startswith("/tvos/logos/"):
+            name = path.removeprefix("/tvos/logos/")
+            if not name.endswith(".svg") or name[:-4] not in tvos_mod.BY_ID:
+                return self._reply(404, {"ok": False, "error": "unknown app logo"})
+            asset = config.APP_DIR / "livingroom" / "public" / "logos" / name
+            if not asset.is_file():
+                return self._reply(404, {"ok": False, "error": "missing app logo"})
+            body = asset.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if method == "GET" and path in TVOS_ASSETS:
             asset = config.APP_DIR / "tvos" / path.removeprefix("/tvos/")
             body = asset.read_bytes()

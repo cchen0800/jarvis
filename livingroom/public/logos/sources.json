@@ -1,132 +1,242 @@
 [
   {
     "id": "netflix",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/netflix.svg"
-  },
-  {
-    "id": "hulu",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://www.netflix.com/",
+    "page": "https://www.netflix.com/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "8354d219dbc76ba880a8547ae4d9181c127e08c4e43feb90955cc5f5558f0151",
+    "tile": "netflix.svg"
   },
   {
     "id": "youtube",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/youtube.svg"
+    "source": "https://blog.youtube/static/blog_youtube/images/icons.svg?version=pr20260902-1737#yt_logo",
+    "page": "https://blog.youtube/press/",
+    "artwork": "official YouTube SVG logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "b1ef7abde33141eaeafcd4b11f245371f8cfcd6d4585148332ab266743173318",
+    "tile": "youtube.svg"
+  },
+  {
+    "id": "hulu",
+    "source": "https://assetshuluimcom-a.akamaihd.net/h3o/landing/brand-logos/hulu-logo.svg",
+    "page": "https://www.hulu.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "87da5a9d810df1b1a1772c51a808b97c31606ad3ede57b9cb9ea5f932519cb92",
+    "tile": "hulu.svg"
   },
   {
     "id": "hbo",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://www.hbomax.com/",
+    "page": "https://www.hbomax.com/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "0973111aba070386ff99aee590df6eaf075f012ce39fbdf7546745519a5daed5",
+    "tile": "hbo.svg"
   },
   {
     "id": "disney",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://cnbl-cdn.bamgrid.com/assets/3e17693b8248ad37a66f8d92439647627185b4da03e64e88c0b6edc7fb67fb7f/original",
+    "page": "https://www.disneyplus.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "3e17693b8248ad37a66f8d92439647627185b4da03e64e88c0b6edc7fb67fb7f",
+    "tile": "disney.svg"
   },
   {
     "id": "prime",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://m.media-amazon.com/images/G/01/digital/video/acquisition/logo/pv_logo_white._CB548637580_.png",
+    "page": "https://www.primevideo.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "4f843ef775b737ee32809d1281b5338709bd723bb8a8cb1bb0afb30db7c31a20",
+    "tile": "prime.svg"
   },
   {
     "id": "apple",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/appletv.svg"
+    "source": "https://tv.apple.com/assets/knowledge-graph/tv.png",
+    "page": "https://tv.apple.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "bf0430f11d4ae34c21d9f6f954c9b47401ba90e6fe730fc12999933c173dadaf",
+    "tile": "apple.svg"
   },
   {
     "id": "paramount",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/paramountplus.svg"
+    "source": "https://wwwimage-us.pplusstatic.com/base/files/cbs_page_attribute/32/79/1/image_124a1063-414d-4caf-aef6-8adea89c3455.svg",
+    "page": "https://www.paramountplus.com/",
+    "artwork": "official website logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "24ae7a6fbe078c737a94ab6fa84cb6b49509d975078bccc81e318e465e1ee93c",
+    "tile": "paramount.svg"
   },
   {
     "id": "peacock",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://www.peacocktv.com/",
+    "page": "https://www.peacocktv.com/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "41d9f0239162932b10711e6d020bfe62438ccb17b11ed7d2a924e9827949845d",
+    "tile": "peacock.svg"
   },
   {
     "id": "crunchyroll",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/crunchyroll.svg"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7d/e7/11/7de7112c-a262-12ac-cd6a-0a8f5b01e5d0/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/crunchyroll/id329913454?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "Crunchyroll, LLC",
+    "bundleId": "com.crunchyroll.iphone",
+    "retrieved": "2026-10-01",
+    "source_sha256": "6397bbb994ceaf9ac495b6dfa307515c130d9623530327d6a0b6d6197a2d60a0",
+    "tile": "crunchyroll.svg"
   },
   {
     "id": "starz",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/starz.svg"
+    "source": "https://starz-web-images.imgix.net/web-images/logos/starz-prismatic-color.png",
+    "page": "https://www.starz.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "2f1b587d0bf1482034b0b6708d3880f2f8faea5ebde7be3b86a543e8204bfcca",
+    "tile": "starz.svg"
   },
   {
     "id": "amc",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://d9hhrg4mnvzow.cloudfront.net/join.amcplus.com/a9b3fc1e-amcplus-logo-sm.svg",
+    "page": "https://www.amcplus.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "fcd3dfc100e09dbc539a6232e1098a6a4cac731a66732fe0f477eb393c899fa5",
+    "tile": "amc.svg"
   },
   {
     "id": "discovery",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/35/c7/f6/35c7f650-1f88-bbed-7a80-7d0c8316ce8b/AppIcon-0-0-1x_U007epad-0-1-sRGB-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/discovery-stream-tv-shows/id1498327873?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "Discovery Communications",
+    "bundleId": "com.discovery.mobile.discoveryplus",
+    "retrieved": "2026-10-01",
+    "source_sha256": "3d1f651bcd7e46e4155a02fec51df118e83f16393e20a5c750554e7e9560c372",
+    "tile": "discovery.svg"
   },
   {
     "id": "mgm",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8a/03/e9/8a03e9a2-79c7-1c2e-4d2b-bb0fc52d33b9/AppIcon-EPIX-NOW-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/mgm/id1387514950?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "EPIX Entertainment LLC",
+    "bundleId": "com.epix.epixnow",
+    "retrieved": "2026-10-01",
+    "source_sha256": "39bcda9997cb5ba051f58fadc2f66d0a7fb07ac8f26db5c0fd88f5a2cd317256",
+    "tile": "mgm.svg"
   },
   {
     "id": "britbox",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://www.britbox.com/Content/img/Logo_Britbox_color_V9.svg",
+    "page": "https://www.britbox.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "ddaedd08e5645d3a937087a49332200233877ee0e10fb3b0595dee15cb46a288",
+    "tile": "britbox.svg"
   },
   {
     "id": "shudder",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://d9hhrg4mnvzow.cloudfront.net/try.shudder.com/e4394d39-shudder-logo_10iu03c000000000000000.png",
+    "page": "https://www.shudder.com/",
+    "artwork": "official website logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "ce575171890357f03166814025b3bcfc7e99877c3d912cf67d9754c25fa20f31",
+    "tile": "shudder.svg"
   },
   {
     "id": "tubi",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/tubi.svg"
+    "source": "https://tubitv.com/",
+    "page": "https://tubitv.com/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "c5790a9f8bda7b712a437738b57cfff47d62a8dfd44b82805a3fa10c3b5a0e85",
+    "tile": "tubi.svg"
   },
   {
     "id": "pluto",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://pluto.tv/",
+    "page": "https://pluto.tv/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "60974c2f0c9cc23a80a72a4b0e990a3613dbfdb77f24a870e1f4859dd2d4b339",
+    "tile": "pluto.svg"
   },
   {
     "id": "roku",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/roku.svg"
+    "source": "https://upload.wikimedia.org/wikipedia/commons/6/61/The_Roku_Channel_Logo.svg",
+    "page": "https://commons.wikimedia.org/wiki/File:The_Roku_Channel_Logo.svg",
+    "artwork": "Roku Channel brand wordmark via Wikimedia Commons",
+    "retrieved": "2026-10-01",
+    "source_sha256": "f88eb2e8565da938ae89133008ce2700e14cb73e7d1e3a69f0c06faae99cd800",
+    "tile": "roku.svg"
   },
   {
     "id": "plex",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/plex.svg"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/33/d1/85/33d18535-da15-3759-313e-2d4a80d2f6e8/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/plex-find-movies-and-tv-shows/id383457673?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "Plex Inc.",
+    "bundleId": "com.plexapp.plex",
+    "retrieved": "2026-10-01",
+    "source_sha256": "c0c4c18414d9f53f39103bc0322be556c1fe99ce4a7bf9ad00e16dde1afb0d19",
+    "tile": "plex.svg"
   },
   {
     "id": "youtubetv",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/youtubetv.svg"
+    "source": "https://kstatic.googleusercontent.com/files/26b9a772e77027d9809c3b808f7c84240d0ab9e1d5d52592c1c1c7c615c9e26cf9bd45c66c12b1628e04bd1b0d58ceded30f0b7d3d77972ff422a6859ec59fe8",
+    "page": "https://tv.youtube.com/",
+    "artwork": "official website logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "eb38c140c9c8e0afb95b3132b7a7d8a121ff697a5afb91d2b22a50410d7e29e4",
+    "tile": "youtubetv.svg"
   },
   {
     "id": "sling",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://www.sling.com/content/dam/sling-television/icons/logo-sling.svg",
+    "page": "https://www.sling.com/",
+    "retrieved": "2026-10-01",
+    "source_sha256": "780bb774e35c3399c8332acb546f009e4393249cfcc6134e297367ba0c0da446",
+    "tile": "sling.svg"
   },
   {
     "id": "fubo",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/fubo.svg"
+    "source": "https://www.fubo.tv/",
+    "page": "https://www.fubo.tv/",
+    "artwork": "official website inline logo",
+    "retrieved": "2026-10-01",
+    "source_sha256": "5af3f71c8b90b5a9ef1bfc8e9d2ff8f9f190a039b5727510e267cafc32fa6586",
+    "tile": "fubo.svg"
   },
   {
     "id": "directv",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4f/49/da/4f49da54-e5d2-d20d-4053-9f1b90d90d7b/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/directv-tv-movie-streaming/id1136238277?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "DIRECTV",
+    "bundleId": "com.att.tv",
+    "retrieved": "2026-10-01",
+    "source_sha256": "33503b4b5bac5ef81f8b2dab9356b882cb42b96c31cc7d8239d24b0ff423edf6",
+    "tile": "directv.svg"
   },
   {
     "id": "espn",
-    "artwork": "typeset wordmark",
-    "source": "Geist typeset identification tile"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c4/15/6a/c4156adc-a908-eb9d-3153-0c9b44d8e6df/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/espn-live-sports-scores/id317469184?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "Disney Electronic Content, Inc.",
+    "bundleId": "com.espn.ScoreCenter",
+    "retrieved": "2026-10-01",
+    "source_sha256": "c3d429c2f955ce1d92c56ef10399798a061034028fcd931707de41096bb5a192",
+    "tile": "espn.svg"
   },
   {
     "id": "dazn",
-    "artwork": "Simple Icons paths",
-    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/dazn.svg"
+    "source": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e8/e3/de/e8e3deb5-ca6b-2464-4c8e-acaf2162185f/AppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg",
+    "page": "https://apps.apple.com/us/app/dazn-stream-live-sports/id1129523589?uo=4",
+    "artwork": "official publisher app icon",
+    "seller": "DAZN Limited",
+    "bundleId": "com.dazn.theApp",
+    "retrieved": "2026-10-01",
+    "source_sha256": "05f390fef13b114d883dd9142bae3e70966028d7c74ff803c4aeeb5e0e9851ca",
+    "tile": "dazn.svg"
   }
 ]

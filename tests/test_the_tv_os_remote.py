@@ -268,6 +268,15 @@ def get(path: str, peer: str = "127.0.0.1") -> tuple[int, bytes]:
 
 
 class TheScreensAreServedTests(unittest.TestCase):
+    def test_logos_are_limited_to_known_services(self) -> None:
+        for app in tvos.APPS:
+            status, body = get('/tvos/logos/' + app['id'] + '.svg')
+            self.assertEqual(status, 200, app['id'])
+            self.assertIn(b'<svg', body)
+        for path in ('/tvos/logos/unknown.svg', '/tvos/logos/../../server.py',
+                     '/tvos/logos/sources.json', '/tvos/logos/netflix.svg/extra'):
+            self.assertEqual(get(path)[0], 404, path)
+
     def test_the_home_screen_is_filled_in_for_the_bedroom(self) -> None:
         status, body = get("/tvos/home")
         self.assertEqual(status, 200)
