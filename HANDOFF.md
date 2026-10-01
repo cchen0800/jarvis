@@ -1,3 +1,27 @@
+# Handoff: one screensaver for both TVs (2026-10-01, evening)
+
+Chris gave the design `design_handoff_livingroom_v2` and asked for the
+screensaver and the clock fonts, in both rooms. Built as `tvos/standby.js`
+and `tvos/standby.css` (Widgets, Photos, Clock; seven clock fonts in
+`tvos/fonts/`, Anton the default, by his pick). Minimal and Full from the same
+handoff are not built. Details: `tvos/README.md`, Screensaver.
+
+- **Live on the Mini as `31c4ff8`** since 16:40. The hook did not restart
+  the screen app, so `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage`
+  was run by hand; `/stage` now loads `standby.js`.
+- **Live on the P3** since 16:41: `livingroom/` from main, plus
+  `tvos/standby.*` in `public/` and `tvos/fonts/*-latin.woff2` in
+  `public/fonts/`. Old copy in `backup-20261001-standby`. Restarted with
+  `restart-jarvis-livingroom.ps1`, then the TV page reloaded over CDP
+  (port 9225), because Edge keeps the old page across a server restart.
+- **Trap: the living room's bridge is an installed copy.** The P3's ssh key
+  runs `~/.local/lib/jarvis-livingroom/lights_bridge.py` on the Mini, not
+  the repo file, so a push never updates it. It was copied by hand
+  (old one kept as `lights_bridge.before-headlines.py`); headlines reached
+  the living room only after that.
+- **Fixed on the way:** the bedroom's waking key or click also pressed the
+  highlighted tile, so waking the screen opened an app.
+
 # Handoff: the TV OS night build (2026-10-01)
 
 Read this first. Older handoffs follow below (light sync, then the camera).
