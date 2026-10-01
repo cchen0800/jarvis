@@ -235,7 +235,8 @@ effect when the screen did.
 
 1. Ask Chris how the timing looks on each TV, and tune `lead_s` per TV.
 2. Nothing left on the buttons: both remotes have one.
-3. All light sync work is pushed (623d077). The P3 runs it, but not the other session's newer living room changes (search, resume); see the TV OS night build handoff above before you copy files to the P3.
+3. All light sync work is pushed (623d077). **The P3 matches the repo's `livingroom/` and `tvos/apps.json` file for file since 11:20 on 2026-10-01**, the night build's search and resume included. The 11 files that copy replaced are in `C:\Users\Public\JarvisLivingRoom\backup-20261001-tvos-night`; `rooms-tv.png` exists only on the P3 and was left alone. The home tab was reloaded by CDP so the TV shows the new launcher.
+4. **Open question: a server restart closes the app on screen.** Twice on 2026-10-01 the Light sync tab was gone right after the P3 server restarted, though `browser.start()` says a reattach keeps the programme. Nothing in `server.mjs` or `browser.mjs` calls `homePage()` at start. Find out before the next restart while someone is watching; until then restart only when the TV is idle, then reopen what was on.
 
 ---
 
