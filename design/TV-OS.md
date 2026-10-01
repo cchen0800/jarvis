@@ -101,10 +101,10 @@ What was checked, and how:
 What is left for Chris:
 
 1. Done: pushed and deployed at 09:03.
-2. Copy `livingroom/` (and `tvos/apps.json` beside it) to the P3 at
-   `C:\Users\Public\JarvisLivingRoom`, then restart "Start Jarvis". The
-   living room then gets in-app search, resume, the seek keys and the four
-   new apps. Until then the P3 runs the old copy.
+2. Done at 15:10: `livingroom/` from `origin/main` (00f3f57, which also
+   holds the light-sync helper) and `apps.json` copied to the P3, the server
+   restarted in the TV's session; it serves 30 apps and Edge kept the TV
+   page. The old folder is `C:\Users\Public\JarvisLivingRoom.before-tvos-20261001`.
 3. Try the search pages listed under "Not built yet" in `tvos/README.md`
    on a real TV; fix any template that lands on a front door.
 

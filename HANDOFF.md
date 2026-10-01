@@ -30,10 +30,17 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
    files, then run `~/git/jarvis.git/hooks/post-receive` by hand under
    `zsh -lc`. Check `git status` on the Mini before any push; a dirty tree
    there means the push lands nowhere.
-2. The P3 is by hand: copy `livingroom/` and `tvos/apps.json` to
-   `C:\Users\Public\JarvisLivingRoom` (`ssh p3` works, user `chris`),
-   then restart "Start Jarvis" from the signed-in desktop. Check which UI
-   the P3 serves first: it has run a hand-merged copy before.
+2. Done at 15:10 on 2026-10-01: `livingroom/` from `origin/main` plus
+   `tvos/apps.json` (as `apps.json` beside `catalog.mjs`) were copied to
+   `C:\Users\Public\JarvisLivingRoom`, the old folder kept as
+   `JarvisLivingRoom.before-tvos-20261001`. The server was restarted with
+   `C:\Users\Public\restart-jarvis-livingroom.ps1` (run it over `ssh p3`
+   with `powershell -File`): it stops the `server.mjs` node, registers a
+   one-off scheduled task as `SHERWOOD\cchen` (Interactive, session 1),
+   starts `node server.mjs --open-tv` hidden with logs in the app folder,
+   and removes the task. Edge kept the TV page; the helper
+   (`lightsync.mjs`) was not touched. Keep using that script: a server
+   started from the ssh session lands in session 0 and cannot show Edge.
 
 ## How to test on the laptop
 
