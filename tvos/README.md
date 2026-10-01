@@ -27,7 +27,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 - **Home:** the clock, the weather and the room on the left: the room's lights, then Continue (the last apps, with the page each was left on). Nine apps on the right, with More services above them.
 - **Lights** (both rooms since 2026-10-01): a row of looks, then one card for each light, with a big brightness number, a slider and five colours. The bedroom's three lights are named the way Chris says them (Lamp, Light bars, TV backlight). The living room's IKEA lamp is a plug, so it only switches.
 - **More services:** the other 21 apps, in four groups: more movies and shows, free, live TV and sports, music.
-- **Screensaver:** after 5 minutes with no remote press, three moving pictures take turns, with the clock and the weather. These are flowing light, aurora and night sky, and they change every 3 minutes. Any key or pointer wakes it.
+- **Screensaver:** after 5 minutes with no remote press, the screen goes black and one coloured orb wanders over it. The strip behind the TV uses the orb as its light (see Light sync). A room without light sync, or an orb that does not start in 5 seconds, gets three moving pictures instead, with the clock and the weather: flowing light, aurora and night sky, changing every 3 minutes. Any key or pointer wakes it.
 
 The TV is drawn at 1920×1080 and scaled to fit, so it looks the same on a 4K
 panel and inside the bedroom's browser window. The arrow keys move to the
@@ -82,6 +82,15 @@ right arrows change the effect. Without a press, it changes every 90 seconds.
 - **Orbit:** two comets chase each other round the frame.
 - **Tide:** slow, calm bands of colour drifting outward.
 - **Heartbeat:** a double beat that starts in the middle and travels out.
+- **Orb:** a black screen with one coloured orb that wanders slowly over it and changes colour every few minutes. The strip segment nearest the orb glows brightest, and the far side of the TV only faintly, so the wall lights up where the orb goes.
+
+**The screensaver is the orb** (since 2026-10-01). Each room's home screen puts the light sync page in a frame (`?saver`) when the TV has been idle, and removes it at the first press. Two seconds later the strip has its old look back. A screensaver starts with nobody pressing anything, so it asks first:
+
+- **Only a strip that is on.** A screensaver never turns a light on in a room. The bedroom server checks (`homectl/strip.py`); the living room TV page names the strips that are on (`?lit=`).
+- **Only while the bedroom TV shows the Mini.** Off, or on the Fire TV, is a no, and so is a TV that does not answer. The server asks the TV again every 15 seconds while the orb runs.
+- **Never under an app or the night's black screen** in the bedroom.
+- **Told no, it waits 30 seconds** before it asks again, so the TV gets one question every 30 seconds, not 30 a second.
+- **No stop from the screensaver.** It goes quiet instead, so it cannot end a light sync that a person just opened.
 
 How it works, in one line each:
 

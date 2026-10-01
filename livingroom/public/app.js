@@ -15,6 +15,7 @@
     });
   };
   const sceneNames = {
+    orb: "Orb",
     auto: "Slow rotation",
     landscape: "Earth",
     futuristic: "Beyond",
@@ -250,6 +251,7 @@
       const s = await api("/api/status");
       authenticated = true;
       connected = s.connected;
+      roomFeatures = s.features || [];
       if (!tv) {
         const entering = $("#controls").hidden;
         $("#pair-panel").hidden = true;
@@ -759,7 +761,10 @@
         hint = b.querySelector("small");
       let src = null,
         ready = ["auto", "generative", "aurora"].includes(kind);
-      if (["landscape", "futuristic"].includes(kind)) {
+      if (kind === "orb") {
+        ready = roomFeatures.includes("lightsync");
+        hint.textContent = ready ? "Lights the TV strip" : "Needs light sync";
+      } else if (["landscape", "futuristic"].includes(kind)) {
         const host = kind === "landscape" ? "www.bing.com" : "w.wallhaven.cc";
         src = (ambient.wallpapers || [])
           .map((w) => safeImage(w.src, [host]))
@@ -983,6 +988,7 @@
   };
   function availableSavers() {
     const savers = ["generative", "aurora"];
+    if (orbWorks && roomFeatures.includes("lightsync")) savers.unshift("orb");
     if (ambient.weather) savers.push("sky");
     if (imageReady("#landscape-art")) savers.unshift("landscape");
     if (imageReady("#futuristic-art")) savers.splice(1, 0, "futuristic");
@@ -990,6 +996,54 @@
       savers.push("music");
     return savers;
   }
+  // The orb: a black screen with one coloured orb wandering over it, which
+  // the TV strip uses as its light. It is the light sync page in a frame
+  // (lightsync.mjs serves it on the P3), and it is what the TV shows when
+  // it has been idle. It never joins the slow rotation: a strip that came
+  // and went every three minutes would be a light flashing in the room.
+  const ORB_ORIGIN = "http://127.0.0.1:18142",
+    ORB_WAIT_MS = 5000;
+  let roomFeatures = [],
+    orbWorks = true,
+    orbTimer = 0;
+  // The strip only takes part when it is on: a screensaver never turns a
+  // light on in a room, so ?lit= names the ones that are.
+  async function startOrb() {
+    stopOrb();
+    await loadLights();
+    if (activeSaver !== "orb" || $("#standby").hidden || waking) return;
+    const lit = lights
+      .filter((l) => l.on)
+      .map((l) => l.name)
+      .join(",");
+    const frame = document.createElement("iframe");
+    frame.className = "orb-frame";
+    frame.src =
+      ORB_ORIGIN + "/?saver&mode=orb&lit=" + encodeURIComponent(lit);
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    $('[data-saver="orb"]').append(frame);
+    // No word from the page: the helper is not running. Show Flow instead.
+    orbTimer = setTimeout(() => {
+      orbWorks = false;
+      stopOrb();
+      if (activeSaver === "orb" && !$("#standby").hidden) {
+        rotating = true;
+        rotateSaver("generative");
+      }
+    }, ORB_WAIT_MS);
+  }
+  function stopOrb() {
+    clearTimeout(orbTimer);
+    $(".orb-frame")?.remove();
+  }
+  addEventListener("message", (e) => {
+    if (e.origin === ORB_ORIGIN && e.data?.lightsync === "ready")
+      clearTimeout(orbTimer);
+  });
+  // What the TV shows when it has been idle: the orb where it can run.
+  const idleScene = () =>
+    availableSavers().includes("orb") ? "orb" : "auto";
   let activeSaver = "generative",
     lastActivity = Date.now(),
     lastRotation = 0,
@@ -1016,16 +1070,20 @@
     return true;
   }
   function rotateSaver(pick) {
-    const list = availableSavers();
+    const list = availableSavers(),
+      cycle = list.filter((s) => s !== "orb");
     activeSaver = list.includes(pick)
       ? pick
-      : list[(list.indexOf(activeSaver) + 1) % list.length];
+      : cycle[(cycle.indexOf(activeSaver) + 1) % cycle.length];
     for (const el of $$("[data-saver]"))
       el.classList.toggle("active", el.dataset.saver === activeSaver);
+    $("#standby").dataset.scene = activeSaver;
     updateSceneLabel();
     lastRotation = Date.now();
     cancelAnimationFrame(frame);
     if (activeSaver === "generative" && !document.hidden) startGenerative();
+    if (activeSaver === "orb") startOrb();
+    else stopOrb();
   }
   function sleepStage(pick = "auto", cycle = pick === "auto", wallpaper) {
     if (!tv || (pick !== "auto" && !availableSavers().includes(pick)))
@@ -1039,6 +1097,8 @@
       .forEach((a) => a.cancel());
     $("#standby").classList.remove("waking");
     const entering = $("#standby").hidden;
+    // Each new screensaver tries the orb again: the helper may be up now.
+    if (entering) orbWorks = true;
     rotating = Boolean(cycle);
     $("#standby").hidden = false;
     rotateSaver(pick === "auto" ? "generative" : pick);
@@ -1071,6 +1131,7 @@
     if (waking) return true;
     waking = true;
     cancelAnimationFrame(frame);
+    stopOrb();
     $("#standby").classList.add("waking");
     changeTab("apps");
     $("#standby")
@@ -1225,7 +1286,7 @@
         wallpaper: selectedWallpaper,
       }),
     };
-    $("#tv-ambient").addEventListener("click", () => sleepStage());
+    $("#tv-ambient").addEventListener("click", () => sleepStage(idleScene()));
     const fit = () => {
       $("#tv-stage").style.setProperty(
         "--stage-scale",
@@ -1256,7 +1317,7 @@
           idleMinutes > 0 &&
           Date.now() - lastActivity >= idleMinutes * 60000
         )
-          sleepStage();
+          sleepStage(idleScene());
         else if (
           !$("#standby").hidden &&
           !waking &&

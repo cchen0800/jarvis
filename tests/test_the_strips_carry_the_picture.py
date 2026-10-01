@@ -225,6 +225,90 @@ class TheStripsTrailTheScreenTests(unittest.TestCase):
         self.assertIn("effectAt(t)", js, "a trailing strip changes effect when the screen did")
 
 
+class TheScreensaverAsksFirstTests(unittest.TestCase):
+    """Chris, 2026-10-01: make these animations screensavers, a black screen
+    with a coloured orb, and the strips use the orb as a light. A screensaver
+    starts with nobody pressing anything, so it takes a strip only when that
+    strip is already on and the TV is showing the Mini."""
+
+    def setUp(self):
+        strip.SYNC.stop()
+        strip.SYNC._no_until = 0.0
+        devmode.reset()
+        lights.clear_claims()
+        lights.set_light(TV, on=True, brightness=35, color="warm")
+        lights.set_light(OTHER, on=False)
+        lights.clear_claims()
+        self.before = {TV: look(TV), OTHER: look(OTHER)}
+        mock.patch.object(strip.lan, "_send").start()
+        mock.patch.object(strip, "IDLE_S", 0.3).start()
+        self.tv = mock.patch.object(strip, "tv_shows_us", return_value=True).start()
+
+    def tearDown(self):
+        strip.SYNC.stop()
+        strip.SYNC._no_until = 0.0
+        mock.patch.stopall()
+        lightshow._flag(None)
+
+    def saver(self, colour="ff0000"):
+        return strip.SYNC.frame({"strips": {TV: colour * 12, OTHER: colour * 12},
+                                 "saver": True})
+
+    def test_it_uses_only_a_strip_that_is_on(self):
+        got = self.saver()
+        self.assertEqual(got["sent"], [TV])
+        self.assertTrue(strip.SYNC.status()["saver"])
+        self.assertEqual(look(OTHER), (False,), "a screensaver never turns a light on")
+        wait_for(lambda: not strip.SYNC.status()["running"])
+        wait_for(lambda: look(TV) == self.before[TV])
+
+    def test_all_strips_off_is_a_no_and_the_no_holds(self):
+        lights.set_light(TV, on=False)
+        lights.clear_claims()
+        got = self.saver()
+        self.assertFalse(got["ok"])
+        self.assertIn("off", got["why"])
+        with mock.patch.object(strip, "_is_on") as asked:
+            self.assertFalse(self.saver()["ok"])
+            asked.assert_not_called()
+        self.assertFalse(strip.SYNC.status()["running"])
+
+    def test_not_while_the_tv_is_off_or_on_another_input(self):
+        self.tv.return_value = False
+        got = self.saver()
+        self.assertFalse(got["ok"])
+        self.assertIn("TV", got["why"])
+        for _ in range(50):
+            self.saver()
+        self.assertEqual(self.tv.call_count, 1, "one adb question per 30 s, not one a frame")
+        self.assertFalse(strip.SYNC.status()["running"])
+
+    def test_it_lets_go_when_the_tv_leaves(self):
+        mock.patch.object(strip, "SAVER_CHECK_S", 0.2).start()
+        mock.patch.object(strip, "IDLE_S", 5.0).start()
+        self.saver()
+        self.tv.return_value = False                 # Chris turned to the Fire TV
+        wait_for(lambda: not strip.SYNC.status()["running"])
+        wait_for(lambda: look(TV) == self.before[TV])
+        self.assertFalse(self.saver()["ok"])
+
+    def test_a_person_taking_over_is_not_held_to_the_tv_check(self):
+        mock.patch.object(strip, "SAVER_CHECK_S", 0.2).start()
+        mock.patch.object(strip, "IDLE_S", 5.0).start()
+        self.saver()
+        strip.SYNC.frame({"strips": {TV: "00ff00" * 12}})   # he pressed Light sync
+        self.assertFalse(strip.SYNC.status()["saver"])
+        self.tv.return_value = False
+        time.sleep(0.6)
+        self.assertTrue(strip.SYNC.status()["running"])
+
+    def test_the_bedroom_screensaver_is_the_orb_and_waits_for_the_room(self):
+        js = (config.APP_DIR / "tvos" / "os.js").read_text()
+        self.assertIn("/lightsync?saver&mode=orb", js)
+        self.assertIn("stageKind==='panel' || stageKind==='black'", js,
+                      "never under an app or the night's black screen")
+
+
 class TheServerHasTheDoorsTests(unittest.TestCase):
 
     def test_routes(self):

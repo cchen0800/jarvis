@@ -101,3 +101,15 @@ test('Light sync: the remote button opens the page on the TV, only where the hel
   }
   assert.deepEqual(seen,['ensure','http://127.0.0.1:18142/?mode=orbit'],'the helper is started before the page opens');
 });
+
+test('The orb screensaver: the TV page may frame the helper, and the remote may ask for it',async t=> {
+  assert.deepEqual(validateAction({type:'standby',scene:'orb'}),{type:'standby',scene:'orb'});
+  assert.deepEqual(validateAction({type:'lightsync',mode:'orb'}),{type:'lightsync',mode:'orb'});
+  const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const r=await fetch('http://127.0.0.1:'+app.server.address().port+'/tv');
+  const csp=r.headers.get('content-security-policy');
+  assert.match(csp,/frame-src http:\/\/127\.0\.0\.1:18142;/,'only the helper, nothing else');
+  assert.match(csp,/frame-ancestors 'none'/);
+  assert.match(await r.text(),/data-saver="orb"/);
+});

@@ -187,6 +187,33 @@ IDLE_S = 2.0            # no frame for this long and the sync is over
 DEFAULT_LEAD_S = -0.4   # strips trail the screen by this much, unless the layout says
 MIN_GAP_S = 1 / 45      # frames closer than this are dropped, per strip
 BRIGHTNESS = max(1, min(100, int(config.ENV.get("STRIP_BRIGHTNESS", "100") or 100)))
+# The screensaver (a frame with "saver": true) starts with nobody pressing
+# anything, so it asks first. Told no, it waits this long before asking
+# again, and while it runs it checks the TV this often.
+SAVER_RETRY_S = 30.0
+SAVER_CHECK_S = 15.0
+
+
+def tv_shows_us() -> bool:
+    """True when the bedroom TV is lit and on the Mini's input.
+
+    Nobody pressed anything when a screensaver starts, so an unknown answer
+    is no: a TV that does not answer may be off in a dark room. That is the
+    other way round from firetv.his_screen(), which guards a person's press."""
+    if devmode.faking("tv"):
+        return True
+    from . import firetv
+    try:
+        return firetv.awake() is True and firetv.current_input() == firetv.MINI_HW
+    except Exception:
+        return False
+
+
+def _is_on(name: str) -> bool:
+    try:
+        return bool(lights.get_state(name).get("on"))
+    except Exception:
+        return False
 _HEX_FRAME = re.compile(r"^(?:[0-9a-fA-F]{6}){1,%d}$" % MAX_SEGMENTS)
 
 
@@ -253,6 +280,9 @@ class Sync:
         self._watch: threading.Thread | None = None
         self.fake = devmode.faking("lights")
         self.last_frame: dict[str, list] = {}   # for status and the tests
+        self._saver = False                     # a screensaver began this one
+        self._no_until = 0.0                    # a screensaver was told no until then
+        self._no_why = ""
 
     # -- the page's side
     def frame(self, payload: dict) -> dict:
@@ -260,10 +290,21 @@ class Sync:
         if not isinstance(strips, dict) or not strips:
             raise ValueError("send {strips: {name: colours}}")
         frames = {str(n): _colours(c) for n, c in strips.items()}
+        saver = bool(payload.get("saver"))
         now = time.time()
+        allowed = set(frames)
+        if saver and not self._targets:
+            # Asked outside the lock: the TV answers over adb, and the page's
+            # other frames should not queue behind it.
+            why, allowed = self._may_save(allowed, now)
+            if why:
+                return {"ok": False, "why": why, "sent": [], "yielded": []}
         with self._lock:
             if not self._targets:
-                self._begin_locked(set(frames), now)
+                self._begin_locked(allowed, now)
+                self._saver = saver
+            elif not saver:
+                self._saver = False         # a person's page took over
             self._last = now
             lightshow._flag(now + IDLE_S + 1)
             sent = []
@@ -297,11 +338,25 @@ class Sync:
     def status(self) -> dict:
         with self._lock:
             return {"running": bool(self._targets),
+                    "saver": self._saver and bool(self._targets),
                     "strips": sorted(self._targets),
                     "yielded": sorted(self._yielded),
                     "frames": self._frames,
                     "since": self._since or None,
                     "idle_s": round(time.time() - self._last, 2) if self._last else None}
+
+    def _may_save(self, names: set[str], now: float) -> tuple[str, set[str]]:
+        """Why a screensaver may not take the strips now ("" when it may),
+        and the strips it may take. It only takes a strip that is already
+        on: a screensaver never turns a light on in a room."""
+        if now < self._no_until:
+            return self._no_why, set()
+        on = {n for n in names if _is_on(n)}
+        why = ("the strips are off, and a screensaver never turns one on" if not on
+               else "" if tv_shows_us() else "the TV is off or on another input")
+        if why:
+            self._no_until, self._no_why = now + SAVER_RETRY_S, why
+        return why, on
 
     # -- inside the lock
     def _begin_locked(self, names: set[str], now: float) -> None:
@@ -339,6 +394,7 @@ class Sync:
                 end(d["ip"])
         saved, self._saved = self._saved, {}
         self._targets = {}
+        self._saver = False
         lightshow._flag(None)
         # Streaming mode hands back the old picture on its own. The restore
         # makes sure, and also puts back the brightness from before.
@@ -346,8 +402,21 @@ class Sync:
                          name="strip-restore").start()
 
     def _watchdog(self) -> None:
+        checked = time.time()
         while True:
             time.sleep(0.25)
+            if self._saver and time.time() - checked > SAVER_CHECK_S:
+                # Chris turned the TV off, or over to the Fire TV, while the
+                # screensaver held the strips. Give them back, and say no to
+                # the page for a while.
+                checked = time.time()
+                if not tv_shows_us():
+                    with self._lock:
+                        if self._targets and self._saver:
+                            self._no_until = time.time() + SAVER_RETRY_S
+                            self._no_why = "the TV is off or on another input"
+                            self._end_locked()
+                            return
             with self._lock:
                 if not self._targets:
                     return

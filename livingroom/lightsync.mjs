@@ -193,7 +193,7 @@ export async function openOnTv({ url, cdp = 'http://127.0.0.1:9225' }) {
 }
 
 // ------------------------------------------------------ for server.mjs
-export const MODES = ['pulse', 'orbit', 'tide', 'heartbeat'];
+export const MODES = ['pulse', 'orbit', 'tide', 'heartbeat', 'orb'];
 /** What the living room server needs to put light sync on the TV: the
  * page's address, with the helper running behind it. The helper starts on
  * the first press if it is not up, so after a reboot the button still works,

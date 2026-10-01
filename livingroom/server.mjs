@@ -64,7 +64,7 @@ export function validateAction(action) {
     return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
   }
   if (action.type==='standby') {
-    if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
+    if(action.scene!==undefined && !['auto','orb','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
     if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
     return {type:action.type,...(action.scene?{scene:action.scene}:{}),...(action.wallpaper?{wallpaper:action.wallpaper}:{})};
   }
@@ -182,7 +182,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         const file=path==='/tv'?'tv.html':path==='/style.css'?'style.css':path==='/app.js'?'app.js':'remote.html';
         const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
         return respond(200,readFileSync(join(ROOT,'public',file),'utf8'),{'Content-Type':type+'; charset=utf-8',
-          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-src http://127.0.0.1:18142; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
       if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog,groups});
       if(req.method==='GET' && path==='/api/display') {
@@ -265,8 +265,12 @@ async function main() {
   const gatewayFile=process.env.JARVIS_GATEWAY_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','gateway.json'):null);
   if(gatewayFile && existsSync(gatewayFile))gateway=JSON.parse(readFileSync(gatewayFile,'utf8'));
   const browser=new Browser({home,profile:join(state,'browser'),port:cdpPort,headless:args.includes('--headless'),binary:option('--browser',undefined),volumeScript:join(ROOT,'volume.ps1')});
-  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync:LightSyncLauncher.find()});
+  const lightsync=LightSyncLauncher.find();
+  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync});
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
+  // The screensaver's orb is the helper's page, and nobody presses a button
+  // for a screensaver. So the helper starts with the server.
+  lightsync?.ensure().catch(error=>console.error(error.message));
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');
   if(args.includes('--open-tv') || args.includes('--headless')) {

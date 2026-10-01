@@ -139,6 +139,22 @@ node lightsync.mjs --open --mode pulse
 **Home** on the remote closes the tab, and the strip goes back to its old
 look 2 seconds later.
 
+**The screensaver is the orb** (Orb on the remote's Ambient sheet, and what
+the TV shows after its idle minutes). `tv.html` frames the helper's page
+(`/?saver&mode=orb&lit=...`), so the TV page's Content-Security-Policy allows
+a frame from 127.0.0.1:18142 and nothing else. `lit` names the lights that
+are on: the strip takes part only when it is on, because a screensaver never
+turns a light on. The server starts the helper when it starts, since nobody
+presses a button for a screensaver. If the frame does not answer in 5
+seconds, the TV shows Flow instead. The orb never joins the slow rotation:
+a strip that came and went every 3 minutes would be a light flashing in the
+room.
+
+Deploying it needs both folders: `C:\Users\Public\JarvisLivingRoom` (the
+TV page and server) and `C:\Users\Public\JarvisLightSync` (the helper and
+`tvos\lightsync.js`). The helper reads its page from disk on every load, so
+it needs no restart; the server does.
+
 ## Networking
 
 Port 18140 serves the local launcher and remote. A Windows firewall rule may

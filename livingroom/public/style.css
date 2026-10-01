@@ -1294,6 +1294,23 @@ input[type="range"]::-webkit-slider-thumb {
 .saver.active {
   opacity: 1;
 }
+/* The orb is the light sync page in a frame. Nothing sits over it but
+   the wake fade: the screen is black apart from the orb. */
+.saver.orb {
+  background: #000;
+}
+.orb-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+#standby[data-scene="orb"] .standby-scrim,
+#standby[data-scene="orb"] .standby-overlay {
+  display: none;
+}
 .saver img {
   width: 100%;
   height: 100%;
@@ -2071,6 +2088,11 @@ button,
   background:
     radial-gradient(circle at 70% 30%, #fffce1 0 7px, transparent 8px),
     linear-gradient(#06122c, #1b3352);
+}
+.preview-orb {
+  background:
+    radial-gradient(circle at 62% 58%, #bfe9ff 0 4px, #1a8ed2 9px, rgb(26 142 210 / 0.25) 18px, transparent 34px),
+    #000;
 }
 .preview-music {
   background:
