@@ -35,7 +35,8 @@ PORT = int(args[0]) if args else 18147
 class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
-    FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "volume"]
+    FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
+                "volume", "lightsync"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -90,6 +91,8 @@ class PretendP3:
                                     wallpaper=a.get("wallpaper"))
                 self.title, self.app = "Home", None
                 message = "Wallpaper selected. Loading on the TV." if a.get("wallpaper") else "Ambient on the TV."
+            elif kind == "lightsync":
+                self.title, self.app, message = "Light sync", None, "Light sync"
             elif kind == "ambient_settings":
                 self.ambient["idleMinutes"] = a.get("idleMinutes")
                 message = (f"Ambient starts after {a['idleMinutes']} idle minutes."
@@ -113,11 +116,15 @@ class PretendHands:
         def home():
             self.state = {"open": False}
             return {"ok": True}
+        def media(verb, seconds=30):
+            if verb == "toggle":
+                return {"ok": True, "say": "Paused at 12:04"}
+            return {"ok": True, "say": f"{'Back' if verb == 'back' else 'Forward'} {seconds} s, at 12:04"}
         return tvos.Hands(show_page=show, home=home, launcher=ok, panel=lambda: dict(self.state),
                           keys=ok, type_text=ok, click_at=ok, pointer=lambda *a: None,
-                          scroll=lambda *a: None, media=lambda v: {"ok": True, "say": "Paused at 12:04"},
+                          scroll=lambda *a: None, media=media,
                           nav=lambda h: {"ok": True, "moved": True}, fill=ok,
-                          volume=ok, lightsync=ok)
+                          volume=ok, lightsync=ok, tv_power=ok, tv_input=ok)
 
 
 def main() -> None:

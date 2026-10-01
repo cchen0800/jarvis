@@ -51,9 +51,10 @@
 
   const ROOMS = {
     bedroom: {key: 'bedroom', name: 'Bedroom', device: 'Mac Mini', lights: 'bedroom',
-              api: '/tvos/api', path: '/remote', tv: 'bedroom TV'},
+              api: '/tvos/api', path: '/', paths: ['/', '/remote'], tv: 'bedroom TV'},
     living: {key: 'living', name: 'Living room', device: 'P3', lights: 'living room',
-             api: '/living-room/api', path: '/living-room/', tv: 'living room TV'},
+             api: '/living-room/api', path: '/living-room/',
+             paths: ['/living-room/', '/living-room', '/living-room/remote'], tv: 'living room TV'},
   };
   let room = ROOMS[body.dataset.room] || ROOMS.bedroom;
 
@@ -284,8 +285,12 @@
     $('#page-title').textContent = room.name + ' remote';
     $('#reconnect').textContent = 'Reconnect the ' + room.device;
     for (const b of $$('[data-room-pick]')) b.setAttribute('aria-checked', String(b.dataset.roomPick === room.key));
-    if (location.pathname !== room.path) {
-      try { history.replaceState(null, '', room.path + location.search); } catch { /* file preview */ }
+    const q = new URLSearchParams(location.search), oldRoom = q.has('room');
+    q.delete('room');
+    if (oldRoom || !room.paths.includes(location.pathname)) {
+      const at = room.paths.includes(location.pathname) ? location.pathname : room.path;
+      const rest = q.toString();
+      try { history.replaceState(null, '', at + (rest ? '?' + rest : '')); } catch { /* file preview */ }
     }
     source = null;
     paintStatus();
@@ -337,7 +342,7 @@
   // Pointer: slide to move, tap to click, two fingers to scroll, hold to
   // right click where the room has one.
   const fingers = new Map();
-  let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false;
+  let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false, movedAt = 0;
   const centre = () => {
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
@@ -352,7 +357,7 @@
     padEl.setPointerCapture?.(e.pointerId);
     fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
     if (fingers.size === 1) {
-      started = Date.now(); travelled = 0; several = false; held = false;
+      started = Date.now(); travelled = 0; several = false; held = false; movedAt = 0;
       clearTimeout(holdTimer);
       if (features().has('right_click')) holdTimer = setTimeout(() => {
         if (travelled < 8 && fingers.size === 1) { held = true; haptic(); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
@@ -368,7 +373,15 @@
     travelled += Math.hypot(dx, dy);
     showMark(next);
     if (fingers.size > 1) send({type: 'scroll', dx: -dx * 2, dy: -dy * 2});
-    else if (dx || dy) send({type: 'move', dx: dx * speed, dy: dy * speed});
+    else if (dx || dy) {
+      // Like a trackpad: a slow finger moves the pointer less, for aim, and
+      // a flick moves it further. 0.7x at a creep, 2.2x at a flick, on top
+      // of the pointer speed setting.
+      const now = performance.now(), dt = Math.max(4, now - (movedAt || now - 16));
+      movedAt = now;
+      const gain = Math.min(2.2, Math.max(0.7, 0.7 + Math.hypot(dx, dy) / dt * 0.9));
+      send({type: 'move', dx: dx * speed * gain, dy: dy * speed * gain});
+    }
     last = next;
   });
   const lift = (e, cancel = false) => {
@@ -440,13 +453,17 @@
   });
 
   // Keys. Each answers in its own words where the room has some to say.
-  const SAYS = new Set(['play_pause', 'volume_up', 'volume_down', 'mute', 'fullscreen', 'back']);
+  const SAYS = new Set(['play_pause', 'rewind', 'forward', 'volume_up', 'volume_down', 'mute', 'fullscreen', 'back']);
   for (const b of $$('[data-key]')) b.addEventListener('click', () => {
     haptic();
     send({type: 'key', key: b.dataset.key}, SAYS.has(b.dataset.key));
   });
   for (const b of $$('[data-home]')) b.addEventListener('click', () => { haptic(); send({type: 'home'}, true); });
-  for (const b of $$('[data-act]')) b.addEventListener('click', () => { haptic(); send({type: b.dataset.act}, true); });
+  for (const b of $$('[data-act]')) b.addEventListener('click', () => {
+    haptic();
+    if (room.key === 'living' && !mayTakeTv(b.textContent.trim())) return;
+    send({type: b.dataset.act}, true);
+  });
   $('#open-typing').addEventListener('click', () => { haptic(); show('typing'); });
 
   // ------------------------------------------------------------- typing
@@ -1014,10 +1031,32 @@
       const input = /mac mini/i.test(showingInput) ? 'mini' : m ? 'hdmi' + m[1] : '';
       for (const b of $$('[data-input]')) b.setAttribute('aria-pressed', String(Boolean(tv && tv.awake) && b.dataset.input === input));
       $('#hands-off').checked = Boolean(lock.locked || lock.on || lock.active);
+      paintSleep();
     }
     $('#speed').value = String(speed);
     $('#speed-text').textContent = speed + '×';
   }
+  // The sleep timer (bedroom): the app closes and the TV turns off when it
+  // runs out. The room keeps only the end time, so the lit button is the
+  // shortest one that still covers the minutes left.
+  function paintSleep() {
+    const at = st.bedroom.status?.sleep_at;
+    const left = at ? Math.max(0, Math.ceil((at * 1000 - Date.now()) / 60000)) : 0;
+    $('#sleep-left').textContent = at ? left + ' min left' : '';
+    const options = $$('[data-sleep]').map(b => Number(b.dataset.sleep)).filter(Boolean).sort((a, b) => a - b);
+    const lit = at ? (options.find(n => n >= left) ?? options[options.length - 1]) : 0;
+    for (const b of $$('[data-sleep]')) b.setAttribute('aria-pressed', String(Number(b.dataset.sleep) === lit));
+  }
+  for (const b of $$('[data-sleep]')) b.addEventListener('click', async () => {
+    haptic();
+    const minutes = Number(b.dataset.sleep);
+    try {
+      const out = await tvAction({type: 'sleep', minutes});
+      say(out.message || (minutes ? 'TV off in ' + minutes + ' min' : 'Sleep timer off'));
+    } catch (e) { say(e.message, true); }
+    poll();
+  });
+
   for (const b of $$('[data-source]')) b.addEventListener('click', () => {
     haptic(); source = b.dataset.source; paintSettings();
     if (choice().rotate) saveChoice({source, rotate: true}).then(() => { if (room.key === 'living') rotateOnTv(); });

@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -155,6 +156,37 @@ class TheBedroomTakesLightsOffTests(unittest.TestCase):
             self.assertEqual(server._tvos_command("open hulu")["message"], "Opened Hulu")
         remote.run_all.assert_called_once_with([{"type": "launch", "service": "hulu"}])
         set_light.assert_not_called()
+
+
+class TheNightBuildsButtonsStayTests(unittest.TestCase):
+    """The night build (2026-10-01) added back 10 s, forward 10 s, a sleep
+    timer and light sync to the old remote. The new remote keeps every one,
+    and each sends something the room accepts."""
+
+    def setUp(self) -> None:
+        self.page = (config.APP_DIR / "web" / "remote.html").read_text()
+
+    def test_the_seek_keys_are_keys_the_bedroom_takes(self) -> None:
+        for key in ("rewind", "forward"):
+            self.assertIn(f'data-key="{key}"', self.page)
+            self.assertEqual(tvos.validate({"type": "key", "key": key})["key"], key)
+        # The living room's server takes the same two names.
+        p3 = (config.APP_DIR / "livingroom" / "server.mjs").read_text()
+        self.assertIn("'rewind','forward'", p3)
+
+    def test_every_sleep_button_is_a_time_the_bedroom_takes(self) -> None:
+        minutes = [int(m) for m in re.findall(r'data-sleep="(\d+)"', self.page)]
+        self.assertEqual(minutes, [0, 30, 60, 90])
+        for m in minutes:
+            self.assertEqual(tvos.validate({"type": "sleep", "minutes": m}), {"type": "sleep", "minutes": m})
+        self.assertIn('data-needs="sleep"', self.page)
+        self.assertIn("sleep", tvos.FEATURES)
+
+    def test_light_sync_is_offered_in_either_room(self) -> None:
+        # Not inside a block that only one room shows.
+        button = self.page.index('data-act="lightsync"')
+        opened = self.page.rfind("<div data-only=", 0, button)
+        self.assertGreater(self.page.rfind("</div>", 0, button), opened)
 
 
 def _bridge():

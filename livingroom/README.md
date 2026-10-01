@@ -13,10 +13,10 @@ The browser opens full screen with Netflix, Hulu, YouTube, HBO Max, Disney+,
 Prime Video, Apple TV, Paramount+ and Peacock, plus more services.
 
 **One public entry point:** open `https://jarvis.leveragedxlabs.com`, sign in
-with the existing owner Google account, and choose **Living room · P3**. Since
-2026-10-01 the Mini serves one phone remote for both rooms (`web/remote.html`
-in this repo): `/living-room/` opens it on the living room and `/remote` on the
-bedroom, and the room button at its top switches between them. No P3 page or
+with the existing owner Google account, and pick **Living room** from the room
+button at the top. Since 2026-10-01 the Mini serves one phone remote for both
+rooms (`web/remote.html` in this repo): the bare address opens it on the
+bedroom and `/living-room/` on the living room. No P3 page or
 file crosses the public door now, only the P3's API. Switching rooms never
 wakes a TV or changes an input. The P3 must be running and reachable from the
 Mini. Public access needs no pairing PIN.
