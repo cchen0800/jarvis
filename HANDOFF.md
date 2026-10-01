@@ -59,7 +59,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 01:45. This is the current handoff. The camera handoff
+Updated 2026-10-01, 11:10. The TV OS night build handoff above it is newer work by another session. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -120,8 +120,25 @@ effect when the screen did.
   asks a firewall question on the living room TV. The strip's address comes
   from `--ip`; the Mini's `var/lan.cache.json` knows it if DHCP moves it.
 - **Started with `Invoke-CimMethod Win32_Process Create`** as the ssh user
-  `chris`, so it outlives the ssh session. It does **not** start after a
-  reboot. Log: `C:\Users\Public\JarvisLightSync\lightsync.log`.
+  `chris`, so it outlives the ssh session. Log:
+  `C:\Users\Public\JarvisLightSync\lightsync.log`. After a reboot the
+  remote's button starts it again (as `cchen`), with the address from
+  `C:\Users\Public\JarvisLightSync\lightsync.json`.
+- **The living room remote has a Light sync button** (63c164d, deployed 09:09),
+  under Ambient. It sends `{type: 'lightsync'}`; `server.mjs` calls
+  `LightSyncLauncher` to start the helper if needed, then opens the page like
+  an app. Pressed through the public door and checked: the TV switched, the
+  strip took frames, Home let it go. The four replaced P3 files are backed
+  up in `C:\Users\Public\JarvisLivingRoom\backup-20261001-lightsync`.
+- **Restarting the P3 server:** it must run as `SHERWOOD\cchen` in the TV's
+  session (session 1), or it gets the wrong browser profile and cannot show
+  Edge. As the ssh user, register a one-off scheduled task with
+  `New-ScheduledTaskPrincipal -UserId 'SHERWOOD\cchen' -LogonType Interactive`
+  whose action is a hidden `Start-Process node server.mjs --open-tv`, stop the
+  old node, run the task, then delete it. The server reattaches to the open
+  Edge. Check the new `server.mjs` imports first.
+- **The door's POST needs the remote page's headers:** `Origin:
+  https://jarvis.leveragedxlabs.com`, `X-Jarvis-Remote: 1`, JSON.
 - **Open it:** `node lightsync.mjs --open --mode pulse` in its `livingroom`
   folder (a new Edge tab through 127.0.0.1:9225). Home on the remote closes it.
 - **To update the P3 copy:** `scp` the five files (`livingroom/lightsync.mjs`,
@@ -194,8 +211,8 @@ effect when the screen did.
 ## Next steps
 
 1. Ask Chris how the timing looks on each TV, and tune `lead_s` per TV.
-2. A Light sync button on both phone remotes. The bedroom has one; the living room needs one, and the P3 helper needs to start at logon.
-3. Push ee81b81 when Chris asks. Expect the hook to SKIP until the other session's logo edits on the Mini are committed.
+2. Nothing left on the buttons: both remotes have one.
+3. Push ee81b81 and 8feebfe when Chris asks (the P3 already runs them). Expect the hook to SKIP until the other session's logo edits on the Mini are committed.
 
 ---
 
