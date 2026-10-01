@@ -113,7 +113,8 @@ new remote"):** `jarvis.leveragedxlabs.com` now opens on this remote. The
 bare address is the bedroom remote; the picker's Living room is the same
 page talking to the P3 through the gateway. The old panel stays at `/app`,
 the P3's own page at `/living-room/`, and a guest at the bare address still
-lands on his lights page.
+lands on his lights page. Live on the Mini as `03bf589` since 15:27, checked
+there with the proxy headers for an owner, a guest and nobody.
 
 Ideas not built, in the order they would matter:
 

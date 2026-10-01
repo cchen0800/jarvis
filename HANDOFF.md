@@ -21,6 +21,12 @@ Mini's gateway and the P3 needs nothing new. A guest at `/` still gets the
 `/app` is the old panel, `/living-room/` the P3's own remote. The manifest's
 `start_url` is `/`, so a new home-screen icon opens the remote.
 
+Live on the Mini as `03bf589` since 15:27 (the hook restarted homectl only;
+the stage page was not bounced, and nothing in this change needs it).
+Checked through the proxy headers on the Mini: an owner at `/` gets the
+bedroom remote, `/remote?room=livingroom` carries the gateway address, a
+guest at `/` gets the 302 and 403 at `/remote`, and no header gets 403.
+
 ## The one thing to know about the pointer
 
 The pointer is **state** on the stage (`stage.point`), not an act. The
