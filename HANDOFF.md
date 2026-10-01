@@ -59,7 +59,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 01:40. This is the current handoff. The camera handoff
+Updated 2026-10-01, 01:45. This is the current handoff. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -107,38 +107,27 @@ effect when the screen did.
   number that looks right into `lead_s` for that TV.
 - **Game mode on the TV** would cut the TV's delay and the number with it.
 
-## Next: the living room
+## Done 01:32: the living room runs it too
 
-The page and the layout are shared. The P3 needs its own small helper.
-
-- **Do not copy `livingroom/server.mjs` to the P3.** The P3 runs
-  `C:\Users\Public\JarvisLivingRoom`, an older UI that is not in this repo
-  (memory `living-room-looks`). Copying over it breaks the living room TV.
-- **Plan:** a standalone `livingroom/lightsync.mjs`, Node only, no
-  dependencies. Bind 127.0.0.1:18142 (18141 is karaoke). Serve
-  `tvos/lightsync.html` with `__TVOS_API__` = `/api`, `__TVOS_ASSETS__` = empty,
-  `__TOKEN__` = empty, plus `/lightsync.js` and `/fonts/geist-latin.woff2`.
-  `GET /api/strip/layout` returns the living room strip from `data/strips.json`.
-  `POST /api/strip/frame` sends the razer frame by UDP to the strip, port 4003.
-  No frame for 2 s sends the stop packet.
-- **Find the strip by device id**, with a Govee scan (send to 239.255.255.250:4001,
-  answers on 4002). Fall back to 192.168.1.98.
-- **Guard it:** loopback only, check the Host header, and make
-  `/api/strip/frame` require `application/json`, so a web page open in Edge
-  cannot drive the strip from another site.
-- **Put it on the P3** in its own folder that mirrors the repo paths
-  (`C:\Users\Public\JarvisLightSync\livingroom\`, `\tvos\`, `\data\`). The P3
-  is `ssh p3` (192.168.1.148, Windows, Node 24). Start it with
-  `Invoke-CimMethod Win32_Process Create` or a scheduled task: a process
-  started inside the ssh session dies with it.
-- **Open it on the TV** through Edge's debugging port, 127.0.0.1:9225, from
-  the P3 itself. Copy what `navigate()` in `livingroom/browser.mjs` does:
-  `/json/new?<url>` with PUT, then `Page.navigate` and `Page.bringToFront`.
-  The remote's Home closes every other tab, so Home also ends light sync.
-- **Ask Chris before you put it on the P3 or open it on that TV.** Aaron
-  shares the living room. Chris's 01:01 photo also showed an Edge box on the
-  living room TV: "Microsoft Edge closed unexpectedly". That crash happened
-  before anything here touched the P3.
+- **`livingroom/lightsync.mjs`** (commit ee81b81, not pushed) runs on the P3
+  from `C:\Users\Public\JarvisLightSync`, a folder of its own that mirrors
+  the repo paths. It serves the shared page on 127.0.0.1:18142 and sends the
+  same razer packets to the strip at 192.168.1.98. 26 frames a second; a
+  CDP screenshot of the TV tab showed Pulse full screen.
+- **Why separate:** the P3 runs `C:\Users\Public\JarvisLivingRoom`, an older
+  UI that is not in this repo. Never copy `livingroom/server.mjs` over it.
+- **It only sends UDP.** No discovery, no status reads, so Windows never
+  asks a firewall question on the living room TV. The strip's address comes
+  from `--ip`; the Mini's `var/lan.cache.json` knows it if DHCP moves it.
+- **Started with `Invoke-CimMethod Win32_Process Create`** as the ssh user
+  `chris`, so it outlives the ssh session. It does **not** start after a
+  reboot. Log: `C:\Users\Public\JarvisLightSync\lightsync.log`.
+- **Open it:** `node lightsync.mjs --open --mode pulse` in its `livingroom`
+  folder (a new Edge tab through 127.0.0.1:9225). Home on the remote closes it.
+- **To update the P3 copy:** `scp` the five files (`livingroom/lightsync.mjs`,
+  `tvos/lightsync.html`, `tvos/lightsync.js`, `tvos/fonts/geist-latin.woff2`,
+  `data/strips.json`) into the same paths, then restart the node process
+  whose command line holds `lightsync.mjs`.
 
 ## What worked
 
@@ -204,10 +193,9 @@ The page and the layout are shared. The P3 needs its own small helper.
 
 ## Next steps
 
-1. Ask Chris how the timing looks now, and tune `lead_s` per TV.
-2. Build and test `livingroom/lightsync.mjs`. Ask Chris, then put it on the P3 and open it on the living room TV.
-3. Commit, and push only when Chris asks. Expect the hook to SKIP until the logo edits on the Mini are committed.
-4. Later: a Light sync button on the living room remote.
+1. Ask Chris how the timing looks on each TV, and tune `lead_s` per TV.
+2. A Light sync button on both phone remotes. The bedroom has one; the living room needs one, and the P3 helper needs to start at logon.
+3. Push ee81b81 when Chris asks. Expect the hook to SKIP until the other session's logo edits on the Mini are committed.
 
 ---
 
