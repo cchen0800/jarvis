@@ -753,6 +753,16 @@ def tv_glow(on: bool = True) -> str:
 
 
 @mcp.tool()
+def feed_tj(action: str = "feed", portions: int = 1) -> str:
+    """TJ is Chris's cat. action "feed" drops that many portions of dry food
+    into his bowl; action "status" says when he last ate and how much today.
+    Only feed when Chris asks. The room caps portions per feed and per day,
+    and the reply says so when it refuses."""
+    return _homectl_post("/feeder", {"action": action, "portions": portions,
+                                     "by": "claude"}, timeout=20)
+
+
+@mcp.tool()
 def echo(text: str) -> str:
     """The iMessage echo, in the room. Pass the words after /echo exactly as
     Chris typed them, e.g. "Steven 🔥": the word and the emoji scatter across

@@ -50,6 +50,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
 from homectl import airmusic
 from homectl import tvos as tvos_mod
 from homectl import strip as strip_mod
+from homectl import feeder
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -1399,6 +1400,15 @@ def _glow_action(b: dict | None = None) -> dict:
     settings.update({"glow": on})
     out = glow.refresh()
     return dict(out, on=on, said="Glow on." if on else "Glow off.")
+
+
+def _feeder_action(b: dict | None = None) -> dict:
+    """"Feed TJ", "give TJ two", "did TJ eat". The caps live in
+    homectl/feeder, so no door can feed past them."""
+    b = b or {}
+    if (b.get("action") or "feed").lower() == "status":
+        return feeder.status()
+    return feeder.feed(b.get("portions", 1), by=b.get("by") or "voice")
 
 
 def _settings_action(b: dict) -> dict:
@@ -5813,6 +5823,7 @@ ROUTES = {
         "/lightshow": lambda q, b: lightshow.status(),
         "/echo":     lambda q, b: echo_mod.status(),
         "/glow":     lambda q, b: glow.status(),
+        "/feeder":   lambda q, b: feeder.status(),
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),
@@ -5939,6 +5950,7 @@ ROUTES = {
                                    else tvlock.unlock(by=b.get("by", ""))),
         "/settings":  lambda q, b: _settings_action(b),
         "/glow":      lambda q, b: _glow_action(b),
+        "/feeder":    lambda q, b: _feeder_action(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
         "/project":   lambda q, b: _project_action(b),
