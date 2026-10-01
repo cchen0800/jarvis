@@ -184,6 +184,7 @@ def segment_points(layout: dict) -> list[tuple[float, float]]:
 # Unlike glow, it wakes a strip that is off: a person opened the page.
 
 IDLE_S = 2.0            # no frame for this long and the sync is over
+DEFAULT_LEAD_S = -0.4   # strips trail the screen by this much, unless the layout says
 MIN_GAP_S = 1 / 45      # frames closer than this are dropped, per strip
 BRIGHTNESS = max(1, min(100, int(config.ENV.get("STRIP_BRIGHTNESS", "100") or 100)))
 _HEX_FRAME = re.compile(r"^(?:[0-9a-fA-F]{6}){1,%d}$" % MAX_SEGMENTS)
@@ -214,10 +215,12 @@ def page_layout(room: str | None = None) -> dict:
         inv = {d["name"]: d for d in lights.inventory(room=want)}
     except Exception:
         inv = {}
-    out = []
+    out, lead = [], None
     for name, lay in layouts().items():
         if config.resolve_room(lay.get("room")) != want:
             continue
+        if lead is None and isinstance(lay.get("lead_s"), (int, float)):
+            lead = float(lay["lead_s"])
         d = inv.get(name)
         live = bool(d and (d.get("transport") == "lan" or devmode.faking("lights")))
         why = None if live else (
@@ -228,7 +231,11 @@ def page_layout(room: str | None = None) -> dict:
                     "points": [[round(x, 4), round(y, 4)]
                                for x, y in segment_points(lay)],
                     "live": live, "why": why})
-    return {"ok": True, "room": want, "strips": out}
+    # How far the strips trail this room's screen (negative) or lead it.
+    # The screen is slower than the strips, by however long this TV spends
+    # on its own picture, so each TV has its own number.
+    return {"ok": True, "room": want, "strips": out,
+            "lead_s": DEFAULT_LEAD_S if lead is None else lead}
 
 
 class Sync:

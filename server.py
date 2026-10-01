@@ -5555,13 +5555,26 @@ def _tvos_show(url: str) -> dict:
 LIGHTSYNC_PAGE = f"http://127.0.0.1:{PORT}/tvos/lightsync"
 
 
+def _lightsync_url(body: dict) -> str:
+    """The page's address. mode holds one effect; lead (seconds, -1.5 to
+    0.5) says how far the strips trail the screen, for tuning by eye."""
+    from urllib.parse import urlencode
+    body = body or {}
+    q = {}
+    if body.get("mode"):
+        q["mode"] = str(body["mode"])[:20]
+    if body.get("lead") is not None:
+        lead = float(body["lead"])          # ValueError is a 400
+        if not -1.5 <= lead <= 0.5:
+            raise ValueError("lead is -1.5 to 0.5 seconds")
+        q["lead"] = f"{lead:g}"
+    return LIGHTSYNC_PAGE + (f"?{urlencode(q)}" if q else "")
+
+
 def _lightsync_show(body: dict) -> dict:
     """Put light sync on the TV. A person pressed it, so it fills the screen
     the way an app does, and the TV may turn to the Mini."""
-    from urllib.parse import quote
-    mode = str((body or {}).get("mode") or "")
-    url = LIGHTSYNC_PAGE + (f"?mode={quote(mode)}" if mode else "")
-    return _tvos_show(url)
+    return _tvos_show(_lightsync_url(body))
 
 
 def _tvos_home() -> dict:

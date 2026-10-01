@@ -86,7 +86,8 @@ How it works, in one line each:
 - **The page is the clock.** It posts each frame to `/tvos/api/strip/frame` about 30 times a second. `homectl/strip.py` streams it to the strip over Govee's local "razer" command. Two seconds after the page stops posting, the strips get their old look back.
 - **A strip you set yourself during a sync is yours.** It stops taking frames, and it keeps what you chose.
 - **Only strips on LAN can animate.** The cloud takes a second for each change. The living room strip is cloud only until LAN Control is on for it in the Govee app.
-- **`/tvos/lightsync?preview`** shows the picture small, with the strips drawn round it as glows on a wall. Add `&dry` to send nothing. `&mode=pulse` holds one effect. `&lead=0.06` sets how far ahead of the screen the strips run, in seconds, to make up for the wifi.
+- **The strips trail the screen.** The TV spends time on its picture before it shows it, and a strip shows its colour almost at once. On 2026-10-01 Chris saw the strips about half a second early. So each strip shows the picture from `lead_s` seconds ago (`data/strips.json`, -0.4 to start). To tune it by eye, open the page with `&lead=-0.5`, or post `{"lead": -0.5}` to `/tvos/api/strip/show`, then write the number that looks right into `lead_s`.
+- **`/tvos/lightsync?preview`** shows the picture small, with the strips drawn round it as glows on a wall. Add `&dry` to send nothing. `&mode=pulse` holds one effect.
 
 ## Not built yet
 

@@ -196,6 +196,35 @@ class ThePhoneRemoteStartsItTests(unittest.TestCase):
         self.assertFalse(r.run_all([{"type": "lightsync"}])["ok"])
 
 
+class TheStripsTrailTheScreenTests(unittest.TestCase):
+    """Chris, 2026-10-01: the lights showed the colour about half a second
+    before the circle reached them. The TV spends that long on its picture,
+    and a strip shows its colour almost at once, so the strips must trail."""
+
+    def test_every_tv_trails_by_default(self):
+        for name, lay in strip.layouts().items():
+            with self.subTest(name):
+                self.assertLess(lay["lead_s"], 0, "negative: behind the screen")
+        self.assertLess(strip.page_layout()["lead_s"], 0)
+
+    def test_the_page_hears_how_far(self):
+        import server
+        self.assertTrue(server._lightsync_url({}).endswith("/tvos/lightsync"))
+        url = server._lightsync_url({"mode": "pulse", "lead": -0.55})
+        self.assertIn("mode=pulse", url)
+        self.assertIn("lead=-0.55", url)
+        for bad in (-3, 2, "soon"):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    server._lightsync_url({"lead": bad})
+
+    def test_the_page_lets_the_strips_go_negative(self):
+        js = (config.APP_DIR / "tvos" / "lightsync.js").read_text()
+        self.assertIn("Math.max(-1.5", js)
+        self.assertIn("layout.lead_s", js)
+        self.assertIn("effectAt(t)", js, "a trailing strip changes effect when the screen did")
+
+
 class TheServerHasTheDoorsTests(unittest.TestCase):
 
     def test_routes(self):

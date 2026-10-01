@@ -25,9 +25,17 @@
   const TOKEN = filled(cfg.token) ? cfg.token : '';
   const PREVIEW = params.has('preview');
   const DRY = params.has('dry') || !API;
-  // The strips answer later than the screen: wifi, then the strip itself.
-  // Sampling them a little ahead of the screen lines the two up.
-  const LEAD = Math.max(0, Math.min(0.5, Number(params.get('lead') ?? 0.06)));
+  // When the strips show a frame, against the screen, in seconds. The screen
+  // is the slow one: WebKit draws the frame, then the TV works on the picture
+  // before it lights a pixel, while a strip shows its colour a few
+  // milliseconds after the packet lands. On 2026-10-01 Chris saw the strips
+  // change about half a second before the screen, so the strips show the
+  // picture from that long ago. Negative trails the screen. Each TV's number
+  // comes with its layout (lead_s in data/strips.json); ?lead= overrides it.
+  const clampLead = v => Math.max(-1.5, Math.min(0.5, v));
+  const leadAsked = Number(params.get('lead'));
+  const LEAD_ASKED = params.has('lead') && Number.isFinite(leadAsked) ? clampLead(leadAsked) : null;
+  let lead = LEAD_ASKED ?? -0.4;
   const SEND_GAP = 1000 / 30;
   const ROTATE_S = 90;
   const ASPECT = 16 / 9;
@@ -142,6 +150,14 @@
   let picked = params.has('mode');
   let since = performance.now();
   let strips = [];
+  // Effect changes, newest last. A strip that trails the screen must change
+  // effect when the screen did, not the moment the key was pressed.
+  const switches = [];
+  function effectAt(t) {
+    let e = effect;
+    for (let i = switches.length - 1; i >= 0 && t < switches[i].at; i--) e = switches[i].was;
+    return e;
+  }
 
   // Light is linear; a screen expects it gamma-encoded, a strip does not.
   // So one rolled-off value v feeds the screen as v^(1/2.2) and the strip as v.
@@ -185,7 +201,7 @@
 
   // The colour of every segment, as the strip should show it.
   function stripColours(t) {
-    const e = EFFECTS[effect];
+    const e = EFFECTS[effectAt(t)];
     e.prepare(t);
     const out = {};
     for (const s of strips) {
@@ -270,6 +286,9 @@
     clearTimeout(noteTimer); noteTimer = setTimeout(() => label.classList.remove('on'), ms);
   }
   function pick(step) {
+    const at = (performance.now() - start) / 1000;
+    switches.push({ at, was: effect });
+    while (switches.length && switches[0].at < at - 5) switches.shift();
     effect = (effect + step + EFFECTS.length) % EFFECTS.length;
     since = performance.now();
     note(EFFECTS[effect].name);
@@ -289,7 +308,7 @@
     if (now - lastDraw >= 1000 / 60 - 2) { lastDraw = now; draw(t); }
     if (now - lastSent >= SEND_GAP - 2) {
       lastSent = now;
-      const colours = stripColours(t + LEAD);
+      const colours = stripColours(t + lead);
       send(colours);
       drawWall();
     }
@@ -298,7 +317,6 @@
   const FALLBACK = {
     strips: [
       { name: 'TV strip', points: [[-0.02, 0.75], [-0.02, 0.25], [0.125, -0.03], [0.375, -0.03], [0.625, -0.03], [0.875, -0.03], [1.02, 0.25], [1.02, 0.75], [0.875, 1.03], [0.625, 1.03], [0.375, 1.03], [0.125, 1.03]] },
-      { name: 'Light bars', points: Array.from({ length: 6 }, (_, i) => [-0.3, 0.95 - i * 0.15]).concat(Array.from({ length: 6 }, (_, i) => [1.3, 0.95 - i * 0.15])) },
     ],
   };
   async function boot() {
@@ -310,6 +328,7 @@
       } catch {}
     }
     if (!layout || !layout.ok) layout = FALLBACK;
+    if (LEAD_ASKED === null && Number.isFinite(layout.lead_s)) lead = clampLead(layout.lead_s);
     strips = (layout.strips || []).filter(s => DRY || s.live !== false).map(s => ({ ...s }));
     const off = (layout.strips || []).filter(s => s.live === false);
     note('Light sync · ' + EFFECTS[effect].name + (off.length ? ' · ' + off.map(s => s.name + ': ' + s.why).join(' · ') : ''), 4500);
