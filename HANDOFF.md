@@ -82,7 +82,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 15:55. The TV OS night build handoff above it is newer work by another session. The camera handoff
+Updated 2026-10-01, 16:10. The TV OS night build handoff above it is newer work by another session. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -115,45 +115,34 @@ light bars (his words, 2026-10-01: "just the strips on the TV").
   off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
   Living room ikea lamp are off. Leave them off.
 
-## Done 15:55: the screensaver is the orb, live on both TVs
+## Reverted 16:10: the orb screensaver
 
-Chris asked: make these animations screensavers, a black screen with one
-coloured orb moving over it, and the strips lit by the orb. **Live on both
-TVs since 15:55 on 2026-10-01** (Chris: "push it and update the P3").
+Chris asked at 15:30 for the light sync animations as screensavers: a black
+screen with one coloured orb moving over it, and the strips lit by the orb.
+It was built (683f42c), live on both TVs at 15:55, and reverted at 16:10
+(8c25919) on his word: "Revert. The pulse looks terrible." He did not say
+which part, so do not rebuild it without asking what looked wrong.
 
-- **Bedroom:** pushed as b230c42. The hook does not reload the screen app,
-  so `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` ran on the
-  Mini with no app open; `/stage/shot` showed the new home screen.
-- **Living room:** 9 files copied to `C:\Users\Public\JarvisLivingRoom` and
-  2 to `C:\Users\Public\JarvisLightSync` (old copies in
-  `backup-20261001-orb` in each). Server restarted with
-  `restart-jarvis-livingroom.ps1` (new pid 12804, session 1); the home tab
-  stayed open this time and was reloaded by CDP. Its screensaver list now
-  has `orb`; the helper (pid 36040, untouched) serves the new page.
-- **Not yet seen on a real TV with the strip.** Neither screensaver was
-  started by hand: that would light a strip in a room.
-
-- **Orb** is a fifth effect in `tvos/lightsync.js`. Each segment gets the
-  orb's colour, brighter the nearer the orb is (`light()`, not the screen's
-  `at()`), so the wall glows on the side the orb is passing.
-- **Both home screens frame the page** after the idle minutes: bedroom
-  `tvos/os.js` (`startOrb`), living room `livingroom/public/app.js`
-  (`startOrb`, scene `orb`). The first press removes the frame, and the strip
-  is back 2 seconds later. No answer from the frame in 5 seconds: the old
-  pictures show instead.
-- **It asks first, because nobody pressed anything.** Only a strip that is on
-  (the bedroom server checks; the living room page passes `?lit=`). Bedroom:
-  only while the TV is lit and on the Mini, checked again every 15 s, and
-  never under an app or the night screen. A no is held for 30 s, so the TV
-  gets one adb question every 30 s at most.
-- **Tested:** 24 strip tests, 23 living room node tests (5 of them run the
-  page itself), and both rooms in the browser pane on scratch servers. Not
-  yet seen on a real TV or a real strip.
-- **To deploy again:** push, kickstart the screen app, then copy to
-  the P3: `livingroom/` files to `C:\Users\Public\JarvisLivingRoom`, and
-  `tvos/lightsync.js` plus `livingroom/lightsync.mjs` to
-  `C:\Users\Public\JarvisLightSync`. Restart the P3 server only while
-  nobody watches (see the open question below).
+- **What it was:** a fifth effect, Orb, in `tvos/lightsync.js`. The orb
+  slowly grew and shrank by 5%, and the strip segment nearest it glowed
+  brightest. Both home screens framed `lightsync?saver` after the idle
+  minutes. It is in git at 683f42c if he wants any part back.
+- **The rules worth keeping** if a screensaver ever drives the strips: use
+  only a strip that is already on, only while the bedroom TV is lit and on
+  the Mini, never under an app or the night screen, hold a no for 30 s so
+  the TV gets one adb question at most, and send no stop from a screensaver.
+- **Undone on both TVs at 16:15.** Both orbs were running when Chris said
+  it. Bedroom: pushed 8c25919, then `launchctl kickstart -k
+  gui/$(id -u)/com.chris.burse-stage` (no app was open). Living room: the
+  11 files restored from `backup-20261001-orb` in both P3 folders, the new
+  test file deleted, hashes checked against the pre-orb copy, server
+  restarted (pid 17900), home tab reloaded by CDP. Neither page offers the
+  orb now, and neither strip is streaming.
+- **Trap found:** the push restarted the Mini's server in the middle of a
+  sync, so the step that puts the strip's old look back never ran, and the
+  TV backlight stayed at 100%. It was set back to 85% by hand at 16:14 (all
+  three bedroom lights are 85%, 5000 K). Any server restart during a light
+  sync does this. Stop the sync first, or make the restore survive a restart.
 
 ## Done 01:40: the strips trail the screen
 
