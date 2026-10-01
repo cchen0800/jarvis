@@ -1347,7 +1347,7 @@ def _directions_action(b: dict | None = None) -> dict:
 # smear where a photograph should be. The same URL fetched from here returns a
 # 138 KB JPEG. So the room fetches it and the page loads it from its own
 # origin, like every other picture on the deck.
-PHOTO_HOSTS = ("www.bing.com", "w.wallhaven.cc",
+PHOTO_HOSTS = ("www.bing.com", "w.wallhaven.cc", "th.wallhaven.cc",
                "picsum.photos", "fastly.picsum.photos",
                "ca-times.brightspotcdn.com", "cdn.arstechnica.net",
                "images.mktw.net", "www.engadget.com")
@@ -5546,14 +5546,25 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
                "/tvos/standby.css": "text/css; charset=utf-8",
-               "/tvos/tj.js": "text/javascript; charset=utf-8",
-               "/tvos/tj.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2",
                **{f"/tvos/fonts/{name}-latin.woff2": "font/woff2" for name in (
                    "anton", "nunito", "instrument-serif", "bricolage-grotesque",
                    "unbounded", "big-shoulders-display")}}
 _TVOS: dict = {}
+# The phone remote (web/remote.html) for both rooms. Its script and style hold
+# nothing secret, so they are open like the icons. The page asks for them by
+# a hash of their bytes, so a phone can cache them until they change.
+REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
+                 "/remote.css": "text/css; charset=utf-8"}
+
+
+def _remote_version() -> str:
+    import hashlib
+    h = hashlib.sha1()
+    for path in REMOTE_ASSETS:
+        h.update((config.APP_DIR / "web" / path.lstrip("/")).read_bytes())
+    return h.hexdigest()[:12]
 
 
 def _tvos_fill_body() -> dict:
@@ -5847,6 +5858,9 @@ ROUTES = {
         "/room":     lambda q, b: _room(room=q.get("room"),
                                         screen=q.get("guest") != "1"),
         "/presets":  lambda q, b: presets.all_presets(q.get("room")),
+        # The phone remote's pictures, and which one each room wears.
+        "/wallpapers": lambda q, b: {"ok": True, "wallpapers": wallpapers.gallery(),
+                                     "rooms": wallpapers.chosen()},
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
@@ -5927,6 +5941,10 @@ ROUTES = {
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
+        "/wallpapers/choose": lambda q, b: wallpapers.choose(
+                        b.get("room"), wallpaper=b.get("id"),
+                        source=b.get("source"),
+                        rotate=b.get("rotate") if "rotate" in b else None),
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.
@@ -6142,19 +6160,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
-    def _serve_tvos(self, name: str, stage: bool = False,
-                    room: str = "bedroom") -> None:
-        """A TV OS page, filled in for one room: where its API is, which room
-        it is, and the token. No pairing code: the phone is already signed in
-        to Jarvis. The living room's remote is the same page pointed at the
-        gateway (`/living-room/api`), which carries the owner's requests to
-        the P3 with the P3's own key; the P3 trusts the gateway, so the page
-        needs no code from the TV. One remote, two rooms."""
+    def _serve_tvos(self, name: str, stage: bool = False) -> None:
+        """A bedroom TV page (the launcher or light sync), filled in: where
+        its API is, which room it is, and the token. The phone remote for
+        both rooms is web/remote.html (_serve_remote)."""
         text = (config.APP_DIR / "tvos" / name).read_text()
-        living = room == "livingroom"
-        for key, value in (("__TVOS_API__", "/living-room/api" if living else "/tvos/api"),
+        for key, value in (("__TVOS_API__", "/tvos/api"),
                            ("__TVOS_ASSETS__", "/tvos"),
-                           ("__TVOS_ROOM__", "Living room" if living else "Bedroom"),
+                           ("__TVOS_ROOM__", "Bedroom"),
                            ("__TVOS_PAIRING__", "0"),
                            ("__TVOS_TITLE__", "Jarvis TV"),
                            ("__TVOS_BRIDGE__", '<script src="/tvos/bridge.js" defer></script>'
@@ -6166,6 +6179,29 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_remote(self, room: str) -> None:
+        """The phone remote (web/remote.html), for both rooms.
+
+        One page. The room picker at its top switches rooms without a
+        reload, so the address only says which room opens first: /remote is
+        the bedroom, /living-room/ the living room. The living room's TV is
+        reached through livingroom_gateway; its lights, looks, wallpaper and
+        TJ's feeder live on this machine, so they are called here directly
+        and keep working while the P3 is off."""
+        text = (config.APP_DIR / "web" / "remote.html").read_text()
+        for key, value in (("__REMOTE_ROOM__", room),
+                           ("__REMOTE_VERSION__", _remote_version()),
+                           ("__TOKEN__", TOKEN)):
+            text = text.replace(key, value)
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -6364,23 +6400,37 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if method == "GET" and path in REMOTE_ASSETS:
+            body = (config.APP_DIR / "web" / path.lstrip("/")).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", REMOTE_ASSETS[path])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control",
+                             "public, max-age=31536000, immutable"
+                             if query.get("v") == _remote_version() else "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         # The site IS the remote (Chris, 2026-10-01): the bare address lands
-        # an owner on the TV remote, for either room (`?room=livingroom`).
+        # an owner on the phone remote (web/remote.html). /living-room/ opens
+        # the same page on the living room, and so does `?room=livingroom`,
+        # the address a phone may have saved from the first version.
         # The old phone panel stays at /app for what the remote does not do
         # yet (the camera, settings, money). A guest typing the bare address
         # was sent to his own page above, before this.
         guest_at_the_door = (path == "/" and self._proxied()
                              and sso_role(self._sso()) in GUEST_ROLES)
         if (method == "GET" and not guest_at_the_door
-                and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync")):
+                and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync",
+                             "/living-room", "/living-room/remote")):
             if not page_allowed(self.client_address[0], self._sent_token(query),
                                 self._proxied(), self._sso()):
                 return self._page_denied(path)
             if path == "/tvos/lightsync":
                 return self._serve_tvos("lightsync.html")
-            if path in ("/", "/remote"):
-                room = "livingroom" if query.get("room") == "livingroom" else "bedroom"
-                return self._serve_tvos("remote.html", room=room)
+            if path in ("/", "/remote", "/living-room", "/living-room/remote"):
+                living = path.startswith("/living-room") or query.get("room") == "livingroom"
+                return self._serve_remote("living" if living else "bedroom")
             # /stage is what BurseStage.app opens. Since 2026-09-30 that is
             # the launcher itself, with the bridge to the app's panel in it;
             # the old stage (web/os.html) still answers /tv and /os.

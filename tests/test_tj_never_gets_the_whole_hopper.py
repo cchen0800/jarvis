@@ -225,24 +225,30 @@ class TheScheduleIsTheFeedersOwnTests(_Base):
 
 
 class BothRemotesGetTheTabTests(unittest.TestCase):
+    """Since 2026-10-01 TJ is a panel of the one phone remote (web/remote.html),
+    which this Mini serves for both rooms, so nothing is added on the way
+    through the living room's door any more."""
 
-    def test_the_bedroom_remote_loads_the_tab(self):
+    def test_the_remote_has_a_tj_panel_and_tab(self):
         from homectl import config
-        html = (config.APP_DIR / "tvos" / "remote.html").read_text()
-        self.assertIn('src="/tvos/tj.js"', html)
+        html = (config.APP_DIR / "web" / "remote.html").read_text()
+        self.assertIn('data-panel="tj"', html)
+        self.assertIn('data-tab="tj"', html)
+        self.assertIn('id="tj-feed"', html)
 
-    def test_the_tab_files_are_served_without_a_token(self):
+    def test_the_panel_feeds_one_portion_through_the_capped_route(self):
+        from homectl import config
+        js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("action: 'feed', portions: 1, by: 'remote'", js)
+        self.assertIn("action: 'set_schedule'", js)
+
+    def test_the_old_tab_files_are_gone(self):
         import server
-        for path in ("/tvos/tj.js", "/tvos/tj.css"):
-            self.assertIn(path, server.TVOS_ASSETS)
-
-    def test_the_living_room_remote_gets_the_tab_on_the_way_through(self):
         from homectl import livingroom_gateway as gw
-        page = b"<html><head><title>x</title></head><body></body></html>"
-        out = gw.with_tj_tab(page)
-        self.assertIn(gw.TJ_TAG + b"</head>", out)
-        self.assertEqual(gw.with_tj_tab(out), out)
-        self.assertEqual(gw.with_tj_tab(b'{"ok":true}'), b'{"ok":true}')
+        for path in ("/tvos/tj.js", "/tvos/tj.css"):
+            self.assertNotIn(path, server.TVOS_ASSETS)
+        self.assertFalse(hasattr(gw, "with_tj_tab"))
+
 
 if __name__ == "__main__":
     unittest.main()

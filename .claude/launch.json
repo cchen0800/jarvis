@@ -26,6 +26,16 @@
         "--strictPort"
       ],
       "port": 5177
+    },
+    {
+      "name": "remote-preview",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "-u",
+        "tools/remote_preview.py",
+        "18147"
+      ],
+      "port": 18147
     }
   ]
 }

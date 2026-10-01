@@ -31,8 +31,10 @@ room's own /photo proxy, sends an ordinary User-Agent.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import random
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -204,3 +206,129 @@ def pick(seed: int, now: float | None = None) -> dict | None:
     if not got:
         return None
     return got[seed % len(got)]
+
+
+# --- One picture per room, on the phone and the TV ---------------------------
+# Chris, 2026-10-01: the phone remote should "match the theme that's gonna be
+# on the page of the TV", with "synchronized wallpapers for both". The phone
+# shows the room's picture behind its glass. The living room TV shows the same
+# one when its screensaver runs, because it reads the same pool through the
+# P3's helper (livingroom/bridge/lights_bridge.py). The bedroom TV has no
+# wallpaper yet, so there only the phone changes.
+
+CHOICES_FILE = config.APP_DIR / "var" / "room_wallpapers.json"
+SOURCES = ("bing", "wallhaven")
+GALLERY_MAX = 32          # per source; the living room helper sends the same 32
+_choices_lock = threading.Lock()
+
+
+def wallpaper_id(src: str) -> str:
+    """The id the living room TV knows a picture by. Same rule as the P3's
+    helper, so an id read off the TV's status finds its picture here."""
+    return hashlib.sha256(src.encode()).hexdigest()[:16]
+
+
+def _sizes(row: dict) -> dict | None:
+    """The three sizes the phone wants, or None for an address we refuse.
+
+    A Bing address names its size at the end, so the phone gets the tall
+    1080x1920 cut (about 300 KB) instead of the 4K one. Wallhaven has one big
+    file and two small previews on its own preview host."""
+    src = str(row.get("src") or "")
+    url = urllib.parse.urlsplit(src)
+    host = {"bing": "www.bing.com", "wallhaven": "w.wallhaven.cc"}.get(row.get("from"))
+    # The P3's helper refuses exactly these, so both lists keep one order.
+    if (url.scheme != "https" or url.hostname != host or url.username
+            or url.password or url.port or len(src) > 2048):
+        return None
+    if host == "www.bing.com":
+        tall = src[:-len("_UHD.jpg")] + "_1080x1920.jpg" if src.endswith("_UHD.jpg") else src
+        thumb = tall + ("&" if "?" in tall else "?") + "w=240&h=426&c=7"
+        return {"phone": tall, "thumb": thumb, "sample": thumb}
+    name = url.path.rsplit("/", 1)[-1]
+    code = name[len("wallhaven-"):].split(".", 1)[0] if name.startswith("wallhaven-") else ""
+    if len(code) < 2 or not code.isalnum():
+        return {"phone": src, "thumb": src, "sample": src}
+    return {"phone": src,
+            "thumb": f"https://th.wallhaven.cc/lg/{code[:2]}/{code}.jpg",
+            "sample": f"https://th.wallhaven.cc/small/{code[:2]}/{code}.jpg"}
+
+
+def gallery() -> list[dict]:
+    """The pictures a room may wear, in the living room TV's own order.
+
+    Bing first, then Wallhaven, each newest first, 32 of each. The TV picks
+    its "every 3 minutes" picture by position in this same list, so the
+    phone can work out which one the TV shows without asking it."""
+    rows = pool()
+    out: list[dict] = []
+    for source in SOURCES:
+        picked = [p for p in rows if isinstance(p, dict) and p.get("from") == source]
+        for row in picked[-GALLERY_MAX:][::-1]:
+            sizes = _sizes(row)
+            if not sizes:
+                continue
+            src = str(row["src"])
+            out.append({"id": wallpaper_id(src), "src": src, "from": source,
+                        "title": str(row.get("title") or "")[:120],
+                        "credit": str(row.get("credit") or "")[:200], **sizes})
+    return out
+
+
+def _room_key(room: str | None) -> str:
+    where = config.resolve_room(room)
+    if where not in (config.DEFAULT_ROOM, config.LIVING_ROOM):
+        raise ValueError("Pick the bedroom or the living room.")
+    return where
+
+
+def chosen() -> dict:
+    """Each room's picture as last picked: {room: {id, source, rotate, at}}.
+    A room nobody picked for yet shows the newest Bing photo."""
+    try:
+        row = json.loads(CHOICES_FILE.read_text())
+    except (OSError, ValueError):
+        row = {}
+    out = {}
+    for room in (config.DEFAULT_ROOM, config.LIVING_ROOM):
+        got = row.get(room) if isinstance(row.get(room), dict) else {}
+        source = got.get("source") if got.get("source") in SOURCES else "bing"
+        out[room] = {"id": got.get("id") if isinstance(got.get("id"), str) else None,
+                     "source": source, "rotate": bool(got.get("rotate")),
+                     "at": float(got.get("at") or 0)}
+    return out
+
+
+def choose(room: str | None, wallpaper: str | None = None,
+           source: str | None = None, rotate: bool | None = None) -> dict:
+    """Pin one picture to a room, or let it change every 3 minutes.
+
+    Only an id from the gallery is taken, never an address, so the phone
+    cannot put an arbitrary picture in front of anyone."""
+    where = _room_key(room)
+    with _choices_lock:
+        try:
+            row = json.loads(CHOICES_FILE.read_text())
+            if not isinstance(row, dict):
+                row = {}
+        except (OSError, ValueError):
+            row = {}
+        mine = chosen()[where]
+        if wallpaper is not None:
+            match = next((w for w in gallery() if w["id"] == wallpaper), None)
+            if not match:
+                raise ValueError("That picture is not in the gallery any more.")
+            mine.update(id=match["id"], source=match["from"], rotate=False)
+        if source is not None:
+            if source not in SOURCES:
+                raise ValueError("Pick Bing photos or curated art.")
+            mine["source"] = source
+        if rotate is not None:
+            mine["rotate"] = bool(rotate)
+        mine["at"] = time.time()
+        row[where] = mine
+        CHOICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CHOICES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(row))
+        tmp.replace(CHOICES_FILE)
+    return {"ok": True, "room": where, **mine}

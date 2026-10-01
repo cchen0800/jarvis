@@ -15,10 +15,13 @@ from homectl import livingroom_gateway as gw
 
 
 class PublicRoomGateway(unittest.TestCase):
-    def test_only_remote_resources_and_closed_controls_can_cross(self):
-        for path in ('/living-room', '/living-room/remote', '/living-room/app.js', '/living-room/fonts/geist.woff2', '/living-room/api/status', '/living-room/api/looks'):
+    def test_only_the_tvs_closed_controls_can_cross(self):
+        # The page is the Mini's own remote since 2026-10-01 (web/remote.html),
+        # so no P3 page, script, style or font crosses the door any more.
+        for path in ('/living-room/api/status', '/living-room/api/looks', '/living-room/api/ambient'):
             self.assertIsNotNone(gw.remote_path(path, 'GET'), path)
-        for path in ('/living-room/tv', '/living-room/api/display', '/living-room/api/pair', '/living-room/api/unpair', '/living-room/json/list', '/living-room/../cam', '/living-room/fonts/../../server.py'):
+        for path in ('/living-room', '/living-room/remote', '/living-room/app.js', '/living-room/style.css', '/living-room/fonts/geist.woff2',
+                     '/living-room/tv', '/living-room/api/display', '/living-room/api/pair', '/living-room/api/unpair', '/living-room/json/list', '/living-room/../cam', '/living-room/fonts/../../server.py'):
             self.assertIsNone(gw.remote_path(path, 'GET'), path)
             self.assertIsNone(gw.remote_path(path, 'POST'), path)
         for path in ('/living-room/api/actions', '/living-room/api/command', '/living-room/api/wake', '/living-room/api/lights/set', '/living-room/api/looks/apply'):
