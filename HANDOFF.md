@@ -1,3 +1,160 @@
+# Handoff: light sync (the TV picture carries on into the Govee strips)
+
+Updated 2026-10-01, 01:15. This is the current handoff. The camera handoff
+from 2026-09-08 and the older ones are kept below it.
+
+## Goal
+
+Chris asked for an animation on each TV that carries on past the edge of the
+picture into the Govee strip behind that TV. A ring that leaves the screen at
+the top left should light the wall behind the top left a moment later. He
+wants it on **both TVs**, and **only the strips behind the TVs**: never the
+light bars (his words, 2026-10-01: "just the strips on the TV").
+
+## Current progress
+
+- **Built and pushed.** Commits f638ece and 9a6b5f0 are on `main` (Chris said
+  "Try to push again"). Branch `claude/govee-light-strip-animation-ec3bfe` is
+  at the same commit.
+- **Bedroom: running now.** Light sync opened on the bedroom TV at 01:10 with
+  `POST /tvos/api/strip/show {"mode":"pulse"}`. The strip takes 27 frames a
+  second. `GET /stage/shot` showed Pulse full screen. The panel holds for up to
+  3 hours. The phone remote's Home closes it, and the strip gets its old look
+  back 2 seconds after the page stops.
+- **Layout is real, from photos.** `data/strips.json`, `calibrated: true`. Both
+  strips have 12 segments and are wired the same way: segment 0 low on the
+  right side, then up the right (0 to 1), right to left along the top (2 to 5),
+  down the left (6 to 7), left to right along the bottom (8 to 11).
+- **Living room strip is on the fast local path.** Chris switched on LAN
+  Control at about 01:00. It answers at 192.168.1.98, device
+  `19:08:EF:4C:C3:46:1A:31`.
+- **Living room animation is not built.** See Next steps.
+- **Other lights are off on purpose.** At 01:00 Chris asked for every light
+  off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
+  Living room ikea lamp are off. Leave them off.
+
+## Do this first: the strips run ahead of the screen
+
+Chris, 01:12: the lights show the colour first, before the circle reaches
+them, by up to half a second. "It's not that clean of a hand-off."
+
+- **Cause:** the page samples the strips `LEAD` = 0.06 s ahead of the screen
+  (`tvos/lightsync.js`). The guess was that wifi makes the strip slow. In fact
+  the screen is the slow path: WebKit draws the frame, then the TV processes
+  the picture before it shows it. The strip gets a UDP packet in a few ms.
+- **Fix:** let the strips trail the screen. `LEAD` is clamped to 0..0.5 now;
+  allow a negative value (about -1..0.5) and default to about -0.35. Then tune
+  it with Chris watching: `/tvos/lightsync?lead=-0.4`.
+- **Make it easy to tune.** `_lightsync_show` in `server.py` passes only
+  `mode`; pass `lead` through as well. Better still, keep one number per room
+  (settings or `data/strips.json`), because the two TVs will lag differently.
+- **Ask Chris about Game mode** on each TV. It cuts the TV's own picture
+  delay, so the number needed gets smaller.
+
+## Next: the living room
+
+The page and the layout are shared. The P3 needs its own small helper.
+
+- **Do not copy `livingroom/server.mjs` to the P3.** The P3 runs
+  `C:\Users\Public\JarvisLivingRoom`, an older UI that is not in this repo
+  (memory `living-room-looks`). Copying over it breaks the living room TV.
+- **Plan:** a standalone `livingroom/lightsync.mjs`, Node only, no
+  dependencies. Bind 127.0.0.1:18142 (18141 is karaoke). Serve
+  `tvos/lightsync.html` with `__TVOS_API__` = `/api`, `__TVOS_ASSETS__` = empty,
+  `__TOKEN__` = empty, plus `/lightsync.js` and `/fonts/geist-latin.woff2`.
+  `GET /api/strip/layout` returns the living room strip from `data/strips.json`.
+  `POST /api/strip/frame` sends the razer frame by UDP to the strip, port 4003.
+  No frame for 2 s sends the stop packet.
+- **Find the strip by device id**, with a Govee scan (send to 239.255.255.250:4001,
+  answers on 4002). Fall back to 192.168.1.98.
+- **Guard it:** loopback only, check the Host header, and make
+  `/api/strip/frame` require `application/json`, so a web page open in Edge
+  cannot drive the strip from another site.
+- **Put it on the P3** in its own folder that mirrors the repo paths
+  (`C:\Users\Public\JarvisLightSync\livingroom\`, `\tvos\`, `\data\`). The P3
+  is `ssh p3` (192.168.1.148, Windows, Node 24). Start it with
+  `Invoke-CimMethod Win32_Process Create` or a scheduled task: a process
+  started inside the ssh session dies with it.
+- **Open it on the TV** through Edge's debugging port, 127.0.0.1:9225, from
+  the P3 itself. Copy what `navigate()` in `livingroom/browser.mjs` does:
+  `/json/new?<url>` with PUT, then `Page.navigate` and `Page.bringToFront`.
+  The remote's Home closes every other tab, so Home also ends light sync.
+- **Ask Chris before you put it on the P3 or open it on that TV.** Aaron
+  shares the living room. Chris's 01:01 photo also showed an Edge box on the
+  living room TV: "Microsoft Edge closed unexpectedly". That crash happened
+  before anything here touched the P3.
+
+## What worked
+
+- **Govee's "razer" LAN command streams one colour per segment.** Bytes from
+  LedFx: start `uwABsQEK`, stop `uwABsQAL`, a frame is
+  `BB 00 FA B0 00 <count> r g b ... <xor>`. The strip leaves streaming mode on
+  its own after about a minute with no frame. All in `homectl/strip.py`.
+- **One colour field for screen and strips.** `tvos/lightsync.js` computes
+  each effect as colour at a place and a time. The screen draws it; each strip
+  segment gets the colour at its place just outside the screen. Four effects:
+  Pulse, Orbit, Tide, Heartbeat. Arrow keys change them; with no key press
+  they change every 90 s.
+- **The calibration photo.** `tools/strip_calibrate.py` paints segment 0
+  white and the rest red to magenta, then puts the strips back. One photo of
+  each TV was enough. Bright yellow and green wash to white in a phone photo,
+  so read the order from the clearest colours.
+- **Running a tool on the Mini without a deploy.** `~/tmp/stripcal` on the
+  Mini is a scratch copy with `var` and `.env` linked to the real ones, so
+  `~/apps/homectl` stays clean. `rsync -a --delete homectl data tools
+  mac-mini:tmp/stripcal/`, then run with `~/apps/homectl/.venv/bin/python`.
+- **Seeing the bedroom light at night.** `var/cam/snap.jpg` shows coloured
+  light on the walls; that is how the light bars were seen to take the colours.
+- **Previewing without the room.** Serve `server.Handler` on 18139 with
+  `tests.support` imported first (fake lights). Open
+  `/tvos/lightsync?preview`: the picture is small and the strips are drawn
+  round it as glows.
+
+## What did not work, and traps
+
+- **The deploy hook SKIPPED the push.** Another session had left uncommitted
+  edits in the Mini's live checkout at 01:03:57: an app-logo route in
+  `server.py` (`/tvos/logos/`), one line in `tvos/os.js`, and 28 files in
+  `livingroom/public/logos/`. With Chris's OK they were backed up to
+  `~/tmp/logos-wip-other-session-20261001-0103.patch` on the Mini, stashed,
+  the checkout fast-forwarded to 9a6b5f0, the edits put back unchanged, and
+  homectl, jarvis-ears, homectl-watcher and burse-stage restarted, the brain
+  recycled, `/health` OK. **Those edits are still uncommitted on the Mini, so
+  the next push SKIPS again** until that session commits them. Their logo
+  route is now live, because homectl restarted with it.
+- **Auto mode blocks `git push`** as a production deploy. Chris has to say so.
+- **`pkill -f "tools/strip_calibrate.py"` over ssh also kills its own shell**
+  (ssh exits 255). The calibration still put the strips back.
+- **Two test runs in one worktree share `var/`.** A second run, or a preview
+  page left open, makes the light show tests fail. On untouched `main`, 3
+  failures are normal: two idle-shape errors and
+  `test_a_stream_that_throws_stops_asking`. A worktree also needs `.env`
+  linked, or two tests fail on an empty token.
+- **Two drawing bugs, fixed:** Orbit had a hard step at the comet's head
+  (the fade was on the wrong side), and dithering before the brightness curve
+  turned the dark frames into a visible dot grid.
+
+## Where things are
+
+- `homectl/strip.py`: packets, layout, the frame streamer (`SYNC`).
+- `homectl/cloud.py`: `segment_colours`, the cloud fallback (one call per colour).
+- `tvos/lightsync.html`, `tvos/lightsync.js`: the page and the effects.
+- `server.py`: `/tvos/lightsync`, `/tvos/api/strip/{layout,status,frame,stop,show}`.
+- `homectl/tvos.py`, `tvos/remote.html`, `tvos/os.js`: the Light sync button
+  in the phone remote's settings sheet (bedroom only, `features` has `lightsync`).
+- `data/strips.json`, `tools/strip_calibrate.py`,
+  `tests/test_the_strips_carry_the_picture.py` (15 tests), `tvos/README.md`
+  section "Light sync".
+
+## Next steps
+
+1. Make the strips trail the screen (see "Do this first"), and tune the number with Chris.
+2. Build and test `livingroom/lightsync.mjs`. Ask Chris, then put it on the P3 and open it on the living room TV.
+3. Commit, and push only when Chris asks. Expect the hook to SKIP until the logo edits on the Mini are committed.
+4. Later: a Light sync button on the living room remote.
+
+---
+
 # Handoff: the room camera
 
 Updated 2026-09-08, late. This is the current handoff. The "next shape"
