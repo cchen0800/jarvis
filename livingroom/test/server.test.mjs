@@ -80,3 +80,24 @@ test('HTTP pairing, CSRF, bounded input, action order, keyboard and home',async 
   assert.equal((await post('/api/unpair',{})).status,200);
   assert.equal((await post('/api/actions',{actions:[{type:'home'}]})).status,401);
 });
+
+test('Light sync: the remote button opens the page on the TV, only where the helper exists',async t=> {
+  assert.deepEqual(validateAction({type:'lightsync'}),{type:'lightsync'});
+  assert.deepEqual(validateAction({type:'lightsync',mode:'pulse'}),{type:'lightsync',mode:'pulse'});
+  assert.throws(()=>validateAction({type:'lightsync',mode:'https://evil.example'}));
+  const seen=[];
+  const browser={status:async()=>({connected:true,title:'Test browser'}),navigate:async url=> {seen.push(url);return {url};}};
+  const lightsync={ensure:async()=> {seen.push('ensure');},url:mode=>'http://127.0.0.1:18142/'+(mode?'?mode='+mode:'')};
+  for(const [helper,expected] of [[lightsync,true],[null,false]]) {
+    const app=createApp({browser,lightsync:helper});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+    t.after(()=> {app.server.closeAllConnections();app.server.close();});
+    const base='http://127.0.0.1:'+app.server.address().port;
+    const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+    const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+    const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+    assert.equal(status.features.includes('lightsync'),expected);
+    const r=await post('/api/actions',{actions:[{type:'lightsync',mode:'orbit'}]},cookie);
+    assert.equal(r.ok,expected,'a P3 without the helper says so');
+  }
+  assert.deepEqual(seen,['ensure','http://127.0.0.1:18142/?mode=orbit'],'the helper is started before the page opens');
+});

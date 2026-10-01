@@ -8,6 +8,7 @@ import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
+import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 // Remembers the last few apps opened, newest first, with the page each one
@@ -58,6 +59,10 @@ export function validateAction(action) {
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
+  if (action.type==='lightsync') {
+    if(action.mode!==undefined && !LIGHTSYNC_MODES.includes(action.mode)) throw new Error('Invalid light sync effect.');
+    return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
+  }
   if (action.type==='standby') {
     if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
     if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
@@ -109,7 +114,7 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent()}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null}={}) {
   if(!browser) throw new Error('Browser adapter required.');
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
   let tail=Promise.resolve(),queued=0;
@@ -121,6 +126,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   async function run(action) {
     if(action.type==='ambient_settings')return browser.ambientSettings(action.idleMinutes);
     if(action.type==='standby')return browser.standby(action.scene,action.wallpaper);
+    // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
+    if(action.type==='lightsync') {
+      if(!lightsync) throw new Error('Light sync is not set up on this P3.');
+      await lightsync.ensure();
+      return {...await browser.navigate(lightsync.url(action.mode)),message:'Light sync on the TV'};
+    }
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='home') {await leaving();return browser.homePage();}
     if(action.type==='launch') {
@@ -195,7 +206,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume()});
@@ -254,7 +265,7 @@ async function main() {
   const gatewayFile=process.env.JARVIS_GATEWAY_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','gateway.json'):null);
   if(gatewayFile && existsSync(gatewayFile))gateway=JSON.parse(readFileSync(gatewayFile,'utf8'));
   const browser=new Browser({home,profile:join(state,'browser'),port:cdpPort,headless:args.includes('--headless'),binary:option('--browser',undefined),volumeScript:join(ROOT,'volume.ps1')});
-  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json'))});
+  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync:LightSyncLauncher.find()});
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');

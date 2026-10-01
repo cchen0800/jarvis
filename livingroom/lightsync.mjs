@@ -14,10 +14,16 @@
 // reason to put a firewall question on the TV.
 //
 //   node lightsync.mjs --ip 192.168.1.98          serve on 127.0.0.1:18142
+//   node lightsync.mjs                             the address from ../lightsync.json
 //   node lightsync.mjs --open                      put the page on the TV
 //   node lightsync.mjs --open --mode pulse --lead -0.5
+//
+// The living room remote's Light sync button reaches this through
+// server.mjs (LightSyncLauncher, below), which starts the helper first if it
+// is not running.
 import http from 'node:http';
 import dgram from 'node:dgram';
+import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -186,6 +192,42 @@ export async function openOnTv({ url, cdp = 'http://127.0.0.1:9225' }) {
   return { ok: true, tab: page.id, url };
 }
 
+// ------------------------------------------------------ for server.mjs
+export const MODES = ['pulse', 'orbit', 'tide', 'heartbeat'];
+/** What the living room server needs to put light sync on the TV: the
+ * page's address, with the helper running behind it. The helper starts on
+ * the first press if it is not up, so after a reboot the button still works,
+ * one slower press later. */
+export class LightSyncLauncher {
+  constructor({ script, port = PORT, spawner = spawn, fetcher = fetch, waitMs = 4000 }) {
+    Object.assign(this, { script, spawner, fetcher, waitMs, base: 'http://127.0.0.1:' + port });
+  }
+  /** The helper beside the living room install, or null: no button then. */
+  static find(dir = process.env.JARVIS_LIGHTSYNC_DIR || (process.platform === 'win32' ? 'C:\\Users\\Public\\JarvisLightSync' : '')) {
+    const script = dir ? join(dir, 'livingroom', 'lightsync.mjs') : '';
+    return script && existsSync(script) ? new LightSyncLauncher({ script }) : null;
+  }
+  async up() {
+    try { return (await this.fetcher(this.base + '/api/strip/status', { signal: AbortSignal.timeout(800) })).ok; }
+    catch { return false; }
+  }
+  async ensure() {
+    if (await this.up()) return;
+    const child = this.spawner(process.execPath, [this.script], { cwd: dirname(this.script), detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref?.();
+    const end = Date.now() + this.waitMs;
+    while (Date.now() < end) { if (await this.up()) return; await new Promise(r => setTimeout(r, 200)); }
+    throw new Error('Light sync did not start on the P3.');
+  }
+  url(mode) { return this.base + '/' + (MODES.includes(mode) ? '?mode=' + mode : ''); }
+}
+
+/** {"ip": "..."} beside the folders, so a press can start the helper with no arguments. */
+function configIp() {
+  try { const ip = JSON.parse(readFileSync(join(ROOT, '..', 'lightsync.json'), 'utf8')).ip; return typeof ip === 'string' ? ip : undefined; }
+  catch { return undefined; }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const option = (name, fallback) => { const i = args.indexOf(name); return i < 0 ? fallback : args[i + 1]; };
@@ -198,11 +240,11 @@ async function main() {
     console.log(JSON.stringify(await openOnTv({ url })));
     return;
   }
-  const ip = option('--ip');
+  const ip = option('--ip') ?? configIp();
   if (ip && !/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('--ip takes an IPv4 address.');
   const { server } = createLightSync({ ip, port });
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', ok); });
-  console.log('Light sync: http://127.0.0.1:' + port + '/ streaming to ' + (ip || 'nothing (no --ip)'));
+  console.log('Light sync: http://127.0.0.1:' + port + '/ streaming to ' + (ip || 'nothing (no --ip and no lightsync.json)'));
   const stop = () => { server.close(); process.exit(0); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }

@@ -1893,6 +1893,45 @@ button,
   margin-left: auto;
   color: var(--ink3);
 }
+.lightsync-launch {
+  background: linear-gradient(
+    110deg,
+    rgb(240 40 120 / 0.07),
+    rgb(96 32 255 / 0.07)
+  );
+}
+.lightsync-launch .launch-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--ink3);
+}
+/* A ring of colour leaving a dark screen, like the Pulse effect. */
+.lightsync-orb {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  background: #0b0b10;
+  box-shadow:
+    0 0 0 2px rgb(240 40 120 / 0.85),
+    0 0 14px 3px rgb(240 40 120 / 0.45),
+    0 0 26px 6px rgb(96 32 255 / 0.3);
+  animation: lightsync-pulse 1.8s ease-in-out infinite;
+}
+@keyframes lightsync-pulse {
+  50% {
+    box-shadow:
+      0 0 0 2px rgb(96 32 255 / 0.85),
+      0 0 18px 5px rgb(96 32 255 / 0.5),
+      0 0 30px 8px rgb(26 142 210 / 0.3);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lightsync-orb {
+    animation: none;
+  }
+}
 .ambient-orb {
   width: 26px;
   height: 26px;

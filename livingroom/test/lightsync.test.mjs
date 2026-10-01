@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createLightSync, framePacket, parseColours, razer, roomLayout, startPacket, Sync } from '../lightsync.mjs';
+import { createLightSync, framePacket, LightSyncLauncher, parseColours, razer, roomLayout, startPacket, Sync } from '../lightsync.mjs';
 import { fileURLToPath } from 'node:url';
 
 const LAYOUT = fileURLToPath(new URL('../../data/strips.json', import.meta.url));
@@ -76,4 +76,20 @@ test('the server streams to the strip and refuses strangers', async () => {
     assert.ok(got.some(h => h.startsWith('bb00fab0000c')), 'a 12 colour frame reached the strip');
     assert.equal((await (await fetch(base + '/api/strip/stop', { method: 'POST', body: '{}' })).json()).was_running, true);
   } finally { await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50)); fake.close(); }
+});
+
+test('a press starts the helper when it is not running, and only then', async () => {
+  let up = false; const spawned = [];
+  const fetcher = async () => ({ ok: up });
+  const spawner = (bin, args) => { spawned.push(args[0]); setTimeout(() => { up = true; }, 50); return { unref() {} }; };
+  const l = new LightSyncLauncher({ script: '/x/livingroom/lightsync.mjs', spawner, fetcher, waitMs: 1000 });
+  await l.ensure();
+  assert.deepEqual(spawned, ['/x/livingroom/lightsync.mjs']);
+  await l.ensure();
+  assert.equal(spawned.length, 1, 'already up: no second copy');
+  assert.equal(l.url('pulse'), 'http://127.0.0.1:18142/?mode=pulse');
+  assert.equal(l.url('javascript:alert(1)'), 'http://127.0.0.1:18142/', 'only known effects reach the address');
+  const dead = new LightSyncLauncher({ script: '/x', spawner: () => ({ unref() {} }), fetcher: async () => { throw new Error('down'); }, waitMs: 300 });
+  await assert.rejects(dead.ensure(), /did not start/);
+  assert.equal(LightSyncLauncher.find('/nowhere'), null, 'no helper, no button');
 });

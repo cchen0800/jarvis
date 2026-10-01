@@ -122,9 +122,13 @@ streams each frame to the strip. It is separate from `server.mjs` and never
 touches it. It listens on 127.0.0.1:18142 only, and it only sends to the
 strip, so Windows has no firewall question to ask.
 
+**Light sync** on the phone remote (under Ambient) puts it on the TV. The
+P3 server starts the helper first if it is not running, so the button also
+works after a reboot. The button shows only on a P3 that has the helper.
+
 On the P3 it lives in `C:\Users\Public\JarvisLightSync`, with the same
-folders as this repo (`livingroom\`, `tvos\`, `data\`). Start it, then
-put it on the TV:
+folders as this repo (`livingroom\`, `tvos\`, `data\`), plus
+`lightsync.json` holding the strip's address. By hand:
 
 ```
 node lightsync.mjs --ip 192.168.1.98
@@ -133,7 +137,7 @@ node lightsync.mjs --open --mode pulse
 
 `--ip` is the strip's address; the Mini's `var/lan.cache.json` knows it.
 **Home** on the remote closes the tab, and the strip goes back to its old
-look 2 seconds later. It does not start on its own after a reboot yet.
+look 2 seconds later.
 
 ## Networking
 

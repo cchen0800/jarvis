@@ -73,7 +73,7 @@ hides every button the room does not have.
 
 An animation on the TV that carries on past the edge of the picture into the
 Govee strip behind the TV and the light bars beside it. Start it with
-**Light sync** in the phone remote's settings sheet (bedroom). The left and
+**Light sync** on the phone remote: in the settings sheet in the bedroom, under Ambient in the living room. The left and
 right arrows change the effect. Without a press, it changes every 90 seconds.
 
 - **Pulse:** rings of colour start in the middle, cross the screen, light the wall, then reach the bars.
@@ -94,7 +94,6 @@ How it works, in one line each:
 
 ## Not built yet
 
-- **A Light sync button on the living room remote.** Until then it is started from the P3 (see `livingroom/README.md`).
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.
 - **Logos for Spotify, Apple Music, Twitch and PBS** are drawn wordmarks, not the services' own artwork.
 - **The P3 remote's Continue row** still opens the front door; its own page (`livingroom/public/app.js`) does not read `resume` yet. The living room server records and resumes already.
