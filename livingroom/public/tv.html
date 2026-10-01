@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0e0f14" />
+    <title>Jarvis Living Room</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body data-view="tv">
+    <main id="tv-stage" class="tv-stage">
+      <section data-panel="apps" class="tv-home">
+        <aside class="room-plate">
+          <div class="clock">
+            <span data-clock>—</span><small data-ampm></small>
+          </div>
+          <p class="date" data-date></p>
+          <div id="weather-card" class="weather-card sky" data-weather-sky>
+            <div class="stars" aria-hidden="true"></div>
+            <i class="moon" aria-hidden="true"></i
+            ><i class="shooting-star" aria-hidden="true"></i>
+            <div class="weather-copy">
+              <span class="eyebrow" data-weather-period>Outside</span>
+              <div class="temperature" data-temperature>—</div>
+              <p data-weather-description>Reading weather…</p>
+            </div>
+          </div>
+          <section class="quick-room">
+            <div class="section-line">
+              <button class="text-key eyebrow" data-mode="livingroom">
+                Living room</button
+              ><button class="text-key" data-light-all="off">All off</button>
+            </div>
+            <div id="quick-lights"></div>
+            <p id="quick-light-status" class="hint"></p>
+          </section>
+          <div class="pair-card">
+            <span class="eyebrow">Phone remote</span
+            ><a id="remote-url" href="/remote">Loading address…</a>
+            <div>CODE <strong id="tv-code">—</strong></div>
+          </div>
+        </aside>
+        <div class="watch-plate">
+          <div class="ambient-glow coral"></div>
+          <div class="watch-heading">
+            <h1>What are we watching?</h1>
+            <button class="text-key" data-mode="more">More services</button>
+          </div>
+          <div class="services" data-services="main"></div>
+          <p class="focused-caption" data-focused-caption>Netflix</p>
+          <p class="selection-hint">
+            Select to open · your sign-in stays with the service
+          </p>
+        </div>
+      </section>
+      <section data-panel="livingroom" hidden class="tv-page room-panel">
+        <header class="tv-page-header">
+          <button
+            class="text-key brand"
+            data-mode="apps"
+            aria-label="Back to apps"
+          >
+            { jarvis }
+          </button>
+          <div class="small-clock">
+            <span data-clock></span><small data-ampm></small>
+          </div>
+        </header>
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">Make the room comfortable</p>
+            <h1>Living room</h1>
+          </div>
+          <div class="row">
+            <button class="primary" data-light-all="on">All on</button
+            ><button data-light-all="off">All off</button
+            ><button class="text-key" data-mode="apps">Back to apps</button>
+          </div>
+        </div>
+        <p id="light-status" role="status">Reading lights…</p>
+        <div id="light-list" class="light-list"></div>
+        <button class="text-key refresh-key" id="lights-refresh">
+          Refresh room
+        </button>
+      </section>
+      <section data-panel="more" hidden class="tv-page more-page">
+        <div class="ambient-glow azure"></div>
+        <header class="tv-page-header">
+          <button
+            class="text-key brand"
+            data-mode="apps"
+            aria-label="Back to apps"
+          >
+            { jarvis }
+          </button>
+          <div class="small-clock">
+            <span data-clock></span><small data-ampm></small>
+          </div>
+        </header>
+        <div class="page-heading">
+          <h1>More services</h1>
+          <button class="text-key" data-mode="apps">Back to apps</button>
+        </div>
+        <div class="service-groups">
+          <section>
+            <h2 class="eyebrow">More movies &amp; shows</h2>
+            <div class="services compact" data-services="more"></div>
+          </section>
+          <section>
+            <h2 class="eyebrow">Free streaming</h2>
+            <div class="services compact" data-services="free"></div>
+          </section>
+          <section>
+            <h2 class="eyebrow">Live TV &amp; sports</h2>
+            <div class="services compact" data-services="live"></div>
+          </section>
+        </div>
+        <p class="focused-caption" data-focused-caption></p>
+      </section>
+      <p id="connection" class="sr-only" role="status">Connecting…</p>
+      <p id="feedback" class="tv-feedback" aria-live="polite"></p>
+      <section
+        id="standby"
+        class="standby"
+        hidden
+        aria-label="Standby. Press any key or touch the phone to wake."
+      >
+        <div class="saver landscape" data-saver="landscape">
+          <img id="landscape-art" alt="" />
+        </div>
+        <div class="saver futuristic" data-saver="futuristic">
+          <img id="futuristic-art" alt="" />
+        </div>
+        <div class="saver generative" data-saver="generative">
+          <canvas id="light-canvas" width="1920" height="1080"></canvas>
+        </div>
+        <div class="saver aurora" data-saver="aurora">
+          <div class="stars" aria-hidden="true"></div>
+          <i class="ribbon r1"></i><i class="ribbon r2"></i
+          ><i class="ribbon r3"></i><i class="ribbon r4"></i>
+          <div class="ground"></div>
+        </div>
+        <div class="saver now-playing" data-saver="music">
+          <i class="music-blob coral"></i><i class="music-blob violet"></i
+          ><i class="music-blob azure"></i>
+          <div class="music-card">
+            <img id="album-art" alt="Album cover" />
+            <p class="eyebrow">Now playing · Spotify</p>
+            <h2 id="track-name"></h2>
+            <p id="artist-name"></p>
+            <div id="track-progress" class="track-progress" hidden>
+              <progress id="music-progress" max="1" value="0"></progress>
+              <div class="section-line">
+                <span id="music-at"></span><span id="music-total"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="saver sky big-sky" data-saver="sky" data-weather-sky>
+          <div class="stars" aria-hidden="true"></div>
+          <i class="moon" aria-hidden="true"></i
+          ><i class="shooting-star" aria-hidden="true"></i
+          ><i class="shooting-star second" aria-hidden="true"></i>
+          <div class="horizon"></div>
+        </div>
+        <div class="standby-scrim"></div>
+        <div class="standby-overlay">
+          <div class="clock">
+            <span data-clock></span><small data-ampm></small>
+          </div>
+          <div class="standby-details">
+            <span data-date></span><span class="divider"></span
+            ><span data-weather-summary></span>
+          </div>
+        </div>
+        <div class="wake-fade"></div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#17181f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Jarvis Remote" />
+    <title>Jarvis Remote</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body data-view="remote">
+    <main class="remote-shell">
+      <header class="remote-header">
+        <h1 id="remote-title">Living room</h1>
+        <button
+          id="device-settings"
+          class="device-key"
+          aria-haspopup="dialog"
+          aria-label="P3 settings"
+        >
+          <i id="alive-dot" aria-hidden="true"></i>P3
+        </button>
+      </header>
+      <p id="connection" class="sr-only" role="status">Connecting…</p>
+      <section id="pair-panel" hidden>
+        <p class="eyebrow">Living room · P3</p>
+        <h2>Your phone is the remote.</h2>
+        <p>Enter the six-digit code shown on the TV.</p>
+        <form id="pair-form">
+          <label class="sr-only" for="pair-code">Six-digit pairing code</label>
+          <div class="code-entry">
+            <div class="code-boxes" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span
+              ><span></span>
+            </div>
+            <input
+              id="pair-code"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              autocomplete="one-time-code"
+              required
+            />
+          </div>
+          <button class="primary" type="submit">Connect</button>
+        </form>
+        <p id="pair-error" role="alert"></p>
+        <p class="pair-note">
+          Codes last ten minutes. This phone stays paired for 30 days.
+        </p>
+      </section>
+      <fieldset id="controls" disabled hidden>
+        <legend class="sr-only">Living-room controls</legend>
+        <nav class="modes segments" aria-label="Remote section">
+          <button type="button" data-mode="remote" aria-pressed="true">
+            Remote</button
+          ><button type="button" data-mode="apps" aria-pressed="false">
+            Apps</button
+          ><button type="button" data-mode="livingroom" aria-pressed="false">
+            Room
+          </button>
+        </nav>
+        <section data-panel="remote" class="remote-panel">
+          <div
+            id="touchpad"
+            class="touchpad"
+            data-pad="pointer"
+            role="application"
+            aria-label="Pointer: slide to move, tap to click, two fingers to scroll, hold to right click"
+            tabindex="0"
+          >
+            <nav class="pad-modes segments" aria-label="Pad mode">
+              <button data-pad-mode="pointer" aria-pressed="true">
+                Pointer</button
+              ><button data-pad-mode="arrows" aria-pressed="false">
+                Arrows
+              </button>
+            </nav>
+            <div class="pad-hint">
+              <span id="pad-direction"></span
+              ><span id="pad-instruction" class="eyebrow"
+                >Slide to move · Tap to click</span
+              ><small id="pad-detail"
+                >Two fingers to scroll · hold for right click</small
+              >
+            </div>
+            <i id="touch-marker" hidden aria-hidden="true"></i>
+          </div>
+          <div class="transport">
+            <button type="button" data-key="back">Back</button
+            ><button type="button" data-action="home">Home</button
+            ><button type="button" data-key="play_pause">Play / pause</button>
+          </div>
+          <div class="volume">
+            <span class="eyebrow">Volume</span>
+            <div class="segments">
+              <button data-key="volume_down" aria-label="Volume down">
+                Down</button
+              ><button data-key="mute">Mute</button
+              ><button data-key="volume_up" aria-label="Volume up">Up</button>
+            </div>
+          </div>
+          <button class="typing-launch" id="open-typing">
+            Ask Jarvis, or type on the TV<span aria-hidden="true">↗</span>
+          </button>
+        </section>
+        <section data-panel="apps" hidden class="apps-panel">
+          <div class="services" data-services="main"></div>
+          <p class="eyebrow">More services</p>
+          <details>
+            <summary>
+              More movies &amp; shows <span data-count="more"></span>
+            </summary>
+            <div class="services compact" data-services="more"></div>
+          </details>
+          <details>
+            <summary>Free streaming <span data-count="free"></span></summary>
+            <div class="services compact" data-services="free"></div>
+          </details>
+          <details>
+            <summary>
+              Live TV &amp; sports <span data-count="live"></span>
+            </summary>
+            <div class="services compact" data-services="live"></div>
+          </details>
+        </section>
+        <section data-panel="livingroom" hidden class="room-panel">
+          <div class="row room-actions">
+            <button class="primary" data-light-all="on">All on</button
+            ><button data-light-all="off">All off</button>
+          </div>
+          <p id="light-status" role="status">Reading lights…</p>
+          <div id="light-list" class="light-list"></div>
+          <button class="text-key" id="lights-refresh">Refresh room</button>
+        </section>
+        <p id="feedback" class="feedback" aria-live="polite"></p>
+      </fieldset>
+    </main>
+    <dialog id="settings-sheet" class="sheet">
+      <header>
+        <h2>P3</h2>
+        <button data-close="settings-sheet" aria-label="Close settings">
+          Close
+        </button>
+      </header>
+      <button class="sheet-key" data-key="fullscreen">Full screen</button
+      ><label class="sensitivity" for="sensitivity"
+        >Pointer speed <output id="speed-value">1.5×</output
+        ><input
+          id="sensitivity"
+          type="range"
+          min="0.5"
+          max="3"
+          step="0.25"
+          value="1.5" /></label
+      ><button class="sheet-key" id="standby-control">Standby</button
+      ><button class="sheet-key" id="reconnect">Reconnect</button
+      ><button class="sheet-key" id="unpair" hidden>Unpair phone</button>
+    </dialog>
+    <dialog id="typing-sheet" class="sheet typing-sheet">
+      <header>
+        <h2>Send to the screen</h2>
+        <button data-close="typing-sheet" aria-label="Close typing">
+          Close
+        </button>
+      </header>
+      <p id="typing-help" class="hint">
+        Click a field on the TV first. Your text goes there when you send it.
+      </p>
+      <nav class="segments" aria-label="Typing target">
+        <button data-type-target="tv" aria-pressed="true">Type on the TV</button
+        ><button data-type-target="jarvis" aria-pressed="false">
+          Ask Jarvis
+        </button>
+      </nav>
+      <form id="keyboard-form">
+        <label class="sr-only" for="keyboard-text">Text for the TV</label
+        ><textarea
+          id="keyboard-text"
+          rows="3"
+          maxlength="2000"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="Start typing…"
+        ></textarea>
+        <div class="section-line">
+          <label class="check" for="keyboard-enter"
+            >Press Enter after
+            <input id="keyboard-enter" type="checkbox" /></label
+          ><button class="accent-key" type="submit">Send</button>
+        </div>
+      </form>
+      <div class="row typing-keys">
+        <button data-key="backspace">Delete on TV</button
+        ><button data-key="tab">Next field</button>
+      </div>
+      <p id="typing-feedback" role="status"></p>
+    </dialog>
+  </body>
+</html>

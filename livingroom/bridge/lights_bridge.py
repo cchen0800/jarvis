@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Forced SSH command on the Mini: only living-room light reads and changes,
-and the living room's own looks.
+"""Forced SSH command: living-room lights and read-only ambient information.
 
 The request is bounded JSON in the base64 lights: original SSH command; the
 original command is data and is never executed.
@@ -11,29 +10,21 @@ separate authorized_keys entry with restrict,command="... lights_bridge.py".
 import json
 import base64
 import os
-import re
 import sys
 import urllib.request
 from pathlib import Path
 
 ROOM = "living room"
 NAMES = frozenset(("Living room lamp", "living room TV light", "Living room ikea lamp"))
-LOOK = re.compile(r"[a-z0-9_]{1,40}")
 
 
 def validate(body):
-    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "looks", "look"):
+    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "ambient"):
         raise ValueError("Unsupported light control")
-    if body["action"] in ("snapshot", "looks"):
+    if body["action"] in ("snapshot", "ambient"):
         if set(body) != {"action"}:
             raise ValueError("Unsupported light control")
         return None
-    if body["action"] == "look":
-        # A look's name only. The room is fixed below, never taken from here.
-        if set(body) != {"action", "name"} or not isinstance(body["name"], str) \
-                or not LOOK.fullmatch(body["name"]):
-            raise ValueError("Choose a living-room look")
-        return {"name": body["name"], "room": ROOM}
     if set(body) - {"action", "name", "on", "brightness", "color", "color_temp"}:
         raise ValueError("Unsupported light control")
     name = body.get("name", "all")
@@ -48,6 +39,7 @@ def validate(body):
         if field in patch and (type(patch[field]) is not int or not low <= patch[field] <= high):
             raise ValueError("Invalid light level")
     if "color" in patch:
+        import re
         if not isinstance(patch["color"], str) or not re.fullmatch(r"[0-9a-fA-F]{6}", patch["color"]):
             raise ValueError("Invalid light colour")
     if name == "Living room ikea lamp" and set(patch) != {"on"}:
@@ -60,21 +52,14 @@ def upstream(path, token, body=None):
     req = urllib.request.Request("http://127.0.0.1:18130" + path, data=payload,
                                  headers={"Authorization": "Bearer " + token,
                                           "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=18) as response:
+    with urllib.request.urlopen(req, timeout=6 if path in ("/weather", "/music") else 18) as response:
         return json.load(response)
 
 
 def handle(body, call):
     patch = validate(body)
-    if body["action"] == "look":
-        result = call("/scene", patch)
-        if not result.get("ok"):
-            return {"ok": False, "error": "One or more lights did not take the look. Refresh to check the room."}
-        return {"ok": True, "message": (result.get("label") or "Look") + " is on."}
-    if body["action"] == "looks":
-        result = call("/scenes?room=living%20room&guest=1", None)
-        return {"ok": True, "looks": [{k: str(look[k])[:160] for k in ("name", "label", "desc") if k in look}
-                for look in (result if isinstance(result, list) else [])]}
+    if body["action"] == "ambient":
+        return ambient(call)
     if patch is not None:
         result = call("/set", patch)
         if not result.get("ok"):
@@ -82,10 +67,69 @@ def handle(body, call):
             return {"ok": False, "error": "One or more lights did not accept the setting. Refresh to check the room."}
         return {"ok": True, "message": "Light control accepted. Refreshing room state."}
     result = call("/room?room=living%20room&guest=1", None)
-    scene = result.get("scene")
-    return {"ok": True, "scene": scene if isinstance(scene, str) else None, "lights": [{k: light[k] for k in
+    return {"ok": True, "lights": [{k: light[k] for k in
             ("name", "room", "supports", "reachable", "on", "brightness", "color", "color_temp") if k in light}
             for light in result.get("lights", []) if light.get("room") == ROOM and light.get("name") in NAMES]}
+
+
+def ambient(call):
+    """Fixed read requests only. No caller-supplied paths, files or music actions."""
+    from urllib.parse import urlparse
+    import time
+    out = {"ok": True, "weather": None, "wallpapers": [], "music": None}
+    try:
+        w = call("/weather", None)
+        now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
+        if w.get("ok") and type(now.get("temp")) in (int, float):
+            out["weather"] = {"temp": now["temp"], "sky": str(now.get("sky", ""))[:40],
+                              "low": day.get("low"), "at": w.get("at"),
+                              "fresh": bool(w.get("fresh")), "place": str(w.get("place", ""))[:80]}
+    except Exception:
+        pass
+    try:
+        pool = json.loads((Path.home() / "apps/homectl/var/wallpapers.json").read_text()).get("pool", [])
+        for source, host in (("bing", "www.bing.com"), ("wallhaven", "w.wallhaven.cc")):
+            for row in [p for p in pool if p.get("from") == source][-4:]:
+                url = urlparse(str(row.get("src", "")))
+                if url.scheme == "https" and url.hostname == host and not url.username and not url.port:
+                    out["wallpapers"].append({"src": url.geturl()[:2048], "from": source,
+                                              "title": str(row.get("title", ""))[:120]})
+    except Exception:
+        pass
+    try:
+        m = call("/music", {"action": "current"})
+        art = urlparse(str(m.get("art") or ""))
+        if m.get("playing") and art.scheme == "https" and art.hostname == "i.scdn.co" and not art.username and not art.port:
+            out["music"] = {k: m[k] for k in ("track", "artist", "progress_ms", "duration_ms") if k in m}
+            out["music"].update(playing=True, art=art.geturl()[:2048], at=time.time())
+            # The existing /music readout omits duration. Read the current
+            # track's metadata with the Mini's existing Spotify login; only
+            # the duration is returned, never the token or arbitrary metadata.
+            duration = track_duration(m.get("uri", ""))
+            if duration:
+                out["music"]["duration_ms"] = duration
+    except Exception:
+        pass
+    return out
+
+
+def track_duration(uri):
+    import re
+    import time
+    match = re.fullmatch(r"spotify:track:([A-Za-z0-9]{22})", str(uri))
+    if not match:
+        return None
+    try:
+        tok = json.loads((Path.home() / "apps/homectl/var/spotify_tokens.json").read_text())
+        if float(tok.get("expires_at", 0)) <= time.time():
+            return None  # The main Spotify adapter owns login refresh.
+        req = urllib.request.Request("https://api.spotify.com/v1/tracks/" + match[1],
+                                     headers={"Authorization": "Bearer " + tok["access_token"]})
+        with urllib.request.urlopen(req, timeout=3) as response:
+            duration = json.load(response).get("duration_ms")
+        return duration if type(duration) is int and 0 < duration < 86400000 else None
+    except Exception:
+        return None
 
 
 def main():

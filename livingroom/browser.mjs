@@ -90,7 +90,13 @@ export class Browser {
     const home = existing?.find(page=>page.url === this.home);
     if (!home) throw new Error('Browser did not start. Run Start Jarvis from the signed-in Windows desktop.');
     this.homeId = home.id; this.activeId = home.id;
-    await (await this.session(home)).send('Page.bringToFront');
+    if(this.process)await (await this.session(home)).send('Page.bringToFront');
+    else {
+      // Reattaching after an app update must preserve the programme on screen.
+      this.lastFocus=0;
+      const {page}=await this.active();
+      if(page.id!==home.id)this.mediaId=page.id;
+    }
   }
   async active() {
     const pages = await this.pages();
@@ -120,6 +126,18 @@ export class Browser {
     await session.send('Page.bringToFront');this.activeId=page.id;this.lastFocus=0;
     this.cursor={x:400,y:300};
     return {message:'Opened website',url}; // Playback/subscription status is not inferred.
+  }
+  async wake() {
+    const {page,session}=await this.active();
+    if(page.id!==this.homeId)return false;
+    const result=await session.send('Runtime.evaluate',{expression:'Boolean(window.jarvisStage?.wake())',returnByValue:true});
+    return Boolean(result.result?.value);
+  }
+  async standby() {
+    await this.homePage();
+    const {session}=await this.active();
+    await session.send('Runtime.evaluate',{expression:'window.jarvisStage?.sleep()'});
+    return {message:'Standby on the TV.'};
   }
   async homePage() {
     const pages = await this.pages();
@@ -181,14 +199,14 @@ export class Browser {
         if(!result.result?.value) throw new Error('No player was found. Use Touchpad to select the player’s play/pause button.');
       } else if (action.key==='back') {
         const history=await session.send('Page.getNavigationHistory');
-        // Nothing to go back to: Back closes a dialog or a menu instead, the
-        // way a TV remote's Back does.
         if (history.currentIndex>0) await session.send('Page.navigateToHistoryEntry',{entryId:history.entries[history.currentIndex-1].id});
-        else {const [key,code,windowsVirtualKeyCode]=keys.escape;const params={key,code,windowsVirtualKeyCode,nativeVirtualKeyCode:windowsVirtualKeyCode};
-          await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});}
+        else {
+          await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+          await session.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        }
       } else {
         const [key,code,windowsVirtualKeyCode]=keys[action.key];
-        const params={key,code,windowsVirtualKeyCode,nativeVirtualKeyCode:windowsVirtualKeyCode};
+        const params={key,code,windowsVirtualKeyCode,...(process.platform==='win32'?{nativeVirtualKeyCode:windowsVirtualKeyCode}:{})};
         await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
         await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});
       }

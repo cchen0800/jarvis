@@ -1,0 +1,132 @@
+[
+  {
+    "id": "netflix",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/netflix.svg"
+  },
+  {
+    "id": "hulu",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "youtube",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/youtube.svg"
+  },
+  {
+    "id": "hbo",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "disney",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "prime",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "apple",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/appletv.svg"
+  },
+  {
+    "id": "paramount",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/paramountplus.svg"
+  },
+  {
+    "id": "peacock",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "crunchyroll",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/crunchyroll.svg"
+  },
+  {
+    "id": "starz",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/starz.svg"
+  },
+  {
+    "id": "amc",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "discovery",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "mgm",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "britbox",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "shudder",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "tubi",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/tubi.svg"
+  },
+  {
+    "id": "pluto",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "roku",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/roku.svg"
+  },
+  {
+    "id": "plex",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/plex.svg"
+  },
+  {
+    "id": "youtubetv",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/youtubetv.svg"
+  },
+  {
+    "id": "sling",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "fubo",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/fubo.svg"
+  },
+  {
+    "id": "directv",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "espn",
+    "artwork": "typeset wordmark",
+    "source": "Geist typeset identification tile"
+  },
+  {
+    "id": "dazn",
+    "artwork": "Simple Icons paths",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/dazn.svg"
+  }
+]

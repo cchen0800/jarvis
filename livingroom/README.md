@@ -6,12 +6,6 @@ Chrome are enough. Streaming runs in each provider's real website, with its
 own subscriptions, login and browser/DRM requirements. The catalogue includes
 26 services; inclusion is not a claim that playback has been verified on the P3.
 
-**The screens live in `../tvos/`, shared with the bedroom** (see
-`tvos/README.md`). This folder is the living room's server only. Copy the
-whole repo to the P3, or at least `livingroom/` and `tvos/` side by side: the
-server reads `../tvos/apps.json` and serves `../tvos/home.html` and
-`../tvos/remote.html`.
-
 ## Start on the P3
 
 Sign into Windows, turn on the connected TV, and double-click **Start Jarvis.cmd**.
@@ -25,20 +19,50 @@ to the phone's home screen if desired. Pairing codes last ten minutes; the TV
 refreshes them. Paired phones stay signed in for 30 days across restarts.
 If the server is restarted, refresh the TV page before using its displayed code.
 
-- **Remote (the first tab):** a round pad of arrows with OK, plus Back, Home and play/pause on every tab.
-- **Touchpad:** one finger moves the TV pointer, tap clicks, two fingers scroll.
-  Click, right-click and Back buttons remain available. Adjust pointer speed.
-- **Remote:** arrows, Select, Back, Escape, next field, play/pause, full screen,
-  Windows volume and mute. Website support for arrow navigation varies.
-- **Keyboard:** first click an input field on the TV, then send phone text.
-  Enter is optional. Text clears only after the P3 accepts it; phone dictation
-  can be used through the ordinary phone keyboard.
-- **Living room:** individual lights, all on/off, brightness, colour and warm/cool
-  white where supported. The IKEA lamp’s plug gets only on/off. Lighting
-  remains available when the TV browser is disconnected.
-- **Apps:** all 26 service shortcuts. “Open HBO Max”, “Go home”, “Pause” and
-  “Find jazz on YouTube”, “Lights off” and “Dim lights to 30%” are deterministic commands; this version does not
-  connect to the bedroom's AI conversation or implement an always-on microphone.
+- **Remote:** one pad with Pointer and Arrows modes. Slide to move the pointer,
+  tap to click, hold for right-click, and use two fingers to scroll. In Arrows,
+  swipe in a direction and tap to select. Back, Home, play/pause and volume sit
+  below the pad. The P3 settings sheet has full screen, pointer speed,
+  reconnect, standby and unpair. Website support for arrow navigation varies.
+- **Apps:** nine main shortcuts, with 17 more services grouped in expandable
+  lists. The TV uses the handoff's clock-and-grid layout with a dedicated
+  living-room lights screen and a more-services screen.
+- **Room:** individual lights, all on/off, brightness and five colour swatches
+  where supported. The IKEA lamp's plug gets only on/off. Lighting remains
+  available when the TV browser is disconnected.
+- **Typing:** the bottom field opens Type on the TV / Ask Jarvis. Click an
+  input on the TV first, then send phone text; Enter is optional. Text clears
+  only after acceptance. Phone dictation uses the ordinary phone keyboard.
+  “Open HBO Max”, “Go home”, “Pause”, “Find jazz on YouTube”, “Lights off” and
+  “Dim lights to 30%” are deterministic commands. This does not connect to the
+  bedroom's AI conversation or implement an always-on microphone.
+
+## Standby and live data
+
+The launcher enters standby after five minutes with no input, only while the
+launcher itself is visible and focused. P3 settings → Standby enters it manually.
+It rotates every three minutes through landscape, futuristic art, generative
+light, aurora, Spotify now playing and the outdoor sky. Missing or failed image
+sources and stopped Spotify playback are skipped. The local generative and
+aurora scenes work without a network. Any key, click or phone touch wakes to
+Apps through a 450 ms fade; the wake control is consumed. Animation pauses in
+background tabs, and reduced-motion preferences are respected.
+
+`/api/ambient` is paired and read-only. The forced Mini helper reads the existing
+`/weather` endpoint, wallpaper pool, and Spotify current-playback readout. It
+returns only forecast fields, approved image URLs and track display metadata.
+A fixed Spotify track-metadata GET supplies duration when the Mini's existing
+login is available; otherwise the progress bar is omitted. Tokens stay on the
+Mini. No playback, bedroom control, main server code or public route changes
+are made. Ambient requests use a separate cached path from lighting and input.
+A failed refresh marks the cached forecast as old and hides now-playing.
+The sky follows the real forecast's condition and the P3's local day/night.
+
+Geist is bundled for offline use under its [OFL license](public/fonts/OFL.txt).
+Each catalogue ID has a local 16:9 SVG tile. Brand paths come from
+[Simple Icons](https://github.com/simple-icons/simple-icons); unavailable logos
+use outlined Geist identification wordmarks. Asset provenance is recorded in
+`public/logos/sources.json`. These are packaged assets, not external image slots.
 
 The TV pointer is drawn in the browser, not the Windows desktop. Controls
 are restricted to Jarvis's dedicated browser profile. Home closes its other
@@ -70,8 +94,8 @@ sessions use an HttpOnly, SameSite=Strict cookie. Input contents are not logged.
 ## Living-room lights connection
 
 The P3 uses a separate SSH key to a forced command on the Mini. That key can
-only read or change the three living-room lights, and list or put on
-the living room's own looks. It cannot open a shell,
+read or change the three living-room lights and read the ambient data described
+above. It cannot open a shell,
 forward ports, read the bedroom, or retrieve the main Jarvis token. Requests
 are validated on both machines and every change forces `room: living room`
 and `strict: true`. Light settings are read back from `/room`; a control

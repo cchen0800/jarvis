@@ -6,6 +6,8 @@ import sys
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
+import tempfile
 
 spec = importlib.util.spec_from_file_location("bridge", Path(__file__).parents[1] / "bridge/lights_bridge.py")
 bridge = importlib.util.module_from_spec(spec)
@@ -43,6 +45,46 @@ class ScopedBridge(unittest.TestCase):
                 {"name": "Bedroom bulb", "room": "bedroom", "on": True},
                 {"name": "Living room lamp", "room": "living room", "on": True, "id": "private"}]})
         self.assertEqual(result, {"ok": True, "scene": None, "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
+
+    def test_ambient_uses_fixed_read_paths_and_discards_private_fields(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            if path == "/weather":
+                return {"ok": True, "now": {"temp": 61, "sky": "clear"}, "days": [{"low": 52}],
+                        "fresh": True, "token": "private"}
+            return {"playing": True, "track": "Track", "artist": "Artist", "art": "https://i.scdn.co/image/example",
+                    "progress_ms": 1000, "uri": "private", "context_uri": "private"}
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)), patch.object(bridge, "track_duration", return_value=180000):
+            result = bridge.handle({"action": "ambient"}, call)
+        self.assertEqual(seen, [("/weather", None), ("/music", {"action": "current"})])
+        self.assertEqual(result["weather"]["temp"], 61)
+        self.assertNotIn("token", result["weather"])
+        self.assertEqual(result["music"]["duration_ms"], 180000)
+        self.assertNotIn("uri", result["music"])
+        self.assertNotIn("context_uri", result["music"])
+        with self.assertRaises(ValueError):
+            bridge.handle({"action": "ambient", "path": "/set"}, call)
+
+    def test_ambient_filters_image_hosts_and_survives_source_failures(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)):
+            pool = Path(folder) / "apps/homectl/var/wallpapers.json"
+            pool.parent.mkdir(parents=True)
+            pool.write_text(json.dumps({"pool": [
+                {"from": "bing", "src": "https://www.bing.com/picture.jpg", "title": "Landscape"},
+                {"from": "wallhaven", "src": "https://w.wallhaven.cc/full/picture.jpg"},
+                {"from": "bing", "src": "https://evil.example/private"},
+                {"from": "bing", "src": "http://www.bing.com/insecure"}]}))
+            def call(path, body):
+                if path == "/weather":
+                    raise RuntimeError("private diagnostic")
+                return {"playing": True, "art": "https://evil.example/private"}
+            result = bridge.handle({"action": "ambient"}, call)
+        self.assertIsNone(result["weather"])
+        self.assertIsNone(result["music"])
+        self.assertEqual(len(result["wallpapers"]), 2)
+        self.assertNotIn("private", json.dumps(result))
+        self.assertIsNone(bridge.track_duration("../../private"))
 
     def test_partial_failure_is_not_success(self):
         result = bridge.handle({"action": "set", "on": False}, lambda path, body: {"ok": False})
