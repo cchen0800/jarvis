@@ -59,7 +59,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 01:15. This is the current handoff. The camera handoff
+Updated 2026-10-01, 01:40. This is the current handoff. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -92,23 +92,20 @@ light bars (his words, 2026-10-01: "just the strips on the TV").
   off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
   Living room ikea lamp are off. Leave them off.
 
-## Do this first: the strips run ahead of the screen
+## Done 01:40: the strips trail the screen
 
-Chris, 01:12: the lights show the colour first, before the circle reaches
-them, by up to half a second. "It's not that clean of a hand-off."
+Chris, 01:12: the lights showed the colour about half a second before the
+circle reached them. The screen is the slow path (WebKit, then the TV's own
+picture processing); a strip shows its colour a few ms after the packet.
+Fixed in a097f5a, deployed 01:40: each strip shows the picture from `lead_s`
+seconds ago (`data/strips.json`, -0.4 for both TVs). Measured in the browser:
+the strip follows the screen edge by 420 ms. A trailing strip also changes
+effect when the screen did.
 
-- **Cause:** the page samples the strips `LEAD` = 0.06 s ahead of the screen
-  (`tvos/lightsync.js`). The guess was that wifi makes the strip slow. In fact
-  the screen is the slow path: WebKit draws the frame, then the TV processes
-  the picture before it shows it. The strip gets a UDP packet in a few ms.
-- **Fix:** let the strips trail the screen. `LEAD` is clamped to 0..0.5 now;
-  allow a negative value (about -1..0.5) and default to about -0.35. Then tune
-  it with Chris watching: `/tvos/lightsync?lead=-0.4`.
-- **Make it easy to tune.** `_lightsync_show` in `server.py` passes only
-  `mode`; pass `lead` through as well. Better still, keep one number per room
-  (settings or `data/strips.json`), because the two TVs will lag differently.
-- **Ask Chris about Game mode** on each TV. It cuts the TV's own picture
-  delay, so the number needed gets smaller.
+- **Tune it by eye** with Chris watching:
+  `POST /tvos/api/strip/show {"mode":"pulse","lead":-0.5}`, then write the
+  number that looks right into `lead_s` for that TV.
+- **Game mode on the TV** would cut the TV's delay and the number with it.
 
 ## Next: the living room
 
@@ -207,7 +204,7 @@ The page and the layout are shared. The P3 needs its own small helper.
 
 ## Next steps
 
-1. Make the strips trail the screen (see "Do this first"), and tune the number with Chris.
+1. Ask Chris how the timing looks now, and tune `lead_s` per TV.
 2. Build and test `livingroom/lightsync.mjs`. Ask Chris, then put it on the P3 and open it on the living room TV.
 3. Commit, and push only when Chris asks. Expect the hook to SKIP until the logo edits on the Mini are committed.
 4. Later: a Light sync button on the living room remote.
