@@ -69,7 +69,7 @@ hides every button the room does not have.
 - **Home** closes the app and shows the launcher.
 - **A locked TV** never gets the whole screen. Apps open at half size. The lock is off since Megan moved out.
 - **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't. For the same reason the ring has no animation: a hidden window pauses it.
-- **A push that touches `tvos/` reloads the screen app.** The deploy hook restarts it, so the TV shows the new launcher.
+- **A push does not reload the screen app.** The deploy hook restarts the server only, and the TV keeps the old page. After a push that touches `tvos/`, run `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the Mini, while no app is open on the TV.
 
 ## Light sync
 

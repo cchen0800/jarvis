@@ -82,7 +82,7 @@ was the lag. Measured 1 to 4 ms behind the room on the laptop.
 
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
-Updated 2026-10-01, 15:40. The TV OS night build handoff above it is newer work by another session. The camera handoff
+Updated 2026-10-01, 15:55. The TV OS night build handoff above it is newer work by another session. The camera handoff
 from 2026-09-08 and the older ones are kept below it.
 
 ## Goal
@@ -115,11 +115,23 @@ light bars (his words, 2026-10-01: "just the strips on the TV").
   off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
   Living room ikea lamp are off. Leave them off.
 
-## Done 15:40: the screensaver is the orb (committed 6ad086a, not deployed)
+## Done 15:55: the screensaver is the orb, live on both TVs
 
 Chris asked: make these animations screensavers, a black screen with one
-coloured orb moving over it, and the strips lit by the orb. Built and tested,
-**not pushed and not on the P3**. Push only when he asks.
+coloured orb moving over it, and the strips lit by the orb. **Live on both
+TVs since 15:55 on 2026-10-01** (Chris: "push it and update the P3").
+
+- **Bedroom:** pushed as b230c42. The hook does not reload the screen app,
+  so `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` ran on the
+  Mini with no app open; `/stage/shot` showed the new home screen.
+- **Living room:** 9 files copied to `C:\Users\Public\JarvisLivingRoom` and
+  2 to `C:\Users\Public\JarvisLightSync` (old copies in
+  `backup-20261001-orb` in each). Server restarted with
+  `restart-jarvis-livingroom.ps1` (new pid 12804, session 1); the home tab
+  stayed open this time and was reloaded by CDP. Its screensaver list now
+  has `orb`; the helper (pid 36040, untouched) serves the new page.
+- **Not yet seen on a real TV with the strip.** Neither screensaver was
+  started by hand: that would light a strip in a room.
 
 - **Orb** is a fifth effect in `tvos/lightsync.js`. Each segment gets the
   orb's colour, brighter the nearer the orb is (`light()`, not the screen's
@@ -137,7 +149,7 @@ coloured orb moving over it, and the strips lit by the orb. Built and tested,
 - **Tested:** 24 strip tests, 23 living room node tests (5 of them run the
   page itself), and both rooms in the browser pane on scratch servers. Not
   yet seen on a real TV or a real strip.
-- **To deploy:** push (the hook reloads the bedroom screen app), then copy to
+- **To deploy again:** push, kickstart the screen app, then copy to
   the P3: `livingroom/` files to `C:\Users\Public\JarvisLivingRoom`, and
   `tvos/lightsync.js` plus `livingroom/lightsync.mjs` to
   `C:\Users\Public\JarvisLightSync`. Restart the P3 server only while
