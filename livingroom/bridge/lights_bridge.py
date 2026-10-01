@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Forced SSH command on the Mini: only living-room light reads and changes.
+"""Forced SSH command on the Mini: only living-room light reads and changes,
+and the living room's own looks.
 
 The request is bounded JSON in the base64 lights: original SSH command; the
 original command is data and is never executed.
@@ -10,21 +11,29 @@ separate authorized_keys entry with restrict,command="... lights_bridge.py".
 import json
 import base64
 import os
+import re
 import sys
 import urllib.request
 from pathlib import Path
 
 ROOM = "living room"
 NAMES = frozenset(("Living room lamp", "living room TV light", "Living room ikea lamp"))
+LOOK = re.compile(r"[a-z0-9_]{1,40}")
 
 
 def validate(body):
-    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set"):
+    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "looks", "look"):
         raise ValueError("Unsupported light control")
-    if body["action"] == "snapshot":
+    if body["action"] in ("snapshot", "looks"):
         if set(body) != {"action"}:
             raise ValueError("Unsupported light control")
         return None
+    if body["action"] == "look":
+        # A look's name only. The room is fixed below, never taken from here.
+        if set(body) != {"action", "name"} or not isinstance(body["name"], str) \
+                or not LOOK.fullmatch(body["name"]):
+            raise ValueError("Choose a living-room look")
+        return {"name": body["name"], "room": ROOM}
     if set(body) - {"action", "name", "on", "brightness", "color", "color_temp"}:
         raise ValueError("Unsupported light control")
     name = body.get("name", "all")
@@ -39,7 +48,6 @@ def validate(body):
         if field in patch and (type(patch[field]) is not int or not low <= patch[field] <= high):
             raise ValueError("Invalid light level")
     if "color" in patch:
-        import re
         if not isinstance(patch["color"], str) or not re.fullmatch(r"[0-9a-fA-F]{6}", patch["color"]):
             raise ValueError("Invalid light colour")
     if name == "Living room ikea lamp" and set(patch) != {"on"}:
@@ -58,6 +66,15 @@ def upstream(path, token, body=None):
 
 def handle(body, call):
     patch = validate(body)
+    if body["action"] == "look":
+        result = call("/scene", patch)
+        if not result.get("ok"):
+            return {"ok": False, "error": "One or more lights did not take the look. Refresh to check the room."}
+        return {"ok": True, "message": (result.get("label") or "Look") + " is on."}
+    if body["action"] == "looks":
+        result = call("/scenes?room=living%20room&guest=1", None)
+        return {"ok": True, "looks": [{k: str(look[k])[:160] for k in ("name", "label", "desc") if k in look}
+                for look in (result if isinstance(result, list) else [])]}
     if patch is not None:
         result = call("/set", patch)
         if not result.get("ok"):
@@ -65,7 +82,8 @@ def handle(body, call):
             return {"ok": False, "error": "One or more lights did not accept the setting. Refresh to check the room."}
         return {"ok": True, "message": "Light control accepted. Refreshing room state."}
     result = call("/room?room=living%20room&guest=1", None)
-    return {"ok": True, "lights": [{k: light[k] for k in
+    scene = result.get("scene")
+    return {"ok": True, "scene": scene if isinstance(scene, str) else None, "lights": [{k: light[k] for k in
             ("name", "room", "supports", "reachable", "on", "brightness", "color", "color_temp") if k in light}
             for light in result.get("lights", []) if light.get("room") == ROOM and light.get("name") in NAMES]}
 

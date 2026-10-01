@@ -19,7 +19,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 ## The TV screens
 
 - **Home:** the clock, the weather and the room on the left. Nine apps on the right, with More services above them.
-- **Lights** (living room): one card for each light, with a big brightness number, a slider and five colours. The IKEA lamp is a plug, so it only switches.
+- **Lights** (living room): a row of looks (Movie, Hangout, Chill and the rest), then one card for each light, with a big brightness number, a slider and five colours. The IKEA lamp is a plug, so it only switches.
 - **More services:** the other 17 apps, in three groups.
 - **Screensaver** (living room only): after 5 minutes with no remote press, three moving pictures take turns, with the clock and the weather. These are flowing light, aurora and night sky, and they change every 3 minutes. Any key or pointer wakes it.
 
@@ -34,7 +34,7 @@ it rests on.
 - **Below the pad:** Back, Home, Play/pause and volume. Back presses Escape when the page has nothing to go back to.
 - **The field at the bottom:** opens a typing sheet. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find jazz on YouTube" or "lights off".
 - **Apps:** nine app buttons, with the app now playing outlined in coral. The other services fold out below.
-- **Room** (living room): All on, All off, and each light's switch, slider and colours.
+- **Room** (living room): the looks, All on, All off, and each light's switch, slider and colours. A look sets every light at once; the one the room is in is lit.
 - **Settings:** tap the device name (P3 or Mini) for Full screen, Screensaver, pointer speed, Reconnect and Unpair.
 
 The pages never ask which room they are in. Each server fills in where its

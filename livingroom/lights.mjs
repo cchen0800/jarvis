@@ -17,6 +17,12 @@ export function validateLight(body) {
   if(name===lightNames[2] && Object.keys(patch).some(k=>!['name','on'].includes(k)))throw Object.assign(new Error('The IKEA lamp’s plug only supports on/off.'),{status:400});
   return patch;
 }
+// A look is named, never described: the Mini owns what each one does.
+export function validateLook(body) {
+  if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>k!=='name') || typeof body.name!=='string' || !/^[a-z0-9_]{1,40}$/.test(body.name))
+    throw Object.assign(new Error('Choose a living-room look.'),{status:400});
+  return {name:body.name};
+}
 export function lightCommand(text) {
   if(typeof text!=='string' || text.length>500)return null;
   const s=text.toLowerCase().replace(/[.!?]$/,'').trim().replace(/^(?:hey )?jarvis[, ]+/, '');
@@ -66,7 +72,15 @@ export class Lights {
   }
   async snapshot() {
     const r=await this.request({action:'snapshot'});if(!r.ok)throw new Error(r.error || 'Cannot read living-room lights.');
-    return {ok:true,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name))};
+    return {ok:true,scene:typeof r.scene==='string'?r.scene:null,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name))};
+  }
+  async looks() {
+    const r=await this.request({action:'looks'});if(!r.ok)throw new Error(r.error || 'Cannot read the living-room looks.');
+    return {ok:true,looks:(r.looks || []).filter(l=>l && typeof l.name==='string' && /^[a-z0-9_]{1,40}$/.test(l.name))};
+  }
+  async look(body) {
+    const {name}=validateLook(body);const r=await this.request({action:'look',name});if(!r.ok)throw new Error(r.error || 'The look did not take. Refresh to check the room.');
+    return {ok:true,message:r.message || 'Look accepted. Refreshing room state.'};
   }
   async set(body) {
     const patch=validateLight(body);const r=await this.request({action:'set',...patch});if(!r.ok)throw new Error(r.error || 'Light control failed. Refresh to check the room.');

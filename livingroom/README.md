@@ -70,7 +70,8 @@ sessions use an HttpOnly, SameSite=Strict cookie. Input contents are not logged.
 ## Living-room lights connection
 
 The P3 uses a separate SSH key to a forced command on the Mini. That key can
-only read or change the three living-room lights. It cannot open a shell,
+only read or change the three living-room lights, and list or put on
+the living room's own looks. It cannot open a shell,
 forward ports, read the bedroom, or retrieve the main Jarvis token. Requests
 are validated on both machines and every change forces `room: living room`
 and `strict: true`. Light settings are read back from `/room`; a control

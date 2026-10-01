@@ -156,11 +156,15 @@ export function createApp({browser,lights=new Lights(),pairing=new Pairing(),rec
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         return respond(200,await lightWork(()=>lights.snapshot()));
       }
+      if(req.method==='GET' && path==='/api/looks') {
+        if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        return respond(200,await lightWork(()=>lights.looks()));
+      }
       if(req.method==='GET' && path==='/api/status') {
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','fullscreen','right_click','standby',...(process.platform==='win32'?['volume']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby',...(process.platform==='win32'?['volume']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids});
@@ -181,6 +185,7 @@ export function createApp({browser,lights=new Lights(),pairing=new Pairing(),rec
         if(path==='/api/lights/set') {
           const patch=validateLight(body);return respond(200,await lightWork(()=>lights.set(patch)));
         }
+        if(path==='/api/looks/apply') return respond(200,await lightWork(()=>lights.look(body)));
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.

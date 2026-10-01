@@ -40,7 +40,7 @@
   const PAIRING=body.dataset.pairing==='1';
   const ROOM=filled(body.dataset.room)?body.dataset.room:'';
   const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
-  let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],currentApp=null,lights=[];
+  let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],currentApp=null,lights=[],looks=[],scene=null;
 
   const feedback=(text,error=false)=> {const node=$('#feedback');if(!node)return;node.textContent=text || '';node.classList.toggle('error',error);};
 
@@ -124,6 +124,7 @@
         $('#plate-lights').hidden=!features.has('lights');
         $('#plate-recent').hidden=features.has('lights') || !recent.length;
         if(features.has('lights') && !lights.length) loadLights();
+        if(features.has('looks') && !looks.length) loadLooks();
         if(connected && !inStage()) focusFirst();
       } else {
         for(const key of $$('.app-key')) key.classList.toggle('live',key.dataset.service===currentApp);
@@ -270,7 +271,7 @@
     try {
       const result=await api('/lights');
       if(!tv && $('#light-list').contains(document.activeElement) && document.activeElement.matches('input')) return;
-      lights=result.lights || [];
+      lights=result.lights || [];scene=result.scene || null;renderLooks();
       if(tv) {renderPlateLights();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
       else renderPhoneLights();
       const st=$('#light-status');if(st) st.textContent=lights.length?'':'No lights reported.';
@@ -289,6 +290,34 @@
       await loadLights();
       if(focused) focusOn(document.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`));
     }
+  }
+  // A look sets every light at once. The Mini owns what each one does, so
+  // the remote only shows their names and says which one the room is in.
+  let loadingLooks=false;
+  async function loadLooks() {
+    if(!features.has('looks') || loadingLooks) return;loadingLooks=true;
+    try {looks=(await api('/looks')).looks || [];renderLooks();}
+    catch(error) {feedback(error.message,true);}
+    finally {loadingLooks=false;}
+  }
+  async function applyLook(name) {
+    if(changingLights) return;changingLights=true;
+    // Read the highlight before disabling: a disabled button loses focus.
+    const focused=($('.focusable.is-focus') || document.activeElement)?.dataset?.focusKey;
+    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.plate-row[data-light],.light-card-tv button,.look-key');
+    for(const item of controls) item.disabled=true;
+    try {const result=await api('/looks/apply',{name});scene=name;feedback(result.message);}
+    catch(error) {feedback(error.message,true);}
+    finally {
+      changingLights=false;for(const item of controls) item.disabled=false;
+      await loadLights();
+      if(focused) focusOn(document.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`));
+    }
+  }
+  function renderLooks() {
+    const box=$('#look-list');if(!box) return;
+    box.replaceChildren(...looks.map(l=>el('button',{type:'button',class:'look-key plain'+(tv?' focusable':''),'aria-pressed':String(scene===l.name),
+      title:l.desc || '',data:{look:l.name,focusKey:'look:'+l.name},onclick:()=>applyLook(l.name)},l.label || l.name)));
   }
   function renderPlateLights() {
     $('#plate-room').textContent=ROOM;
@@ -437,7 +466,7 @@
     for(const panel of $$('[data-panel]')) panel.hidden=panel.dataset.panel!==next;
     $('#tabs').hidden=typing;$('#device').hidden=typing;$('#typing-done').hidden=!typing;
     if(typing) setTimeout(()=>$('#keyboard-text').focus(),30);
-    if(next==='room') loadLights();
+    if(next==='room') {loadLights();if(!looks.length) loadLooks();}
   }
   function setTypeTo(next) {
     typeTo=next;

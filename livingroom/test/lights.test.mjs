@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { Lights, lightNames, validateLight, lightCommand } from '../lights.mjs';
+import { Lights, lightNames, validateLight, validateLook, lightCommand } from '../lights.mjs';
 import { createApp } from '../server.mjs';
 
 test('lighting commands have a closed room and bounded controls',()=> {
@@ -38,4 +38,29 @@ test('paired lighting works with the browser offline and rejects CSRF and room e
   assert.equal((await post('/api/lights/set',{on:false},'https://evil.example')).status,403);
   assert.equal((await post('/api/command',{text:'lights off'})).status,200);
   assert.deepEqual(seen.at(-1),{action:'set',name:'all',on:false});
+});
+
+test('looks are named, never described, and reach only the living room',async t=> {
+  for(const body of [{name:'Movie'},{name:'movie',room:'bedroom'},{name:'../night'},{name:3},{},null])assert.throws(()=>validateLook(body));
+  const seen=[];
+  const lights=new Lights({rpc:async body=>{seen.push(body);
+    if(body.action==='looks')return {ok:true,looks:[{name:'living_room_movie',label:'Movie'},{name:'Bad Name',label:'x'}]};
+    if(body.action==='look')return {ok:true,message:'Movie is on.'};
+    return {ok:true,scene:'living_room_movie',lights:[]};}});
+  const app=createApp({browser:{status:async()=>({connected:false}),input:async()=>{}},lights});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(()=>{app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;let cookie='';
+  const post=(path,body)=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  assert.equal((await fetch(base+'/api/looks')).status,401);
+  assert.equal((await post('/api/looks/apply',{name:'living_room_movie'})).status,401);
+  const pair=await post('/api/pair',{pin:app.pairing.pin});cookie=pair.headers.get('set-cookie').split(';')[0];
+  const listed=await (await fetch(base+'/api/looks',{headers:{Cookie:cookie}})).json();
+  assert.deepEqual(listed.looks.map(l=>l.name),['living_room_movie']);
+  assert.equal((await post('/api/looks/apply',{name:'living_room_movie',room:'bedroom'})).status,400);
+  const applied=await (await post('/api/looks/apply',{name:'living_room_movie'})).json();
+  assert.equal(applied.message,'Movie is on.');
+  assert.deepEqual(seen.at(-1),{action:'look',name:'living_room_movie'});
+  assert.equal((await (await fetch(base+'/api/lights',{headers:{Cookie:cookie}})).json()).scene,'living_room_movie');
+  const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+  assert.ok(status.features.includes('looks'));
 });
