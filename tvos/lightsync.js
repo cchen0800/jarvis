@@ -16,13 +16,6 @@
 // The page posts each frame's strip colours to the room's server, which
 // streams them to the strips (homectl/strip.py). It is the clock: when it
 // stops posting, the server gives the strips back their old look.
-//
-// ?saver is the screensaver. The home screen puts this page in a frame when
-// the TV has been idle, and removes it at the first press. It shows no words
-// and holds one effect (Orb, unless ?mode says otherwise). A room that says
-// no (the strip is off, the TV is on another input) gets asked again in 30
-// seconds. ?lit= names the strips that are on, for a room whose server cannot
-// tell: the screensaver uses only those, so it never turns a strip on.
 (() => {
   'use strict';
   const cfg = window.LIGHTSYNC || {};
@@ -32,9 +25,6 @@
   const TOKEN = filled(cfg.token) ? cfg.token : '';
   const PREVIEW = params.has('preview');
   const DRY = params.has('dry') || !API;
-  const SAVER = params.has('saver');
-  const LIT = params.has('lit') ? new Set(params.get('lit').split(',').filter(Boolean)) : null;
-  const REST_MS = 30000;
   // When the strips show a frame, against the screen, in seconds. The screen
   // is the slow one: WebKit draws the frame, then the TV works on the picture
   // before it lights a pixel, while a strip shows its colour a few
@@ -153,52 +143,11 @@
         hue(0.92 + 0.11 * Math.sin(n * 1.7), out, k);
       },
     },
-    {
-      // One coloured orb that wanders over a black screen, and is the light
-      // in the room. The strips do not show the screen's black around it:
-      // each segment gets the orb's colour, brighter the nearer the orb is,
-      // so the wall glows on the side the orb is passing. Two slow sines on
-      // each axis never quite repeat, and take it close to every edge.
-      name: 'Orb',
-      // A random start, so each screensaver begins somewhere new, in a new colour.
-      R: 0.075, pace: 1.8, c: [0, 0, 0], seed: Math.random() * 1000,
-      prepare(t) {
-        t += this.seed;
-        const s = t * this.pace;
-        this.x = 0.58 * Math.sin(s * 0.083 + 0.5) + 0.22 * Math.sin(s * 0.191 + 2.1);
-        this.y = 0.29 * Math.sin(s * 0.107 + 1.3) + 0.12 * Math.sin(s * 0.233 + 0.4);
-        this.r = this.R * (1 + 0.05 * Math.sin(t * 0.9));
-        // One trip round the colour wheel every three minutes or so.
-        this.c[0] = this.c[1] = this.c[2] = 0;
-        hue(0.58 + t * 0.0055, this.c);
-      },
-      at(X, Y, d, a, out) {
-        const dx = X - this.x, dy = Y - this.y;
-        const q = Math.sqrt(dx * dx + dy * dy) / this.r;
-        if (q > 6) return;                       // the black screen
-        // A solid disc with a soft rim, a paler middle, and a faint halo.
-        const disc = 1 - smooth(0.8, 1.0, q);
-        const k = 1.5 * disc + 0.35 * Math.exp(-q * q / 5);
-        const white = 0.2 * disc * Math.exp(-q * q * 2);
-        const c = this.c;
-        out[0] += c[0] * k + white; out[1] += c[1] * k + white; out[2] += c[2] * k + white;
-      },
-      // What a strip segment at (X, Y) gets from the orb: its colour, falling
-      // off with distance, so the nearest segment glows and the far side of
-      // the TV keeps only a faint tint.
-      light(X, Y, out) {
-        const dx = X - this.x, dy = Y - this.y;
-        const k = 2.0 / (1 + (dx * dx + dy * dy) / (0.18 * 0.18));
-        const c = this.c;
-        out[0] += c[0] * k; out[1] += c[1] * k; out[2] += c[2] * k;
-      },
-    },
   ];
 
   // --------------------------------------------------------------- state
-  const asked = (params.get('mode') || (SAVER ? 'orb' : '')).toLowerCase();
-  let effect = Math.max(0, EFFECTS.findIndex(e => e.name.toLowerCase() === asked));
-  let picked = params.has('mode') || SAVER;
+  let effect = Math.max(0, EFFECTS.findIndex(e => e.name.toLowerCase() === (params.get('mode') || '').toLowerCase()));
+  let picked = params.has('mode');
   let since = performance.now();
   let strips = [];
   // Effect changes, newest last. A strip that trails the screen must change
@@ -261,8 +210,7 @@
       for (const [u, v] of s.points) {
         const X = (u - 0.5) * ASPECT, Y = v - 0.5;
         px[0] = px[1] = px[2] = 0;
-        if (e.light) e.light(X, Y, px);
-        else e.at(X, Y, Math.hypot(X, Y), Math.atan2(Y, X), px);
+        e.at(X, Y, Math.hypot(X, Y), Math.atan2(Y, X), px);
         const c = [roll(px[0]), roll(px[1]), roll(px[2])].map(x => Math.round(255 * x));
         rgb.push(c);
         hex += c.map(x => x.toString(16).padStart(2, '0')).join('');
@@ -274,30 +222,25 @@
   }
 
   // ------------------------------------------------------------ sending
-  let inFlight = false, lastSent = 0, failures = 0, live = false, restUntil = 0;
+  let inFlight = false, lastSent = 0, failures = 0, live = false;
   async function send(colours) {
-    if (DRY || inFlight || !Object.keys(colours).length || performance.now() < restUntil) return;
+    if (DRY || inFlight || !Object.keys(colours).length) return;
     inFlight = true;
     try {
       const r = await fetch(API + '/strip/frame', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN },
-        body: JSON.stringify(SAVER ? { strips: colours, saver: true } : { strips: colours }),
+        body: JSON.stringify({ strips: colours }),
       });
       const got = await r.json().catch(() => ({}));
-      if (!r.ok || got.ok === false) throw new Error(got.why || got.error || 'HTTP ' + r.status);
+      if (!r.ok || got.ok === false) throw new Error(got.error || 'HTTP ' + r.status);
       failures = 0; live = true;
     } catch (err) {
       failures++; live = false;
-      // A screensaver does not argue: it waits, then asks again.
-      if (SAVER) restUntil = performance.now() + REST_MS;
       if (failures === 3) note('The strips are not answering: ' + err.message, 6000);
     } finally { inFlight = false; }
   }
-  // A screensaver sends no stop. Its frame goes at the first press, and two
-  // seconds of silence give the strips back. A stop from it could land on
-  // the light sync a person just opened, and end that instead.
   function stopStrips() {
-    if (DRY || SAVER) return;
+    if (DRY) return;
     try { navigator.sendBeacon(API + '/strip/stop?token=' + encodeURIComponent(TOKEN), '{}'); } catch {}
   }
   addEventListener('pagehide', stopStrips);
@@ -339,7 +282,6 @@
   const label = document.getElementById('label');
   let noteTimer = 0;
   function note(text, ms = 2600) {
-    if (SAVER) return;
     label.textContent = text; label.classList.add('on');
     clearTimeout(noteTimer); noteTimer = setTimeout(() => label.classList.remove('on'), ms);
   }
@@ -387,13 +329,10 @@
     }
     if (!layout || !layout.ok) layout = FALLBACK;
     if (LEAD_ASKED === null && Number.isFinite(layout.lead_s)) lead = clampLead(layout.lead_s);
-    strips = (layout.strips || []).filter(s => (DRY || s.live !== false) && (!LIT || LIT.has(s.name))).map(s => ({ ...s }));
+    strips = (layout.strips || []).filter(s => DRY || s.live !== false).map(s => ({ ...s }));
     const off = (layout.strips || []).filter(s => s.live === false);
     note('Light sync · ' + EFFECTS[effect].name + (off.length ? ' · ' + off.map(s => s.name + ': ' + s.why).join(' · ') : ''), 4500);
     requestAnimationFrame(frame);
-    // The home screen waits for this. No word from the frame in a few
-    // seconds, and it shows one of its own screensavers instead.
-    if (SAVER && parent !== window) parent.postMessage({ lightsync: 'ready' }, '*');
   }
   boot();
 })();

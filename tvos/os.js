@@ -383,48 +383,26 @@
   }
 
   // ----------------------------------------------------------- standby
-  // The screensaver. In a room with light sync it is the orb: a black screen
-  // with one coloured orb wandering over it, which the strips behind the TV
-  // use as their light (lightsync.js, ?saver). Elsewhere, or when the orb
-  // does not start, it is three moving pictures that need no network,
-  // crossfading every few minutes, with the clock and the weather.
+  // The living room's screensaver: three moving pictures that need no
+  // network, crossfading every few minutes, with the clock and the weather.
   // Any key, pointer or click fades it out and lands on the apps.
-  const IDLE_MS=5*60*1000,ROTATE_MS=3*60*1000,ORB_WAIT_MS=5000;
-  let lastActive=Date.now(),standbyOn=false,saverIdx=0,rotateTimer=null,raf=0,stageKind='',orbTimer=0;
+  const IDLE_MS=5*60*1000,ROTATE_MS=3*60*1000;
+  let lastActive=Date.now(),standbyOn=false,saverIdx=0,rotateTimer=null,raf=0;
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
     const sb=$('#standby');sb.classList.add('waking');
-    setTimeout(()=>{sb.hidden=true;sb.classList.remove('waking','orb');standbyOn=false;clearInterval(rotateTimer);cancelAnimationFrame(raf);stopOrb();focusFirst();},450);
+    setTimeout(()=>{sb.hidden=true;sb.classList.remove('waking');standbyOn=false;clearInterval(rotateTimer);cancelAnimationFrame(raf);focusFirst();},450);
   }
   function startStandby() {
-    // Not under an app or the night's black screen: the orb would light the
-    // strips behind a programme, or in a dark room.
-    if(standbyOn || !features.has('standby') || screenNow()?.dataset.screen!=='home' || stageKind==='panel' || stageKind==='black') return;
+    if(standbyOn || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
     standbyOn=true;const sb=$('#standby');sb.hidden=false;
-    if(features.has('lightsync')) return startOrb();
-    pictures();
-  }
-  function pictures() {
-    const sb=$('#standby');sb.classList.remove('orb');
     if(!sb.dataset.built) buildSavers();
-    const layers=$$('.sb-layer[data-saver]');
+    const layers=$$('.sb-layer');
     const show=i=>{saverIdx=i%layers.length;layers.forEach((l,j)=>l.classList.toggle('on',j===saverIdx));};
     show(saverIdx);rotateTimer=setInterval(()=>show(saverIdx+1),ROTATE_MS);
     flow();
   }
-  function startOrb() {
-    const sb=$('#standby');sb.classList.add('orb');
-    for(const l of $$('.sb-layer[data-saver]')) l.classList.remove('on');
-    const frame=el('iframe',{id:'sb-orb',class:'sb-orb',src:API.replace(/\/api$/,'')+'/lightsync?saver&mode=orb',tabindex:'-1','aria-hidden':'true'});
-    sb.prepend(frame);
-    // No word from the page in a few seconds: show the pictures instead.
-    orbTimer=setTimeout(()=>{if(standbyOn) {stopOrb();pictures();}},ORB_WAIT_MS);
-  }
-  function stopOrb() {clearTimeout(orbTimer);$('#sb-orb')?.remove();}
-  addEventListener('message',event=> {
-    if(event.origin===location.origin && event.data?.lightsync==='ready') clearTimeout(orbTimer);
-  });
   function buildSavers() {
     $('#standby').dataset.built='1';
     let seed=11;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
@@ -514,11 +492,7 @@
       standby() {lastActive=0;startStandby();},
       // Night mode asks for a dark screen; anything else is the launcher.
       // ('idle' is also how the server starts, so only 'black' means dark.)
-      stage(s) {
-        $('#blackout').hidden=s.kind!=='black';
-        stageKind=s.kind || '';
-        if(standbyOn && (stageKind==='panel' || stageKind==='black')) activity();
-      },
+      stage(s) {$('#blackout').hidden=s.kind!=='black';},
     };
     fit();addEventListener('resize',fit);
     addEventListener('hashchange',showScreen);
