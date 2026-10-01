@@ -1910,6 +1910,22 @@ def _fast_intent(question: str, speak: bool = True) -> str | None:
             # Say the look's own label, not whichever synonym he happened to use.
             return f"{out.get('label') or phrase.capitalize()}."
 
+    # "Living room movie": the living room's own looks, named with the room
+    # in front or behind. A bare "movie" stays the bedroom's, as it always was.
+    m = _re.fullmatch(FAST_FILLER + r"(?:set |apply |start |play |put on )?(?:the )?"
+                      r"(?:living room (?P<a>[a-z ]+?)|(?P<b>[a-z ]+?) in the living room)"
+                      r"(?: scene| mode| look| time| lights)?(?: please)?", q)
+    if m:
+        said = _re.sub(r" (?:scene|mode|look|time|lights)$", "",
+                       (m.group("a") or m.group("b")).strip())
+        # Exact names only. The fuzzy match is right for the model, which can
+        # ask, and wrong here: "living room TV" scores as the Game look.
+        for preset in presets.all_presets(config.LIVING_ROOM):
+            if said in (preset["label"].strip().lower(),
+                        preset["name"].replace("_", " ")):
+                out = presets.apply(preset["name"], room=config.LIVING_ROOM)
+                return f"Living room, {out.get('label') or said}."
+
     # "Jarvis, turn on": the screen comes up and he opens the conversation.
     if (_re.fullmatch(FAST_FILLER + r"(?:turn|switch|power) ?(?:yourself )?on"
                       r"(?: yourself)?(?: jarvis)?(?: please)?", q)
@@ -5645,7 +5661,7 @@ ROUTES = {
         "/lights":   lambda q, b: lights.inventory(
                         refresh=q.get("refresh") == "1",
                         room=q.get("room", config.EVERYWHERE)),
-        "/scenes":   lambda q, b: scenes.list_scenes(),
+        "/scenes":   lambda q, b: scenes.list_scenes(q.get("room")),
         "/whoami":   lambda q, b: whoami(q.get("role")),
         "/speakers": lambda q, b: speech.speakers(),
         "/airmusic": lambda q, b: airmusic.status(),
@@ -5674,7 +5690,7 @@ ROUTES = {
                                         float(q.get("hours", "72")))},
         "/room":     lambda q, b: _room(room=q.get("room"),
                                         screen=q.get("guest") != "1"),
-        "/presets":  lambda q, b: presets.all_presets(),
+        "/presets":  lambda q, b: presets.all_presets(q.get("room")),
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
@@ -5823,7 +5839,7 @@ ROUTES = {
                                                        room=b.get("room")),
         "/presets/capture": lambda q, b: presets.capture(
                         b["label"], desc=b.get("desc", ""),
-                        name=b.get("name"), tv=b.get("tv")),
+                        name=b.get("name"), tv=b.get("tv"), room=b.get("room")),
         "/presets/save":    lambda q, b: presets.upsert(b),
         "/presets/delete":  lambda q, b: presets.delete(b["name"]),
         "/presets/reorder": lambda q, b: presets.reorder(b["names"]),

@@ -233,10 +233,10 @@ class WhatAaronCanDo(unittest.TestCase):
         was. One look for the whole flat was a lie once there were two."""
         from homectl import presets, scenes
         presets.apply("night")                                  # the bedroom
-        presets.apply("evening", room=config.LIVING_ROOM)
+        presets.apply("hangout", room=config.LIVING_ROOM)
         self.assertEqual(scenes.current(), "night")
         self.assertEqual(scenes.current("bedroom"), "night")
-        self.assertEqual(scenes.current(config.LIVING_ROOM), "evening")
+        self.assertEqual(scenes.current(config.LIVING_ROOM), "living_room_hangout")
 
 
 if __name__ == "__main__":

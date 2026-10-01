@@ -344,10 +344,15 @@ TOOLS = [
     },
     {
         "name": "apply_scene",
-        "description": "Set the whole room to a named scene or saved preset.",
+        "description": (
+            "Set the whole room to a named scene or saved preset. Each room "
+            "has its own looks. Leave room empty for the bedroom; 'living "
+            "room movie mode' is name 'movie', room 'living room'. The living "
+            "room has Movie, Hangout, Chill, Game, Party, Bright and Off."),
         "parameters": {
             "type": "object",
-            "properties": {"name": {"type": "string"}},
+            "properties": {"name": {"type": "string"},
+                           "room": {"type": "string"}},
             "required": ["name"],
         },
     },
@@ -1917,13 +1922,13 @@ class Tools:
 
     def _apply_scene(self, a: dict):
         from . import presets, scenes
-        name = a.get("name", "")
+        name, room = a.get("name", ""), a.get("room") or None
         try:
-            return scenes.apply_scene(name)
+            return scenes.apply_scene(name, room=room)
         except ValueError:
             # Saved presets are scenes too as far as a spoken command is
             # concerned, so fall through rather than reporting "unknown scene".
-            return presets.apply(name)
+            return presets.apply(name, room=room)
 
     def _light_show(self, a: dict):
         """At the room's route, not the module. The show is a thread, and it
@@ -2449,10 +2454,13 @@ class HTTPTools(Tools):
             "color_temp": a.get("color_temp"), "keep": a.get("keep")})
 
     def _apply_scene(self, a: dict):
+        body = {"name": a.get("name", "")}
+        if a.get("room"):
+            body["room"] = a["room"]
         try:
-            return self._req("POST", "/scene", {"name": a.get("name", "")})
+            return self._req("POST", "/scene", body)
         except Exception:
-            return self._req("POST", "/presets/apply", {"name": a.get("name", "")})
+            return self._req("POST", "/presets/apply", body)
 
     def _light_show(self, a: dict):
         return self._req("POST", "/lightshow", {

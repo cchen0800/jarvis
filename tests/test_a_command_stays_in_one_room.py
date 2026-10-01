@@ -100,7 +100,7 @@ class RoomTests(unittest.TestCase):
 
     def test_a_look_can_be_asked_for_in_the_living_room(self) -> None:
         touched = {r["light"] for r in
-                   presets.apply("evening", room="living room")["results"]}
+                   presets.apply("hangout", room="living room")["results"]}
         self.assertEqual(touched, self._names("living room"))
 
     def test_sleep_does_not_darken_the_living_room(self) -> None:

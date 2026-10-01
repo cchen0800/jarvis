@@ -10,6 +10,13 @@ a preset Chris made from his phone. The store carries a version so a deploy
 can still correct a builtin: version 2 took standby out of night, because the
 TV is the speaker (SPEECH_ROUTE=system rides HDMI), and a TV in standby left
 Jarvis mute all night. Night is now a black frame on a TV that stays on.
+Version 3 gave the living room looks of its own.
+
+Each room has its own looks. A preset with no `room` belongs to the bedroom,
+because every preset made before 2026-09-30 was made for it. A living room
+look carries `room: "living room"` and shows only there: the bedroom's Movie
+switches off every light that is not the bedroom's TV backlight, which in the
+living room means every light.
 """
 from __future__ import annotations
 
@@ -21,7 +28,7 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
-STORE_VERSION = 2
+STORE_VERSION = 3
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
 
@@ -73,14 +80,28 @@ def _clean_tv(tv) -> dict:
     return out
 
 
+def home(room: str | None) -> str:
+    """The room whose looks a request means. Nothing said is the bedroom, and
+    so is "everywhere": the whole apartment wears the bedroom's looks, which
+    is what "make it night everywhere" has always done."""
+    where = config.resolve_room(room)
+    return config.DEFAULT_ROOM if where == config.EVERYWHERE else where
+
+
+def room_of(preset: dict) -> str:
+    return preset.get("room") or config.DEFAULT_ROOM
+
+
 def clean(preset: dict) -> dict:
     """Validate anything arriving from the phone before it reaches the store."""
     name = slug(preset.get("name") or preset.get("label") or "")
     body = preset.get("lights") or {}
     if not isinstance(body, dict) or not body:
         raise ValueError("A preset needs at least one light.")
+    where = home(preset.get("room"))
     return {
         "name": name,
+        **({"room": where} if where != config.DEFAULT_ROOM else {}),
         "label": (str(preset.get("label") or name.replace("_", " ")).strip())[:40],
         "desc": (str(preset.get("desc") or "").strip())[:160],
         "lights": {str(k)[:60]: _clean_entry(v) for k, v in body.items()},
@@ -113,6 +134,11 @@ def _migrate(data: dict) -> dict:
             if preset.get("name") == "night" and preset.get("builtin"):
                 (preset.get("tv") or {}).pop("standby", None)
                 preset["desc"] = "lights off, TV on but black and at its dimmest"
+    if int(data.get("version") or 1) < 3:
+        # v3: the living room gets its own looks, added beside his own.
+        taken = {p.get("name") for p in data["presets"]}
+        data["presets"].extend(p for p in _seeded(_living_room_scenes())
+                               if p["name"] not in taken)
     data["version"] = STORE_VERSION
     return data
 
@@ -125,14 +151,16 @@ def _write(data: dict) -> dict:
     return data
 
 
-def seed(force: bool = False) -> list[dict]:
-    """First run: turn the hardcoded scenes into editable presets."""
-    data = _read()
-    if data["presets"] and not force:
-        return data["presets"]
+def _living_room_scenes() -> dict:
     from . import scenes
-    seeded = []
-    for name, spec in scenes.SCENES.items():
+    return {name: dict(spec, room=config.LIVING_ROOM)
+            for name, spec in scenes.LIVING_ROOM_SCENES.items()}
+
+
+def _seeded(specs: dict) -> list[dict]:
+    """Seed specs, in scenes.py's shape, as builtin presets."""
+    out = []
+    for name, spec in specs.items():
         tv = {}
         if spec.get("stage"):
             tv["stage"] = spec["stage"]
@@ -140,16 +168,29 @@ def seed(force: bool = False) -> list[dict]:
             tv["brightness"] = spec["tv_brightness"]
         if spec.get("tv") == "standby":
             tv["standby"] = True
-        seeded.append(clean({"name": name, "label": name.replace("_", " ").title(),
-                             "desc": spec.get("desc", ""), "lights": spec["lights"],
-                             "tv": tv, "builtin": True}))
+        out.append(clean({"name": name,
+                          "label": spec.get("label") or name.replace("_", " ").title(),
+                          "desc": spec.get("desc", ""), "lights": spec["lights"],
+                          "room": spec.get("room"), "tv": tv, "builtin": True}))
+    return out
+
+
+def seed(force: bool = False) -> list[dict]:
+    """First run: turn the hardcoded scenes into editable presets."""
+    data = _read()
+    if data["presets"] and not force:
+        return data["presets"]
+    from . import scenes
+    seeded = _seeded(scenes.SCENES) + _seeded(_living_room_scenes())
     _write({"version": STORE_VERSION, "presets": seeded})
     return seeded
 
 
-def all_presets() -> list[dict]:
-    presets = _read()["presets"]
-    return presets or seed()
+def all_presets(room: str | None = None) -> list[dict]:
+    """One room's looks, in the phone's order. Nothing said is the bedroom."""
+    where = home(room)
+    presets = _read()["presets"] or seed()
+    return [p for p in presets if room_of(p) == where]
 
 
 # Words that carry no meaning about which look Chris wants. Stripped before
@@ -197,7 +238,7 @@ def _score(preset: dict, asked: set[str], raw: str) -> float:
     return recall + coverage * 0.5
 
 
-def find(name: str) -> dict | None:
+def find(name: str, room: str | None = None) -> dict | None:
     """The preset Chris means, not only the one he named exactly.
 
     It used to be an exact slug match and nothing else, so every look had to
@@ -213,13 +254,18 @@ def find(name: str) -> dict | None:
     """
     if not name:
         return None
-    everything = all_presets()
+    everything = all_presets(room)
     try:
         want = slug(name)
     except ValueError:
         want = ""
     for preset in everything:
         if preset["name"] == want:
+            return preset
+    # A living room look is stored as living_room_movie and shown as Movie,
+    # so its label is as exact as its name.
+    for preset in everything:
+        if want and slug(preset.get("label") or "-") == want:
             return preset
 
     raw = re.sub(r"[^a-z0-9]+", " ", str(name).lower()).strip()
@@ -233,20 +279,20 @@ def find(name: str) -> dict | None:
     return ranked[0][1]
 
 
-def suggest(name: str, limit: int = 3) -> list[str]:
+def suggest(name: str, limit: int = 3, room: str | None = None) -> list[str]:
     """The looks that came closest, for a refusal worth reading."""
     asked, raw = _words(name), re.sub(r"[^a-z0-9]+", " ", str(name).lower())
-    ranked = sorted(((_score(p, asked, raw), p) for p in all_presets()),
+    ranked = sorted(((_score(p, asked, raw), p) for p in all_presets(room)),
                     key=lambda pair: pair[0], reverse=True)
     near = [p["name"] for score, p in ranked if score > 0][:limit]
-    return near or [p["name"] for p in all_presets()][:limit]
+    return near or [p["name"] for p in all_presets(room)][:limit]
 
 
-def get(name: str) -> dict:
-    preset = find(name)
+def get(name: str, room: str | None = None) -> dict:
+    preset = find(name, room)
     if preset is None:
-        known = ", ".join(p["name"] for p in all_presets())
-        close = ", ".join(suggest(name))
+        known = ", ".join(p["name"] for p in all_presets(room))
+        close = ", ".join(suggest(name, room=room))
         raise ValueError(f"Unknown preset {name!r}. Did you mean: {close}? "
                          f"Known: {known}")
     return preset
@@ -260,6 +306,9 @@ def upsert(preset: dict) -> dict:
     for i, existing in enumerate(data["presets"]):
         if existing["name"] == cleaned["name"]:
             cleaned["builtin"] = existing.get("builtin", False)
+            # A rename that does not say which room keeps the room it had.
+            if "room" not in preset and existing.get("room"):
+                cleaned["room"] = existing["room"]
             data["presets"][i] = cleaned
             break
     else:
@@ -290,10 +339,10 @@ def reorder(names: list[str]) -> list[dict]:
 
 # ------------------------------------------------------------------ capture
 
-def snapshot() -> dict:
-    """What every light looks like right now, in preset shape."""
+def snapshot(room: str | None = None) -> dict:
+    """What every light in one room looks like right now, in preset shape."""
     body = {}
-    for target in lights.inventory():
+    for target in lights.inventory(room=home(room)):
         try:
             state = lights.get_state(target["name"])
         except Exception:
@@ -323,10 +372,16 @@ def snapshot() -> dict:
 
 
 def capture(label: str, desc: str = "", name: str | None = None,
-            tv: dict | None = None) -> dict:
-    """Save the room exactly as it looks right now."""
+            tv: dict | None = None, room: str | None = None) -> dict:
+    """Save one room exactly as it looks right now."""
+    where = home(room)
+    if name is None and where != config.DEFAULT_ROOM:
+        # Names are unique across the store, so a living room "Movie" must
+        # not overwrite the bedroom's.
+        name = f"{where} {label}"
     return upsert({"name": name or label, "label": label, "desc": desc,
-                   "lights": snapshot(), "tv": tv or {}})
+                   "room": where, "lights": snapshot(where),
+                   "tv": {} if where != config.DEFAULT_ROOM else (tv or {})})
 
 
 # -------------------------------------------------------------------- apply
@@ -405,7 +460,7 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     the look says. The clock's mood passes chosen=False, because the clock is
     not Chris and the glow goes back on top of whatever it picks.
     """
-    preset = get(name)
+    preset = get(name, room)
     results = []
     for light in lights.inventory(room=config.resolve_room(room)):
         settings = _settings_for(light["name"], preset["lights"])
@@ -416,12 +471,14 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
         # Chris chose, so claim it here: otherwise "make it night" said during
         # a conversation gets undone when the voice lights hand back.
         lights.claim([light["name"]], look=settings)
-    # Read the preset we are leaving before publishing the new one.
-    tv = _tv_part(preset)
+    # Read the preset we are leaving before publishing the new one. The TV
+    # half is the bedroom's screen and stage, so a living room look never
+    # reaches it.
+    where = config.resolve_room(room)
+    tv = _tv_part(preset) if home(room) == config.DEFAULT_ROOM else {}
     # Which look each room is wearing. `scene` stays the bedroom's, because
     # ambient and the TV-restore below have read that one key for months and
     # the bedroom is what they mean. Other rooms go in the map beside it.
-    where = config.resolve_room(room)
     wearing = dict(config.read_state().get("room_scenes") or {})
     wearing[where] = preset["name"]
     fields = {"room_scenes": wearing, "last_manual_at": time.time()}
@@ -431,8 +488,9 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     out = {"ok": all(r["ok"] for r in results), "scene": preset["name"],
            "label": preset["label"], "desc": preset["desc"],
            "results": results, "tv": tv}
-    if chosen:
-        # After the claims above, so the glow sees the look as his.
+    if chosen and where != config.LIVING_ROOM:
+        # After the claims above, so the glow sees the look as his. The glow
+        # is the bedroom's backlight, so a living room look leaves it alone.
         from . import glow
         try:
             if glow.stand_down(f"the {preset['label']} look").get("was_on"):

@@ -702,23 +702,25 @@ def set_light(name: str, on: bool | None = None, brightness: int | None = None,
 
 
 @mcp.tool()
-def list_scenes() -> str:
-    """List the saved room looks. Chris makes these himself from his phone,
-    so read them fresh rather than assuming: each one has a name, a label, and
-    a desc saying when it suits. Pick by desc when he asks for a feeling
-    ("make it cosy") rather than a name."""
-    return _j(scenes.list_scenes())
+def list_scenes(room: str = "") -> str:
+    """List the saved looks for one room. Chris makes these himself from his
+    phone, so read them fresh rather than assuming: each one has a name, a
+    label, and a desc saying when it suits. Pick by desc when he asks for a
+    feeling ("make it cosy") rather than a name. Each room has its own looks:
+    room="" is the bedroom, room="living room" lists the living room's."""
+    return _j(scenes.list_scenes(room or None))
 
 
 @mcp.tool()
-def apply_scene(name: str) -> str:
+def apply_scene(name: str, room: str = "") -> str:
     """Set the whole room to one saved look, by its name from list_scenes.
     The set of looks is Chris's, not fixed, so call list_scenes first unless
     he named one exactly. night is the blackout: every light off and the TV
     on but black at its dimmest, so the room is dark and he keeps the speakers.
     Any other look restores the panel level and the idle clock, but never wakes
-    the TV; use the tv tool for that."""
-    return _j(scenes.apply_scene(name))
+    the TV; use the tv tool for that. room="living room" puts on one of the
+    living room's own looks there, and never touches the bedroom or its TV."""
+    return _j(scenes.apply_scene(name, room=room or None))
 
 
 @mcp.tool()
