@@ -67,11 +67,12 @@ tab for lights, brightness and colour. Simple commands open services or
 control the living-room lights. It keeps its own browser profile and does not drive the bedroom
 TV, lights or microphone. See [livingroom/README.md](livingroom/README.md)
 for setup, pairing, networking and the limits of website playback. Start it
-from a signed-in Windows desktop, not an SSH session. At
-`https://jarvis.leveragedxlabs.com`, the app and both remotes have a room
-selector: bedroom remote `/remote`, living-room remote `/living-room/`.
-The Google-gated living-room remote needs no local pairing code; local LAN
-pairing continues independently.
+from a signed-in Windows desktop, not an SSH session. Since 2026-10-01
+`https://jarvis.leveragedxlabs.com` is the TV remote itself (`tvos/`), with a
+room picker: the bedroom at `/`, the living room at `/remote?room=livingroom`
+through the gateway. The P3's own page stays at `/living-room/`, and the old
+phone panel at `/app`. The Google-gated living-room remote needs no local
+pairing code; local LAN pairing continues independently.
 
 ## Music curation
 

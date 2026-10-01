@@ -1,3 +1,274 @@
+# Handoff: the TV OS night build (2026-10-01)
+
+Read this first. Older handoffs follow below (light sync, then the camera).
+
+## What happened tonight
+
+Chris asked for the bedroom pointer lag to go, and for the TV OS to become
+a full home control app in the Fire TV mould, without changing how it
+looks. Eight pieces were built; the plan, the measurements and what is
+left are in `design/TV-OS.md`, and the user-facing description is in
+`tvos/README.md`. Pushed to main and **live on the Mini as `edb94a5`**
+since 2026-10-01 09:03, at Chris's word.
+
+## The site is the remote (added 2026-10-01, afternoon)
+
+`/` serves `tvos/remote.html` to an owner (through the door, or on the wifi
+with the token); `/remote?room=livingroom` is the same page with
+`data-api="/living-room/api"`, so the living room is driven through the
+Mini's gateway and the P3 needs nothing new. A guest at `/` still gets the
+302 to `/livingroom`, which is why that check runs before the page block.
+`/app` is the old panel, `/living-room/` the P3's own remote. The manifest's
+`start_url` is `/`, so a new home-screen icon opens the remote.
+
+Live on the Mini as `03bf589` since 15:27 (the hook restarted homectl only;
+the stage page was not bounced, and nothing in this change needs it).
+Checked through the proxy headers on the Mini: an owner at `/` gets the
+bedroom remote, `/remote?room=livingroom` carries the gateway address, a
+guest at `/` gets the 302 and 403 at `/remote`, and no header gets 403.
+
+## The one thing to know about the pointer
+
+The pointer is **state** on the stage (`stage.point`), not an act. The
+Swift app reads it on its own long poll (`StateFeed.onPointer`), draws a
+native dot (`DoodleLayer.pointer`) and sends a real `mouseMoved` into the
+panel (`BrowserPanel.glide`). A remote click is `click_at` with
+`direct: true`, which skips the model's peek and quarter-second finger.
+Do not put a timer, an act or a drawing script back in front of it: that
+was the lag. Measured 1 to 4 ms behind the room on the laptop.
+
+## How to deploy
+
+1. Done. The push itself was refused by the hook ("SKIPPED: could not
+   fast-forward") because the Mini's checkout held a hand-copied version of
+   the logos commit. The fix: `git diff` into
+   `~/apps/homectl-handcopy-logos-20261001.patch`, `git checkout --` the
+   files, then run `~/git/jarvis.git/hooks/post-receive` by hand under
+   `zsh -lc`. Check `git status` on the Mini before any push; a dirty tree
+   there means the push lands nowhere.
+2. Done at 15:10 on 2026-10-01: `livingroom/` from `origin/main` plus
+   `tvos/apps.json` (as `apps.json` beside `catalog.mjs`) were copied to
+   `C:\Users\Public\JarvisLivingRoom`, the old folder kept as
+   `JarvisLivingRoom.before-tvos-20261001`. The server was restarted with
+   `C:\Users\Public\restart-jarvis-livingroom.ps1` (run it over `ssh p3`
+   with `powershell -File`): it stops the `server.mjs` node, registers a
+   one-off scheduled task as `SHERWOOD\cchen` (Interactive, session 1),
+   starts `node server.mjs --open-tv` hidden with logs in the app folder,
+   and removes the task. Edge kept the TV page; the helper
+   (`lightsync.mjs`) was not touched. Keep using that script: a server
+   started from the ssh session lands in session 0 and cannot show Edge.
+
+## How to test on the laptop
+
+- `tests/support` makes the dev profile; a scratch room is
+  `server.QuietHTTPServer(("127.0.0.1", 18139), server.Handler)` after
+  `config.ENV["HOMECTL_PORT"] = "18139"`. Nothing reaches the bedroom.
+- The stage app: `swift build -c release` in `BurseStage/`, then run
+  `.build/release/BurseStage` with `BURSE_STAGE_URL=http://127.0.0.1:18139/stage
+  BURSE_MIC=0 BURSE_ROOM=0 BURSE_SPEAK_HERE=0 BURSE_WINDOW=1280x720
+  BURSE_REPORT_DIR=<scratch> BURSE_SHOT_S=2`. Its log prints
+  `pointer N: X ms behind the room` on the first move after a quiet second.
+- `/stage/shot` on a scratch server is 404: the photo goes to
+  `BURSE_REPORT_DIR/shot.jpg`. It composites the two web views only, so the
+  native dot is not in it; `screencapture -l <window id>` shows the dot
+  (and black web views, which is WebKit not drawing a background window).
+- A stale browser tab from another session may be attached to port 18139
+  (it posts `/tvos/api/strip/frame`). It is harmless.
+
+## Known failures that are not yours
+
+`test_a_stream_that_throws_stops_asking` and the two
+`test_idle_shapes_wait_their_turn` errors fail on untouched main too.
+
+# Handoff: light sync (the TV picture carries on into the Govee strips)
+
+Updated 2026-10-01, 16:10. The TV OS night build handoff above it is newer work by another session. The camera handoff
+from 2026-09-08 and the older ones are kept below it.
+
+## Goal
+
+Chris asked for an animation on each TV that carries on past the edge of the
+picture into the Govee strip behind that TV. A ring that leaves the screen at
+the top left should light the wall behind the top left a moment later. He
+wants it on **both TVs**, and **only the strips behind the TVs**: never the
+light bars (his words, 2026-10-01: "just the strips on the TV").
+
+## Current progress
+
+- **Built and pushed.** Commits f638ece and 9a6b5f0 are on `main` (Chris said
+  "Try to push again"). Branch `claude/govee-light-strip-animation-ec3bfe` is
+  at the same commit.
+- **Bedroom: running now.** Light sync opened on the bedroom TV at 01:10 with
+  `POST /tvos/api/strip/show {"mode":"pulse"}`. The strip takes 27 frames a
+  second. `GET /stage/shot` showed Pulse full screen. The panel holds for up to
+  3 hours. The phone remote's Home closes it, and the strip gets its old look
+  back 2 seconds after the page stops.
+- **Layout is real, from photos.** `data/strips.json`, `calibrated: true`. Both
+  strips have 12 segments and are wired the same way: segment 0 low on the
+  right side, then up the right (0 to 1), right to left along the top (2 to 5),
+  down the left (6 to 7), left to right along the bottom (8 to 11).
+- **Living room strip is on the fast local path.** Chris switched on LAN
+  Control at about 01:00. It answers at 192.168.1.98, device
+  `19:08:EF:4C:C3:46:1A:31`.
+- **Living room animation is not built.** See Next steps.
+- **Other lights are off on purpose.** At 01:00 Chris asked for every light
+  off but the TV strips: Chris Light Bars, Bedroom bulb, Living room lamp and
+  Living room ikea lamp are off. Leave them off.
+
+## Reverted 16:10: the orb screensaver
+
+Chris asked at 15:30 for the light sync animations as screensavers: a black
+screen with one coloured orb moving over it, and the strips lit by the orb.
+It was built (683f42c), live on both TVs at 15:55, and reverted at 16:10
+(8c25919) on his word: "Revert. The pulse looks terrible." He did not say
+which part, so do not rebuild it without asking what looked wrong.
+
+- **What it was:** a fifth effect, Orb, in `tvos/lightsync.js`. The orb
+  slowly grew and shrank by 5%, and the strip segment nearest it glowed
+  brightest. Both home screens framed `lightsync?saver` after the idle
+  minutes. It is in git at 683f42c if he wants any part back.
+- **The rules worth keeping** if a screensaver ever drives the strips: use
+  only a strip that is already on, only while the bedroom TV is lit and on
+  the Mini, never under an app or the night screen, hold a no for 30 s so
+  the TV gets one adb question at most, and send no stop from a screensaver.
+- **Undone on both TVs at 16:15.** Both orbs were running when Chris said
+  it. Bedroom: pushed 8c25919, then `launchctl kickstart -k
+  gui/$(id -u)/com.chris.burse-stage` (no app was open). Living room: the
+  11 files restored from `backup-20261001-orb` in both P3 folders, the new
+  test file deleted, hashes checked against the pre-orb copy, server
+  restarted (pid 17900), home tab reloaded by CDP. Neither page offers the
+  orb now, and neither strip is streaming.
+- **Trap found:** the push restarted the Mini's server in the middle of a
+  sync, so the step that puts the strip's old look back never ran, and the
+  TV backlight stayed at 100%. It was set back to 85% by hand at 16:14 (all
+  three bedroom lights are 85%, 5000 K). Any server restart during a light
+  sync does this. Stop the sync first, or make the restore survive a restart.
+
+## Done 01:40: the strips trail the screen
+
+Chris, 01:12: the lights showed the colour about half a second before the
+circle reached them. The screen is the slow path (WebKit, then the TV's own
+picture processing); a strip shows its colour a few ms after the packet.
+Fixed in a097f5a, deployed 01:40: each strip shows the picture from `lead_s`
+seconds ago (`data/strips.json`, -0.4 for both TVs). Measured in the browser:
+the strip follows the screen edge by 420 ms. A trailing strip also changes
+effect when the screen did.
+
+- **Tune it by eye** with Chris watching:
+  `POST /tvos/api/strip/show {"mode":"pulse","lead":-0.5}`, then write the
+  number that looks right into `lead_s` for that TV.
+- **Game mode on the TV** would cut the TV's delay and the number with it.
+
+## Done 01:32: the living room runs it too
+
+- **`livingroom/lightsync.mjs`** (commit ee81b81, not pushed) runs on the P3
+  from `C:\Users\Public\JarvisLightSync`, a folder of its own that mirrors
+  the repo paths. It serves the shared page on 127.0.0.1:18142 and sends the
+  same razer packets to the strip at 192.168.1.98. 26 frames a second; a
+  CDP screenshot of the TV tab showed Pulse full screen.
+- **Why separate:** the P3 runs `C:\Users\Public\JarvisLivingRoom`, an older
+  UI that is not in this repo. Never copy `livingroom/server.mjs` over it.
+- **It only sends UDP.** No discovery, no status reads, so Windows never
+  asks a firewall question on the living room TV. The strip's address comes
+  from `--ip`; the Mini's `var/lan.cache.json` knows it if DHCP moves it.
+- **Started with `Invoke-CimMethod Win32_Process Create`** as the ssh user
+  `chris`, so it outlives the ssh session. Log:
+  `C:\Users\Public\JarvisLightSync\lightsync.log`. After a reboot the
+  remote's button starts it again (as `cchen`), with the address from
+  `C:\Users\Public\JarvisLightSync\lightsync.json`.
+- **The living room remote has a Light sync button** (63c164d, deployed 09:09),
+  under Ambient. It sends `{type: 'lightsync'}`; `server.mjs` calls
+  `LightSyncLauncher` to start the helper if needed, then opens the page like
+  an app. Pressed through the public door and checked: the TV switched, the
+  strip took frames, Home let it go. The four replaced P3 files are backed
+  up in `C:\Users\Public\JarvisLivingRoom\backup-20261001-lightsync`.
+- **Restarting the P3 server:** it must run as `SHERWOOD\cchen` in the TV's
+  session (session 1), or it gets the wrong browser profile and cannot show
+  Edge. As the ssh user, register a one-off scheduled task with
+  `New-ScheduledTaskPrincipal -UserId 'SHERWOOD\cchen' -LogonType Interactive`
+  whose action is a hidden `Start-Process node server.mjs --open-tv`, stop the
+  old node, run the task, then delete it. The server reattaches to the open
+  Edge. Check the new `server.mjs` imports first.
+- **The door's POST needs the remote page's headers:** `Origin:
+  https://jarvis.leveragedxlabs.com`, `X-Jarvis-Remote: 1`, JSON.
+- **Open it:** `node lightsync.mjs --open --mode pulse` in its `livingroom`
+  folder (a new Edge tab through 127.0.0.1:9225). Home on the remote closes it.
+- **To update the P3 copy:** `scp` the five files (`livingroom/lightsync.mjs`,
+  `tvos/lightsync.html`, `tvos/lightsync.js`, `tvos/fonts/geist-latin.woff2`,
+  `data/strips.json`) into the same paths, then restart the node process
+  whose command line holds `lightsync.mjs`.
+
+## What worked
+
+- **Govee's "razer" LAN command streams one colour per segment.** Bytes from
+  LedFx: start `uwABsQEK`, stop `uwABsQAL`, a frame is
+  `BB 00 FA B0 00 <count> r g b ... <xor>`. The strip leaves streaming mode on
+  its own after about a minute with no frame. All in `homectl/strip.py`.
+- **One colour field for screen and strips.** `tvos/lightsync.js` computes
+  each effect as colour at a place and a time. The screen draws it; each strip
+  segment gets the colour at its place just outside the screen. Four effects:
+  Pulse, Orbit, Tide, Heartbeat. Arrow keys change them; with no key press
+  they change every 90 s.
+- **The calibration photo.** `tools/strip_calibrate.py` paints segment 0
+  white and the rest red to magenta, then puts the strips back. One photo of
+  each TV was enough. Bright yellow and green wash to white in a phone photo,
+  so read the order from the clearest colours.
+- **Running a tool on the Mini without a deploy.** `~/tmp/stripcal` on the
+  Mini is a scratch copy with `var` and `.env` linked to the real ones, so
+  `~/apps/homectl` stays clean. `rsync -a --delete homectl data tools
+  mac-mini:tmp/stripcal/`, then run with `~/apps/homectl/.venv/bin/python`.
+- **Seeing the bedroom light at night.** `var/cam/snap.jpg` shows coloured
+  light on the walls; that is how the light bars were seen to take the colours.
+- **Previewing without the room.** Serve `server.Handler` on 18139 with
+  `tests.support` imported first (fake lights). Open
+  `/tvos/lightsync?preview`: the picture is small and the strips are drawn
+  round it as glows.
+
+## What did not work, and traps
+
+- **The deploy hook SKIPPED the push.** Another session had left uncommitted
+  edits in the Mini's live checkout at 01:03:57: an app-logo route in
+  `server.py` (`/tvos/logos/`), one line in `tvos/os.js`, and 28 files in
+  `livingroom/public/logos/`. With Chris's OK they were backed up to
+  `~/tmp/logos-wip-other-session-20261001-0103.patch` on the Mini, stashed,
+  the checkout fast-forwarded to 9a6b5f0, the edits put back unchanged, and
+  homectl, jarvis-ears, homectl-watcher and burse-stage restarted, the brain
+  recycled, `/health` OK. That session committed its logo work later
+  (f3f6f70), and since 623d077 at 11:10 the Mini's checkout is clean and
+  pushes deploy normally again.
+- **Auto mode blocks `git push`** as a production deploy. Chris has to say so.
+- **`pkill -f "tools/strip_calibrate.py"` over ssh also kills its own shell**
+  (ssh exits 255). The calibration still put the strips back.
+- **Two test runs in one worktree share `var/`.** A second run, or a preview
+  page left open, makes the light show tests fail. On untouched `main`, 3
+  failures are normal: two idle-shape errors and
+  `test_a_stream_that_throws_stops_asking`. A worktree also needs `.env`
+  linked, or two tests fail on an empty token.
+- **Two drawing bugs, fixed:** Orbit had a hard step at the comet's head
+  (the fade was on the wrong side), and dithering before the brightness curve
+  turned the dark frames into a visible dot grid.
+
+## Where things are
+
+- `homectl/strip.py`: packets, layout, the frame streamer (`SYNC`).
+- `homectl/cloud.py`: `segment_colours`, the cloud fallback (one call per colour).
+- `tvos/lightsync.html`, `tvos/lightsync.js`: the page and the effects.
+- `server.py`: `/tvos/lightsync`, `/tvos/api/strip/{layout,status,frame,stop,show}`.
+- `homectl/tvos.py`, `tvos/remote.html`, `tvos/os.js`: the Light sync button
+  in the phone remote's settings sheet (bedroom only, `features` has `lightsync`).
+- `data/strips.json`, `tools/strip_calibrate.py`,
+  `tests/test_the_strips_carry_the_picture.py` (15 tests), `tvos/README.md`
+  section "Light sync".
+
+## Next steps
+
+1. Ask Chris how the timing looks on each TV, and tune `lead_s` per TV.
+2. Nothing left on the buttons: both remotes have one.
+3. All light sync work is pushed (623d077). **The P3 matches the repo's `livingroom/` and `tvos/apps.json` file for file since 11:20 on 2026-10-01**, the night build's search and resume included. The 11 files that copy replaced are in `C:\Users\Public\JarvisLivingRoom\backup-20261001-tvos-night`; `rooms-tv.png` exists only on the P3 and was left alone. The home tab was reloaded by CDP so the TV shows the new launcher.
+4. **Open question: a server restart closes the app on screen.** Twice on 2026-10-01 the Light sync tab was gone right after the P3 server restarted, though `browser.start()` says a reattach keeps the programme. Nothing in `server.mjs` or `browser.mjs` calls `homePage()` at start. Find out before the next restart while someone is watching; until then restart only when the TV is idle, then reopen what was on.
+
+---
+
 # Handoff: the room camera
 
 Updated 2026-09-08, late. This is the current handoff. The "next shape"
@@ -304,7 +575,7 @@ ever disagree.
    diff cap, forbidden paths, review-branch naming. No headless sessions
    run tonight; guards get unit tests.
 
-## Found live during the night, 02:20
+## Found live during the night, 09:03
 
 The ~midnight push restarted the Mini's daemons, which un-muted the room
 while Chris slept. At 02:15 a live session answered his "Good night" with
@@ -328,7 +599,7 @@ Review first, in this order:
 1. `git log --oneline main..lessons` — eleven story commits.
 2. [LEARNING.md](LEARNING.md) build order — steps 1-3 struck, 4 half done
    (lights read-back in; music and TV still open).
-3. The 02:20 section above — the un-mute, the claim-without-act turn, and
+3. The 09:03 section above — the un-mute, the claim-without-act turn, and
    the gates now holding your room. Flip Jarvis back on from the phone
    panel when you are up.
 4. Decide the merge: fold `lessons` onto main when you are happy, then a

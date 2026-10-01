@@ -49,6 +49,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      voice_intents, voices, weather)
 from homectl import airmusic
 from homectl import tvos as tvos_mod
+from homectl import strip as strip_mod
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -5527,12 +5528,10 @@ TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
 TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
+               "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
 _TVOS: dict = {}
-# The pointer is drawn at most ten times a second. A phone sends sixty moves a
-# second, and each drawing is one act on the stage's long poll.
-_POINTER = {"at": None, "timer": None, "lock": threading.Lock()}
 
 
 def _tvos_fill_body() -> dict:
@@ -5550,6 +5549,31 @@ def _tvos_show(url: str) -> dict:
     return dict(out, ok=True)
 
 
+LIGHTSYNC_PAGE = f"http://127.0.0.1:{PORT}/tvos/lightsync"
+
+
+def _lightsync_url(body: dict) -> str:
+    """The page's address. mode holds one effect; lead (seconds, -1.5 to
+    0.5) says how far the strips trail the screen, for tuning by eye."""
+    from urllib.parse import urlencode
+    body = body or {}
+    q = {}
+    if body.get("mode"):
+        q["mode"] = str(body["mode"])[:20]
+    if body.get("lead") is not None:
+        lead = float(body["lead"])          # ValueError is a 400
+        if not -1.5 <= lead <= 0.5:
+            raise ValueError("lead is -1.5 to 0.5 seconds")
+        q["lead"] = f"{lead:g}"
+    return LIGHTSYNC_PAGE + (f"?{urlencode(q)}" if q else "")
+
+
+def _lightsync_show(body: dict) -> dict:
+    """Put light sync on the TV. A person pressed it, so it fills the screen
+    the way an app does, and the TV may turn to the Mini."""
+    return _tvos_show(_lightsync_url(body))
+
+
 def _tvos_home() -> dict:
     """Close any app. The launcher is the stage page itself, so home is
     simply no panel, and a person asked, so the TV may turn to the Mini."""
@@ -5559,13 +5583,23 @@ def _tvos_home() -> dict:
 
 
 def _tvos_launcher(payload: dict) -> dict:
-    """An act for the launcher page (tvos/bridge.js). Moves are fire and
-    forget; a click or a key waits for the page's answer."""
-    if payload.get("do") == "tvos_point":
-        with _ACT_LOCK:
-            stage.act(payload)
-        return {"ok": True}
+    """An act for the launcher page (tvos/bridge.js): a click or a key,
+    which waits for the page's answer."""
     got = _act(payload, timeout=3.0)
+    if not got.get("answered", True):
+        return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
+    return got
+
+
+def _tvos_click_at(x: float, y: float) -> dict:
+    """A press of the remote with an app open. The person is pointing, so
+    the click goes straight in: no peek first, no quarter-second finger, and
+    none of the gates in _panel_click_at. Those exist because the model
+    cannot see the screen and must be told what is under the point; he can,
+    and a remote that stops to ask whether he meant it is not a remote."""
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no app is open"}
+    got = _act({"do": "click_at", "x": x, "y": y, "direct": True}, timeout=3.0)
     if not got.get("answered", True):
         return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
     return got
@@ -5586,18 +5620,12 @@ def _tvos_panel() -> dict:
 
 
 def _tvos_pointer(x: float, y: float) -> None:
-    def draw() -> None:
-        with _POINTER["lock"]:
-            at, _POINTER["at"], _POINTER["timer"] = _POINTER["at"], None, None
-        if at and (stage.state() or {}).get("kind") == "panel":
-            with _ACT_LOCK:
-                stage.act({"do": "hints", "on": True, "js": tvos_mod.pointer_js(*at)})
-    with _POINTER["lock"]:
-        _POINTER["at"] = (x, y)
-        if _POINTER["timer"] is None:
-            _POINTER["timer"] = threading.Timer(0.1, draw)
-            _POINTER["timer"].daemon = True
-            _POINTER["timer"].start()
+    """Where the pointer is. State on the stage, so the appliance reads the
+    newest position on its next poll and draws it itself (StateFeed and
+    DoodleLayer in BurseStage). This used to be a 100 ms timer, then an act
+    that ran a drawing script inside the streaming site, three hops later:
+    that was the lag, and the dot it drew was never a mouse."""
+    stage.point(x, y)
 
 
 def _tvos_scroll(to: str, amount: float) -> None:
@@ -5611,6 +5639,40 @@ def _tvos_volume(direction: str) -> dict:
         return firetv.volume(direction)
     except Exception as e:
         return {"ok": False, "why": f"the TV did not take the volume: {e}"}
+
+
+# The bedroom's lights, in the shape the shared pages already read for the
+# living room (livingroom/bridge/lights_bridge.py is the model). Every call is
+# clamped to the bedroom: `room` is fixed here and `strict` keeps "all" from
+# meaning the apartment.
+
+def _tvos_lights() -> dict:
+    return {"ok": True, "scene": scenes.current(config.DEFAULT_ROOM),
+            "lights": [tvos_mod.light_row(l)
+                       for l in lights.snapshot(room=config.DEFAULT_ROOM)]}
+
+
+def _tvos_looks() -> dict:
+    return {"ok": True, "looks": scenes.list_scenes(config.DEFAULT_ROOM)}
+
+
+def _tvos_light_set(body: dict) -> dict:
+    names = {l["name"] for l in lights.inventory(room=config.DEFAULT_ROOM)}
+    patch = tvos_mod.validate_light(body, names)
+    name = patch.pop("name")
+    got = lights.set_light(name, room=config.DEFAULT_ROOM, strict=True, **patch)
+    if not got.get("ok"):
+        # Some lights may have moved; say so rather than claim the room.
+        return {"ok": False, "error": "A light did not take that. The list shows what the room did."}
+    return {"ok": True, "message": tvos_mod.light_message(dict(patch, name=name))}
+
+
+def _tvos_look(body: dict) -> dict:
+    name = tvos_mod.validate_look(body)
+    got = scenes.apply_scene(name, room=config.DEFAULT_ROOM)
+    if not got.get("ok"):
+        return {"ok": False, "error": "A light did not take the look. The list shows what the room did."}
+    return {"ok": True, "message": f"{got.get('label') or 'Look'} is on."}
 
 
 def _tvos_weather() -> dict:
@@ -5632,15 +5694,34 @@ def _tvos() -> "tvos_mod.Remote":
             panel=_tvos_panel,
             keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
             type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True}),
-            click_at=lambda x, y: _panel_click_at({"x": x, "y": y, "quick": True,
-                                                    "confirm": True}),
+            click_at=_tvos_click_at,
             pointer=_tvos_pointer,
             scroll=_tvos_scroll,
-            media=lambda verb: _panel_media({"verb": verb}),
+            media=lambda verb, seconds=30: _panel_media({"verb": verb, "seconds": seconds}),
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
-            volume=_tvos_volume))
+            volume=_tvos_volume,
+            # A button in the app is a person asking, which is the one thing
+            # that may move the television's input (firetv.his_screen).
+            tv_power=lambda on: firetv.on() if on else firetv.power(False),
+            tv_input=lambda which: firetv.switch_input(which, asked=True),
+            lightsync=lambda: _lightsync_show({})))
     return _TVOS["remote"]
+
+
+def _tvos_command(text) -> dict:
+    """"Ask Jarvis" on the bedroom remote: an app, a search inside one, or
+    the lights. Deterministic words, no model. The app grammar is shared
+    with the living room; the light words are the bedroom's own."""
+    try:
+        return _tvos().run_all([tvos_mod.command(text)])
+    except ValueError as not_an_app:
+        asked = tvos_mod.light_command(text, scenes.list_scenes(config.DEFAULT_ROOM))
+        if not asked:
+            raise not_an_app
+        if "look" in asked:
+            return _tvos_look({"name": asked["look"]})
+        return _tvos_light_set(asked["set"])
 
 
 ROUTES = {
@@ -5658,6 +5739,10 @@ ROUTES = {
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/tvos/api/status": lambda q, b: _tvos().status(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
+        "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
+        "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
+        "/tvos/api/lights": lambda q, b: _tvos_lights(),
+        "/tvos/api/looks": lambda q, b: _tvos_looks(),
         # The brain runs in its own process and has no panel cache; this is
         # how its room_state learns what the browser shows. {} when no panel.
         "/stage/summary": lambda q, b: {"ok": True, **_panel_summary()},
@@ -5788,7 +5873,15 @@ ROUTES = {
         "/stage/peek": lambda q, b: _panel_peek(b),
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
-        "/tvos/api/command": lambda q, b: _tvos().run_all([tvos_mod.command(b.get("text"))]),
+        "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
+        # Light sync (tvos/lightsync.html). The page posts each frame's strip
+        # colours here; homectl/strip.py streams them and ends the sync when
+        # the page goes quiet.
+        "/tvos/api/strip/frame": lambda q, b: strip_mod.SYNC.frame(b),
+        "/tvos/api/strip/stop": lambda q, b: strip_mod.SYNC.stop(),
+        "/tvos/api/strip/show": lambda q, b: _lightsync_show(b),
+        "/tvos/api/lights/set": lambda q, b: _tvos_light_set(b),
+        "/tvos/api/looks/apply": lambda q, b: _tvos_look(b),
         "/stage/hover": lambda q, b: _panel_hover(b),
         "/stage/shot": lambda q, b: _panel_shot(b),
         "/stage/wait": lambda q, b: _panel_wait(b),
@@ -5893,7 +5986,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging
@@ -5995,14 +6088,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
-    def _serve_tvos(self, name: str, stage: bool = False) -> None:
-        """A TV OS page, filled in for the bedroom: where its API is, which
-        room it is, and the token. No pairing code: the phone is already
-        signed in to Jarvis."""
+    def _serve_tvos(self, name: str, stage: bool = False,
+                    room: str = "bedroom") -> None:
+        """A TV OS page, filled in for one room: where its API is, which room
+        it is, and the token. No pairing code: the phone is already signed in
+        to Jarvis. The living room's remote is the same page pointed at the
+        gateway (`/living-room/api`), which carries the owner's requests to
+        the P3 with the P3's own key; the P3 trusts the gateway, so the page
+        needs no code from the TV. One remote, two rooms."""
         text = (config.APP_DIR / "tvos" / name).read_text()
-        for key, value in (("__TVOS_API__", "/tvos/api"),
+        living = room == "livingroom"
+        for key, value in (("__TVOS_API__", "/living-room/api" if living else "/tvos/api"),
                            ("__TVOS_ASSETS__", "/tvos"),
-                           ("__TVOS_ROOM__", "Bedroom"),
+                           ("__TVOS_ROOM__", "Living room" if living else "Bedroom"),
                            ("__TVOS_PAIRING__", "0"),
                            ("__TVOS_TITLE__", "Jarvis TV"),
                            ("__TVOS_BRIDGE__", '<script src="/tvos/bridge.js" defer></script>'
@@ -6212,15 +6310,27 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if method == "GET" and path in ("/remote", "/tvos/home", "/stage"):
+        # The site IS the remote (Chris, 2026-10-01): the bare address lands
+        # an owner on the TV remote, for either room (`?room=livingroom`).
+        # The old phone panel stays at /app for what the remote does not do
+        # yet (the camera, settings, money). A guest typing the bare address
+        # was sent to his own page above, before this.
+        guest_at_the_door = (path == "/" and self._proxied()
+                             and sso_role(self._sso()) in GUEST_ROLES)
+        if (method == "GET" and not guest_at_the_door
+                and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync")):
             if not page_allowed(self.client_address[0], self._sent_token(query),
                                 self._proxied(), self._sso()):
                 return self._page_denied(path)
+            if path == "/tvos/lightsync":
+                return self._serve_tvos("lightsync.html")
+            if path in ("/", "/remote"):
+                room = "livingroom" if query.get("room") == "livingroom" else "bedroom"
+                return self._serve_tvos("remote.html", room=room)
             # /stage is what BurseStage.app opens. Since 2026-09-30 that is
             # the launcher itself, with the bridge to the app's panel in it;
             # the old stage (web/os.html) still answers /tv and /os.
-            return self._serve_tvos("remote.html" if path == "/remote" else "home.html",
-                                    stage=path == "/stage")
+            return self._serve_tvos("home.html", stage=path == "/stage")
 
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")
@@ -6246,7 +6356,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
+        if method == "GET" and path in ("/app", "/mic", "/jarvis",
                                         "/tv", "/room-sim", "/os",
                                         "/weather-page", "/2048-page", "/shop"):
             # Two pages carry no token and control nothing: the room's own

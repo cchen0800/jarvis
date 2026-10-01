@@ -26,6 +26,15 @@ final class StateFeed: NSObject, @unchecked Sendable {
     /// that a wedged connection is noticed. The server caps its own wait at 30.
     private let hold = 25
 
+    /// The remote's pointer, read off the state here rather than by the page.
+    /// The state carries `pointer: {x, y, n, at}` as fractions of the screen,
+    /// and the window draws the dot and moves the mouse in the panel itself.
+    /// Through the page it was a drawn dot, three hops and a script inside
+    /// the streaming site later. Called on the main thread with a position
+    /// not seen before.
+    var onPointer: ((Double, Double, Int, Double) -> Void)?
+    private var pointerSeen = 0
+
     init(feeding web: WKWebView) {
         self.web = web
         super.init()
@@ -93,6 +102,20 @@ final class StateFeed: NSObject, @unchecked Sendable {
     private func hand(_ state: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: state),
               let json = String(data: data, encoding: .utf8) else { return }
+        if let p = state["pointer"] as? [String: Any],
+           let n = p["n"] as? Int, let x = p["x"] as? Double, let y = p["y"] as? Double {
+            lock.lock()
+            let fresh = n != pointerSeen
+            pointerSeen = n
+            lock.unlock()
+            let at = p["at"] as? Double ?? 0
+            // A position from before this app started (or a pause on the
+            // poll) is history, not a pointer; drawing it put a dot on the
+            // screen a minute after the finger left.
+            if fresh, Date().timeIntervalSince1970 - at < 2.0 {
+                DispatchQueue.main.async { [weak self] in self?.onPointer?(x, y, n, at) }
+            }
+        }
         DispatchQueue.main.async { [weak self] in
             // window.burseState is defined by the stage page. If it is not
             // there the page has not finished loading, and the next poll

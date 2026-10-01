@@ -88,3 +88,43 @@ def state(device: str, model: str) -> dict:
 def control(device: str, model: str, name: str, value) -> dict:
     return call("/devices/control", "PUT",
                 {"device": device, "model": model, "cmd": {"name": name, "value": value}})
+
+
+# Segments are only in Govee's newer API. Same key, same daily budget.
+V2 = "https://openapi.api.govee.com/router/api/v1"
+
+
+def _call_v2(path: str, body: dict) -> dict:
+    _budget_check_and_count()
+    req = urllib.request.Request(f"{V2}{path}", data=json.dumps(body).encode(),
+                                 method="POST")
+    req.add_header("Govee-API-Key", config.api_key())
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        try:
+            return json.loads(detail)
+        except ValueError:
+            return {"error": f"HTTP {e.code}", "message": detail[:300]}
+
+
+def segment_colours(device: str, model: str,
+                    colours: dict[int, tuple[int, int, int]]) -> list[dict]:
+    """Paint segments through the cloud. One call per distinct colour, so a
+    picture with twelve different colours costs twelve calls. Too slow to
+    animate (a second each); fine for a still calibration picture."""
+    by_colour: dict[tuple[int, int, int], list[int]] = {}
+    for seg, rgb in sorted(colours.items()):
+        by_colour.setdefault(tuple(int(c) for c in rgb), []).append(int(seg))
+    out = []
+    for (r, g, b), segs in by_colour.items():
+        out.append(_call_v2("/device/control", {
+            "requestId": f"strip-{segs[0]}-{int(time.time() * 1000)}",
+            "payload": {"sku": model, "device": device, "capability": {
+                "type": "devices.capabilities.segment_color_setting",
+                "instance": "segmentedColorRgb",
+                "value": {"segment": segs, "rgb": (r << 16) | (g << 8) | b}}}}))
+    return out

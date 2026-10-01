@@ -257,6 +257,8 @@
         $("#controls").disabled = false;
         $("#unpair").hidden = publicRemote;
         $("#remote-title").textContent = "Living room";
+        // Light sync shows only on a P3 that has the helper (lightsync.mjs).
+        $("#open-lightsync").hidden = !(s.features || []).includes("lightsync");
         if (entering) enterPanel($("#controls"));
         if (s.ambient) {
           $("#ambient-status").textContent = s.ambient.sleeping

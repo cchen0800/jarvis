@@ -58,13 +58,15 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .cloud{position:absolute;height:34px;border-radius:30px;background:rgb(255 252 225 / .16);filter:blur(1px);animation:cloud 40s linear infinite}
 .drop{position:absolute;width:2px;height:16px;background:linear-gradient(transparent,rgb(157 178 217 / .7));animation:rain 1s linear infinite}
 .plate-list{margin-top:64px;display:flex;flex-direction:column}
+.plate-list+.plate-list{margin-top:36px}
 .plate-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px}
 .plate-head .eyebrow{font-size:15px;letter-spacing:.14em}
 .link{font-size:20px;color:var(--ink-2);border-radius:8px}
 .link:focus,.link.is-focus,.plate-head .eyebrow:focus,.plate-head .eyebrow.is-focus{color:var(--ink);box-shadow:0 0 0 3px var(--ink);outline-offset:6px}
 .plate-row{display:flex;align-items:center;gap:20px;height:76px;width:100%;border-top:1px solid rgb(255 252 225 / .08);font-size:24px}
 .plate-row:focus,.plate-row.is-focus{box-shadow:inset 0 0 0 3px var(--ink);border-radius:12px;padding:0 14px;margin:0 -14px;width:calc(100% + 28px)}
-.plate-row .name{flex:1}
+.plate-row .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate-row .name small{font-size:20px;color:var(--ink-2)}
 .plate-row .val{font-size:18px;color:var(--ink-2)}
 .switch-tv{position:relative;flex:none;width:64px;height:36px;border-radius:18px;background:rgb(255 252 225 / .14)}
 .switch-tv::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:var(--ink);transition:left .18s}
@@ -297,6 +299,8 @@ fieldset{flex:1;min-height:0;border:0;padding:4px 0 0;margin:0;min-width:0;displ
 .code-boxes input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:28px;letter-spacing:40px;border:0;background:none;color:transparent;caret-color:transparent}
 .sheet{position:fixed;inset:0;background:rgb(8 8 12 / .6);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 .sheet-card{width:100%;max-width:520px;background:var(--plate);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 20px max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.sheet-card .vol .eyebrow{width:auto;min-width:58px}
+.sheet-card .seg>button[aria-pressed=true]{background:var(--fill-2);color:var(--ink)}
 .speed{display:flex;align-items:center;gap:14px;font-size:14px;color:var(--ink-2);min-height:44px}
 .speed input{flex:1;accent-color:var(--ink)}
 /* last, so a cream key keeps its dark label everywhere */

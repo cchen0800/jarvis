@@ -4,16 +4,41 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hostname, networkInterfaces } from 'node:os';
-import { catalog, groups, command } from './catalog.mjs';
+import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
+import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
-// Remembers the last few apps opened, newest first, for the Continue row.
+// Remembers the last few apps opened, newest first, with the page each one
+// was left on, for the Continue row. Resume opens that page, not the app's
+// front door. The page is the browser's own record (place), never a URL a
+// remote sent, and it is only kept when it belongs to that app's own site.
 export class Recent {
-  constructor(file) {this.file=file;this.ids=[];try {if(file && existsSync(file)) this.ids=JSON.parse(readFileSync(file,'utf8')).filter(id=>catalog.some(s=>s.id===id)).slice(0,6);} catch {}}
-  add(id) {this.ids=[id,...this.ids.filter(other=>other!==id)].slice(0,6);if(this.file) try {mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file,JSON.stringify(this.ids));} catch {}}
+  constructor(file) {
+    this.file=file;this.rows=[];
+    try {
+      if(file && existsSync(file)) for(const row of JSON.parse(readFileSync(file,'utf8'))) {
+        // Before 2026-10-01 the file was a bare list of ids.
+        if(typeof row==='string' && catalog.some(s=>s.id===row)) this.rows.push({id:row});
+        else if(row && typeof row==='object' && catalog.some(s=>s.id===row.id)) this.rows.push({id:row.id,...(row.url?{url:row.url,title:row.title || '',at:row.at}:{})});
+      }
+    } catch {}
+    this.rows=this.rows.slice(0,6);
+  }
+  get ids() {return this.rows.map(r=>r.id);}
+  add(id) {const row=this.rows.find(r=>r.id===id) || {id};this.rows=[row,...this.rows.filter(other=>other.id!==id)].slice(0,6);this.save();}
+  place(id,url,title='') {
+    const service=catalog.find(s=>s.id===id);
+    if(!service || appFor(url)!==id || url.replace(/\/$/,'')===service.url.replace(/\/$/,'')) return;
+    let row=this.rows.find(r=>r.id===id);
+    if(!row) {row={id};this.rows=[row,...this.rows].slice(0,6);}
+    Object.assign(row,{url:String(url).slice(0,2000),title:String(title || '').slice(0,120),at:Date.now()/1000});this.save();
+  }
+  urlFor(id) {return this.rows.find(r=>r.id===id)?.url || null;}
+  resume() {return Object.fromEntries(this.rows.filter(r=>r.url).map(r=>[r.id,{title:r.title || '',at:r.at}]));}
+  save() {if(this.file) try {mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file,JSON.stringify(this.rows));} catch {}}
 }
 export function appFor(url) {
   let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
@@ -32,8 +57,12 @@ export function validateAction(action) {
   }
   if (action.type==='click' && ['left','right'].includes(action.button || 'left')) return {type:'click',button:action.button || 'left'};
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
-  if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
+  if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
+  if (action.type==='lightsync') {
+    if(action.mode!==undefined && !LIGHTSYNC_MODES.includes(action.mode)) throw new Error('Invalid light sync effect.');
+    return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
+  }
   if (action.type==='standby') {
     if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
     if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
@@ -45,8 +74,13 @@ export function validateAction(action) {
   }
   if (action.type==='launch') {
     const service=catalog.find(s=>s.id===action.service); if (!service) throw new Error('Unknown streaming service.');
-    if (action.query!==undefined && (service.id!=='youtube' || typeof action.query!=='string' || !action.query.trim() || action.query.length>500)) throw new Error('Only YouTube search is supported.');
-    return {type:'launch',service:service.id,...(action.query ? {query:action.query}: {})};
+    if (action.query!==undefined) {
+      if (typeof action.query!=='string' || !action.query.trim() || action.query.length>500) throw new Error('Enter a short search.');
+      if (!service.search) throw new Error(service.name+' has no search page.');
+      return {type:'launch',service:service.id,query:action.query.trim()};
+    }
+    // Resume is a flag, never a URL: the page comes from the browser's own record.
+    return {type:'launch',service:service.id,...(action.resume===true ? {resume:true}: {})};
   }
   throw new Error('Unsupported control.');
 }
@@ -80,7 +114,7 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent()}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent(),lightsync=null}={}) {
   if(!browser) throw new Error('Browser adapter required.');
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
   let tail=Promise.resolve(),queued=0;
@@ -92,14 +126,30 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   async function run(action) {
     if(action.type==='ambient_settings')return browser.ambientSettings(action.idleMinutes);
     if(action.type==='standby')return browser.standby(action.scene,action.wallpaper);
+    // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
+    if(action.type==='lightsync') {
+      if(!lightsync) throw new Error('Light sync is not set up on this P3.');
+      await lightsync.ensure();
+      return {...await browser.navigate(lightsync.url(action.mode)),message:'Light sync on the TV'};
+    }
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
-    if(action.type==='home') return browser.homePage();
+    if(action.type==='home') {await leaving();return browser.homePage();}
     if(action.type==='launch') {
+      await leaving();
       const service=catalog.find(item=>item.id===action.service);
-      const url=action.query ? 'https://www.youtube.com/results?search_query='+encodeURIComponent(action.query) : service.url;
+      const url=action.query ? searchUrl(service,action.query) : (action.resume && recent.urlFor(service.id)) || service.url;
       const result=await browser.navigate(url);recent.add(service.id);return {...result,message:'Opened '+service.name+' website'};
     }
     await browser.input(action);return {message:'Control sent'};
+  }
+  // About to close or replace the app: remember the page it was on, so
+  // Continue can bring it back. Read from the browser, never from the phone.
+  async function leaving() {
+    try {
+      const state=await browser.status();
+      const id=state.connected && state.url && state.url!==browser.home?appFor(state.url):null;
+      if(id) recent.place(id,state.url,state.title || '');
+    } catch {}
   }
   // Lighting is independent of the TV browser; a slow bulb cannot stall the touchpad.
   let lightTail=Promise.resolve(),lightQueued=0;
@@ -156,10 +206,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby',...(process.platform==='win32'?['volume']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
-        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids});
+        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume()});
       }
       if(req.method==='POST') {
         // Same-origin JSON + an explicit header prevent forms, CSRF and DNS
@@ -215,7 +265,7 @@ async function main() {
   const gatewayFile=process.env.JARVIS_GATEWAY_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','gateway.json'):null);
   if(gatewayFile && existsSync(gatewayFile))gateway=JSON.parse(readFileSync(gatewayFile,'utf8'));
   const browser=new Browser({home,profile:join(state,'browser'),port:cdpPort,headless:args.includes('--headless'),binary:option('--browser',undefined),volumeScript:join(ROOT,'volume.ps1')});
-  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json'))});
+  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json')),lightsync:LightSyncLauncher.find()});
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');
