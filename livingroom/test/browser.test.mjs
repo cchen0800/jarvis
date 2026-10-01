@@ -20,7 +20,7 @@ async function capture(session,name) {
   writeFileSync(join(process.env.JARVIS_QA_DIR,name+'.png'),Buffer.from(result.data,'base64'));
 }
 
-test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, scrolling and Home', {skip:!existsSync(binary),timeout:45000}, async t=> {
+test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, scrolling and Home', {skip:!existsSync(binary),timeout:65000}, async t=> {
   const profile=mkdtempSync(join(tmpdir(),'jarvis-browser-'));
   const probe=net.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const cdpPort=probe.address().port;await new Promise(resolve=>probe.close(resolve));
   const fixture=http.createServer((req,res)=> {res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Jarvis input fixture</title><body style="height:3000px"><script>document.addEventListener("keydown",e=>window.lastKey=e.key)</script><button id="click" oncontextmenu="window.rightClicked=event.isTrusted;event.preventDefault()" style="position:absolute;left:20px;top:20px;width:150px;height:70px" onclick="window.clicked=event.isTrusted">Click me</button><input id="text" style="position:absolute;left:20px;top:120px;width:300px;height:70px"><p style="position:absolute;top:500px">Scroll fixture</p></body>');});
@@ -44,16 +44,32 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   assert.equal(await evalPage(browser,'document.querySelector(".pair-card").getBoundingClientRect().bottom<=1080'),true);
   await capture(homeSession,'tv-1080');
+  await evalPage(browser,`document.querySelector('[data-mode=more]').click();document.querySelector('[data-panel=more] [data-mode=apps]').click();document.querySelector('[data-mode=livingroom]').click();document.querySelector('[data-panel=livingroom] [data-mode=apps]').click()`);
+  await sleep(650);
+  assert.equal(await evalPage(browser,'document.querySelectorAll("[data-panel]:not([hidden])").length'),1,'rapid transitions leave exactly one interactive panel');
+  assert.equal(await evalPage(browser,'document.querySelectorAll(".transition-ghost").length'),0,'outgoing snapshots are cleaned up');
   await evalPage(browser,`document.querySelector('[data-mode=more]').click()`);
   await capture(homeSession,'tv-more');
   await evalPage(browser,`document.querySelector('[data-panel=more] [data-mode=apps]').click();document.querySelector('[data-mode=livingroom]').click()`);
   await until(()=>evalPage(browser,'document.querySelectorAll(".light-card").length'),n=>n===3);
   await capture(homeSession,'tv-room');
-  await evalPage(browser,'window.jarvisStage.sleep("aurora")');
+  await browser.standby('aurora');
+  assert.equal((await browser.status()).ambient.rotating,false,'a chosen scene stays selected');
+  await sleep(1300);
   await capture(homeSession,'standby-aurora');
   assert.equal(await browser.wake(),true);
   await until(()=>evalPage(browser,'document.querySelector("#standby").hidden'),Boolean);
   assert.equal(await evalPage(browser,'document.querySelector("[data-panel=apps]").hidden'),false);
+  assert.equal(await evalPage(browser,'window.jarvisStage.sleep("music")'),false,'missing playback cannot show a fake music scene');
+  await browser.ambientSettings(2);
+  await homeSession.send('Page.reload');
+  await until(()=>evalPage(browser,'window.jarvisStage?.status().idleMinutes'),n=>n===2);
+  assert.equal((await browser.status()).ambient.idleMinutes,2,'idle preference persists on the TV and is visible to the remote');
+  await evalPage(browser,'window.realNow=Date.now;Date.now=()=>window.realNow()+121000');
+  await until(()=>evalPage(browser,'window.jarvisStage.status().sleeping'),Boolean);
+  await evalPage(browser,'Date.now=window.realNow');
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector("#standby").hidden'),Boolean);
+  await browser.ambientSettings(5);
   await evalPage(browser,'window.jarvisStage.sleep("generative")');
   await sleep(1000);await capture(homeSession,'standby-generative');
   await browser.input({type:'key',key:'enter'});
@@ -86,12 +102,31 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>pe('!document.querySelector("#controls").disabled'),Boolean);
   assert.equal(await pe('document.querySelectorAll("[data-service]").length'),26);
   await capture(phoneSession,'phone-remote-390');
+  assert.equal(await pe('getComputedStyle(document.querySelector(".pad-modes")).position'),'absolute','pad mode switch stays at the top');
+  await pe(`document.querySelector('#open-ambient').click()`);
+  await until(()=>pe('document.querySelector("#ambient-sheet").open'),Boolean);
+  await until(()=>pe('document.querySelector("[data-scene=sky]").disabled'),disabled=>disabled===false);
+  assert.equal(await pe('document.querySelector("[data-scene=music]").disabled'),true,'Spotify scene requires real playback');
+  await sleep(550);await capture(phoneSession,'phone-ambient');
+  await pe(`document.querySelector('[data-close="ambient-sheet"]').click()`);
+  await until(()=>pe('document.querySelector("#ambient-sheet").open'),open=>!open);
   await phoneSession.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
   assert.equal(await pe('document.documentElement.scrollWidth<=innerWidth'),true,'phone layout fits 320px');
   await capture(phoneSession,'phone-touchpad');
   await pe(`document.querySelector('[data-mode="apps"]').click()`);
   assert.equal(await pe('document.documentElement.scrollWidth<=innerWidth'),true);
   await capture(phoneSession,'phone-apps');
+  await pe(`document.querySelector('.apps-panel summary').click()`);
+  await until(()=>pe('document.querySelector(".apps-panel details").open'),Boolean);
+  await sleep(420);
+  await pe(`document.querySelector('.apps-panel summary').click()`);
+  await until(()=>pe('document.querySelector(".apps-panel details").open'),open=>!open);
+  await phoneSession.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await pe(`document.querySelector('[data-mode="remote"]').click();document.querySelector('#device-settings').click()`);
+  assert.equal(await pe('document.querySelector("#settings-sheet").getAnimations().length'),0,'reduced motion skips sheet animations');
+  await pe(`document.querySelector('[data-close="settings-sheet"]').click()`);
+  assert.equal(await pe('document.querySelector("#settings-sheet").open'),false);
+  await phoneSession.send('Emulation.setEmulatedMedia',{features:[]});
   await pe(`document.querySelector('[data-mode="livingroom"]').click()`);
   await until(()=>pe('document.querySelectorAll(".light-card").length'),n=>n===3);
   assert.equal(await pe('document.querySelectorAll(".light-card input[type=range]").length'),2,'a plug has no brightness or colour controls');
@@ -125,6 +160,13 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>evalPage(browser,'window.clicked'),value=>value===true);
   await pe(`(() => {const pad=document.querySelector('#touchpad');pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:8,clientX:50,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:9,clientX:100,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointermove',{pointerId:8,clientX:50,clientY:0,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointermove',{pointerId:9,clientX:100,clientY:0,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointercancel',{pointerId:8,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointercancel',{pointerId:9,bubbles:true}));})()`);
   await until(()=>evalPage(browser,'scrollY'),value=>value>50);
+  await evalPage(browser,'scrollTo(0,0);window.clicked=false;window.rightClicked=false');
+  const cursorBefore={...browser.cursor};
+  await pe(`(() => {const wheel=document.querySelector('#scroll-wheel');wheel.setPointerCapture=()=>{};for(const [type,y] of [['pointerdown',140],['pointermove',200],['pointerup',200]])wheel.dispatchEvent(new PointerEvent(type,{pointerId:19,clientX:300,clientY:y,bubbles:true}));})()`);
+  await until(()=>evalPage(browser,'scrollY'),value=>value>100);
+  assert.deepEqual(browser.cursor,cursorBefore,'dedicated wheel never moves the TV pointer');
+  assert.equal(await evalPage(browser,'window.clicked || window.rightClicked'),false,'wheel release cannot click');
+  assert.equal(await pe('document.querySelector("#scroll-wheel").classList.contains("scrolling")'),false);
   await evalPage(browser,'scrollTo(0,0)');
   await browser.input({type:'move',dx:-1000,dy:-1000});await browser.input({type:'move',dx:50,dy:50});
   await pe(`(() => {const pad=document.querySelector('#touchpad');pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:10,clientX:50,clientY:100,bubbles:true}));})()`);

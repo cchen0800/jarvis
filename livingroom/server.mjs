@@ -24,7 +24,15 @@ export function validateAction(action) {
   if (action.type==='click' && ['left','right'].includes(action.button || 'left')) return {type:'click',button:action.button || 'left'};
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
-  if (['home','standby'].includes(action.type)) return {type:action.type};
+  if (action.type==='home') return {type:action.type};
+  if (action.type==='standby') {
+    if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
+    return {type:action.type,...(action.scene?{scene:action.scene}:{})};
+  }
+  if (action.type==='ambient_settings') {
+    if(![0,2,5,10,15].includes(action.idleMinutes)) throw new Error('Invalid ambient delay.');
+    return {type:action.type,idleMinutes:action.idleMinutes};
+  }
   if (action.type==='launch') {
     const service=catalog.find(s=>s.id===action.service); if (!service) throw new Error('Unknown streaming service.');
     if (action.query!==undefined && (service.id!=='youtube' || typeof action.query!=='string' || !action.query.trim() || action.query.length>500)) throw new Error('Only YouTube search is supported.');
@@ -72,8 +80,9 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     const next=tail.then(work);tail=next.catch(()=>{}).finally(()=>{queued--;});return next;
   }
   async function run(action) {
+    if(action.type==='ambient_settings')return browser.ambientSettings(action.idleMinutes);
+    if(action.type==='standby')return browser.standby(action.scene);
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
-    if(action.type==='standby')return browser.standby();
     if(action.type==='home') return browser.homePage();
     if(action.type==='launch') {
       const service=catalog.find(item=>item.id===action.service);
@@ -150,7 +159,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.
-          const result=await enqueue(async()=> {let last;for(const action of actions) last=await run(action);return last;});
+          const result=await enqueue(async()=> {let last;for(const action of actions) {last=await run(action);if(last?.woke)break;}return last;});
           return respond(200,{ok:true,...result});
         }
         if(path==='/api/command') {

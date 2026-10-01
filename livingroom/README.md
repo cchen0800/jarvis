@@ -20,10 +20,14 @@ refreshes them. Paired phones stay signed in for 30 days across restarts.
 If the server is restarted, refresh the TV page before using its displayed code.
 
 - **Remote:** one pad with Pointer and Arrows modes. Slide to move the pointer,
-  tap to click, hold for right-click, and use two fingers to scroll. In Arrows,
+  tap to click, hold for right-click, and use two fingers to scroll. The dedicated
+  wheel strip on the right scrolls with one finger: drag down to scroll down,
+  drag up to scroll up. It springs back on release and never clicks or moves
+  the TV pointer. Keyboard arrows/Page Up/Down also work while the strip is
+  focused. In Arrows,
   swipe in a direction and tap to select. Back, Home, play/pause and volume sit
   below the pad. The P3 settings sheet has full screen, pointer speed,
-  reconnect, standby and unpair. Website support for arrow navigation varies.
+  reconnect, ambient scenes and unpair. Website support for arrow navigation varies.
 - **Apps:** nine main shortcuts, with 17 more services grouped in expandable
   lists. The TV uses the handoff's clock-and-grid layout with a dedicated
   living-room lights screen and a more-services screen.
@@ -39,13 +43,26 @@ If the server is restarted, refresh the TV page before using its displayed code.
 
 ## Standby and live data
 
-The launcher enters standby after five minutes with no input, only while the
-launcher itself is visible and focused. P3 settings → Standby enters it manually.
-It rotates every three minutes through landscape, futuristic art, generative
+The **Ambient** button on the phone remote opens a scene chooser with animated
+previews. The TV's Ambient button starts the rotating collection immediately.
+Choose Flow, Aurora, Earth, Beyond, Outside or Now Playing to keep that scene,
+or **Surprise me** for a collection that rotates every three minutes. Choosing
+a scene returns Home and stops any streaming playback, just like Home.
+Earth/Beyond need available artwork; Outside needs a forecast; Now Playing
+needs current Spotify playback. The phone shows unavailable scenes explicitly.
+
+The launcher enters ambient after five minutes with no input, only while the
+launcher itself is visible and focused. Set **Start when idle** to 2, 5, 10 or
+15 minutes, or only manually. This preference is saved on the TV and shared
+with paired phones. Small pointer jitter is ignored. Idle ambient never
+interrupts a streaming tab. The collection includes landscape, futuristic art, generative
 light, aurora, Spotify now playing and the outdoor sky. Missing or failed image
 sources and stopped Spotify playback are skipped. The local generative and
 aurora scenes work without a network. Any key, click or phone touch wakes to
-Apps through a 450 ms fade; the wake control is consumed. Animation pauses in
+Apps through a soft 650 ms dissolve; the wake control and its remaining batch
+are consumed. Tab changes crossfade and slide, tiles enter in a stagger,
+focus glides, switches move smoothly, lists expand and sheets ease in/out.
+Artwork changes blend rather than flash. Animation pauses in
 background tabs, and reduced-motion preferences are respected.
 
 `/api/ambient` is paired and read-only. The forced Mini helper reads the existing

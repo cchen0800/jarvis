@@ -43,6 +43,10 @@
         </aside>
         <div class="watch-plate">
           <div class="ambient-glow coral"></div>
+          <button id="tv-ambient" class="tv-ambient text-key">
+            <span class="ambient-orb" aria-hidden="true"></span>Ambient
+            <span aria-hidden="true">↗</span>
+          </button>
           <div class="watch-heading">
             <h1>What are we watching?</h1>
             <button class="text-key" data-mode="more">More services</button>
@@ -133,6 +137,7 @@
           <img id="futuristic-art" alt="" />
         </div>
         <div class="saver generative" data-saver="generative">
+          <i class="flow-halo" aria-hidden="true"></i>
           <canvas id="light-canvas" width="1920" height="1080"></canvas>
         </div>
         <div class="saver aurora" data-saver="aurora">
@@ -173,6 +178,7 @@
             <span data-date></span><span class="divider"></span
             ><span data-weather-summary></span>
           </div>
+          <p id="scene-label" class="scene-label"></p>
         </div>
         <div class="wake-fade"></div>
       </section>

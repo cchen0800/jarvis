@@ -3,6 +3,118 @@
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
   const tv = document.body.dataset.view === "tv";
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const motion = (el, frames, duration = 360, delay = 0) => {
+    if (!el || reducedMotion.matches) return null;
+    return el.animate(frames, {
+      duration,
+      delay,
+      easing: "cubic-bezier(.22,1,.36,1)",
+    });
+  };
+  const sceneNames = {
+    auto: "Slow rotation",
+    landscape: "Earth",
+    futuristic: "Beyond",
+    generative: "Flow",
+    aurora: "Aurora",
+    music: "Now playing",
+    sky: "Outside",
+  };
+  function syncSegments() {
+    for (const nav of $$(".segments")) {
+      const items = [...nav.querySelectorAll("button")];
+      nav.classList.toggle(
+        "has-selection",
+        items.some((b) => b.hasAttribute("aria-pressed")),
+      );
+      nav.style.setProperty("--segment-count", items.length);
+      nav.style.setProperty(
+        "--segment-index",
+        Math.max(
+          0,
+          items.findIndex((b) => b.getAttribute("aria-pressed") === "true"),
+        ),
+      );
+    }
+  }
+  function enterPanel(panel, direction = 1) {
+    panel.getAnimations().forEach((a) => a.cancel());
+    motion(
+      panel,
+      [
+        {
+          opacity: 0,
+          transform: `translateY(12px) translateX(${direction * (tv ? 35 : 14)}px)`,
+        },
+        { opacity: 1, transform: "none" },
+      ],
+      tv ? 540 : 380,
+    );
+    const children = [
+      ...panel.querySelectorAll(
+        ".service,.light-card,.watch-heading,.clock,.weather-card",
+      ),
+    ].filter((e) => e.getClientRects().length);
+    children.slice(0, 20).forEach((el, i) =>
+      motion(
+        el,
+        [
+          { opacity: 0, transform: "translateY(14px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        tv ? 600 : 420,
+        Math.min(i, 8) * 24,
+      ),
+    );
+  }
+  function leavePanel(panel, direction) {
+    if (reducedMotion.matches || !panel || !panel.getClientRects().length)
+      return;
+    // A short, inert visual snapshot lets outgoing content fade without
+    // keeping a second interactive panel or duplicate DOM IDs alive.
+    $$(".transition-ghost").forEach((e) => e.remove());
+    const rect = panel.getBoundingClientRect(),
+      clone = panel.cloneNode(true);
+    for (const el of [clone, ...clone.querySelectorAll("*")]) {
+      el.removeAttribute("id");
+      for (const attr of [...el.attributes])
+        if (attr.name.startsWith("data-") && attr.name !== "data-pad")
+          el.removeAttribute(attr.name);
+    }
+    clone.classList.add("transition-ghost");
+    clone.inert = true;
+    clone.setAttribute("aria-hidden", "true");
+    const parent = tv ? $("#tv-stage") : $(".remote-shell"),
+      base = tv ? parent.getBoundingClientRect() : { left: 0, top: 0 },
+      scale = tv ? base.width / 1920 : 1;
+    Object.assign(clone.style, {
+      position: tv ? "absolute" : "fixed",
+      inset: "auto",
+      left: (rect.left - base.left) / scale + "px",
+      top: (rect.top - base.top) / scale + "px",
+      width: rect.width / scale + "px",
+      height: rect.height / scale + "px",
+      margin: "0",
+      zIndex: "4",
+      pointerEvents: "none",
+      overflow: "hidden",
+    });
+    parent.append(clone);
+    clone.scrollTop = panel.scrollTop;
+    const a = motion(
+      clone,
+      [
+        { opacity: 1, transform: "none" },
+        {
+          opacity: 0,
+          transform: `translateX(${-direction * 18}px) scale(.99)`,
+        },
+      ],
+      220,
+    );
+    a.finished.catch(() => {}).finally(() => clone.remove());
+  }
   let connected = false,
     authenticated = false,
     busy = false,
@@ -115,7 +227,7 @@
   }
   function browserReady() {
     for (const el of $$(
-      "[data-key],[data-action],[data-service],#sensitivity,#standby-control",
+      "[data-key],[data-action],[data-service],#sensitivity,#standby-control,#open-ambient,#ambient-delay,#tv-ambient",
     ))
       el.disabled = !connected;
     if (!tv) {
@@ -125,6 +237,7 @@
         el.disabled = !connected && !asking;
       $("#touchpad").setAttribute("aria-disabled", String(!connected));
       $("#alive-dot").classList.toggle("alive", connected);
+      renderSceneChoices();
     }
   }
   async function status() {
@@ -135,11 +248,31 @@
       authenticated = true;
       connected = s.connected;
       if (!tv) {
+        const entering = $("#controls").hidden;
         $("#pair-panel").hidden = true;
         $("#controls").hidden = false;
         $("#controls").disabled = false;
         $("#unpair").hidden = false;
         $("#remote-title").textContent = "Living room";
+        if (entering) enterPanel($("#controls"));
+        if (s.ambient) {
+          $("#ambient-status").textContent = s.ambient.sleeping
+            ? `${sceneNames[s.ambient.scene]} · on the TV`
+            : s.ambient.idleMinutes
+              ? `Starts after ${s.ambient.idleMinutes} idle minutes`
+              : "Ready when you are";
+          if (document.activeElement !== $("#ambient-delay"))
+            $("#ambient-delay").value = s.ambient.idleMinutes;
+          for (const b of $$("[data-scene]"))
+            b.setAttribute(
+              "aria-pressed",
+              String(
+                s.ambient.sleeping &&
+                  b.dataset.scene ===
+                    (s.ambient.rotating ? "auto" : s.ambient.scene),
+              ),
+            );
+        }
       }
       browserReady();
       $("#connection").textContent = s.connected
@@ -230,11 +363,22 @@
     }
   }
   function changeTab(mode) {
+    const previous = tab,
+      panel = $(`[data-panel="${mode}"]`);
+    if (!panel) return;
+    const order = tv
+        ? ["apps", "more", "livingroom"]
+        : ["remote", "apps", "livingroom"],
+      direction = Math.sign(order.indexOf(mode) - order.indexOf(previous)) || 1;
+    if (previous !== mode)
+      leavePanel($(`[data-panel="${previous}"]`), direction);
     tab = mode;
     for (const b of $$("[data-mode]"))
       b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     for (const panel of $$("[data-panel]"))
       panel.hidden = panel.dataset.panel !== mode;
+    syncSegments();
+    if (previous !== mode) enterPanel(panel, direction);
     loadLights();
     if (tv) {
       const b = $(`[data-panel="${mode}"] [data-service]`);
@@ -300,7 +444,12 @@
     track.className = "toggle-track";
     track.setAttribute("aria-hidden", "true");
     b.append(track);
-    b.addEventListener("click", () => setLight({ name: l.name, on: !l.on }));
+    b.addEventListener("click", () =>
+      setLight({
+        name: l.name,
+        on: !lights.find((item) => item.name === l.name)?.on,
+      }),
+    );
     return b;
   }
   function renderLights() {
@@ -310,6 +459,58 @@
       document.activeElement.matches("input")
     )
       return;
+    const signature = JSON.stringify(
+      lights.map((l) => [l.name, l.supports || []]),
+    );
+    if (list.dataset.signature === signature) {
+      for (const l of lights) {
+        const card = [...list.children].find(
+          (el) => el.dataset.light === l.name,
+        );
+        for (const b of $$("[data-light-power]"))
+          if (b.dataset.lightPower === l.name) {
+            b.setAttribute("aria-pressed", String(Boolean(l.on)));
+            b.setAttribute(
+              "aria-label",
+              (l.on ? "Turn off " : "Turn on ") + l.name,
+            );
+            const value = b.querySelector(".light-value");
+            if (value) value.textContent = lightValue(l);
+          }
+        card.style.setProperty(
+          "--light-color",
+          "#" + (/^[0-9a-f]{6}$/i.test(l.color) ? l.color : "ffa757"),
+        );
+        card.style.setProperty(
+          "--glow",
+          l.on ? String(((l.brightness ?? 100) / 100) * 0.35) : "0",
+        );
+        if (!tv)
+          card.querySelector(".light-heading small").textContent =
+            lightValue(l);
+        const dim = (l.supports || []).some((s) => /brightness/i.test(s));
+        card.querySelector(".light-big").firstChild.textContent =
+          l.reachable === false
+            ? "—"
+            : dim
+              ? String(l.on ? (l.brightness ?? "—") : 0)
+              : l.on
+                ? "On"
+                : "Off";
+        const range = card.querySelector("input[type=range]");
+        if (range) {
+          range.value = l.brightness ?? 60;
+          range.style.setProperty("--level", range.value + "%");
+        }
+        for (const b of card.querySelectorAll(".swatch"))
+          b.setAttribute(
+            "aria-pressed",
+            String(l.color?.toLowerCase() === b.dataset.color),
+          );
+      }
+      return;
+    }
+    list.dataset.signature = signature;
     list.replaceChildren();
     if (tv) $("#quick-lights").replaceChildren();
     for (const l of lights) {
@@ -389,6 +590,7 @@
           const b = document.createElement("button");
           b.type = "button";
           b.className = "swatch";
+          b.dataset.color = hex;
           b.style.setProperty("--swatch", "#" + hex);
           b.setAttribute("aria-label", label + " for " + l.name);
           b.setAttribute(
@@ -470,17 +672,55 @@
   let ambient = { weather: null, wallpapers: [], music: null },
     ambientLoading = false;
   async function loadAmbient() {
-    if (!tv || !authenticated || ambientLoading) return;
+    if (!authenticated || ambientLoading) return;
     ambientLoading = true;
     try {
       const data = await api("/api/ambient");
       ambient = data;
-      renderWeather();
-      updateSaverData();
+      if (tv) {
+        renderWeather();
+        updateSaverData();
+      } else renderSceneChoices();
     } catch {
       /* The clock and local savers always remain available. */
     } finally {
       ambientLoading = false;
+    }
+  }
+  function renderSceneChoices() {
+    for (const b of $$("[data-scene]")) {
+      const kind = b.dataset.scene,
+        preview = b.querySelector(".scene-preview"),
+        hint = b.querySelector("small");
+      let src = null,
+        ready = ["auto", "generative", "aurora"].includes(kind);
+      if (["landscape", "futuristic"].includes(kind)) {
+        const host = kind === "landscape" ? "www.bing.com" : "w.wallhaven.cc";
+        src = (ambient.wallpapers || [])
+          .map((w) => safeImage(w.src, [host]))
+          .find(Boolean);
+        ready = Boolean(src);
+        hint.textContent = ready
+          ? kind === "landscape"
+            ? "Slow-moving landscapes"
+            : "Art from other worlds"
+          : "Artwork unavailable";
+      } else if (kind === "sky") {
+        ready = Boolean(ambient.weather);
+        hint.textContent = ready
+          ? ambient.weather.temp + "° · " + ambient.weather.sky
+          : "Forecast unavailable";
+      } else if (kind === "music") {
+        src =
+          ambient.music?.playing && safeImage(ambient.music.art, ["i.scdn.co"]);
+        ready = Boolean(src);
+        hint.textContent = ready
+          ? ambient.music.track
+          : "Play Spotify to enable";
+      }
+      if (src) preview.style.backgroundImage = `url("${src}")`;
+      else preview.style.removeProperty("background-image");
+      b.disabled = !connected || !ready;
     }
   }
   function tickClock() {
@@ -571,9 +811,12 @@
       const image = $("#" + kind + "-art");
       if (pool.length) {
         const pick = pool[Math.floor(Date.now() / 180000) % pool.length];
-        if (image.getAttribute("src") !== pick.src) image.src = pick.src;
-        image.alt = pick.title || "";
-      } else image.removeAttribute("src");
+        setSaverImage(image, pick.src, pick.title || "");
+      } else {
+        image.removeAttribute("src");
+        delete image.dataset.pending;
+        image.parentElement.querySelector(".previous-art")?.remove();
+      }
     }
     const m = ambient.music;
     if (m?.playing && safeImage(m.art, ["i.scdn.co"])) {
@@ -583,6 +826,38 @@
     } else $("#album-art").removeAttribute("src");
     if (!$("#standby").hidden && !availableSavers().includes(activeSaver))
       rotateSaver();
+  }
+  function setSaverImage(image, src, alt) {
+    if (image.getAttribute("src") === src || image.dataset.pending === src)
+      return;
+    image.dataset.pending = src;
+    const next = new Image();
+    next.onload = () => {
+      if (image.dataset.pending !== src) return;
+      image.parentElement.querySelector(".previous-art")?.remove();
+      const previous =
+        imageReady("#" + image.id) &&
+        !$("#standby").hidden &&
+        image.closest(".saver").classList.contains("active")
+          ? image.cloneNode()
+          : null;
+      image.src = src;
+      image.alt = alt;
+      delete image.dataset.pending;
+      if (previous) {
+        previous.removeAttribute("id");
+        previous.className = "previous-art";
+        previous.setAttribute("aria-hidden", "true");
+        image.after(previous);
+        const a = motion(previous, [{ opacity: 1 }, { opacity: 0 }], 2500);
+        if (a) a.finished.catch(() => {}).finally(() => previous.remove());
+        else previous.remove();
+      }
+    };
+    next.onerror = () => {
+      if (image.dataset.pending === src) delete image.dataset.pending;
+    };
+    next.src = src;
   }
   const imageReady = (id) => {
     const img = $(id);
@@ -601,7 +876,25 @@
     lastActivity = Date.now(),
     lastRotation = 0,
     waking = false,
-    frame = 0;
+    frame = 0,
+    wakeTimer = 0,
+    rotating = true,
+    idleMinutes = 5;
+  if (tv) {
+    try {
+      const saved = Number(localStorage.getItem("jarvis-ambient-idle") ?? 5);
+      if ([0, 2, 5, 10, 15].includes(saved)) idleMinutes = saved;
+    } catch {}
+  }
+  function configureAmbient(value) {
+    if (![0, 2, 5, 10, 15].includes(value)) return false;
+    idleMinutes = value;
+    lastActivity = Date.now();
+    try {
+      localStorage.setItem("jarvis-ambient-idle", value);
+    } catch {}
+    return true;
+  }
   function rotateSaver(pick) {
     const list = availableSavers();
     activeSaver = list.includes(pick)
@@ -609,30 +902,78 @@
       : list[(list.indexOf(activeSaver) + 1) % list.length];
     for (const el of $$("[data-saver]"))
       el.classList.toggle("active", el.dataset.saver === activeSaver);
+    $("#scene-label").textContent =
+      sceneNames[activeSaver] +
+      (rotating ? " · slow rotation" : "") +
+      "  /  Touch your remote to wake";
     lastRotation = Date.now();
     cancelAnimationFrame(frame);
     if (activeSaver === "generative" && !document.hidden) startGenerative();
   }
-  function sleepStage(pick) {
-    if (!tv || !$("#standby").hidden || waking) return false;
+  function sleepStage(pick = "auto", cycle = pick === "auto") {
+    if (!tv || (pick !== "auto" && !availableSavers().includes(pick)))
+      return false;
+    clearTimeout(wakeTimer);
+    waking = false;
+    $("#standby")
+      .getAnimations()
+      .forEach((a) => a.cancel());
+    $("#standby").classList.remove("waking");
+    const entering = $("#standby").hidden;
+    rotating = Boolean(cycle);
     $("#standby").hidden = false;
-    rotateSaver(pick || "generative");
+    rotateSaver(pick === "auto" ? "generative" : pick);
+    if (entering) {
+      motion(
+        $("#standby"),
+        [
+          { opacity: 0, transform: "scale(1.025)" },
+          { opacity: 1, transform: "none" },
+        ],
+        1100,
+      );
+      motion(
+        $(".standby-overlay"),
+        [
+          { opacity: 0, transform: "translateY(24px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        1200,
+        300,
+      );
+    }
     loadAmbient();
     return true;
   }
   function wakeStage() {
+    lastActivity = Date.now();
     if (!tv || $("#standby").hidden) return false;
     if (waking) return true;
     waking = true;
     cancelAnimationFrame(frame);
     $("#standby").classList.add("waking");
-    setTimeout(() => {
-      $("#standby").hidden = true;
-      $("#standby").classList.remove("waking");
-      waking = false;
-      lastActivity = Date.now();
-      changeTab("apps");
-    }, 450);
+    changeTab("apps");
+    $("#standby")
+      .getAnimations()
+      .forEach((a) => a.cancel());
+    motion(
+      $("#standby"),
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "scale(1.025)" },
+      ],
+      650,
+    );
+    wakeTimer = setTimeout(
+      () => {
+        $("#standby").hidden = true;
+        $("#standby").classList.remove("waking");
+        waking = false;
+        lastActivity = Date.now();
+        enterPanel($('[data-panel="apps"]'));
+      },
+      reducedMotion.matches ? 0 : 650,
+    );
     return true;
   }
   function stars(container, count) {
@@ -721,7 +1062,14 @@
         frame = requestAnimationFrame(step);
     };
     if (reduced) for (let i = 0; i < 120; i++) step(i * 16);
-    else frame = requestAnimationFrame(step);
+    else {
+      // Start with a developed field of light instead of a nearly black frame.
+      for (let i = 0; i < 65; i++) {
+        step(i * 16);
+        cancelAnimationFrame(frame);
+      }
+      frame = requestAnimationFrame(step);
+    }
   }
   function musicProgress() {
     const m = ambient.music;
@@ -743,7 +1091,19 @@
   }
 
   if (tv) {
-    window.jarvisStage = { wake: wakeStage, sleep: sleepStage };
+    window.jarvisStage = {
+      wake: wakeStage,
+      sleep: sleepStage,
+      configure: configureAmbient,
+      status: () => ({
+        sleeping: !$("#standby").hidden && !waking,
+        scene: activeSaver,
+        rotating,
+        idleMinutes,
+        available: availableSavers(),
+      }),
+    };
+    $("#tv-ambient").addEventListener("click", () => sleepStage());
     const fit = () =>
       $("#tv-stage").style.setProperty(
         "--stage-scale",
@@ -764,11 +1124,16 @@
     }, 60000);
     setInterval(() => {
       if (!document.hidden && document.hasFocus()) {
-        if ($("#standby").hidden && Date.now() - lastActivity >= 300000)
+        if (
+          $("#standby").hidden &&
+          idleMinutes > 0 &&
+          Date.now() - lastActivity >= idleMinutes * 60000
+        )
           sleepStage();
         else if (
           !$("#standby").hidden &&
           !waking &&
+          rotating &&
           Date.now() - lastRotation >= 180000
         ) {
           updateSaverData();
@@ -778,6 +1143,7 @@
       musicProgress();
     }, 1000);
     document.addEventListener("visibilitychange", () => {
+      document.body.classList.toggle("motion-paused", document.hidden);
       cancelAnimationFrame(frame);
       if (!document.hidden) {
         lastActivity = Date.now();
@@ -796,8 +1162,16 @@
         },
         true,
       );
-    document.addEventListener("pointermove", () => {
-      lastActivity = Date.now();
+    let idlePointer = null;
+    document.addEventListener("pointermove", (e) => {
+      const point = { x: e.clientX, y: e.clientY };
+      if (
+        !idlePointer ||
+        Math.hypot(point.x - idlePointer.x, point.y - idlePointer.y) >= 4
+      ) {
+        lastActivity = Date.now();
+        idlePointer = point;
+      }
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
@@ -894,13 +1268,50 @@
         b.disabled = false;
       }
     });
+    const closingSheets = new WeakSet();
+    function openSheet(d) {
+      if (d.open) return;
+      d.getAnimations().forEach((a) => a.cancel());
+      d.showModal();
+      motion(
+        d,
+        [
+          { opacity: 0, transform: "translateY(48px) scale(.98)" },
+          { opacity: 1, transform: "none" },
+        ],
+        480,
+      );
+    }
+    function closeSheet(d) {
+      if (!d.open || closingSheets.has(d)) return;
+      closingSheets.add(d);
+      d.getAnimations().forEach((a) => a.cancel());
+      const a = motion(
+        d,
+        [
+          { opacity: 1, transform: "none" },
+          { opacity: 0, transform: "translateY(32px) scale(.985)" },
+        ],
+        230,
+      );
+      const finish = () => {
+        d.close();
+        closingSheets.delete(d);
+      };
+      if (a) a.finished.catch(() => {}).then(finish);
+      else finish();
+    }
     $("#device-settings").addEventListener("click", () =>
-      $("#settings-sheet").showModal(),
+      openSheet($("#settings-sheet")),
     );
     $$("[data-close]").forEach((b) =>
-      b.addEventListener("click", () => $("#" + b.dataset.close).close()),
+      b.addEventListener("click", () => closeSheet($("#" + b.dataset.close))),
     );
-    for (const d of $$("dialog"))
+    for (const d of $$("dialog")) {
+      d.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        closeSheet(d);
+      });
       d.addEventListener("click", (e) => {
         if (e.target === d) {
           const r = d.getBoundingClientRect();
@@ -910,13 +1321,14 @@
             e.clientY < r.top ||
             e.clientY > r.bottom
           )
-            d.close();
+            closeSheet(d);
         }
       });
+    }
     $("#reconnect").addEventListener("click", async () => {
       await status();
       loadLights();
-      $("#settings-sheet").close();
+      closeSheet($("#settings-sheet"));
     });
     $("#unpair").addEventListener("click", async () => {
       try {
@@ -927,9 +1339,76 @@
       }
     });
     $("#standby-control").addEventListener("click", () => {
-      send({ type: "standby" });
       $("#settings-sheet").close();
+      openAmbient();
     });
+    function openAmbient() {
+      renderSceneChoices();
+      openSheet($("#ambient-sheet"));
+      loadAmbient();
+      status();
+    }
+    $("#open-ambient").addEventListener("click", openAmbient);
+    $$("[data-scene]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        try {
+          const r = await ordered("/api/actions", {
+            actions: [{ type: "standby", scene: b.dataset.scene }],
+          });
+          $("#ambient-feedback").textContent = r.message;
+          await status();
+        } catch (e) {
+          $("#ambient-feedback").textContent = e.message;
+        }
+      }),
+    );
+    $("#ambient-delay").addEventListener("change", async (e) => {
+      const control = e.target;
+      control.disabled = true;
+      try {
+        const r = await ordered("/api/actions", {
+          actions: [
+            { type: "ambient_settings", idleMinutes: Number(control.value) },
+          ],
+        });
+        $("#ambient-feedback").textContent = r.message;
+      } catch (err) {
+        $("#ambient-feedback").textContent = err.message;
+      } finally {
+        await status();
+        control.disabled = !connected;
+      }
+    });
+    for (const details of $$(".apps-panel details")) {
+      let a = null;
+      details.querySelector("summary").addEventListener("click", (e) => {
+        e.preventDefault();
+        const from = details.getBoundingClientRect().height,
+          expanding = !details.open || details.dataset.closing === "true";
+        a?.cancel();
+        details.dataset.closing = String(!expanding);
+        details.open = true;
+        const to = expanding
+          ? details.getBoundingClientRect().height
+          : details.querySelector("summary").getBoundingClientRect().height;
+        details.style.overflow = "hidden";
+        a = motion(
+          details,
+          [{ height: from + "px" }, { height: to + "px" }],
+          360,
+        );
+        const current = a;
+        const finish = () => {
+          if (a !== current) return;
+          details.open = expanding;
+          details.style.removeProperty("overflow");
+          delete details.dataset.closing;
+          a = null;
+        };
+        if (a) a.finished.then(finish).catch(() => {});
+        else finish();
+      });
+    }
     const speed = $("#sensitivity");
     try {
       const saved = Number(localStorage.getItem("jarvis-pointer-speed"));
@@ -949,7 +1428,7 @@
     function openTyping() {
       typeTarget = "tv";
       updateTarget();
-      $("#typing-sheet").showModal();
+      openSheet($("#typing-sheet"));
       $("#keyboard-text").focus();
     }
     $("#open-typing").addEventListener("click", openTyping);
@@ -959,6 +1438,7 @@
           "aria-pressed",
           String(b.dataset.typeTarget === typeTarget),
         );
+      syncSegments();
       $("#typing-help").textContent =
         typeTarget === "tv"
           ? "Click a field on the TV first. Your text goes there when you send it."
@@ -1040,9 +1520,79 @@
       last = null;
       $("#touch-marker").hidden = true;
     }
+    const wheel = $("#scroll-wheel"),
+      thumb = $("#wheel-thumb");
+    let wheelPointer = null,
+      wheelY = 0,
+      wheelOffset = 0;
+    function endWheel(e) {
+      if (e && e.pointerId !== wheelPointer) return;
+      wheelPointer = null;
+      wheelOffset = 0;
+      wheel.classList.remove("scrolling");
+      thumb.style.setProperty("--wheel-offset", "0px");
+    }
+    wheel.addEventListener("pointerdown", (e) => {
+      if (!connected || wheelPointer !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      endGesture();
+      wheelPointer = e.pointerId;
+      wheelY = e.clientY;
+      wheel.classList.add("scrolling");
+      try {
+        wheel.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    wheel.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== wheelPointer) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = e.clientY - wheelY;
+      wheelY = e.clientY;
+      wheelOffset = Math.max(-30, Math.min(30, wheelOffset + delta * 0.4));
+      thumb.style.setProperty("--wheel-offset", wheelOffset + "px");
+      if (delta)
+        send({
+          type: "scroll",
+          dx: 0,
+          dy: Math.max(-2000, Math.min(2000, delta * 5)),
+        });
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      wheel.addEventListener(type, endWheel);
+    wheel.addEventListener("keydown", (e) => {
+      const delta = {
+        ArrowDown: 120,
+        ArrowUp: -120,
+        PageDown: 500,
+        PageUp: -500,
+      }[e.key];
+      if (delta) {
+        e.preventDefault();
+        e.stopPropagation();
+        send({ type: "scroll", dx: 0, dy: delta });
+      }
+    });
+    pad.addEventListener(
+      "wheel",
+      (e) => {
+        if (!connected) return;
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+        send({
+          type: "scroll",
+          dx: Math.max(-2000, Math.min(2000, e.deltaX * unit)),
+          dy: Math.max(-2000, Math.min(2000, e.deltaY * unit)),
+        });
+      },
+      { passive: false },
+    );
+    addEventListener("blur", () => endWheel());
     $$("[data-pad-mode]").forEach((b) =>
       b.addEventListener("click", () => {
         endGesture();
+        endWheel();
         padMode = b.dataset.padMode;
         pad.dataset.pad = padMode;
         for (const item of $$("[data-pad-mode]"))
@@ -1054,13 +1604,22 @@
             : "Swipe to move · Tap to select";
         $("#pad-detail").textContent =
           padMode === "pointer"
-            ? "Two fingers to scroll · hold for right click"
+            ? "Scroll on the right · hold for right click"
             : "Hold and keep swiping to repeat";
         pad.setAttribute(
           "aria-label",
           padMode === "pointer"
             ? "Pointer: slide to move, tap to click, two fingers to scroll, hold to right click"
             : "Arrows: swipe to move, tap to select",
+        );
+        syncSegments();
+        motion(
+          $(".pad-hint"),
+          [
+            { opacity: 0, transform: "translateY(8px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          300,
         );
       }),
     );
@@ -1074,7 +1633,12 @@
     };
     pad.addEventListener("contextmenu", (e) => e.preventDefault());
     pad.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("button") || !connected) return;
+      if (
+        e.target.closest("button,#scroll-wheel") ||
+        !connected ||
+        wheelPointer !== null
+      )
+        return;
       e.preventDefault();
       try {
         pad.setPointerCapture(e.pointerId);
@@ -1169,7 +1733,7 @@
         ArrowDown: "down",
         Enter: "enter",
       }[e.key];
-      if (key && !e.target.closest("button")) {
+      if (key && !e.target.closest("button,#scroll-wheel")) {
         send({ type: "key", key });
         e.preventDefault();
       }
@@ -1177,8 +1741,10 @@
     let lastWake = 0;
     document.addEventListener(
       "pointerdown",
-      () => {
+      (e) => {
         if (!authenticated || !connected || Date.now() - lastWake < 1000)
+          return;
+        if (e.target.closest("#open-ambient,#standby-control,#ambient-sheet"))
           return;
         lastWake = Date.now();
         api("/api/wake", {}).catch(() => {});
@@ -1189,10 +1755,30 @@
       if (!document.hidden) {
         status();
         loadLights();
-      } else endGesture();
+      } else {
+        endGesture();
+        endWheel();
+      }
     });
     status();
   }
+  syncSegments();
+  // Brief tactile feedback across control surfaces, without delaying actions.
+  document.addEventListener("pointerdown", (e) => {
+    const button = e.target.closest("button");
+    if (button && !button.disabled)
+      motion(
+        button,
+        [{ scale: "1" }, { scale: ".965", offset: 0.3 }, { scale: "1" }],
+        320,
+      );
+  });
+  reducedMotion.addEventListener("change", () => {
+    if (reducedMotion.matches)
+      document.getAnimations().forEach((a) => a.cancel());
+    if (tv && !$("#standby").hidden && activeSaver === "generative")
+      rotateSaver(activeSaver);
+  });
   loadCatalog();
   setInterval(() => {
     if (!document.hidden) status();

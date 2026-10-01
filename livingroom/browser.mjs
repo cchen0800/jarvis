@@ -133,11 +133,18 @@ export class Browser {
     const result=await session.send('Runtime.evaluate',{expression:'Boolean(window.jarvisStage?.wake())',returnByValue:true});
     return Boolean(result.result?.value);
   }
-  async standby() {
+  async standby(scene='auto') {
     await this.homePage();
     const {session}=await this.active();
-    await session.send('Runtime.evaluate',{expression:'window.jarvisStage?.sleep()'});
-    return {message:'Standby on the TV.'};
+    const result=await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.sleep(${JSON.stringify(scene)})`,returnByValue:true});
+    return {message:result.result?.value===false?'That scene is unavailable. Try Aurora or Flow.':'Ambient on the TV.'};
+  }
+  async ambientSettings(idleMinutes) {
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home)throw new Error('Start the Jarvis browser first.');
+    const session=await this.session(home);
+    await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.configure(${idleMinutes})`});
+    return {message:idleMinutes?`Ambient starts after ${idleMinutes} idle minutes.`:'Automatic ambient is off.'};
   }
   async homePage() {
     const pages = await this.pages();
@@ -152,7 +159,12 @@ export class Browser {
     return {message:'Home'};
   }
   async status() {
-    try {const {page}=await this.active();return {connected:true,title:page.title,url:page.url};}
+    try {
+      const {page}=await this.active();
+      const home=(await this.pages()).find(p=>p.id===this.homeId);
+      const read=await (await this.session(home)).send('Runtime.evaluate',{expression:'window.jarvisStage?.status()',returnByValue:true});
+      return {connected:true,title:page.title,url:page.url,ambient:read.result?.value || null};
+    }
     catch {return {connected:false,title:'Start Jarvis on the P3 desktop',url:null};}
   }
   async cursorOverlay(session) {

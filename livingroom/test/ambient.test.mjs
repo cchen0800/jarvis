@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { Ambient } from "../ambient.mjs";
-import { createApp, Pairing } from "../server.mjs";
+import { createApp, Pairing, validateAction } from "../server.mjs";
 
 test("ambient reads are shared, cached and survive a failed refresh", async () => {
   let now = 100,
@@ -40,15 +40,22 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
   let reads = 0,
     wakes = 0,
     standby = 0;
+  const choices = [],
+    delays = [];
   const browser = {
     status: async () => ({ connected: true }),
     wake: async () => {
       wakes++;
       return false;
     },
-    standby: async () => {
+    standby: async (scene) => {
       standby++;
+      choices.push(scene);
       return { message: "Standby" };
+    },
+    ambientSettings: async (delay) => {
+      delays.push(delay);
+      return { message: "Saved" };
     },
   };
   const app = createApp({
@@ -110,6 +117,59 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
     200,
   );
   assert.equal(standby, 1);
+  const beforeWake = wakes;
+  browser.wake = async () => { wakes++; return true; };
+  const consumed = await post('/api/actions', {actions:[{type:'key',key:'enter'},{type:'launch',service:'netflix'}]});
+  assert.equal(consumed.status,200);
+  assert.equal((await consumed.json()).woke,true);
+  assert.equal(wakes,beforeWake+1,'the whole wake batch is consumed');
+  browser.wake = async () => { wakes++; return false; };
+  for (const scene of [
+    "auto",
+    "aurora",
+    "generative",
+    "sky",
+    "landscape",
+    "futuristic",
+    "music",
+  ]) {
+    assert.equal(
+      (await post("/api/actions", { actions: [{ type: "standby", scene }] }))
+        .status,
+      200,
+    );
+    assert.equal(choices.at(-1), scene);
+  }
+  assert.throws(() =>
+    validateAction({ type: "standby", scene: "https://evil.example" }),
+  );
+  for (const idleMinutes of [0, 2, 5, 10, 15]) {
+    assert.equal(
+      (
+        await post("/api/actions", {
+          actions: [{ type: "ambient_settings", idleMinutes }],
+        })
+      ).status,
+      200,
+    );
+    assert.equal(delays.at(-1), idleMinutes);
+  }
+  assert.throws(() =>
+    validateAction({ type: "ambient_settings", idleMinutes: -1 }),
+  );
+  assert.throws(() =>
+    validateAction({ type: "ambient_settings", idleMinutes: "2" }),
+  );
+  assert.equal(
+    (
+      await post(
+        "/api/actions",
+        { actions: [{ type: "ambient_settings", idleMinutes: 2 }] },
+        { Origin: "https://evil.example" },
+      )
+    ).status,
+    403,
+  );
   for (const path of [
     "/logos/../server.mjs",
     "/fonts/../../server.mjs",

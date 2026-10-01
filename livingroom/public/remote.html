@@ -86,8 +86,21 @@
               ><span id="pad-instruction" class="eyebrow"
                 >Slide to move · Tap to click</span
               ><small id="pad-detail"
-                >Two fingers to scroll · hold for right click</small
+                >Scroll on the right · hold for right click</small
               >
+            </div>
+            <div
+              id="scroll-wheel"
+              class="scroll-wheel"
+              role="group"
+              aria-label="Mouse wheel. Drag up or down to scroll on the TV."
+              tabindex="0"
+            >
+              <span class="wheel-label" aria-hidden="true">SCROLL</span>
+              <span class="wheel-track" aria-hidden="true"
+                ><i id="wheel-thumb"></i
+              ></span>
+              <span class="wheel-tip" aria-hidden="true">↕</span>
             </div>
             <i id="touch-marker" hidden aria-hidden="true"></i>
           </div>
@@ -105,6 +118,19 @@
               ><button data-key="volume_up" aria-label="Volume up">Up</button>
             </div>
           </div>
+          <button
+            class="ambient-launch"
+            id="open-ambient"
+            aria-haspopup="dialog"
+          >
+            <span class="ambient-orb" aria-hidden="true"></span>
+            <span
+              >Ambient<span id="ambient-status"
+                >Scenes for a quieter room</span
+              ></span
+            >
+            <span class="ambient-arrow" aria-hidden="true">↗</span>
+          </button>
           <button class="typing-launch" id="open-typing">
             Ask Jarvis, or type on the TV<span aria-hidden="true">↗</span>
           </button>
@@ -158,9 +184,71 @@
           max="3"
           step="0.25"
           value="1.5" /></label
-      ><button class="sheet-key" id="standby-control">Standby</button
+      ><button class="sheet-key" id="standby-control">Ambient scenes</button
       ><button class="sheet-key" id="reconnect">Reconnect</button
       ><button class="sheet-key" id="unpair" hidden>Unpair phone</button>
+    </dialog>
+    <dialog id="ambient-sheet" class="sheet ambient-sheet">
+      <header>
+        <h2>Set the atmosphere.</h2>
+        <button data-close="ambient-sheet" aria-label="Close ambient">
+          Close
+        </button>
+      </header>
+      <p class="hint">Living art, slow skies, a little space to breathe.</p>
+      <div class="scene-grid">
+        <button data-scene="auto" class="scene-choice">
+          <span class="scene-preview preview-auto" aria-hidden="true"></span
+          ><span>Surprise me</span><small>Slowly rotate scenes</small>
+        </button>
+        <button data-scene="generative" class="scene-choice">
+          <span
+            class="scene-preview preview-generative"
+            aria-hidden="true"
+          ></span
+          ><span>Flow</span><small>Swirling light particles</small>
+        </button>
+        <button data-scene="aurora" class="scene-choice">
+          <span class="scene-preview preview-aurora" aria-hidden="true"></span
+          ><span>Aurora</span><small>Ribbons of northern light</small>
+        </button>
+        <button data-scene="landscape" class="scene-choice">
+          <span
+            class="scene-preview preview-landscape"
+            aria-hidden="true"
+          ></span
+          ><span>Earth</span><small>Loading landscapes…</small>
+        </button>
+        <button data-scene="futuristic" class="scene-choice">
+          <span
+            class="scene-preview preview-futuristic"
+            aria-hidden="true"
+          ></span
+          ><span>Beyond</span><small>Loading artwork…</small>
+        </button>
+        <button data-scene="sky" class="scene-choice">
+          <span class="scene-preview preview-sky" aria-hidden="true"></span
+          ><span>Outside</span><small>Loading the forecast…</small>
+        </button>
+        <button data-scene="music" class="scene-choice">
+          <span class="scene-preview preview-music" aria-hidden="true"></span
+          ><span>Now playing</span><small>Checking Spotify…</small>
+        </button>
+      </div>
+      <label class="ambient-delay" for="ambient-delay"
+        >Start when idle<select id="ambient-delay">
+          <option value="2">2 minutes</option>
+          <option value="5" selected>5 minutes</option>
+          <option value="10">10 minutes</option>
+          <option value="15">15 minutes</option>
+          <option value="0">Only manually</option>
+        </select></label
+      >
+      <p class="hint">
+        Automatic mode starts on the launcher. Choosing a scene returns the TV
+        Home and stops its streaming playback. Touch the remote to wake.
+      </p>
+      <p id="ambient-feedback" role="status"></p>
     </dialog>
     <dialog id="typing-sheet" class="sheet typing-sheet">
       <header>
