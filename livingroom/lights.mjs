@@ -1,0 +1,75 @@
+import { spawn } from 'node:child_process';
+import { readFileSync, existsSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const lightNames=['Living room lamp','living room TV light','Living room ikea lamp'];
+export function validateLight(body) {
+  const invalid=()=>{throw Object.assign(new Error('Invalid living-room light control.'),{status:400});};
+  if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).some(k=>!['name','on','brightness','color','color_temp'].includes(k)))invalid();
+  const name=body.name ?? 'all';if(name!=='all' && !lightNames.includes(name))invalid();
+  const patch={name};
+  for(const key of ['on','brightness','color','color_temp'])if(Object.hasOwn(body,key))patch[key]=body[key];
+  if(Object.keys(patch).length===1)invalid();
+  if(Object.hasOwn(patch,'on') && typeof patch.on!=='boolean')invalid();
+  for(const [key,low,high] of [['brightness',1,100],['color_temp',2000,9000]])if(Object.hasOwn(patch,key) && (!Number.isInteger(patch[key]) || patch[key]<low || patch[key]>high))invalid();
+  if(Object.hasOwn(patch,'color') && (typeof patch.color!=='string' || !/^[a-f0-9]{6}$/i.test(patch.color)))invalid();
+  if(name===lightNames[2] && Object.keys(patch).some(k=>!['name','on'].includes(k)))throw Object.assign(new Error('The IKEA lamp’s plug only supports on/off.'),{status:400});
+  return patch;
+}
+export function lightCommand(text) {
+  if(typeof text!=='string' || text.length>500)return null;
+  const s=text.toLowerCase().replace(/[.!?]$/,'').trim().replace(/^(?:hey )?jarvis[, ]+/, '');
+  const subject='(?:all (?:the )?)?(?:(?:living room|living-room) )?lights';
+  let m=s.match(new RegExp('^(?:turn |switch )?(?:the )?'+subject+' (on|off)$')) || s.match(new RegExp('^(?:turn|switch) (on|off) (?:the )?'+subject+'$'));
+  if(m)return {name:'all',on:m[1]==='on'};
+  m=s.match(new RegExp('^(?:dim|set) (?:the )?'+subject+' (?:to )?(\\d{1,3})(?:%| percent)?$'));
+  if(m)return validateLight({name:'all',on:true,brightness:Number(m[1])});
+  return null;
+}
+export class Lights {
+  constructor({config,rpc}={}) {this.config=config;this.rpc=rpc;}
+  static fromFile(file=process.env.JARVIS_LIGHTS_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','lights.json'):'')) {
+    return new Lights({config:file && existsSync(file)?JSON.parse(readFileSync(file,'utf8')):undefined});
+  }
+  async request(body) {
+    if(this.rpc)return this.rpc(body);
+    const c=this.config;if(!c)throw new Error('Living-room lights are not connected yet.');
+    return new Promise((resolve,reject)=> {
+      const payload=Buffer.from(JSON.stringify(body),'utf8').toString('base64');
+      const sshArgs=['-F','none','-n','-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','IdentitiesOnly=yes','-o','IdentityAgent=none','-o','ConnectTimeout=5','-o','UserKnownHostsFile='+c.knownHostsFile,'-i',c.keyFile,c.sshUser+'@'+c.sshHost,'lights:'+payload];
+      // Windows OpenSSH stalls with Node's overlapped pipe handles. Plain
+      // temporary file handles work in both the desktop and SSH sessions.
+      const folder=process.platform==='win32'?mkdtempSync(join(tmpdir(),'jarvis-lights-')):null;
+      const outputFile=folder && join(folder,'output'),errorFile=folder && join(folder,'error');
+      const handles=folder?[openSync(outputFile,'w'),openSync(errorFile,'w')]:null;
+      let child;
+      try {child=spawn(c.sshBinary || 'ssh',sshArgs,{windowsHide:true,stdio:handles?['ignore',...handles]:['ignore','pipe','pipe']});}
+      finally {if(handles)handles.forEach(closeSync);}
+      const cleanup=()=>{if(folder)try {rmSync(folder,{recursive:true,force:true});}catch {}};
+      let output='',failed=false;
+      const fail=()=>{if(failed)return;failed=true;clearTimeout(timer);child.kill();reject(new Error('Living-room light controller is unavailable.'));};
+      const timer=setTimeout(fail,23000);
+      child.on('error',fail);child.stderr?.resume();
+      child.stdout?.on('data',chunk=>{output+=chunk;if(output.length>32768)fail();});
+      child.on('close',code=> {
+        clearTimeout(timer);
+        try {
+          if(failed)return;
+          if(code!==0)return fail();
+          if(outputFile)output=readFileSync(outputFile,'utf8');
+          if(output.length>32768)return fail();
+          resolve(JSON.parse(output));
+        } catch {fail();} finally {cleanup();}
+      });
+    });
+  }
+  async snapshot() {
+    const r=await this.request({action:'snapshot'});if(!r.ok)throw new Error(r.error || 'Cannot read living-room lights.');
+    return {ok:true,lights:(r.lights || []).filter(l=>l.room==='living room' && lightNames.includes(l.name))};
+  }
+  async set(body) {
+    const patch=validateLight(body);const r=await this.request({action:'set',...patch});if(!r.ok)throw new Error(r.error || 'Light control failed. Refresh to check the room.');
+    return {ok:true,message:'Light control accepted. Refreshing room state.'};
+  }
+}

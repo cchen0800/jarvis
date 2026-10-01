@@ -56,6 +56,17 @@ Jarvis himself still may not publish a URL: `public_url` stays `deny` in
 `homectl/permissions.py`. That rule is about what the agent may do on his
 own, and it did not change. This door is Chris's, opened by hand.
 
+## Living-room P3 launcher and phone remote
+
+`livingroom/` is a separate Windows/Node controller for the Lenovo P3. Its
+Apps first launcher opens 26 streaming services in Edge, and a paired phone
+provides a touchpad, remote, keyboard, service shortcuts and a Living room
+tab for lights, brightness and colour. Simple commands open services or
+control the living-room lights. It keeps its own browser profile and does not drive the bedroom
+TV, lights or microphone. See [livingroom/README.md](livingroom/README.md)
+for setup, pairing, networking and the limits of website playback. Start it
+from a signed-in Windows desktop, not an SSH session.
+
 ## Music curation
 
 Jarvis can inspect saved Spotify playlists and albums with `music(library)`;

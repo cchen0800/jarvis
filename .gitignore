@@ -41,5 +41,8 @@ design/phone-v2/jarvis-instrument-panel.html
 # tools/doodle_lab.py. Derived, one command to rebuild, and never deployed.
 ui/doodles.json
 
+# Separate living-room browser logins and paired phones.
+livingroom/state/
+
 # JarvisKeys: swiftc output, rebuilt by keys.sh
 JarvisKeys/build/

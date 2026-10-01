@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { Lights, lightNames, validateLight, lightCommand } from '../lights.mjs';
+import { createApp } from '../server.mjs';
+
+test('lighting commands have a closed room and bounded controls',()=> {
+  assert.deepEqual(lightCommand('Turn off the living room lights'),{name:'all',on:false});
+  assert.deepEqual(lightCommand('Lights on'),{name:'all',on:true});
+  assert.deepEqual(lightCommand('Dim lights to 30%'),{name:'all',on:true,brightness:30});
+  assert.equal(lightCommand('turn off bedroom lights'),null);
+  assert.equal(lightCommand('turn off lights everywhere'),null);
+  for(const patch of [{name:'Bedroom bulb',on:false},{room:'bedroom',on:false},{strict:false,on:true},{on:1},{brightness:101},{brightness:NaN},{color:'constructor'},{name:lightNames[2],brightness:30},{name:'all'}])assert.throws(()=>validateLight(patch));
+});
+
+test('bridge filters readouts and reports upstream partial failures',async()=> {
+  const seen=[];const lights=new Lights({rpc:async body=> {
+    seen.push(body);return body.action==='set'?{ok:false,error:'Partial failure'}:{ok:true,lights:[{name:lightNames[0],room:'living room',on:true},{name:'Bedroom bulb',room:'bedroom',on:true}]};
+  }});
+  assert.equal((await lights.snapshot()).lights.length,1);
+  await assert.rejects(()=>lights.set({on:false}),/Partial failure/);
+  assert.deepEqual(seen.at(-1),{action:'set',name:'all',on:false});
+  await assert.rejects(()=>new Lights().snapshot(),/not connected/);
+});
+
+test('paired lighting works with the browser offline and rejects CSRF and room escape',async t=> {
+  const seen=[];
+  const lights=new Lights({rpc:async body=>{seen.push(body);return {ok:true,lights:[{name:lightNames[2],room:'living room',supports:['turn'],on:true}]};}});
+  const app=createApp({browser:{status:async()=>({connected:false}),input:async()=>{throw Error('Browser unavailable');}},lights});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(()=>{app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;let cookie='';
+  const post=(path,body,origin=base)=>fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  assert.equal((await fetch(base+'/api/lights')).status,401);
+  assert.equal((await post('/api/lights/set',{on:true})).status,401);
+  const pair=await post('/api/pair',{pin:app.pairing.pin});cookie=pair.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(base+'/api/lights',{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await post('/api/lights/set',{room:'bedroom',on:false})).status,400);
+  assert.equal((await post('/api/lights/set',{on:false},'https://evil.example')).status,403);
+  assert.equal((await post('/api/command',{text:'lights off'})).status,200);
+  assert.deepEqual(seen.at(-1),{action:'set',name:'all',on:false});
+});
