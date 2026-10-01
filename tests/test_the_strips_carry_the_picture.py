@@ -22,7 +22,7 @@ from . import support  # noqa: F401  (dev profile before any actuator import)
 from homectl import config, devmode, lights, lightshow, strip
 
 TV = "RGBIC TV Backlight"
-BARS = "Chris Light Bars"
+OTHER = "living room TV light"   # a second strip, off before the sync
 
 
 def look(name: str) -> tuple:
@@ -80,11 +80,25 @@ class EverySegmentHasAPlaceTests(unittest.TestCase):
         for name, lay in strip.layouts().items():
             with self.subTest(name):
                 self.assertEqual(sum(r["n"] for r in lay["runs"]), lay["segments"])
+                self.assertTrue(lay["calibrated"], "read from a photo, not guessed")
+
+    def test_segment_zero_is_low_on_the_right(self):
+        # The photos of 2026-10-01: white low on the right side, red above it,
+        # orange to green along the top from the right, magenta bottom right.
+        for name, lay in strip.layouts().items():
+            pts = strip.segment_points(lay)
+            with self.subTest(name):
+                self.assertGreater(pts[0][0], 1.0)
+                self.assertGreater(pts[0][1], 0.5)
+                self.assertLess(pts[2][1], 0.0)          # orange: on the top
+                self.assertGreater(pts[2][0], pts[5][0])  # running right to left
+                self.assertGreater(pts[11][1], 1.0)       # magenta: on the bottom
+                self.assertGreater(pts[11][0], 0.5)       # at the right
 
     def test_the_bedroom_page_gets_only_the_bedroom(self):
         got = strip.page_layout()
         names = {s["name"] for s in got["strips"]}
-        self.assertEqual(names, {TV, BARS})
+        self.assertEqual(names, {TV}, "the light bars are not part of the TV effect")
         tv = next(s for s in got["strips"] if s["name"] == TV)
         self.assertEqual(len(tv["points"]), tv["segments"])
 
@@ -96,9 +110,9 @@ class TheSyncHandsTheRoomBackTests(unittest.TestCase):
         devmode.reset()
         lights.clear_claims()
         lights.set_light(TV, on=True, brightness=35, color="warm")
-        lights.set_light(BARS, on=False)
+        lights.set_light(OTHER, on=False)
         lights.clear_claims()
-        self.before = {TV: look(TV), BARS: look(BARS)}
+        self.before = {TV: look(TV), OTHER: look(OTHER)}
         # The simulator must never let a UDP packet out.
         self.sent = mock.patch.object(strip.lan, "_send").start()
         mock.patch.object(strip, "IDLE_S", 0.3).start()
@@ -109,16 +123,16 @@ class TheSyncHandsTheRoomBackTests(unittest.TestCase):
         lightshow._flag(None)
 
     def frame(self, colour="ff0000"):
-        return strip.SYNC.frame({"strips": {TV: colour * 12, BARS: colour * 15}})
+        return strip.SYNC.frame({"strips": {TV: colour * 12, OTHER: colour * 12}})
 
     def test_frames_light_the_strips_and_silence_gives_them_back(self):
         got = self.frame()
-        self.assertEqual(sorted(got["sent"]), [BARS, TV])
+        self.assertEqual(sorted(got["sent"]), sorted([OTHER, TV]))
         self.assertTrue(strip.SYNC.status()["running"])
-        self.assertEqual(look(BARS)[0], True, "a person opened it, so it wakes the bars")
+        self.assertEqual(look(OTHER)[0], True, "a person opened it, so it wakes a strip that was off")
         self.assertTrue(lightshow.showing(), "glow and the voice lights yield")
         wait_for(lambda: not strip.SYNC.status()["running"])
-        wait_for(lambda: {TV: look(TV), BARS: look(BARS)} == self.before)
+        wait_for(lambda: {TV: look(TV), OTHER: look(OTHER)} == self.before)
         self.assertFalse(lightshow.showing())
         self.sent.assert_not_called()
 
@@ -133,7 +147,7 @@ class TheSyncHandsTheRoomBackTests(unittest.TestCase):
         wait_for(lambda: not strip.SYNC.status()["running"])
         time.sleep(0.2)
         self.assertEqual(look(TV), mine, "his blue stays; the old look is not put back")
-        wait_for(lambda: look(BARS) == self.before[BARS])
+        wait_for(lambda: look(OTHER) == self.before[OTHER])
 
     def test_stop_ends_it_at_once(self):
         self.frame()
