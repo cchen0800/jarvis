@@ -25,7 +25,9 @@ ear, the stage or any port but 18130 from outside the flat.
 needing Tailscale on a phone to turn off a light was the thing Chris actually
 hated. It is the Mini's shared Caddy, gated by the same Google login as
 FinHub and Basis. It reaches `:18130` only, so the phone app is public and
-nothing else is.
+the owner can select Bedroom or Living room through that same Google login.
+The living-room remote at `/living-room/` reaches the LAN P3 through a fixed,
+owner-only gateway on 18130; the P3 has no public listener.
 
 That gate is not the only lock, and this is the part to be careful with: the
 request arrives from Caddy, so its address is `127.0.0.1`, which is the one
@@ -65,7 +67,11 @@ tab for lights, brightness and colour. Simple commands open services or
 control the living-room lights. It keeps its own browser profile and does not drive the bedroom
 TV, lights or microphone. See [livingroom/README.md](livingroom/README.md)
 for setup, pairing, networking and the limits of website playback. Start it
-from a signed-in Windows desktop, not an SSH session.
+from a signed-in Windows desktop, not an SSH session. At
+`https://jarvis.leveragedxlabs.com`, the app and both remotes have a room
+selector: bedroom remote `/remote`, living-room remote `/living-room/`.
+The Google-gated living-room remote needs no local pairing code; local LAN
+pairing continues independently.
 
 ## Music curation
 

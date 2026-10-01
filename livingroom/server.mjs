@@ -4,12 +4,21 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hostname, networkInterfaces } from 'node:os';
-import { catalog, command } from './catalog.mjs';
+import { catalog, groups, command } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight } from './lights.mjs';
 import { Ambient } from './ambient.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
+// Remembers the last few apps opened, newest first, for the Continue row.
+export class Recent {
+  constructor(file) {this.file=file;this.ids=[];try {if(file && existsSync(file)) this.ids=JSON.parse(readFileSync(file,'utf8')).filter(id=>catalog.some(s=>s.id===id)).slice(0,6);} catch {}}
+  add(id) {this.ids=[id,...this.ids.filter(other=>other!==id)].slice(0,6);if(this.file) try {mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file,JSON.stringify(this.ids));} catch {}}
+}
+export function appFor(url) {
+  let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
+  return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
+}
 const SESSION_AGE=30*24*3600*1000;
 const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 export function addresses() {
@@ -71,7 +80,7 @@ export class Pairing {
   }
 }
 
-export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts}={}) {
+export function createApp({browser,lights=new Lights(),ambient=new Ambient({bridge:lights}),pairing=new Pairing(),port=18140,hosts,gateway,recent=new Recent()}={}) {
   if(!browser) throw new Error('Browser adapter required.');
   const allowedHosts=new Set(hosts || ['localhost','127.0.0.1','[::1]',hostname().toLowerCase(),...addresses()]);
   let tail=Promise.resolve(),queued=0;
@@ -88,7 +97,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(action.type==='launch') {
       const service=catalog.find(item=>item.id===action.service);
       const url=action.query ? 'https://www.youtube.com/results?search_query='+encodeURIComponent(action.query) : service.url;
-      const result=await browser.navigate(url);return {...result,message:'Opened '+service.name+' website'};
+      const result=await browser.navigate(url);recent.add(service.id);return {...result,message:'Opened '+service.name+' website'};
     }
     await browser.input(action);return {message:'Control sent'};
   }
@@ -109,7 +118,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       if(!allowedHosts.has(origin.hostname.toLowerCase()) || (origin.port && Number(origin.port)!==server.address()?.port)) return respond(403,{error:'Unknown host.'});
       const path=new URL(req.url,origin).pathname;
       const cookie=(req.headers.cookie || '').split(';').map(part=>part.trim()).find(part=>part.startsWith('jarvis_remote='))?.slice(14);
-      const authorised=pairing.verify(cookie);
+      const peer=req.socket.remoteAddress?.replace(/^::ffff:/,'');
+      const gatewaySent=req.headers['x-jarvis-gateway'];
+      const trustedGateway=Boolean(gateway?.key && /^[a-f0-9]{64}$/.test(gateway.key) && gateway.peers?.includes(peer) && typeof gatewaySent==='string' && gatewaySent.length===gateway.key.length && timingSafeEqual(Buffer.from(gatewaySent),Buffer.from(gateway.key)));
+      const authorised=pairing.verify(cookie) || trustedGateway;
       const sessionCookie=token => 'jarvis_remote='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+SESSION_AGE/1000;
       if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
         const file=join(ROOT,'public',path.slice(1));
@@ -122,7 +134,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         return respond(200,readFileSync(join(ROOT,'public',file),'utf8'),{'Content-Type':type+'; charset=utf-8',
           'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
-      if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog});
+      if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog,groups});
       if(req.method==='GET' && path==='/api/display') {
         if(!loopback(req.socket.remoteAddress)) return respond(403,{error:'Pairing codes are only shown on the P3 screen.'});
         const token=authorised?cookie:pairing.issue();
@@ -136,9 +148,18 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised)return respond(401,{error:'Pair your phone with the TV.'});
         return respond(200,await ambient.snapshot());
       }
+      if(req.method==='GET' && path==='/api/looks') {
+        if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        return respond(200,await lightWork(()=>lights.looks()));
+      }
       if(req.method==='GET' && path==='/api/status') {
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
-        return respond(200,await enqueue(()=>browser.status()));
+        const state=await enqueue(()=>browser.status());
+        // What this room can do, so the shared remote shows only real controls.
+        const features=['pairing','lights','looks','fullscreen','right_click','standby',...(process.platform==='win32'?['volume']:[])];
+        const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
+        const atHome=state.connected && browser.home && state.url===browser.home;
+        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids});
       }
       if(req.method==='POST') {
         // Same-origin JSON + an explicit header prevent forms, CSRF and DNS
@@ -157,6 +178,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(path==='/api/lights/set') {
           const patch=validateLight(body);return respond(200,await lightWork(()=>lights.set(patch)));
         }
+        if(path==='/api/looks/apply') return respond(200,await lightWork(()=>lights.look(body)));
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.
@@ -189,8 +211,11 @@ async function main() {
   if(port===cdpPort) throw new Error('HTTP and browser debugging ports must differ.');
   const state=resolve(option('--state-dir',process.platform==='win32' ? join(process.env.LOCALAPPDATA,'JarvisLivingRoom') : join(ROOT,'state')));
   const home='http://127.0.0.1:'+port+'/tv';
+  let gateway;
+  const gatewayFile=process.env.JARVIS_GATEWAY_CONFIG || (process.platform==='win32'?join(process.env.ProgramData || 'C:\\ProgramData','JarvisLivingRoom','gateway.json'):null);
+  if(gatewayFile && existsSync(gatewayFile))gateway=JSON.parse(readFileSync(gatewayFile,'utf8'));
   const browser=new Browser({home,profile:join(state,'browser'),port:cdpPort,headless:args.includes('--headless'),binary:option('--browser',undefined),volumeScript:join(ROOT,'volume.ps1')});
-  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port});
+  const {server}=createApp({browser,lights:Lights.fromFile(),pairing:new Pairing({file:join(state,'sessions.json')}),port,gateway,recent:new Recent(join(state,'recent.json'))});
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');

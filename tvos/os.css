@@ -303,3 +303,8 @@ fieldset{flex:1;min-height:0;border:0;padding:4px 0 0;margin:0;min-width:0;displ
 .key.key-cream{background:var(--ink);color:#17181f;border-color:var(--ink)}
 .page .key.key-cream{color:var(--tv)}
 @media (max-width:360px){.rc{padding-left:14px;padding-right:14px}.app-key{font-size:15px}.keys3 .key{font-size:14px}}
+
+/* The phone changes its room by changing controller; commands never share targets. */
+.room-navigation{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;flex-shrink:0;font-size:11px;color:var(--ink-3)}
+.room-navigation a{color:inherit;text-decoration:none}
+.room-navigation select{max-width:220px;border:1px solid var(--line);background:var(--plate);color:var(--ink);border-radius:8px;padding:9px;font:inherit;font-size:12px}

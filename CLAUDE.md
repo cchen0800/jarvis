@@ -57,7 +57,11 @@ for the last physical inch.
   `/cam/clip`), behind the same token or Google login as the rest of the
   room, by Chris's choice. That is the footage crossing the network through
   the one gated door, and it is the only way it does.
-  Do not put a second thing on that door, and do not remove the
+  Since 2026-09-30, Chris explicitly chose both room remotes at this URL.
+  The owner-only `/living-room/` routes through 18130 to the fixed LAN P3;
+  its separate gateway key stays on those two machines. Guests keep their
+  existing scope, and 18140/9225 are not public ports. Do not widen this
+  beyond the approved room controls, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.
   Jarvis's own `public_url` permission stays `deny`, which is a different

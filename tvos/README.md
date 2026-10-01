@@ -1,7 +1,11 @@
 # Jarvis TV OS
 
-Both TVs run the same home screen and the same phone remote. Pick an app on
-the home screen, and it fills the TV and plays there. The phone is the remote.
+Both rooms share `apps.json` and the same public entry point. The bedroom
+uses the home screen and remote in this folder; the P3 uses
+`livingroom/public/`, with its animated ambient scenes and wallpaper gallery.
+Each remote has a Bedroom / Living room selector at
+`https://jarvis.leveragedxlabs.com`. Pick an app on the home screen, and it
+fills that room's TV and plays there. The phone is the remote.
 Chris chose this on 2026-09-30: everything plays inside Jarvis. For a Fire TV
 app on the bedroom TV, use the Fire TV's own remote.
 

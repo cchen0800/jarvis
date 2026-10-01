@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 
 // The one app list both TVs share (tvos/apps.json). Public service entry
 // points, never arbitrary URLs supplied by a remote.
-const shared=JSON.parse(readFileSync(new URL('../tvos/apps.json',import.meta.url),'utf8'));
+const sharedFile=new URL('../tvos/apps.json',import.meta.url);
+// A standalone P3 package carries the same catalogue beside this module.
+const shared=JSON.parse(readFileSync(existsSync(sharedFile)?sharedFile:new URL('./apps.json',import.meta.url),'utf8'));
 export const groups=shared.groups;
 export const catalog=shared.apps;
 

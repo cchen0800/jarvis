@@ -44,7 +44,7 @@ class ScopedBridge(unittest.TestCase):
             "screen": "private", "lights": [
                 {"name": "Bedroom bulb", "room": "bedroom", "on": True},
                 {"name": "Living room lamp", "room": "living room", "on": True, "id": "private"}]})
-        self.assertEqual(result, {"ok": True, "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
+        self.assertEqual(result, {"ok": True, "scene": None, "lights": [{"name": "Living room lamp", "room": "living room", "on": True}]})
 
     def test_ambient_uses_fixed_read_paths_and_discards_private_fields(self):
         seen = []
@@ -104,6 +104,41 @@ class ScopedBridge(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(len({row["id"] for row in first}), 32)
         self.assertRegex(first[0]["id"], r"^[a-f0-9]{16}$")
+
+class LivingRoomLooks(unittest.TestCase):
+    def test_a_look_is_a_name_and_the_room_is_fixed(self):
+        seen = []
+        def call(path, body):
+            seen.append((path, body))
+            return {"ok": True, "label": "Movie"}
+        result = bridge.handle({"action": "look", "name": "living_room_movie"}, call)
+        self.assertEqual(result, {"ok": True, "message": "Movie is on."})
+        self.assertEqual(seen, [("/scene", {"name": "living_room_movie", "room": "living room"})])
+
+    def test_a_look_cannot_carry_a_room_or_odd_name(self):
+        for body in ({"action": "look", "name": "movie", "room": "bedroom"},
+                     {"action": "look", "name": "../night"}, {"action": "look", "name": 3},
+                     {"action": "look"}, {"action": "looks", "room": "bedroom"}):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                bridge.validate(body)
+
+    def test_the_list_asks_for_the_living_room_only(self):
+        seen = []
+        def call(path, body):
+            seen.append(path)
+            return [{"name": "living_room_movie", "label": "Movie", "desc": "low", "lights": "private"}]
+        result = bridge.handle({"action": "looks"}, call)
+        self.assertEqual(seen, ["/scenes?room=living%20room&guest=1"])
+        self.assertEqual(result["looks"], [{"name": "living_room_movie", "label": "Movie", "desc": "low"}])
+
+    def test_a_look_that_half_worked_is_not_success(self):
+        result = bridge.handle({"action": "look", "name": "living_room_party"}, lambda p, b: {"ok": False})
+        self.assertFalse(result["ok"])
+
+    def test_the_snapshot_says_which_look_is_on(self):
+        result = bridge.handle({"action": "snapshot"}, lambda p, b: {"scene": "living_room_chill", "lights": []})
+        self.assertEqual(result["scene"], "living_room_chill")
+
 
 if __name__ == "__main__":
     unittest.main()

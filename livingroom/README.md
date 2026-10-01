@@ -12,7 +12,14 @@ Sign into Windows, turn on the connected TV, and double-click **Start Jarvis.cmd
 The browser opens full screen with Netflix, Hulu, YouTube, HBO Max, Disney+,
 Prime Video, Apple TV, Paramount+ and Peacock, plus more services.
 
-The TV shows the phone remote's local address and a six-digit pairing code.
+**One public entry point:** open `https://jarvis.leveragedxlabs.com`, sign in
+with the existing owner Google account, and choose **Living room · P3**. Both
+remotes have a room selector and a link back to the Jarvis app. Bedroom uses
+`/remote`; living room uses `/living-room/`. Each page controls only its own
+appliance; switching pages never wakes a TV or changes an input. The P3 must
+be running and reachable from the Mini. Public access needs no pairing PIN.
+
+The TV also shows the phone remote's local address and a six-digit pairing code.
 Connect the phone to the same home network, open that address in Safari or
 Chrome, and enter the code. A native phone app is not required. Add the page
 to the phone's home screen if desired. Pairing codes last ten minutes; the TV
@@ -57,7 +64,9 @@ additions appear first, with titles and photographer/location credits when
 provided. The Mini's existing ambient clock refreshes the pool; the living-room
 helper only reads it. Choose an individual picture to pin it, or **Rotate
 collection** for a picture change every three minutes. Photos slowly zoom and
-crossfade. Gallery selection accepts only a known wallpaper ID, never a URL.
+crossfade. Ambient has its own full-viewport layer, so photographs fill any
+screen shape with `object-fit: cover`; edges crop instead of stretching or
+leaving bars. Clock and credits scale to remain within the display. Gallery selection accepts only a known wallpaper ID, never a URL.
 Missing source data leaves the local Flow and Aurora scenes available.
 
 The launcher enters ambient after five minutes with no input, only while the
@@ -79,8 +88,7 @@ background tabs, and reduced-motion preferences are respected.
 returns only forecast fields, approved image URLs and track display metadata.
 A fixed Spotify track-metadata GET supplies duration when the Mini's existing
 login is available; otherwise the progress bar is omitted. Tokens stay on the
-Mini. No playback, bedroom control, main server code or public route changes
-are made. Ambient requests use a separate cached path from lighting and input.
+Mini. These reads do not change playback or bedroom hardware. Ambient requests use a separate cached path from lighting and input.
 A failed refresh marks the cached forecast as old and hides now-playing.
 The sky follows the real forecast's condition and the P3's local day/night.
 
@@ -110,7 +118,23 @@ be needed for this port on the **Private** network, limited to **LocalSubnet**.
 Do not forward it from the internet. HTTP is intended for the trusted home
 network; use a trusted HTTPS endpoint/VPN before using it outside that network.
 The browser debugging port 9225 binds to localhost and must not be exposed.
-The existing Jarvis public URL and bedroom server are untouched.
+The public Jarvis door still terminates only on the Mini's port 18130, behind
+Caddy's existing Google gate. `homectl/livingroom_gateway.py` admits only the
+owner's normal authorised requests, forwards a closed list of remote assets
+and APIs to a configured private P3 address, and never forwards caller cookies,
+bearer tokens, arbitrary URLs, the PIN/display page, or browser debugging.
+Public POSTs require the exact public Origin, JSON and `X-Jarvis-Remote: 1`.
+Existing guests keep their previous light-only permissions.
+
+Provision one shared random 32-byte hex key in private files (never in Git):
+Mini `~/.config/jarvis-livingroom/gateway.json`, mode 0600:
+`{"target":"http://P3_LAN_IP:18140","key":"64_HEX_CHARACTERS"}`.
+P3 `%ProgramData%\JarvisLivingRoom\gateway.json`, readable only by its desktop
+user, SYSTEM and Administrators:
+`{"key":"64_HEX_CHARACTERS","peers":["MINI_LAN_IP"]}`.
+`JARVIS_GATEWAY_CONFIG` can override the P3 config path. P3 accepts the key only
+from a listed peer; ordinary paired phones remain independent. Remove either
+config to revoke the public connection. No router port forwarding is needed.
 
 The controller rejects unpaired actions, cross-origin requests, unexpected
 Host headers, arbitrary URLs/keys, oversized requests and input queues. The
@@ -128,8 +152,7 @@ and `strict: true`. Light settings are read back from `/room`; a control
 acknowledgement is displayed as accepted, not as proof the bulb changed.
 
 The Mini helper lives at `~/.local/lib/jarvis-livingroom/lights_bridge.py` and
-uses the existing controller on localhost port 18130. No daemon restart or
-public route is needed. Copy `bridge/lights_bridge.py` there, then run
+uses the existing controller on localhost port 18130. The forced helper itself needs no daemon restart. Copy `bridge/lights_bridge.py` there, then run
 `Install-Lights.ps1` on the P3 with the Mini LAN address and its verified SSH
 host key. Authorize the printed public key in the Mini's `authorized_keys`:
 

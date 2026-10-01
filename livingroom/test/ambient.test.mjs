@@ -216,3 +216,21 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
   assert.equal(font.status, 200);
   assert.equal(font.headers.get("content-type"), "font/woff2");
 });
+
+test('private gateway requires both its key and configured source; paired remotes remain independent', async t => {
+  const key='a'.repeat(64);
+  const app=createApp({browser:{status:async()=>({connected:true})},gateway:{key,peers:['127.0.0.1']}});
+  app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=>{app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  assert.equal((await fetch(base+'/api/status',{headers:{'X-Jarvis-Gateway':key}})).status,200);
+  assert.equal((await fetch(base+'/api/status',{headers:{'X-Jarvis-Gateway':'b'.repeat(64)}})).status,401);
+  assert.equal((await fetch(base+'/api/status')).status,401);
+  const cookie='jarvis_remote='+app.pairing.issue();
+  assert.equal((await fetch(base+'/api/status',{headers:{Cookie:cookie}})).status,200);
+  app.server.closeAllConnections();
+  const wrongPeer=createApp({browser:{status:async()=>({connected:true})},gateway:{key,peers:['192.168.1.142']}});
+  wrongPeer.server.listen(0,'127.0.0.1');await once(wrongPeer.server,'listening');
+  t.after(()=>{wrongPeer.server.closeAllConnections();wrongPeer.server.close();});
+  assert.equal((await fetch('http://127.0.0.1:'+wrongPeer.server.address().port+'/api/status',{headers:{'X-Jarvis-Gateway':key}})).status,401);
+});

@@ -10,8 +10,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Jarvis Remote" />
     <title>Jarvis Remote</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./app.js" defer></script>
   </head>
   <body data-view="remote">
     <main class="remote-shell">
@@ -26,6 +26,13 @@
           <i id="alive-dot" aria-hidden="true"></i>P3
         </button>
       </header>
+      <label id="room-navigation" class="room-navigation" hidden
+        ><a href="/app">Jarvis</a
+        ><select id="room-select">
+          <option value="bedroom">Bedroom · Mac Mini</option>
+          <option value="livingroom" selected>Living room · P3</option>
+        </select></label
+      >
       <p id="connection" class="sr-only" role="status">Connecting…</p>
       <section id="pair-panel" hidden>
         <p class="eyebrow">Living room · P3</p>
@@ -161,6 +168,7 @@
             ><button data-light-all="off">All off</button>
           </div>
           <p id="light-status" role="status">Reading lights…</p>
+          <div id="room-looks" class="room-looks" hidden></div>
           <div id="light-list" class="light-list"></div>
           <button class="text-key" id="lights-refresh">Refresh room</button>
         </section>

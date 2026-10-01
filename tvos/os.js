@@ -38,6 +38,10 @@
   const API=filled(body.dataset.api)?body.dataset.api:'/api';
   const TOKEN=filled(body.dataset.token)?body.dataset.token:'';
   const PAIRING=body.dataset.pairing==='1';
+  $('#house-room')?.addEventListener('change',event=> {
+    if(event.target.value==='livingroom') location.assign('https://jarvis.leveragedxlabs.com/living-room/');
+  });
+  if($('#jarvis-home') && TOKEN && location.hostname!=='jarvis.leveragedxlabs.com') $('#jarvis-home').href='/app?token='+encodeURIComponent(TOKEN);
   const ROOM=filled(body.dataset.room)?body.dataset.room:'';
   const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
   let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],currentApp=null,lights=[],looks=[],scene=null;

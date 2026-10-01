@@ -6284,6 +6284,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised(path, query):
             return self._reply(401, {"ok": False, "error": "bad or missing token"})
 
+        # The public owner app reaches the P3 through this same door. Guests
+        # remain on their existing light-only page; no role gains new rights.
+        if path == "/living-room" or path.startswith("/living-room/"):
+            from homectl import livingroom_gateway
+            return livingroom_gateway.serve(self, path, method)
+
         # A guest is confined to one room. Two things get forced into his
         # request: the room, so "all" cannot mean the apartment, and strict,
         # so naming a light in another room is refused rather than helpfully

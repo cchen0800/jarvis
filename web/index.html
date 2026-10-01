@@ -85,6 +85,9 @@ a { color: var(--ink); text-decoration: none; }
 .bar { min-height: 48px; flex: 0 0 auto; padding: 0 20px; display: flex;
   align-items: center; gap: 10px; }
 .bar .ttl { font-size: 22px; font-weight: 500; letter-spacing: -.024em; }
+.header-room { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.header-room select { width: 142px; font-size: 11px; color: var(--ink-2); cursor: pointer; padding: 2px 0; }
+.header-room select option { background: var(--canvas); color: var(--ink); }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   -webkit-overflow-scrolling: touch; padding: 0 20px 8px; }
 .view { display: flex; flex-direction: column; }
@@ -536,7 +539,7 @@ option { background: #1f2028; color: var(--ink); }
   <div class="notch"></div>
 
   <div class="bar">
-    <span class="ttl" id="barTitle">Jarvis</span>
+    <div class="header-room"><span class="ttl" id="barTitle">Jarvis</span><select id="house-room" aria-label="Control room"><option value="bedroom" selected>Bedroom · Mac Mini</option><option value="livingroom">Living room · P3</option></select></div>
     <span class="sp"></span>
     <div class="seg s" id="screenSwitch" style="width:136px" hidden>
       <button data-face="tv" class="on">TV</button><button data-face="music">Music</button>
@@ -852,6 +855,9 @@ option { background: #1f2028; color: var(--ink); }
    showing a plausible one.
    =========================================================================== */
 const TOKEN = "__TOKEN__";
+document.querySelector('#house-room').addEventListener('change', e => {
+  if (e.target.value === 'livingroom') location.assign('https://jarvis.leveragedxlabs.com/living-room/');
+});
 const QUICK = ["ff2d2d","ff7a00","ffb020","ffe000","8cff28","00e070","00968c",
                "00dcff","2d7dff","9628f0","ff5aa0","ffffff","ffaa5a"];
 const $ = s => document.querySelector(s);

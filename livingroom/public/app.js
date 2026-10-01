@@ -3,6 +3,8 @@
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
   const tv = document.body.dataset.view === "tv";
+  const publicRemote = !tv && location.pathname.startsWith("/living-room/");
+  const apiBase = publicRemote ? "/living-room" : "";
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const motion = (el, frames, duration = 360, delay = 0) => {
     if (!el || reducedMotion.matches) return null;
@@ -147,7 +149,7 @@
     $("#connection").textContent = "Pair your phone with the TV.";
   }
   async function api(path, body) {
-    const r = await fetch(path, {
+    const r = await fetch(apiBase + path, {
       method: body === undefined ? "GET" : "POST",
       credentials: "same-origin",
       cache: "no-store",
@@ -253,7 +255,7 @@
         $("#pair-panel").hidden = true;
         $("#controls").hidden = false;
         $("#controls").disabled = false;
-        $("#unpair").hidden = false;
+        $("#unpair").hidden = publicRemote;
         $("#remote-title").textContent = "Living room";
         if (entering) enterPanel($("#controls"));
         if (s.ambient) {
@@ -632,6 +634,7 @@
       const r = await api("/api/lights");
       lights = r.lights;
       renderLights();
+      loadLooks(r.scene);
       const text = lights.length
         ? lights.filter((l) => l.on).length +
           " of " +
@@ -645,6 +648,47 @@
       if (tv) $("#quick-light-status").textContent = e.message;
     } finally {
       loadingLights = false;
+    }
+  }
+  let roomLooks;
+  async function loadLooks(scene) {
+    const row = $("#room-looks");
+    if (!row) return;
+    try {
+      roomLooks ??= (await api("/api/looks")).looks;
+      if (!Array.isArray(roomLooks) || !roomLooks.length) return;
+      if (!row.children.length)
+        for (const look of roomLooks) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "key";
+          button.dataset.look = look.name;
+          button.textContent = look.label;
+          button.title = look.desc || look.label;
+          button.addEventListener("click", async () => {
+            row.querySelectorAll("button").forEach((b) => (b.disabled = true));
+            try {
+              const result = await api("/api/looks/apply", { name: look.name });
+              feedback(result.message);
+            } catch (error) {
+              feedback(error.message, true);
+            } finally {
+              row
+                .querySelectorAll("button")
+                .forEach((b) => (b.disabled = false));
+              loadLights();
+            }
+          });
+          row.append(button);
+        }
+      row.hidden = false;
+      row
+        .querySelectorAll("button")
+        .forEach((b) =>
+          b.setAttribute("aria-pressed", String(b.dataset.look === scene)),
+        );
+    } catch {
+      /* Individual lights remain available if room looks are missing. */
     }
   }
   async function setLight(patch) {
@@ -954,6 +998,7 @@
     idleMinutes = 5;
   let selectedWallpaper = null;
   if (tv) {
+    document.body.append($("#standby"));
     try {
       const saved = Number(localStorage.getItem("jarvis-ambient-idle") ?? 5);
       if ([0, 2, 5, 10, 15].includes(saved)) idleMinutes = saved;
@@ -1179,11 +1224,16 @@
       }),
     };
     $("#tv-ambient").addEventListener("click", () => sleepStage());
-    const fit = () =>
+    const fit = () => {
       $("#tv-stage").style.setProperty(
         "--stage-scale",
         Math.min(innerWidth / 1920, innerHeight / 1080),
       );
+      document.documentElement.style.setProperty(
+        "--ambient-scale",
+        Math.min(innerWidth / 1920, innerHeight / 1080),
+      );
+    };
     fit();
     addEventListener("resize", fit);
     for (const el of $$(".stars"))
@@ -1293,6 +1343,12 @@
     display();
     setInterval(display, 60000);
   } else {
+    if (publicRemote) {
+      $("#room-navigation").hidden = false;
+      $("#room-select").addEventListener("change", (e) => {
+        if (e.target.value === "bedroom") location.assign("/remote");
+      });
+    }
     // Mobile Safari's keyboard resizes the visual viewport, rather than
     // always updating vh/dvh. Keep both sheets above the native keyboard.
     const fitSheets = () => {

@@ -81,6 +81,14 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await sleep(1150);
   assert.equal(await evalPage(browser,'document.querySelector("#landscape-art").dataset.wallpaper'),'2222222222222222','selected photos stay pinned across a rotation interval');
   await evalPage(browser,'Date.now=window.realNow');
+  for (const [width,height,name] of [[1600,1200,'wallpaper-4x3'],[2560,1080,'wallpaper-ultrawide'],[720,1280,'wallpaper-portrait']]) {
+    await homeSession.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    await sleep(150);
+    const coverage=await evalPage(browser,`(() => {const saver=document.querySelector('#standby'),image=document.querySelector('#landscape-art'),s=saver.getBoundingClientRect(),i=image.getBoundingClientRect(),clock=document.querySelector('.standby-overlay .clock').getBoundingClientRect();return {root:saver.parentElement===document.body,full:s.left===0&&s.top===0&&s.width===innerWidth&&s.height===innerHeight,covered:i.left<=0&&i.top<=0&&i.right>=innerWidth&&i.bottom>=innerHeight,fit:getComputedStyle(image).objectFit,clock:clock.right<=innerWidth&&clock.bottom<=innerHeight};})()`);
+    assert.deepEqual(coverage,{root:true,full:true,covered:true,fit:'cover',clock:true},name+' fills the viewport');
+    await capture(homeSession,name);
+  }
+  await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   await browser.wake();await until(()=>evalPage(browser,'document.querySelector("#standby").hidden'),Boolean);
   assert.equal(await evalPage(browser,'window.jarvisStage.sleep("music")'),false,'missing playback cannot show a fake music scene');
   await browser.ambientSettings(2);
