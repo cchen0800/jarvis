@@ -44,7 +44,7 @@ PANEL_KEYS = {
 # Keys that are not keystrokes in the page.
 SPECIAL_KEYS = ("back", "play_pause", "fullscreen", "volume_up",
                 "volume_down", "mute")
-FEATURES = ("volume", "ambient", "fullscreen", "standby")
+FEATURES = ("volume", "ambient", "fullscreen", "standby", "lightsync")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 
 
@@ -106,7 +106,7 @@ def validate(action) -> dict:
         if key not in PANEL_KEYS and key not in SPECIAL_KEYS:
             raise ValueError("Unsupported key.")
         return {"type": "key", "key": key}
-    if kind in ("home", "ambient"):
+    if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
     if kind == "launch":
         app = BY_ID.get(action.get("service"))
@@ -205,6 +205,9 @@ class Hands:
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
     volume: Callable[[str], dict]            # "up", "down", "mute"
+    # Light sync (tvos/lightsync.html) on the TV. Optional, so a room or a
+    # test without strips leaves it out and the button never shows.
+    lightsync: Callable[[], dict] | None = None
 
 
 class Remote:
@@ -263,6 +266,11 @@ class Remote:
         if kind == "home":
             self.x, self.y = 0.5, 0.5
             return self._said(h.home(), "Home")
+        if kind == "lightsync":
+            if h.lightsync is None:
+                return {"ok": False, "message": "This room has no light sync."}
+            self.x, self.y = 0.5, 0.5
+            return self._said(h.lightsync(), "Light sync")
         if kind == "ambient":
             got = h.home()
             if got.get("ok") is False:

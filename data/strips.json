@@ -1,0 +1,36 @@
+{
+  "_note": "Where each strip segment sits around its TV, read by homectl/strip.py. The screen is 0..1 across and 0..1 down; a strip behind the TV sits just outside that box. Each run is a straight line holding n segments, in the order the strip numbers them. calibrated:false means the runs are a guess, not read from a photo of tools/strip_calibrate.py.",
+  "strips": {
+    "RGBIC TV Backlight": {
+      "room": "bedroom",
+      "segments": 12,
+      "calibrated": false,
+      "runs": [
+        {"n": 2, "from": [-0.02, 1.0], "to": [-0.02, 0.0]},
+        {"n": 4, "from": [0.0, -0.03], "to": [1.0, -0.03]},
+        {"n": 2, "from": [1.02, 0.0], "to": [1.02, 1.0]},
+        {"n": 4, "from": [1.0, 1.03], "to": [0.0, 1.03]}
+      ]
+    },
+    "Chris Light Bars": {
+      "room": "bedroom",
+      "segments": 15,
+      "calibrated": false,
+      "runs": [
+        {"n": 7, "from": [-0.3, 1.0], "to": [-0.3, 0.1]},
+        {"n": 8, "from": [1.3, 1.0], "to": [1.3, 0.1]}
+      ]
+    },
+    "living room TV light": {
+      "room": "living room",
+      "segments": 12,
+      "calibrated": false,
+      "runs": [
+        {"n": 2, "from": [-0.02, 1.0], "to": [-0.02, 0.0]},
+        {"n": 4, "from": [0.0, -0.03], "to": [1.0, -0.03]},
+        {"n": 2, "from": [1.02, 0.0], "to": [1.02, 1.0]},
+        {"n": 4, "from": [1.0, 1.03], "to": [0.0, 1.03]}
+      ]
+    }
+  }
+}

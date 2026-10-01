@@ -552,7 +552,7 @@
     for(const button of $$('[data-key]')) button.addEventListener('click',()=>send({type:'key',key:button.dataset.key}));
     for(const button of $$('[data-action]')) button.addEventListener('click',()=> {
       const kind=button.dataset.action;
-      send(kind==='home'?{type:'home'}:kind==='ambient'?{type:'ambient'}:{type:'click',button:kind==='right-click'?'right':'left'});
+      send(kind==='home'?{type:'home'}:kind==='ambient'?{type:'ambient'}:kind==='lightsync'?{type:'lightsync'}:{type:'click',button:kind==='right-click'?'right':'left'});
     });
     for(const button of $$('[data-mode]')) button.addEventListener('click',()=>setMode(button.dataset.mode));
     for(const button of $$('[data-type]')) button.addEventListener('click',()=>setTypeTo(button.dataset.type));

@@ -67,8 +67,30 @@ hides every button the room does not have.
 - **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't. For the same reason the ring has no animation: a hidden window pauses it.
 - **A push that touches `tvos/` reloads the screen app.** The deploy hook restarts it, so the TV shows the new launcher.
 
+## Light sync
+
+An animation on the TV that carries on past the edge of the picture into the
+Govee strip behind the TV and the light bars beside it. Start it with
+**Light sync** in the phone remote's settings sheet (bedroom). The left and
+right arrows change the effect. Without a press, it changes every 90 seconds.
+
+- **Pulse:** rings of colour start in the middle, cross the screen, light the wall, then reach the bars.
+- **Orbit:** two comets chase each other round the frame.
+- **Tide:** slow, calm bands of colour drifting outward.
+- **Heartbeat:** a double beat that starts in the middle and travels out.
+
+How it works, in one line each:
+
+- **One picture.** `lightsync.js` computes each effect as a colour at a place and a time. The screen draws it, and each strip segment gets the colour at the place where that segment sits, just outside the screen. The two cannot disagree.
+- **Where the segments sit** is in `data/strips.json`. It comes from a photo of the calibration pattern: `tools/strip_calibrate.py` paints segment 0 white and the rest red to magenta.
+- **The page is the clock.** It posts each frame to `/tvos/api/strip/frame` about 30 times a second. `homectl/strip.py` streams it to the strip over Govee's local "razer" command. Two seconds after the page stops posting, the strips get their old look back.
+- **A strip you set yourself during a sync is yours.** It stops taking frames, and it keeps what you chose.
+- **Only strips on LAN can animate.** The cloud takes a second for each change. The living room strip is cloud only until LAN Control is on for it in the Govee app.
+- **`/tvos/lightsync?preview`** shows the picture small, with the strips drawn round it as glows on a wall. Add `&dry` to send nothing. `&mode=pulse` holds one effect. `&lead=0.06` sets how far ahead of the screen the strips run, in seconds, to make up for the wifi.
+
 ## Not built yet
 
+- **Light sync in the living room:** the page is shared, but the P3 needs its own `/api/strip/frame` that sends the same UDP packets, and the strip needs LAN Control switched on first.
 - **Logos:** the tiles show each service's name in its brand colours. Add a `logo` path in `apps.json` and the tile uses the image instead.
 - **Two screensavers need images:** Landscape (Bing) and Futuristic (Wallhaven) need the wallpaper pool, which lives on the Mini. Now Playing needs Spotify. The P3 has neither, so only the three drawn screensavers ship.
 

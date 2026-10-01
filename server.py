@@ -49,6 +49,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      voice_intents, voices, weather)
 from homectl import airmusic
 from homectl import tvos as tvos_mod
+from homectl import strip as strip_mod
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -5527,6 +5528,7 @@ TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
 TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
+               "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
 _TVOS: dict = {}
@@ -5548,6 +5550,18 @@ def _tvos_show(url: str) -> dict:
     # A film runs longer than the panel's one-minute idle clock.
     stage.hold()
     return dict(out, ok=True)
+
+
+LIGHTSYNC_PAGE = f"http://127.0.0.1:{PORT}/tvos/lightsync"
+
+
+def _lightsync_show(body: dict) -> dict:
+    """Put light sync on the TV. A person pressed it, so it fills the screen
+    the way an app does, and the TV may turn to the Mini."""
+    from urllib.parse import quote
+    mode = str((body or {}).get("mode") or "")
+    url = LIGHTSYNC_PAGE + (f"?mode={quote(mode)}" if mode else "")
+    return _tvos_show(url)
 
 
 def _tvos_home() -> dict:
@@ -5639,7 +5653,8 @@ def _tvos() -> "tvos_mod.Remote":
             media=lambda verb: _panel_media({"verb": verb}),
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
-            volume=_tvos_volume))
+            volume=_tvos_volume,
+            lightsync=lambda: _lightsync_show({})))
     return _TVOS["remote"]
 
 
@@ -5658,6 +5673,8 @@ ROUTES = {
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/tvos/api/status": lambda q, b: _tvos().status(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
+        "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
+        "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
         # The brain runs in its own process and has no panel cache; this is
         # how its room_state learns what the browser shows. {} when no panel.
         "/stage/summary": lambda q, b: {"ok": True, **_panel_summary()},
@@ -5789,6 +5806,12 @@ ROUTES = {
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
         "/tvos/api/command": lambda q, b: _tvos().run_all([tvos_mod.command(b.get("text"))]),
+        # Light sync (tvos/lightsync.html). The page posts each frame's strip
+        # colours here; homectl/strip.py streams them and ends the sync when
+        # the page goes quiet.
+        "/tvos/api/strip/frame": lambda q, b: strip_mod.SYNC.frame(b),
+        "/tvos/api/strip/stop": lambda q, b: strip_mod.SYNC.stop(),
+        "/tvos/api/strip/show": lambda q, b: _lightsync_show(b),
         "/stage/hover": lambda q, b: _panel_hover(b),
         "/stage/shot": lambda q, b: _panel_shot(b),
         "/stage/wait": lambda q, b: _panel_wait(b),
@@ -5893,7 +5916,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging
@@ -6196,10 +6219,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if method == "GET" and path in ("/remote", "/tvos/home", "/stage"):
+        if method == "GET" and path in ("/remote", "/tvos/home", "/stage",
+                                        "/tvos/lightsync"):
             if not page_allowed(self.client_address[0], self._sent_token(query),
                                 self._proxied(), self._sso()):
                 return self._page_denied(path)
+            if path == "/tvos/lightsync":
+                return self._serve_tvos("lightsync.html")
             # /stage is what BurseStage.app opens. Since 2026-09-30 that is
             # the launcher itself, with the bridge to the app's panel in it;
             # the old stage (web/os.html) still answers /tv and /os.
