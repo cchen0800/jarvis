@@ -71,6 +71,48 @@ the screen) are skipped when a person is holding the remote.
 - A push is a deploy, so nothing is pushed without Chris's word.
 - The P3 copy of `livingroom/` is updated by hand; see the handoff.
 
-## Status
+## Status (2026-10-01, 02:15)
 
-Filled in as pieces land.
+All eight pieces are built, tested and committed on branch
+`claude/home-control-tv-os-fb2bcc` (rebased onto `origin/main`, which has
+the light sync). Not pushed: a push is a deploy, so it waits for Chris.
+
+What was checked, and how:
+
+- **Pointer lag:** measured on this laptop with the real server code and
+  the rebuilt stage app. The dot lands 1 to 4 ms after the server has the
+  position (it was 100 to 200 ms). A click answers in 6 ms (it was a peek,
+  a quarter second, and a second peek). The native dot was photographed
+  over the launcher and over YouTube.
+- **Lights, Continue, TV sheet, sleep, Room tab:** driven in the browser
+  pane against a scratch room (fake lights and TV). Screens matched the
+  design: same tiles, same keys, only more of them.
+- **Ask Jarvis:** "find severance on netflix" opened Netflix's search,
+  "lights off" turned the room off, "movie" put on the Movie look,
+  "search hulu for the bear" opened Hulu's search.
+- **Tests:** 36 TV OS tests and 18 light-sync tests pass; the living room's
+  11 node tests pass, including the one that drives a real headless Chrome.
+  The whole Python suite has the same 3 failures as untouched main (the
+  wake test and two date-bound doodle tests).
+
+What is left for Chris:
+
+1. Say "push". The Mini's hook rebuilds the stage app (Swift changed) and
+   restarts it, so the TV reloads by itself.
+2. Copy `livingroom/` (and `tvos/apps.json` beside it) to the P3 at
+   `C:\Users\Public\JarvisLivingRoom`, then restart "Start Jarvis". The
+   living room then gets in-app search, resume, the seek keys and the four
+   new apps. Until then the P3 runs the old copy.
+3. Try the search pages listed under "Not built yet" in `tvos/README.md`
+   on a real TV; fix any template that lands on a front door.
+
+Ideas not built, in the order they would matter:
+
+- **Pick the nine apps on the home screen** from the phone (a favourites
+  list in `var/`). Fire TV lets you reorder; this one is fixed.
+- **A sleep timer and TV power for the living room.** The P3 can put its
+  own display to sleep (`SC_MONITORPOWER`); the TV itself is IR only.
+- **Jarvis's own apps as tiles:** 2048, the weather page, the camera for
+  the living room TV. All exist as pages already.
+- **A quick menu on the TV** on a long press of Home, once the panel can
+  show the launcher's overlay above an app.

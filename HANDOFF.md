@@ -1,3 +1,58 @@
+# Handoff: the TV OS night build (2026-10-01)
+
+Read this first. Older handoffs follow below (light sync, then the camera).
+
+## What happened tonight
+
+Chris asked for the bedroom pointer lag to go, and for the TV OS to become
+a full home control app in the Fire TV mould, without changing how it
+looks. Eight pieces were built; the plan, the measurements and what is
+left are in `design/TV-OS.md`, and the user-facing description is in
+`tvos/README.md`. Branch `claude/home-control-tv-os-fb2bcc`, one commit
+after the light-sync commits, **not pushed**.
+
+## The one thing to know about the pointer
+
+The pointer is **state** on the stage (`stage.point`), not an act. The
+Swift app reads it on its own long poll (`StateFeed.onPointer`), draws a
+native dot (`DoodleLayer.pointer`) and sends a real `mouseMoved` into the
+panel (`BrowserPanel.glide`). A remote click is `click_at` with
+`direct: true`, which skips the model's peek and quarter-second finger.
+Do not put a timer, an act or a drawing script back in front of it: that
+was the lag. Measured 1 to 4 ms behind the room on the laptop.
+
+## How to deploy
+
+1. `git push origin claude/home-control-tv-os-fb2bcc:main` (or merge to
+   main and push) once Chris says so. The hook rebuilds BurseStage (Swift
+   changed) and restarts `com.chris.burse-stage` and `com.chris.homectl`.
+2. The P3 is by hand: copy `livingroom/` and `tvos/apps.json` to
+   `C:\Users\Public\JarvisLivingRoom` (`ssh p3` works, user `chris`),
+   then restart "Start Jarvis" from the signed-in desktop. Check which UI
+   the P3 serves first: it has run a hand-merged copy before.
+
+## How to test on the laptop
+
+- `tests/support` makes the dev profile; a scratch room is
+  `server.QuietHTTPServer(("127.0.0.1", 18139), server.Handler)` after
+  `config.ENV["HOMECTL_PORT"] = "18139"`. Nothing reaches the bedroom.
+- The stage app: `swift build -c release` in `BurseStage/`, then run
+  `.build/release/BurseStage` with `BURSE_STAGE_URL=http://127.0.0.1:18139/stage
+  BURSE_MIC=0 BURSE_ROOM=0 BURSE_SPEAK_HERE=0 BURSE_WINDOW=1280x720
+  BURSE_REPORT_DIR=<scratch> BURSE_SHOT_S=2`. Its log prints
+  `pointer N: X ms behind the room` on the first move after a quiet second.
+- `/stage/shot` on a scratch server is 404: the photo goes to
+  `BURSE_REPORT_DIR/shot.jpg`. It composites the two web views only, so the
+  native dot is not in it; `screencapture -l <window id>` shows the dot
+  (and black web views, which is WebKit not drawing a background window).
+- A stale browser tab from another session may be attached to port 18139
+  (it posts `/tvos/api/strip/frame`). It is harmless.
+
+## Known failures that are not yours
+
+`test_a_stream_that_throws_stops_asking` and the two
+`test_idle_shapes_wait_their_turn` errors fail on untouched main too.
+
 # Handoff: light sync (the TV picture carries on into the Govee strips)
 
 Updated 2026-10-01, 01:15. This is the current handoff. The camera handoff
