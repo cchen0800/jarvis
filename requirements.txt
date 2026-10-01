@@ -89,7 +89,9 @@ typing-inspection==0.4.4
 typing_extensions==4.16.0
 urllib3==2.7.0
 uvicorn==0.52.4
-websockets==17.1
+# Below 17: google-genai (Gemini Live, further down) needs websockets<17.
+# 17.1 here made pip refuse the whole file, and the deploy hook stopped.
+websockets==16.1.1
 yarl==1.24.5
 zeroconf==0.150.0
 
