@@ -5532,9 +5532,6 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
 _TVOS: dict = {}
-# The pointer is drawn at most ten times a second. A phone sends sixty moves a
-# second, and each drawing is one act on the stage's long poll.
-_POINTER = {"at": None, "timer": None, "lock": threading.Lock()}
 
 
 def _tvos_fill_body() -> dict:
@@ -5586,13 +5583,23 @@ def _tvos_home() -> dict:
 
 
 def _tvos_launcher(payload: dict) -> dict:
-    """An act for the launcher page (tvos/bridge.js). Moves are fire and
-    forget; a click or a key waits for the page's answer."""
-    if payload.get("do") == "tvos_point":
-        with _ACT_LOCK:
-            stage.act(payload)
-        return {"ok": True}
+    """An act for the launcher page (tvos/bridge.js): a click or a key,
+    which waits for the page's answer."""
     got = _act(payload, timeout=3.0)
+    if not got.get("answered", True):
+        return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
+    return got
+
+
+def _tvos_click_at(x: float, y: float) -> dict:
+    """A press of the remote with an app open. The person is pointing, so
+    the click goes straight in: no peek first, no quarter-second finger, and
+    none of the gates in _panel_click_at. Those exist because the model
+    cannot see the screen and must be told what is under the point; he can,
+    and a remote that stops to ask whether he meant it is not a remote."""
+    if (stage.state() or {}).get("kind") != "panel":
+        return {"ok": False, "why": "no app is open"}
+    got = _act({"do": "click_at", "x": x, "y": y, "direct": True}, timeout=3.0)
     if not got.get("answered", True):
         return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
     return got
@@ -5613,18 +5620,12 @@ def _tvos_panel() -> dict:
 
 
 def _tvos_pointer(x: float, y: float) -> None:
-    def draw() -> None:
-        with _POINTER["lock"]:
-            at, _POINTER["at"], _POINTER["timer"] = _POINTER["at"], None, None
-        if at and (stage.state() or {}).get("kind") == "panel":
-            with _ACT_LOCK:
-                stage.act({"do": "hints", "on": True, "js": tvos_mod.pointer_js(*at)})
-    with _POINTER["lock"]:
-        _POINTER["at"] = (x, y)
-        if _POINTER["timer"] is None:
-            _POINTER["timer"] = threading.Timer(0.1, draw)
-            _POINTER["timer"].daemon = True
-            _POINTER["timer"].start()
+    """Where the pointer is. State on the stage, so the appliance reads the
+    newest position on its next poll and draws it itself (StateFeed and
+    DoodleLayer in BurseStage). This used to be a 100 ms timer, then an act
+    that ran a drawing script inside the streaming site, three hops later:
+    that was the lag, and the dot it drew was never a mouse."""
+    stage.point(x, y)
 
 
 def _tvos_scroll(to: str, amount: float) -> None:
@@ -5638,6 +5639,40 @@ def _tvos_volume(direction: str) -> dict:
         return firetv.volume(direction)
     except Exception as e:
         return {"ok": False, "why": f"the TV did not take the volume: {e}"}
+
+
+# The bedroom's lights, in the shape the shared pages already read for the
+# living room (livingroom/bridge/lights_bridge.py is the model). Every call is
+# clamped to the bedroom: `room` is fixed here and `strict` keeps "all" from
+# meaning the apartment.
+
+def _tvos_lights() -> dict:
+    return {"ok": True, "scene": scenes.current(config.DEFAULT_ROOM),
+            "lights": [tvos_mod.light_row(l)
+                       for l in lights.snapshot(room=config.DEFAULT_ROOM)]}
+
+
+def _tvos_looks() -> dict:
+    return {"ok": True, "looks": scenes.list_scenes(config.DEFAULT_ROOM)}
+
+
+def _tvos_light_set(body: dict) -> dict:
+    names = {l["name"] for l in lights.inventory(room=config.DEFAULT_ROOM)}
+    patch = tvos_mod.validate_light(body, names)
+    name = patch.pop("name")
+    got = lights.set_light(name, room=config.DEFAULT_ROOM, strict=True, **patch)
+    if not got.get("ok"):
+        # Some lights may have moved; say so rather than claim the room.
+        return {"ok": False, "error": "A light did not take that. The list shows what the room did."}
+    return {"ok": True, "message": tvos_mod.light_message(dict(patch, name=name))}
+
+
+def _tvos_look(body: dict) -> dict:
+    name = tvos_mod.validate_look(body)
+    got = scenes.apply_scene(name, room=config.DEFAULT_ROOM)
+    if not got.get("ok"):
+        return {"ok": False, "error": "A light did not take the look. The list shows what the room did."}
+    return {"ok": True, "message": f"{got.get('label') or 'Look'} is on."}
 
 
 def _tvos_weather() -> dict:
@@ -5659,16 +5694,34 @@ def _tvos() -> "tvos_mod.Remote":
             panel=_tvos_panel,
             keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
             type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True}),
-            click_at=lambda x, y: _panel_click_at({"x": x, "y": y, "quick": True,
-                                                    "confirm": True}),
+            click_at=_tvos_click_at,
             pointer=_tvos_pointer,
             scroll=_tvos_scroll,
-            media=lambda verb: _panel_media({"verb": verb}),
+            media=lambda verb, seconds=30: _panel_media({"verb": verb, "seconds": seconds}),
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
             volume=_tvos_volume,
+            # A button in the app is a person asking, which is the one thing
+            # that may move the television's input (firetv.his_screen).
+            tv_power=lambda on: firetv.on() if on else firetv.power(False),
+            tv_input=lambda which: firetv.switch_input(which, asked=True),
             lightsync=lambda: _lightsync_show({})))
     return _TVOS["remote"]
+
+
+def _tvos_command(text) -> dict:
+    """"Ask Jarvis" on the bedroom remote: an app, a search inside one, or
+    the lights. Deterministic words, no model. The app grammar is shared
+    with the living room; the light words are the bedroom's own."""
+    try:
+        return _tvos().run_all([tvos_mod.command(text)])
+    except ValueError as not_an_app:
+        asked = tvos_mod.light_command(text, scenes.list_scenes(config.DEFAULT_ROOM))
+        if not asked:
+            raise not_an_app
+        if "look" in asked:
+            return _tvos_look({"name": asked["look"]})
+        return _tvos_light_set(asked["set"])
 
 
 ROUTES = {
@@ -5688,6 +5741,8 @@ ROUTES = {
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
         "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
+        "/tvos/api/lights": lambda q, b: _tvos_lights(),
+        "/tvos/api/looks": lambda q, b: _tvos_looks(),
         # The brain runs in its own process and has no panel cache; this is
         # how its room_state learns what the browser shows. {} when no panel.
         "/stage/summary": lambda q, b: {"ok": True, **_panel_summary()},
@@ -5818,13 +5873,15 @@ ROUTES = {
         "/stage/peek": lambda q, b: _panel_peek(b),
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
-        "/tvos/api/command": lambda q, b: _tvos().run_all([tvos_mod.command(b.get("text"))]),
+        "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.
         "/tvos/api/strip/frame": lambda q, b: strip_mod.SYNC.frame(b),
         "/tvos/api/strip/stop": lambda q, b: strip_mod.SYNC.stop(),
         "/tvos/api/strip/show": lambda q, b: _lightsync_show(b),
+        "/tvos/api/lights/set": lambda q, b: _tvos_light_set(b),
+        "/tvos/api/looks/apply": lambda q, b: _tvos_look(b),
         "/stage/hover": lambda q, b: _panel_hover(b),
         "/stage/shot": lambda q, b: _panel_shot(b),
         "/stage/wait": lambda q, b: _panel_wait(b),

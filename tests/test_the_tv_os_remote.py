@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -80,7 +81,11 @@ class CheckedBeforeAnythingMovesTests(unittest.TestCase):
                     {"type": "move", "dx": float("inf"), "dy": 0},
                     {"type": "move", "dx": True, "dy": 0},
                     {"type": "move", "dx": 5000, "dy": 0},
-                    {"type": "launch", "service": "netflix", "query": "a"},
+                    {"type": "launch", "service": "peacock", "query": "a"},   # no search page
+                    {"type": "launch", "service": "netflix", "query": " "},
+                    {"type": "tv", "what": "input", "input": "hdmi2"},
+                    {"type": "tv", "what": "reboot"},
+                    {"type": "sleep", "minutes": 7}, {"type": "sleep", "minutes": "30"},
                     {"type": "click", "button": "right"},
                     {"type": "text", "text": "x" * 2001},
                     {"type": "shell"}, "home", None):
@@ -139,7 +144,7 @@ class WhatEachPressDoesTests(unittest.TestCase):
         self.assertEqual(fake.calls, [
             ("launcher", {"do": "tvos_key", "key": "down"}),
             ("launcher", {"do": "tvos_key", "key": "enter"}),
-            ("launcher", {"do": "tvos_point", "x": 0.6, "y": 0.5}),
+            ("pointer", 0.6, 0.5),
             ("launcher", {"do": "tvos_click", "x": 0.6, "y": 0.5})])
         self.assertFalse(r.run_all([{"type": "text", "text": "jazz"}])["ok"])
         self.assertEqual(r.run_all([{"type": "key", "key": "play_pause"}])["message"], "Open an app first.")
@@ -194,8 +199,7 @@ class WhatEachPressDoesTests(unittest.TestCase):
         st = remote(FakeHands()).status()
         self.assertEqual((st["app"], st["title"], st["room"]), ("hulu", "Hulu | Home", "Bedroom"))
         self.assertIn("volume", st["features"])
-        self.assertNotIn("lights", st["features"])
-        self.assertNotIn("pairing", st["features"])
+        self.assertNotIn("pairing", st["features"])      # the phone is signed in already
 
 
 class TheRoomsRulesTests(unittest.TestCase):
@@ -242,6 +246,215 @@ class TheRoomsRulesTests(unittest.TestCase):
         with patch.object(server, "_stage_home", return_value={"kind": "cards", "tv_held": True, "tv": "locked"}) as home:
             self.assertEqual(server._tvos_home(), {"ok": True, "tv_held": True, "tv": "locked"})
             self.assertEqual(home.call_args.kwargs, {"wake": True, "asked": True})
+
+
+class ThePointerIsStateTests(unittest.TestCase):
+    """The remote's pointer used to be an act with a 100 ms timer in front of
+    it and a drawing script behind it. It is state now: where the pointer is,
+    and only the newest position counts."""
+
+    def test_the_pointer_rides_in_the_state_and_only_the_newest_counts(self) -> None:
+        from homectl import stage
+        before = stage.state()["version"]
+        stage.point(0.25, 0.5)
+        stage.point(0.3, 0.5)
+        st = stage.state()
+        self.assertGreater(st["version"], before)
+        self.assertEqual((st["pointer"]["x"], st["pointer"]["y"]), (0.3, 0.5))
+        self.assertEqual(st["pointer"]["n"], stage.point(0.3, 0.5)["pointer"]["n"] - 1)
+        self.assertNotIn("pointer", stage._KEEP)      # never restored after a restart
+        stage.point(2, -1)
+        p = stage.state()["pointer"]
+        self.assertEqual((p["x"], p["y"]), (1.0, 0.0))
+
+    def test_a_move_is_state_and_a_press_goes_straight_in(self) -> None:
+        with patch.object(server.stage, "point") as point:
+            server._tvos_pointer(0.1, 0.2)
+            point.assert_called_once_with(0.1, 0.2)
+        with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {}}), \
+                patch.object(server, "_act", return_value={"ok": True, "clicked": ""}) as act:
+            self.assertTrue(server._tvos_click_at(0.4, 0.6)["ok"])
+            self.assertEqual(act.call_args.args[0], {"do": "click_at", "x": 0.4, "y": 0.6, "direct": True})
+        with patch.object(server.stage, "state", return_value={"kind": "idle", "payload": {}}):
+            self.assertFalse(server._tvos_click_at(0.4, 0.6)["ok"])
+        with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {}}), \
+                patch.object(server, "_act", return_value={"ok": False, "answered": False}):
+            self.assertIn("did not answer", server._tvos_click_at(0.4, 0.6)["why"])
+
+
+class TheBedroomLightsTests(unittest.TestCase):
+    """The living room had its lights on the TV and the phone from the first
+    day. The bedroom's were only in the Jarvis app. Same pages, same shape,
+    and every call is clamped to the bedroom."""
+
+    NAMES = {"Bedroom bulb", "Chris Light Bars", "RGBIC TV Backlight"}
+
+    def test_the_room_says_it_has_lights_and_looks(self) -> None:
+        st = remote(FakeHands()).status()
+        self.assertIn("lights", st["features"])
+        self.assertIn("looks", st["features"])
+
+    def test_a_light_change_is_checked_first(self) -> None:
+        ok = tvos.validate_light({"name": "Bedroom bulb", "on": True, "brightness": 40}, self.NAMES)
+        self.assertEqual(ok, {"name": "Bedroom bulb", "on": True, "brightness": 40})
+        self.assertEqual(tvos.validate_light({"on": False}, self.NAMES), {"name": "all", "on": False})
+        for bad in ({"name": "Living room lamp", "on": True}, {"name": "Bedroom bulb"},
+                    {"name": "Bedroom bulb", "on": 1}, {"name": "Bedroom bulb", "brightness": 0},
+                    {"name": "Bedroom bulb", "brightness": "50"}, {"name": "Bedroom bulb", "color": "red"},
+                    {"name": "Bedroom bulb", "color_temp": 100}, {"name": "Bedroom bulb", "on": True, "room": "living room"},
+                    "all", None):
+            with self.assertRaises(ValueError, msg=bad):
+                tvos.validate_light(bad, self.NAMES)
+        with self.assertRaises(ValueError):
+            tvos.validate_look({"name": "../etc"})
+        self.assertEqual(tvos.validate_look({"name": "movie"}), "movie")
+
+    def test_lights_are_named_the_way_he_says_them(self) -> None:
+        row = tvos.light_row({"name": "RGBIC TV Backlight", "room": "bedroom", "on": True,
+                              "brightness": 70, "color": "ffa757", "supports": ["color"],
+                              "reachable": True, "id": "x", "transport": "lan"})
+        self.assertEqual(row["label"], "TV backlight")
+        self.assertNotIn("id", row)
+        self.assertNotIn("label", tvos.light_row({"name": "Living room lamp", "on": False}))
+        self.assertEqual(tvos.light_message({"name": "Bedroom bulb", "brightness": 60}), "Lamp 60%")
+        self.assertEqual(tvos.light_message({"name": "all", "on": False}), "All off")
+        self.assertEqual(tvos.light_message({"name": "Chris Light Bars", "on": True, "color": "00dcff"}), "Light bars colour set")
+
+    def test_every_call_is_clamped_to_the_bedroom(self) -> None:
+        bulbs = [{"name": n} for n in self.NAMES]
+        with patch.object(server.lights, "inventory", return_value=bulbs), \
+                patch.object(server.lights, "set_light", return_value={"ok": True}) as set_light:
+            out = server._tvos_light_set({"name": "Bedroom bulb", "on": True, "brightness": 55})
+            self.assertEqual(out, {"ok": True, "message": "Lamp 55%"})
+            self.assertEqual(set_light.call_args.args, ("Bedroom bulb",))
+            self.assertEqual(set_light.call_args.kwargs, {"room": "bedroom", "strict": True, "on": True, "brightness": 55})
+            set_light.return_value = {"ok": False}
+            self.assertFalse(server._tvos_light_set({"name": "all", "on": False})["ok"])
+            with self.assertRaises(ValueError):
+                server._tvos_light_set({"name": "Living room lamp", "on": True})
+        with patch.object(server.scenes, "apply_scene", return_value={"ok": True, "label": "Movie"}) as apply:
+            self.assertEqual(server._tvos_look({"name": "movie"}), {"ok": True, "message": "Movie is on."})
+            self.assertEqual(apply.call_args.kwargs, {"room": "bedroom"})
+        with patch.object(server.lights, "snapshot", return_value=[{"name": "Bedroom bulb", "room": "bedroom", "on": True, "id": "z"}]) as snap, \
+                patch.object(server.scenes, "current", return_value="movie"):
+            got = server._tvos_lights()
+            self.assertEqual(snap.call_args.kwargs, {"room": "bedroom"})
+            self.assertEqual((got["scene"], got["lights"][0]["label"]), ("movie", "Lamp"))
+        with patch.object(server.scenes, "list_scenes", return_value=[{"name": "movie", "label": "Movie", "desc": ""}]) as ls:
+            self.assertEqual(server._tvos_looks()["looks"][0]["label"], "Movie")
+            self.assertEqual(ls.call_args.args, ("bedroom",))
+        for path in ("/tvos/api/lights", "/tvos/api/looks"):
+            self.assertIn(path, server.ROUTES["GET"])
+        for path in ("/tvos/api/lights/set", "/tvos/api/looks/apply"):
+            self.assertIn(path, server.ROUTES["POST"])
+
+
+class ResumeSearchAndTheTelevisionTests(unittest.TestCase):
+    """Continue opens the page he left, "find X on Y" opens that app's own
+    search, the remote seeks ten seconds, and the bedroom's TV takes power,
+    input and a sleep timer from the sheet."""
+
+    def test_continue_opens_the_page_he_left(self) -> None:
+        fake = FakeHands(open_=False)
+        r = remote(fake)
+        r.run_all([{"type": "launch", "service": "netflix"}])
+        # The TV reports where Netflix got to; home remembers it.
+        fake.state = {"open": True, "src": "https://www.netflix.com/", "url": "https://www.netflix.com/watch/81234?trackId=1", "title": "Severance"}
+        r.run_all([{"type": "home"}])
+        st = r.status()
+        self.assertEqual(st["recent"], ["netflix"])
+        self.assertEqual(st["resume"]["netflix"]["title"], "Severance")
+        r.run_all([{"type": "launch", "service": "netflix", "resume": True}])
+        self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/watch/81234?trackId=1"))
+        r.run_all([{"type": "launch", "service": "netflix"}])        # a plain open is the front door
+        self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/"))
+        # Nothing but the app's own site is ever kept, and never the front door.
+        rec = r.recent
+        rec.place("netflix", "https://evil.example/watch", "x")
+        rec.place("netflix", "https://www.netflix.com/", "front door")
+        self.assertEqual(rec.url_for("netflix"), "https://www.netflix.com/watch/81234?trackId=1")
+        # The file is read back, old bare-id files included.
+        again = tvos.Recent(rec.path)
+        self.assertEqual(again.url_for("netflix"), rec.url_for("netflix"))
+        rec.path.write_text(json.dumps(["hulu", "nope"]))
+        self.assertEqual(tvos.Recent(rec.path).ids, ["hulu"])
+
+    def test_search_inside_any_app_that_has_a_search_page(self) -> None:
+        self.assertEqual(tvos.command("Find Severance on Netflix"), {"type": "launch", "service": "netflix", "query": "Severance"})
+        self.assertEqual(tvos.command("search hulu for the bear"), {"type": "launch", "service": "hulu", "query": "the bear"})
+        self.assertEqual(tvos.command("look up lofi beats on Spotify"), {"type": "launch", "service": "spotify", "query": "lofi beats"})
+        self.assertEqual(tvos.command("find Loki on Disney+"), {"type": "launch", "service": "disney", "query": "Loki"})
+        self.assertEqual(tvos.command("find jazz & bossa nova on YouTube"), {"type": "launch", "service": "youtube", "query": "jazz & bossa nova"})
+        with self.assertRaisesRegex(ValueError, "no search page"):
+            tvos.command("find Poker Face on Peacock")
+        fake = FakeHands(open_=False)
+        remote(fake).run_all([{"type": "launch", "service": "netflix", "query": "jazz & piano"}])
+        self.assertEqual(fake.calls[-1], ("show_page", "https://www.netflix.com/search?q=jazz%20%26%20piano"))
+        for app in tvos.APPS:
+            if app.get("search"):
+                self.assertIn("{q}", app["search"], app["id"])
+                self.assertTrue(app["search"].startswith("https://"), app["id"])
+
+    def test_rewind_and_forward_seek_ten_seconds(self) -> None:
+        fake = FakeHands()
+        remote(fake).run_all([{"type": "key", "key": "rewind"}, {"type": "key", "key": "forward"}])
+        self.assertEqual(fake.calls, [("media", "back", 10), ("media", "forward", 10)])
+        self.assertEqual(remote(FakeHands(open_=False)).run_all([{"type": "key", "key": "rewind"}])["message"], "Open an app first.")
+
+    def test_the_television_takes_power_input_and_a_sleep_timer(self) -> None:
+        fake = FakeHands(open_=False)
+        tv: list = []
+        hands = fake.hands()
+        hands.tv_power = lambda on: (tv.append(("power", on)), {"ok": True})[1]
+        hands.tv_input = lambda which: (tv.append(("input", which)), {"ok": True})[1]
+        r = tvos.Remote(hands, tvos.Recent(Path(tempfile.mkdtemp()) / "r.json"))
+        self.assertEqual(r.run_all([{"type": "tv", "what": "off"}])["message"], "TV off")
+        self.assertEqual(r.run_all([{"type": "tv", "what": "input", "input": "hdmi1"}])["message"], "TV on HDMI 1")
+        self.assertEqual(tv, [("power", False), ("input", "hdmi1")])
+        out = r.run_all([{"type": "sleep", "minutes": 30}])
+        self.assertAlmostEqual(out["sleep_at"], time.time() + 1800, delta=5)
+        self.assertAlmostEqual(r.status()["sleep_at"], time.time() + 1800, delta=5)
+        self.assertEqual(r.run_all([{"type": "sleep", "minutes": 0}])["message"], "Sleep timer off")
+        self.assertIsNone(r.status()["sleep_at"])
+        # TV on cancels a running timer; when the timer fires, home then off.
+        r.run_all([{"type": "sleep", "minutes": 60}])
+        r.run_all([{"type": "tv", "what": "on"}])
+        self.assertIsNone(r.status()["sleep_at"])
+        fake.state = {"open": True, "src": "https://www.hulu.com/watch/abc", "url": "https://www.hulu.com/watch/abc", "title": "The Bear"}
+        r.run_all([{"type": "sleep", "minutes": 15}])
+        r._sleep_now()
+        self.assertEqual(fake.calls[-1], ("home",))
+        self.assertEqual(tv[-1], ("power", False))
+        self.assertEqual(r.status()["resume"]["hulu"]["title"], "The Bear")
+        # A room with no television control says so instead of pretending.
+        plain = remote(FakeHands(open_=False))
+        self.assertFalse(plain.run_all([{"type": "tv", "what": "off"}])["ok"])
+        self.assertFalse(plain.run_all([{"type": "sleep", "minutes": 30}])["ok"])
+        for name in ("tv_power", "tv_input", "sleep", "search"):
+            self.assertIn(name, tvos.FEATURES)
+
+    def test_light_words_in_ask_jarvis(self) -> None:
+        looks = [{"name": "movie", "label": "Movie"}, {"name": "deep_work", "label": "Deep Work"}]
+        self.assertEqual(tvos.light_command("lights off"), {"set": {"name": "all", "on": False}})
+        self.assertEqual(tvos.light_command("Turn all the lights on"), {"set": {"name": "all", "on": True}})
+        self.assertEqual(tvos.light_command("lamp off"), {"set": {"name": "Bedroom bulb", "on": False}})
+        self.assertEqual(tvos.light_command("tv backlight to 30%"), {"set": {"name": "RGBIC TV Backlight", "on": True, "brightness": 30}})
+        self.assertEqual(tvos.light_command("lights 50"), {"set": {"name": "all", "on": True, "brightness": 50}})
+        self.assertEqual(tvos.light_command("movie mode", looks), {"look": "movie"})
+        self.assertEqual(tvos.light_command("make it deep work", looks), {"look": "deep_work"})
+        for words in ("open netflix", "lights 0", "lamp", "cancel my subscription", "", None):
+            self.assertIsNone(tvos.light_command(words, looks), words)
+        with patch.object(server, "_tvos") as rem, patch.object(server.scenes, "list_scenes", return_value=looks), \
+                patch.object(server, "_tvos_light_set", return_value={"ok": True, "message": "All off"}) as set_, \
+                patch.object(server, "_tvos_look", return_value={"ok": True, "message": "Movie is on."}) as look:
+            rem.return_value.run_all.return_value = {"ok": True, "message": "Opened Hulu"}
+            self.assertEqual(server._tvos_command("open hulu")["message"], "Opened Hulu")
+            self.assertEqual(server._tvos_command("lights off")["message"], "All off")
+            self.assertEqual(set_.call_args.args[0], {"name": "all", "on": False})
+            self.assertEqual(server._tvos_command("movie")["message"], "Movie is on.")
+            self.assertEqual(look.call_args.args[0], {"name": "movie"})
+            with self.assertRaises(ValueError):
+                server._tvos_command("cancel my subscription")
 
 
 class Sink(io.BytesIO):

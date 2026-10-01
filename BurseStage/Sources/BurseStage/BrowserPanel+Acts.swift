@@ -221,13 +221,55 @@ extension BrowserPanel {
         }
     }
 
+    /// A point given as fractions of the whole screen (the remote's way of
+    /// saying where its pointer is), in window coordinates, or nil when it
+    /// is not over the panel. Edge to edge the two frames are the same; on a
+    /// locked TV the panel is half the screen and they are not.
+    func screenPoint(fx: Double, fy: Double) -> NSPoint? {
+        guard isShowing, let container = superview else { return nil }
+        let b = container.bounds
+        let p = NSPoint(x: max(0, min(1, fx)) * b.width,
+                        y: (1 - max(0, min(1, fy))) * b.height)
+        guard frame.contains(p) else { return nil }
+        return container.convert(p, to: nil)
+    }
+
+    /// The remote's pointer passed over this point. A real mouse move and
+    /// nothing else: no answer, no read of the page. Menus and buttons that
+    /// light up under a mouse light up, which a drawn dot never did.
+    func glide(fx: Double, fy: Double) {
+        guard let win = window, let p = screenPoint(fx: fx, fy: fy) else { return }
+        mouse(.mouseMoved, at: p, in: win)
+    }
+
     /// Click a point. A real press and release, so a canvas, a video player
     /// and a page that only listens to trusted events all take it.
-    func clickAt(fx: Double, fy: Double, expect: String, expectURL: String, id: Int) {
+    ///
+    /// `direct` is a person's own press on the remote. The checks below exist
+    /// because the model cannot see the screen: it is told what is under the
+    /// point, waits a quarter second with a finger on it, and looks again
+    /// before the click lands. A person pointing at his own TV needs none of
+    /// that, and the quarter second is most of what made the remote feel slow.
+    func clickAt(fx: Double, fy: Double, expect: String, expectURL: String,
+                 direct: Bool = false, id: Int) {
         scrollStop(why: "click")
         guard isShowing, let win = window else {
             return Home.post("/stage/act-result",
                              ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        if direct {
+            guard let at = screenPoint(fx: fx, fy: fy) else {
+                return Home.post("/stage/act-result",
+                                 ["id": id, "ok": false, "why": "the pointer is not over the app"])
+            }
+            mouse(.mouseMoved, at: at, in: win)
+            mouse(.leftMouseDown, at: at, in: win)
+            mouse(.leftMouseUp, at: at, in: win)
+            Home.post("/stage/act-result", ["id": id, "ok": true, "clicked": ""])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.report(by: "click")
+            }
+            return
         }
         let p = point(fx: fx, fy: fy)
         web.evaluateJavaScript("\(Self.atPointJS)(\(p.css.0), \(p.css.1))") { [weak self] value, _ in

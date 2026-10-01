@@ -114,7 +114,9 @@
           <div class="transport">
             <button type="button" data-key="back">Back</button
             ><button type="button" data-action="home">Home</button
-            ><button type="button" data-key="play_pause">Play / pause</button>
+            ><button type="button" data-key="rewind" aria-label="Back 10 seconds">−10 s</button
+            ><button type="button" data-key="play_pause">Play / pause</button
+            ><button type="button" data-key="forward" aria-label="Forward 10 seconds">+10 s</button>
           </div>
           <div class="volume">
             <span class="eyebrow">Volume</span>
@@ -160,6 +162,10 @@
               Live TV &amp; sports <span data-count="live"></span>
             </summary>
             <div class="services compact" data-services="live"></div>
+          </details>
+          <details>
+            <summary>Music <span data-count="music"></span></summary>
+            <div class="services compact" data-services="music"></div>
           </details>
         </section>
         <section data-panel="livingroom" hidden class="room-panel">

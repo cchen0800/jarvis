@@ -9,7 +9,7 @@ import { createApp, Pairing, validateAction } from '../server.mjs';
 import { catalog, command } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
-  assert.equal(catalog.length,26);assert.equal(new Set(catalog.map(s=>s.id)).size,26);
+  assert.equal(catalog.length,30);assert.equal(new Set(catalog.map(s=>s.id)).size,30);
   assert.deepEqual(command('Open HBO Max'),{type:'launch',service:'hbo'});
   assert.deepEqual(command('Open Disney Plus'),{type:'launch',service:'disney'});
   assert.deepEqual(command('Open YouTube TV'),{type:'launch',service:'youtubetv'});
@@ -20,7 +20,14 @@ test('service launches and YouTube searches resolve without guessing URLs',()=> 
   assert.throws(()=>validateAction({type:'launch',service:'https://evil.example'}));
   assert.throws(()=>validateAction({type:'key',key:'constructor'}));
   assert.throws(()=>validateAction({type:'move',dx:Infinity,dy:0}));
-  assert.throws(()=>validateAction({type:'launch',service:'netflix',query:'a'}));
+  assert.deepEqual(validateAction({type:'launch',service:'netflix',query:'a'}),{type:'launch',service:'netflix',query:'a'});
+  assert.throws(()=>validateAction({type:'launch',service:'peacock',query:'a'}));   // no search page
+  assert.deepEqual(command('Find Severance on Netflix'),{type:'launch',service:'netflix',query:'Severance'});
+  assert.deepEqual(command('search hulu for the bear'),{type:'launch',service:'hulu',query:'the bear'});
+  assert.throws(()=>command('find Poker Face on Peacock'),/no search page/);
+  assert.deepEqual(validateAction({type:'launch',service:'hulu',resume:true}),{type:'launch',service:'hulu',resume:true});
+  assert.deepEqual(validateAction({type:'launch',service:'hulu',resume:'yes'}),{type:'launch',service:'hulu'});
+  assert.deepEqual(validateAction({type:'key',key:'rewind'}),{type:'key',key:'rewind'});
 });
 
 test('pairing expires, throttles guesses and persists only unexpired sessions',()=> {

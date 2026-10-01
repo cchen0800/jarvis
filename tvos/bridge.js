@@ -9,8 +9,10 @@
 //   - say hello, so the app starts its state feed and can post results;
 //   - open, move and close the panel when the state says so;
 //   - pass every act on to the panel, exactly once per id;
-//   - and take the launcher's own acts (tvos_key, tvos_point, tvos_click,
-//     tvos_standby): the remote's presses while no app is open.
+//   - take the launcher's own acts (tvos_key, tvos_click, tvos_standby):
+//     the remote's presses while no app is open;
+//   - and move the launcher's highlight under the remote's pointer, which
+//     rides in the state and is drawn by the app itself.
 //
 // Loaded only when the server serves home.html as the stage (data-stage="1").
 (() => {
@@ -36,7 +38,7 @@
     type:a=>({action:'panelType',ref:a.ref,expect:a.expect,expectURL:a.expect_url,text:a.text,enter:a.enter,id:a.id}),
     media:a=>({action:'panelMedia',verb:a.verb,seconds:a.seconds,id:a.id}),nav:a=>({action:'panelNav',how:a.how,id:a.id}),
     key:a=>({action:'panelKey',keys:a.keys,text:a.text,id:a.id}),peek:a=>({action:'panelPeek',x:a.x,y:a.y,id:a.id}),
-    click_at:a=>({action:'panelClickAt',x:a.x,y:a.y,expect:a.expect,expectURL:a.expect_url,id:a.id}),
+    click_at:a=>({action:'panelClickAt',x:a.x,y:a.y,expect:a.expect,expectURL:a.expect_url,direct:!!a.direct,id:a.id}),
     hover:a=>({action:'panelHover',x:a.x,y:a.y,id:a.id}),shot:a=>({action:'panelShot',width:a.width,id:a.id}),
     wait:a=>({action:'panelWait',text:a.text,url:a.url,seconds:a.seconds,id:a.id}),find:a=>({action:'panelFind',text:a.text,id:a.id}),
     scroll_to:a=>({action:'panelScrollTo',ref:a.ref,text:a.text,id:a.id}),scroll_run:a=>({action:'panelScrollRun',rate:a.rate,id:a.id}),
@@ -51,7 +53,6 @@
   function act(a) {
     const tv=window.tvos || {};
     if(a.do==='tvos_key') {tv.key?.(a.key);return answer(a,true);}
-    if(a.do==='tvos_point') {tv.point?.(a.x,a.y);return;}
     if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
     if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
     const make=PANEL[a.do];if(make) native(make(a));
@@ -73,12 +74,23 @@
     panelUp=true;
   }
 
+  // The remote's pointer rides in the state (where it is now), not in an
+  // act. The app draws the dot itself; the page only moves its highlight
+  // to whatever the pointer rests on while no app covers the launcher.
+  let pointerSeen=0;
+  function pointer(p) {
+    if(!p || p.n===pointerSeen) return;
+    pointerSeen=p.n;
+    window.tvos?.point?.(p.x,p.y,{draw:!NATIVE});
+  }
+
   let lastVersion=0,fed=false,acked='';
   function dispatch(s) {
     try {
       if(!s || typeof s!=='object') return;
       lastVersion=s.version || lastVersion;
       if(s.mark && s.mark.id!==lastMark) {lastMark=s.mark.id;mark(s.mark);}
+      if(s.kind!=='panel') pointer(s.pointer);
       const acts=s.acts && s.acts.length?s.acts:(s.act?[s.act]:[]);
       // The room restarted: its ids begin again at one, under a new epoch.
       const epoch=acts.length?(acts[acts.length-1].epoch || ''):'';

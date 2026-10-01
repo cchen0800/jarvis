@@ -98,8 +98,63 @@ final class DoodleLayer: NSView {
     }
 
     func clear() {
-        layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        for l in layer?.sublayers ?? [] where l !== dot { l.removeFromSuperlayer() }
         Reporter.shared.set("marks", 0)
+    }
+
+    // MARK: the remote's pointer
+
+    /// The phone remote's pointer: one dot that follows the finger and fades
+    /// when it stops. Native, over everything, so it costs the page nothing
+    /// and survives whatever the page does (a player going full screen used
+    /// to swallow the drawn one). It glides between positions over the time
+    /// a phone takes to send the next one, so a pointer updated ten times a
+    /// second still moves rather than jumps.
+    private lazy var dot: CAShapeLayer = {
+        let d = CAShapeLayer()
+        let r: CGFloat = 13
+        d.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
+        d.fillColor = NSColor(srgbRed: 0.94, green: 0.48, blue: 0.32, alpha: 0.9).cgColor
+        d.strokeColor = NSColor(srgbRed: 1.0, green: 0.99, blue: 0.88, alpha: 1).cgColor
+        d.lineWidth = 3
+        d.shadowColor = NSColor.black.cgColor
+        d.shadowOpacity = 0.55
+        d.shadowRadius = 3
+        d.shadowOffset = .zero
+        d.opacity = 0
+        layer?.addSublayer(d)
+        return d
+    }()
+    private var dotHide: DispatchWorkItem?
+    private var dotShown = false
+
+    func pointer(to p: NSPoint) {
+        let d = dot
+        // Keep the dot above anything drawn since it was made.
+        if layer?.sublayers?.last !== d { d.removeFromSuperlayer(); layer?.addSublayer(d) }
+        CATransaction.begin()
+        if dotShown {
+            CATransaction.setAnimationDuration(0.09)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .linear))
+        } else {
+            // A pointer that was away does not slide in from where it left.
+            CATransaction.setDisableActions(true)
+        }
+        d.position = p
+        d.opacity = 1
+        CATransaction.commit()
+        dotShown = true
+        dotHide?.cancel()
+        let hide = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.4)
+            self.dot.opacity = 0
+            CATransaction.commit()
+            self.dotShown = false
+        }
+        dotHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: hide)
     }
 
     private static func path(for kind: Doodle, around b: NSRect) -> CGPath {

@@ -139,6 +139,31 @@ def act(payload: dict | None = None) -> dict:
         return _snap()
 
 
+_POINT = {"n": 0}
+
+
+def point(x: float, y: float) -> dict:
+    """Where the remote's pointer is, as fractions of the screen.
+
+    State, not an act. "The pointer is here" is a thing the screen is, so
+    only the latest position matters: a screen that fell behind draws the
+    newest one and never replays the ten before it. That is the difference
+    between a pointer that glides and one that catches up in jumps. The
+    counter `n` lets the appliance tell a new position from the same one
+    seen again on the next poll. Not saved to disk: a pointer from before a
+    restart means nothing.
+    """
+    with _COND:
+        _POINT["n"] += 1
+        _STATE["pointer"] = {"x": round(max(0.0, min(1.0, float(x))), 4),
+                             "y": round(max(0.0, min(1.0, float(y))), 4),
+                             "n": _POINT["n"], "at": time.time()}
+        _STATE["version"] += 1
+        _touch()
+        _COND.notify_all()
+        return _snap()
+
+
 def _touch() -> None:
     """Push the current screen's lease back out to a full term.
 

@@ -100,7 +100,24 @@ final class StageWindow: NSWindow {
         panel.onPoint = { [weak self] rect in
             self?.doodle.draw(.point, around: rect, hold: 1.0, label: nil)
         }
+        // The remote's pointer. Drawn natively over everything, and passed
+        // into the panel as a real mouse move, so hover works on the page.
+        // The first position after a quiet second logs how far behind the
+        // room's clock it arrived: that number is the lag Chris feels.
+        feed.onPointer = { [weak self] x, y, n, at in
+            guard let self else { return }
+            let b = self.stageBounds
+            self.doodle.pointer(to: NSPoint(x: x * b.width, y: (1 - y) * b.height))
+            if self.panel.isShowing { self.panel.glide(fx: x, fy: y) }
+            let now = Date().timeIntervalSince1970
+            if at > 0, now - self.pointerLast > 1.0 {
+                Log.say("pointer \(n): \(Int((now - at) * 1000)) ms behind the room")
+            }
+            self.pointerLast = now
+        }
     }
+
+    private var pointerLast: TimeInterval = 0
 
     /// Borderless windows refuse key status unless we say otherwise, and
     /// without key status the web view never gets keyboard or focus events.
@@ -317,6 +334,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                                      fy: (body["y"] as? Double) ?? 0.5,
                                      expect: (body["expect"] as? String) ?? "",
                                      expectURL: (body["expectURL"] as? String) ?? "",
+                                     direct: (body["direct"] as? Bool) ?? false,
                                      id: (body["id"] as? Int) ?? 0)
             case "panelHover":
                 window.panel.hover(fx: (body["x"] as? Double) ?? 0.5,

@@ -44,7 +44,7 @@
   if($('#jarvis-home') && TOKEN && location.hostname!=='jarvis.leveragedxlabs.com') $('#jarvis-home').href='/app?token='+encodeURIComponent(TOKEN);
   const ROOM=filled(body.dataset.room)?body.dataset.room:'';
   const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
-  let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],currentApp=null,lights=[],looks=[],scene=null;
+  let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],resume={},sleepAt=null,currentApp=null,lights=[],looks=[],scene=null;
 
   const feedback=(text,error=false)=> {const node=$('#feedback');if(!node)return;node.textContent=text || '';node.classList.toggle('error',error);};
 
@@ -120,13 +120,14 @@
       const app=appById(currentApp);
       const now=state.connected?(app?app.name+(state.title && state.title!==app.name?' · '+state.title:''):(state.title || 'Home')):(state.why || 'P3 is online. Start Jarvis on its Windows desktop.');
       setConnection(now,connected);
-      const fresh=JSON.stringify(state.recent || []);
-      if(fresh!==JSON.stringify(recent)) {recent=state.recent || [];renderRecent();}
+      const fresh=JSON.stringify([state.recent || [],state.resume || {}]);
+      if(fresh!==JSON.stringify([recent,resume])) {recent=state.recent || [];resume=state.resume || {};renderRecent();}
+      sleepAt=state.sleep_at || null;renderSleep();
       if(tv) {
         $('#tv-now').hidden=!app;
         if(app) $('#tv-now-title').textContent=now;
         $('#plate-lights').hidden=!features.has('lights');
-        $('#plate-recent').hidden=features.has('lights') || !recent.length;
+        $('#plate-recent').hidden=!recent.length;
         if(features.has('lights') && !lights.length) loadLights();
         if(features.has('looks') && !looks.length) loadLooks();
         if(connected && !inStage()) focusFirst();
@@ -140,7 +141,17 @@
     } finally {polling=false;}
   }
   function ready() {
-    for(const node of $$('[data-key],[data-action],.app-key,.tile,#keyboard-form input,#keyboard-form button,#sensitivity,.ask-field')) node.disabled=!connected;
+    for(const node of $$('[data-key],[data-action],[data-tv],[data-input],[data-sleep],.app-key,.tile,#keyboard-form input,#keyboard-form button,#sensitivity,.ask-field')) node.disabled=!connected;
+  }
+  // "Sleep · 24 min left" while a timer runs; the matching button is lit.
+  function renderSleep() {
+    const label=$('#sleep-label');if(!label) return;
+    const left=sleepAt?Math.max(0,Math.round((sleepAt*1000-Date.now())/60000)):0;
+    label.textContent=sleepAt?`Sleep · ${left} min left`:'Sleep';
+    // The lit button is the one nearest the time left, or Off.
+    const options=$$('[data-sleep]').map(b=>Number(b.dataset.sleep)).filter(Boolean);
+    const lit=sleepAt?options.reduce((best,n)=>Math.abs(n-left)<Math.abs(best-left)?n:best,options[0] || 0):0;
+    for(const b of $$('[data-sleep]')) b.setAttribute('aria-pressed',String(Number(b.dataset.sleep)===lit));
   }
 
   async function loadCatalog() {
@@ -189,10 +200,13 @@
   function renderRecent() {
     if(!tv) return;
     const list=$('#plate-recent-list');if(!list) return;
-    const apps=recent.map(appById).filter(Boolean).slice(0,4);
-    list.replaceChildren(...apps.map(app=>el('button',{type:'button',class:'plate-row plain focusable',data:{recent:app.id},onclick:()=>send({type:'launch',service:app.id})},
-      el('span',{class:'name'},app.name),el('span',{class:'val'},'Resume'))));
-    $('#plate-recent').hidden=features.has('lights') || !apps.length;
+    // Two rows when the lights share the plate, four when they do not.
+    const apps=recent.map(appById).filter(Boolean).slice(0,features.has('lights')?2:4);
+    // "Netflix · Severance · Resume": the page it was left on, when the TV
+    // kept one, and Resume opens that page rather than the app's front door.
+    list.replaceChildren(...apps.map(app=>el('button',{type:'button',class:'plate-row plain focusable',data:{recent:app.id},onclick:()=>send({type:'launch',service:app.id,resume:true})},
+      el('span',{class:'name'},app.name,resume[app.id]?.title?el('small',{},' · '+resume[app.id].title):null),el('span',{class:'val'},resume[app.id]?'Resume':'Open'))));
+    $('#plate-recent').hidden=!apps.length;
     ready();
   }
 
@@ -267,6 +281,9 @@
   const isPlug=l=>!(l.supports || []).some(s=>/brightness/i.test(s));
   const canColour=l=>(l.supports || []).some(s=>/color/i.test(s));
   const short=name=>name.replace(/^living room\s*/i,'').replace(/^ikea/i,'IKEA').replace(/^./,c=>c.toUpperCase()) || name;
+  // The bedroom names its lights ("Lamp", "TV backlight"); the living room's
+  // device names read well enough once "living room" is taken off the front.
+  const title=l=>l.label || short(l.name);
   const lightLabel=l=>l.reachable===false?'Not answering':l.on?(isPlug(l) || l.brightness==null?'On':l.brightness+'%'):'Off';
   let loadingLights=false,changingLights=false;
   async function loadLights() {
@@ -327,7 +344,7 @@
   function renderPlateLights() {
     $('#plate-room').textContent=ROOM;
     $('#plate-light-list').replaceChildren(...lights.map(l=>el('button',{type:'button',class:'plate-row plain focusable'+(l.on?' on':''),data:{light:l.name,focusKey:'plate:'+l.name},
-      onclick:()=>setLight({name:l.name,on:!l.on})},el('span',{class:'name'},short(l.name)),el('span',{class:'val'},lightLabel(l)),el('span',{class:'switch-tv'}))));
+      onclick:()=>setLight({name:l.name,on:!l.on})},el('span',{class:'name'},title(l)),el('span',{class:'val'},lightLabel(l)),el('span',{class:'switch-tv'}))));
   }
   function renderLightCards() {
     $('#lights-room').textContent=ROOM;
@@ -336,7 +353,7 @@
       const card=el('div',{class:'light-card-tv'+(l.on?' on':'')},
         el('div',{class:'lglow',style:{background:`radial-gradient(closest-side,${colour},transparent 75%)`,opacity:l.on?(plug?.4:(.25+b/180)).toFixed(2):'0'}}),
         el('button',{type:'button',class:'lc-head plain focusable',data:{focusKey:'card:'+l.name},onclick:()=>setLight({name:l.name,on:!l.on})},
-          el('span',{class:'lc-name'},el('strong',{},short(l.name)),el('span',{},l.name)),el('span',{class:'switch-big'})),
+          el('span',{class:'lc-name'},el('strong',{},title(l)),el('span',{},l.name)),el('span',{class:'switch-big'})),
         el('span',{class:'lc-big'},l.reachable===false?'—':l.on?(plug?'On':String(b)):'Off',l.on && !plug?el('small',{},'%'):null));
       if(plug) card.append(el('span',{class:'lc-plug'},'This lamp is on a smart plug, so it only turns on and off.'));
       else {
@@ -445,10 +462,16 @@
         if(name==='enter' || name==='space') return $('.focusable.is-focus')?.click();
         if((name==='back' || name==='escape' || name==='backspace') && location.hash && location.hash!=='#home') history.back();
       },
-      point(fx,fy) {
+      // The dot is drawn here only outside the Jarvis app (a laptop browser,
+      // the scratch server). Inside it the app draws a native one over the
+      // page, and this page only moves the highlight under it.
+      point(fx,fy,opts={}) {
         activity();
-        const p=at(fx,fy);pointer.style.left=p.px+'px';pointer.style.top=p.py+'px';pointer.hidden=false;
-        clearTimeout(pointerTimer);pointerTimer=setTimeout(()=>{pointer.hidden=true;},2500);
+        const p=at(fx,fy);
+        if(opts.draw!==false) {
+          pointer.style.left=p.px+'px';pointer.style.top=p.py+'px';pointer.hidden=false;
+          clearTimeout(pointerTimer);pointerTimer=setTimeout(()=>{pointer.hidden=true;},2500);
+        }
         const hit=document.elementFromPoint(p.x,p.y)?.closest('.focusable');if(hit) focusOn(hit);
       },
       click(fx,fy) {
@@ -506,7 +529,7 @@
     typeTo=next;
     for(const b of $$('[data-type]')) b.setAttribute('aria-pressed',String(b.dataset.type===next));
     const jarvis=next==='jarvis';
-    $('#typing-hint').textContent=jarvis?'Ask for an app or a search. “Open Hulu”, “find jazz on YouTube”, “lights off”.':'Click a field on the TV first. Your text goes there when you send it.';
+    $('#typing-hint').textContent=jarvis?'Ask for an app, a search inside one, or the lights. “Open Hulu”, “find Severance on Netflix”, “lights off”.':'Click a field on the TV first. Your text goes there when you send it.';
     $('#keyboard-text').placeholder=jarvis?'Ask Jarvis…':'Search…';
     $('#enter-row').hidden=jarvis;$('#typing-keys').hidden=jarvis;
   }
@@ -532,7 +555,7 @@
     $('#light-list').replaceChildren(...lights.map(l=> {
       const plug=isPlug(l),b=l.brightness || 60;
       const card=el('div',{class:'light-card',data:{light:l.name}},
-        el('div',{class:'lc-row'},el('strong',{},short(l.name)),el('small',{},lightLabel(l)),
+        el('div',{class:'lc-row'},el('strong',{},title(l)),el('small',{},lightLabel(l)),
           el('button',{type:'button',class:'switch-sm','aria-pressed':String(Boolean(l.on)),'aria-label':(l.on?'Turn off ':'Turn on ')+l.name,onclick:()=>setLight({name:l.name,on:!l.on})})));
       if(plug) card.append(el('span',{class:'note'},'Smart plug: on and off only.'));
       else {
@@ -555,6 +578,9 @@
       const kind=button.dataset.action;
       send(kind==='home'?{type:'home'}:kind==='ambient'?{type:'ambient'}:kind==='lightsync'?{type:'lightsync'}:{type:'click',button:kind==='right-click'?'right':'left'});
     });
+    for(const button of $$('[data-tv]')) button.addEventListener('click',()=>send({type:'tv',what:button.dataset.tv}));
+    for(const button of $$('[data-input]')) button.addEventListener('click',()=>send({type:'tv',what:'input',input:button.dataset.input}));
+    for(const button of $$('[data-sleep]')) button.addEventListener('click',()=>{send({type:'sleep',minutes:Number(button.dataset.sleep)});setTimeout(status,400);});
     for(const button of $$('[data-mode]')) button.addEventListener('click',()=>setMode(button.dataset.mode));
     for(const button of $$('[data-type]')) button.addEventListener('click',()=>setTypeTo(button.dataset.type));
     $('#typing-done').addEventListener('click',()=>{$('#keyboard-text').blur();setMode('remote');});
@@ -564,7 +590,7 @@
     $('#device').addEventListener('click',()=>{sheet.hidden=false;});
     $('#sheet-close').addEventListener('click',()=>{sheet.hidden=true;});
     sheet.addEventListener('click',event=>{if(event.target===sheet) sheet.hidden=true;});
-    for(const b of $$('#sheet [data-key],#sheet [data-action]')) b.addEventListener('click',()=>{sheet.hidden=true;});
+    for(const b of $$('#sheet [data-key],#sheet [data-action],#sheet [data-tv]')) b.addEventListener('click',()=>{sheet.hidden=true;});
     if(PAIRING) {
       const input=$('#pair-code'),boxes=$$('#code-boxes span');
       const drawCode=()=>{const v=input.value.replace(/\D/g,'').slice(0,6);if(v!==input.value) input.value=v;boxes.forEach((b,i)=>{b.textContent=v[i] || '';b.classList.toggle('at',document.activeElement===input && i===Math.min(v.length,5));});};
@@ -592,7 +618,7 @@
 
     // The pad: Pointer (slide, tap, two fingers, hold) or Arrows (swipe, tap).
     const pad=$('#touchpad'),mark=$('#touch-mark'),word=$('#pad-word'),pointers=new Map();
-    let padMode='pointer',start=null,last=null,anchor=null,multiple=false,distance=0,holdTimer=null,held=false;
+    let padMode='pointer',start=null,last=null,anchor=null,multiple=false,distance=0,holdTimer=null,held=false,lastMoveAt=0;
     const WORDS={up:'Up',down:'Down',left:'Left',right:'Right',enter:'Select'};
     function setPad(next) {
       padMode=next;pad.classList.toggle('arrows',next==='arrows');
@@ -609,7 +635,7 @@
       if(!connected) return;event.preventDefault();pad.setPointerCapture?.(event.pointerId);
       pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
       if(pointers.size===1) {
-        start=Date.now();distance=0;multiple=false;held=false;anchor={x:event.clientX,y:event.clientY};
+        start=Date.now();distance=0;multiple=false;held=false;anchor={x:event.clientX,y:event.clientY};lastMoveAt=0;
         clearTimeout(holdTimer);
         if(padMode==='pointer' && features.has('right_click')) holdTimer=setTimeout(()=>{if(distance<8 && pointers.size===1) {held=true;send({type:'click',button:'right'});feedback('Right click');}},550);
       }
@@ -628,7 +654,13 @@
           send({type:'key',key});say(key);anchor={x:next.x,y:next.y};
         }
       } else if(pointers.size>1) send({type:'scroll',dx:-dx*2,dy:-dy*2});
-      else {const speed=Number($('#sensitivity').value);send({type:'move',dx:dx*speed,dy:dy*speed});}
+      else {
+        // A trackpad's gain: slow for precision, more when the finger moves
+        // fast. 0.7x under a creep, 2.2x at a flick, on top of the speed slider.
+        const now=performance.now(),dt=Math.max(4,now-(lastMoveAt || now-16));lastMoveAt=now;
+        const v=Math.hypot(dx,dy)/dt,gain=Math.min(2.2,Math.max(0.7,0.7+v*0.9));
+        const speed=Number($('#sensitivity').value)*gain;send({type:'move',dx:dx*speed,dy:dy*speed});
+      }
       last=next;
     });
     const release=(event,cancel=false)=> {

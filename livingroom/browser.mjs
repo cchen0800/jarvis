@@ -215,6 +215,13 @@ export class Browser {
         })()`,awaitPromise:true,returnByValue:true,userGesture:true});
         if(result.exceptionDetails) throw new Error('This player did not accept play/pause. Use its on-screen control.');
         if(!result.result?.value) throw new Error('No player was found. Use Touchpad to select the player’s play/pause button.');
+      } else if (action.key==='rewind' || action.key==='forward') {
+        const result=await session.send('Runtime.evaluate',{expression:`(() => {
+          const media=[...document.querySelectorAll('video,audio')].find(v=>v.getClientRects().length);
+          if(!media) return false;
+          media.currentTime=${action.key==='rewind'?'Math.max(0,media.currentTime-10)':'Math.min(media.duration || 1e9,media.currentTime+10)'};return true;
+        })()`,returnByValue:true,userGesture:true});
+        if(!result.result?.value) throw new Error('No player was found. Use Touchpad to reach the player’s own controls.');
       } else if (action.key==='back') {
         const history=await session.send('Page.getNavigationHistory');
         if (history.currentIndex>0) await session.send('Page.navigateToHistoryEntry',{entryId:history.entries[history.currentIndex-1].id});

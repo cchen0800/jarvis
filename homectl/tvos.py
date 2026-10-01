@@ -16,8 +16,9 @@ What an action means in the bedroom:
   since 2026-09-30, so closing the app is going home.
 - ambient: home, then the launcher's screensaver.
 - key, move, click, scroll, text: real keys and clicks in the app's panel,
-  or, with no app open, the launcher's own acts (tvos_key, tvos_point,
-  tvos_click), which tvos/bridge.js hands to the page.
+  or, with no app open, the launcher's own acts (tvos_key, tvos_click),
+  which tvos/bridge.js hands to the page. A move is neither: the pointer's
+  position is state on the stage, and the appliance draws it itself.
 - volume_up, volume_down, mute: the television's own volume.
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -42,10 +44,80 @@ PANEL_KEYS = {
     "tab": "tab", "backspace": "backspace", "space": "space",
 }
 # Keys that are not keystrokes in the page.
-SPECIAL_KEYS = ("back", "play_pause", "fullscreen", "volume_up",
-                "volume_down", "mute")
-FEATURES = ("volume", "ambient", "fullscreen", "standby", "lightsync")
+SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
+                "volume_up", "volume_down", "mute")
+SEEK_S = 10            # one press of rewind or forward, in seconds
+# The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
+TV_INPUTS = ("mini", "hdmi1", "hdmi3")
+SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
+# What the bedroom can do, read by the shared pages so they show only real
+# controls. Lights and looks since 2026-10-01: the living room had its lights
+# on the TV and the phone from the start, and the bedroom's were only in the
+# Jarvis app.
+FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
+            "tv_power", "tv_input", "sleep", "search", "lightsync")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
+
+# The bedroom's lights, in the words Chris uses for them. The device names
+# are Govee's, and "RGBIC TV Backlight" is not what anyone calls a light.
+LIGHT_LABELS = {"Bedroom bulb": "Lamp", "Chris Light Bars": "Light bars",
+                "RGBIC TV Backlight": "TV backlight"}
+_LOOK_NAME = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def light_row(light: dict) -> dict:
+    """One light the way the pages read it: the living room's shape, plus a
+    label for the bedroom's names."""
+    row = {k: light[k] for k in ("name", "room", "supports", "reachable", "on",
+                                  "brightness", "color", "color_temp") if k in light}
+    if light.get("name") in LIGHT_LABELS:
+        row["label"] = LIGHT_LABELS[light["name"]]
+    return row
+
+
+def validate_light(body, names) -> dict:
+    """A light change from the phone or the TV, checked. The same rules the
+    living room's bridge applies to its lights: a known name or "all", on as
+    a real bool, brightness 1-100, a six-digit colour, a Kelvin value in a
+    lamp's range. Nothing else gets through to the hardware."""
+    if not isinstance(body, dict):
+        raise ValueError("Invalid light control.")
+    if set(body) - {"name", "on", "brightness", "color", "color_temp"}:
+        raise ValueError("Invalid light control.")
+    name = body.get("name", "all")
+    if name != "all" and name not in names:
+        raise ValueError("Choose a bedroom light.")
+    patch = {k: body[k] for k in ("on", "brightness", "color", "color_temp") if k in body}
+    if not patch:
+        raise ValueError("Choose a light setting.")
+    if "on" in patch and type(patch["on"]) is not bool:
+        raise ValueError("Invalid power setting.")
+    for field, low, high in (("brightness", 1, 100), ("color_temp", 2000, 9000)):
+        if field in patch and (type(patch[field]) is not int or not low <= patch[field] <= high):
+            raise ValueError("Invalid light level.")
+    if "color" in patch and (not isinstance(patch["color"], str)
+                             or not re.fullmatch(r"[0-9a-fA-F]{6}", patch["color"])):
+        raise ValueError("Invalid light colour.")
+    return dict(patch, name=name)
+
+
+def validate_look(body) -> str:
+    name = (body or {}).get("name") if isinstance(body, dict) else None
+    if not isinstance(name, str) or not _LOOK_NAME.fullmatch(name):
+        raise ValueError("Choose a look.")
+    return name
+
+
+def light_message(patch: dict, names: dict | None = None) -> str:
+    """What the phone says after a change, in words: "Lamp 60%", "All off"."""
+    who = "All" if patch["name"] == "all" else (names or LIGHT_LABELS).get(patch["name"], patch["name"])
+    if "brightness" in patch:
+        return f"{who} {patch['brightness']}%"
+    if "color" in patch:
+        return f"{who} colour set"
+    if "color_temp" in patch:
+        return f"{who} {patch['color_temp']}K"
+    return f"{who} {'on' if patch.get('on') else 'off'}"
 
 
 def _load() -> dict:
@@ -114,21 +186,64 @@ def validate(action) -> dict:
             raise ValueError("Unknown streaming service.")
         query = action.get("query")
         if query is not None:
-            if (app["id"] != "youtube" or not isinstance(query, str)
-                    or not query.strip() or len(query) > 500):
-                raise ValueError("Only YouTube search is supported.")
+            if not isinstance(query, str) or not query.strip() or len(query) > 500:
+                raise ValueError("Enter a short search.")
+            if not app.get("search"):
+                raise ValueError(f"{app['name']} has no search page.")
             return {"type": "launch", "service": app["id"], "query": query.strip()}
-        return {"type": "launch", "service": app["id"]}
+        out = {"type": "launch", "service": app["id"]}
+        # Resume: open the page this app was left on, when the TV kept one.
+        # A flag, never a URL: the page comes from the TV's own record.
+        if action.get("resume") is True:
+            out["resume"] = True
+        return out
+    if kind == "tv":
+        what = action.get("what")
+        if what in ("on", "off"):
+            return {"type": "tv", "what": what}
+        if what == "input" and action.get("input") in TV_INPUTS:
+            return {"type": "tv", "what": "input", "input": action["input"]}
+        raise ValueError("The TV takes on, off, or an input.")
+    if kind == "sleep":
+        minutes = action.get("minutes")
+        if type(minutes) is not int or minutes not in SLEEP_MINUTES:
+            raise ValueError("Sleep in 15, 30, 45, 60, 90 or 120 minutes, or 0 for off.")
+        return {"type": "sleep", "minutes": minutes}
     raise ValueError("Unsupported control.")
+
+
+def search_url(app: dict, query: str) -> str:
+    """The app's own search page for these words. The template lives in
+    apps.json, so a remote names an app and some words, never an address."""
+    from urllib.parse import quote
+    return app["search"].replace("{q}", quote(query))
 
 
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower().replace("+", " plus ")).strip()
 
 
-_ASK = re.compile(r"^(?:hey jarvis[, ]+|jarvis[, ]+)?")
-_SEARCH = re.compile(r"^(?:hey jarvis[, ]+|jarvis[, ]+)?(?:find|search(?: for)?|play)\s+"
-                     r"(.+?)\s+on\s+youtube[.!?]?$", re.I)
+_ASK = r"^(?:hey jarvis[, ]+|jarvis[, ]+)?"
+
+
+def _alias_pattern(app: dict) -> str:
+    """Every name the app goes by, as one pattern over the raw text, so the
+    words searched for keep their own spelling ("jazz & bossa nova")."""
+    names = sorted({app["name"], *app.get("aliases", [])}, key=len, reverse=True)
+    parts = [re.escape(n).replace(r"\+", r"(?:\+|\s*plus)").replace(r"\ ", r"\s+")
+             for n in names]
+    return "(?:" + "|".join(parts) + ")"
+
+
+def _search_words(text: str, app: dict) -> str | None:
+    """"Find X on Netflix", "search Netflix for X", "look up X on Hulu"."""
+    alias = _alias_pattern(app)
+    tail = r"[.!?]?\s*$"
+    found = (re.match(_ASK + r"(?:find|search(?: for)?|look up|play|watch)\s+(.+?)\s+on\s+(?:the\s+)?"
+                      + alias + tail, text.strip(), re.I)
+             or re.match(_ASK + r"search\s+(?:the\s+)?" + alias + r"\s+for\s+(.+?)" + tail,
+                         text.strip(), re.I))
+    return found.group(1).strip() if found else None
 
 
 def command(text) -> dict:
@@ -151,39 +266,123 @@ def command(text) -> dict:
     match = next((app for app, alias in candidates
                   if f" {alias} " in f" {s} "), None)
     if not match:
-        raise ValueError("Try “Open Hulu”, “Go home”, or “Find jazz on YouTube”.")
-    if match["id"] == "youtube":
-        found = _SEARCH.match(text.strip())
-        if found:
-            return {"type": "launch", "service": "youtube", "query": found.group(1)}
+        raise ValueError("Try “Open Hulu”, “Go home”, or “Find Severance on Netflix”.")
+    words = _search_words(text, match)
+    if words:
+        if not match.get("search"):
+            raise ValueError(f"{match['name']} has no search page. Try “Open {match['name']}”.")
+        return {"type": "launch", "service": match["id"], "query": words}
     # A service merely mentioned is not a request to open it.
     if not re.match(r"^(?:hey jarvis |jarvis )?(?:open|launch|start|watch|put on)\b", s):
-        raise ValueError(f"I can open services and search YouTube. Try “Open {match['name']}”.")
+        raise ValueError(f"I can open apps and search inside them. Try “Open {match['name']}”.")
     return {"type": "launch", "service": match["id"]}
+
+
+# Light words for "Ask Jarvis" in the bedroom. The living room has its own
+# (livingroom/lights.mjs). Exact and small on purpose: a typed sentence that
+# almost means something must not move a light.
+_LIGHT_WORDS = {"lamp": "Bedroom bulb", "bulb": "Bedroom bulb", "light bars": "Chris Light Bars",
+                "bars": "Chris Light Bars", "monitor light": "Chris Light Bars",
+                "backlight": "RGBIC TV Backlight", "tv backlight": "RGBIC TV Backlight",
+                "tv light": "RGBIC TV Backlight", "tv lights": "RGBIC TV Backlight"}
+
+
+def light_command(text, looks=()) -> dict | None:
+    """Typed light words into one change, or None when the words are not
+    about the lights. Returns {"set": patch} or {"look": name}."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 500:
+        return None
+    s = re.sub(r"^(?:jarvis )", "", _norm(text))
+    s = re.sub(r"^(?:(?:please|turn|switch|set|make)\s+)+", "", s)
+    s = re.sub(r"^(?:(?:the|all|all of|my)\s+)+", "", s)
+    m = re.fullmatch(r"(?:lights?|everything) (on|off)", s) or re.fullmatch(r"(on|off)", s)
+    if m:
+        return {"set": {"name": "all", "on": m.group(1) == "on"}}
+    m = re.fullmatch(r"(lights?|everything|brightness) (?:to |at )?(\d{1,3})(?: ?%| percent)?", s)
+    if m and 1 <= int(m.group(2)) <= 100:
+        return {"set": {"name": "all", "on": True, "brightness": int(m.group(2))}}
+    for word, name in sorted(_LIGHT_WORDS.items(), key=lambda kv: -len(kv[0])):
+        m = re.fullmatch(re.escape(word) + r" (on|off)", s)
+        if m:
+            return {"set": {"name": name, "on": m.group(1) == "on"}}
+        m = re.fullmatch(re.escape(word) + r" (?:to |at )?(\d{1,3})(?: ?%| percent)?", s)
+        if m and 1 <= int(m.group(1)) <= 100:
+            return {"set": {"name": name, "on": True, "brightness": int(m.group(1))}}
+    s = re.sub(r"^(?:put on |it |go )", "", s)
+    s = re.sub(r" (?:mode|look|lights?|scene)$", "", s)
+    for look in looks:
+        if s == _norm(look.get("label") or "") or s == _norm(look.get("name") or ""):
+            return {"look": look["name"]}
+    return None
 
 
 # ------------------------------------------------------------------- recent
 
 class Recent:
-    """The last six apps opened, newest first, for the Continue row."""
+    """The last six apps opened, newest first, with the page each one was
+    left on, for the Continue row.
+
+    Resume opens that page, not the app's front door: the show he was
+    watching, not a home screen to walk from. The page is the TV's own
+    record of where it was when he left (`place`), never an address the
+    phone sent, and it is only kept when it belongs to that app's own site.
+    """
+
+    KEEP = ("id", "url", "title", "at")
 
     def __init__(self, path: Path = RECENT_FILE):
         self.path = path
         self.lock = threading.Lock()
+        self.rows: list[dict] = []
         try:
-            ids = json.loads(path.read_text())
-            self.ids = [i for i in ids if i in BY_ID][:6]
+            for row in json.loads(path.read_text()):
+                # Before 2026-10-01 the file was a bare list of ids.
+                if isinstance(row, str) and row in BY_ID:
+                    self.rows.append({"id": row})
+                elif isinstance(row, dict) and row.get("id") in BY_ID:
+                    self.rows.append({k: row[k] for k in self.KEEP if k in row})
         except Exception:
-            self.ids = []
+            pass
+        self.rows = self.rows[:6]
+
+    @property
+    def ids(self) -> list[str]:
+        return [r["id"] for r in self.rows]
 
     def add(self, app_id: str) -> None:
         with self.lock:
-            self.ids = [app_id, *[i for i in self.ids if i != app_id]][:6]
-            try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(self.ids))
-            except OSError:
-                pass
+            row = next((r for r in self.rows if r["id"] == app_id), {"id": app_id})
+            self.rows = [row, *[r for r in self.rows if r["id"] != app_id]][:6]
+            self._save()
+
+    def place(self, app_id: str, url: str, title: str = "") -> None:
+        """Where an app was when he left it. Dropped unless the page is on
+        the app's own site and is not the front door itself."""
+        app = BY_ID.get(app_id)
+        if not app or app_for(url) != app_id or url.rstrip("/") == app["url"].rstrip("/"):
+            return
+        with self.lock:
+            row = next((r for r in self.rows if r["id"] == app_id), None)
+            if row is None:
+                row = {"id": app_id}
+                self.rows = [row, *self.rows][:6]
+            row.update(url=url[:2000], title=(title or "")[:120], at=time.time())
+            self._save()
+
+    def url_for(self, app_id: str) -> str | None:
+        return next((r.get("url") for r in self.rows if r["id"] == app_id), None)
+
+    def resume(self) -> dict:
+        """What the Continue row shows under each app: the page's title."""
+        return {r["id"]: {"title": r.get("title") or "", "at": r.get("at")}
+                for r in self.rows if r.get("url")}
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self.rows))
+        except OSError:
+            pass
 
 
 # -------------------------------------------------------------------- doing
@@ -201,13 +400,17 @@ class Hands:
     click_at: Callable[[float, float], dict]
     pointer: Callable[[float, float], None]  # draw the pointer, fire and forget
     scroll: Callable[[str, float], None]     # "up"/"down", amount 0.1-1
-    media: Callable[[str], dict]             # "toggle"
+    media: Callable[..., dict]               # ("toggle") or ("back", seconds)
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
     volume: Callable[[str], dict]            # "up", "down", "mute"
     # Light sync (tvos/lightsync.html) on the TV. Optional, so a room or a
     # test without strips leaves it out and the button never shows.
     lightsync: Callable[[], dict] | None = None
+    # The television itself, both optional: the Fire TV over ADB in the
+    # bedroom. A person pressed the button, so the input may move.
+    tv_power: Callable[[bool], dict] | None = None
+    tv_input: Callable[[str], dict] | None = None
 
 
 class Remote:
@@ -226,6 +429,9 @@ class Remote:
         self.recent = recent or Recent()
         self.x, self.y = 0.5, 0.5
         self.lock = threading.Lock()
+        # The sleep timer: when it fires, the app closes and the TV goes off.
+        self.sleep_at: float | None = None
+        self._sleep_timer: threading.Timer | None = None
 
     def status(self) -> dict:
         p = self.hands.panel()
@@ -238,7 +444,8 @@ class Remote:
         return {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                 "features": list(FEATURES), "app": app, "title": title,
                 "url": (p.get("url") or src or None) if p.get("open") else None,
-                "recent": list(self.recent.ids)}
+                "recent": list(self.recent.ids), "resume": self.recent.resume(),
+                "sleep_at": self.sleep_at}
 
     def run_all(self, actions: list) -> dict:
         if not isinstance(actions, list) or not 1 <= len(actions) <= 32:
@@ -255,15 +462,18 @@ class Remote:
         h = self.hands
         if kind == "launch":
             app = BY_ID[action["service"]]
+            self._leaving()
             url = app["url"]
             if action.get("query"):
-                from urllib.parse import quote
-                url = "https://www.youtube.com/results?search_query=" + quote(action["query"])
+                url = search_url(app, action["query"])
+            elif action.get("resume") and self.recent.url_for(app["id"]):
+                url = self.recent.url_for(app["id"])
             got = h.show_page(url)
             self.recent.add(app["id"])
             self.x, self.y = 0.5, 0.5
             return self._said(got, f"Opened {app['name']}")
         if kind == "home":
+            self._leaving()
             self.x, self.y = 0.5, 0.5
             return self._said(h.home(), "Home")
         if kind == "lightsync":
@@ -271,7 +481,12 @@ class Remote:
                 return {"ok": False, "message": "This room has no light sync."}
             self.x, self.y = 0.5, 0.5
             return self._said(h.lightsync(), "Light sync")
+        if kind == "tv":
+            return self._tv(action)
+        if kind == "sleep":
+            return self._sleep(action["minutes"])
         if kind == "ambient":
+            self._leaving()
             got = h.home()
             if got.get("ok") is False:
                 return self._said(got, "Screensaver")
@@ -294,6 +509,9 @@ class Remote:
                 got = h.media("toggle")
                 # "playing at 12:04 of 41:30", read back off the video.
                 return self._said(got, (got or {}).get("say") or "Play / pause")
+            if key in ("rewind", "forward"):
+                got = h.media("back" if key == "rewind" else "forward", SEEK_S)
+                return self._said(got, (got or {}).get("say") or f"{SEEK_S} seconds")
             if key == "back":
                 got = h.nav("back") or {}
                 if got.get("ok") and got.get("moved") is False:
@@ -324,11 +542,13 @@ class Remote:
         kind, h = action["type"], self.hands
         if kind == "key":
             key = action["key"]
-            if key in ("play_pause", "fullscreen"):
+            if key in ("play_pause", "rewind", "forward", "fullscreen"):
                 return {"ok": True, "message": "Open an app first."}
             return self._said(h.launcher({"do": "tvos_key", "key": key}), "Sent")
         if kind == "move":
-            h.launcher({"do": "tvos_point", "x": round(self.x, 4), "y": round(self.y, 4)})
+            # The same pointer as over an app: the stage carries it, and the
+            # launcher page moves its highlight under it.
+            h.pointer(self.x, self.y)
             return {"ok": True}
         if kind == "click":
             return self._said(h.launcher({"do": "tvos_click", "x": round(self.x, 4),
@@ -338,6 +558,65 @@ class Remote:
         if kind == "text":
             return {"ok": False, "error": "Open an app with a search box first."}
         raise ValueError("Unsupported control.")
+
+    def _leaving(self) -> None:
+        """About to close or replace the app: remember the page it was on,
+        so Continue can bring it back."""
+        p = self.hands.panel()
+        if not p.get("open"):
+            return
+        url = p.get("url") or p.get("src") or ""
+        app = app_for(url)
+        if app:
+            self.recent.place(app, url, p.get("title") or "")
+
+    def _tv(self, action: dict) -> dict:
+        h = self.hands
+        if action["what"] == "input":
+            if not h.tv_input:
+                return {"ok": False, "error": "This TV's input cannot be changed from here."}
+            got = h.tv_input(action["input"]) or {}
+            label = {"mini": "the Mini", "hdmi1": "HDMI 1", "hdmi3": "HDMI 3"}[action["input"]]
+            if got.get("ok") is False:
+                return {"ok": False, "error": got.get("why") or got.get("error") or "The TV did not switch."}
+            return {"ok": True, "message": f"TV on {label}"}
+        if not h.tv_power:
+            return {"ok": False, "error": "This TV cannot be switched from here."}
+        on = action["what"] == "on"
+        if on:
+            self._sleep(0)
+        got = h.tv_power(on) or {}
+        if got.get("ok") is False:
+            return {"ok": False, "error": got.get("why") or got.get("error") or "The TV did not answer."}
+        return {"ok": True, "message": "TV on" if on else "TV off"}
+
+    def _sleep(self, minutes: int) -> dict:
+        """Off in N minutes: the app closes and the TV goes dark. 0 cancels."""
+        if self._sleep_timer:
+            self._sleep_timer.cancel()
+            self._sleep_timer = None
+        self.sleep_at = None
+        if not minutes:
+            return {"ok": True, "message": "Sleep timer off", "sleep_at": None}
+        if not self.hands.tv_power:
+            return {"ok": False, "error": "This TV cannot be switched from here."}
+        self.sleep_at = time.time() + minutes * 60
+        self._sleep_timer = threading.Timer(minutes * 60, self._sleep_now)
+        self._sleep_timer.daemon = True
+        self._sleep_timer.start()
+        return {"ok": True, "message": f"TV off in {minutes} min", "sleep_at": self.sleep_at}
+
+    def _sleep_now(self) -> None:
+        with self.lock:
+            self.sleep_at = None
+            self._sleep_timer = None
+            try:
+                self._leaving()
+                self.hands.home()
+                if self.hands.tv_power:
+                    self.hands.tv_power(False)
+            except Exception:
+                pass
 
     @staticmethod
     def _said(got: dict | None, message: str) -> dict:
@@ -354,24 +633,3 @@ class Remote:
             out["message"] = message + ". The TV stayed where it was" + (f": {why}" if why else ".")
             out["tv_held"] = True
         return out
-
-
-# Drawn in the panel by the `hints` act, which runs whatever script it carries.
-# A dot, not the system cursor: the stage hides the cursor on the TV.
-POINTER_JS = """(function(fx, fy){
-  var d = document.getElementById('__jarvis_pointer');
-  if (!d) { d = document.createElement('div'); d.id = '__jarvis_pointer'; }
-  var host = document.fullscreenElement || document.body || document.documentElement;
-  if (d.parentNode !== host) host.appendChild(d);
-  d.style.cssText = 'position:fixed;pointer-events:none;width:22px;height:22px;'
-    + 'border:3px solid #fffce1;border-radius:50%;background:rgba(240,122,82,.85);'
-    + 'box-shadow:0 0 0 2px rgba(0,0,0,.55);z-index:2147483647;transform:translate(-50%,-50%);'
-    + 'left:' + (fx * innerWidth) + 'px;top:' + (fy * innerHeight) + 'px';
-  clearTimeout(window.__jarvis_pointer_t);
-  window.__jarvis_pointer_t = setTimeout(function(){ d.remove(); }, 2500);
-  return {drawn: 1};
-})"""
-
-
-def pointer_js(x: float, y: float) -> str:
-    return f"{POINTER_JS}({x:.4f}, {y:.4f})"

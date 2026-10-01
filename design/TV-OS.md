@@ -1,0 +1,76 @@
+# The TV OS: what it is, what was wrong, what gets built
+
+Written 2026-10-01 night, before the build. Updated as each piece lands
+(see "Status" at the bottom). Plain words on purpose: a reader who has never
+opened this repo should follow it.
+
+## What Jarvis is now
+
+Two TVs, two phone remotes, one app. The bedroom TV is driven by the Mac
+Mini (the `tvos/` pages inside the `BurseStage` app). The living room TV is
+driven by a Windows PC called the P3 (`livingroom/`). Both read one list of
+apps (`tvos/apps.json`). You pick an app on the TV or on your phone, it
+fills the screen and plays there. Chris chose this on 2026-09-30 and dropped
+the spoken assistant on 2026-10-01.
+
+## Why the bedroom pointer lags
+
+Each pointer move on the phone took this road to the bedroom screen:
+
+1. Phone sends the move to the Mini (one HTTP request, through the public door).
+2. The server waits 100 ms on a timer so it can merge moves.
+3. It wraps the move as an "act" (a one-off event, like a scroll).
+4. The BurseStage app learns about it on its next long poll.
+5. The app hands the whole state to the launcher page.
+6. The page sends the act back to the app as a message.
+7. The app runs a script inside the Netflix page that draws a dot.
+
+Steps 2 to 7 add 100 to 200 ms per frame, and the dot is only a drawing:
+nothing on the page knows the mouse is there, so menus and buttons that
+light up on hover do nothing. The living room has none of this. The P3
+moves the real mouse in the browser directly (one hop), so hover works and
+it feels instant.
+
+**The fix:** the pointer becomes part of the screen state (where it is
+now), not an event. The server keeps only the latest position, so a slow
+screen never replays old moves. The app reads that position itself and
+draws a native dot above the page, and sends a real mouse move into the
+page so hover works. No timer, no detour through the page, no script
+inside the streaming site. A click goes straight in too: the 250 ms
+"finger" pause and the double check (built for the AI, which cannot see
+the screen) are skipped when a person is holding the remote.
+
+## What gets built tonight, in order
+
+1. **Pointer.** As above. Server (`homectl/stage.py`, `server.py`,
+   `homectl/tvos.py`), page (`tvos/bridge.js`) and app (Swift).
+2. **Lights on the bedroom TV and remote.** The living room already has a
+   Lights screen, a lights list on the home screen and a Room tab on the
+   phone. The bedroom now gets the same, from the Mini's own light code.
+3. **Resume where you left off.** "Continue" opens the page you were on
+   (the show, not the app's front door). Both rooms. The remote only ever
+   names an app; the saved page comes from the TV's own record.
+4. **Search inside apps.** "Find Severance on Netflix" opens Netflix's own
+   search for that word. Works for every app that has a search page. Both
+   rooms, typed into "Ask Jarvis".
+5. **Rewind and forward 10 s** on the remote, beside Play / pause. Both rooms.
+6. **TV power, input and a sleep timer** on the bedroom remote's settings
+   sheet. The Fire TV takes these over ADB; nothing moves the TV's input
+   unless a person presses it. The living room TV cannot be controlled, so
+   these buttons stay hidden there.
+7. **Pointer acceleration** on the phone pad: slow for precision, fast
+   when you flick, like a trackpad.
+8. **More apps:** Spotify, Apple Music, Twitch, PBS.
+
+## Rules kept
+
+- The TV input is Chris's. A press in the app counts as him asking.
+- A remote names an app id, never a web address.
+- Nothing here changes how the screens look. New buttons use the styles
+  that are already there.
+- A push is a deploy, so nothing is pushed without Chris's word.
+- The P3 copy of `livingroom/` is updated by hand; see the handoff.
+
+## Status
+
+Filled in as pieces land.
