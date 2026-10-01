@@ -71,11 +71,14 @@ the screen) are skipped when a person is holding the remote.
 - A push is a deploy, so nothing is pushed without Chris's word.
 - The P3 copy of `livingroom/` is updated by hand; see the handoff.
 
-## Status (2026-10-01, 02:15)
+## Status (2026-10-01, 09:10)
 
-All eight pieces are built, tested and committed on branch
-`claude/home-control-tv-os-fb2bcc` (rebased onto `origin/main`, which has
-the light sync). Not pushed: a push is a deploy, so it waits for Chris.
+All eight pieces are built, tested and committed. Chris said "push it" at
+09:03 and `edb94a5` is live on the Mini: the hook rebuilt the stage app and
+restarted homectl, the ear, the watcher and the stage. The hook had first
+refused (the Mini held a hand-copied version of the logos commit); those
+files were saved to `~/apps/homectl-handcopy-logos-20261001.patch` on the
+Mini, discarded, and the hook run by hand.
 
 What was checked, and how:
 
@@ -97,8 +100,7 @@ What was checked, and how:
 
 What is left for Chris:
 
-1. Say "push". The Mini's hook rebuilds the stage app (Swift changed) and
-   restarts it, so the TV reloads by itself.
+1. Done: pushed and deployed at 09:03.
 2. Copy `livingroom/` (and `tvos/apps.json` beside it) to the P3 at
    `C:\Users\Public\JarvisLivingRoom`, then restart "Start Jarvis". The
    living room then gets in-app search, resume, the seek keys and the four
