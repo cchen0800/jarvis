@@ -180,10 +180,10 @@ class WhatEachPressDoesTests(unittest.TestCase):
 
     def test_a_held_tv_is_said_not_hidden(self) -> None:
         fake = FakeHands()
-        fake.answer = {"ok": True, "tv_held": True}
+        fake.answer = {"ok": True, "tv_held": True, "tv": "the TV is locked"}
         out = remote(fake).run_all([{"type": "launch", "service": "hulu"}])
         self.assertTrue(out["tv_held"])
-        self.assertIn("showing something else", out["message"])
+        self.assertIn("the TV is locked", out["message"])
 
     def test_status_names_the_app_and_what_the_room_can_do(self) -> None:
         st = remote(FakeHands()).status()

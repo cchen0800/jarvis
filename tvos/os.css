@@ -23,7 +23,7 @@ button:disabled{opacity:.4;cursor:default}
 h1{margin:0;font-weight:400}
 
 /* ===================================================================== TV */
-body[data-view=tv]{background:var(--outside);overflow:hidden;width:100vw;height:100vh}
+body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh}
 .stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:var(--tv)}
 .screen{position:absolute;inset:0}
 .focusable:focus{outline:none}

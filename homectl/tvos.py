@@ -317,7 +317,10 @@ class Remote:
             return {"ok": False, "error": got.get("why") or got.get("say") or "The screen refused that."}
         out = {"ok": True, "message": message}
         if got.get("tv_held"):
-            out["message"] = message + ". It is on the Jarvis screen; the TV is showing something else."
+            # The stage's own reason (a locked TV, or a programme he is
+            # watching), never a guess at what the TV is showing.
+            why = str(got.get("tv") or "").strip()
+            out["message"] = message + ". The TV stayed where it was" + (f": {why}" if why else ".")
             out["tv_held"] = True
         return out
 
