@@ -227,7 +227,7 @@
   }
   function browserReady() {
     for (const el of $$(
-      "[data-key],[data-action],[data-service],#sensitivity,#standby-control,#open-ambient,#ambient-delay,#tv-ambient",
+      "[data-key],[data-action],[data-service],#sensitivity,#standby-control,#open-ambient,#ambient-delay,#tv-ambient,#shuffle-wallpapers",
     ))
       el.disabled = !connected;
     if (!tv) {
@@ -238,6 +238,7 @@
       $("#touchpad").setAttribute("aria-disabled", String(!connected));
       $("#alive-dot").classList.toggle("alive", connected);
       renderSceneChoices();
+      renderWallpaperGallery();
     }
   }
   async function status() {
@@ -270,6 +271,14 @@
                 s.ambient.sleeping &&
                   b.dataset.scene ===
                     (s.ambient.rotating ? "auto" : s.ambient.scene),
+              ),
+            );
+          for (const b of $$("[data-wallpaper]"))
+            b.setAttribute(
+              "aria-pressed",
+              String(
+                s.ambient.sleeping &&
+                  b.dataset.wallpaper === s.ambient.wallpaper,
               ),
             );
         }
@@ -671,6 +680,7 @@
 
   let ambient = { weather: null, wallpapers: [], music: null },
     ambientLoading = false;
+  let renderWallpaperGallery = () => {};
   async function loadAmbient() {
     if (!authenticated || ambientLoading) return;
     ambientLoading = true;
@@ -680,7 +690,10 @@
       if (tv) {
         renderWeather();
         updateSaverData();
-      } else renderSceneChoices();
+      } else {
+        renderSceneChoices();
+        renderWallpaperGallery();
+      }
     } catch {
       /* The clock and local savers always remain available. */
     } finally {
@@ -688,6 +701,12 @@
     }
   }
   function renderSceneChoices() {
+    if (!tv)
+      $("#wallpaper-count").textContent =
+        wallpaperPool("bing").length +
+        " Bing photos · " +
+        wallpaperPool("wallhaven").length +
+        " art wallpapers";
     for (const b of $$("[data-scene]")) {
       const kind = b.dataset.scene,
         preview = b.querySelector(".scene-preview"),
@@ -800,18 +819,67 @@
       return null;
     }
   }
+  const wallpaperPool = (source) =>
+    (ambient.wallpapers || []).filter(
+      (w) =>
+        w.from === source &&
+        safeImage(w.src, [
+          source === "bing" ? "www.bing.com" : "w.wallhaven.cc",
+        ]),
+    );
+  function canSelectWallpaper(scene, id) {
+    return (
+      ["landscape", "futuristic"].includes(scene) &&
+      wallpaperPool(scene === "landscape" ? "bing" : "wallhaven").some(
+        (w) => w.id === id,
+      )
+    );
+  }
+  function wallpaperThumbnail(row) {
+    const url = new URL(row.src);
+    if (row.from === "bing" && url.pathname === "/th") {
+      for (const [key, value] of Object.entries({ w: "480", h: "270", c: "7" }))
+        url.searchParams.set(key, value);
+      return url.href;
+    }
+    const match =
+      row.from === "wallhaven" &&
+      url.pathname.match(/\/wallhaven-([a-z0-9]{6})\.(?:jpg|png)$/i);
+    return match
+      ? `https://th.wallhaven.cc/small/${match[1].slice(0, 2)}/${match[1]}.jpg`
+      : row.src;
+  }
+  function updateSceneLabel() {
+    if (!tv) return;
+    const image =
+      activeSaver === "landscape"
+        ? $("#landscape-art")
+        : activeSaver === "futuristic"
+          ? $("#futuristic-art")
+          : null;
+    const credit = image?.dataset.credit || image?.alt || "";
+    $("#scene-label").textContent =
+      (image
+        ? image.dataset.source === "bing"
+          ? "Bing photography"
+          : "Curated art"
+        : sceneNames[activeSaver]) +
+      (credit ? " · " + credit : "") +
+      (rotating ? " · slow rotation" : "") +
+      "  /  Touch your remote to wake";
+  }
   function updateSaverData() {
     for (const [kind, source, host] of [
       ["landscape", "bing", "www.bing.com"],
       ["futuristic", "wallhaven", "w.wallhaven.cc"],
     ]) {
-      const pool = (ambient.wallpapers || []).filter(
-        (w) => w.from === source && safeImage(w.src, [host]),
-      );
+      const pool = wallpaperPool(source);
       const image = $("#" + kind + "-art");
       if (pool.length) {
-        const pick = pool[Math.floor(Date.now() / 180000) % pool.length];
-        setSaverImage(image, pick.src, pick.title || "");
+        const pick =
+          pool.find((w) => w.id === selectedWallpaper) ||
+          pool[Math.floor(Date.now() / 180000) % pool.length];
+        setSaverImage(image, pick.src, pick.title || "", pick);
       } else {
         image.removeAttribute("src");
         delete image.dataset.pending;
@@ -827,7 +895,7 @@
     if (!$("#standby").hidden && !availableSavers().includes(activeSaver))
       rotateSaver();
   }
-  function setSaverImage(image, src, alt) {
+  function setSaverImage(image, src, alt, row) {
     if (image.getAttribute("src") === src || image.dataset.pending === src)
       return;
     image.dataset.pending = src;
@@ -843,6 +911,10 @@
           : null;
       image.src = src;
       image.alt = alt;
+      image.dataset.wallpaper = row?.id || "";
+      image.dataset.credit = row?.credit || "";
+      image.dataset.source = row?.from || "";
+      updateSceneLabel();
       delete image.dataset.pending;
       if (previous) {
         previous.removeAttribute("id");
@@ -880,6 +952,7 @@
     wakeTimer = 0,
     rotating = true,
     idleMinutes = 5;
+  let selectedWallpaper = null;
   if (tv) {
     try {
       const saved = Number(localStorage.getItem("jarvis-ambient-idle") ?? 5);
@@ -902,17 +975,16 @@
       : list[(list.indexOf(activeSaver) + 1) % list.length];
     for (const el of $$("[data-saver]"))
       el.classList.toggle("active", el.dataset.saver === activeSaver);
-    $("#scene-label").textContent =
-      sceneNames[activeSaver] +
-      (rotating ? " · slow rotation" : "") +
-      "  /  Touch your remote to wake";
+    updateSceneLabel();
     lastRotation = Date.now();
     cancelAnimationFrame(frame);
     if (activeSaver === "generative" && !document.hidden) startGenerative();
   }
-  function sleepStage(pick = "auto", cycle = pick === "auto") {
+  function sleepStage(pick = "auto", cycle = pick === "auto", wallpaper) {
     if (!tv || (pick !== "auto" && !availableSavers().includes(pick)))
       return false;
+    if (wallpaper && !canSelectWallpaper(pick, wallpaper)) return false;
+    selectedWallpaper = wallpaper || null;
     clearTimeout(wakeTimer);
     waking = false;
     $("#standby")
@@ -923,6 +995,7 @@
     rotating = Boolean(cycle);
     $("#standby").hidden = false;
     rotateSaver(pick === "auto" ? "generative" : pick);
+    updateSaverData();
     if (entering) {
       motion(
         $("#standby"),
@@ -1094,6 +1167,7 @@
     window.jarvisStage = {
       wake: wakeStage,
       sleep: sleepStage,
+      canSelect: canSelectWallpaper,
       configure: configureAmbient,
       status: () => ({
         sleeping: !$("#standby").hidden && !waking,
@@ -1101,6 +1175,7 @@
         rotating,
         idleMinutes,
         available: availableSavers(),
+        wallpaper: selectedWallpaper,
       }),
     };
     $("#tv-ambient").addEventListener("click", () => sleepStage());
@@ -1240,6 +1315,82 @@
     addEventListener("resize", fitSheets);
     let padMode = "pointer",
       typeTarget = "tv";
+    let wallpaperSource = "bing";
+    renderWallpaperGallery = function () {
+      const gallery = $("#wallpaper-gallery"),
+        pool = wallpaperPool(wallpaperSource).filter((w) =>
+          /^[a-f0-9]{16}$/.test(w.id || ""),
+        );
+      const signature = JSON.stringify(pool);
+      $("#gallery-count").textContent = pool.length
+        ? `${pool.length} ${wallpaperSource === "bing" ? "Bing photographs" : "art wallpapers"}`
+        : "No wallpapers available. Try again in a moment.";
+      $("#shuffle-wallpapers").disabled = !connected || !pool.length;
+      if (gallery.dataset.signature === signature) {
+        for (const b of gallery.querySelectorAll("button"))
+          b.disabled = !connected;
+        return;
+      }
+      gallery.dataset.signature = signature;
+      gallery.replaceChildren();
+      for (const row of pool) {
+        const button = document.createElement("button"),
+          image = document.createElement("img"),
+          title = document.createElement("span"),
+          credit = document.createElement("small");
+        button.type = "button";
+        button.className = "wallpaper-choice";
+        button.dataset.wallpaper = row.id;
+        button.setAttribute("aria-pressed", "false");
+        button.disabled = !connected;
+        image.src = wallpaperThumbnail(row);
+        image.addEventListener(
+          "error",
+          () => {
+            if (image.getAttribute("src") !== row.src) image.src = row.src;
+          },
+          { once: true },
+        );
+        image.alt = "";
+        image.loading = "lazy";
+        image.decoding = "async";
+        title.textContent =
+          row.title ||
+          (row.from === "bing" ? "Bing landscape" : "Curated artwork");
+        credit.textContent =
+          row.credit ||
+          (row.from === "bing" ? "Bing photography" : "Wallhaven");
+        button.append(image, title, credit);
+        button.addEventListener("click", async () => {
+          $("#wallpaper-feedback").textContent =
+            "Selecting " + title.textContent + "…";
+          try {
+            const result = await ordered("/api/actions", {
+              actions: [
+                {
+                  type: "standby",
+                  scene: row.from === "bing" ? "landscape" : "futuristic",
+                  wallpaper: row.id,
+                },
+              ],
+            });
+            $("#wallpaper-feedback").textContent = result.message;
+            await status();
+          } catch (e) {
+            $("#wallpaper-feedback").textContent = e.message;
+          }
+        });
+        gallery.append(button);
+      }
+      motion(
+        gallery,
+        [
+          { opacity: 0, transform: "translateY(10px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        380,
+      );
+    };
     const code = $("#pair-code");
     function drawCode() {
       const value = code.value.replace(/\D/g, "").slice(0, 6);
@@ -1349,6 +1500,37 @@
       status();
     }
     $("#open-ambient").addEventListener("click", openAmbient);
+    $("#open-wallpapers").addEventListener("click", () => {
+      $("#ambient-sheet").close();
+      renderWallpaperGallery();
+      openSheet($("#wallpaper-sheet"));
+      loadAmbient();
+    });
+    $$("[data-wallpaper-source]").forEach((b) =>
+      b.addEventListener("click", () => {
+        wallpaperSource = b.dataset.wallpaperSource;
+        for (const item of $$("[data-wallpaper-source]"))
+          item.setAttribute("aria-pressed", String(item === b));
+        syncSegments();
+        renderWallpaperGallery();
+      }),
+    );
+    $("#shuffle-wallpapers").addEventListener("click", async () => {
+      try {
+        const result = await ordered("/api/actions", {
+          actions: [
+            {
+              type: "standby",
+              scene: wallpaperSource === "bing" ? "landscape" : "futuristic",
+            },
+          ],
+        });
+        $("#wallpaper-feedback").textContent = result.message;
+        await status();
+      } catch (e) {
+        $("#wallpaper-feedback").textContent = e.message;
+      }
+    });
     $$("[data-scene]").forEach((b) =>
       b.addEventListener("click", async () => {
         try {
@@ -1744,7 +1926,11 @@
       (e) => {
         if (!authenticated || !connected || Date.now() - lastWake < 1000)
           return;
-        if (e.target.closest("#open-ambient,#standby-control,#ambient-sheet"))
+        if (
+          e.target.closest(
+            "#open-ambient,#standby-control,#ambient-sheet,#wallpaper-sheet",
+          )
+        )
           return;
         lastWake = Date.now();
         api("/api/wake", {}).catch(() => {});

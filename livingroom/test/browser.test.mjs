@@ -19,6 +19,13 @@ async function capture(session,name) {
   const result=await session.send('Page.captureScreenshot',{format:'png'});
   writeFileSync(join(process.env.JARVIS_QA_DIR,name+'.png'),Buffer.from(result.data,'base64'));
 }
+async function fixtureImages(session) {
+  session.socket.addEventListener('message',event=> {
+    const message=JSON.parse(event.data);
+    if(message.method==='Fetch.requestPaused') session.send('Fetch.fulfillRequest',{requestId:message.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'image/png'}],body:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHFAAAAAASUVORK5CYII='}).catch(()=>{});
+  });
+  await session.send('Fetch.enable',{patterns:[{urlPattern:'https://www.bing.com/jarvis-fixture-*'}]});
+}
 
 test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, scrolling and Home', {skip:!existsSync(binary),timeout:65000}, async t=> {
   const profile=mkdtempSync(join(tmpdir(),'jarvis-browser-'));
@@ -28,7 +35,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   const browser=new Browser({home:'',profile,port:cdpPort,headless:true,binary});
   const lightActions=[];
   const lights={snapshot:async()=>({ok:true,lights:[{name:'Living room lamp',room:'living room',supports:['turn','brightness','color'],on:true,brightness:40,color:'ff8800'},{name:'living room TV light',room:'living room',supports:['turn','brightness','color'],on:true,brightness:70,color:'6020ff'},{name:'Living room ikea lamp',room:'living room',supports:['turn'],on:true,brightness:100}]}),set:async patch=>{lightActions.push(patch);return {ok:true,message:'Control accepted'};}};
-  const ambient={snapshot:async()=>({available:true,weather:{temp:61,sky:'clear',low:52,fresh:true},wallpapers:[],music:null})};
+  const ambient={snapshot:async()=>({available:true,weather:{temp:61,sky:'clear',low:52,fresh:true},wallpapers:[{id:'1111111111111111',from:'bing',src:'https://www.bing.com/jarvis-fixture-one.jpg',title:'First photo',credit:'Photographer one'},{id:'2222222222222222',from:'bing',src:'https://www.bing.com/jarvis-fixture-two.jpg',title:'Second photo',credit:'Photographer two'}],music:null})};
   const app=createApp({browser,lights,ambient,pairing:new Pairing()});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   const base='http://127.0.0.1:'+app.server.address().port;browser.home=base+'/tv';
   t.after(async()=> {await browser.close();app.server.closeAllConnections();app.server.close();fixture.closeAllConnections();fixture.close();await sleep(400);rmSync(profile,{recursive:true,force:true});});
@@ -36,6 +43,9 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===26);
   assert.equal(await evalPage(browser,'document.querySelector("#tv-code").textContent'),app.pairing.pin);
   const homePages=await browser.pages();const home=homePages.find(p=>p.id===browser.homeId);const homeSession=await browser.session(home);
+  await fixtureImages(homeSession);
+  await homeSession.send('Page.reload');
+  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===26);
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   assert.equal(await evalPage(browser,'document.documentElement.scrollWidth<=innerWidth'),true);
   await until(()=>evalPage(browser,'document.querySelector("[data-temperature]").textContent'),s=>s==='61°');
@@ -60,6 +70,18 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   assert.equal(await browser.wake(),true);
   await until(()=>evalPage(browser,'document.querySelector("#standby").hidden'),Boolean);
   assert.equal(await evalPage(browser,'document.querySelector("[data-panel=apps]").hidden'),false);
+  await until(()=>evalPage(browser,'window.jarvisStage.status().available.includes("landscape")'),Boolean);
+  const unavailable=await browser.standby('landscape','ffffffffffffffff');
+  assert.match(unavailable.message,/unavailable/);
+  assert.equal(await evalPage(browser,'window.jarvisStage.status().sleeping'),false,'unknown IDs cannot put the TV into ambient');
+  await browser.standby('landscape','2222222222222222');
+  await until(()=>evalPage(browser,'document.querySelector("#landscape-art").dataset.wallpaper'),id=>id==='2222222222222222');
+  assert.match(await evalPage(browser,'document.querySelector("#scene-label").textContent'),/Photographer two/);
+  await evalPage(browser,'window.realNow=Date.now;Date.now=()=>window.realNow()+180001');
+  await sleep(1150);
+  assert.equal(await evalPage(browser,'document.querySelector("#landscape-art").dataset.wallpaper'),'2222222222222222','selected photos stay pinned across a rotation interval');
+  await evalPage(browser,'Date.now=window.realNow');
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector("#standby").hidden'),Boolean);
   assert.equal(await evalPage(browser,'window.jarvisStage.sleep("music")'),false,'missing playback cannot show a fake music scene');
   await browser.ambientSettings(2);
   await homeSession.send('Page.reload');
@@ -90,6 +112,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
 
   // Exercise the actual phone page, including pairing and keyboard delivery.
   const phone=await browser.http('/json/new?'+encodeURIComponent(base+'/remote'),'PUT');const phoneSession=await browser.session(phone);
+  await fixtureImages(phoneSession);
   const pe=async expression=> {const out=await phoneSession.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(out.exceptionDetails)throw new Error(out.exceptionDetails.text);return out.result?.value;};
   // This separate tab shares local browser cookies; revoke its auto-paired
   // TV cookie first so the phone UI must go through the pairing form.
@@ -108,6 +131,16 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>pe('document.querySelector("[data-scene=sky]").disabled'),disabled=>disabled===false);
   assert.equal(await pe('document.querySelector("[data-scene=music]").disabled'),true,'Spotify scene requires real playback');
   await sleep(550);await capture(phoneSession,'phone-ambient');
+  await pe(`document.querySelector('#open-wallpapers').click()`);
+  await until(()=>pe('document.querySelectorAll("[data-wallpaper]").length'),n=>n===2);
+  assert.equal(await pe('document.querySelector("#wallpaper-sheet").open'),true);
+  assert.equal(await pe('document.documentElement.scrollWidth<=innerWidth'),true);
+  await capture(phoneSession,'phone-wallpapers');
+  await pe(`document.querySelector('[data-wallpaper-source=wallhaven]').click()`);
+  assert.equal(await pe('document.querySelectorAll("[data-wallpaper]").length'),0);
+  assert.equal(await pe('document.querySelector("#shuffle-wallpapers").disabled'),true);
+  await pe(`document.querySelector('[data-close="wallpaper-sheet"]').click()`);
+  await until(()=>pe('document.querySelector("#wallpaper-sheet").open'),open=>!open);
   await pe(`document.querySelector('[data-close="ambient-sheet"]').click()`);
   await until(()=>pe('document.querySelector("#ambient-sheet").open'),open=>!open);
   await phoneSession.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});

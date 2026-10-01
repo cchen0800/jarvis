@@ -27,7 +27,8 @@ export function validateAction(action) {
   if (action.type==='home') return {type:action.type};
   if (action.type==='standby') {
     if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
-    return {type:action.type,...(action.scene?{scene:action.scene}:{})};
+    if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
+    return {type:action.type,...(action.scene?{scene:action.scene}:{}),...(action.wallpaper?{wallpaper:action.wallpaper}:{})};
   }
   if (action.type==='ambient_settings') {
     if(![0,2,5,10,15].includes(action.idleMinutes)) throw new Error('Invalid ambient delay.');
@@ -81,7 +82,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   }
   async function run(action) {
     if(action.type==='ambient_settings')return browser.ambientSettings(action.idleMinutes);
-    if(action.type==='standby')return browser.standby(action.scene);
+    if(action.type==='standby')return browser.standby(action.scene,action.wallpaper);
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='home') return browser.homePage();
     if(action.type==='launch') {
@@ -119,7 +120,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         const file=path==='/tv'?'tv.html':path==='/style.css'?'style.css':path==='/app.js'?'app.js':'remote.html';
         const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
         return respond(200,readFileSync(join(ROOT,'public',file),'utf8'),{'Content-Type':type+'; charset=utf-8',
-          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+          'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
       if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog});
       if(req.method==='GET' && path==='/api/display') {

@@ -2124,6 +2124,114 @@ button,
     backdrop-filter: blur(0);
   }
 }
+.wallpaper-launch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 64px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 400;
+  border-radius: 12px;
+  background: linear-gradient(
+    110deg,
+    rgb(26 142 210 / 0.08),
+    rgb(156 232 180 / 0.04)
+  );
+}
+.wallpaper-launch small {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink3);
+  font-size: 11px;
+}
+.wallpaper-sheet {
+  width: min(620px, calc(100vw - 24px));
+}
+.wallpaper-sheet h2 {
+  font-size: 21px;
+}
+.wallpaper-sheet .segments button {
+  height: 40px;
+}
+.wallpaper-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 0;
+}
+.wallpaper-tools .hint,
+.wallpaper-tools button {
+  font-size: 11px;
+}
+.wallpaper-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.wallpaper-choice {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0 10px;
+  text-align: left;
+  border-radius: 12px;
+  background: var(--fill);
+}
+.wallpaper-choice img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  background: #10151e;
+  transition: transform 900ms var(--ease-out);
+}
+.wallpaper-choice:hover img {
+  transform: scale(1.04);
+}
+.wallpaper-choice span,
+.wallpaper-choice small {
+  display: block;
+  margin: 8px 10px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wallpaper-choice span {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.wallpaper-choice small {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--ink3);
+  white-space: nowrap;
+  margin-top: 5px;
+}
+.wallpaper-choice[aria-pressed="true"] {
+  border-color: var(--coral);
+  box-shadow: 0 0 18px rgb(240 122 82 / 0.2);
+}
+#wallpaper-feedback {
+  color: var(--coral);
+  font-size: 12px;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+.wallpaper-sheet > .hint {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.scene-label {
+  max-width: 1450px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
 @media (max-height: 750px) {
   .remote-shell {
     padding-top: max(20px, env(safe-area-inset-top));

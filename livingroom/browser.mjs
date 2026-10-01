@@ -133,11 +133,17 @@ export class Browser {
     const result=await session.send('Runtime.evaluate',{expression:'Boolean(window.jarvisStage?.wake())',returnByValue:true});
     return Boolean(result.result?.value);
   }
-  async standby(scene='auto') {
+  async standby(scene='auto',wallpaper) {
+    if(wallpaper) {
+      const home=(await this.pages()).find(p=>p.id===this.homeId);
+      if(!home)throw new Error('Start the Jarvis browser first.');
+      const check=await (await this.session(home)).send('Runtime.evaluate',{expression:`Boolean(window.jarvisStage?.canSelect(${JSON.stringify(scene)},${JSON.stringify(wallpaper)}))`,returnByValue:true});
+      if(!check.result?.value)return {message:'That wallpaper is unavailable. Refresh the gallery.'};
+    }
     await this.homePage();
     const {session}=await this.active();
-    const result=await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.sleep(${JSON.stringify(scene)})`,returnByValue:true});
-    return {message:result.result?.value===false?'That scene is unavailable. Try Aurora or Flow.':'Ambient on the TV.'};
+    const result=await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.sleep(${JSON.stringify(scene)},undefined,${JSON.stringify(wallpaper)})`,returnByValue:true});
+    return {message:result.result?.value===false?'That scene is unavailable. Try Aurora or Flow.':wallpaper?'Wallpaper selected. Loading on the TV.':'Ambient on the TV.'};
   }
   async ambientSettings(idleMinutes) {
     const home=(await this.pages()).find(p=>p.id===this.homeId);

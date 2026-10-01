@@ -118,12 +118,23 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
   );
   assert.equal(standby, 1);
   const beforeWake = wakes;
-  browser.wake = async () => { wakes++; return true; };
-  const consumed = await post('/api/actions', {actions:[{type:'key',key:'enter'},{type:'launch',service:'netflix'}]});
-  assert.equal(consumed.status,200);
-  assert.equal((await consumed.json()).woke,true);
-  assert.equal(wakes,beforeWake+1,'the whole wake batch is consumed');
-  browser.wake = async () => { wakes++; return false; };
+  browser.wake = async () => {
+    wakes++;
+    return true;
+  };
+  const consumed = await post("/api/actions", {
+    actions: [
+      { type: "key", key: "enter" },
+      { type: "launch", service: "netflix" },
+    ],
+  });
+  assert.equal(consumed.status, 200);
+  assert.equal((await consumed.json()).woke, true);
+  assert.equal(wakes, beforeWake + 1, "the whole wake batch is consumed");
+  browser.wake = async () => {
+    wakes++;
+    return false;
+  };
   for (const scene of [
     "auto",
     "aurora",
@@ -142,6 +153,28 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
   }
   assert.throws(() =>
     validateAction({ type: "standby", scene: "https://evil.example" }),
+  );
+  assert.deepEqual(
+    validateAction({
+      type: "standby",
+      scene: "landscape",
+      wallpaper: "0123456789abcdef",
+    }),
+    { type: "standby", scene: "landscape", wallpaper: "0123456789abcdef" },
+  );
+  assert.throws(() =>
+    validateAction({
+      type: "standby",
+      scene: "landscape",
+      wallpaper: "https://evil.example",
+    }),
+  );
+  assert.throws(() =>
+    validateAction({
+      type: "standby",
+      scene: "aurora",
+      wallpaper: "0123456789abcdef",
+    }),
   );
   for (const idleMinutes of [0, 2, 5, 10, 15]) {
     assert.equal(

@@ -9,6 +9,7 @@ separate authorized_keys entry with restrict,command="... lights_bridge.py".
 """
 import json
 import base64
+import hashlib
 import os
 import sys
 import urllib.request
@@ -89,11 +90,16 @@ def ambient(call):
     try:
         pool = json.loads((Path.home() / "apps/homectl/var/wallpapers.json").read_text()).get("pool", [])
         for source, host in (("bing", "www.bing.com"), ("wallhaven", "w.wallhaven.cc")):
-            for row in [p for p in pool if p.get("from") == source][-4:]:
+            for row in [p for p in pool if isinstance(p, dict) and p.get("from") == source][-32:][::-1]:
                 url = urlparse(str(row.get("src", "")))
-                if url.scheme == "https" and url.hostname == host and not url.username and not url.port:
-                    out["wallpapers"].append({"src": url.geturl()[:2048], "from": source,
-                                              "title": str(row.get("title", ""))[:120]})
+                if url.scheme == "https" and url.hostname == host and not url.username and not url.password and not url.port:
+                    src = url.geturl()
+                    if len(src) > 2048:
+                        continue
+                    out["wallpapers"].append({"id": hashlib.sha256(src.encode()).hexdigest()[:16],
+                                              "src": src, "from": source,
+                                              "title": str(row.get("title", ""))[:120],
+                                              "credit": str(row.get("credit", ""))[:200]})
     except Exception:
         pass
     try:

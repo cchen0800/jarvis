@@ -196,6 +196,13 @@
         </button>
       </header>
       <p class="hint">Living art, slow skies, a little space to breathe.</p>
+      <button id="open-wallpapers" class="wallpaper-launch">
+        <span
+          >Browse wallpapers<small id="wallpaper-count"
+            >Bing photography &amp; curated art</small
+          ></span
+        ><span aria-hidden="true">↗</span>
+      </button>
       <div class="scene-grid">
         <button data-scene="auto" class="scene-choice">
           <span class="scene-preview preview-auto" aria-hidden="true"></span
@@ -249,6 +256,34 @@
         Home and stops its streaming playback. Touch the remote to wake.
       </p>
       <p id="ambient-feedback" role="status"></p>
+    </dialog>
+    <dialog id="wallpaper-sheet" class="sheet wallpaper-sheet">
+      <header>
+        <h2>A window somewhere else.</h2>
+        <button data-close="wallpaper-sheet" aria-label="Close wallpapers">
+          Close
+        </button>
+      </header>
+      <nav class="segments" aria-label="Wallpaper collection">
+        <button data-wallpaper-source="bing" aria-pressed="true">
+          Bing photos</button
+        ><button data-wallpaper-source="wallhaven" aria-pressed="false">
+          Curated art
+        </button>
+      </nav>
+      <div class="wallpaper-tools">
+        <p id="gallery-count" class="hint">Loading collection…</p>
+        <button id="shuffle-wallpapers" class="text-key">
+          Rotate collection ↗
+        </button>
+      </div>
+      <div id="wallpaper-gallery" class="wallpaper-gallery"></div>
+      <p id="wallpaper-feedback" role="status"></p>
+      <p class="hint">
+        Choose a picture to keep it on the TV. Rotate collection changes it
+        every three minutes with a slow zoom and dissolve. Choosing a wallpaper
+        returns Home and stops streaming.
+      </p>
     </dialog>
     <dialog id="typing-sheet" class="sheet typing-sheet">
       <header>

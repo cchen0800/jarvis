@@ -51,6 +51,15 @@ a scene returns Home and stops any streaming playback, just like Home.
 Earth/Beyond need available artwork; Outside needs a forecast; Now Playing
 needs current Spotify playback. The phone shows unavailable scenes explicitly.
 
+**Ambient → Browse wallpapers** opens a gallery of up to 32 Bing photographs
+and 32 curated Wallhaven artworks from the Mini's existing collection. Newest
+additions appear first, with titles and photographer/location credits when
+provided. The Mini's existing ambient clock refreshes the pool; the living-room
+helper only reads it. Choose an individual picture to pin it, or **Rotate
+collection** for a picture change every three minutes. Photos slowly zoom and
+crossfade. Gallery selection accepts only a known wallpaper ID, never a URL.
+Missing source data leaves the local Flow and Aurora scenes available.
+
 The launcher enters ambient after five minutes with no input, only while the
 launcher itself is visible and focused. Set **Start when idle** to 2, 5, 10 or
 15 minutes, or only manually. This preference is saved on the TV and shared
