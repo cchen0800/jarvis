@@ -181,9 +181,9 @@ effect when the screen did.
   `~/tmp/logos-wip-other-session-20261001-0103.patch` on the Mini, stashed,
   the checkout fast-forwarded to 9a6b5f0, the edits put back unchanged, and
   homectl, jarvis-ears, homectl-watcher and burse-stage restarted, the brain
-  recycled, `/health` OK. **Those edits are still uncommitted on the Mini, so
-  the next push SKIPS again** until that session commits them. Their logo
-  route is now live, because homectl restarted with it.
+  recycled, `/health` OK. That session committed its logo work later
+  (f3f6f70), and since 623d077 at 11:10 the Mini's checkout is clean and
+  pushes deploy normally again.
 - **Auto mode blocks `git push`** as a production deploy. Chris has to say so.
 - **`pkill -f "tools/strip_calibrate.py"` over ssh also kills its own shell**
   (ssh exits 255). The calibration still put the strips back.
@@ -212,7 +212,7 @@ effect when the screen did.
 
 1. Ask Chris how the timing looks on each TV, and tune `lead_s` per TV.
 2. Nothing left on the buttons: both remotes have one.
-3. Push ee81b81 and 8feebfe when Chris asks (the P3 already runs them). Expect the hook to SKIP until the other session's logo edits on the Mini are committed.
+3. All light sync work is pushed (623d077). The P3 runs it, but not the other session's newer living room changes (search, resume); see the TV OS night build handoff above before you copy files to the P3.
 
 ---
 
