@@ -5526,6 +5526,7 @@ TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
 # Served open, like the icons: nothing in them is secret.
 TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
+               "/tvos/bridge.js": "text/javascript; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
 _TVOS: dict = {}
@@ -5544,10 +5545,30 @@ def _tvos_fill_body() -> dict:
 
 def _tvos_show(url: str) -> dict:
     out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True))
-    if not url.startswith(TVOS_HOME):
-        # A film runs longer than the panel's one-minute idle clock.
-        stage.hold()
+    # A film runs longer than the panel's one-minute idle clock.
+    stage.hold()
     return dict(out, ok=True)
+
+
+def _tvos_home() -> dict:
+    """Close any app. The launcher is the stage page itself, so home is
+    simply no panel, and a person asked, so the TV may turn to the Mini."""
+    out = _stage_home(wake=True, asked=True)
+    held = {k: out[k] for k in ("tv_held", "tv") if k in out}
+    return dict(held, ok=True)
+
+
+def _tvos_launcher(payload: dict) -> dict:
+    """An act for the launcher page (tvos/bridge.js). Moves are fire and
+    forget; a click or a key waits for the page's answer."""
+    if payload.get("do") == "tvos_point":
+        with _ACT_LOCK:
+            stage.act(payload)
+        return {"ok": True}
+    got = _act(payload, timeout=3.0)
+    if not got.get("answered", True):
+        return {"ok": False, "why": "the TV screen did not answer; is the Jarvis app running?"}
+    return got
 
 
 def _tvos_panel() -> dict:
@@ -5560,9 +5581,6 @@ def _tvos_panel() -> dict:
     # The last read may be of the page before this one; only trust its title
     # when it is the same site.
     same = bool(seen) and urlparse(seen).hostname == urlparse(src).hostname
-    if seen.startswith(TVOS_HOME):
-        # Back from an app walks the panel's own history to the launcher.
-        return {"open": True, "src": TVOS_HOME, "url": seen, "title": "Home"}
     return {"open": True, "src": src, "url": seen if same else src,
             "title": (_PANEL_TEXT.get("title") or "") if same else ""}
 
@@ -5609,7 +5627,8 @@ def _tvos() -> "tvos_mod.Remote":
     if "remote" not in _TVOS:
         _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
             show_page=_tvos_show,
-            ambient=lambda: dict(_stage_home(asked=True), ok=True),
+            home=_tvos_home,
+            launcher=_tvos_launcher,
             panel=_tvos_panel,
             keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
             type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True}),
@@ -5620,8 +5639,7 @@ def _tvos() -> "tvos_mod.Remote":
             media=lambda verb: _panel_media({"verb": verb}),
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
-            volume=_tvos_volume,
-            home_url=TVOS_HOME))
+            volume=_tvos_volume))
     return _TVOS["remote"]
 
 
@@ -5977,7 +5995,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
-    def _serve_tvos(self, name: str) -> None:
+    def _serve_tvos(self, name: str, stage: bool = False) -> None:
         """A TV OS page, filled in for the bedroom: where its API is, which
         room it is, and the token. No pairing code: the phone is already
         signed in to Jarvis."""
@@ -5987,6 +6005,8 @@ class Handler(BaseHTTPRequestHandler):
                            ("__TVOS_ROOM__", "Bedroom"),
                            ("__TVOS_PAIRING__", "0"),
                            ("__TVOS_TITLE__", "Jarvis TV"),
+                           ("__TVOS_BRIDGE__", '<script src="/tvos/bridge.js" defer></script>'
+                            if stage else ""),
                            ("__TOKEN__", TOKEN)):
             text = text.replace(key, value)
         body = text.encode()
@@ -6176,11 +6196,15 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if method == "GET" and path in ("/remote", "/tvos/home"):
+        if method == "GET" and path in ("/remote", "/tvos/home", "/stage"):
             if not page_allowed(self.client_address[0], self._sent_token(query),
                                 self._proxied(), self._sso()):
                 return self._page_denied(path)
-            return self._serve_tvos("remote.html" if path == "/remote" else "home.html")
+            # /stage is what BurseStage.app opens. Since 2026-09-30 that is
+            # the launcher itself, with the bridge to the app's panel in it;
+            # the old stage (web/os.html) still answers /tv and /os.
+            return self._serve_tvos("remote.html" if path == "/remote" else "home.html",
+                                    stage=path == "/stage")
 
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")
@@ -6207,7 +6231,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
-                                        "/stage", "/tv", "/room-sim", "/os",
+                                        "/tv", "/room-sim", "/os",
                                         "/weather-page", "/2048-page", "/shop"):
             # Two pages carry no token and control nothing: the room's own
             # 2048 and the pretend shop. The panel loads them with no
@@ -6224,7 +6248,7 @@ class Handler(BaseHTTPRequestHandler):
                     # every kind now, so /stage, /tv and /os are the same
                     # screen: the appliance loads /stage, old bookmarks and
                     # the kiosk land on /tv, and both get the real thing.
-                    "/stage": "os.html", "/tv": "os.html",
+                    "/tv": "os.html",
                     "/room-sim": "room.html",
                     "/weather-page": "weather.html",
                     # The room's own 2048 (design/BROWSER.md, Part 5) and

@@ -1,0 +1,111 @@
+// The bedroom's stage link, for the launcher as the TV's only page.
+//
+// Since 2026-09-30 BurseStage.app opens the launcher (tvos/home.html) instead
+// of the old stage (web/os.html, built from ui/). Chris chose it: no circle,
+// no answers or drawings on screen, just the apps. The app still owns the
+// browser panel that plays them, so this file keeps the one channel the old
+// stage had (ported from ui/src/bridge.js):
+//
+//   - say hello, so the app starts its state feed and can post results;
+//   - open, move and close the panel when the state says so;
+//   - pass every act on to the panel, exactly once per id;
+//   - and take the launcher's own acts (tvos_key, tvos_point, tvos_click,
+//     tvos_standby): the remote's presses while no app is open.
+//
+// Loaded only when the server serves home.html as the stage (data-stage="1").
+(() => {
+  'use strict';
+  const body=document.body;
+  const NATIVE=!!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.burse);
+  const native=msg=>{if(NATIVE) window.webkit.messageHandlers.burse.postMessage(msg);};
+  const TOKEN=body.dataset.token && !body.dataset.token.startsWith('__')?body.dataset.token:'';
+
+  // Say what went wrong out loud: a page that fails silently looks exactly
+  // like a room with nothing to say.
+  const trouble=(where,e)=>{try {native({action:'trouble',where,why:String((e && (e.stack || e.message)) || e).slice(0,300)});} catch {}};
+  addEventListener('error',e=>trouble('window',e.error || e.message));
+  native({action:'hello',base:location.origin,token:TOKEN});
+
+  // --- acts: things done to the page, fired once per id -------------------
+  const CURSOR='burse-last-act-v1';
+  let lastAct=0,lastEpoch='';
+  try {const saved=JSON.parse(localStorage.getItem(CURSOR) || '{}');lastEpoch=String(saved.epoch || '');lastAct=Math.max(0,Number(saved.id) || 0);} catch {}
+  const remember=(epoch,id)=>{lastEpoch=epoch;lastAct=id;try {localStorage.setItem(CURSOR,JSON.stringify({epoch,id}));} catch {}};
+  const PANEL={scroll:a=>({action:'panelScroll',to:a.to,amount:a.amount}),read:()=>({action:'panelRead'}),
+    click:a=>({action:'panelClick',ref:a.ref,expect:a.expect,expectURL:a.expect_url,orderSelector:a.order_selector,expectOrder:a.expect_order,id:a.id}),
+    type:a=>({action:'panelType',ref:a.ref,expect:a.expect,expectURL:a.expect_url,text:a.text,enter:a.enter,id:a.id}),
+    media:a=>({action:'panelMedia',verb:a.verb,seconds:a.seconds,id:a.id}),nav:a=>({action:'panelNav',how:a.how,id:a.id}),
+    key:a=>({action:'panelKey',keys:a.keys,text:a.text,id:a.id}),peek:a=>({action:'panelPeek',x:a.x,y:a.y,id:a.id}),
+    click_at:a=>({action:'panelClickAt',x:a.x,y:a.y,expect:a.expect,expectURL:a.expect_url,id:a.id}),
+    hover:a=>({action:'panelHover',x:a.x,y:a.y,id:a.id}),shot:a=>({action:'panelShot',width:a.width,id:a.id}),
+    wait:a=>({action:'panelWait',text:a.text,url:a.url,seconds:a.seconds,id:a.id}),find:a=>({action:'panelFind',text:a.text,id:a.id}),
+    scroll_to:a=>({action:'panelScrollTo',ref:a.ref,text:a.text,id:a.id}),scroll_run:a=>({action:'panelScrollRun',rate:a.rate,id:a.id}),
+    scroll_stop:a=>({action:'panelScrollStop',id:a.id}),zoom:a=>({action:'panelZoom',level:a.level,id:a.id}),
+    select:a=>({action:'panelSelect',ref:a.ref,expect:a.expect,expectURL:a.expect_url,option:a.option,id:a.id}),
+    note:a=>({action:'panelNote',text:a.text}),dom:a=>({action:'panelDom',selector:a.selector,id:a.id}),
+    silence:a=>({action:'panelSilence',on:a.on,id:a.id}),hints:a=>({action:'panelHints',on:a.on,js:a.js,id:a.id})};
+  // The launcher's own acts answer on the same channel the panel's do, so a
+  // caller waiting on an act never waits for nothing.
+  const answer=(a,ok,extra={})=>{if(a.id) fetch('/stage/act-result',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
+    body:JSON.stringify({id:a.id,ok,...extra})}).catch(()=>{});};
+  function act(a) {
+    const tv=window.tvos || {};
+    if(a.do==='tvos_key') {tv.key?.(a.key);return answer(a,true);}
+    if(a.do==='tvos_point') {tv.point?.(a.x,a.y);return;}
+    if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
+    if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
+    const make=PANEL[a.do];if(make) native(make(a));
+  }
+
+  // --- marks: only the native kind survives the old stage ------------------
+  let lastMark=0;
+  const mark=m=>{if(m.strokes || m.objects) return;native({action:'doodle',...m});};
+
+  // --- the panel ----------------------------------------------------------
+  // Keyed on when it was asked for, not only on what: the page navigates on
+  // its own, so a repeat request for the same address must read as new.
+  let panelUp=false,lastSig='';
+  function syncPanel(s) {
+    const p=s.payload || {};
+    if(s.kind!=='panel') {if(panelUp) {native({action:'panelHide'});panelUp=false;}lastSig='';return;}
+    const sig=JSON.stringify(p)+'|'+s.at;if(sig===lastSig) return;lastSig=sig;
+    native({action:'panel',src:p.src || p.url || '',size:p.size || 'card',at:p.at,x:p.x,y:p.y,w:p.w,h:p.h});
+    panelUp=true;
+  }
+
+  let lastVersion=0,fed=false,acked='';
+  function dispatch(s) {
+    try {
+      if(!s || typeof s!=='object') return;
+      lastVersion=s.version || lastVersion;
+      if(s.mark && s.mark.id!==lastMark) {lastMark=s.mark.id;mark(s.mark);}
+      const acts=s.acts && s.acts.length?s.acts:(s.act?[s.act]:[]);
+      // The room restarted: its ids begin again at one, under a new epoch.
+      const epoch=acts.length?(acts[acts.length-1].epoch || ''):'';
+      if(epoch && epoch!==lastEpoch) remember(epoch,0);
+      else if(!epoch && acts.length && acts[acts.length-1].id<lastAct) lastAct=0;
+      for(const a of acts) if(a.id>lastAct) {remember(epoch,a.id);act(a);}
+      syncPanel(s);
+      window.tvos?.stage?.(s);
+      // Prove what was drawn, so the room's report is a checked fact.
+      const screen=s.kind==='panel'?'panel':s.kind==='black'?'dark':'launcher';
+      const sig=s.version+'|'+screen;
+      if(sig!==acked) {acked=sig;fetch('/stage/ack',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
+        body:JSON.stringify({version:s.version,kind:s.kind,screen,about:'tvos launcher',source:'tvos'})}).catch(()=>{});}
+    } catch(e) {trouble('dispatch',e);}
+  }
+  window.burseState=s=>{fed=true;dispatch(s);};
+
+  // Outside the app (a laptop browser, the scratch server) nothing pushes
+  // state in, so the page long-polls for itself.
+  async function poll() {
+    for(;;) {
+      try {
+        const r=await fetch(`/tv/state?since=${lastVersion}&wait=25`,{headers:TOKEN?{Authorization:'Bearer '+TOKEN}:{},cache:'no-store'});
+        dispatch(await r.json());
+      } catch {await new Promise(r=>setTimeout(r,2000));}
+    }
+  }
+  if(!NATIVE) poll();
+  else setTimeout(()=>{if(!fed) {trouble('feed','no state from the app after 8s; polling from the page');poll();}},8000);
+})();

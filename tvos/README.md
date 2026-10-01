@@ -55,11 +55,13 @@ hides every button the room does not have.
 
 ## How the bedroom behaves
 
-- **Opening an app** fills the whole screen and keeps it for up to 3 hours. You pressed it, so the TV switches to the Mini.
-- **Home** opens the launcher. Leave it for a minute and the room's own picture deck comes back.
-- **Any press while the deck is up** opens the launcher first. It does not press a key on a page you can't see.
-- **A locked TV** (Megan's) never gets the whole screen. Apps open at half size.
-- **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't.
+- **The launcher is the whole screen.** Since 2026-09-30 the Jarvis screen app opens `/stage`, and `/stage` is `home.html` plus `bridge.js`. The old stage (the circle, answers and drawings, `web/os.html`) is gone from the TV. `/tv` and `/os` still serve it for other uses.
+- **`bridge.js` is the link to the app.** It opens and closes the app panel when the room says so, and it passes on every command for the panel. It also takes the remote's presses while no app is open (`tvos_key`, `tvos_point`, `tvos_click`, `tvos_standby`).
+- **Opening an app** fills the whole screen with no bar, corners or shadow, and keeps it for up to 3 hours. You pressed it, so the TV switches to the Mini.
+- **Home** closes the app and shows the launcher.
+- **A locked TV** never gets the whole screen. Apps open at half size. The lock is off since Megan moved out.
+- **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't. For the same reason the ring has no animation: a hidden window pauses it.
+- **A push that touches `tvos/` reloads the screen app.** The deploy hook restarts it, so the TV shows the new launcher.
 
 ## Not built yet
 

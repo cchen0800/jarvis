@@ -94,7 +94,9 @@ class SystemWiringContractTests(unittest.TestCase):
         self.assertNotIn("tv.html", names)
         self.assertNotIn("stage.html", names)
         source = (ROOT / "server.py").read_text()
-        self.assertIn('"/stage": "os.html"', source)
+        # Since 2026-09-30 the appliance's /stage is the TV OS launcher
+        # (tvos/home.html with tvos/bridge.js); the old OS still answers /tv.
+        self.assertIn('stage=path == "/stage"', source)
         self.assertIn('"/tv": "os.html"', source)
 
     def test_ui_endpoint_literals_have_server_routes(self) -> None:

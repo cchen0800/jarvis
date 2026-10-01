@@ -12,10 +12,12 @@ What an action means in the bedroom:
 
 - launch: the service fills the whole screen in the stage's browser panel.
   A person pressed it, so the TV may turn to the Mini (asked=True).
-- home: the launcher (tvos/home.html) fills the screen. Left alone for a
-  minute it goes back to the ambient deck on its own, like a screensaver.
-- ambient: straight back to the ambient deck.
-- key, move, click, scroll, text: real keys and clicks in the panel.
+- home: close any app. The launcher (tvos/home.html) is the TV's own page
+  since 2026-09-30, so closing the app is going home.
+- ambient: home, then the launcher's screensaver.
+- key, move, click, scroll, text: real keys and clicks in the app's panel,
+  or, with no app open, the launcher's own acts (tvos_key, tvos_point,
+  tvos_click), which tvos/bridge.js hands to the page.
 - volume_up, volume_down, mute: the television's own volume.
 """
 from __future__ import annotations
@@ -42,7 +44,7 @@ PANEL_KEYS = {
 # Keys that are not keystrokes in the page.
 SPECIAL_KEYS = ("back", "play_pause", "fullscreen", "volume_up",
                 "volume_down", "mute")
-FEATURES = ("volume", "ambient", "fullscreen")
+FEATURES = ("volume", "ambient", "fullscreen", "standby")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 
 
@@ -136,9 +138,9 @@ def command(text) -> dict:
     if not isinstance(text, str) or not text.strip() or len(text) > 500:
         raise ValueError("Enter a short request.")
     s = _norm(text)
-    if re.fullmatch(r"(?:jarvis )?(?:go |take me )?(?:back )?home", s):
+    if re.fullmatch(r"(?:jarvis )?(?:(?:go |take me )?(?:back )?home|close it|put it away)", s):
         return {"type": "home"}
-    if re.fullmatch(r"(?:jarvis )?(?:screensaver|ambient|go to sleep|put it away|close it)", s):
+    if re.fullmatch(r"(?:jarvis )?(?:screensaver|ambient)", s):
         return {"type": "ambient"}
     if s in ("pause", "play", "play pause", "resume"):
         return {"type": "key", "key": "play_pause"}
@@ -190,8 +192,9 @@ class Recent:
 class Hands:
     """The stage functions an action needs. server.py builds the real one;
     tests build one out of lists. Each returns the stage's own answer dict."""
-    show_page: Callable[[str], dict]        # fill the screen with a URL
-    ambient: Callable[[], dict]             # back to the ambient deck
+    show_page: Callable[[str], dict]        # fill the screen with an app's URL
+    home: Callable[[], dict]                # close any app: the launcher shows
+    launcher: Callable[[dict], dict]        # an act for the launcher page itself
     panel: Callable[[], dict]               # {"open": bool, "src": str, "title": str}
     keys: Callable[[str], dict]             # panel key names, space separated
     type_text: Callable[[str], dict]
@@ -202,11 +205,14 @@ class Hands:
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
     volume: Callable[[str], dict]            # "up", "down", "mute"
-    home_url: str
 
 
 class Remote:
-    """The bedroom's remote: one pointer and one recent list per server."""
+    """The bedroom's remote: one pointer and one recent list per server.
+
+    Since 2026-09-30 the launcher is the TV's own page and an app is a panel
+    over it. So every press goes one of two places: to the app when one is
+    open, or to the launcher when none is."""
 
     # Phone pixels to a fraction of the screen. A 300-pixel swipe at the
     # default speed crosses about a third of the TV.
@@ -221,17 +227,14 @@ class Remote:
     def status(self) -> dict:
         p = self.hands.panel()
         src = p.get("src") or ""
-        at_home = bool(p.get("open")) and src.startswith(self.hands.home_url)
-        app = app_for(src) if p.get("open") and not at_home else None
+        app = app_for(src) if p.get("open") else None
         if not p.get("open"):
-            title = "Screensaver"
-        elif at_home:
             title = "Home"
         else:
             title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
         return {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                 "features": list(FEATURES), "app": app, "title": title,
-                "url": None if at_home else (p.get("url") or src or None),
+                "url": (p.get("url") or src or None) if p.get("open") else None,
                 "recent": list(self.recent.ids)}
 
     def run_all(self, actions: list) -> dict:
@@ -259,21 +262,23 @@ class Remote:
             return self._said(got, f"Opened {app['name']}")
         if kind == "home":
             self.x, self.y = 0.5, 0.5
-            return self._said(h.show_page(h.home_url), "Home")
+            return self._said(h.home(), "Home")
         if kind == "ambient":
-            return self._said(h.ambient(), "Screensaver")
+            got = h.home()
+            if got.get("ok") is False:
+                return self._said(got, "Screensaver")
+            return self._said(h.launcher({"do": "tvos_standby"}), "Screensaver")
 
         if kind == "key" and action["key"] in ("volume_up", "volume_down", "mute"):
             return self._said(h.volume(action["key"].removeprefix("volume_")),
                               "Volume " + action["key"].replace("volume_", ""))
 
-        # Everything below acts on a page. With only the ambient deck up, the
-        # first press wakes the launcher, the way a remote wakes a TV.
+        if kind == "move":
+            self.x = max(0.0, min(1.0, self.x + action["dx"] * self.MOVE_SCALE))
+            self.y = max(0.0, min(1.0, self.y + action["dy"] * self.MOVE_SCALE * 16 / 9))
+
         if not h.panel().get("open"):
-            if kind in ("move", "scroll"):
-                return {"ok": True, "message": "Nothing open to point at."}
-            got = h.show_page(h.home_url)
-            return self._said(got, "Home")
+            return self._on_launcher(action)
 
         if kind == "key":
             key = action["key"]
@@ -294,8 +299,6 @@ class Remote:
         if kind == "text":
             return self._said(h.type_text(action["text"]), "Typed")
         if kind == "move":
-            self.x = max(0.0, min(1.0, self.x + action["dx"] * self.MOVE_SCALE))
-            self.y = max(0.0, min(1.0, self.y + action["dy"] * self.MOVE_SCALE * 16 / 9))
             h.pointer(self.x, self.y)
             return {"ok": True}
         if kind == "scroll":
@@ -306,6 +309,26 @@ class Remote:
         if kind == "click":
             h.pointer(self.x, self.y)
             return self._said(h.click_at(self.x, self.y), "Clicked")
+        raise ValueError("Unsupported control.")
+
+    def _on_launcher(self, action: dict) -> dict:
+        """A press with no app open. The launcher page does it itself."""
+        kind, h = action["type"], self.hands
+        if kind == "key":
+            key = action["key"]
+            if key in ("play_pause", "fullscreen"):
+                return {"ok": True, "message": "Open an app first."}
+            return self._said(h.launcher({"do": "tvos_key", "key": key}), "Sent")
+        if kind == "move":
+            h.launcher({"do": "tvos_point", "x": round(self.x, 4), "y": round(self.y, 4)})
+            return {"ok": True}
+        if kind == "click":
+            return self._said(h.launcher({"do": "tvos_click", "x": round(self.x, 4),
+                                          "y": round(self.y, 4)}), "Clicked")
+        if kind == "scroll":
+            return {"ok": True}
+        if kind == "text":
+            return {"ok": False, "error": "Open an app with a search box first."}
         raise ValueError("Unsupported control.")
 
     @staticmethod

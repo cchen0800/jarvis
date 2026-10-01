@@ -8,7 +8,7 @@
 # after any push paid a cold start. 68 pushes in one day meant 68 cold starts.
 #
 # Most web pages are read per request. The stage keeps its WebView alive,
-# so its built UI must reload when web/os.html changes. Docs and tests still
+# so its built UI must reload when web/os.html or the launcher (tvos/) changes. Docs and tests still
 # restart nothing.
 #
 # Hardened 2026-08-30, because a deploy that half-applies with a printed
@@ -78,7 +78,7 @@ needs '^(ears\.py|miclink\.py)'                   && restart+=(com.chris.jarvis-
 needs '^brain\.py'                                && restart+=(com.chris.jarvis-brain)
 needs '^watcher\.py'                              && restart+=(com.chris.homectl-watcher)
 needs '^watchdog\.py'                             && restart+=(com.chris.jarvis-watchdog)
-needs '^web/os\.html$'                            && restart+=(com.chris.burse-stage)
+needs '^(web/os\.html|tvos/)'                     && restart+=(com.chris.burse-stage)
 
 # The warm brain is the one daemon whose whole value is NOT being restarted.
 # It holds a live Claude session and a SIGTERM throws it away, so the next

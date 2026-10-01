@@ -151,6 +151,12 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .tv-toast{position:absolute;left:672px;bottom:28px;margin:0;font-size:20px;color:var(--ink-2)}
 #connection.tv-toast{left:auto;right:80px}
 
+/* night: the room asked for a dark screen. A faint clock, nothing else. */
+.blackout{position:absolute;inset:0;background:#000;display:flex;align-items:flex-end;justify-content:flex-start;padding:80px 88px;z-index:20}
+.blackout span{font-size:64px;letter-spacing:-.04em;color:rgb(255 252 225 / .16)}
+/* the remote's pointer on the launcher itself */
+.tv-pointer{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid var(--ink);background:rgb(240 122 82 / .85);box-shadow:0 0 0 2px rgb(0 0 0 / .55);z-index:30;pointer-events:none}
+
 /* standby */
 .standby{position:absolute;inset:0;background:var(--outside);cursor:none}
 .sb-layer{position:absolute;inset:0;overflow:hidden;opacity:0;transition:opacity 2.5s ease}

@@ -38,17 +38,16 @@ class FakeHands:
                 self.calls.append((name, *args))
                 if name == "show_page":
                     self.state = {"open": True, "src": args[0], "title": ""}
-                if name == "ambient":
+                if name == "home":
                     self.state = {"open": False}
                 return dict(self.answer)
             return call
         return tvos.Hands(
-            show_page=rec("show_page"), ambient=rec("ambient"),
+            show_page=rec("show_page"), home=rec("home"), launcher=rec("launcher"),
             panel=lambda: dict(self.state), keys=rec("keys"),
             type_text=rec("type_text"), click_at=rec("click_at"),
             pointer=rec("pointer"), scroll=rec("scroll"), media=rec("media"),
-            nav=rec("nav"), fill=rec("fill"), volume=rec("volume"),
-            home_url="http://127.0.0.1:18130/tvos/home")
+            nav=rec("nav"), fill=rec("fill"), volume=rec("volume"))
 
 
 def remote(fake: FakeHands) -> tvos.Remote:
@@ -123,21 +122,27 @@ class WhatEachPressDoesTests(unittest.TestCase):
                          ("show_page", "https://www.youtube.com/results?search_query=jazz%20%26%20piano"))
         self.assertEqual(r.status()["recent"], ["youtube", "hulu"])
 
-    def test_home_opens_the_launcher_and_ambient_puts_it_away(self) -> None:
+    def test_home_closes_the_app_and_the_screensaver_starts_on_the_launcher(self) -> None:
         fake = FakeHands()
         r = remote(fake)
         r.run_all([{"type": "home"}])
-        self.assertEqual(fake.calls[-1], ("show_page", "http://127.0.0.1:18130/tvos/home"))
-        self.assertEqual(r.status()["title"], "Home")
-        self.assertIsNone(r.status()["app"])
+        self.assertEqual(fake.calls[-1], ("home",))
+        self.assertEqual((r.status()["title"], r.status()["app"]), ("Home", None))
         r.run_all([{"type": "ambient"}])
-        self.assertEqual(fake.calls[-1], ("ambient",))
-        self.assertEqual(r.status()["title"], "Screensaver")
+        self.assertEqual(fake.calls[-2:], [("home",), ("launcher", {"do": "tvos_standby"})])
 
-    def test_the_first_press_on_the_screensaver_wakes_the_launcher(self) -> None:
+    def test_with_no_app_open_the_launcher_takes_the_presses(self) -> None:
         fake = FakeHands(open_=False)
-        remote(fake).run_all([{"type": "key", "key": "down"}])
-        self.assertEqual(fake.calls, [("show_page", "http://127.0.0.1:18130/tvos/home")])
+        r = remote(fake)
+        r.run_all([{"type": "key", "key": "down"}, {"type": "key", "key": "enter"},
+                   {"type": "move", "dx": 140, "dy": 0}, {"type": "click"}])
+        self.assertEqual(fake.calls, [
+            ("launcher", {"do": "tvos_key", "key": "down"}),
+            ("launcher", {"do": "tvos_key", "key": "enter"}),
+            ("launcher", {"do": "tvos_point", "x": 0.6, "y": 0.5}),
+            ("launcher", {"do": "tvos_click", "x": 0.6, "y": 0.5})])
+        self.assertFalse(r.run_all([{"type": "text", "text": "jazz"}])["ok"])
+        self.assertEqual(r.run_all([{"type": "key", "key": "play_pause"}])["message"], "Open an app first.")
 
     def test_keys_reach_the_page_by_the_panels_own_names(self) -> None:
         fake = FakeHands()
@@ -213,10 +218,10 @@ class TheRoomsRulesTests(unittest.TestCase):
         with patch.object(server.tvlock, "locked", return_value=False):
             self.assertEqual(server._tvos_fill_body(), {"x": 0, "y": 0, "w": 1, "h": 1})
 
-    def test_back_to_the_launcher_reads_as_home(self) -> None:
+    def test_the_panel_title_is_only_trusted_on_the_same_site(self) -> None:
         with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {"src": "https://www.disneyplus.com/"}}), \
-                patch.dict(server._PANEL_TEXT, {"url": server.TVOS_HOME, "title": "Jarvis TV"}):
-            self.assertEqual(server._tvos_panel()["src"], server.TVOS_HOME)
+                patch.dict(server._PANEL_TEXT, {"url": "https://www.hulu.com/", "title": "Hulu"}):
+            self.assertEqual(server._tvos_panel()["title"], "")
         with patch.object(server.stage, "state", return_value={"kind": "panel", "payload": {"src": "https://www.disneyplus.com/"}}), \
                 patch.dict(server._PANEL_TEXT, {"url": "https://www.disneyplus.com/browse", "title": "Disney+"}):
             got = server._tvos_panel()
@@ -228,14 +233,15 @@ class TheRoomsRulesTests(unittest.TestCase):
         with patch.object(server.weather, "forecast", return_value={"ok": False, "why": "offline", "days": []}):
             self.assertFalse(server._tvos_weather()["ok"])
 
-    def test_an_app_holds_the_screen_and_the_launcher_does_not(self) -> None:
+    def test_an_app_holds_the_screen_and_home_turns_the_tv_on_ask(self) -> None:
         with patch.object(server, "_stage_show", return_value={"ok": True}) as show, \
                 patch.object(server.stage, "hold") as hold:
             server._tvos_show("https://www.hulu.com/")
             self.assertTrue(show.call_args.args[0]["asked"])
             self.assertEqual(hold.call_count, 1)
-            server._tvos_show(server.TVOS_HOME)
-            self.assertEqual(hold.call_count, 1)
+        with patch.object(server, "_stage_home", return_value={"kind": "cards", "tv_held": True, "tv": "locked"}) as home:
+            self.assertEqual(server._tvos_home(), {"ok": True, "tv_held": True, "tv": "locked"})
+            self.assertEqual(home.call_args.kwargs, {"wake": True, "asked": True})
 
 
 class Sink(io.BytesIO):
@@ -272,12 +278,21 @@ class TheScreensAreServedTests(unittest.TestCase):
         self.assertNotIn("__TVOS_", page)
         self.assertNotIn("__TOKEN__", page)
 
+    def test_the_stage_is_the_launcher_with_the_bridge(self) -> None:
+        status, body = get("/stage")
+        page = body.decode()
+        self.assertEqual(status, 200)
+        self.assertIn('data-view="tv"', page)
+        self.assertIn('src="/tvos/bridge.js"', page)
+        _, plain = get("/tvos/home")
+        self.assertNotIn("bridge.js", plain.decode())
+
     def test_the_remote_page_is_closed_to_a_stranger(self) -> None:
         status, _ = get("/remote", peer="192.168.1.77")
         self.assertNotEqual(status, 200)
 
     def test_the_script_and_style_are_served(self) -> None:
-        for path in ("/tvos/os.js", "/tvos/os.css", "/tvos/fonts/geist-latin.woff2"):
+        for path in ("/tvos/os.js", "/tvos/os.css", "/tvos/bridge.js", "/tvos/fonts/geist-latin.woff2"):
             status, body = get(path, peer="192.168.1.77")
             self.assertEqual(status, 200, path)
             self.assertNotIn(server.TOKEN.encode() or b"\0", body)

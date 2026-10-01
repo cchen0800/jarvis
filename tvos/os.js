@@ -427,6 +427,35 @@
   if(tv) {
     // For the QA harness and for a remote that wants the screensaver now.
     window.tvosStandby=()=>{lastActive=0;startStandby();};
+    // The bedroom's stage link (bridge.js) calls these for the remote's
+    // presses while no app is open: the launcher is the page itself then.
+    const pointer=$('#tv-pointer');let pointerTimer=0;
+    const at=(fx,fy)=>{const r=stage.getBoundingClientRect();return {x:r.left+fx*r.width,y:r.top+fy*r.height,px:fx*1920,py:fy*1080};};
+    window.tvos={
+      key(name) {
+        activity();
+        if(standbyOn) return;
+        const dir={up:'up',down:'down',left:'left',right:'right'}[name];
+        if(dir) return moveFocus(dir);
+        if(name==='enter' || name==='space') return $('.focusable.is-focus')?.click();
+        if((name==='back' || name==='escape' || name==='backspace') && location.hash && location.hash!=='#home') history.back();
+      },
+      point(fx,fy) {
+        activity();
+        const p=at(fx,fy);pointer.style.left=p.px+'px';pointer.style.top=p.py+'px';pointer.hidden=false;
+        clearTimeout(pointerTimer);pointerTimer=setTimeout(()=>{pointer.hidden=true;},2500);
+        const hit=document.elementFromPoint(p.x,p.y)?.closest('.focusable');if(hit) focusOn(hit);
+      },
+      click(fx,fy) {
+        activity();if(standbyOn) return '';
+        const p=at(fx,fy);const hit=document.elementFromPoint(p.x,p.y)?.closest('button,a');
+        if(!hit) return '';hit.click();return hit.getAttribute('aria-label') || hit.textContent.trim().slice(0,40);
+      },
+      standby() {lastActive=0;startStandby();},
+      // Night mode asks for a dark screen; anything else is the launcher.
+      // ('idle' is also how the server starts, so only 'black' means dark.)
+      stage(s) {$('#blackout').hidden=s.kind!=='black';},
+    };
     fit();addEventListener('resize',fit);
     addEventListener('hashchange',showScreen);
     document.addEventListener('keydown',event=> {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><script src="__TVOS_ASSETS__/os.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><script src="__TVOS_ASSETS__/os.js" defer></script>__TVOS_BRIDGE__</head>
 <!--
   The TV home screen, for both televisions (design: design_handoff_livingroom,
   "1b Clock and grid", with the lights and more-services screens). It is laid
@@ -67,6 +67,8 @@
     <div id="sb-wake" class="sb-wake"></div>
   </section>
 
+  <div id="blackout" class="blackout" hidden><span class="js-time"></span></div>
+  <i id="tv-pointer" class="tv-pointer" hidden></i>
   <p id="connection" class="tv-toast" hidden role="status"></p><p id="feedback" class="tv-toast" aria-live="polite"></p>
 </div>
 </body></html>

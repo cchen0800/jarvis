@@ -37,7 +37,7 @@ export function page(file) {
   const text=readFileSync(join(TVOS,file),'utf8');
   if(!file.endsWith('.html')) return text;
   return text.replaceAll('__TVOS_API__','/api').replaceAll('__TVOS_ASSETS__','').replaceAll('__TVOS_ROOM__','Living room')
-    .replaceAll('__TVOS_PAIRING__','1').replaceAll('__TVOS_TITLE__','Jarvis Living Room').replaceAll('__TOKEN__','');
+    .replaceAll('__TVOS_PAIRING__','1').replaceAll('__TVOS_TITLE__','Jarvis Living Room').replaceAll('__TOKEN__','').replaceAll('__TVOS_BRIDGE__','');
 }
 // Remembers the last few apps opened, newest first, for the Continue row.
 export class Recent {

@@ -249,18 +249,29 @@ final class BrowserPanel: NSView {
 
     /// One place that decides where everything sits, called on every real
     /// resize and never during one.
+    /// The whole screen, edge to edge (x 0, y 0, w 1, h 1). That is how the
+    /// TV OS opens an app since 2026-09-30, and an app on a TV is not a card:
+    /// no bar, no corners, no shadow. Chris: "its showing as a tab".
+    var edgeToEdge: Bool {
+        guard let f = place.free else { return false }
+        return f.minX <= 0.001 && f.minY <= 0.001 && f.width >= 0.999 && f.height >= 0.999
+    }
+
     private func layoutPanel() {
         let b = bounds
+        let edge = edgeToEdge
         clip.frame = b
         glass.frame = b
         // A radius that is a fifth of the smaller side, up to the full one.
         // A 20 point corner on a 160 point panel is a lozenge.
-        clip.layer?.cornerRadius = min(Self.radius, min(b.width, b.height) * 0.2)
+        clip.layer?.cornerRadius = edge ? 0 : min(Self.radius, min(b.width, b.height) * 0.2)
+        layer?.shadowOpacity = edge ? 0 : 0.44
         layer?.shadowPath = CGPath(roundedRect: b,
                                    cornerWidth: clip.layer?.cornerRadius ?? 0,
                                    cornerHeight: clip.layer?.cornerRadius ?? 0,
                                    transform: nil)
-        let bar = min(PanelChrome.height, b.height * 0.22)
+        let bar = edge ? 0 : min(PanelChrome.height, b.height * 0.22)
+        chrome.isHidden = edge
         chrome.frame = NSRect(x: 0, y: b.height - bar, width: b.width, height: bar)
         page.frame = NSRect(x: 0, y: 0, width: b.width, height: b.height - bar)
         web.frame = page.bounds
