@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><script src="__TVOS_ASSETS__/os.js" defer></script></head>
+<!--
+  The TV home screen, for both televisions (design: design_handoff_livingroom,
+  "1b Clock and grid", with the lights and more-services screens). It is laid
+  out at 1920x1080 and scaled to whatever screen it is on, so it is the same
+  picture on the P3's 4K panel and inside the bedroom's browser panel.
+  Each server fills the placeholders; nothing here knows which room it is in.
+-->
+<body data-view="tv" data-api="__TVOS_API__" data-room="__TVOS_ROOM__" data-pairing="__TVOS_PAIRING__" data-token="__TOKEN__">
+<div id="stage" class="stage">
+
+  <section id="screen-home" class="screen home" data-screen="home">
+    <aside class="plate">
+      <div class="clock"><span id="tv-time">--:--</span><span id="tv-ampm" class="ampm"></span></div>
+      <span id="tv-date" class="date"></span>
+      <div id="wx" class="wx">
+        <div id="wx-sky" class="wx-sky" aria-hidden="true"></div>
+        <div class="wx-text"><span id="wx-when" class="eyebrow">Now</span><span id="wx-temp" class="wx-temp">--°</span><span id="wx-line" class="wx-line"></span></div>
+      </div>
+      <div id="plate-lights" class="plate-list" data-needs="lights" hidden>
+        <div class="plate-head"><button type="button" class="eyebrow focusable plain" data-go="lights" id="plate-room"></button><button type="button" class="link focusable plain" data-light-all="off">All off</button></div>
+        <div id="plate-light-list"></div>
+      </div>
+      <div id="plate-recent" class="plate-list" hidden>
+        <div class="plate-head"><span class="eyebrow">Continue</span></div>
+        <div id="plate-recent-list"></div>
+      </div>
+      <div id="pair-card" class="pair" hidden>PHONE REMOTE<br><a id="remote-url" href="/remote">…</a><br>CODE <strong id="tv-code">------</strong></div>
+      <div id="tv-hint-remote" class="pair" hidden>PHONE REMOTE<br>Jarvis app · Screen · Remote</div>
+    </aside>
+    <div class="grid-side">
+      <div class="glow glow-coral" aria-hidden="true"></div>
+      <div id="tv-now" class="now" hidden><span class="eyebrow">Playing</span><span id="tv-now-title"></span></div>
+      <div class="grid-head"><h1>What are we watching?</h1><button type="button" class="link focusable plain" data-go="more">More services</button></div>
+      <div id="tv-grid" class="grid" aria-label="Apps"></div>
+    </div>
+  </section>
+
+  <section id="screen-lights" class="screen page" data-screen="lights" hidden>
+    <header class="page-top"><span class="wordmark">{ jarvis }</span><span class="page-clock"><span class="js-time"></span><span class="ampm js-ampm"></span></span></header>
+    <div class="lights-head">
+      <div class="lights-title"><span class="eyebrow">Make the room comfortable</span><h1 id="lights-room"></h1></div>
+      <div class="lights-all"><button type="button" class="key key-cream focusable" data-light-all="on">All on</button><button type="button" class="key focusable" data-light-all="off">All off</button></div>
+    </div>
+    <div id="light-cards" class="light-cards"></div>
+  </section>
+
+  <section id="screen-more" class="screen page" data-screen="more" hidden>
+    <div class="glow glow-azure" aria-hidden="true"></div>
+    <header class="page-top"><span class="wordmark">{ jarvis }</span><span class="page-clock"><span class="js-time"></span><span class="ampm js-ampm"></span></span></header>
+    <div class="more-head"><h1>More services</h1><button type="button" class="link focusable plain" data-go="home">Back to apps</button></div>
+    <div id="more-groups" class="more-groups"></div>
+    <span id="more-caption" class="more-caption"></span>
+  </section>
+
+  <section id="standby" class="standby" hidden aria-hidden="true">
+    <div class="sb-layer" data-saver="light"><canvas id="sb-canvas" width="1920" height="1080"></canvas></div>
+    <div class="sb-layer sb-aurora" data-saver="aurora"></div>
+    <div class="sb-layer sb-sky" data-saver="sky"></div>
+    <div class="sb-scrim"></div>
+    <div class="sb-overlay">
+      <span class="sb-time"><span class="js-time"></span><span class="ampm js-ampm"></span></span>
+      <div class="sb-line"><span class="js-date"></span><i></i><span id="sb-wx"></span></div>
+    </div>
+    <div id="sb-wake" class="sb-wake"></div>
+  </section>
+
+  <p id="connection" class="tv-toast" hidden role="status"></p><p id="feedback" class="tv-toast" aria-live="polite"></p>
+</div>
+</body></html>

@@ -67,9 +67,10 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await pe(`document.querySelector('[data-mode="apps"]').click()`);
   assert.equal(await pe('document.documentElement.scrollWidth<=innerWidth'),true);
   await capture(phoneSession,'phone-apps');
-  await pe(`document.querySelector('[data-mode="livingroom"]').click()`);
+  await pe(`document.querySelector('[data-mode="room"]').click()`);
   await until(()=>pe('document.querySelectorAll(".light-card").length'),n=>n===2);
-  assert.equal(await pe('document.querySelectorAll(".light-card input[type=range]").length'),2,'a plug has no brightness or colour controls');
+  assert.equal(await pe('document.querySelectorAll(".light-card input[type=range]").length'),1,'a plug has no brightness or colour controls');
+  assert.equal(await pe('document.querySelectorAll(".light-card .swatch").length'),5,'the colour lamp gets five swatches, the plug none');
   assert.equal(await pe('document.documentElement.scrollWidth<=innerWidth'),true,'room controls fit 320px');
   await capture(phoneSession,'phone-living-room');
   await pe(`document.querySelector('[data-light-all="off"]').click()`);
@@ -94,7 +95,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>pe('document.querySelector("#keyboard-text").value'),text=>text==='');
   // Phone tap on the pad must be converted into a click on the TV page.
   await browser.input({type:'move',dx:-360,dy:-260});
-  await pe(`document.querySelector('[data-mode="touchpad"]').click();const pad=document.querySelector('#touchpad');pad.setPointerCapture=()=>{};pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:7,clientX:50,clientY:50,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointerup',{pointerId:7,clientX:50,clientY:50,bubbles:true}))`);
+  await pe(`document.querySelector('#tabs [data-mode="remote"]').click();document.querySelector('[data-pad="pointer"]').click();const pad=document.querySelector('#touchpad');pad.setPointerCapture=()=>{};pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:7,clientX:50,clientY:50,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointerup',{pointerId:7,clientX:50,clientY:50,bubbles:true}))`);
   await until(()=>evalPage(browser,'window.clicked'),value=>value===true);
   await pe(`(() => {const pad=document.querySelector('#touchpad');pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:8,clientX:50,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointerdown',{pointerId:9,clientX:100,clientY:100,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointermove',{pointerId:8,clientX:50,clientY:0,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointermove',{pointerId:9,clientX:100,clientY:0,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointercancel',{pointerId:8,bubbles:true}));pad.dispatchEvent(new PointerEvent('pointercancel',{pointerId:9,bubbles:true}));})()`);
   await until(()=>evalPage(browser,'scrollY'),value=>value>50);

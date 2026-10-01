@@ -48,6 +48,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      maps, projects, spotify, stage, standby, tvqueue,
                      voice_intents, voices, weather)
 from homectl import airmusic
+from homectl import tvos as tvos_mod
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -5498,6 +5499,116 @@ def _voice_health():
             and gate.get("loaded") and not gate.get("failed"))}
 
 
+# --- the TV OS remote ---------------------------------------------------------
+# The phone remote and the home screen the bedroom shares with the living room
+# (tvos/, homectl/tvos.py). homectl/tvos.py checks every action; this is where
+# each one meets the stage functions above. A person is behind every one of
+# them, so opening something may turn the TV to the Mini (asked=True), and a
+# keystroke on his own mail does not stop to ask him out loud.
+
+TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
+# Served open, like the icons: nothing in them is secret.
+TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
+               "/tvos/os.js": "text/javascript; charset=utf-8",
+               "/tvos/fonts/geist-latin.woff2": "font/woff2",
+               "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
+_TVOS: dict = {}
+# The pointer is drawn at most ten times a second. A phone sends sixty moves a
+# second, and each drawing is one act on the stage's long poll.
+_POINTER = {"at": None, "timer": None, "lock": threading.Lock()}
+
+
+def _tvos_fill_body() -> dict:
+    # The whole screen, edge to edge, so a player's controls are not under
+    # the orb. A locked TV is somebody else's, and nothing takes all of it.
+    if tvlock.locked():
+        return {"size": "half", "at": "center"}
+    return {"x": 0, "y": 0, "w": 1, "h": 1}
+
+
+def _tvos_show(url: str) -> dict:
+    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True))
+    if not url.startswith(TVOS_HOME):
+        # A film runs longer than the panel's one-minute idle clock.
+        stage.hold()
+    return dict(out, ok=True)
+
+
+def _tvos_panel() -> dict:
+    st = stage.state() or {}
+    if st.get("kind") != "panel":
+        return {"open": False}
+    src = (st.get("payload") or {}).get("src", "")
+    from urllib.parse import urlparse
+    seen = _PANEL_TEXT.get("url") or ""
+    # The last read may be of the page before this one; only trust its title
+    # when it is the same site.
+    same = bool(seen) and urlparse(seen).hostname == urlparse(src).hostname
+    if seen.startswith(TVOS_HOME):
+        # Back from an app walks the panel's own history to the launcher.
+        return {"open": True, "src": TVOS_HOME, "url": seen, "title": "Home"}
+    return {"open": True, "src": src, "url": seen if same else src,
+            "title": (_PANEL_TEXT.get("title") or "") if same else ""}
+
+
+def _tvos_pointer(x: float, y: float) -> None:
+    def draw() -> None:
+        with _POINTER["lock"]:
+            at, _POINTER["at"], _POINTER["timer"] = _POINTER["at"], None, None
+        if at and (stage.state() or {}).get("kind") == "panel":
+            with _ACT_LOCK:
+                stage.act({"do": "hints", "on": True, "js": tvos_mod.pointer_js(*at)})
+    with _POINTER["lock"]:
+        _POINTER["at"] = (x, y)
+        if _POINTER["timer"] is None:
+            _POINTER["timer"] = threading.Timer(0.1, draw)
+            _POINTER["timer"].daemon = True
+            _POINTER["timer"].start()
+
+
+def _tvos_scroll(to: str, amount: float) -> None:
+    if (stage.state() or {}).get("kind") == "panel":
+        with _ACT_LOCK:
+            stage.act({"do": "scroll", "to": to, "amount": amount})
+
+
+def _tvos_volume(direction: str) -> dict:
+    try:
+        return firetv.volume(direction)
+    except Exception as e:
+        return {"ok": False, "why": f"the TV did not take the volume: {e}"}
+
+
+def _tvos_weather() -> dict:
+    """Now, for the home screen's weather card: the room's own forecast."""
+    got = weather.forecast(1)
+    if not got.get("now"):
+        return {"ok": False, "error": got.get("why") or "no forecast"}
+    today = (got.get("days") or [{}])[0]
+    return {"ok": True, "temp": got["now"].get("temp"), "sky": got["now"].get("sky"),
+            "high": today.get("high"), "low": today.get("low")}
+
+
+def _tvos() -> "tvos_mod.Remote":
+    if "remote" not in _TVOS:
+        _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
+            show_page=_tvos_show,
+            ambient=lambda: dict(_stage_home(asked=True), ok=True),
+            panel=_tvos_panel,
+            keys=lambda k: _panel_key({"keys": k, "quick": True, "confirm": True}),
+            type_text=lambda t: _panel_key({"text": t, "quick": True, "confirm": True}),
+            click_at=lambda x, y: _panel_click_at({"x": x, "y": y, "quick": True,
+                                                    "confirm": True}),
+            pointer=_tvos_pointer,
+            scroll=_tvos_scroll,
+            media=lambda verb: _panel_media({"verb": verb}),
+            nav=lambda how: _panel_nav({"how": how}),
+            fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
+            volume=_tvos_volume,
+            home_url=TVOS_HOME))
+    return _TVOS["remote"]
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -5510,6 +5621,9 @@ ROUTES = {
         "/stage/panel-text": lambda q, b: _panel_text_get(full=q.get("full") in ("1", "true")),
         "/pilot/status": lambda q, b: _pilot_status(),
         "/stage/where": lambda q, b: _panel_where(),
+        "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
+        "/tvos/api/status": lambda q, b: _tvos().status(),
+        "/tvos/api/weather": lambda q, b: _tvos_weather(),
         # The brain runs in its own process and has no panel cache; this is
         # how its room_state learns what the browser shows. {} when no panel.
         "/stage/summary": lambda q, b: {"ok": True, **_panel_summary()},
@@ -5639,6 +5753,8 @@ ROUTES = {
         "/stage/key": lambda q, b: _panel_key(b),
         "/stage/peek": lambda q, b: _panel_peek(b),
         "/stage/click-at": lambda q, b: _panel_click_at(b),
+        "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
+        "/tvos/api/command": lambda q, b: _tvos().run_all([tvos_mod.command(b.get("text"))]),
         "/stage/hover": lambda q, b: _panel_hover(b),
         "/stage/shot": lambda q, b: _panel_shot(b),
         "/stage/wait": lambda q, b: _panel_wait(b),
@@ -5845,6 +5961,26 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    def _serve_tvos(self, name: str) -> None:
+        """A TV OS page, filled in for the bedroom: where its API is, which
+        room it is, and the token. No pairing code: the phone is already
+        signed in to Jarvis."""
+        text = (config.APP_DIR / "tvos" / name).read_text()
+        for key, value in (("__TVOS_API__", "/tvos/api"),
+                           ("__TVOS_ASSETS__", "/tvos"),
+                           ("__TVOS_ROOM__", "Bedroom"),
+                           ("__TVOS_PAIRING__", "0"),
+                           ("__TVOS_TITLE__", "Jarvis TV"),
+                           ("__TOKEN__", TOKEN)):
+            text = text.replace(key, value)
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_live(self) -> None:
         """The room as video: every new live.jpg, down one open connection.
 
@@ -6009,6 +6145,26 @@ class Handler(BaseHTTPRequestHandler):
             # A missing clip is normal, not an error: the page falls back to the
             # CSS orb, which is the whole reason that orb still exists.
             return self._reply(404, {"ok": False, "error": f"no clip {name}"})
+
+        # The TV OS screens (tvos/), shared with the living room. The script
+        # and the style carry nothing secret and are open like the icons; the
+        # two pages carry the token and pass the ordinary page rule. The home
+        # screen is what the stage's own browser panel loads, from loopback.
+        if method == "GET" and path in TVOS_ASSETS:
+            asset = config.APP_DIR / "tvos" / path.removeprefix("/tvos/")
+            body = asset.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", TVOS_ASSETS[path])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if method == "GET" and path in ("/remote", "/tvos/home"):
+            if not page_allowed(self.client_address[0], self._sent_token(query),
+                                self._proxied(), self._sso()):
+                return self._page_denied(path)
+            return self._serve_tvos("remote.html" if path == "/remote" else "home.html")
 
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")

@@ -181,7 +181,11 @@ export class Browser {
         if(!result.result?.value) throw new Error('No player was found. Use Touchpad to select the player’s play/pause button.');
       } else if (action.key==='back') {
         const history=await session.send('Page.getNavigationHistory');
+        // Nothing to go back to: Back closes a dialog or a menu instead, the
+        // way a TV remote's Back does.
         if (history.currentIndex>0) await session.send('Page.navigateToHistoryEntry',{entryId:history.entries[history.currentIndex-1].id});
+        else {const [key,code,windowsVirtualKeyCode]=keys.escape;const params={key,code,windowsVirtualKeyCode,nativeVirtualKeyCode:windowsVirtualKeyCode};
+          await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});}
       } else {
         const [key,code,windowsVirtualKeyCode]=keys[action.key];
         const params={key,code,windowsVirtualKeyCode,nativeVirtualKeyCode:windowsVirtualKeyCode};

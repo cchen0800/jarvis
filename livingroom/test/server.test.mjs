@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
-import { createApp, Pairing, validateAction } from '../server.mjs';
+import { createApp, Pairing, Weather, validateAction } from '../server.mjs';
 import { catalog, command } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
@@ -72,4 +72,19 @@ test('HTTP pairing, CSRF, bounded input, action order, keyboard and home',async 
   assert.equal((await post('/api/actions',{actions:[{type:'home'}]})).status,200);assert.deepEqual(seen.at(-1),{home:true});
   assert.equal((await post('/api/unpair',{})).status,200);
   assert.equal((await post('/api/actions',{actions:[{type:'home'}]})).status,401);
+});
+
+test('the shared screens, the font and the weather are served',async t=> {
+  const weather=new Weather({fetcher:async()=>({json:async()=>({current:{temperature_2m:66.4,weather_code:0},daily:{temperature_2m_max:[81.2],temperature_2m_min:[63.6]}})})});
+  const browser={status:async()=>({connected:true,title:'Home',url:'x'}),navigate:async()=>({}),homePage:async()=>({}),input:async()=>{}};
+  const app=createApp({browser,weather});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const tv=await fetch(base+'/tv');const page=await tv.text();
+  assert.match(page,/data-api="\/api"/);assert.doesNotMatch(page,/__TVOS_|__TOKEN__/);
+  const font=await fetch(base+'/fonts/geist-latin.woff2');
+  assert.equal(font.headers.get('content-type'),'font/woff2');assert.ok((await font.arrayBuffer()).byteLength>10000);
+  assert.deepEqual(await (await fetch(base+'/api/weather')).json(),{ok:true,temp:66,sky:'clear',high:81,low:64});
+  const offline=new Weather({fetcher:async()=>{throw new Error('offline');}});
+  assert.equal((await offline.now()).ok,false);
 });

@@ -610,6 +610,10 @@ option { background: #1f2028; color: var(--ink); }
             <button class="key q" data-tv="home">Home</button>
             <button class="key q" data-tv="page_close">Close page</button>
           </div>
+          <!-- The TV OS remote (tvos/remote.html): apps that play on the Jarvis
+               screen, arrows, a touchpad and a keyboard. The app buttons
+               further down open the Fire TV's own apps instead. -->
+          <button class="key pri wide" id="tvRemote" style="margin-top:6px">Remote: apps, arrows, touchpad</button>
           <span class="lab" style="margin-top:8px">input</span>
           <div class="seg" id="tvInputs">
             <button data-tv="input" data-val="mini">Mini</button>
@@ -2704,5 +2708,11 @@ setInterval(() => { if (!document.hidden && visible("me")) loadMe(); }, 120000);
 setInterval(() => { if (!document.hidden && visible("now")) paintNow(); }, 30000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden){ pollFace(); loadRoom(); if (visible("now")) loadNow(); }
+});
+
+/* The TV OS remote is its own page; it carries the same token. */
+document.getElementById("tvRemote").addEventListener("click", () => {
+  location.href = "/remote" + (TOKEN && !TOKEN.startsWith("__")
+    ? "?token=" + encodeURIComponent(TOKEN) : "");
 });
 </script>

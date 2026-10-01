@@ -1,0 +1,591 @@
+// Jarvis TV OS: the TV home screen and the phone remote, for both rooms.
+//
+// Each room's server fills four attributes on <body>: data-api (where its
+// /catalog, /status, /actions, /command and /weather live), data-room,
+// data-pairing ("1" when the phone pairs with a code, as in the living room)
+// and data-token (the bedroom's bearer token; empty where a cookie does it).
+// Everything a room can or cannot do arrives as `features` in its status, so
+// this file never asks which room it is in.
+(() => {
+  'use strict';
+  const $=selector=>document.querySelector(selector);
+  const $$=selector=>[...document.querySelectorAll(selector)];
+  // A small element builder. Styles go through the CSSOM, which the living
+  // room's Content-Security-Policy allows where a style attribute is not.
+  const el=(tag,props={},...kids)=> {
+    const node=document.createElement(tag);
+    for(const [k,v] of Object.entries(props)) {
+      if(k==='class') node.className=v;
+      else if(k==='data') Object.assign(node.dataset,v);
+      else if(k.startsWith('on')) node.addEventListener(k.slice(2),v);
+      else if(k==='style') for(const [p,val] of Object.entries(v)) node.style.setProperty(p,val);
+      else if(v!==false && v!=null) node.setAttribute(k,v===true?'':v);
+    }
+    node.append(...kids.filter(k=>k!=null));return node;
+  };
+  // WebKit only matches :focus while its window has the keyboard, and the
+  // bedroom's panel often does not. The highlight follows a class instead.
+  const focusOn=node=> {
+    if(!node) return;
+    node.focus({preventScroll:true});
+    for(const n of document.querySelectorAll('.is-focus')) if(n!==node) n.classList.remove('is-focus');
+    node.classList.add('is-focus');
+    if(node.dataset.service && node.classList.contains('small') && $('#more-caption')) $('#more-caption').textContent=node.getAttribute('aria-label').replace(/^Open /,'');
+  };
+  const body=document.body;
+  const tv=body.dataset.view==='tv';
+  const filled=value=>value && !value.startsWith('__');
+  const API=filled(body.dataset.api)?body.dataset.api:'/api';
+  const TOKEN=filled(body.dataset.token)?body.dataset.token:'';
+  const PAIRING=body.dataset.pairing==='1';
+  const ROOM=filled(body.dataset.room)?body.dataset.room:'';
+  const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
+  let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],currentApp=null,lights=[];
+
+  const feedback=(text,error=false)=> {const node=$('#feedback');if(!node)return;node.textContent=text || '';node.classList.toggle('error',error);};
+
+  async function api(path,payload) {
+    const headers={};
+    if(payload!==undefined) Object.assign(headers,{'Content-Type':'application/json','X-Jarvis-Remote':'1'});
+    if(TOKEN) headers.Authorization='Bearer '+TOKEN;
+    const slow=path.startsWith('/lights') || path==='/command' || path==='/actions';
+    const response=await fetch(API+path,{method:payload===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers,
+      body:payload===undefined?undefined:JSON.stringify(payload),signal:AbortSignal.timeout(slow?30000:10000)});
+    let result={};try {result=await response.json();} catch {}
+    if(!response.ok || result.ok===false) {
+      if(response.status===401 && path!=='/pair') pairingNeeded();
+      throw new Error(result.error || result.why || 'The TV did not accept that.');
+    }
+    return result;
+  }
+
+  function pairingNeeded() {
+    connected=false;queue=[];
+    if(!tv && PAIRING) {$('#pair-panel').hidden=false;$('#controls').hidden=true;$('#controls').disabled=true;$('#unpair').hidden=true;}
+    setConnection(PAIRING?'Pair your phone with the TV.':'Sign in to Jarvis again.',false);
+  }
+
+  // -------------------------------------------------- sending, in order
+  // Pointer moves arrive at 60 a second; they are merged while one request
+  // is in flight, so a slow TV never builds a backlog of stale movement.
+  async function flush() {
+    if(busy || !queue.length || !connected) return;
+    busy=true;const actions=queue.splice(0,32);
+    try {const result=await api('/actions',{actions});if(actions.some(a=>!['move','scroll'].includes(a.type))) feedback(result.message || result.say || 'Sent.');}
+    catch(error) {queue=[];feedback(error.message,true);status();}
+    finally {busy=false;if(queue.length) setTimeout(flush,0);}
+  }
+  function send(action) {
+    if(!connected) {feedback('The TV is not connected yet.',true);return;}
+    const last=queue[queue.length-1];
+    if(['move','scroll'].includes(action.type) && last?.type===action.type && Math.abs(last.dx+action.dx)<=2000 && Math.abs(last.dy+action.dy)<=2000) {last.dx+=action.dx;last.dy+=action.dy;}
+    else if(queue.length<32) queue.push(action);
+    else {feedback('Catching up. Try again in a moment.',true);return;}
+    if(!busy) setTimeout(flush,30);
+  }
+  async function ordered(path,payload) {
+    while(busy || queue.length) {await flush();await new Promise(resolve=>setTimeout(resolve,30));}
+    busy=true;
+    try {return await api(path,payload);} finally {busy=false;if(queue.length) setTimeout(flush,0);}
+  }
+
+  // ------------------------------------------------------------ status
+  const appById=id=>catalog.find(app=>app.id===id);
+  const paint=(node,app)=> {node.style.setProperty('--c',app.color || '#222');node.style.setProperty('--k',app.ink || '#fffce1');};
+  function setConnection(text,ok) {
+    const line=$('#connection');if(!line) return;
+    line.textContent=text;
+    if(tv) line.hidden=ok || !text;
+    else line.classList.toggle('quiet',ok);
+    const dot=$('#alive');if(dot) {dot.classList.toggle('up',ok);dot.classList.toggle('bad',!ok);}
+  }
+  async function status() {
+    if(polling) return;polling=true;
+    try {
+      const state=await api('/status');
+      connected=Boolean(state.connected);
+      features=new Set(state.features || []);
+      for(const node of $$('[data-needs]')) node.hidden=!features.has(node.dataset.needs);
+      if(!tv) {
+        if(PAIRING) $('#pair-panel').hidden=true;
+        $('#controls').hidden=false;$('#controls').disabled=false;$('#unpair').hidden=!PAIRING;
+        $('#rc-device').textContent=state.device || '';
+      }
+      ready();
+      currentApp=state.connected?state.app || null:null;
+      const app=appById(currentApp);
+      const now=state.connected?(app?app.name+(state.title && state.title!==app.name?' · '+state.title:''):(state.title || 'Home')):(state.why || 'P3 is online. Start Jarvis on its Windows desktop.');
+      setConnection(now,connected);
+      const fresh=JSON.stringify(state.recent || []);
+      if(fresh!==JSON.stringify(recent)) {recent=state.recent || [];renderRecent();}
+      if(tv) {
+        $('#tv-now').hidden=!app;
+        if(app) $('#tv-now-title').textContent=now;
+        $('#plate-lights').hidden=!features.has('lights');
+        $('#plate-recent').hidden=features.has('lights') || !recent.length;
+        if(features.has('lights') && !lights.length) loadLights();
+        if(connected && !inStage()) focusFirst();
+      } else {
+        for(const key of $$('.app-key')) key.classList.toggle('live',key.dataset.service===currentApp);
+      }
+      if(state.title!==lastTitle) {lastTitle=state.title;queue=[];}
+    } catch(error) {
+      connected=false;ready();
+      if(!PAIRING || $('#pair-panel')?.hidden!==false) setConnection(tv?'':'TV unreachable. Check the Wi-Fi, then Reconnect.',false);
+    } finally {polling=false;}
+  }
+  function ready() {
+    for(const node of $$('[data-key],[data-action],.app-key,.tile,#keyboard-form input,#keyboard-form button,#sensitivity,.ask-field')) node.disabled=!connected;
+  }
+
+  async function loadCatalog() {
+    const result=await api('/catalog');
+    catalog=result.services || [];groups=result.groups || [{id:'main',name:'Apps'}];
+    if(tv) renderTv(); else renderApps();
+  }
+
+  // ===================================================== the TV screen
+  // Drawn at 1920x1080 and scaled to the screen, the way a TV OS lays out.
+  const stage=$('#stage');
+  function fit() {
+    if(!stage) return;
+    const s=Math.min(innerWidth/1920,innerHeight/1080);
+    stage.style.transform=`translate(${(innerWidth-1920*s)/2}px,${(innerHeight-1080*s)/2}px) scale(${s})`;
+  }
+  const inStage=()=>Boolean(stage && $('.screen:not([hidden]) .focusable.is-focus'));
+  const screenNow=()=>$$('.screen').find(s=>!s.hidden);
+  function focusFirst() {const s=screenNow();focusOn(s?.querySelector('.tile.focusable:not([disabled])') || s?.querySelector('.focusable:not([disabled])'));}
+  function showScreen() {
+    const want=(location.hash || '#home').slice(1);
+    const name=want==='more' || (want==='lights' && features.has('lights'))?want:'home';
+    for(const s of $$('.screen')) s.hidden=s.dataset.screen!==name;
+    if(name==='lights') renderLightCards();
+    focusFirst();
+  }
+  function tile(app,small) {
+    const face=el('span',{class:'face'},app.logo?el('img',{src:app.logo,alt:''}):el('span',{class:'word'},app.name));
+    const node=el('button',{type:'button',class:'tile focusable'+(small?' small':''),data:{service:app.id},'aria-label':'Open '+app.name,
+      onclick:()=>send({type:'launch',service:app.id}),onmouseenter:()=>focusOn(node),
+      onfocus:()=>{if(small) $('#more-caption').textContent=app.name;}},face);
+    paint(face,app);return node;
+  }
+  function renderTv() {
+    const main=catalog.filter(a=>a.group==='main');
+    $('#tv-grid').replaceChildren(...main.slice(0,9).map(a=>tile(a)));
+    const box=$('#more-groups');box.replaceChildren();
+    // A main app past the first nine still has a home: More services.
+    const sets=[...(main.length>9?[{name:'More apps',apps:main.slice(9)}]:[]),
+      ...groups.filter(g=>g.id!=='main').map(g=>({name:g.name,apps:catalog.filter(a=>a.group===g.id)}))];
+    for(const g of sets) if(g.apps.length)
+      box.append(el('div',{class:'more-group'},el('span',{class:'eyebrow'},g.name),el('div',{class:'more-row'},...g.apps.map(a=>tile(a,true)))));
+    renderRecent();ready();focusFirst();
+  }
+  function renderRecent() {
+    if(!tv) return;
+    const list=$('#plate-recent-list');if(!list) return;
+    const apps=recent.map(appById).filter(Boolean).slice(0,4);
+    list.replaceChildren(...apps.map(app=>el('button',{type:'button',class:'plate-row plain focusable',data:{recent:app.id},onclick:()=>send({type:'launch',service:app.id})},
+      el('span',{class:'name'},app.name),el('span',{class:'val'},'Resume'))));
+    $('#plate-recent').hidden=features.has('lights') || !apps.length;
+    ready();
+  }
+
+  // Spatial navigation: the arrow keys move to the nearest focusable thing
+  // in that direction, the way every TV OS does. The pointer lands on the
+  // same state, because hovering a tile focuses it.
+  function moveFocus(dir) {
+    const s=screenNow();if(!s) return;
+    const items=$$('.focusable').filter(n=>s.contains(n) && !n.disabled && n.getClientRects().length && !n.closest('[hidden]'));
+    const cur=$('.focusable.is-focus') || document.activeElement;
+    if(!items.includes(cur)) return focusFirst();
+    const a=cur.getBoundingClientRect(),ax=a.left+a.width/2,ay=a.top+a.height/2;
+    let best=null,score=Infinity;
+    for(const n of items) {
+      if(n===cur) continue;
+      const b=n.getBoundingClientRect(),bx=b.left+b.width/2,by=b.top+b.height/2;
+      const along={left:ax-bx,right:bx-ax,up:ay-by,down:by-ay}[dir];
+      const edge={left:a.left-b.right,right:b.left-a.right,up:a.top-b.bottom,down:b.top-a.bottom}[dir];
+      if(along<=4 || edge<-Math.min(a.width,a.height)*.5) continue;
+      const across=dir==='left'||dir==='right'?Math.abs(by-ay):Math.abs(bx-ax);
+      const sc=Math.max(0,edge)+across*2.2;
+      if(sc<score) {score=sc;best=n;}
+    }
+    focusOn(best);
+  }
+
+  // ------------------------------------------------------- the weather
+  let weather=null;
+  async function loadWeather() {
+    try {weather=await api('/weather');} catch {weather=null;}
+    renderWeather();
+  }
+  const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+  function renderWeather() {
+    const card=$('#wx');if(!card) return;
+    const w=weather && weather.ok!==false && weather.temp!=null?weather:null;
+    const hour=new Date().getHours(),night=hour<6 || hour>=19;
+    const sky=(w?.sky || 'clear').toLowerCase();
+    const kind=/thunder|rain|drizzle|shower|snow/.test(sky)?'rain':/cloud|overcast|fog/.test(sky)?'cloud':'clear';
+    $('#wx-when').textContent=night?'Tonight':'Now';
+    $('#wx-temp').textContent=w?Math.round(w.temp)+'°':'--°';
+    const line=$('#wx-line');line.replaceChildren();
+    if(w) line.append(cap(sky),el('span',{},w.low!=null?` · low ${Math.round(w.low)}°`:''));
+    else line.append(el('span',{},'Weather unavailable'));
+    card.classList.toggle('day',!night && kind==='clear');
+    card.classList.toggle('grey',kind!=='clear');
+    drawSky($('#wx-sky'),night,kind);
+    const sb=$('#sb-wx');if(sb) {sb.replaceChildren();if(w) sb.append(Math.round(w.temp)+'° ',el('span',{},cap(sky)+(w.low!=null?` · low ${Math.round(w.low)}°`:'')));}
+  }
+  let drawnSky='';
+  function drawSky(box,night,kind) {
+    const key=night+kind;if(!box || drawnSky===key) return;drawnSky=key;box.replaceChildren();
+    if(night) [[8,14,3],[22,30,2],[35,10,2],[48,24,3],[14,48,2],[30,58,2],[56,8,2],[62,40,3],[44,46,2],[6,70,2],[24,82,2],[52,64,2]]
+      .forEach(([x,y,s],i)=>box.append(el('i',{class:'star',style:{left:x+'%',top:y+'%',width:s+'px',height:s+'px','animation-duration':(2.4+(i%5)*.7)+'s','animation-delay':-(i*.53)+'s'}})));
+    if(night && kind==='clear') box.append(el('i',{class:'shoot',style:{right:'14%',top:'8%',width:'140px'}}));
+    if(night) box.append(el('div',{class:'moon'},el('i',{class:'halo'}),el('i',{class:'disc'}),el('i',{class:'c1'}),el('i',{class:'c2'})));
+    else box.append(el('i',{class:'sun'}));
+    if(kind!=='clear') [[10,30,150],[40,18,190],[65,40,130]].forEach(([x,y,w],i)=>box.append(el('i',{class:'cloud',style:{left:x+'%',top:y+'%',width:w+'px','animation-delay':-(i*13)+'s'}})));
+    if(kind==='rain') for(let i=0;i<26;i++) box.append(el('i',{class:'drop',style:{left:(i*3.9%100)+'%',top:'-20px','animation-delay':-(i*.37%1)+'s','animation-duration':(.8+(i%4)*.15)+'s'}}));
+  }
+
+  // -------------------------------------------------------- the clock
+  function clock() {
+    const n=new Date(),h=n.getHours(),m=String(n.getMinutes()).padStart(2,'0');
+    const time=`${h%12 || 12}:${m}`,ampm=h<12?'AM':'PM',date=n.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+    for(const node of $$('#tv-time,.js-time')) node.textContent=time;
+    for(const node of $$('#tv-ampm,.js-ampm')) node.textContent=ampm;
+    for(const node of $$('#tv-date,.js-date')) node.textContent=date;
+  }
+
+  // ------------------------------------------------------------ lights
+  const isPlug=l=>!(l.supports || []).some(s=>/brightness/i.test(s));
+  const canColour=l=>(l.supports || []).some(s=>/color/i.test(s));
+  const short=name=>name.replace(/^living room\s*/i,'').replace(/^ikea/i,'IKEA').replace(/^./,c=>c.toUpperCase()) || name;
+  const lightLabel=l=>l.reachable===false?'Not answering':l.on?(isPlug(l) || l.brightness==null?'On':l.brightness+'%'):'Off';
+  let loadingLights=false,changingLights=false;
+  async function loadLights() {
+    if(!features.has('lights') || loadingLights || changingLights) return;
+    if(!tv && $('[data-panel="room"]').hidden) return;
+    loadingLights=true;
+    try {
+      const result=await api('/lights');
+      if(!tv && $('#light-list').contains(document.activeElement) && document.activeElement.matches('input')) return;
+      lights=result.lights || [];
+      if(tv) {renderPlateLights();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
+      else renderPhoneLights();
+      const st=$('#light-status');if(st) st.textContent=lights.length?'':'No lights reported.';
+    } catch(error) {const st=$('#light-status');if(st) st.textContent=error.message;if(!tv) $('#light-list').replaceChildren();}
+    finally {loadingLights=false;}
+  }
+  async function setLight(patch) {
+    if(changingLights) return;changingLights=true;
+    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.plate-row[data-light],.light-card-tv button');
+    for(const item of controls) item.disabled=true;
+    const focused=document.activeElement?.dataset?.focusKey;
+    try {const result=await api('/lights/set',patch);feedback(result.message);}
+    catch(error) {feedback(error.message,true);}
+    finally {
+      changingLights=false;for(const item of controls) item.disabled=false;
+      await loadLights();
+      if(focused) focusOn(document.querySelector(`[data-focus-key="${CSS.escape(focused)}"]`));
+    }
+  }
+  function renderPlateLights() {
+    $('#plate-room').textContent=ROOM;
+    $('#plate-light-list').replaceChildren(...lights.map(l=>el('button',{type:'button',class:'plate-row plain focusable'+(l.on?' on':''),data:{light:l.name,focusKey:'plate:'+l.name},
+      onclick:()=>setLight({name:l.name,on:!l.on})},el('span',{class:'name'},short(l.name)),el('span',{class:'val'},lightLabel(l)),el('span',{class:'switch-tv'}))));
+  }
+  function renderLightCards() {
+    $('#lights-room').textContent=ROOM;
+    $('#light-cards').replaceChildren(...lights.map(l=> {
+      const colour='#'+(l.color || 'ffa757'),plug=isPlug(l),b=l.brightness || 0;
+      const card=el('div',{class:'light-card-tv'+(l.on?' on':'')},
+        el('div',{class:'lglow',style:{background:`radial-gradient(closest-side,${colour},transparent 75%)`,opacity:l.on?(plug?.4:(.25+b/180)).toFixed(2):'0'}}),
+        el('button',{type:'button',class:'lc-head plain focusable',data:{focusKey:'card:'+l.name},onclick:()=>setLight({name:l.name,on:!l.on})},
+          el('span',{class:'lc-name'},el('strong',{},short(l.name)),el('span',{},l.name)),el('span',{class:'switch-big'})),
+        el('span',{class:'lc-big'},l.reachable===false?'—':l.on?(plug?'On':String(b)):'Off',l.on && !plug?el('small',{},'%'):null));
+      if(plug) card.append(el('span',{class:'lc-plug'},'This lamp is on a smart plug, so it only turns on and off.'));
+      else {
+        const pct=(l.on?b:0)+'%';
+        const bar=el('button',{type:'button',class:'lc-bar plain focusable',data:{focusKey:'bar:'+l.name,bar:l.name},'aria-label':'Brightness for '+l.name,
+          onclick:event=>{if(!event.clientX) return;const r=bar.getBoundingClientRect();setLight({name:l.name,on:true,brightness:Math.max(1,Math.min(100,Math.round((event.clientX-r.left)/r.width*100)))});}},
+          el('span',{class:'fill',style:{width:pct}}),el('span',{class:'thumb',style:{left:pct}}));
+        const controls=el('div',{class:'lc-controls'},bar);
+        if(canColour(l)) controls.append(el('div',{class:'lc-swatches'},el('span',{class:'eyebrow'},'Colour'),...SWATCHES.map(hex=>el('button',{type:'button',
+          class:'swatch focusable'+((l.color || '').toLowerCase()===hex?' picked':''),style:{'--sw':'#'+hex},data:{focusKey:'sw:'+l.name+hex},'aria-label':'Colour '+hex,
+          onclick:()=>setLight({name:l.name,on:true,color:hex})}))));
+        card.append(controls);
+      }
+      return card;
+    }));
+    const s=screenNow();if(s?.dataset.screen==='lights' && !s.contains(document.activeElement)) focusFirst();
+  }
+
+  // ----------------------------------------------------------- standby
+  // The living room's screensaver: three moving pictures that need no
+  // network, crossfading every few minutes, with the clock and the weather.
+  // Any key, pointer or click fades it out and lands on the apps.
+  const IDLE_MS=5*60*1000,ROTATE_MS=3*60*1000;
+  let lastActive=Date.now(),standbyOn=false,saverIdx=0,rotateTimer=null,raf=0;
+  function activity() {
+    lastActive=Date.now();
+    if(!standbyOn) return;
+    const sb=$('#standby');sb.classList.add('waking');
+    setTimeout(()=>{sb.hidden=true;sb.classList.remove('waking');standbyOn=false;clearInterval(rotateTimer);cancelAnimationFrame(raf);focusFirst();},450);
+  }
+  function startStandby() {
+    if(standbyOn || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
+    standbyOn=true;const sb=$('#standby');sb.hidden=false;
+    if(!sb.dataset.built) buildSavers();
+    const layers=$$('.sb-layer');
+    const show=i=>{saverIdx=i%layers.length;layers.forEach((l,j)=>l.classList.toggle('on',j===saverIdx));};
+    show(saverIdx);rotateTimer=setInterval(()=>show(saverIdx+1),ROTATE_MS);
+    flow();
+  }
+  function buildSavers() {
+    $('#standby').dataset.built='1';
+    let seed=11;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    const stars=(box,n,maxY)=> {for(let i=0;i<n;i++) {const s=r()<.15?3:r()<.5?2:1.4;box.append(el('i',{class:'star',style:{left:r()*100+'%',top:r()*maxY+'%',width:s+'px',height:s+'px','animation-duration':(2.2+r()*4)+'s','animation-delay':-r()*6+'s'}}));}};
+    const aurora=$('.sb-aurora');stars(aurora,70,60);
+    for(const [top,h,cols,dur,delay,op] of [['8%',360,'rgb(156 232 180 / 0) 15%,rgb(156 232 180 / .65) 35%,rgb(26 142 210 / .5) 60%,rgb(96 32 255 / 0) 85%',22,0,.9],
+      ['22%',300,'rgb(26 142 210 / 0) 20%,rgb(26 142 210 / .55) 45%,rgb(156 232 180 / .55) 65%,rgb(26 142 210 / 0) 85%',28,-7,.8],
+      ['2%',260,'rgb(96 32 255 / 0) 20%,rgb(96 32 255 / .45) 50%,rgb(240 122 82 / .30) 70%,rgb(96 32 255 / 0) 90%',34,-14,.7],
+      ['36%',220,'rgb(156 232 180 / 0) 25%,rgb(156 232 180 / .35) 50%,rgb(156 232 180 / 0) 80%',18,-4,.6]])
+      aurora.append(el('i',{class:'ribbon',style:{top,height:h+'px',background:`linear-gradient(90deg,transparent 5%,${cols},transparent 95%)`,opacity:op,'animation-duration':dur+'s','animation-delay':delay+'s'}}));
+    aurora.append(el('i',{class:'ground'}));
+    const sky=$('.sb-sky');seed=3;stars(sky,110,78);
+    sky.append(el('i',{class:'big-shoot',style:{right:'20%',top:'10%',width:'260px'}}),el('i',{class:'big-shoot',style:{right:'48%',top:'6%',width:'180px',height:'2px','animation-duration':'17s','animation-delay':'-6s'}}),
+      el('div',{class:'big-moon'},el('i',{class:'halo'}),el('i',{class:'disc'})),el('i',{class:'horizon'}));
+  }
+  // Generative light: particles flowing round a breathing ring.
+  function flow() {
+    const c=$('#sb-canvas');if(!c) return;const ctx=c.getContext('2d');
+    const W=1920,H=1080,cols=['rgba(26,142,210,.55)','rgba(255,252,225,.45)','rgba(240,122,82,.6)','rgba(157,178,217,.5)','rgba(246,185,166,.5)'];
+    let seed=7;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    const spawn=p=>{const a=r()*Math.PI*2,rad=260+r()*260;p.x=W/2+Math.cos(a)*rad;p.y=H/2+Math.sin(a)*rad*.62;p.life=200+r()*500;p.c=cols[Math.floor(r()*cols.length)];return p;};
+    const ps=Array.from({length:1700},()=>spawn({}));
+    ctx.fillStyle='#08080c';ctx.fillRect(0,0,W,H);
+    const step=t=> {
+      if(!standbyOn) return;
+      if($('.sb-layer[data-saver="light"]').classList.contains('on')) {
+        ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(8,8,12,.075)';ctx.fillRect(0,0,W,H);
+        ctx.globalCompositeOperation='lighter';
+        const R=330+Math.sin(t*.0004)*90,cx=W/2+Math.sin(t*.00013)*120,cy=H/2+Math.cos(t*.00017)*50;
+        for(const p of ps) {
+          const dx=p.x-cx,dy=(p.y-cy)/.62,d=Math.hypot(dx,dy) || 1;
+          const f=Math.sin(p.x*.003+t*.0003)*Math.cos(p.y*.0035-t*.0002)*4;
+          const vx=-dy/d*1.1+Math.cos(f)*.9-(d-R)/d*dx*.006,vy=(dx/d*1.1)*.62+Math.sin(f)*.9-(d-R)/d*dy*.006*.62;
+          p.x+=vx*1.5;p.y+=vy*1.5;
+          if(--p.life<0 || p.x<0 || p.x>W || p.y<0 || p.y>H) spawn(p);
+          ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,1.8,1.8);
+        }
+      }
+      raf=requestAnimationFrame(step);
+    };
+    raf=requestAnimationFrame(step);
+  }
+
+  async function display() {
+    try {
+      const result=await api('/display');
+      $('#pair-card').hidden=false;$('#tv-code').textContent=result.pin;
+      const url=result.urls.find(url=>/192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\./.test(url)) || result.urls[0];
+      $('#remote-url').textContent=url.replace(/^https?:\/\//,'');$('#remote-url').href=url;
+    } catch(error) {feedback(error.message,true);}
+    await status();
+  }
+
+  if(tv) {
+    // For the QA harness and for a remote that wants the screensaver now.
+    window.tvosStandby=()=>{lastActive=0;startStandby();};
+    fit();addEventListener('resize',fit);
+    addEventListener('hashchange',showScreen);
+    document.addEventListener('keydown',event=> {
+      activity();
+      const dir={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
+      const cur=$('.focusable.is-focus') || document.activeElement;
+      // Select presses the highlighted thing ourselves, so it works whether
+      // or not the browser thinks this window has the keyboard.
+      if((event.key==='Enter' || event.key===' ') && cur?.classList?.contains('focusable')) {event.preventDefault();cur.click();return;}
+      if(dir && cur?.dataset?.bar && (dir==='left' || dir==='right')) {
+        // A focused brightness bar takes left and right as dimmer and brighter.
+        event.preventDefault();
+        const l=lights.find(x=>x.name===cur.dataset.bar);
+        if(l) setLight({name:l.name,on:true,brightness:Math.max(1,Math.min(100,(l.on?l.brightness || 0:0)+(dir==='right'?10:-10)))});
+        return;
+      }
+      if(dir) {event.preventDefault();moveFocus(dir);return;}
+      if((event.key==='Escape' || event.key==='Backspace') && location.hash && location.hash!=='#home') {event.preventDefault();history.back();}
+    });
+    for(const kind of ['mousemove','mousedown','wheel','touchstart']) document.addEventListener(kind,activity,{passive:true});
+    document.addEventListener('click',event=> {
+      const go=event.target.closest('[data-go]');
+      if(go) location.hash=go.dataset.go==='home'?'':go.dataset.go;
+      const all=event.target.closest('[data-light-all]');if(all) setLight({name:'all',on:all.dataset.lightAll==='on'});
+    });
+    clock();setInterval(clock,15000);
+    renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
+    setInterval(()=>{if(!document.hidden && Date.now()-lastActive>IDLE_MS) startStandby();},10000);
+    setInterval(()=>{if(!document.hidden && features.has('lights')) loadLights();},30000);
+  }
+
+  // ===================================================== the phone remote
+  let typeTo='tv';
+  function setMode(next) {
+    const typing=next==='keyboard';
+    for(const item of $$('#tabs [data-mode]')) item.setAttribute('aria-pressed',String(item.dataset.mode===next));
+    for(const panel of $$('[data-panel]')) panel.hidden=panel.dataset.panel!==next;
+    $('#tabs').hidden=typing;$('#device').hidden=typing;$('#typing-done').hidden=!typing;
+    if(typing) setTimeout(()=>$('#keyboard-text').focus(),30);
+    if(next==='room') loadLights();
+  }
+  function setTypeTo(next) {
+    typeTo=next;
+    for(const b of $$('[data-type]')) b.setAttribute('aria-pressed',String(b.dataset.type===next));
+    const jarvis=next==='jarvis';
+    $('#typing-hint').textContent=jarvis?'Ask for an app or a search. “Open Hulu”, “find jazz on YouTube”, “lights off”.':'Click a field on the TV first. Your text goes there when you send it.';
+    $('#keyboard-text').placeholder=jarvis?'Ask Jarvis…':'Search…';
+    $('#enter-row').hidden=jarvis;$('#typing-keys').hidden=jarvis;
+  }
+  function renderApps() {
+    const key=app=>el('button',{type:'button',class:'app-key',data:{service:app.id},'aria-label':'Open '+app.name,
+      onclick:()=>{feedback('Opening '+app.name+' on the TV');send({type:'launch',service:app.id});}},app.name);
+    const main=catalog.filter(a=>a.group==='main');
+    $('#rc-main').replaceChildren(...main.slice(0,9).map(key));
+    const box=$('#rc-groups');box.replaceChildren();
+    const sets=[...(main.length>9?[{name:'More apps',apps:main.slice(9)}]:[]),
+      ...groups.filter(g=>g.id!=='main').map(g=>({name:g.name,apps:catalog.filter(a=>a.group===g.id)}))];
+    for(const g of sets) {
+      if(!g.apps.length) continue;
+      const list=el('div',{class:'app-keys group-apps',hidden:true},...g.apps.map(key));
+      const row=el('button',{type:'button',class:'group-row plain','aria-expanded':'false',onclick:()=>{list.hidden=!list.hidden;row.setAttribute('aria-expanded',String(!list.hidden));}},
+        el('span',{},g.name),el('span',{class:'count'},String(g.apps.length)));
+      box.append(row,list);
+    }
+    for(const k of $$('.app-key')) k.classList.toggle('live',k.dataset.service===currentApp);
+    ready();
+  }
+  function renderPhoneLights() {
+    $('#light-list').replaceChildren(...lights.map(l=> {
+      const plug=isPlug(l),b=l.brightness || 60;
+      const card=el('div',{class:'light-card',data:{light:l.name}},
+        el('div',{class:'lc-row'},el('strong',{},short(l.name)),el('small',{},lightLabel(l)),
+          el('button',{type:'button',class:'switch-sm','aria-pressed':String(Boolean(l.on)),'aria-label':(l.on?'Turn off ':'Turn on ')+l.name,onclick:()=>setLight({name:l.name,on:!l.on})})));
+      if(plug) card.append(el('span',{class:'note'},'Smart plug: on and off only.'));
+      else {
+        const slider=el('input',{type:'range',class:'slider',min:1,max:100,step:1,'aria-label':'Brightness for '+l.name,style:{'--pct':b+'%'}});
+        slider.value=b;
+        slider.addEventListener('input',()=>slider.style.setProperty('--pct',slider.value+'%'));
+        slider.addEventListener('change',()=>{slider.blur();setLight({name:l.name,on:true,brightness:Number(slider.value)});});
+        card.append(slider);
+        if(canColour(l)) card.append(el('div',{class:'swatches'},...SWATCHES.map(hex=>el('button',{type:'button',class:'swatch'+((l.color || '').toLowerCase()===hex?' picked':''),
+          style:{'--sw':'#'+hex},'aria-label':'Colour '+hex,onclick:()=>setLight({name:l.name,on:true,color:hex})}))));
+      }
+      return card;
+    }));
+  }
+
+  if(!tv) {
+    $('#rc-room').textContent=ROOM;$('#pair-eyebrow').textContent=ROOM;$('#sheet-title').textContent=ROOM;
+    for(const button of $$('[data-key]')) button.addEventListener('click',()=>send({type:'key',key:button.dataset.key}));
+    for(const button of $$('[data-action]')) button.addEventListener('click',()=> {
+      const kind=button.dataset.action;
+      send(kind==='home'?{type:'home'}:kind==='ambient'?{type:'ambient'}:{type:'click',button:kind==='right-click'?'right':'left'});
+    });
+    for(const button of $$('[data-mode]')) button.addEventListener('click',()=>setMode(button.dataset.mode));
+    for(const button of $$('[data-type]')) button.addEventListener('click',()=>setTypeTo(button.dataset.type));
+    $('#typing-done').addEventListener('click',()=>{$('#keyboard-text').blur();setMode('remote');});
+    for(const button of $$('[data-light-all]')) button.addEventListener('click',()=>setLight({name:'all',on:button.dataset.lightAll==='on'}));
+    setInterval(()=>{if(!document.hidden) loadLights();},30000);
+    const sheet=$('#sheet');
+    $('#device').addEventListener('click',()=>{sheet.hidden=false;});
+    $('#sheet-close').addEventListener('click',()=>{sheet.hidden=true;});
+    sheet.addEventListener('click',event=>{if(event.target===sheet) sheet.hidden=true;});
+    for(const b of $$('#sheet [data-key],#sheet [data-action]')) b.addEventListener('click',()=>{sheet.hidden=true;});
+    if(PAIRING) {
+      const input=$('#pair-code'),boxes=$$('#code-boxes span');
+      const drawCode=()=>{const v=input.value.replace(/\D/g,'').slice(0,6);if(v!==input.value) input.value=v;boxes.forEach((b,i)=>{b.textContent=v[i] || '';b.classList.toggle('at',document.activeElement===input && i===Math.min(v.length,5));});};
+      for(const kind of ['input','focus','blur']) input.addEventListener(kind,drawCode);
+      $('#pair-form').addEventListener('submit',async event=> {
+        event.preventDefault();$('#pair-error').textContent='';
+        try {await api('/pair',{pin:input.value});input.value='';drawCode();await status();}
+        catch(error) {$('#pair-error').textContent=error.message;}
+      });
+    }
+    $('#reconnect').addEventListener('click',()=>{sheet.hidden=true;status();});
+    $('#unpair').addEventListener('click',async()=> {sheet.hidden=true;try {await api('/unpair',{});pairingNeeded();} catch(error) {feedback(error.message,true);}});
+    $('#keyboard-form').addEventListener('submit',async event=> {
+      event.preventDefault();const input=$('#keyboard-text'),text=input.value;if(!text.trim()) return;
+      const button=event.submitter || $('#keyboard-form button');button.disabled=true;
+      try {
+        let result;
+        if(typeTo==='jarvis') result=await ordered('/command',{text});
+        else {const actions=[{type:'text',text}];if($('#keyboard-enter').checked) actions.push({type:'key',key:'enter'});result=await ordered('/actions',{actions});}
+        if(input.value===text) input.value='';
+        feedback(result.message || result.say || 'Sent to the TV.');
+        if(typeTo==='jarvis') {await status();loadLights();}
+      } catch(error) {feedback(error.message,true);} finally {button.disabled=false;}
+    });
+
+    // The pad: Pointer (slide, tap, two fingers, hold) or Arrows (swipe, tap).
+    const pad=$('#touchpad'),mark=$('#touch-mark'),word=$('#pad-word'),pointers=new Map();
+    let padMode='pointer',start=null,last=null,anchor=null,multiple=false,distance=0,holdTimer=null,held=false;
+    const WORDS={up:'Up',down:'Down',left:'Left',right:'Right',enter:'Select'};
+    function setPad(next) {
+      padMode=next;pad.classList.toggle('arrows',next==='arrows');
+      for(const b of $$('[data-pad]')) b.setAttribute('aria-pressed',String(b.dataset.pad===next));
+      $('#pad-hint1').textContent=next==='arrows'?'Swipe to move · tap to select':'Slide to move · tap to click';
+      $('#pad-hint2').textContent=next==='arrows'?'Hold and keep swiping to repeat':features.has('right_click')?'Two fingers to scroll · hold for right click':'Two fingers to scroll';
+      word.hidden=true;
+    }
+    for(const b of $$('[data-pad]')) {b.addEventListener('click',event=>{event.stopPropagation();setPad(b.dataset.pad);});b.addEventListener('pointerdown',event=>event.stopPropagation());}
+    const center=()=> {const points=[...pointers.values()];return points.length?{x:points.reduce((n,p)=>n+p.x,0)/points.length,y:points.reduce((n,p)=>n+p.y,0)/points.length}:null;};
+    const showMark=(x,y)=>{const r=pad.getBoundingClientRect();mark.style.left=(x-r.left)+'px';mark.style.top=(y-r.top)+'px';mark.hidden=false;};
+    const say=key=>{word.textContent=WORDS[key];word.hidden=false;};
+    pad.addEventListener('pointerdown',event=> {
+      if(!connected) return;event.preventDefault();pad.setPointerCapture?.(event.pointerId);
+      pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+      if(pointers.size===1) {
+        start=Date.now();distance=0;multiple=false;held=false;anchor={x:event.clientX,y:event.clientY};
+        clearTimeout(holdTimer);
+        if(padMode==='pointer' && features.has('right_click')) holdTimer=setTimeout(()=>{if(distance<8 && pointers.size===1) {held=true;send({type:'click',button:'right'});feedback('Right click');}},550);
+      }
+      if(pointers.size>1) {multiple=true;clearTimeout(holdTimer);}
+      last=center();showMark(last.x,last.y);
+    });
+    pad.addEventListener('pointermove',event=> {
+      if(!connected || !pointers.has(event.pointerId)) return;event.preventDefault();
+      pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});const next=center();
+      const dx=next.x-last.x,dy=next.y-last.y;distance+=Math.hypot(dx,dy);
+      showMark(next.x,next.y);
+      if(padMode==='arrows') {
+        const ax=next.x-anchor.x,ay=next.y-anchor.y;
+        if(Math.max(Math.abs(ax),Math.abs(ay))>=40) {
+          const key=Math.abs(ax)>Math.abs(ay)?(ax>0?'right':'left'):(ay>0?'down':'up');
+          send({type:'key',key});say(key);anchor={x:next.x,y:next.y};
+        }
+      } else if(pointers.size>1) send({type:'scroll',dx:-dx*2,dy:-dy*2});
+      else {const speed=Number($('#sensitivity').value);send({type:'move',dx:dx*speed,dy:dy*speed});}
+      last=next;
+    });
+    const release=(event,cancel=false)=> {
+      if(!pointers.has(event.pointerId)) return;pointers.delete(event.pointerId);
+      if(!pointers.size) {
+        clearTimeout(holdTimer);
+        const tap=!cancel && !multiple && !held && distance<10 && Date.now()-start<500;
+        if(tap) {if(padMode==='arrows') {send({type:'key',key:'enter'});say('enter');} else send({type:'click',button:'left'});}
+        mark.hidden=true;start=null;last=null;
+      } else last=center();
+    };
+    pad.addEventListener('pointerup',event=>release(event));pad.addEventListener('pointercancel',event=>release(event,true));pad.addEventListener('lostpointercapture',event=>release(event,true));
+    pad.addEventListener('contextmenu',event=>event.preventDefault());
+    document.addEventListener('visibilitychange',()=> {pointers.clear();start=null;last=null;mark.hidden=true;queue=[];if(!document.hidden) status();});
+    setPad('pointer');setTypeTo('tv');
+  }
+
+  loadCatalog().then(()=>{if(tv) showScreen();}).catch(error=>feedback(error.message,true));
+  if(tv && PAIRING) {display();setInterval(display,60000);}
+  else status().then(()=>{if(tv) showScreen();});
+  if(tv && !PAIRING) $('#tv-hint-remote').hidden=false;
+  setInterval(()=>{if(!document.hidden) status();},tv?5000:3000);
+})();

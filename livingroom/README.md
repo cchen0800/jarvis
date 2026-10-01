@@ -6,6 +6,12 @@ Chrome are enough. Streaming runs in each provider's real website, with its
 own subscriptions, login and browser/DRM requirements. The catalogue includes
 26 services; inclusion is not a claim that playback has been verified on the P3.
 
+**The screens live in `../tvos/`, shared with the bedroom** (see
+`tvos/README.md`). This folder is the living room's server only. Copy the
+whole repo to the P3, or at least `livingroom/` and `tvos/` side by side: the
+server reads `../tvos/apps.json` and serves `../tvos/home.html` and
+`../tvos/remote.html`.
+
 ## Start on the P3
 
 Sign into Windows, turn on the connected TV, and double-click **Start Jarvis.cmd**.
@@ -19,6 +25,7 @@ to the phone's home screen if desired. Pairing codes last ten minutes; the TV
 refreshes them. Paired phones stay signed in for 30 days across restarts.
 If the server is restarted, refresh the TV page before using its displayed code.
 
+- **Remote (the first tab):** a round pad of arrows with OK, plus Back, Home and play/pause on every tab.
 - **Touchpad:** one finger moves the TV pointer, tap clicks, two fingers scroll.
   Click, right-click and Back buttons remain available. Adjust pointer speed.
 - **Remote:** arrows, Select, Back, Escape, next field, play/pause, full screen,

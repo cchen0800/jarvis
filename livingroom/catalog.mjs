@@ -1,32 +1,10 @@
-// Public service entry points, never arbitrary URLs supplied by a remote.
-export const catalog = [
-  { id:'netflix', name:'Netflix', url:'https://www.netflix.com/', group:'main' },
-  { id:'hulu', name:'Hulu', url:'https://www.hulu.com/', group:'main' },
-  { id:'youtube', name:'YouTube', url:'https://www.youtube.com/', group:'main' },
-  { id:'hbo', name:'HBO Max', url:'https://www.hbomax.com/', group:'main', aliases:['hbo','max'] },
-  { id:'disney', name:'Disney+', url:'https://www.disneyplus.com/', group:'main', aliases:['disney','disney plus'] },
-  { id:'prime', name:'Prime Video', url:'https://www.primevideo.com/', group:'main', aliases:['amazon prime','prime'] },
-  { id:'apple', name:'Apple TV', url:'https://tv.apple.com/', group:'main', aliases:['apple tv plus'] },
-  { id:'paramount', name:'Paramount+', url:'https://www.paramountplus.com/', group:'main', aliases:['paramount','paramount plus'] },
-  { id:'peacock', name:'Peacock', url:'https://www.peacocktv.com/', group:'main' },
-  { id:'crunchyroll', name:'Crunchyroll', url:'https://www.crunchyroll.com/', group:'more' },
-  { id:'starz', name:'STARZ', url:'https://www.starz.com/', group:'more' },
-  { id:'amc', name:'AMC+', url:'https://www.amcplus.com/', group:'more', aliases:['amc','amc plus'] },
-  { id:'discovery', name:'discovery+', url:'https://www.discoveryplus.com/', group:'more', aliases:['discovery','discovery plus'] },
-  { id:'mgm', name:'MGM+', url:'https://www.mgmplus.com/', group:'more', aliases:['mgm','mgm plus'] },
-  { id:'britbox', name:'BritBox', url:'https://www.britbox.com/', group:'more' },
-  { id:'shudder', name:'Shudder', url:'https://www.shudder.com/', group:'more' },
-  { id:'tubi', name:'Tubi', url:'https://tubitv.com/', group:'free' },
-  { id:'pluto', name:'Pluto TV', url:'https://pluto.tv/', group:'free', aliases:['pluto'] },
-  { id:'roku', name:'The Roku Channel', url:'https://therokuchannel.roku.com/', group:'free', aliases:['roku'] },
-  { id:'plex', name:'Plex', url:'https://watch.plex.tv/', group:'free' },
-  { id:'youtubetv', name:'YouTube TV', url:'https://tv.youtube.com/', group:'live' },
-  { id:'sling', name:'Sling TV', url:'https://www.sling.com/', group:'live', aliases:['sling'] },
-  { id:'fubo', name:'Fubo', url:'https://www.fubo.tv/', group:'live' },
-  { id:'directv', name:'DIRECTV', url:'https://stream.directv.com/', group:'live' },
-  { id:'espn', name:'ESPN', url:'https://www.espn.com/watch/', group:'live', aliases:['espn plus'] },
-  { id:'dazn', name:'DAZN', url:'https://www.dazn.com/', group:'live' },
-];
+import { readFileSync } from 'node:fs';
+
+// The one app list both TVs share (tvos/apps.json). Public service entry
+// points, never arbitrary URLs supplied by a remote.
+const shared=JSON.parse(readFileSync(new URL('../tvos/apps.json',import.meta.url),'utf8'));
+export const groups=shared.groups;
+export const catalog=shared.apps;
 
 export function command(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 500) throw new Error('Enter a short request.');
