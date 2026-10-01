@@ -182,20 +182,21 @@ class TheBareAddressTests(unittest.TestCase):
     """Chris opened jarvis.leveragedxlabs.com on 2026-09-05 and got a JSON
     health blob. The root path was being rewritten to /health before the
     page routes ever saw it, so the "/" entry in that list could never
-    match. Typing the address means "open the app"."""
+    match. Typing the address means "open the remote" (the whole site is the
+    TV remote since 2026-10-01; the old panel keeps /app)."""
 
     def test_root_is_not_rewritten_to_health(self) -> None:
         from urllib.parse import urlparse
         for raw in ("/", "", "//"):
             path = urlparse(raw).path.rstrip("/") or "/"
-            self.assertEqual(path, "/", f"{raw!r} should resolve to the app")
+            self.assertEqual(path, "/", f"{raw!r} should resolve to the remote")
 
     def test_root_is_in_the_page_routes(self) -> None:
         """The guard that makes the line above worth anything: "/" has to be
         a page route, or resolving to it just 404s instead."""
         import inspect
         src = inspect.getsource(server.Handler._handle)
-        self.assertIn('"/app", "/", "/mic"', src)
+        self.assertIn('"/", "/remote", "/tvos/home"', src)
 
 
 class TheGuestWhoSignedInTests(unittest.TestCase):

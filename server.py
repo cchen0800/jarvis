@@ -6088,14 +6088,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
-    def _serve_tvos(self, name: str, stage: bool = False) -> None:
-        """A TV OS page, filled in for the bedroom: where its API is, which
-        room it is, and the token. No pairing code: the phone is already
-        signed in to Jarvis."""
+    def _serve_tvos(self, name: str, stage: bool = False,
+                    room: str = "bedroom") -> None:
+        """A TV OS page, filled in for one room: where its API is, which room
+        it is, and the token. No pairing code: the phone is already signed in
+        to Jarvis. The living room's remote is the same page pointed at the
+        gateway (`/living-room/api`), which carries the owner's requests to
+        the P3 with the P3's own key; the P3 trusts the gateway, so the page
+        needs no code from the TV. One remote, two rooms."""
         text = (config.APP_DIR / "tvos" / name).read_text()
-        for key, value in (("__TVOS_API__", "/tvos/api"),
+        living = room == "livingroom"
+        for key, value in (("__TVOS_API__", "/living-room/api" if living else "/tvos/api"),
                            ("__TVOS_ASSETS__", "/tvos"),
-                           ("__TVOS_ROOM__", "Bedroom"),
+                           ("__TVOS_ROOM__", "Living room" if living else "Bedroom"),
                            ("__TVOS_PAIRING__", "0"),
                            ("__TVOS_TITLE__", "Jarvis TV"),
                            ("__TVOS_BRIDGE__", '<script src="/tvos/bridge.js" defer></script>'
@@ -6305,18 +6310,27 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if method == "GET" and path in ("/remote", "/tvos/home", "/stage",
-                                        "/tvos/lightsync"):
+        # The site IS the remote (Chris, 2026-10-01): the bare address lands
+        # an owner on the TV remote, for either room (`?room=livingroom`).
+        # The old phone panel stays at /app for what the remote does not do
+        # yet (the camera, settings, money). A guest typing the bare address
+        # was sent to his own page above, before this.
+        guest_at_the_door = (path == "/" and self._proxied()
+                             and sso_role(self._sso()) in GUEST_ROLES)
+        if (method == "GET" and not guest_at_the_door
+                and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync")):
             if not page_allowed(self.client_address[0], self._sent_token(query),
                                 self._proxied(), self._sso()):
                 return self._page_denied(path)
             if path == "/tvos/lightsync":
                 return self._serve_tvos("lightsync.html")
+            if path in ("/", "/remote"):
+                room = "livingroom" if query.get("room") == "livingroom" else "bedroom"
+                return self._serve_tvos("remote.html", room=room)
             # /stage is what BurseStage.app opens. Since 2026-09-30 that is
             # the launcher itself, with the bridge to the app's panel in it;
             # the old stage (web/os.html) still answers /tv and /os.
-            return self._serve_tvos("remote.html" if path == "/remote" else "home.html",
-                                    stage=path == "/stage")
+            return self._serve_tvos("home.html", stage=path == "/stage")
 
         if method == "GET" and path in STATIC_FILES:
             asset = config.APP_DIR / "web" / path.lstrip("/")
@@ -6342,7 +6356,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        if method == "GET" and path in ("/app", "/", "/mic", "/jarvis",
+        if method == "GET" and path in ("/app", "/mic", "/jarvis",
                                         "/tv", "/room-sim", "/os",
                                         "/weather-page", "/2048-page", "/shop"):
             # Two pages carry no token and control nothing: the room's own

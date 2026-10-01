@@ -11,6 +11,16 @@ left are in `design/TV-OS.md`, and the user-facing description is in
 `tvos/README.md`. Pushed to main and **live on the Mini as `edb94a5`**
 since 2026-10-01 09:03, at Chris's word.
 
+## The site is the remote (added 2026-10-01, afternoon)
+
+`/` serves `tvos/remote.html` to an owner (through the door, or on the wifi
+with the token); `/remote?room=livingroom` is the same page with
+`data-api="/living-room/api"`, so the living room is driven through the
+Mini's gateway and the P3 needs nothing new. A guest at `/` still gets the
+302 to `/livingroom`, which is why that check runs before the page block.
+`/app` is the old panel, `/living-room/` the P3's own remote. The manifest's
+`start_url` is `/`, so a new home-screen icon opens the remote.
+
 ## The one thing to know about the pointer
 
 The pointer is **state** on the stage (`stage.point`), not an act. The

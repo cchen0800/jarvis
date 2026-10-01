@@ -462,7 +462,7 @@ class Sink(io.BytesIO):
         pass
 
 
-def get(path: str, peer: str = "127.0.0.1") -> tuple[int, bytes]:
+def get(path: str, peer: str = "127.0.0.1", headers: dict | None = None) -> tuple[int, bytes]:
     h = object.__new__(server.Handler)
     h.wfile = Sink()
     h.rfile = io.BytesIO(b"")
@@ -470,7 +470,7 @@ def get(path: str, peer: str = "127.0.0.1") -> tuple[int, bytes]:
     h.requestline = f"GET {path} HTTP/1.1"
     h.command = "GET"
     h.path = path
-    h.headers = {}
+    h.headers = headers or {}
     h.client_address = (peer, 5555)
     h.close_connection = False
     h.server = None
@@ -518,6 +518,40 @@ class TheScreensAreServedTests(unittest.TestCase):
             status, body = get(path, peer="192.168.1.77")
             self.assertEqual(status, 200, path)
             self.assertNotIn(server.TOKEN.encode() or b"\0", body)
+
+    def test_the_site_is_the_remote(self) -> None:
+        """Chris, 2026-10-01: the whole public site is the remote. The bare
+        address lands an owner on it, the living room is the same page through
+        the gateway, a guest still gets his own page, and the old panel keeps
+        its address."""
+        door = {"X-Forwarded-For": "203.0.113.9", "X-Auth-Request-Email": CHRIS}
+        with patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON})):
+            status, body = get("/", headers=door)
+            page = body.decode()
+            self.assertEqual(status, 200)
+            self.assertIn('data-view="remote"', page)
+            self.assertIn('data-api="/tvos/api"', page)
+            self.assertIn('data-room="Bedroom"', page)
+            self.assertIn('rel="manifest"', page)
+            status, body = get("/remote?room=livingroom", headers=door)
+            page = body.decode()
+            self.assertEqual(status, 200)
+            self.assertIn('data-api="/living-room/api"', page)
+            self.assertIn('data-room="Living room"', page)
+            self.assertIn('data-pairing="0"', page)
+            self.assertNotIn("__TVOS_", page)
+            # The roommate still lands on his own lights page.
+            status, _ = get("/", headers={"X-Forwarded-For": "203.0.113.9", "X-Auth-Request-Email": AARON})
+            self.assertEqual(status, 302)
+            # The old phone panel is still there for what the remote lacks.
+            status, body = get("/app", headers=door)
+            self.assertEqual(status, 200)
+            self.assertNotIn('data-view="remote"', body.decode())
+        # On the wifi the bare address is the remote too, on the token rule.
+        status, body = get("/")
+        self.assertEqual(status, 200)
+        self.assertIn('data-view="remote"', body.decode())
+        self.assertNotEqual(get("/", peer="192.168.1.77")[0], 200)
 
     def test_the_catalog_route_returns_the_shared_list(self) -> None:
         got = server.ROUTES["GET"]["/tvos/api/catalog"]({}, {})

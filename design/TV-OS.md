@@ -108,6 +108,13 @@ What is left for Chris:
 3. Try the search pages listed under "Not built yet" in `tvos/README.md`
    on a real TV; fix any template that lands on a front door.
 
+**Added later the same day (Chris: "update the entire website to be the
+new remote"):** `jarvis.leveragedxlabs.com` now opens on this remote. The
+bare address is the bedroom remote; the picker's Living room is the same
+page talking to the P3 through the gateway. The old panel stays at `/app`,
+the P3's own page at `/living-room/`, and a guest at the bare address still
+lands on his lights page.
+
 Ideas not built, in the order they would matter:
 
 - **Pick the nine apps on the home screen** from the phone (a favourites

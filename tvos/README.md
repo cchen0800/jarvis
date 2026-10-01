@@ -1,11 +1,13 @@
 # Jarvis TV OS
 
-Both rooms share `apps.json` and the same public entry point. The bedroom
-uses the home screen and remote in this folder; the P3 uses
-`livingroom/public/`, with its animated ambient scenes and wallpaper gallery.
-Each remote has a Bedroom / Living room selector at
-`https://jarvis.leveragedxlabs.com`. Pick an app on the home screen, and it
-fills that room's TV and plays there. The phone is the remote.
+Both rooms share `apps.json`, and **the public site is the remote**: since
+2026-10-01 `https://jarvis.leveragedxlabs.com` opens straight onto the phone
+remote in this folder, with a Bedroom / Living room picker at the top. The
+living room is the same page pointed at the Mini's gateway to the P3
+(`/remote?room=livingroom`); the P3's own page, with its ambient scenes and
+wallpaper gallery, is still at `/living-room/`. The old phone panel keeps
+`/app` for what the remote does not do yet (the camera, settings, money).
+Pick an app on the home screen, and it fills that room's TV and plays there.
 Chris chose this on 2026-09-30: everything plays inside Jarvis. For a Fire TV
 app on the bedroom TV, use the Fire TV's own remote.
 
@@ -52,7 +54,7 @@ hides every button the room does not have.
 |---|---|---|
 | Server | `livingroom/server.mjs` on the Windows P3 | `server.py` on the Mini |
 | Where apps play | Edge, full screen | The Jarvis screen's own browser, edge to edge |
-| Phone remote | `http://<P3>:18140/remote`, six-digit pairing code | Jarvis app, Screen tab, Remote button (or `/remote`) |
+| Phone remote | `jarvis.leveragedxlabs.com` → Living room (through the gateway), or `http://<P3>:18140/remote` on the wifi with a six-digit code | `jarvis.leveragedxlabs.com` (or `/remote` on the wifi with the token) |
 | Copy protection | Edge supports Widevine and PlayReady | Apple FairPlay only (Hulu was tested and plays) |
 | Left side of home | The living room lights | The bedroom lights, then Continue |
 | Weather | Open-Meteo, straight from the P3 | The room's own forecast (`homectl/weather.py`) |

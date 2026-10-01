@@ -38,11 +38,19 @@
   const API=filled(body.dataset.api)?body.dataset.api:'/api';
   const TOKEN=filled(body.dataset.token)?body.dataset.token:'';
   const PAIRING=body.dataset.pairing==='1';
-  $('#house-room')?.addEventListener('change',event=> {
-    if(event.target.value==='livingroom') location.assign('https://jarvis.leveragedxlabs.com/living-room/');
-  });
-  if($('#jarvis-home') && TOKEN && location.hostname!=='jarvis.leveragedxlabs.com') $('#jarvis-home').href='/app?token='+encodeURIComponent(TOKEN);
   const ROOM=filled(body.dataset.room)?body.dataset.room:'';
+  // One remote, two rooms. The Mini serves this page for either room; the
+  // living room's copy talks to the P3 through the Mini's gateway. On the
+  // wifi the pages need the token in their address; through the public
+  // door the Google login is the key and the token stays out of the URL.
+  const PUBLIC=location.hostname==='jarvis.leveragedxlabs.com';
+  const withToken=url=>(TOKEN && !PUBLIC)?url+(url.includes('?')?'&':'?')+'token='+encodeURIComponent(TOKEN):url;
+  const picker=$('#house-room');
+  if(picker) {
+    picker.value=/living/i.test(ROOM)?'livingroom':'bedroom';
+    picker.addEventListener('change',event=>location.assign(withToken(event.target.value==='livingroom'?'/remote?room=livingroom':'/remote')));
+  }
+  if($('#jarvis-home')) $('#jarvis-home').href=withToken('/app');
   const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
   let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],resume={},sleepAt=null,currentApp=null,lights=[],looks=[],scene=null;
 
@@ -110,6 +118,8 @@
       connected=Boolean(state.connected);
       features=new Set(state.features || []);
       for(const node of $$('[data-needs]')) node.hidden=!features.has(node.dataset.needs);
+      // The living room calls its screensaver "standby"; one button serves both.
+      for(const node of $$('[data-action="ambient"]')) node.hidden=!(features.has('ambient') || features.has('standby'));
       if(!tv) {
         if(PAIRING) $('#pair-panel').hidden=true;
         $('#controls').hidden=false;$('#controls').disabled=false;$('#unpair').hidden=!PAIRING;
@@ -576,7 +586,7 @@
     for(const button of $$('[data-key]')) button.addEventListener('click',()=>send({type:'key',key:button.dataset.key}));
     for(const button of $$('[data-action]')) button.addEventListener('click',()=> {
       const kind=button.dataset.action;
-      send(kind==='home'?{type:'home'}:kind==='ambient'?{type:'ambient'}:kind==='lightsync'?{type:'lightsync'}:{type:'click',button:kind==='right-click'?'right':'left'});
+      send(kind==='home'?{type:'home'}:kind==='ambient'?{type:features.has('ambient')?'ambient':'standby'}:kind==='lightsync'?{type:'lightsync'}:{type:'click',button:kind==='right-click'?'right':'left'});
     });
     for(const button of $$('[data-tv]')) button.addEventListener('click',()=>send({type:'tv',what:button.dataset.tv}));
     for(const button of $$('[data-input]')) button.addEventListener('click',()=>send({type:'tv',what:'input',input:button.dataset.input}));
