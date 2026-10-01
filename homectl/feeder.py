@@ -177,6 +177,153 @@ def feed(portions: int = 1, by: str = "voice") -> dict:
                          f"Sent {n} to the feeder, but it did not confirm.")}
 
 
+# --- The feeder's own schedule ----------------------------------------------
+#
+# Data point 1 is the meal plan, and the feeder runs it by itself, so TJ eats
+# on time even on a day Jarvis is down. It is raw bytes, five per meal:
+#   days (a bit per weekday), hour, minute, portions, on (1) or off (0).
+# Read on 2026-10-01 as 7f 06 1e 06 01 | 7f 13 08 04 01: every day, 06:30,
+# 6 portions, on; every day, 19:08, 4 portions, on.
+#
+# The weekday bit order is not proven yet. Bit 0 is taken as Monday, the
+# usual Tuya order; 0x7f (every day) reads the same either way.
+#
+# The feeder never reports this data point to a local status read, only when
+# it changes. So Jarvis keeps its own copy (var/feeder_schedule.json), writes
+# the whole plan on every save, and checks the feeder's echo of the write.
+# A change made in the Smart Life app is picked up from the Tuya cloud when
+# TUYA_ACCESS_ID and TUYA_ACCESS_SECRET are in .env.
+
+SCHEDULE_FILE = config.APP_DIR / "var" / "feeder_schedule.json"
+PLAN_DP = "1"
+MAX_MEALS = 10
+MAX_MEAL_PORTIONS = 12
+SCHEDULE_DAILY_MAX = _int_env("FEEDER_SCHEDULE_DAILY_MAX", 24)
+EVERY_DAY = 0x7F
+
+
+def decode_plan(raw: str) -> list[dict]:
+    import base64
+    b = base64.b64decode(raw or "")
+    meals = []
+    for i in range(0, len(b) - len(b) % 5, 5):
+        days, hour, minute, portions, on = b[i:i + 5]
+        meals.append({"time": f"{hour:02d}:{minute:02d}", "portions": portions,
+                      "days": days & EVERY_DAY, "on": bool(on)})
+    return meals
+
+
+def encode_plan(meals: list[dict]) -> str:
+    import base64
+    out = bytearray()
+    for m in meals:
+        hour, minute = (int(x) for x in m["time"].split(":"))
+        out += bytes([m["days"], hour, minute, m["portions"],
+                      1 if m["on"] else 0])
+    return base64.b64encode(bytes(out)).decode()
+
+
+def check_plan(meals) -> tuple[list[dict], str | None]:
+    """The plan as the feeder will store it, or the reason it is refused."""
+    if not isinstance(meals, list):
+        return [], "The schedule must be a list of meals."
+    if len(meals) > MAX_MEALS:
+        return [], f"The feeder holds up to {MAX_MEALS} meals."
+    clean = []
+    for m in meals:
+        try:
+            hour, minute = (int(x) for x in str(m.get("time", "")).split(":"))
+            portions = int(m.get("portions"))
+            days = int(m.get("days", EVERY_DAY))
+        except (TypeError, ValueError, AttributeError):
+            return [], "Each meal needs a time like 07:30 and a portion count."
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            return [], f"{m.get('time')} is not a time of day."
+        if not 1 <= portions <= MAX_MEAL_PORTIONS:
+            return [], f"A meal is 1 to {MAX_MEAL_PORTIONS} portions."
+        if not 1 <= days <= EVERY_DAY:
+            return [], "Pick at least one day for each meal."
+        clean.append({"time": f"{hour:02d}:{minute:02d}", "portions": portions,
+                      "days": days, "on": bool(m.get("on", True))})
+    clean.sort(key=lambda m: m["time"])
+    total = sum(m["portions"] for m in clean if m["on"])
+    if total > SCHEDULE_DAILY_MAX:
+        return [], (f"That is {total} portions a day. The limit is "
+                    f"{SCHEDULE_DAILY_MAX}.")
+    return clean, None
+
+
+def _cloud_plan() -> str | None:
+    """The meal plan as the Tuya cloud last saw it, or None without keys."""
+    key_id = config.ENV.get("TUYA_ACCESS_ID", "").strip()
+    secret = config.ENV.get("TUYA_ACCESS_SECRET", "").strip()
+    if not key_id or not secret:
+        return None
+    import tinytuya
+    devices = json.loads(DEVICES_FILE.read_text())
+    d = next((x for x in devices if x.get("name") == NAME), devices[0])
+    cloud = tinytuya.Cloud(apiRegion=config.ENV.get("TUYA_REGION", "us"),
+                           apiKey=key_id, apiSecret=secret)
+    for item in (cloud.getstatus(d["id"]) or {}).get("result") or []:
+        if item.get("code") == "meal_plan":
+            return item.get("value")
+    return None
+
+
+def _save_copy(meals: list[dict], raw: str, confirmed: bool, by: str) -> dict:
+    rec = {"meals": meals, "raw": raw, "confirmed": confirmed,
+           "saved_at": time.time(), "by": by}
+    SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SCHEDULE_FILE.write_text(json.dumps(rec, indent=1))
+    return rec
+
+
+def schedule(refresh: bool = False) -> dict:
+    """TJ's meals as the feeder holds them. With refresh, ask the cloud
+    first, so a change made in the Smart Life app shows up here."""
+    try:
+        rec = json.loads(SCHEDULE_FILE.read_text())
+    except (FileNotFoundError, ValueError):
+        rec = None
+    if (refresh or rec is None) and not devmode.faking("feeder"):
+        try:
+            raw = _cloud_plan()
+        except Exception:
+            raw = None
+        if raw is not None and (rec is None or raw != rec.get("raw")):
+            rec = _save_copy(decode_plan(raw), raw, True, "cloud")
+    if rec is None:
+        return {"known": False, "meals": [], "daily_total": 0}
+    meals = rec.get("meals") or []
+    return {"known": True, "meals": meals, "confirmed": rec.get("confirmed"),
+            "daily_total": sum(m["portions"] for m in meals if m.get("on")),
+            "max_meals": MAX_MEALS, "max_portions": MAX_MEAL_PORTIONS}
+
+
+def set_schedule(meals, by: str = "app") -> dict:
+    """Write the whole plan to the feeder and report its echo."""
+    clean, why = check_plan(meals)
+    if why:
+        return {"ok": False, "said": why}
+    raw = encode_plan(clean)
+    with _lock:
+        if devmode.faking("feeder"):
+            _save_copy(clean, raw, True, by)
+            return dict(schedule(), ok=True, faked=True, said="Schedule saved.")
+        try:
+            reply = _device().set_value(int(PLAN_DP), raw) or {}
+        except Exception as e:
+            _forget_ip()
+            return {"ok": False, "error": str(e),
+                    "said": "The feeder is not answering. Nothing changed."}
+        echoed = (reply.get("dps") or {}).get(PLAN_DP)
+        confirmed = echoed == raw
+        _save_copy(clean, raw, confirmed, by)
+        return dict(schedule(), ok=True, confirmed=confirmed,
+                    said=("Schedule saved on the feeder." if confirmed else
+                          "Sent the schedule, but the feeder did not confirm it."))
+
+
 def status() -> dict:
     """What the feeder and the log say right now."""
     log = _log()
@@ -185,7 +332,8 @@ def status() -> dict:
            "max_per_feed": MAX_PER_FEED,
            "last_fed": (datetime.fromtimestamp(last["at"]).isoformat(
                timespec="minutes") if last else None),
-           "last_portions": last.get("portions") if last else None}
+           "last_portions": last.get("portions") if last else None,
+           "schedule": [m for m in schedule()["meals"] if m.get("on")]}
     if devmode.faking("feeder"):
         return dict(out, faked=True, online=True, state="standby")
     try:

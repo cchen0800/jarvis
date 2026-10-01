@@ -398,7 +398,9 @@ TOOLS = [
         "description": (
             "TJ is Chris's cat. This drops dry food from his feeder into his "
             "bowl. 'Feed TJ', 'give TJ two portions' is action feed. 'Did TJ "
-            "eat', 'when did TJ last eat' is action status. Only feed when "
+            "eat', 'when does TJ eat next' is action status, which carries "
+            "his feeding schedule. The schedule is edited on the TJ tab of "
+            "either phone remote, not by voice. Only feed when "
             "Chris asks for it in this turn. Read the result: say what it "
             "says, and if it refused, say why."),
         "parameters": {

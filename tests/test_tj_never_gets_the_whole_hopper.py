@@ -150,5 +150,99 @@ class TheVoiceReachesTheRouteTests(unittest.TestCase):
         self.assertTrue(hasattr(live.HTTPTools, "_feed_tj"))
 
 
+
+class TheScheduleIsTheFeedersOwnTests(_Base):
+    """The meal plan lives on the feeder (data point 1), five bytes a meal."""
+
+    RAW = "fwYeBgF/EwgEAQ=="   # read off TJ's feeder on 2026-10-01
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(feeder, "SCHEDULE_FILE",
+                              Path(self.dir.name) / "schedule.json")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_real_plan_decodes_to_two_meals(self):
+        self.assertEqual(feeder.decode_plan(self.RAW), [
+            {"time": "06:30", "portions": 6, "days": 0x7F, "on": True},
+            {"time": "19:08", "portions": 4, "days": 0x7F, "on": True}])
+
+    def test_encoding_gives_back_the_same_bytes(self):
+        self.assertEqual(feeder.encode_plan(feeder.decode_plan(self.RAW)),
+                         self.RAW)
+
+    def test_a_bad_plan_is_refused_with_a_reason(self):
+        good = {"time": "07:00", "portions": 2, "days": 0x7F, "on": True}
+        for meals in ([dict(good, time="25:00")],
+                      [dict(good, portions=0)],
+                      [dict(good, portions=feeder.MAX_MEAL_PORTIONS + 1)],
+                      [dict(good, days=0)],
+                      [good] * (feeder.MAX_MEALS + 1),
+                      [dict(good, portions=12)] * 3,
+                      "every day"):
+            clean, why = feeder.check_plan(meals)
+            self.assertTrue(why, meals)
+
+    def test_meals_are_kept_in_time_order(self):
+        clean, why = feeder.check_plan([
+            {"time": "19:00", "portions": 2}, {"time": "7:05", "portions": 1}])
+        self.assertIsNone(why)
+        self.assertEqual([m["time"] for m in clean], ["07:05", "19:00"])
+
+    def test_saving_in_dev_never_reaches_the_feeder(self):
+        with mock.patch.object(feeder, "_device",
+                               side_effect=AssertionError("real feeder")):
+            out = feeder.set_schedule([{"time": "08:00", "portions": 3}])
+        self.assertTrue(out["ok"])
+        self.assertEqual(feeder.schedule()["daily_total"], 3)
+
+    def test_a_refused_plan_changes_nothing(self):
+        feeder.set_schedule([{"time": "08:00", "portions": 3}])
+        out = feeder.set_schedule([{"time": "08:00", "portions": 99}])
+        self.assertFalse(out["ok"])
+        self.assertEqual(feeder.schedule()["meals"][0]["portions"], 3)
+
+    def test_the_real_path_checks_the_feeders_echo(self):
+        meals = feeder.decode_plan(self.RAW)
+        dev = mock.Mock()
+        dev.set_value.return_value = {"dps": {"1": self.RAW}}
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_device", return_value=dev):
+            out = feeder.set_schedule(meals)
+        dev.set_value.assert_called_once_with(1, self.RAW)
+        self.assertTrue(out["confirmed"])
+
+    def test_no_echo_is_reported_as_unconfirmed(self):
+        dev = mock.Mock()
+        dev.set_value.return_value = {}
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_device", return_value=dev), \
+             mock.patch.object(feeder, "_cloud_plan", return_value=None):
+            out = feeder.set_schedule([{"time": "08:00", "portions": 1}])
+        self.assertFalse(out["confirmed"])
+        self.assertIn("did not confirm", out["said"])
+
+
+class BothRemotesGetTheTabTests(unittest.TestCase):
+
+    def test_the_bedroom_remote_loads_the_tab(self):
+        from homectl import config
+        html = (config.APP_DIR / "tvos" / "remote.html").read_text()
+        self.assertIn('src="/tvos/tj.js"', html)
+
+    def test_the_tab_files_are_served_without_a_token(self):
+        import server
+        for path in ("/tvos/tj.js", "/tvos/tj.css"):
+            self.assertIn(path, server.TVOS_ASSETS)
+
+    def test_the_living_room_remote_gets_the_tab_on_the_way_through(self):
+        from homectl import livingroom_gateway as gw
+        page = b"<html><head><title>x</title></head><body></body></html>"
+        out = gw.with_tj_tab(page)
+        self.assertIn(gw.TJ_TAG + b"</head>", out)
+        self.assertEqual(gw.with_tj_tab(out), out)
+        self.assertEqual(gw.with_tj_tab(b'{"ok":true}'), b'{"ok":true}')
+
 if __name__ == "__main__":
     unittest.main()

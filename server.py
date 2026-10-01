@@ -1406,8 +1406,13 @@ def _feeder_action(b: dict | None = None) -> dict:
     """"Feed TJ", "give TJ two", "did TJ eat". The caps live in
     homectl/feeder, so no door can feed past them."""
     b = b or {}
-    if (b.get("action") or "feed").lower() == "status":
+    action = (b.get("action") or "feed").lower()
+    if action == "status":
         return feeder.status()
+    if action == "schedule":
+        return feeder.schedule(refresh=bool(b.get("refresh")))
+    if action == "set_schedule":
+        return feeder.set_schedule(b.get("meals"), by=b.get("by") or "app")
     return feeder.feed(b.get("portions", 1), by=b.get("by") or "voice")
 
 
@@ -5541,6 +5546,8 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
                "/tvos/standby.css": "text/css; charset=utf-8",
+               "/tvos/tj.js": "text/javascript; charset=utf-8",
+               "/tvos/tj.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
                "/tvos/fonts/geist-latin-ext.woff2": "font/woff2",
                **{f"/tvos/fonts/{name}-latin.woff2": "font/woff2" for name in (

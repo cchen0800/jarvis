@@ -92,6 +92,19 @@ class Gateway:
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
 
 
+# TJ's tab. The script lives on the Mini (tvos/tj.js) and talks to the
+# Mini's /feeder, so it is added here, on the way through, rather than
+# installed on the P3: the P3 cannot reach the feeder's route anyway. Same
+# origin as the page, so the P3's own script-src 'self' allows it.
+TJ_TAG = b'<script src="/tvos/tj.js" defer></script>'
+
+
+def with_tj_tab(html: bytes) -> bytes:
+    if TJ_TAG in html or b"</head>" not in html:
+        return html
+    return html.replace(b"</head>", TJ_TAG + b"</head>", 1)
+
+
 def serve(handler, path: str, method: str):
     """Called only AFTER Handler's normal owner gate has admitted the request."""
     if not remote_path(path, method):
@@ -122,6 +135,8 @@ def serve(handler, path: str, method: str):
     if gateway is None:
         return handler._reply(503, {"ok": False, "error": "Living-room connection is not configured."})
     status, data, mime, csp = gateway.request(path, method, body)
+    if remote_path(path, method) == "/remote" and status == 200:
+        data = with_tj_tab(data)
     handler.send_response(status)
     handler.send_header("Content-Type", mime)
     handler.send_header("Content-Length", str(len(data)))
