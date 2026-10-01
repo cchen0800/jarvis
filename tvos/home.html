@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><script src="__TVOS_ASSETS__/os.js" defer></script>__TVOS_BRIDGE__</head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><link rel="stylesheet" href="__TVOS_ASSETS__/standby.css"><script src="__TVOS_ASSETS__/standby.js" defer></script><script src="__TVOS_ASSETS__/os.js" defer></script>__TVOS_BRIDGE__</head>
 <!--
   The TV home screen, for both televisions (design: design_handoff_livingroom,
   "1b Clock and grid", with the lights and more-services screens). It is laid
@@ -53,18 +53,6 @@
     <div class="more-head"><h1>More services</h1><button type="button" class="link focusable plain" data-go="home">Back to apps</button></div>
     <div id="more-groups" class="more-groups"></div>
     <span id="more-caption" class="more-caption"></span>
-  </section>
-
-  <section id="standby" class="standby" hidden aria-hidden="true">
-    <div class="sb-layer" data-saver="light"><canvas id="sb-canvas" width="1920" height="1080"></canvas></div>
-    <div class="sb-layer sb-aurora" data-saver="aurora"></div>
-    <div class="sb-layer sb-sky" data-saver="sky"></div>
-    <div class="sb-scrim"></div>
-    <div class="sb-overlay">
-      <span class="sb-time"><span class="js-time"></span><span class="ampm js-ampm"></span></span>
-      <div class="sb-line"><span class="js-date"></span><i></i><span id="sb-wx"></span></div>
-    </div>
-    <div id="sb-wake" class="sb-wake"></div>
   </section>
 
   <div id="blackout" class="blackout" hidden><span class="js-time"></span></div>

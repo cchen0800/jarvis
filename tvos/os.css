@@ -159,43 +159,15 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 /* the remote's pointer on the launcher itself */
 .tv-pointer{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid var(--ink);background:rgb(240 122 82 / .85);box-shadow:0 0 0 2px rgb(0 0 0 / .55);z-index:30;pointer-events:none}
 
-/* standby */
-.standby{position:absolute;inset:0;background:var(--outside);cursor:none}
-.sb-layer{position:absolute;inset:0;overflow:hidden;opacity:0;transition:opacity 2.5s ease}
-.sb-layer.on{opacity:1}
-.sb-layer canvas{position:absolute;inset:0;width:1920px;height:1080px;background:var(--outside)}
-.sb-aurora{background:linear-gradient(180deg,#04060d 0%,#081322 55%,#0c1a20 100%)}
-.sb-sky{background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
-.ribbon{position:absolute;left:-30%;width:160%;border-radius:50%;filter:blur(55px);mix-blend-mode:screen;animation:ribbon 24s ease-in-out infinite alternate}
-.ground{position:absolute;left:0;right:0;bottom:0;height:34%;background:linear-gradient(180deg,transparent,#05080c 85%)}
-.big-moon{position:absolute;right:260px;top:150px;width:200px;height:200px;animation:moonfloat-big 10s ease-in-out infinite}
-.big-moon i{position:absolute;border-radius:50%}
-.big-moon .halo{inset:-160px;background:radial-gradient(closest-side,rgb(255 236 200 / .32),rgb(26 142 210 / .10) 60%,transparent);animation:halo 7s ease-in-out infinite}
-.big-moon .disc{inset:0;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8);box-shadow:0 0 90px rgb(255 236 200 / .45)}
-.horizon{position:absolute;left:-10%;right:-10%;bottom:-380px;height:620px;border-radius:50%;background:radial-gradient(closest-side,rgb(240 122 82 / .22),transparent 75%);filter:blur(30px)}
-.big-shoot{position:absolute;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--ink),transparent);animation:shoot-big 11s ease-out infinite}
-.sb-scrim{position:absolute;left:0;bottom:0;width:1100px;height:520px;background:radial-gradient(ellipse at 0% 100%,rgb(0 0 0 / .55),transparent 65%);pointer-events:none}
-.sb-overlay{position:absolute;left:88px;bottom:80px;display:flex;flex-direction:column;gap:12px;pointer-events:none;text-shadow:0 2px 30px rgb(0 0 0 / .45)}
-.sb-time{font-size:136px;line-height:1;letter-spacing:-.055em}
-.sb-time .ampm{font-size:30px;color:rgb(255 252 225 / .7);margin-left:12px}
-.sb-line{display:flex;align-items:baseline;gap:22px;font-size:28px}
-.sb-line>span:first-child{color:rgb(255 252 225 / .78)}
-.sb-line i{width:1px;height:24px;background:rgb(255 252 225 / .3);align-self:center}
-.sb-line span span{color:rgb(255 252 225 / .78)}
-.sb-wake{position:absolute;inset:0;background:var(--outside);opacity:0;pointer-events:none;transition:opacity .45s ease}
-.standby.waking .sb-wake{opacity:1}
 
 @keyframes twinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
 @keyframes halo{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.18);opacity:.85}}
 @keyframes moonfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-@keyframes moonfloat-big{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
 @keyframes shoot{0%,86%{opacity:0;transform:translate(0,0) rotate(-28deg)}88%{opacity:1}100%{opacity:0;transform:translate(-320px,170px) rotate(-28deg)}}
-@keyframes shoot-big{0%,86%{opacity:0;transform:translate(0,0) rotate(-28deg)}88%{opacity:1}100%{opacity:0;transform:translate(-700px,370px) rotate(-28deg)}}
-@keyframes ribbon{0%{transform:translateX(-7%) rotate(-7deg) skewX(-14deg) scaleY(.75)}100%{transform:translateX(7%) rotate(-3deg) skewX(12deg) scaleY(1.25)}}
 @keyframes cloud{from{transform:translateX(-160px)}to{transform:translateX(560px)}}
 @keyframes rain{from{transform:translateY(-30px)}to{transform:translateY(230px)}}
 @keyframes alive{50%{opacity:.3}}
-@media (prefers-reduced-motion:reduce){.star,.shoot,.moon,.sun,.cloud,.drop,.ribbon,.big-moon,.big-shoot,.alive{animation:none}}
+@media (prefers-reduced-motion:reduce){.star,.shoot,.moon,.sun,.cloud,.drop,.alive{animation:none}}
 
 /* ================================================================= phone */
 body[data-view=remote]{background:var(--plate);font-variant-numeric:tabular-nums}

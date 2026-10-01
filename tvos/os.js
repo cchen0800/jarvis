@@ -53,6 +53,8 @@
   if($('#jarvis-home')) $('#jarvis-home').href=withToken('/app');
   const SWATCHES=['ffa757','fffce1','ff7a00','00dcff','6020ff'];
   let connected=false,busy=false,queue=[],polling=false,lastTitle='',features=new Set(),catalog=[],groups=[],recent=[],resume={},sleepAt=null,currentApp=null,lights=[],looks=[],scene=null;
+  // The shared screensaver (tvos/standby.js), made once the TV page starts.
+  let saver=null;
 
   const feedback=(text,error=false)=> {const node=$('#feedback');if(!node)return;node.textContent=text || '';node.classList.toggle('error',error);};
 
@@ -264,7 +266,7 @@
     card.classList.toggle('day',!night && kind==='clear');
     card.classList.toggle('grey',kind!=='clear');
     drawSky($('#wx-sky'),night,kind);
-    const sb=$('#sb-wx');if(sb) {sb.replaceChildren();if(w) sb.append(Math.round(w.temp)+'° ',el('span',{},cap(sky)+(w.low!=null?` · low ${Math.round(w.low)}°`:'')));}
+    feedSaver();
   }
   let drawnSky='';
   function drawSky(box,night,kind) {
@@ -304,7 +306,7 @@
       const result=await api('/lights');
       if(!tv && $('#light-list').contains(document.activeElement) && document.activeElement.matches('input')) return;
       lights=result.lights || [];scene=result.scene || null;renderLooks();
-      if(tv) {renderPlateLights();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
+      if(tv) {renderPlateLights();feedSaver();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
       else renderPhoneLights();
       const st=$('#light-status');if(st) st.textContent=lights.length?'':'No lights reported.';
     } catch(error) {const st=$('#light-status');if(st) st.textContent=error.message;if(!tv) $('#light-list').replaceChildren();}
@@ -383,67 +385,36 @@
   }
 
   // ----------------------------------------------------------- standby
-  // The living room's screensaver: three moving pictures that need no
-  // network, crossfading every few minutes, with the clock and the weather.
-  // Any key, pointer or click fades it out and lands on the apps.
-  const IDLE_MS=5*60*1000,ROTATE_MS=3*60*1000;
-  let lastActive=Date.now(),standbyOn=false,saverIdx=0,rotateTimer=null,raf=0;
+  // The screensaver is tvos/standby.js, which both TVs share: Widgets,
+  // Photos and Clock. This page decides when it starts and stops, and hands
+  // it the weather, the lights and the rest. Left and right switch its
+  // views, up and down flip its card; any other key, the pointer or a click
+  // wakes the TV and lands on the apps.
+  const IDLE_MS=5*60*1000,EXTRAS_MS=60*1000;
+  let lastActive=Date.now(),standbyOn=false,extras={},extrasAt=0;
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
-    const sb=$('#standby');sb.classList.add('waking');
-    setTimeout(()=>{sb.hidden=true;sb.classList.remove('waking');standbyOn=false;clearInterval(rotateTimer);cancelAnimationFrame(raf);focusFirst();},450);
+    standbyOn=false;saver?.hide();focusFirst();
   }
   function startStandby() {
-    if(standbyOn || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;const sb=$('#standby');sb.hidden=false;
-    if(!sb.dataset.built) buildSavers();
-    const layers=$$('.sb-layer');
-    const show=i=>{saverIdx=i%layers.length;layers.forEach((l,j)=>l.classList.toggle('on',j===saverIdx));};
-    show(saverIdx);rotateTimer=setInterval(()=>show(saverIdx+1),ROTATE_MS);
-    flow();
+    if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
+    standbyOn=true;feedSaver();saver.show();loadExtras();
   }
-  function buildSavers() {
-    $('#standby').dataset.built='1';
-    let seed=11;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
-    const stars=(box,n,maxY)=> {for(let i=0;i<n;i++) {const s=r()<.15?3:r()<.5?2:1.4;box.append(el('i',{class:'star',style:{left:r()*100+'%',top:r()*maxY+'%',width:s+'px',height:s+'px','animation-duration':(2.2+r()*4)+'s','animation-delay':-r()*6+'s'}}));}};
-    const aurora=$('.sb-aurora');stars(aurora,70,60);
-    for(const [top,h,cols,dur,delay,op] of [['8%',360,'rgb(156 232 180 / 0) 15%,rgb(156 232 180 / .65) 35%,rgb(26 142 210 / .5) 60%,rgb(96 32 255 / 0) 85%',22,0,.9],
-      ['22%',300,'rgb(26 142 210 / 0) 20%,rgb(26 142 210 / .55) 45%,rgb(156 232 180 / .55) 65%,rgb(26 142 210 / 0) 85%',28,-7,.8],
-      ['2%',260,'rgb(96 32 255 / 0) 20%,rgb(96 32 255 / .45) 50%,rgb(240 122 82 / .30) 70%,rgb(96 32 255 / 0) 90%',34,-14,.7],
-      ['36%',220,'rgb(156 232 180 / 0) 25%,rgb(156 232 180 / .35) 50%,rgb(156 232 180 / 0) 80%',18,-4,.6]])
-      aurora.append(el('i',{class:'ribbon',style:{top,height:h+'px',background:`linear-gradient(90deg,transparent 5%,${cols},transparent 95%)`,opacity:op,'animation-duration':dur+'s','animation-delay':delay+'s'}}));
-    aurora.append(el('i',{class:'ground'}));
-    const sky=$('.sb-sky');seed=3;stars(sky,110,78);
-    sky.append(el('i',{class:'big-shoot',style:{right:'20%',top:'10%',width:'260px'}}),el('i',{class:'big-shoot',style:{right:'48%',top:'6%',width:'180px',height:'2px','animation-duration':'17s','animation-delay':'-6s'}}),
-      el('div',{class:'big-moon'},el('i',{class:'halo'}),el('i',{class:'disc'})),el('i',{class:'horizon'}));
+  // Photos, music and headlines, from /standby. Only while it shows, and
+  // at most once a minute.
+  async function loadExtras() {
+    if(!standbyOn || Date.now()-extrasAt<EXTRAS_MS) return;
+    extrasAt=Date.now();
+    try {extras=await api('/standby');} catch {return;}
+    feedSaver();
   }
-  // Generative light: particles flowing round a breathing ring.
-  function flow() {
-    const c=$('#sb-canvas');if(!c) return;const ctx=c.getContext('2d');
-    const W=1920,H=1080,cols=['rgba(26,142,210,.55)','rgba(255,252,225,.45)','rgba(240,122,82,.6)','rgba(157,178,217,.5)','rgba(246,185,166,.5)'];
-    let seed=7;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
-    const spawn=p=>{const a=r()*Math.PI*2,rad=260+r()*260;p.x=W/2+Math.cos(a)*rad;p.y=H/2+Math.sin(a)*rad*.62;p.life=200+r()*500;p.c=cols[Math.floor(r()*cols.length)];return p;};
-    const ps=Array.from({length:1700},()=>spawn({}));
-    ctx.fillStyle='#08080c';ctx.fillRect(0,0,W,H);
-    const step=t=> {
-      if(!standbyOn) return;
-      if($('.sb-layer[data-saver="light"]').classList.contains('on')) {
-        ctx.globalCompositeOperation='source-over';ctx.fillStyle='rgba(8,8,12,.075)';ctx.fillRect(0,0,W,H);
-        ctx.globalCompositeOperation='lighter';
-        const R=330+Math.sin(t*.0004)*90,cx=W/2+Math.sin(t*.00013)*120,cy=H/2+Math.cos(t*.00017)*50;
-        for(const p of ps) {
-          const dx=p.x-cx,dy=(p.y-cy)/.62,d=Math.hypot(dx,dy) || 1;
-          const f=Math.sin(p.x*.003+t*.0003)*Math.cos(p.y*.0035-t*.0002)*4;
-          const vx=-dy/d*1.1+Math.cos(f)*.9-(d-R)/d*dx*.006,vy=(dx/d*1.1)*.62+Math.sin(f)*.9-(d-R)/d*dy*.006*.62;
-          p.x+=vx*1.5;p.y+=vy*1.5;
-          if(--p.life<0 || p.x<0 || p.x>W || p.y<0 || p.y>H) spawn(p);
-          ctx.fillStyle=p.c;ctx.fillRect(p.x,p.y,1.8,1.8);
-        }
-      }
-      raf=requestAnimationFrame(step);
-    };
-    raf=requestAnimationFrame(step);
+  function feedSaver() {
+    if(!saver) return;
+    const w=weather && weather.ok!==false && weather.temp!=null?weather:null;
+    saver.update({room:ROOM || 'Lights',weather:w,photos:extras.photos || [],music:extras.music || null,headlines:extras.headlines || [],
+      lights:lights.filter(l=>l.reachable!==false).map(l=>({key:l.name,name:title(l),on:!!l.on,brightness:l.brightness,dimmable:!isPlug(l),
+        color:/^[0-9a-f]{6}$/i.test(l.color || '')?'#'+l.color:'#ffa757'}))});
   }
 
   async function display() {
@@ -465,8 +436,10 @@
     const at=(fx,fy)=>{const r=stage.getBoundingClientRect();return {x:r.left+fx*r.width,y:r.top+fy*r.height,px:fx*1920,py:fy*1080};};
     window.tvos={
       key(name) {
+        // The press that wakes the TV only wakes it. Before 2026-10-01 it
+        // also pressed the highlighted tile, so waking opened an app.
+        if(standbyOn) {if(!saver?.key(name)) activity();return;}
         activity();
-        if(standbyOn) return;
         const dir={up:'up',down:'down',left:'left',right:'right'}[name];
         if(dir) return moveFocus(dir);
         if(name==='enter' || name==='space') return $('.focusable.is-focus')?.click();
@@ -485,7 +458,8 @@
         const hit=document.elementFromPoint(p.x,p.y)?.closest('.focusable');if(hit) focusOn(hit);
       },
       click(fx,fy) {
-        activity();if(standbyOn) return '';
+        if(standbyOn) {activity();return '';}
+        activity();
         const p=at(fx,fy);const hit=document.elementFromPoint(p.x,p.y)?.closest('button,a');
         if(!hit) return '';hit.click();return hit.getAttribute('aria-label') || hit.textContent.trim().slice(0,40);
       },
@@ -497,8 +471,9 @@
     fit();addEventListener('resize',fit);
     addEventListener('hashchange',showScreen);
     document.addEventListener('keydown',event=> {
-      activity();
       const dir={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
+      if(standbyOn) {event.preventDefault();if(!(dir && saver?.key(dir))) activity();return;}
+      activity();
       const cur=$('.focusable.is-focus') || document.activeElement;
       // Select presses the highlighted thing ourselves, so it works whether
       // or not the browser thinks this window has the keyboard.
@@ -521,7 +496,14 @@
     });
     clock();setInterval(clock,15000);
     renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
-    setInterval(()=>{if(!document.hidden && Date.now()-lastActive>IDLE_MS) startStandby();},10000);
+    saver=window.JarvisStandby?.mount({onWake:activity,onToggleLight(name) {
+      const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
+    }}) || null;
+    setInterval(()=>{
+      if(document.hidden) return;
+      if(!standbyOn && Date.now()-lastActive>IDLE_MS) startStandby();
+      else if(standbyOn) loadExtras();
+    },10000);
     setInterval(()=>{if(!document.hidden && features.has('lights')) loadLights();},30000);
   }
 

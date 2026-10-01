@@ -5529,8 +5529,13 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
+               "/tvos/standby.js": "text/javascript; charset=utf-8",
+               "/tvos/standby.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
-               "/tvos/fonts/geist-latin-ext.woff2": "font/woff2"}
+               "/tvos/fonts/geist-latin-ext.woff2": "font/woff2",
+               **{f"/tvos/fonts/{name}-latin.woff2": "font/woff2" for name in (
+                   "anton", "nunito", "instrument-serif", "bricolage-grotesque",
+                   "unbounded", "big-shoulders-display")}}
 _TVOS: dict = {}
 
 
@@ -5685,6 +5690,34 @@ def _tvos_weather() -> dict:
             "high": today.get("high"), "low": today.get("low")}
 
 
+def _tvos_headlines() -> dict:
+    """Three headlines for the screensaver. The living room asks through
+    its bridge, the bedroom through _tvos_standby."""
+    try:
+        return {"ok": True, "headlines": tvos_mod.standby_headlines(dashboard.news().get("items"))}
+    except Exception as e:
+        print(f"tvos headlines: {e}", file=sys.stderr)
+        return {"ok": True, "headlines": []}
+
+
+def _tvos_standby() -> dict:
+    """What the bedroom's screensaver shows besides the clock and the
+    weather: the wallpaper pool, what Spotify is playing, three headlines.
+    Each part fails on its own, and the screensaver draws what came back."""
+    out = {"ok": True, "photos": [], "music": None, "headlines": []}
+    try:
+        pool = json.loads((config.APP_DIR / "var" / "wallpapers.json").read_text()).get("pool", [])
+        out["photos"] = tvos_mod.standby_photos(pool)
+    except Exception:
+        pass
+    try:
+        out["music"] = tvos_mod.standby_music(spotify.current(), time.time())
+    except Exception:
+        pass
+    out["headlines"] = _tvos_headlines()["headlines"]
+    return out
+
+
 def _tvos() -> "tvos_mod.Remote":
     if "remote" not in _TVOS:
         _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
@@ -5739,6 +5772,8 @@ ROUTES = {
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/tvos/api/status": lambda q, b: _tvos().status(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
+        "/tvos/api/standby": lambda q, b: _tvos_standby(),
+        "/tvos/api/headlines": lambda q, b: _tvos_headlines(),
         "/tvos/api/strip/layout": lambda q, b: strip_mod.page_layout(),
         "/tvos/api/strip/status": lambda q, b: strip_mod.SYNC.status(),
         "/tvos/api/lights": lambda q, b: _tvos_lights(),

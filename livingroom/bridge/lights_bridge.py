@@ -60,7 +60,7 @@ def upstream(path, token, body=None):
     req = urllib.request.Request("http://127.0.0.1:18130" + path, data=payload,
                                  headers={"Authorization": "Bearer " + token,
                                           "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=6 if path in ("/weather", "/music") else 18) as response:
+    with urllib.request.urlopen(req, timeout=6 if path in ("/weather", "/music", "/tvos/api/headlines") else 18) as response:
         return json.load(response)
 
 
@@ -93,7 +93,7 @@ def ambient(call):
     """Fixed read requests only. No caller-supplied paths, files or music actions."""
     from urllib.parse import urlparse
     import time
-    out = {"ok": True, "weather": None, "wallpapers": [], "music": None}
+    out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": []}
     try:
         w = call("/weather", None)
         now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
@@ -130,6 +130,16 @@ def ambient(call):
             duration = track_duration(m.get("uri", ""))
             if duration:
                 out["music"]["duration_ms"] = duration
+    except Exception:
+        pass
+    try:
+        # Three headlines for the screensaver, text only: no links, no images.
+        for row in (call("/tvos/api/headlines", None).get("headlines") or [])[:3]:
+            if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip():
+                at = row.get("at")
+                out["headlines"].append({"source": str(row.get("source") or "News")[:40],
+                                         "title": row["title"].strip()[:180],
+                                         "at": at if type(at) in (int, float) else None})
     except Exception:
         pass
     return out

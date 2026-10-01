@@ -27,6 +27,7 @@ import json
 import re
 import threading
 import time
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -118,6 +119,65 @@ def light_message(patch: dict, names: dict | None = None) -> str:
     if "color_temp" in patch:
         return f"{who} {patch['color_temp']}K"
     return f"{who} {'on' if patch.get('on') else 'off'}"
+
+
+# ------------------------------------------------------- the screensaver
+# tvos/standby.js draws; these pick what it is handed. Photos come only from
+# the two hosts the wallpaper pool fills from, so a bad row in the pool can
+# never point the TV at some other address.
+PHOTO_HOSTS = {"bing": "www.bing.com", "wallhaven": "w.wallhaven.cc"}
+
+
+def _safe_https(src, host: str) -> str | None:
+    try:
+        url = urllib.parse.urlparse(str(src or ""))
+    except ValueError:
+        return None
+    if url.scheme != "https" or url.hostname != host or url.username or url.password or url.port:
+        return None
+    src = url.geturl()
+    return src if len(src) <= 2048 else None
+
+
+def standby_photos(pool, keep: int = 32) -> list[dict]:
+    """The newest `keep` of each source, Bing and Wallhaven taken in turn,
+    so the photo view does not show one kind for an hour."""
+    lists = []
+    for source, host in PHOTO_HOSTS.items():
+        rows = []
+        for row in [p for p in pool or [] if isinstance(p, dict) and p.get("from") == source][-keep:][::-1]:
+            src = _safe_https(row.get("src"), host)
+            if src:
+                rows.append({"src": src, "from": source, "title": str(row.get("title") or "")[:120],
+                             "credit": str(row.get("credit") or "")[:200]})
+        lists.append(rows)
+    out = []
+    for i in range(max((len(r) for r in lists), default=0)):
+        out.extend(r[i] for r in lists if i < len(r))
+    return out
+
+
+def standby_music(current, now: float) -> dict | None:
+    """What Spotify is playing, or None. Album art only from Spotify's own
+    image host."""
+    if not isinstance(current, dict) or not current.get("playing"):
+        return None
+    art = _safe_https(current.get("art"), "i.scdn.co")
+    if not art:
+        return None
+    out = {k: current[k] for k in ("track", "artist") if isinstance(current.get(k), str)}
+    for k in ("progress_ms", "duration_ms"):
+        if isinstance(current.get(k), (int, float)):
+            out[k] = current[k]
+    return dict(out, playing=True, art=art, at=now)
+
+
+def standby_headlines(items, count: int = 3) -> list[dict]:
+    """The newest stories first, one line each: source, title, when."""
+    rows = [r for r in items or [] if isinstance(r, dict) and str(r.get("title") or "").strip()]
+    rows.sort(key=lambda r: -(r.get("published_at") or 0))
+    return [{"source": str(r.get("source") or "News")[:40], "title": str(r["title"]).strip()[:180],
+             "at": r.get("published_at") or None} for r in rows[:count]]
 
 
 def _load() -> dict:

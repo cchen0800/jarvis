@@ -636,6 +636,7 @@
       const r = await api("/api/lights");
       lights = r.lights;
       renderLights();
+      if (tv) updateSaverData();
       loadLooks(r.scene);
       const text = lights.length
         ? lights.filter((l) => l.on).length +
@@ -895,112 +896,61 @@
       ? `https://th.wallhaven.cc/small/${match[1].slice(0, 2)}/${match[1]}.jpg`
       : row.src;
   }
-  function updateSceneLabel() {
-    if (!tv) return;
-    const image =
-      activeSaver === "landscape"
-        ? $("#landscape-art")
-        : activeSaver === "futuristic"
-          ? $("#futuristic-art")
-          : null;
-    const credit = image?.dataset.credit || image?.alt || "";
-    $("#scene-label").textContent =
-      (image
-        ? image.dataset.source === "bing"
-          ? "Bing photography"
-          : "Curated art"
-        : sceneNames[activeSaver]) +
-      (credit ? " · " + credit : "") +
-      (rotating ? " · slow rotation" : "") +
-      "  /  Touch your remote to wake";
-  }
-  function updateSaverData() {
-    for (const [kind, source, host] of [
-      ["landscape", "bing", "www.bing.com"],
-      ["futuristic", "wallhaven", "w.wallhaven.cc"],
-    ]) {
-      const pool = wallpaperPool(source);
-      const image = $("#" + kind + "-art");
-      if (pool.length) {
-        const pick =
-          pool.find((w) => w.id === selectedWallpaper) ||
-          pool[Math.floor(Date.now() / 180000) % pool.length];
-        setSaverImage(image, pick.src, pick.title || "", pick);
-      } else {
-        image.removeAttribute("src");
-        delete image.dataset.pending;
-        image.parentElement.querySelector(".previous-art")?.remove();
-      }
-    }
-    const m = ambient.music;
-    if (m?.playing && safeImage(m.art, ["i.scdn.co"])) {
-      $("#album-art").src = m.art;
-      $("#track-name").textContent = m.track || "";
-      $("#artist-name").textContent = m.artist || "";
-    } else $("#album-art").removeAttribute("src");
-    if (!$("#standby").hidden && !availableSavers().includes(activeSaver))
-      rotateSaver();
-  }
-  function setSaverImage(image, src, alt, row) {
-    if (image.getAttribute("src") === src || image.dataset.pending === src)
-      return;
-    image.dataset.pending = src;
-    const next = new Image();
-    next.onload = () => {
-      if (image.dataset.pending !== src) return;
-      image.parentElement.querySelector(".previous-art")?.remove();
-      const previous =
-        imageReady("#" + image.id) &&
-        !$("#standby").hidden &&
-        image.closest(".saver").classList.contains("active")
-          ? image.cloneNode()
-          : null;
-      image.src = src;
-      image.alt = alt;
-      image.dataset.wallpaper = row?.id || "";
-      image.dataset.credit = row?.credit || "";
-      image.dataset.source = row?.from || "";
-      updateSceneLabel();
-      delete image.dataset.pending;
-      if (previous) {
-        previous.removeAttribute("id");
-        previous.className = "previous-art";
-        previous.setAttribute("aria-hidden", "true");
-        image.after(previous);
-        const a = motion(previous, [{ opacity: 1 }, { opacity: 0 }], 2500);
-        if (a) a.finished.catch(() => {}).finally(() => previous.remove());
-        else previous.remove();
-      }
-    };
-    next.onerror = () => {
-      if (image.dataset.pending === src) delete image.dataset.pending;
-    };
-    next.src = src;
-  }
-  const imageReady = (id) => {
-    const img = $(id);
-    return Boolean(img.getAttribute("src") && img.complete && img.naturalWidth);
+  // The screensaver is tvos/standby.js, shared with the bedroom: Widgets,
+  // Photos and Clock. This page decides when it starts and stops and hands
+  // it the room. The phone still picks scenes by their old names, and each
+  // name opens the matching view.
+  const SCENE_VIEWS = {
+    landscape: { view: "photos", source: "bing" },
+    futuristic: { view: "photos", source: "wallhaven" },
+    music: { view: "widgets", card: "music" },
+    sky: { view: "widgets", card: "weather" },
+    generative: { view: "clock" },
+    aurora: { view: "clock" },
   };
+  const musicArt = () =>
+    ambient.music?.playing && safeImage(ambient.music.art, ["i.scdn.co"]);
+  function updateSaverData() {
+    if (!saver) return;
+    const pick = SCENE_VIEWS[activeSaver];
+    const pool = pick?.source
+      ? wallpaperPool(pick.source)
+      : [...wallpaperPool("bing"), ...wallpaperPool("wallhaven")];
+    saver.update({
+      room: "Living room",
+      weather: ambient.weather,
+      music: musicArt() ? ambient.music : null,
+      photos: pool.map((w) => ({ src: w.src, title: w.title, credit: w.credit })),
+      headlines: ambient.headlines || [],
+      lights: lights
+        .filter((l) => l.reachable !== false)
+        .map((l) => ({
+          key: l.name,
+          name: shortName(l.name),
+          on: Boolean(l.on),
+          brightness: l.brightness,
+          dimmable: (l.supports || []).some((x) => /brightness/i.test(x)),
+          color: "#" + (/^[0-9a-f]{6}$/i.test(l.color) ? l.color : "ffa757"),
+        })),
+    });
+  }
   function availableSavers() {
     const savers = ["generative", "aurora"];
     if (ambient.weather) savers.push("sky");
-    if (imageReady("#landscape-art")) savers.unshift("landscape");
-    if (imageReady("#futuristic-art")) savers.splice(1, 0, "futuristic");
-    if (ambient.music?.playing && imageReady("#album-art"))
-      savers.push("music");
+    if (wallpaperPool("bing").length) savers.unshift("landscape");
+    if (wallpaperPool("wallhaven").length) savers.splice(1, 0, "futuristic");
+    if (musicArt()) savers.push("music");
     return savers;
   }
-  let activeSaver = "generative",
+  let activeSaver = "auto",
     lastActivity = Date.now(),
-    lastRotation = 0,
     waking = false,
-    frame = 0,
     wakeTimer = 0,
-    rotating = true,
-    idleMinutes = 5;
+    idleMinutes = 5,
+    saver = null;
   let selectedWallpaper = null;
+  const sleeping = () => Boolean(saver?.showing);
   if (tv) {
-    document.body.append($("#standby"));
     try {
       const saved = Number(localStorage.getItem("jarvis-ambient-idle") ?? 5);
       if ([0, 2, 5, 10, 15].includes(saved)) idleMinutes = saved;
@@ -1015,79 +965,32 @@
     } catch {}
     return true;
   }
-  function rotateSaver(pick) {
-    const list = availableSavers();
-    activeSaver = list.includes(pick)
-      ? pick
-      : list[(list.indexOf(activeSaver) + 1) % list.length];
-    for (const el of $$("[data-saver]"))
-      el.classList.toggle("active", el.dataset.saver === activeSaver);
-    updateSceneLabel();
-    lastRotation = Date.now();
-    cancelAnimationFrame(frame);
-    if (activeSaver === "generative" && !document.hidden) startGenerative();
-  }
-  function sleepStage(pick = "auto", cycle = pick === "auto", wallpaper) {
-    if (!tv || (pick !== "auto" && !availableSavers().includes(pick)))
+  function sleepStage(pick = "auto", cycle, wallpaper) {
+    if (!tv || !saver || (pick !== "auto" && !availableSavers().includes(pick)))
       return false;
     if (wallpaper && !canSelectWallpaper(pick, wallpaper)) return false;
     selectedWallpaper = wallpaper || null;
     clearTimeout(wakeTimer);
     waking = false;
-    $("#standby")
-      .getAnimations()
-      .forEach((a) => a.cancel());
-    $("#standby").classList.remove("waking");
-    const entering = $("#standby").hidden;
-    rotating = Boolean(cycle);
-    $("#standby").hidden = false;
-    rotateSaver(pick === "auto" ? "generative" : pick);
+    activeSaver = pick;
     updateSaverData();
-    if (entering) {
-      motion(
-        $("#standby"),
-        [
-          { opacity: 0, transform: "scale(1.025)" },
-          { opacity: 1, transform: "none" },
-        ],
-        1100,
-      );
-      motion(
-        $(".standby-overlay"),
-        [
-          { opacity: 0, transform: "translateY(24px)" },
-          { opacity: 1, transform: "none" },
-        ],
-        1200,
-        300,
-      );
-    }
+    const scene = SCENE_VIEWS[pick] || {};
+    const photo = wallpaper
+      ? (ambient.wallpapers || []).find((w) => w.id === wallpaper)?.src
+      : undefined;
+    saver.show({ view: scene.view, card: scene.card, photo });
     loadAmbient();
     return true;
   }
   function wakeStage() {
     lastActivity = Date.now();
-    if (!tv || $("#standby").hidden) return false;
+    if (!tv || !sleeping()) return false;
     if (waking) return true;
     waking = true;
-    cancelAnimationFrame(frame);
-    $("#standby").classList.add("waking");
+    saver.hide();
     changeTab("apps");
-    $("#standby")
-      .getAnimations()
-      .forEach((a) => a.cancel());
-    motion(
-      $("#standby"),
-      [
-        { opacity: 1, transform: "none" },
-        { opacity: 0, transform: "scale(1.025)" },
-      ],
-      650,
-    );
     wakeTimer = setTimeout(
       () => {
-        $("#standby").hidden = true;
-        $("#standby").classList.remove("waking");
         waking = false;
         lastActivity = Date.now();
         enterPanel($('[data-panel="apps"]'));
@@ -1114,101 +1017,6 @@
       container.append(star);
     }
   }
-  function startGenerative() {
-    const c = $("#light-canvas"),
-      ctx = c.getContext("2d"),
-      W = 1920,
-      H = 1080,
-      colors = [
-        "rgba(26,142,210,.55)",
-        "rgba(255,252,225,.45)",
-        "rgba(240,122,82,.6)",
-        "rgba(157,178,217,.5)",
-        "rgba(246,185,166,.5)",
-      ];
-    let seed = 7;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
-      spawn = (p) => {
-        const a = random() * Math.PI * 2,
-          r = 260 + random() * 260;
-        Object.assign(p, {
-          x: W / 2 + Math.cos(a) * r,
-          y: H / 2 + Math.sin(a) * r * 0.62,
-          life: 200 + random() * 500,
-          color: colors[Math.floor(random() * colors.length)],
-        });
-        return p;
-      };
-    const ps = Array.from({ length: 1700 }, () => spawn({}));
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = "#08080c";
-    ctx.fillRect(0, 0, W, H);
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const step = (t) => {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = "rgba(8,8,12,.075)";
-      ctx.fillRect(0, 0, W, H);
-      ctx.globalCompositeOperation = "lighter";
-      const R = 330 + Math.sin(t * 0.0004) * 90,
-        cx = W / 2 + Math.sin(t * 0.00013) * 120,
-        cy = H / 2 + Math.cos(t * 0.00017) * 50;
-      for (const p of ps) {
-        const dx = p.x - cx,
-          dy = (p.y - cy) / 0.62,
-          d = Math.hypot(dx, dy) || 1,
-          f =
-            Math.sin(p.x * 0.003 + t * 0.0003) *
-            Math.cos(p.y * 0.0035 - t * 0.0002) *
-            4;
-        p.x +=
-          ((-dy / d) * 1.1 + Math.cos(f) * 0.9 - ((d - R) / d) * dx * 0.006) *
-          1.5;
-        p.y +=
-          ((dx / d) * 1.1 * 0.62 +
-            Math.sin(f) * 0.9 -
-            ((d - R) / d) * dy * 0.006 * 0.62) *
-          1.5;
-        if (--p.life < 0 || p.x < 0 || p.x > W || p.y < 0 || p.y > H) spawn(p);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, 1.8, 1.8);
-      }
-      if (
-        !reduced &&
-        activeSaver === "generative" &&
-        !$("#standby").hidden &&
-        !document.hidden &&
-        !waking
-      )
-        frame = requestAnimationFrame(step);
-    };
-    if (reduced) for (let i = 0; i < 120; i++) step(i * 16);
-    else {
-      // Start with a developed field of light instead of a nearly black frame.
-      for (let i = 0; i < 65; i++) {
-        step(i * 16);
-        cancelAnimationFrame(frame);
-      }
-      frame = requestAnimationFrame(step);
-    }
-  }
-  function musicProgress() {
-    const m = ambient.music;
-    if (!m) return;
-    const duration = m.duration_ms,
-      at =
-        (m.progress_ms || 0) +
-        Math.max(0, Date.now() - (m.at || Date.now() / 1000) * 1000);
-    $("#track-progress").hidden = !Number.isFinite(duration) || duration <= 0;
-    if (duration > 0) {
-      $("#music-progress").value = Math.min(1, at / duration);
-      const fmt = (ms) =>
-        Math.floor(ms / 60000) +
-        ":" +
-        String(Math.floor(ms / 1000) % 60).padStart(2, "0");
-      $("#music-at").textContent = fmt(Math.min(duration, at));
-      $("#music-total").textContent = fmt(duration);
-    }
-  }
 
   if (tv) {
     window.jarvisStage = {
@@ -1217,14 +1025,23 @@
       canSelect: canSelectWallpaper,
       configure: configureAmbient,
       status: () => ({
-        sleeping: !$("#standby").hidden && !waking,
+        sleeping: sleeping() && !waking,
         scene: activeSaver,
-        rotating,
+        view: saver?.view || null,
+        rotating: activeSaver === "auto",
         idleMinutes,
         available: availableSavers(),
         wallpaper: selectedWallpaper,
       }),
     };
+    saver =
+      window.JarvisStandby?.mount({
+        onWake: wakeStage,
+        onToggleLight(name) {
+          const l = lights.find((item) => item.name === name);
+          if (l) setLight({ name, on: !l.on });
+        },
+      }) || null;
     $("#tv-ambient").addEventListener("click", () => sleepStage());
     const fit = () => {
       $("#tv-stage").style.setProperty(
@@ -1239,10 +1056,7 @@
     fit();
     addEventListener("resize", fit);
     for (const el of $$(".stars"))
-      stars(
-        el,
-        el.closest(".weather-card") ? 24 : el.closest(".aurora") ? 70 : 110,
-      );
+      stars(el, 24);
     tickClock();
     renderWeather();
     setInterval(tickClock, 15000);
@@ -1252,36 +1066,35 @@
     setInterval(() => {
       if (!document.hidden && document.hasFocus()) {
         if (
-          $("#standby").hidden &&
+          !sleeping() &&
           idleMinutes > 0 &&
           Date.now() - lastActivity >= idleMinutes * 60000
         )
           sleepStage();
-        else if (
-          !$("#standby").hidden &&
-          !waking &&
-          rotating &&
-          Date.now() - lastRotation >= 180000
-        ) {
-          updateSaverData();
-          rotateSaver();
-        }
       }
-      musicProgress();
     }, 1000);
     document.addEventListener("visibilitychange", () => {
       document.body.classList.toggle("motion-paused", document.hidden);
-      cancelAnimationFrame(frame);
-      if (!document.hidden) {
-        lastActivity = Date.now();
-        if (!$("#standby").hidden) rotateSaver(activeSaver);
-      }
+      if (!document.hidden) lastActivity = Date.now();
     });
     for (const name of ["pointerdown", "keydown", "wheel"])
       document.addEventListener(
         name,
         (e) => {
           lastActivity = Date.now();
+          // Left and right switch the screensaver's views, up and down
+          // flip its card. Any other press wakes the TV, and only wakes it.
+          const dir = {
+            ArrowLeft: "left",
+            ArrowRight: "right",
+            ArrowUp: "up",
+            ArrowDown: "down",
+          }[e.key];
+          if (name === "keydown" && sleeping() && !waking && dir && saver.key(dir)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+          }
           if (wakeStage()) {
             e.preventDefault();
             e.stopImmediatePropagation();
@@ -2020,8 +1833,6 @@
   reducedMotion.addEventListener("change", () => {
     if (reducedMotion.matches)
       document.getAnimations().forEach((a) => a.cancel());
-    if (tv && !$("#standby").hidden && activeSaver === "generative")
-      rotateSaver(activeSaver);
   });
   loadCatalog();
   setInterval(() => {

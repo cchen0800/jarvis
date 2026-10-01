@@ -50,6 +50,13 @@ If the server is restarted, refresh the TV page before using its displayed code.
 
 ## Standby and live data
 
+The screensaver is the bedroom's too: `tvos/standby.js` and `tvos/standby.css`,
+with Widgets, Photos and Clock views (see `tvos/README.md`). The server reads
+them from `../tvos/` in the repo; **the P3 copy needs them in `public/`, and
+`tvos/fonts/*.woff2` in `public/fonts/`.** The old scene names still work and
+each opens a view: Earth and Beyond open Photos with that pool, Outside and
+Now Playing open Widgets on that card, Flow and Aurora open Clock.
+
 The **Ambient** button on the phone remote opens a scene chooser with animated
 previews. The TV's Ambient button starts the rotating collection immediately.
 Choose Flow, Aurora, Earth, Beyond, Outside or Now Playing to keep that scene,

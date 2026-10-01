@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#0e0f14" />
     <title>Jarvis Living Room</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/standby.css" />
+    <script src="/standby.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body data-view="tv">
@@ -129,64 +131,6 @@
       </section>
       <p id="connection" class="sr-only" role="status">Connecting…</p>
       <p id="feedback" class="tv-feedback" aria-live="polite"></p>
-      <section
-        id="standby"
-        class="standby"
-        hidden
-        aria-label="Standby. Press any key or touch the phone to wake."
-      >
-        <div class="saver landscape" data-saver="landscape">
-          <img id="landscape-art" alt="" />
-        </div>
-        <div class="saver futuristic" data-saver="futuristic">
-          <img id="futuristic-art" alt="" />
-        </div>
-        <div class="saver generative" data-saver="generative">
-          <i class="flow-halo" aria-hidden="true"></i>
-          <canvas id="light-canvas" width="1920" height="1080"></canvas>
-        </div>
-        <div class="saver aurora" data-saver="aurora">
-          <div class="stars" aria-hidden="true"></div>
-          <i class="ribbon r1"></i><i class="ribbon r2"></i
-          ><i class="ribbon r3"></i><i class="ribbon r4"></i>
-          <div class="ground"></div>
-        </div>
-        <div class="saver now-playing" data-saver="music">
-          <i class="music-blob coral"></i><i class="music-blob violet"></i
-          ><i class="music-blob azure"></i>
-          <div class="music-card">
-            <img id="album-art" alt="Album cover" />
-            <p class="eyebrow">Now playing · Spotify</p>
-            <h2 id="track-name"></h2>
-            <p id="artist-name"></p>
-            <div id="track-progress" class="track-progress" hidden>
-              <progress id="music-progress" max="1" value="0"></progress>
-              <div class="section-line">
-                <span id="music-at"></span><span id="music-total"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="saver sky big-sky" data-saver="sky" data-weather-sky>
-          <div class="stars" aria-hidden="true"></div>
-          <i class="moon" aria-hidden="true"></i
-          ><i class="shooting-star" aria-hidden="true"></i
-          ><i class="shooting-star second" aria-hidden="true"></i>
-          <div class="horizon"></div>
-        </div>
-        <div class="standby-scrim"></div>
-        <div class="standby-overlay">
-          <div class="clock">
-            <span data-clock></span><small data-ampm></small>
-          </div>
-          <div class="standby-details">
-            <span data-date></span><span class="divider"></span
-            ><span data-weather-summary></span>
-          </div>
-          <p id="scene-label" class="scene-label"></p>
-        </div>
-        <div class="wake-fade"></div>
-      </section>
     </main>
   </body>
 </html>

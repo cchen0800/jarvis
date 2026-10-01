@@ -497,6 +497,7 @@ class TheScreensAreServedTests(unittest.TestCase):
         self.assertIn('data-api="/tvos/api"', page)
         self.assertIn('data-room="Bedroom"', page)
         self.assertIn('href="/tvos/os.css"', page)
+        self.assertIn('src="/tvos/standby.js"', page)
         self.assertNotIn("__TVOS_", page)
         self.assertNotIn("__TOKEN__", page)
 
@@ -514,7 +515,10 @@ class TheScreensAreServedTests(unittest.TestCase):
         self.assertNotEqual(status, 200)
 
     def test_the_script_and_style_are_served(self) -> None:
-        for path in ("/tvos/os.js", "/tvos/os.css", "/tvos/bridge.js", "/tvos/fonts/geist-latin.woff2"):
+        fonts = [p for p in server.TVOS_ASSETS if p.startswith("/tvos/fonts/")]
+        self.assertEqual(len(fonts), 8)
+        for path in ("/tvos/os.js", "/tvos/os.css", "/tvos/bridge.js", "/tvos/standby.js",
+                     "/tvos/standby.css", *fonts):
             status, body = get(path, peer="192.168.1.77")
             self.assertEqual(status, 200, path)
             self.assertNotIn(server.TOKEN.encode() or b"\0", body)
@@ -560,3 +564,47 @@ class TheScreensAreServedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheScreensaverTests(unittest.TestCase):
+    """The screensaver both TVs share (tvos/standby.js, 2026-10-01). It is
+    handed photos, music and headlines; these hold what it is handed to the
+    hosts and fields it may show."""
+
+    def test_photos_come_from_the_two_wallpaper_hosts_taken_in_turn(self) -> None:
+        pool = [{"from": "bing", "src": f"https://www.bing.com/{i}.jpg", "title": f"b{i}"} for i in range(3)]
+        pool += [{"from": "wallhaven", "src": "https://w.wallhaven.cc/full/a.jpg"},
+                 {"from": "bing", "src": "https://evil.example/x.jpg"},
+                 {"from": "bing", "src": "http://www.bing.com/plain.jpg"},
+                 {"from": "bing", "src": "https://www.bing.com:8443/port.jpg"},
+                 {"from": "elsewhere", "src": "https://www.bing.com/odd.jpg"}, "junk"]
+        photos = tvos.standby_photos(pool)
+        self.assertEqual([p["src"] for p in photos], [
+            "https://www.bing.com/2.jpg", "https://w.wallhaven.cc/full/a.jpg",
+            "https://www.bing.com/1.jpg", "https://www.bing.com/0.jpg"])
+        self.assertEqual(len(tvos.standby_photos([{"from": "bing", "src": f"https://www.bing.com/{i}"}
+                                                  for i in range(50)])), 32)
+
+    def test_music_needs_playback_and_spotify_art(self) -> None:
+        now = 1000.0
+        self.assertIsNone(tvos.standby_music({"playing": False, "art": "https://i.scdn.co/a"}, now))
+        self.assertIsNone(tvos.standby_music({"playing": True, "art": "https://evil.example/a"}, now))
+        got = tvos.standby_music({"playing": True, "art": "https://i.scdn.co/image/a", "track": "T",
+                                  "artist": "A", "progress_ms": 5, "uri": "spotify:track:x"}, now)
+        self.assertEqual(got, {"track": "T", "artist": "A", "progress_ms": 5, "playing": True,
+                               "art": "https://i.scdn.co/image/a", "at": now})
+
+    def test_headlines_are_the_newest_three(self) -> None:
+        items = [{"title": "old", "source": "A", "published_at": 1}, {"title": " new ", "source": "B", "published_at": 9},
+                 {"title": "", "published_at": 99}, {"title": "mid", "published_at": 5}, {"title": "undated"}]
+        self.assertEqual(tvos.standby_headlines(items), [
+            {"source": "B", "title": "new", "at": 9}, {"source": "News", "title": "mid", "at": 5},
+            {"source": "A", "title": "old", "at": 1}])
+
+    def test_the_bedroom_route_survives_every_source_failing(self) -> None:
+        with patch.object(server.spotify, "current", side_effect=RuntimeError("down")), \
+                patch.object(server.dashboard, "news", side_effect=RuntimeError("down")):
+            got = server._tvos_standby()
+        self.assertEqual(got["music"], None)
+        self.assertEqual(got["headlines"], [])
+        self.assertTrue(got["ok"])

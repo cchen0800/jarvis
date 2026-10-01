@@ -27,7 +27,11 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 - **Home:** the clock, the weather and the room on the left: the room's lights, then Continue (the last apps, with the page each was left on). Nine apps on the right, with More services above them.
 - **Lights** (both rooms since 2026-10-01): a row of looks, then one card for each light, with a big brightness number, a slider and five colours. The bedroom's three lights are named the way Chris says them (Lamp, Light bars, TV backlight). The living room's IKEA lamp is a plug, so it only switches.
 - **More services:** the other 21 apps, in four groups: more movies and shows, free, live TV and sports, music.
-- **Screensaver:** after 5 minutes with no remote press, three moving pictures take turns, with the clock and the weather. These are flowing light, aurora and night sky, and they change every 3 minutes. Any key or pointer wakes it.
+- **Screensaver:** after 5 minutes with no remote press. It is `standby.js` and `standby.css`, the same files in both rooms (design: `design_handoff_livingroom_v2`, Standby). It has three views:
+  - **Widgets:** a big clock card, and a card that flips every 30 seconds between the weather, what Spotify is playing, the lights and three headlines.
+  - **Photos:** a Bing or Wallhaven picture that drifts slowly and changes every 3 minutes, with the clock over it.
+  - **Clock:** one huge clock.
+  Left and right switch views, and up and down flip the card. Any other key, a click or (in the bedroom) the pointer wakes it. The press that wakes it only wakes it, so it can never open an app. The clock digits roll into place, the clock font is one setting (seven fonts, stored in `fonts/`), and every minute the picture steps a few pixels so a still clock cannot mark the panel.
 
 The TV is drawn at 1920×1080 and scaled to fit, so it looks the same on a 4K
 panel and inside the bedroom's browser window. The arrow keys move to the
@@ -99,7 +103,6 @@ How it works, in one line each:
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.
 - **Logos for Spotify, Apple Music, Twitch and PBS** are drawn wordmarks, not the services' own artwork.
 - **The P3 remote's Continue row** still opens the front door; its own page (`livingroom/public/app.js`) does not read `resume` yet. The living room server records and resumes already.
-- **Two screensavers need images:** Landscape (Bing) and Futuristic (Wallhaven) need the wallpaper pool, which lives on the Mini. Now Playing needs Spotify. The P3 has neither, so only the three drawn screensavers ship.
 
 The bedroom's checks live in `homectl/tvos.py`, with tests in
 `tests/test_the_tv_os_remote.py`. The living room's are in `livingroom/test/`.

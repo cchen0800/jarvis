@@ -57,7 +57,8 @@ class ScopedBridge(unittest.TestCase):
                     "progress_ms": 1000, "uri": "private", "context_uri": "private"}
         with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)), patch.object(bridge, "track_duration", return_value=180000):
             result = bridge.handle({"action": "ambient"}, call)
-        self.assertEqual(seen, [("/weather", None), ("/music", {"action": "current"})])
+        self.assertEqual(seen, [("/weather", None), ("/music", {"action": "current"}),
+                                ("/tvos/api/headlines", None)])
         self.assertEqual(result["weather"]["temp"], 61)
         self.assertNotIn("token", result["weather"])
         self.assertEqual(result["music"]["duration_ms"], 180000)
@@ -85,6 +86,19 @@ class ScopedBridge(unittest.TestCase):
         self.assertEqual(len(result["wallpapers"]), 2)
         self.assertNotIn("private", json.dumps(result))
         self.assertIsNone(bridge.track_duration("../../private"))
+
+    def test_headlines_are_three_lines_of_text(self):
+        def call(path, body):
+            if path == "/tvos/api/headlines":
+                return {"headlines": [{"source": "AP", "title": " One ", "at": 5, "link": "https://private"},
+                                      {"title": "Two", "at": "soon"}, {"title": ""}, {"source": "X", "title": "Three"},
+                                      {"title": "Four"}]}
+            return {}
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)):
+            result = bridge.handle({"action": "ambient"}, call)
+        self.assertEqual(result["headlines"], [{"source": "AP", "title": "One", "at": 5},
+                                               {"source": "News", "title": "Two", "at": None}])
+        self.assertNotIn("private", json.dumps(result))
 
     def test_partial_failure_is_not_success(self):
         result = bridge.handle({"action": "set", "on": False}, lambda path, body: {"ok": False})

@@ -4,7 +4,7 @@ export class Ambient {
   constructor({ bridge, clock = Date.now } = {}) {
     this.bridge = bridge;
     this.clock = clock;
-    this.cached = { weather: null, wallpapers: [], music: null };
+    this.cached = { weather: null, wallpapers: [], music: null, headlines: [] };
     this.at = 0;
   }
   async snapshot() {
@@ -19,6 +19,7 @@ export class Ambient {
             weather: result.weather || null,
             wallpapers: result.wallpapers || [],
             music: result.music || null,
+            headlines: result.headlines || [],
           };
           this.at = this.clock();
           return { ...this.cached, available: true };

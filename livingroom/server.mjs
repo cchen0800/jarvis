@@ -11,6 +11,15 @@ import { Ambient } from './ambient.mjs';
 import { LightSyncLauncher, MODES as LIGHTSYNC_MODES } from './lightsync.mjs';
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
+// The screensaver and its clock fonts are shared with the bedroom and live
+// in tvos/. In the repo they are read from there; the P3's copy has them
+// beside this file's own pages, in public/ and public/fonts/.
+const shared=file => {
+  const own=join(ROOT,'public',file);
+  if(existsSync(own)) return own;
+  const tvos=join(ROOT,'..','tvos',file);
+  return existsSync(tvos)?tvos:own;
+};
 // Remembers the last few apps opened, newest first, with the page each one
 // was left on, for the Continue row. Resume opens that page, not the app's
 // front door. The page is the browser's own record (place), never a URL a
@@ -174,14 +183,14 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const authorised=pairing.verify(cookie) || trustedGateway;
       const sessionCookie=token => 'jarvis_remote='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+SESSION_AGE/1000;
       if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
-        const file=join(ROOT,'public',path.slice(1));
+        const file=shared(path.slice(1));
         if(!existsSync(file))return respond(404,{error:'No such asset.'});
         return respond(200,readFileSync(file),{'Content-Type':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.woff2')?'font/woff2':'font/ttf'});
       }
-      if(req.method==='GET' && ['/','/remote','/tv','/style.css','/app.js'].includes(path)) {
-        const file=path==='/tv'?'tv.html':path==='/style.css'?'style.css':path==='/app.js'?'app.js':'remote.html';
+      if(req.method==='GET' && ['/','/remote','/tv','/style.css','/app.js','/standby.css','/standby.js'].includes(path)) {
+        const file=path==='/tv'?'tv.html':path==='/'||path==='/remote'?'remote.html':path.slice(1);
         const type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
-        return respond(200,readFileSync(join(ROOT,'public',file),'utf8'),{'Content-Type':type+'; charset=utf-8',
+        return respond(200,readFileSync(shared(file),'utf8'),{'Content-Type':type+'; charset=utf-8',
           'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
       if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog,groups});
