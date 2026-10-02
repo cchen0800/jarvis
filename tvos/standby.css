@@ -1,8 +1,9 @@
 /*
-  The screensaver both TVs share (design: design_handoff_livingroom_v2,
-  "Standby"). Three views, Widgets, Photos and Clock, laid out at 1920x1080
-  and scaled to the screen. The clock fonts live beside this file in fonts/,
-  so the P3 needs no internet to show them.
+  The screensaver both TVs share: a full-screen scene (flow, aurora, night
+  sky or a photo) with the clock and small cards on top. Each card is one
+  tile of a five-by-five grid of the screen: 384x216 at 1920x1080.
+  The clock fonts live beside this file in fonts/, so the P3 needs no
+  internet to show them.
   No inline styles: the living room's page forbids them, so every value that
   changes is set from standby.js through element.style.
 */
@@ -16,116 +17,120 @@
 
 .jsb{position:fixed;inset:0;z-index:9000;background:#000;color:#fffce1;overflow:hidden;
   font-family:"JSB Geist","Geist",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
-  opacity:0;transition:opacity .7s ease;cursor:none;user-select:none;
-  --clock-font:"JSB Anton",sans-serif;--clock-weight:400;--clock-style:normal;--digit:.5em;--colon:.24em}
+  opacity:0;transition:opacity .9s ease;cursor:none;user-select:none;
+  --clock-font:"JSB Anton",sans-serif;--clock-weight:400;--clock-style:normal;--digit:.5em;--colon:.24em;
+  --glass:rgb(12 13 19 / .48);--line:rgb(255 252 225 / .13);--muted:rgb(255 252 225 / .64)}
 .jsb[hidden]{display:none}
 .jsb.on{opacity:1}
 .jsb *{box-sizing:border-box}
+.jsb-muted{color:var(--muted)}
+.jsb-label{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+/* ------------------------------------------------------------- scenes */
+.jsb-backdrop{position:absolute;inset:0;overflow:hidden}
+.jsb-scene{position:absolute;inset:0;overflow:hidden;opacity:0;transition:opacity 2.5s ease}
+.jsb-scene.on{opacity:1}
+/* the design's Minimal fades: dark at the top for the clock, darker at the
+   bottom for the row of cards */
+.jsb-shade{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgb(0 0 0 / .45) 0,transparent 30%),
+             linear-gradient(0deg,rgb(0 0 0 / .7) 0,transparent 48%)}
+.jsb-star{position:absolute;border-radius:50%;background:#fffce1;box-shadow:0 0 6px rgb(255 252 225 / .8);animation:jsb-twinkle 4s ease-in-out infinite}
+
+.jsb-flow{background:#08080c}
+.jsb-flow canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen}
+.jsb-flow-halo{position:absolute;left:24%;top:20%;width:52%;height:60%;border-radius:50%;border:20px solid rgb(26 142 210 / .12);
+  border-right-color:rgb(240 122 82 / .12);filter:blur(65px);animation:jsb-breathe 24s ease-in-out infinite alternate}
+
+.jsb-aurora{background:linear-gradient(180deg,#04060d 0%,#081322 55%,#0c1a20 100%)}
+.jsb-ribbon{position:absolute;left:-30%;width:160%;border-radius:50%;filter:blur(55px);mix-blend-mode:screen;animation:jsb-ribbon 24s ease-in-out infinite alternate}
+.jsb-ground{position:absolute;left:0;right:0;bottom:0;height:34%;background:linear-gradient(180deg,transparent,#05080c 85%)}
+
+.jsb-night{background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
+.jsb-shoot{position:absolute;height:3px;border-radius:3px;background:linear-gradient(90deg,#fffce1,transparent);animation:jsb-shoot 11s ease-out infinite}
+.jsb-moon{position:absolute;animation:jsb-moonfloat 10s ease-in-out infinite}
+.jsb-moon .halo{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgb(255 236 200 / .32),rgb(26 142 210 / .10) 60%,transparent);animation:jsb-halo 7s ease-in-out infinite}
+.jsb-moon .disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8)}
+.jsb-moon .crater{position:absolute;border-radius:50%;background:rgb(23 24 31 / .09)}
+.jsb-horizon{position:absolute;left:-10%;right:-10%;bottom:-35%;height:60%;border-radius:50%;background:radial-gradient(closest-side,rgb(240 122 82 / .22),transparent 75%);filter:blur(30px)}
+
+.jsb-photos{background:#0a0b10}
+.jsb-photo-none{position:absolute;inset:0;background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
+.jsb-photo{position:absolute;inset:-4%;background-size:cover;background-position:center;opacity:0;transition:opacity 2.5s ease;animation:jsb-kb 60s ease-in-out infinite alternate}
+.jsb-photo.on{opacity:1}
+
+/* ------------------------------------------------- the clock and cards */
 .jsb-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:50% 50%}
 .jsb-drift{position:absolute;inset:0}
 
-/* views */
-.jsb-view{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .6s ease}
-.jsb-view.on{opacity:1;pointer-events:auto}
-.jsb-label{font-size:20px;letter-spacing:.14em;text-transform:uppercase;color:rgb(255 252 225 / .62)}
-.jsb-muted{color:rgb(255 252 225 / .62)}
-
-/* the rolling clock */
-.jsb-clock{display:inline-flex;align-items:baseline;font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);line-height:1}
+.jsb-top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;gap:10px;text-shadow:0 2px 30px rgb(0 0 0 / .45)}
+.jsb-sub{font-size:30px;color:rgb(255 252 225 / .82)}
+.jsb-clock{display:inline-flex;align-items:baseline;font-size:168px;font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);line-height:1}
 .jsb-digits{display:inline-flex;font-variant-numeric:tabular-nums}
 .jsb-cell{display:inline-block;height:1em;line-height:1;width:var(--digit);text-align:center;clip-path:inset(0 -.3em)}
 .jsb-col{display:flex;flex-direction:column;transform:translateY(0);transition-property:transform;transition-timing-function:cubic-bezier(.45,1.45,.45,1)}
 .jsb-col>span{display:block;height:1em;line-height:1}
 .jsb-colon{display:inline-block;height:1em;line-height:.92;width:var(--colon);text-align:center}
-.jsb-ampm{font-family:"JSB Geist",sans-serif;font-style:normal;font-weight:400;letter-spacing:0;color:rgb(255 252 225 / .62);margin-left:.25em}
+.jsb-ampm{font-family:"JSB Geist",sans-serif;font-size:34px;font-style:normal;font-weight:400;color:rgb(255 252 225 / .7);margin-left:14px}
 
-/* view 1: widgets */
-.jsb-card{position:absolute;top:56px;width:878px;height:920px;border-radius:64px;overflow:hidden;background:#111217}
-.jsb-card.left{left:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
-.jsb-card.right{left:978px}
-.jsb-card.left .jsb-clock{font-size:300px}
-.jsb-card.left .jsb-sub{font-size:40px;color:rgb(255 252 225 / .62)}
-.jsb-item{position:absolute;inset:0;opacity:0;transition:opacity .5s ease;pointer-events:none;display:flex;flex-direction:column;padding:72px}
-.jsb-item.on{opacity:1;pointer-events:auto}
-.jsb-pips{position:absolute;right:30px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px}
-.jsb-pips i{width:10px;height:10px;border-radius:5px;background:rgb(255 252 225 / .25);transition:height .3s ease}
-.jsb-pips i.on{height:34px;background:#fffce1}
+.jsb-credit{position:absolute;right:96px;top:84px;max-width:760px;font-size:17px;color:rgb(255 252 225 / .6);text-align:right;
+  text-shadow:0 1px 12px rgb(0 0 0 / .6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* weather item */
-.jsb-sky{position:absolute;inset:0;overflow:hidden;background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
-.jsb-sky.day{background:linear-gradient(180deg,#123766 0%,#285f97 58%,#5f8fbb 100%)}
-.jsb-sky.day .jsb-star,.jsb-sky.day .jsb-shoot,.jsb-sky.day .jsb-moon{display:none}
-.jsb-sky:not(.day) .jsb-sun{display:none}
-.jsb-star{position:absolute;border-radius:50%;background:#fffce1;box-shadow:0 0 6px rgb(255 252 225 / .8);animation:jsb-twinkle 4s ease-in-out infinite}
-.jsb-shoot{position:absolute;right:20%;top:10%;height:2px;border-radius:2px;background:linear-gradient(90deg,#fffce1,transparent);animation:jsb-shoot 11s ease-out infinite}
-.jsb-moon{position:absolute;animation:jsb-moonfloat 10s ease-in-out infinite}
-.jsb-moon .halo{position:absolute;border-radius:50%;background:radial-gradient(closest-side,rgb(255 236 200 / .32),rgb(26 142 210 / .10) 60%,transparent);animation:jsb-halo 7s ease-in-out infinite}
-.jsb-moon .disc{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8)}
-.jsb-moon .crater{position:absolute;border-radius:50%;background:rgb(23 24 31 / .09)}
-.jsb-sun{position:absolute;right:-120px;top:-160px;width:720px;height:720px;border-radius:50%;background:radial-gradient(closest-side,rgb(255 236 200 / .55),rgb(255 236 200 / .12) 55%,transparent)}
-.jsb-wx{position:absolute;left:72px;bottom:72px;display:flex;flex-direction:column;gap:10px}
-.jsb-wx .temp{font-size:260px;line-height:.9;font-weight:400;letter-spacing:-.07em}
-.jsb-wx .line{font-size:40px}
+/* the cards lie flat in one line along the bottom (Chris, 2026-10-01) */
+.jsb-cards{position:absolute;left:96px;bottom:72px;display:flex;gap:20px;transition:opacity .6s ease}
+.jsb.bare .jsb-cards{opacity:0}
+.jsb-card{position:relative;flex:0 0 384px;width:384px;height:216px;border-radius:28px;overflow:hidden;padding:24px 28px;
+  background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(22px) saturate(1.2);-webkit-backdrop-filter:blur(22px) saturate(1.2);
+  box-shadow:0 24px 60px rgb(0 0 0 / .35);display:flex;flex-direction:column}
 
-/* now playing item */
-.jsb-np-glow{position:absolute;right:-260px;top:-260px;width:900px;height:900px;border-radius:50%;background:radial-gradient(closest-side,rgb(240 122 82 / .35),transparent 75%);filter:blur(40px);pointer-events:none}
-.jsb-art{position:relative;width:440px;height:440px;border-radius:24px;overflow:hidden;object-fit:cover;background:#1b1c24;box-shadow:0 40px 120px rgb(0 0 0 / .55),0 0 0 1px rgb(255 252 225 / .08)}
-.jsb-np-label{position:relative;margin-top:auto}
-.jsb-np-title{position:relative;margin-top:14px;font-size:76px;line-height:1;font-weight:450;letter-spacing:-.045em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jsb-np-artist{position:relative;margin-top:8px;font-size:40px;color:rgb(255 252 225 / .62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jsb-bar{position:relative;margin-top:36px;height:6px;border-radius:3px;background:rgb(255 252 225 / .14)}
-.jsb-bar i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:3px;background:#fffce1}
+/* weather */
+.jsb-wx-orb{position:absolute;right:26px;top:24px;width:46px;height:46px;border-radius:50%}
+.jsb-wx-orb.sun{background:radial-gradient(circle at 40% 38%,#fff3c9,#ffc46b 60%,#f39b4a);box-shadow:0 0 36px rgb(255 190 110 / .6)}
+.jsb-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffce1,#e7dedf 55%,#bdb5b8);box-shadow:0 0 30px rgb(255 236 200 / .35)}
+.jsb-wx-temp{margin-top:auto;font-size:92px;line-height:.95;letter-spacing:-.06em}
+.jsb-wx-line{margin-top:6px;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* lights item */
-.jsb-lights-title{margin-top:12px;font-size:84px;line-height:1;font-weight:400;letter-spacing:-.045em}
-.jsb-rows{margin-top:auto;display:flex;flex-direction:column}
-.jsb-row{display:flex;align-items:center;gap:24px;height:150px;border-top:1px solid rgb(255 252 225 / .1)}
-.jsb-row .dot{width:18px;height:18px;border-radius:50%;background:rgb(255 252 225 / .25)}
-.jsb-row .name{flex:1;font-size:52px;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.jsb-row .value{font-size:36px;color:rgb(255 252 225 / .62)}
-.jsb-toggle{position:relative;flex:0 0 108px;width:108px;height:62px;border-radius:31px;background:rgb(255 252 225 / .14)}
-.jsb-toggle i{position:absolute;top:6px;left:6px;width:50px;height:50px;border-radius:50%;background:#fffce1;transition:left .2s ease}
-.jsb-row.lit .jsb-toggle{background:#f07a52}
-.jsb-row.lit .jsb-toggle i{left:52px}
-
-/* headlines item */
-.jsb-news{margin-top:auto;display:flex;flex-direction:column}
-.jsb-story{display:flex;flex-direction:column;gap:12px;padding:32px 0;border-top:1px solid rgb(255 252 225 / .1)}
-.jsb-story .src{font-size:18px;letter-spacing:.12em;text-transform:uppercase;color:rgb(255 252 225 / .5)}
-.jsb-story .title{font-size:34px;line-height:1.12;letter-spacing:-.025em;text-wrap:pretty;color:rgb(255 252 225 / .78);
+/* now playing */
+.jsb-c-music{flex-direction:row;gap:22px;padding:24px}
+.jsb-art{flex:0 0 156px;width:156px;height:156px;border-radius:16px;object-fit:cover;background:#1b1c24;box-shadow:0 12px 30px rgb(0 0 0 / .45)}
+.jsb-np-text{display:flex;flex-direction:column;min-width:0;padding-top:4px}
+.jsb-np-title{margin-top:10px;font-size:26px;line-height:1.1;letter-spacing:-.02em;font-weight:500;
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.jsb-story:first-child .src{color:#f07a52}
-.jsb-story:first-child .title{font-size:52px;color:#fffce1;-webkit-line-clamp:3}
+.jsb-np-artist{margin-top:6px;font-size:19px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jsb-bar{position:absolute;left:202px;right:24px;bottom:28px;height:4px;border-radius:2px;background:rgb(255 252 225 / .16)}
+.jsb-bar i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:2px;background:#fffce1}
 
-/* view 2: photos */
-.jsb-backdrop{position:absolute;inset:0;overflow:hidden;opacity:0;transition:opacity .6s ease}
-.jsb-backdrop.on{opacity:1}
-.jsb-photo{position:absolute;inset:-4%;background-size:cover;background-position:center;opacity:0;transition:opacity 2.5s ease;animation:jsb-kb 60s ease-in-out infinite alternate}
-.jsb-photo.on{opacity:1}
-.jsb-photo-none{position:absolute;inset:0;background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
-.jsb-photo-shade{position:absolute;left:0;top:0;width:1200px;height:600px;background:radial-gradient(ellipse at 0% 0%,rgb(0 0 0 / .5),transparent 65%);pointer-events:none}
-.jsb-photo-text{position:absolute;left:96px;top:80px;display:flex;flex-direction:column;gap:8px;pointer-events:none;text-shadow:0 2px 30px rgb(0 0 0 / .45)}
-.jsb-photo-text .jsb-clock{font-size:200px}
-.jsb-photo-text .jsb-sub{font-size:40px;color:rgb(255 252 225 / .85)}
-.jsb-credit{position:absolute;right:96px;bottom:64px;font-size:18px;color:rgb(255 252 225 / .55);text-shadow:0 1px 12px rgb(0 0 0 / .6);max-width:900px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* lights */
+.jsb-rows{margin-top:auto;display:flex;flex-direction:column}
+.jsb-row{display:flex;align-items:center;gap:14px;height:46px;border-top:1px solid rgb(255 252 225 / .08)}
+.jsb-row .dot{flex:0 0 12px;width:12px;height:12px;border-radius:50%;background:rgb(255 252 225 / .22)}
+.jsb-row .name{flex:1;font-size:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jsb-row .value{font-size:19px;color:var(--muted)}
 
-/* view 3: clock */
-.jsb-view.clock{display:flex;flex-direction:column;align-items:center;justify-content:center}
-.jsb-view.clock .jsb-sub{font-size:40px;color:rgb(255 252 225 / .62)}
-.jsb-view.clock .jsb-clock{font-size:600px;line-height:.86;margin-top:24px}
+/* one headline, with its picture behind it */
+.jsb-c-news{padding:0}
+.jsb-news-pic{position:absolute;inset:0;background-size:cover;background-position:center}
+.jsb-c-news.has-pic .jsb-news-pic::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgb(0 0 0 / .05) 0%,rgb(0 0 0 / .35) 40%,rgb(0 0 0 / .82) 100%)}
+.jsb-news-text{position:relative;margin-top:auto;padding:20px 24px 22px;display:flex;flex-direction:column;gap:8px}
+.jsb-news-src{color:#f07a52;font-size:13px}
+.jsb-news-title{font-size:23px;line-height:1.15;letter-spacing:-.015em;text-wrap:pretty;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-shadow:0 1px 10px rgb(0 0 0 / .5)}
 
-/* pager and night */
-.jsb-pager{position:absolute;left:0;right:0;bottom:24px;display:flex;justify-content:center;gap:12px}
-.jsb-pager i{width:12px;height:12px;border-radius:6px;background:rgb(255 252 225 / .3);transition:width .3s ease}
-.jsb-pager i.on{width:40px;background:#fffce1}
-.jsb-night,.jsb-night-dim{position:absolute;inset:0;pointer-events:none;display:none}
-.jsb-night{background:#ff2a18;mix-blend-mode:multiply}
+/* which scene, and night */
+.jsb-pager{position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;gap:10px}
+.jsb-pager i{width:8px;height:8px;border-radius:4px;background:rgb(255 252 225 / .28);transition:width .3s ease}
+.jsb-pager i.on{width:28px;background:rgb(255 252 225 / .85)}
+.jsb-pager i[hidden]{display:none}
+.jsb-night-red,.jsb-night-dim{position:absolute;inset:0;pointer-events:none;display:none}
+.jsb-night-red{background:#ff2a18;mix-blend-mode:multiply}
 .jsb-night-dim{background:rgb(0 0 0 / .25)}
-.jsb.night .jsb-night,.jsb.night .jsb-night-dim{display:block}
+.jsb.night .jsb-night-red,.jsb.night .jsb-night-dim{display:block}
 
 @keyframes jsb-kb{0%{transform:scale(1) translate(0,0)}100%{transform:scale(1.12) translate(-2%,-1.5%)}}
 @keyframes jsb-twinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
 @keyframes jsb-halo{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.18);opacity:.85}}
 @keyframes jsb-moonfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
 @keyframes jsb-shoot{0%,86%{opacity:0;transform:translate(0,0) rotate(-28deg)}88%{opacity:1}100%{opacity:0;transform:translate(-700px,370px) rotate(-28deg)}}
+@keyframes jsb-ribbon{0%{transform:translateX(-7%) rotate(-7deg) skewX(-14deg) scaleY(.75)}100%{transform:translateX(7%) rotate(-3deg) skewX(12deg) scaleY(1.25)}}
+@keyframes jsb-breathe{to{transform:translate(-30px,-25px) scale(1.1)}}
 @media (prefers-reduced-motion:reduce){.jsb *{animation:none!important;transition:none!important}}

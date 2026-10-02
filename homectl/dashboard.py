@@ -222,6 +222,58 @@ def news(force: bool = False) -> dict:
                 "stale": not bool(items)}
 
 
+# ------------------------------------------------------------- the Onion
+# A gag Chris asked for on 2026-10-01: the TV screensaver slips an Onion
+# story in among the real headlines, under a serious paper's name. It lives
+# apart from NEWS_FEEDS on purpose, so the briefing, the deck and the brain
+# never read satire as news. Only tvos.standby_headlines mixes it in.
+ONION_FEED = "https://theonion.com/feed/"
+ONION_TTL_S = 30 * 60
+# Satire on a shared TV: a guest reads it too. Skip the crude ones.
+ONION_SKIP = re.compile(r"\b(sex\w*|porn\w*|jerk\w* off|masturbat\w*|rape\w*|fuck\w*|shit\w*|cum\w*|"
+                        r"penis\w*|vagina\w*|nude\w*|naked|horny|pervs?|orgasm\w*|genital\w*)\b", re.I)
+_ONION_LOCK = threading.Lock()
+_ONION: dict = {"at": 0.0, "items": []}
+
+
+def _page_image(url: str) -> str:
+    """A story page's own preview picture (its og:image), or ''."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=6) as response:
+        head = response.read(200_000).decode("utf-8", "replace")
+    m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', head)
+    src = html.unescape(m.group(1)).strip() if m else ""
+    return src if src.startswith("https://") else ""
+
+
+def onion(force: bool = False) -> list[dict]:
+    """The newest clean Onion stories, each with its picture. Cached for half
+    an hour; a failed fetch keeps the last good list."""
+    now = time.time()
+    with _ONION_LOCK:
+        if _ONION["items"] and not force and now - _ONION["at"] < ONION_TTL_S:
+            return list(_ONION["items"])
+    try:
+        rows = [r for r in _fetch_feed("Satire", "The Onion", ONION_FEED)
+                if not ONION_SKIP.search(r["title"])][:4]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            pics = list(pool.map(lambda r: _safe(_page_image, r["link"]) if r["link"] else "", rows))
+        items = [dict(r, image=r["image"] or pic) for r, pic in zip(rows, pics)]
+    except Exception:
+        items = []
+    with _ONION_LOCK:
+        if items:
+            _ONION.update(at=now, items=items)
+        return list(_ONION["items"])
+
+
+def _safe(fn, *args) -> str:
+    try:
+        return fn(*args)
+    except Exception:
+        return ""
+
+
 def snapshot() -> dict:
     feed = news()
     return {"ok": True, "tasks": tasks(), "news": feed["items"],

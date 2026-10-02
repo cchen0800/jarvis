@@ -734,6 +734,7 @@
     try {
       const data = await api("/api/ambient");
       ambient = data;
+      if (tv) loadStoryPhotos();
       if (tv) {
         renderWeather();
         updateSaverData();
@@ -745,6 +746,31 @@
       /* The clock and local savers always remain available. */
     } finally {
       ambientLoading = false;
+    }
+  }
+  // Each headline's picture comes on its own, one at a time, because the
+  // link to the Mini carries at most 32 KB per answer. Kept by title.
+  const storyPhotos = new Map();
+  let loadingPhotos = false;
+  async function loadStoryPhotos() {
+    if (loadingPhotos) return;
+    loadingPhotos = true;
+    try {
+      const list = ambient.headlines || [];
+      for (let i = 0; i < list.length; i++) {
+        if (storyPhotos.has(list[i].title)) continue;
+        try {
+          const r = await api("/api/ambient/photo?i=" + i);
+          if (r.title) storyPhotos.set(r.title, r.src);
+        } catch {
+          break;
+        }
+      }
+      while (storyPhotos.size > 20)
+        storyPhotos.delete(storyPhotos.keys().next().value);
+      updateSaverData();
+    } finally {
+      loadingPhotos = false;
     }
   }
   function renderSceneChoices() {
@@ -896,17 +922,17 @@
       ? `https://th.wallhaven.cc/small/${match[1].slice(0, 2)}/${match[1]}.jpg`
       : row.src;
   }
-  // The screensaver is tvos/standby.js, shared with the bedroom: Widgets,
-  // Photos and Clock. This page decides when it starts and stops and hands
-  // it the room. The phone still picks scenes by their old names, and each
-  // name opens the matching view.
+  // The screensaver is tvos/standby.js, shared with the bedroom: a moving
+  // scene with small cards on top. This page decides when it starts and
+  // stops and hands it the room. The phone still picks scenes by their old
+  // names: each keeps its scene up, and Now Playing is a card on every one.
   const SCENE_VIEWS = {
-    landscape: { view: "photos", source: "bing" },
-    futuristic: { view: "photos", source: "wallhaven" },
-    music: { view: "widgets", card: "music" },
-    sky: { view: "widgets", card: "weather" },
-    generative: { view: "clock" },
-    aurora: { view: "clock" },
+    landscape: { scene: "photos", source: "bing" },
+    futuristic: { scene: "photos", source: "wallhaven" },
+    generative: { scene: "flow" },
+    aurora: { scene: "aurora" },
+    sky: { scene: "sky" },
+    music: {},
   };
   const musicArt = () =>
     ambient.music?.playing && safeImage(ambient.music.art, ["i.scdn.co"]);
@@ -921,7 +947,9 @@
       weather: ambient.weather,
       music: musicArt() ? ambient.music : null,
       photos: pool.map((w) => ({ src: w.src, title: w.title, credit: w.credit })),
-      headlines: ambient.headlines || [],
+      headlines: (ambient.headlines || []).map((h) =>
+        storyPhotos.get(h.title) ? { ...h, photo: storyPhotos.get(h.title) } : h,
+      ),
       lights: lights
         .filter((l) => l.reachable !== false)
         .map((l) => ({
@@ -978,7 +1006,7 @@
     const photo = wallpaper
       ? (ambient.wallpapers || []).find((w) => w.id === wallpaper)?.src
       : undefined;
-    saver.show({ view: scene.view, card: scene.card, photo });
+    saver.show({ scene: scene.scene, photo });
     loadAmbient();
     return true;
   }
@@ -1027,7 +1055,7 @@
       status: () => ({
         sleeping: sleeping() && !waking,
         scene: activeSaver,
-        view: saver?.view || null,
+        view: saver?.scene || null,
         rotating: activeSaver === "auto",
         idleMinutes,
         available: availableSavers(),

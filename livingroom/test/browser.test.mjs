@@ -84,7 +84,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   for (const [width,height,name] of [[1600,1200,'wallpaper-4x3'],[2560,1080,'wallpaper-ultrawide'],[720,1280,'wallpaper-portrait']]) {
     await homeSession.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await sleep(150);
-    const coverage=await evalPage(browser,`(() => {const saver=document.querySelector('.jsb'),image=document.querySelector('.jsb-photo.on'),s=saver.getBoundingClientRect(),i=image.getBoundingClientRect(),clock=document.querySelector('.jsb-photo-text .jsb-clock').getBoundingClientRect();return {root:saver.parentElement===document.body,full:s.left===0&&s.top===0&&s.width===innerWidth&&s.height===innerHeight,covered:i.left<=0&&i.top<=0&&i.right>=innerWidth&&i.bottom>=innerHeight,fit:getComputedStyle(image).backgroundSize,clock:clock.left>=0&&clock.top>=0&&clock.right<=innerWidth&&clock.bottom<=innerHeight};})()`);
+    const coverage=await evalPage(browser,`(() => {const saver=document.querySelector('.jsb'),image=document.querySelector('.jsb-photo.on'),s=saver.getBoundingClientRect(),i=image.getBoundingClientRect(),clock=document.querySelector('.jsb-top .jsb-clock').getBoundingClientRect();return {root:saver.parentElement===document.body,full:s.left===0&&s.top===0&&s.width===innerWidth&&s.height===innerHeight,covered:i.left<=0&&i.top<=0&&i.right>=innerWidth&&i.bottom>=innerHeight,fit:getComputedStyle(image).backgroundSize,clock:clock.left>=0&&clock.top>=0&&clock.right<=innerWidth&&clock.bottom<=innerHeight};})()`);
     assert.deepEqual(coverage,{root:true,full:true,covered:true,fit:'cover',clock:true},name+' fills the viewport');
     await capture(homeSession,name);
   }

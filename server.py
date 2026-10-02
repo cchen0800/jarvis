@@ -1349,7 +1349,9 @@ def _directions_action(b: dict | None = None) -> dict:
 PHOTO_HOSTS = ("www.bing.com", "w.wallhaven.cc",
                "picsum.photos", "fastly.picsum.photos",
                "ca-times.brightspotcdn.com", "cdn.arstechnica.net",
-               "images.mktw.net", "www.engadget.com")
+               "images.mktw.net", "www.engadget.com",
+               # the screensaver's Onion gag (dashboard.onion)
+               "theonion.com")
 _PHOTOS: dict = {}          # src -> (bytes, content type); the last few only
 _PHOTOS_LOCK = threading.Lock()
 
@@ -5691,10 +5693,16 @@ def _tvos_weather() -> dict:
 
 
 def _tvos_headlines() -> dict:
-    """Three headlines for the screensaver. The living room asks through
-    its bridge, the bedroom through _tvos_standby."""
+    """The screensaver's stories, real ones with two Onion stories among
+    them (a gag Chris asked for). The living room asks through its bridge,
+    the bedroom through _tvos_standby."""
     try:
-        return {"ok": True, "headlines": tvos_mod.standby_headlines(dashboard.news().get("items"))}
+        try:
+            joke = dashboard.onion()
+        except Exception:
+            joke = []
+        return {"ok": True, "headlines": tvos_mod.standby_headlines(
+            dashboard.news().get("items"), joke, hosts=PHOTO_HOSTS)}
     except Exception as e:
         print(f"tvos headlines: {e}", file=sys.stderr)
         return {"ok": True, "headlines": []}

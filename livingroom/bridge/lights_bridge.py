@@ -17,13 +17,21 @@ import urllib.request
 from pathlib import Path
 
 ROOM = "living room"
+PHOTO_STORIES = 5      # the screensaver's stories: three real, two Onion
+PHOTO_MAX = 30000      # the P3 reads at most 32 KB from this script
 LOOK = re.compile(r"[a-z0-9_]{1,40}")
 NAMES = frozenset(("Living room lamp", "living room TV light", "Living room ikea lamp"))
 
 
 def validate(body):
-    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "ambient", "looks", "look"):
+    if not isinstance(body, dict) or body.get("action") not in ("snapshot", "set", "ambient", "looks", "look", "photo"):
         raise ValueError("Unsupported light control")
+    if body["action"] == "photo":
+        # One headline's picture, by its place in the list. A number only:
+        # never an address, so the P3 cannot point the Mini anywhere.
+        if set(body) != {"action", "index"} or type(body["index"]) is not int or not 0 <= body["index"] < PHOTO_STORIES:
+            raise ValueError("Unsupported light control")
+        return None
     if body["action"] in ("snapshot", "ambient", "looks"):
         if set(body) != {"action"}:
             raise ValueError("Unsupported light control")
@@ -64,10 +72,47 @@ def upstream(path, token, body=None):
         return json.load(response)
 
 
-def handle(body, call):
+def upstream_bytes(path, token):
+    req = urllib.request.Request("http://127.0.0.1:18130" + path, headers={"Authorization": "Bearer " + token})
+    with urllib.request.urlopen(req, timeout=12) as response:
+        return response.read(12_000_000)
+
+
+def photo(call, fetch, index):
+    """A headline's picture, small enough to cross to the P3 as a data URL.
+    The Mini's own /photo route fetches it, from its own list of hosts."""
+    import subprocess
+    import tempfile
+    from urllib.parse import quote
+    rows = call("/tvos/api/headlines", None).get("headlines") or []
+    row = rows[index] if index < len(rows) and isinstance(rows[index], dict) else {}
+    out = {"ok": True, "title": str(row.get("title") or "")[:180], "src": None}
+    image = row.get("image")
+    if not isinstance(image, str) or not image.startswith("https://"):
+        return out
+    raw = fetch("/photo?src=" + quote(image, safe=""))
+    with tempfile.TemporaryDirectory() as folder:
+        src, dst = Path(folder) / "in", Path(folder) / "out.jpg"
+        src.write_bytes(raw)
+        # sips ships with macOS: no Pillow, nothing to install.
+        for size, quality in ((480, 55), (400, 45), (320, 40)):
+            done = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality),
+                                   "-Z", str(size), str(src), "--out", str(dst)], capture_output=True, timeout=15)
+            if done.returncode != 0 or not dst.exists():
+                return out
+            data = "data:image/jpeg;base64," + base64.b64encode(dst.read_bytes()).decode()
+            if len(data) <= PHOTO_MAX:
+                out["src"] = data
+                return out
+    return out
+
+
+def handle(body, call, fetch=None):
     patch = validate(body)
     if body["action"] == "ambient":
         return ambient(call)
+    if body["action"] == "photo":
+        return photo(call, fetch, body["index"])
     if body["action"] == "look":
         result = call("/scene", patch)
         if not result.get("ok"):
@@ -133,8 +178,9 @@ def ambient(call):
     except Exception:
         pass
     try:
-        # Three headlines for the screensaver, text only: no links, no images.
-        for row in (call("/tvos/api/headlines", None).get("headlines") or [])[:3]:
+        # The screensaver's stories, text only: no links, no image addresses.
+        # A picture is asked for one at a time ("photo"), by its place here.
+        for row in (call("/tvos/api/headlines", None).get("headlines") or [])[:PHOTO_STORIES]:
             if isinstance(row, dict) and isinstance(row.get("title"), str) and row["title"].strip():
                 at = row.get("at")
                 out["headlines"].append({"source": str(row.get("source") or "News")[:40],
@@ -183,7 +229,8 @@ def main():
         token = env.get("HOMECTL_TOKEN", "")
         if not token:
             raise RuntimeError("Controller not configured")
-        out = handle(body, lambda path, patch: upstream(path, token, patch))
+        out = handle(body, lambda path, patch: upstream(path, token, patch),
+                     lambda path: upstream_bytes(path, token))
     except ValueError:
         out = {"ok": False, "error": "Invalid living-room light control"}
     except Exception:

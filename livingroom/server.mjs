@@ -203,6 +203,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         return respond(200,await lightWork(()=>lights.snapshot()));
       }
+      if(req.method==='GET' && path==='/api/ambient/photo') {
+        if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        const index=Number(new URL(req.url,origin).searchParams.get('i'));
+        try {return respond(200,await ambient.photo(index));}
+        catch(error) {return respond(error.status || 503,{error:error.status?error.message:'Picture unavailable.'});}
+      }
       if(req.method==='GET' && path==='/api/ambient') {
         if(!authorised)return respond(401,{error:'Pair your phone with the TV.'});
         return respond(200,await ambient.snapshot());

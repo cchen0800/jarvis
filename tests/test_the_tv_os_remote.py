@@ -601,9 +601,34 @@ class TheScreensaverTests(unittest.TestCase):
             {"source": "B", "title": "new", "at": 9}, {"source": "News", "title": "mid", "at": 5},
             {"source": "A", "title": "old", "at": 1}])
 
+    def test_onion_stories_slip_in_under_a_serious_name(self) -> None:
+        """Chris's gag (2026-10-01): two Onion stories among the real ones,
+        each under a serious paper's name that stays the same all day."""
+        real = [{"title": f"Real {i}", "source": "AP", "published_at": i,
+                 "image": "https://cdn.arstechnica.net/a.jpg"} for i in range(5)]
+        joke = [{"title": "Area Man Passionate Defender Of What He Imagines Constitution To Be",
+                 "image": "https://theonion.com/wp-content/uploads/x.jpg"},
+                {"title": "Nation Shrugs", "image": "https://evil.example/x.jpg"}]
+        hosts = ("cdn.arstechnica.net", "theonion.com")
+        got = tvos.standby_headlines(real, joke, hosts=hosts)
+        self.assertEqual([h["title"] for h in got], ["Real 4", joke[0]["title"], "Real 3", "Nation Shrugs", "Real 2"])
+        self.assertIn(got[1]["source"], tvos.SERIOUS_PAPERS)
+        self.assertEqual(got[1]["source"], tvos.standby_headlines(real, joke, hosts=hosts)[1]["source"])
+        self.assertEqual(got[1]["image"], joke[0]["image"])
+        self.assertNotIn("image", got[3], "a picture from any other host is dropped")
+        self.assertNotIn("The Onion", [h["source"] for h in got])
+
+    def test_the_onion_feed_never_reaches_the_news(self) -> None:
+        from homectl import dashboard
+        self.assertNotIn(dashboard.ONION_FEED, [url for _, _, url in dashboard.NEWS_FEEDS])
+        self.assertTrue(dashboard.ONION_SKIP.search("Let's See You Pervs Jerk Off To This"))
+        self.assertFalse(dashboard.ONION_SKIP.search("Dude Wipes Introduces New Flushable Khakis"))
+        self.assertIn("theonion.com", server.PHOTO_HOSTS)
+
     def test_the_bedroom_route_survives_every_source_failing(self) -> None:
         with patch.object(server.spotify, "current", side_effect=RuntimeError("down")), \
-                patch.object(server.dashboard, "news", side_effect=RuntimeError("down")):
+                patch.object(server.dashboard, "news", side_effect=RuntimeError("down")), \
+                patch.object(server.dashboard, "onion", side_effect=RuntimeError("down")):
             got = server._tvos_standby()
         self.assertEqual(got["music"], None)
         self.assertEqual(got["headlines"], [])

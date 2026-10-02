@@ -27,19 +27,10 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 - **Home:** the clock, the weather and the room on the left: the room's lights, then Continue (the last apps, with the page each was left on). Nine apps on the right, with More services above them.
 - **Lights** (both rooms since 2026-10-01): a row of looks, then one card for each light, with a big brightness number, a slider and five colours. The bedroom's three lights are named the way Chris says them (Lamp, Light bars, TV backlight). The living room's IKEA lamp is a plug, so it only switches.
 - **More services:** the other 21 apps, in four groups: more movies and shows, free, live TV and sports, music.
-- **Screensaver:** after 5 minutes with no remote press. It is `standby.js` and `standby.css`, the same files in both rooms (design: `design_handoff_livingroom_v2`, Standby). It has three views:
-  - **Widgets:** a big clock card, and a card that flips every 30 seconds between the weather, what Spotify is playing, the lights and three headlines.
-  - **Photos:** a Bing or Wallhaven picture that drifts slowly and changes every 3 minutes, with the clock over it.
-  - **Clock:** one huge clock.
-  Left and right switch views, and up and down flip the card. Any other key, a click or (in the bedroom) the pointer wakes it. The press that wakes it only wakes it, so it can never open an app. The clock digits roll into place, the clock font is one setting (seven fonts, stored in `fonts/`), and every minute the picture steps a few pixels so a still clock cannot mark the panel.
-
-The TV is drawn at 1920×1080 and scaled to fit, so it looks the same on a 4K
-panel and inside the bedroom's browser window. The arrow keys move to the
-nearest thing in that direction, and the remote's pointer highlights whatever
-it rests on.
-
-## The phone remote
-
+- **Screensaver:** after 5 minutes with no remote press. It is `standby.js` and `standby.css`, the same files in both rooms. A full-screen scene changes every 3 minutes: flowing light, aurora, night sky, or a Bing or Wallhaven photo. The clock (Anton) sits top left. Up to four cards lie in one line along the bottom, each one tile of a five-by-five grid of the screen: weather, Now Playing (when Spotify plays), the lights, and one headline at a time with its picture.
+  - **The headlines are a gag on purpose.** Two of the five stories are from The Onion, shown under a serious paper's name (Chris, 2026-10-01). The Onion feed (`dashboard.onion`) never joins `NEWS_FEEDS`, so the briefing never reads satire as news, and crude titles are skipped because guests see the TV.
+  - **Remote:** left and right change the scene and keep it; up and down hide and show the cards. Any other key, a click or (in the bedroom) the pointer wakes it, and the waking press never opens an app.
+  - **Pictures:** the bedroom loads them through the Mini's `/photo`. The living room asks the Mini for each one through its bridge (`photo`, by number), shrunk to a small JPEG, because the bridge returns at most 32 KB.
 - **Remote:** one pad for two jobs. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pad has a trackpad's gain: slow for precision, further when you flick. On Arrows, swipe for arrow keys and tap for Select.
 - **Below the pad:** Back and Home, then rewind 10 s, Play / pause and forward 10 s, then volume. Back presses Escape when the page has nothing to go back to.
 - **The field at the bottom:** opens a typing sheet. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".

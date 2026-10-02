@@ -87,7 +87,7 @@ class ScopedBridge(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
         self.assertIsNone(bridge.track_duration("../../private"))
 
-    def test_headlines_are_three_lines_of_text(self):
+    def test_headlines_are_lines_of_text(self):
         def call(path, body):
             if path == "/tvos/api/headlines":
                 return {"headlines": [{"source": "AP", "title": " One ", "at": 5, "link": "https://private"},
@@ -97,8 +97,36 @@ class ScopedBridge(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(bridge.Path, "home", return_value=Path(folder)):
             result = bridge.handle({"action": "ambient"}, call)
         self.assertEqual(result["headlines"], [{"source": "AP", "title": "One", "at": 5},
-                                               {"source": "News", "title": "Two", "at": None}])
+                                               {"source": "News", "title": "Two", "at": None},
+                                               {"source": "X", "title": "Three", "at": None},
+                                               {"source": "News", "title": "Four", "at": None}])
         self.assertNotIn("private", json.dumps(result))
+
+    def test_a_photo_is_asked_for_by_number_only(self):
+        for body in ({"action": "photo"}, {"action": "photo", "index": "0"}, {"action": "photo", "index": 9},
+                     {"action": "photo", "index": 0, "src": "https://evil.example"}, {"action": "photo", "index": True}):
+            with self.assertRaises(ValueError, msg=body):
+                bridge.validate(body)
+        self.assertIsNone(bridge.validate({"action": "photo", "index": 4}))
+
+    def test_a_photo_crosses_small_enough_for_the_p3(self):
+        import shutil
+        if not shutil.which("sips"):
+            self.skipTest("sips is macOS only")
+        jpeg = subprocess_jpeg()
+        seen = []
+        call = lambda path, body: {"headlines": [{"title": "One", "image": "https://cdn.arstechnica.net/a.jpg"},
+                                                {"title": "Two"}]}
+        def fetch(path):
+            seen.append(path)
+            return jpeg
+        got = bridge.handle({"action": "photo", "index": 0}, call, fetch)
+        self.assertEqual(seen, ["/photo?src=https%3A%2F%2Fcdn.arstechnica.net%2Fa.jpg"])
+        self.assertEqual(got["title"], "One")
+        self.assertTrue(got["src"].startswith("data:image/jpeg;base64,"))
+        self.assertLessEqual(len(json.dumps(got)), 32768)
+        self.assertIsNone(bridge.handle({"action": "photo", "index": 1}, call, fetch)["src"])
+        self.assertIsNone(bridge.handle({"action": "photo", "index": 3}, call, fetch)["src"])
 
     def test_partial_failure_is_not_success(self):
         result = bridge.handle({"action": "set", "on": False}, lambda path, body: {"ok": False})
@@ -156,3 +184,19 @@ class LivingRoomLooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def subprocess_jpeg():
+    """A real 1600x900 photo-like JPEG, made with sips from noise."""
+    import os, subprocess, tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        raw = Path(folder) / "a.bmp"
+        w, h = 1600, 900
+        row = (w * 3 + 3) & ~3
+        header = b"BM" + (54 + row * h).to_bytes(4, "little") + b"\0\0\0\0" + (54).to_bytes(4, "little")
+        header += (40).to_bytes(4, "little") + w.to_bytes(4, "little") + h.to_bytes(4, "little")
+        header += (1).to_bytes(2, "little") + (24).to_bytes(2, "little") + b"\0" * 24
+        raw.write_bytes(header + os.urandom(row * h))
+        out = Path(folder) / "a.jpg"
+        subprocess.run(["sips", "-s", "format", "jpeg", str(raw), "--out", str(out)], capture_output=True, check=True)
+        return out.read_bytes()

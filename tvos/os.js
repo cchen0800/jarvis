@@ -412,7 +412,10 @@
   function feedSaver() {
     if(!saver) return;
     const w=weather && weather.ok!==false && weather.temp!=null?weather:null;
-    saver.update({room:ROOM || 'Lights',weather:w,photos:extras.photos || [],music:extras.music || null,headlines:extras.headlines || [],
+    // A story's picture comes through the room's own /photo route: hotlinked,
+    // some news CDNs hand a TV a 1x1 pixel.
+    const headlines=(extras.headlines || []).map(h=>h.image?{...h,photo:'/photo?src='+encodeURIComponent(h.image)+(TOKEN?'&token='+encodeURIComponent(TOKEN):'')}:h);
+    saver.update({room:ROOM || 'Lights',weather:w,photos:extras.photos || [],music:extras.music || null,headlines,
       lights:lights.filter(l=>l.reachable!==false).map(l=>({key:l.name,name:title(l),on:!!l.on,brightness:l.brightness,dimmable:!isPlug(l),
         color:/^[0-9a-f]{6}$/i.test(l.color || '')?'#'+l.color:'#ffa757'}))});
   }

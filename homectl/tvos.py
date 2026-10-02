@@ -172,12 +172,36 @@ def standby_music(current, now: float) -> dict | None:
     return dict(out, playing=True, art=art, at=now)
 
 
-def standby_headlines(items, count: int = 3) -> list[dict]:
-    """The newest stories first, one line each: source, title, when."""
-    rows = [r for r in items or [] if isinstance(r, dict) and str(r.get("title") or "").strip()]
-    rows.sort(key=lambda r: -(r.get("published_at") or 0))
-    return [{"source": str(r.get("source") or "News")[:40], "title": str(r["title"]).strip()[:180],
-             "at": r.get("published_at") or None} for r in rows[:count]]
+# Where an Onion story claims to come from (Chris's gag, 2026-10-01). The
+# name is picked from the title, so a story keeps its byline all day.
+SERIOUS_PAPERS = ("The New York Times", "Reuters", "Associated Press", "BBC News",
+                  "The Wall Street Journal", "NPR", "The Washington Post", "Bloomberg")
+
+
+def _byline(title: str) -> str:
+    return SERIOUS_PAPERS[sum(title.encode()) % len(SERIOUS_PAPERS)]
+
+
+def standby_headlines(items, onion=(), hosts=(), count: int = 3, jokes: int = 2) -> list[dict]:
+    """The screensaver's stories: the newest `count` real ones, with `jokes`
+    Onion stories slipped in between them under a serious paper's name.
+    A picture rides along only from one of `hosts` (the room's photo route
+    fetches nothing else)."""
+    def row(r, source):
+        out = {"source": source[:40], "title": str(r["title"]).strip()[:180],
+               "at": r.get("published_at") or None}
+        img = str(r.get("image") or "")
+        host = urllib.parse.urlparse(img).hostname if img else None
+        if host in hosts and _safe_https(img, host):
+            out["image"] = img
+        return out
+    clean = lambda rows: [r for r in rows or [] if isinstance(r, dict) and str(r.get("title") or "").strip()]
+    real = sorted(clean(items), key=lambda r: -(r.get("published_at") or 0))[:count]
+    out = [row(r, str(r.get("source") or "News")) for r in real]
+    for i, r in enumerate(clean(onion)[:jokes]):
+        title = str(r["title"]).strip()
+        out.insert(min(len(out), 1 + i * 2), row(r, _byline(title)))
+    return out
 
 
 def _load() -> dict:
