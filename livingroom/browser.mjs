@@ -101,10 +101,18 @@ export class Browser {
     if (!existing) {
       if (!this.binary || !existsSync(this.binary)) throw new Error('Edge or Chrome was not found.');
       mkdirSync(this.profile,{recursive:true});
+      // Chrome dropped --disable-session-crashed-bubble; --hide-crash-restore-bubble
+      // is what keeps "Restore pages?" off the TV after a real crash now.
       const args = ['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+this.port,
         '--user-data-dir='+resolve(this.profile),'--no-first-run','--disable-session-crashed-bubble',
+        '--hide-crash-restore-bubble',
         '--new-window',...(this.headless ? ['--headless=new','--window-size=1280,800'] : ['--start-fullscreen']),this.home];
-      this.process = spawn(this.binary,args,{stdio:'ignore'});
+      // Detached, because on Windows node puts a child in a job that dies
+      // with node. Every server restart killed the TV's browser: the app on
+      // screen closed, and Chrome came back asking "Restore pages?" (2026-10-02).
+      // Detached, it outlives the server, and the next start() reattaches.
+      this.process = spawn(this.binary,args,{stdio:'ignore',detached:!this.headless});
+      if(!this.headless) this.process.unref();
       let spawnError; this.process.once('error',e => {spawnError=e;});
       for (let i=0;i<40;i++) {
         if (spawnError) throw spawnError;
