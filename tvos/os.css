@@ -28,70 +28,78 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .screen{position:absolute;inset:0}
 .focusable:focus{outline:none}
 .glow{position:absolute;border-radius:50%;filter:blur(40px);pointer-events:none}
-.glow-coral{right:-200px;bottom:-360px;width:1100px;height:800px;background:radial-gradient(closest-side,rgb(240 122 82 / .22),transparent 75%)}
 .glow-azure{left:-300px;top:-400px;width:1100px;height:800px;background:radial-gradient(closest-side,rgb(26 142 210 / .16),transparent 75%)}
 .ampm{font-size:24px;letter-spacing:0;color:var(--ink-2);margin-left:10px}
 
-/* the room plate, left */
-.home{display:grid;grid-template-columns:600px 1fr}
-.plate{position:relative;background:var(--plate);padding:64px 72px;display:flex;flex-direction:column;border-right:1px solid var(--line-2)}
-.clock{font-size:88px;line-height:1;letter-spacing:-.05em;font-weight:400}
-.date{margin-top:6px;font-size:24px;color:var(--ink-2)}
-.wx{position:relative;margin-top:32px;height:200px;border-radius:20px;overflow:hidden;background:linear-gradient(180deg,#101a33 0%,#161b2c 60%,#1b1a26 100%);border:1px solid rgb(255 252 225 / .08)}
-.wx.day{background:linear-gradient(180deg,#1d4f86 0%,#2b6aa6 55%,#4a86b8 100%)}
-.wx.grey{background:linear-gradient(180deg,#2a3040 0%,#2f3443 60%,#2b2d38 100%)}
-.wx-sky{position:absolute;inset:0;pointer-events:none}
-.wx-text{position:absolute;left:28px;bottom:24px;display:flex;flex-direction:column;gap:4px}
-.wx-text .eyebrow{font-size:13px;letter-spacing:.14em}
-.wx-temp{font-size:84px;line-height:1;letter-spacing:-.06em}
-.wx-line{font-size:22px}
-.wx-line span{color:var(--ink-2)}
-.star{position:absolute;border-radius:50%;background:var(--ink);box-shadow:0 0 6px rgb(255 252 225 / .8);animation:twinkle 3s ease-in-out infinite}
-.shoot{position:absolute;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--ink),transparent);animation:shoot 9s ease-out infinite}
-.moon{position:absolute;right:32px;top:28px;width:64px;height:64px;animation:moonfloat 8s ease-in-out infinite}
-.moon i{position:absolute;border-radius:50%}
-.moon .halo{inset:-60px;background:radial-gradient(closest-side,rgb(255 236 200 / .35),rgb(26 142 210 / .10) 60%,transparent);animation:halo 6s ease-in-out infinite}
-.moon .disc{inset:0;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8);box-shadow:0 0 40px rgb(255 236 200 / .45)}
-.moon .c1{left:52%;top:50%;width:18px;height:18px;background:rgb(23 24 31 / .10)}
-.moon .c2{left:28%;top:60%;width:11px;height:11px;background:rgb(23 24 31 / .08)}
-.sun{position:absolute;right:36px;top:30px;width:60px;height:60px;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff6d8,#ffd27a 60%,#f0a04a);box-shadow:0 0 60px rgb(255 210 122 / .55);animation:moonfloat 8s ease-in-out infinite}
-.cloud{position:absolute;height:34px;border-radius:30px;background:rgb(255 252 225 / .16);filter:blur(1px);animation:cloud 40s linear infinite}
-.drop{position:absolute;width:2px;height:16px;background:linear-gradient(transparent,rgb(157 178 217 / .7));animation:rain 1s linear infinite}
-.plate-list{margin-top:64px;display:flex;flex-direction:column}
-.plate-list+.plate-list{margin-top:36px}
-.plate-head{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px}
-.plate-head .eyebrow{font-size:15px;letter-spacing:.14em}
+/* The home screen (design_handoff_livingroom_v2, "Minimal"). The room's
+   wallpaper fills the screen and holds still. Nothing here moves on its own:
+   on 2026-08-31 a slow drift under blurred glass made the bedroom TV lag,
+   so the chips use a solid see-through fill and blur nothing behind them. */
+.home{background:#08080c;overflow:hidden}
+.backdrop{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+/* With no photo: the design's night sky, drawn once and left still. */
+.mn-sky{position:absolute;inset:0;background:linear-gradient(180deg,#0a1330 0%,#141a2e 55%,#1d1b28 100%)}
+.mn-star{position:absolute;border-radius:50%;background:var(--ink);box-shadow:0 0 6px rgb(255 252 225 / .8)}
+.mn-moon{position:absolute;right:260px;top:150px;width:200px;height:200px}
+.mn-moon i{position:absolute;border-radius:50%}
+.mn-moon .halo{inset:-160px;background:radial-gradient(closest-side,rgb(255 236 200 / .32),rgb(26 142 210 / .10) 60%,transparent)}
+.mn-moon .disc{inset:0;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8);box-shadow:0 0 90px rgb(255 236 200 / .45)}
+.mn-moon .c1{left:54%;top:48%;width:36px;height:36px;background:rgb(23 24 31 / .09)}
+.mn-moon .c2{left:26%;top:60%;width:22px;height:22px;background:rgb(23 24 31 / .07)}
+/* Two photo layers: the new picture loads behind, then fades over the old. */
+.mn-photo{position:absolute;inset:0;background:#08080c center/cover no-repeat;opacity:0;transition:opacity .8s ease}
+.mn-photo.on{opacity:1}
+.scrim{position:absolute;left:0;right:0}
+.scrim-top{top:0;height:320px;background:linear-gradient(180deg,rgb(0 0 0 / .45),transparent)}
+.scrim-bottom{bottom:0;height:520px;background:linear-gradient(0deg,rgb(0 0 0 / .7),transparent)}
+/* the clock, the date and the weather, top left */
+.mn-top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-shadow:0 2px 24px rgb(0 0 0 / .4)}
+.home .clock{font-family:"JSB Anton",var(--sans);font-size:76px;line-height:1;letter-spacing:0;font-variant-numeric:tabular-nums}
+.home .clock .ampm{font-family:var(--sans);font-size:22px;color:rgb(255 252 225 / .7);margin-left:10px}
+.home .date{font-size:24px;color:rgb(255 252 225 / .78)}
+.now{margin-top:12px;display:flex;align-items:baseline;gap:12px;font-size:20px}
+.now .eyebrow{font-size:14px;letter-spacing:.14em;color:var(--accent)}
+/* the lights, top right: one chip a light, then Lights for the full screen */
+.chips{position:absolute;right:96px;top:80px;display:flex;gap:10px}
+.chip-list{display:flex;gap:10px}
+.chip{display:flex;align-items:center;gap:10px;height:48px;padding:0 20px;border-radius:24px;border:1px solid rgb(255 252 225 / .12);
+  background:rgb(8 8 12 / .55);font-size:18px;white-space:nowrap;--lc:#ffa757}
+.chip.on{background:rgb(20 21 28 / .72);border-color:rgb(255 252 225 / .26)}
+.chip.away{opacity:.5}
+.chip .dot{flex:none;width:9px;height:9px;border-radius:50%;background:rgb(255 252 225 / .25)}
+.chip.on .dot{background:var(--lc);box-shadow:0 0 14px var(--lc)}
+.chip-more::after{content:"\203A";font-size:24px;line-height:1;color:var(--ink-2);margin-top:-3px}
+.chip:focus,.chip.is-focus{box-shadow:0 0 0 3px var(--ink)}
+/* the focused app's name, and what the keys do */
+.mn-label{position:absolute;left:96px;right:96px;bottom:258px;display:flex;align-items:baseline;justify-content:space-between;gap:48px}
+.mn-name{font-size:36px;font-weight:500;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mn-name small{font-size:26px;font-weight:400;letter-spacing:-.01em;color:var(--ink-2)}
+.mn-hint{flex:none;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2)}
+/* the row of apps: it slides so the highlight stays near the third place */
+.mn-row{position:absolute;left:0;right:0;bottom:56px;height:200px;overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 72px,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent 0,#000 72px,#000 92%,transparent)}
+.row-track{position:absolute;left:96px;top:28px;display:flex;gap:24px;transition:transform .4s cubic-bezier(.2,.7,.2,1)}
+.mn-foot{position:absolute;right:96px;bottom:20px}
+.pair{font-size:15px;letter-spacing:.06em;color:rgb(255 252 225 / .5);white-space:nowrap}
+.pair strong{color:var(--ink);letter-spacing:.2em;font-weight:500}
+.pair a{color:inherit}
 .link{font-size:20px;color:var(--ink-2);border-radius:8px}
-.link:focus,.link.is-focus,.plate-head .eyebrow:focus,.plate-head .eyebrow.is-focus{color:var(--ink);box-shadow:0 0 0 3px var(--ink);outline-offset:6px}
-.plate-row{display:flex;align-items:center;gap:20px;height:76px;width:100%;border-top:1px solid rgb(255 252 225 / .08);font-size:24px}
-.plate-row:focus,.plate-row.is-focus{box-shadow:inset 0 0 0 3px var(--ink);border-radius:12px;padding:0 14px;margin:0 -14px;width:calc(100% + 28px)}
-.plate-row .name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plate-row .name small{font-size:20px;color:var(--ink-2)}
-.plate-row .val{font-size:18px;color:var(--ink-2)}
-.switch-tv{position:relative;flex:none;width:64px;height:36px;border-radius:18px;background:rgb(255 252 225 / .14)}
-.switch-tv::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:var(--ink);transition:left .18s}
-.on .switch-tv{background:var(--accent)}
-.on .switch-tv::after{left:32px}
-.pair{margin-top:auto;font-size:15px;letter-spacing:.06em;line-height:1.7;color:var(--ink-2)}
-.pair strong{color:var(--ink);font-size:22px;letter-spacing:.2em;font-weight:400}
-.pair a{color:var(--ink-2)}
+.link:focus,.link.is-focus{color:var(--ink);box-shadow:0 0 0 3px var(--ink);outline-offset:6px}
 
-/* the grid, right */
-.grid-side{position:relative;padding:64px 80px;display:flex;flex-direction:column;gap:36px}
-.now{position:absolute;left:80px;top:64px;display:flex;align-items:baseline;gap:16px;font-size:24px}
-.now .eyebrow{font-size:15px;letter-spacing:.14em;color:var(--accent)}
-.grid-head{position:relative;display:flex;align-items:baseline;justify-content:space-between;margin-top:150px}
-.grid-head h1{font-size:56px;letter-spacing:-.035em}
-.grid-head .link{font-size:22px}
-.grid{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
-.tile{position:relative;aspect-ratio:16/9;border:0;padding:0;background:none;border-radius:16px}
-.tile .face{position:absolute;inset:0;border-radius:inherit;overflow:hidden;background:var(--c,rgb(255 252 225 / .06));border:1px solid rgb(255 252 225 / .08);
+/* tiles: the home row, and the smaller ones in More services */
+.tile{position:relative;border:0;padding:0;background:none}
+.tile .face{position:absolute;inset:0;border-radius:inherit;overflow:hidden;background:var(--c,rgb(255 252 225 / .06));border:1px solid rgb(255 252 225 / .1);
   display:flex;align-items:center;justify-content:center;color:var(--k,var(--ink));font-weight:500;letter-spacing:-.03em;text-align:center;padding:0 8%}
 .tile .face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.tile .word{font-size:46px;line-height:1.05}
-.tile::before{content:"";position:absolute;inset:-9px;border-radius:24px;border:3px solid var(--ink);box-shadow:0 24px 80px rgb(240 122 82 / .30);opacity:0;pointer-events:none}
+.tile .word{font-size:30px;line-height:1.05}
+.tile .badge{position:absolute;left:10px;top:10px;height:26px;padding:0 10px;border-radius:13px;background:rgb(8 8 12 / .8);color:var(--ink);
+  display:flex;align-items:center;font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase}
+.tile::before{content:"";position:absolute;border:3px solid var(--ink);opacity:0;pointer-events:none}
 .tile:focus::before,.tile.is-focus::before{opacity:1}
-.tile.small{width:208px;height:117px;aspect-ratio:auto;border-radius:14px}
+.tile.row{flex:0 0 256px;width:256px;height:144px;border-radius:14px}
+.tile.row::before{inset:-7px;border-radius:21px;box-shadow:0 20px 60px rgb(0 0 0 / .5)}
+.tile.more-tile .face{background:rgb(20 21 28 / .72);border:1px dashed rgb(255 252 225 / .3);font-size:22px;font-weight:400;letter-spacing:0;color:var(--ink)}
+.tile.small{width:208px;height:117px;border-radius:14px}
 .tile.small::before{inset:-8px;border-radius:20px;box-shadow:0 20px 60px rgb(240 122 82 / .30)}
 .tile.small .word{font-size:24px}
 
@@ -150,8 +158,13 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .more-group .eyebrow{font-size:15px;letter-spacing:.14em}
 .more-row{display:flex;flex-wrap:wrap;gap:24px}
 .more-caption{position:relative;margin-top:auto;font-size:28px;font-weight:500;letter-spacing:-.02em;min-height:36px}
-.tv-toast{position:absolute;left:672px;bottom:28px;margin:0;font-size:20px;color:var(--ink-2)}
-#connection.tv-toast{left:auto;right:80px}
+.tv-toast{position:absolute;left:96px;bottom:20px;margin:0;font-size:16px;color:var(--ink-2)}
+/* "Opening Netflix": a pill at the top, gone a moment later (os.js clears it) */
+#feedback.tv-toast{left:0;right:0;top:56px;bottom:auto;margin:0 auto;width:max-content;max-width:1400px;height:64px;padding:0 32px;border-radius:32px;
+  background:rgb(23 24 31 / .92);border:1px solid rgb(255 252 225 / .14);display:flex;align-items:center;font-size:24px;color:var(--ink);
+  box-shadow:0 20px 60px rgb(0 0 0 / .5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:10}
+#feedback.tv-toast:empty{display:none}
+#feedback.tv-toast.error{color:var(--bad)}
 
 /* night: the room asked for a dark screen. A faint clock, nothing else. */
 .blackout{position:absolute;inset:0;background:#000;display:flex;align-items:flex-end;justify-content:flex-start;padding:80px 88px;z-index:20}
@@ -171,8 +184,10 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .tile:focus .face,.tile.is-focus .face{transform:scale(1.045);transition:transform .34s var(--ease-spring)}
 .tile::before{transform:scale(.95);transition:opacity .12s var(--ease-out),transform .2s var(--ease-out)}
 .tile:focus::before,.tile.is-focus::before{transform:scale(1.045);transition:opacity .2s var(--ease-out),transform .34s var(--ease-spring)}
-.page .key,.page .look-key,.light-card-tv .swatch{transition:transform .18s var(--ease-out)}
-.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus{transform:scale(1.06);transition:transform .3s var(--ease-spring)}
+/* A home tile lifts to 108 percent, as the design has it. */
+.tile.row.is-focus .face,.tile.row:focus .face,.tile.row.is-focus::before,.tile.row:focus::before{transform:scale(1.08);transition:opacity .2s var(--ease-out),transform .3s var(--ease-spring)}
+.page .key,.page .look-key,.light-card-tv .swatch,.chip{transition:transform .18s var(--ease-out)}
+.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus,.chip.is-focus{transform:scale(1.06);transition:transform .3s var(--ease-spring)}
 /* Resting: an app covers the launcher, or the screensaver is up. The screen
    sinks back and dims, then holds still. It leaves fast and comes back slow. */
 body[data-view=tv] .screen{transform-origin:50% 50%;transition:opacity .45s var(--ease-out),transform .5s var(--ease-out)}
@@ -194,9 +209,10 @@ html[data-segue=back]::view-transition-new(root){animation-name:tv-new-in-back}
 @keyframes tv-fade-out{to{opacity:0}}
 @keyframes tv-fade-in{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){
-  .tile .face,.tile::before,.page .key,.page .look-key,.light-card-tv .swatch{transition:opacity .12s linear}
-  .tile.is-focus .face,.tile:focus .face,.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus{transform:none}
-  .tile::before,.tile.is-focus::before,.tile:focus::before{transform:none}
+  .tile .face,.tile::before,.page .key,.page .look-key,.light-card-tv .swatch,.chip{transition:opacity .12s linear}
+  .tile.is-focus .face,.tile:focus .face,.tile.row.is-focus .face,.tile.row:focus .face,.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus,.chip.is-focus{transform:none}
+  .tile::before,.tile.is-focus::before,.tile:focus::before,.tile.row.is-focus::before,.tile.row:focus::before{transform:none}
+  .row-track,.mn-photo{transition:none}
   .stage.resting>.screen{transform:none}
   body[data-view=tv] .screen{transition:opacity .2s linear}
   ::view-transition-old(root),html[data-segue=back]::view-transition-old(root){animation:tv-fade-out .16s linear both}
@@ -204,14 +220,8 @@ html[data-segue=back]::view-transition-new(root){animation-name:tv-new-in-back}
 }
 
 
-@keyframes twinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
-@keyframes halo{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.18);opacity:.85}}
-@keyframes moonfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-@keyframes shoot{0%,86%{opacity:0;transform:translate(0,0) rotate(-28deg)}88%{opacity:1}100%{opacity:0;transform:translate(-320px,170px) rotate(-28deg)}}
-@keyframes cloud{from{transform:translateX(-160px)}to{transform:translateX(560px)}}
-@keyframes rain{from{transform:translateY(-30px)}to{transform:translateY(230px)}}
 @keyframes alive{50%{opacity:.3}}
-@media (prefers-reduced-motion:reduce){.star,.shoot,.moon,.sun,.cloud,.drop,.alive{animation:none}}
+@media (prefers-reduced-motion:reduce){.alive{animation:none}}
 
 /* ================================================================= phone */
 body[data-view=remote]{background:var(--plate);font-variant-numeric:tabular-nums}

@@ -47,12 +47,12 @@
   // view-transition-name rules in style.css, and the light rows below).
   // They must not also rise with the stagger, or they would move twice.
   const SHARED = tv
-    ? ".room-plate .clock,.tv-page .small-clock,.watch-heading,.quick-room,.tv-page .page-heading,.light-card"
+    ? ".home-clock,.tv-page .small-clock,.room-chip,.more-tile,.tv-page .page-heading,.light-chip,.light-card"
     : ".remote-header,.modes";
   // What rises into place, in order, when a screen arrives. Rows on the TV
   // (the groups on More services) come in as rows, tiles one by one.
   const STAGGER = tv
-    ? ".room-plate > *,.watch-heading,[data-services=main] .service,.tv-page .page-heading,.service-groups > section,#light-status,.room-looks,.light-card,.refresh-key"
+    ? ".home-time,.home-chips .chip,.focus-row,[data-services=main] > button,.pair-line,.tv-page .page-heading,.service-groups > section,#light-status,.room-looks,.light-card,.refresh-key"
     : ".service,.light-card,.room-actions,.room-looks";
   // The rise has no end frame, so it ends on the element's own style. A
   // focused tile then lands lifted, instead of landing flat and popping up.
@@ -240,7 +240,7 @@
       r = tile.getBoundingClientRect(),
       s = stage.width / 1920,
       k = r.width / stage.width,
-      radius = (tile.closest(".compact") ? 14 : 16) / k;
+      radius = (tile.closest(".compact,.app-row") ? 14 : 16) / k;
     return {
       transform: `translate(${(r.left - stage.left) / s}px, ${(r.top - stage.top) / s}px) scale(${k})`,
       clipPath: `inset(0 round ${radius}px)`,
@@ -439,6 +439,10 @@
       "[data-key],[data-action],[data-service],#sensitivity,#standby-control,#open-ambient,#ambient-delay,#tv-ambient,#shuffle-wallpapers",
     ))
       el.disabled = !connected;
+    // The tiles cannot hold the focus while the P3 browser is away. Once
+    // they can, Home's focused tile takes the real focus back.
+    if (tv && tab === "apps" && document.activeElement === document.body)
+      tileFor(focusedServiceId)?.focus({ preventScroll: true });
     if (!tv) {
       const asking =
         $("[data-type-target=jarvis]").getAttribute("aria-pressed") === "true";
@@ -538,22 +542,45 @@
       $("#connection").textContent = e.message;
     }
   }
+  // "more" stands for the More services tile at the end of the TV's app row.
+  // rowFocusId is the last place in that row, so Home lands back on it.
+  let rowFocusId = "netflix";
+  const tileFor = (id) =>
+    id === "more" ? $(".more-tile") : $(`[data-service="${id}"]`);
   function focusService(id) {
     focusedServiceId = id;
-    for (const b of $$("[data-service]"))
-      b.classList.toggle("is-focused", b.dataset.service === id);
-    const b = $(`[data-service="${id}"]`);
+    const b = tileFor(id);
+    for (const t of $$("[data-service],.more-tile"))
+      t.classList.toggle("is-focused", t === b);
+    if (b?.closest(".app-row")) rowFocusId = id;
     for (const caption of $$("[data-focused-caption]")) {
       const name = b?.getAttribute("aria-label") || "";
       if (caption.textContent === name) continue;
       caption.textContent = name;
       if (tv) freshen(caption, 8, 220);
     }
-    if (tv) placeRing(b);
+    if (tv) {
+      scrollRow(b);
+      placeRing(b);
+    }
+  }
+  // The home row slides so the focused tile stays near the third place.
+  // One step is a 256 px tile plus a 24 px gap. The track starts 96 px in,
+  // and the last tile stops short of the right edge.
+  const ROW_STEP = 280;
+  function scrollRow(tile) {
+    const track = tile?.closest(".app-track");
+    if (!track) return;
+    const items = [...track.children].filter((e) => e.matches("button")),
+      i = items.indexOf(tile),
+      max = Math.max(0, items.length * ROW_STEP - 24 - 1728 + 48),
+      shift = Math.min(Math.max((i - 2) * ROW_STEP, 0), max);
+    track.style.transform = `translateX(${-shift}px)`;
   }
   // The TV's focus highlight: one ring per screen that glides from tile to
   // tile. It is placed from layout offsets (in the 1920 x 1080 stage), so the
-  // stage's scale and the tiles' own lift do not throw it off.
+  // stage's scale and the tiles' own lift do not throw it off. On Home the
+  // ring lives inside the sliding row, so it slides with the tiles.
   const rings = new Map();
   function offsetIn(el, host) {
     let x = 0,
@@ -566,12 +593,28 @@
   }
   function hideRings(except) {
     for (const [host, ring] of rings)
-      if (host !== except) ring.classList.remove("is-on");
+      if (!except || !except.contains(host)) ring.classList.remove("is-on");
+  }
+  // Where the ring sits around a tile. A tile on the home row grows 8% in
+  // place, with the ring 7 px outside it. Other tiles lift 5 px and grow
+  // 2.5%, with the ring 9 px outside.
+  function ringPlace(tile, host, rise = 0) {
+    const { x, y } = offsetIn(tile, host);
+    return tile.closest(".app-row")
+      ? {
+          pad: 14,
+          at: `translate(${x - 7}px, ${y - 7 + rise}px) scale(1.08)`,
+        }
+      : {
+          pad: 18,
+          at: `translate(${x - 9}px, ${y - 14 + rise}px) scale(1.025)`,
+        };
   }
   function placeRing(tile) {
-    const host = tile?.closest("[data-panel]");
+    const panel = tile?.closest("[data-panel]"),
+      host = tile?.closest("[data-ring-host]") || panel;
     hideRings(host);
-    if (!host || host.hidden || !tile.offsetWidth) return;
+    if (!host || panel.hidden || !tile.offsetWidth) return;
     let ring = rings.get(host);
     if (!ring) {
       ring = document.createElement("i");
@@ -580,28 +623,27 @@
       host.append(ring);
       rings.set(host, ring);
     }
-    const { x, y } = offsetIn(tile, host),
+    const { pad, at } = ringPlace(tile, host),
       // A ring that was not showing appears in place; one that was showing
       // glides there.
       jump = !ring.classList.contains("is-on");
     ring.classList.toggle("no-glide", jump);
     ring.classList.toggle("is-compact", Boolean(tile.closest(".compact")));
-    ring.style.width = tile.offsetWidth + 18 + "px";
-    ring.style.height = tile.offsetHeight + 18 + "px";
-    // The tile lifts 5 px and grows 2.5% when focused; the ring does too.
-    const at = `translate(${x - 9}px, ${y - 14}px) scale(1.025)`;
+    ring.classList.toggle("is-row", Boolean(tile.closest(".app-row")));
+    ring.style.width = tile.offsetWidth + pad + "px";
+    ring.style.height = tile.offsetHeight + pad + "px";
     ring.style.transform = at;
     if (jump) {
       void ring.offsetWidth;
       ring.classList.remove("no-glide");
-      followRise(ring, tile, host, x, y);
+      followRise(ring, tile, host);
     }
     ring.classList.add("is-on");
   }
   // When a screen is still rising in, a ring that appears rides up with its
   // tile (or the tile's row), on the same clock, instead of waiting at the
   // end point while the tile is still below it.
-  function followRise(ring, tile, host, x, y) {
+  function followRise(ring, tile, host) {
     let lead = null;
     for (let n = tile; n && n !== host && !lead; n = n.parentElement)
       lead = n
@@ -610,13 +652,7 @@
     if (!lead || reducedMotion.matches) return;
     const timing = lead.effect.getTiming(),
       a = ring.animate(
-        [
-          {
-            offset: 0,
-            opacity: 0,
-            transform: `translate(${x - 9}px, ${y - 14 + RISE}px) scale(1.025)`,
-          },
-        ],
+        [{ offset: 0, opacity: 0, transform: ringPlace(tile, host, RISE).at }],
         {
           duration: timing.duration,
           delay: timing.delay,
@@ -625,6 +661,28 @@
         },
       );
     if (lead.startTime !== null) a.startTime = lead.startTime;
+  }
+  // A tile on the home row takes the focus when the pointer really moves
+  // over it. The row slides under a pointer that is standing still, and
+  // the browser then reports the pointer "entering" a new tile; that must
+  // not steal the focus from the arrow keys.
+  let pointerAt = null,
+    pointerWas = null;
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      pointerWas = pointerAt;
+      pointerAt = e.screenX + "," + e.screenY;
+    },
+    true,
+  );
+  function hoverFocus(tile, id) {
+    tile.addEventListener("pointermove", () => {
+      if (pointerAt === pointerWas) return;
+      if (!tile.disabled) {
+        if (document.activeElement !== tile) tile.focus({ preventScroll: true });
+      } else if (!tile.classList.contains("is-focused")) focusService(id);
+    });
   }
   async function loadCatalog() {
     try {
@@ -646,14 +704,17 @@
             b.append(img);
           } else b.textContent = s.name;
           b.addEventListener("focus", () => focusService(s.id));
-          if (tv) b.addEventListener("pointerenter", () => focusService(s.id));
+          if (tv && container.closest(".app-row")) hoverFocus(b, s.id);
+          else if (tv)
+            b.addEventListener("pointerenter", () => focusService(s.id));
           b.addEventListener("click", () => {
             focusService(s.id);
             feedback("Opening " + s.name + " on the TV");
             if (tv && connected) launchSegue(b);
             send({ type: "launch", service: s.id });
           });
-          container.append(b);
+          // The More services tile stays last in the home row.
+          container.insertBefore(b, container.querySelector(".more-tile"));
         }
       for (const el of $$("[data-count]"))
         el.textContent = services.filter(
@@ -665,12 +726,14 @@
       if (panel && !panel.hidden) enterPanel(panel);
       focusService(focusedServiceId);
       browserReady();
+      // Keys go to the focused tile, so the first screen holds the real
+      // focus as well as the ring.
+      if (tv && tab === "apps" && document.activeElement === document.body)
+        tileFor(focusedServiceId)?.focus({ preventScroll: true });
       // The heading font can arrive after the first layout and move the
       // tiles a little, so the ring is placed again once it has.
       if (tv)
-        document.fonts?.ready.then(() =>
-          placeRing($(`[data-service="${focusedServiceId}"]`)),
-        );
+        document.fonts?.ready.then(() => placeRing(tileFor(focusedServiceId)));
     } catch (e) {
       feedback(e.message, true);
     }
@@ -691,9 +754,18 @@
     syncSegments();
     if (previous !== mode && direction) enterPanel(panel, direction, photographed);
     if (tv) {
-      const b = panel.querySelector("[data-service]");
-      if (b) b.focus();
-      else panel.querySelector("button")?.focus();
+      // Home lands on the last place in its row; other screens on their
+      // first tile.
+      const b =
+        (mode === "apps" && tileFor(rowFocusId)) ||
+        panel.querySelector("[data-service]");
+      if (b) {
+        b.focus({ preventScroll: true });
+        // A tile that cannot take the focus (no P3 browser yet) still
+        // shows the ring and its name.
+        if (document.activeElement !== b)
+          focusService(b.dataset.service || "more");
+      } else panel.querySelector("button")?.focus();
     }
   }
   function changeTab(mode, { instant = false } = {}) {
@@ -756,26 +828,45 @@
     ["00dcff", "Cyan"],
     ["6020ff", "Violet"],
   ];
-  function powerButton(l, quick = false) {
+  // A chip on the TV's home shows only what the dot cannot: the brightness
+  // of a dimmable light that is on, or that the light is not answering.
+  const chipValue = (l) =>
+    l.reachable === false
+      ? "Not answering"
+      : l.on && /%$/.test(lightValue(l))
+        ? lightValue(l)
+        : "";
+  const lightColor = (l) =>
+    "#" + (/^[0-9a-f]{6}$/i.test(l.color) ? l.color : "ffa757");
+  function paintChip(b, l) {
+    b.style.setProperty("--light-color", lightColor(l));
+    b.classList.toggle("is-away", l.reachable === false);
+  }
+  function powerButton(l, chip = false) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = quick ? "quick-light" : "toggle";
+    b.className = chip ? "chip light-chip" : "toggle";
     b.dataset.lightPower = l.name;
     b.setAttribute("aria-pressed", String(Boolean(l.on)));
     b.setAttribute("aria-label", (l.on ? "Turn off " : "Turn on ") + l.name);
-    if (quick) {
+    if (chip) {
+      const dot = document.createElement("span");
+      dot.className = "chip-dot";
+      dot.setAttribute("aria-hidden", "true");
       const name = document.createElement("span");
       name.className = "light-short-name";
       name.textContent = shortName(l.name);
       const value = document.createElement("span");
       value.className = "light-value";
-      value.textContent = lightValue(l);
-      b.append(name, value);
+      value.textContent = chipValue(l);
+      b.append(dot, name, value);
+      paintChip(b, l);
+    } else {
+      const track = document.createElement("span");
+      track.className = "toggle-track";
+      track.setAttribute("aria-hidden", "true");
+      b.append(track);
     }
-    const track = document.createElement("span");
-    track.className = "toggle-track";
-    track.setAttribute("aria-hidden", "true");
-    b.append(track);
     b.addEventListener("click", () =>
       setLight({
         name: l.name,
@@ -807,10 +898,11 @@
               (l.on ? "Turn off " : "Turn on ") + l.name,
             );
             const value = b.querySelector(".light-value");
-            if (value && value.textContent !== lightValue(l)) {
-              value.textContent = lightValue(l);
+            if (value && value.textContent !== chipValue(l)) {
+              value.textContent = chipValue(l);
               freshen(value, 6, 220);
             }
+            if (b.classList.contains("light-chip")) paintChip(b, l);
           }
         card.style.setProperty(
           "--light-color",
@@ -855,8 +947,8 @@
     list.replaceChildren();
     if (tv) $("#quick-lights").replaceChildren();
     lights.forEach((l, i) => {
-      // On the TV, a light's row on Home and its card on the room page share
-      // a name, so the segue opens the row into the card and back.
+      // On the TV, a light's chip on Home and its card on the room page share
+      // a name, so the segue opens the chip into the card and back.
       const shared = tv && !reducedMotion.matches ? `light-${i}` : "";
       if (tv) {
         const row = powerButton(l, true);
@@ -978,6 +1070,14 @@
           30,
         );
     }
+    // A chip that held the focus comes back focused after a rebuild.
+    if (tv && refocusLight) {
+      const chip = [...$$(".light-chip")].find(
+        (b) => b.dataset.lightPower === refocusLight,
+      );
+      if (chip && document.activeElement === document.body)
+        chip.focus({ preventScroll: true });
+    }
   }
   async function loadLights() {
     if (loadingLights || changingLights || !roomVisible() || !authenticated)
@@ -1047,11 +1147,16 @@
       /* Individual lights remain available if room looks are missing. */
     }
   }
+  // The light chip that had the focus when a change began. Disabling a
+  // button drops its focus, so the chip takes it back when the change ends.
+  let refocusLight = null;
   async function setLight(patch) {
     if (changingLights) return;
     changingLights = true;
+    const had = document.activeElement;
+    refocusLight = had?.matches?.(".light-chip") ? had.dataset.lightPower : null;
     for (const el of $$(
-      "[data-light-all],.light-card button,.light-card input,.quick-light",
+      "[data-light-all],.light-card button,.light-card input,.light-chip",
     ))
       el.disabled = true;
     try {
@@ -1062,10 +1167,15 @@
     } finally {
       changingLights = false;
       for (const el of $$(
-        "[data-light-all],.light-card button,.light-card input,.quick-light",
+        "[data-light-all],.light-card button,.light-card input,.light-chip",
       ))
         el.disabled = false;
+      if (refocusLight && document.activeElement === document.body)
+        [...$$(".light-chip")]
+          .find((b) => b.dataset.lightPower === refocusLight)
+          ?.focus({ preventScroll: true });
       await loadLights();
+      refocusLight = null;
     }
   }
   $$("[data-light-all]").forEach((b) =>
@@ -1090,6 +1200,7 @@
       if (tv) loadStoryPhotos();
       if (tv) {
         renderWeather();
+        renderBackdrop();
         updateSaverData();
       } else {
         renderSceneChoices();
@@ -1188,53 +1299,25 @@
       el.textContent = parts.find((p) => p.type === "dayPeriod")?.value || "";
     const date = now.toLocaleDateString("en-US", {
       weekday: "long",
-      month: "short",
+      month: "long",
       day: "numeric",
     });
     for (const el of $$("[data-date]")) el.textContent = date;
   }
+  // The TV's home shows the weather on the date line: " · 61° Clear".
   function renderWeather() {
-    const w = ambient.weather;
-    const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
-    const condition = !w
-      ? "unknown"
-      : /rain|drizzle|showers|storm|snow/i.test(w.sky)
-        ? "rain"
-        : /cloud|overcast|fog/i.test(w.sky)
-          ? "cloudy"
-          : "clear";
-    for (const sky of $$("[data-weather-sky]")) {
-      sky.dataset.sky = night ? "night" : "day";
-      sky.dataset.condition = condition;
-    }
-    const desc = w
-      ? w.sky.charAt(0).toUpperCase() + w.sky.slice(1)
-      : "Weather unavailable";
-    const low = w && Number.isFinite(w.low) ? " · low " + w.low + "°" : "";
-    if (tv) {
-      $("[data-weather-period]").textContent = w
-        ? w.fresh === false
-          ? "Last forecast"
-          : night
-            ? "Tonight"
-            : "Outside"
-        : "Outside";
-      const temperature = $("[data-temperature]"),
-        degrees = w ? w.temp + "°" : "—";
-      if (temperature.textContent !== degrees) {
-        temperature.textContent = degrees;
-        freshen(temperature, 12, 320);
-      }
-      $("[data-weather-description]").textContent = desc + low;
-      for (const el of $$("[data-weather-summary]"))
-        el.textContent = w
-          ? w.temp +
-            "° " +
-            desc +
-            low +
-            (w.fresh === false ? " · last forecast" : "")
-          : "";
-    }
+    if (!tv) return;
+    const w = ambient.weather,
+      line = w
+        ? " · " +
+          w.temp +
+          "° " +
+          w.sky.charAt(0).toUpperCase() +
+          w.sky.slice(1) +
+          (w.fresh === false ? " · last forecast" : "")
+        : "";
+    for (const el of $$("[data-weather-summary]"))
+      if (el.textContent !== line) el.textContent = line;
   }
   function safeImage(src, hosts) {
     try {
@@ -1335,6 +1418,48 @@
     idleMinutes = 5,
     saver = null;
   let selectedWallpaper = null;
+  // The home screen's backdrop is the wallpaper last picked on the phone,
+  // held still. Before any pick it is the first wallpaper the room has, and
+  // with none at all it is a still night sky. Kept on this TV across reloads.
+  let homeWallpaper = null;
+  if (tv) {
+    try {
+      const saved = localStorage.getItem("jarvis-home-wallpaper");
+      if (/^[a-f0-9]{16}$/.test(saved || "")) homeWallpaper = saved;
+    } catch {}
+  }
+  let backdropSrc = null;
+  function backdropPhoto() {
+    const picked = (ambient.wallpapers || []).find((w) => w.id === homeWallpaper);
+    const row = picked || wallpaperPool("bing")[0] || wallpaperPool("wallhaven")[0];
+    return row ? safeImage(row.src, ["www.bing.com", "w.wallhaven.cc"]) : null;
+  }
+  // Two still pictures: the new one loads out of sight, then fades in on
+  // top of the old one, which leaves once the fade is over.
+  function renderBackdrop() {
+    const src = backdropPhoto();
+    if (src === backdropSrc) return;
+    backdropSrc = src;
+    const [a, b] = $$(".home-photo"),
+      front = a.classList.contains("top") ? a : b,
+      back = front === a ? b : a;
+    if (!src) {
+      for (const img of [a, b]) img.classList.remove("on", "top");
+      return;
+    }
+    back.src = src;
+    back
+      .decode()
+      .then(() => {
+        if (backdropSrc !== src) return;
+        back.classList.add("on", "top");
+        front.classList.remove("top");
+        setTimeout(() => {
+          if (!front.classList.contains("top")) front.classList.remove("on");
+        }, 900);
+      })
+      .catch(() => {});
+  }
   const sleeping = () => Boolean(saver?.showing);
   if (tv) {
     try {
@@ -1356,6 +1481,13 @@
       return false;
     if (wallpaper && !canSelectWallpaper(pick, wallpaper)) return false;
     selectedWallpaper = wallpaper || null;
+    if (wallpaper) {
+      homeWallpaper = wallpaper;
+      try {
+        localStorage.setItem("jarvis-home-wallpaper", wallpaper);
+      } catch {}
+      renderBackdrop();
+    }
     clearTimeout(wakeTimer);
     waking = false;
     activeSaver = pick;
@@ -1387,21 +1519,23 @@
     );
     return true;
   }
+  // Still stars for the night sky behind Home when there is no wallpaper.
+  // They never twinkle: a home screen that never stops moving made a TV
+  // here lag.
   function stars(container, count) {
     let seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < count; i++) {
       const star = document.createElement("i");
-      star.className = "star";
+      star.className = "home-star";
       const size = random() < 0.15 ? 3 : random() < 0.5 ? 2 : 1.4;
       Object.assign(star.style, {
         left: random() * 100 + "%",
-        top: random() * 70 + "%",
+        top: random() * 78 + "%",
         width: size + "px",
         height: size + "px",
+        opacity: String(0.35 + random() * 0.6),
       });
-      star.style.setProperty("--twinkle", 2.2 + random() * 4 + "s");
-      star.style.setProperty("--delay", -random() * 6 + "s");
       container.append(star);
     }
   }
@@ -1431,6 +1565,9 @@
         },
       }) || null;
     $("#tv-ambient").addEventListener("click", () => sleepStage());
+    const more = $(".more-tile");
+    more.addEventListener("focus", () => focusService("more"));
+    hoverFocus(more, "more");
     const fit = () => {
       $("#tv-stage").style.setProperty(
         "--stage-scale",
@@ -1443,8 +1580,7 @@
     };
     fit();
     addEventListener("resize", fit);
-    for (const el of $$(".stars"))
-      stars(el, 24);
+    stars($(".home-stars"), 110);
     tickClock();
     renderWeather();
     setInterval(tickClock, 15000);
@@ -1523,10 +1659,120 @@
         idlePointer = point;
       }
     });
+    // Home has two places for the keys: the app row and the chips at the
+    // top right. Up goes to the chips, Down comes back. Down on the row,
+    // or Back anywhere on Home, starts the screensaver.
+    const home = $('[data-panel="apps"]');
+    const HINTS = {
+      row: "Up for lights · Back for screensaver",
+      chips: "Enter to choose · Down for apps",
+    };
+    let lastChip = null;
+    function setZone(zone) {
+      if (home.dataset.zone === zone) return;
+      home.dataset.zone = zone;
+      const hint = $("[data-home-hint]");
+      hint.textContent = HINTS[zone];
+      freshen(hint, 6, 200);
+    }
+    home.addEventListener("focusin", (e) => {
+      if (e.target.closest(".home-chips")) {
+        lastChip = e.target;
+        setZone("chips");
+      } else if (e.target.closest(".app-row")) setZone("row");
+    });
+    const usable = (list) =>
+      list.filter((b) => !b.disabled && b.getClientRects().length);
+    const rowTiles = () =>
+      [...$(".app-track").children].filter((e) => e.matches("button"));
+    function focusTile(tile) {
+      if (!tile) return;
+      if (!tile.disabled) tile.focus({ preventScroll: true });
+      if (document.activeElement !== tile)
+        focusService(tile.dataset.service || "more");
+      setZone("row");
+    }
+    function moveRow(step) {
+      const tiles = rowTiles(),
+        at = Math.max(
+          0,
+          tiles.findIndex((t) => t.classList.contains("is-focused")),
+        );
+      focusTile(tiles[Math.max(0, Math.min(tiles.length - 1, at + step))]);
+    }
+    function homeKey(e) {
+      const chips = usable($$(".home-chips .chip")),
+        inChips = home.dataset.zone === "chips";
+      if (e.key === "Enter") {
+        // The phone's Enter arrives as a bare key press, which never clicks
+        // a button by itself, so Enter clicks here. With nothing holding
+        // the real focus (a chip was just rebuilt, say), it goes to what
+        // the screen shows as focused.
+        const target = e.target.closest?.("button,a")
+          ? e.target
+          : inChips
+            ? lastChip
+            : $(".app-track .is-focused");
+        if (target && !target.disabled) target.click();
+        return true;
+      }
+      if (inChips) {
+        const at = chips.indexOf(
+          chips.includes(document.activeElement) ? document.activeElement : lastChip,
+        );
+        if (e.key === "ArrowLeft")
+          chips[Math.max(0, at - 1)]?.focus({ preventScroll: true });
+        else if (e.key === "ArrowRight")
+          chips[Math.min(chips.length - 1, at + 1)]?.focus({ preventScroll: true });
+        else if (e.key === "ArrowDown") focusTile(tileFor(rowFocusId));
+        else return e.key === "ArrowUp";
+        return true;
+      }
+      if (e.key === "ArrowLeft") moveRow(-1);
+      else if (e.key === "ArrowRight") moveRow(1);
+      else if (e.key === "ArrowUp") {
+        const chip = chips.includes(lastChip) ? lastChip : chips[0];
+        chip?.focus({ preventScroll: true });
+      } else if (e.key === "ArrowDown") sleepStage();
+      else return false;
+      return true;
+    }
+    // A wheel or trackpad moves along the row, one tile per 160 ms at most.
+    let wheelAt = 0;
+    home.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const now = Date.now(),
+          delta =
+            Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!delta || now - wheelAt < 160) return;
+        wheelAt = now;
+        moveRow(delta > 0 ? 1 : -1);
+      },
+      { passive: false },
+    );
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        changeTab("apps");
+        if (tab === "apps") sleepStage();
+        else changeTab("apps");
         e.preventDefault();
+        return;
+      }
+      if (
+        tab === "apps" &&
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(e.key)
+      ) {
+        if (homeKey(e)) e.preventDefault();
+        return;
+      }
+      // The same for Enter on the other screens.
+      if (e.key === "Enter") {
+        const b = e.target.closest?.("button");
+        if (b && !b.disabled) {
+          e.preventDefault();
+          b.click();
+        }
         return;
       }
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key))

@@ -221,176 +221,9 @@ body[data-view="tv"] {
   transform: translate(-50%, -50%) scale(var(--stage-scale, 1));
   background: var(--canvas);
   overflow: hidden;
-}
-.tv-home {
-  position: relative;
-  display: grid;
-  grid-template-columns: 600px 1fr;
-  height: 100%;
-}
-.room-plate {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: 64px 72px;
-  background: var(--plate);
-  border-right: 1px solid var(--line2);
-}
-.room-plate .clock {
-  align-self: flex-start;
-}
-.clock {
-  font-size: 88px;
-  font-weight: 400;
-  line-height: 1;
-  letter-spacing: -0.05em;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.clock small {
-  font-size: 24px;
-  margin-left: 10px;
-  color: var(--ink2);
-  letter-spacing: 0;
-}
-.date {
-  font-size: 24px;
-  color: var(--ink2);
-  margin-top: 6px;
-}
-.weather-card {
-  height: 200px;
-  flex-shrink: 0;
-  border-radius: 20px;
-  border: 1px solid var(--line);
-  margin-top: 32px;
-  position: relative;
-  overflow: hidden;
-}
-.sky {
+}.sky {
   background: linear-gradient(180deg, #101a33, #161b2c 60%, #1b1a26);
-}
-.weather-copy {
-  position: absolute;
-  left: 28px;
-  bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.weather-copy .eyebrow {
-  font-size: 13px;
-}
-.temperature {
-  font-size: 84px;
-  font-weight: 400;
-  line-height: 1;
-  letter-spacing: -0.06em;
-}
-.weather-copy p {
-  font-size: 22px;
-  color: var(--ink2);
-}
-.quick-room {
-  margin-top: 64px;
-}
-.quick-room .eyebrow {
-  font-size: 15px;
-}
-.quick-room .section-line {
-  padding-bottom: 12px;
-}
-.quick-room .text-key:not(.eyebrow) {
-  font-size: 20px;
-}
-.quick-light {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  height: 76px;
-  border-top: 1px solid var(--line);
-  width: 100%;
-  background: none;
-  border-radius: 0;
-  padding: 0;
-  font-weight: 400;
-}
-.quick-light .light-short-name {
-  font-size: 24px;
-  flex: 1;
-  text-align: left;
-}
-.quick-light .light-value {
-  font-size: 18px;
-  color: var(--ink2);
-}
-.quick-light .toggle-track {
-  width: 64px;
-  height: 36px;
-}
-.quick-light .toggle-track:after {
-  width: 28px;
-  height: 28px;
-  top: 4px;
-  left: 4px;
-}
-.quick-light[aria-pressed="true"] {
-  background: none;
-}
-.quick-light[aria-pressed="true"] .toggle-track:after {
-  transform: translateX(28px);
-}
-.quick-room .hint {
-  margin-top: 10px;
-}
-.pair-card {
-  margin-top: auto;
-  color: var(--ink2);
-  font-size: 15px;
-  letter-spacing: 0.06em;
-  line-height: 1.7;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding-top: 24px;
-}
-.pair-card .eyebrow {
-  font-size: 15px;
-}
-.pair-card a {
-  overflow-wrap: anywhere;
-}
-.pair-card strong {
-  color: var(--ink);
-  font-size: 22px;
-  font-weight: 400;
-  letter-spacing: 0.2em;
-  margin-left: 8px;
-}
-.watch-plate {
-  position: relative;
-  padding: 64px 80px;
-  display: flex;
-  flex-direction: column;
-  gap: 36px;
-}
-.watch-heading {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-top: 150px;
-  gap: 16px;
-}
-.watch-heading h1 {
-  font-size: 56px;
-  white-space: nowrap;
-}
-.watch-heading .text-key {
-  font-size: 22px;
-  white-space: nowrap;
-}
-.tv-stage .services {
+}.tv-stage .services {
   gap: 28px;
   position: relative;
 }
@@ -444,16 +277,7 @@ body[data-view="tv"] {
   font-weight: 500;
   line-height: 1.2;
   margin-top: 2px;
-}
-.watch-plate .focused-caption {
-  margin-top: 0;
-}
-.selection-hint {
-  color: var(--ink2);
-  font-size: 18px;
-  margin-top: -26px;
-}
-.tv-page {
+}.tv-page {
   position: absolute;
   inset: 0;
   padding: 64px 96px;
@@ -597,8 +421,7 @@ body[data-view="tv"] {
   background: var(--ink);
   transition: transform 0.2s;
 }
-.toggle[aria-pressed="true"] .toggle-track,
-.quick-light[aria-pressed="true"] .toggle-track {
+.toggle[aria-pressed="true"] .toggle-track {
   background: var(--coral);
 }
 .toggle[aria-pressed="true"] .toggle-track:after {
@@ -1967,22 +1790,7 @@ button,
     inset 0 0 10px rgb(255 252 225 / 0.2),
     0 0 20px rgb(26 142 210 / 0.18);
   animation: orb-turn 18s linear infinite;
-}
-.tv-ambient {
-  position: absolute;
-  top: 68px;
-  right: 80px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  font-size: 22px;
-  z-index: 1;
-}
-.tv-ambient .ambient-orb {
-  width: 30px;
-  height: 30px;
-}
-.ambient-sheet > .hint {
+}.ambient-sheet > .hint {
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2416,28 +2224,6 @@ button,
     transition: none;
   }
 }
-.tv-home {
-  grid-template-rows: minmax(0, 1fr);
-}
-.watch-plate {
-  min-height: 0;
-}
-.watch-plate .services {
-  flex-shrink: 0;
-}
-.watch-plate .focused-caption {
-  position: absolute;
-  left: 80px;
-  bottom: 24px;
-}
-.watch-plate .selection-hint {
-  display: none;
-}
-.quick-light {
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-
 .room-navigation a {
   color: inherit;
   text-decoration: none;
@@ -2570,20 +2356,22 @@ button,
   }
 }
 /* Shared pieces fly from one screen to the next instead of fading: the
-   clock shrinks into the corner, "More services" grows into the page title,
-   "Living room" becomes the room page's title, and each light's row on
-   Home opens into its card (those names are set in app.js). On the phone
+   clock moves into the corner, the "More services" tile grows into the page
+   title, the "Living room" chip becomes the room page's title, and each
+   light's chip on Home opens into its card (those names are set in app.js). On the phone
    the header and the section switch stay put while the panel slides. */
 @media (prefers-reduced-motion: no-preference) {
-  .room-plate .clock,
+  .home-clock,
   .tv-page .small-clock {
     view-transition-name: tv-clock;
   }
-  .watch-heading [data-mode="more"],
+  /* Only while it is focused: the tile can sit half hidden at the row's
+     faded edge, and a named piece is drawn unclipped during a segue. */
+  .more-tile.is-focused,
   .more-page .page-heading h1 {
     view-transition-name: more-title;
   }
-  .quick-room [data-mode="livingroom"],
+  .room-chip,
   .tv-page.room-panel .page-heading h1 {
     view-transition-name: room-title;
   }
@@ -2665,5 +2453,316 @@ button,
   .tv-feedback,
   .focus-ring {
     transition: opacity 160ms ease !important;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Home (the "Minimal" layout): a still wallpaper, a small clock with the
+   weather, light chips at the top right, and one row of app tiles that
+   slides. Nothing here runs forever. A slow drift under blurred glass made
+   a TV here lag, so the backdrop holds still and the chips use a solid,
+   see-through fill instead of a blur.
+   --------------------------------------------------------------------- */
+.tv-home {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #08080c;
+}
+.home-backdrop,
+.home-sky,
+.home-scrim {
+  position: absolute;
+  pointer-events: none;
+}
+.home-backdrop,
+.home-sky {
+  inset: 0;
+}
+/* Its own layer, so the photos' order inside never lifts them over Home. */
+.home-backdrop {
+  z-index: 0;
+}
+.home-sky {
+  background: linear-gradient(180deg, #0a1330 0%, #141a2e 55%, #1d1b28 100%);
+}
+.home-stars {
+  position: absolute;
+  inset: 0;
+}
+.home-star {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 6px rgb(255 252 225 / 0.8);
+}
+.home-moon {
+  position: absolute;
+  right: 260px;
+  top: 150px;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 63% 57%, rgb(23 24 31 / 0.09) 0 18px, transparent 19px),
+    radial-gradient(circle at 31.5% 65.5%, rgb(23 24 31 / 0.07) 0 11px, transparent 12px),
+    radial-gradient(circle at 38% 34%, #fffce1, #f2e3e4 55%, #cfc6c8);
+  box-shadow: 0 0 90px rgb(255 236 200 / 0.45);
+}
+/* The moon's still halo. */
+.home-moon:before {
+  content: "";
+  position: absolute;
+  inset: -160px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 236 200 / 0.32),
+    rgb(26 142 210 / 0.1) 60%,
+    transparent
+  );
+  opacity: 0.6;
+}
+.home-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 800ms ease;
+}
+.home-photo.on {
+  opacity: 1;
+}
+.home-photo.top {
+  z-index: 1;
+}
+.home-scrim {
+  left: 0;
+  right: 0;
+}
+.home-scrim.top {
+  top: 0;
+  height: 320px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.45), transparent);
+}
+.home-scrim.bottom {
+  bottom: 0;
+  height: 520px;
+  background: linear-gradient(0deg, rgb(0 0 0 / 0.7), transparent);
+}
+.home-time {
+  position: absolute;
+  left: 96px;
+  top: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.4);
+}
+.home-clock {
+  font-family: "JSB Anton", Geist, sans-serif;
+  font-size: 76px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.home-clock small {
+  font-size: 22px;
+  margin-left: 10px;
+  color: rgb(255 252 225 / 0.7);
+}
+.home-date {
+  font-size: 24px;
+  color: rgb(255 252 225 / 0.78);
+  white-space: nowrap;
+}
+.home-chips {
+  position: absolute;
+  right: 96px;
+  top: 80px;
+  display: flex;
+  gap: 10px;
+}
+.light-chips {
+  display: contents;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 24px;
+  border: 1px solid rgb(255 252 225 / 0.12);
+  background: rgb(8 8 12 / 0.55);
+  font-size: 18px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.chip:hover,
+.chip[aria-pressed="true"]:hover {
+  background: rgb(20 21 28 / 0.85);
+}
+.chip[aria-pressed="true"] {
+  background: rgb(20 21 28 / 0.72);
+  border-color: rgb(255 252 225 / 0.26);
+}
+.chip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgb(255 252 225 / 0.25);
+}
+.light-chip[aria-pressed="true"] .chip-dot {
+  background: var(--light-color, #ffa757);
+  box-shadow: 0 0 14px var(--light-color, #ffa757);
+}
+.light-chip.is-away .chip-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(255 252 225 / 0.4);
+}
+.chip .light-value {
+  color: var(--ink2);
+}
+.chip .light-value:empty {
+  display: none;
+}
+.room-chip {
+  margin-left: 14px;
+}
+.ambient-chip .ambient-orb {
+  width: 16px;
+  height: 16px;
+  animation: none;
+}
+/* The keys' place among the chips: a 3 px ring, like the tiles'. */
+.tv-home .chip:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+.home-light-status {
+  position: absolute;
+  right: 96px;
+  top: 142px;
+  font-size: 15px;
+  color: var(--ink2);
+}
+.focus-row {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  bottom: 258px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 32px;
+}
+.focus-row .focused-caption {
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  margin: 0;
+  transition: opacity 240ms ease;
+}
+.home-hint {
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.app-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 56px;
+  height: 200px;
+  /* clip, not hidden: a hidden box can still be scrolled by focus(), and
+     that would fight the row's own slide. */
+  overflow: clip;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 72px, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent 0, #000 72px, #000 92%, transparent);
+}
+.tv-stage .app-track {
+  position: absolute;
+  left: 96px;
+  top: 28px;
+  display: flex;
+  gap: 24px;
+  transition: transform 400ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.tv-stage .app-track > button {
+  flex: 0 0 256px;
+  width: 256px;
+  height: 144px;
+  padding: 0;
+  aspect-ratio: auto;
+  border-radius: 14px;
+  background: rgb(20 21 28 / 0.7);
+  border: 1px solid rgb(255 252 225 / 0.1);
+  transition: transform 300ms ease;
+}
+.tv-stage .app-track > button.is-focused {
+  transform: scale(1.08);
+}
+.tv-stage .app-track > button:focus-visible {
+  outline: none;
+}
+.tv-stage .app-track > .more-tile {
+  border: 1px dashed rgb(255 252 225 / 0.3);
+  background: rgb(20 21 28 / 0.5);
+  font-size: 22px;
+  font-weight: 400;
+}
+.focus-ring.is-row {
+  border-radius: 21px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+}
+/* With the keys up on the chips, the row shows no focus of its own. */
+.tv-home[data-zone="chips"] .app-track > button.is-focused {
+  transform: none;
+}
+.tv-home[data-zone="chips"] .focus-ring.is-row {
+  opacity: 0;
+}
+.tv-home[data-zone="chips"] .focus-row .focused-caption {
+  opacity: 0.5;
+}
+.pair-line {
+  position: absolute;
+  left: 96px;
+  bottom: 18px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.pair-line a {
+  color: var(--ink);
+}
+.pair-code {
+  margin-left: 12px;
+}
+.pair-code strong {
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  margin-left: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* A plain fade, never a slide. */
+  .home-photo {
+    transition: opacity 400ms ease !important;
   }
 }

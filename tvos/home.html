@@ -1,39 +1,37 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0e0f14"><title>__TVOS_TITLE__</title><link rel="stylesheet" href="__TVOS_ASSETS__/os.css"><link rel="stylesheet" href="__TVOS_ASSETS__/standby.css"><script src="__TVOS_ASSETS__/standby.js" defer></script><script src="__TVOS_ASSETS__/os.js" defer></script>__TVOS_BRIDGE__</head>
 <!--
-  The TV home screen, for both televisions (design: design_handoff_livingroom,
-  "1b Clock and grid", with the lights and more-services screens). It is laid
-  out at 1920x1080 and scaled to whatever screen it is on, so it is the same
-  picture on the P3's 4K panel and inside the bedroom's browser panel.
+  The TV home screen, for both televisions (design: design_handoff_livingroom_v2,
+  "Minimal"): the room's wallpaper, still, with a small clock, the lights as
+  chips, and one row of apps along the bottom. The lights and More services
+  screens sit one step in. It is laid out at 1920x1080 and scaled to whatever
+  screen it is on, so it is the same picture on the P3's 4K panel and inside
+  the bedroom's browser panel.
   Each server fills the placeholders; nothing here knows which room it is in.
 -->
 <body data-view="tv" data-api="__TVOS_API__" data-room="__TVOS_ROOM__" data-pairing="__TVOS_PAIRING__" data-token="__TOKEN__">
 <div id="stage" class="stage">
 
   <section id="screen-home" class="screen home" data-screen="home">
-    <aside class="plate">
+    <div class="backdrop" aria-hidden="true">
+      <div id="mn-sky" class="mn-sky"></div>
+      <div class="mn-photo"></div><div class="mn-photo"></div>
+      <div class="scrim scrim-top"></div><div class="scrim scrim-bottom"></div>
+    </div>
+    <div class="mn-top">
       <div class="clock"><span id="tv-time">--:--</span><span id="tv-ampm" class="ampm"></span></div>
-      <span id="tv-date" class="date"></span>
-      <div id="wx" class="wx">
-        <div id="wx-sky" class="wx-sky" aria-hidden="true"></div>
-        <div class="wx-text"><span id="wx-when" class="eyebrow">Now</span><span id="wx-temp" class="wx-temp">--°</span><span id="wx-line" class="wx-line"></span></div>
-      </div>
-      <div id="plate-lights" class="plate-list" data-needs="lights" hidden>
-        <div class="plate-head"><button type="button" class="eyebrow focusable plain" data-go="lights" id="plate-room"></button><button type="button" class="link focusable plain" data-light-all="off">All off</button></div>
-        <div id="plate-light-list"></div>
-      </div>
-      <div id="plate-recent" class="plate-list" hidden>
-        <div class="plate-head"><span class="eyebrow">Continue</span></div>
-        <div id="plate-recent-list"></div>
-      </div>
-      <div id="pair-card" class="pair" hidden>PHONE REMOTE<br><a id="remote-url" href="/remote">…</a><br>CODE <strong id="tv-code">------</strong></div>
-      <div id="tv-hint-remote" class="pair" hidden>PHONE REMOTE<br>Jarvis app · Screen · Remote</div>
-    </aside>
-    <div class="grid-side">
-      <div class="glow glow-coral" aria-hidden="true"></div>
+      <span class="date"><span id="tv-date"></span><span id="tv-wx"></span></span>
       <div id="tv-now" class="now" hidden><span class="eyebrow">Playing</span><span id="tv-now-title"></span></div>
-      <div class="grid-head"><h1>What are we watching?</h1><button type="button" class="link focusable plain" data-go="more">More services</button></div>
-      <div id="tv-grid" class="grid" aria-label="Apps"></div>
+    </div>
+    <div id="chips" class="chips" data-needs="lights" hidden>
+      <div id="chip-list" class="chip-list"></div>
+      <button type="button" class="chip chip-more focusable" data-go="lights" data-focus-key="chip:more">Lights</button>
+    </div>
+    <div class="mn-label"><span id="mn-name" class="mn-name"></span><span id="mn-hint" class="mn-hint"></span></div>
+    <div id="mn-row" class="mn-row"><div id="tv-row" class="row-track" aria-label="Apps"></div></div>
+    <div class="mn-foot">
+      <span id="pair-card" class="pair" hidden>Phone remote · <a id="remote-url" href="/remote">…</a> · Code <strong id="tv-code">------</strong></span>
+      <span id="tv-hint-remote" class="pair" hidden>Phone remote · jarvis.leveragedxlabs.com</span>
     </div>
   </section>
 

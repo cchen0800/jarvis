@@ -25,13 +25,16 @@
   };
   // WebKit only matches :focus while its window has the keyboard, and the
   // bedroom's panel often does not. The highlight follows a class instead.
-  const focusOn=node=> {
+  const focusOn=(node,byPointer=false)=> {
     if(!node) return;
     node.focus({preventScroll:true});
     for(const n of document.querySelectorAll('.is-focus')) if(n!==node) n.classList.remove('is-focus');
     node.classList.add('is-focus');
     if(node.dataset.service && node.classList.contains('small') && $('#more-caption')) caption(node.getAttribute('aria-label').replace(/^Open /,''));
+    if(node.closest?.('#screen-home')) homeFocused?.(node,byPointer);
   };
+  // Set by the TV half below: the home row slides and its label follows.
+  let homeFocused=null;
 
   // ------------------------------------------------------------ motion
   // Every animation here runs once and ends: nothing loops, so an idle
@@ -92,10 +95,10 @@
     const at=base && base!=='none'?base:'';
     play(node,'press',[{transform:at || 'none'},{transform:(at+' scale(.96)').trim(),offset:.35},{transform:at || 'none'}],{duration:220});
   }
-  // A screen's parts arrive in order, each a beat after the last: the plate,
-  // the heading, then the tiles or cards. Capped, so a long list does not
+  // A screen's parts arrive in order, each a beat after the last: the clock,
+  // the chips or the heading, then the tiles or cards. Capped, so a long list does not
   // keep the screen moving.
-  const PARTS={home:['.plate','.grid-head','#tv-now:not([hidden])','#tv-grid>.tile'],
+  const PARTS={home:['.mn-top','#chips:not([hidden])','.mn-label','#tv-row>.tile'],
     lights:['.page-top','.lights-head','.looks:not([hidden])','.light-card-tv'],
     more:['.page-top','.more-head','.more-group','.more-caption']};
   let arrivals=[];
@@ -107,7 +110,7 @@
     // Short rises and a tight stagger: the last part lands about 0.6 s
     // after the press, so the screen never feels like it is waiting.
     nodes.forEach((node,i)=> {
-      const from=quiet?'none':node.matches('.plate')?'translateX(-24px)':'translateY(16px)';
+      const from=quiet?'none':node.matches('.mn-top')?'translateX(-24px)':'translateY(16px)';
       const a=node.animate([{opacity:0,transform:from},{opacity:1,transform:'none'}],
         {duration:quiet?180:380,delay:delay+(quiet?0:Math.min(i,8)*28),easing:EASE,fill:'backwards'});
       a.finished.catch(()=>{});arrivals.push(a);
@@ -137,10 +140,20 @@
   // The shared screensaver (tvos/standby.js), made once the TV page starts.
   let saver=null;
 
+  let toastTimer=0;
   const feedback=(text,error=false)=> {
     const node=$('#feedback');if(!node)return;
     // On the TV the toast rises in; the same words twice still show as new.
-    if(tv) {node.textContent='';swapText(node,text || '');} else node.textContent=text || '';
+    // It fades away a moment later, so the home screen stays clean.
+    if(tv) {
+      node.textContent='';swapText(node,text || '');
+      clearTimeout(toastTimer);
+      if(text) toastTimer=setTimeout(()=> {
+        const a=play(node,'text',[{opacity:1},{opacity:0}],{duration:200,fill:'forwards'});
+        const clear=()=>{if(node.textContent===text) node.textContent='';a?.cancel();};
+        if(a) a.finished.then(clear,()=>{});else clear();
+      },error?6000:2400);
+    } else node.textContent=text || '';
     node.classList.toggle('error',error);
   };
 
@@ -219,15 +232,15 @@
       const now=state.connected?(app?app.name+(state.title && state.title!==app.name?' · '+state.title:''):(state.title || 'Home')):(state.why || 'P3 is online. Start Jarvis on its Windows desktop.');
       setConnection(now,connected);
       const fresh=JSON.stringify([state.recent || [],state.resume || {}]);
-      if(fresh!==JSON.stringify([recent,resume])) {recent=state.recent || [];resume=state.resume || {};renderRecent();}
+      if(fresh!==JSON.stringify([recent,resume])) {recent=state.recent || [];resume=state.resume || {};renderRow();}
       sleepAt=state.sleep_at || null;renderSleep();
       if(tv) {
         fade($('#tv-now'),Boolean(app));
         if(app) $('#tv-now-title').textContent=now;
-        $('#plate-lights').hidden=!features.has('lights');
-        $('#plate-recent').hidden=!recent.length;
+        renderHint();
         if(features.has('lights') && !lights.length) loadLights();
         if(features.has('looks') && !looks.length) loadLooks();
+        if(features.has('standby') && !extrasAt) loadExtras(true);
         if(connected && !inStage()) focusFirst();
       } else {
         for(const key of $$('.app-key')) key.classList.toggle('live',key.dataset.service===currentApp);
@@ -239,7 +252,7 @@
     } finally {polling=false;}
   }
   function ready() {
-    for(const node of $$('[data-key],[data-action],[data-tv],[data-input],[data-sleep],.app-key,.tile,#keyboard-form input,#keyboard-form button,#sensitivity,.ask-field')) node.disabled=!connected;
+    for(const node of $$('[data-key],[data-action],[data-tv],[data-input],[data-sleep],.app-key,.tile:not(.more-tile),#keyboard-form input,#keyboard-form button,#sensitivity,.ask-field')) node.disabled=!connected;
   }
   // "Sleep · 24 min left" while a timer runs; the matching button is lit.
   function renderSleep() {
@@ -268,7 +281,11 @@
   }
   const inStage=()=>Boolean(stage && $('.screen:not([hidden]) .focusable.is-focus'));
   const screenNow=()=>$$('.screen').find(s=>!s.hidden);
-  function focusFirst() {const s=screenNow();focusOn(s?.querySelector('.tile.focusable:not([disabled])') || s?.querySelector('.focusable:not([disabled])'));}
+  function focusFirst() {
+    const s=screenNow();
+    if(s?.dataset.screen==='home' && rowTiles().length) return focusRow(rowAt);
+    focusOn(s?.querySelector('.tile.focusable:not([disabled])') || s?.querySelector('.focusable:not([disabled])'));
+  }
   // Home is the top; lights and More services sit one step in.
   const DEPTH={home:0,lights:1,more:1};
   let shownScreen=null,segue=null;
@@ -306,18 +323,20 @@
     t.ready.catch(()=>{});
     t.finished.catch(()=>{}).finally(()=>{if(segue===t) {segue=null;delete root.dataset.segue;}});
   }
-  function tile(app,small) {
+  // A tile: `row` on the home screen, `small` in More services. A tile in
+  // the row for an app watched lately opens where it was left (resume).
+  function tile(app,kind,again=false) {
     const logo=el('img',{src:app.logo || '/tvos/logos/'+encodeURIComponent(app.id)+'.svg',alt:'',onerror:()=>logo.replaceWith(el('span',{class:'word'},app.name))});
-    const face=el('span',{class:'face'},logo);
-    const node=el('button',{type:'button',class:'tile focusable'+(small?' small':''),data:{service:app.id},'aria-label':'Open '+app.name,
-      onclick:()=>send({type:'launch',service:app.id}),onmouseenter:()=>focusOn(node),
-      onfocus:()=>{if(small) caption(app.name);}},face);
+    const face=el('span',{class:'face'},logo,again && resume[app.id]?el('span',{class:'badge'},'Resume'):null);
+    const node=el('button',{type:'button',class:'tile focusable '+kind,data:{service:app.id,...(again?{again:'1'}:{})},'aria-label':'Open '+app.name,
+      onclick:()=>send({type:'launch',service:app.id,...(again?{resume:true}:{})}),onmouseenter:()=>focusOn(node,true),
+      onfocus:()=>{if(kind==='small') caption(app.name);}},face);
     paint(face,app);return node;
   }
   function renderTv() {
     const main=catalog.filter(a=>a.group==='main');
-    const first=!$('#tv-grid').children.length;
-    $('#tv-grid').replaceChildren(...main.slice(0,9).map(a=>tile(a)));
+    const first=!$('#tv-row').children.length;
+    renderRow();
     // The first time the apps arrive, the home screen builds itself in.
     if(first && !$('#screen-home').hidden) arrive('home');
     const box=$('#more-groups');box.replaceChildren();
@@ -325,20 +344,94 @@
     const sets=[...(main.length>9?[{name:'More apps',apps:main.slice(9)}]:[]),
       ...groups.filter(g=>g.id!=='main').map(g=>({name:g.name,apps:catalog.filter(a=>a.group===g.id)}))];
     for(const g of sets) if(g.apps.length)
-      box.append(el('div',{class:'more-group'},el('span',{class:'eyebrow'},g.name),el('div',{class:'more-row'},...g.apps.map(a=>tile(a,true)))));
-    renderRecent();ready();focusFirst();
+      box.append(el('div',{class:'more-group'},el('span',{class:'eyebrow'},g.name),el('div',{class:'more-row'},...g.apps.map(a=>tile(a,'small')))));
+    ready();focusFirst();
   }
-  function renderRecent() {
-    if(!tv) return;
-    const list=$('#plate-recent-list');if(!list) return;
-    // Two rows when the lights share the plate, four when they do not.
-    const apps=recent.map(appById).filter(Boolean).slice(0,features.has('lights')?2:4);
-    // "Netflix · Severance · Resume": the page it was left on, when the TV
-    // kept one, and Resume opens that page rather than the app's front door.
-    list.replaceChildren(...apps.map(app=>el('button',{type:'button',class:'plate-row plain focusable',data:{recent:app.id},onclick:()=>send({type:'launch',service:app.id,resume:true})},
-      el('span',{class:'name'},app.name,resume[app.id]?.title?el('small',{},' · '+resume[app.id].title):null),el('span',{class:'val'},resume[app.id]?'Resume':'Open'))));
-    $('#plate-recent').hidden=!apps.length;
+
+  // ------------------------------------------------- the home row
+  // One row along the bottom: the apps watched lately first (they open
+  // where they were left, the old Continue list), then the nine main apps,
+  // then More services. Left and right walk it, and it slides so the
+  // highlight stays near the third place.
+  const STEP=280,ROW_VIEW=1920-96*2;
+  // rowMoved: somebody has walked the row, so a reorder keeps their place.
+  let rowAt=0,rowShift=0,chipAt=0,rowMoved=false;
+  const rowTiles=()=>$$('#tv-row>.tile');
+  function renderRow() {
+    const track=$('#tv-row');if(!tv || !track || !catalog.length) return;
+    const was=rowTiles()[rowAt]?.dataset.service;
+    const inRow=Boolean($('#tv-row .is-focus'));
+    const again=recent.map(appById).filter(Boolean).slice(0,4);
+    const main=catalog.filter(a=>a.group==='main').slice(0,9).filter(a=>!again.includes(a));
+    const more=el('button',{type:'button',class:'tile focusable row more-tile',data:{go:'more',service:'more'},'aria-label':'More services',
+      onmouseenter:()=>focusOn(more,true)},el('span',{class:'face'},'More services'));
+    track.replaceChildren(...again.map(a=>tile(a,'row',true)),...main.map(a=>tile(a,'row')),more);
+    // The highlight stays on the same app when the row reorders, once
+    // somebody has moved it. Before that it sits on the first app.
+    const at=rowMoved?rowTiles().findIndex(t=>t.dataset.service===was):0;
+    rowAt=at>=0?at:Math.min(rowAt,rowTiles().length-1);
+    if(inRow && !$('#screen-home').hidden) focusRow(rowAt);else slideRow(rowAt);
     ready();
+  }
+  // How far the row slides for the tile at i. A tile reached with the
+  // pointer moves the row only when it is partly off the screen, so the
+  // row never slides out from under a pointer that is resting on it.
+  function slideRow(i,byPointer=false) {
+    const n=rowTiles().length,max=Math.max(0,n*STEP-24-ROW_VIEW+48);
+    let shift=Math.max(0,Math.min((i-2)*STEP,max));
+    if(byPointer) {
+      const x=i*STEP-rowShift;
+      shift=x<0?Math.max(0,i*STEP):x+256>ROW_VIEW?Math.min(max,i*STEP+256-ROW_VIEW):rowShift;
+    }
+    rowShift=shift;
+    const track=$('#tv-row');if(track) track.style.transform=shift?`translateX(${-shift}px)`:'';
+  }
+  function focusRow(i) {
+    const list=rowTiles();if(!list.length) return;
+    focusOn(list[Math.max(0,Math.min(i,list.length-1))]);
+  }
+  // Called by focusOn for anything on the home screen.
+  homeFocused=(node,byPointer)=> {
+    const list=rowTiles(),i=list.indexOf(node);
+    if(i>=0) {if(i!==rowAt || byPointer) rowMoved=true;rowAt=i;slideRow(i,byPointer);}
+    const chips=$$('#chips .chip'),c=chips.indexOf(node);
+    if(c>=0) chipAt=c;
+    renderLabel(node);
+  };
+  function renderLabel(node=$('#screen-home .is-focus')) {
+    const name=$('#mn-name');if(!name) return;
+    const app=node?.dataset.service?appById(node.dataset.service):null;
+    const light=node?.dataset.light?lights.find(l=>l.name===node.dataset.light):null;
+    if(app) name.replaceChildren(app.name,node.dataset.again && resume[app.id]?.title?el('small',{},' · '+resume[app.id].title):'');
+    else if(light) name.replaceChildren(title(light),el('small',{},' · '+lightLabel(light)));
+    else name.textContent=node?.dataset.service==='more'?'More services':node?.dataset.go==='lights'?'Lights':'';
+    renderHint(node);
+  }
+  // The keys that work from where the highlight is.
+  function renderHint(node=$('#screen-home .is-focus')) {
+    const hint=$('#mn-hint');if(!hint) return;
+    const saver=features.has('standby');
+    hint.textContent=node?.closest('#chips')?(node.dataset.go?'Enter for all lights · Down for apps':'Enter to switch · Down for apps')
+      :[features.has('lights')?'Up for lights':'',saver?'Back for screensaver':''].filter(Boolean).join(' · ');
+  }
+  // The home screen's own keys. True when the key was used here.
+  function homeKey(name) {
+    if(screenNow()?.dataset.screen!=='home') return false;
+    const cur=$('#screen-home .is-focus'),chips=$$('#chips:not([hidden]) .chip:not([disabled])');
+    const inChips=Boolean(cur?.closest('#chips'));
+    if(name==='left' || name==='right') {
+      const d=name==='right'?1:-1;
+      if(inChips) {const i=chips.indexOf(cur);focusOn(chips[Math.max(0,Math.min(i+d,chips.length-1))]);}
+      else focusRow(cur?rowAt+d:rowAt);
+      return true;
+    }
+    if(name==='up') {if(!inChips && chips.length) focusOn(chips[Math.min(chipAt,chips.length-1)]);return true;}
+    if(name==='down' || name==='back' || name==='escape' || name==='backspace') {
+      if(inChips) focusRow(rowAt);
+      else {lastActive=0;startStandby(true);}
+      return true;
+    }
+    return false;
   }
 
   // Spatial navigation: the arrow keys move to the nearest focusable thing
@@ -371,32 +464,23 @@
     renderWeather();
   }
   const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+  // The weather rides in the date line: "Thursday, October 2 · 61° Clear".
   function renderWeather() {
-    const card=$('#wx');if(!card) return;
+    const line=$('#tv-wx');if(!line) return;
     const w=weather && weather.ok!==false && weather.temp!=null?weather:null;
-    const hour=new Date().getHours(),night=hour<6 || hour>=19;
-    const sky=(w?.sky || 'clear').toLowerCase();
-    const kind=/thunder|rain|drizzle|shower|snow/.test(sky)?'rain':/cloud|overcast|fog/.test(sky)?'cloud':'clear';
-    $('#wx-when').textContent=night?'Tonight':'Now';
-    $('#wx-temp').textContent=w?Math.round(w.temp)+'°':'--°';
-    const line=$('#wx-line');line.replaceChildren();
-    if(w) line.append(cap(sky),el('span',{},w.low!=null?` · low ${Math.round(w.low)}°`:''));
-    else line.append(el('span',{},'Weather unavailable'));
-    card.classList.toggle('day',!night && kind==='clear');
-    card.classList.toggle('grey',kind!=='clear');
-    drawSky($('#wx-sky'),night,kind);
+    line.textContent=w?` · ${Math.round(w.temp)}° ${cap((w.sky || '').toLowerCase())}`.trimEnd()+(w.low!=null?` · low ${Math.round(w.low)}°`:''):'';
     feedSaver();
   }
-  let drawnSky='';
-  function drawSky(box,night,kind) {
-    const key=night+kind;if(!box || drawnSky===key) return;drawnSky=key;box.replaceChildren();
-    if(night) [[8,14,3],[22,30,2],[35,10,2],[48,24,3],[14,48,2],[30,58,2],[56,8,2],[62,40,3],[44,46,2],[6,70,2],[24,82,2],[52,64,2]]
-      .forEach(([x,y,s],i)=>box.append(el('i',{class:'star',style:{left:x+'%',top:y+'%',width:s+'px',height:s+'px','animation-duration':(2.4+(i%5)*.7)+'s','animation-delay':-(i*.53)+'s'}})));
-    if(night && kind==='clear') box.append(el('i',{class:'shoot',style:{right:'14%',top:'8%',width:'140px'}}));
-    if(night) box.append(el('div',{class:'moon'},el('i',{class:'halo'}),el('i',{class:'disc'}),el('i',{class:'c1'}),el('i',{class:'c2'})));
-    else box.append(el('i',{class:'sun'}));
-    if(kind!=='clear') [[10,30,150],[40,18,190],[65,40,130]].forEach(([x,y,w],i)=>box.append(el('i',{class:'cloud',style:{left:x+'%',top:y+'%',width:w+'px','animation-delay':-(i*13)+'s'}})));
-    if(kind==='rain') for(let i=0;i<26;i++) box.append(el('i',{class:'drop',style:{left:(i*3.9%100)+'%',top:'-20px','animation-delay':-(i*.37%1)+'s','animation-duration':(.8+(i%4)*.15)+'s'}}));
+  // The night sky behind the home screen when there is no photo. Drawn once,
+  // with a fixed pattern of stars, and it never moves.
+  function drawSky() {
+    const box=$('#mn-sky');if(!box || box.children.length) return;
+    let seed=3;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    for(let i=0;i<110;i++) {
+      const size=r()<.15?3:r()<.5?2:1.4;
+      box.append(el('i',{class:'mn-star',style:{left:(r()*100)+'%',top:(r()*78)+'%',width:size+'px',height:size+'px',opacity:(.3+r()*.7).toFixed(2)}}));
+    }
+    box.append(el('div',{class:'mn-moon'},el('i',{class:'halo'}),el('i',{class:'disc'}),el('i',{class:'c1'}),el('i',{class:'c2'})));
   }
 
   // -------------------------------------------------------- the clock
@@ -425,7 +509,7 @@
       const result=await api('/lights');
       if(!tv && $('#light-list').contains(document.activeElement) && document.activeElement.matches('input')) return;
       lights=result.lights || [];scene=result.scene || null;renderLooks();
-      if(tv) {renderPlateLights();feedSaver();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
+      if(tv) {renderChips();feedSaver();if(screenNow()?.dataset.screen==='lights') renderLightCards();}
       else renderPhoneLights();
       const st=$('#light-status');if(st) st.textContent=lights.length?'':'No lights reported.';
     } catch(error) {const st=$('#light-status');if(st) st.textContent=error.message;if(!tv) $('#light-list').replaceChildren();}
@@ -433,9 +517,9 @@
   }
   async function setLight(patch) {
     if(changingLights) return;changingLights=true;
-    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.plate-row[data-light],.light-card-tv button');
+    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.chip[data-light],.light-card-tv button');
     for(const item of controls) item.disabled=true;
-    const focused=document.activeElement?.dataset?.focusKey;
+    const focused=($('.focusable.is-focus') || document.activeElement)?.dataset?.focusKey;
     try {const result=await api('/lights/set',patch);feedback(result.message);}
     catch(error) {feedback(error.message,true);}
     finally {
@@ -457,7 +541,7 @@
     if(changingLights) return;changingLights=true;
     // Read the highlight before disabling: a disabled button loses focus.
     const focused=($('.focusable.is-focus') || document.activeElement)?.dataset?.focusKey;
-    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.plate-row[data-light],.light-card-tv button,.look-key');
+    const controls=$$('.room-panel button,.room-panel input,[data-light-all],.chip[data-light],.light-card-tv button,.look-key');
     for(const item of controls) item.disabled=true;
     try {const result=await api('/looks/apply',{name});scene=name;feedback(result.message);}
     catch(error) {feedback(error.message,true);}
@@ -472,10 +556,15 @@
     box.replaceChildren(...looks.map(l=>el('button',{type:'button',class:'look-key plain'+(tv?' focusable':''),'aria-pressed':String(scene===l.name),
       title:l.desc || '',data:{look:l.name,focusKey:'look:'+l.name},onclick:()=>applyLook(l.name)},l.label || l.name)));
   }
-  function renderPlateLights() {
-    $('#plate-room').textContent=ROOM;
-    $('#plate-light-list').replaceChildren(...lights.map(l=>el('button',{type:'button',class:'plate-row plain focusable'+(l.on?' on':''),data:{light:l.name,focusKey:'plate:'+l.name},
-      onclick:()=>setLight({name:l.name,on:!l.on})},el('span',{class:'name'},title(l)),el('span',{class:'val'},lightLabel(l)),el('span',{class:'switch-tv'}))));
+  // The home screen's chips: a dot in the light's own colour when it is on.
+  function renderChips() {
+    const list=$('#chip-list');if(!list) return;
+    const had=$('#chips .is-focus')?.dataset.focusKey;
+    list.replaceChildren(...lights.map(l=>el('button',{type:'button',class:'chip focusable'+(l.on?' on':'')+(l.reachable===false?' away':''),
+      style:/^[0-9a-f]{6}$/i.test(l.color || '')?{'--lc':'#'+l.color}:{},data:{light:l.name,focusKey:'chip:'+l.name},
+      'aria-label':title(l)+', '+lightLabel(l),onclick:()=>setLight({name:l.name,on:!l.on})},el('span',{class:'dot'}),title(l))));
+    if(had) focusOn(document.querySelector(`[data-focus-key="${CSS.escape(had)}"]`));
+    else if($('#screen-home .is-focus')) renderLabel();
   }
   function renderLightCards() {
     $('#lights-room').textContent=ROOM;
@@ -509,7 +598,7 @@
   // it the weather, the lights and the rest. Left and right switch its
   // views, up and down flip its card; any other key, the pointer or a click
   // wakes the TV and lands on the apps.
-  const IDLE_MS=5*60*1000,EXTRAS_MS=60*1000;
+  const IDLE_MS=5*60*1000,EXTRAS_MS=60*1000,BACKDROP_MS=5*60*1000,PHOTO_MS=3*60*1000;
   let lastActive=Date.now(),standbyOn=false,extras={},extrasAt=0;
   function activity() {
     lastActive=Date.now();
@@ -526,13 +615,36 @@
   // covers it or the screensaver is up, and comes forward when both are gone.
   const rest=()=>stage?.classList.toggle('resting',panelUp || standbyOn);
   // Photos, music, headlines and the phone's wallpaper pick, from /standby.
-  // Only while it shows, and at most once a minute, unless the phone has
-  // just asked for the screensaver (`fresh`).
+  // At most once a minute while the screensaver shows, unless the phone has
+  // just asked for it (`fresh`), and every five minutes otherwise, for the
+  // home screen's wallpaper.
   async function loadExtras(fresh=false) {
-    if(!standbyOn || (!fresh && Date.now()-extrasAt<EXTRAS_MS)) return;
+    if(!fresh && Date.now()-extrasAt<(standbyOn?EXTRAS_MS:BACKDROP_MS)) return;
     extrasAt=Date.now();
     try {extras=await api('/standby');} catch {return;}
-    feedSaver();showPick();
+    feedSaver();showPick();showBackdrop();
+  }
+  // The home screen's wallpaper: the same picture the screensaver's photo
+  // scene would show (the phone's pick, or its collection in turn, or the
+  // shared pool). It holds still. A new one loads behind the old and fades
+  // over it. With no photo, the still night sky shows through.
+  let backdropSrc='',backdropFront=0;
+  function showBackdrop() {
+    const layers=$$('.mn-photo');if(layers.length<2) return;
+    const list=(extras.photos || []).filter(p=>p && p.src);
+    const pinned=extras.pick?.photo;
+    const src=pinned && list.some(p=>p.src===pinned)?pinned:list.length?list[Math.floor(Date.now()/PHOTO_MS)%list.length].src:'';
+    if(src===backdropSrc) return;
+    backdropSrc=src;
+    if(!src) {for(const l of layers) l.classList.remove('on');return;}
+    const img=new Image();
+    img.onload=()=> {
+      if(backdropSrc!==src) return;  // a newer picture won
+      const back=layers[1-backdropFront];
+      back.style.backgroundImage=`url("${src.replace(/["\\]/g,'\\$&')}")`;
+      back.classList.add('on');layers[backdropFront].classList.remove('on');backdropFront=1-backdropFront;
+    };
+    img.src=src;
   }
   // The phone's wallpaper pick (web/remote.html, Settings): one picture held
   // up in the photo scene, or its collection taking turns. It is applied
@@ -578,6 +690,7 @@
         // also pressed the highlighted tile, so waking opened an app.
         if(standbyOn) {if(!saver?.key(name)) activity();return;}
         activity();
+        if(homeKey(name)) return;
         const dir={up:'up',down:'down',left:'left',right:'right'}[name];
         if(dir) return moveFocus(dir);
         if(name==='enter' || name==='space') return $('.focusable.is-focus')?.click();
@@ -593,7 +706,7 @@
           pointer.style.left=p.px+'px';pointer.style.top=p.py+'px';pointer.hidden=false;
           clearTimeout(pointerTimer);pointerTimer=setTimeout(()=>{pointer.hidden=true;},2500);
         }
-        const hit=document.elementFromPoint(p.x,p.y)?.closest('.focusable');if(hit) focusOn(hit);
+        const hit=document.elementFromPoint(p.x,p.y)?.closest('.focusable');if(hit) focusOn(hit,true);
       },
       click(fx,fy) {
         if(standbyOn) {activity();return '';}
@@ -630,9 +743,19 @@
         if(l) setLight({name:l.name,on:true,brightness:Math.max(1,Math.min(100,(l.on?l.brightness || 0:0)+(dir==='right'?10:-10)))});
         return;
       }
+      const named=dir || {Escape:'escape',Backspace:'backspace'}[event.key];
+      if(named && homeKey(named)) {event.preventDefault();return;}
       if(dir) {event.preventDefault();moveFocus(dir);return;}
       if((event.key==='Escape' || event.key==='Backspace') && location.hash && location.hash!=='#home') {event.preventDefault();history.back();}
     });
+    // A mouse wheel or trackpad over the row walks it, one app a step.
+    let wheelAt=0;
+    $('#mn-row')?.addEventListener('wheel',event=> {
+      event.preventDefault();
+      const now=Date.now(),d=Math.abs(event.deltaX)>Math.abs(event.deltaY)?event.deltaX:event.deltaY;
+      if(!d || now-wheelAt<160) return;
+      wheelAt=now;focusRow(rowAt+(d>0?1:-1));
+    },{passive:false});
     for(const kind of ['mousemove','mousedown','wheel','touchstart']) document.addEventListener(kind,activity,{passive:true});
     document.addEventListener('click',event=> {
       press(event.target.closest?.('.focusable'));
@@ -641,6 +764,7 @@
       const all=event.target.closest('[data-light-all]');if(all) setLight({name:'all',on:all.dataset.lightAll==='on'});
     });
     clock();setInterval(clock,15000);
+    drawSky();renderHint();
     renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
     saver=window.JarvisStandby?.mount({onWake:activity,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
@@ -648,7 +772,8 @@
     setInterval(()=>{
       if(document.hidden) return;
       if(!standbyOn && Date.now()-lastActive>IDLE_MS) startStandby();
-      else if(standbyOn) loadExtras();
+      else if(features.has('standby')) loadExtras();
+      showBackdrop();
     },10000);
     setInterval(()=>{if(!document.hidden && features.has('lights')) loadLights();},30000);
   }

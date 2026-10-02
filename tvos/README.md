@@ -23,7 +23,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 
 ## The TV screens
 
-- **Home:** the clock, the weather and the room on the left: the room's lights, then Continue (the last apps, with the page each was left on). Nine apps on the right, with More services above them.
+- **Home:** the Minimal layout since 2026-10-02 (the 3x3 grid is gone). The room's wallpaper photo, still, behind a small clock with the date and weather. Light buttons at the top right (Up to reach them, OK to switch one). One row of apps along the bottom: the last apps first (they open where they were left), then the rest, then More services. Back or Down starts the screensaver.
 - **Lights** (both rooms since 2026-10-01): a row of looks, then one card for each light, with a big brightness number, a slider and five colours. The bedroom's three lights are named the way Chris says them (Lamp, Light bars, TV backlight). The living room's IKEA lamp is a plug, so it only switches.
 - **More services:** the other 21 apps, in four groups: more movies and shows, free, live TV and sports, music.
 - **Screensaver:** after 5 minutes with no remote press. It is `standby.js` and `standby.css`, the same files in both rooms. A full-screen scene changes every 3 minutes: flowing light, aurora, night sky, or a Bing or Wallhaven photo. The clock (Anton) sits top left. Up to four cards lie in one line along the bottom, each one tile of a five-by-five grid of the screen: weather, Now Playing (when Spotify plays), the lights, and one headline at a time with its picture.

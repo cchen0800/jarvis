@@ -12,53 +12,60 @@
   </head>
   <body data-view="tv">
     <main id="tv-stage" class="tv-stage">
-      <section data-panel="apps" class="tv-home">
-        <aside class="room-plate">
-          <div class="clock">
-            <span data-clock>—</span><small data-ampm></small>
+      <section data-panel="apps" class="tv-home" data-zone="row">
+        <div class="home-backdrop" aria-hidden="true">
+          <div class="home-sky">
+            <div class="home-stars"></div>
+            <i class="home-moon"></i>
           </div>
-          <p class="date" data-date></p>
-          <div id="weather-card" class="weather-card sky" data-weather-sky>
-            <div class="stars" aria-hidden="true"></div>
-            <i class="moon" aria-hidden="true"></i
-            ><i class="shooting-star" aria-hidden="true"></i>
-            <div class="weather-copy">
-              <span class="eyebrow" data-weather-period>Outside</span>
-              <div class="temperature" data-temperature>—</div>
-              <p data-weather-description>Reading weather…</p>
-            </div>
+          <img class="home-photo" alt="" decoding="async" /><img
+            class="home-photo"
+            alt=""
+            decoding="async"
+          />
+        </div>
+        <div class="home-scrim top" aria-hidden="true"></div>
+        <div class="home-scrim bottom" aria-hidden="true"></div>
+        <div class="home-time">
+          <div class="clock home-clock">
+            <span data-clock></span><small data-ampm></small>
           </div>
-          <section class="quick-room">
-            <div class="section-line">
-              <button class="text-key eyebrow" data-mode="livingroom">
-                Living room</button
-              ><button class="text-key" data-light-all="off">All off</button>
-            </div>
-            <div id="quick-lights"></div>
-            <p id="quick-light-status" class="hint"></p>
-          </section>
-          <div class="pair-card">
-            <span class="eyebrow">Phone remote</span
-            ><a id="remote-url" href="/remote">Loading address…</a>
-            <div>CODE <strong id="tv-code">—</strong></div>
-          </div>
-        </aside>
-        <div class="watch-plate">
-          <div class="ambient-glow coral"></div>
-          <button id="tv-ambient" class="tv-ambient text-key">
-            <span class="ambient-orb" aria-hidden="true"></span>Ambient
-            <span aria-hidden="true">↗</span>
-          </button>
-          <div class="watch-heading">
-            <h1>What are we watching?</h1>
-            <button class="text-key" data-mode="more">More services</button>
-          </div>
-          <div class="services" data-services="main"></div>
-          <p class="focused-caption" data-focused-caption>Netflix</p>
-          <p class="selection-hint">
-            Select to open · your sign-in stays with the service
+          <p class="home-date">
+            <span data-date></span><span data-weather-summary></span>
           </p>
         </div>
+        <div class="home-chips">
+          <div id="quick-lights" class="light-chips"></div>
+          <button class="chip room-chip" data-mode="livingroom">
+            Living room
+          </button>
+          <button id="tv-ambient" class="chip ambient-chip">
+            <span class="ambient-orb" aria-hidden="true"></span>Ambient
+          </button>
+        </div>
+        <p id="quick-light-status" class="home-light-status"></p>
+        <div class="focus-row">
+          <p class="focused-caption" data-focused-caption>Netflix</p>
+          <p class="home-hint" data-home-hint>
+            Up for lights · Back for screensaver
+          </p>
+        </div>
+        <div class="app-row">
+          <div class="app-track services" data-services="main" data-ring-host>
+            <button
+              type="button"
+              class="more-tile"
+              data-mode="more"
+              aria-label="More services"
+            >
+              More services
+            </button>
+          </div>
+        </div>
+        <p class="pair-line">
+          Phone remote <a id="remote-url" href="/remote">Loading address…</a>
+          <span class="pair-code">Code <strong id="tv-code">------</strong></span>
+        </p>
       </section>
       <section data-panel="livingroom" hidden class="tv-page room-panel">
         <header class="tv-page-header">

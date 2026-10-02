@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -500,6 +501,28 @@ class TheScreensAreServedTests(unittest.TestCase):
         self.assertIn('src="/tvos/standby.js"', page)
         self.assertNotIn("__TVOS_", page)
         self.assertNotIn("__TOKEN__", page)
+
+    def test_the_home_screen_is_the_minimal_one(self) -> None:
+        """Chris, 2026-10-02: no Full layout, just Minimal. The wallpaper,
+        a small clock with the weather, the lights as chips and one row of
+        apps; the lights and More services screens are one step in."""
+        page = get("/tvos/home")[1].decode()
+        for part in ('id="tv-row"', 'id="chips"', 'data-go="lights"', 'id="mn-name"', 'id="mn-hint"',
+                     'class="mn-photo"', 'id="tv-wx"', 'id="pair-card"', 'id="tv-hint-remote"',
+                     'data-screen="lights"', 'data-screen="more"'):
+            self.assertIn(part, page)
+        for gone in ('id="tv-grid"', 'class="plate"', 'id="wx"', "What are we watching"):
+            self.assertNotIn(gone, page)
+
+    def test_the_home_screen_holds_still(self) -> None:
+        """A slow endless drift under blurred glass made the bedroom TV lag
+        on 2026-08-31. Nothing on the TV's own style loops, and nothing
+        blurs what is behind it. (The phone's live dot is the one loop.)"""
+        css = (Path(server.__file__).parent / "tvos" / "os.css").read_text()
+        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        self.assertFalse("backdrop-filter" in css, "a blur behind glass is back in os.css")
+        loops = [line for line in css.splitlines() if "infinite" in line]
+        self.assertEqual([line.split("{")[0] for line in loops], [".alive.up"])
 
     def test_the_stage_is_the_launcher_with_the_bridge(self) -> None:
         status, body = get("/stage")
