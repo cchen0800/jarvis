@@ -1,0 +1,240 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Riso</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Space+Mono:wght@700&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Bricolage Grotesque",sans-serif;--clock-size:190px;--clock-weight:800;--clock-spacing:-.035em;
+  --ui-font:"Bricolage Grotesque",sans-serif;
+  --ink:#233;--muted:rgb(34 51 51 / .62);--accent:#ff48b0;
+  --card-bg:rgb(241 234 217 / .92);--card-line:#ff48b0;--card-radius:14px;--card-blur:0px;
+  --card-shadow:5px 5px 0 #00a3a1;
+  --shade:none;
+}
+.fr-stage{background:#dbd1bb}
+.fr-card{border-width:2px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-top{left:84px;top:52px}
+.fr-clock{color:#00a3a1;text-shadow:5px 4px 0 #ff48b0;line-height:.86}
+.fr-ampm{font-family:"Space Mono",monospace;font-size:26px;font-weight:700;letter-spacing:.08em;color:#ff48b0;
+  text-shadow:none;align-self:flex-start;margin-top:30px}
+.fr-date{font-family:"Space Mono",monospace;font-weight:700;font-size:24px;letter-spacing:.06em;text-transform:uppercase;
+  color:#233;margin-top:22px;display:inline-block;background:#f1ead9;padding:6px 14px;box-shadow:3px 3px 0 #ff48b0}
+.fr-label{font-family:"Space Mono",monospace;font-weight:700;font-size:14px;letter-spacing:.1em;color:#ff48b0}
+.fr-wx-temp{color:#00a3a1;text-shadow:3px 2px 0 #ff48b0;font-size:84px;letter-spacing:-.04em}
+.fr-wx-orb{width:60px;height:60px}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:radial-gradient(circle,#ff48b0 52%,transparent 56%) 0 0/7px 7px;
+  -webkit-mask:radial-gradient(circle,#000 68%,transparent 70%);mask:radial-gradient(circle,#000 68%,transparent 70%)}
+.fr-wx-line{font-weight:700}
+.fr-art{border-radius:6px;background:
+  radial-gradient(circle,#00a3a1 46%,transparent 50%) 0 0/8px 8px,
+  #f1ead9;position:relative;overflow:hidden}
+.fr-art::before{content:"";position:absolute;inset:0;mix-blend-mode:multiply;
+  background:radial-gradient(circle at 70% 30%,transparent 0 30%,#f1ead9 31%),radial-gradient(circle,#ff48b0 50%,transparent 54%) 3px 2px/8px 8px}
+.fr-art::after{content:"";position:absolute;left:18px;top:18px;width:62px;height:62px;border-radius:50%;background:#ff48b0;mix-blend-mode:multiply}
+.fr-np-title{font-weight:800;font-size:25px;letter-spacing:-.01em}
+.fr-c-music{gap:18px}
+.fr-art{width:116px;height:116px}
+.fr-np-artist{font-weight:700}
+.fr-np-bar{height:8px;border-radius:0;background:rgb(0 163 161 / .25)}
+.fr-np-bar i{background:#ff48b0}
+.fr-row{font-weight:700}
+.fr-row.lit .fr-dot{box-shadow:2px 2px 0 #233}
+.fr-row:not(.lit) .fr-dot{background:rgb(34 51 51 / .18)}
+.fr-c-news{padding:0}
+.fr-news-pic{inset:0 0 auto 0;height:86px;background:
+  repeating-linear-gradient(-28deg,transparent 0 10px,rgb(0 163 161 / .9) 10px 18px),#f1ead9}
+.fr-news-pic::after{content:"";position:absolute;inset:0;mix-blend-mode:multiply;
+  background:radial-gradient(circle at 75% 70%,#ff48b0 0 38px,transparent 39px)}
+.fr-news-text{background:none;padding:0 24px 20px;top:100px}
+.fr-news-src{color:#ff48b0}
+.fr-news-title{color:#233;font-weight:800;font-size:22px;line-height:1.18}
+</style></head><body>
+<script src="frame.js" data-id="09-riso-overprint" data-name="Riso"></script>
+<script>
+// Two inks printed as halftone dots, layered on paper with multiply, so where
+// pink and teal overlap the print goes deep blue-violet. Every shape is a
+// pure function of time, so ?at=N shows the print N seconds in.
+const W = 1920, H = 1080, MS = 4;                 // the masks are a quarter size
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+const view = document.createElement('canvas');
+view.width = W; view.height = H;
+Frame.scene.append(view);
+const ctx = view.getContext('2d');
+Frame.fps = 30;
+
+const INKS = [
+  {color: '#ff48b0', angle: 15 * Math.PI / 180, cell: 13},
+  {color: '#00a3a1', angle: 75 * Math.PI / 180, cell: 13},
+];
+for (const ink of INKS) {
+  ink.layer = document.createElement('canvas');
+  ink.layer.width = W; ink.layer.height = H;
+  ink.lctx = ink.layer.getContext('2d');
+  ink.mask = document.createElement('canvas');
+  ink.mask.width = W / MS; ink.mask.height = H / MS;
+  ink.mctx = ink.mask.getContext('2d', {willReadFrequently: true});
+}
+
+// Paper with fibre and a soft vignette, made once.
+const paper = document.createElement('canvas');
+paper.width = W; paper.height = H;
+{
+  const p = paper.getContext('2d');
+  p.fillStyle = '#dbd1bb';
+  p.fillRect(0, 0, W, H);
+  const v = p.createRadialGradient(W * .55, H * .45, 200, W * .55, H * .45, 1250);
+  v.addColorStop(0, 'rgba(255,250,235,.10)');
+  v.addColorStop(1, 'rgba(90,70,40,.16)');
+  p.fillStyle = v;
+  p.fillRect(0, 0, W, H);
+}
+// Grain: fine noise plus a few dark specks, multiplied over everything.
+const grain = document.createElement('canvas');
+grain.width = W / 2; grain.height = H / 2;
+{
+  const g = grain.getContext('2d');
+  const img = g.createImageData(grain.width, grain.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    let v = 255 - Math.random() * 34;
+    if (Math.random() < .0016) v = 120 + Math.random() * 60;
+    img.data[i] = v; img.data[i + 1] = v * .99; img.data[i + 2] = v * .97; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+// A small seeded random, so shape k always looks the same.
+const rnd = (k, n) => { const x = Math.sin(k * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
+const KINDS = ['circle', 'moon', 'wave', 'burst', 'stripes'];
+const EVERY = 45, LIFE = 180, FADE = 12;   // four shapes on the page at once
+
+function shapesAt(T) {
+  const out = [];
+  const last = Math.floor(T / EVERY);
+  for (let k = last - LIFE / EVERY + 1; k <= last; k++) {
+    const age = T - k * EVERY;
+    const alpha = Math.min(1, age / FADE, (LIFE - age) / FADE);
+    if (alpha <= 0) continue;
+    const r = n => rnd(k, n);
+    const kind = KINDS[((k % 5) + 5) % 5];
+    // Keep the shapes right of the clock and above the cards, mostly.
+    // spread the four across the right of the page, in a slot each
+    const slot = ((k % 4) + 4) % 4;
+    const cx = [880, 1500, 1160, 1700][slot] + 160 * (r(1) - .5), cy = [330, 300, 520, 560][slot] + 120 * (r(2) - .5);
+    const ax = 120 + 120 * r(3), ay = 50 + 60 * r(4);
+    const wx = 2 * Math.PI / (160 + 120 * r(5)), wy = 2 * Math.PI / (130 + 110 * r(6));
+    out.push({
+      kind, ink: ((k % 2) + 2) % 2, alpha,
+      x: cx + ax * Math.sin(T * wx + r(7) * 6.28),
+      y: cy + ay * Math.sin(T * wy + r(8) * 6.28),
+      rot: r(9) * 6.28 + T * (r(10) - .5) * .03,
+      size: (kind === 'wave' || kind === 'stripes' ? 300 : 190) + 110 * r(11),
+    });
+  }
+  return out;
+}
+
+function drawShape(m, s) {
+  m.save();
+  m.translate(s.x / MS, s.y / MS);
+  m.rotate(s.rot);
+  const R = s.size / MS;
+  m.globalAlpha = s.alpha;
+  if (s.kind === 'circle') {
+    const g = m.createRadialGradient(-R * .3, -R * .3, 0, 0, 0, R);
+    g.addColorStop(0, '#e6e6e6'); g.addColorStop(.7, '#a8a8a8'); g.addColorStop(1, '#585858');
+    m.fillStyle = g;
+    m.beginPath(); m.arc(0, 0, R, 0, Math.PI * 2); m.fill();
+  } else if (s.kind === 'moon') {
+    const g = m.createLinearGradient(0, -R, 0, R * .2);
+    g.addColorStop(0, '#dadada'); g.addColorStop(1, '#3c3c3c');
+    m.fillStyle = g;
+    m.beginPath(); m.arc(0, 0, R, Math.PI, 0); m.closePath(); m.fill();
+  } else if (s.kind === 'wave') {
+    const g = m.createLinearGradient(-R, 0, R, 0);
+    g.addColorStop(0, '#404040'); g.addColorStop(.5, '#d8d8d8'); g.addColorStop(1, '#404040');
+    m.fillStyle = g;
+    const th = R * .32;
+    m.beginPath();
+    for (let x = -R; x <= R; x += 2) m.lineTo(x, Math.sin(x / R * 6.28) * R * .16 - th / 2);
+    for (let x = R; x >= -R; x -= 2) m.lineTo(x, Math.sin(x / R * 6.28) * R * .16 + th / 2);
+    m.closePath(); m.fill();
+  } else if (s.kind === 'burst') {
+    m.fillStyle = '#d0d0d0';
+    m.beginPath();
+    const n = 14;
+    for (let i = 0; i <= n * 2; i++) {
+      const a = i / (n * 2) * Math.PI * 2, rr = i % 2 ? R * .58 : R;
+      m.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    m.closePath(); m.fill();
+  } else {
+    const n = 5, bar = R * 2 / (n * 2 - 1);
+    for (let i = 0; i < n; i++) {
+      const v = 220 - i * 32;
+      m.fillStyle = `rgb(${v},${v},${v})`;
+      m.fillRect(-R, -R + i * bar * 2, R * 2, bar);
+    }
+  }
+  m.restore();
+}
+
+// Turn one ink's mask into a dot screen at that ink's angle.
+function halftone(ink) {
+  const m = ink.mctx, mw = ink.mask.width, mh = ink.mask.height;
+  const data = m.getImageData(0, 0, mw, mh).data;
+  const L = ink.lctx;
+  L.clearRect(0, 0, W, H);
+  L.fillStyle = ink.color;
+  L.beginPath();
+  const c = ink.cell, ca = Math.cos(ink.angle), sa = Math.sin(ink.angle);
+  const half = Math.ceil(Math.hypot(W, H) / 2 / c) + 1, ox = W / 2, oy = H / 2;
+  const rmax = c * .74;
+  for (let j = -half; j <= half; j++) {
+    for (let i = -half; i <= half; i++) {
+      const x = ox + (i * ca - j * sa) * c, y = oy + (i * sa + j * ca) * c;
+      if (x < -c || y < -c || x > W + c || y > H + c) continue;
+      const mx = Math.min(mw - 1, Math.max(0, x / MS | 0)), my = Math.min(mh - 1, Math.max(0, y / MS | 0));
+      const v = data[(my * mw + mx) * 4] / 255;
+      if (v < .04) continue;
+      const r = rmax * Math.sqrt(v);
+      L.moveTo(x + r, y);
+      L.arc(x, y, r, 0, Math.PI * 2);
+    }
+  }
+  L.fill();
+}
+
+let frameNo = 0;
+function render(T) {
+  for (const ink of INKS) {
+    ink.mctx.globalCompositeOperation = 'source-over';
+    ink.mctx.fillStyle = '#000';
+    ink.mctx.fillRect(0, 0, ink.mask.width, ink.mask.height);
+    ink.mctx.globalCompositeOperation = 'lighter';
+  }
+  for (const s of shapesAt(T)) drawShape(INKS[s.ink].mctx, s);
+  INKS.forEach(halftone);
+}
+
+Frame.loop(t => {
+  const T = t + at + LIFE;                        // start with a full page
+  // the shapes move a few pixels a second, so the page is printed 7 times a
+  // second and the canvas is left alone in between
+  if (frameNo++ % 4) return;
+  render(T);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(paper, 0, 0);
+  ctx.globalCompositeOperation = 'multiply';
+  // the two drums sit a few pixels out of register, and the gap drifts
+  const dx = 5.5 + 2.5 * Math.sin(T * .031), dy = 3.5 + 2.5 * Math.sin(T * .023 + 1);
+  // riso ink is see-through, so pink under teal reads blue-violet, not navy
+  ctx.globalAlpha = .9;
+  ctx.drawImage(INKS[0].layer, 0, 0);
+  ctx.globalAlpha = .76;
+  ctx.drawImage(INKS[1].layer, dx, dy);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(grain, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+});
+</script></body></html>

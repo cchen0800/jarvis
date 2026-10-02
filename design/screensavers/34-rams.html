@@ -1,0 +1,290 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Rams</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+/*
+  A Braun radio front. Every colour here is the Braun original at about
+  80 percent brightness, so a grey screen left on all night stays soft.
+*/
+:root{
+  --clock-font:"Jost",sans-serif;--clock-size:120px;--clock-weight:400;--clock-spacing:-.02em;
+  --ui-font:"Jost",sans-serif;
+  --ink:#151515;--muted:rgb(21 21 21 / .55);--accent:#f4c20d;
+  --card-bg:#c4c1b9;--card-line:rgb(21 21 21 / .08);--card-radius:16px;--card-blur:0px;
+  --card-shadow:inset 0 1px 0 rgb(255 255 255 / .38),inset 0 -2px 8px rgb(0 0 0 / .08),0 10px 26px rgb(40 36 30 / .2),0 2px 4px rgb(40 36 30 / .14);
+  --shade:none;
+}
+.fr-stage{background:#a7a49d}
+.fr-scene svg{position:absolute;inset:0;width:1920px;height:1080px}
+.fr-top{left:96px;top:88px}
+.fr-clock{color:#3a3a38;line-height:.9}
+.fr-ampm{font-family:"Jost";font-weight:500;font-size:22px;letter-spacing:.16em;color:rgb(21 21 21 / .5)}
+.fr-date{font-size:22px;font-weight:400;color:#3a3a38;margin-top:20px;letter-spacing:.02em}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-label{font-weight:500;letter-spacing:.16em;color:rgb(21 21 21 / .55)}
+.fr-wx-temp{font-weight:300;font-size:84px;color:#151515}
+.fr-wx-orb,.fr-wx-orb.sun,.fr-wx-orb.moon{width:54px;height:54px;
+  background:radial-gradient(circle at 40% 35%,#ffd84a,#f4c20d 55%,#c99a00);
+  box-shadow:inset 0 -3px 5px rgb(0 0 0 / .18),inset 0 2px 2px rgb(255 255 255 / .45),0 3px 6px rgb(40 36 30 / .3)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 40% 35%,#f4f2ec,#d6d3cb 60%,#aeaba4)}
+.fr-wx-line{color:#151515}
+.fr-art{border-radius:12px;position:relative;background:linear-gradient(135deg,#cbc8c0,#b3b0a8);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .35),inset 0 -2px 6px rgb(0 0 0 / .12),0 2px 5px rgb(40 36 30 / .2)}
+/* The album art is a turntable seen from above: a record and a tonearm. */
+.fr-art::before{content:"";position:absolute;left:10px;top:10px;width:104px;height:104px;border-radius:50%;
+  background:radial-gradient(circle,#f4c20d 0 14%,#151515 14.5% 16%,transparent 16.5%),
+    repeating-radial-gradient(circle,#1c1c1b 0 1.5px,#2a2a28 1.5px 3px);
+  box-shadow:0 2px 5px rgb(0 0 0 / .3)}
+.fr-art::after{content:"";position:absolute;right:13px;top:14px;width:5px;height:84px;border-radius:3px;background:#e9e6df;
+  transform-origin:50% 6px;transform:rotate(24deg);box-shadow:1px 2px 3px rgb(0 0 0 / .25)}
+.fr-np-title{font-weight:500}
+.fr-np-artist{color:rgb(21 21 21 / .55)}
+.fr-np-bar{background:rgb(21 21 21 / .14)}
+.fr-np-bar i{background:#151515}
+.fr-row{color:rgb(21 21 21 / .5)}
+.fr-row.lit{color:#151515}
+.fr-dot{width:18px;height:18px;background:#8e8b84;box-shadow:inset 0 2px 3px rgb(0 0 0 / .35),0 1px 0 rgb(255 255 255 / .35)}
+.fr-row.lit .fr-dot{box-shadow:inset 0 -2px 3px rgb(0 0 0 / .2),inset 0 2px 2px rgb(255 255 255 / .5),0 0 8px var(--dot)}
+.fr-c-lights .fr-row:nth-child(2) .fr-dot{--dot:#f4c20d;background:radial-gradient(circle at 40% 35%,#ffe066,#f4c20d 60%,#c99a00)}
+.fr-c-lights .fr-row:nth-child(3) .fr-dot{--dot:#5fae3e;background:radial-gradient(circle at 40% 35%,#9be07a,#5fae3e 60%,#3c7f25)}
+.fr-c-news{padding:0}
+.fr-news-pic{background:
+  radial-gradient(circle,#4a4844 0 2.6px,transparent 3.2px) 0 0/14px 14px,
+  #b9b6ae}
+.fr-news-pic::after{content:"";position:absolute;right:24px;top:22px;width:22px;height:22px;border-radius:50%;
+  background:radial-gradient(circle at 40% 35%,#ffe066,#f4c20d 60%,#c99a00);box-shadow:0 2px 4px rgb(0 0 0 / .25)}
+.fr-news-text{background:linear-gradient(0deg,#c4c1b9 58%,rgb(196 193 185 / 0));padding:70px 28px 22px}
+.fr-news-src{color:#9a7a00}
+.fr-news-title{font-weight:500;color:#151515}
+</style></head><body>
+<script src="frame.js" data-id="34-rams" data-name="Rams"></script>
+<script>
+/*
+  A Braun clock face set into a speaker grille. The grille and the face are
+  drawn once. Each frame only turns the three hands (the second hand sweeps
+  smoothly). Every two seconds the light angle moves a little, which moves
+  the shadows in the grille holes, on the bezel and under the hands; the
+  light swings back and forth over twenty minutes.
+*/
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs, parent) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.append(n);
+  return n;
+};
+const svg = mk('svg', {viewBox: '0 0 1920 1080'});
+Frame.scene.append(svg);
+const defs = mk('defs', {}, svg);
+
+const CX = 1400, CY = 412, R = 334;
+const WHITE = '#d8d6d0', BLACK = '#151515', YELLOW = '#e6b70c';
+
+// A soft light falls across the whole front from the upper left.
+const sheen = mk('linearGradient', {id: 'sheen', x1: 0, y1: 0, x2: 1, y2: 1}, defs);
+mk('stop', {offset: 0, 'stop-color': '#fff', 'stop-opacity': .1}, sheen);
+mk('stop', {offset: .6, 'stop-color': '#fff', 'stop-opacity': 0}, sheen);
+mk('stop', {offset: 1, 'stop-color': '#000', 'stop-opacity': .1}, sheen);
+
+// The grille: one hole per 22px cell. The inner dark disc moves with the light.
+const pat = mk('pattern', {id: 'holes', width: 22, height: 22, patternUnits: 'userSpaceOnUse', x: 4, y: 6}, defs);
+mk('circle', {cx: 11, cy: 11, r: 4.6, fill: '#bdbab2'}, pat);
+mk('circle', {cx: 11, cy: 11, r: 4.2, fill: '#56544f'}, pat);
+const holeShade = mk('circle', {cx: 11, cy: 11, r: 3.5, fill: '#1e1d1b'}, pat);
+
+// The grille is one perforated sheet that runs off the top and right edges
+// of the screen, so only its rounded lower left corner shows. A clear ring
+// is cut round the face. A small panel inside the frame left the grille as
+// thin crescents that read as leftovers, not as a speaker.
+const mask = mk('mask', {id: 'ring'}, defs);
+mk('rect', {x: 0, y: 0, width: 1920, height: 1080, fill: '#fff'}, mask);
+mk('circle', {cx: CX, cy: CY, r: R + 74, fill: '#000'}, mask);
+mk('rect', {x: 862, y: -60, width: 1120, height: 836, rx: 30, fill: '#9f9c95', mask: 'url(#ring)'}, svg);
+mk('rect', {x: 862, y: -60, width: 1120, height: 836, rx: 30, fill: 'url(#holes)', mask: 'url(#ring)'}, svg);
+mk('rect', {x: 862.5, y: -60, width: 1120, height: 836.5, rx: 30, fill: 'none', stroke: '#000', 'stroke-opacity': .1, 'stroke-width': 1.5}, svg);
+
+// The printed minute ring on the grey, in black.
+const ring = mk('g', {stroke: BLACK, 'stroke-linecap': 'butt'}, svg);
+for (let i = 0; i < 60; i++) {
+  const a = i * Math.PI / 30, big = i % 5 === 0;
+  const r0 = R + 34, r1 = R + (big ? 56 : 46);
+  mk('line', {x1: CX + r0 * Math.sin(a), y1: CY - r0 * Math.cos(a), x2: CX + r1 * Math.sin(a), y2: CY - r1 * Math.cos(a),
+    'stroke-width': big ? 3 : 1.4, 'stroke-opacity': big ? .85 : .6}, ring);
+}
+
+// The bezel: a recess whose dark edge faces the light.
+const bez = mk('linearGradient', {id: 'bez', x1: 0, y1: 0, x2: 1, y2: 1}, defs);
+mk('stop', {offset: 0, 'stop-color': '#6d6b66'}, bez);
+mk('stop', {offset: .5, 'stop-color': '#9b988f'}, bez);
+mk('stop', {offset: 1, 'stop-color': '#d2cfc7'}, bez);
+mk('circle', {cx: CX, cy: CY, r: R + 16, fill: 'url(#bez)'}, svg);
+
+// The face, and a soft shadow its rim casts inward.
+const faceGrad = mk('radialGradient', {id: 'face', cx: .45, cy: .4, r: .7}, defs);
+mk('stop', {offset: 0, 'stop-color': '#232321'}, faceGrad);
+mk('stop', {offset: 1, 'stop-color': '#121211'}, faceGrad);
+mk('circle', {cx: CX, cy: CY, r: R, fill: 'url(#face)'}, svg);
+const inner = mk('radialGradient', {id: 'inner', cx: .5, cy: .5, r: .5, fx: .5, fy: .5}, defs);
+mk('stop', {offset: .9, 'stop-color': '#000', 'stop-opacity': 0}, inner);
+mk('stop', {offset: 1, 'stop-color': '#000', 'stop-opacity': .55}, inner);
+const innerShade = mk('circle', {cx: CX, cy: CY, r: R, fill: 'url(#inner)'}, svg);
+
+// Marks on the face, in white dimmed to 70 percent.
+const marks = mk('g', {stroke: WHITE, 'stroke-linecap': 'butt'}, svg);
+for (let i = 0; i < 60; i++) {
+  const a = i * Math.PI / 30, hour = i % 5 === 0;
+  const r0 = R - (hour ? 52 : 26), r1 = R - 14;
+  mk('line', {x1: CX + r0 * Math.sin(a), y1: CY - r0 * Math.cos(a), x2: CX + r1 * Math.sin(a), y2: CY - r1 * Math.cos(a),
+    'stroke-width': hour ? 7 : 2, 'stroke-opacity': hour ? .9 : .6}, marks);
+}
+const nums = mk('g', {fill: WHITE, 'font-family': 'Jost', 'font-size': 38, 'font-weight': 400, 'text-anchor': 'middle', 'dominant-baseline': 'central'}, svg);
+for (let h = 1; h <= 12; h++) {
+  const a = h * Math.PI / 6, r = R - 92;
+  const tx = mk('text', {x: CX + r * Math.sin(a), y: CY - r * Math.cos(a)}, nums);
+  tx.textContent = h;
+}
+const brand = mk('text', {x: CX, y: CY - 112, fill: WHITE, 'fill-opacity': .55, 'font-family': 'Jost', 'font-size': 18,
+  'font-weight': 500, 'letter-spacing': 5, 'text-anchor': 'middle'}, svg);
+brand.textContent = 'WEST LA';
+
+// The small temperature dial at the lower right of the face.
+const DX = CX + 128, DY = CY + 118, DR = 64;
+const dial = mk('g', {}, svg);
+mk('circle', {cx: DX, cy: DY, r: DR + 6, fill: '#0e0e0d'}, dial);
+mk('circle', {cx: DX, cy: DY, r: DR, fill: 'none', stroke: WHITE, 'stroke-opacity': .35, 'stroke-width': 1.2}, dial);
+const tempAt = f => (-135 + (f - 40) / 60 * 270) * Math.PI / 180; // 40 to 100 F over 270 degrees
+for (let f = 40; f <= 100; f += 5) {
+  const a = tempAt(f), big = f % 20 === 0;
+  const r0 = DR - (big ? 14 : 8), r1 = DR - 3;
+  mk('line', {x1: DX + r0 * Math.sin(a), y1: DY - r0 * Math.cos(a), x2: DX + r1 * Math.sin(a), y2: DY - r1 * Math.cos(a),
+    stroke: WHITE, 'stroke-opacity': big ? .85 : .5, 'stroke-width': big ? 2.4 : 1.2}, dial);
+  if (big) {
+    const lr = DR - 28;
+    const lt = mk('text', {x: DX + lr * Math.sin(a), y: DY - lr * Math.cos(a), fill: WHITE, 'fill-opacity': .7, 'font-family': 'Jost',
+      'font-size': 13, 'text-anchor': 'middle', 'dominant-baseline': 'central'}, dial);
+    lt.textContent = f;
+  }
+}
+const unit = mk('text', {x: DX, y: DY + 30, fill: WHITE, 'fill-opacity': .6, 'font-family': 'Jost', 'font-size': 13,
+  'font-weight': 500, 'letter-spacing': 2, 'text-anchor': 'middle'}, dial);
+unit.textContent = '°F';
+const ta = tempAt(Frame.data.weather.temp) * 180 / Math.PI;
+const needle = mk('g', {transform: `rotate(${ta} ${DX} ${DY})`}, dial);
+mk('line', {x1: DX, y1: DY + 10, x2: DX, y2: DY - DR + 8, stroke: YELLOW, 'stroke-width': 2.6, 'stroke-linecap': 'round'}, needle);
+mk('circle', {cx: DX, cy: DY, r: 6, fill: YELLOW}, dial);
+
+// The hands. Each has two flat shadow copies under it, offset away from the
+// light, which reads as a soft shadow without any blur filter.
+function hand(width, length, tail, color, round) {
+  const shape = (fill, op) => mk('rect', {x: -width / 2, y: -length, width, height: length + tail, rx: round ? width / 2 : 1.5,
+    fill, 'fill-opacity': op});
+  const sh = mk('g', {}, svg), main = mk('g', {}, svg);
+  sh.append(shape('#000', .22), shape('#000', .18));
+  main.append(shape(color, 1));
+  return {sh, main, s1: sh.children[0], s2: sh.children[1]};
+}
+const hHour = hand(20, R * .54, 34, WHITE, true);
+const hMin = hand(13, R * .84, 38, WHITE, true);
+const hSec = hand(4, R * .9, 70, YELLOW, false);
+// The second hand's round yellow centre, the Braun signature.
+const capSh = mk('circle', {r: 16, fill: '#000', 'fill-opacity': .25});
+svg.insertBefore(capSh, hHour.sh);
+mk('circle', {cx: CX, cy: CY, r: 16, fill: YELLOW}, svg);
+mk('circle', {cx: CX, cy: CY, r: 3.5, fill: '#5a4600'}, svg);
+
+// The radio's tuning scale on the left: FM 88 to 108 MHz, printed in black.
+const SX = 96, SY = 452, SW = 700, SH = 96;
+const scaleBg = mk('rect', {x: SX, y: SY, width: SW, height: SH, rx: 10, fill: '#9d9a93'});
+svg.insertBefore(scaleBg, capSh);
+const scaleIn = mk('rect', {x: SX, y: SY, width: SW, height: SH, rx: 10, fill: 'none', stroke: '#000', 'stroke-opacity': .14, 'stroke-width': 2});
+svg.insertBefore(scaleIn, capSh);
+const fx = f => SX + 30 + (f - 88) / 20 * (SW - 60);
+const scale = mk('g', {stroke: BLACK}, svg);
+svg.insertBefore(scale, capSh);
+for (let f = 88; f <= 108.001; f += .5) {
+  const big = Math.abs(f % 4) < .01, mid = Math.abs(f % 1) < .01;
+  mk('line', {x1: fx(f), y1: SY + 18, x2: fx(f), y2: SY + 18 + (big ? 26 : mid ? 16 : 9), 'stroke-width': big ? 2.2 : 1.2, 'stroke-opacity': big ? .85 : .55}, scale);
+  if (big) {
+    const lt = mk('text', {x: fx(f), y: SY + 70, fill: BLACK, 'fill-opacity': .78, stroke: 'none', 'font-family': 'Jost', 'font-size': 19,
+      'font-weight': 400, 'text-anchor': 'middle'}, scale);
+    lt.textContent = f;
+  }
+}
+const fm = mk('text', {x: SX, y: SY - 16, fill: BLACK, 'fill-opacity': .55, 'font-family': 'Jost', 'font-size': 15, 'font-weight': 500, 'letter-spacing': 3}, svg);
+fm.textContent = 'FM  MHz';
+svg.insertBefore(fm, capSh);
+const tuneNeedle = mk('rect', {x: -1.5, y: SY + 8, width: 3, height: SH - 16, rx: 1.5, fill: YELLOW});
+svg.insertBefore(tuneNeedle, capSh);
+
+// Two round Braun knobs below the scale, with a ridge round the edge.
+const knobs = [];
+[[150, 664, 'TUNE'], [290, 664, 'VOLUME']].forEach(([x, y, name]) => {
+  const g = mk('g', {});
+  svg.insertBefore(g, capSh);
+  const sh = mk('circle', {cx: x, cy: y, r: 48, fill: '#000', 'fill-opacity': .18}, g);
+  mk('circle', {cx: x, cy: y, r: 48, fill: '#cfccc4'}, g);
+  mk('circle', {cx: x, cy: y, r: 48, fill: 'url(#knob)'}, g);
+  mk('circle', {cx: x, cy: y, r: 40, fill: '#c6c3bb', stroke: '#000', 'stroke-opacity': .08}, g);
+  mk('line', {x1: x, y1: y - 34, x2: x, y2: y - 18, stroke: BLACK, 'stroke-width': 3, 'stroke-linecap': 'round',
+    transform: `rotate(${name === 'TUNE' ? -40 : 55} ${x} ${y})`}, g);
+  const lt = mk('text', {x, y: y + 82, fill: BLACK, 'fill-opacity': .55, 'font-family': 'Jost', 'font-size': 14, 'font-weight': 500,
+    'letter-spacing': 3, 'text-anchor': 'middle'}, g);
+  lt.textContent = name;
+  knobs.push({sh, x, y});
+});
+const knob = mk('linearGradient', {id: 'knob', x1: 0, y1: 0, x2: 1, y2: 1}, defs);
+mk('stop', {offset: 0, 'stop-color': '#fff', 'stop-opacity': .45}, knob);
+mk('stop', {offset: .55, 'stop-color': '#fff', 'stop-opacity': 0}, knob);
+mk('stop', {offset: 1, 'stop-color': '#000', 'stop-opacity': .22}, knob);
+
+// The light swings between upper left and upper middle over twenty minutes.
+let L = {x: -.7, y: -.7};
+function setLight(t) {
+  const a = (-135 + 28 * Math.sin(t * Math.PI * 2 / 1200)) * Math.PI / 180;
+  L = {x: Math.cos(a), y: Math.sin(a)};
+  // The dark inner disc of each hole sits toward the light (its wall blocks it).
+  holeShade.setAttribute('cx', (11 + L.x * 1.4).toFixed(2));
+  holeShade.setAttribute('cy', (11 + L.y * 1.4).toFixed(2));
+  // The bezel is dark on the side facing the light, bright on the far side.
+  bez.setAttribute('x1', (.5 + L.x * .5).toFixed(3)); bez.setAttribute('y1', (.5 + L.y * .5).toFixed(3));
+  bez.setAttribute('x2', (.5 - L.x * .5).toFixed(3)); bez.setAttribute('y2', (.5 - L.y * .5).toFixed(3));
+  inner.setAttribute('fx', (.5 - L.x * .06).toFixed(3)); inner.setAttribute('fy', (.5 - L.y * .06).toFixed(3));
+  knob.setAttribute('x1', (.5 + L.x * .5).toFixed(3)); knob.setAttribute('y1', (.5 + L.y * .5).toFixed(3));
+  knob.setAttribute('x2', (.5 - L.x * .5).toFixed(3)); knob.setAttribute('y2', (.5 - L.y * .5).toFixed(3));
+  for (const k of knobs) { k.sh.setAttribute('cx', (k.x - L.x * 9).toFixed(1)); k.sh.setAttribute('cy', (k.y - L.y * 9).toFixed(1)); }
+  // The tuning needle drifts slowly across the band, once each way in 15 minutes.
+  tuneNeedle.setAttribute('transform', `translate(${fx(98 + 8 * Math.sin(t * Math.PI * 2 / 900)).toFixed(1)} 0)`);
+  sheen.setAttribute('x1', (.5 + L.x * .5).toFixed(3)); sheen.setAttribute('y1', (.5 + L.y * .5).toFixed(3));
+  sheen.setAttribute('x2', (.5 - L.x * .5).toFixed(3)); sheen.setAttribute('y2', (.5 - L.y * .5).toFixed(3));
+}
+// The light sheen sits over the whole front, under the overlay.
+mk('rect', {x: 0, y: 0, width: 1920, height: 1080, fill: 'url(#sheen)', 'pointer-events': 'none'}, svg);
+
+// The whole front shifts by up to 2px each minute, so the fixed marks on
+// the face never sit on the same pixels all night.
+const drift = [[0, 0], [2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2]];
+let dn = 0;
+Frame.onMinute(() => { const [x, y] = drift[dn++ % drift.length]; svg.style.transform = `translate(${x}px,${y}px)`; });
+
+let lastLight = -10;
+Frame.loop(t => {
+  if (t - lastLight > 2) { lastLight = t; setLight(Math.max(0, t)); }
+  const now = new Date();
+  const s = now.getSeconds() + now.getMilliseconds() / 1000;
+  const m = now.getMinutes() + s / 60;
+  const h = (now.getHours() % 12) + m / 60;
+  const set = (hd, deg, lift) => {
+    const ox = -L.x * lift, oy = -L.y * lift;
+    hd.main.setAttribute('transform', `translate(${CX} ${CY}) rotate(${deg.toFixed(3)})`);
+    hd.s1.parentNode.setAttribute('transform', `translate(${(CX + ox).toFixed(1)} ${(CY + oy).toFixed(1)}) rotate(${deg.toFixed(3)})`);
+    hd.s2.setAttribute('transform', `translate(${(-L.x * lift * .5).toFixed(1)} ${(-L.y * lift * .5).toFixed(1)})`);
+  };
+  set(hHour, h * 30, 8);
+  set(hMin, m * 6, 11);
+  set(hSec, s * 6, 14);
+  capSh.setAttribute('cx', (CX - L.x * 12).toFixed(1));
+  capSh.setAttribute('cy', (CY - L.y * 12).toFixed(1));
+});
+</script></body></html>

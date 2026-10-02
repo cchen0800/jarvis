@@ -1,0 +1,180 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tonhalle</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+/*
+  A Swiss concert poster. The page uses one grid for everything: 12 columns
+  of 114.67px with 20px gutters between x=162 and x=1758, and 4 rows of 216px
+  with 24px gutters. The four cards fill row 4 exactly (three columns each),
+  the clock sits in row 1, and the shapes snap to the same lines.
+*/
+:root{
+  --clock-font:"Inter Tight",sans-serif;--clock-size:220px;--clock-weight:700;--clock-spacing:-.05em;
+  --ui-font:"Inter Tight",sans-serif;
+  --ink:#f4f1ea;--muted:rgb(244 241 234 / .52);--accent:#e3001b;
+  --card-bg:#0b0b0b;--card-line:rgb(244 241 234 / .35);--card-radius:0;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#0b0b0b}
+.fr-scene svg{position:absolute;inset:0;width:1920px;height:1080px}
+
+.fr-top{left:162px;top:62px}
+.fr-clock{line-height:.8;gap:14px;margin-left:-10px}
+.fr-ampm{font-family:"Inter Tight";font-weight:600;font-size:24px;letter-spacing:.1em;color:var(--accent);align-self:flex-start;margin-top:6px}
+.fr-date{font-weight:500;font-size:26px;color:var(--ink);margin-top:30px;letter-spacing:-.01em}
+
+.fr-cards{left:162px;bottom:72px}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;padding:28px 26px}
+.fr-label{font-weight:600;font-size:14px;letter-spacing:.12em;color:var(--muted)}
+.fr-c-weather::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:var(--accent)}
+.fr-wx-main{margin:12px 0 8px}
+.fr-wx-temp{font-size:96px;letter-spacing:-.05em;font-weight:700}
+.fr-wx-orb,.fr-wx-orb.sun,.fr-wx-orb.moon{width:52px;height:52px;background:var(--ink)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 70% 35%,#0b0b0b 0 46%,var(--ink) 47%)}
+.fr-wx-line{font-weight:500}
+
+/* The album art is a small poster of its own: a red disc and a black arc on paper. */
+.fr-art{border-radius:0;background:
+  radial-gradient(circle at 68% 66%,#e3001b 0 30%,transparent 30.5%),
+  radial-gradient(circle at 30% 30%,transparent 0 34%,#0b0b0b 34.5% 41%,transparent 41.5%),
+  linear-gradient(90deg,transparent 0 86%,#8a8a8a 86% 89%,transparent 89%),
+  #f4f1ea}
+.fr-np-title{font-weight:700;letter-spacing:-.02em}
+.fr-np-artist{font-weight:500}
+.fr-np-bar{height:3px;border-radius:0}
+.fr-np-bar i{background:var(--accent)}
+
+.fr-row{font-weight:500}
+.fr-dot{border-radius:0;width:14px;height:14px}
+.fr-row.lit .fr-dot{box-shadow:none}
+
+.fr-news-pic{background:
+  radial-gradient(circle at 100% 0,#e3001b 0 38%,transparent 38.3%),
+  repeating-linear-gradient(90deg,rgb(244 241 234 / .1) 0 1px,transparent 1px 38px),
+  #0b0b0b}
+.fr-news-text{background:none;padding:26px}
+.fr-news-src{color:var(--muted)}
+.fr-news-title{font-weight:700;font-size:23px;letter-spacing:-.015em;-webkit-line-clamp:3}
+.fr-c-news .fr-news-text{top:0;justify-content:flex-end}
+
+/* Poster credits, top right, set ragged right on column 10. */
+.credits{position:absolute;left:1488.7px;top:66px;font:500 24px/1.22 "Inter Tight",sans-serif;color:var(--ink);letter-spacing:-.005em}
+.credits b{display:block;font-weight:700;color:var(--accent);font-size:14px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:12px}
+.credits span{display:block}
+.credits .dim{color:var(--muted)}
+</style></head><body>
+<script src="frame.js" data-id="02-tonhalle-grid" data-name="Tonhalle"></script>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs, parent) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.append(n);
+  return n;
+};
+
+// The grid. X(c) is the left edge of column c, Y(r) the top of row r.
+const COL = 114.667, GUT = 20, X0 = 162, Y0 = 72, ROW = 216, RG = 24;
+const X = c => X0 + c * (COL + GUT);
+const Y = r => Y0 + r * (ROW + RG);
+
+const svg = mk('svg', {viewBox: '0 0 1920 1080'});
+Frame.scene.append(svg);
+
+// Hairlines for every column and row edge, at 6 percent.
+const grid = mk('g', {stroke: '#f4f1ea', 'stroke-opacity': .06, 'stroke-width': 1}, svg);
+for (let c = 0; c < 12; c++) {
+  for (const x of [X(c), X(c) + COL]) mk('line', {x1: x + .5, y1: 0, x2: x + .5, y2: 1080}, grid);
+}
+for (let r = 0; r < 4; r++) {
+  for (const y of [Y(r), Y(r) + ROW]) mk('line', {x1: 0, y1: y + .5, x2: 1920, y2: y + .5}, grid);
+}
+
+// The shapes. Each one sits in an outer group that moves between layouts,
+// and the arcs also sit in inner groups that turn on their own.
+const disc = mk('g', {}, svg);
+mk('circle', {cx: 0, cy: 0, r: 260, fill: '#e3001b'}, disc);
+
+const arcs = mk('g', {}, svg);
+const arcPath = (r, from, to) => {
+  const a0 = from * Math.PI / 180, a1 = to * Math.PI / 180;
+  const big = (to - from) % 360 > 180 ? 1 : 0;
+  return `M${r * Math.cos(a0)} ${r * Math.sin(a0)} A${r} ${r} 0 ${big} 1 ${r * Math.cos(a1)} ${r * Math.sin(a1)}`;
+};
+const rings = [
+  {r: 278, w: 44, from: 0, to: 270, speed: 1 / 180},
+  {r: 208, w: 28, from: 40, to: 250, speed: -1 / 240},
+  {r: 150, w: 14, from: 200, to: 330, speed: 1 / 150},
+].map(o => {
+  const g = mk('g', {}, arcs);
+  mk('path', {d: arcPath(o.r, o.from, o.to), fill: 'none', stroke: '#f4f1ea', 'stroke-width': o.w}, g);
+  return {g, ...o};
+});
+mk('circle', {cx: 0, cy: 0, r: 26, fill: '#f4f1ea'}, arcs);
+
+// Thin grey bars, each a whole number of columns long, like a score.
+const bars = mk('g', {}, svg);
+const lens = [4, 2, 3, 1, 4, 1, 2, 3, 2];
+lens.forEach((n, i) => mk('rect', {x: 0, y: i * 22, width: n * (COL + GUT) - GUT, height: 7,
+  fill: i === 5 ? '#e3001b' : '#8a8a8a'}, bars));
+
+// A small white dot and a red rule, for rhythm.
+const dot = mk('g', {}, svg);
+mk('circle', {cx: 0, cy: 0, r: 48, fill: '#f4f1ea'}, dot);
+const rule = mk('g', {}, svg);
+mk('rect', {x: 0, y: -3, width: 3 * (COL + GUT) - GUT, height: 6, fill: '#e3001b'}, rule);
+
+/*
+  The layouts the poster cycles through. Every point is on a grid line.
+  The shapes stay inside rows 1 to 3 and clear of the clock (up to x=760,
+  wide enough for 12:59 PM) and the credits (columns 10 and 11 of row 1); they may bleed
+  off the top and right edges like a cropped poster.
+*/
+const L = [
+  {disc: [X(7) + 20, Y(1) + 20],   arcs: [X(12) + 220, Y(2) + 60, 0],   bars: [X(0), Y(1) + 160, 0],   dot: [X(7), Y(2) + 160],    rule: [X(0), Y(2) + 196]},
+  {disc: [X(7) + 90, Y(2) - 10],   arcs: [X(6) + 100, Y(1) + 20, 90],   bars: [X(11) + COL, Y(1) - 60, 90], dot: [X(1), Y(2) + 80], rule: [X(0), Y(1) + 180]},
+  {disc: [X(12) + 140, Y(2) - 40], arcs: [X(7) + 20, Y(1) + 60, 200],  bars: [X(0), Y(1) + 180, 0],   dot: [X(9) + 40, Y(2) + 200], rule: [X(4), Y(2) + 196]},
+  {disc: [X(8) + 20, Y(1) + 60],   arcs: [X(6) + 60, Y(1) + 100, 300],    bars: [X(11) + COL, Y(1) - 60, 90], dot: [X(1) + 40, Y(2) + 40], rule: [X(9), Y(2) + 196]},
+  {disc: [X(10) + 40, Y(2) - 40],  arcs: [X(7) + 20, Y(0) + 70, 30],    bars: [X(0), Y(1) + 140, 0],   dot: [X(5) + 60, Y(2) + 150], rule: [X(0), Y(2) + 196]},
+  {disc: [X(9) + 60, Y(2) - 30],   arcs: [X(7) - 40, Y(0) + 150, 150],    bars: [X(0), Y(1) + 170, 0],   dot: [X(11) + 60, Y(1) + 60], rule: [X(4), Y(1) + 0]},
+];
+
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, k) => a + (b - a) * k;
+const HOLD = 20, MOVE = 6;
+// ?at=46 starts the poster 46 seconds in, so each layout can be checked.
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+const parts = {disc, arcs, bars, dot, rule};
+
+Frame.loop(t => {
+  // The first frame can carry a time a hair below zero, so clamp it.
+  t = Math.max(0, t) + AT;
+  // Each 20 second slot starts with a 6 second glide to the next layout.
+  const slot = Math.floor(t / HOLD), into = t - slot * HOLD;
+  const from = L[(slot + L.length - 1) % L.length], to = L[slot % L.length];
+  const k = ease(Math.min(1, into / MOVE));
+  for (const name in parts) {
+    const a = from[name], b = to[name];
+    const x = lerp(a[0], b[0], k), y = lerp(a[1], b[1], k);
+    const rot = name === 'bars' ? lerp(a[2], b[2], k) : 0;
+    parts[name].setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(2)})`);
+  }
+  // The arcs turn slowly all evening; the layout adds a fixed offset.
+  const off = lerp(from.arcs[2], to.arcs[2], k);
+  for (const o of rings) o.g.setAttribute('transform', `rotate(${(off + t * 360 * o.speed).toFixed(2)})`);
+});
+
+// Credits in the top right, like the small print on a concert poster.
+const credits = Frame.el('div', 'credits');
+Frame.overlay.append(credits);
+const w = Frame.data.weather;
+Frame.onMinute(now => {
+  const d = now.getDate() + '.' + (now.getMonth() + 1) + '.' + now.getFullYear();
+  // The programme name follows the hour, so 3 AM is not an evening show.
+  const h = now.getHours();
+  const part = h < 5 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : h < 22 ? 'Evening' : 'Night';
+  credits.innerHTML = `<b>${part} programme</b><span>${d}</span><span>${w.where}</span><span>${w.temp} F</span><span class="dim">${w.sky}, low ${w.low}</span>`;
+});
+</script></body></html>

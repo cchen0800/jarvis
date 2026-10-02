@@ -1,0 +1,531 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pixel dusk</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Pixelify+Sans:wght@400;500;600&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Silkscreen",monospace;--clock-size:150px;--clock-weight:700;--clock-spacing:-.02em;
+  --ui-font:"Pixelify Sans",ui-monospace,monospace;
+  --ink:#fff2d8;--muted:rgb(255 242 216 / .66);--accent:#ff9e6b;
+  --card-bg:transparent;--card-line:rgb(255 242 216 / .25);--card-radius:0;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-scene canvas.pd-view{image-rendering:pixelated;image-rendering:crisp-edges}
+.fr-top{left:92px;top:68px}
+.fr-clock{line-height:.9;gap:.16em;text-shadow:6px 6px 0 #1d1f3b}
+.fr-ampm{font:700 34px/1 "Silkscreen",monospace;letter-spacing:.04em;color:var(--accent);text-shadow:4px 4px 0 #1d1f3b}
+.fr-date{margin-top:26px;font:400 22px/1 "Silkscreen",monospace;letter-spacing:.06em;color:var(--ink);text-shadow:4px 4px 0 #1d1f3b}
+
+/* Pixel panels: a cream frame with stepped corners, drawn as a 9-slice. */
+.fr-cards{bottom:68px}
+.fr-card{border:12px solid transparent;border-image:var(--panel) 3 fill / 12px / 0 stretch;background:none;
+  padding:14px 18px;overflow:visible;backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-label{font:400 16px/1 "Silkscreen",monospace;letter-spacing:.06em;color:var(--accent)}
+.fr-wx-main{margin:12px 0 8px;gap:18px}
+.fr-wx-temp{font:700 72px/1 "Silkscreen",monospace;letter-spacing:-.04em}
+.fr-wx-orb{width:56px;height:56px;border-radius:0;background:var(--pix-moon) center/100% 100% !important;image-rendering:pixelated}
+.fr-wx-line{font-size:24px;font-weight:500}
+.fr-c-music{gap:18px}
+.fr-art{width:120px;height:120px;border-radius:0;background:var(--pix-art) center/100% 100%;image-rendering:pixelated}
+.fr-np-title{font-size:28px;font-weight:600;margin-top:12px}
+.fr-np-artist{font-size:22px}
+.fr-np-bar{height:8px;border-radius:0;background:#3b2b6b;margin-top:18px}
+.fr-np-bar i{background:var(--accent)}
+.fr-row{font-size:24px;font-weight:500;margin-top:14px}
+.fr-dot{width:12px;height:12px;border-radius:0}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-c-news{padding:0}
+.fr-news-pic{background:var(--pix-news) center/100% 100%;image-rendering:pixelated}
+.fr-news-text{padding:40px 18px 12px;background:linear-gradient(0deg,#1d1f3b 0 62%,transparent)}
+.fr-news-src{font:400 14px/1 "Silkscreen",monospace;letter-spacing:.04em;color:var(--accent)}
+.fr-news-title{font-size:23px;line-height:1.2;font-weight:500}
+</style></head><body>
+<script src="frame.js" data-id="36-pixel-dusk" data-name="Pixel dusk"></script>
+<script>
+// A pixel art valley at dusk, drawn at 480x270 and blown up 4 times with
+// hard pixels. Every layer is made once, as palette numbers, from a seeded
+// random source: far mountains, hills with pines and a cliff, a near ridge
+// with grass. The palette slides from sunset to night over 30 minutes, the
+// layers pan at different speeds, the waterfall runs on 4 frames, and the
+// stars come out one by one. After the night it turns back to dusk.
+Frame.fps = 30;
+const VW = 480, VH = 270, LW = 960;
+const view = document.createElement('canvas');
+view.width = VW; view.height = VH;
+view.className = 'pd-view';
+Frame.scene.append(view);
+const g = view.getContext('2d', {alpha: false});
+g.imageSmoothingEnabled = false;
+
+let seed = 20261002;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lerp = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+const css = c => `rgb(${c})`;
+
+// Each palette entry is [dusk, night].
+const PAL = {
+  // far mountains
+  1: ['#4a3b78', '#222552'], 2: ['#7a4f8f', '#2c2f5f'], 3: ['#3d3168', '#1b1d44'],
+  // hills, pines and the cliff
+  4: ['#2e2a55', '#191b3c'], 5: ['#423569', '#20234a'], 6: ['#1d1f3b', '#10122a'], 7: ['#2c2849', '#181a36'],
+  8: ['#3a3060', '#1f2146'], 9: ['#6a4a7e', '#2b2e5a'],
+  // near ridge and grass
+  10: ['#1a1b34', '#0c0e22'], 11: ['#2f2c4f', '#161935'], 12: ['#4b3b62', '#1f2342'],
+  // clouds
+  13: ['#ff8f7a', '#2a2f5c'], 14: ['#c45d8a', '#23284f'], 15: ['#ffc59a', '#363b6c'],
+};
+const palAt = k => {
+  const out = [];
+  for (const i in PAL) out[i] = lerp(hex(PAL[i][0]), hex(PAL[i][1]), k);
+  return out;
+};
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+// Smooth 2D value noise for the rock, 0..1.
+function vnoise(x, y) {
+  const h = (i, j) => Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1;
+  const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+  const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+  return (h(i, j) * (1 - su) + h(i + 1, j) * su) * (1 - sv) + (h(i, j + 1) * (1 - su) + h(i + 1, j + 1) * su) * sv;
+}
+
+// Periodic value noise along x, so every layer loops without a seam.
+function ridge(step, amp, octaves) {
+  const h = new Float32Array(LW);
+  let s = step, a = amp;
+  for (let o = 0; o < octaves; o++) {
+    const n = LW / s, pts = Array.from({length: n}, rnd);
+    for (let x = 0; x < LW; x++) {
+      const f = x / s, i = Math.floor(f) % n, j = (i + 1) % n, u = f - Math.floor(f);
+      const w = (1 - Math.cos(u * Math.PI)) / 2;
+      h[x] += (pts[i] * (1 - w) + pts[j] * w) * a;
+    }
+    s /= 2; a /= 2.1;
+  }
+  // Scale to 0..amp so a layer's height is exactly what the caller asked.
+  let lo = Infinity, hi = -Infinity;
+  for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (let x = 0; x < LW; x++) h[x] = (h[x] - lo) / (hi - lo) * amp;
+  return h;
+}
+
+// A layer is a grid of palette numbers, 0 meaning empty.
+function layer(h) { return {h, top: 0, px: new Uint8Array(LW * h), c: document.createElement('canvas')}; }
+const put = (L, x, y, v) => { x = ((x % LW) + LW) % LW; if (y >= 0 && y < L.h) L.px[y * LW + x] = v; };
+
+// Far mountains, lit on the slopes that face the sun on the right.
+const far = layer(130); far.top = 40;
+{
+  const hh = ridge(160, 70, 4);
+  for (let x = 0; x < LW; x++) {
+    const top = Math.round(86 - hh[x]);
+    const lit = hh[(x + 1) % LW] < hh[x];
+    for (let y = top; y < far.h; y++) {
+      const d = y - top;
+      let v = 1;
+      if (lit && d < 3 + (x % 3 === 0 ? 1 : 0)) v = 2;
+      if (y > 96 && ((x + y) % 2 === 0 || y > 104)) v = 3;
+      put(far, x, y, v);
+    }
+  }
+}
+
+// Hills with pines, and a cliff for the waterfall.
+const mid = layer(150); mid.top = 120;
+const CLIFFS = [300, 790];
+{
+  const hh = ridge(120, 30, 3);
+  const tops = new Int16Array(LW);
+  for (let x = 0; x < LW; x++) {
+    let top = Math.round(40 - hh[x]);
+    const dc = Math.min(...CLIFFS.map(c => Math.abs(x - c)));
+    // The cliff: a rough block with ledges, taller than the hills around it.
+    if (dc < 26) top = Math.min(top, 7 + Math.round(Math.pow(dc / 26, 1.7) * 34 + (dc > 7 ? Math.sin(x * 1.7) * 1.5 + rnd() * 2 : 0)));
+    tops[x] = top;
+    const lit = hh[(x + 1) % LW] < hh[x];
+    for (let y = top; y < mid.h; y++) {
+      const rock = dc < 26;
+      let v = rock ? 8 : 4;
+      if (y - top < 2 && (lit || rock)) v = rock ? 9 : 5;
+      // Rock: lit on the right face, cracks and specks from the random source.
+      // Rock: chunky blocks, lit on the right face, dark cracks between.
+      if (rock && y - top >= 2) {
+        // Rock in clustered facets: a lumpy 2D noise split into three tones,
+        // brighter on the face toward the sun, with dark seams between facets.
+        const n = vnoise(x / 7, y / 5) * .65 + vnoise(x / 3, y / 2.5 + 9) * .35;
+        const side = CLIFFS.reduce((m, c) => Math.abs(x - c) < Math.abs(m) ? x - c : m, 99);
+        const lit = .5 - side * .018;
+        v = n > lit + .06 ? 9 : n > lit - .2 ? 8 : 7;
+        if (Math.abs(n - lit + .07) < .025) v = 7;
+        if (y > 40 && ((x + y) % 2 === 0 || y > 46) && v === 8) v = 7;
+      }
+      // Deeper ground darkens toward the river in a dither.
+      if (!rock && y > 52 && ((x + y) % 2 === 0 || y > 58)) v = 7;
+      put(mid, x, y, v);
+    }
+  }
+  // Pines along the tops, in two rows, none on the cliff.
+  for (let row = 0; row < 3; row++) {
+    for (let x = 4; x < LW; x += 5 + Math.floor(rnd() * 9)) {
+      if (CLIFFS.some(c => Math.abs(x - c) < 30)) continue;
+      const tall = 10 + Math.floor(rnd() * (row ? 10 : 16));
+      const base = tops[x] + 2 + row * 7;
+      const hw = Math.max(3, Math.round(tall * .3));
+      for (let r = 0; r < tall; r++) {
+        const tier = r % 5;
+        const w = Math.max(0, Math.round((r / tall) * hw) - (tier === 0 && r > 3 ? 1 : 0));
+        for (let dx = -w; dx <= w; dx++) put(mid, x + dx, base - tall + r, dx >= w - 0 && dx > 0 ? 7 : 6);
+      }
+      put(mid, x, base, 6); put(mid, x, base + 1, 6);
+    }
+  }
+}
+
+// The near ridge with grass tufts.
+const near = layer(80); near.top = 192;
+{
+  const hh = ridge(160, 12, 3);
+  for (let x = 0; x < LW; x++) {
+    const top = Math.round(14 - hh[x]);
+    for (let y = top; y < near.h; y++) put(near, x, y, y - top < 2 ? 11 : 10);
+    if (rnd() < .45) {
+      const tall = 1 + Math.floor(rnd() * 4);
+      for (let k = 1; k <= tall; k++) put(near, x, top - k, k === tall ? 12 : 11);
+    }
+  }  // Reed clumps on the bank, tall enough to show past the cards, and a
+  // dithered fade into the dark ground below.
+  for (let n = 0; n < 22; n++) {
+    const cx = Math.floor(rnd() * LW), stems = 3 + Math.floor(rnd() * 5);
+    for (let k = 0; k < stems; k++) {
+      const x = cx + Math.floor((rnd() - .5) * 8), tall = 6 + Math.floor(rnd() * 12);
+      const top = Math.round(14 - hh[((x % LW) + LW) % LW]), lean = rnd() < .5 ? -1 : 1;
+      for (let r = 0; r < tall; r++) put(near, x + (r > tall * .6 ? lean : 0), top - r, r === tall - 1 ? 12 : 11);
+      if (rnd() < .4) { put(near, x + lean, top - tall, 12); put(near, x + lean, top - tall - 1, 12); }
+    }
+  }
+  for (let y = 16; y < 40; y++) for (let x = 0; x < LW; x++)
+    if (near.px[y * LW + x] === 10 && BAYER[(y & 3) * 4 + (x & 3)] < (40 - y) / 24 * 6) put(near, x, y, 11);
+}
+
+// Clouds, a few long pixel banks.
+const clouds = layer(70); clouds.top = 66;
+for (let n = 0; n < 7; n++) {
+  const cx = Math.floor(rnd() * LW), cy = 8 + Math.floor(rnd() * 48), len = 30 + Math.floor(rnd() * 70);
+  for (let b = 0; b < 4; b++) {
+    const bx = cx + Math.floor((rnd() - .5) * len), bw = 10 + Math.floor(rnd() * len * .6), bh = 3 + Math.floor(rnd() * 5);
+    const by = cy - Math.floor(rnd() * 5);
+    for (let y = 0; y < bh; y++) {
+      const inset = Math.max(0, (bh - y <= 1 ? 3 : 0) + (y === 0 ? 4 : 0));
+      for (let x = inset; x < bw - inset; x++) put(clouds, bx + x, by + y, y === bh - 1 ? 13 : y === 0 ? 15 : 14);
+    }
+  }
+}
+
+function paint(L, pal) {
+  L.c.width = LW; L.c.height = L.h;
+  const x = L.c.getContext('2d'), img = x.createImageData(LW, L.h), d = img.data;
+  for (let i = 0; i < L.px.length; i++) {
+    const v = L.px[i];
+    if (!v) continue;
+    const c = pal[v];
+    d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+}
+
+// The sky: banded colours with a 2x2 dither where two bands meet.
+const SKY = [
+  ['#3b2b6b', '#141a3b'], ['#5a3478', '#161c41'], ['#a14d8f', '#1a2148'],
+  ['#ff6f6f', '#20274f'], ['#ff8a6b', '#262c57'], ['#ff9e6b', '#2e3160'],
+];
+// The warm bands sit between the peaks and the ridge line, where they show.
+const SKY_AT = [0, .17, .3, .42, .55, .7];
+const SKY_H = 170;
+const skyC = document.createElement('canvas');
+skyC.width = VW; skyC.height = SKY_H;
+function paintSky(k) {
+  const x = skyC.getContext('2d');
+  const cols = SKY.map((c, i) => css(lerp(hex(c[0]), hex(c[1]), Math.min(1, Math.max(0, k * 1.25 - i * .04)))));
+  for (let y = 0; y < SKY_H; y++) {
+    const f = y / SKY_H;
+    let b = 0;
+    while (b < SKY_AT.length - 1 && f >= SKY_AT[b + 1]) b++;
+    x.fillStyle = cols[b];
+    x.fillRect(0, y, VW, 1);
+    // Two rows of dither above each boundary.
+    const nextAt = SKY_AT[b + 1];
+    if (nextAt !== undefined) {
+      const rowsLeft = Math.round(nextAt * SKY_H) - y;
+      if (rowsLeft <= 3) {
+        x.fillStyle = cols[b + 1];
+        const stepX = rowsLeft <= 1 ? 2 : 4;
+        for (let px = (y % 2) * (stepX / 2); px < VW; px += stepX) x.fillRect(px, y, 1, 1);
+      }
+    }
+  }
+}
+
+// Stars, each with its own moment to come out.
+const stars = Array.from({length: 140}, () => ({
+  x: Math.floor(rnd() * VW), y: Math.floor(rnd() * 140), at: .3 + rnd() * .62,
+  big: rnd() < .12, ph: rnd() * 6.28, sp: .6 + rnd() * 1.8, cool: rnd() < .4,
+}));
+
+// The waterfall: 4 frames of falling streaks, then foam at the foot.
+const FALL_W = 10, FALL_TOP = 129, FALL_BOT = 186;
+const fall = [0, 1, 2, 3].map(f => {
+  const c = document.createElement('canvas');
+  c.width = FALL_W; c.height = FALL_BOT - FALL_TOP;
+  const x = c.getContext('2d');
+  for (let col = 0; col < FALL_W; col++) {
+    const edge = col === 0 || col === FALL_W - 1;
+    for (let y = 0; y < c.height; y++) {
+      const v = (y + f * 3 + col * 5) % 9;
+      x.fillStyle = edge ? '#6c6aa8' : v < 2 ? '#fff4ec' : v < 5 ? '#c3c4f0' : '#9294d4';
+      if (edge && (y + f) % 3) continue;
+      x.fillRect(col, y, 1, 1);
+    }
+  }
+  return c;
+});
+
+// A cool halo for the moon, made once.
+const MG = 16, moonGlow = document.createElement('canvas');
+moonGlow.width = moonGlow.height = (9 + MG) * 2;
+{
+  const x = moonGlow.getContext('2d'), n = 9 + MG;
+  const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  for (let py = 0; py < n * 2; py++) for (let px = 0; px < n * 2; px++) {
+    const d = Math.hypot(px - n + .5, py - n + .5) - 9;
+    if (d < 0 || d > MG || B[(py & 3) * 4 + (px & 3)] >= 9 * Math.pow(1 - d / MG, 1.8)) continue;
+    x.fillStyle = d < MG * .4 ? '#3a4078' : '#2a3062';
+    x.fillRect(px, py, 1, 1);
+  }
+}
+
+// A small pixel picture for the cards, made in code.
+function pixURL(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  draw(x);
+  return `url(${c.toDataURL()})`;
+}
+const panel = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='7' height='7' shape-rendering='crispEdges'>` +
+  `<path fill='#1d1f3b' d='M2 1h3v1h1v3h-1v1h-3v-1h-1v-3h1z'/>` +
+  `<path fill='#fff2d8' d='M2 0h3v1h-3zM2 6h3v1h-3zM0 2h1v3h-1zM6 2h1v3h-1zM1 1h1v1h-1zM5 1h1v1h-1zM1 5h1v1h-1zM5 5h1v1h-1z'/></svg>`)}")`;
+Frame.stage.style.setProperty('--panel', panel);
+Frame.stage.style.setProperty('--pix-moon', pixURL(14, 14, x => {
+  x.fillStyle = '#fff2d8';
+  [[4, 0, 6], [2, 1, 10], [1, 2, 12], [1, 3, 12], [0, 4, 14], [0, 5, 14], [0, 6, 14], [0, 7, 14], [0, 8, 14], [0, 9, 14], [1, 10, 12], [1, 11, 12], [2, 12, 10], [4, 13, 6]]
+    .forEach(([a, y, w]) => x.fillRect(a, y, w, 1));
+  x.fillStyle = '#ffd9a0';
+  [[3, 4], [4, 4], [8, 8], [9, 8], [9, 9], [5, 10]].forEach(([a, b]) => x.fillRect(a, b, 1, 1));
+}));
+Frame.stage.style.setProperty('--pix-art', pixURL(30, 30, x => {
+  const bands = ['#3b2b6b', '#a14d8f', '#ff6f6f', '#ff9e6b'];
+  bands.forEach((c, i) => { x.fillStyle = c; x.fillRect(0, i * 5, 30, 5); });
+  x.fillStyle = '#ffd9a0';
+  for (let y = 0; y < 9; y++) { const w = Math.round(Math.sqrt(81 - (9 - y) ** 2)); if (y % 3 !== 2 || y < 4) x.fillRect(15 - w, 11 + y, w * 2, 1); }
+  x.fillStyle = '#2e2a55'; x.fillRect(0, 20, 30, 10);
+  x.fillStyle = '#1d1f3b';
+  [[3, 14, 3], [9, 12, 4], [22, 13, 3], [26, 15, 2]].forEach(([px, top, hw]) => { for (let r = 0; r < 20 - top; r++) { const w = Math.min(hw, Math.floor(r / 2)); x.fillRect(px - w, top + r, w * 2 + 1, 1); } });
+  x.fillStyle = '#6fb3ff'; x.fillRect(0, 26, 30, 1);
+}));
+Frame.stage.style.setProperty('--pix-news', pixURL(96, 54, x => {
+  const bands = ['#141a3b', '#1c234d', '#3b2b6b', '#5a3478'];
+  bands.forEach((c, i) => { x.fillStyle = c; x.fillRect(0, i * 7, 96, 7); });
+  x.fillStyle = '#4a3b78';
+  for (let px = 0; px < 96; px++) { const top = 20 + Math.round(6 * Math.sin(px * .11) + 3 * Math.sin(px * .31)); x.fillRect(px, top, 1, 54); }
+  x.fillStyle = '#fff2d8';
+  [[10, 4], [30, 8], [52, 3], [70, 10], [84, 5], [20, 13]].forEach(([a, b]) => x.fillRect(a, b, 1, 1));
+}));
+
+// ------------------------------------------------------------ the clock of the sky
+// p goes 0 to 1 over the first 30 minutes (sunset to night), holds night for
+// 20 minutes, then comes back to dusk over 10. ?p=0.8 holds one moment.
+const qs = new URLSearchParams(location.search);
+const fixedP = qs.has('p') ? Number(qs.get('p')) : null;
+function phase(t) {
+  if (fixedP !== null) return fixedP;
+  const c = (t + 150) % 3600;
+  return c < 1800 ? c / 1800 : c < 3000 ? 1 : 1 - (c - 3000) / 600;
+}
+let painted = -1;
+function repaint(p) {
+  const step = Math.round(p * 48);
+  if (step === painted) return;
+  painted = step;
+  const k = step / 48, pal = palAt(Math.min(1, k * 1.1));
+  for (const L of [far, mid, near, clouds]) paint(L, pal);
+  paintSky(k);
+  paintGlow(k);
+}
+
+// A dithered glow around the sun: two rings of warm light that thin out
+// with distance, in hard pixels like the rest of the scene.
+const GR = 24, GW = 26;
+const glowC = document.createElement('canvas');
+glowC.width = glowC.height = (GR + GW) * 2;
+function paintGlow(k) {
+  const x = glowC.getContext('2d'), n = GR + GW;
+  x.clearRect(0, 0, n * 2, n * 2);
+  const inner = css(lerp(hex('#ffc78a'), hex('#3a3366'), k)), outer = css(lerp(hex('#ff8f7a'), hex('#2e2f5e'), k));
+  for (let py = 0; py < n * 2; py++) for (let px = 0; px < n * 2; px++) {
+    const d = Math.hypot(px - n + .5, py - n + .5) - GR;
+    if (d < 0 || d > GW) continue;
+    const level = 16 * Math.pow(1 - d / GW, 1.6);
+    if (BAYER[(py & 3) * 4 + (px & 3)] >= level) continue;
+    x.fillStyle = d < GW * .35 ? inner : outer;
+    x.fillRect(px, py, 1, 1);
+  }
+}
+
+function blitLayer(L, off) {
+  const o = ((Math.floor(off) % LW) + LW) % LW;
+  g.drawImage(L.c, -o, L.top);
+  if (LW - o < VW) g.drawImage(L.c, LW - o, L.top);
+}
+
+const fireflies = Array.from({length: 22}, () => ({
+  x: rnd() * VW, y: 140 + rnd() * 60, ph: rnd() * 6.28, sp: .4 + rnd() * .9, dr: rnd() * 6.28, need: rnd(),
+}));
+
+Frame.loop(t => {
+  const p = phase(t);
+  repaint(p);
+  g.drawImage(skyC, 0, 0);
+
+  // Stars come out one by one as the night deepens.
+  for (const s of stars) {
+    if (p < s.at) continue;
+    const tw = .5 + .5 * Math.sin(t * s.sp + s.ph);
+    const fadeIn = Math.min(1, (p - s.at) * 12);
+    if (tw * fadeIn < .25) continue;
+    g.fillStyle = s.cool ? '#c9d4ff' : '#fff2d8';
+    g.fillRect(s.x, s.y, 1, 1);
+    if (s.big && tw > .7 && fadeIn > .9) {
+      g.fillStyle = s.cool ? '#7f8cc8' : '#c9b48f';
+      g.fillRect(s.x - 1, s.y, 1, 1); g.fillRect(s.x + 1, s.y, 1, 1);
+      g.fillRect(s.x, s.y - 1, 1, 1); g.fillRect(s.x, s.y + 1, 1, 1);
+    }
+  }
+
+  // A crescent moon rises once the sun is gone, in a cool dithered halo.
+  if (p > .62) {
+    const mk = Math.min(1, (p - .62) * 4);
+    const my = Math.round(64 - mk * 26), mx = 404, MR = 9;
+    if (mk > .5) g.drawImage(moonGlow, mx - MR - MG, my - MR - MG);
+    for (let y = -MR; y <= MR; y++) for (let x = -MR; x <= MR; x++) {
+      if (x * x + y * y > MR * MR + 2) continue;
+      const cx = x - 4, cy = y + 2;
+      if (cx * cx + cy * cy < (MR - 1) * (MR - 1)) continue;
+      g.fillStyle = x + y < -6 ? '#fff8e8' : '#f3e2bf';
+      g.fillRect(mx + x, my + y, 1, 1);
+    }
+  }
+
+  // The sun: a banded disc that sinks behind the mountains, with retro gaps.
+  const sk = Math.min(1, p / .62);
+  const sy = Math.round(78 + sk * 136), sx = 330, R = 24;
+  if (sy - R < 190) {
+    g.drawImage(glowC, sx - GR - GW, sy - GR - GW);
+    const rows = [['#fff1c4', .4], ['#ffd27a', .7], ['#ffaa5e', 1]];
+    for (let y = -R; y <= R; y++) {
+      const w = Math.round(Math.sqrt(R * R - y * y));
+      const f = (y + R) / (2 * R);
+      const gap = y > 0 && ((y + Math.floor(t * 1.5)) % 7 < (y > 12 ? 3 : 2));
+      if (gap) continue;
+      g.fillStyle = (rows.find(r => f <= r[1]) || rows[2])[0];
+      g.fillRect(sx - w, sy + y, w * 2, 1);
+    }
+  }
+
+  blitLayer(clouds, t * .45);
+  blitLayer(far, t * .7);
+  const midOff = t * 1.6;
+  blitLayer(mid, midOff);
+  // The waterfall rides on the hills layer.
+  const fr = fall[Math.floor(t * 7) % 4];
+  const falls = [];
+  for (const cx of CLIFFS) {
+    const fx = ((cx - 5 - Math.floor(midOff)) % LW + LW) % LW;
+    falls.push(fx, fx - LW);
+  }
+  for (const x0 of falls) if (x0 > -FALL_W && x0 < VW) {
+    g.globalAlpha = 1 - p * .45;
+    g.drawImage(fr, x0, FALL_TOP);
+    g.globalAlpha = 1;
+  }
+
+  // A dithered mist at the foot of the hills, in the colour of the horizon.
+  const hz = lerp(lerp(hex(SKY[4][0]), hex(SKY[4][1]), Math.min(1, p * 1.2)), hex(PAL[4][p < .5 ? 0 : 1]), .45);
+  g.fillStyle = css(hz);
+  const drift = Math.floor(t * .8);
+  for (let y = 170; y < 184; y++) {
+    // A 4x4 ordered dither, thicker toward the water.
+    const level = (y - 170) / 14 * 9;
+    for (let x = 0; x < VW; x++) {
+      const bx = (x + drift) & 3, by = y & 3;
+      if (BAYER[by * 4 + bx] < level) g.fillRect(x, y, 1, 1);
+    }
+  }
+
+  // The river: sky colours upside down, with moving glints.
+  const RY = 184, RH = 14;
+  for (let y = 0; y < RH; y++) {
+    const band = SKY[Math.min(SKY.length - 1, 5 - Math.floor(y / 3))];
+    const c = lerp(hex(band[0]), hex(band[1]), Math.min(1, p * 1.2));
+    g.fillStyle = css(lerp(c, [20, 28, 70], .35 + y * .03));
+    g.fillRect(0, RY + y, VW, 1);
+  }
+  for (let i = 0; i < 46; i++) {
+    const y = RY + 1 + (i * 7) % (RH - 2);
+    const len = 3 + (i * 13) % 9;
+    const x = Math.floor(((i * 97) % VW) - t * (6 + (i % 4) * 2)) % VW;
+    g.fillStyle = i % 5 === 0 ? '#fff4ec' : '#a9a6e6';
+    g.globalAlpha = .55 + .45 * Math.sin(t * 2 + i);
+    g.fillRect((x + VW) % VW, y, len, 1);
+  }
+  // Sun or moon glints in a column under the light.
+  const glx = p < .62 ? sx : 404;
+  for (let i = 0; i < 8; i++) {
+    const y = RY + 1 + i + Math.floor(i / 2);
+    const w = 2 + ((i * 5 + Math.floor(t * 4)) % 7);
+    g.fillStyle = p < .62 ? '#ffd27a' : '#fff2d8';
+    g.globalAlpha = (p < .62 ? 1 - sk * .5 : Math.min(1, (p - .62) * 4)) * (.6 + .4 * Math.sin(t * 3 + i * 2));
+    g.fillRect(glx - w + ((i * 3 + Math.floor(t * 2)) % 5) - 2, y, w * 2, 1);
+  }
+  g.globalAlpha = 1;
+  // Foam at the foot of the falls.
+  for (const x0 of falls) if (x0 > -20 && x0 < VW + 8) {
+    g.fillStyle = '#fff4ec';
+    for (let i = 0; i < 10; i++) {
+      const fxp = x0 - 4 + ((i * 7 + Math.floor(t * 9)) % (FALL_W + 8));
+      g.fillRect(fxp, RY + ((i + Math.floor(t * 6)) % 3), 1 + (i % 2), 1);
+    }
+  }
+
+  blitLayer(near, t * 3.2);
+
+  // Fireflies, more of them as it gets dark.
+  for (const f of fireflies) {
+    if (f.need > .25 + p * .9) continue;
+    const b = Math.pow(Math.max(0, Math.sin(t * f.sp * 1.7 + f.ph)), 3);
+    if (b < .2) continue;
+    const x = Math.round((f.x + Math.sin(t * .11 + f.dr) * 26 + VW) % VW);
+    const y = Math.round(f.y + Math.sin(t * .23 + f.ph) * 9);
+    g.fillStyle = '#fff27a';
+    g.fillRect(x, y, 1, 1);
+    if (b > .6) {
+      g.fillStyle = '#b39b3c';
+      g.fillRect(x - 1, y, 1, 1); g.fillRect(x + 1, y, 1, 1); g.fillRect(x, y - 1, 1, 1); g.fillRect(x, y + 1, 1, 1);
+    }
+  }
+});
+</script></body></html>

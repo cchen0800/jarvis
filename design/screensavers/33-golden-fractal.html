@@ -1,0 +1,151 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Golden fractal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,600;1,6..96,400&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Bodoni Moda",serif;--clock-size:180px;--clock-weight:600;--clock-spacing:-.01em;
+  --ui-font:"Bodoni Moda",serif;
+  --ink:#f5e3bc;--muted:rgb(245 227 188 / .6);--accent:#d4a24c;
+  --card-bg:rgb(5 4 3 / .72);--card-line:rgb(212 162 76 / .4);--card-radius:10px;--card-blur:0px;
+  --card-shadow:0 30px 70px rgb(0 0 0 / .55);
+  --shade:linear-gradient(180deg,rgb(5 4 3 / .5) 0,transparent 30%),linear-gradient(0deg,rgb(5 4 3 / .65) 0,transparent 36%);
+}
+.fr-stage{background:#050403}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-card::after{content:"";position:absolute;inset:7px;border:1px solid rgb(212 162 76 / .16);border-radius:6px;pointer-events:none}
+.fr-clock{line-height:.95;font-variant-numeric:lining-nums;
+  background:linear-gradient(180deg,#fff3d6 0%,#f5e3bc 45%,#c99a52 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fr-ampm{font-family:"Bodoni Moda";font-style:italic;font-weight:400;font-size:34px;letter-spacing:.06em;
+  color:#d4a24c;-webkit-text-fill-color:#d4a24c;text-transform:lowercase;margin-left:8px}
+.fr-date{font-style:italic;font-size:30px;color:#d9c39a;margin-top:14px}
+.fr-label{font-family:"Bodoni Moda";font-weight:600;font-size:17px;font-variant:small-caps;text-transform:lowercase;letter-spacing:.14em;color:#d4a24c}
+.fr-wx-temp{font-weight:600;font-size:86px}
+.fr-wx-orb.sun{background:radial-gradient(circle at 36% 34%,#ffe2a1,#d4a24c 60%,#6b4a1e)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 36% 34%,#fff3d6,#d9c39a 55%,#6b5a3e)}
+.fr-wx-line{font-style:italic;font-size:24px}
+.fr-art{border-radius:6px;border:1px solid rgb(212 162 76 / .45);
+  background:repeating-conic-gradient(from 0deg at 50% 50%,#2a2018 0 15deg,#d4a24c 15deg 17deg),#050403;
+  -webkit-mask:radial-gradient(circle,#000 62%,rgb(0 0 0 / .85) 63%);}
+.fr-np-title{font-weight:600;font-size:25px}
+.fr-c-music{gap:18px}
+.fr-art{width:118px;height:118px}
+.fr-np-artist{font-style:italic;font-size:21px}
+.fr-np-bar{height:2px;background:rgb(212 162 76 / .25)}
+.fr-np-bar i{background:#d4a24c}
+.fr-row{font-size:23px}
+.fr-value{font-style:italic}
+.fr-news-pic{background:radial-gradient(60% 90% at 70% 20%,rgb(212 162 76 / .55),transparent 70%),
+  repeating-linear-gradient(90deg,transparent 0 22px,rgb(212 162 76 / .14) 22px 23px),#120d08}
+.fr-news-text{background:linear-gradient(0deg,rgb(5 4 3 / .92) 35%,transparent)}
+.fr-news-title{font-weight:600;font-size:22px}
+</style></head><body>
+<script src="frame.js" data-id="33-golden-fractal" data-name="Golden fractal"></script>
+<script>
+// A gold Mandelbulb, raymarched at half size. Its power breathes slowly
+// between about 6 and 9, so the spires grow, curl and fold back in, while
+// the camera circles it. Everything comes from u_time.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+const s = Frame.gl(c, `
+float P, PH;
+vec4 trap;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+mat3 rotY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+float de(vec3 p){
+  vec3 w=p; float m=dot(w,w); float dz=1.;
+  trap=vec4(abs(w),m);
+  for(int i=0;i<4;i++){
+    float r=sqrt(m);
+    dz=P*pow(r,P-1.)*dz+1.;
+    float b=P*acos(clamp(w.y/r,-1.,1.))+PH;
+    float a=P*atan(w.x,w.z);
+    w=p+pow(r,P)*vec3(sin(b)*sin(a),cos(b),sin(b)*cos(a));
+    m=dot(w,w);
+    trap=min(trap,vec4(abs(w),m));
+    if(m>64.)break;
+  }
+  return .25*log(m)*sqrt(m)/dz;
+}
+vec3 nrm(vec3 p,float e){
+  vec2 k=vec2(1,-1);
+  return normalize(k.xyy*de(p+k.xyy*e)+k.yyx*de(p+k.yyx*e)+k.yxy*de(p+k.yxy*e)+k.xxx*de(p+k.xxx*e));
+}
+// the room the gold reflects: black, a warm window up and to the left,
+// a low amber bounce, a cool hint from behind
+vec3 env(vec3 r){
+  vec3 c=vec3(.008,.006,.004)+vec3(.16,.10,.045)*pow(max(r.y,0.),2.);
+  c+=vec3(1.,.84,.56)*pow(max(dot(r,normalize(vec3(-.6,.65,.45))),0.),14.)*5.;
+  c+=vec3(1.,.8,.5)*pow(max(dot(r,normalize(vec3(-.6,.65,.45))),0.),3.)*.5;
+  c+=vec3(1.,.55,.25)*pow(max(dot(r,normalize(vec3(.8,-.1,.4))),0.),6.)*.9;
+  c+=vec3(.45,.55,.8)*pow(max(dot(r,normalize(vec3(.2,.3,-1.))),0.),5.)*.35;
+  return c;
+}
+void main(){
+  float T=u_time+60.;
+  // power breathes on a 150 s cycle, the folds also twist on a 210 s cycle
+  P=7.6+1.5*sin(T*6.2832/150.);
+  PH=1.2*sin(T*6.2832/210.+.7);
+
+  vec2 uv=(gl_FragCoord.xy-.5*u_res)/u_res.y;
+  uv-=vec2(.29,.10);
+  float a=T*6.2832/200.;
+  vec3 ro=vec3(sin(a)*6.4,3.2+1.1*sin(T*6.2832/97.),cos(a)*6.4);
+  vec3 fw=normalize(-ro), rt=normalize(cross(vec3(0,1,0),fw)), up=cross(fw,rt);
+  vec3 rd=normalize(uv.x*rt+uv.y*up+2.0*fw);
+
+  vec2 sp=gl_FragCoord.xy/u_res;
+  vec2 hp=sp-vec2(.66,.55);
+  vec3 bg=vec3(.004,.0035,.003)+vec3(.022,.014,.006)*exp(-4.5*dot(hp*vec2(1.6,1.),hp*vec2(1.6,1.)));
+  vec3 col=bg;
+
+  // only march inside the bounding sphere
+  float bb=dot(ro,rd), cc=dot(ro,ro)-1.32*1.32, h=bb*bb-cc;
+  if(h>0.){
+    h=sqrt(h);
+    float t=max(-bb-h,0.), tmax=-bb+h, hit=-1.;
+    for(int i=0;i<80;i++){
+      float d=de(ro+rd*t);
+      if(d<.0012*t){hit=t;break;}
+      t+=d;
+      if(t>tmax)break;
+    }
+    if(hit>0.){
+      vec3 p=ro+rd*hit;
+      de(p); vec4 tr=trap;
+      vec3 n=nrm(p,.0009*hit);
+      // occlusion from how close the orbit came to the centre
+      float ao=clamp(pow(tr.w,2.2)*1.0,0.,1.);
+      ao=.15+.85*smoothstep(.0,.9,ao);
+      // two golds: pale polished gold on the tips, deep red gold in the folds
+      vec3 g1=vec3(1.,.80,.45), g2=vec3(.62,.34,.11);
+      vec3 alb=mix(g2,g1,clamp(tr.y*1.4+tr.x*.4,0.,1.));
+      vec3 r=reflect(rd,n);
+      float fre=.55+.45*pow(1.-clamp(dot(-rd,n),0.,1.),4.);
+      vec3 L=normalize(vec3(-.6,.65,.45));
+      float dif=clamp(dot(n,L),0.,1.);
+      float spe=pow(clamp(dot(r,L),0.,1.),60.);
+      vec3 c2=alb*env(r)*2.6*fre;
+      c2+=alb*dif*dif*.45;
+      c2+=vec3(1.,.92,.75)*spe*4.*ao;
+      // warm rim from behind the piece
+      vec3 Lr=normalize(vec3(.7,.2,-.7));
+      c2+=vec3(1.,.6,.3)*pow(clamp(dot(n,Lr),0.,1.),3.)*pow(1.-clamp(dot(-rd,n),0.,1.),2.)*1.6;
+      c2*=ao;
+      col=c2;
+    }
+  }
+  col=col/(1.+col*.5);
+  col=pow(col,vec3(.4545));
+  // soft vignette, a little noise against banding
+  col*=1.-.35*pow(length(sp-vec2(.6,.5)),2.);
+  col+=(hash(gl_FragCoord.xy+fract(T))-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+// ?at=N starts the scene N seconds in, to preview later moments.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + at));
+</script></body></html>

@@ -1,0 +1,418 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Moon jellies</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;400;600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Manrope",sans-serif;--clock-size:180px;--clock-weight:200;--clock-spacing:-.03em;
+  --ui-font:"Manrope",sans-serif;
+  --ink:rgb(247 210 154 / .88);--muted:rgb(247 228 200 / .55);--accent:#e7a35e;
+  --card-bg:rgb(8 8 10 / .4);--card-line:rgb(208 127 134 / .14);--card-radius:36px;--card-blur:28px;
+  --card-shadow:0 24px 70px rgb(0 0 0 / .45);
+  --shade:radial-gradient(ellipse 34% 30% at 15% 15%,rgb(3 4 6 / .6),transparent 75%),linear-gradient(180deg,rgb(3 4 6 / .35) 0,transparent 26%),linear-gradient(0deg,rgb(3 4 6 / .55) 0,transparent 34%);
+}
+.fr-stage{background:#030406}
+.fr-top{top:56px}
+.fr-clock{line-height:.9;gap:.1em}
+.fr-ampm{font-family:"Manrope";font-weight:400;font-size:26px;letter-spacing:.16em;color:var(--muted)}
+.fr-date{margin-top:14px;font-size:24px;font-weight:400;letter-spacing:.04em;color:rgb(247 228 200 / .66)}
+/* The tank moves behind the cards every frame, so the cards skip the live
+   blur (that made this TV lag before) and fake the glass with a tint. */
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(170deg,rgb(18 14 14 / .62),rgb(8 8 10 / .55));
+  box-shadow:var(--card-shadow),inset 0 1px 0 rgb(247 210 154 / .07)}
+.fr-label{font-weight:600;font-size:13px;letter-spacing:.2em;color:rgb(247 228 200 / .5)}
+.fr-wx-temp{font-family:"Manrope";font-weight:200;font-size:84px;color:var(--ink)}
+.fr-wx-orb.moon,.fr-wx-orb.sun{background:radial-gradient(circle at 50% 40%,#f7d29a,#e7a35e 55%,#b06a3c);box-shadow:0 0 26px rgb(231 163 94 / .35)}
+.fr-wx-line{font-weight:400;color:rgb(247 228 200 / .85)}
+.fr-art{border-radius:50%;position:relative;background:radial-gradient(circle at 50% 60%,#1a1210,#0a0809 70%);
+  box-shadow:inset 0 0 0 1px rgb(208 127 134 / .18)}
+.fr-art svg{position:absolute;inset:0;width:100%;height:100%}
+.fr-np-title{font-weight:600;color:rgb(247 228 200 / .92)}
+.fr-np-bar{height:3px;background:rgb(247 228 200 / .1)}
+.fr-np-bar i{background:linear-gradient(90deg,#d07f86,#e7a35e)}
+.fr-row{font-weight:400}
+.fr-row.lit{color:rgb(247 228 200 / .9)}
+.fr-row.lit .fr-dot{background:#e7a35e;box-shadow:0 0 12px #e7a35e,0 0 3px #f7d29a}
+.fr-news-pic{background:
+  radial-gradient(ellipse 22% 16% at 70% 34%,rgb(247 210 154 / .45),rgb(208 127 134 / .2) 60%,transparent 72%),
+  radial-gradient(ellipse 70% 60% at 50% 110%,rgb(231 163 94 / .2),transparent 70%),
+  linear-gradient(180deg,#060608,#0c0a0a)}
+.fr-news-text{background:linear-gradient(0deg,rgb(3 4 6 / .85),transparent)}
+.fr-news-src{color:#e7a35e}
+.fr-news-title{color:rgb(247 228 200 / .92)}
+</style></head><body>
+<script src="frame.js" data-id="49-moon-jellies" data-name="Moon jellies"></script>
+<script type="module">
+// Moon jellyfish drifting up through a dark, warm-lit tank. Each bell is a
+// hemisphere squeezed by a pulse in the vertex shader and lit at its edges
+// (a Fresnel rim, added on top of the water). Tentacles and oral arms are
+// chains of points that follow the bell rim one step behind, worked out on
+// the CPU. Drawn at 960x540 and 30 frames a second, then scaled up.
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+
+Frame.fps = 30;
+const W = 960, H = 540;
+const canvas = document.createElement('canvas');
+Frame.scene.append(canvas);
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.setClearColor(0x030406);
+
+const scene = new THREE.Scene();
+const CAMZ = 30, FOV = 40;
+const camera = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 200);
+camera.position.set(0, 0, CAMZ);
+const halfH = z => Math.tan(FOV * Math.PI / 360) * (CAMZ - z);
+const pxPerUnit = z => 540 / halfH(z);  // on the 1080 px stage
+
+// Seeded random, so each load starts with the same tank.
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// ------------------------------------------------------------ the water
+// Near black at the top, a faint warm light rising from below.
+const water = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  depthWrite: false, depthTest: false,
+  uniforms: {uTime: {value: 0}},
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.999, 1.0); }',
+  fragmentShader: `varying vec2 vUv; uniform float uTime;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 top = vec3(0.012, 0.016, 0.024), low = vec3(0.052, 0.042, 0.036);
+      vec3 c = mix(low, top, smoothstep(0.0, 0.85, vUv.y));
+      float pool = exp(-pow((vUv.x - 0.55 - 0.05 * sin(uTime * 0.01)) * 1.6, 2.0) - vUv.y * 3.2);
+      c += vec3(0.075, 0.045, 0.026) * pool;
+      c += (h(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) / 255.0 * 1.5;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+}));
+water.frustumCulled = false;
+water.renderOrder = -1;
+scene.add(water);
+
+// ------------------------------------------------------------ the bell
+const SQUASH = 0.38;
+const bellGeo = new THREE.SphereGeometry(1, 56, 22, 0, Math.PI * 2, 0, Math.PI / 2);
+const bellVert = `
+  uniform float uPulse, uTime, uSeed;
+  varying vec3 vN, vV, vL;
+  void main(){
+    vec3 p = position;
+    float h = 1.0 - p.y;                 // 0 at the crown, 1 at the rim
+    float sq = uPulse;
+    float a = atan(p.z, p.x);
+    p.xz *= (1.0 - sq * (0.05 + 0.27 * h * h)) * (1.0 + 0.025 * h * h * sin(a * 8.0 + uTime * 1.3 + uSeed));
+    p.y = p.y * ${SQUASH} * (1.0 + 0.4 * sq) - h * h * sq * 0.1;
+    vL = vec3(position.x, position.y, position.z);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vN = normalize(normalMatrix * normalize(vec3(normal.x, normal.y / ${SQUASH}, normal.z)));
+    vV = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const bellFrag = `
+  uniform float uPulse, uFade;
+  uniform vec3 uTint;
+  varying vec3 vN, vV, vL;
+  void main(){
+    vec3 n = normalize(vN), v = normalize(vV);
+    float f = 1.0 - abs(dot(n, v));
+    // A side view sees the whole crown at a glancing angle, so a plain rim
+    // term lights it like a solid cap. Keep the crown clear and let the
+    // light gather at the silhouette and the bell margin instead.
+    float rim = pow(f, 4.5);
+    vec2 q = vL.xz;
+    float r = length(q), a = atan(q.y, q.x);
+    // The four horseshoe rings a moon jelly carries in its bell.
+    float g = 0.0;
+    for (int k = 0; k < 4; k++) {
+      float ang = float(k) * 1.5708 + 0.785;
+      vec2 c = vec2(cos(ang), sin(ang)) * 0.33;
+      vec2 d = q - c;
+      float ring = abs(length(d) - 0.13);
+      float open = smoothstep(-0.9, -0.35, dot(normalize(d), normalize(c)));
+      g += exp(-ring * ring * 1500.0) * open;
+    }
+    float canal = pow(abs(cos(a * 8.0)), 60.0) * smoothstep(0.25, 0.9, r) * 0.6;
+    float fringe = smoothstep(0.86, 1.0, r);
+    vec3 amber = vec3(0.906, 0.639, 0.369), rose = vec3(0.816, 0.498, 0.525), gold = vec3(0.969, 0.824, 0.604);
+    vec3 col = uTint * (0.035 + rim * 0.6) + gold * rim * rim * 0.32;
+    col += rose * g * 0.8 + amber * canal * 0.16 + gold * fringe * 0.3;
+    // The inside of the bell glows faintly, so it reads as clear jelly, not a cap.
+    if (!gl_FrontFacing) col += uTint * 0.06 + gold * fringe * 0.26;
+    // The very edge is soft, so the open rim never draws a hard line.
+    col *= 1.0 - 0.65 * smoothstep(0.93, 1.0, r) * step(0.0, -dot(n, v) + 2.0);
+    col *= uFade * (0.82 + 0.3 * uPulse);
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+
+// ------------------------------------------------------------ the strands
+const NT = 22, NA = 4, NP = 40, ARM_LINES = 3;
+const STRANDS = NT + NA * ARM_LINES;
+const lineMat = new THREE.LineBasicMaterial({vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false});
+
+function makeJelly(first, slot) {
+  const j = {};
+  const bell = new THREE.Mesh(bellGeo, new THREE.ShaderMaterial({
+    uniforms: {uPulse: {value: 0}, uTime: {value: 0}, uSeed: {value: rnd() * 10}, uFade: {value: 1}, uTint: {value: new THREE.Color()}},
+    vertexShader: bellVert, fragmentShader: bellFrag,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }));
+  const pos = new Float32Array(STRANDS * NP * 3), col = new Float32Array(STRANDS * NP * 3);
+  const idx = [];
+  for (let s = 0; s < STRANDS; s++) for (let i = 0; i < NP - 1; i++) idx.push(s * NP + i, s * NP + i + 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  const lines = new THREE.LineSegments(geo, lineMat);
+  lines.frustumCulled = false;
+  scene.add(bell, lines);
+  Object.assign(j, {bell, lines, pos, col,
+    chain: new Float32Array((NT + NA) * NP * 3), prev: new Float32Array((NT + NA) * NP * 3)});
+  spawn(j, first, slot);
+  return j;
+}
+
+// Place a jelly: depth first, then a size and speed that read right at that depth.
+function spawn(j, first, slot) {
+  j.z = lerp(-26, 4, rnd());
+  const near = (j.z + 26) / 30;
+  const px = lerp(120, 420, Math.min(1, near * .75 + rnd() * .35));
+  j.size = px / 2 / pxPerUnit(j.z);
+  j.speed = lerp(4, 12, rnd()) / pxPerUnit(j.z);
+  j.side = (rnd() - .5) * 2 * lerp(1, 4, rnd()) / pxPerUnit(j.z);
+  j.period = lerp(3.5, 5, rnd());
+  j.phase = rnd();
+  j.len = j.size * lerp(2.2, 3.4, rnd());
+  j.armLen = j.size * lerp(1.1, 1.6, rnd());
+  // Every tentacle has its own length, so the fringe is ragged, not a comb.
+  j.lens = Array.from({length: NT}, () => lerp(.45, 1, rnd()));
+  j.tilt = (rnd() - .5) * .35;
+  const hh = halfH(j.z), hw = hh * W / H;
+  if (first) {
+    // The first tank spreads across the width, one jelly to each slot.
+    j.x = lerp(-hw * .85, hw * .85, (slot + .2 + rnd() * .6) / 6);
+    j.y = lerp(-hh * .85, hh * .7, [.8, .2, .6, .05, .95, .4][slot] + (rnd() - .5) * .1);
+  } else if (rnd() < .65) {
+    // Just under the bottom edge, so the bell rises into view within seconds.
+    j.x = lerp(-hw * .8, hw * .8, rnd());
+    j.y = -hh - j.size * .2;
+  } else {
+    const left = rnd() < .5;
+    j.x = (left ? -1 : 1) * (hw + j.size * .6);
+    j.y = lerp(-hh * .6, hh * .2, rnd());
+    j.side = (Math.abs(j.side) + j.speed * .5) * (left ? 1 : -1);
+  }
+  // Drift back toward the middle rather than off the side.
+  if (Math.abs(j.x) > hw * .3 && Math.sign(j.side) === Math.sign(j.x)) j.side = -j.side;
+  j.fadeIn = first ? 1 : 0;
+  j.fadeOut = 1;
+  // Far jellies are dimmer, as if seen through more water.
+  j.fade = lerp(.32, 1, Math.pow(near, 1.2));
+  j.bell.material.uniforms.uTint.value.set(rnd() < .55 ? 0xe7a35e : 0xe08f7e);
+  j.bell.scale.setScalar(j.size);
+  j.bell.position.set(j.x, j.y, j.z);
+  j.bell.updateMatrixWorld();
+  // Strands start hanging straight down from where they attach.
+  for (let c = 0; c < NT + NA; c++) {
+    const [ax, ay, az] = anchor(j, c, 0);
+    const seg = (c < NT ? j.len * j.lens[c] : j.armLen) / (NP - 1);
+    for (let i = 0; i < NP; i++) {
+      const o = (c * NP + i) * 3;
+      j.chain[o] = j.prev[o] = ax;
+      j.chain[o + 1] = j.prev[o + 1] = ay - seg * i;
+      j.chain[o + 2] = j.prev[o + 2] = az;
+    }
+  }
+}
+
+// Where strand c joins the bell, in world space, for a given squeeze.
+const tmp = new THREE.Vector3();
+function anchor(j, c, sq) {
+  if (c < NT) {
+    const a = c / NT * Math.PI * 2 + .13;
+    const rr = (1 - sq * .32) * .97;
+    tmp.set(Math.cos(a) * rr, -sq * .1 - .01, Math.sin(a) * rr);
+  } else {
+    const a = (c - NT) / NA * Math.PI * 2 + .785;
+    tmp.set(Math.cos(a) * .12, -.02, Math.sin(a) * .12);
+  }
+  return tmp.applyMatrix4(j.bell.matrixWorld).toArray();
+}
+
+// A quick soft squeeze, then a slow open.
+function pulse(u) {
+  const s = x => x * x * (3 - 2 * x);
+  return u < .28 ? s(u / .28) : 1 - s((u - .28) / .72);
+}
+
+const amber = new THREE.Color(0xe7a35e), rose = new THREE.Color(0xd07f86), gold = new THREE.Color(0xf7d29a);
+function step(j, t, dt) {
+  const u = (t / j.period + j.phase) % 1;
+  const sq = pulse(u);
+  // Each squeeze pushes the jelly up; between squeezes it coasts and slows.
+  const thrust = u < .45 ? Math.sin(Math.PI * u / .45) : 0;
+  j.y += j.speed * (.35 + 1.9 * thrust) * dt;
+  j.x += (j.side + Math.sin(t * .05 + j.phase * 6) * j.speed * .25) * dt;
+  j.fadeIn = Math.min(1, j.fadeIn + dt / 6);
+  // Once the bell has left the top, the trailing strands fade over 6 seconds.
+  const hh = halfH(j.z), hw = hh * W / H;
+  if (j.y - j.size > hh) j.fadeOut = Math.max(0, j.fadeOut - dt / 6);
+  const fade = j.fade * j.fadeIn * j.fadeOut;
+  const m = j.bell.material.uniforms;
+  m.uPulse.value = sq;
+  m.uTime.value = t;
+  m.uFade.value = fade;
+  j.bell.position.set(j.x, j.y, j.z);
+  j.bell.rotation.z = j.tilt + Math.sin(t * .11 + j.phase * 5) * .08 - j.side * 3;
+  j.bell.rotation.x = Math.sin(t * .07 + j.phase * 3) * .1 + .08;
+  j.bell.updateMatrixWorld();
+
+  // Follow the leader: each point keeps a little of its own motion, leans
+  // toward hanging straight below the point before it, then is pulled to a
+  // fixed distance behind that point. The lean gives the lag; the pull keeps
+  // the length.
+  const e = j.bell.matrixWorld.elements;
+  const dx0 = -e[4], dy0 = -e[5], dz0 = -e[6];
+  const dl = Math.hypot(dx0, dy0, dz0) || 1;
+  const down = [dx0 / dl, dy0 / dl, dz0 / dl];
+  for (let c = 0; c < NT + NA; c++) {
+    const arm = c >= NT;
+    const seg = (arm ? j.armLen : j.len * j.lens[c]) / (NP - 1);
+    const base = c * NP * 3;
+    const [ax, ay, az] = anchor(j, c, sq);
+    j.chain[base] = ax; j.chain[base + 1] = ay; j.chain[base + 2] = az;
+    // Rim tentacles flare out a little from the bell, then fall.
+    let ox = 0, oz = 0;
+    if (!arm) { const a = c / NT * Math.PI * 2 + .13; ox = Math.cos(a) * .35; oz = Math.sin(a) * .35; }
+    for (let i = 1; i < NP; i++) {
+      const o = base + i * 3;
+      const px = j.chain[o], py = j.chain[o + 1], pz = j.chain[o + 2];
+      const flare = Math.max(0, 1 - i / 8);
+      const hx = j.chain[o - 3] + (down[0] + ox * flare) * seg;
+      const hy = j.chain[o - 2] + down[1] * seg;
+      const hz = j.chain[o - 1] + (down[2] + oz * flare) * seg;
+      const sway = Math.sin(t * .5 + i * .18 + c * 1.7) * seg * .06 * (i / NP);
+      let nx = px + (px - j.prev[o]) * .55, ny = py + (py - j.prev[o + 1]) * .55, nz = pz + (pz - j.prev[o + 2]) * .55;
+      nx += (hx - nx) * .07 + sway; ny += (hy - ny) * .07; nz += (hz - nz) * .07;
+      j.prev[o] = px; j.prev[o + 1] = py; j.prev[o + 2] = pz;
+      const dx = nx - j.chain[o - 3], dy = ny - j.chain[o - 2], dz = nz - j.chain[o - 1];
+      const d = Math.hypot(dx, dy, dz) || 1;
+      j.chain[o] = j.chain[o - 3] + dx / d * seg;
+      j.chain[o + 1] = j.chain[o - 2] + dy / d * seg;
+      j.chain[o + 2] = j.chain[o - 1] + dz / d * seg;
+    }
+  }
+
+  // Write the strands: thin tentacles first, then each oral arm as three
+  // wavy lines side by side, so it reads as a frilled ribbon.
+  const P = j.pos, C = j.col;
+  for (let c = 0; c < NT; c++) {
+    for (let i = 0; i < NP; i++) {
+      const o = (c * NP + i) * 3, src = (c * NP + i) * 3;
+      P[o] = j.chain[src]; P[o + 1] = j.chain[src + 1]; P[o + 2] = j.chain[src + 2];
+      const k = Math.pow(1 - i / NP, 1.5) * .42 * fade;
+      C[o] = gold.r * k; C[o + 1] = gold.g * k * .92; C[o + 2] = gold.b * k * .85;
+    }
+  }
+  for (let a = 0; a < NA; a++) {
+    const cbase = (NT + a) * NP * 3;
+    for (let l = 0; l < ARM_LINES; l++) {
+      const s = NT + a * ARM_LINES + l;
+      for (let i = 0; i < NP; i++) {
+        const src = cbase + i * 3, o = (s * NP + i) * 3;
+        const nxt = cbase + Math.min(NP - 1, i + 1) * 3, prv = cbase + Math.max(0, i - 1) * 3;
+        // The ribbon spreads sideways to the strand, and its edge ripples.
+        let tx = j.chain[nxt] - j.chain[prv], ty = j.chain[nxt + 1] - j.chain[prv + 1];
+        const tl = Math.hypot(tx, ty) || 1;
+        const width = j.size * .07 * Math.sin(Math.PI * Math.min(1, (i + 2) / NP)) * (1 + .5 * Math.sin(i * .9 + t * 1.4 + a));
+        const off = (l - 1) * width + Math.sin(i * .7 + t * 1.1 + l * 2.1 + a) * width * .5;
+        P[o] = j.chain[src] - ty / tl * off;
+        P[o + 1] = j.chain[src + 1] + tx / tl * off;
+        P[o + 2] = j.chain[src + 2];
+        const k = (1 - i / NP * .7) * .55 * fade;
+        C[o] = rose.r * k; C[o + 1] = rose.g * k; C[o + 2] = rose.b * k;
+      }
+    }
+  }
+  j.lines.geometry.attributes.position.needsUpdate = true;
+  j.lines.geometry.attributes.color.needsUpdate = true;
+
+  // Gone off the top (strands too), or drifted far off a side: start again.
+  if (j.fadeOut <= 0 || Math.abs(j.x) > hw + j.size * 3) spawn(j, false);
+}
+
+// ------------------------------------------------------------ the dust
+const ND = 900;
+const dpos = new Float32Array(ND * 3), dseed = new Float32Array(ND);
+for (let i = 0; i < ND; i++) {
+  dpos[i * 3] = (rnd() - .5) * 60;
+  dpos[i * 3 + 1] = (rnd() - .5) * 34;
+  dpos[i * 3 + 2] = lerp(-28, 12, rnd());
+  dseed[i] = rnd();
+}
+const dgeo = new THREE.BufferGeometry();
+dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+dgeo.setAttribute('seed', new THREE.BufferAttribute(dseed, 1));
+const dust = new THREE.Points(dgeo, new THREE.ShaderMaterial({
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  uniforms: {uTime: {value: 0}},
+  vertexShader: `uniform float uTime; attribute float seed; varying float vA;
+    void main(){
+      vec3 p = position;
+      // Drift up and a little sideways, wrapping inside the tank.
+      p.y = mod(p.y + 17.0 + uTime * (0.05 + seed * 0.08), 34.0) - 17.0;
+      p.x = mod(p.x + 30.0 + sin(uTime * 0.05 + seed * 30.0) * 1.5 + uTime * 0.02, 60.0) - 30.0;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_PointSize = clamp((1.3 + seed * 2.0) * 22.0 / -mv.z, 1.0, 4.5);
+      vA = (0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * (0.3 + seed) + seed * 40.0))) * clamp(1.4 - (-mv.z) / 45.0, 0.2, 1.0);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `varying float vA;
+    void main(){
+      float d = length(gl_PointCoord - 0.5);
+      float a = smoothstep(0.5, 0.0, d) * vA;
+      gl_FragColor = vec4(vec3(0.42, 0.353, 0.282) * a * 0.9, 1.0);
+    }`,
+}));
+dust.frustumCulled = false;
+scene.add(dust);
+
+// ------------------------------------------------------------ the tank
+const jellies = [];
+for (let i = 0; i < 6; i++) jellies.push(makeJelly(true, i));
+// Draw far to near, so the near bells sit on top of the far ones.
+jellies.sort((a, b) => a.z - b.z);
+
+// Album art: a small jellyfish bell in a circle.
+document.querySelector('.fr-art').innerHTML = `<svg viewBox="0 0 100 100">
+  <defs><radialGradient id="jb" cx="50%" cy="80%" r="70%"><stop offset="0" stop-color="#f7d29a" stop-opacity=".1"/><stop offset=".8" stop-color="#e7a35e" stop-opacity=".35"/><stop offset="1" stop-color="#f7d29a" stop-opacity=".9"/></radialGradient></defs>
+  <path d="M24 50 C24 30 76 30 76 50 C70 47 30 47 24 50Z" fill="url(#jb)" stroke="#f7d29a" stroke-opacity=".7" stroke-width="1.2"/>
+  <g fill="none" stroke="#d07f86" stroke-opacity=".75" stroke-width="1.6" stroke-linecap="round">
+    <circle cx="42" cy="41" r="3.2"/><circle cx="50" cy="39" r="3.2"/><circle cx="58" cy="41" r="3.2"/>
+    <path d="M45 50 C43 60 48 66 45 76"/><path d="M50 50 C52 61 47 68 51 80"/><path d="M55 50 C57 59 53 66 56 74"/></g>
+  <g fill="none" stroke="#f7d29a" stroke-opacity=".35" stroke-width=".7">
+    <path d="M28 50 C27 60 30 68 28 78"/><path d="M36 49 C35 60 38 70 36 82"/><path d="M64 49 C65 60 62 70 64 82"/><path d="M72 50 C73 60 70 68 72 78"/></g>
+</svg>`;
+
+// The headline picture: a soft jelly rising through warm water.
+document.querySelector('.fr-news-pic').innerHTML = `<svg viewBox="0 0 384 216" style="position:absolute;inset:0;width:100%;height:100%">
+  <g transform="translate(262 46) scale(1.25)" fill="none" stroke-linecap="round">
+    <path d="M-40 18 C-40 -8 40 -8 40 18 C30 14 -30 14 -40 18Z" fill="rgb(231 163 94 / .16)" stroke="#f7d29a" stroke-opacity=".55" stroke-width="1.2"/>
+    <g stroke="#d07f86" stroke-opacity=".6" stroke-width="1.4"><path d="M-6 17 C-10 34 -2 46 -8 64"/><path d="M0 17 C3 36 -4 50 2 70"/><path d="M6 17 C9 32 3 44 8 60"/></g>
+    <g stroke="#f7d29a" stroke-opacity=".28" stroke-width=".8"><path d="M-36 18 C-38 34 -32 48 -36 66"/><path d="M-22 16 C-24 34 -18 50 -22 72"/><path d="M22 16 C24 34 18 50 22 72"/><path d="M36 18 C38 34 32 48 36 66"/></g>
+  </g></svg>`;
+
+let last = 0;
+Frame.loop((t, dt) => {
+  const step_dt = Math.min(dt, 1 / 20);
+  water.material.uniforms.uTime.value = t;
+  dust.material.uniforms.uTime.value = t;
+  for (const j of jellies) step(j, t, step_dt);
+  if (t - last > 5) { jellies.sort((a, b) => a.z - b.z); jellies.forEach((j, i) => { j.bell.renderOrder = i * 2 + 1; j.lines.renderOrder = i * 2; }); last = t; }
+  renderer.render(scene, camera);
+});
+</script></body></html>

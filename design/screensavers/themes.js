@@ -1,0 +1,353 @@
+// The themes the picker shows, written from the build reports.
+window.THEMES = [
+ {
+  "id": "01-molten-chrome",
+  "name": "Molten chrome",
+  "group": "Futuristic",
+  "family": "futuristic / abstract 3D",
+  "pitch": "Blobs of liquid mirror merge and split slowly, like mercury in a studio."
+ },
+ {
+  "id": "02-tonhalle-grid",
+  "name": "Tonhalle",
+  "group": "Design",
+  "family": "Swiss modern",
+  "pitch": "A Swiss concert poster where circles and bars slide along a strict grid."
+ },
+ {
+  "id": "03-amalthea",
+  "name": "Amalthea",
+  "group": "Space",
+  "family": "cosmic / spatial",
+  "pitch": "Jupiter fills the sky above a small moon, its storms turning in real time."
+ },
+ {
+  "id": "04-dot-signal",
+  "name": "Dot signal",
+  "group": "Design",
+  "family": "modern product / Nothing OS",
+  "pitch": "A dot-matrix world in black, white and one red, like a Nothing phone at night."
+ },
+ {
+  "id": "05-flow-garden",
+  "name": "Flow garden",
+  "group": "Generative",
+  "family": "generative",
+  "pitch": "A painting of fat curving strokes that slowly paints itself, then starts over."
+ },
+ {
+  "id": "06-kanso",
+  "name": "Kanso",
+  "group": "Design",
+  "family": "Japanese minimalism",
+  "pitch": "One red sun, a lot of empty paper, and the time written top to bottom."
+ },
+ {
+  "id": "07-skyspace",
+  "name": "Skyspace",
+  "group": "Light",
+  "family": "light art",
+  "pitch": "You sit on the bench of a Turrell room and look up through a knife-edged opening in a glowing ceiling at a sky that keeps changing colour."
+ },
+ {
+  "id": "08-test-pattern",
+  "name": "Test pattern",
+  "group": "Data",
+  "family": "data art / brutalist",
+  "pitch": "Black and white barcodes of data scroll past like a calm Ryoji Ikeda piece."
+ },
+ {
+  "id": "09-riso-overprint",
+  "name": "Riso",
+  "group": "Retro",
+  "family": "retro print",
+  "pitch": "Two-colour risograph shapes slide and overlap, with real print grain."
+ },
+ {
+  "id": "10-liquid-glass",
+  "name": "Liquid glass",
+  "group": "Futuristic",
+  "family": "futuristic / Apple",
+  "pitch": "Lenses of liquid glass melt into each other over bright colour, bending the light."
+ },
+ {
+  "id": "11-bauhaus-works",
+  "name": "Bauhaus works",
+  "group": "Design",
+  "family": "modernist / Bauhaus",
+  "pitch": "Primary-colour circles and arcs turn together like the gears of a clock."
+ },
+ {
+  "id": "12-moon-sea",
+  "name": "Moon sea",
+  "group": "Nature",
+  "family": "nature / aerial",
+  "pitch": "Calm ocean swells under a full moon, the moonlight glittering on the water."
+ },
+ {
+  "id": "13-marquee",
+  "name": "Marquee",
+  "group": "Type",
+  "family": "kinetic typography",
+  "pitch": "Giant words of the day slide past in stacked lines, like a moving type poster."
+ },
+ {
+  "id": "14-nebula-drift",
+  "name": "Nebula drift",
+  "group": "Space",
+  "family": "cosmic",
+  "pitch": "Drift slowly through a glowing nebula of gas, dust and newborn stars."
+ },
+ {
+  "id": "15-orrery",
+  "name": "Orrery",
+  "group": "Design",
+  "family": "scientific / editorial",
+  "pitch": "The planets turn around the sun on thin gold rings, a living star chart."
+ },
+ {
+  "id": "16-golden-ridge",
+  "name": "Golden ridge",
+  "group": "Nature",
+  "family": "nature / aerial",
+  "pitch": "A slow flight over misty mountain ridges at golden hour."
+ },
+ {
+  "id": "17-data-painting",
+  "name": "Data painting",
+  "group": "Generative",
+  "family": "generative / AI art",
+  "pitch": "A cloud of pigment flows and folds on itself, like a Refik Anadol data sculpture."
+ },
+ {
+  "id": "18-nostromo",
+  "name": "Nostromo",
+  "group": "Retro",
+  "family": "retro-future / cassette futurism",
+  "pitch": "An old amber ship's computer quietly tracks the night, scanlines and all."
+ },
+ {
+  "id": "19-field-of-light",
+  "name": "Field of light",
+  "group": "Light",
+  "family": "light art / 3D",
+  "pitch": "A field of thousands of glowing stems sways in the dark like Bruce Munro's lights."
+ },
+ {
+  "id": "20-evening-edition",
+  "name": "Evening edition",
+  "group": "Design",
+  "family": "editorial",
+  "pitch": "Tonight as a magazine cover, with the time as the headline."
+ },
+ {
+  "id": "21-kelp-light",
+  "name": "Kelp light",
+  "group": "Nature",
+  "family": "nature / underwater",
+  "pitch": "Sunbeams fall through clear blue water onto rippling sand and swaying kelp."
+ },
+ {
+  "id": "22-current",
+  "name": "Current",
+  "group": "Generative",
+  "family": "op art",
+  "pitch": "Bands of stripes ripple across the screen like a Bridget Riley painting."
+ },
+ {
+  "id": "23-living-coral",
+  "name": "Living coral",
+  "group": "Nature",
+  "family": "generative / nature",
+  "pitch": "Coral patterns grow, branch and slowly rewrite themselves, lit like a 3D relief."
+ },
+ {
+  "id": "24-raw-signal",
+  "name": "Raw signal",
+  "group": "Design",
+  "family": "brutalist",
+  "pitch": "Billboard-sized time, hard grid lines and a spinning sticker, loud but calm."
+ },
+ {
+  "id": "25-pocket-synth",
+  "name": "Pocket synth",
+  "group": "Design",
+  "family": "product design / Teenage Engineering",
+  "pitch": "Playful flat synth graphics animate on a dark screen, like an OP-1 field at rest."
+ },
+ {
+  "id": "26-event-horizon",
+  "name": "Event horizon",
+  "group": "Space",
+  "family": "cosmic / sci-fi",
+  "pitch": "A black hole bends the light of its glowing disc into a ring of fire."
+ },
+ {
+  "id": "27-ink-mountains",
+  "name": "Ink mountains",
+  "group": "Nature",
+  "family": "Japanese / nature",
+  "pitch": "Ink-wash mountains fade into mist, and the mist drifts slowly through the valleys."
+ },
+ {
+  "id": "28-bloom-cycle",
+  "name": "Bloom cycle",
+  "group": "Design",
+  "family": "digital art / teamLab",
+  "pitch": "Flowers bloom, glow and scatter their petals on black, never the same twice."
+ },
+ {
+  "id": "29-wind-map",
+  "name": "Wind map",
+  "group": "Data",
+  "family": "data art",
+  "pitch": "Wind streams across a dark map of the LA coast as soft white comet trails."
+ },
+ {
+  "id": "30-ferrofluid",
+  "name": "Ferrofluid",
+  "group": "Futuristic",
+  "family": "futuristic / material",
+  "pitch": "A black magnetic liquid grows spikes and melts back, shining like oil."
+ },
+ {
+  "id": "31-paper-hills",
+  "name": "Paper hills",
+  "group": "Nature",
+  "family": "craft / nature",
+  "pitch": "A cut-paper diorama of rolling hills, where the sun, moon and paper sunburst rings move gently."
+ },
+ {
+  "id": "32-kinetic-rain",
+  "name": "Kinetic rain",
+  "group": "Design",
+  "family": "kinetic sculpture / 3D",
+  "pitch": "Hundreds of copper droplets on threads rise and fall in waves, like the sculpture at Changi."
+ },
+ {
+  "id": "33-golden-fractal",
+  "name": "Golden fractal",
+  "group": "Generative",
+  "family": "generative / fractal",
+  "pitch": "A gold fractal sculpture folds and unfolds as the camera circles it."
+ },
+ {
+  "id": "34-rams",
+  "name": "Rams",
+  "group": "Design",
+  "family": "industrial design / Braun",
+  "pitch": "A quiet Braun-style clock face with a sweeping yellow hand, less but better."
+ },
+ {
+  "id": "35-prism",
+  "name": "Prism",
+  "group": "Light",
+  "family": "light art / optics",
+  "pitch": "A beam of white light splits through a glass prism into a slowly sweeping rainbow."
+ },
+ {
+  "id": "36-pixel-dusk",
+  "name": "Pixel dusk",
+  "group": "Retro",
+  "family": "retro game / pixel art",
+  "pitch": "A pixel art valley at dusk with a waterfall, fireflies and a slow parallax pan."
+ },
+ {
+  "id": "37-dawn-forest",
+  "name": "Dawn forest",
+  "group": "Nature",
+  "family": "nature / cinematic",
+  "pitch": "Morning sun breaks through a misty forest in long golden beams."
+ },
+ {
+  "id": "38-pulsar",
+  "name": "Pulsar",
+  "group": "Data",
+  "family": "data art / graphic",
+  "pitch": "Stacked white ridgelines rise and fall like the Unknown Pleasures cover, alive."
+ },
+ {
+  "id": "39-night-globe",
+  "name": "Night globe",
+  "group": "Futuristic",
+  "family": "futuristic / data art",
+  "pitch": "A glowing dot globe of city lights turns slowly while arcs of light fly between cities."
+ },
+ {
+  "id": "40-title-card",
+  "name": "Title card",
+  "group": "Type",
+  "family": "cinematic typography",
+  "pitch": "The time as a film title, in a huge italic serif under a slowly moving light."
+ },
+ {
+  "id": "41-first-light",
+  "name": "First light",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "A slow sunrise that warms the room from deep red to soft gold before you wake."
+ },
+ {
+  "id": "42-rain-on-the-pane",
+  "name": "Rain on the pane",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "Rain beads on a dark window while blurred street lamps glow warm behind it."
+ },
+ {
+  "id": "43-andon",
+  "name": "Andon",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "A Japanese paper lamp glows low on the floor, and a pine branch shadow sways on the shoji."
+ },
+ {
+  "id": "44-three-candles",
+  "name": "Three candles",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "Three candles burn on a dark oak sill, with their warm light on the wall behind."
+ },
+ {
+  "id": "45-moon-tide",
+  "name": "Moon tide",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "A slow sea at night with a path of moonlight on the water."
+ },
+ {
+  "id": "46-red-observatory",
+  "name": "Red observatory",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "A star field in pure dim red, like an observatory at night, so your eyes stay ready for sleep."
+ },
+ {
+  "id": "47-breathe",
+  "name": "Breathe",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "A soft glowing orb that grows and shrinks at six breaths a minute, so you can breathe along and fall asleep."
+ },
+ {
+  "id": "48-night-train",
+  "name": "Night train",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "Watch a snowy pine forest slide past the window of a slow night train in the north."
+ },
+ {
+  "id": "49-moon-jellies",
+  "name": "Moon jellies",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "Soft amber jellyfish pulse and drift up through a dark tank, like an aquarium at closing time."
+ },
+ {
+  "id": "50-last-light",
+  "name": "Last light",
+  "group": "Bedroom",
+  "family": "Bedroom",
+  "pitch": "Desert dunes at dusk that grow darker by the minute, so the screen helps you wind down for bed."
+ }
+];

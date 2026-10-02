@@ -1,0 +1,202 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Moon tide</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;500&family=Cormorant+SC:wght@500&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Cormorant Garamond",serif;--clock-size:200px;--clock-weight:300;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:rgb(230 225 210 / .92);--muted:rgb(230 225 210 / .58);--accent:#d9b77a;
+  --card-bg:rgb(8 12 18 / .45);--card-line:rgb(230 225 210 / .12);--card-radius:34px;--card-blur:24px;
+  --card-shadow:0 24px 70px rgb(0 2 6 / .5);
+  --shade:linear-gradient(180deg,rgb(2 4 8 / .4) 0,transparent 30%),linear-gradient(0deg,rgb(2 4 8 / .62) 0,transparent 36%);
+}
+.fr-stage{background:#04060a}
+.fr-top{top:54px}
+.fr-clock{line-height:.84;font-variant-numeric:lining-nums tabular-nums;text-shadow:0 0 40px rgb(230 225 210 / .08)}
+.fr-ampm{font-family:"Cormorant SC",serif;font-weight:500;font-size:34px;letter-spacing:.18em;color:var(--muted)}
+.fr-date{font-family:"Cormorant SC",serif;font-weight:500;margin-top:16px;font-size:26px;letter-spacing:.18em;color:rgb(230 225 210 / .7)}
+
+/* The sea moves behind the cards every frame, so the cards skip the live
+   blur (that made this TV lag before) and fake the glass with a tint. */
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(170deg,rgb(16 22 32 / .66),rgb(6 9 14 / .6));
+  box-shadow:var(--card-shadow),inset 0 1px 0 rgb(230 225 210 / .14)}
+/* A faint silver glow along the top edge. */
+.fr-card::before{content:"";position:absolute;left:0;right:0;top:0;height:60px;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(ellipse 60% 100% at 50% 0,rgb(230 225 210 / .07),transparent 70%)}
+.fr-label{font-family:"Cormorant SC",serif;font-weight:500;font-size:18px;letter-spacing:.2em;text-transform:lowercase;color:rgb(230 225 210 / .58)}
+.fr-wx-temp{font-family:"Cormorant Garamond";font-weight:300;font-size:96px;font-variant-numeric:lining-nums}
+.fr-wx-orb.moon,.fr-wx-orb.sun{width:54px;height:54px;background:radial-gradient(circle at 42% 38%,#f4f0e4,#e6e1d2 50%,#b9b29d);
+  box-shadow:0 0 30px rgb(230 225 210 / .22)}
+.fr-wx-line{font-size:21px}
+.fr-np-title{font-family:"Cormorant Garamond";font-weight:500;font-size:30px}
+.fr-np-bar{height:2px;background:rgb(230 225 210 / .12)}
+.fr-np-bar i{background:#e6e1d2}
+.fr-art{border-radius:66px;background:
+  radial-gradient(circle at 64% 34%,#efeadb 0 13px,rgb(230 225 210 / .25) 15px,transparent 38px),
+  repeating-linear-gradient(0deg,rgb(230 225 210 / .12) 0 1px,transparent 1px 7px) 0 78px/100% 54px no-repeat,
+  linear-gradient(180deg,#0e1622,#070a10 58%,#0a0f17)}
+.fr-row.lit .fr-dot{box-shadow:0 0 10px var(--dot)}
+.fr-news-pic{background:
+  radial-gradient(ellipse 4% 40% at 72% 74%,rgb(230 225 210 / .3),transparent 70%),
+  radial-gradient(circle at 72% 22%,#e6e1d2 0 10px,rgb(230 225 210 / .18) 12px,transparent 60px),
+  linear-gradient(180deg,#0e1622,#0a0f17 46%,#05080d 46.5%,#070b11)}
+.fr-news-text{background:linear-gradient(0deg,rgb(4 6 10 / .85),transparent)}
+.fr-news-src{color:#d9b77a;font-size:16px;letter-spacing:.12em}
+.fr-news-title{font-weight:500}
+</style></head><body>
+<script src="frame.js" data-id="45-moon-tide" data-name="Moon tide"></script>
+<script>
+// Open sea at night under a low moon. The water is a height field made of four
+// long waves that roll toward the camera plus two layers of noise, found by a
+// short ray march that starts just above the wave tops. The glitter path forms
+// wherever a small wave tilts toward the moon. Drawn at half size, 30 fps.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+const float HOR = -0.2;
+float T;
+vec3 MOON;
+vec2 UV, MP;
+
+float hash(vec2 p) { p = mod(p, 289.0); return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y) * 2.0 - 1.0;
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.02 + vec2(5.3, 1.7); a *= 0.5; }
+  return v;
+}
+
+// One long wave with a sharper crest than a sine, the way Gerstner waves look.
+float wave(vec2 p, vec2 d, float k, float w) {
+  float x = k * dot(normalize(d), p) - w * T;
+  float s = 0.5 + 0.5 * sin(x);
+  return s * s * 2.0 - 0.7;
+}
+float height(vec2 p, bool detail) {
+  float h = 0.0;
+  h += 0.50 * wave(p, vec2(0.10, -1.0), 0.050, 0.70);  // the 9 second swell
+  h += 0.24 * wave(p, vec2(-0.35, -1.0), 0.110, 1.04);
+  h += 0.11 * wave(p, vec2(0.55, -1.0), 0.250, 1.57);
+  h += 0.05 * wave(p, vec2(-0.7, -1.0), 0.520, 2.26);
+  vec2 q = p * 0.9 + vec2(T * 0.11, -T * 0.32);
+  h += 0.05 * noise(q) + 0.025 * noise(q * 2.3 + vec2(-T * 0.2, T * 0.17));
+  if (detail) {
+    vec2 r = p * 5.0 + vec2(-T * 0.5, -T * 0.9);
+    h += 0.012 * noise(r) + 0.006 * noise(r * 2.2 + vec2(T * 0.7, 0.0));
+  }
+  return h;
+}
+
+vec3 moonColour() {
+  // Gold close to the sea, warm silver higher up.
+  float el = MOON.y;
+  return mix(vec3(0.851, 0.718, 0.478), vec3(0.902, 0.882, 0.824), smoothstep(0.12, 0.34, el));
+}
+
+// The full sky has the cloud and the disc; the haze and the reflections skip
+// both, which halves the cost of every water pixel.
+vec3 sky(vec3 d, bool disc) {
+  float y = max(d.y, 0.0);
+  vec3 col = mix(vec3(0.072, 0.086, 0.11), vec3(0.043, 0.071, 0.125) * 0.55, pow(y, 0.45) * 1.15);
+  float m = max(dot(d, MOON), 0.0);
+  vec3 mc = moonColour();
+  // A wide warm haze around the moon and a tighter glow close in.
+  col += mc * (pow(m, 14.0) * 0.07 + pow(m, 160.0) * 0.16 + pow(m, 1400.0) * 0.18);
+  // A thin cloud veil sliding left, silver where it passes the moon.
+  float cl = 0.0;
+  if (disc && d.y > -0.02) {
+    vec2 cp = vec2(d.x / d.z, d.y / d.z);
+    vec2 q = vec2(cp.x * 0.7 + T * 0.004, cp.y * 7.0);
+    float n = fbm(q + vec2(fbm(q * 0.5 + T * 0.002) * 1.2, 0.0));
+    cl = smoothstep(-0.12, 0.5, n) * smoothstep(0.03, 0.14, d.y) * (1.0 - smoothstep(0.42, 0.75, d.y));
+    float lit = pow(m, 22.0);
+    float lining = cl * (1.0 - cl) * 4.0;
+    col = mix(col, vec3(0.045, 0.052, 0.066) + mc * lit * 0.34, cl * 0.55);
+    col += mc * lining * pow(m, 60.0) * 0.2;
+  }
+  if (disc) {
+    // The disc is drawn in screen space so it stays round.
+    vec2 mu = UV - MP;
+    float r = length(mu);
+    float R = 0.078;
+    float dsk = 1.0 - smoothstep(R - 0.003, R + 0.003, r);
+    float mare = 0.92 + 0.08 * fbm(mu * 38.0 + 2.0) + 0.04 * fbm(mu * 90.0);
+    float limb = 1.0 - 0.18 * pow(r / R, 3.0);
+    col = mix(col, mc * mare * limb * 1.08, dsk * (1.0 - cl * 0.45));
+  }
+  return col;
+}
+
+void main() {
+  T = u_time;
+  vec2 uv = (gl_FragCoord.xy * 2.0 - u_res) / u_res.y;
+  // The moon drifts up 80 px and left 120 px over an hour, then back.
+  float k = 0.5 - 0.5 * cos(T * 6.2831853 / 7200.0);
+  vec2 mp = vec2(1.02 - 0.222 * k, 0.36 + 0.148 * k);
+  MOON = normalize(vec3(mp.x, mp.y - HOR, 1.7));
+  UV = uv; MP = mp;
+
+  vec3 ro = vec3(0.0, 2.3, 0.0);
+  vec3 rd = normalize(vec3(uv.x, uv.y - HOR, 1.7));
+  vec3 col;
+  vec3 haze = sky(normalize(vec3(rd.x, 0.002, rd.z)), false);
+
+  if (rd.y >= -0.0005) {
+    col = sky(rd, true);
+  } else {
+    // Skip straight to the wave tops, then march down to the surface.
+    float t = (ro.y - 0.75) / -rd.y;
+    for (int i = 0; i < 18; i++) {
+      vec3 p = ro + rd * t;
+      float d = p.y - height(p.xz, false);
+      if (d < 0.002 * t || t > 320.0) break;
+      t += d * 0.7 / (-rd.y + 0.12);
+    }
+    vec3 p = ro + rd * t;
+    float fog = 1.0 - exp(-t * 0.0085);
+    if (fog > 0.985) {
+      col = haze;
+    } else {
+      float e = 0.03 + t * 0.0025;
+      float h0 = height(p.xz, true);
+      vec3 n = normalize(vec3(h0 - height(p.xz + vec2(e, 0.0), true), e, h0 - height(p.xz + vec2(0.0, e), true)));
+      float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+      vec3 r = reflect(rd, n);
+      r.y = abs(r.y);
+      vec3 base = vec3(0.016, 0.024, 0.039) + vec3(0.02, 0.03, 0.04) * (h0 + 0.5) * 0.4;
+      col = base + sky(r, false) * fres * 0.9;
+      // The moon path: a broad warm column, then soft glints on facing waves.
+      float m = max(dot(r, MOON), 0.0);
+      vec3 mc = moonColour();
+      float near = 1.0 - smoothstep(30.0, 220.0, t);
+      col += mc * pow(m, 18.0) * 0.06 * (0.4 + fres);
+      col += mc * min(pow(m, 420.0) * (1.1 + 0.9 * near), 1.25);
+      col = mix(col, haze, fog);
+    }
+  }
+
+  // A distant boat light, far left on the horizon, crossing over 20 minutes.
+  float ph = fract(T / 1200.0 + 0.15);
+  vec2 bp = vec2(-1.62 + 1.05 * ph, HOR + 0.004);
+  float fade = smoothstep(0.0, 0.06, ph) * smoothstep(1.0, 0.94, ph);
+  vec2 bd = (uv - bp) * vec2(1.0, 1.0);
+  float lamp = exp(-dot(bd, bd) * 1.6e5);
+  float trail = exp(-bd.x * bd.x * 9.0e4) * exp(-max(-bd.y, 0.0) * 120.0) * step(uv.y, HOR) * (0.6 + 0.4 * sin(T * 1.3 + uv.y * 300.0));
+  col += vec3(0.91, 0.635, 0.353) * (lamp * 0.85 + trail * 0.12) * fade;
+
+  // Grain against banding, a gentle vignette, and a slow fade in.
+  col += (hash(gl_FragCoord.xy + fract(T) * 91.0) - 0.5) * (1.4 / 255.0);
+  vec2 q = gl_FragCoord.xy / u_res;
+  col *= 0.8 + 0.2 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.25);
+  col *= smoothstep(0.0, 2.0, T);
+  gl_FragColor = vec4(max(col, 0.0), 1.0);
+}`);
+Frame.loop(t => s.draw(t + 30));
+</script></body></html>

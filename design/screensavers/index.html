@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screensaver Picker</title>
+<style>
+@font-face{font-family:"Geist";src:url(../../tvos/fonts/geist-latin.woff2) format("woff2");font-weight:100 900}
+@font-face{font-family:"Anton";src:url(../../tvos/fonts/anton-latin.woff2) format("woff2")}
+:root{--bg:#09090b;--ink:#f4f2ea;--muted:#8d8b84;--line:#232327;--card:#121215;--accent:#f07a52;--star:#ffcf5a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Geist",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+header{padding:56px 48px 24px;max-width:1680px;margin:0 auto}
+h1{font:400 clamp(48px,7vw,104px)/.9 "Anton",sans-serif;margin:0;letter-spacing:.01em}
+.sub{color:var(--muted);margin:14px 0 0;max-width:640px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:28px}
+.chip{border:1px solid var(--line);background:none;color:var(--muted);border-radius:99px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
+.chip:hover{color:var(--ink)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.spacer{flex:1}
+.picks{font-size:14px;color:var(--muted)}
+.copy{border:0;background:var(--accent);color:#120a06;border-radius:99px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.copy:disabled{opacity:.35;cursor:default}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:28px;padding:16px 48px 96px;max-width:1680px;margin:0 auto}
+.t{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;outline:none;
+  transition:transform .35s cubic-bezier(.2,.8,.2,1),border-color .25s,box-shadow .35s;opacity:0;transform:translateY(14px);animation:rise .6s cubic-bezier(.2,.8,.2,1) forwards}
+.t:hover,.t:focus-visible{transform:translateY(-4px);border-color:#3a3a40;box-shadow:0 24px 60px rgb(0 0 0 / .5)}
+.shot{aspect-ratio:16/9;background:#000 center/cover no-repeat;position:relative}
+.star{position:absolute;right:10px;top:8px;width:40px;height:40px;border-radius:50%;border:0;background:rgb(0 0 0 / .45);color:#fff;font-size:20px;cursor:pointer;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:transform .2s cubic-bezier(.2,.8,.2,1),color .2s}
+.star:active{transform:scale(.88)}
+.star.on{color:var(--star)}
+.meta{padding:16px 18px 18px}
+.name{font-weight:650;font-size:18px}
+.fam{color:var(--accent);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-top:2px}
+.pitch{color:var(--muted);font-size:14px;margin-top:8px}
+.picksText{max-width:1680px;margin:0 auto;padding:0 48px;color:var(--ink);user-select:all}
+.empty{color:var(--muted);padding:48px}
+@keyframes rise{to{opacity:1;transform:none}}
+
+/* the full-screen viewer */
+.view{position:fixed;inset:0;background:#000;z-index:10;opacity:0;pointer-events:none;transition:opacity .35s ease}
+.view.on{opacity:1;pointer-events:auto}
+.view iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.hud{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;
+  background:rgb(10 10 12 / .72);border:1px solid rgb(255 255 255 / .12);border-radius:99px;padding:8px 10px 8px 20px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:opacity .5s ease}
+.hud.idle{opacity:0}
+.hud b{font-weight:650;white-space:nowrap}
+.hud span{color:var(--muted);font-size:14px;margin-right:6px;white-space:nowrap}
+.hud button{border:0;background:rgb(255 255 255 / .1);color:var(--ink);border-radius:99px;min-width:40px;height:40px;font:inherit;cursor:pointer}
+.hud button.on{color:var(--star)}
+@media (max-width:640px){header{padding:32px 16px 12px}main{padding:12px 16px 64px;grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.t{animation:none;opacity:1;transform:none}}
+</style>
+</head><body>
+<header>
+  <h1>Screensavers</h1>
+  <p class="sub">Tap one to watch it move. Star the ones you like, then copy your picks.</p>
+  <div class="bar" id="bar"></div>
+</header>
+<p class="picksText" id="picksText" hidden></p>
+<main id="grid"></main>
+<div class="view" id="view">
+  <iframe id="frame" title="Screensaver"></iframe>
+  <div class="hud" id="hud">
+    <b id="hudName"></b><span id="hudNum"></span>
+    <button id="prev" aria-label="Previous">‹</button>
+    <button id="hudStar" aria-label="Star">★</button>
+    <button id="next" aria-label="Next">›</button>
+    <button id="close" aria-label="Close">✕</button>
+  </div>
+</div>
+<script src="themes.js"></script>
+<script>
+const THEMES = (window.THEMES || []).slice().sort((a, b) => a.id.localeCompare(b.id));
+const $ = id => document.getElementById(id);
+let picks = new Set(), family = 'All', at = -1, idle;
+try { picks = new Set(JSON.parse(localStorage.getItem('picks') || '[]')); } catch {}
+const save = () => { try { localStorage.setItem('picks', JSON.stringify([...picks])); } catch {} };
+
+function bar() {
+  const fams = ['All', 'Starred', ...new Set(THEMES.map(t => t.group))];
+  $('bar').replaceChildren(...fams.map(f => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (f === family ? ' on' : '');
+    b.textContent = f;
+    b.onclick = () => { family = f; bar(); grid(); };
+    return b;
+  }), Object.assign(document.createElement('i'), {className: 'spacer'}),
+     Object.assign(document.createElement('span'), {className: 'picks', textContent: picks.size + ' starred'}),
+     copyButton());
+}
+function copyButton() {
+  const b = document.createElement('button');
+  b.className = 'copy';
+  b.textContent = 'Copy my picks';
+  b.disabled = !picks.size;
+  b.onclick = async () => {
+    const text = 'My screensaver picks: ' + THEMES.filter(t => picks.has(t.id)).map(t => t.id).join(', ');
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch { $('picksText').textContent = text; $('picksText').hidden = false; }
+    setTimeout(() => (b.textContent = 'Copy my picks'), 1600);
+  };
+  return b;
+}
+function shown() {
+  return THEMES.filter(t => family === 'All' || (family === 'Starred' ? picks.has(t.id) : t.group === family));
+}
+function grid() {
+  const list = shown();
+  if (!list.length) { $('grid').innerHTML = '<p class="empty">Nothing here yet.</p>'; return; }
+  $('grid').replaceChildren(...list.map((t, i) => {
+    const card = document.createElement('article');
+    card.className = 't';
+    card.tabIndex = 0;
+    card.style.animationDelay = Math.min(i * 30, 600) + 'ms';
+    card.innerHTML = `<div class="shot" style="background-image:url('shots/${t.id}.jpg')">      <button class="star${picks.has(t.id) ? ' on' : ''}" aria-label="Star">★</button></div>
+      <div class="meta"><div class="name"></div><div class="fam"></div><div class="pitch"></div></div>`;
+    card.querySelector('.name').textContent = t.name;
+    card.querySelector('.fam').textContent = t.id.slice(0, 2) + ' · ' + t.family;
+    card.querySelector('.pitch').textContent = t.pitch;
+    card.querySelector('.star').onclick = e => { e.stopPropagation(); toggle(t.id); };
+    card.onclick = () => open(THEMES.indexOf(t));
+    card.onkeydown = e => { if (e.key === 'Enter') open(THEMES.indexOf(t)); };
+    return card;
+  }));
+}
+function toggle(id) {
+  picks.has(id) ? picks.delete(id) : picks.add(id);
+  save(); bar(); grid(); hud();
+}
+function open(i) {
+  at = (i + THEMES.length) % THEMES.length;
+  $('frame').src = THEMES[at].id + '.html';
+  $('view').classList.add('on');
+  hud(); wake();
+}
+function close() { $('view').classList.remove('on'); setTimeout(() => { if (!$('view').classList.contains('on')) $('frame').src = 'about:blank'; }, 400); }
+function hud() {
+  if (at < 0) return;
+  const t = THEMES[at];
+  $('hudName').textContent = t.name;
+  $('hudNum').textContent = (at + 1) + ' / ' + THEMES.length;
+  $('hudStar').classList.toggle('on', picks.has(t.id));
+}
+function wake() { $('hud').classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => $('hud').classList.add('idle'), 2500); }
+$('prev').onclick = () => open(at - 1);
+$('next').onclick = () => open(at + 1);
+$('close').onclick = close;
+$('hudStar').onclick = () => toggle(THEMES[at].id);
+$('view').addEventListener('pointermove', wake);
+function key(k) {
+  if (!$('view').classList.contains('on')) return;
+  if (k === 'ArrowRight') open(at + 1);
+  else if (k === 'ArrowLeft') open(at - 1);
+  else if (k === 'Escape') close();
+  else if (k === 's') toggle(THEMES[at].id);
+  wake();
+}
+addEventListener('keydown', e => key(e.key));
+addEventListener('message', e => { if (e.data && e.data.frameKey) key(e.data.frameKey); });
+bar(); grid();
+</script>
+</body></html>

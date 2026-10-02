@@ -1,0 +1,339 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Paper hills</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Nunito",sans-serif;--clock-size:180px;--clock-weight:900;--clock-style:normal;--clock-spacing:-.02em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#2e3a59;--muted:rgb(46 58 89 / .62);--label:#c97a5e;--paper-sheen:rgb(255 255 255 / .55);--accent:#ffb48a;
+  --card-bg:#fbf3ea;--card-line:rgb(46 58 89 / .08);--card-radius:20px;--card-blur:0px;
+  --card-shadow:0 1px 2px rgb(46 58 89 / .22),0 14px 34px rgb(30 34 60 / .30);
+  --shade:none;
+}
+.fr-stage{background:#8f6fb6}
+.fr-top{top:62px;color:#fff7ef}
+.fr-clock{color:#fff7ef;line-height:.9;
+  text-shadow:0 3px 0 rgb(46 58 89 / .16),0 6px 0 rgb(46 58 89 / .08),0 14px 30px rgb(46 58 89 / .22)}
+.fr-ampm{font-weight:700;font-size:28px;letter-spacing:.14em;color:rgb(255 247 239 / .85);text-shadow:0 2px 0 rgb(46 58 89 / .15)}
+.fr-date{margin-top:14px;font-size:28px;font-weight:600;color:#fff7ef;text-shadow:0 2px 0 rgb(46 58 89 / .14),0 6px 18px rgb(46 58 89 / .2)}
+
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;border:none;
+  background:var(--card-bg) linear-gradient(180deg,var(--paper-sheen),transparent 40%)}
+/* A faint grain on the cards, the same paper as the hills. */
+.fr-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(115deg,rgb(46 58 89 / .018) 0 2px,transparent 2px 5px)}
+.fr-label{font-weight:600;letter-spacing:.14em;color:var(--label)}
+.fr-wx-temp{font-family:"Nunito";font-weight:900;font-size:84px;color:var(--ink)}
+.fr-wx-orb.sun{background:#ffd27f;box-shadow:inset -6px -6px 0 rgb(240 150 90 / .35),0 4px 0 rgb(46 58 89 / .12)}
+.fr-wx-orb.moon{background:#f6f1e7;box-shadow:inset -8px -6px 0 rgb(156 134 181 / .4),0 4px 0 rgb(46 58 89 / .12)}
+.fr-wx-line{color:var(--ink)}
+.fr-np-title{font-weight:700;color:var(--ink)}
+.fr-np-bar{background:var(--card-line)}
+.fr-np-bar i{background:#ffb48a}
+/* Album art: a tiny paper landscape. */
+.fr-art{border-radius:14px;box-shadow:0 2px 0 rgb(46 58 89 / .12);background:
+  radial-gradient(circle at 66% 44%,#ffe2a6 0 14px,transparent 15px),
+  radial-gradient(ellipse 90% 40% at 20% 100%,#2e3a59 70%,transparent 71%),
+  radial-gradient(ellipse 80% 44% at 85% 96%,#6b6a9a 70%,transparent 71%),
+  radial-gradient(ellipse 90% 50% at 40% 92%,#c99bb7 70%,transparent 71%),
+  linear-gradient(180deg,#8f6fb6,#f6c9a7)}
+.fr-row{color:var(--muted)}
+.fr-row.lit{color:var(--ink)}
+.fr-row.lit .fr-dot{box-shadow:0 2px 0 rgb(46 58 89 / .15)}
+.fr-dot{background:var(--card-line)}
+/* The news card keeps its picture as a paper strip on top and the words below. */
+.fr-news-pic{inset:0 0 auto 0;height:84px;background:
+  radial-gradient(circle at 78% 70%,#ffe2a6 0 16px,transparent 17px),
+  radial-gradient(ellipse 60% 70% at 18% 120%,#46507a 70%,transparent 71%),
+  radial-gradient(ellipse 70% 60% at 70% 130%,#9c86b5 70%,transparent 71%),
+  linear-gradient(180deg,#b08fc8,#f6c9a7)}
+.fr-news-text{background:none;padding:0 26px 22px;top:84px;justify-content:center}
+.fr-news-src{color:var(--label)}
+.fr-news-title{color:var(--ink);font-weight:650}
+/* At night the cards turn to a deep blue paper, so they stop glaring in a dark room. */
+html.ph-night{--card-bg:#2c3157;--ink:#f3ebe0;--muted:rgb(243 235 224 / .6);--label:#e9a88c;
+  --card-line:rgb(243 235 224 / .14);--paper-sheen:rgb(255 255 255 / .06);
+  --card-shadow:0 1px 2px rgb(10 12 30 / .4),0 14px 34px rgb(8 10 26 / .45)}
+html.ph-night .fr-art{background:
+  radial-gradient(circle at 66% 40%,#f6f1e7 0 13px,transparent 14px),
+  radial-gradient(ellipse 90% 40% at 20% 100%,#151936 70%,transparent 71%),
+  radial-gradient(ellipse 80% 44% at 85% 96%,#2e2c66 70%,transparent 71%),
+  radial-gradient(ellipse 90% 50% at 40% 92%,#5c5698 70%,transparent 71%),
+  linear-gradient(180deg,#1e2148,#4a3f7a)}
+html.ph-night .fr-news-pic{background:
+  radial-gradient(circle at 78% 46%,#f6f1e7 0 14px,transparent 15px),
+  radial-gradient(ellipse 60% 70% at 18% 120%,#1e1f4b 70%,transparent 71%),
+  radial-gradient(ellipse 70% 60% at 70% 130%,#423e80 70%,transparent 71%),
+  linear-gradient(180deg,#1e2148,#4a3f7a)}
+
+/* The scene: every layer is its own element, moved only by transform. */
+.ph-sky,.ph-glow,.ph-stars,.ph-tex{position:absolute;inset:0}
+.ph-sky{background:linear-gradient(180deg,#8f6fb6 0%,#c99bb7 48%,#f6c9a7 78%,#ffd9b4 100%)}
+.ph-sky.b{background:linear-gradient(180deg,#d7a8c6 0%,#f2bfb0 50%,#fde0bf 100%)}
+.ph-sky.c{background:linear-gradient(180deg,#1e2148 0%,#3b3a72 52%,#6b5a8e 100%)}
+.ph-l{position:absolute;left:0;will-change:transform}
+.ph-l svg{display:block}
+.ph-orb,.ph-rings{position:absolute;left:0;top:0;will-change:transform}
+.ph-tex{pointer-events:none;opacity:.55}
+.ph-tex canvas{width:100%;height:100%}
+.ph-bird{position:absolute;left:0;top:0;will-change:transform}
+.ph-bird .w{transform-origin:20px 14px;animation:flap 1.1s ease-in-out infinite alternate}
+.ph-bird .w2{animation-delay:-.55s}
+@keyframes flap{from{transform:scaleY(1)}to{transform:scaleY(-.55)}}
+</style></head><body>
+<script src="frame.js" data-id="31-paper-hills" data-name="Paper hills"></script>
+<script>
+// A cut-paper diorama. Six layers of hills, each one SVG path made once from
+// sums of sines that repeat every 2400px, so a layer can slide sideways for
+// ever without a seam. Layers bob and slide at their own speeds, moved only
+// by CSS transform. A paper sun sets and a paper moon rises on one turning
+// wheel (150 minutes round), and the sky follows the sun's height.
+// ?at=900 starts the wheel 900 seconds in, to check other times of day.
+Frame.fps = 30;
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+const SVGNS = 'http://www.w3.org/2000/svg';
+const PW = 2400;                               // one repeat of a hill line
+let seed = 31;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const mk = (tag, attrs, parent) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.append(n);
+  return n;
+};
+const div = (cls, parent = Frame.scene) => { const d = document.createElement('div'); d.className = cls; parent.append(d); return d; };
+
+// ------------------------------------------------------------ sky
+const skyA = div('ph-sky'), skyB = div('ph-sky b'), skyC = div('ph-sky c');
+const stars = div('ph-stars');
+{
+  const svg = mk('svg', {width: 2400, height: 2400, viewBox: '0 0 2400 2400'});
+  for (let i = 0; i < 140; i++) {
+    const x = rnd() * 2400, y = rnd() * 2400, r = 1.2 + rnd() * 2.2;
+    // Little four point paper stars, a few of them, the rest are dots.
+    if (i % 9 === 0) mk('path', {d: `M${x} ${y - r * 2.4}L${x + r * .7} ${y - r * .7}L${x + r * 2.4} ${y}L${x + r * .7} ${y + r * .7}L${x} ${y + r * 2.4}L${x - r * .7} ${y + r * .7}L${x - r * 2.4} ${y}L${x - r * .7} ${y - r * .7}Z`, fill: '#f6f1e7', opacity: .9}, svg);
+    else mk('circle', {cx: x, cy: y, r, fill: '#f6f1e7', opacity: .35 + rnd() * .5}, svg);
+  }
+  svg.style.cssText = 'position:absolute;left:-240px;top:-660px;will-change:transform;transform-origin:1200px 1200px';
+  stars.append(svg);
+  stars.svg = svg;
+}
+
+// The sun and the moon: discs of paper with a darker paper rim and a shadow.
+function orb(fill, rim, r, moon) {
+  const holder = div('ph-orb');
+  const svg = mk('svg', {width: r * 6, height: r * 6, viewBox: `${-r * 3} ${-r * 3} ${r * 6} ${r * 6}`}, holder);
+  const defs = mk('defs', {}, svg);
+  const g = mk('radialGradient', {id: 'glow' + r}, defs);
+  mk('stop', {offset: 0, 'stop-color': fill, 'stop-opacity': moon ? .35 : .6}, g);
+  mk('stop', {offset: 1, 'stop-color': fill, 'stop-opacity': 0}, g);
+  mk('circle', {r: r * 3, fill: `url(#glow${r})`}, svg);
+  mk('circle', {r: r * 1.16, fill, opacity: .35}, svg);
+  mk('circle', {cx: 3, cy: 5, r, fill: '#2e3a59', opacity: .12}, svg);
+  mk('circle', {r, fill}, svg);
+  if (moon) {
+    mk('circle', {cx: -r * .3, cy: -r * .1, r: r * .18, fill: rim, opacity: .5}, svg);
+    mk('circle', {cx: r * .32, cy: r * .3, r: r * .12, fill: rim, opacity: .45}, svg);
+    mk('circle', {cx: r * .1, cy: -r * .45, r: r * .08, fill: rim, opacity: .4}, svg);
+  } else {
+    mk('circle', {r: r * .82, fill: 'none', stroke: rim, 'stroke-width': 3, opacity: .35}, svg);
+  }
+  holder.r = r * 3;
+  return holder;
+}
+// Rings of paper around the sun and the moon, cut from one sheet each and
+// stacked so the sky steps brighter toward the light, like a paper sunburst.
+// Each ring has a faint shadow on its lower edge, so it reads as a cut sheet.
+function rings(fill, n, gap, first, alpha) {
+  const R = first + gap * n;
+  const holder = div('ph-rings');
+  const svg = mk('svg', {width: R * 2, height: R * 2, viewBox: `${-R} ${-R} ${R * 2} ${R * 2}`}, holder);
+  for (let i = n - 1; i >= 0; i--) {
+    const r = first + gap * i + (i % 2) * gap * .18;
+    mk('circle', {cx: 2, cy: 6, r, fill: '#2e3a59', opacity: .035}, svg);
+    mk('circle', {r, fill, opacity: alpha}, svg);
+    mk('circle', {r: r - 1, fill: 'none', stroke: '#fffaf2', 'stroke-width': 1.4, opacity: .18}, svg);
+  }
+  holder.r = R;
+  return holder;
+}
+const sunRings = rings('#fff1d6', 7, 120, 150, .075);
+const moonRings = rings('#e6e2ff', 5, 95, 110, .05);
+const sun = orb('#ffe2a6', '#f3a76d', 78, false);
+const moon = orb('#f6f1e7', '#c9b8d6', 56, true);
+
+// Paper clouds drifting slowly between the far hills.
+function cloud(w) {
+  const holder = div('ph-l');
+  const svg = mk('svg', {width: w + 40, height: w * .5, viewBox: `-20 ${-w * .36} ${w + 40} ${w * .5}`}, holder);
+  let d = `M0 0`;
+  const n = 4 + Math.floor(rnd() * 3);
+  for (let i = 0; i < n; i++) {
+    const x0 = i / n * w, x1 = (i + 1) / n * w, h = w * (.10 + rnd() * .16) * (i === 0 || i === n - 1 ? .7 : 1);
+    d += `C${x0} ${-h} ${x1} ${-h} ${x1} 0`;
+  }
+  d += 'Z';
+  mk('path', {d, fill: '#2e3a59', opacity: .10, transform: 'translate(-3 -6)'}, svg);
+  mk('path', {d, fill: '#f7d9d0', transform: `translate(${w * .06} 0) scale(.9 .8)`}, svg);
+  mk('path', {d, fill: '#fff6ef', transform: `translate(${w * .02} -2) scale(.96 1)`}, svg);
+  mk('path', {d: `M${w * .08} 0H${w * .92}`, stroke: '#e9b6a8', 'stroke-width': 3, opacity: .6}, svg);
+  // The same cloud in moonlit paper, faded in at night.
+  const night = mk('g', {opacity: 0}, svg);
+  mk('path', {d, fill: '#5c5a92', transform: `translate(${w * .06} 0) scale(.9 .8)`}, night);
+  mk('path', {d, fill: '#8f8bc0', transform: `translate(${w * .02} -2) scale(.96 1)`}, night);
+  mk('path', {d: `M${w * .08} 0H${w * .92}`, stroke: '#6c6aa4', 'stroke-width': 3, opacity: .7}, night);
+  holder.night = night;
+  return holder;
+}
+const clouds = [cloud(260), cloud(180), cloud(320)].map((el, i) => ({el, x: [300, 1100, 1700][i], y: [250, 330, 180][i], v: [4, 6.5, 3][i], w: [260, 180, 320][i]}));
+
+// ------------------------------------------------------------ hills
+const COLORS = ['#e9b6a8', '#c99bb7', '#9c86b5', '#6b6a9a', '#46507a', '#2e3a59'];   // back to front
+const DEEP   = ['#d9a39f', '#b088a9', '#85729f', '#56588a', '#363f66', '#232c47'];
+const NIGHT  = ['#7a74b2', '#5c5698', '#423e80', '#2e2c66', '#1e1f4b', '#121532'];
+const BASE   = [450, 545, 635, 720, 805, 890];
+const AMP    = [130, 100, 84, 70, 58, 48];
+const SPEED  = [1.2, 2.2, 3.4, 4.8, 6.6, 9];      // pixels a second, sideways
+const layers = [];
+for (let li = 0; li < 6; li++) {
+  // Sum of sines with whole-number cycles per repeat, so the line tiles.
+  const waves = [];
+  for (let k = 0; k < 4; k++) waves.push({n: (li < 2 ? 2 : 1) + Math.floor(rnd() * (3 + k * 2)) + k, a: AMP[li] * [.55, .3, .16, .08][k], p: rnd() * 6.283});
+  const yAt = x => BASE[li] + waves.reduce((s, w) => s + w.a * Math.sin(w.n * x / PW * 6.283 + w.p), 0);
+  const top = BASE[li] - AMP[li] * 1.2 - 60;
+  const h = 1080 - top + 30;
+  let d = `M0 ${h}`;
+  for (let x = 0; x <= PW * 2; x += 12) d += `L${x} ${(yAt(x) - top).toFixed(1)}`;
+  d += `L${PW * 2} ${h}Z`;
+  // A few paper pine trees on the middle layers, also repeating every PW.
+  let trees = '';
+  if (li >= 2 && li <= 4) {
+    const count = [0, 0, 14, 10, 7][li];
+    for (let i = 0; i < count; i++) {
+      const tx = rnd() * PW, s = [0, 0, 16, 22, 30][li] * (.7 + rnd() * .6);
+      for (const ox of [0, PW]) {
+        const x = tx + ox, y = yAt(x) - top + 6;
+        // Two stacked triangles make a folded paper pine.
+        trees += `M${x - s * .55} ${y}L${x} ${y - s * 1.5}L${x + s * .55} ${y}Z`;
+        trees += `M${x - s * .42} ${y - s * .9}L${x} ${y - s * 2.3}L${x + s * .42} ${y - s * .9}Z`;
+      }
+    }
+  }
+  const holder = div('ph-l');
+  holder.style.top = top + 'px';
+  const svg = mk('svg', {width: PW * 2, height: h, viewBox: `0 0 ${PW * 2} ${h}`}, holder);
+  const all = d + trees;
+  // The shadow falls on the layer behind: two soft copies lifted up.
+  if (li > 0) {
+    mk('path', {d, fill: '#1e2148', opacity: .06, transform: 'translate(-8 -30)'}, svg);
+    mk('path', {d, fill: '#1e2148', opacity: .09, transform: 'translate(-5 -15)'}, svg);
+    mk('path', {d: all, fill: '#1e2148', opacity: .16, transform: 'translate(-2 -6)'}, svg);
+  }
+  // Each sheet is a touch lighter at its top edge, where the light lands.
+  const gid = 'lg' + li, grad = mk('linearGradient', {id: gid, x1: 0, y1: 0, x2: 0, y2: 1}, mk('defs', {}, svg));
+  mk('stop', {offset: 0, 'stop-color': COLORS[li], 'stop-opacity': 1}, grad);
+  mk('stop', {offset: .02, 'stop-color': COLORS[li]}, grad);
+  mk('stop', {offset: 1, 'stop-color': DEEP[li]}, grad);
+  mk('path', {d, fill: `url(#${gid})`}, svg);
+  // Trees are cut from a darker sheet, so they stand out from the hill.
+  if (trees) {
+    mk('path', {d: trees, fill: DEEP[li]}, svg);
+    mk('path', {d: trees, fill: 'none', stroke: '#fff7ef', 'stroke-width': 1, opacity: .18}, svg);
+  }
+  // The same sheet in its night colour, faded in as the sky goes dark.
+  // The trees keep a darker night sheet of their own, so they do not vanish.
+  const nightSheet = mk('g', {opacity: 0}, svg);
+  mk('path', {d, fill: NIGHT[li]}, nightSheet);
+  if (trees) mk('path', {d: trees, fill: NIGHT[Math.min(5, li + 1)]}, nightSheet);
+  // The cut edge catches the light.
+  mk('path', {d: all, fill: 'none', stroke: '#fff7ef', 'stroke-width': 1.6, opacity: .22, 'stroke-linejoin': 'round'}, svg);
+  layers.push({el: holder, nightSheet, speed: SPEED[li], bob: 2 + li * .9, ph: rnd() * 6.283, w: .05 + rnd() * .04});
+}
+
+
+// Birds: a little flock of folded paper birds crosses once a minute.
+const birds = [];
+for (let i = 0; i < 3; i++) {
+  const holder = div('ph-bird');
+  const svg = mk('svg', {width: 40, height: 28, viewBox: '0 0 40 28'}, holder);
+  mk('path', {class: 'w', d: 'M20 14L2 4L13 14Z', fill: '#46507a'}, svg);
+  mk('path', {d: 'M8 14L32 12L36 15L20 17Z', fill: '#2e3a59'}, svg);
+  mk('path', {class: 'w w2', d: 'M20 14L34 2L26 14Z', fill: '#6b6a9a'}, svg);
+  holder.style.opacity = 0;
+  birds.push({el: holder, dx: i * 52 + (i % 2) * 10, dy: [0, 26, -18][i], s: [1, .8, .7][i]});
+}
+
+const tex = div('ph-tex');
+{
+  const cv = document.createElement('canvas'); cv.width = 960; cv.height = 540; tex.append(cv);
+  const g = cv.getContext('2d');
+  const img = g.createImageData(960, 540);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = rnd();
+    const light = v > .5;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = light ? 255 : 40;
+    img.data[i + 3] = Math.abs(v - .5) * 28;
+  }
+  g.putImageData(img, 0, 0);
+  // Fibres: short pale strands, as in handmade paper.
+  for (let i = 0; i < 1600; i++) {
+    const x = rnd() * 960, y = rnd() * 540, a = rnd() * 6.283, l = 4 + rnd() * 14;
+    g.strokeStyle = rnd() > .5 ? 'rgba(255,255,255,.10)' : 'rgba(40,40,60,.06)';
+    g.lineWidth = .6;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a + .6) * l * .5, y + Math.sin(a + .6) * l * .5, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+}
+
+// ------------------------------------------------------------ motion
+// The wheel turns once in 150 minutes, so the sun takes about half an hour
+// to sink from high in the sky to behind the far hills.
+const WHEEL = 9000, WX = 1180, WY = 760, WR = 640, HORIZON = .375;
+let lastDark = -1;
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+Frame.loop(t => {
+  const time = t + AT;
+  // The wheel: the sun starts low in the west at dusk, the moon is opposite.
+  const th = .78 - time / WHEEL * 6.283;
+  const sx = WX + Math.cos(th) * WR, sy = WY - Math.sin(th) * WR;
+  const mx = WX - Math.cos(th) * WR, my = WY + Math.sin(th) * WR;
+  sun.style.transform = `translate3d(${sx - sun.r}px,${sy - sun.r}px,0)`;
+  moon.style.transform = `translate3d(${mx - moon.r}px,${my - moon.r}px,0)`;
+  sunRings.style.transform = `translate3d(${sx - sunRings.r}px,${sy - sunRings.r}px,0)`;
+  moonRings.style.transform = `translate3d(${mx - moonRings.r}px,${my - moonRings.r}px,0)`;
+  const alt = Math.sin(th);                       // the sun's height, -1 to 1
+  const dusk = 1 - smooth(HORIZON + .05, HORIZON + .5, alt);   // 1 at dusk, 0 in the day
+  const dark = smooth(HORIZON - .05, HORIZON - .5, alt);        // 1 at full night
+  skyB.style.opacity = (1 - dusk).toFixed(3);
+  skyC.style.opacity = dark.toFixed(3);
+  stars.style.opacity = smooth(HORIZON - .1, HORIZON - .45, alt).toFixed(3);
+  sunRings.style.opacity = (1 - dark).toFixed(3);
+  moonRings.style.opacity = dark.toFixed(3);
+  stars.svg.style.transform = `rotate(${(-time / WHEEL * 360).toFixed(3)}deg)`;
+  // Night recolours the paper. Each change costs a repaint, so it only
+  // changes in small steps, about every 15 seconds at dusk and never at noon.
+  if (Math.abs(dark - lastDark) > .012 || (dark === 0) !== (lastDark === 0)) {
+    lastDark = dark;
+    for (const L of layers) L.nightSheet.setAttribute('opacity', (dark * .9).toFixed(3));
+    for (const c of clouds) c.el.night.setAttribute('opacity', dark.toFixed(3));
+    document.documentElement.classList.toggle('ph-night', dark > .5);
+  }
+
+  for (const L of layers) {
+    const x = -((time * L.speed) % PW);
+    const y = Math.sin(time * L.w + L.ph) * L.bob;
+    L.el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
+  }
+  for (const c of clouds) {
+    const x = ((c.x - time * c.v) % (1920 + c.w + 80) + 1920 + c.w + 80) % (1920 + c.w + 80) - c.w - 40;
+    c.el.style.transform = `translate3d(${x.toFixed(2)}px,${(c.y + Math.sin(time * .07 + c.x) * 4).toFixed(2)}px,0)`;
+  }
+  // Birds take 26 seconds to cross, starting each minute.
+  const bt = (time % 60) / 26;
+  for (const b of birds) {
+    if (bt > 1) { b.el.style.opacity = 0; continue; }
+    const x = 2000 - bt * 2300 + b.dx, y = 300 + Math.sin(bt * 3.1) * -60 + b.dy + Math.sin(time * 1.3 + b.dx) * 5;
+    b.el.style.opacity = 1;
+    b.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${b.s})`;
+  }
+});
+</script></body></html>

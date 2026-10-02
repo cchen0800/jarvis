@@ -1,0 +1,187 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Event horizon</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Michroma",sans-serif;--clock-size:130px;--clock-weight:400;--clock-spacing:-.02em;
+  --ink:#fff1e0;--muted:rgb(255 241 224 / .62);--accent:#ffb347;
+  --card-bg:rgb(0 0 0 / .6);--card-line:rgb(255 179 71 / .2);--card-radius:20px;--card-blur:0px;
+  --card-shadow:0 20px 50px rgb(0 0 0 / .5);
+  --shade:linear-gradient(0deg,rgb(0 0 0 / .55) 0,transparent 34%);
+}
+.fr-stage{background:#000}
+.fr-top{top:84px}
+.fr-clock{line-height:1;gap:.12em;text-shadow:0 0 40px rgb(255 140 40 / .18)}
+.fr-ampm{font-family:"Michroma";font-size:22px;letter-spacing:.2em;color:var(--accent)}
+.fr-date{font-weight:400;font-size:26px;letter-spacing:.04em;margin-top:22px}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:linear-gradient(180deg,rgb(255 179 71 / .05),transparent 40%),var(--card-bg)}
+.fr-label{font-family:"Michroma";font-size:12px;letter-spacing:.14em;white-space:nowrap;color:rgb(255 179 71 / .78)}
+.fr-wx-temp{font-size:68px;letter-spacing:-.02em}
+.fr-wx-temp .deg{font-family:"Geist";font-weight:300;font-size:60px;vertical-align:top;margin-left:4px;color:var(--accent)}
+.fr-news-src{font-size:11px}
+.fr-wx-main{margin:18px 0 14px}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:radial-gradient(circle,#000 0 40%,#fff4e0 44%,#ffb347 52%,#ff6a1f 62%,transparent 72%)}
+.fr-np-title{font-weight:500}
+.fr-art{border-radius:12px;background:
+  radial-gradient(ellipse 50% 9% at 50% 54%,#fff4e0,#ffb347 30%,#ff6a1f 55%,transparent 75%),
+  radial-gradient(circle at 50% 52%,#000 0 17%,#ffb347 19%,#7a1c0a 26%,transparent 34%),
+  #000}
+.fr-np-bar{background:rgb(255 179 71 / .18)}
+.fr-np-bar i{background:linear-gradient(90deg,#7a1c0a,#ff6a1f,#ffb347)}
+.fr-news-pic{background:
+  radial-gradient(ellipse 60% 14% at 70% 40%,rgb(255 179 71 / .9),rgb(255 106 31 / .5) 40%,transparent 70%),
+  radial-gradient(circle at 70% 40%,#000 0 12%,rgb(255 179 71 / .7) 14%,transparent 24%),
+  #000}
+.fr-news-text{background:linear-gradient(0deg,rgb(0 0 0 / .9) 30%,transparent)}
+</style></head><body>
+<script src="frame.js" data-id="26-event-horizon" data-name="Event horizon"></script>
+<script>
+/*
+  A black hole with a glowing disc. Each pixel sends a ray that bends
+  toward the hole step by step (a simple Newtonian pull that mimics the
+  real light bending), so the far side of the disc shows up as an arc over
+  the top and under the bottom of the black shadow. The side of the disc
+  that moves toward us is brighter. Up to 72 steps per pixel at 960x540.
+*/
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+float hash(vec3 p) {
+  p = fract(p * .3183099 + .1);
+  p *= 17.;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float a = .5, s = 0.;
+  for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.07; a *= .5; }
+  return s;
+}
+
+const float RIN = 2.7, ROUT = 11.5;
+
+// One copy of the disc pattern: soft clumps crossed by fine streaks.
+float layer(float ang, float r) {
+  vec2 cs = vec2(cos(ang), sin(ang));
+  float n = fbm(vec3(cs * 2.4, r * 2.2));
+  // Streaks: little change along the orbit, a lot across it.
+  vec3 q = vec3(cs * 1.3, r * 5.5);
+  float st = .55 * noise(q) + .3 * noise(q * 2.1) + .15 * noise(q * 4.3);
+  return (.3 + 1.4 * n * n) * (.4 + 1. * st * st * 1.6);
+}
+
+// Colour of the disc by heat: white-hot inside, orange, then deep red outside.
+vec3 heat(float x) {
+  vec3 core = vec3(1., .957, .878), hot = vec3(1., .702, .278), mid = vec3(1., .416, .122), outer = vec3(.478, .11, .04);
+  vec3 c = mix(core, hot, smoothstep(0., .18, x));
+  c = mix(c, mid, smoothstep(.15, .45, x));
+  return mix(c, outer, smoothstep(.4, .95, x));
+}
+
+// The disc where the ray crosses it: colour and how opaque it is.
+vec4 disc(vec3 p, vec3 rd, float t) {
+  float r = length(p.xz);
+  if (r < RIN || r > ROUT) return vec4(0.);
+  float x = (r - RIN) / (ROUT - RIN);
+  // Inner parts turn faster, like a real orbit. Turning at different speeds
+  // winds any pattern tighter forever, so two copies of the pattern run on a
+  // 30 second cycle, half a cycle apart, and each fades out before it gets
+  // too tightly wound.
+  float base = atan(p.z, p.x), w = 1.1 / pow(r, 1.5);
+  float t1 = mod(t, 30.), t2 = mod(t + 15., 30.);
+  float k = abs(t1 - 15.) / 15.;
+  float n1 = layer(base - w * t1 + 1.7, r);
+  float n2 = layer(base - w * t2 + 4.1, r);
+  float dens = mix(n1, n2, 1. - k);
+  dens *= smoothstep(0., .06, x) * (1. - smoothstep(.55, 1., x));
+  // Doppler: the side moving toward the camera is brighter.
+  vec3 vel = normalize(vec3(-p.z, 0., p.x));
+  float dop = 1. + .62 * dot(vel, -rd);
+  float bright = 2.6 * pow(dop, 3.) * pow(1. - x, 1.6);
+  return vec4(heat(x + .25 * (1. - dop) * (1. - x)) * bright * dens, clamp(dens * .9, 0., 1.));
+}
+
+vec3 stars(vec3 d) {
+  vec3 col = vec3(0.);
+  for (int k = 0; k < 2; k++) {
+    float sc = k == 0 ? 90. : 190.;
+    vec3 q = d * sc, id = floor(q), f = fract(q) - .5;
+    float h = hash(id + float(k) * 13.1);
+    vec3 j = vec3(hash(id + 3.1), hash(id + 7.7), hash(id + 1.3)) - .5;
+    float dd = length(f - j * .6);
+    float on = step(k == 0 ? .978 : .965, h);
+    col += on * smoothstep(.22, 0., dd) * (k == 0 ? 1. : .45) * vec3(.874, .91, 1.) * (.5 + .5 * hash(id + 5.));
+  }
+  return col;
+}
+
+void main() {
+  float t = u_time;
+  vec2 uv = (gl_FragCoord.xy - .5 * u_res) / u_res.y;
+  // The hole sits right of centre, and wanders a few pixels over ten minutes.
+  uv -= vec2(.17 + .015 * sin(t * .0105), .03 + .008 * sin(t * .0083));
+  // The camera orbits a few degrees up and down over four minutes.
+  float el = radians(9.5 + 3. * sin(t * 6.2832 / 240.));
+  float az = .6 + t * .004;
+  float dist = 27.;
+  vec3 ro = dist * vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
+  vec3 fw = normalize(-ro), rt = normalize(cross(fw, vec3(0., 1., 0.))), up = cross(rt, fw);
+  // A slight roll so the disc is not dead level.
+  float roll = -.08;
+  vec2 ruv = vec2(uv.x * cos(roll) - uv.y * sin(roll), uv.x * sin(roll) + uv.y * cos(roll));
+  vec3 rd = normalize(fw * 1.5 + ruv.x * rt + ruv.y * up);
+
+  vec3 p = ro, v = rd;
+  vec3 hh = cross(p, v);
+  float h2 = dot(hh, hh);
+  vec3 col = vec3(0.);
+  float a = 0.;
+  bool fell = false;
+  float hits = 0.;
+  // How close the ray came to the glowing ring of the disc, for a soft haze.
+  float near = 99.;
+  for (int i = 0; i < 72; i++) {
+    float r = length(p);
+    near = min(near, length(vec2(length(p.xz) - 4.2, p.y * 1.6)));
+    if (r < 1.) { fell = true; break; }
+    if (r > 34. && dot(p, v) > 0.) break;
+    float dt = clamp(.11 * r - .04, .03, 2.6);
+    v += -1.5 * h2 * p / pow(r, 5.) * dt;
+    vec3 np = p + v * dt;
+    if (p.y * np.y < 0.) {
+      vec3 cp = mix(p, np, p.y / (p.y - np.y));
+      vec4 d = disc(cp, normalize(v), t);
+      // Images after the second crossing are thin rings that only add noise.
+      d *= hits < 1.5 ? 1. : .07;
+      hits += 1.;
+      col += (1. - a) * d.rgb * d.a;
+      a += (1. - a) * d.a;
+    }
+    p = np;
+    if (a > .98) break;
+  }
+  if (!fell) col += (1. - a) * stars(normalize(v));
+  // A warm haze round the disc, as if the hot gas lit the space near it.
+  // It stays off the shadow, so the hole keeps its clean black edge.
+  float haze = exp(-near * .55) * (fell ? .0 : 1.);
+  col += (1. - .6 * a) * haze * vec3(.55, .2, .05) * .55;
+  // Soft film-like tone curve so the hot core rolls off instead of clipping.
+  col = 1. - exp(-col * 1.25);
+  col = pow(col, vec3(.92));
+  gl_FragColor = vec4(col, 1.);
+}`);
+Frame.loop(t => s.draw(t + 30));
+// Michroma draws the degree sign as a large ring, so set it in Geist.
+const temp = document.querySelector('.fr-wx-temp');
+temp.innerHTML = Frame.data.weather.temp + '<span class="deg">°</span>';
+</script></body></html>

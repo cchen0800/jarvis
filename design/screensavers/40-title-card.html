@@ -1,0 +1,190 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Title card</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Cormorant+SC:wght@500;600&family=Instrument+Serif:ital@0;1&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Instrument Serif",serif;--clock-size:460px;--clock-weight:400;--clock-style:italic;--clock-spacing:-.02em;
+  --ui-font:"Cormorant Garamond",serif;
+  --ink:#f4ead8;--muted:rgb(244 234 216 / .6);--accent:#ffcf9a;
+  --card-bg:rgb(10 8 6 / .4);--card-line:rgb(244 234 216 / .14);--card-radius:6px;--card-blur:0px;--card-shadow:none;
+  --shade:linear-gradient(0deg,rgb(10 8 6 / .55) 0,transparent 30%);
+}
+.fr-stage{background:#0a0806}
+
+/* the title: centred, huge, italic */
+.fr-top{left:0;right:0;top:96px;display:flex;flex-direction:column;align-items:center}
+.fr-clock{line-height:1;gap:.06em;align-items:baseline;justify-content:center;text-shadow:0 0 60px rgb(10 8 6 / .35)}
+.fr-ampm{font-family:"Instrument Serif",serif;font-style:normal;font-weight:400;font-size:60px;letter-spacing:.02em;color:rgb(244 234 216 / .72)}
+.fr-date{margin-top:-6px;font:500 30px/1 "Cormorant SC",serif;letter-spacing:.3em;color:rgb(244 234 216 / .82);text-transform:lowercase;
+  display:flex;align-items:center;gap:30px}
+.fr-date i{display:block;width:64px;height:1px;background:rgb(244 234 216 / .35)}
+
+/* cards: end titles, barely there */
+.fr-cards{left:50%;transform:translateX(-50%);bottom:64px;gap:24px}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;padding:24px 28px}
+.fr-label{font:600 17px/1 "Cormorant SC",serif;letter-spacing:.22em;text-transform:lowercase;color:rgb(255 207 154 / .72)}
+.fr-wx-main{margin:14px 0 6px;gap:16px}
+.fr-wx-temp{font-family:"Instrument Serif";font-style:italic;font-size:96px;line-height:.9;letter-spacing:-.02em}
+.fr-wx-orb{width:40px;height:40px}
+.fr-wx-orb.sun{background:radial-gradient(circle at 40% 38%,#fff4e2,#ffcf9a 55%,#c98a5a);box-shadow:0 0 30px rgb(255 207 154 / .35)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 40% 36%,#fff7ea,#e9dcc6 60%,#b4a68f);box-shadow:0 0 24px rgb(244 234 216 / .25)}
+.fr-wx-line{font:500 24px/1.1 "Cormorant Garamond",serif;letter-spacing:.02em}
+.fr-art{border-radius:4px;background:
+  radial-gradient(circle at 34% 30%,rgb(255 207 154 / .9),rgb(255 122 74 / .45) 30%,transparent 62%),
+  radial-gradient(circle at 80% 90%,rgb(255 79 122 / .35),transparent 50%),#120d09}
+.fr-np-title{font:italic 400 34px/1 "Instrument Serif",serif;margin-top:12px;letter-spacing:-.01em;white-space:normal}
+.fr-np-artist{font:500 22px/1 "Cormorant SC",serif;letter-spacing:.2em;text-transform:lowercase;margin-top:6px}
+.fr-np-bar{height:2px;margin-top:20px}
+.fr-np-bar i{background:var(--accent)}
+.fr-row{font:500 24px/1 "Cormorant Garamond",serif;margin-top:14px}
+.fr-value{font-family:"Instrument Serif";font-style:italic;font-size:26px}
+.fr-row.lit .fr-dot{box-shadow:0 0 10px var(--dot)}
+.fr-dot{width:10px;height:10px}
+.fr-c-news{padding:0}
+.fr-news-pic{background:
+  radial-gradient(ellipse at 18% 40%,rgb(255 122 74 / .55),transparent 55%),
+  radial-gradient(ellipse at 90% 10%,rgb(255 79 122 / .3),transparent 50%),
+  linear-gradient(180deg,#1a120c,#0a0806)}
+.fr-news-text{background:linear-gradient(0deg,rgb(10 8 6 / .9),rgb(10 8 6 / .2))}
+.fr-news-src{color:rgb(255 207 154 / .8);font-size:16px}
+.fr-news-title{font:italic 400 26px/1.12 "Instrument Serif",serif;font-weight:400}
+</style></head><body>
+<script src="frame.js" data-id="40-title-card" data-name="Title card"></script>
+<script>
+// The time as the opening title of a film. Behind it, a warm spotlight drifts
+// on a slow figure-eight (one loop every three minutes) across a dark wall,
+// and the title casts a soft shadow on that wall, away from the light, so
+// the letters seem to catch it from a new side as it moves. Every two
+// minutes a light leak in amber and rose slides in from one edge and fades.
+// Film grain moves over everything. The shader is cheap: two glows, one
+// band, one blurred texture read and a hash per pixel.
+Frame.fps = 30;
+const W = 960, H = 540;
+const c = document.createElement('canvas');
+c.width = W; c.height = H;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+uniform sampler2D u_mask;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_res;
+  float T = u_time;
+  vec2 asp = vec2(16.0 / 9.0, 1.0);
+  float w = 6.2832 / 180.0;
+  // The spotlight: a Lissajous path, one loop every three minutes.
+  vec2 L = vec2(0.5 + 0.31 * sin(w * T + 0.6), 0.58 + 0.17 * sin(2.0 * w * T));
+  float d = length((uv - L) * asp);
+  float spot = 0.27 * exp(-d * d * 6.5) + 0.05 * exp(-d * d * 1.2);
+  // A second, dimmer glow wandering the other way keeps the wall alive.
+  vec2 L2 = vec2(0.5 - 0.34 * sin(0.5 * w * T + 2.1), 0.36 + 0.12 * cos(1.5 * w * T));
+  float d2 = length((uv - L2) * asp);
+  float glow2 = 0.045 * exp(-d2 * d2 * 4.0);
+
+  // The title's shadow on the wall, pushed away from the light.
+  vec2 suv = uv + (uv - L) * 0.075 - vec2(0.0, 0.01);
+  float m = texture2D(u_mask, vec2(suv.x, 1.0 - suv.y)).r;
+  float shadow = 1.0 - 0.8 * m;
+
+  // The wall: deep heavy cloth in soft vertical folds, so the light finds a
+  // surface instead of a flat gradient. The folds never move; the light does.
+  float fx = uv.x * 30.0 + 1.4 * sin(uv.x * 7.0 + 1.2) + 0.8 * vnoise(vec2(uv.x * 6.0, uv.y * 1.5));
+  float fold = 0.5 + 0.5 * sin(fx);
+  fold = 0.66 + 0.34 * fold * sqrt(fold);
+  float grainy = 0.94 + 0.06 * vnoise(gl_FragCoord.xy * vec2(0.9, 0.12));
+  float cloth = fold * grainy;
+
+  // A hot amber core that falls off into rust, so the edge of the pool is
+  // coloured, never grey; the far corners sink into a cool blue black.
+  float core = exp(-d * d * 9.0), fall = exp(-d * d * 2.0);
+  vec3 col = vec3(0.022, 0.020, 0.026);
+  col += vec3(0.015, 0.03, 0.045) * smoothstep(0.35, 1.1, d);
+  col += (vec3(1.0, 0.70, 0.42) * 0.26 * core + vec3(0.62, 0.24, 0.12) * 0.11 * fall) * shadow * cloth;
+  col += vec3(1.0, 0.45, 0.55) * glow2 * 1.2 * (1.0 - 0.5 * m) * cloth;
+
+  // The light leak: every 120 seconds, from the left or the right in turn.
+  float cycle = floor((T + 40.0) / 120.0);
+  float lt = mod(T + 40.0, 120.0);
+  float env = smoothstep(0.0, 7.0, lt) * (1.0 - smoothstep(12.0, 30.0, lt));
+  float x = mod(cycle, 2.0) < 0.5 ? uv.x : 1.0 - uv.x;
+  float pos = -0.12 + lt / 30.0 * 0.32;
+  float tilt = (uv.y - 0.5) * 0.18;
+  float band = exp(-pow((x - pos - tilt) / 0.13, 2.0)) + 0.5 * exp(-pow((x - pos * 0.6) / 0.28, 2.0));
+  vec3 leak = mix(vec3(1.0, 0.478, 0.29), vec3(1.0, 0.31, 0.478), smoothstep(0.1, 0.9, uv.y + 0.15 * sin(T * 0.05)));
+  col += leak * band * env * 0.24;
+
+  // Vignette, then grain that changes every frame.
+  vec2 q = uv - 0.5;
+  col *= 1.0 - 0.55 * dot(q * vec2(1.1, 1.3), q * vec2(1.1, 1.3));
+  float g = hash(gl_FragCoord.xy + floor(T * 30.0) * vec2(37.0, 17.0)) - 0.5;
+  col += g * 0.032 * (0.6 + col * 1.5);
+  gl_FragColor = vec4(max(col, 0.0), 1.0);
+}`);
+
+// ------------------------------------------------------------ the shadow mask
+// The title drawn once a minute into a small canvas, blurred with a canvas
+// shadow (it works in every browser), and handed to the shader as a texture.
+const g = s.gl;
+const mask = document.createElement('canvas');
+mask.width = W; mask.height = H;
+const mx = mask.getContext('2d');
+const tex = g.createTexture();
+g.bindTexture(g.TEXTURE_2D, tex);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+g.uniform1i(g.getUniformLocation(s.prog, 'u_mask'), 0);
+
+const hm = Frame.stage.querySelector('.fr-hm');
+function drawMask() {
+  const st = Frame.stage.getBoundingClientRect(), scale = st.width / 1920;
+  const r = hm.getBoundingClientRect();
+  const x = (r.left - st.left) / scale / 2, y = (r.top - st.top) / scale / 2;
+  const size = 230;   // half of 460
+  mx.clearRect(0, 0, W, H);
+  mx.fillStyle = '#000';
+  mx.fillRect(0, 0, W, H);
+  mx.font = `italic 400 ${size}px "Instrument Serif"`;
+  if ('letterSpacing' in mx) mx.letterSpacing = (-0.02 * size) + 'px';
+  mx.textBaseline = 'alphabetic';
+  const m = mx.measureText(hm.textContent);
+  const ascent = m.fontBoundingBoxAscent || size * 0.92;
+  // Draw the text far off the canvas and let only its blurred shadow land.
+  mx.shadowColor = '#fff';
+  mx.shadowBlur = 16;
+  mx.shadowOffsetX = 4000;
+  mx.fillStyle = '#fff';
+  mx.fillText(hm.textContent, x - 4000, y + ascent);
+  mx.shadowBlur = 40;
+  mx.fillText(hm.textContent, x - 4000, y + ascent);
+  mx.shadowColor = 'transparent';
+  g.bindTexture(g.TEXTURE_2D, tex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE, g.LUMINANCE, g.UNSIGNED_BYTE, mask);
+}
+// Until the fonts are in, the wall has no shadow.
+g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE, 1, 1, 0, g.LUMINANCE, g.UNSIGNED_BYTE, new Uint8Array([0]));
+document.fonts.ready.then(() => Frame.onMinute(() => requestAnimationFrame(drawMask)));
+
+// ------------------------------------------------------------ the credits
+// The date and the place in small caps, set apart by a thin rule.
+const dateEl = Frame.stage.querySelector('.fr-date');
+Frame.onMinute(now => {
+  dateEl.textContent = '';
+  dateEl.append(now.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}).replace(',', ''),
+    document.createElement('i'), 'West Los Angeles');
+});
+Frame.cards.querySelector('.fr-c-lights .fr-label').textContent = 'The lights';
+Frame.cards.querySelector('.fr-c-music .fr-label').textContent = 'Now playing';
+Frame.cards.querySelector('.fr-news-src').textContent = 'The New York Times · ' + Frame.data.headline.ago;
+
+// ?at=100 starts a hundred seconds in, to check the motion in a still.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(Math.max(0, t) + at));
+</script></body></html>

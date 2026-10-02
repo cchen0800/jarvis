@@ -1,0 +1,219 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Last light</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Bodoni Moda",serif;--clock-size:190px;--clock-weight:400;--clock-style:italic;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#f4e2cf;--muted:rgb(244 226 207 / .62);--accent:#e7a77f;
+  --hair:rgb(201 138 90 / .16);
+  --card-bg:rgb(40 20 22 / .35);--card-line:var(--hair);--card-radius:26px;--card-blur:20px;
+  --card-shadow:0 22px 56px rgb(20 6 8 / .35);
+  --shade:linear-gradient(180deg,rgb(20 8 10 / .22) 0,transparent 26%),linear-gradient(0deg,rgb(14 5 7 / .5) 0,transparent 36%);
+}
+.fr-clock{font-variation-settings:"opsz" 96;line-height:.86;text-shadow:0 2px 40px rgb(59 22 34 / .35)}
+.fr-ampm{font-family:"Bodoni Moda";font-style:normal;font-weight:500;font-size:32px;letter-spacing:.2em;font-variant-caps:all-small-caps;
+  font-variation-settings:"opsz" 24;color:var(--muted)}
+.fr-date{font-family:"Bodoni Moda";font-style:normal;font-weight:500;font-size:24px;letter-spacing:.2em;font-variant-caps:small-caps;
+  font-variation-settings:"opsz" 24;margin-top:18px;color:var(--muted)}
+.fr-label{font-weight:500;font-size:13px;letter-spacing:.2em;color:var(--muted)}
+.fr-wx-temp{font-family:"Bodoni Moda";font-style:italic;font-weight:400;font-size:88px;font-variation-settings:"opsz" 96}
+.fr-wx-orb.moon{background:radial-gradient(circle at 40% 36%,#fbeee0,#e6cdb6 55%,#b08a74);box-shadow:0 0 26px rgb(231 167 127 / .25)}
+.fr-wx-orb.sun{background:radial-gradient(circle at 38% 34%,#ffe6c8,#d99479 58%,#8a3f3a);box-shadow:0 0 26px rgb(217 148 121 / .35)}
+.ll-deg{font-size:.55em;vertical-align:.62em;margin-left:.04em;font-style:normal}
+.ll-sunset{position:absolute;right:28px;top:26px;font-size:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.fr-np-title{font-family:"Bodoni Moda";font-style:italic;font-weight:500;font-size:28px;font-variation-settings:"opsz" 48}
+.fr-np-bar{height:2px;background:var(--hair)}
+.fr-np-bar i{background:var(--accent)}
+/* The album art is a small dune at dusk. */
+.fr-art{border-radius:16px;background:
+  radial-gradient(ellipse 120% 70% at 20% 120%,#4a2f35 50%,transparent 51%),
+  radial-gradient(ellipse 110% 60% at 90% 110%,#c98a5a 48%,transparent 49%),
+  linear-gradient(180deg,#3b1622,#d99479 80%)}
+.fr-news-pic{background:
+  radial-gradient(ellipse 90% 50% at 30% 115%,#4a2f35 55%,transparent 56%),
+  radial-gradient(ellipse 80% 40% at 80% 110%,#8a5a44 50%,transparent 51%),
+  linear-gradient(180deg,#3b1622,#a8665a 70%,#d99479)}
+.fr-art,.fr-news-pic,.fr-wx-orb,.fr-dot{filter:brightness(var(--dim,1))}
+.fr-news-text{background:linear-gradient(0deg,rgb(20 8 10 / .85),transparent)}
+.fr-news-title{font-family:"Bodoni Moda";font-weight:600;font-size:22px;font-variation-settings:"opsz" 24}
+.fr-news-src{color:var(--accent)}
+</style></head><body>
+<script src="frame.js" data-id="50-last-light" data-name="Last light"></script>
+<script>
+// Desert dunes at dusk, seen from a low hill, that grow darker by the
+// minute so the screen helps the room wind down. Four rows of dunes go back
+// into the haze; each row is ridged noise (1 - |noise|), which gives a sharp
+// crest. The sun has set to the left, so faces that look left keep the warm
+// light and the slip faces fall into violet shadow. The line between them
+// slants down from each crest, the way real dunes are shaped.
+//
+// The wind-down: over 45 minutes from when the page opens, u_dusk runs from
+// 0 to 1. The sky goes rose gold, then wine, then nearly black; the dunes
+// keep only a faint warm rim; the whole scene falls to 20 percent. Once a
+// minute the clock and cards take one step down the same ramp, so the
+// overlay never changes every frame. ?dusk=0.7 pins any point.
+const WIND_DOWN = 45 * 60 * 1000;
+const pin = new URLSearchParams(location.search).get('dusk');
+const start = Date.now();
+const dusk = () => pin !== null ? Math.max(0, Math.min(1, Number(pin))) : Math.min(1, (Date.now() - start) / WIND_DOWN);
+
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+uniform float u_dusk;
+#define S(a, b, t) smoothstep(a, b, t)
+
+float h11(float p) { p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float n11(float x) { float i = floor(x), f = fract(x); return mix(h11(i), h11(i + 1.), f * f * (3. - 2. * f)); }
+float n21(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * n21(p); p = p * 2.03 + 7.1; a *= .5; } return v; }
+
+// One row of dunes: a sharp ridged crest line plus a gentle swell beneath.
+// Slow noise stretches the spacing and scales each crest, so some dunes are
+// big and some are small, and the rows never read as regular waves.
+float dune(float x, float k) {
+  x += .6 * n11(x * .27 + k * 3.);
+  float r = 1. - abs(n11(x) * 2. - 1.);
+  float r2 = 1. - abs(n11(x * 2.3 + 11.) * 2. - 1.);
+  float size = .45 + .55 * n11(x * .31 + k * 9.);
+  return (r * r * .75 + r2 * r2 * .25) * size + .25 * n11(x * .37 + k * 5.);
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy / u_res.y;
+  vec2 uv = gl_FragCoord.xy / u_res;
+  float t = u_time;
+  float D = u_dusk;
+  // The camera drifts right about 1 px every 3 seconds.
+  float cam = t * .00031;
+
+  // ---------------------------------------------------- the sky
+  vec3 hz0 = vec3(.851, .580, .474), hz1 = vec3(.50, .19, .23), hz2 = vec3(.16, .06, .07);
+  vec3 tp0 = vec3(.36, .24, .32), tp1 = vec3(.14, .06, .10), tp2 = vec3(.06, .028, .037);
+  vec3 horizon = D < .5 ? mix(hz0, hz1, D * 2.) : mix(hz1, hz2, D * 2. - 1.);
+  vec3 zenith = D < .5 ? mix(tp0, tp1, D * 2.) : mix(tp1, tp2, D * 2. - 1.);
+  float hy = .5;
+  vec3 col = mix(horizon, zenith, pow(S(hy - .04, 1.05, p.y), .6));
+  // The glow where the sun went down, low on the left, sinking with the dusk.
+  float sunX = .2 - .1 * D;
+  float glow = exp(-pow((p.x - sunX) * 1.3, 2.) - pow(max(p.y - hy, 0.) * (4. + 6. * D), 2.));
+  col += vec3(.55, .30, .18) * glow * (1. - D * .85) * .6;
+  // Stars: the first after about 5 minutes, then more as it darkens. They
+  // are added after the dimming, so they stay as faint points at the end.
+  float starLight = 0.;
+  {
+    vec2 sp = p * vec2(140., 140.);
+    vec2 id = floor(sp), f = fract(sp);
+    float h = h21(id);
+    float count = S(.1, 1., D) * .05;
+    vec2 pos = vec2(h21(id + 3.1), h21(id + 7.7)) * .6 + .2;
+    float star = S(.12, .0, length(f - pos)) * step(h, count) * S(hy + .05, hy + .25, p.y);
+    float tw = .75 + .25 * sin(t * (1. + h * 3.) + h * 40.);
+    starLight = star * tw * (.35 + .65 * h21(id + 1.3));
+  }
+
+  // ---------------------------------------------------- the dunes
+  // Rows from near (0) to far (3).
+  float base[4]; float amp[4]; float freq[4]; float fogK[4]; float par[4];
+  base[0] = .12; amp[0] = .25; freq[0] = .62; fogK[0] = .06; par[0] = 1.;
+  base[1] = .30; amp[1] = .15; freq[1] = 1.05; fogK[1] = .22; par[1] = .55;
+  base[2] = .41; amp[2] = .085; freq[2] = 2.1; fogK[2] = .45; par[2] = .3;
+  base[3] = .47; amp[3] = .05; freq[3] = 3.2; fogK[3] = .66; par[3] = .14;
+
+  vec3 sand = vec3(.788, .541, .353), mauve = vec3(.290, .184, .208);
+  float lightAmt = 1. - S(.0, .9, D);
+  float px = 1.6 / u_res.y;
+  // Paint from the far row to the near one, each with a soft edge so the
+  // crests stay smooth at half size.
+  for (int k = 3; k >= 0; k--) {
+    float fk = float(k);
+    float xk = (p.x + cam * par[k] * 60.) * freq[k] + fk * 17.3;
+    float h = base[k] + amp[k] * dune(xk, fk);
+    float cover = S(h + px, h - px, p.y);
+    if (cover <= 0.) continue;
+    float below = max(h - p.y, 0.);
+    // The face line slants down to the right from each crest.
+    float xs = xk + below * freq[k] * 1.6;
+    float e = .01;
+    float slope = (dune(xs + e, fk) - dune(xs - e, fk)) / (2. * e);
+    float lit = S(-.25, .35, -slope);
+    // The lit faces look left, toward where the sun went down.
+    vec3 face = mix(mauve, sand, lit * lightAmt * (.85 - .25 * S(0., .25, below)));
+    // Faces in shadow still hold some cool sky light, which dims with the dusk.
+    face = mix(face, face * vec3(.85, .8, 1.), (1. - lit) * .3);
+    // A thin warm rim along the crest, the last of the light.
+    face += vec3(.85, .48, .28) * exp(-below * 220.) * (.25 + .5 * lit) * mix(.6, 1., D);
+    // Wind ripples on the near faces, sliding across at about 6 px a second.
+    if (k < 2) {
+      float warp = fbm(p * vec2(6., 14.)) * 2.2;
+      float rip = sin((p.x + p.y * 3.4 + warp * .05) * 230. / (1. + fk) - t * 1.4 / (1. + fk));
+      face *= 1. + rip * mix(.02, .045, lit) * S(0., .02, below) * (1. - fk * .4);
+    }
+    // Haze between the rows.
+    face = mix(face, horizon * .9, fogK[k]);
+    col = mix(col, face, cover);
+  }
+  // The veil of sand just above the nearest crest.
+  {
+    float xk = (p.x + cam * 60.) * freq[0];
+    float h = base[0] + amp[0] * dune(xk, 0.);
+    float above = p.y - h;
+    float gate = S(.55, .9, n11(t * .05 + p.x * .8));
+    float veil = fbm(vec2((p.x - t * .012) * 14., p.y * 30. - t * .1)) * exp(-max(above, 0.) * 38.) * step(-.004, above);
+    col += vec3(.80, .55, .38) * veil * gate * .14 * (1. - D * .7);
+  }
+
+  // The whole scene dims to 20 percent by the end of the wind-down.
+  col *= mix(.74, .2, pow(D, 1.1));
+  col += vec3(1., .86, .78) * starLight * .32 * S(hy + .02, hy + .3, p.y);
+  vec2 v = uv - vec2(.5, .55);
+  col *= 1. - dot(v, v) * .55;
+  gl_FragColor = vec4(pow(col, vec3(.98)), 1.);
+}`);
+const uDusk = s.gl.getUniformLocation(s.prog, 'u_dusk');
+Frame.loop(t => { s.gl.uniform1f(uDusk, dusk()); s.draw(t + 20); });
+
+// ------------------------------------------------------------ the overlay ramp
+// Once a minute the clock and the cards take one step from cream to ember.
+const mixHex = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+function ramp() {
+  const d = dusk(), root = document.documentElement.style;
+  const ink = mixHex([244, 226, 207], [168, 90, 58], Math.min(1, d * 1.1));
+  root.setProperty('--ink', `rgb(${ink})`);
+  root.setProperty('--muted', `rgb(${ink} / ${(.62 - .14 * d).toFixed(3)})`);
+  root.setProperty('--hair', `rgb(201 138 90 / ${(.16 - .12 * d).toFixed(3)})`);
+  root.setProperty('--accent', `rgb(${mixHex([231, 167, 127], [140, 70, 48], d)})`);
+  root.setProperty('--dim', (1 - .65 * d).toFixed(3));
+  root.setProperty('--card-bg', `rgb(${mixHex([40, 20, 22], [16, 7, 9], d)} / ${(.35 + .2 * d).toFixed(3)})`);
+}
+Frame.onMinute(ramp);
+
+// Today's sunset in West LA, from the usual solar formulas.
+function sunset(now, lat = 34.05, lon = -118.45) {
+  const rad = Math.PI / 180;
+  const n = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
+  const g = 2 * Math.PI / 365 * (n - 1);
+  const eqt = 229.18 * (.000075 + .001868 * Math.cos(g) - .032077 * Math.sin(g) - .014615 * Math.cos(2 * g) - .040849 * Math.sin(2 * g));
+  const decl = .006918 - .399912 * Math.cos(g) + .070257 * Math.sin(g) - .006758 * Math.cos(2 * g) + .000907 * Math.sin(2 * g) - .002697 * Math.cos(3 * g) + .00148 * Math.sin(3 * g);
+  const ha = Math.acos(Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl)) / rad;
+  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  d.setUTCMinutes(720 - 4 * (lon - ha) - eqt);
+  return d.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+}
+// A smaller, upright degree sign sits better beside the italic numerals.
+const temp = document.querySelector('.fr-wx-temp');
+temp.innerHTML = temp.textContent.replace('°', '<span class="ll-deg">°</span>');
+const ss = document.createElement('div');
+ss.className = 'll-sunset';
+document.querySelector('.fr-c-weather').append(ss);
+Frame.onMinute(now => { ss.textContent = 'Sunset ' + sunset(now); });
+</script></body></html>

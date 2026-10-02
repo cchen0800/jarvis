@@ -1,0 +1,169 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Marquee</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Big Shoulders Display",sans-serif;--clock-size:240px;--clock-weight:800;--clock-spacing:-.005em;
+  --ink:#f4f4f0;--muted:rgb(244 244 240 / .56);--accent:#d4ff3a;
+  --card-bg:#0c0c0e;--card-line:rgb(244 244 240 / .1);--card-radius:4px;--card-blur:0px;
+  --card-shadow:0 0 0 12px #0c0c0e;
+  --shade:none;
+}
+.fr-stage{background:#0c0c0e}
+
+/* The poster: five stacked lines of huge words, each sliding at its own speed.
+   Five lines of 156px end at 780px, exactly where the black card slab starts,
+   so no line is cut in half by the cards. */
+.mq{position:absolute;inset:0;display:flex;flex-direction:column}
+.mq-line{height:156px;flex:none;overflow:hidden;position:relative;border-bottom:1px solid rgb(244 244 240 / .05);
+  transition:opacity 1.2s ease}
+.mq-line.swap{opacity:0}
+.mq-track{position:absolute;left:0;top:0;display:flex;white-space:nowrap;will-change:transform}
+.mq-run{display:flex;align-items:center;flex:none}
+.mq-w{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:184px;line-height:156px;height:156px;
+  text-transform:uppercase;letter-spacing:-.005em;padding:0 .14em;display:block;transform:translateY(5px)}
+.mq-w.o{color:transparent;-webkit-text-stroke:2px rgb(244 244 240 / .3)}
+.mq-w.f{color:rgb(244 244 240 / .12)}
+.mq-w.a{color:rgb(212 255 58 / .84)}
+.mq-w.ao{color:transparent;-webkit-text-stroke:2px rgb(212 255 58 / .55)}
+.mq-sep{flex:none;width:30px;height:30px;margin:0 .5em;border-radius:50%;border:2px solid rgb(244 244 240 / .28)}
+.mq-sep.s{background:#d4ff3a;border-color:#d4ff3a;transform:rotate(45deg);border-radius:0;width:26px;height:26px}
+.mq-sep.d{background:rgb(244 244 240 / .14);border:0}
+
+/* The clock sits on a black block, on top of the moving words. */
+.fr-top{left:72px;top:0;height:312px;background:#0c0c0e;padding:26px 40px 0 32px;box-shadow:0 0 0 1px rgb(244 244 240 / .06);
+  border-bottom:2px solid #d4ff3a}
+.fr-clock{line-height:.84;gap:.06em;color:#f4f4f0}
+.fr-ampm{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:48px;letter-spacing:.04em;color:#d4ff3a}
+.fr-date{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:36px;text-transform:uppercase;
+  letter-spacing:.08em;margin-top:14px;color:rgb(244 244 240 / .7)}
+
+.fr-card{border:0;border-top:2px solid #d4ff3a}
+.fr-label{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:20px;letter-spacing:.12em;color:#d4ff3a}
+.fr-wx-temp{font-size:104px;letter-spacing:-.01em}
+.fr-wx-main{margin:6px 0 4px}
+.fr-wx-orb{width:52px;height:52px}
+.fr-wx-orb.sun{background:#d4ff3a}
+.fr-wx-orb.moon{background:none;box-shadow:inset -14px 0 0 0 #f4f4f0}
+.fr-wx-line{font-size:22px}
+.fr-art{width:104px;height:132px;border-radius:2px;background:
+  repeating-linear-gradient(90deg,#d4ff3a 0 10px,transparent 10px 22px),#0c0c0e;
+  box-shadow:inset 0 0 0 2px #d4ff3a}
+.fr-np-title{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:34px;text-transform:uppercase;line-height:1;margin-top:12px;letter-spacing:.01em}
+.fr-np-artist{font-size:20px}
+.fr-np-bar{height:3px;border-radius:0;background:rgb(244 244 240 / .14)}
+.fr-np-bar i{background:#d4ff3a}
+.fr-row{margin-top:14px}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-dot{border-radius:2px}
+.fr-c-news{padding:24px 28px}
+.fr-news-pic{display:none}
+.fr-news-text{position:static;padding:0;background:none;gap:14px}
+.fr-news-src{color:#d4ff3a}
+.fr-news-title{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:30px;line-height:1.02;
+  text-transform:uppercase;-webkit-line-clamp:4;letter-spacing:.01em}
+</style></head><body>
+<script src="frame.js" data-id="13-marquee" data-name="Marquee"></script>
+<script>
+// Marquee: the whole backdrop is huge type about today, in six lines that
+// slide past at different speeds. Each line is one wide run of words, shown
+// twice side by side, so moving it by its own width loops without a seam.
+const d = Frame.data;
+const pad = n => String(n);
+
+function greeting(h) {
+  return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 21 ? 'Good evening' : 'Good night';
+}
+
+// Each line: its look, its speed in px per second, its direction, and its words.
+// A word may carry its own look: o outline, f faint fill, a lime, ao lime outline.
+function lineSpecs(now) {
+  const day = now.toLocaleDateString('en-US', {weekday: 'long'});
+  const month = now.toLocaleDateString('en-US', {month: 'long'});
+  const lit = d.lights.filter(l => l.on);
+  return [
+    {look: 'o', speed: 22, dir: -1, sep: 'c', words: [day, [month + ' ' + pad(now.getDate()), 'f'], now.getFullYear() + '']},
+    {look: 'f', speed: 34, dir: 1, sep: 'd', words: [d.weather.where, [d.weather.sky + ' ' + d.weather.temp + '°', 'o'], 'Low ' + d.weather.low + '°']},
+    {look: 'o', speed: 27, dir: -1, sep: 's', words: [d.music.track, ['by ' + d.music.artist, 'f'], 'Now playing']},
+    {look: 'a', speed: 41, dir: 1, sep: 'd', words: [greeting(now.getHours()), ['Chris', 'ao']]},
+    {look: 'f', speed: 30, dir: -1, sep: 'c', words: lit.map((l, i) => i % 2 ? [l.name + ' ' + l.value, 'o'] : l.name + ' ' + l.value).concat(['Living room'])},
+  ];
+}
+
+const root = document.createElement('div');
+root.className = 'mq';
+Frame.scene.append(root);
+const lines = [];
+
+function buildRun(spec) {
+  const run = document.createElement('div');
+  run.className = 'mq-run';
+  for (const w of spec.words) {
+    const [text, look] = Array.isArray(w) ? w : [w, spec.look];
+    const span = document.createElement('span');
+    span.className = 'mq-w ' + look;
+    span.textContent = text;
+    const sep = document.createElement('i');
+    sep.className = 'mq-sep ' + spec.sep;
+    run.append(span, sep);
+  }
+  return run;
+}
+
+function fill(line, spec) {
+  // Repeat the words until one run is wider than the screen, then show it twice.
+  const track = line.track;
+  track.textContent = '';
+  const run = buildRun(spec);
+  track.append(run);
+  const unit = run.offsetWidth || 1;
+  const reps = Math.max(1, Math.ceil(2000 / unit));
+  for (let i = 1; i < reps; i++) for (const k of [...buildRun(spec).children]) run.append(k);
+  track.append(run.cloneNode(true));
+  line.width = run.offsetWidth;
+  line.speed = spec.speed;
+  line.dir = spec.dir;
+}
+
+function build(now) {
+  const specs = lineSpecs(now);
+  specs.forEach((spec, i) => {
+    let line = lines[i];
+    if (!line) {
+      const el = document.createElement('div');
+      el.className = 'mq-line';
+      const track = document.createElement('div');
+      track.className = 'mq-track';
+      el.append(track);
+      root.append(el);
+      line = lines[i] = {el, track, offset: i * 377, width: 1, speed: spec.speed, dir: spec.dir};
+      fill(line, spec);
+    } else {
+      // A fresh set of words each hour: fade the line out, swap, fade back in.
+      setTimeout(() => {
+        line.el.classList.add('swap');
+        setTimeout(() => { fill(line, spec); line.el.classList.remove('swap'); }, 1300);
+      }, i * 900);
+    }
+  });
+}
+
+let lastHour = -1;
+// A screenshot (?still=40) shows the poster as it looks after that many seconds.
+const T0 = Frame.still || 0;
+function start() {
+  build(new Date());
+  lastHour = new Date().getHours();
+  Frame.onMinute(now => {
+    if (now.getHours() !== lastHour) { lastHour = now.getHours(); build(now); }
+  });
+  Frame.loop((t, dt) => {
+    for (const l of lines) {
+      // Position comes from the clock, not from summed steps, so it never drifts.
+      const x = (l.offset + (t + T0) * l.speed) % l.width;
+      l.track.style.transform = `translate3d(${(l.dir < 0 ? -x : x - l.width).toFixed(2)}px,0,0)`;
+    }
+  });
+}
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(start);
+</script></body></html>

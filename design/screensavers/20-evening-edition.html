@@ -1,0 +1,214 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Evening edition</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Instrument Serif",serif;--clock-size:260px;--clock-weight:400;--clock-style:italic;--clock-spacing:-.02em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#121212;--muted:rgb(18 18 18 / .62);--accent:#e2482a;
+  --paper:#e2dacd;
+  --card-bg:transparent;--card-line:rgb(18 18 18 / .2);--card-radius:0;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:var(--paper)}
+.fr-shade{background:radial-gradient(ellipse 120% 110% at 40% 40%,transparent 55%,rgb(60 40 20 / .16))}
+.ev-shift{position:absolute;inset:0}
+
+/* Paper with a faint grain. */
+.ev-paper{position:absolute;inset:0;background:var(--paper)}
+.ev-paper::after{content:"";position:absolute;inset:0;opacity:.35;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .38 0 0 0 0 .3 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+.ev-mast{position:absolute;left:96px;right:96px;top:22px;text-align:center;white-space:nowrap;
+  font:400 212px/1 "Instrument Serif",serif;color:var(--ink);letter-spacing:.075em;margin-right:-.075em}
+.ev-issue{position:absolute;left:96px;right:96px;top:222px;height:42px;display:flex;align-items:center;justify-content:space-between;
+  border-top:2px solid var(--ink);border-bottom:1px solid var(--ink);
+  font:600 16px/1 "Geist",sans-serif;letter-spacing:.18em;text-transform:uppercase;color:var(--ink)}
+.ev-issue b{font-weight:700;color:var(--accent)}
+
+.fr-scene .ev-pic{position:absolute;inset:auto;left:768px;top:290px;width:1152px;height:470px;display:block}
+.ev-cap{position:absolute;right:96px;top:770px;font:500 13px/1 "Geist",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+.ev-lines{position:absolute;left:96px;top:556px;width:620px;display:flex;flex-direction:column;gap:20px}
+.ev-line{border-left:3px solid var(--accent);padding-left:18px}
+.ev-line small{display:block;font:700 13px/1 "Geist",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+.ev-line span{display:block;font:600 26px/1.2 "Geist",sans-serif;letter-spacing:-.01em;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* The clock is the cover headline. */
+.fr-top{left:90px;top:292px}
+.fr-top::before{content:"Tonight";display:block;margin:0 0 4px 8px;font:700 14px/1 "Geist",sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--accent)}
+.fr-clock{line-height:.84;gap:.06em}
+.fr-ampm{font:700 22px/1 "Geist",sans-serif;letter-spacing:.2em;color:var(--ink);font-style:normal}
+.fr-date{display:none}
+
+/* The cards are newspaper columns: rules above and below, ink on paper. */
+.fr-cards{gap:28px;bottom:66px}
+.fr-card{border:0;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:18px 4px 16px;overflow:visible;
+  backdrop-filter:none;-webkit-backdrop-filter:none;width:378px}
+.fr-label{font:700 14px/1 "Geist",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ink)}
+.fr-card .fr-label{padding-bottom:12px;border-bottom:1px solid var(--card-line)}
+.fr-wx-main{margin:12px 0 6px;gap:16px}
+.fr-wx-temp{font:italic 400 92px/1 "Instrument Serif",serif}
+.fr-wx-orb{width:46px;height:46px;background:radial-gradient(circle,var(--accent) 2.6px,transparent 3.1px) 0 0/7px 7px !important;
+  -webkit-mask:radial-gradient(circle,#000 66%,transparent 68%);mask:radial-gradient(circle,#000 66%,transparent 68%)}
+.fr-wx-line{font-size:22px;font-weight:500}
+.fr-c-music{align-items:flex-start;gap:18px;padding-top:20px}
+.fr-art{width:120px;height:150px;border-radius:0;margin-top:2px;position:relative;
+  background:radial-gradient(circle,var(--duo-a) 2.3px,transparent 2.8px) 0 0/6px 6px,#ece6dc}
+.fr-art::after{content:"";position:absolute;inset:0;
+  background:radial-gradient(circle,var(--duo-b) 2.4px,transparent 2.9px) 3px 3px/6px 6px;
+  -webkit-mask:radial-gradient(circle at 58% 44%,#000 0 26%,transparent 46%);mask:radial-gradient(circle at 58% 44%,#000 0 26%,transparent 46%)}
+.fr-np-title{font:italic 400 36px/1.02 "Instrument Serif",serif;margin-top:12px;white-space:normal}
+.fr-np-artist{font-size:20px;font-weight:600;color:var(--ink);margin-top:6px}
+.fr-np-bar{height:2px;border-radius:0;background:var(--card-line);margin-top:22px}
+.fr-np-bar i{background:var(--ink)}
+.fr-row{font-size:22px;font-weight:500;margin-top:14px;color:var(--muted)}
+.fr-row.lit{color:var(--ink)}
+.fr-dot{width:12px;height:12px;background:transparent;border:1.5px solid var(--muted)}
+.fr-row.lit .fr-dot{box-shadow:none;border-color:transparent}
+.fr-value{font-variant-numeric:tabular-nums;font-weight:600}
+.fr-c-news{padding:18px 4px 16px}
+.fr-news-pic{display:none}
+.fr-news-text{position:static;background:none;padding:0;gap:0}
+.fr-news-src{color:var(--ink);padding-bottom:12px;border-bottom:1px solid var(--card-line)}
+.fr-news-title{font:italic 400 34px/1.08 "Instrument Serif",serif;margin-top:14px;-webkit-line-clamp:3;color:var(--ink)}
+</style></head><body>
+<script src="frame.js" data-id="20-evening-edition" data-name="Evening edition"></script>
+<script>
+// Tonight as a magazine cover. The time is the headline, the data are the
+// cover lines, and the cover picture is drawn live: five soft blobs that
+// drift and merge, printed as two halftone screens in a duotone pair. The
+// pair changes every 4 minutes over 10 seconds. The picture redraws about
+// 10 times a second; the text changes only when the minute does.
+Frame.fps = 30;
+const {el, data, scene} = Frame;
+
+const shift = el('div', 'ev-shift');
+const mast = el('div', 'ev-mast', ...'THE EVENING'.split('').map(ch => el('span', '', ch === ' ' ? ' ' : ch)));
+const issue = el('div', 'ev-issue');
+const cv = document.createElement('canvas');
+cv.className = 'ev-pic';
+cv.width = 1152; cv.height = 470;
+const cap = el('div', 'ev-cap', 'Cover: the shape of tonight, printed live');
+const mk = (label, text) => el('div', 'ev-line', el('small', '', label), el('span', '', text));
+const lines = el('div', 'ev-lines',
+  mk('Weather', `${data.weather.temp}° and ${data.weather.sky.toLowerCase()}, a low of ${data.weather.low}° in ${data.weather.where}`),
+  mk('On the stereo', `${data.music.track}, by ${data.music.artist}`),
+  // The headline already has its own column below, so the third cover line
+  // is the room.
+  mk('In the room', data.lights.map(l => l.on ? `${l.name.toLowerCase()} at ${l.value}` : `${l.name.toLowerCase()} off`)
+    .join(', ').replace(/^./, c => c.toUpperCase())));
+shift.append(el('div', 'ev-paper'), mast, issue, cv, cap, lines);
+scene.append(shift);
+
+// The issue number is the day of the year.
+Frame.onMinute(now => {
+  const start = new Date(now.getFullYear(), 0, 0);
+  const no = Math.floor((now - start) / 864e5);
+  const day = now.toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long'});
+  issue.replaceChildren(
+    el('span', '', el('b', '', 'No. ' + no), '  ' + day.replace(',', '')),
+    el('span', '', 'The night issue'),
+    el('span', '', data.weather.where + ' edition'));
+  // Every minute the whole page moves a few pixels, so no line of ink sits
+  // on the same pixels of the panel for hours.
+  const m = now.getMinutes();
+  const dx = Math.round(Math.sin(m * 1.3) * 4), dy = Math.round(Math.cos(m * 0.7) * 3);
+  shift.style.transform = Frame.overlay.style.transform = `translate(${dx}px,${dy}px)`;
+});
+
+// ------------------------------------------------------------ the picture
+const g = cv.getContext('2d');
+const PAIRS = [
+  ['#ff5b3a', '#1b2a6b'],
+  ['#2fa36b', '#3a1840'],
+];
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixc = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+// Blend two colours through hue, so orange to green passes through gold,
+// not through mud.
+function rgb2hsl([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hsl2rgb([h, s, l]) {
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map(v => Math.round((v + m) * 255));
+}
+function mixHue(a, b, k) {
+  const A = rgb2hsl(a), B = rgb2hsl(b);
+  let dh = B[0] - A[0];
+  if (dh > 180) dh -= 360;
+  if (dh < -180) dh += 360;
+  return hsl2rgb([(A[0] + dh * k + 360) % 360, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k]);
+}
+// Each blob drifts on its own slow loop. A negative weight is a highlight.
+const blobs = [
+  {ax: .58, ay: .5, rx: .2, ry: .22, sx: .031, sy: .023, p: 0, r: .34, w: .85},
+  {ax: .3, ay: .42, rx: .16, ry: .25, sx: .019, sy: .027, p: 2, r: .28, w: .6},
+  {ax: .78, ay: .3, rx: .12, ry: .2, sx: .025, sy: .017, p: 4, r: .22, w: .7},
+  {ax: .46, ay: .78, rx: .25, ry: .12, sx: .015, sy: .029, p: 1, r: .3, w: .55},
+  {ax: .86, ay: .74, rx: .1, ry: .18, sx: .022, sy: .02, p: 3, r: .2, w: .65},
+  {ax: .52, ay: .4, rx: .22, ry: .2, sx: .017, sy: .021, p: 5, r: .2, w: -.32},
+];
+const W = cv.width, H = cv.height;
+// Density of the picture at x, y in 0..1: dark where the blobs gather.
+let live = [];
+function density(x, y) {
+  // A soft light from the upper left, like a window behind the subject.
+  let d = .05 + .16 * Math.min(1, x * .7 + y * .6);
+  for (const b of live) {
+    const ex = (x - b.x) * (W / H) / b.r, ey = (y - b.y) / b.r;
+    d += b.w * Math.exp(-(ex * ex + ey * ey) * 1.6);
+  }
+  return Math.min(1, d);
+}
+function screen(angle, pitch, color, radiusOf) {
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const R = Math.hypot(W, H) / 2 + pitch, cx = W / 2, cy = H / 2;
+  g.fillStyle = color;
+  g.beginPath();
+  for (let v = -R; v <= R; v += pitch) for (let u = -R; u <= R; u += pitch) {
+    const x = cx + u * ca - v * sa, y = cy + u * sa + v * ca;
+    if (x < -pitch || y < -pitch || x > W + pitch || y > H + pitch) continue;
+    const r = radiusOf(Math.max(.035, density(x / W, y / H))) * pitch * .64;
+    if (r < .35) continue;
+    g.moveTo(x + r, y);
+    g.arc(x, y, r, 0, 6.2832);
+  }
+  g.fill();
+}
+let frameNo = 0;
+Frame.loop(t => {
+  if (frameNo++ % 3) return;
+  // Which duotone pair, with a 10 second blend every 4 minutes.
+  const span = 240, k = Math.floor(t / span), into = t - k * span;
+  const blend = Math.min(1, Math.max(0, (into - (span - 10)) / 10));
+  const ease = blend * blend * (3 - 2 * blend);
+  const A = mixHue(hex(PAIRS[k % 2][0]), hex(PAIRS[(k + 1) % 2][0]), ease);
+  const B = mixHue(hex(PAIRS[k % 2][1]), hex(PAIRS[(k + 1) % 2][1]), ease);
+  Frame.stage.style.setProperty('--accent', `rgb(${mixc(A, [18, 18, 18], .12)})`);
+  Frame.stage.style.setProperty('--duo-a', `rgb(${A})`);
+  Frame.stage.style.setProperty('--duo-b', `rgb(${B})`);
+
+  live = blobs.map(b => ({
+    x: b.ax + b.rx * Math.sin(t * b.sx + b.p),
+    y: b.ay + b.ry * Math.sin(t * b.sy + b.p * 1.7),
+    r: b.r * (1 + .18 * Math.sin(t * .02 + b.p)), w: b.w,
+  }));
+  g.fillStyle = '#ece6dc';
+  g.fillRect(0, 0, W, H);
+  // The light ink covers the midtones, the dark ink only the shadows.
+  screen(.26, 9, `rgb(${A})`, d => Math.sqrt(Math.min(1, d * 1.25)));
+  screen(1.31, 9, `rgb(${B})`, d => Math.sqrt(Math.max(0, (d - .34) / .66)) * .94);
+});
+</script></body></html>

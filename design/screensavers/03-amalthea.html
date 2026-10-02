@@ -1,0 +1,268 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Amalthea</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:180px;--clock-weight:200;--clock-spacing:.02em;
+  --ink:#f3ead8;--muted:rgb(243 234 216 / .62);--accent:#e9b07a;
+  --card-bg:rgb(6 8 14 / .5);--card-line:rgb(239 226 200 / .16);--card-radius:24px;--card-blur:16px;
+  --card-shadow:0 24px 70px rgb(0 0 0 / .45);
+  --shade:radial-gradient(ellipse 60% 55% at 12% 10%,rgb(0 0 0 / .45),transparent 70%),
+          linear-gradient(0deg,rgb(0 0 0 / .55) 0,transparent 34%);
+}
+.fr-label{font-weight:500;font-size:14px;letter-spacing:.16em}
+.fr-clock{text-shadow:0 2px 30px rgb(0 0 0 / .5)}
+.fr-ampm{font-weight:400;font-size:26px;letter-spacing:.2em;color:var(--accent)}
+.fr-date{font-weight:300;letter-spacing:.04em}
+.fr-wx-temp{font-weight:200}
+.fr-wx-orb.sun{background:radial-gradient(circle at 34% 32%,#fff6e6,#efe2c8 35%,#c99a6b 70%,#a5553a)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 34% 32%,#d8d4cf,#8e8a85 60%,#4a4845)}
+.fr-art{background:
+  radial-gradient(ellipse 30% 18% at 64% 62%,#a5553a,transparent 100%),
+  repeating-linear-gradient(172deg,#efe2c8 0 9px,#c99a6b 9px 17px,#efe2c8 17px 24px,#a5553a 24px 29px,#e9cfa8 29px 40px);
+  border-radius:50%;box-shadow:inset -26px -14px 30px rgb(4 5 10 / .75),0 0 0 1px rgb(239 226 200 / .12)}
+.fr-np-bar i{background:var(--accent)}
+.fr-news-pic{background:
+  radial-gradient(circle at 115% 140%,#efe2c8 0,#c99a6b 30%,#a5553a 45%,transparent 46%),
+  radial-gradient(circle at 115% 140%,rgb(159 178 194 / .5) 46%,transparent 50%),
+  linear-gradient(160deg,#0a0d18,#04050a)}
+.fr-news-src{color:var(--accent)}
+</style></head><body>
+<script src="frame.js" data-id="03-amalthea" data-name="Amalthea"></script>
+<script>
+// Jupiter seen from the surface of its small moon Amalthea. One fragment
+// shader at half size: an analytic sphere for the planet, banded clouds from
+// warped noise that flows at a different speed in each band, the Great Red
+// Spot as a swirl, and a cratered moon horizon in the lower left.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+
+const s = Frame.gl(c, `
+#define PI 3.14159265
+#define TAU 6.2831853
+// The cloud noise wraps every NX cells around the planet, so the spin can
+// wrap at a full turn without a seam.
+#define NX 40.0
+
+float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+
+// Value noise that repeats every 'per' cells in x.
+float pnoise(vec2 p, float per){
+  vec2 i = floor(p), f = fract(p);
+  f = f*f*(3.0-2.0*f);
+  float x0 = mod(i.x, per), x1 = mod(i.x+1.0, per);
+  float a = hash(vec2(x0, i.y)),     b = hash(vec2(x1, i.y));
+  float c = hash(vec2(x0, i.y+1.0)), d = hash(vec2(x1, i.y+1.0));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+float fbm(vec2 p){
+  float v = 0.0, a = 0.5, per = NX;
+  for(int i=0;i<4;i++){ v += a*pnoise(p, per); p = p*2.0 + vec2(0.0, 17.3); per *= 2.0; a *= 0.5; }
+  return v;
+}
+
+// Colour of the cloud tops by latitude in degrees.
+vec3 bands(float d){
+  vec3 cream = vec3(0.937,0.886,0.784);
+  vec3 tan   = vec3(0.788,0.604,0.420);
+  vec3 rust  = vec3(0.647,0.333,0.227);
+  vec3 pole  = vec3(0.624,0.698,0.761);
+  vec3 col = cream;
+  // north equatorial belt, north temperate belt
+  col = mix(col, tan*0.92, smoothstep(6.0,9.0,d)*(1.0-smoothstep(17.0,21.0,d)));
+  col = mix(col, tan*0.88, 0.85*smoothstep(25.0,27.0,d)*(1.0-smoothstep(31.0,34.0,d)));
+  // north tropical zone a touch warmer than the equator, and a thin north temperate lane
+  col = mix(col, tan*0.8, 0.55*smoothstep(38.0,40.0,d)*(1.0-smoothstep(42.0,45.0,d)));
+  // south equatorial belt: two dark rusty lanes
+  float seb = smoothstep(-6.0,-9.0,d)*(1.0-smoothstep(-19.0,-22.0,d));
+  col = mix(col, mix(tan, rust, 0.55+0.45*sin(d*0.9)), seb);
+  // south tropical zone stays bright, then the temperate belts
+  col = mix(col, tan*0.95, 0.8*smoothstep(-27.0,-29.0,d)*(1.0-smoothstep(-33.0,-36.0,d)));
+  col = mix(col, mix(tan,cream,0.5), 0.6*smoothstep(-38.0,-40.0,d)*(1.0-smoothstep(-43.0,-46.0,d)));
+  // fine banding everywhere
+  col *= 0.94 + 0.06*sin(d*2.3) + 0.03*sin(d*5.1);
+  // the poles turn blue grey
+  col = mix(col, pole*0.82, smoothstep(40.0,58.0,abs(d)));
+  return col;
+}
+
+// Wind speed of a band (in noise cells per second).
+float wind(float d){
+  return 0.05*sin(d*0.21) + 0.03*sin(d*0.47+1.0) + 0.06*exp(-d*d/40.0);
+}
+
+// Red Spot position in planet coordinates.
+const float SPOT_LAT = -22.0;
+
+vec3 clouds(float u, float d, float tau, float seed){
+  // u: longitude in noise cells, d: latitude in degrees, tau: flow time
+  vec2 q = vec2(u + seed + wind(d)*tau, d*0.42);
+  // Great Red Spot: swirl the sample point around its centre.
+  vec2 sc = vec2(${(0).toFixed(1)}, SPOT_LAT*0.42);
+  // The spot keeps its own place on the planet, not the wind of its band.
+  vec2 dv = vec2(u, d*0.42) - sc;
+  dv.x = mod(dv.x + NX*0.5, NX) - NX*0.5;
+  // The spot is about 13 degrees of longitude wide and 10 of latitude tall.
+  vec2 ax = vec2(0.62, 1.75);
+  vec2 e = dv / ax;
+  float r = length(e);
+  float fall = 1.0 - smoothstep(0.0, 1.9, r);
+  float ang = fall*fall*(2.4 + 0.25*tau);
+  float cs = cos(ang), sn = sin(ang);
+  vec2 er = vec2(cs*e.x - sn*e.y, sn*e.x + cs*e.y);
+  q += (er*ax - dv)*step(r, 2.0);
+  // Domain warp gives the curls along the band edges.
+  vec2 w = vec2(fbm(q*vec2(1.0,0.9)), fbm(q*vec2(1.0,0.9) + vec2(5.2,1.3)));
+  float edge = 0.6 + 0.8*abs(sin(d*0.33));
+  vec2 q2 = q + (w - 0.5)*vec2(1.7, 1.05)*edge;
+  float n = fbm(q2*vec2(2.0, 1.25) + vec2(1.7,9.2));
+  float dd = d + (n - 0.5)*5.0*edge + (w.y-0.5)*2.2;
+  vec3 col = bands(dd);
+  col *= 0.86 + 0.32*n;
+  // bright festoons and dark wisps
+  col = mix(col, vec3(0.97,0.94,0.88), smoothstep(0.62,0.8,n)*0.35);
+  // the spot itself: rust oval with a pale collar
+  float spot = 1.0 - smoothstep(0.55, 1.05, r + (n-0.5)*0.5);
+  float collar = smoothstep(0.9,1.2,r)*(1.0-smoothstep(1.3,1.8,r));
+  col = mix(col, vec3(0.96,0.9,0.8), collar*0.45);
+  col = mix(col, mix(vec3(0.647,0.333,0.227), vec3(0.85,0.5,0.32), n), spot*0.9);
+  return col;
+}
+
+void main(){
+  float k = u_res.x/960.0;
+  vec2 px = gl_FragCoord.xy / k;          // 960x540 space, y up
+  float t = u_time;
+  vec3 col = vec3(0.016,0.02,0.04);
+
+  // ---------------------------------------------------- stars
+  vec2 sg = floor(px/3.0);
+  float h = hash(sg);
+  if(h > 0.9965){
+    vec2 sp = (sg + 0.5 + 0.3*(vec2(hash(sg+3.1),hash(sg+7.7))-0.5))*3.0;
+    float sd = length(px - sp);
+    float tw = 0.7 + 0.3*sin(t*0.6 + h*500.0);
+    col += vec3(0.8,0.85,1.0) * exp(-sd*sd*1.2) * (h-0.9965)/0.0035 * 0.9 * tw;
+  }
+  // a faint band of distant dust across the sky
+  col += vec3(0.05,0.04,0.06)*fbm(px*0.006 + vec2(3.0,1.0))*smoothstep(500.0,0.0,abs(px.y*0.6 + px.x*0.4 - 260.0));
+
+  // ---------------------------------------------------- Jupiter
+  vec2 C = vec2(800.0, 960.0);
+  float R = 768.0;
+  vec2 dp = px - C;
+  float dist = length(dp);
+  vec3 L = normalize(vec3(0.75,-0.45,0.48));
+  float cover = 1.0 - smoothstep(R - 1.2, R + 0.3, dist);
+  vec3 sky = col;
+  {
+    float g = exp(-max(dist - R, 0.0)/7.0);
+    vec3 nn = vec3(dp/dist, 0.0);
+    float ndl0 = dot(nn, L);
+    sky += vec3(0.42,0.6,0.88) * g * (0.18 + 0.75*smoothstep(-0.4,0.6,ndl0));
+    sky += vec3(0.25,0.35,0.6) * exp(-max(dist-R,0.0)/40.0) * 0.08;
+  }
+  col = sky;
+  if(dist < R + 0.5){
+    dp *= min(1.0, (R - 0.01)/dist);
+    vec3 n = vec3(dp/R, sqrt(max(0.0, 1.0 - dot(dp,dp)/(R*R))));
+    // planet frame: tip the north pole away, then roll a little
+    float a = -0.70, b = 0.22;
+    vec3 p = n;
+    p = vec3(p.x, cos(a)*p.y - sin(a)*p.z, sin(a)*p.y + cos(a)*p.z);
+    p = vec3(cos(b)*p.x - sin(b)*p.y, sin(b)*p.x + cos(b)*p.y, p.z);
+    float lat = asin(clamp(p.y,-1.0,1.0));
+    float lon = atan(p.x, p.z);
+    float d = degrees(lat);
+    // one turn every 20 minutes, so the Red Spot crosses the face in ten
+    float spin = mod(t*TAU/1200.0, TAU);
+    float u = (lon - spin + 0.2) / TAU * NX;
+    // two flow phases cross-faded, so the shear between bands never piles up
+    float T = 90.0;
+    float t1 = mod(t, T), t2 = mod(t + T*0.5, T);
+    float w1 = abs(t1/T*2.0 - 1.0);
+    vec3 a1 = clouds(u, d, t1 - T*0.5, 0.0);
+    vec3 a2 = clouds(u, d, t2 - T*0.5, 7.0);
+    vec3 alb = mix(a1, a2, w1);
+    // light: a soft terminator with a warm edge, darker toward the limb
+    float ndl = dot(n, L);
+    float lit = smoothstep(-0.10, 0.55, ndl);
+    vec3 term = mix(vec3(0.75,0.38,0.22), vec3(1.0), smoothstep(0.0, 0.4, ndl));
+    float limb = mix(0.45, 1.0, pow(n.z, 0.45));
+    vec3 pc = alb * term * lit * limb * 0.97;
+    // the night side keeps a little light from the rings and the moons
+    pc += alb * vec3(0.03,0.035,0.05) * (1.0-lit);
+    // atmosphere: a thin blue haze at the rim, faint on the night side
+    float rim = pow(1.0 - n.z, 3.0);
+    vec3 haze = vec3(0.45,0.62,0.85);
+    pc = mix(pc, haze*(0.18 + 0.9*smoothstep(-0.3,0.5,ndl)), rim*0.55);
+    col = mix(sky, pc, cover);
+  }
+
+  // ---------------------------------------------------- the moon horizon
+  // A small moon, so the skyline curves away to the right. The ground is a
+  // plane in perspective that slides slowly left as the moon turns.
+  float x = px.x;
+  float drift = t*2.2;
+  float hx = x + drift;
+  float base = 185.0 - 215.0*pow(x/960.0, 1.6);
+  float hz = base + 10.0*(fbm(vec2(hx*0.004, 3.0)) - 0.5) + 3.0*(fbm(vec2(hx*0.03, 8.0)) - 0.5);
+  // crater rims make low flat bumps on the skyline
+  float ci = floor(hx/230.0), cr = fract(hx/230.0);
+  float cdx = (cr - 0.5)/(0.2 + 0.15*hash(vec2(ci,2.0)));
+  float bump = abs(cdx) < 1.3 ? (abs(cdx) < 1.0 ? -2.5*(1.0-cdx*cdx) : 0.0) + 3.0*exp(-pow((abs(cdx)-1.0)*3.0,2.0)) : 0.0;
+  hz += bump*step(0.35, hash(vec2(ci,5.0)));
+  if(px.y < hz + 1.0){
+    float dep = max(hz - px.y, 0.0) + 0.6;               // pixels below the skyline
+    float z = 1100.0/dep;                      // distance into the ground
+    vec2 g = vec2((x - 480.0)*z/400.0 + drift*0.5, z);
+    // rough ground lit from the right: brighter where it faces the sun
+    vec2 gt = g*vec2(0.35, 0.35);
+    float e = 0.15;
+    float n0 = fbm(gt), nx = fbm(gt + vec2(e,0.0));
+    float sh = 0.42 + 2.2*(nx - n0) + 0.25*(n0 - 0.5);
+    // far ground is finer than a pixel, so let it settle to an even grey
+    float near = smoothstep(260.0, 40.0, z);
+    sh = mix(0.42, sh, 0.25 + 0.75*near);
+    // craters at two sizes
+    for(int j=0;j<2;j++){
+      float cs = j==0 ? 7.0 : 2.6;
+      vec2 cp = g/cs;
+      vec2 cell = floor(cp), f = fract(cp) - 0.5;
+      float chh = hash(cell + float(j)*31.0);
+      if(chh > 0.5){
+        vec2 o = (vec2(hash(cell+1.3), hash(cell+2.7)) - 0.5)*0.35;
+        float rr = 0.14 + 0.16*hash(cell+4.4);
+        vec2 qv = (f - o)/rr;
+        float r2 = length(qv);
+        float fade = smoothstep(cs*9.0, cs*2.5, z);
+        float m = 1.0;
+        if(r2 < 1.0){
+          // the inner wall facing the sun is bright, the rest lies in shadow
+          float wall = -qv.x;
+          m = qv.x < 0.35 - 0.6*sqrt(max(0.0,1.0-qv.y*qv.y)) + 0.6 ? 0.85 + 0.6*max(0.0, wall) : 0.28;
+        } else if(r2 < 1.4){
+          m = 1.0 + 0.7*max(0.0, qv.x/r2)*(1.4-r2)/0.4 - 0.25*max(0.0,-qv.x/r2)*(1.4-r2)/0.4;
+        }
+        sh *= mix(1.0, m, fade);
+      }
+    }
+    vec3 ground = vec3(0.427,0.416,0.4) * max(sh, 0.04) * 2.0;
+    // light falls off toward the left, away from the sun
+    ground *= 0.5 + 0.7*smoothstep(-200.0, 900.0, x);
+    ground += vec3(0.91,0.69,0.48) * 0.035;  // warm light from Jupiter
+    // the skyline catches the low sun
+    ground += vec3(1.0,0.93,0.82) * exp(-dep*0.5) * 0.7 * smoothstep(-100.0, 700.0, x);
+    // darker near the bottom so the cards stay readable
+    ground *= mix(0.55, 1.0, smoothstep(0.0, 140.0, px.y));
+    col = mix(col, ground, clamp(hz - px.y + 0.5, 0.0, 1.0));
+  }
+
+  // gentle grain against banding
+  col += (hash(px + fract(t)) - 0.5)/255.0*2.0;
+  gl_FragColor = vec4(col, 1.0);
+}`);
+Frame.loop(t => s.draw(t));
+</script></body></html>

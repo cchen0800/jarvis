@@ -1,0 +1,213 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Nebula drift</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Unbounded",sans-serif;--clock-size:160px;--clock-weight:300;--clock-spacing:-.03em;
+  --ink:#f1f5ff;--muted:rgb(225 235 255 / .62);--accent:#5fe0d6;
+  --card-bg:rgb(4 6 14 / .55);--card-line:rgb(95 224 214 / .18);--card-radius:30px;--card-blur:0px;
+  --card-shadow:0 30px 80px rgb(0 0 0 / .45);
+  --shade:radial-gradient(ellipse 900px 520px at 260px 160px,rgb(3 4 10 / .6),transparent 70%),linear-gradient(0deg,rgb(3 4 10 / .78) 0,transparent 42%);
+}
+.fr-stage{background:#03040a}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-clock{line-height:1}
+.fr-ampm{font-family:"Unbounded";font-weight:500;font-size:24px;letter-spacing:.2em;color:var(--accent)}
+.fr-date{font-weight:500;font-size:26px;letter-spacing:.02em;margin-top:22px}
+.fr-label{font-weight:500;letter-spacing:.18em;color:rgb(95 224 214 / .85)}
+.fr-wx-temp{font-family:"Unbounded";font-weight:300;font-size:74px;letter-spacing:-.04em}
+.fr-wx-orb.sun{background:radial-gradient(circle at 40% 38%,#fff6e6,#ffe6c0 30%,#ff9f6b 70%,#d23c8b);box-shadow:0 0 30px rgb(255 200 150 / .5)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#f1f5ff,#b9c6e6 60%,#5c6a9a);box-shadow:0 0 26px rgb(185 198 230 / .35)}
+.fr-art{border-radius:20px;background:
+  radial-gradient(circle at 62% 40%,#ffe6c0 0,rgb(255 230 192 / .0) 9%),
+  radial-gradient(circle at 60% 42%,rgb(95 224 214 / .9),transparent 46%),
+  radial-gradient(circle at 30% 70%,rgb(210 60 139 / .95),transparent 55%),
+  radial-gradient(circle at 80% 85%,rgb(31 181 176 / .6),transparent 50%),#0a0b1c}
+.fr-np-title{font-weight:600}
+.fr-np-bar i{background:linear-gradient(90deg,#d23c8b,#5fe0d6)}
+.fr-row.lit .fr-dot{box-shadow:0 0 14px var(--dot)}
+.fr-news-pic{background:
+  radial-gradient(ellipse 60% 70% at 75% 25%,rgb(95 224 214 / .55),transparent 60%),
+  radial-gradient(ellipse 70% 60% at 20% 30%,rgb(210 60 139 / .6),transparent 65%),#070815}
+.fr-news-text{background:linear-gradient(0deg,rgb(3 4 10 / .9) 20%,transparent)}
+.fr-news-src{color:var(--accent)}
+</style></head><body>
+<script src="frame.js" data-id="14-nebula-drift" data-name="Nebula drift"></script>
+<script>
+// A slow flight through a glowing nebula. The gas is raymarched: each pixel
+// walks 40 steps into a cloud of 3D noise, picks up light where the gas glows
+// and loses it where dark dust blocks the view. Young stars inside light the
+// gas around them. The noise repeats along the flight, so the path loops
+// with no seam, about every 13 minutes.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+// The gas is soft, so a buffer smaller than 960x540 looks the same and costs less.
+c.width = 768; c.height = 432;
+Frame.scene.append(c);
+
+const s = Frame.gl(c, `
+#define PER 96.0          // the flight repeats every PER units
+#define STEPS 40
+#define TAU 6.2831853
+
+float hash13(vec3 p3){p3=fract(p3*.1031);p3+=dot(p3,p3.zyx+31.32);return fract((p3.x+p3.y)*p3.z);}
+float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+
+// Value noise whose lattice wraps along z, so the cloud repeats with no seam.
+float vnoise(vec3 x,float per){
+  vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+  float z0=mod(i.z,per),z1=mod(i.z+1.,per);
+  float a=hash13(vec3(i.xy,z0)),b=hash13(vec3(i.xy+vec2(1,0),z0));
+  float c=hash13(vec3(i.xy+vec2(0,1),z0)),d=hash13(vec3(i.xy+vec2(1,1),z0));
+  float e=hash13(vec3(i.xy,z1)),g=hash13(vec3(i.xy+vec2(1,0),z1));
+  float h=hash13(vec3(i.xy+vec2(0,1),z1)),k=hash13(vec3(i.xy+vec2(1,1),z1));
+  return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),mix(mix(e,g,f.x),mix(h,k,f.x),f.y),f.z);
+}
+const mat2 R=mat2(.8,.6,-.6,.8);
+// Two kinds of cloud from one walk through the noise: soft billows, and
+// thin bright ridges where the noise crosses its middle value.
+vec2 fbm(vec3 p,float per){
+  float v=0.,r=0.,a=.5;
+  for(int i=0;i<4;i++){float n=vnoise(p,per);v+=a*n;if(i<2)r+=a*(1.-abs(2.*n-1.));
+    p.xy=R*p.xy*2.03+vec2(1.7,9.2);p.z*=2.;per*=2.;a*=.5;}
+  return vec2(v,r);
+}
+
+// The flight path: gentle curves that repeat exactly every PER units.
+vec3 path(float z){
+  float w=TAU/PER;
+  return vec3(2.2*sin(z*w*4.)+.9*sin(z*w*7.+1.),1.1*sin(z*w*5.+2.)+.4*sin(z*w*9.),z);
+}
+
+// One young star in each 6 unit stretch of the flight, off to one side.
+vec3 starPos(float cell){
+  float cc=mod(cell,PER/6.);
+  float a=hash12(vec2(cc,3.1))*TAU, r=1.5+hash12(vec2(cc,7.7))*1.6;
+  float z=(cell+.2+.6*hash12(vec2(cc,1.3)))*6.;
+  return path(z)+vec3(cos(a)*r,sin(a)*r*.7,0.);
+}
+vec3 starCol(float cell){
+  float k=hash12(vec2(mod(cell,PER/6.),5.5));
+  return mix(vec3(1.,.86,.68),vec3(.75,.9,1.),k*k);
+}
+
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*u_res)/u_res.y;
+  float T0=u_time;
+  float cz=mod(T0*.12,PER);
+  vec3 ro=path(cz);
+  vec3 ta=path(cz+3.);
+  vec3 fw=normalize(ta-ro);
+  float roll=.18*sin(cz*TAU/PER*4.);
+  vec3 up=vec3(sin(roll),cos(roll),0.);
+  vec3 rt=normalize(cross(fw,up));
+  up=cross(rt,fw);
+  vec3 rd=normalize(fw*1.15+uv.x*rt+uv.y*up);
+
+  // The four stars ahead of the camera.
+  float c0=floor(cz/6.);
+  vec3 sp[4];vec3 sc[4];
+  for(int i=0;i<4;i++){float cl=c0+float(i);sp[i]=starPos(cl);sc[i]=starCol(cl);}
+
+  float drift=T0*.006;
+  vec3 col=vec3(0.);
+  float trans=1.;
+  float tS[4];float Ts[4];
+  for(int i=0;i<4;i++){vec3 d=sp[i]-ro;tS[i]=dot(d,rd);Ts[i]=1.;}
+
+  float dith=hash12(gl_FragCoord.xy);
+  // No jitter on the march: at this step size it shows as grain, and the
+  // slicing it hides is too soft to see in gas this blurry.
+  float j=.5;
+  // Steps grow with distance: fine near the camera, coarse far away, where
+  // a cloud covers fewer pixels anyway.
+  float st=.16;
+  float t=.3+st*j;
+  for(int i=0;i<STEPS;i++){
+    vec3 p=ro+rd*t;
+    vec3 q=p*1.+vec3(drift,-drift*.7,0.);
+    vec2 nn=fbm(q,PER);float n=nn.x;
+    // Keep a clear tunnel along the path so the clouds pass beside us.
+    float tun=length(p.xy-path(p.z).xy);
+    float body=smoothstep(.47,.66,n);float ridge=pow(clamp(nn.y*1.35,0.,1.),5.)*smoothstep(.3,.5,n);
+    float dens=(body*.5+ridge*1.1)*smoothstep(1.1,2.8,tun);
+    // Dark dust: thin lanes where a second noise sits in a narrow band.
+    float dn=vnoise(p*vec3(.9,.9,.45)+vec3(4.,1.,0.),PER*.45);
+    float dust=smoothstep(.16,.02,abs(dn-.55))*smoothstep(.4,.62,n);
+    // Light from the young stars, and the gas colour, teal into magenta.
+    vec3 light=vec3(.0);
+    for(int k=0;k<4;k++){vec3 d=sp[k]-p;float r2=dot(d,d);light+=sc[k]*(2.6/(1.+r2*.4));}
+    float m=vnoise(p*.22+vec3(0.,7.,0.),PER*.22*1.);
+    // Hot gas near a star glows teal, cooler gas further out glows magenta,
+    // and a third noise pushes the border around so it never looks drawn.
+    float L=length(light);
+    float hot=smoothstep(.55,1.5,L+(m-.5)*1.2);
+    vec3 gas=mix(vec3(.86,.16,.5),vec3(.06,.74,.72),hot);
+    // Thin, lightly lit gas leans deep blue, so the clouds have a cold side.
+    gas=mix(vec3(.22,.3,.95),gas,smoothstep(.15,.7,L+body*.4));
+    // Gas right beside a star burns gold, like the hot cores in a Hubble photo.
+    gas=mix(gas,vec3(1.,.78,.45),clamp(L*.22-.32,0.,.55));
+    vec3 em=gas*(.03+L*1.25)*dens*(1.-dust*.92);
+    // Thick gas blocks more light, so the near side of a cloud has a real edge.
+    float ext=body*1.5+ridge*.35+dust*2.6;
+    col+=trans*em*st;
+    float a=exp(-ext*st);
+    // Remember how much light gets through at each star's depth.
+    for(int k=0;k<4;k++){if(t<tS[k])Ts[k]=trans*a;}
+    trans*=a;
+    if(trans<.03)break;
+    t+=st;
+    st=.17+t*.055;
+  }
+
+  // Background stars behind the gas, twinkling slowly.
+  vec2 sv=vec2(atan(rd.x,rd.z),rd.y)*vec2(48.,54.);
+  vec2 cell=floor(sv),fr=fract(sv)-.5;
+  float h=hash12(cell);
+  float star=0.;
+  if(h>.72){vec2 o=vec2(hash12(cell+3.1),hash12(cell+8.4))-.5;float d=length(fr-o*.6);
+    star=exp(-d*d*80.)*(.25+pow(hash12(cell+1.),3.)*2.2)*(.7+.3*sin(T0*(.4+h)+h*40.));}
+  col+=trans*vec3(.85,.9,1.)*star*3.5;
+  // Far away gas, so the gaps between clouds are deep blue, not flat black.
+  // Two octaves, so an empty stretch of the flight still shows distant gas.
+  float far=vnoise(rd*2.2+vec3(0.,0.,3.),1e4)*.65+vnoise(rd*5.1+vec3(9.,2.,0.),1e4)*.35;
+  float farHue=vnoise(rd*1.3+vec3(5.,0.,1.),1e4);
+  vec3 farCol=mix(vec3(.05,.07,.2),vec3(.2,.04,.16),farHue);
+  col+=trans*(vec3(.008,.012,.03)+farCol*smoothstep(.35,.85,far)*.9);
+
+  // The young stars: bright cores with soft halos, dimmed by the gas in front.
+  for(int k=0;k<4;k++){
+    vec3 d=sp[k]-ro;float along=dot(d,rd);
+    if(along>0.){
+      float perp=length(d-rd*along)/along;
+      float fade=smoothstep(26.,10.,along)*smoothstep(.0,.6,along);
+      float core=exp(-perp*perp*5000.)*2.+exp(-perp*60.)*.55+.06/(perp*perp*300.+1.);
+      // Six thin spikes, like a big telescope draws a bright star.
+      vec2 o=vec2(dot(d,rt),dot(d,up))/dot(d,fw)*1.15;
+      vec2 df=uv-o;float r=length(df);
+      float sp6=0.;
+      for(int a=0;a<3;a++){float an=float(a)*1.0472+.26;vec2 nv=vec2(cos(an),sin(an));
+        sp6+=exp(-abs(dot(df,nv))*900.)*exp(-r*9.);}
+      sp6+=exp(-abs(df.y)*1400.)*exp(-r*16.)*.5;
+      float bright=smoothstep(14.,4.,along);
+      col+=sc[k]*(core+sp6*.9*bright)*fade*(.3+.7*Ts[k]);
+    }
+  }
+
+  col+=vec3(.012,.016,.04)*(1.-trans);
+  // A soft shoulder so the brightest gas stays coloured and never clips to white.
+  col=1.-exp(-col*1.9);
+  // A gentle S-curve: deeper shadows and brighter cores, so it never looks foggy.
+  col=mix(col,col*col*(3.-2.*col),.45);
+  float lum=dot(col,vec3(.299,.587,.114));
+  col=max(vec3(0.),mix(vec3(lum),col,1.18));
+  col=col*.95;
+  col+=(dith-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+// ?at=N starts the flight N seconds in, to check other parts of the path.
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + 30 + AT));
+</script></body></html>

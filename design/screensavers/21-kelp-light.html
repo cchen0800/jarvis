@@ -1,0 +1,217 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Kelp light</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Nunito",sans-serif;--clock-size:170px;--clock-weight:900;--clock-spacing:-.01em;
+  --ink:#f2feff;--muted:rgb(222 250 255 / .7);--accent:#8ef0ff;
+  --card-bg:rgb(2 32 46 / .45);--card-line:rgb(160 240 255 / .25);--card-radius:34px;--card-blur:18px;
+  --card-shadow:0 24px 60px rgb(0 18 28 / .35);
+  --shade:linear-gradient(180deg,rgb(1 30 44 / .35) 0,transparent 28%),linear-gradient(0deg,rgb(1 22 32 / .55) 0,transparent 40%);
+}
+.fr-stage{background:#022a3a}
+.fr-clock{text-shadow:0 0 40px rgb(80 220 255 / .45),0 4px 24px rgb(0 40 60 / .5)}
+.fr-ampm{font-family:"Nunito",sans-serif;font-weight:900;font-size:34px;color:var(--muted)}
+.fr-date{font-family:"Geist",sans-serif;font-weight:500;font-size:28px;text-shadow:0 2px 14px rgb(0 40 60 / .6)}
+.fr-label{font-family:"Geist",sans-serif;font-weight:500;color:#8ef0ff}
+.fr-wx-temp{font-size:82px}
+.fr-wx-orb.sun{background:radial-gradient(circle at 38% 34%,#ffffff,#bff8ff 45%,#5fd6f0)}
+.fr-art{border-radius:22px;background:
+  radial-gradient(circle at 30% 25%,rgb(255 255 255 / .55),transparent 40%),
+  conic-gradient(from 200deg,#0b6f8c,#36d1e6,#c9fbff,#1b8fa8,#0b6f8c)}
+.fr-np-bar i{background:#8ef0ff}
+.fr-news-pic{background:
+  repeating-linear-gradient(115deg,rgb(160 245 255 / .18) 0 18px,transparent 18px 60px),
+  linear-gradient(180deg,#0f7f99,#06506b 55%,#023447)}
+.fr-news-text{background:linear-gradient(0deg,rgb(1 26 38 / .9) 45%,transparent)}
+.fr-news-src{color:#8ef0ff}
+.fr-news-text{padding:40px 26px 20px}
+.fr-news-title{-webkit-line-clamp:3;font-size:20px}
+</style></head><body>
+<script src="frame.js" data-id="21-kelp-light" data-name="Kelp light"></script>
+<script>
+// Kelp light: looking up from near the sea floor. Sun shafts sway down from
+// the surface, light nets ripple on the sand, kelp sways at the sides, specks
+// drift up, and a school of small fish crosses every two minutes.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+
+const s = Frame.gl(c, `
+#define TAU 6.2831853
+float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
+float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+float n1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h11(i),h11(i+1.),f);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
+
+// The light net that rippling water throws: a few warped sine waves summed,
+// which leaves thin bright lines where they agree.
+float caustic(vec2 uv,float t){
+  vec2 p=uv*TAU-vec2(250.);
+  vec2 i=p;float c=1.;
+  for(int n=0;n<4;n++){
+    float tt=t*(1.-(3.5/float(n+1)));
+    i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));
+    c+=1./length(vec2(p.x/(sin(i.x+tt)/.005),p.y/(cos(i.y+tt)/.005)));
+  }
+  c/=4.;c=1.17-pow(c,1.4);
+  return pow(abs(c),8.);
+}
+
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_res;
+  float asp=u_res.x/u_res.y;
+  float t=u_time;
+  vec2 p=vec2((uv.x-.5)*asp,uv.y);
+  // The swell rocks the whole view a little.
+  p.x+=sin(t*.21)*.008+sin(t*.13+1.)*.005;
+  p.y+=sin(t*.17+2.)*.004;
+
+  // The open water: deep at the bottom, brighter toward the surface.
+  vec3 deep=vec3(.008,.165,.227),mid=vec3(.024,.314,.42),hi=vec3(.09,.56,.68);
+  vec3 water=mix(deep,mid,smoothstep(.02,.72,p.y));
+  water=mix(water,hi,smoothstep(.5,1.05,p.y)*.75);
+  water+=vec3(.02,.09,.1)*smoothstep(.9,0.,length(p-vec2(.35,1.1)));
+  vec3 col=water;
+
+  // The surface seen from below: a bright shimmer, strongest straight up.
+  float sy=.66;
+  if(p.y>sy){
+    float dy=p.y-sy;
+    float dist=.18/dy;
+    vec2 sp=vec2(p.x*dist*.9,dist)+vec2(t*.012,t*.02);
+    float cs=min(caustic(sp*.32,t*.42)+caustic(sp*.55+vec2(1.3,.4),t*.37+1.)*.6,2.5);
+    float wave=n2(sp*2.5+vec2(t*.3,0.));
+    float k=smoothstep(sy,1.02,p.y);
+    vec3 surf=mix(hi,vec3(.55,.92,1.),.3+.4*wave)+vec3(.85,1.,1.)*cs*1.1;
+    surf+=vec3(.5,.8,.85)*smoothstep(.75,0.,length(vec2(p.x-.42,(p.y-1.05)*1.6)))*.5;
+    col=mix(col,surf,k*k*.9);
+  }
+
+  // The sea floor: a plane seen in perspective, with sand ripples and the
+  // light net crawling across it, fading into the blue with distance.
+  float hz=.43;
+  float floorK=smoothstep(hz+.01,hz-.03,p.y);
+  if(floorK>0.){
+    float dy=max(hz-p.y,.003);
+    float dist=min(.26/dy,60.);
+    vec2 fp=vec2(p.x*dist*1.05,dist);
+    float cc=caustic(fp*.85+vec2(t*.01,0.),t*.33);
+    cc=cc*.8+caustic(fp*1.3+vec2(3.1,1.7),t*.27+2.)*.45;
+    // Far away the net is finer than a pixel and the sum spikes, which drew a
+    // glittering white seam along the horizon. Cap it and fade it out with distance.
+    cc=min(cc,2.2)*exp(-dist*.12);
+    float rip=.5+.5*sin(fp.y*7.+fp.x*1.2+n2(fp*1.3)*5.);
+    rip=mix(rip,.5,smoothstep(4.,14.,dist));
+    vec3 sand=vec3(.24,.48,.48)*mix(.78,1.04,rip);
+    sand*=.55+.25*n2(fp*.6);
+    vec3 lit=sand*(.7+cc*1.9)+vec3(.85,1.,.97)*cc*.75;
+    float fog=1.-exp(-dist*.13);
+    col=mix(col,mix(lit,water,fog),floorK);
+  }
+
+  // Sun shafts, fanning down from a point above the top of the screen.
+  vec2 S=vec2(.42,1.95);
+  vec2 d=p-S;
+  float ang=atan(d.x,-d.y)+sin(t*.11)*.012;
+  float r=n1(ang*34.+t*.16)*.55+n1(ang*71.-t*.23)*.3+n1(ang*13.+t*.07)*.35;
+  r=smoothstep(.48,1.05,r);
+  float fall=smoothstep(-.1,1.,p.y)*(.35+.65*smoothstep(.1,1.,p.y));
+  float rays=r*fall*(.8+.2*sin(t*.5+ang*40.));
+  col+=vec3(.62,.95,1.)*rays*.35;
+
+  // Kelp: seven plants rooted below the screen. Each is a thin stem that
+  // bends with the swell, with long wavy blades on alternating sides that
+  // stream up and out. Near plants are dark and sharp, far ones fade blue.
+  float aa=1.6/u_res.y;
+  for(int i=0;i<7;i++){
+    float fi=float(i);
+    float k=h11(fi*7.3+1.);
+    k=i==0||i==4?k*.25:k;
+    float x0=i<4?-asp*.5+.03+fi*.12+k*.05:asp*.5-.04-(fi-4.)*.15-k*.05;
+    float ph=fi*1.7;
+    float y=p.y;
+    // The stem leans with a slow current and sways with the swell.
+    float sw=sin(t*.31+ph)*.05+sin(t*.17+ph*1.3)*.03;
+    float cx=x0+(sw+.04*sin(y*2.3+ph))*y*y+(.06-.03*k)*y*(i<4?1.:-1.);
+    float soft=aa*(1.+k*4.);
+    float m=smoothstep(.0035+soft,.0035-soft,abs(p.x-cx));
+    float bladeLit=0.;
+    float sc=10.+k*5.;
+    float j0=floor(y*sc);
+    for(int jj=-2;jj<=0;jj++){
+      float j=j0+float(jj);
+      float by=(j+.5)/sc;
+      if(by<.03)continue;
+      float bsw=sin(t*.31+ph)*.05+sin(t*.17+ph*1.3)*.03;
+      float bx=x0+(bsw+.04*sin(by*2.3+ph))*by*by+(.06-.03*k)*by*(i<4?1.:-1.);
+      float sd=mod(j,2.)<1.?1.:-1.;
+      float hb=h11(j*3.1+fi*11.);
+      float an=.75+.35*hb+.12*sin(t*.5+j+ph);
+      vec2 dir=vec2(sd*cos(an),sin(an));
+      vec2 q=p-vec2(bx,by);
+      float al=dot(q,dir);
+      float ac=dot(q,vec2(-dir.y,dir.x));
+      float L=(.11+.08*hb)*(1.-.35*k);
+      // The blade streams with the current: it curls a little and ruffles.
+      ac-=sd*al*al*(1.2+.8*sin(t*.4+j))+.004*sin(al*90.+t*2.+j);
+      float u=clamp(al/L,0.,1.);
+      float hw=(.011+.006*hb)*(1.-.4*k)*pow(sin(3.1416*u),.7)*step(0.,al)*step(al,L);
+      float bm=smoothstep(hw+soft,hw-soft,abs(ac))*step(0.,al)*step(al,L);
+      // A small gas float where each blade meets the stem.
+      bm=max(bm,smoothstep(.007+soft,.007-soft,length(q-dir*.004)));
+      m=max(m,bm);
+      bladeLit=max(bladeLit,bm*u);
+    }
+    vec3 kc=mix(vec3(.008,.125,.098),water*.85,k*.5);
+    // Sun coming through a blade lights it a warm olive.
+    kc+=vec3(.09,.12,.03)*bladeLit*(.3+rays*1.4)*(1.-k*.7);
+    col=mix(col,kc,m);
+  }
+
+  // Specks of marine snow drifting up, brighter where a shaft lights them.
+  for(int l=0;l<2;l++){
+    float fl=float(l);
+    vec2 q=p*(14.+fl*9.)+vec2(sin(t*.1+fl)*.6,-t*(.22+.12*fl));
+    vec2 id=floor(q),f=fract(q)-.5;
+    vec2 o=h22(id)-.5;
+    float hh=h21(id+7.);
+    float sp=smoothstep(.09-fl*.03,0.,length(f-o*.7))*step(.8,hh);
+    col+=vec3(.8,1.,1.)*sp*(.12+rays*1.4)*(.6+.4*sin(t*2.+hh*30.));
+  }
+
+  // A school of small silver fish crosses once every two minutes.
+  float lt=mod(t+90.,120.);
+  if(lt<18.){
+    float u=lt/18.;
+    vec2 cen=vec2(mix(asp*.75,-asp*.75,u),.52+.05*sin(u*6.));
+    vec2 lp=(p-cen)/vec2(.36,.11);
+    lp.y+=sin(lp.x*2.+t*1.5)*.25;
+    float e=length(lp);
+    if(e<1.){
+      vec2 q=(p-cen)*vec2(44.,58.);
+      q.y+=sin(q.x*.15+t*2.)*.6;
+      vec2 id=floor(q),f=fract(q)-.5;
+      float rr=h21(id+3.);
+      vec2 o=(h22(id)-.5)*.62+.08*vec2(sin(t*2.3+rr*20.),cos(t*1.9+rr*13.));
+      float fish=smoothstep(.17,.06,length((f-o)*vec2(1.,3.)))*step(.35,rr)*smoothstep(1.,.55,e);
+      float glint=pow(.5+.5*sin(t*7.+rr*60.),6.);
+      float fade=smoothstep(0.,.08,u)*smoothstep(1.,.92,u);
+      col=mix(col,vec3(.45,.62,.68),fish*.5*fade);
+      col+=vec3(.75,.95,1.)*fish*(.15+glint*1.1)*fade;
+    }
+  }
+
+  // A soft vignette, then a little noise so the gradients do not band.
+  col*=1.-.28*pow(length((uv-vec2(.5,.55))*vec2(1.,1.2)),2.2);
+  col+=(h21(gl_FragCoord.xy+fract(t))-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+
+// A screenshot (?still=40) shows the water as it looks after that many seconds.
+const T0 = Frame.still || 0;
+Frame.loop(t => s.draw(t + T0));
+</script></body></html>

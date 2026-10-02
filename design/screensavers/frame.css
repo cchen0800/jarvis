@@ -1,0 +1,82 @@
+/*
+  The shared frame for every screensaver theme. The defaults match the
+  screensaver on the TVs today (tvos/standby.css). A theme changes the look
+  by setting these variables on :root, and may restyle any .fr- part:
+
+    --clock-font  --clock-size  --clock-weight  --clock-style  --clock-spacing
+    --ui-font     --ink         --muted         --accent
+    --card-bg     --card-line   --card-radius   --card-blur    --card-shadow
+    --shade       the fades behind the clock and the cards (a background value)
+
+  Rules that keep the TV fast: the cards are 384x216 in a row at the bottom
+  left; nothing in .fr-overlay animates every frame; motion lives in #scene.
+*/
+@font-face{font-family:"Anton";src:url(../../tvos/fonts/anton-latin.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face{font-family:"Nunito";src:url(../../tvos/fonts/nunito-latin.woff2) format("woff2");font-weight:900;font-display:block}
+@font-face{font-family:"Instrument Serif";src:url(../../tvos/fonts/instrument-serif-latin.woff2) format("woff2");font-weight:400;font-style:italic;font-display:block}
+@font-face{font-family:"Bricolage Grotesque";src:url(../../tvos/fonts/bricolage-grotesque-latin.woff2) format("woff2");font-weight:700;font-display:block}
+@font-face{font-family:"Unbounded";src:url(../../tvos/fonts/unbounded-latin.woff2) format("woff2");font-weight:600;font-display:block}
+@font-face{font-family:"Big Shoulders Display";src:url(../../tvos/fonts/big-shoulders-display-latin.woff2) format("woff2");font-weight:800;font-display:block}
+@font-face{font-family:"Geist";src:url(../../tvos/fonts/geist-latin.woff2) format("woff2");font-weight:100 900;font-display:block}
+
+:root{
+  --clock-font:"Anton",sans-serif;--clock-size:168px;--clock-weight:400;--clock-style:normal;--clock-spacing:0;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#fffce1;--muted:rgb(255 252 225 / .64);--accent:#f07a52;
+  --card-bg:rgb(12 13 19 / .48);--card-line:rgb(255 252 225 / .13);--card-radius:28px;--card-blur:22px;
+  --card-shadow:0 20px 60px rgb(0 0 0 / .35);
+  --shade:linear-gradient(180deg,rgb(0 0 0 / .45) 0,transparent 30%),linear-gradient(0deg,rgb(0 0 0 / .7) 0,transparent 48%);
+}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+*{box-sizing:border-box}
+.fr-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden;
+  color:var(--ink);font-family:var(--ui-font);-webkit-font-smoothing:antialiased;background:#000}
+.fr-scene{position:absolute;inset:0;overflow:hidden}
+.fr-scene canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fr-shade{position:absolute;inset:0;pointer-events:none;background:var(--shade)}
+.fr-overlay{position:absolute;inset:0;pointer-events:none}
+.fr-muted{color:var(--muted)}
+.fr-label{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+.fr-top{position:absolute;left:96px;top:72px}
+.fr-clock{font-family:var(--clock-font);font-size:var(--clock-size);font-weight:var(--clock-weight);font-style:var(--clock-style);
+  letter-spacing:var(--clock-spacing);line-height:.9;display:flex;align-items:baseline;gap:.08em;font-variant-numeric:tabular-nums}
+.fr-ampm{font-family:var(--ui-font);font-size:28px;font-weight:600;letter-spacing:.12em;font-style:normal;color:var(--muted)}
+.fr-date{margin-top:18px;font-size:26px;color:var(--muted)}
+
+.fr-cards{position:absolute;left:96px;bottom:72px;display:flex;gap:20px}
+.fr-card{width:384px;height:216px;border-radius:var(--card-radius);padding:26px 28px;position:relative;overflow:hidden;
+  background:var(--card-bg);border:1px solid var(--card-line);box-shadow:var(--card-shadow);
+  backdrop-filter:blur(var(--card-blur)) saturate(1.3);-webkit-backdrop-filter:blur(var(--card-blur)) saturate(1.3)}
+
+.fr-wx-main{display:flex;align-items:center;gap:18px;margin:14px 0 10px}
+.fr-wx-temp{font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);font-size:80px;line-height:1}
+.fr-wx-orb{width:58px;height:58px;border-radius:50%;flex:none}
+.fr-wx-orb.sun{background:radial-gradient(circle at 35% 35%,#fff3c4,#ffb347 60%,#f07a52)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffce1,#e6dde0 60%,#bdb4b8)}
+.fr-wx-line{font-size:22px}
+
+.fr-c-music{display:flex;gap:20px;align-items:center}
+.fr-art{width:132px;height:132px;flex:none;border-radius:16px;
+  background:conic-gradient(from 210deg,#ff5f6d,#ffc371,#7b5cff,#21d4fd,#ff5f6d)}
+.fr-np{min-width:0;flex:1}
+.fr-np-title{font-size:26px;font-weight:650;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-np-artist{font-size:20px;margin-top:4px}
+.fr-np-bar{height:4px;border-radius:4px;background:var(--card-line);margin-top:20px;overflow:hidden}
+.fr-np-bar i{display:block;height:100%;background:var(--ink)}
+
+.fr-row{display:flex;align-items:center;gap:14px;font-size:22px;margin-top:16px;color:var(--muted)}
+.fr-row.lit{color:var(--ink)}
+.fr-dot{width:14px;height:14px;border-radius:50%;background:var(--card-line);flex:none}
+.fr-row.lit .fr-dot{background:var(--dot);box-shadow:0 0 12px var(--dot)}
+.fr-name{flex:1}
+
+.fr-c-news{padding:0}
+.fr-news-pic{position:absolute;inset:0;background:linear-gradient(135deg,#2b3a67,#6b4c7a 50%,#c47d5e)}
+.fr-news-text{position:absolute;left:0;right:0;bottom:0;padding:60px 26px 22px;display:flex;flex-direction:column;gap:8px;
+  background:linear-gradient(0deg,rgb(0 0 0 / .78),transparent)}
+.fr-news-src{color:var(--accent)}
+.fr-news-title{font-size:21px;line-height:1.25;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+#fr-error{position:fixed;left:20px;top:20px;right:20px;z-index:99;margin:0;padding:16px;background:#b00020;color:#fff;
+  font:16px/1.4 ui-monospace,monospace;white-space:pre-wrap}

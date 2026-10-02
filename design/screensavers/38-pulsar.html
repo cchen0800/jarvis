@@ -1,0 +1,181 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pulsar</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:170px;--clock-weight:300;--clock-spacing:-.04em;
+  --ink:#f2f2f2;--muted:#7a7a7a;--accent:#ffcc66;
+  --card-bg:#000;--card-line:rgb(242 242 242 / .3);--card-radius:0px;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#000}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.mono,.fr-label,.fr-date,.fr-ampm,.fr-value,.fr-news-src{font-family:"Geist Mono",ui-monospace,monospace}
+.fr-clock{line-height:.9}
+.fr-ampm{font-size:20px;font-weight:400;letter-spacing:.16em;color:var(--muted)}
+.fr-date{font-size:18px;letter-spacing:.12em;text-transform:uppercase;margin-top:26px;color:var(--muted)}
+.fr-label{font-size:14px;letter-spacing:.16em;color:var(--muted)}
+.fr-wx-temp{font-family:"Geist";font-weight:300;letter-spacing:-.04em;font-size:84px}
+.fr-wx-orb{display:none}
+.fr-wx-main{margin:18px 0 10px}
+.fr-wx-line{font-size:20px}
+.fr-art{border-radius:0;background:#000;box-shadow:inset 0 0 0 1px rgb(242 242 242 / .3);position:relative}
+.fr-art svg{position:absolute;inset:0;width:100%;height:100%}
+.fr-np-title{font-weight:400;font-size:26px}
+.fr-np-artist{font-family:"Geist Mono",monospace;font-size:17px}
+.fr-np-bar{height:2px;border-radius:0}
+.fr-row{font-size:21px}
+.fr-dot{border-radius:0;width:10px;height:10px}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-value{font-size:18px}
+.fr-c-news{padding:0}
+.fr-news-pic{display:none}
+.fr-news-text{background:none;top:0;padding:26px 28px;justify-content:flex-start;gap:14px}
+.fr-news-src{color:var(--muted);font-size:13px}
+.fr-news-title{font-weight:400;font-size:23px;line-height:1.3;-webkit-line-clamp:4}
+
+/* The figure captions, set like a plot in a science paper. */
+.ps-cap{position:absolute;font-family:"Geist Mono",monospace;font-size:16px;color:#7a7a7a;letter-spacing:.06em;white-space:nowrap}
+.ps-axis{position:absolute;height:1px;background:rgb(122 122 122 / .55)}
+.ps-tick{position:absolute;width:1px;height:10px;background:rgb(122 122 122 / .55)}
+</style></head><body>
+<script src="frame.js" data-id="38-pulsar" data-name="Pulsar"></script>
+<script>
+// Stacked ridgelines like the Unknown Pleasures cover, which is a plot of
+// successive radio pulses from the pulsar CP 1919. Each line is a pulse: a
+// cluster of sharp peaks in the middle on a quiet, noisy floor. The stack
+// climbs one line every two seconds, and new pulses enter at the bottom.
+// Each line is filled black from its curve down to its own base, so the
+// line in front hides the ones behind it.
+Frame.fps = 30;
+const W = 1920, H = 1080;
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.append(cv);
+const g = cv.getContext('2d');
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+
+// The plot sits in the right two thirds, above the cards.
+const X0 = 780, X1 = 1720, TOP = 232, BOT = 712;
+const LINES = 70, PTS = 200, PERIOD = 2;
+const GAP = (BOT - TOP) / (LINES - 1);
+
+// Small seeded noise helpers.
+const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const smooth = x => x * x * (3 - 2 * x);
+function noise2(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const h = (a, b) => hash(a * 57.0 + b * 113.0);
+  const u = smooth(xf), v = smooth(yf);
+  return (h(xi, yi) * (1 - u) + h(xi + 1, yi) * u) * (1 - v) + (h(xi, yi + 1) * (1 - u) + h(xi + 1, yi + 1) * u) * v;
+}
+
+// One pulse: a broad centre bump, three to five sharp peaks inside it that
+// drift slowly, and a faint noisy floor across the whole width.
+const ys = new Float32Array(PTS);
+function pulse(k, t) {
+  const npk = 3 + Math.floor(hash(k * 3.7) * 3);
+  const peaks = [];
+  for (let j = 0; j < npk; j++) {
+    peaks.push({
+      x: .5 + (hash(k * 9.1 + j * 1.3) - .5) * .2 + .015 * Math.sin(t * .13 + j * 2 + k),
+      w: .008 + hash(k * 4.4 + j * 7.7) * .022,
+      h: .25 + hash(k * 2.2 + j * 3.3) ** 1.5 * .85,
+    });
+  }
+  for (let i = 0; i < PTS; i++) {
+    const x = i / (PTS - 1);
+    const env = Math.exp(-(((x - .5) / .15) ** 2));
+    const env2 = Math.exp(-(((x - .5) / .22) ** 2));
+    let y = 0;
+    for (const p of peaks) y += p.h * Math.exp(-(((x - p.x) / p.w) ** 2));
+    y *= env;
+    const n = noise2(x * 26 + k * 5.3, t * .25 + k * .7) - .5;
+    const n2 = noise2(x * 90 + k * 2.1, t * .4) - .5;
+    y += env2 * (.16 + .32 * noise2(x * 9 + k, t * .1)) + n * .05 + n2 * .045 * (.15 + env2);
+    ys[i] = y;
+  }
+}
+
+// The line colour turns from white to a pale gold once every five minutes.
+function lineColour(t) {
+  const p = (t % 300) / 300;
+  const k = Math.exp(-(((p - .5) / .09) ** 2));
+  const r = 242 + (255 - 242) * k, gg = 242 + (204 - 242) * k, b = 242 + (102 - 242) * k;
+  return [r | 0, gg | 0, b | 0];
+}
+
+const AMP = 104;
+Frame.loop(t0 => {
+  const t = t0 + AT + 30;
+  const step = t / PERIOD, first = Math.floor(step), frac = step - first;
+  const [cr, cg, cb] = lineColour(t);
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, H);
+  g.lineJoin = 'round';
+  g.lineWidth = 2.2;
+  // Back (top) to front (bottom). Line i has id first+i; it climbs as frac grows.
+  for (let i = 0; i <= LINES; i++) {
+    const k = first + i;
+    const base = TOP + (i - frac) * GAP;
+    if (base < TOP - GAP || base > BOT + 1) continue;
+    // Fade in at the bottom and out at the top, so lines never pop.
+    const fadeTop = Math.min(1, (base - (TOP - GAP)) / (GAP * 3));
+    const fadeBot = Math.min(1, (BOT - base) / (GAP * 2));
+    const a = Math.max(0, Math.min(fadeTop, fadeBot)) * .85;
+    pulse(k, t);
+    g.beginPath();
+    g.moveTo(X0, base);
+    for (let j = 0; j < PTS; j++) g.lineTo(X0 + (X1 - X0) * j / (PTS - 1), base - ys[j] * AMP);
+    g.lineTo(X1, base);
+    g.fillStyle = '#000';
+    g.fill();
+    g.strokeStyle = `rgba(${cr},${cg},${cb},${a.toFixed(3)})`;
+    g.stroke();
+  }
+});
+
+// ------------------------------------------------------------ captions
+const ov = Frame.overlay;
+const cap = (text, x, y, extra = '') => {
+  const d = Frame.el('div', 'ps-cap', text);
+  d.style.cssText = `left:${x}px;top:${y}px;${extra}`;
+  ov.append(d);
+  return d;
+};
+// A legend to the left of the plot, right aligned, like a figure in a paper.
+const leg = (text, y, extra = '') => cap(text, 0, y, `right:${W - X0 + 44}px;left:auto;text-align:right;${extra}`);
+leg('CP 1919', BOT - 112, 'color:#cfcfcf;font-size:18px');
+leg('P = 1.337 s', BOT - 82);
+leg('70 successive pulses', BOT - 58);
+leg('intensity over time', BOT - 34);
+leg('FIG. 1', BOT - 150, 'color:#4a4a4a');
+const ax = Frame.el('div', 'ps-axis'); ax.style.cssText = `left:${X0}px;top:${BOT + 22}px;width:${X1 - X0}px`;
+ov.append(ax);
+for (let i = 0; i <= 4; i++) {
+  const x = X0 + (X1 - X0) * i / 4;
+  const tk = Frame.el('div', 'ps-tick'); tk.style.cssText = `left:${x}px;top:${BOT + 22}px`;
+  ov.append(tk);
+  cap((i * 20) + ' ms', x - 18, BOT + 34);
+}
+
+// The album art becomes a tiny ridgeline plot.
+{
+  const NS = 'http://www.w3.org/2000/svg';
+  let paths = '';
+  for (let i = 0; i < 14; i++) {
+    const base = 22 + i * 6.8;
+    let d = `M14 ${base}`;
+    for (let j = 0; j <= 40; j++) {
+      const x = j / 40;
+      const env = Math.exp(-(((x - .5) / .16) ** 2));
+      const y = env * (5 + 18 * hash(i * 7 + j * .37 | 0) * Math.exp(-(((x - .45 - hash(i) * .1) / .06) ** 2))) + hash(i * 31 + j) * 1.2;
+      d += ` L${(14 + x * 104).toFixed(1)} ${(base - y).toFixed(1)}`;
+    }
+    paths += `<path d='${d} L118 ${base}' fill='#000' stroke='#f2f2f2' stroke-width='1.2' stroke-linejoin='round'/>`;
+  }
+  document.querySelector('.fr-art').innerHTML = `<svg viewBox='0 0 132 132' xmlns='${NS}'>${paths}</svg>`;
+}
+</script></body></html>

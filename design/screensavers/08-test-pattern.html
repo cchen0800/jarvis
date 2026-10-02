@@ -1,0 +1,389 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Test pattern</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"IBM Plex Mono",ui-monospace,monospace;--clock-size:160px;--clock-weight:600;--clock-style:normal;--clock-spacing:-.04em;
+  --ui-font:"IBM Plex Mono",ui-monospace,monospace;
+  --ink:rgb(255 255 255 / .92);--muted:#8a8a8a;--accent:#ff2a2a;
+  --card-bg:#000;--card-line:rgb(255 255 255 / .9);--card-radius:0;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#000}
+.fr-top{left:96px;top:72px;background:#000;padding:24px 28px 22px;border:1px solid rgb(255 255 255 / .9)}
+.fr-clock{line-height:.84;gap:.14em}
+.fr-ampm{font-family:var(--ui-font);font-weight:500;font-size:30px;letter-spacing:.06em;color:var(--accent);align-self:flex-start;margin-top:6px}
+.fr-date{margin-top:20px;font-size:24px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.tp-coord{margin-top:10px;font-size:15px;letter-spacing:.1em;color:var(--muted);display:flex;gap:22px}
+.tp-coord b{color:var(--accent);font-weight:500}
+
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;padding:22px 24px}
+.fr-label{font-size:15px;font-weight:500;letter-spacing:.08em;color:var(--accent)}
+.fr-wx-main{margin:18px 0 10px;gap:16px}
+.fr-wx-orb{width:44px;height:44px;border-radius:0;background:repeating-linear-gradient(90deg,#fff 0 4px,#000 4px 8px)!important;box-shadow:none}
+.fr-wx-orb.moon{background:repeating-linear-gradient(0deg,#fff 0 4px,#000 4px 8px)!important}
+.fr-wx-temp{font-family:var(--ui-font);font-weight:600;font-size:84px;letter-spacing:-.05em}
+.fr-wx-line{font-size:20px;text-transform:uppercase;letter-spacing:.04em}
+
+.fr-art{width:128px;height:128px;border-radius:0;background:#000;border:1px solid rgb(255 255 255 / .9);image-rendering:pixelated;background-size:cover}
+.fr-np-title{font-size:24px;font-weight:600;margin-top:12px;letter-spacing:-.01em}
+.fr-np-artist{font-size:18px;text-transform:uppercase;letter-spacing:.06em}
+.fr-np-bar{height:8px;border-radius:0;background:repeating-linear-gradient(90deg,#444 0 4px,transparent 4px 8px);margin-top:18px}
+.fr-np-bar i{background:#fff}
+
+.fr-row{font-size:20px;margin-top:14px;text-transform:uppercase;letter-spacing:.04em}
+.fr-dot{width:14px;height:14px;border-radius:0;background:#333}
+.fr-row.lit .fr-dot{background:#fff;box-shadow:none}
+.fr-value{font-variant-numeric:tabular-nums}
+
+.fr-c-news{padding:0}
+.fr-news-pic{inset:0 0 auto 0;height:58px;background-size:auto 100%;image-rendering:pixelated;border-bottom:1px solid rgb(255 255 255 / .9)}
+.fr-news-text{padding:20px 24px 22px;background:#000;top:58px;gap:8px;padding-top:16px;justify-content:flex-start}
+.fr-news-src{color:var(--accent)}
+.fr-news-title{font-size:19px;font-weight:500;line-height:1.3;-webkit-line-clamp:3;text-transform:none}
+</style></head><body>
+<script src="frame.js" data-id="08-test-pattern" data-name="Test pattern"></script>
+<script>
+// Nine horizontal bands of black and white data patterns, each scrolling at
+// its own slow speed. The patterns are made from real numbers (the time, the
+// date, the weather) turned into bits. Each band is drawn once into an
+// offscreen canvas twice its width, and every frame we only copy a slice of
+// it at a whole-pixel offset, so the bars stay sharp and never shimmer.
+const W = 1920, H = 1080, GAP = 10;
+const c = document.createElement('canvas');
+c.width = W; c.height = H;
+Frame.scene.append(c);
+const ctx = c.getContext('2d', {alpha: false});
+ctx.imageSmoothingEnabled = false;
+
+const WHITE = 'rgba(255,255,255,.9)', GREY = '#6b6b6b', DARK = '#262626', RED = '#ff2a2a';
+
+// Band heights and speeds in px per second (negative scrolls left).
+const SPEC = [
+  {h: 64, v: -38}, {h: 132, v: 18}, {h: 40, v: -84}, {h: 178, v: 26}, {h: 88, v: -56},
+  {h: 52, v: 70}, {h: 214, v: -22}, {h: 44, v: 60}, {h: 178, v: -34},
+];
+// Lay the bands out top to bottom with a small gap for the red ruler marks.
+{
+  let y = 0;
+  const total = SPEC.reduce((a, b) => a + b.h, 0) + GAP * (SPEC.length + 1);
+  const scale = H / total;
+  y = GAP;
+  SPEC.forEach(b => { b.h = Math.round(b.h * scale); b.y = Math.round(y); y += b.h + GAP; });
+  const last = SPEC[SPEC.length - 1];
+  last.h = H - GAP - last.y;
+}
+
+// A small seeded random generator, so a pattern built from the same data
+// looks the same each time.
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
+}
+function hash(str) {
+  let h = 2166136261;
+  for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+// The data as a long string of bits: each character becomes 8 bits.
+function bitsOf(str) {
+  const out = [];
+  for (const ch of str) {
+    const v = ch.charCodeAt(0);
+    for (let i = 7; i >= 0; i--) out.push((v >> i) & 1);
+  }
+  return out;
+}
+function dataString(salt) {
+  const d = new Date(), w = Frame.data.weather;
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(),
+          w.temp, w.low, w.sky, Frame.data.music.track, salt].join('|');
+}
+
+// ------------------------------------------------------------ patterns
+// Every generator fills one tile of width W, then the tile is copied once
+// more to its right so a moving window can wrap without a seam. Anything
+// that repeats inside a tile uses a step that divides W, so the wrap is
+// invisible. Most marks are thin and grey; pure white is kept for a few, so
+// the wall stays calm in a dark room.
+const SOFT = 'rgba(255,255,255,.62)';
+const GEN = {
+  // Classic barcode: bars and spaces 2 to 10 px wide, read from the bits.
+  barcode(g, w, h, bits, r) {
+    let x = 0, i = 0, white = true;
+    while (x < w) {
+      const units = 1 + bits[i % bits.length] + 2 * bits[(i + 1) % bits.length] + (r() < .12 ? 2 : 0);
+      const bw = units * 2;
+      if (white) { g.fillStyle = r() < .3 ? WHITE : SOFT; g.fillRect(x, 0, Math.min(bw, w - x), h); }
+      x += bw + (white ? 0 : Math.floor(r() * 3) * 2); i += 2; white = !white;
+    }
+    // Quiet gaps with guard bars break up the rhythm.
+    for (let gx = 120; gx < w - 80; gx += 360 + Math.floor(r() * 5) * 60) {
+      const gw = 40 + Math.floor(r() * 4) * 24;
+      g.fillStyle = '#000'; g.fillRect(gx, 0, gw, h);
+      g.fillStyle = WHITE; g.fillRect(gx + 8, 0, 2, h); g.fillRect(gx + gw - 10, 0, 2, h);
+    }
+  },
+  // A grid of bits: small cells, mostly off.
+  matrix(g, w, h, bits, r) {
+    const cw = 8, rows = Math.max(2, Math.floor(h / 8)), ch = h / rows;
+    let i = Math.floor(r() * bits.length);
+    for (let x = 0; x < w; x += cw) {
+      const busy = .25 + .5 * (0.5 + 0.5 * Math.sin(x / w * Math.PI * 6 + 1.3));
+      for (let y = 0; y < rows; y++) {
+        const b = bits[i++ % bits.length] & (r() < busy * .7 ? 1 : 0);
+        if (b) { g.fillStyle = r() < .12 ? WHITE : (r() < .6 ? SOFT : GREY); g.fillRect(x, Math.round(y * ch), cw - 3, Math.ceil(ch) - 3); }
+      }
+    }
+  },
+  // A chirp of hairlines: the spacing slides from wide to tight and back,
+  // so the band shimmers like a frequency sweep.
+  sweep(g, w, h, bits, r) {
+    const period = 960;
+    let x = 0;
+    while (x < w) {
+      const phase = (x % period) / period;
+      const gap = 2 + Math.round(22 * (0.5 + 0.5 * Math.cos(phase * Math.PI * 2)));
+      g.fillStyle = gap < 6 ? GREY : SOFT;
+      g.fillRect(x, 0, 1, h);
+      x += gap;
+    }
+    g.fillStyle = '#000';
+    g.fillRect(0, Math.round(h * .5) - 3, w, 6);
+  },
+  // Blocks of fine lines: clusters of 2 px bars with wide quiet gaps.
+  blocks(g, w, h, bits, r) {
+    let x = 0, i = 0;
+    while (x < w) {
+      const n = 3 + Math.floor(r() * 9);
+      const tall = r() < .4;
+      for (let k = 0; k < n && x < w; k++) {
+        g.fillStyle = bits[i++ % bits.length] ? SOFT : GREY;
+        const inset = tall ? 0 : Math.round(h * .25);
+        g.fillRect(x, inset, 2, h - inset * 2);
+        x += 6 + 4 * bits[i++ % bits.length];
+      }
+      x += 60 + Math.floor(r() * 6) * 30;
+    }
+    g.fillStyle = '#3a3a3a';
+    g.fillRect(0, Math.round(h / 2), w, 1);
+  },
+  // A histogram of the data: thin columns rising from the bottom. The curve
+  // mixes waves of unrelated lengths, so it does not visibly repeat.
+  histogram(g, w, h, bits, r) {
+    const ph = [0, 0, 0, 0].map(() => r() * 6.283);
+    for (let x = 0, k = 0; x < w; x += 8, k++) {
+      const u = x / w * Math.PI * 2;
+      let v = .48 + .2 * Math.sin(u * 2 + ph[0]) + .14 * Math.sin(u * 5 + ph[1]) + .09 * Math.sin(u * 11 + ph[2])
+        + .05 * Math.sin(u * 23 + ph[3]) + .06 * (r() - .5);
+      v = Math.max(.05, Math.min(.95, v));
+      const top = Math.round(h * (1 - v));
+      g.fillStyle = '#141414'; g.fillRect(x, 0, 5, top - 6);
+      g.fillStyle = bits[k % bits.length] ? '#5a5a5a' : '#3c3c3c'; g.fillRect(x, top + 6, 5, h - top - 6);
+      g.fillStyle = WHITE; g.fillRect(x, top, 5, 2);
+    }
+    g.fillStyle = SOFT;
+    g.fillRect(0, h - 1, w, 1);
+  },
+  // Grey level steps of uneven width, in an order taken from the bits.
+  steps(g, w, h, bits, r) {
+    const levels = ['#000', '#141414', '#262626', '#3a3a3a', '#525252', '#707070', '#9a9a9a', SOFT];
+    let x = 0, k = 0;
+    while (x < w) {
+      const sw = Math.min(w - x, 40 * (1 + Math.floor(r() * 4)));
+      const lv = (bits[k % bits.length] * 4 + bits[(k + 3) % bits.length] * 2 + bits[(k + 5) % bits.length]);
+      g.fillStyle = levels[lv]; g.fillRect(x, 0, sw, h);
+      x += sw; k += 7;
+    }
+    g.fillStyle = '#000';
+    for (let x2 = 0; x2 < w; x2 += 8) g.fillRect(x2, h - 8, 4, 8);
+  },
+  // Silence: one hairline with sparse ticks and a few short bursts of data.
+  // Ikeda's walls breathe; this band is the breath.
+  silence(g, w, h, bits, r) {
+    const mid = Math.round(h / 2);
+    g.fillStyle = '#4a4a4a'; g.fillRect(0, mid, w, 1);
+    for (let x = 0; x < w; x += 80) { g.fillStyle = '#5a5a5a'; g.fillRect(x, mid - 4, 1, 9); }
+    for (let n = 0; n < 4; n++) {
+      let x = Math.floor(r() * (w - 200) / 8) * 8;
+      const len = 40 + Math.floor(r() * 12) * 8;
+      for (let e = x + len; x < e; x += 2 + 2 * bits[(x >> 1) % bits.length]) {
+        const hh = Math.round(h * (.2 + .6 * r()));
+        g.fillStyle = r() < .25 ? WHITE : SOFT;
+        g.fillRect(x, mid - (hh >> 1), 1, hh);
+      }
+    }
+  },
+  // Rows of small numbers: the data in hex and decimal. Each word sits in a
+  // fixed 48 px slot, so a row fills the tile exactly and the wrap is clean.
+  digits(g, w, h, bits, r, salt) {
+    const size = 14, lh = 18, slot = 48;
+    g.font = `500 ${size}px "IBM Plex Mono", monospace`;
+    g.textBaseline = 'top';
+    const rows = Math.floor((h - 4) / lh);
+    const top = Math.round((h - rows * lh) / 2);
+    const stamp = dataString(salt).slice(0, 18).replace(/\|/g, '.');
+    for (let y = 0; y < rows; y++) {
+      for (let s = 0; s < w / slot; s++) {
+        if (r() < .02 && s < w / slot - 4) {
+          g.fillStyle = WHITE;
+          g.fillText(stamp, s * slot, top + y * lh);
+          s += 3;
+          continue;
+        }
+        if (r() < .18) continue;   // a few empty slots keep it from being a wall
+        const n = Math.floor(r() * 65536);
+        const word = r() < .5 ? n.toString(16).padStart(4, '0') : String(n % 10000).padStart(4, '0');
+        g.fillStyle = r() < .14 ? WHITE : '#5e5e5e';
+        g.fillText(word, s * slot, top + y * lh);
+      }
+    }
+  },
+};
+const KINDS = ['barcode', 'matrix', 'sweep', 'blocks', 'steps', 'histogram', 'silence'];
+// Two bands carry numbers instead of bars, and two stay almost empty.
+const PLAN = ['barcode', 'digits', 'silence', 'matrix', 'sweep', 'steps', 'histogram', 'silence', 'blocks'];
+
+function buildTile(band, kind, salt) {
+  const off = document.createElement('canvas');
+  off.width = W * 2; off.height = band.h;
+  const g = off.getContext('2d', {alpha: false});
+  g.fillStyle = '#000'; g.fillRect(0, 0, W * 2, band.h);
+  const str = dataString(salt);
+  const r = rng(hash(str + kind));
+  // Draw one tile of width W, then copy it into the right half.
+  g.save(); g.beginPath(); g.rect(0, 0, W, band.h); g.clip();
+  GEN[kind](g, W, band.h, bitsOf(str), r, salt);
+  g.restore();
+  g.drawImage(off, 0, 0, W, band.h, W, 0, W, band.h);
+  return off;
+}
+
+// ------------------------------------------------------------ the ruler
+// Thin red tick marks and coordinates in the gaps between bands. They are
+// drawn once and never move; they are small and dim enough to be safe.
+function drawRuler() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.font = '500 10px "IBM Plex Mono", monospace';
+  ctx.textBaseline = 'middle';
+  const edges = SPEC.map(b => b.y - GAP).concat([H - GAP]);
+  edges.forEach((y0, k) => {
+    const mid = y0 + GAP / 2;
+    for (let x = 0; x < W; x += 40) {
+      const major = x % 320 === 0;
+      ctx.fillStyle = major ? RED : 'rgba(255,42,42,.55)';
+      ctx.fillRect(x, major ? y0 + 1 : y0 + 3, 1, major ? GAP - 2 : GAP - 6);
+    }
+    for (let x = 320; x < W; x += 640) {
+      ctx.fillStyle = '#000'; ctx.fillRect(x + 4, y0, 96, GAP);
+      ctx.fillStyle = RED;
+      const band = SPEC[Math.min(k, SPEC.length - 1)];
+      ctx.fillText(`B${String(k).padStart(2, '0')} Y${String(band.y).padStart(4, '0')} X${String(x).padStart(4, '0')}`, x + 7, mid + 1);
+    }
+  });
+}
+
+// ------------------------------------------------------------ run
+const bands = SPEC.map((b, k) => ({...b, kind: PLAN[k], salt: k, tile: null, old: null, swapAt: -1}));
+let ready = false;
+document.fonts.load('500 14px "IBM Plex Mono"').catch(() => {}).finally(() => {
+  drawRuler();
+  bands.forEach(b => { b.tile = buildTile(b, b.kind, b.salt); });
+  ready = true;
+});
+
+// Every 45 seconds one band (taking turns) gets a new pattern. A thin red
+// cursor sweeps across it in 1.6 seconds and leaves the new pattern behind,
+// like a scanner rewriting one line of the wall.
+// ?at=90 starts ninety seconds in, to check the pattern swaps in a still.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+let nextSwap = Math.floor(at / 45) * 45 + 45, swapIndex = 0;
+const WIPE = 1.6;
+const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+
+function slice(tile, b, t, x0, x1) {
+  // Whole-pixel offsets keep every bar edge crisp.
+  // A band moving right shows the tile from further left as time passes.
+  let x = Math.round((((-b.v * t) % W) + W) % W);
+  if (x >= W) x -= W;
+  ctx.drawImage(tile, x + x0, 0, x1 - x0, b.h, x0, b.y, x1 - x0, b.h);
+}
+
+Frame.loop(t0 => {
+  const t = Math.max(0, t0) + at;   // the first frame can stamp a time just before the start
+  if (!ready) return;
+  if (t >= nextSwap) {
+    nextSwap += 45;
+    const b = bands[swapIndex % bands.length];
+    swapIndex += 4; // skip around the screen instead of going top to bottom
+    b.salt += 101;
+    if (b.kind !== 'digits') {
+      const choices = KINDS.filter(k => k !== b.kind);
+      b.kind = choices[hash(String(b.salt)) % choices.length];
+    }
+    b.old = b.tile;
+    b.tile = buildTile(b, b.kind, b.salt);
+    b.swapAt = t;
+  }
+  for (const b of bands) {
+    if (b.old && t - b.swapAt < WIPE) {
+      const cx = Math.round(ease((t - b.swapAt) / WIPE) * W);
+      if (cx > 0) slice(b.tile, b, t, 0, cx);
+      if (cx < W) slice(b.old, b, t, cx, W);
+      ctx.fillStyle = RED;
+      ctx.fillRect(cx - 1, b.y, 2, b.h);
+    } else {
+      if (b.old) b.old = null;
+      slice(b.tile, b, t, 0, W);
+    }
+  }
+});
+
+// ------------------------------------------------------------ the overlay
+// Bracketed codes in red for the card labels, and small bit pictures made in
+// code for the album art and the headline.
+const labels = Frame.cards.querySelectorAll('.fr-label');
+const codes = {'Tonight': '[WX] TONIGHT', 'Now playing': '[NP] NOW PLAYING', 'Living room lights': '[LT] LIGHTS'};
+labels.forEach(l => { if (codes[l.textContent]) l.textContent = codes[l.textContent]; });
+const src = Frame.cards.querySelector('.fr-news-src');
+src.textContent = '[NEWS] NYT · ' + Frame.data.headline.ago.toUpperCase();
+
+function bitPicture(w, h, cell, seed, density) {
+  const p = document.createElement('canvas');
+  p.width = w; p.height = h;
+  const g = p.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const r = rng(seed);
+  for (let y = 0; y < h; y += cell)
+    for (let x = 0; x < w; x += cell)
+      if (r() < density) { g.fillStyle = r() < .15 ? RED : (r() < .25 ? GREY : '#fff'); g.fillRect(x, y, cell, cell); }
+  return p.toDataURL();
+}
+Frame.cards.querySelector('.fr-art').style.backgroundImage = `url(${bitPicture(16, 16, 1, hash(Frame.data.music.track), .5)})`;
+{
+  // The headline picture: a barcode made from the headline itself.
+  const p = document.createElement('canvas');
+  p.width = 384; p.height = 58;
+  const g = p.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 384, 58);
+  const bits = bitsOf(Frame.data.headline.title);
+  let x = 12, i = 0, white = true;
+  while (x < 372) {
+    const bw = (1 + bits[i % bits.length] + 2 * bits[(i + 1) % bits.length]) * 4;
+    if (white) { g.fillStyle = '#fff'; g.fillRect(x, 10, Math.min(bw, 372 - x), 38); }
+    x += bw; i += 2; white = !white;
+  }
+  g.fillStyle = RED; g.fillRect(0, 28, 8, 2); g.fillRect(376, 28, 8, 2);
+  Frame.cards.querySelector('.fr-news-pic').style.backgroundImage = `url(${p.toDataURL()})`;
+}
+
+// A coordinate line under the date, so the clock box reads like a label.
+const coord = Frame.el('div', 'tp-coord');
+Frame.stage.querySelector('.fr-top').append(coord);
+Frame.onMinute(now => {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  coord.innerHTML = `<span><b>[T]</b> ${String(mins).padStart(4, '0')}/1440</span><span><b>[LOC]</b> 34.04N 118.44W</span>`;
+});
+</script></body></html>

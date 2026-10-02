@@ -1,0 +1,279 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Red observatory</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"IBM Plex Mono",ui-monospace,monospace;--clock-size:150px;--clock-weight:300;--clock-style:normal;--clock-spacing:-.04em;
+  --ui-font:"IBM Plex Mono",ui-monospace,monospace;
+  --ink:#c23a22;--muted:#7a1e10;--accent:#b52a16;
+  --card-bg:rgb(10 2 1 / .78);--card-line:rgb(181 42 22 / .22);--card-radius:10px;--card-blur:0px;
+  --card-shadow:none;
+  --shade:linear-gradient(180deg,rgb(0 0 0 / .35) 0,transparent 30%),linear-gradient(0deg,rgb(0 0 0 / .5) 0,transparent 30%);
+}
+.fr-stage{background:#000}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-clock{line-height:.92}
+.fr-ampm{font-family:"IBM Plex Mono";font-weight:400;font-size:26px;letter-spacing:.1em;color:#8f2614}
+.fr-date{font-weight:300;font-size:26px;margin-top:18px;color:#8f2614;letter-spacing:.02em}
+.ro-coord{margin-top:14px;font:400 18px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;color:#7a1e10}
+.fr-label{font-weight:400;font-size:14px;letter-spacing:.18em;color:#7a1e10}
+.fr-wx-temp{font-family:"IBM Plex Mono";font-weight:300;font-size:76px;letter-spacing:-.04em;color:#c23a22}
+.fr-wx-orb,.fr-wx-orb.moon,.fr-wx-orb.sun{width:52px;height:52px;background:radial-gradient(circle at 40% 38%,#b52a16,#6e170c 62%,#2a0805);
+  box-shadow:0 0 22px rgb(181 42 22 / .28)}
+.fr-wx-line{font-size:20px;color:#b52a16}
+.fr-np-title{font-weight:500;font-size:22px;color:#c23a22}
+.fr-np-artist{font-size:19px}
+.fr-np-bar{height:2px;background:rgb(181 42 22 / .18)}
+.fr-np-bar i{background:#b52a16}
+/* The album art is a red ring and a dot, like a reticle. */
+.fr-art{border-radius:6px;background:
+  radial-gradient(circle,#c23a22 0 6px,transparent 7px 38px,#b52a16 39px 41px,transparent 42px),
+  linear-gradient(90deg,transparent 65px,rgb(181 42 22 / .35) 65px 67px,transparent 67px),
+  linear-gradient(0deg,transparent 65px,rgb(181 42 22 / .35) 65px 67px,transparent 67px),
+  #0d0202;box-shadow:inset 0 0 0 1px rgb(181 42 22 / .2)}
+.fr-row{font-size:20px;color:#6e170c}
+.fr-row.lit{color:#c23a22}
+.fr-dot{background:#2a0805}
+.fr-row.lit .fr-dot{background:#b52a16 !important;box-shadow:0 0 10px rgb(181 42 22 / .6) !important}
+.fr-news-pic{background:
+  radial-gradient(circle at 22% 30%,#b52a16 0 1.5px,transparent 2.5px),
+  radial-gradient(circle at 64% 18%,#b52a16 0 2px,transparent 3px),
+  radial-gradient(circle at 82% 46%,#6e170c 0 1.5px,transparent 2.5px),
+  radial-gradient(circle at 40% 52%,#6e170c 0 1px,transparent 2px),
+  radial-gradient(ellipse 70% 30% at 50% 40%,rgb(42 8 5 / .9),transparent 70%),
+  #0d0202}
+.fr-news-text{background:linear-gradient(0deg,rgb(4 1 0 / .92),transparent)}
+.fr-news-src{color:#8f2614}
+.fr-news-title{font-weight:400;font-size:19px;line-height:1.3;color:#c23a22}
+.fr-scene{background:radial-gradient(ellipse 80% 40% at 60% 100%,#1a0503,transparent 70%),#000}
+.ro-sky{position:absolute;will-change:transform;transform-origin:50% 50%}
+.ro-twinkle,.ro-ridge{position:absolute;left:0;top:0;width:1920px;height:1080px}
+</style></head><body>
+<script src="frame.js" data-id="46-red-observatory" data-name="Red observatory"></script>
+<script>
+// A night sky in red only, the way observatories keep their light so eyes
+// stay ready for the dark. The sky is drawn once into one big canvas and the
+// compositor turns it around the pole star (1 degree every 30 seconds), so
+// the per-frame work is one CSS rotate. About 80 brighter stars twinkle on a
+// small canvas redrawn ten times a second, and the same canvas draws a rare
+// meteor. Every colour is rgb(r, r*.12, r*.06). ?meteor=6 makes the first
+// meteor fall 6 seconds in.
+const W = 1920, H = 1080;
+const POLE = {x: 700, y: 130};
+const R = 1560;                 // the sky canvas radius, enough to reach every corner above the trees
+const red = (r, a = 1) => `rgba(${r|0},${(r * .12)|0},${(r * .06)|0},${a})`;
+
+// A seeded random so the sky is the same every night.
+let seed = 46021;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t ^= t + Math.imul(t ^ t >>> 7, 61 | t); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const vnoise = (x, y) => {
+  const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+  return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+};
+const fbm = (x, y) => { let s = 0, a = .5; for (let k = 0; k < 5; k++) { s += a * vnoise(x, y); x = x * 2.03 + 17; y = y * 2.03 + 9; a *= .5; } return s; };
+
+// ------------------------------------------------------------ the sky, drawn once
+const sky = document.createElement('canvas');
+sky.width = sky.height = 2 * R;
+sky.className = 'ro-sky';
+sky.style.cssText = `left:${POLE.x - R}px;top:${POLE.y - R}px;width:${2 * R}px;height:${2 * R}px`;
+const g = sky.getContext('2d');
+
+// The Milky Way runs at an angle, close past the pole, as it does past Cassiopeia.
+const band = {a: -0.62, off: 330};       // angle of the band and its distance from the pole
+const bandAt = (x, y) => {
+  const dx = x - R, dy = y - R;
+  const across = -Math.sin(band.a) * dx + Math.cos(band.a) * dy - band.off;
+  const along = Math.cos(band.a) * dx + Math.sin(band.a) * dy;
+  const width = 300 + 120 * fbm(along * .0012, 3.1);
+  const core = Math.exp(-Math.pow(across / width, 2));
+  const lanes = fbm(along * .003 + 40, across * .006 + 7);
+  const dust = fbm(along * .002, across * .003);
+  return {core, lanes, dust, across, width};
+};
+
+// 1) A soft glow for the band, worked out at a quarter of the size and scaled up.
+{
+  const q = 4, n = (2 * R) / q, glow = document.createElement('canvas');
+  glow.width = glow.height = n;
+  const gg = glow.getContext('2d'), img = gg.createImageData(n, n), d = img.data;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const b = bandAt(i * q, j * q);
+    let v = b.core * (.45 + .9 * b.dust);
+    // The dark lanes of dust cut through the middle of the band.
+    v *= 1 - .8 * Math.max(0, (b.lanes - .48) * 3.2) * Math.exp(-Math.pow(b.across / (b.width * .45), 2));
+    v = Math.max(0, v);
+    const r = Math.min(255, 78 * v * v + 30 * v + 5 * b.dust);
+    const k = (j * n + i) * 4;
+    d[k] = r; d[k + 1] = r * .12; d[k + 2] = r * .06; d[k + 3] = 255;
+  }
+  gg.putImageData(img, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(glow, 0, 0, 2 * R, 2 * R);
+}
+
+// 2) Thousands of tiny dim stars crowded into the band.
+for (let k = 0; k < 90000; k++) {
+  const x = rnd() * 2 * R, y = rnd() * 2 * R;
+  const b = bandAt(x, y);
+  const keep = Math.pow(b.core, 1.4) * (.3 + 1.2 * b.dust) * (1 - .9 * Math.max(0, (b.lanes - .48) * 3));
+  if (rnd() > keep) continue;
+  g.fillStyle = red(60 + 70 * rnd(), .35 + .4 * rnd());
+  g.fillRect(x, y, rnd() < .8 ? 1 : 1.6, rnd() < .8 ? 1 : 1.6);
+}
+
+// 3) The field stars: most of them faint, a few bright with a small glow.
+const sprite = (r, glowA) => {
+  const c = document.createElement('canvas'), s = 32;
+  c.width = c.height = s;
+  const x = c.getContext('2d'), gr = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  gr.addColorStop(0, red(255, 1));
+  gr.addColorStop(.1, red(230, .9));
+  gr.addColorStop(.22, red(181, glowA));
+  gr.addColorStop(1, red(110, 0));
+  x.fillStyle = gr; x.fillRect(0, 0, s, s);
+  return c;
+};
+const bright = sprite(1, .35), soft = sprite(.6, .18);
+const twinklers = [];
+const visible = (x, y) => true;
+for (let k = 0; k < 18000; k++) {
+  const x = rnd() * 2 * R, y = rnd() * 2 * R;
+  if (Math.hypot(x - R, y - R) > R) continue;
+  const m = Math.pow(rnd(), 5.5);             // brightness: almost all faint
+  if (m > .22 && twinklers.length < 80 && rnd() < .55) {
+    twinklers.push({x: x - R, y: y - R, m, period: 3 + 6 * rnd(), phase: rnd() * 6.283, p2: 1.7 + rnd()});
+    continue;
+  }
+  // Only the brightest few get a glow; the rest stay sharp pinpoints, as
+  // real stars do, so the sky reads as stars and not as embers.
+  if (m > .45) {
+    const sz = 8 + 14 * m;
+    g.globalAlpha = .5 + .5 * m;
+    g.drawImage(m > .6 ? bright : soft, x - sz / 2, y - sz / 2, sz, sz);
+    g.globalAlpha = 1;
+  } else {
+    g.fillStyle = red(120 + 330 * m, .55 + .45 * Math.min(1, m * 5));
+    const s = m > .12 ? 2 : (m > .02 ? 1.5 : 1.1);
+    g.fillRect(x - s / 2, y - s / 2, s, s);
+  }
+}
+// The pole star itself, a touch brighter than its neighbours.
+g.drawImage(bright, R - 14, R - 14, 28, 28);
+Frame.scene.append(sky);
+
+// ------------------------------------------------------------ twinkles and meteors
+const tw = document.createElement('canvas');
+tw.width = W; tw.height = H; tw.className = 'ro-twinkle';
+const tg = tw.getContext('2d');
+Frame.scene.append(tw);
+
+// ------------------------------------------------------------ the tree ridge
+{
+  const pts = [];
+  let path = `M0 ${H} L0 812`;
+  for (let x = 0; x <= W; x += 6) {
+    const base = 812 - 70 * fbm(x * .0016, 2.2) - 34 * Math.sin(x * .0021 + 1);
+    path += ` L${x} ${base.toFixed(1)}`;
+  }
+  path += ` L${W} ${H} Z`;
+  // Pines and round trees on top of the ridge line.
+  let trees = '';
+  for (let x = -10; x < W + 10;) {
+    const base = 812 - 70 * fbm(x * .0016, 2.2) - 34 * Math.sin(x * .0021 + 1) + 6;
+    const h = 40 + 90 * Math.pow(rnd(), 1.4) * (.6 + .6 * fbm(x * .004, 9));
+    if (rnd() < .78) {
+      const w = h * (.2 + .1 * rnd());
+      let d = `M${x - w} ${base}`;
+      // A pine is a stack of jagged tiers.
+      const tiers = 5 + (rnd() * 3 | 0);
+      for (let k = 0; k < tiers; k++) {
+        const y0 = base - h * (k / tiers), y1 = base - h * ((k + 1) / tiers);
+        const ww = w * (1 - k / tiers);
+        d += ` L${(x - ww).toFixed(1)} ${y0.toFixed(1)} L${(x - ww * .35).toFixed(1)} ${(y1 + h * .04).toFixed(1)}`;
+      }
+      d += ` L${x} ${(base - h * 1.04).toFixed(1)}`;
+      for (let k = tiers - 1; k >= 0; k--) {
+        const y0 = base - h * (k / tiers), y1 = base - h * ((k + 1) / tiers);
+        const ww = w * (1 - k / tiers);
+        d += ` L${(x + ww * .35).toFixed(1)} ${(y1 + h * .04).toFixed(1)} L${(x + ww).toFixed(1)} ${y0.toFixed(1)}`;
+      }
+      trees += d + ' Z ';
+      x += w * (.7 + rnd() * 1.2);
+    } else {
+      const r = h * .32;
+      trees += `M${x - r} ${base} a${r} ${r * 1.1} 0 0 1 ${2 * r} 0 Z `;
+      x += r * 1.6;
+    }
+  }
+  const ridge = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ridge.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  ridge.setAttribute('class', 'ro-ridge');
+  ridge.innerHTML = `<path d="${path} ${trees}" fill="#000"/>`;
+  Frame.scene.append(ridge);
+}
+
+// ------------------------------------------------------------ the coordinate line
+// The point straight overhead in West LA, worked out from the clock once a minute.
+const coord = document.createElement('div');
+coord.className = 'ro-coord';
+document.querySelector('.fr-top').append(coord);
+Frame.onMinute(now => {
+  const jd = now.getTime() / 864e5 + 2440587.5;
+  let lst = (18.697374558 + 24.06570982441908 * (jd - 2451545)) % 24;
+  lst = (lst - 118.45 / 15 + 48) % 24;
+  const h = Math.floor(lst), m = Math.floor((lst - h) * 60);
+  coord.textContent = `ZENITH  RA ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m / DEC +34° 03′`;
+});
+
+// ------------------------------------------------------------ the loop
+const params = new URLSearchParams(location.search);
+let nextMeteor = params.has('meteor') ? Number(params.get('meteor')) : 180 + rnd() * 180;
+let meteor = null, lastTw = -1;
+
+function drawTwinkles(t, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  tg.clearRect(0, 0, W, H);
+  for (const st of twinklers) {
+    const x = POLE.x + st.x * c - st.y * s, y = POLE.y + st.x * s + st.y * c;
+    if (x < -20 || x > W + 20 || y < -20 || y > 860) continue;
+    // Small steps in brightness on each star's own slow clock, never a flash.
+    const k = .5 + .5 * Math.sin(t * 6.283 / st.period + st.phase) * Math.sin(t * 6.283 / (st.period * st.p2) + st.phase * 2);
+    const a = (.55 + .45 * k) * (.6 + .4 * st.m);
+    const sz = 9 + 18 * st.m;
+    tg.globalAlpha = a;
+    tg.drawImage(st.m > .55 ? bright : soft, x - sz / 2, y - sz / 2, sz, sz);
+  }
+  tg.globalAlpha = 1;
+  if (meteor) {
+    const u = (t - meteor.t0) / 1.5;
+    if (u > 1) { meteor = null; return; }
+    const head = {x: meteor.x + meteor.dx * u, y: meteor.y + meteor.dy * u};
+    const len = .35 * Math.sin(Math.PI * Math.min(1, u * 1.2));
+    const tail = {x: head.x - meteor.dx * len, y: head.y - meteor.dy * len};
+    const fade = Math.sin(Math.PI * u);
+    const gr = tg.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    gr.addColorStop(0, red(181, 0));
+    gr.addColorStop(1, red(230, .55 * fade));
+    tg.strokeStyle = gr; tg.lineWidth = 2.2; tg.lineCap = 'round';
+    tg.beginPath(); tg.moveTo(tail.x, tail.y); tg.lineTo(head.x, head.y); tg.stroke();
+  }
+}
+
+Frame.fps = 30;
+Frame.loop(t => {
+  // One degree every 30 seconds, turning the way the northern sky turns.
+  const deg = -t / 30;
+  sky.style.transform = `rotate(${deg.toFixed(4)}deg)`;
+  if (!meteor && t >= nextMeteor) {
+    const a = .45 + rnd() * .5, len = 260 + rnd() * 160;
+    meteor = {t0: t, x: 900 + rnd() * 700, y: 160 + rnd() * 300, dx: -Math.cos(a) * len, dy: Math.sin(a) * len};
+    nextMeteor = t + 180 + rnd() * 180;
+  }
+  // The twinkles redraw ten times a second; a meteor needs every frame.
+  if (meteor || t - lastTw >= .1) { lastTw = t; drawTwinkles(t, deg * Math.PI / 180); }
+});
+</script></body></html>

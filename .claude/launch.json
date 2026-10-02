@@ -36,6 +36,12 @@
         "18147"
       ],
       "port": 18147
+    },
+    {
+      "name": "screensavers",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "18160", "--bind", "127.0.0.1"],
+      "port": 18160
     }
   ]
 }

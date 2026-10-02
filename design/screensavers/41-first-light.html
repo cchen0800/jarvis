@@ -1,0 +1,221 @@
+<!doctype html><html><head><meta charset="utf-8"><title>First light</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Instrument Serif",serif;--clock-size:190px;--clock-weight:400;--clock-style:italic;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#fff1d6;--muted:rgb(255 241 214 / .62);--accent:#f08a4b;
+  --clock-ink:#c9846e;
+  --card-bg:rgb(30 12 8 / .6);--card-line:rgb(246 195 122 / .12);--card-radius:28px;--card-blur:18px;
+  --card-shadow:0 24px 60px rgb(10 3 2 / .45);
+  --shade:radial-gradient(ellipse 52% 46% at 14% 14%,rgb(20 6 3 / .5),transparent 70%),
+          linear-gradient(0deg,rgb(11 3 2 / .66) 0,transparent 42%);
+}
+.fr-stage{background:#0b0302}
+.fr-top{top:62px}
+.fr-clock{color:var(--clock-ink);line-height:.86;text-shadow:0 2px 40px rgb(20 6 3 / .5);transition:color 6s ease}
+.fr-ampm{font-family:"Geist";font-style:normal;font-weight:500;font-size:26px;letter-spacing:.18em;color:var(--muted)}
+.fr-date{margin-top:14px;font-size:26px;font-weight:400;letter-spacing:.06em;color:rgb(255 241 214 / .7)}
+
+/* The sky moves behind the cards every frame, so the cards skip the live
+   blur (that made this TV lag before) and fake the smoked glass with a tint. */
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(170deg,rgb(246 195 122 / .06),transparent 55%),var(--card-bg)}
+/* A thin honey highlight along the top edge of every card. */
+.fr-card::before{content:"";position:absolute;left:24px;right:24px;top:0;height:1px;pointer-events:none;z-index:2;
+  background:linear-gradient(90deg,transparent,rgb(246 195 122 / .55),transparent)}
+.fr-label{font-weight:500;letter-spacing:.16em;color:rgb(255 241 214 / .55)}
+.fr-wx-temp{font-family:"Instrument Serif";font-style:italic;font-size:92px;font-weight:400}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:radial-gradient(circle at 40% 38%,#fff1d6,#f6c37a 45%,#f08a4b 80%);
+  box-shadow:0 0 30px rgb(240 138 75 / .45)}
+.fr-np-title{font-weight:600}
+.fr-np-bar{background:rgb(255 241 214 / .14)}
+.fr-np-bar i{background:linear-gradient(90deg,#b2381c,#f6c37a)}
+.fr-art{border-radius:14px;background:
+  radial-gradient(circle at 62% 62%,#fff1d6 0 9px,rgb(246 195 122 / .55) 12px,transparent 34px),
+  linear-gradient(180deg,transparent 58%,#2a0c06 58% 70%,#140503 70%),
+  linear-gradient(180deg,#5a1a0e,#b2381c 45%,#f08a4b 62%)}
+.fr-news-pic{background:
+  radial-gradient(ellipse 22% 26% at 70% 62%,rgb(255 241 214 / .7),transparent 70%),
+  radial-gradient(ellipse 80% 30% at 30% 100%,#140503 60%,transparent 61%),
+  linear-gradient(180deg,transparent 64%,#2a0c06 64%),
+  linear-gradient(180deg,#5a1a0e,#b2381c 48%,#f08a4b 70%)}
+.fr-news-text{background:linear-gradient(0deg,rgb(20 6 3 / .85),transparent)}
+/* The two little sunrise pictures dim with the sky, so at night they are not the brightest thing in the room. */
+.fr-news-pic,.fr-art{opacity:var(--pic,1);transition:opacity 6s ease}
+.fr-news-src{color:var(--accent)}
+.fr-row.lit .fr-dot{box-shadow:0 0 12px var(--dot)}
+</style></head><body>
+<script src="frame.js" data-id="41-first-light" data-name="First light"></script>
+<script>
+// A slow sunrise over a hazy valley. One number, dawn (0 to 1), drives the
+// whole sky. From 05:45 to 07:15 dawn follows the real clock. Outside that
+// window it holds a dark ember at night and runs a 20 minute demo by day,
+// 10 minutes up and 10 minutes down. ?dawn=0.6 pins it for screenshots. Drawn at half size, 30 frames a second.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+uniform float u_dawn;
+const float HZ = 0.385;
+
+float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+float n1(float x) { float i = floor(x), f = fract(x); return mix(h1(i), h1(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+float fbm1(float x) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * n1(x); x = x * 2.07 + 3.1; a *= 0.48; }
+  return v;
+}
+float h2(vec2 p) { p = mod(p, 289.0); return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1, 0)), u.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm2(vec2 p) { return 0.62 * n2(p) + 0.38 * n2(p * 2.1 + 5.3); }
+
+// The warm ramp, night ember to paper white. No blue anywhere.
+vec3 ramp(float x) {
+  x = clamp(x, 0.0, 1.0) * 5.0;
+  vec3 c0 = vec3(0.043, 0.012, 0.008), c1 = vec3(0.353, 0.102, 0.055), c2 = vec3(0.698, 0.220, 0.110);
+  vec3 c3 = vec3(0.941, 0.541, 0.294), c4 = vec3(0.965, 0.765, 0.478), c5 = vec3(1.0, 0.945, 0.839);
+  if (x < 1.0) return mix(c0, c1, x);
+  if (x < 2.0) return mix(c1, c2, x - 1.0);
+  if (x < 3.0) return mix(c2, c3, x - 2.0);
+  if (x < 4.0) return mix(c3, c4, x - 3.0);
+  return mix(c4, c5, x - 4.0);
+}
+
+float ridge(float x, float base, float amp, float freq, float seed, float drift) {
+  return base + amp * (fbm1(x * freq + seed + drift) - 0.45);
+}
+
+void main() {
+  vec2 q = gl_FragCoord.xy / u_res;
+  float asp = u_res.x / u_res.y;
+  float D = u_dawn;
+  float t = u_time;
+
+  // The sun climbs straight up and drifts a little right over the full climb.
+  vec2 sun = vec2(0.60 + 0.031 * D, HZ - 0.115 + 0.30 * D);
+  vec2 dv = (q - sun) * vec2(asp, 1.0);
+  float sd = length(dv);
+  float rise = smoothstep(0.0, 1.0, D);
+
+  // Sky: brightest at the horizon under the sun, darker up high.
+  float above = max(q.y - HZ, 0.0) / (1.0 - HZ);
+  float level = 0.04 + 0.80 * pow(D, 0.75) - pow(above, 0.85) * (0.46 - 0.08 * D);
+  level += 0.22 * exp(-abs(q.x - sun.x) * 2.2) * exp(-above * 2.5) * rise;
+  float glowWide = exp(-sd * 3.2), glowNear = exp(-sd * 11.0);
+  level += (0.18 * glowWide + 0.25 * glowNear) * smoothstep(0.08, 0.6, D);
+  vec3 col = ramp(level);
+  col *= mix(0.55, 1.0, smoothstep(-0.05, 0.6, D)) * (1.0 - 0.25 * above * (1.0 - D));
+
+  // The sun disc: deep red low down, pale gold once it is up.
+  float r = 0.058;
+  float disc = 1.0 - smoothstep(r - 0.004, r + 0.004, sd);
+  vec3 sunCol = mix(vec3(1.0, 0.48, 0.22), vec3(1.0, 0.96, 0.88), smoothstep(0.2, 0.75, D));
+  col = mix(col, sunCol, disc * smoothstep(0.12, 0.45, D));
+  col += vec3(1.0, 0.70, 0.40) * glowNear * 0.25 * smoothstep(0.2, 0.7, D);
+
+  // Ridges, far to near. Each slides sideways a little, more for the near one.
+  float x = q.x * asp;
+  float far = ridge(x, HZ + 0.03, 0.20, 1.7, 11.0, t * 0.00006);
+  float mid = ridge(x, HZ - 0.075, 0.26, 1.15, 37.0, t * 0.00012);
+  float nea = ridge(x, HZ - 0.20, 0.30, 0.8, 71.0, t * 0.0002);
+  vec3 horizon = ramp(0.04 + 0.80 * pow(D, 0.75) + 0.18 * exp(-abs(q.x - sun.x) * 2.2) * rise);
+  vec3 dark = vec3(0.028, 0.008, 0.005);
+  float aa = 1.2 / u_res.y;
+
+  // A thin ember line along the far ridge top, strongest before dawn.
+  float overFar = q.y - far;
+  col += vec3(0.30, 0.07, 0.03) * exp(-max(overFar, 0.0) * 70.0) * step(0.0, overFar) * (1.0 - 0.7 * D) * 0.6;
+
+  // Mist band lying on the far valley, crawling left.
+  float mt = t * 0.0042;
+  vec2 mp = vec2(x * 2.4 + mt, q.y * 14.0);
+  float warp = fbm2(mp * 0.7 + vec2(mt * 0.3, 0.0));
+  float mn = fbm2(mp + vec2(warp * 1.6, warp * 0.6));
+
+  vec3 layers[3];
+  float tops[3];
+  tops[0] = far; tops[1] = mid; tops[2] = nea;
+  // Silhouettes keep the hue of the sky, just darker, so they stay warm.
+  vec3 tint = horizon * vec3(1.0, 0.78, 0.62);
+  layers[0] = mix(dark, tint, 0.40);
+  layers[1] = mix(dark, tint, 0.20);
+  layers[2] = mix(dark, tint, 0.07);
+  for (int i = 0; i < 3; i++) {
+    float top = tops[i];
+    float inside = 1.0 - smoothstep(top - aa, top + aa, q.y);
+    // Valley haze: each ridge gets lighter toward its foot.
+    float depth = smoothstep(0.0, 0.2, top - q.y);
+    vec3 rc = mix(layers[i], tint * (0.75 - 0.12 * float(i)), depth * (0.62 - 0.1 * float(i)));
+    // Sun light scatters across the ridge edge near the sun.
+    rc += vec3(0.9, 0.45, 0.2) * glowWide * 0.10 * rise * exp(-(top - q.y) * 30.0);
+    col = mix(col, rc, inside);
+    // A mist band floats over the foot of the ridge just painted.
+    if (i < 2) {
+      float c0 = tops[i + 1] + (i == 0 ? 0.035 : 0.03);
+      float band = exp(-pow((q.y - c0) / 0.05, 2.0));
+      float m = smoothstep(0.3, 0.8, mn) * band * (0.85 - 0.2 * float(i));
+      vec3 mc = horizon * vec3(1.0, 0.9, 0.8) * (0.45 + 0.4 * D);
+      col = mix(col, mc, m * (0.3 + 0.55 * D));
+    }
+  }
+
+  // A little film grain keeps the 8-bit gradient from banding.
+  float g = h2(gl_FragCoord.xy + fract(t * 7.0) * 113.0) - 0.5;
+  col += g * (1.6 / 255.0);
+  // Soft vignette.
+  col *= 0.86 + 0.14 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.3);
+  gl_FragColor = vec4(max(col, 0.0), 1.0);
+}`);
+
+const uDawn = s.gl.getUniformLocation(s.prog, 'u_dawn');
+const params = new URLSearchParams(location.search);
+const pinned = params.has('dawn') ? Math.min(1, Math.max(0, Number(params.get('dawn')))) : null;
+
+// The demo starts part way up so the first look is a sunrise, not a black frame.
+const DEMO = 1200, DEMO_START = 0.28;
+const ease = x => x * x * (3 - 2 * x);
+// At night (19:00 to 05:45) the sky waits before dawn: a dark ember that
+// swells and fades over 12 minutes, never past brick red, so the bedroom
+// stays dark. In the day the demo runs. ?demo plays the demo at any hour.
+const demoAlways = params.has('demo');
+function target(t) {
+  if (pinned !== null) return pinned;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  if (mins >= 345 && mins <= 435) return ease((mins - 345) / 90);
+  if (!demoAlways && (mins >= 1140 || mins < 345)) return .07 + .09 * (.5 - .5 * Math.cos(t * Math.PI * 2 / 720));
+  const ph = ((t / DEMO) + DEMO_START) % 1;
+  return ease(ph < .5 ? ph * 2 : 2 - ph * 2);
+}
+
+// Once a minute the clock and the cards take the colour of the light.
+const mixHex = (a, b, k) => {
+  const pa = a.match(/\w\w/g).map(h => parseInt(h, 16)), pb = b.match(/\w\w/g).map(h => parseInt(h, 16));
+  return 'rgb(' + pa.map((v, i) => Math.round(v + (pb[i] - v) * k)).join(' ') + ')';
+};
+let lastT = 0;
+Frame.onMinute(() => {
+  const d = target(lastT);
+  const root = document.documentElement.style;
+  root.setProperty('--clock-ink', mixHex('c9846e', 'fff1d6', d));
+  const r = Math.round(30 + 10 * d), g = Math.round(12 + 6 * d);
+  root.setProperty('--card-bg', `rgb(${r} ${g} 8 / ${(.6 + .06 * d).toFixed(2)})`);
+  root.setProperty('--pic', (.4 + .6 * Math.min(1, d * 1.6)).toFixed(2));
+});
+
+let dawn = null;
+Frame.loop((t, dt) => {
+  lastT = t;
+  const want = target(t);
+  // Every change is eased over seconds, so nothing jumps.
+  dawn = dawn === null ? want : dawn + (want - dawn) * Math.min(1, dt / 4);
+  s.gl.useProgram(s.prog);
+  s.gl.uniform1f(uDawn, dawn);
+  s.draw(t + 600);
+});
+</script></body></html>

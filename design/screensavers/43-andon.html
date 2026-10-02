@@ -1,0 +1,386 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Andon</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@700&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Zen Old Mincho",serif;--clock-size:160px;--clock-weight:700;--clock-spacing:-.04em;
+  --ui-font:"Zen Kaku Gothic New",sans-serif;
+  --ink:#e9dcc3;--muted:rgb(233 220 195 / .58);--accent:#c8642f;
+  --cedar:#3a2a1a;
+  --card-bg:rgb(28 20 13 / .82);--card-line:rgb(90 66 42 / .7);--card-radius:4px;--card-blur:0px;
+  --card-shadow:0 18px 40px rgb(0 0 0 / .45);
+  --shade:linear-gradient(0deg,rgb(10 8 6 / .55) 0,transparent 26%);
+}
+.fr-stage{background:#0a0806}
+.fr-scene>*{position:absolute;left:0;top:0;pointer-events:none}
+.fr-scene canvas.an-glow{inset:auto;width:1800px;height:900px;will-change:transform,opacity;transform-origin:0 0}
+.fr-scene canvas.an-core{inset:auto;width:450px;height:350px;will-change:transform,opacity;transform-origin:0 0}
+.fr-scene canvas.an-branch{inset:auto;width:1250px;height:860px;will-change:transform;transform-origin:100% 0}
+.fr-scene canvas.an-paper{width:1920px;height:1080px}
+.fr-scene canvas.an-pool{inset:auto;width:900px;height:260px;will-change:transform,opacity}
+.fr-scene canvas.an-halo{inset:auto;width:640px;height:640px;will-change:transform,opacity}
+.fr-scene canvas.an-lamp{inset:auto;width:200px;height:320px;will-change:transform}
+.fr-scene canvas.an-flame{inset:auto;width:200px;height:320px;will-change:transform,opacity}
+
+.fr-top{left:104px;top:118px}
+.fr-clock{gap:.14em;line-height:1;text-shadow:0 2px 24px rgb(10 8 6 / .6)}
+.fr-ampm{font-family:"Zen Kaku Gothic New";font-weight:500;font-size:26px;letter-spacing:.14em;color:var(--muted)}
+.fr-date{margin-top:20px;font-size:24px;font-weight:500;letter-spacing:.12em;color:rgb(233 220 195 / .72)}
+.an-kanji{font-family:"Zen Old Mincho",serif;font-weight:700;letter-spacing:.2em;margin-right:22px;color:var(--ink)}
+
+.fr-cards{bottom:66px}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;border:1px solid var(--cedar)}
+/* The second frame line, set in 6px, like the edge of a shoji. */
+.fr-card::after{content:"";position:absolute;inset:6px;border:1px solid rgb(90 66 42 / .45);border-radius:2px;pointer-events:none}
+.fr-label{font-weight:700;font-size:15px;letter-spacing:.22em;color:rgb(233 220 195 / .52)}
+.fr-wx-temp{font-family:"Zen Old Mincho";font-weight:700;font-size:80px;letter-spacing:-.03em}
+.fr-wx-orb.moon{width:52px;height:52px;background:radial-gradient(circle at 42% 40%,#f3ead6,#e9dcc3 60%,#b9a988);box-shadow:0 0 22px rgb(233 220 195 / .25)}
+.fr-wx-orb.sun{width:52px;height:52px;background:#c8642f;box-shadow:0 0 22px rgb(200 100 47 / .4)}
+.fr-wx-line{font-weight:500}
+.fr-art{border-radius:2px;background:#4a5235;position:relative;box-shadow:inset 0 0 0 1px rgb(233 220 195 / .1)}
+.fr-art svg{position:absolute;inset:0;width:100%;height:100%}
+.fr-np-title{font-family:"Zen Old Mincho";font-weight:700;font-size:25px}
+.fr-np-bar{height:3px;border-radius:0;background:rgb(233 220 195 / .12)}
+.fr-np-bar i{background:#c8642f}
+.fr-row{font-weight:500}
+.fr-dot{border-radius:0;width:12px;height:12px;background:rgb(90 66 42 / .8)}
+.fr-row.lit .fr-dot{background:#c8642f;box-shadow:0 0 10px rgb(200 100 47 / .55)}
+.fr-c-news{border-color:var(--cedar)}
+.fr-news-pic{background:
+  repeating-linear-gradient(90deg,transparent 0 92px,rgb(10 8 6 / .85) 92px 97px),
+  repeating-linear-gradient(0deg,transparent 0 64px,rgb(10 8 6 / .85) 64px 69px),
+  radial-gradient(ellipse 60% 80% at 74% 62%,#c8642f,#6b4a2a 30%,#2a1d12 66%,#140e09)}
+.fr-news-text{background:linear-gradient(0deg,rgb(14 10 7 / .92) 30%,transparent)}
+.fr-news-src{color:#c8642f}
+</style></head><body>
+<script src="frame.js" data-id="43-andon" data-name="Andon"></script>
+<script>
+// A wall of shoji lit from behind by a low paper lamp. Everything is painted
+// once at load: the paper, the lattice and the pine branch. Each frame only
+// moves the glow and turns the branch, with transform and opacity, so the
+// Mac Mini only composites. The paper and lattice darken the glow the way a
+// multiply blend would, but as black with alpha, which costs less.
+const W = 1920, H = 1080;
+const scene = Frame.scene;
+const make = (w, h, cls) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (cls) c.className = cls; return c; };
+
+// Seeded random, so the room is the same every load.
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// ---------------------------------------------------------------- the glow
+// The pool of lamp light: brightest near the floor, falling off up the wall.
+const LAMP = {x: 1760, y: 900};
+const glow = make(1800, 900, 'an-glow');
+{
+  const g = glow.getContext('2d');
+  g.scale(.5, .5);
+  const grad = g.createRadialGradient(1800, 1260, 0, 1800, 1260, 2050);
+  grad.addColorStop(0, '#6b4a2a');
+  grad.addColorStop(.1, '#644527');
+  grad.addColorStop(.26, '#4a331c');
+  grad.addColorStop(.46, '#2c1e11');
+  grad.addColorStop(.72, '#1a120a');
+  grad.addColorStop(1, '#0a0806');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 3600, 1800);
+}
+// The flame's warm heart, low and small, kept on its own layer so it can breathe.
+const core = make(450, 350, 'an-core');
+{
+  const g = core.getContext('2d');
+  g.scale(.5, .5);
+  const grad = g.createRadialGradient(450, 520, 0, 450, 520, 440);
+  grad.addColorStop(0, 'rgb(200 100 47 / .62)');
+  grad.addColorStop(.3, 'rgb(200 100 47 / .26)');
+  grad.addColorStop(.7, 'rgb(160 80 36 / .06)');
+  grad.addColorStop(1, 'rgb(160 80 36 / 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 900, 700);
+  // The lamp's own paper box, a soft bright upright shape seen through the shoji.
+  g.filter = 'blur(26px)';
+  g.fillStyle = 'rgb(214 128 70 / .5)';
+  g.fillRect(372, 330, 156, 230);
+  g.filter = 'blur(12px)';
+  g.fillStyle = 'rgb(232 160 98 / .3)';
+  g.fillRect(392, 360, 116, 180);
+  g.filter = 'none';
+}
+scene.append(glow, core);
+
+// ---------------------------------------------------------------- the pine
+// A branch reaching in from the top left, drawn as a blurred silhouette.
+const BW = 1250, BH = 860;
+const branch = make(BW, BH, 'an-branch');
+{
+  const raw = make(BW, BH);
+  const g = raw.getContext('2d');
+  g.strokeStyle = g.fillStyle = '#000';
+  g.lineCap = 'round';
+  function tuft(x, y, size, dir) {
+    // A pine pad, the way cloud pruned pines grow: a flat twig with fine
+    // straight needles brushed upward and outward from it, so the pad reads
+    // as a soft fan of bristles, wider than it is tall.
+    const twig = size * 1.5;
+    const tx = Math.cos(dir) * twig, ty = Math.sin(dir) * twig * .4;
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + tx, y + ty); g.stroke();
+    const n = 220 + size * 4;
+    for (let i = 0; i < n; i++) {
+      const k = rnd();
+      const bx = x + tx * k, by = y + ty * k;
+      const up = -Math.PI / 2 + (Math.cos(dir) > 0 ? .5 : -.5);
+      const a = up + (rnd() - .5) * 2.4;
+      const len = size * (.35 + rnd() * .55) * (1 - Math.abs(k - .55) * .9);
+      g.lineWidth = .7 + rnd() * .6;
+      g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + Math.cos(a) * len, by + Math.sin(a) * len * .8); g.stroke();
+    }
+  }
+  function limb(x, y, ang, len, width, depth) {
+    // A crooked limb: short straight runs with small turns, like old pine.
+    let px = x, py = y, a = ang;
+    const steps = 6;
+    const pts = [];
+    for (let i = 0; i < steps; i++) {
+      a += (rnd() - .5) * .5;
+      const nx = px + Math.cos(a) * len / steps, ny = py + Math.sin(a) * len / steps;
+      g.lineWidth = width * (1 - i / steps * .6);
+      g.beginPath(); g.moveTo(px, py); g.lineTo(nx, ny); g.stroke();
+      pts.push([nx, ny, a]);
+      px = nx; py = ny;
+    }
+    if (depth > 0) {
+      for (let i = 1; i < steps; i += 2) {
+        const [bx, by, ba] = pts[i];
+        const side = i % 4 === 1 ? 1 : -1;
+        limb(bx, by, ba + side * (.55 + rnd() * .4), len * (.42 + rnd() * .15), width * .5, depth - 1);
+      }
+    }
+    // Tufts sit at the tips and along the upper side of each limb.
+    tuft(px - Math.cos(a) * 40, py - 10, 84 + depth * 14, a);
+    if (depth < 2) {
+      tuft(pts[2][0], pts[2][1] - 6, 60, pts[2][2]);
+      tuft(pts[4][0], pts[4][1] - 6, 66, pts[4][2]);
+    }
+  }
+  // Drawn mirrored, so the branch reaches in from the right, over the lit paper.
+  g.translate(BW, 0); g.scale(-1, 1);
+  limb(-30, 40, .42, 960, 30, 2);
+  limb(-20, 190, .7, 540, 18, 1);
+  const g2 = branch.getContext('2d');
+  g2.filter = 'blur(2.5px)';
+  g2.globalAlpha = .6;
+  g2.drawImage(raw, 0, 0);
+  g2.filter = 'none';
+}
+scene.append(branch);
+
+// --------------------------------------------------- the paper and lattice
+// Painted as black with alpha: clear where the washi lets light through,
+// opaque where the wood stands in front of it.
+const paper = make(W, H, 'an-paper');
+{
+  const g = paper.getContext('2d');
+  // A faint even haze for the paper itself.
+  g.fillStyle = 'rgb(0 0 0 / .08)';
+  g.fillRect(0, 0, W, H);
+  // Blotchy thickness, the way handmade paper is uneven.
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 20 + rnd() * 90;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgb(0 0 0 / ${.03 + rnd() * .05})`);
+    grad.addColorStop(1, 'rgb(0 0 0 / 0)');
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // Long kozo fibres: thin curling strokes, a little darker than the sheet.
+  g.lineCap = 'round';
+  for (let i = 0; i < 5200; i++) {
+    let x = rnd() * W, y = rnd() * H, a = rnd() * Math.PI * 2;
+    const len = 18 + rnd() * 70;
+    g.strokeStyle = `rgb(0 0 0 / ${.025 + rnd() * .05})`;
+    g.lineWidth = .6 + rnd() * .9;
+    g.beginPath(); g.moveTo(x, y);
+    for (let s = 0; s < 4; s++) {
+      a += (rnd() - .5) * .9;
+      x += Math.cos(a) * len / 4; y += Math.sin(a) * len / 4;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // Fine grain over everything.
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = Math.min(255, d[i] + (rnd() * 16 | 0));
+  g.putImageData(img, 0, 0);
+
+  // The wood: a top rail, four sliding panels, and a kick plate at the floor.
+  const wood = 'rgb(0 0 0 / .9)';
+  const bar = (x, y, w, h, a = .9) => {
+    // Each bar casts a soft shadow onto the paper just beside it.
+    g.fillStyle = 'rgb(0 0 0 / .16)';
+    g.fillRect(x - 2, y - 2, w + 4, h + 4);
+    g.fillStyle = `rgb(0 0 0 / ${a})`;
+    g.fillRect(x, y, w, h);
+  };
+  const TOP = 64, BOT = 884, PW = 480;
+  g.fillStyle = 'rgb(0 0 0 / .96)';
+  g.fillRect(0, 0, W, TOP);
+  g.fillRect(0, BOT, W, H - BOT);
+  for (let p = 0; p < 4; p++) {
+    const x0 = p * PW;
+    // Stiles at the panel edges.
+    bar(x0, TOP, 24, BOT - TOP, .94);
+    bar(x0 + PW - 24, TOP, 24, BOT - TOP, .94);
+    bar(x0, TOP, PW, 22, .94);
+    bar(x0, BOT - 26, PW, 26, .94);
+    // Kumiko: three columns and seven rows of thin bars.
+    const ix = x0 + 24, iw = PW - 48, iy = TOP + 22, ih = BOT - 26 - iy;
+    for (let c = 1; c < 3; c++) bar(Math.round(ix + iw * c / 3 - 3), iy, 6, ih);
+    for (let r = 1; r < 7; r++) bar(ix, Math.round(iy + ih * r / 7 - 3), iw, 6);
+  }
+  // A thin bright seam where two panels overlap, the only light on the wood.
+  g.globalCompositeOperation = 'destination-out';
+  for (let p = 1; p < 4; p++) {
+    g.fillStyle = 'rgb(0 0 0 / .35)';
+    g.fillRect(p * PW - 1, TOP + 22, 2, BOT - TOP - 48);
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+scene.append(paper);
+
+// ---------------------------------------------------------------- the andon
+// The lamp itself stands on the floor in front of the shoji, to the right
+// of the cards: a dark wooden frame on four short legs, paper sides lit
+// from a small flame low inside. It is painted once. The paper and the
+// flame are two canvases, so only the flame layer's opacity breathes.
+const LW = 200, LH = 320;
+const FOOT = 1012;                      // where the legs meet the floor
+const BOX = {x: 44, y: 46, w: 112, h: 232};  // the paper body inside the canvas
+function lampBody(g, lit) {
+  const {x, y, w, h} = BOX;
+  if (lit) {
+    // The paper, warmer and brighter near the bottom where the flame sits.
+    const pg = g.createLinearGradient(0, y, 0, y + h);
+    pg.addColorStop(0, '#3e220f');
+    pg.addColorStop(.42, '#6e3f1c');
+    pg.addColorStop(.8, '#a0612e');
+    pg.addColorStop(1, '#94592a');
+    g.fillStyle = pg;
+    g.fillRect(x, y, w, h);
+    // Paper texture: faint vertical fibres and soft blotches.
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle = `rgb(0 0 0 / ${.03 + rnd() * .05})`;
+      g.fillRect(x + rnd() * w, y + rnd() * h, .8 + rnd(), 6 + rnd() * 26);
+    }
+    // The far side of the frame shows through the paper as soft shadow lines.
+    g.fillStyle = 'rgb(30 14 6 / .28)';
+    g.fillRect(x + w * .5 - 2, y, 4, h);
+    g.fillRect(x, y + h * .42 - 2, w, 4);
+  } else {
+    // The flame: a bright warm heart low in the box, seen through the paper.
+    g.save();
+    g.beginPath(); g.rect(x, y, w, h); g.clip();
+    const fg = g.createRadialGradient(x + w / 2, y + h * .78, 0, x + w / 2, y + h * .74, h * .62);
+    fg.addColorStop(0, 'rgb(255 214 150 / .78)');
+    fg.addColorStop(.22, 'rgb(240 168 96 / .5)');
+    fg.addColorStop(.6, 'rgb(200 110 50 / .14)');
+    fg.addColorStop(1, 'rgb(200 110 50 / 0)');
+    g.fillStyle = fg;
+    g.fillRect(x, y, w, h);
+    g.restore();
+  }
+}
+function lampFrame(g) {
+  const {x, y, w, h} = BOX;
+  const wood = '#140b06', edge = 'rgb(120 70 34 / .5)';
+  g.fillStyle = wood;
+  // Four corner posts, the front two drawn, running down to short legs.
+  g.fillRect(x - 9, y - 10, 10, h + 10 + (FOOT - 1012) + 40);
+  g.fillRect(x + w - 1, y - 10, 10, h + 50);
+  // Top rail, a middle rail and the bottom rail.
+  g.fillRect(x - 14, y - 14, w + 28, 9);
+  g.fillRect(x - 9, y + h * .42 - 3, w + 18, 6);
+  g.fillRect(x - 9, y + h - 2, w + 18, 10);
+  // A thin lit edge where the flame catches the inner face of each post.
+  g.fillStyle = edge;
+  g.fillRect(x, y, 1.5, h);
+  g.fillRect(x + w - 2.5, y, 1.5, h);
+  // A low stretcher between the legs, just above the floor.
+  g.fillStyle = wood;
+  g.fillRect(x - 9, y + h + 26, w + 18, 5);
+}
+const lamp = make(LW, LH, 'an-lamp');
+{ const g = lamp.getContext('2d'); lampBody(g, true); }
+const flame = make(LW, LH, 'an-flame');
+{ const g = flame.getContext('2d'); lampBody(g, false); }
+const wood = make(LW, LH, 'an-lamp');
+{ const g = wood.getContext('2d'); lampFrame(g); }
+// Light spilling out around the lamp, and a warm pool on the floor below it.
+const halo = make(320, 320, 'an-halo');
+{
+  const g = halo.getContext('2d');
+  const hg = g.createRadialGradient(160, 170, 0, 160, 170, 160);
+  hg.addColorStop(0, 'rgb(220 128 60 / .26)');
+  hg.addColorStop(.4, 'rgb(200 108 48 / .1)');
+  hg.addColorStop(1, 'rgb(200 108 48 / 0)');
+  g.fillStyle = hg; g.fillRect(0, 0, 320, 320);
+}
+const pool = make(450, 130, 'an-pool');
+{
+  const g = pool.getContext('2d');
+  g.setTransform(1, 0, 0, .18, 0, 0);
+  const pg = g.createRadialGradient(225, 360, 0, 225, 360, 225);
+  pg.addColorStop(0, 'rgb(200 112 52 / .34)');
+  pg.addColorStop(.45, 'rgb(170 90 40 / .12)');
+  pg.addColorStop(1, 'rgb(170 90 40 / 0)');
+  g.fillStyle = pg; g.fillRect(0, 0, 450, 722);
+}
+// Paper, then the flame on the paper, then the wood on top, so the frame
+// stays dark when the flame brightens.
+scene.append(pool, halo, lamp, flame, wood);
+
+// ---------------------------------------------------------------- the cards
+// The kanji weekday sits before the English date.
+const KANJI = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
+const dateEl = document.querySelector('.fr-date');
+Frame.onMinute(now => {
+  const eng = now.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'});
+  dateEl.innerHTML = '';
+  dateEl.append(Frame.el('span', 'an-kanji', KANJI[now.getDay()]), eng);
+});
+// Album art: an ink circle on moss.
+document.querySelector('.fr-art').innerHTML =
+  '<svg viewBox="0 0 100 100"><path d="M71 26c-9-8-27-9-38 2-12 12-11 31 1 41 11 9 29 8 38-4 6-8 7-18 3-26" fill="none" stroke="#e9dcc3" stroke-width="5.5" stroke-linecap="round" opacity=".9"/></svg>';
+
+// ---------------------------------------------------------------- the motion
+// Smooth noise from a few slow sines, so nothing flickers.
+const wave = (t, a, b, c) => (Math.sin(t * a) + Math.sin(t * b + 1.7) * .6 + Math.sin(t * c + 4.1) * .3) / 1.9;
+Frame.loop(t => {
+  // The whole lamp glow drifts 40 px left and right over 30 minutes.
+  const drift = Math.sin(t * Math.PI * 2 / 1800) * 20 + wave(t, .013, .021, .034) * 6;
+  const breathe = 1 + .04 * wave(t, 1.9, 2.9, 4.3) * .5 + .02 * wave(t, .7, 1.1, 1.6);
+  glow.style.transform = `translate(${LAMP.x - 1800 + drift}px,${LAMP.y - 1260}px) scale(2)`;
+  glow.style.opacity = (.96 * breathe).toFixed(4);
+  core.style.transform = `translate(${LAMP.x - 450 + drift * 1.1}px,${LAMP.y - 560}px) scale(2)`;
+  core.style.opacity = (.85 + .15 * wave(t, 1.7, 2.6, 3.9)).toFixed(4);
+  // The lamp and its light drift with the glow, a few pixels over half an
+  // hour, so its bright paper never sits on one spot of the panel.
+  const lx = LAMP.x + drift * 1.1;
+  const flick = .9 + .1 * wave(t, 1.7, 2.6, 3.9);
+  lamp.style.transform = `translate(${(lx - LW / 2).toFixed(2)}px,${FOOT - (BOX.y + BOX.h + 40)}px)`;
+  flame.style.transform = wood.style.transform = lamp.style.transform;
+  flame.style.opacity = flick.toFixed(4);
+  halo.style.transform = `translate(${(lx - 320).toFixed(2)}px,${FOOT - 140 - 320 - 40}px) scale(2)`;
+  halo.style.opacity = (.8 + .2 * flick).toFixed(4);
+  pool.style.transform = `translate(${(lx - 450).toFixed(2)}px,${FOOT - 130}px) scale(2,2)`;
+  pool.style.transformOrigin = '0 0';
+  pool.style.opacity = (.85 + .15 * flick).toFixed(4);
+  // The branch sways like a slow pendulum, about 1.5 degrees every 14 seconds.
+  // Every few minutes the swing settles and comes back a little different.
+  const gust = .55 + .45 * (.5 + .5 * Math.sin(t * Math.PI * 2 / 210 + Math.sin(t / 97)));
+  const sway = 1.5 * gust * Math.sin(t * Math.PI * 2 / (14 + 2 * Math.sin(t / 150))) + .25 * wave(t, .9, 1.4, 2.3);
+  branch.style.transform = `translate(${W - BW + 40}px,10px) rotate(${(sway - 1).toFixed(3)}deg)`;
+});
+</script></body></html>

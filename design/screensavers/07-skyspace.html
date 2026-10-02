@@ -1,0 +1,190 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Skyspace</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Instrument Serif",serif;--clock-size:184px;--clock-weight:400;--clock-style:italic;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#fffaf4;--muted:rgb(255 250 244 / .76);--accent:#ffd2b0;
+  --card-bg:rgb(30 20 50 / .14);--card-line:rgb(255 255 255 / .30);--card-radius:30px;--card-blur:30px;
+  --card-shadow:0 24px 70px rgb(20 12 40 / .22),inset 0 1px 0 rgb(255 255 255 / .30);
+  --shade:radial-gradient(ellipse 40% 40% at 13% 15%,rgb(20 12 40 / .30),transparent 72%),
+          linear-gradient(0deg,rgb(20 12 40 / .26) 0,transparent 26%);
+}
+.fr-stage{background:#7a5aa8}
+.fr-top{top:62px}
+.fr-clock{line-height:.86;text-shadow:0 2px 3px rgb(20 12 40 / .12),0 8px 50px rgb(20 12 40 / .34)}
+.fr-ampm{font-family:"Geist";font-style:normal;font-weight:500;font-size:26px;letter-spacing:.2em;color:var(--muted);text-shadow:0 2px 20px rgb(20 12 40 / .3)}
+.fr-date{margin-top:16px;font-size:27px;font-weight:450;letter-spacing:.04em;color:rgb(255 250 244 / .9);text-shadow:0 2px 24px rgb(20 12 40 / .4)}
+
+.fr-card{color:var(--ink);text-shadow:0 1px 14px rgb(20 12 40 / .3);
+  backdrop-filter:blur(var(--card-blur)) saturate(1.25) brightness(.8);-webkit-backdrop-filter:blur(var(--card-blur)) saturate(1.25) brightness(.8)}
+.fr-label{font-weight:500;letter-spacing:.16em;color:rgb(255 250 244 / .82)}
+.fr-wx-temp{font-family:"Instrument Serif";font-style:italic;font-size:96px;font-weight:400}
+.fr-wx-orb.sun{background:radial-gradient(circle at 38% 36%,#fffaf0,#ffc49a 58%,#f08a68);box-shadow:0 0 30px rgb(255 210 170 / .7)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffdf8,#e7defa 60%,#b9a2e0);box-shadow:0 0 30px rgb(230 220 255 / .7)}
+.fr-np-title{font-weight:600}
+.fr-np-bar{background:rgb(255 255 255 / .26)}
+.fr-np-bar i{background:#fffaf4}
+/* The album art and the news picture are small skyspaces of their own. */
+.fr-art{border-radius:20px;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .3);background:
+  linear-gradient(160deg,#3f7fe0,#8fc4f2) 36px 30px/60px 60px no-repeat,
+  radial-gradient(circle at 50% 0%,#ffe2c8,#f39a70 55%,#c4607a)}
+.fr-news-pic{background:
+  linear-gradient(180deg,#1c2058,#3a3a86) 66% 22%/30% 44% no-repeat,
+  radial-gradient(ellipse at 30% 0%,#ffd9ef,#d07ac0 55%,#7d4aa0)}
+.fr-news-text{background:linear-gradient(0deg,rgb(24 16 52 / .66),transparent)}
+.fr-news-src{color:#fff1e4}
+.fr-row{color:rgb(255 250 244 / .72)}
+.fr-dot{background:rgb(255 255 255 / .3)}
+</style></head><body>
+<script src="frame.js" data-id="07-skyspace" data-name="Skyspace"></script>
+<script>
+// Sitting on the bench of a James Turrell skyspace, looking up and ahead. A
+// real 3D room is traced per pixel: a low square room, a lit ceiling with a
+// square opening cut to a knife edge, and the far walls with the ledge that
+// hides the light. Light from the ledge washes the ceiling, brightest near
+// the walls. The sky in the opening and the light on the ceiling each run
+// through four colours on a 6 minute cycle, paired so the ceiling is always
+// the opposite of the sky. That pairing makes the sky look flat and painted
+// on, which is the whole trick of the room.
+// Clouds sit on a high plane, so they cross the opening with true
+// perspective. The view sways by a degree or two over many minutes, so no
+// bright edge stays on the same pixels.
+// ?phase=0.5 pins the colour cycle (0 to 1) for screenshots.
+Frame.fps = 30;
+const CYCLE = 360;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+// Each row: sky high, sky low, the ceiling light. The four main pairs sit
+// at even rows; the odd rows are hand-picked steps between them, so a blend
+// never passes through grey (aqua to apricot in a straight mix is khaki).
+const KEYS = [
+  ['#2f78dc', '#7fb6f0', '#ff9a62'],   // clear blue over a tangerine ceiling
+  ['#5fb0e8', '#a8dcf2', '#d8487e'],
+  ['#7fd8d2', '#c4efe6', '#8a3fc0'],   // pale aqua over violet
+  ['#c6a8ec', '#e8d0f4', '#3a58b8'],
+  ['#ff9a74', '#ffd0a8', '#2462a8'],   // apricot over deep cobalt
+  ['#d8607a', '#f0a08a', '#5a3aa8'],
+  ['#0d1240', '#262a72', '#e07cc4'],   // indigo night over orchid
+  ['#1a2a78', '#4a5aa8', '#f0a070'],
+].map(r => r.map(hex));
+const pin = new URLSearchParams(location.search).get('phase');
+const start = pin !== null ? Number(pin) * CYCLE : (Date.now() / 1000) % CYCLE;
+
+// Mix between two keys with an eased blend, so each colour rests a little.
+function at(phase, col) {
+  const x = ((phase % 1) + 1) % 1 * KEYS.length, i = Math.floor(x), f = x - i;
+  const e = f * f * f * (f * (f * 6 - 15) + 10);
+  const a = KEYS[i][col], b = KEYS[(i + 1) % KEYS.length][col];
+  return a.map((v, k) => v + (b[k] - v) * e);
+}
+
+// Full size, because the knife edge is the point and a scaled-up half-size
+// edge goes soft. The shader is short (no loops but the 3-octave clouds,
+// which run only inside the opening), so 1080p at 30 fps is cheap.
+const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; Frame.scene.append(c);
+const s = Frame.gl(c, `
+uniform vec3 u_sky, u_skylow, u_ceil;
+uniform float u_night, u_cloud, u_yaw, u_pitch;
+const float W=1.75;      // half width of the room
+const float H=1.05;      // ceiling height above the eye
+const float A=.46;       // half width of the opening
+const float LEDGE=.075;  // the fascia that hides the light, below the ceiling
+const vec2 CAM=vec2(-.28,-1.25);
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*vn(p);p=p*2.03+vec2(17.1,9.3);a*=.5;}return v;}
+float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+// A soft filmic curve: strong light rolls off to a pale glow, never clips flat.
+vec3 tone(vec3 x){return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);}
+
+vec3 skyAt(vec3 d,float px){
+  vec3 col=mix(u_skylow,u_sky,smoothstep(.45,.95,d.z));
+  // High thin cloud on a plane far above, drifting on a slow wind.
+  vec2 cp=(CAM+d.xy*(7./d.z))*vec2(.22,.62)+vec2(u_time*.006,u_time*.0025);
+  float cl=fbm(cp+vec2(fbm(cp*.7+u_time*.004)*1.4,0.));
+  cl=smoothstep(.52-.08*u_cloud,.82,cl)*u_cloud;
+  float bright=max(dot(u_sky,vec3(.3,.5,.2)),.2);
+  col=mix(col,mix(vec3(1.,.97,.95),u_ceil,.25)*min(bright*1.3+.14,1.),cl*.55);
+  // Stars on a very far plane, only when the sky is deep indigo.
+  vec2 sp=d.xy/d.z*46.;
+  vec2 g=floor(sp),f=fract(sp)-.5;
+  vec2 o=vec2(h21(g+7.7),h21(g+1.3))-.5;
+  float fp=46./d.z*px/d.z;
+  float r=length(f-o*.7)/fp;
+  float st=step(.93,h21(g+3.1))*smoothstep(1.7,.35,r)*(.55+.45*sin(u_time*.8+h21(g)*40.))*(.35+.65*h21(g+9.));
+  col+=vec3(.95,.93,1.)*st*u_night;
+  return col;
+}
+
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*u_res)/(.5*u_res.y);
+  const float TANH=.58;
+  float px=2.*TANH/u_res.y;
+  float cp=cos(u_pitch),sp=sin(u_pitch),cy=cos(u_yaw),sy=sin(u_yaw);
+  vec3 fw=vec3(sy*cp,cy*cp,sp), rt=vec3(cy,-sy,0.), up=cross(rt,fw);
+  vec3 d=normalize(fw+(uv.x*rt+uv.y*up)*TANH);
+
+  // Where the ray meets the ceiling plane, and how big a pixel is there.
+  // Rays at or below eye level never reach the ceiling; keep them on the wall.
+  float dz=max(d.z,.02);
+  float t=H/dz;
+  vec2 P=CAM+t*d.xy;
+  float fp=min(t*px/dz,.05);
+  float dw=W-max(abs(P.x),abs(P.y));   // distance to the nearest wall
+  float dh=box(P,vec2(A),.012);         // distance to the opening edge
+
+  // The ceiling: washed from the ledge, so it glows at the walls and sinks
+  // to a deep saturated tone toward the middle of the room.
+  vec3 L=pow(u_ceil,vec3(2.2));
+  float wash=.52+1.05*exp(-max(dw,0.)*2.1)+1.6*exp(-max(dw,0.)*9.);
+  wash*=mix(.86,1.,smoothstep(0.,.5,dh));         // less light reaches the hole
+  vec3 ceil=tone(L*wash*1.35);
+  // A hair of light on the cut edge of the opening.
+  ceil+=vec3(1.)*exp(-abs(dh)/(fp*1.2))*.05;
+
+  // The walls, met before the ceiling when the ray leaves the room.
+  vec2 tw2=(sign(d.xy)*W-CAM)/d.xy;
+  float tw=min(tw2.x,tw2.y);
+  float z=tw*d.z, below=H-z;
+  float side=smoothstep(-fp*2.,fp*2.,tw2.y-tw2.x);   // 0 on the far wall, 1 on the side wall
+  float wfp=tw*px;
+  vec3 wall=tone(L*(.30+.34*exp(-below*1.8))*mix(.88,.66,side)*1.35);
+  // The fascia of the ledge: lit only by the ceiling above, so it reads as a
+  // darker band with a bright lip, a crisp line around the whole room.
+  float fas=1.-smoothstep(LEDGE-wfp*.7,LEDGE+wfp*.7,below);
+  vec3 fascia=tone(L*.22*1.35);
+  wall=mix(wall,fascia,fas);
+  wall+=vec3(1.)*.08*exp(-abs(below-LEDGE)/(wfp*1.1));
+  vec3 room=mix(wall,ceil,smoothstep(-fp*.6,fp*.6,dw)*step(.021,d.z));
+
+  // The opening, cut to a one pixel knife edge.
+  float inside=1.-smoothstep(-fp*.5,fp*.5,dh);
+  vec3 col=room;
+  if(inside>0.) col=mix(room,skyAt(d,px),inside);
+  // A breath of darkening toward the frame corners, as a lens gives.
+  col*=1.-.16*dot(uv*vec2(.5,.7),uv*vec2(.5,.7));
+  col+=(h21(gl_FragCoord.xy+fract(u_time))-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+const g = s.gl, P = s.prog, U = n => g.getUniformLocation(P, n);
+const uSky = U('u_sky'), uLow = U('u_skylow'), uCeil = U('u_ceil'), uNight = U('u_night'),
+      uCloud = U('u_cloud'), uYaw = U('u_yaw'), uPitch = U('u_pitch');
+
+Frame.loop(t => {
+  const ph = (start + t) / CYCLE;
+  const sky = at(ph, 0), low = at(ph, 1), ceil = at(ph, 2);
+  // How dark the sky is now, for the stars.
+  const lum = sky[0] * .3 + sky[1] * .55 + sky[2] * .15;
+  const night = Math.max(0, Math.min(1, (.32 - lum) / .2));
+  // Clouds come and go on their own slow clock.
+  const cloud = .45 + .55 * Math.max(0, Math.sin(t * .021 + 1.2)) * (1 - night * .5);
+  // The view sways about two degrees over many minutes.
+  const yaw = .14 + .028 * Math.sin(t * .0023), pitch = .53 + .014 * Math.cos(t * .0017);
+  g.uniform3fv(uSky, sky); g.uniform3fv(uLow, low); g.uniform3fv(uCeil, ceil);
+  g.uniform1f(uNight, night); g.uniform1f(uCloud, cloud);
+  g.uniform1f(uYaw, yaw); g.uniform1f(uPitch, pitch);
+  s.draw(t);
+});
+</script></body></html>

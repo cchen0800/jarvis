@@ -1,0 +1,211 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Living coral</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Bricolage Grotesque",sans-serif;--clock-size:180px;--clock-weight:700;--clock-style:normal;--clock-spacing:-.035em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#fff1d6;--muted:rgb(255 241 214 / .62);--accent:#ff6b5b;
+  --card-bg:rgb(7 11 20 / .62);--card-line:rgb(255 179 138 / .2);--card-radius:30px;--card-blur:0px;
+  --card-shadow:0 26px 70px rgb(2 4 10 / .55);
+  --shade:radial-gradient(ellipse 50% 46% at 12% 14%,rgb(7 11 20 / .72),transparent 72%),
+          linear-gradient(0deg,rgb(7 11 20 / .7) 0,transparent 36%);
+}
+.fr-stage{background:#070b14}
+.fr-top{top:60px}
+.fr-clock{line-height:.84;text-shadow:0 4px 60px rgb(7 11 20 / .6)}
+.fr-ampm{font-weight:500;font-size:28px;letter-spacing:.16em;color:#ffb38a}
+.fr-date{margin-top:16px;font-size:27px;font-weight:450;color:rgb(255 241 214 / .78);text-shadow:0 2px 24px rgb(7 11 20 / .8)}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+/* A warm hairline on top of each card, like light catching a ridge. */
+.fr-card::before{content:"";position:absolute;left:28px;right:28px;top:0;height:1px;z-index:2;
+  background:linear-gradient(90deg,transparent,rgb(255 179 138 / .6),transparent)}
+.fr-label{font-weight:500;letter-spacing:.16em;color:rgb(255 179 138 / .82)}
+.fr-wx-temp{font-family:"Bricolage Grotesque";font-weight:700;font-size:88px;letter-spacing:-.03em}
+.fr-wx-orb.sun{background:radial-gradient(circle at 36% 34%,#fff1d6,#ffb38a 50%,#ff6b5b);box-shadow:0 0 34px rgb(255 107 91 / .5)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 36% 34%,#fff1d6,#ffd8bf 55%,#c98a78);box-shadow:0 0 30px rgb(255 179 138 / .35)}
+.fr-np-title{font-weight:650}
+.fr-np-bar{background:rgb(255 179 138 / .16)}
+.fr-np-bar i{background:linear-gradient(90deg,#ff6b5b,#ffb38a)}
+/* Album art and the news picture are tiles of coral made in CSS. */
+.fr-art{border-radius:20px;background:
+  radial-gradient(circle at 30% 30%,#fff1d6 0 5px,#ff6b5b 10px,transparent 15px),
+  radial-gradient(circle at 70% 36%,#ffb38a 0 4px,#ff6b5b 9px,transparent 14px),
+  radial-gradient(circle at 46% 72%,#fff1d6 0 6px,#ff6b5b 12px,transparent 18px),
+  radial-gradient(circle at 82% 80%,#ffb38a 0 3px,#ff6b5b 7px,transparent 11px),
+  radial-gradient(circle at 50% 50%,#1d2a44,#070b14)}
+.fr-news-pic{background:
+  radial-gradient(circle at 74% 34%,transparent 0 60px,#070b14 150px),
+  repeating-radial-gradient(circle at 74% 34%,#ff6b5b 0 5px,#1d2a44 9px 15px,#ffb38a 19px,#ff6b5b 21px),
+  #070b14}
+.fr-news-text{background:linear-gradient(0deg,rgb(7 11 20 / .95) 34%,transparent)}
+.fr-news-src{color:#ffb38a}
+</style></head><body>
+<script src="frame.js" data-id="23-living-coral" data-name="Living coral"></script>
+<script>
+// Coral that grows. A Gray-Scott reaction runs on a 288x162 grid in plain JS:
+// two chemicals spread at different speeds and one eats the other, which
+// makes spots, worms and mazes on its own. The feed and kill rates drift
+// through four looks on a 3 minute step, so the pattern keeps rewriting
+// itself. A shader turns the result into a lit relief with glowing tips.
+// ?at=360 starts the drift at that many seconds, to check another look.
+Frame.fps = 30;
+const GW = 288, GH = 162, N = GW * GH;
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+let A = new Float32Array(N).fill(1), B = new Float32Array(N);
+let A2 = new Float32Array(N), B2 = new Float32Array(N);
+
+// The looks, as [feed, kill]. Each holds for a while, then eases to the next.
+const LOOKS = [
+  [.0545, .0620],   // coral: branching fingers
+  [.0370, .0600],   // fingerprints
+  [.0390, .0580],   // a coral plate full of holes
+  [.0290, .0570],   // labyrinth: one long winding line
+  [.0300, .0620],   // loose spots
+  [.0420, .0610],   // worms
+  [.0367, .0649],   // mitosis: spots that split
+];
+const STEP = 180;
+function look(time) {
+  const x = (time / STEP) % LOOKS.length, i = Math.floor(x), f = x - i;
+  // Hold most of the step, then ease over the last 40 percent.
+  const e = f < .6 ? 0 : (u => u * u * (3 - 2 * u))((f - .6) / .4);
+  const a = LOOKS[i], b = LOOKS[(i + 1) % LOOKS.length];
+  return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+}
+
+let seed = 12345;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function drop(cx, cy, r) {
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    if (x * x + y * y > r * r) continue;
+    const i = ((cy + y + GH) % GH) * GW + (cx + x + GW) % GW;
+    A[i] = .5; B[i] = .25 + rnd() * .1;
+  }
+}
+for (let i = 0; i < 90; i++) drop(Math.floor(rnd() * GW), Math.floor(rnd() * GH), 2 + Math.floor(rnd() * 2));
+
+// A gentle change of feed across the screen, so two looks can meet.
+const FV = new Float32Array(N);
+for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++)
+  FV[y * GW + x] = .0007 * Math.sin(x / 31 + y / 47) + .0005 * Math.cos(y / 23 - x / 59);
+
+function step(f, k, n) {
+  for (let s = 0; s < n; s++) {
+    for (let y = 0; y < GH; y++) {
+      const ym = ((y + GH - 1) % GH) * GW, y0 = y * GW, yp = ((y + 1) % GH) * GW;
+      for (let x = 0; x < GW; x++) {
+        const xm = x === 0 ? GW - 1 : x - 1, xp = x === GW - 1 ? 0 : x + 1;
+        const i = y0 + x, a = A[i], b = B[i];
+        const la = .2 * (A[y0 + xm] + A[y0 + xp] + A[ym + x] + A[yp + x])
+                 + .05 * (A[ym + xm] + A[ym + xp] + A[yp + xm] + A[yp + xp]) - a;
+        const lb = .2 * (B[y0 + xm] + B[y0 + xp] + B[ym + x] + B[yp + x])
+                 + .05 * (B[ym + xm] + B[ym + xp] + B[yp + xm] + B[yp + xp]) - b;
+        const abb = a * b * b, ff = f + FV[i];
+        A2[i] = a + .8 * la - abb + ff * (1 - a);
+        B2[i] = b + .4 * lb + abb - (k + ff) * b;
+      }
+    }
+    let t = A; A = A2; A2 = t; t = B; B = B2; B2 = t;
+  }
+}
+// Grow a full reef before the first frame.
+// A sudden jump of the rates kills the pattern, so ease into the start look.
+{
+  const [f, k] = look(AT);
+  step(.0545, .062, 2400);
+  for (let j = 1; j <= 20; j++) { const u = j / 20, e = u * u * (3 - 2 * u); step(.0545 + (f - .0545) * e, .062 + (k - .062) * e, 60); }
+  step(f, k, 800);
+}
+
+// ------------------------------------------------------------ the relief
+const c = document.createElement('canvas'); c.width = 960; c.height = 540; Frame.scene.append(c);
+const s = Frame.gl(c, `
+uniform sampler2D u_tex; uniform vec2 u_texel;
+// The height is stored in two bytes (high and low) so the relief has no steps.
+float raw(vec2 uv){vec4 t=texture2D(u_tex,uv);return t.r+t.a/256.;}
+// A smooth cubic B-spline read built from four bilinear reads, so the 8x
+// upscale shows no grid lines in the light.
+float H(vec2 uv){
+  vec2 p=uv/u_texel-.5,i=floor(p),f=p-i;
+  vec2 w0=(1.-f)*(1.-f)*(1.-f)/6.,w1=(4.-6.*f*f+3.*f*f*f)/6.,w3=f*f*f/6.,w2=1.-w0-w1-w3;
+  vec2 g0=w0+w1,g1=w2+w3,h0=(w1/g0)-.5+i,h1=(w3/g1)+1.5+i;
+  float a=raw(vec2(h0.x,h0.y)*u_texel),b=raw(vec2(h1.x,h0.y)*u_texel);
+  float c=raw(vec2(h0.x,h1.y)*u_texel),d=raw(vec2(h1.x,h1.y)*u_texel);
+  return g0.y*(g0.x*a+g1.x*b)+g1.y*(g0.x*c+g1.x*d);
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_res;
+  vec2 e=u_texel*.6;
+  float h=H(uv);
+  float hx=H(uv+vec2(e.x,0.))-H(uv-vec2(e.x,0.));
+  float hy=H(uv+vec2(0.,e.y))-H(uv-vec2(0.,e.y));
+  float hn=smoothstep(.06,.9,h);
+  vec3 n=normalize(vec3(-hx*9.,-hy*9.,1.));
+  vec3 L=normalize(vec3(-.62,.55,.56));
+  float dif=max(dot(n,L),0.);
+  float spec=pow(max(dot(n,normalize(L+vec3(0,0,1))),0.),28.);
+
+  // Water light: slow caustic bands that drift across the reef.
+  float t=u_time*.12;
+  vec2 q=uv*vec2(7.,4.);
+  float ca=sin(q.x*1.3+t+sin(q.y*1.7-t*.8))*sin(q.y*1.1-t*.6+sin(q.x*.9+t*.5));
+  ca=.86+.22*smoothstep(.2,1.,ca);
+
+  vec3 sea=vec3(.027,.043,.078), shadow=vec3(.114,.165,.267);
+  vec3 coral=vec3(1.,.42,.36), peach=vec3(1.,.70,.54), tip=vec3(1.,.945,.84);
+  vec3 floorc=mix(sea,shadow,.35+.45*dif);
+  vec3 body=mix(coral*.55,coral,smoothstep(.12,.45,hn));
+  body=mix(body,peach,smoothstep(.5,.85,hn));
+  body=mix(body,tip,smoothstep(.88,1.,hn));
+  // Slopes that face away from the light fall into navy shadow.
+  vec3 lit=body*(.28+.95*dif);
+  lit=mix(mix(shadow,coral*.35,.35),lit,smoothstep(.05,.5,dif));
+  vec3 col=mix(floorc,lit,smoothstep(.03,.2,hn));
+  col+=tip*spec*.35*hn;
+  // The tips glow a little on their own.
+  col+=coral*pow(hn,6.)*.22;
+  col*=ca;
+  // Vignette.
+  vec2 v=uv-.5;v.x*=1.3;
+  col*=1.-.78*smoothstep(.25,.82,length(v));
+  gl_FragColor=vec4(col,1.);
+}`);
+const g = s.gl;
+const tex = g.createTexture();
+g.bindTexture(g.TEXTURE_2D, tex);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
+g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+g.uniform1i(g.getUniformLocation(s.prog, 'u_tex'), 0);
+g.uniform2f(g.getUniformLocation(s.prog, 'u_texel'), 1 / GW, 1 / GH);
+const bytes = new Uint8Array(N * 2);
+function upload() {
+  for (let i = 0; i < N; i++) {
+    const v = Math.max(0, Math.min(65535, B[i] * 2.2 * 65535)) | 0;
+    bytes[i * 2] = v >> 8; bytes[i * 2 + 1] = v & 255;
+  }
+  g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE_ALPHA, GW, GH, 0, g.LUMINANCE_ALPHA, g.UNSIGNED_BYTE, bytes);
+}
+
+let frames = 0, nextDrop = 20;
+Frame.loop((t) => {
+  const time = t + AT, [f, k] = look(time);
+  step(f, k, 7);
+  frames++;
+  // Now and then a new polyp lands, so growth never fully stops.
+  if (time > nextDrop) {
+    nextDrop = time + 14 + rnd() * 12;
+    drop(Math.floor(rnd() * GW), Math.floor(rnd() * GH), 2);
+  }
+  // If a look ever starves the reef, reseed it.
+  if (frames % 90 === 0) {
+    let sum = 0; for (let i = 0; i < N; i += 7) sum += B[i];
+    if (sum / (N / 7) < .015) for (let i = 0; i < 40; i++) drop(Math.floor(rnd() * GW), Math.floor(rnd() * GH), 3);
+  }
+  upload();
+  s.draw(t);
+});
+</script></body></html>

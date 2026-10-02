@@ -1,0 +1,329 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Nostromo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"VT323",monospace;--clock-size:240px;--clock-weight:400;--clock-spacing:-.01em;
+  --ui-font:"Share Tech Mono",monospace;
+  --ink:#ffb000;--muted:#9a6a08;--accent:#ff4a2a;
+  --card-bg:#1a1611;--card-line:#3b3326;--card-radius:10px;--card-blur:0px;
+  --card-shadow:inset 0 0 0 6px #14110d,inset 0 0 0 7px #2c261c,inset 0 10px 26px rgb(0 0 0 / .65),0 2px 0 #2a241b;
+  --shade:none;
+}
+.fr-stage{background:#0a0805}
+.fr-overlay{transition:none}
+.fr-clock{color:#ffb000;text-shadow:0 0 18px rgb(255 176 0 / .45),0 0 2px rgb(255 200 80 / .8);line-height:.78}
+.fr-ampm{font-family:"VT323";font-size:56px;letter-spacing:.04em;color:#ffb000;text-shadow:0 0 12px rgb(255 176 0 / .4)}
+.fr-date{font-family:"VT323";font-size:38px;text-transform:uppercase;letter-spacing:.08em;color:#c98a00;margin-top:14px;
+  text-shadow:0 0 10px rgb(255 176 0 / .3)}
+.fr-date::before{content:"> ";color:#7a5300}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;padding:28px 30px;
+  background:radial-gradient(120% 90% at 50% 40%,#1f1a12,#14110c)}
+.fr-label{font-family:"Share Tech Mono";font-size:15px;letter-spacing:.16em;color:#9a6a08}
+.fr-label::before{content:"";display:inline-block;width:8px;height:8px;background:#ffb000;margin-right:10px;vertical-align:1px;box-shadow:0 0 6px #ffb000}
+.fr-wx-temp{font-family:"VT323";font-size:96px;color:#ffb000;text-shadow:0 0 14px rgb(255 176 0 / .4)}
+.fr-wx-orb,.fr-wx-orb.sun,.fr-wx-orb.moon{width:54px;height:54px;background:none;border:2px solid #ffb000;border-radius:50%;
+  box-shadow:0 0 10px rgb(255 176 0 / .35),inset 0 0 0 9px #1a1611,inset 0 0 0 11px #7a5300}
+.fr-wx-main{margin:10px 0 6px}
+.fr-wx-line{font-family:"VT323";font-size:30px;text-transform:uppercase;color:#ffb000}
+.fr-wx-line .fr-muted{color:#9a6a08}
+.fr-art{border-radius:4px;background:#0f0c08;box-shadow:inset 0 0 0 1px #3b3326,inset 0 6px 16px rgb(0 0 0 / .7)}
+.fr-art svg{width:100%;height:100%;display:block}
+.fr-np-title{font-family:"VT323";font-size:33px;line-height:.92;font-weight:400;text-transform:uppercase;color:#ffb000;text-shadow:0 0 10px rgb(255 176 0 / .35);
+  white-space:normal;overflow:visible}
+.fr-np-artist{font-family:"VT323";font-size:28px;color:#9a6a08}
+.fr-np-bar{height:8px;border-radius:0;background:repeating-linear-gradient(90deg,#3b3326 0 6px,transparent 6px 9px)}
+.fr-np-bar i{background:repeating-linear-gradient(90deg,#ffb000 0 6px,transparent 6px 9px);box-shadow:0 0 6px rgb(255 176 0 / .4)}
+.fr-row{font-family:"VT323";font-size:30px;text-transform:uppercase;margin-top:10px;color:#7a5300}
+.fr-row.lit{color:#ffb000}
+.fr-dot{border-radius:2px;width:16px;height:16px;background:#2c261c;box-shadow:inset 0 0 0 1px #3b3326}
+.fr-row.lit .fr-dot{background:#ffb000;box-shadow:0 0 10px rgb(255 176 0 / .6)}
+.fr-row:not(.lit) .fr-value{color:#ff4a2a}
+.fr-c-news{padding:0}
+.fr-news-pic{background:
+  repeating-linear-gradient(0deg,rgb(255 176 0 / .07) 0 1px,transparent 1px 24px),
+  repeating-linear-gradient(90deg,rgb(255 176 0 / .07) 0 1px,transparent 1px 24px),
+  radial-gradient(circle at 80% 30%,rgb(255 176 0 / .22),transparent 34%),
+  #120f0b}
+.fr-news-text{background:linear-gradient(0deg,#120f0b 40%,transparent);padding:50px 30px 24px}
+.fr-news-src{color:#ff4a2a;font-family:"Share Tech Mono";letter-spacing:.06em;white-space:nowrap}
+.fr-news-src::before{background:#ff4a2a;box-shadow:0 0 6px #ff4a2a}
+.fr-news-title{font-family:"VT323";font-size:29px;line-height:1.02;font-weight:400;text-transform:uppercase;color:#ffb000;-webkit-line-clamp:3}
+.fr-c-news .fr-news-text{padding-top:34px}
+/* VT323 draws the degree sign as a big raised zero, so set it in Share Tech Mono. */
+.deg{font-family:"Share Tech Mono";font-size:.42em;vertical-align:.62em;margin-left:-.12em}
+.fr-wx-line .deg{font-size:.62em;vertical-align:.4em}
+
+/* The tube: scanlines, a curved vignette and a faint bloom, drawn once. */
+.tube{position:absolute;inset:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg,rgb(0 0 0 / .26) 0 1px,transparent 1px 3px),
+    radial-gradient(130% 120% at 50% 50%,transparent 58%,rgb(0 0 0 / .55) 86%,rgb(0 0 0 / .9) 100%);
+  box-shadow:inset 0 0 120px rgb(0 0 0 / .65),inset 0 0 0 2px rgb(0 0 0 / .8);border-radius:28px}
+</style></head><body>
+<script src="frame.js" data-id="18-nostromo" data-name="Nostromo"></script>
+<script>
+/*
+  An amber ship's console. One Canvas2D at full size holds a wireframe
+  globe with a trajectory that draws itself every 30 seconds, a scrolling
+  strip chart and a status log that types one line every 4 seconds. The
+  glow is each line drawn twice: wide and faint, then thin and bright.
+*/
+Frame.fps = 30;
+const W = 1920, H = 1080;
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.append(cv);
+const tube = Frame.el('div', 'tube');
+Frame.scene.append(tube);
+const g = cv.getContext('2d');
+
+const AMBER = '255,176,0', DIM = '122,83,0', RED = '255,74,42';
+
+// Globe: unit sphere lines as lists of 3D points, made once.
+const lines = [];
+for (let lon = 0; lon < 180; lon += 20) {
+  const pts = [];
+  for (let a = 0; a <= 360; a += 6) {
+    const t = a * Math.PI / 180, l = lon * Math.PI / 180;
+    pts.push([Math.cos(t) * Math.cos(l), Math.sin(t), Math.cos(t) * Math.sin(l)]);
+  }
+  lines.push(pts);
+}
+for (let lat = -60; lat <= 60; lat += 20) {
+  const pts = [], r = Math.cos(lat * Math.PI / 180), y = Math.sin(lat * Math.PI / 180);
+  for (let a = 0; a <= 360; a += 6) {
+    const t = a * Math.PI / 180;
+    pts.push([r * Math.cos(t), y, r * Math.sin(t)]);
+  }
+  lines.push(pts);
+}
+
+const GX = 1440, GY = 352, GR = 236, TILT = .41;
+function project(p, spin) {
+  // Spin about the pole, then tilt the pole toward the viewer.
+  const cs = Math.cos(spin), sn = Math.sin(spin);
+  let x = p[0] * cs - p[2] * sn, z = p[0] * sn + p[2] * cs, y = p[1];
+  const ct = Math.cos(TILT), st = Math.sin(TILT);
+  const y2 = y * ct - z * st, z2 = y * st + z * ct;
+  return [GX + x * GR, GY - y2 * GR, z2];
+}
+
+// A random point on the sphere, and the great circle between two of them.
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const randPoint = () => {
+  const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u) * .9;
+  const y = u * .8;
+  const n = Math.hypot(r * Math.cos(a), y, r * Math.sin(a));
+  return [r * Math.cos(a) / n, y / n, r * Math.sin(a) / n];
+};
+const slerp = (a, b, k) => {
+  const d = Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+  const s = Math.sin(d) || 1;
+  const wa = Math.sin((1 - k) * d) / s, wb = Math.sin(k * d) / s;
+  // Lift the path off the surface in the middle, like a flight arc.
+  const lift = 1 + .22 * Math.sin(Math.PI * k);
+  return [(a[0] * wa + b[0] * wb) * lift, (a[1] * wa + b[1] * wb) * lift, (a[2] * wa + b[2] * wb) * lift];
+};
+let trip = -1, A = randPoint(), B = randPoint();
+
+function stroke(path, rgb, alpha, glowAlpha, width) {
+  g.strokeStyle = `rgba(${rgb},${glowAlpha})`;
+  g.lineWidth = width * 5;
+  g.stroke(path);
+  g.strokeStyle = `rgba(${rgb},${alpha})`;
+  g.lineWidth = width;
+  g.stroke(path);
+}
+
+// The status log.
+const LOG = [
+  'HULL TEMP NOMINAL', 'NAV LOCK 68.0 F', 'CABIN PRESSURE 1.01 ATM', 'COURSE 284.6 / DRIFT 0.02',
+  'LIFE SUPPORT ONLINE', 'EXT TEMP 58.0 F LOW', 'AUX POWER 97 PCT', 'LAMP 62 / STRIP 40 / CEIL OFF',
+  'AUDIO CH1: MIDNIGHT CITY', 'CREW STATUS: 1 AWAKE', 'SKY CLEAR / VIS UNLIMITED', 'SIGNAL WEST LA RELAY OK',
+  'COOLANT FLOW STEADY', 'GYRO STABLE 0.001', 'DOCKING BAY SEALED', 'NEXT CHECK IN 04 SEC',
+];
+// Start with a full screen of history, so the log never looks empty.
+const shown = LOG.slice(LOG.length - 7);
+let logged = -1;
+
+// Strip chart samples, one per pixel column.
+const CX = 1100, CW = 680, CY = 680, CH = 82;
+const wave = t => .5 + .28 * Math.sin(t * .9) + .12 * Math.sin(t * 2.3 + 1) + .06 * Math.sin(t * 6.1 + 2) + .04 * Math.sin(t * 13.7);
+
+g.lineJoin = 'round';
+g.lineCap = 'round';
+Frame.loop(t => {
+  t = Math.max(0, t);
+  // Phosphor: fade the last frame instead of clearing it, so motion leaves a short trail.
+  g.fillStyle = 'rgba(10,8,5,.6)';
+  g.fillRect(0, 0, W, H);
+
+  // --- the globe
+  const spin = t * (Math.PI * 2 / 90);
+  const back = new Path2D(), front = new Path2D();
+  for (const pts of lines) {
+    let prev = null;
+    for (const p of pts) {
+      const q = project(p, spin);
+      if (prev) {
+        const path = (prev[2] + q[2]) > 0 ? front : back;
+        path.moveTo(prev[0], prev[1]);
+        path.lineTo(q[0], q[1]);
+      }
+      prev = q;
+    }
+  }
+  stroke(back, AMBER, .2, .04, 1.2);
+  stroke(front, AMBER, .78, .1, 1.6);
+  // The rim of the globe.
+  const rim = new Path2D();
+  rim.arc(GX, GY, GR, 0, Math.PI * 2);
+  stroke(rim, AMBER, .8, .09, 2);
+
+  // --- the trajectory, a new one every 30 seconds
+  const k30 = Math.floor(t / 30);
+  if (k30 !== trip) { trip = k30; A = B; B = randPoint(); }
+  const into = t - k30 * 30;
+  const draw = Math.min(1, into / 12), fade = into > 26 ? 1 - (into - 26) / 4 : 1;
+  const arc = new Path2D();
+  let head = null;
+  const N = 60;
+  for (let i = 0; i <= N * draw; i++) {
+    const q = project(slerp(A, B, i / N), spin);
+    if (i === 0) arc.moveTo(q[0], q[1]); else arc.lineTo(q[0], q[1]);
+    head = q;
+  }
+  stroke(arc, RED, .9 * fade, .12 * fade, 2.2);
+  const a0 = project(A, spin), b0 = project(B, spin);
+  g.strokeStyle = `rgba(${AMBER},${.9 * fade})`;
+  g.lineWidth = 2;
+  g.strokeRect(a0[0] - 7, a0[1] - 7, 14, 14);
+  if (draw >= 1) {
+    g.strokeStyle = `rgba(${RED},${.95 * fade})`;
+    g.beginPath(); g.arc(b0[0], b0[1], 10 + 3 * Math.sin(t * 4), 0, Math.PI * 2); g.stroke();
+  }
+  if (head) {
+    g.fillStyle = `rgba(${RED},${fade})`;
+    g.fillRect(head[0] - 4, head[1] - 4, 8, 8);
+  }
+
+  // --- the frame around the globe: corner brackets and readouts
+  g.strokeStyle = `rgba(${AMBER},.55)`;
+  g.lineWidth = 2;
+  const bx = GX - 340, by = GY - 286, bw = 680, bh = 566, c = 26;
+  g.beginPath();
+  for (const [x, y, sx, sy] of [[bx, by, 1, 1], [bx + bw, by, -1, 1], [bx, by + bh, 1, -1], [bx + bw, by + bh, -1, -1]]) {
+    g.moveTo(x + sx * c, y); g.lineTo(x, y); g.lineTo(x, y + sy * c);
+  }
+  g.stroke();
+  g.font = '18px "Share Tech Mono"';
+  g.fillStyle = `rgba(${AMBER},.75)`;
+  g.fillText('ORBITAL TRACK / SECTOR 7', bx + 4, by - 14);
+  g.fillStyle = `rgba(${DIM},1)`;
+  const lat = (Math.asin(B[1]) * 180 / Math.PI).toFixed(1), lon = (Math.atan2(B[2], B[0]) * 180 / Math.PI).toFixed(1);
+  g.fillText(`TGT ${lat} ${lon}`, bx + bw - 200, by - 14);
+  g.fillText(`T+${String(Math.floor(into)).padStart(2, '0')}  ROT ${(spin * 180 / Math.PI % 360).toFixed(0).padStart(3, '0')}`, bx + 14, by + bh - 12);
+  g.fillText(`ALT ${(1 + .22 * Math.sin(Math.PI * draw)).toFixed(3)}`, bx + bw - 120, by + bh - 12);
+  // A slow sweep line across the frame, like a scanner.
+  const sweep = by + ((t * 40) % bh);
+  g.strokeStyle = `rgba(${AMBER},.09)`;
+  g.lineWidth = 3;
+  g.beginPath(); g.moveTo(bx + 8, sweep); g.lineTo(bx + bw - 8, sweep); g.stroke();
+
+  // --- the strip chart
+  g.strokeStyle = `rgba(${DIM},.55)`;
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let i = 0; i <= 4; i++) { const y = CY + i * CH / 4; g.moveTo(CX, y); g.lineTo(CX + CW, y); }
+  const step = 38, shift = (t * 30) % step;
+  for (let x = CX + step - shift; x < CX + CW; x += step) { g.moveTo(x, CY); g.lineTo(x, CY + CH); }
+  g.stroke();
+  const line = new Path2D();
+  for (let i = 0; i <= CW; i += 3) {
+    const v = wave((t * 30 + i) / 60);
+    const y = CY + CH - v * CH;
+    if (i === 0) line.moveTo(CX + CW - i, y); else line.lineTo(CX + CW - i, y);
+  }
+  stroke(line, AMBER, .9, .08, 1.8);
+  g.fillStyle = `rgba(${AMBER},.75)`;
+  g.fillText('THERMAL / CH 2', CX, CY - 12);
+  g.fillStyle = `rgba(${DIM},1)`;
+  g.fillText((60 + 16 * wave(t * .5)).toFixed(1) + ' F', CX + CW - 70, CY - 12);
+
+  // --- power bus meters: segmented bars that wander slowly
+  const MX = 660, MY = 432;
+  g.font = '18px "Share Tech Mono"';
+  g.fillStyle = `rgba(${DIM},1)`;
+  g.fillText('POWER BUS', MX, MY - 18);
+  ['MAIN', 'AUX', 'LIFE', 'NAV', 'COMM', 'HEAT'].forEach((name, i) => {
+    const y = MY + 12 + i * 46;
+    const level = .55 + .3 * Math.sin(t * (.05 + i * .013) + i * 1.7) + .08 * Math.sin(t * .4 + i);
+    g.fillStyle = `rgba(${AMBER},.7)`;
+    g.fillText(name, MX, y + 15);
+    for (let j = 0; j < 16; j++) {
+      const on = j / 16 < level;
+      g.fillStyle = on ? (j > 13 ? `rgba(${RED},.9)` : `rgba(${AMBER},${.45 + .5 * j / 16})`) : `rgba(${DIM},.35)`;
+      g.fillRect(MX + 70 + j * 18, y, 13, 18);
+    }
+  });
+
+  // --- the status log, one new line every 8 seconds, typed out
+  // The cycle starts 3 s in, so a still at a round time never lands on the scroll.
+  const k4 = Math.floor((t + 3) / 8);
+  while (logged < k4) { logged++; shown.push(LOG[logged % LOG.length]); if (shown.length > 8) shown.shift(); }
+  const typed = Math.min(1, (t + 3 - k4 * 8) / 1.6);
+  g.font = '34px VT323';
+  const LX = 96, LY = 448, LH = 38;
+  // The log scrolls a whole line at once, and a phosphor trail of the old
+  // lines would overprint the new ones. So its area is cleared each frame.
+  g.fillStyle = '#0a0805';
+  g.fillRect(LX - 8, LY - 30, 540, 8 * LH + 12);
+  g.fillStyle = `rgba(${DIM},1)`;
+  g.font = '18px "Share Tech Mono"';
+  g.fillText('SYS LOG / INTERFACE 2037', LX, LY - 34);
+  g.font = '34px VT323';
+  shown.forEach((text, i) => {
+    const last = i === shown.length - 1;
+    const s = last ? text.slice(0, Math.ceil(text.length * typed)) : text;
+    const warn = /\b(OFF|LOW)\b/.test(text);
+    g.fillStyle = last ? `rgba(${AMBER},1)` : `rgba(${warn ? RED : AMBER},${.35 + .55 * (i + 1) / shown.length})`;
+    g.fillText(s, LX + 64, LY + i * LH);
+    g.fillStyle = `rgba(${DIM},1)`;
+    g.fillText(String((k4 - shown.length + 1 + i + 1400) % 1000).padStart(3, '0'), LX, LY + i * LH);
+    if (last && (t * 2 | 0) % 2) {
+      const w = g.measureText(s).width;
+      g.fillStyle = `rgba(${AMBER},.9)`;
+      g.fillRect(LX + 64 + w + 6, LY + i * LH - 24, 14, 26);
+    }
+  });
+});
+
+// The whole display shifts by 2px each minute so no line stays on one pixel.
+const drift = [[0, 0], [2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2]];
+let dn = 0;
+Frame.onMinute(() => {
+  const [x, y] = drift[dn++ % drift.length];
+  Frame.scene.style.transform = Frame.overlay.style.transform = `translate(${x}px,${y}px)`;
+});
+
+for (const n of document.querySelectorAll('.fr-wx-temp')) n.innerHTML = Frame.data.weather.temp + '<span class="deg">°</span>';
+for (const n of document.querySelectorAll('.fr-wx-line .fr-muted')) n.innerHTML = ' · low ' + Frame.data.weather.low + '<span class="deg">°</span>';
+
+// The album art becomes an amber waveform, drawn once.
+(function () {
+  let d = '', d2 = '';
+  for (let i = 0; i <= 132; i += 2) {
+    const v = Math.sin(i * .19) * Math.sin(i * .043 + .4) * 34 + Math.sin(i * .9) * 6;
+    d += (i ? 'L' : 'M') + i + ' ' + (66 - v).toFixed(1);
+    d2 += 'M' + i + ' ' + (66 - Math.abs(v) * .9).toFixed(1) + 'V' + (66 + Math.abs(v) * .9).toFixed(1);
+  }
+  document.querySelector('.fr-art').innerHTML =
+    `<svg viewBox="0 0 132 132"><g stroke="#3b3326" stroke-width="1">${[22, 44, 66, 88, 110].map(y => `<path d="M0 ${y}H132"/>`).join('')}</g>` +
+    `<path d="${d2}" stroke="#7a5300" stroke-width="1.2"/>` +
+    `<path d="${d}" fill="none" stroke="#ffb000" stroke-width="5" opacity=".18"/><path d="${d}" fill="none" stroke="#ffb000" stroke-width="1.8"/></svg>`;
+})();
+</script></body></html>

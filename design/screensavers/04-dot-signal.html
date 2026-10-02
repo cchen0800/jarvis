@@ -1,0 +1,234 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dot signal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Doto:ROND,wght@0..100,100..900&family=Geist+Mono:wght@400;500;600&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Doto",monospace;--clock-size:210px;--clock-weight:700;--clock-spacing:-.02em;
+  --ui-font:"Geist Mono",ui-monospace,monospace;
+  --ink:#f2f2f2;--muted:rgb(242 242 242 / .55);--accent:#d71921;
+  --card-bg:#000;--card-line:rgb(255 255 255 / .22);--card-radius:40px;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#000}
+.fr-clock,.fr-ampm,.fr-label,.fr-wx-temp,.fr-np-title{font-variation-settings:"ROND" 100}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-top{left:96px;top:64px}
+.fr-clock{line-height:.82;gap:.12em}
+.fr-ampm{font-family:"Doto",monospace;font-weight:800;font-size:44px;letter-spacing:.04em;color:var(--accent)}
+.fr-date{margin-top:34px;font-size:22px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.fr-label{font-family:"Doto",monospace;font-weight:800;font-size:20px;letter-spacing:.1em;color:rgb(242 242 242 / .7)}
+
+/* The seconds line: 60 dots under the clock, lit one per second. */
+.ds-sec{display:flex;gap:6px;margin-top:26px}
+.ds-sec i{width:6px;height:6px;border-radius:50%;background:#2a2a2a}
+.ds-sec i.on{background:#f2f2f2}
+.ds-sec i.now{background:#d71921}
+
+.fr-wx-temp{font-family:"Doto",monospace;font-weight:900;font-size:86px;letter-spacing:-.02em}
+.fr-wx-orb{width:54px;height:54px;background:radial-gradient(circle,#f2f2f2 2.6px,transparent 3.2px) 0 0/9px 9px !important;
+  -webkit-mask:radial-gradient(circle,#000 62%,transparent 64%);mask:radial-gradient(circle,#000 62%,transparent 64%)}
+.fr-wx-line{font-size:20px;letter-spacing:.04em}
+
+/* The album art: a red dot-matrix disc with a white dot in the middle. */
+.fr-art{width:104px;height:104px;border-radius:50%;
+  background:
+    radial-gradient(circle at 50% 50%,#f2f2f2 0 5px,#000 6px 15px,transparent 16px),
+    radial-gradient(circle,#d71921 2.4px,transparent 3px) 1px 1px/8px 8px;
+  -webkit-mask:radial-gradient(circle,#000 69%,transparent 70.5%);mask:radial-gradient(circle,#000 69%,transparent 70.5%)}
+.fr-c-music{gap:18px}
+.fr-np-title{font-family:"Doto",monospace;font-weight:900;font-size:25px;letter-spacing:-.02em;margin-top:12px}
+.fr-np-artist{font-size:18px;letter-spacing:.08em;text-transform:uppercase}
+.fr-np-bar{height:6px;border-radius:0;background:radial-gradient(circle,#2a2a2a 2.4px,transparent 2.8px) 0 0/9px 6px;margin-top:22px}
+.fr-np-bar i{background:radial-gradient(circle,#d71921 2.4px,transparent 2.8px) 0 0/9px 6px}
+
+.fr-row{font-size:20px;margin-top:17px;letter-spacing:.04em}
+.fr-dot{width:12px;height:12px}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-value{font-variant-numeric:tabular-nums}
+
+.fr-news-pic{background:radial-gradient(circle,#262626 2.4px,transparent 2.9px) 0 0/10px 10px,#000}
+.fr-news-pic::after{content:"";position:absolute;right:28px;top:26px;width:14px;height:14px;border-radius:50%;background:#d71921}
+.fr-news-text{background:none;padding:26px 28px 26px;top:0;justify-content:flex-end}
+.fr-news-src{color:var(--accent);font-family:"Geist Mono",monospace;font-weight:600;font-size:15px;letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-news-title{font-size:21px;line-height:1.32;font-weight:500;letter-spacing:-.005em}
+</style></head><body>
+<script src="frame.js" data-id="04-dot-signal" data-name="Dot signal"></script>
+<script>
+// A dot-matrix field like a Nothing phone: dim grey dots, a planet made of
+// dots turning slowly on the right, with red city lights on its night side,
+// a soft wave of white rolling left to right every 12 seconds, and every 30
+// seconds one red dot that sends out a ring. Drawn on canvas at 30 fps, and
+// only the dots whose brightness step changed get drawn again.
+Frame.fps = 30;
+const W = 1920, H = 1080, P = 18;
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.append(cv);
+const g = cv.getContext('2d', {alpha: false});
+g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+
+// One small picture per brightness step. Brighter dots are a little bigger.
+const STEPS = 16;
+const grey = [], red = [];
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+for (let i = 0; i < STEPS; i++) {
+  const k = i / (STEPS - 1);
+  for (const [list, hi] of [[grey, [242, 242, 242]], [red, [255, 60, 66]]]) {
+    const c = document.createElement('canvas');
+    c.width = c.height = P;
+    const x = c.getContext('2d');
+    const base = list === red ? [215, 25, 33] : [42, 42, 42];
+    const col = list === red ? mix(base, hi, k) : mix(base, hi, Math.pow(k, 1.1));
+    x.fillStyle = `rgb(${col})`;
+    x.beginPath();
+    x.arc(P / 2, P / 2, list === red ? 6.2 : 3.4 + k * 2.6, 0, Math.PI * 2);
+    x.fill();
+    list.push(c);
+  }
+}
+
+// Dot positions, centred so the grid sits evenly in the frame.
+const cols = Math.floor(W / P), rows = Math.floor(H / P);
+const ox = Math.round((W - cols * P) / 2), oy = Math.round((H - rows * P) / 2);
+const N = cols * rows;
+const dx = new Float32Array(N), dy = new Float32Array(N), cap = new Float32Array(N).fill(1);
+const shown = new Int16Array(N).fill(-1);
+for (let r = 0, i = 0; r < rows; r++) for (let c = 0; c < cols; c++, i++) {
+  dx[i] = ox + c * P + P / 2;
+  dy[i] = oy + r * P + P / 2;
+}
+
+// Dots under the clock and the cards stay dim, with a soft edge.
+function measure() {
+  const s = Frame.stage.getBoundingClientRect().width / 1920;
+  const sr = Frame.stage.getBoundingClientRect();
+  const boxes = [document.querySelector('.fr-top'), Frame.cards].map(n => {
+    const r = n.getBoundingClientRect();
+    return [(r.left - sr.left) / s - 30, (r.top - sr.top) / s - 26, (r.right - sr.left) / s + 30, (r.bottom - sr.top) / s + 26];
+  });
+  for (let i = 0; i < N; i++) {
+    let m = 1;
+    for (const [x0, y0, x1, y1] of boxes) {
+      const ex = Math.max(x0 - dx[i], 0, dx[i] - x1), ey = Math.max(y0 - dy[i], 0, dy[i] - y1);
+      const d = Math.hypot(ex, ey);
+      m = Math.min(m, Math.min(1, .06 + d / 120));
+    }
+    cap[i] = m;
+  }
+  shown.fill(-1);
+}
+measure();
+document.fonts && document.fonts.ready.then(measure);
+Frame.onMinute(() => setTimeout(measure, 50));
+
+// The ring: a red dot somewhere in the right half, every 30 seconds.
+// Ring k starts at 3 + 30k seconds, at a place picked from k, so the
+// picture depends only on the time.
+let ring = null;
+
+// Smooth 3D value noise, 0..1, for the planet's land.
+const h3 = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+function noise3(x, y, z) {
+  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+  let u = x - i, v = y - j, w = z - k;
+  u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w);
+  const L = (a, b, f) => a + (b - a) * f;
+  return L(L(L(h3(i, j, k), h3(i + 1, j, k), u), L(h3(i, j + 1, k), h3(i + 1, j + 1, k), u), v),
+           L(L(h3(i, j, k + 1), h3(i + 1, j, k + 1), u), L(h3(i, j + 1, k + 1), h3(i + 1, j + 1, k + 1), u), v), w);
+}
+
+// The planet: a sphere of dots, lit from the front left. It turns once every
+// 4 minutes on a tilted axis, and its centre and light drift slowly so no
+// edge sits on the same pixels for long.
+const PR = 300, TILT = .38;
+function planet(x, y, t, i) {
+  const cx = 1390 + Math.sin(t / 97) * 40, cy = 440 + Math.sin(t / 131) * 24;
+  const nx = (x - cx) / PR, ny = (y - cy) / PR, rr = nx * nx + ny * ny;
+  if (rr >= 1) {
+    // A thin halo of light around the lit limb.
+    const d = (Math.sqrt(rr) - 1) * PR;
+    if (d > 40) return [0, false];
+    const side = Math.max(0, (-nx * .8 - ny * .5) / Math.sqrt(rr));
+    return [Math.exp(-d / 12) * .32 * side, false];
+  }
+  const nz = Math.sqrt(1 - rr);
+  const la = -.6 + Math.sin(t / 211) * .25;
+  const lx = Math.cos(la) * -.62, ly = -.42, lz = .66;
+  const light = Math.max(0, nx * lx + ny * ly + nz * lz) / Math.hypot(lx, ly, lz);
+  // Turn the view direction into the planet's own frame.
+  const tx = nx * Math.cos(TILT) - ny * Math.sin(TILT), ty = nx * Math.sin(TILT) + ny * Math.cos(TILT);
+  const spin = t * Math.PI * 2 / 240;
+  const px = tx * Math.cos(spin) + nz * Math.sin(spin), pz = -tx * Math.sin(spin) + nz * Math.cos(spin);
+  const n = noise3(px * 1.7 + 4, ty * 1.7, pz * 1.7) * .7 + noise3(px * 4 + 9, ty * 4, pz * 4) * .3;
+  const land = n > .5;
+  let b = land ? .24 + .76 * Math.pow(light, .8) : .15 + .3 * light;
+  // A bright rim where the atmosphere catches the light, and a faint one
+  // all the way round so the night side still has an edge.
+  b += Math.pow(1 - nz, 3) * light * .5 + Math.pow(1 - nz, 4) * .18;
+  // City lights: rare red dots on land in the dark.
+  const city = land && light < .06 && h3(Math.round(px * 20), Math.round(ty * 20), Math.round(pz * 20)) > .9;
+  return [b, city];
+}
+const hash = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+function newRing(k) {
+  const x = 1060 + hash(k) * 720, y = 120 + hash(k + 99) * 560, t = 3 + 30 * k;
+  // Snap to a dot.
+  const c = Math.round((x - ox - P / 2) / P), r = Math.round((y - oy - P / 2) / P);
+  ring = {t, x: ox + c * P + P / 2, y: oy + r * P + P / 2, i: r * cols + c};
+}
+
+Frame.loop(t => {
+  const k = Math.floor((t - 3) / 30);
+  if (k >= 0 && (!ring || ring.k !== k)) { newRing(k); ring.k = k; }
+  // The wave front, a soft curved band that crosses in 12 seconds.
+  const span = W + 900;
+  const front = ((t / 12) % 1) * span - 450;
+  const age = ring ? t - ring.t : 99;
+  const ringR = 20 + age * 120, ringFade = Math.max(0, 1 - age / 5);
+  for (let i = 0; i < N; i++) {
+    const x = dx[i], y = dy[i];
+    // Two slow sines bend the front, so it moves like a strip of light, not a bar.
+    const bend = Math.sin(y * .0042 + t * .35) * 120 + Math.sin(y * .011 - t * .6) * 36;
+    const u = (x - front - bend) / 95;
+    let b = Math.exp(-u * u) * .7;
+    // A faint trail behind the front.
+    if (u < 0 && u > -14) b = Math.max(b, Math.exp(u * .28) * .16);
+    let isRed = false;
+    if (x > 1000) {
+      const [pb, city] = planet(x, y, t, i);
+      b = Math.max(b * .6, pb) + b * .25;
+      if (city && cap[i] > .6) isRed = true;
+    }
+    // A slow shimmer everywhere, very low, so the field breathes.
+    b += .06 * (.5 + .5 * Math.sin(x * .013 + y * .017 + t * .7));
+    if (ringFade > 0) {
+      const d = Math.hypot(x - ring.x, y - ring.y);
+      const w = (d - ringR) / (30 + age * 8);
+      b += Math.exp(-w * w) * ringFade * .9;
+      if (i === ring.i) isRed = true;
+    }
+    b = Math.min(1, b) * cap[i];
+    let step = Math.min(STEPS - 1, Math.round(b * (STEPS - 1)));
+    if (isRed && i === ring?.i && ringFade > 0) step = 100 + Math.round(Math.min(1, ringFade * 1.6) * (STEPS - 1));
+    else if (isRed) step = 100 + 4 + (i % 3) * 2;
+    if (step === shown[i]) continue;
+    shown[i] = step;
+    g.fillRect(x - P / 2, y - P / 2, P, P);
+    g.drawImage(step >= 100 ? red[step - 100] : grey[step], x - P / 2, y - P / 2);
+  }
+});
+
+// The seconds line under the clock: one dot per second of the minute.
+const sec = Frame.el('div', 'ds-sec');
+const secDots = Array.from({length: 60}, () => sec.appendChild(document.createElement('i')));
+document.querySelector('.fr-clock').after(sec);
+function secs() {
+  const s = new Date().getSeconds();
+  secDots.forEach((d, i) => d.className = i < s ? 'on' : i === s ? 'now' : '');
+}
+secs();
+setInterval(secs, 1000);
+</script></body></html>

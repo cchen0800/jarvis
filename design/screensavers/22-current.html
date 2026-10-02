@@ -1,0 +1,125 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Current</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:190px;--clock-weight:800;--clock-spacing:-.05em;
+  --ui-font:"Geist",sans-serif;
+  --ink:#141414;--muted:rgb(20 20 20 / .6);--accent:#e07a8a;
+  --card-bg:#efe9de;--card-line:rgb(20 20 20 / .1);--card-radius:18px;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#cbc6bd}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;border:0}
+
+/* The clock sits on a solid paper box so it reads over the stripes. */
+.fr-top{left:84px;top:64px;background:#efe9de;border-radius:28px;padding:30px 44px 32px 38px}
+.fr-clock{line-height:.8;align-items:flex-start;gap:.06em}
+.fr-ampm{font-size:26px;font-weight:700;letter-spacing:.06em;color:var(--ink);margin-top:14px;
+  background:var(--accent);color:#141414;border-radius:8px;padding:6px 9px 5px}
+.fr-date{font-size:26px;font-weight:600;color:var(--muted);margin-top:22px;letter-spacing:-.01em}
+
+.fr-cards{left:84px;bottom:64px;gap:20px}
+.fr-label{font-weight:700;letter-spacing:.12em;color:rgb(20 20 20 / .55)}
+.fr-wx-temp{font-family:"Geist";font-weight:800;letter-spacing:-.05em;font-size:86px}
+.fr-wx-orb.sun{background:#d9a441}
+.fr-wx-orb.moon{background:#2fa7a0}
+.fr-wx-line{font-weight:600}
+.fr-art{border-radius:12px;background:repeating-linear-gradient(90deg,
+  #2fa7a0 0 11px,#efe9de 11px 22px,#e07a8a 22px 33px,#efe9de 33px 44px,#d9a441 44px 55px,#efe9de 55px 66px,
+  #9a948a 66px 77px,#efe9de 77px 88px,#141414 88px 99px,#efe9de 99px 110px);
+  box-shadow:inset 0 0 0 2px #141414}
+.fr-np-title{font-weight:800;letter-spacing:-.02em;font-size:27px}
+.fr-np-bar{height:6px;background:rgb(20 20 20 / .12)}
+.fr-np-bar i{background:#141414}
+.fr-row{font-weight:600}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-c-news{padding:0}
+.fr-news-pic{display:none}
+.fr-news-text{background:none;top:0;padding:26px 28px;justify-content:flex-start;gap:12px}
+.fr-news-src{color:#c4566a;font-weight:700}
+.fr-news-title{font-weight:800;font-size:25px;line-height:1.18;letter-spacing:-.015em;-webkit-line-clamp:4}
+.fr-c-news::after{content:"";position:absolute;left:28px;right:28px;bottom:22px;height:8px;border-radius:4px;
+  background:linear-gradient(90deg,#2fa7a0 0 20%,#e07a8a 20% 40%,#d9a441 40% 60%,#9a948a 60% 80%,#141414 80%)}
+</style></head><body>
+<script src="frame.js" data-id="22-current" data-name="Current"></script>
+<script>
+// Riley stripes. Every other stripe is coloured, in a fixed order; the ones
+// between are the paper. Each edge between stripes bends with a sum of two
+// slow sine waves, so the field breathes. Edges are shared, so stripes
+// squeeze and widen against each other the way Riley's lines do.
+Frame.fps = 30;
+const W = 1920, H = 1080;
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.append(cv);
+const g = cv.getContext('2d');
+
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+// The colours are dimmed to about 82% so the field is calm in a dark room.
+const dim = (hex, k = .84) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`;
+};
+const PAPER = dim('#f0ebe1', .84);
+const COLS = ['#2fa7a0', '#e07a8a', '#d9a441', '#9a948a', '#141414'].map(c => dim(c, .9));
+const STRIPE = 14, ROWS = 44;
+const EDGES = Math.ceil(W / STRIPE) + 16;    // a margin of stripes past each side
+const ex = new Float32Array((EDGES + 1) * (ROWS + 1));
+
+// The amplitude swells once every five minutes and settles again.
+function swell(t) {
+  const p = (t % 300) / 300;
+  const s = Math.exp(-Math.pow((p - .5) / .14, 2));
+  return 1 + .7 * s;
+}
+
+function edgeX(i, y, t, amp) {
+  const x0 = (i - 8) * STRIPE;
+  const u = x0 / W, v = y / H;
+  // Two waves in y. Their phase moves with x and with time, so the bends
+  // travel slowly across the field. The slope across x stays gentle, so no
+  // stripe ever narrows below about 10px (thin lines shimmer on a TV).
+  const a = Math.sin(v * 4.4 + u * 4.0 - t * .11) * 80 * amp;
+  const b = Math.sin(v * 9.0 - u * 3.0 + t * .07 + 1.3) * 22 * amp;
+  // A slow squeeze along x: stripes bunch up and spread out, 10px to 18px.
+  const c = Math.sin(u * 7.0 + v * 1.2 + t * .04) * 70;
+  return x0 + (a + b) * (.6 + .4 * Math.sin(u * 2.6 + t * .05 + v * 1.7)) + c;
+}
+
+// The lower band and the top left sit a little flatter, so the clock and
+// the cards have calmer ground.
+const shadeBand = g.createLinearGradient(0, 0, 0, H);
+shadeBand.addColorStop(0, 'rgba(20,20,20,.10)');
+shadeBand.addColorStop(.55, 'rgba(20,20,20,0)');
+shadeBand.addColorStop(.68, 'rgba(20,20,20,.0)');
+shadeBand.addColorStop(.8, 'rgba(20,20,20,.30)');
+shadeBand.addColorStop(1, 'rgba(20,20,20,.36)');
+
+Frame.loop(t0 => {
+  const t = t0 + AT + 40;
+  const amp = swell(t);
+  for (let i = 0; i <= EDGES; i++) {
+    for (let j = 0; j <= ROWS; j++) {
+      const y = j / ROWS * (H + 40) - 20;
+      ex[i * (ROWS + 1) + j] = edgeX(i, y, t, amp);
+    }
+  }
+  g.fillStyle = PAPER;
+  g.fillRect(0, 0, W, H);
+  for (let i = 0; i < EDGES; i += 2) {
+    g.fillStyle = COLS[(i / 2 + 5000) % 5];
+    g.beginPath();
+    const a = i * (ROWS + 1), b = (i + 1) * (ROWS + 1);
+    for (let j = 0; j <= ROWS; j++) {
+      const y = j / ROWS * (H + 40) - 20;
+      j ? g.lineTo(ex[a + j], y) : g.moveTo(ex[a + j], y);
+    }
+    for (let j = ROWS; j >= 0; j--) g.lineTo(ex[b + j], j / ROWS * (H + 40) - 20);
+    g.closePath();
+    g.fill();
+  }
+  g.fillStyle = shadeBand;
+  g.fillRect(0, 0, W, H);
+});
+</script></body></html>

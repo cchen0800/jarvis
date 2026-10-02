@@ -1,0 +1,259 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Pocket synth</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500&family=Space+Mono:wght@400;700&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Space Grotesk",sans-serif;--clock-size:180px;--clock-weight:500;--clock-spacing:-.04em;
+  --ui-font:"Space Grotesk",ui-sans-serif,system-ui,sans-serif;
+  --ink:#e8e8e4;--muted:#9a9a96;--accent:#ff5a1f;
+  --card-bg:#2a2b2e;--card-line:#3a3b3e;--card-radius:18px;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:#1c1d1f}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-top{left:104px;top:84px}
+.fr-hm .colon{color:#ff5a1f}
+.fr-ampm{font-family:"Space Mono",monospace;font-size:22px;font-weight:700;letter-spacing:.1em;color:#9a9a96;margin-left:6px}
+.fr-date{font-family:"Space Mono",monospace;font-size:20px;letter-spacing:.12em;text-transform:uppercase;color:#9a9a96;margin-top:26px}
+.fr-cards{left:104px;bottom:84px}
+.fr-label{font-family:"Space Mono",monospace;font-weight:700;font-size:14px;letter-spacing:.1em;color:#9a9a96;display:flex;align-items:center;gap:10px}
+.fr-label::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--dotc,#9a9a96);flex:none}
+.fr-c-weather{--dotc:#4a6cd4}.fr-c-music{--dotc:#d9a62e}.fr-c-lights{--dotc:#9a9a96}.fr-c-news{--dotc:#ff5a1f}
+.fr-wx-temp{font-family:"Space Grotesk";font-weight:500;font-size:80px;letter-spacing:-.04em}
+.fr-wx-orb{width:56px;height:56px}
+.fr-wx-orb.sun{background:#ff5a1f}
+.fr-wx-orb.moon{background:#e8e8e4;box-shadow:inset -14px -6px 0 #9a9a96}
+.fr-wx-line{font-family:"Space Mono";font-size:19px}
+.fr-art{width:120px;height:120px;border-radius:12px;background:#1c1d1f;display:grid;place-items:center}
+.fr-art svg{width:100%;height:100%}
+.fr-np-title{font-weight:500;font-size:26px}
+.fr-np-artist{font-family:"Space Mono";font-size:17px}
+.fr-np-bar{height:6px;background:#3a3b3e;border-radius:3px}
+.fr-np-bar i{background:#d9a62e}
+.fr-row{font-size:21px}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-value{font-family:"Space Mono";font-size:18px}
+.fr-c-news{padding:0}
+.fr-news-pic{inset:0 0 auto 0;height:92px;background:#1c1d1f}
+.fr-news-pic svg{width:100%;height:100%;display:block}
+.fr-news-text{background:none;top:96px;padding:6px 26px 20px}
+.fr-news-src{color:#9a9a96}
+.fr-news-title{font-weight:500;font-size:21px}
+</style></head><body>
+<script src="frame.js" data-id="25-pocket-synth" data-name="Pocket synth"></script>
+<script>
+// Four flat synth instruments on a dark screen, drawn with arcs, lines and
+// rects. Each one is a draw function with its own time. ?at=N starts N s in.
+const W = 1920, H = 1080;
+const BLUE = '#4a6cd4', OCHRE = '#d9a62e', GREY = '#9a9a96', ORANGE = '#ff5a1f', LINE = '#e8e8e4',
+      PANEL = '#2a2b2e', BG = '#1c1d1f';
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.append(cv);
+const ctx = cv.getContext('2d');
+Frame.fps = 30;
+
+// The orange colon in the clock.
+const hm = document.querySelector('.fr-hm');
+Frame.onMinute(() => { hm.innerHTML = hm.textContent.replace(':', '<span class="colon">:</span>'); });
+
+// Small flat pictures in the cards, as inline SVG.
+document.querySelector('.fr-art').innerHTML = `<svg viewBox="0 0 120 120">
+  <rect x="14" y="30" width="92" height="60" rx="8" fill="#ff5a1f"/>
+  <circle cx="40" cy="58" r="13" fill="#1c1d1f"/><circle cx="80" cy="58" r="13" fill="#1c1d1f"/>
+  <circle cx="40" cy="58" r="4" fill="#e8e8e4"/><circle cx="80" cy="58" r="4" fill="#e8e8e4"/>
+  <rect x="34" y="78" width="52" height="6" rx="3" fill="#1c1d1f"/></svg>`;
+document.querySelector('.fr-news-pic').innerHTML = `<svg viewBox="0 0 384 92" preserveAspectRatio="xMidYMid slice">
+  <rect x="26" y="22" width="48" height="48" rx="24" fill="#4a6cd4"/>
+  <rect x="90" y="22" width="48" height="48" rx="10" fill="#d9a62e"/>
+  <path d="M154 70 L178 22 L202 70 Z" fill="#9a9a96"/>
+  <rect x="218" y="40" width="140" height="12" rx="6" fill="#ff5a1f"/></svg>`;
+
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function panel(x, y, w, h) {
+  ctx.fillStyle = PANEL;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 26); ctx.fill();
+}
+function label(text, x, y, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.arc(x - 4, y - 5, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = GREY;
+  ctx.font = '700 15px "Space Mono", monospace';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x + 10, y);
+}
+
+// each instrument is drawn in a 268 x 360 box, then scaled up a little
+const PW = 268, PH = 360, SC = 1.1, PY = 244, GAP = 28, PX0 = 1840 - 4 * PW * SC - 3 * GAP;
+
+// ---- 1. tape reels
+function tape(x, y, T) {
+  panel(x, y, PW, PH);
+  const cx = x + PW / 2, cy = y + 140;
+  const p = .5 + .5 * Math.sin(T * 2 * Math.PI / 600);           // tape slides from reel to reel
+  const reels = [{x: cx - 62, r: 18 + 30 * (1 - p)}, {x: cx + 62, r: 18 + 30 * p}];
+  // the tape path down to the head
+  // the tape leaves each pack, runs round a guide roller and past the head
+  const gy = cy + 104, gl = cx - 96, gr = cx + 96;
+  ctx.strokeStyle = GREY; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(reels[0].x - reels[0].r, cy); ctx.lineTo(gl - 9, gy);
+  ctx.moveTo(gl, gy + 9); ctx.lineTo(gr, gy + 9);
+  ctx.moveTo(gr + 9, gy); ctx.lineTo(reels[1].x + reels[1].r, cy);
+  ctx.stroke();
+  for (const gx of [gl, gr]) {
+    ctx.strokeStyle = LINE; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(gx, gy, 9, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = ORANGE;
+  ctx.beginPath(); ctx.roundRect(cx - 22, gy + 2, 44, 18, 5); ctx.fill();
+  for (const [i, rl] of reels.entries()) {
+    // the flange hides the tape that runs behind it
+    ctx.fillStyle = PANEL;
+    ctx.beginPath(); ctx.arc(rl.x, cy, 54, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = OCHRE;
+    ctx.beginPath(); ctx.arc(rl.x, cy, rl.r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PANEL;
+    ctx.beginPath(); ctx.arc(rl.x, cy, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(rl.x, cy, 54, 0, Math.PI * 2); ctx.stroke();
+    // the hub turns faster when its pack is small
+    const a = T * 22 / rl.r * (i ? 1 : 1) + i;
+    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const b = a + k * 2.094;
+      ctx.beginPath();
+      ctx.moveTo(rl.x + Math.cos(b) * 7, cy + Math.sin(b) * 7);
+      ctx.lineTo(rl.x + Math.cos(b) * 15, cy + Math.sin(b) * 15);
+      ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(rl.x, cy, 4, 0, Math.PI * 2); ctx.fillStyle = LINE; ctx.fill();
+  }
+  // a counter that runs with the tape
+  const s = Math.floor(p * 1800);
+  ctx.fillStyle = LINE;
+  ctx.font = '400 22px "Space Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'), cx, y + 316);
+  ctx.textAlign = 'left';
+}
+
+// ---- 2. oscilloscope: sine, then triangle, then square, every 20 s
+const shapes = [x => Math.sin(x), x => 2 / Math.PI * Math.asin(Math.sin(x)), x => Math.tanh(5 * Math.sin(x))];
+function scope(x, y, T) {
+  panel(x, y, PW, PH);
+  const sx = x + 26, sy = y + 40, sw = PW - 52, sh = 200;
+  ctx.fillStyle = BG;
+  ctx.beginPath(); ctx.roundRect(sx, sy, sw, sh, 14); ctx.fill();
+  ctx.fillStyle = '#3a3b3e';
+  for (let i = 1; i < 8; i++) for (let j = 1; j < 6; j++) ctx.fillRect(sx + i * sw / 8 - 1.5, sy + j * sh / 6 - 1.5, 3, 3);
+  const ph = T / 20, i0 = Math.floor(ph) % 3, i1 = (i0 + 1) % 3, m = smooth(.8, 1, ph % 1);
+  const amp = sh * .34, mid = sy + sh / 2, cyc = 2 + .5 * Math.sin(T * .05);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(sx, sy, sw, sh, 14); ctx.clip();
+  ctx.strokeStyle = BLUE; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let k = 0; k <= 120; k++) {
+    const u = k / 120, a = u * cyc * Math.PI * 2 - T * 1.2;
+    const v = shapes[i0](a) * (1 - m) + shapes[i1](a) * m;
+    const px = sx + 14 + u * (sw - 28), py = mid - v * amp;
+    k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+  // three little sliders under the screen
+  const names = ['A', 'D', 'R'];
+  for (let k = 0; k < 3; k++) {
+    const lx = x + 58 + k * 76, top = y + 268, len = 56;
+    ctx.strokeStyle = '#3a3b3e'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(lx, top); ctx.lineTo(lx, top + len); ctx.stroke();
+    const v = .5 + .45 * Math.sin(T * (.11 + k * .04) + k * 2);
+    ctx.fillStyle = [BLUE, OCHRE, ORANGE][k];
+    ctx.beginPath(); ctx.arc(lx, top + len * (1 - v), 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = GREY; ctx.font = '700 14px "Space Mono", monospace';
+    ctx.fillText(names[k], lx + 16, top + len + 4);
+  }
+}
+
+// ---- 3. four encoders
+function encoders(x, y, T) {
+  panel(x, y, PW, PH);
+  const cols = [BLUE, OCHRE, GREY, ORANGE];
+  for (let k = 0; k < 4; k++) {
+    const cx = x + 74 + (k % 2) * 120, cy = y + 92 + Math.floor(k / 2) * 132, r = 44;
+    // tick ring
+    ctx.strokeStyle = '#3a3b3e'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let j = 0; j <= 10; j++) {
+      const a = Math.PI * .75 + j / 10 * Math.PI * 1.5;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * (r + 8), cy + Math.sin(a) * (r + 8));
+      ctx.lineTo(cx + Math.cos(a) * (r + 14), cy + Math.sin(a) * (r + 14)); ctx.stroke();
+    }
+    const v = .5 + .5 * Math.sin(T * (.07 + k * .023) + k * 1.7);
+    const a = Math.PI * .75 + v * Math.PI * 1.5;
+    // the arc of the value, in the encoder's colour
+    ctx.strokeStyle = cols[k]; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(cx, cy, r + 11, Math.PI * .75, a); ctx.stroke();
+    ctx.fillStyle = cols[k];
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = k === 2 ? BG : LINE; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10);
+    ctx.lineTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8)); ctx.stroke();
+  }
+}
+
+// ---- 4. bouncing ball sequencer, 16 steps at a calm tempo
+const pattern = [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0];
+function sequencer(x, y, T) {
+  panel(x, y, PW, PH);
+  const bpm = 84, stepT = 60 / bpm / 1, pos = T / stepT, step = Math.floor(pos) % 16, f = pos % 1;
+  // the 4 x 4 pattern
+  const gx = x + 46, gy = y + 40, cell = 46;
+  for (let k = 0; k < 16; k++) {
+    const px = gx + (k % 4) * cell, py = gy + Math.floor(k / 4) * cell;
+    ctx.fillStyle = k === step ? ORANGE : pattern[k] ? LINE : '#3a3b3e';
+    ctx.beginPath(); ctx.roundRect(px, py, 34, 34, 8); ctx.fill();
+  }
+  // the ball hops along a row of 16 dots
+  const ry = y + 318, rx = x + 26, gap = (PW - 52) / 15;
+  for (let k = 0; k < 16; k++) {
+    ctx.fillStyle = k === step ? ORANGE : pattern[k] ? GREY : '#3a3b3e';
+    ctx.beginPath(); ctx.arc(rx + k * gap, ry, k === step ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+  }
+  const from = rx + step * gap, to = rx + ((step + 1) % 16) * gap;
+  const bx = step === 15 ? from + (from - rx > 0 ? 0 : 0) + (to - from) * f : from + (to - from) * f;
+  const hop = pattern[(step + 1) % 16] ? 64 : 34;
+  const by = ry - 14 - Math.sin(f * Math.PI) * hop;
+  ctx.fillStyle = LINE;
+  ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.fill();
+}
+
+const parts = [['TAPE', OCHRE, tape], ['WAVE', BLUE, scope], ['ENC', GREY, encoders], ['SEQ', ORANGE, sequencer]];
+Frame.loop(t => {
+  const T = t + at + 30;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  // the whole drawing drifts a few pixels over minutes, so no line sits on
+  // the same pixels for hours
+  ctx.save();
+  ctx.translate(Math.round(6 * Math.sin(T / 97)), Math.round(5 * Math.sin(T / 131 + 1)));
+  // the device display outline, dim so it never marks the panel
+  ctx.strokeStyle = 'rgba(232,232,228,.32)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(40, 40, W - 80, H - 80, 44); ctx.stroke();
+  parts.forEach(([name, color, fn], i) => {
+    const x = PX0 + i * (PW * SC + GAP);
+    ctx.save();
+    ctx.translate(x, PY); ctx.scale(SC, SC);
+    fn(0, 0, T + i * 7.3);
+    ctx.restore();
+    label(name, x + 10, PY + PH * SC + 40, color);
+  });
+  // a tiny running readout on the right, like a status line
+  ctx.fillStyle = GREY; ctx.font = '400 15px "Space Mono", monospace'; ctx.textAlign = 'right';
+  ctx.fillText('84 BPM  ·  ' + 'ABCD'[Math.floor(T / 30) % 4] + ' PATTERN', 1840, PY + PH * SC + 40);
+  ctx.textAlign = 'left';
+  ctx.restore();
+});
+</script></body></html>

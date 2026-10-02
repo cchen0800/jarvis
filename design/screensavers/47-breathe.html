@@ -1,0 +1,240 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Breathe</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Nunito",sans-serif;--clock-size:124px;--clock-weight:300;--clock-spacing:-.01em;
+  --ui-font:"Nunito",sans-serif;
+  --ink:rgb(243 227 208 / .86);--muted:rgb(243 227 208 / .55);--accent:#f0a882;
+  --card-bg:rgb(30 18 20 / .42);--card-line:transparent;--card-radius:40px;--card-blur:22px;
+  --card-shadow:0 24px 70px rgb(8 4 6 / .45);
+  --shade:none;
+}
+.fr-stage{background:#0b0709}
+.br-room{position:absolute;inset:0;background:
+  radial-gradient(ellipse 70% 60% at 50% 44%,#1a0d14 0,#120a0f 40%,#0b0709 75%),#0b0709}
+.br-room::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 120% 80% at 50% 100%,rgb(30 18 24 / .7),transparent 60%)}
+.fr-scene canvas.br-layer{inset:auto;left:0;top:0;width:800px;height:800px;will-change:transform,opacity;transform-origin:400px 400px}
+.br-grain{position:absolute;left:-256px;top:0;width:calc(100% + 512px);height:100%;opacity:.5;will-change:transform}
+.br-word{position:absolute;left:0;right:0;top:752px;height:56px;text-align:center;font:300 44px/56px "Nunito",sans-serif;
+  letter-spacing:.3em;text-indent:.3em;color:rgb(243 227 208 / .62);text-transform:lowercase}
+.br-word span{position:absolute;left:0;right:0;opacity:0;transition:opacity 1s ease}
+.br-word span.on{opacity:1}
+.br-word.gone{opacity:0;transition:opacity 6s ease}
+
+.fr-top{left:0;right:0;top:58px;display:flex;flex-direction:column;align-items:center}
+.fr-clock{line-height:1;gap:.12em}
+.fr-ampm{font-family:"Nunito";font-weight:400;font-size:24px;letter-spacing:.16em;color:var(--muted);text-transform:lowercase}
+.fr-date{margin-top:6px;font-size:24px;font-weight:400;letter-spacing:.06em;color:rgb(243 227 208 / .52);text-transform:lowercase}
+
+.fr-cards{bottom:48px;left:50%;transform:translateX(-50%)}
+/* The orb's glow moves behind the cards every frame, so the cards skip the
+   live blur (that made this TV lag before) and fake the glass with a tint. */
+.fr-card{border:0;backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(170deg,rgb(44 26 30 / .6),rgb(26 15 18 / .58))}
+.fr-label{font-size:17px;font-weight:600;letter-spacing:.08em;text-transform:lowercase;color:rgb(243 227 208 / .5)}
+.fr-wx-temp{font-family:"Nunito";font-weight:300;font-size:84px}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:radial-gradient(circle at 50% 50%,#ffe2b0,#f0a882 45%,rgb(199 122 122 / .0) 72%);width:64px;height:64px}
+.fr-wx-line{font-weight:400}
+.fr-art{border-radius:30px;background:
+  radial-gradient(circle at 50% 50%,rgb(255 226 176 / .85) 0,rgb(240 168 130 / .55) 22%,rgb(199 122 122 / .25) 44%,transparent 62%),
+  #241619}
+.fr-np-title{font-weight:600}
+.fr-np-bar{height:6px;border-radius:6px;background:rgb(243 227 208 / .1)}
+.fr-np-bar i{background:linear-gradient(90deg,#c77a7a,#f0a882);border-radius:6px}
+.fr-row{font-weight:400}
+.fr-row.lit .fr-dot{box-shadow:0 0 14px var(--dot)}
+.fr-news-pic{background:
+  radial-gradient(circle at 70% 40%,rgb(255 226 176 / .55),rgb(240 168 130 / .3) 18%,rgb(199 122 122 / .12) 36%,transparent 55%),
+  linear-gradient(160deg,#2a181c,#160d0f)}
+.fr-news-text{background:linear-gradient(0deg,rgb(20 12 14 / .85),transparent)}
+.fr-news-src{color:#f0a882;text-transform:lowercase;letter-spacing:.06em}
+.fr-news-title{font-weight:600}
+</style></head><body>
+<script src="frame.js" data-id="47-breathe" data-name="Breathe"></script>
+<script>
+// One soft orb that breathes at six breaths a minute: 5 seconds in, 5 out.
+// The three glows are painted once into canvases; each frame only sets
+// transform and opacity, so the compositor does all the work. After ten
+// minutes the guide word goes, the breath slows to 6 seconds each way, and
+// the orb dims, to let you fall asleep.
+//   ?pace=4-7-8  in, hold, out (seconds). ?pace=4-4-4-4 adds a hold after out.
+//   ?at=660      start as if the page had already run for 660 seconds.
+const params = new URLSearchParams(location.search);
+const scene = Frame.scene;
+const room = Frame.el('div', 'br-room');
+scene.append(room);
+
+// ---------------------------------------------------------------- the glows
+// Each layer is 800 px square, painted once at full size so the edge of the
+// orb stays clean. The orb is 300 px across the layer (radius R) at rest
+// scale and 500 px at full breath.
+const SIZE = 800, R = 300;
+function layer(paint) {
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  c.className = 'br-layer';
+  paint(c.getContext('2d'));
+  scene.append(c);
+  return c;
+}
+const blob = (g, x, y, r, stops) => {
+  const grad = g.createRadialGradient(x, y, 0, x, y, r);
+  for (const [o, col] of stops) grad.addColorStop(o, col);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, SIZE, SIZE);
+};
+// Paint inside the orb only, so the colours can turn inside a clean round edge.
+const inside = (g, fn) => { g.save(); g.beginPath(); g.arc(400, 400, R - 1, 0, Math.PI * 2); g.clip(); fn(); g.restore(); };
+
+// A wide faint halo, so the orb sits in its own light.
+const halo = layer(g => blob(g, 400, 400, 400, [[0, 'rgb(220 124 120 / .26)'], [.42, 'rgb(196 98 110 / .1)'], [1, 'rgb(190 96 110 / 0)']]));
+// Rings that leave the orb on each breath out, like a ripple on still water.
+const ring = () => layer(g => {
+  g.filter = 'blur(3px)';
+  g.strokeStyle = 'rgb(246 196 170 / .5)';
+  g.lineWidth = 3;
+  g.beginPath(); g.arc(400, 400, R, 0, Math.PI * 2); g.stroke();
+  g.filter = 'none';
+});
+const rings = [ring(), ring()];
+// Rose, weighted to one side, so its slow turn shows inside the orb.
+const rose = layer(g => inside(g, () => {
+  blob(g, 400, 400, R, [[0, 'rgb(150 64 84 / .28)'], [1, 'rgb(178 78 98 / .5)']]);
+  blob(g, 330, 350, 300, [[0, 'rgb(226 120 130 / .72)'], [.6, 'rgb(206 106 118 / .3)'], [1, 'rgb(199 102 116 / 0)']]);
+  blob(g, 500, 290, 170, [[0, 'rgb(232 150 160 / .32)'], [1, 'rgb(232 150 160 / 0)']]);
+}));
+// Peach, weighted the other way and turning the other way.
+const peach = layer(g => inside(g, () => {
+  blob(g, 470, 460, 260, [[0, 'rgb(250 178 124 / .74)'], [.6, 'rgb(244 156 112 / .24)'], [1, 'rgb(240 150 110 / 0)']]);
+  blob(g, 300, 500, 150, [[0, 'rgb(250 190 140 / .28)'], [1, 'rgb(250 190 140 / 0)']]);
+}));
+// The pale gold core, which brightens a little on the way in.
+const core = layer(g => blob(g, 400, 410, 190, [[0, 'rgb(255 232 190 / .78)'], [.4, 'rgb(255 216 170 / .34)'], [1, 'rgb(255 214 166 / 0)']]));
+// The glass: darker toward the middle, a bright thin rim, and a soft
+// highlight up and to the left. It never turns, so the light stays put.
+const glass = layer(g => {
+  inside(g, () => {
+    blob(g, 400, 400, R, [[0, 'rgb(40 14 24 / .18)'], [.7, 'rgb(40 14 24 / 0)'], [.86, 'rgb(255 200 180 / .06)'], [.97, 'rgb(255 214 196 / .24)'], [1, 'rgb(255 224 206 / .34)']]);
+    g.filter = 'blur(18px)';
+    g.fillStyle = 'rgb(255 236 220 / .14)';
+    g.beginPath(); g.ellipse(310, 270, 92, 50, -.6, 0, Math.PI * 2); g.fill();
+    g.filter = 'none';
+  });
+  g.strokeStyle = 'rgb(255 224 206 / .42)';
+  g.lineWidth = 1.5;
+  g.beginPath(); g.arc(400, 400, R - 1.5, 0, Math.PI * 2); g.stroke();
+});
+
+// ---------------------------------------------------------------- the grain
+// A tile of very soft grain, drawn once, sliding 1 px a second so the dark
+// gradient never bands. It steps once a second, so the glass cards above it
+// only redraw once a second.
+const tile = document.createElement('canvas');
+tile.width = tile.height = 256;
+{
+  const g = tile.getContext('2d'), img = g.createImageData(256, 256), d = img.data;
+  let sd = 3;
+  for (let i = 0; i < d.length; i += 4) {
+    sd = (sd * 16807) % 2147483647;
+    const v = sd / 2147483647;
+    d[i] = d[i + 1] = d[i + 2] = v > .5 ? 255 : 0;
+    d[i + 3] = 5 + (v * 7 | 0);
+  }
+  g.putImageData(img, 0, 0);
+}
+const grain = Frame.el('div', 'br-grain');
+grain.style.backgroundImage = `url(${tile.toDataURL()})`;
+scene.append(grain);
+
+// ---------------------------------------------------------------- the word
+const word = Frame.el('div', 'br-word');
+const words = {in: Frame.el('span', '', 'in'), out: Frame.el('span', '', 'out'), hold: Frame.el('span', '', 'hold')};
+word.append(words.in, words.out, words.hold);
+scene.append(word);
+let shown = '';
+function say(w) {
+  if (w === shown) return;
+  shown = w;
+  for (const k in words) words[k].classList.toggle('on', k === w);
+}
+
+// ---------------------------------------------------------------- the breath
+// Steps of the cycle as [kind, seconds]. Five in and five out by default.
+const pace = (params.get('pace') || '5-5').split('-').map(Number).filter(n => n > 0);
+const steps = pace.length === 2 ? [['in', pace[0]], ['out', pace[1]]]
+  : pace.length === 3 ? [['in', pace[0]], ['hold', pace[1]], ['out', pace[2]]]
+  : pace.length >= 4 ? [['in', pace[0]], ['hold', pace[1]], ['out', pace[2]], ['rest', pace[3]]]
+  : [['in', 5], ['out', 5]];
+const cycle = steps.reduce((a, s) => a + s[1], 0);
+const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+const offset = Number(params.get('at') || 0);
+
+// Where in the breath we are, 0 (empty) to 1 (full), and which word goes with it.
+function breathAt(pos) {
+  let left = pos * cycle;
+  for (const [kind, len] of steps) {
+    if (left < len) {
+      const u = left / len;
+      if (kind === 'in') return [.5 - .5 * Math.cos(Math.PI * u), 'in'];
+      if (kind === 'out') return [.5 + .5 * Math.cos(Math.PI * u), 'out'];
+      return [kind === 'hold' ? 1 : 0, kind === 'hold' ? 'hold' : 'out'];
+    }
+    left -= len;
+  }
+  return [0, 'in'];
+}
+
+const CX = 960, CY = 482, R0 = 300 / 500, R1 = 1;
+// Two ripples take turns. Each starts at the orb's edge on a breath out.
+const ripple = [{t: -99, x: CX, y: CY, s: 1}, {t: -99, x: CX, y: CY, s: 1}];
+let nextRing = 0, lastWord = '';
+let pos = 0, lastT = 0, grainStep = -1, wordGone = false;
+Frame.loop((t0, dt) => {
+  const t = t0 + offset;
+  // After 10 minutes the breath lengthens from 5 to 6 seconds each way.
+  const slow = 1 + .2 * smooth(600, 780, t);
+  pos = (pos + (t0 - lastT) / (cycle * slow) + (lastT === 0 ? offset / cycle : 0)) % 1;
+  lastT = t0;
+  const [b, w] = breathAt(pos);
+  const dim = 1 - .4 * smooth(660, 840, t);
+
+  // A slow figure of eight, 160 px across, over four minutes.
+  const a = t * Math.PI * 2 / 240;
+  const x = CX + 80 * Math.sin(a), y = CY + 18 * Math.sin(2 * a);
+  const scale = (R0 + (R1 - R0) * b) * (500 / (2 * R));
+  const place = (el, s, rot, op) => {
+    el.style.transform = `translate(${(x - 400).toFixed(2)}px,${(y - 400).toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${s.toFixed(4)})`;
+    el.style.opacity = op.toFixed(3);
+  };
+  place(halo, scale * 1.5, 0, (.6 + .4 * b) * dim);
+  place(rose, scale, t * 2.2, (.84 + .1 * b) * dim);
+  place(peach, scale, -t * 3.1 + 40, (.78 + .16 * b) * dim);
+  place(core, scale * (.9 + .1 * b), t * 1.3, (.55 + .35 * b) * dim);
+  place(glass, scale, 0, dim);
+
+  // A ripple leaves the orb at the top of each breath, while the word says
+  // out, and spreads to twice the size as it fades over seven seconds.
+  // Once the word has gone for the night, the ripples stop too.
+  if (w === 'out' && lastWord !== 'out' && t < 600) {
+    const r = ripple[nextRing];
+    Object.assign(r, {t, s: scale});
+    nextRing = 1 - nextRing;
+  }
+  lastWord = w;
+  ripple.forEach((r, i) => {
+    const age = (t - r.t) / 7;
+    if (age > 1) { if (rings[i].style.opacity !== '0') rings[i].style.opacity = '0'; return; }
+    const ease = 1 - Math.pow(1 - age, 2.2);
+    place(rings[i], r.s * (1 + .9 * ease), 0, .9 * Math.pow(1 - age, 1.6) * dim);
+  });
+
+  // The guide word changes only at a turn of the breath, and leaves for good at 10 minutes.
+  if (t < 600) say(w);
+  else if (!wordGone) { wordGone = true; word.classList.add('gone'); }
+
+  const step = Math.floor(t) % 256;
+  if (step !== grainStep) { grainStep = step; grain.style.transform = `translateX(${step}px)`; }
+});
+</script></body></html>

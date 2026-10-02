@@ -1,0 +1,268 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Raw signal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&display=block">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Anton",sans-serif;--clock-size:520px;--clock-weight:400;--clock-style:normal;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --mono:"Geist Mono",ui-monospace,monospace;
+  --ink:#f5f5f0;--muted:rgb(245 245 240 / .62);--accent:#c6ff00;--grid:#2b2b2b;--bg:#0a0a0a;
+  --card-bg:#0a0a0a;--card-line:#f5f5f0;--card-radius:0;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:var(--bg)}
+
+/* the scene: grid, crop marks, ticker, sliding block */
+.rs-grid{position:absolute;inset:0}
+.rs-ticker{position:absolute;left:0;right:0;top:0;height:44px;border-bottom:1px solid var(--grid);overflow:hidden;background:var(--bg)}
+.rs-ticker-run{position:absolute;left:0;top:0;height:44px;display:flex;align-items:center;white-space:nowrap;will-change:transform;
+  font:500 18px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.rs-ticker-run b{color:var(--accent);font-weight:600;margin:0 22px}
+.rs-block{position:absolute;width:160px;height:180px;background:var(--accent);will-change:transform;
+  font:600 16px/1 var(--mono);color:#0a0a0a;padding:14px;letter-spacing:.04em}
+.rs-block i{position:absolute;right:14px;bottom:14px;font-style:normal}
+.rs-scan{position:absolute;left:0;top:0;width:1920px;height:2px;background:var(--accent);opacity:.38;will-change:transform;
+  box-shadow:0 0 18px 2px rgb(198 255 0 / .35)}
+.rs-scan::after{content:"";position:absolute;left:0;right:0;bottom:2px;height:90px;
+  background:linear-gradient(0deg,rgb(198 255 0 / .06),transparent)}
+
+/* the sticker sits above the clock, outside the overlay */
+.rs-sticker{position:absolute;width:320px;height:320px;top:118px;left:1460px;pointer-events:none}
+.rs-sticker svg{position:absolute;inset:0;width:100%;height:100%;will-change:transform}
+.rs-sticker-mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:#0a0a0a;font:400 92px/.9 "Anton",sans-serif;letter-spacing:-.01em}
+.rs-sticker-mid small{font:600 15px/1 var(--mono);letter-spacing:.14em;margin-top:8px}
+
+/* the clock: billboard sized, across the top */
+.fr-top{left:72px;top:86px;right:72px}
+.fr-clock{line-height:.82;gap:28px;align-items:flex-start}
+.fr-hm{display:block}
+.fr-ampm{font:700 26px/1 var(--mono);letter-spacing:.08em;color:#0a0a0a;background:var(--accent);padding:10px 12px 9px;align-self:flex-end;margin-bottom:12px}
+.fr-date{margin-top:30px;font:500 24px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--accent);display:flex;gap:28px}
+.fr-date span{color:var(--muted)}
+
+/* cards: black, hard white borders, numbered tags */
+.fr-cards{left:72px;bottom:72px;gap:24px}
+.fr-card{border:2px solid var(--card-line);backdrop-filter:none;-webkit-backdrop-filter:none;padding:22px 24px}
+.fr-label{font:600 15px/1 var(--mono);letter-spacing:.1em;color:var(--ink);display:flex;align-items:center;gap:10px}
+.rs-tag{background:var(--accent);color:#0a0a0a;padding:4px 6px 3px;font-weight:700}
+.fr-wx-main{margin:20px 0 10px}
+.fr-wx-orb{width:54px;height:54px;background:var(--accent)!important;box-shadow:none}
+.fr-wx-orb.moon{background:radial-gradient(circle at 70% 30%,#0a0a0a 0 18px,transparent 19px),var(--accent)!important}
+.fr-wx-temp{font-size:92px;line-height:.9}
+.fr-wx-line{font:500 19px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em}
+.fr-c-music{gap:18px}
+.fr-art{width:128px;height:160px;border-radius:0;border:2px solid var(--ink);
+  background:repeating-radial-gradient(circle at 50% 50%,#0a0a0a 0 5px,var(--accent) 5px 7px)}
+.fr-np-title{font:400 40px/1 "Anton",sans-serif;margin-top:14px;letter-spacing:0;text-transform:uppercase;white-space:normal}
+.fr-np-artist{font:500 17px/1 var(--mono);letter-spacing:.1em;margin-top:8px;text-transform:uppercase}
+.fr-np-bar{height:10px;border-radius:0;background:var(--grid);margin-top:16px}
+.fr-np-bar i{background:var(--accent)}
+.fr-row{font:500 19px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;margin-top:18px}
+.fr-dot{border-radius:0;width:16px;height:16px}
+.fr-dot{background:none;border:2px solid #5a5a5a}
+.fr-row.lit .fr-dot{box-shadow:none;border:0}
+.fr-c-news{padding:0}
+.fr-news-pic{inset:0 0 auto 0;height:62px;border-bottom:2px solid var(--ink);
+  background:radial-gradient(circle,var(--accent) 3px,transparent 3.6px) 0 0/12px 12px,var(--bg)}
+.fr-news-text{top:62px;padding:16px 22px 18px;background:var(--bg);gap:10px;justify-content:flex-start}
+.fr-news-src{color:var(--ink)}
+.fr-news-title{font-size:21px;font-weight:600;line-height:1.22;-webkit-line-clamp:3;letter-spacing:-.005em}
+</style></head><body>
+<script src="frame.js" data-id="24-raw-signal" data-name="Raw signal"></script>
+<script>
+// A black field with exposed grid lines, a billboard clock, a spinning
+// acid-green sticker, a ticker along the top and one green block that jumps
+// to a new grid cell every 30 seconds. All of it is plain SVG and DOM moved
+// with transforms; the clock and the cards never move.
+const W = 1920, H = 1080, COLW = 160, ROWH = 180;
+const NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs) => {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+};
+
+// ------------------------------------------------------------ the grid
+// Grey lines every grid cell, small plus marks where lines cross, and white
+// crop marks at the four corners.
+const grid = svgEl('svg', {class: 'rs-grid', viewBox: `0 0 ${W} ${H}`, width: W, height: H});
+for (let x = COLW; x < W; x += COLW) grid.append(svgEl('line', {x1: x, y1: 44, x2: x, y2: H, stroke: '#2b2b2b', 'stroke-width': 1}));
+for (let y = ROWH; y < H; y += ROWH) grid.append(svgEl('line', {x1: 0, y1: y, x2: W, y2: y, stroke: '#2b2b2b', 'stroke-width': 1}));
+for (let x = COLW; x < W; x += COLW)
+  for (let y = ROWH; y < H; y += ROWH) {
+    grid.append(svgEl('line', {x1: x - 7, y1: y, x2: x + 7, y2: y, stroke: '#5a5a5a', 'stroke-width': 1}));
+    grid.append(svgEl('line', {x1: x, y1: y - 7, x2: x, y2: y + 7, stroke: '#5a5a5a', 'stroke-width': 1}));
+  }
+const crop = (x, y, dx, dy) => {
+  grid.append(svgEl('path', {d: `M${x + dx * 40} ${y} H${x} V${y + dy * 40}`, fill: 'none', stroke: 'rgba(245,245,240,.7)', 'stroke-width': 2}));
+};
+crop(24, 68, 1, 1); crop(W - 24, 68, -1, 1); crop(24, H - 24, 1, -1); crop(W - 24, H - 24, -1, -1);
+// Grid coordinates along the left edge, like a printer's sheet.
+for (let y = ROWH, k = 1; y < H; y += ROWH, k++) {
+  const tx = svgEl('text', {x: 30, y: y - 10, fill: '#5a5a5a', 'font-family': 'Geist Mono', 'font-size': 13, 'letter-spacing': 1});
+  tx.textContent = 'R' + String(k).padStart(2, '0');
+  grid.append(tx);
+}
+Frame.scene.append(grid);
+
+// A thin green scan line drifts down the grid, one pass every 27 seconds,
+// so the empty cells are never quite still.
+const scan = Frame.el('div', 'rs-scan');
+Frame.scene.append(scan);
+
+// ------------------------------------------------------------ the ticker
+const ticker = Frame.el('div', 'rs-ticker');
+const run = Frame.el('div', 'rs-ticker-run');
+ticker.append(run);
+Frame.scene.append(ticker);
+const d = Frame.data;
+function tickerText() {
+  const now = new Date();
+  const items = [
+    d.headline.title,
+    `${d.weather.where} ${d.weather.temp}° ${d.weather.sky} / low ${d.weather.low}°`,
+    `Now playing: ${d.music.track} / ${d.music.artist}`,
+    now.toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric'}),
+    'Living room: ' + d.lights.filter(l => l.on).map(l => `${l.name} ${l.value}`).join(', '),
+  ];
+  return items;
+}
+let runWidth = 0;
+function buildTicker() {
+  run.textContent = '';
+  // Two copies side by side, so the loop has no seam.
+  for (let copy = 0; copy < 2; copy++)
+    for (const item of tickerText()) {
+      run.append(document.createTextNode(item));
+      const sep = document.createElement('b');
+      sep.textContent = '///';
+      run.append(sep);
+    }
+  runWidth = run.scrollWidth / 2;
+}
+document.fonts.load('500 18px "Geist Mono"').catch(() => {}).finally(buildTicker);
+
+// ------------------------------------------------------------ the block
+// Cells the block may visit: the open band between the clock and the cards,
+// and one cell at the right edge beside the cards.
+const cells = [];
+for (let c = 3; c < 12; c++) cells.push([c, 3]);
+cells.push([11, 4]);   // not the bottom corner, where it crowds the crop mark
+const block = Frame.el('div', 'rs-block');
+const blockNo = Frame.el('span'), blockCode = Frame.el('i');
+block.append(blockNo, blockCode);
+Frame.scene.append(block);
+let from = cells[4], to = cells[4], movedAt = -10, hop = 0;
+function placeBlock(cell) { return [cell[0] * COLW, cell[1] * ROWH]; }
+
+// ------------------------------------------------------------ the sticker
+// A circle of acid green with words running round its edge. It lives on the
+// stage above the overlay, so it can sit over the clock like a real sticker.
+const sticker = Frame.el('div', 'rs-sticker');
+const ring = svgEl('svg', {viewBox: '0 0 320 320'});
+ring.append(svgEl('circle', {cx: 160, cy: 160, r: 158, fill: '#c6ff00'}));
+ring.append(svgEl('circle', {cx: 160, cy: 160, r: 98, fill: 'none', stroke: '#0a0a0a', 'stroke-width': 2}));
+const defs = svgEl('defs', {});
+defs.append(svgEl('path', {id: 'rs-circle', d: 'M160,160 m-122,0 a122,122 0 1,1 244,0 a122,122 0 1,1 -244,0'}));
+ring.append(defs);
+const text = svgEl('text', {'font-family': 'Geist Mono', 'font-weight': 700, 'font-size': 25, fill: '#0a0a0a', 'letter-spacing': 2.2});
+const tp = svgEl('textPath', {href: '#rs-circle', startOffset: '0'});
+tp.textContent = 'WEST LA · LIVING ROOM · TONIGHT · WEST LA · LIVING ROOM · TONIGHT · ';
+text.append(tp);
+ring.append(text);
+// Small ticks between the ring of words and the middle.
+for (let k = 0; k < 60; k++) {
+  const a = k / 60 * Math.PI * 2, r1 = 100, r2 = k % 5 ? 106 : 112;
+  ring.append(svgEl('line', {x1: 160 + r1 * Math.cos(a), y1: 160 + r1 * Math.sin(a), x2: 160 + r2 * Math.cos(a), y2: 160 + r2 * Math.sin(a), stroke: '#0a0a0a', 'stroke-width': 2}));
+}
+const mid = Frame.el('div', 'rs-sticker-mid');
+const midTemp = Frame.el('span'), midSmall = Frame.el('small');
+mid.append(midTemp, midSmall);
+sticker.append(ring, mid);
+Frame.stage.append(sticker);
+midTemp.textContent = d.weather.temp + '°';
+midSmall.textContent = d.weather.sky.toUpperCase();
+
+// Fit the words to the ring exactly once the font is in.
+document.fonts.load('700 25px "Geist Mono"').catch(() => {}).finally(() => {
+  const len = 2 * Math.PI * 122;
+  text.setAttribute('textLength', String(len - 4));
+  text.setAttribute('lengthAdjust', 'spacing');
+});
+
+// The sticker sits where the clock ends, overlapping it a little. Measure
+// after the fonts are in, and again whenever the time changes width.
+const clockEl = Frame.stage.querySelector('.fr-hm');
+function placeSticker() {
+  const scale = Frame.stage.getBoundingClientRect().width / W;
+  const right = (clockEl.getBoundingClientRect().right - Frame.stage.getBoundingClientRect().left) / scale;
+  sticker.style.left = Math.round(Math.min(W - 60 - 320, right - 60)) + 'px';
+}
+document.fonts.ready.then(() => { placeSticker(); Frame.onMinute(() => requestAnimationFrame(placeSticker)); });
+
+// The date line gets the place next to it.
+const dateEl = Frame.stage.querySelector('.fr-date');
+Frame.onMinute(now => {
+  dateEl.innerHTML = '';
+  dateEl.append(now.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}));
+  const where = document.createElement('span');
+  where.textContent = '34.05°N 118.44°W';
+  dateEl.append(where);
+});
+
+// The clock is a huge white block, so it shifts a few pixels each minute
+// to spread the wear on the panel. Once a minute is not an animation.
+const topEl = Frame.stage.querySelector('.fr-top');
+const ORBIT = [[0, 0], [4, 2], [6, -2], [2, -5], [-3, -4], [-6, 0], [-4, 4], [1, 5]];
+Frame.onMinute(now => {
+  const [ox, oy] = ORBIT[(now.getHours() * 60 + now.getMinutes()) % ORBIT.length];
+  topEl.style.transform = `translate(${ox}px,${oy}px)`;
+});
+
+// Numbered green tags on the card labels.
+Frame.cards.querySelectorAll('.fr-card').forEach((card, i) => {
+  const label = card.querySelector('.fr-label');
+  const tag = Frame.el('span', 'rs-tag', String(i + 1).padStart(2, '0'));
+  if (card.classList.contains('fr-c-news')) label.textContent = 'NYT · ' + d.headline.ago.toUpperCase();
+  label.prepend(tag);
+});
+Frame.cards.querySelector('.fr-c-lights .fr-label').lastChild.textContent = 'Lights';
+
+// ------------------------------------------------------------ the loop
+const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+// ?at=95 starts the clock 95 seconds in, to check the motion in a still.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+let nextHop = Math.floor(at / 30) * 30 + 30;
+{
+  // Start the block where it would be at this time.
+  hop = Math.floor(at / 30);
+  from = to = cells[(hop * 5 + 4) % cells.length];
+}
+Frame.loop(t0 => {
+  const t = Math.max(0, t0) + at;   // the first frame can stamp a time just before the start
+  // One turn a minute.
+  ring.style.transform = `rotate(${(t * 6) % 360}deg)`;
+  scan.style.transform = `translate3d(0,${44 + ((t * 38) % (H - 44))}px,0)`;
+  if (runWidth) run.style.transform = `translate3d(${-((t * 64) % runWidth)}px,0,0)`;
+  if (t >= nextHop) {
+    nextHop += 30;
+    hop++;
+    from = to;
+    let next;
+    do { next = cells[(hop * 5 + 4 + Math.floor(Math.random() * 3)) % cells.length]; } while (next === from);
+    to = next;
+    movedAt = t;
+  }
+  const p = ease(Math.min(1, (t - movedAt) / 1.4));
+  const [x0, y0] = placeBlock(from), [x1, y1] = placeBlock(to);
+  block.style.transform = `translate3d(${x0 + (x1 - x0) * p}px,${y0 + (y1 - y0) * p}px,0)`;
+  const code = `C${to[0] + 1}.R${to[1] + 1}`;
+  if (blockCode.textContent !== code) {
+    blockNo.textContent = String(hop % 100).padStart(2, '0');
+    blockCode.textContent = code;
+  }
+});
+</script></body></html>

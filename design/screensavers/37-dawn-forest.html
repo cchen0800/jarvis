@@ -1,0 +1,239 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Dawn forest</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Fraunces",Georgia,serif;--clock-size:180px;--clock-weight:400;--clock-spacing:-.02em;
+  --ink:#fff8e6;--muted:rgb(255 244 222 / .72);--accent:#ffd27a;
+  --card-bg:rgb(18 26 20 / .5);--card-line:rgb(255 210 122 / .2);--card-radius:28px;--card-blur:0px;
+  --card-shadow:0 24px 60px rgb(8 12 9 / .35);
+  --shade:linear-gradient(180deg,rgb(6 16 16 / .42) 0,rgb(6 16 16 / .3) 10%,rgb(6 16 16 / .17) 20%,rgb(6 16 16 / .07) 30%,rgb(6 16 16 / .02) 38%,transparent 46%),linear-gradient(0deg,rgb(5 14 14 / .72) 0,rgb(5 14 14 / .5) 14%,rgb(5 14 14 / .22) 28%,rgb(5 14 14 / .06) 38%,transparent 46%);
+}
+.fr-stage{background:#0c1817}
+.fr-clock{text-shadow:0 6px 40px rgb(20 26 18 / .45)}
+.fr-ampm{font-family:"Geist",sans-serif;font-weight:500;font-size:28px;color:var(--muted)}
+.fr-date{font-family:"Geist",sans-serif;font-weight:500;font-size:27px;text-shadow:0 2px 16px rgb(20 26 18 / .5)}
+.fr-label{font-family:"Geist",sans-serif;font-weight:500;color:#ffd27a}
+.fr-card{background:linear-gradient(180deg,rgb(16 34 32 / .58),rgb(7 18 18 / .7))}
+.fr-news-title{-webkit-line-clamp:3;font-size:20px}
+.fr-news-text{padding:40px 26px 20px}
+.fr-wx-temp{font-size:86px}
+.fr-wx-orb.sun{background:radial-gradient(circle at 40% 38%,#fffaf0,#ffe6a8 45%,#ffc864);box-shadow:0 0 30px rgb(255 210 122 / .45)}
+.fr-art{border-radius:18px;background:
+  linear-gradient(90deg,transparent 0 22%,rgb(28 38 32 / .9) 22% 30%,transparent 30% 58%,rgb(28 38 32 / .8) 58% 63%,transparent 63%),
+  radial-gradient(circle at 70% 30%,#fff6d8 0,#ffd27a 22%,#8fa69d 58%,#284442 100%)}
+.fr-np-bar i{background:#ffd27a}
+.fr-news-pic{background:
+  repeating-linear-gradient(100deg,rgb(255 220 150 / .16) 0 10px,transparent 10px 46px),
+  linear-gradient(90deg,transparent 0 12%,rgb(10 24 24 / .8) 12% 17%,transparent 17% 70%,rgb(10 24 24 / .8) 70% 76%,transparent 76%),
+  radial-gradient(circle at 62% 30%,#fff1c8 0,#f2c57e 16%,#7f9a92 48%,#1d3634 100%)}
+.fr-news-text{background:linear-gradient(0deg,rgb(7 18 18 / .92) 40%,transparent)}
+.fr-news-src{color:#ffd27a}
+</style></head><body>
+<script src="frame.js" data-id="37-dawn-forest" data-name="Dawn forest"></script>
+<script>
+// Dawn forest: five layers of trunks in the morning mist, the sun low behind
+// them, and long shafts of light fanning out through the gaps. The camera
+// drifts sideways and slowly in and out, so the layers slide past each other.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+
+const s = Frame.gl(c, `
+float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
+float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec2 h22(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*n2(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+
+const float HZ=.37;   // the horizon, as a height on the screen
+const float CAMH=.31; // how high the camera sits above the ground
+const float SP=.55;   // the spacing between trunks, in ground units
+vec2 SUN;   // the sun drifts slowly, so its bright spot never sits still for long
+
+float cam,dz;
+
+float depthOf(int i){return i==0?5.:i==1?3.6:i==2?2.5:i==3?1.6:1.;}
+
+// The sky behind everything: pale mist, warm and bright around the sun.
+vec3 sky(vec2 p){
+  float d=length((p-SUN)*vec2(1.,1.15));
+  vec3 c=mix(vec3(.12,.24,.27),vec3(.42,.58,.6),smoothstep(1.4,.0,d));
+  c+=vec3(.16,.15,.12)*exp(-abs(p.y-HZ-.06)*7.);
+  c=mix(c,vec3(.95,.7,.48),exp(-d*4.6)*.7);
+  c=mix(c,vec3(1.,.88,.62),exp(-d*7.)*.8);
+  c+=vec3(1.,.95,.82)*exp(-d*22.)*1.1;
+  c=mix(c,vec3(.08,.17,.18),smoothstep(.7,1.1,p.y)*.6);
+  return c;
+}
+
+float fogOf(float D){return 1.-exp(-(D-.9)*.38);}
+
+// The leaves of the near trees, across the top of the frame. They thin out
+// toward the sun, so it breaks through the holes. fine adds small detail.
+float leaves(vec2 p,float fine){
+  vec2 lp=vec2(p.x+cam*.9,p.y+sin(u_time*.21+p.x*2.)*.004);
+  // Warp the lookup so clumps curl like foliage instead of round blobs.
+  lp+=vec2(n2(lp*7.+1.),n2(lp*7.+9.))*.05;
+  float n=n2(lp*vec2(3.,3.6))*.42+n2(lp*vec2(11.,12.)+3.)*.3+n2(lp*vec2(31.,34.)+5.)*.2+fine*n2(lp*vec2(52.,56.)+7.)*.1;
+  float cover=smoothstep(.72,1.02,p.y)*.9-exp(-length(p-SUN)*4.)*.25;
+  float th=.74-cover*.5;
+  // The near leaves are out of focus, so their edges are soft.
+  return smoothstep(th-.06,th+.07,n)*smoothstep(.7,.86,p.y);
+}
+
+// One trunk layer at depth D. Returns how much a trunk covers the point,
+// and where across the trunk the point is (-1 left edge to 1 right edge).
+float trunk(vec2 p,float D,float li,float soft,out float side,out float yw){
+  float De=D-dz;
+  float X=p.x*De+cam+li*3.7;
+  float c0=floor(X/SP);
+  float m=0.;side=0.;
+  yw=(p.y-(HZ-CAMH/De))*De;
+  if(yw<-.02*De)return 0.;
+  for(int k=-1;k<=1;k++){
+    float c=c0+float(k);
+    vec2 h=h22(vec2(c,li*13.1+2.));
+    if(h.y<.22)continue;
+    float cx=(c+.22+.56*h.x)*SP+(h.y-.6)*.07*yw;
+    float w=(.032+.06*h11(c*7.1+li*3.))*(1.-.05*yw)*(1.+.7*exp(-max(yw,0.)*9.));
+    float d=abs(X-cx)-w;
+    float mm=smoothstep(soft,-soft,d);
+    if(mm>m){m=mm;side=(X-cx)/w;}
+  }
+  return m;
+}
+
+// Cheap version for the light shafts: is the sky open at this point?
+float open(vec2 q){
+  if(q.y<HZ)return 0.;
+  float v=1.;
+  for(int i=0;i<5;i++){
+    float D=depthOf(i),li=float(i);
+    float De=D-dz;
+    float X=q.x*De+cam+li*3.7;
+    float c=floor(X/SP);
+    vec2 h=h22(vec2(c,li*13.1+2.));
+    float yw=(q.y-(HZ-CAMH/De))*De;
+    float cx=(c+.22+.56*h.x)*SP+(h.y-.6)*.07*yw;
+    float w=(.032+.06*h11(c*7.1+li*3.))*(1.-.05*yw)*(1.+.7*exp(-max(yw,0.)*9.));
+    float blk=h.y<.22?0.:1.-smoothstep(-.004*De,.004*De,abs(X-cx)-w);
+    // Far trunks are lost in the mist, so they block less of the light.
+    v*=1.-blk*(1.-fogOf(D)*.85);
+  }
+  return v*(1.-leaves(q,0.));
+}
+
+void main(){
+  vec2 uv=gl_FragCoord.xy/u_res;
+  float asp=u_res.x/u_res.y;
+  float t=u_time;
+  vec2 p=vec2((uv.x-.5)*asp,uv.y);
+  SUN=vec2(.26+.17*sin(t*.0047),.66+.05*sin(t*.0031+1.));
+  cam=t*.011;
+  dz=.12*(.5-.5*cos(t*.017));
+  float px=1./u_res.y;
+
+  // The mist drifts slowly across, thicker near the ground.
+  float mist=fbm(vec2(p.x*1.3+t*.012+cam*.4,p.y*2.6-t*.004));
+  vec3 col=sky(p);
+
+  // The forest floor, seen in perspective, fading into mist with distance.
+  float Df=p.y<HZ?CAMH/max(HZ-p.y,.002):1e3;
+  vec3 floorC=vec3(0.);
+  if(p.y<HZ){
+    vec2 fp=vec2(p.x*Df+cam,Df);
+    float g=fbm(fp*vec2(3.,1.5));
+    floorC=mix(vec3(.05,.09,.08),vec3(.12,.15,.1),g);
+    floorC=mix(floorC,sky(vec2(p.x,HZ+.02)),1.-exp(-(Df-.6)*.42));
+  }
+  bool floorDone=false;
+
+  // Five trunk layers from far to near. Far trunks are pale and soft in the
+  // mist, near trunks are dark and sharp, with a warm rim on the sun side.
+  for(int i=0;i<5;i++){
+    float D=depthOf(i),li=float(i);
+    if(!floorDone&&p.y<HZ&&Df>D){col=floorC;floorDone=true;}
+    float soft=px*D*(1.2+(D-1.)*.9);
+    float side,yw;
+    float m=trunk(p,D,li,soft,side,yw);
+    if(m>0.){
+      float fogK=clamp(fogOf(D)+(mist-.5)*.22,0.,1.);
+      vec3 bark=vec3(.045,.075,.07);
+      bark*=.82+.3*n2(vec2(side*2.5+li*9.,yw*5.));
+      bark*=.85+.2*n2(vec2(side*12.+li*5.,yw*40.));
+      // Light wraps round the edge that faces the sun.
+      float sunSide=sign(SUN.x-p.x);
+      float glow=exp(-length(p-SUN)*2.2);
+      float rim=smoothstep(.45,1.,side*sunSide)*(.25+1.6*glow)*(1.-fogK);
+      vec3 tc=mix(bark,sky(p)*.94,fogK);
+      tc+=vec3(1.,.7,.36)*rim*.7;
+      col=mix(col,tc,m);
+    }
+  }
+  if(!floorDone&&p.y<HZ)col=floorC;
+
+  // The leaves, dark against the light, with a warm edge near the sun.
+  float lf=leaves(p,1.);
+  float lglow=exp(-length(p-SUN)*3.5);
+  vec3 lc=mix(vec3(.02,.045,.05),vec3(.16,.12,.07),lglow*lglow);
+  col=mix(col,lc,lf);
+
+  // Mist in front of the trunks, lit warmer near the sun.
+  float low=smoothstep(.75,.15,p.y);
+  col=mix(col,mix(vec3(.5,.66,.66),vec3(1.,.84,.6),exp(-length(p-SUN)*2.)),clamp(mist-.35,0.,1.)*.42*low);
+
+  // Light shafts: march toward the sun and add up how much open sky we see.
+  vec2 dp=(SUN-p)*(.92/20.);
+  vec2 q=p+dp*h21(gl_FragCoord.xy+fract(t*7.));
+  float ill=0.,dec=1.;
+  for(int i=0;i<20;i++){
+    q+=dp;
+    float g=exp(-length(q-SUN)*3.);
+    ill+=open(q)*(g*2.+.015)*dec;
+    dec*=.96;
+  }
+  ill/=20.;
+  // The beams fan out from the sun and drift as the mist moves.
+  vec2 sd=p-SUN;
+  // Noise is read on a circle round the sun, so there is no seam where the
+  // angle wraps (that seam drew a line straight out to the left of the sun).
+  vec2 dir=sd/max(length(sd),1e-4);
+  float fan=.45+.55*smoothstep(.2,.85,n2(dir*6.+vec2(t*.03,t*.02))*.7+n2(dir*15.+vec2(-t*.05,3.))*.3);
+  float shafts=pow(ill*1.6,1.5)*(.5+.9*mist)*fan;
+  shafts=(1.-exp(-shafts*1.3))*.85;
+  col+=vec3(1.,.78,.44)*shafts*.85;
+
+  // Seeds and dust drifting down through the light.
+  for(int l=0;l<2;l++){
+    float fl=float(l);
+    vec2 sq=p*(10.+fl*8.)+vec2(sin(t*.2+fl*3.)*.8+cam*(4.+fl*4.),t*(.09+.05*fl));
+    vec2 id=floor(sq),f=fract(sq)-.5;
+    vec2 o=h22(id)-.5;
+    o.x+=sin(t*.6+h21(id)*30.)*.15;
+    float hh=h21(id+11.);
+    float sd=smoothstep(.06-fl*.02,0.,length((f-o*.7)*vec2(1.,.8)))*step(.9,hh);
+    col+=vec3(1.,.9,.7)*sd*(.08+ill*4.)*.9;
+  }
+
+  // A gentle film look: warm highlights, cool shadows, a soft vignette.
+  col=col*(1.+col/4.)/(1.+col)*1.4;
+  float lum=dot(col,vec3(.3,.55,.15));
+  col=mix(col*vec3(.78,.98,1.06),col,smoothstep(.05,.5,lum));
+  col=mix(col,col*vec3(1.08,.98,.84),smoothstep(.55,1.1,lum));
+  col=mix(vec3(lum),col,1.15);
+  col=pow(max(col,0.),vec3(1.08));
+  col*=1.-.3*pow(length((uv-vec2(.55,.55))*vec2(.9,1.1)),2.);
+  col+=(h21(gl_FragCoord.xy+fract(t))-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+
+// A screenshot (?still=40) shows the forest as it looks after that many seconds.
+const T0 = Frame.still || 0;
+Frame.loop(t => s.draw(t + T0));
+</script></body></html>

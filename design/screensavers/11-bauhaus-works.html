@@ -1,0 +1,209 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Bauhaus works</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --navy:#14213d;--cream:#f2e8cf;--yellow:#f4b400;--red:#d7263d;--blue:#1b4fd8;--black:#111111;
+  --clock-font:"Jost",sans-serif;--clock-size:200px;--clock-weight:500;--clock-spacing:-.01em;
+  --ui-font:"Jost",sans-serif;
+  --ink:#14213d;--muted:rgb(20 33 61 / .62);--accent:#f4b400;
+  --card-bg:#f2e8cf;--card-line:transparent;--card-radius:0 0 0 48px;--card-blur:0px;--card-shadow:none;
+  --shade:none;
+}
+.fr-stage{background:var(--navy)}
+.fr-scene svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fr-grain{position:absolute;inset:0;opacity:.07;pointer-events:none}
+.fr-top{top:84px;color:var(--cream)}
+.fr-clock{color:var(--cream);line-height:.86}
+.fr-ampm{font-family:"Jost";font-weight:500;font-size:30px;letter-spacing:.24em;color:var(--yellow)}
+.fr-date{font-family:"Jost";font-weight:400;font-size:24px;letter-spacing:.3em;text-transform:uppercase;color:rgb(242 232 207 / .7);margin-top:30px;
+  display:flex;align-items:center;gap:18px}
+.fr-date::before{content:"";width:64px;height:6px;background:var(--red);flex:none}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;padding:28px 30px}
+.fr-label{font-family:"Jost";font-weight:600;font-size:15px;letter-spacing:.22em;color:var(--muted)}
+/* one Bauhaus mark in the top right corner of each card */
+.fr-card::after{content:"";position:absolute;top:24px;right:24px;width:34px;height:34px}
+.fr-c-weather::after{border-radius:50%;background:var(--yellow)}
+.fr-c-music::after{height:17px;top:32px;border-radius:34px 34px 0 0;background:var(--red)}
+.fr-c-lights::after{background:var(--blue);width:30px;height:30px}
+.fr-c-news::after{background:var(--black);clip-path:polygon(50% 0,100% 100%,0 100%);z-index:2}
+.fr-wx-temp{font-weight:500;font-size:84px;letter-spacing:-.02em}
+.fr-wx-orb{width:56px;height:56px}
+.fr-wx-orb.sun{background:var(--yellow)}
+.fr-wx-orb.moon{background:linear-gradient(90deg,var(--navy) 50%,var(--yellow) 50%)}
+.fr-wx-line{font-size:22px;font-weight:500}
+.fr-art{width:128px;height:128px;border-radius:0;background:
+  radial-gradient(circle at 100% 100%,var(--red) 0 46%,transparent 46.5%),
+  radial-gradient(circle at 0 0,var(--yellow) 0 58%,transparent 58.5%),
+  linear-gradient(var(--blue),var(--blue)) 0 100%/50% 50% no-repeat,var(--navy)}
+.fr-c-music .fr-np{padding-top:8px}
+.fr-np-title{font-weight:600;font-size:27px}
+.fr-np-artist{font-weight:500}
+.fr-np-bar{height:6px;border-radius:0;background:rgb(20 33 61 / .14)}
+.fr-np-bar i{background:var(--red)}
+.fr-row{font-weight:500;font-size:22px}
+.fr-row .fr-dot{border-radius:0;width:16px;height:16px;background:rgb(20 33 61 / .18)}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-c-news{padding:0}
+.fr-news-pic{inset:0 96px auto 0;height:70px;background:
+  radial-gradient(circle at 18% 100%,var(--yellow) 0 34px,transparent 35px),
+  linear-gradient(90deg,transparent 0 36%,var(--blue) 36% 52%,transparent 52%),
+  repeating-linear-gradient(90deg,var(--black) 0 10px,transparent 10px 20px) 62% 0/26% 100% no-repeat,
+  var(--navy)}
+.fr-news-text{background:none;padding:92px 30px 24px;gap:10px}
+.fr-news-src{color:var(--red);font-weight:600;font-size:13px;letter-spacing:.14em;white-space:nowrap}
+.fr-news-title{font-weight:500;font-size:22px;line-height:1.25}
+</style></head><body>
+<script src="frame.js" data-id="11-bauhaus-works" data-name="Bauhaus works"></script>
+<script>
+// A Bauhaus poster that runs like a clock. Each shape turns on its own pivot,
+// touching discs turn against each other like gears, and every two minutes
+// one shape swaps for another with a short scale-and-turn.
+const C = {navy:'#14213d', cream:'#f2e8cf', yellow:'#f4b400', red:'#d7263d', blue:'#1b4fd8', black:'#111111'};
+const NS = 'http://www.w3.org/2000/svg';
+const svg = document.createElementNS(NS, 'svg');
+svg.setAttribute('viewBox', '0 0 1920 1080');
+Frame.scene.append(svg);
+const defs = document.createElementNS(NS, 'defs');
+svg.append(defs);
+const world = document.createElementNS(NS, 'g');
+svg.append(world);
+
+let clipN = 0;
+function clip(inner) {
+  const id = 'k' + (clipN++);
+  const cp = document.createElementNS(NS, 'clipPath');
+  cp.id = id;
+  cp.innerHTML = inner;
+  defs.append(cp);
+  return id;
+}
+
+// Shapes, each drawn around its own pivot at 0,0.
+const arcPath = (r0, r1, a0, a1) => {
+  const p = (r, a) => [r * Math.cos(a * Math.PI / 180), r * Math.sin(a * Math.PI / 180)].map(v => v.toFixed(2)).join(' ');
+  const big = a1 - a0 > 180 ? 1 : 0;
+  return `M${p(r1, a0)} A${r1} ${r1} 0 ${big} 1 ${p(r1, a1)} L${p(r0, a1)} A${r0} ${r0} 0 ${big} 0 ${p(r0, a0)} Z`;
+};
+const S = {
+  sunDisc: r => `<path d="M0 0 L0 ${r} A${r} ${r} 0 1 1 ${r} 0 Z" fill="${C.yellow}"/>
+    <circle r="${r * .2}" cx="${-r * .45}" cy="${-r * .35}" fill="${C.black}"/>`,
+  redDisc: r => `<circle r="${r}" fill="${C.red}"/><path d="M${-r} 0 A${r} ${r} 0 0 0 ${r} 0 Z" fill="${C.black}"/>
+    <circle r="${r * .36}" fill="${C.cream}"/>`,
+  ring: (r0, r1, a0, a1, f) => `<path d="${arcPath(r0, r1, a0, a1)}" fill="${f}"/>`,
+  half: (r, f) => `<path d="M${-r} 0 A${r} ${r} 0 0 1 ${r} 0 Z" fill="${f}"/>`,
+  quarter: (r, f) => `<path d="M${-r / 2} ${-r / 2} L${r / 2} ${-r / 2} A${r} ${r} 0 0 1 ${-r / 2} ${r / 2} Z" fill="${f}"/>`,
+  stripeDisc: (r, n, f, g) => {
+    const id = clip(`<circle r="${r}"/>`);
+    let bars = '';
+    const w = 2 * r / n;
+    for (let i = 0; i < n; i += 2) bars += `<rect x="${-r + i * w}" y="${-r}" width="${w}" height="${2 * r}" fill="${g}"/>`;
+    return `<g clip-path="url(#${id})"><circle r="${r}" fill="${f}"/>${bars}</g>`;
+  },
+  stripes: (w, h, n) => {
+    let s = `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="${C.cream}"/>`;
+    const b = h / n;
+    for (let i = 0; i < n; i += 2) s += `<rect x="${-w / 2}" y="${-h / 2 + i * b}" width="${w}" height="${b}" fill="${C.black}"/>`;
+    return s;
+  },
+  checker: (n, a) => {
+    let s = '';
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+      s += `<rect x="${(i - n / 2) * a}" y="${(j - n / 2) * a}" width="${a}" height="${a}" fill="${(i + j) % 2 ? C.cream : C.black}"/>`;
+    return s;
+  },
+  tri: (a, f) => `<path d="M0 ${-a * .62} L${a * .54} ${a * .31} L${-a * .54} ${a * .31} Z" fill="${f}"/>`,
+  rings: r => `<circle r="${r}" fill="${C.blue}"/><circle r="${r * .7}" fill="${C.cream}"/><circle r="${r * .42}" fill="${C.red}"/>
+    <circle r="${r * .14}" cx="${r * .2}" fill="${C.black}"/>`,
+  square: (a, f) => `<rect x="${-a / 2}" y="${-a / 2}" width="${a}" height="${a}" fill="${f}"/>`,
+  line: (len, w, f) => `<rect x="${-len * .2}" y="${-w / 2}" width="${len}" height="${w}" fill="${f}"/>`,
+};
+
+// Each slot is a pivot with a speed in degrees per second, and the shapes it
+// can show. Discs that touch use opposite speeds in the ratio of their sizes.
+const slots = [
+  // the big blue wheel rising behind the cards on the left, so the poster
+  // has a second weight to balance the yellow disc; a thin ring and a dot
+  // circle it
+  {x: 400, y: 850, v: -1.2, shapes: [() => `<circle r="280" fill="${C.blue}"/>
+    ${S.half(280, C.black).replace('/>', ' transform="rotate(180)"/>')}
+    <circle r="92" fill="${C.red}"/>`]},
+  {x: 400, y: 850, v: 0, shapes: [() => `<circle r="326" fill="none" stroke="${C.cream}" stroke-width="3"/>`]},
+  {x: 400, y: 850, v: 4.5, shapes: [() => `<circle cx="326" r="15" fill="${C.yellow}"/>`]},
+  {x: 1268, y: 430, v: 3.2,  shapes: [() => S.ring(326, 390, 200, 290, C.blue), () => S.ring(326, 390, 20, 160, C.red)]},
+  {x: 1268, y: 430, v: -1.4, shapes: [() => S.sunDisc(290)]},
+  {x: 1268, y: 430, v: 0.6,  shapes: [() => S.line(500, 6, C.cream)]},
+  {x: 1650, y: 210, v: -4.2, shapes: [() => S.half(166, C.red), () => S.quarter(160, C.cream), () => S.half(166, C.blue)]},
+  {x: 866,  y: 640, v: 3.0,  shapes: [() => S.stripeDisc(130, 9, C.cream, C.black), () => S.rings(130)]},
+  {x: 1036, y: 716, v: -7.0, shapes: [() => S.redDisc(56), () => S.stripeDisc(56, 5, C.yellow, C.black)]},
+  {x: 1652, y: 676, v: 2.0,  shapes: [() => S.tri(210, C.black), () => S.square(150, C.yellow), () => S.tri(210, C.blue)]},
+  {x: 1800, y: 452, v: -2.6, shapes: [() => S.checker(4, 32), () => S.stripes(140, 140, 7)]},
+  {x: 930,  y: 206, v: 1.6,  shapes: [() => S.stripes(240, 104, 9), () => S.checker(6, 21)]},
+  {x: 1508, y: 470, v: -9.0, shapes: [() => S.rings(66), () => S.half(66, C.yellow)]},
+  {x: 760,  y: 410, v: 5.0,  shapes: [() => S.square(66, C.red), () => `<circle r="38" fill="${C.yellow}"/>`]},
+  {x: 1268, y: 430, v: 9.0,  shapes: [() => `<circle cx="358" r="19" fill="${C.cream}"/>`]},
+];
+
+for (const s of slots) {
+  s.g = document.createElementNS(NS, 'g');
+  s.inner = document.createElementNS(NS, 'g');
+  s.g.append(s.inner);
+  s.k = 0;
+  s.inner.innerHTML = s.shapes[0]();
+  s.a = (s.x * 7 + s.y * 3) % 360;
+  world.append(s.g);
+}
+
+// The swap: every 2 minutes the next slot that has a second shape shrinks
+// away while turning, changes, and grows back. 3 seconds in all. Everything
+// is worked out from t alone, so any moment can be drawn on its own.
+const SWAP_EVERY = 120, SWAP_LEN = 3;
+const swappable = slots.filter(s => s.shapes.length > 1);
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+function draw(t) {
+  const cycle = Math.floor(t / SWAP_EVERY), into = t - cycle * SWAP_EVERY;
+  const target = cycle > 0 && into < SWAP_LEN ? swappable[(cycle - 1) % swappable.length] : null;
+  // the whole poster drifts a little so nothing sits still for hours
+  const dx = Math.sin(t / 310) * 18, dy = Math.cos(t / 470) * 12;
+  world.setAttribute('transform', `translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
+  for (const [i, s] of swappable.entries()) {
+    // how many swaps this slot has had: one every swappable.length cycles
+    const n = swappable.length;
+    let done = cycle >= i + 1 ? Math.floor((cycle - 1 - i) / n) + 1 : 0;
+    if (s === target && into < SWAP_LEN / 2) done -= 1;
+    const k = done % s.shapes.length;
+    if (k !== s.k) { s.k = k; s.inner.innerHTML = s.shapes[k](); }
+  }
+  for (const s of slots) {
+    const ang = (s.a + s.v * t) % 360;
+    let sc = 1, extra = 0;
+    if (s === target) {
+      const p = into / SWAP_LEN;
+      if (p < .5) { sc = 1 - ease(p * 2); extra = 90 * ease(p * 2); }
+      else { sc = ease((p - .5) * 2); extra = 90 + 90 * ease((p - .5) * 2); }
+    }
+    s.g.setAttribute('transform', `translate(${s.x} ${s.y}) rotate(${(ang + extra).toFixed(2)}) scale(${Math.max(sc, .001).toFixed(4)})`);
+  }
+}
+// ?still=N draws the moment N seconds in, because a headless screenshot
+// does not run enough frames to get there.
+Frame.loop(t => draw(Frame.still !== null ? Frame.still : t));
+
+// Paper grain, drawn once.
+const gc = document.createElement('canvas');
+gc.width = gc.height = 256;
+const gx = gc.getContext('2d'), id = gx.createImageData(256, 256);
+for (let i = 0; i < id.data.length; i += 4) {
+  const v = Math.random() * 255;
+  id.data[i] = id.data[i + 1] = id.data[i + 2] = v;
+  id.data[i + 3] = 255;
+}
+gx.putImageData(id, 0, 0);
+const grain = document.createElement('div');
+grain.className = 'fr-grain';
+grain.style.background = `url(${gc.toDataURL()})`;
+Frame.scene.append(grain);
+</script></body></html>

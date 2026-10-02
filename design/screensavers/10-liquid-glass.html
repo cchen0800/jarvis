@@ -1,0 +1,159 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Liquid glass</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:190px;--clock-weight:600;--clock-spacing:-.045em;
+  --ink:#ffffff;--muted:rgb(255 255 255 / .74);--accent:#ffffff;
+  --card-bg:rgb(255 255 255 / .12);--card-line:rgb(255 255 255 / .4);--card-radius:44px;--card-blur:24px;
+  --card-shadow:inset 0 1px 0 rgb(255 255 255 / .6),inset 0 -14px 30px -18px rgb(255 255 255 / .35),0 24px 60px rgb(40 0 60 / .28);
+  --shade:linear-gradient(0deg,rgb(30 6 50 / .38) 0,transparent 40%),linear-gradient(180deg,rgb(30 6 50 / .22) 0,transparent 32%);
+}
+.fr-clock{text-shadow:0 4px 30px rgb(60 0 80 / .35),0 1px 2px rgb(60 0 80 / .25)}
+.fr-ampm{font-weight:600;letter-spacing:.06em;color:var(--muted)}
+.fr-date{font-weight:500;color:#fff;text-shadow:0 2px 14px rgb(60 0 80 / .35)}
+.fr-card{border-color:rgb(255 255 255 / .34);
+  backdrop-filter:blur(var(--card-blur)) saturate(1.5) brightness(.86);-webkit-backdrop-filter:blur(var(--card-blur)) saturate(1.5) brightness(.86);
+  text-shadow:0 1px 10px rgb(50 0 70 / .25)}
+.fr-label{font-weight:600;letter-spacing:.1em;color:rgb(255 255 255 / .8)}
+.fr-wx-temp{font-weight:600;letter-spacing:-.04em}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:radial-gradient(circle at 34% 30%,#fff 0 18%,rgb(255 255 255 / .55) 46%,rgb(255 255 255 / .12) 72%);
+  box-shadow:inset 0 -6px 12px rgb(255 255 255 / .35),0 6px 18px rgb(60 0 90 / .25)}
+.fr-np-title{font-weight:600}
+.fr-art{border-radius:28px;background:
+  radial-gradient(circle at 32% 26%,rgb(255 255 255 / .85),transparent 22%),
+  radial-gradient(circle at 70% 75%,#2f5bff,transparent 60%),
+  linear-gradient(135deg,#ff7a1a,#ff2d8e 55%,#7b2cff);
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .7),inset 0 -10px 24px rgb(255 255 255 / .2)}
+.fr-np-bar{background:rgb(255 255 255 / .28)}
+.fr-row.lit .fr-dot{box-shadow:0 0 0 3px rgb(255 255 255 / .25),0 0 14px var(--dot)}
+.fr-news-pic{background:
+  repeating-linear-gradient(118deg,transparent 0 26px,rgb(255 255 255 / .5) 26px 29px,transparent 29px 60px),
+  linear-gradient(118deg,#ff7a1a,#ff2d8e 40%,#7b2cff 70%,#2f5bff)}
+.fr-news-text{background:linear-gradient(0deg,rgb(40 6 70 / .72),transparent)}
+.fr-news-src{color:#fff}
+</style></head><body>
+<script src="frame.js" data-id="10-liquid-glass" data-name="Liquid glass"></script>
+<script>
+/*
+  Four drops of glass over sliding colour bands. The glass is a smooth union
+  of circles. Its height comes from the distance to its edge, the slope of
+  that height bends the backdrop (refraction), each colour bends a little
+  differently (the rainbow rim), and a light that circles slowly puts a
+  bright highlight on the side it faces. No ray marching, so it is cheap.
+*/
+Frame.fps = 30;
+const c = document.createElement('canvas');
+// 1280x720 rather than 960x540: the glass edge needs the extra detail.
+c.width = 1280; c.height = 720;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+const vec3 TAN = vec3(1., .478, .102);
+const vec3 MAG = vec3(1., .176, .557);
+const vec3 BLU = vec3(.184, .357, 1.);
+const vec3 VIO = vec3(.482, .173, 1.);
+
+vec3 pal(float k) {
+  // Blend tangerine, magenta, violet, blue, magenta around a loop.
+  float f = fract(k), i = mod(floor(k), 4.);
+  vec3 a = i < .5 ? TAN : i < 1.5 ? MAG : i < 2.5 ? VIO : BLU;
+  vec3 b = i < .5 ? MAG : i < 1.5 ? VIO : i < 2.5 ? BLU : TAN;
+  return mix(a, b, smoothstep(.15, .85, f));
+}
+
+// The backdrop: soft bands of colour crossed by white stripes of mixed
+// widths, all sliding slowly along a diagonal.
+vec3 bg(vec2 p, float det) {
+  float t = u_time;
+  vec2 d = normalize(vec2(1., .62));
+  float u = dot(p, d) - t * .011;
+  float v = dot(p, vec2(-d.y, d.x));
+  u += .03 * sin(v * 2.4 + t * .07) + .015 * sin(v * 5.1 - t * .05);
+  vec3 col = pal(u * 2.1 + .3 * sin(v * 1.3 + t * .03));
+  // A soft light and dark rhythm inside each band.
+  col *= .84 + .22 * smoothstep(.15, .85, .5 + .5 * sin(u * 13. + 1.));
+  float px = 1. / u_res.y;
+  // Hairline stripes everywhere, a little brighter in some stretches.
+  float f1 = 17.;
+  float w1 = abs(fract(u * f1) - .5) / f1;
+  float l1 = 1. - smoothstep(.0012, .0012 + 1.5 * px, w1);
+  // Fewer, wider stripes on a second rhythm.
+  float f2 = 5.5;
+  float w2 = abs(fract(u * f2 + .37) - .5) / f2;
+  float l2 = 1. - smoothstep(.006, .006 + 1.5 * px, w2);
+  // The hairlines come and go in groups, so the field has quiet stretches
+  // and the bent stripes inside the glass are what the eye follows.
+  // Seen through the glass (det = 1), every hairline shows, as if the
+  // lens brings out detail the bare field hides.
+  float group = mix(smoothstep(.35, .9, .5 + .5 * sin(u * 3.1 + 2.)), 1., det);
+  col = mix(col, vec3(1.), max((.42 + .3 * det) * l1 * group, .55 * l2));
+  return col;
+}
+
+float smin(float a, float b, float k) {
+  float h = clamp(.5 + .5 * (b - a) / k, 0., 1.);
+  return mix(b, a, h) - k * h * (1. - h);
+}
+
+vec2 C0, C1, C2, C3;
+float glass(vec2 p) {
+  float d = length(p - C0) - .2;
+  d = smin(d, length(p - C1) - .145, .09);
+  d = smin(d, length(p - C2) - .11, .09);
+  d = smin(d, length(p - C3) - .075, .08);
+  return d;
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy / u_res.y;
+  float t = u_time;
+  float px = 1. / u_res.y;
+  // Slow drifting paths across the right two thirds; they meet, merge and split.
+  C0 = vec2(1.2, .56) + vec2(.26 * sin(t * .041), .12 * cos(t * .053));
+  C1 = vec2(1.45, .66) + vec2(.2 * sin(t * .037 + 2.), .14 * sin(t * .047 + 1.));
+  C2 = vec2(.95, .62) + vec2(.2 * cos(t * .029 + 4.), .16 * sin(t * .061 + 3.));
+  C3 = vec2(1.55, .4) + vec2(.14 * sin(t * .067 + 5.), .18 * cos(t * .043 + 2.));
+
+  float ang = t * .035;
+  vec3 L = normalize(vec3(cos(ang), sin(ang), .9));
+  float d = glass(p);
+
+  // Outside the glass: the backdrop with the drops' shadow, cast away from the light.
+  vec3 outside = bg(p, 0.);
+  float sd = glass(p + L.xy * .03);
+  outside *= 1. - .28 * smoothstep(.06, -.03, sd);
+
+  // Inside the glass. Height comes from the distance to the edge, as a round bevel.
+  float e = max(-d, 0.), wB = .1;
+  float x = 1. - min(e / wB, 1.);
+  float slope = x / sqrt(max(1. - x * x, .03));
+  vec2 h = vec2(.0015, 0.);
+  vec2 g = vec2(glass(p + h.xy) - glass(p - h.xy), glass(p + h.yx) - glass(p - h.yx)) / (2. * h.x);
+  vec3 n = normalize(vec3(g * slope * .6, 1.));
+  // Refraction: shift the backdrop lookup by the slope; each colour shifts a
+  // little more than the last, which gives the rainbow rim.
+  vec2 off = -n.xy * .065;
+  vec3 inside;
+  inside.r = bg(p + off * .9, 1.).r;
+  inside.g = bg(p + off * 1.05, 1.).g;
+  inside.b = bg(p + off * 1.22, 1.).b;
+  // Glass lifts the light a little and takes some colour out, so it reads
+  // as clear glass rather than coloured jelly.
+  inside = mix(inside * 1.03, vec3(1.), .1);
+  // A bright highlight on the side facing the light, and a soft bright rim.
+  vec3 H = normalize(L + vec3(0., 0., 1.));
+  float spec = pow(max(dot(n, H), 0.), 60.);
+  float rim = smoothstep(.014, 0., e);
+  float facing = max(dot(normalize(g + 1e-5), L.xy), 0.);
+  inside += spec * .85 + rim * (.32 + .6 * facing);
+  // The far rim gets a thin darker line, like the edge of real glass.
+  inside *= 1. - .18 * smoothstep(.03, .0, e) * (1. - facing);
+
+  // Blend the two across about one pixel, so the edge is smooth.
+  vec3 col = mix(outside, inside, smoothstep(px, -px, d));
+  vec2 q = gl_FragCoord.xy / u_res - .5;
+  col *= 1. - .22 * dot(q, q);
+  gl_FragColor = vec4(col, 1.);
+}`);
+Frame.loop(t => s.draw(t + 40));
+</script></body></html>

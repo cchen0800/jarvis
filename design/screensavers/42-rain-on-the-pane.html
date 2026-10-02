@@ -1,0 +1,213 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Rain on the pane</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",ui-sans-serif,system-ui,sans-serif;--clock-size:200px;--clock-weight:200;--clock-style:normal;--clock-spacing:-.03em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#f4e6cf;--muted:rgb(244 222 190 / .6);--accent:#e89a3c;
+  --card-bg:rgb(20 22 28 / .38);--card-line:rgb(244 216 168 / .09);--card-radius:30px;--card-blur:26px;
+  --card-shadow:0 24px 60px rgb(0 0 0 / .4);
+  --shade:linear-gradient(180deg,rgb(4 5 8 / .45) 0,transparent 30%),linear-gradient(0deg,rgb(4 5 8 / .62) 0,transparent 42%);
+}
+.fr-card{backdrop-filter:blur(var(--card-blur)) saturate(1.1);-webkit-backdrop-filter:blur(var(--card-blur)) saturate(1.1);
+  border:none;border-top:1px solid rgb(244 216 168 / .18);
+  box-shadow:var(--card-shadow),inset 0 -22px 34px -26px rgb(244 216 168 / .22),inset 0 0 0 1px rgb(58 66 80 / .28)}
+.fr-clock{text-shadow:0 0 40px rgb(232 154 60 / .25),0 0 2px rgb(244 216 168 / .2);line-height:.88}
+.fr-ampm{font-weight:300;font-size:28px;letter-spacing:.14em;color:rgb(244 216 168 / .55);text-shadow:0 0 20px rgb(232 154 60 / .2)}
+.fr-date{font-weight:300;font-size:26px;margin-top:20px;letter-spacing:.01em;color:rgb(244 222 190 / .68)}
+.fr-label{font-weight:400;letter-spacing:.16em;color:rgb(244 216 168 / .52)}
+.fr-wx-temp{font-family:"Geist";font-weight:200;font-size:82px;letter-spacing:-.03em}
+.fr-wx-orb.moon{background:radial-gradient(circle at 40% 36%,#fbeed6,#e8d3ad 55%,#b49b78);box-shadow:0 0 30px rgb(244 216 168 / .35)}
+.fr-wx-orb.sun{background:radial-gradient(circle at 38% 34%,#fbe3b4,#e89a3c 62%,#b86a3a);box-shadow:0 0 30px rgb(232 154 60 / .35)}
+.fr-np-title{font-weight:500}
+.fr-np-bar{background:rgb(244 216 168 / .12)}
+.fr-np-bar i{background:linear-gradient(90deg,#b86a3a,#e89a3c);box-shadow:0 0 10px rgb(232 154 60 / .6)}
+/* The album art is a small square of the same wet street. */
+.fr-art{border-radius:18px;background:
+  radial-gradient(circle at 30% 38%,rgb(232 154 60 / .85) 0 12px,rgb(232 154 60 / .25) 13px,transparent 26px),
+  radial-gradient(circle at 70% 62%,rgb(244 216 168 / .7) 0 18px,rgb(244 216 168 / .18) 19px,transparent 34px),
+  radial-gradient(circle at 74% 26%,rgb(184 106 106 / .7) 0 9px,transparent 20px),
+  radial-gradient(circle at 22% 78%,rgb(232 154 60 / .45) 0 7px,transparent 16px),
+  linear-gradient(180deg,#151a22,#07080c)}
+.fr-row.lit .fr-dot{box-shadow:0 0 14px var(--dot),0 0 4px var(--dot)}
+.fr-news-pic{background:
+  radial-gradient(circle at 18% 30%,rgb(232 154 60 / .55) 0 26px,transparent 48px),
+  radial-gradient(circle at 46% 22%,rgb(244 216 168 / .4) 0 40px,transparent 70px),
+  radial-gradient(circle at 80% 38%,rgb(184 106 106 / .45) 0 30px,transparent 56px),
+  radial-gradient(circle at 64% 60%,rgb(232 154 60 / .3) 0 22px,transparent 44px),
+  linear-gradient(180deg,#151a22,#07080c)}
+.fr-news-text{background:linear-gradient(0deg,rgb(7 8 12 / .86),transparent)}
+.fr-news-src{color:#e89a3c}
+</style></head><body>
+<script src="frame.js" data-id="42-rain-on-the-pane" data-name="Rain on the pane"></script>
+<script>
+// Rain on a bedroom window at night. The street behind the glass is out of
+// focus, so it is only soft discs of light (bokeh). Drops on the glass bend
+// that light like tiny lenses, after Martijn Steinrucken's "Heartfelt".
+// The discs are made in the shader from a hash, so there is no picture.
+// Each pixel asks the drop layers for a height, turns the height into a
+// slope, and looks up the street at a point pushed by that slope. Inside a
+// drop the street is sharp; on fogged glass it is wide and soft; in a fresh
+// wet trail the fog is gone, so the lights look clearer and darker there.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+#define S(a, b, t) smoothstep(a, b, t)
+#define TAU 6.2831853
+
+vec3 N13(float p) {
+  vec3 p3 = fract(vec3(p) * vec3(.1031, .11369, .13787));
+  p3 += dot(p3, p3.yzx + 19.19);
+  return fract(vec3((p3.x + p3.y) * p3.z, (p3.x + p3.z) * p3.y, (p3.y + p3.z) * p3.x));
+}
+float N(float t) { return fract(sin(t * 12345.564) * 7658.76); }
+// Rises over the first part of the cycle, then falls fast.
+float Saw(float b, float t) { return S(0., b, t) * S(1., b, t); }
+
+// One layer of sliding drops. Each cell owns one drop on its own clock, and
+// only some cells are wet at all, so a big drop runs every few seconds.
+vec2 DropLayer(vec2 uv, float t, float wet) {
+  vec2 UV = uv;
+  uv.y += t * .75;
+  vec2 a = vec2(6., 1.);
+  vec2 grid = a * 2.;
+  vec2 id = floor(uv * grid);
+  uv.y += N(id.x);
+  id = floor(uv * grid);
+  vec3 n = N13(id.x * 35.2 + id.y * 2376.1);
+  float on = step(1. - wet, fract(n.y * 7.31));
+  vec2 st = fract(uv * grid) - vec2(.5, 0);
+  float x = n.x - .5;
+  float y = UV.y * 20.;
+  float wiggle = sin(y + sin(y));
+  x += wiggle * (.5 - abs(x)) * (n.z - .5);
+  x *= .7;
+  float ti = fract(t + n.z);
+  y = (Saw(.85, ti) - .5) * .9 + .5;
+  vec2 p = vec2(x, y);
+  float d = length((st - p) * a.yx);
+  float mainDrop = S(.4, .0, d);
+  float r = sqrt(S(1., y, st.y));
+  float cd = abs(st.x - x);
+  float trail = S(.23 * r, .15 * r * r, cd);
+  float trailFront = S(-.02, .02, st.y - y);
+  trail *= trailFront * r * r;
+  // Small beads left behind in the trail.
+  y = fract(UV.y * 10.) + (st.y - .5);
+  float dd = length(st - vec2(x, y));
+  float droplets = S(.3, 0., dd);
+  float m = mainDrop + droplets * r * trailFront;
+  return vec2(m, trail) * on;
+}
+
+// Hundreds of small beads that sit still, appear and dry slowly.
+float StaticDrops(vec2 uv, float t) {
+  uv *= 34.;
+  vec2 id = floor(uv);
+  uv = fract(uv) - .5;
+  vec3 n = N13(id.x * 107.45 + id.y * 3543.654);
+  vec2 p = (n.xy - .5) * .7;
+  float d = length(uv - p);
+  float fade = Saw(.025, fract(t * .35 + n.z));
+  return S(.3, 0., d) * fract(n.z * 10.) * fade;
+}
+
+vec2 Drops(vec2 uv, float t) {
+  float s = StaticDrops(uv, t) * 1.6;
+  vec2 m1 = DropLayer(uv, t, .4);
+  vec2 m2 = DropLayer(uv * 1.85, t * 1.1, .18) * .8;
+  float c = s + m1.x + m2.x;
+  c = S(.3, 1., c);
+  return vec2(c, max(m1.y, m2.y));
+}
+
+// The street behind the glass: soft discs of lamp light. sharp=1 is the
+// view through a drop (small, crisp points), sharp=0 is the fogged glass.
+vec3 street(vec2 p, float sharp, float T) {
+  // A dark wet street: a little warm light low down, cold slate above.
+  vec3 col = mix(vec3(.026, .036, .056), vec3(.008, .011, .020), S(-.5, .5, p.y));
+  // Far off, a wide warm glow where the street runs, drifting a little.
+  col += vec3(.06, .034, .014) * exp(-pow((p.y + .16) * 3.2, 2.)) * (.5 + .5 * sin(p.x * 2.1 + T * .02));
+  for (int i = 0; i < 30; i++) {
+    float fi = float(i);
+    vec3 h = N13(fi * 17.13 + 3.7);
+    vec3 k = N13(fi * 91.71 + 1.3);
+    // Lamps sit mostly in a band across the middle, like a street.
+    vec2 c = vec2((h.x - .5) * 2.05, (h.y - .5) * .62 - .06 + (k.z - .5) * .25);
+    // The camera breathes: a slow drift of a few pixels a second.
+    c += vec2(sin(T * (.035 + .03 * k.x) + fi), cos(T * (.03 + .025 * k.y) + fi * 1.7)) * vec2(.06, .03);
+    float r = mix(.03, .115, h.z * h.z);
+    r = mix(r, r * .45 + .006, sharp);
+    float soft = mix(r * .2, r * .1, sharp);
+    float d = length(p - c);
+    float disc = S(r, r - soft, d);
+    // A faint glow spills around each disc through the wet glass.
+    col += vec3(.91, .62, .30) * exp(-d * d / (r * r * 3.)) * .012 * (1. - sharp);
+    // A bokeh disc is a little brighter at its rim.
+    float rim = S(r - soft * 2.2, r - soft * .4, d) * disc * (1. - sharp);
+    // Each lamp swells and fades over 20 to 40 seconds.
+    float life = .35 + .65 * (.5 + .5 * sin(T * TAU / (20. + 20. * k.x) + k.y * TAU));
+    vec3 tint = k.z < .55 ? vec3(.91, .60, .24) : (k.z < .85 ? vec3(.96, .85, .66) : vec3(.72, .42, .42));
+    float bright = mix(.16, .42, h.y) * life;
+    bright *= mix(1., 1.5, sharp);
+    col += tint * (disc * (.75 + .5 * rim)) * bright;
+  }
+  return col;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - .5 * u_res) / u_res.y;
+  vec2 UV = gl_FragCoord.xy / u_res;
+  float T = u_time;
+  float t = T * .06;
+
+  vec2 c = Drops(uv, t);
+  vec2 e = vec2(.0012, 0.);
+  float cx = Drops(uv + e, t).x;
+  float cy = Drops(uv + e.yx, t).x;
+  vec2 n = vec2(cx - c.x, cy - c.x);
+
+  float inDrop = S(.1, .25, c.x);
+  // The glass fog: light everywhere, thick across the top fifth.
+  float topFog = S(.72, .92, UV.y);
+  float fog = (.55 + .45 * topFog) * (1. - c.y * .9);
+
+  // Inside a drop the lens flips the view, so the push is large, and the
+  // drop gathers light from a wide patch of street: it reads as a small
+  // bright lens with a glint, never as a hole in the fog.
+  vec2 look = uv - n * 1.6;
+  vec3 view = street(uv + n * .6, 0., T);
+  // Most pixels are not in a drop, so they skip the second look.
+  vec3 lens = vec3(0.);
+  if (inDrop > 0.) {
+    // The drop is a lens: it gathers a wide patch of the soft street, so
+    // it shows warm light, not a dark hole. Its rim bends light away and
+    // goes dark, and a small glint sits near the top, like real water.
+    lens = street(look, .12, T) * 2.2 + vec3(.075, .062, .05);
+    float slope = length(n);
+    lens *= 1. - S(.08, .22, slope) * .3;
+    vec3 nn = normalize(vec3(-n * 18., 1.));
+    float glint = pow(max(dot(nn, normalize(vec3(-.25, .7, .66))), 0.), 14.);
+    lens += vec3(.98, .86, .66) * glint * .45;
+  }
+
+  // Fogged glass lifts the blacks a little and softens the view.
+  vec3 haze = vec3(.026, .029, .036) + view * .7;
+  view = mix(view, haze, fog * .5);
+  view += vec3(.03, .027, .025) * topFog * (1. - c.y);
+  vec3 col = mix(view, lens, inDrop);
+
+  // Glass edge: a faint cool grey at the far rim, kept dark.
+  float edge = max(abs(UV.x - .5) * 2., abs(UV.y - .5) * 2.);
+  col = mix(col, col * .4 + vec3(.012, .014, .018), S(.86, 1.06, edge) * .6);
+  // Vignette so the cards and the clock sit on calm dark glass.
+  vec2 q = UV - .5;
+  col *= 1. - dot(q, q) * 1.05;
+  col = pow(max(col, 0.), vec3(.92));
+  gl_FragColor = vec4(col, 1.);
+}`);
+Frame.loop(t => s.draw(t + 40));
+</script></body></html>

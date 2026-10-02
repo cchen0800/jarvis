@@ -1,0 +1,387 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Wind map</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"IBM Plex Sans",sans-serif;--clock-size:180px;--clock-weight:300;--clock-spacing:-.03em;
+  --ui-font:"IBM Plex Sans",sans-serif;
+  --ink:#f2f7ff;--muted:rgb(214 230 247 / .62);--accent:#7fd1ff;
+  --card-bg:rgb(7 16 25 / .78);--card-line:rgb(127 209 255 / .22);--card-radius:12px;--card-blur:0px;
+  --card-shadow:0 18px 50px rgb(0 0 0 / .4);
+  --shade:linear-gradient(180deg,rgb(7 16 25 / .55) 0,transparent 30%),linear-gradient(0deg,rgb(7 16 25 / .6) 0,transparent 34%);
+}
+.fr-stage{background:#071019}
+.fr-clock{line-height:.86}
+.fr-ampm{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:26px;letter-spacing:.1em;color:#7fd1ff}
+.fr-date{font-size:26px;font-weight:400;margin-top:20px;color:rgb(214 230 247 / .78)}
+.wm-coords{font:400 18px/1 "IBM Plex Mono",monospace;letter-spacing:.08em;color:rgb(127 209 255 / .8);margin-top:12px}
+.fr-label{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:14px;letter-spacing:.12em;color:#7fd1ff}
+.fr-card::after{content:"";position:absolute;right:14px;top:14px;width:10px;height:10px;
+  border-top:1px solid rgb(127 209 255 / .45);border-right:1px solid rgb(127 209 255 / .45)}
+.fr-wx-temp{font-size:84px;letter-spacing:-.03em}
+.fr-wx-orb{width:46px;height:46px}
+.fr-wx-orb.sun{background:#ffb36b;box-shadow:0 0 0 8px rgb(255 179 107 / .16)}
+.fr-wx-orb.moon{background:none;box-shadow:inset -12px 0 0 0 #e9f2ff}
+.fr-art{border-radius:6px;background:
+  repeating-linear-gradient(0deg,transparent 0 21px,rgb(127 209 255 / .14) 21px 22px),
+  repeating-linear-gradient(90deg,transparent 0 21px,rgb(127 209 255 / .14) 21px 22px),
+  radial-gradient(circle at 62% 40%,#ffb36b 0 6px,transparent 7px),
+  radial-gradient(circle at 62% 40%,rgb(255 179 107 / .22) 0 26px,transparent 27px),
+  linear-gradient(160deg,#111c26,#071019)}
+.fr-np-title{font-weight:500}
+.fr-np-bar{height:2px}
+.fr-np-bar i{background:#7fd1ff}
+.fr-row.lit .fr-dot{box-shadow:0 0 10px var(--dot)}
+.fr-value{font-family:"IBM Plex Mono",monospace;font-size:19px}
+.fr-c-news{padding:24px 28px}
+.fr-news-pic{display:none}
+.fr-news-text{position:static;padding:0;background:none;gap:14px}
+.fr-news-src{color:#7fd1ff}
+.fr-news-title{font-size:23px;font-weight:500;line-height:1.28;-webkit-line-clamp:3}
+
+/* Map furniture: a legend, place names and the West LA marker, all still. */
+.wm-legend{position:absolute;right:96px;top:84px;width:300px;font:500 13px/1 "IBM Plex Mono",monospace;
+  letter-spacing:.12em;color:rgb(214 230 247 / .7);text-transform:uppercase}
+.wm-legend .bar{height:4px;margin:14px 0 10px;border-radius:2px;background:linear-gradient(90deg,rgb(233 242 255 / .35),#e9f2ff 45%,#7fd1ff)}
+.wm-legend .ticks{display:flex;justify-content:space-between;color:rgb(214 230 247 / .5);letter-spacing:.06em}
+.wm-legend .now{margin-top:18px;color:#7fd1ff}
+.wm-place{position:absolute;font:500 13px/1 "IBM Plex Mono",monospace;letter-spacing:.22em;color:rgb(190 214 236 / .4);
+  text-transform:uppercase;white-space:nowrap}
+.wm-place.sea{font:italic 400 16px/1 "IBM Plex Sans",sans-serif;letter-spacing:.6em;color:rgb(127 209 255 / .3)}
+.wm-here{position:absolute;font:500 15px/1 "IBM Plex Mono",monospace;letter-spacing:.12em;color:#ffb36b;white-space:nowrap}
+.wm-here b{font:300 30px/1 "IBM Plex Sans",sans-serif;letter-spacing:-.01em;color:#fff;margin-left:10px;vertical-align:-4px}
+</style></head><body>
+<script src="frame.js" data-id="29-wind-map" data-name="Wind map"></script>
+<script>
+// Wind map: thousands of thin streaks follow a slowly changing wind over a
+// dark map of the LA coast, each leaving a short fading tail.
+Frame.fps = 30;
+const W = 1920, H = 1080;
+
+// The view: longitude -119.15 to -117.85, scaled so a degree of latitude is
+// the right height at 33.9 N.
+const LON0 = -119.15, LAT0 = 34.156, PX_LON = W / 1.3, PX_LAT = PX_LON / Math.cos(33.9 * Math.PI / 180);
+const X = lon => (lon - LON0) * PX_LON, Y = lat => (LAT0 - lat) * PX_LAT;
+
+// The coast from Point Mugu to Newport, typed by hand. It is an
+// approximation for a picture, not survey data.
+const COAST = [
+  [-119.22, 34.12], [-119.06, 34.085], [-119.00, 34.068], [-118.94, 34.045], [-118.88, 34.036], [-118.84, 34.026],
+  [-118.815, 34.012], [-118.806, 34.001], [-118.795, 34.008], [-118.77, 34.024], [-118.73, 34.032], [-118.69, 34.035],
+  [-118.66, 34.034], [-118.62, 34.038], [-118.58, 34.04], [-118.55, 34.037], [-118.52, 34.029], [-118.502, 34.013],
+  [-118.487, 33.996], [-118.472, 33.982], [-118.46, 33.968], [-118.447, 33.955], [-118.436, 33.936], [-118.426, 33.915],
+  [-118.415, 33.89], [-118.405, 33.865], [-118.396, 33.846], [-118.39, 33.83], [-118.394, 33.815], [-118.404, 33.801],
+  [-118.418, 33.79], [-118.426, 33.775], [-118.421, 33.757], [-118.41, 33.743], [-118.39, 33.737], [-118.362, 33.738],
+  [-118.334, 33.731], [-118.31, 33.718], [-118.293, 33.706], [-118.279, 33.71], [-118.27, 33.724], [-118.246, 33.73],
+  [-118.222, 33.742], [-118.19, 33.762], [-118.162, 33.758], [-118.13, 33.752], [-118.10, 33.74], [-118.06, 33.719],
+  [-118.02, 33.688], [-117.995, 33.655], [-117.955, 33.632], [-117.905, 33.606], [-117.86, 33.585], [-117.78, 33.545],
+].map(([lon, lat]) => [X(lon), Y(lat)]);
+
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function makeNoise(rand) {
+  const perm = new Uint8Array(512), gx = new Float32Array(256), gy = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { perm[i] = i; const a = rand() * Math.PI * 2; gx[i] = Math.cos(a); gy[i] = Math.sin(a); }
+  for (let i = 255; i > 0; i--) { const j = rand() * (i + 1) | 0; [perm[i], perm[j]] = [perm[j], perm[i]]; }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+  return function (x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, X = xi & 255, Y = yi & 255;
+    const g = (h, dx, dy) => gx[h] * dx + gy[h] * dy;
+    const aa = perm[perm[X] + Y], ab = perm[perm[X] + Y + 1], ba = perm[perm[X + 1] + Y], bb = perm[perm[X + 1] + Y + 1];
+    const u = fade(xf), v = fade(yf);
+    const x1 = g(aa, xf, yf) + u * (g(ba, xf - 1, yf) - g(aa, xf, yf));
+    const x2 = g(ab, xf, yf - 1) + u * (g(bb, xf - 1, yf - 1) - g(ab, xf, yf - 1));
+    return (x1 + v * (x2 - x1)) * 1.4;
+  };
+}
+const rand = rng(29), noise = makeNoise(rand);
+
+function landPath(ctx, s = 1) {
+  ctx.beginPath();
+  ctx.moveTo(COAST[0][0] * s, COAST[0][1] * s);
+  for (const [x, y] of COAST) ctx.lineTo(x * s, y * s);
+  ctx.lineTo((W + 200) * s, -200 * s);
+  ctx.lineTo(-200 * s, -200 * s);
+  ctx.closePath();
+}
+function coastPath(ctx, off = 0) {
+  // The coast, pushed out to sea by `off` pixels along its normal.
+  ctx.beginPath();
+  for (let i = 0; i < COAST.length; i++) {
+    const a = COAST[Math.max(0, i - 1)], b = COAST[Math.min(COAST.length - 1, i + 1)];
+    let nx = b[1] - a[1], ny = -(b[0] - a[0]);
+    const m = Math.hypot(nx, ny) || 1;
+    nx = -nx / m; ny = -ny / m;
+    const x = COAST[i][0] + nx * off, y = COAST[i][1] + ny * off;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+}
+
+// ------------------------------------------------------------ the map (drawn once)
+const map = document.createElement('canvas');
+map.width = W; map.height = H;
+Frame.scene.append(map);
+let relief = null;
+function drawMap() {
+  const g = map.getContext('2d');
+  const sea = g.createRadialGradient(W * .45, H * .7, 50, W * .45, H * .7, W * .8);
+  sea.addColorStop(0, '#0b1d2e'); sea.addColorStop(1, '#03080e');
+  g.fillStyle = sea; g.fillRect(0, 0, W, H);
+  // Depth lines off the coast, fading out to sea.
+  g.lineJoin = 'round';
+  [[18, .16], [44, .12], [86, .09], [150, .065], [240, .045]].forEach(([d, a]) => {
+    coastPath(g, d);
+    g.strokeStyle = `rgba(59,81,99,${a * 1.6})`;
+    g.lineWidth = 1;
+    g.setLineDash(d > 80 ? [2, 6] : []);
+    g.stroke();
+  });
+  g.setLineDash([]);
+  // The land, with a soft relief so the hills read.
+  landPath(g);
+  g.fillStyle = '#111d29';
+  g.fill();
+  if (!relief) {
+  relief = document.createElement('canvas');
+  relief.width = 480; relief.height = 270;
+  const rg = relief.getContext('2d'), img = rg.createImageData(480, 270);
+  for (let j = 0; j < 270; j++) for (let i = 0; i < 480; i++) {
+    let v = 0, a = 1, f = 1 / 60;
+    for (let o = 0; o < 4; o++) { v += a * Math.abs(noise(i * f + 9, j * f * 1.4)); a *= .5; f *= 2.1; }
+    const k = (j * 480 + i) * 4;
+    img.data[k] = 150; img.data[k + 1] = 190; img.data[k + 2] = 220; img.data[k + 3] = Math.max(0, Math.min(255, (v - .35) * 70));
+  }
+  rg.putImageData(img, 0, 0);
+  }
+  g.save();
+  landPath(g); g.clip();
+  g.globalAlpha = .42;
+  g.drawImage(relief, 0, 0, W, H);
+  g.restore();
+  // Latitude lines every tenth of a degree, and longitude ticks along the edges.
+  g.font = '500 12px "IBM Plex Mono", monospace';
+  g.textAlign = 'right';
+  for (let lat = 33.6; lat <= 34.15; lat += .1) {
+    const y = Math.round(Y(lat)) + .5;
+    g.strokeStyle = 'rgba(127,209,255,.07)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    g.fillStyle = 'rgba(127,209,255,.32)';
+    if (y > 220) g.fillText(lat.toFixed(1) + '° N', W - 40, y - 8);
+  }
+  for (let lon = -119.1; lon <= -117.85; lon += .1) {
+    const x = Math.round(X(lon)) + .5;
+    g.strokeStyle = 'rgba(127,209,255,.05)';
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+    g.strokeStyle = 'rgba(127,209,255,.3)';
+    g.beginPath(); g.moveTo(x, H - 14); g.lineTo(x, H); g.moveTo(x, 0); g.lineTo(x, 10); g.stroke();
+  }
+  // The coastline itself, with a faint glow.
+  coastPath(g, 0);
+  g.strokeStyle = 'rgba(127,209,255,.1)'; g.lineWidth = 9; g.stroke();
+  g.strokeStyle = '#5a7a94'; g.lineWidth = 2; g.stroke();
+}
+drawMap();
+// Redraw once the fonts arrive, so the grid labels use Plex Mono.
+if (document.fonts) document.fonts.ready.then(drawMap);
+
+// Place names and the legend are plain text above the map.
+const place = (text, lon, lat, cls = '') => {
+  const n = Frame.el('div', 'wm-place ' + cls, text);
+  n.style.left = X(lon) + 'px'; n.style.top = Y(lat) + 'px';
+  Frame.scene.append(n);
+};
+place('Malibu', -118.74, 34.075);
+place('Santa Monica', -118.585, 34.0);
+place('LAX', -118.385, 33.945);
+place('Palos Verdes', -118.392, 33.785);
+place('Long Beach', -118.215, 33.815);
+place('Pacific  Ocean', -119.08, 33.765, 'sea');
+place('Santa Monica Bay', -118.74, 33.9, 'sea');
+const here = Frame.el('div', 'wm-here', 'WEST LA');
+const hereTemp = Frame.el('b', '', Frame.data.weather.temp + '°');
+here.append(hereTemp);
+here.style.left = X(-118.44) + 22 + 'px'; here.style.top = Y(34.05) - 12 + 'px';
+Frame.scene.append(here);
+const legend = Frame.el('div', 'wm-legend', 'Wind speed · mph');
+legend.append(Frame.el('div', 'bar'), (() => {
+  const t = Frame.el('div', 'ticks');
+  ['0', '5', '10', '15', '20'].forEach(v => t.append(Frame.el('span', '', v)));
+  return t;
+})(), Frame.el('div', 'now', 'Onshore · WSW 9 mph'));
+Frame.scene.append(legend);
+Frame.overlay.querySelector('.fr-top').append(Frame.el('div', 'wm-coords', '34.05 N · 118.44 W'));
+
+// ------------------------------------------------------------ land mask
+// A small picture of where the land is, blurred, so the wind can slow over
+// land and slide along the coast instead of straight into it.
+const MS = 8, MW = W / MS, MH = H / MS;
+const land = new Float32Array(MW * MH), cnx = new Float32Array(MW * MH), cny = new Float32Array(MW * MH);
+{
+  const m = document.createElement('canvas');
+  m.width = MW; m.height = MH;
+  const g = m.getContext('2d');
+  g.fillStyle = '#fff';
+  landPath(g, 1 / MS);
+  g.fill();
+  const d = g.getImageData(0, 0, MW, MH).data;
+  for (let i = 0; i < MW * MH; i++) land[i] = d[i * 4] / 255;
+  const tmp = new Float32Array(MW * MH);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < MH; j++) for (let i = 0; i < MW; i++) {
+      let s = 0, n = 0;
+      for (let k = -3; k <= 3; k++) { const ii = i + k; if (ii >= 0 && ii < MW) { s += land[j * MW + ii]; n++; } }
+      tmp[j * MW + i] = s / n;
+    }
+    for (let j = 0; j < MH; j++) for (let i = 0; i < MW; i++) {
+      let s = 0, n = 0;
+      for (let k = -3; k <= 3; k++) { const jj = j + k; if (jj >= 0 && jj < MH) { s += tmp[jj * MW + i]; n++; } }
+      land[j * MW + i] = s / n;
+    }
+  }
+  for (let j = 1; j < MH - 1; j++) for (let i = 1; i < MW - 1; i++) {
+    const k = j * MW + i;
+    // Points from land toward the sea.
+    let gx = land[k - 1] - land[k + 1], gy = land[k - MW] - land[k + MW];
+    const m2 = Math.hypot(gx, gy);
+    if (m2 > 1e-4) { cnx[k] = gx / m2; cny[k] = gy / m2; }
+  }
+}
+
+// ------------------------------------------------------------ the wind
+// A grid of wind vectors: a sea breeze from the west-southwest, plus the
+// curl of slowly changing noise for eddies, bent by the land.
+const FS = 16, FW = W / FS + 1, FH = Math.ceil(H / FS) + 1;
+const fu = new Float32Array(FW * FH), fv = new Float32Array(FW * FH), psi = new Float32Array((FW + 2) * (FH + 2));
+function computeField(T) {
+  const ph = T / 600 * Math.PI, wa = Math.cos(ph) ** 2, wb = 1 - wa;
+  const PW = FW + 2;
+  for (let j = 0; j < FH + 2; j++) for (let i = 0; i < PW; i++) {
+    const x = (i - 1) * FS, y = (j - 1) * FS;
+    const a = noise(x / 640 + T * .004, y / 520 - T * .002) + .22 * noise(x / 260 - T * .003, y / 260 + 7);
+    const b = noise(x / 700 + 31 - T * .003, y / 610 + T * .002) + .22 * noise(x / 280 + 17, y / 280 - T * .004);
+    psi[j * PW + i] = (a * wa + b * wb) * 250;
+  }
+  for (let j = 0; j < FH; j++) for (let i = 0; i < FW; i++) {
+    const p = (j + 1) * PW + (i + 1);
+    const cu = (psi[p + PW] - psi[p - PW]) / (2 * FS), cv = -(psi[p + 1] - psi[p - 1]) / (2 * FS);
+    const mi = Math.min(MW - 1, (i * FS / MS) | 0), mj = Math.min(MH - 1, (j * FS / MS) | 0), mk = mj * MW + mi;
+    const L = land[mk];
+    // Over land the steady sea breeze dies away but the eddies stay, so the
+    // inland streaks curl instead of running in parallel lines.
+    let u = cu * (.9 + .5 * L) + .95 * (1 - .55 * L), v = cv * (.9 + .5 * L) - .3 * (1 - .55 * L);
+    // Near the coast, take away most of the part that blows onto the land.
+    const near = 1 - Math.abs(L * 2 - 1);
+    const nx = cnx[mk], ny = cny[mk];
+    const across = u * nx + v * ny;
+    if (across < 0) { u -= nx * across * .75 * near; v -= ny * across * .75 * near; }
+    // Over land the wind is slower and turns inland.
+    u = u * (1 - .3 * L); v = v * (1 - .3 * L) - .06 * L;
+    fu[j * FW + i] = u; fv[j * FW + i] = v;
+  }
+}
+
+// Fewer, longer trails read as flowing wind; many short ones read as rain.
+const N = 2000, HL = 16;
+const onLand = new Float32Array(N);
+const px = new Float32Array(N), py = new Float32Array(N), age = new Float32Array(N), life = new Float32Array(N), spd = new Float32Array(N);
+const hx = new Float32Array(N * HL), hy = new Float32Array(N * HL);
+function spawn(i, anyAge) {
+  px[i] = Math.random() * W; py[i] = Math.random() * H;
+  life[i] = 3 + Math.random() * 5;
+  age[i] = anyAge ? Math.random() * life[i] : 0;
+  for (let k = 0; k < HL; k++) { hx[i * HL + k] = px[i]; hy[i * HL + k] = py[i]; }
+}
+for (let i = 0; i < N; i++) spawn(i, true);
+
+function sample(x, y) {
+  const fx = Math.max(0, Math.min(FW - 1.001, x / FS)), fy = Math.max(0, Math.min(FH - 1.001, y / FS));
+  const i = fx | 0, j = fy | 0, a = fx - i, b = fy - j, k = j * FW + i;
+  return [
+    (fu[k] * (1 - a) + fu[k + 1] * a) * (1 - b) + (fu[k + FW] * (1 - a) + fu[k + FW + 1] * a) * b,
+    (fv[k] * (1 - a) + fv[k + 1] * a) * (1 - b) + (fv[k + FW] * (1 - a) + fv[k + FW + 1] * a) * b,
+  ];
+}
+
+let frameNo = 0, fieldAt = -1;
+function step(T, dt) {
+  if (fieldAt < 0 || T - fieldAt > .5) { computeField(T); fieldAt = T; }
+  const k = dt * 30 * 2.8;
+  const shift = (frameNo++ & 1) === 0;
+  for (let i = 0; i < N; i++) {
+    age[i] += dt;
+    if (shift) {
+      const b = i * HL;
+      for (let h = HL - 1; h > 0; h--) { hx[b + h] = hx[b + h - 1]; hy[b + h] = hy[b + h - 1]; }
+      hx[b] = px[i]; hy[b] = py[i];
+    }
+    const [u, v] = sample(px[i], py[i]);
+    px[i] += u * k; py[i] += v * k;
+    spd[i] = Math.hypot(u, v);
+    const mi = Math.min(MW - 1, Math.max(0, (px[i] / MS) | 0)), mj = Math.min(MH - 1, Math.max(0, (py[i] / MS) | 0));
+    onLand[i] = land[mj * MW + mi];
+    if (age[i] > life[i] || px[i] < -20 || py[i] < -20 || px[i] > W + 20 || py[i] > H + 20) spawn(i, false);
+  }
+}
+
+// ------------------------------------------------------------ drawing
+const cv = document.createElement('canvas');
+cv.width = W; cv.height = H;
+Frame.scene.insertBefore(cv, Frame.scene.querySelector('.wm-place'));
+const ctx = cv.getContext('2d');
+const COLORS = ['226,238,252', '196,232,255', '140,216,255'];
+const LEVELS = 7;
+const dotX = X(-118.44), dotY = Y(34.05);
+
+function draw(T) {
+  ctx.clearRect(0, 0, W, H);
+  // Paths grouped by colour (wind speed) and by brightness, so the whole
+  // field takes a couple of dozen strokes.
+  const paths = COLORS.map(() => Array.from({length: LEVELS}, () => new Path2D()));
+  for (let i = 0; i < N; i++) {
+    const c = spd[i] < .8 ? 0 : spd[i] < 1.25 ? 1 : 2;
+    const fade = Math.min(1, age[i] / .6, (life[i] - age[i]) / .8) * Math.min(1, .4 + .7 * spd[i] * spd[i]) * (1 - .5 * onLand[i]);
+    if (fade <= 0) continue;
+    const b = i * HL, P = paths[c];
+    let x0 = px[i], y0 = py[i];
+    for (let h = 0; h < HL; h++) {
+      const x1 = hx[b + h], y1 = hy[b + h];
+      const a = fade * Math.pow(1 - h / HL, 1.3);
+      const l = Math.min(LEVELS - 1, (a * LEVELS) | 0);
+      if (l > 0) { P[l].moveTo(x0, y0); P[l].lineTo(x1, y1); }
+      x0 = x1; y0 = y1;
+    }
+  }
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  for (let c = 0; c < COLORS.length; c++) for (let l = 1; l < LEVELS; l++) {
+    ctx.strokeStyle = `rgba(${COLORS[c]},${((l + .5) / LEVELS).toFixed(3)})`;
+    ctx.stroke(paths[c][l]);
+  }
+  // The West LA marker: a dot and a slow ring that grows and fades.
+  const r = (T % 4) / 4;
+  ctx.beginPath(); ctx.arc(dotX, dotY, 8 + r * 34, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(255,179,107,${(.55 * (1 - r)).toFixed(3)})`; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffb36b'; ctx.fill();
+  ctx.beginPath(); ctx.arc(dotX, dotY, 12, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,179,107,.5)'; ctx.lineWidth = 1; ctx.stroke();
+}
+
+// A screenshot (?still=40) runs the wind for that many seconds first.
+const T0 = Frame.still || 0;
+for (let s = 0; s < Math.min(T0, 60) * 30; s++) step(s / 30, 1 / 30);
+Frame.loop((t, dt) => {
+  step(t + T0, dt);
+  draw(t + T0);
+});
+</script></body></html>

@@ -1,0 +1,325 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Night train</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Big Shoulders Display",sans-serif;--clock-size:170px;--clock-weight:800;--clock-style:normal;--clock-spacing:.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:rgb(241 236 228 / .88);--muted:rgb(206 212 222 / .56);--accent:#f0a24a;
+  --card-bg:rgb(10 12 16 / .5);--card-line:rgb(240 162 74 / .2);--card-radius:14px;--card-blur:18px;
+  --card-shadow:0 18px 44px rgb(0 0 0 / .45);
+  --shade:linear-gradient(180deg,rgb(3 4 7 / .4) 0,transparent 28%),linear-gradient(0deg,rgb(3 4 7 / .6) 0,transparent 36%);
+}
+.fr-card{border:none;border-top:1px solid rgb(240 162 74 / .2);
+  box-shadow:var(--card-shadow),inset 0 0 0 1px rgb(141 147 156 / .08)}
+.fr-top{top:78px;left:110px}
+.fr-clock{line-height:.84;text-shadow:0 4px 30px rgb(0 0 0 / .5)}
+.fr-ampm{font-family:"Big Shoulders Display";font-weight:800;font-size:40px;letter-spacing:.06em;color:rgb(241 236 228 / .5)}
+.fr-date{font-size:24px;font-weight:400;margin-top:16px;color:rgb(222 226 232 / .7)}
+.nt-route{margin-top:14px;display:flex;align-items:center;gap:14px;font:500 18px/1 "Geist",sans-serif;letter-spacing:.2em;
+  text-transform:uppercase;color:rgb(240 162 74 / .78)}
+.nt-route i{display:block;width:8px;height:8px;border-radius:50%;background:#f0a24a;box-shadow:0 0 10px rgb(240 162 74 / .7)}
+.fr-label{font-weight:500;font-size:14px;letter-spacing:.18em;color:rgb(206 212 222 / .5)}
+.fr-wx-temp{font-family:"Big Shoulders Display";font-weight:800;font-size:86px}
+.fr-wx-orb.moon{background:radial-gradient(circle at 40% 36%,#eef0f2,#c7ccd3 55%,#8d939c);box-shadow:0 0 26px rgb(200 210 225 / .22)}
+.nt-finse{position:absolute;right:26px;top:24px;text-align:right;font:500 14px/1.5 "Geist",sans-serif;letter-spacing:.16em;
+  text-transform:uppercase;color:rgb(206 212 222 / .5)}
+.nt-finse b{display:block;font:800 34px/1 "Big Shoulders Display",sans-serif;letter-spacing:.02em;color:rgb(241 236 228 / .82);margin-top:6px}
+.fr-np-title{font-weight:600}
+.fr-np-bar{height:3px;background:rgb(141 147 156 / .18)}
+.fr-np-bar i{background:#f0a24a}
+/* The album art is a lit cabin window in the snow. */
+.fr-art{border-radius:10px;background:
+  linear-gradient(#f0a24a,#f0a24a) 50% 62% / 22px 18px no-repeat,
+  radial-gradient(circle at 50% 62%,rgb(240 162 74 / .45),transparent 40%),
+  linear-gradient(180deg,#060a12 0 70%,#2e3a52 70% 100%);
+  box-shadow:inset 0 0 0 1px rgb(141 147 156 / .1)}
+.fr-row.lit .fr-dot{box-shadow:0 0 12px var(--dot)}
+.fr-news-pic{background:
+  radial-gradient(circle at 74% 26%,#9eabc0 0 13px,rgb(170 190 225 / .25) 15px,transparent 46px),
+  linear-gradient(172deg,transparent 46%,#141c2c 46.4% 100%),
+  linear-gradient(186deg,transparent 58%,#0a0f19 58.4% 100%),
+  radial-gradient(ellipse 70% 40% at 50% 100%,rgb(70 92 132 / .4),transparent 70%),
+  linear-gradient(180deg,#0e1524,#05070b)}
+.fr-news-text{background:linear-gradient(0deg,rgb(5 7 11 / .88),transparent)}
+.fr-news-src{color:#f0a24a}
+
+.nt-world{position:absolute;inset:-8px 0;will-change:transform}
+.nt-world canvas{position:absolute;left:0;will-change:transform}
+.nt-sky{position:absolute;inset:0;background:
+  radial-gradient(ellipse 50% 45% at 82% 18%,rgb(70 92 132 / .3),transparent 70%),
+  linear-gradient(180deg,#04060b 0,#080d17 48%,#111a2a 62%,#0a0e16 100%)}
+.nt-snow{position:absolute;inset:0;width:100%;height:100%}
+/* The train window: a thin dark frame with soft corners, and the cabin lamp
+   reflected faintly in the lower right of the glass. */
+.nt-frame{position:absolute;inset:16px;border-radius:54px;pointer-events:none;
+  box-shadow:0 0 0 80px #040506,inset 0 0 0 2px rgb(30 34 40 / .9),inset 0 0 0 3px rgb(141 147 156 / .05),inset 0 0 90px rgb(0 0 0 / .55)}
+.nt-glow{position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(ellipse 22% 26% at 92% 96%,rgb(240 162 74 / .12),transparent 70%),
+  radial-gradient(ellipse 34% 30% at 96% 100%,rgb(58 36 20 / .55),transparent 70%)}
+</style></head><body>
+<script src="frame.js" data-id="48-night-train" data-name="Night train"></script>
+<script>
+// The window of a sleeper train crossing a snowy plateau at night. Five
+// layers slide left at their own speed: a far ridge in faint moonlight
+// (2 px a second), a far forest (8), a near forest with snow on its branches
+// (24), snowbanks and fence posts close by (70), and snow falling past. Each
+// layer is two canvases that take turns: when one slides fully off the
+// left, it is redrawn with the next stretch of country and moved to the
+// right, so the view never repeats. Per frame, only transforms change.
+// A cabin with one lit window passes about every 90 seconds, and a short
+// row of station lamps about every 6 minutes. The whole view rises and falls
+// 2 px on a 3 second rhythm, like a carriage on old rails.
+const W = 1920, H = 1080, TILE = 2048;
+const hash = (n, k = 0) => { const s = Math.sin(n * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
+const vnoise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i, 9) * (1 - u) + hash(i + 1, 9) * u; };
+const fbm = (x, k = 0) => { let s = 0, a = .5; for (let o = 0; o < 5; o++) { s += a * vnoise(x + k * 31.7); x *= 2.03; a *= .5; } return s; };
+
+const world = document.createElement('div');
+world.className = 'nt-world';
+const skyEl = document.createElement('div');
+skyEl.className = 'nt-sky';
+world.append(skyEl);
+Frame.scene.append(world);
+
+// A few faint stars in the sky, drawn once.
+{
+  const c = document.createElement('canvas'); c.width = W; c.height = 700;
+  c.style.top = '0'; c.style.width = W + 'px'; c.style.height = '700px';
+  const g = c.getContext('2d');
+  for (let i = 0; i < 260; i++) {
+    const x = hash(i, 1) * W, y = Math.pow(hash(i, 2), 1.4) * 620, a = .12 + .4 * Math.pow(hash(i, 3), 3);
+    g.fillStyle = `rgba(195,210,235,${a})`;
+    g.fillRect(x, y, hash(i, 4) < .9 ? 1.2 : 2, hash(i, 4) < .9 ? 1.2 : 2);
+  }
+  world.append(c);
+}
+
+// One sliding layer: two canvases that leapfrog. draw(g, x0) paints the
+// stretch of world from x0 to x0 + TILE.
+function layer(top, height, speed, start, draw) {
+  const cs = [0, 1].map(() => {
+    const c = document.createElement('canvas');
+    c.width = TILE; c.height = height;
+    c.style.top = top + 'px'; c.style.width = TILE + 'px'; c.style.height = height + 'px';
+    world.append(c);
+    return {c, g: c.getContext('2d'), k: null};
+  });
+  return t => {
+    const ox = start + t * speed;
+    const k0 = Math.floor(ox / TILE);
+    for (const k of [k0, k0 + 1]) {
+      const slot = cs[((k % 2) + 2) % 2];
+      if (slot.k !== k) {
+        slot.g.clearRect(0, 0, TILE, height);
+        slot.g.save(); slot.g.translate(-k * TILE, 0); draw(slot.g, k * TILE); slot.g.restore();
+        slot.k = k;
+      }
+      slot.c.style.transform = `translate3d(${(k * TILE - ox).toFixed(2)}px,0,0)`;
+    }
+  };
+}
+
+// A pine: stacked tiers. Each tier is drawn first in snow colour, then again
+// a little lower in pine colour, which leaves snow along the top of each branch.
+function pine(g, x, base, h, pineCol, snowCol, seed) {
+  const tiers = 5 + Math.floor(hash(seed, 5) * 3), w = h * (.24 + .08 * hash(seed, 6));
+  g.fillStyle = pineCol;
+  g.fillRect(x - h * .018, base - h * .12, h * .036, h * .14);
+  for (let k = 0; k < tiers; k++) {
+    const f = k / tiers;
+    const yb = base - h * .1 - h * .86 * f, yt = base - h * .1 - h * .86 * (f + 1.55 / tiers);
+    const ww = w * (1 - f * .82) * (.9 + .2 * hash(seed, k));
+    // Branches sweep down and out, then tuck back in toward the trunk.
+    const tri = dy => {
+      const lift = (yb - yt) * .28;
+      g.beginPath(); g.moveTo(x - ww, yb + dy);
+      g.quadraticCurveTo(x - ww * .38, yb - lift + dy, x, yt + dy);
+      g.quadraticCurveTo(x + ww * .38, yb - lift + dy, x + ww, yb + dy);
+      g.lineTo(x + ww * .3, yb - (yb - yt) * .12 + dy); g.lineTo(x - ww * .3, yb - (yb - yt) * .12 + dy);
+      g.closePath(); g.fill();
+    };
+    if (snowCol) { g.fillStyle = snowCol; tri(0); g.fillStyle = pineCol; tri(Math.max(3, h * .03)); }
+    else { g.fillStyle = pineCol; tri(0); }
+  }
+}
+
+// ------------------------------------------------------------ 1. the far ridge, 2 px a second
+const ridgeY = x => 300 - 200 * Math.pow(1 - Math.abs(fbm(x * .0009, 1) * 2 - 1), 2) - 50 * fbm(x * .004, 2);
+const farRidge = layer(250, 420, 2, 4000, (g, x0) => {
+  const gr = g.createLinearGradient(0, 80, 0, 420);
+  gr.addColorStop(0, '#1f2738'); gr.addColorStop(.45, '#141a27'); gr.addColorStop(1, '#0c1018');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(x0 - 10, 420);
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 6) g.lineTo(x, ridgeY(x));
+  g.lineTo(x0 + TILE + 10, 420); g.closePath(); g.fill();
+  // Slopes that face the hidden moon (up and to the right) hold a little light.
+  g.strokeStyle = 'rgba(150,172,205,.2)'; g.lineWidth = 2;
+  g.beginPath();
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 6) {
+    const y = ridgeY(x), lit = ridgeY(x + 6) > y;
+    if (lit) { g.moveTo(x, y + 1); g.lineTo(x + 6, ridgeY(x + 6) + 1); }
+  }
+  g.stroke();
+  // Snowfields on the moonlit faces, fading down from the crest.
+  const sn = g.createLinearGradient(0, 0, 0, 130);
+  sn.addColorStop(0, 'rgba(140,165,205,.2)'); sn.addColorStop(1, 'rgba(140,165,205,0)');
+  g.fillStyle = sn;
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 5) {
+    const y = ridgeY(x), slope = ridgeY(x + 5) - y;
+    if (slope <= 0) continue;
+    const a = Math.min(1, slope / 4) * (.3 + .7 * fbm(x * .02, 14));
+    g.globalAlpha = a;
+    g.save(); g.translate(x, y + 1); g.fillRect(0, 0, 5, 130 * (.5 + fbm(x * .01, 15))); g.restore();
+  }
+  g.globalAlpha = 1;
+});
+
+// ------------------------------------------------------------ 2. the far forest, 8 px a second
+const farForest = layer(450, 260, 8, 900, (g, x0) => {
+  const base = x => 190 + 14 * Math.sin(x * .003) + 10 * fbm(x * .01, 3);
+  g.fillStyle = '#0c111a';
+  g.beginPath(); g.moveTo(x0 - 10, 260);
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 8) g.lineTo(x, base(x));
+  g.lineTo(x0 + TILE + 10, 260); g.closePath(); g.fill();
+  const s = 14;
+  for (let j = Math.floor((x0 - 40) / s); j * s < x0 + TILE + 40; j++) {
+    if (fbm(j * .02, 4) < .38) continue;            // clearings
+    const x = j * s + hash(j, 7) * s, h = 26 + 46 * hash(j, 8) * fbm(j * .05, 5) * 1.6;
+    pine(g, x, base(x) + 4, h, '#0c111a', null, j);
+  }
+  // A faint snow plain in front of the far trees.
+  const gr = g.createLinearGradient(0, 200, 0, 260);
+  gr.addColorStop(0, 'rgba(90,110,145,.22)'); gr.addColorStop(1, 'rgba(50,64,90,.3)');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(x0 - 10, 260);
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 8) g.lineTo(x, base(x) + 8);
+  g.lineTo(x0 + TILE + 10, 260); g.closePath(); g.fill();
+});
+
+// ------------------------------------------------------------ 3. the near forest, 24 px a second
+const CABIN = 2160;   // one cabin about every 90 seconds at 24 px a second
+const cabinAt = j => j * CABIN + 900 + hash(j, 11) * 700;
+const midForest = layer(400, 420, 24, 0, (g, x0) => {
+  const base = x => 300 + 10 * Math.sin(x * .0025 + 1) + 8 * fbm(x * .008, 6);
+  // The snowy ground the forest stands in.
+  const gr = g.createLinearGradient(0, 280, 0, 420);
+  gr.addColorStop(0, '#2c3850'); gr.addColorStop(.5, '#1a2233'); gr.addColorStop(1, '#0d1119');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(x0 - 10, 420);
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 8) g.lineTo(x, base(x) - 4);
+  g.lineTo(x0 + TILE + 10, 420); g.closePath(); g.fill();
+  const cabins = [];
+  for (let j = Math.floor((x0 - CABIN) / CABIN); j <= Math.ceil((x0 + TILE) / CABIN); j++) cabins.push(cabinAt(j));
+  const s = 34;
+  for (let j = Math.floor((x0 - 120) / s); j * s < x0 + TILE + 120; j++) {
+    const x = j * s + hash(j, 12) * s * .9;
+    if (fbm(j * .03, 7) < .36) continue;
+    if (cabins.some(cx => Math.abs(x - cx) < 110)) continue;
+    const h = 110 + 170 * Math.pow(hash(j, 13), 1.3) * (.6 + .7 * fbm(j * .04, 8));
+    pine(g, x, base(x) + 6, h, '#070a10', 'rgba(150,172,210,.42)', j + 500);
+  }
+  for (const cx of cabins) {
+    if (cx < x0 - 200 || cx > x0 + TILE + 200) continue;
+    const by = base(cx) + 4;
+    // A small wooden cabin, roof heavy with snow, one warm window.
+    const glow = g.createRadialGradient(cx - 12, by - 30, 0, cx - 12, by - 30, 120);
+    glow.addColorStop(0, 'rgba(240,162,74,.32)'); glow.addColorStop(1, 'rgba(240,162,74,0)');
+    g.fillStyle = glow; g.fillRect(cx - 140, by - 150, 280, 200);
+    g.fillStyle = '#0c0e11'; g.fillRect(cx - 48, by - 56, 96, 56);
+    g.fillStyle = '#56647e';
+    g.beginPath(); g.moveTo(cx - 62, by - 52); g.lineTo(cx, by - 92); g.lineTo(cx + 62, by - 52); g.lineTo(cx + 56, by - 46); g.lineTo(cx, by - 82); g.lineTo(cx - 56, by - 46); g.closePath(); g.fill();
+    g.fillStyle = '#0c0e11'; g.fillRect(cx + 22, by - 92, 10, 22);
+    g.fillStyle = '#f0a24a'; g.fillRect(cx - 26, by - 38, 22, 18);
+    g.fillStyle = 'rgba(255,214,150,.6)'; g.fillRect(cx - 26, by - 38, 22, 3);
+    g.fillStyle = '#0c0e11'; g.fillRect(cx - 16, by - 38, 2, 18);
+    // Light from the window falls on the snow.
+    const pool = g.createRadialGradient(cx - 14, by + 8, 0, cx - 14, by + 8, 70);
+    pool.addColorStop(0, 'rgba(240,162,74,.22)'); pool.addColorStop(1, 'rgba(240,162,74,0)');
+    g.fillStyle = pool; g.fillRect(cx - 100, by - 10, 180, 60);
+  }
+});
+
+// ------------------------------------------------------------ 4. snowbanks and posts, 70 px a second
+const STATION = 25200;  // a station about every 6 minutes at 70 px a second
+const stationAt = j => j * STATION + 3600;
+const near = layer(520, 568, 70, 0, (g, x0) => {
+  const top = x => 268 + 22 * Math.sin(x * .004) + 18 * fbm(x * .006, 9);
+  const gr = g.createLinearGradient(0, 240, 0, 568);
+  gr.addColorStop(0, '#4c5d7a'); gr.addColorStop(.18, '#2a3549'); gr.addColorStop(1, '#0a0d14');
+  g.fillStyle = gr;
+  g.beginPath(); g.moveTo(x0 - 10, 568);
+  for (let x = x0 - 10; x <= x0 + TILE + 10; x += 8) g.lineTo(x, top(x));
+  g.lineTo(x0 + TILE + 10, 568); g.closePath(); g.fill();
+  // The odd fence post, leaning a little, with a cap of snow.
+  for (let j = Math.floor((x0 - 300) / 260); j * 260 < x0 + TILE + 300; j++) {
+    if (hash(j, 21) < .45) continue;
+    const x = j * 260 + hash(j, 22) * 120, y = top(x) + 10, h = 70 + 30 * hash(j, 23);
+    g.save(); g.translate(x, y); g.rotate((hash(j, 24) - .5) * .12);
+    g.fillStyle = '#0a0d10'; g.fillRect(-5, -h, 10, h + 30);
+    g.fillStyle = 'rgba(150,172,210,.7)'; g.fillRect(-6, -h - 4, 12, 5);
+    g.restore();
+  }
+  // A short row of station lamps on tall posts, with pools of light below.
+  for (let j = Math.floor((x0 - STATION) / STATION); j <= Math.ceil((x0 + TILE) / STATION); j++) {
+    const sx = stationAt(j);
+    if (sx > x0 + TILE + 400 || sx + 400 < x0 - 400) continue;
+    for (let i = 0; i < 5; i++) {
+      const x = sx + i * 64, y = top(x);
+      const pool = g.createRadialGradient(x, y + 20, 0, x, y + 20, 110);
+      pool.addColorStop(0, 'rgba(232,176,103,.35)'); pool.addColorStop(1, 'rgba(232,176,103,0)');
+      g.fillStyle = pool; g.fillRect(x - 120, y - 40, 240, 180);
+      const halo = g.createRadialGradient(x, 80, 0, x, 80, 56);
+      halo.addColorStop(0, 'rgba(255,224,176,.95)'); halo.addColorStop(.1, 'rgba(232,176,103,.6)'); halo.addColorStop(.4, 'rgba(232,176,103,.14)'); halo.addColorStop(1, 'rgba(232,176,103,0)');
+      g.fillStyle = halo; g.fillRect(x - 60, 20, 120, 120);
+      g.fillStyle = '#0a0d10'; g.fillRect(x - 3, 76, 6, y - 66); g.fillRect(x - 10, 72, 20, 5);
+    }
+  }
+});
+
+// ------------------------------------------------------------ 5. falling snow, half size
+const snowC = document.createElement('canvas');
+snowC.width = 960; snowC.height = 540; snowC.className = 'nt-snow';
+world.append(snowC);
+const sg = snowC.getContext('2d');
+const flakes = Array.from({length: 400}, (_, i) => {
+  const z = Math.pow(hash(i, 31), 1.5);    // 0 far, 1 near
+  return {x: hash(i, 32) * 980, y: hash(i, 33) * 560, z, vx: -(18 + 90 * z), vy: 14 + 26 * z, r: .5 + 1.5 * z, a: .16 + .4 * z, ph: hash(i, 34) * 6.28};
+});
+function drawSnow(t, dt) {
+  sg.clearRect(0, 0, 960, 540);
+  sg.fillStyle = '#b8c6dc';
+  for (const f of flakes) {
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.x < -10) f.x += 980;
+    if (f.y > 550) f.y -= 560;
+    sg.globalAlpha = f.a;
+    const x = f.x + Math.sin(t * .8 + f.ph) * 3 * f.z;
+    sg.beginPath(); sg.arc(x, f.y, f.r, 0, 6.283); sg.fill();
+  }
+  sg.globalAlpha = 1;
+}
+
+// ------------------------------------------------------------ the window itself
+const frame = document.createElement('div'); frame.className = 'nt-frame';
+const glow = document.createElement('div'); glow.className = 'nt-glow';
+Frame.scene.append(glow, frame);
+
+// The route line under the date, and the weather at the far end of the line.
+const route = document.createElement('div');
+route.className = 'nt-route';
+route.innerHTML = '<span>Oslo S</span><span>→</span><span>Bergen</span><i></i><span>22:00</span>';
+document.querySelector('.fr-top').append(route);
+const finse = document.createElement('div');
+finse.className = 'nt-finse';
+finse.innerHTML = 'Finse<b>−6°</b>';
+document.querySelector('.fr-c-weather').append(finse);
+
+Frame.fps = 30;
+Frame.loop((t, dt) => {
+  farRidge(t); farForest(t); midForest(t); near(t);
+  drawSnow(t, dt);
+  // The carriage rises and falls 2 px every 3 seconds.
+  world.style.transform = `translate3d(0,${(Math.sin(t * 2.094) * 2).toFixed(2)}px,0)`;
+});
+</script></body></html>

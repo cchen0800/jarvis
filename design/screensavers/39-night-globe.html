@@ -1,0 +1,360 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Night globe</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@200;300&family=Geist+Mono:wght@400;500&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Sora",sans-serif;--clock-size:180px;--clock-weight:300;--clock-style:normal;--clock-spacing:-.04em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,monospace;
+  --ink:#ffffff;--muted:rgb(214 236 255 / .6);--accent:#7fe3ff;
+  --card-bg:rgb(2 6 16 / .6);--card-line:rgb(127 227 255 / .2);--card-radius:24px;--card-blur:0px;
+  --card-shadow:0 30px 80px rgb(0 0 0 / .5);
+  --shade:linear-gradient(0deg,rgb(2 4 10 / .6) 0,transparent 30%);
+}
+.fr-stage{background:radial-gradient(ellipse 60% 70% at 64% 48%,#0a1830 0,#050b18 45%,#02040a 80%)}
+.fr-top{top:64px}
+.fr-clock{line-height:.86}
+.fr-ampm{font-family:var(--mono);font-weight:400;font-size:24px;letter-spacing:.2em;color:var(--accent)}
+.fr-date{margin-top:20px;font-family:var(--mono);font-size:22px;font-weight:400;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+/* A short cyan tick in the corner of each card, like a readout. */
+.fr-card::before{content:"";position:absolute;left:28px;top:0;width:36px;height:2px;background:var(--accent);opacity:.7;z-index:2}
+.fr-label{font-family:var(--mono);font-weight:400;font-size:14px;letter-spacing:.18em;color:rgb(127 227 255 / .78)}
+.fr-wx-temp{font-family:"Sora";font-weight:200;font-size:86px;letter-spacing:-.04em}
+.fr-wx-orb.sun{background:radial-gradient(circle at 36% 34%,#fff,#ffd9a0 50%,#d98a3a);box-shadow:0 0 30px rgb(255 217 160 / .5)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 36% 34%,#fff,#bfe9ff 55%,#3a6ea8);box-shadow:0 0 30px rgb(127 227 255 / .4)}
+.fr-wx-line{font-size:21px}
+.fr-np-title{font-weight:500}
+.fr-np-bar{height:2px;background:rgb(127 227 255 / .14)}
+.fr-np-bar i{background:linear-gradient(90deg,#2e7bd6,#7fe3ff)}
+/* Album art: a little dotted planet in CSS. */
+.fr-art{border-radius:16px;border:1px solid rgb(127 227 255 / .2);background:
+  radial-gradient(circle at 50% 50%,transparent 0 44px,rgb(46 123 214 / .6) 46px,transparent 54px),
+  radial-gradient(circle at 50% 50%,rgb(58 110 168 / .9) 1.2px,transparent 1.6px) 0 0/7px 7px,
+  #030814;
+  -webkit-mask:radial-gradient(circle at 50% 50%,#000 54px,transparent 55px);mask:radial-gradient(circle at 50% 50%,#000 54px,transparent 55px)}
+.fr-row{font-size:21px}
+.fr-value{font-family:var(--mono);font-size:19px}
+.fr-news-pic{background:
+  radial-gradient(ellipse 50% 40% at 80% 20%,rgb(127 227 255 / .35),transparent 70%),
+  radial-gradient(circle at 76% 36%,rgb(255 217 160 / .45) 1.2px,transparent 1.8px) 0 0/9px 9px,
+  linear-gradient(160deg,#0a1830,#02040a)}
+.fr-news-text{background:linear-gradient(0deg,rgb(2 4 10 / .97) 48%,transparent)}
+.fr-news-src{font-family:var(--mono);font-size:13px;color:var(--accent)}
+.fr-news-title{font-weight:500}
+</style></head><body>
+<script src="frame.js" data-id="39-night-globe" data-name="Night globe"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// A globe of dots at night. The land is invented: a smooth 3D noise decides
+// where land is, so no map or picture is loaded. Cities sit mostly along the
+// coasts and glow warm. The globe turns once every 4 minutes, and every few
+// seconds an arc of light flies from one city to another.
+// ?at=120 starts the turn that many seconds in.
+Frame.fps = 30;
+const AT = Number(new URLSearchParams(location.search).get('at') || 0);
+const W = 1920, H = 1080;
+
+// ------------------------------------------------------------ noise
+let seed = 39;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const P = new Uint8Array(512);
+{ const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) P[i] = p[i & 255]; }
+const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+const grad = (h, x, y, z) => { const u = h < 8 ? x : y, v = h < 4 ? y : h === 12 || h === 14 ? x : z; return ((h & 1) ? -u : u) + ((h & 2) ? -v : v); };
+function perlin(x, y, z) {
+  const X = Math.floor(x) & 255, Y = Math.floor(y) & 255, Z = Math.floor(z) & 255;
+  x -= Math.floor(x); y -= Math.floor(y); z -= Math.floor(z);
+  const u = fade(x), v = fade(y), w = fade(z);
+  const A = P[X] + Y, AA = P[A] + Z, AB = P[A + 1] + Z, B = P[X + 1] + Y, BA = P[B] + Z, BB = P[B + 1] + Z;
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(grad(P[AA] & 15, x, y, z), grad(P[BA] & 15, x - 1, y, z), u),
+             L(grad(P[AB] & 15, x, y - 1, z), grad(P[BB] & 15, x - 1, y - 1, z), u), v),
+           L(L(grad(P[AA + 1] & 15, x, y, z - 1), grad(P[BA + 1] & 15, x - 1, y, z - 1), u),
+             L(grad(P[AB + 1] & 15, x, y - 1, z - 1), grad(P[BB + 1] & 15, x - 1, y - 1, z - 1), u), v), w);
+}
+const fbm = (x, y, z, o) => { let s = 0, a = .5, f = 1; for (let i = 0; i < o; i++) { s += a * perlin(x * f, y * f, z * f); f *= 2.03; a *= .5; } return s; };
+
+// ------------------------------------------------------------ the dots
+const CAND = 130000;
+const land = [], height = [];
+for (let i = 0; i < CAND; i++) {
+  const y = 1 - (i + .5) / CAND * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963229728653;
+  const x = Math.cos(th) * r, z = Math.sin(th) * r;
+  // Warp the noise a little, so coasts get bays and capes.
+  const wx = fbm(x * 1.1 + 5, y * 1.1, z * 1.1, 2) * .5;
+  let n = fbm(x * 1.35 + wx, y * 1.35 + 3, z * 1.35 - wx, 4);
+  n -= Math.max(0, Math.abs(y) - .82) * 1.2;   // fewer dots at the poles
+  height.push(n); land.push([x, y, z]);
+}
+const sorted = height.slice().sort((a, b) => a - b);
+const THR = sorted[Math.floor(CAND * .69)];   // about 31 percent of the sphere is land
+
+// Metro areas: bright clusters, mostly near a coast.
+const metros = [];
+for (let tries = 0; metros.length < 110 && tries < 20000; tries++) {
+  const i = Math.floor(rnd() * CAND), n = height[i];
+  if (n < THR) continue;
+  const coast = Math.max(0, 1 - (n - THR) / .07);
+  if (rnd() > .15 + coast * .85) continue;
+  const p = land[i];
+  if (metros.some(m => m.p[0] * p[0] + m.p[1] * p[1] + m.p[2] * p[2] > .9965)) continue;
+  metros.push({p, size: .5 + rnd() * rnd() * 1.4});
+}
+
+const pos = [], col = [], siz = [];
+const cLand = new THREE.Color('#3a6ea8'), cCity = new THREE.Color('#ffd9a0'), tmp = new THREE.Color();
+for (let i = 0; i < CAND; i++) {
+  const n = height[i];
+  if (n < THR) {
+    // The sea: a sparse grid of very dim dots, so the globe reads as a
+    // sphere and not as a black hole between the continents.
+    if (i % 3 === 0) { const p = land[i]; pos.push(p[0], p[1], p[2]); col.push(.045, .11, .2); siz.push(1.7); }
+    continue;
+  }
+  const p = land[i];
+  let glow = 0;
+  for (const m of metros) {
+    const d = 1 - (m.p[0] * p[0] + m.p[1] * p[1] + m.p[2] * p[2]);
+    if (d < .0011 * m.size) glow = Math.max(glow, 1 - d / (.0011 * m.size));
+  }
+  // A scatter of small towns between the big cities.
+  const town = perlin(p[0] * 16, p[1] * 16 + 7, p[2] * 16) > .36 ? .3 + rnd() * .3 : 0;
+  glow = Math.max(glow, town);
+  tmp.copy(cLand).lerp(cCity, Math.min(1, glow * 1.3));
+  const bright = .62 + glow * .8;
+  pos.push(p[0], p[1], p[2]); col.push(tmp.r * bright, tmp.g * bright, tmp.b * bright); siz.push(2.2 + glow * 2.4);
+}
+
+// ------------------------------------------------------------ the scene
+// The canvas is opaque: additive glow on a see-through canvas turns black.
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: false, preserveDrawingBuffer: Frame.still !== null});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+Frame.scene.append(renderer.domElement);
+const scene = new THREE.Scene();
+{
+  // Deep space: a soft blue glow behind the globe, painted once.
+  const c = document.createElement('canvas'); c.width = 480; c.height = 270;
+  const g = c.getContext('2d');
+  g.fillStyle = '#02040a'; g.fillRect(0, 0, 480, 270);
+  let gr = g.createRadialGradient(315, 122, 0, 315, 122, 260);
+  gr.addColorStop(0, 'rgba(18,44,86,.9)'); gr.addColorStop(.35, 'rgba(8,20,44,.7)'); gr.addColorStop(1, 'rgba(2,4,10,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 480, 270);
+  gr = g.createRadialGradient(60, 250, 0, 60, 250, 200);
+  gr.addColorStop(0, 'rgba(30,20,60,.35)'); gr.addColorStop(1, 'rgba(2,4,10,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 480, 270);
+  scene.background = new THREE.CanvasTexture(c);
+}
+const camera = new THREE.PerspectiveCamera(30, W / H, .1, 100);
+camera.position.set(0, 0, 6.5);
+
+const world = new THREE.Group();            // holds the tilt and the screen position
+world.position.set(.92, .3, 0);
+world.rotation.set(.32, 0, -.18);
+scene.add(world);
+const globe = new THREE.Group();            // turns about its own axis
+world.add(globe);
+
+// The dark body hides the dots on the far side.
+globe.add(new THREE.Mesh(new THREE.SphereGeometry(.992, 64, 48), new THREE.MeshBasicMaterial({color: 0x040a18})));
+
+const pointVert = `
+attribute float size; attribute vec3 color; varying vec3 vC; varying float vF;
+uniform float uTime;
+void main(){
+  vec4 mv=modelViewMatrix*vec4(position,1.);
+  vec3 nrm=normalize(normalMatrix*position);
+  vF=clamp(nrm.z*1.3+.15,0.,1.);             // dots face the camera, the limb dims
+  vC=color;
+  gl_PointSize=size*(.55+.45*vF);
+  gl_Position=projectionMatrix*mv;
+}`;
+const pointFrag = `
+varying vec3 vC; varying float vF;
+void main(){
+  vec2 q=gl_PointCoord-.5; float d=length(q);
+  float a=smoothstep(.5,.28,d);
+  gl_FragColor=vec4(vC*a*(.35+.65*vF),1.);
+}`;
+const dotsGeo = new THREE.BufferGeometry();
+dotsGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+dotsGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+dotsGeo.setAttribute('size', new THREE.Float32BufferAttribute(siz, 1));
+const dotsMat = new THREE.ShaderMaterial({vertexShader: pointVert, fragmentShader: pointFrag, uniforms: {uTime: {value: 0}},
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false});
+globe.add(new THREE.Points(dotsGeo, dotsMat));
+
+// Soft warm glows over the big cities.
+{
+  const g = new THREE.BufferGeometry(), p = [], c = [], s = [];
+  for (const m of metros) {
+    p.push(m.p[0] * 1.003, m.p[1] * 1.003, m.p[2] * 1.003);
+    c.push(1 * .16, .85 * .16, .63 * .16); s.push(10 + m.size * 12);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
+  const mat = new THREE.ShaderMaterial({vertexShader: pointVert, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    fragmentShader: `varying vec3 vC; varying float vF; void main(){float d=length(gl_PointCoord-.5);
+      gl_FragColor=vec4(vC*exp(-d*d*22.)*vF,1.);}`});
+  globe.add(new THREE.Points(g, mat));
+}
+
+// The atmosphere: a back-facing shell, brightest at the rim.
+const halo = new THREE.Mesh(new THREE.SphereGeometry(1.16, 64, 48), new THREE.ShaderMaterial({
+  side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  uniforms: {uGain: {value: .85}},
+  vertexShader: `varying vec3 vN; varying vec3 vV; void main(){vec4 mv=modelViewMatrix*vec4(position,1.);
+    vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv;}`,
+  fragmentShader: `uniform float uGain; varying vec3 vN; varying vec3 vV; void main(){
+    // Zero at the outer edge of the shell, strongest where it meets the globe.
+    float f=pow(smoothstep(0.,.52,-dot(vN,vV)),2.6);
+    gl_FragColor=vec4(vec3(.18,.48,.84)*f*uGain,1.);}`,
+}));
+world.add(halo);
+// A thin inner rim on the globe itself.
+const rim = new THREE.Mesh(new THREE.SphereGeometry(1.0, 64, 48), new THREE.ShaderMaterial({
+  blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  vertexShader: `varying vec3 vN; varying vec3 vV; void main(){vec4 mv=modelViewMatrix*vec4(position,1.);
+    vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv;}`,
+  fragmentShader: `varying vec3 vN; varying vec3 vV; void main(){
+    float f=pow(1.-clamp(dot(vN,vV),0.,1.),4.);
+    gl_FragColor=vec4(vec3(.18,.48,.84)*f*.9,1.);}`,
+}));
+world.add(rim);
+
+// A ring of orbit dots, at an angle.
+const orbit = new THREE.Group();
+orbit.rotation.set(1.18, .2, .42);
+world.add(orbit);
+{
+  const g = new THREE.BufferGeometry(), p = [], c = [], s = [];
+  const N = 260;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2;
+    p.push(Math.cos(a) * 1.55, 0, Math.sin(a) * 1.55);
+    const b = i % 13 === 0 ? .9 : .32;
+    c.push(.5 * b, .89 * b, 1 * b); s.push(i % 13 === 0 ? 4 : 2.2);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
+  const mat = new THREE.ShaderMaterial({blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; void main(){vC=color;
+      gl_PointSize=size; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec3 vC; void main(){float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vC*smoothstep(.5,.2,d),1.);}`});
+  orbit.add(new THREE.Points(g, mat));
+}
+// A satellite that rides the ring.
+const sat = new THREE.Mesh(new THREE.SphereGeometry(.012, 12, 8), new THREE.MeshBasicMaterial({color: 0xbff4ff}));
+orbit.add(sat);
+
+// Faint stars far behind.
+{
+  const g = new THREE.BufferGeometry(), p = [], c = [], s = [];
+  for (let i = 0; i < 1400; i++) {
+    const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+    p.push(Math.cos(a) * r * 40, u * 40, Math.sin(a) * r * 40 - 10);
+    const b = .15 + rnd() * rnd() * .6;
+    c.push(b * .85, b * .92, b); s.push(1 + rnd() * 1.6);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+  g.setAttribute('size', new THREE.Float32BufferAttribute(s, 1));
+  const mat = new THREE.ShaderMaterial({blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    vertexShader: `attribute float size; attribute vec3 color; varying vec3 vC; void main(){vC=color;
+      gl_PointSize=size; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec3 vC; void main(){float d=length(gl_PointCoord-.5); gl_FragColor=vec4(vC*smoothstep(.5,.1,d),1.);}`});
+  var starfield = new THREE.Points(g, mat);
+  scene.add(starfield);
+}
+
+// ------------------------------------------------------------ arcs
+// Each arc rises off one city along a great circle and lands on another,
+// a bright head with a fading tail. Geometry is freed when it is done.
+const arcMat = gain => new THREE.ShaderMaterial({
+  uniforms: {uHead: {value: 0}, uGain: {value: gain}}, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  vertexShader: `varying float vU; void main(){vU=uv.x; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: `uniform float uHead, uGain; varying float vU;
+    void main(){
+      float d=uHead-vU;                       // how far behind the head this bit is
+      if(d<0.) discard;
+      float tail=exp(-d*3.2);
+      float head=exp(-d*d*700.);
+      vec3 c=mix(vec3(.5,.89,1.),vec3(1.),head);
+      gl_FragColor=vec4(c*(tail*.95+head*2.)*uGain*smoothstep(1.35,1.,uHead),1.);
+    }`,
+});
+const arcs = [];
+const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
+// True when a city faces the camera right now, so most arcs are seen.
+const facing = p => {
+  globe.updateMatrixWorld();
+  const n = v3(p).applyMatrix4(globe.matrixWorld).sub(world.position).normalize();
+  return n.z > .3;
+};
+function launch(time) {
+  let a, b, ang;
+  for (let i = 0; i < 80; i++) {
+    a = metros[Math.floor(rnd() * metros.length)].p; b = metros[Math.floor(rnd() * metros.length)].p;
+    ang = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+    if (ang > .4 && ang < 1.6 && (i > 60 || (facing(a) && facing(b)))) break;
+  }
+  const A = v3(a), B = v3(b), lift = .08 + ang * .16, pts = [];
+  for (let i = 0; i <= 48; i++) {
+    const t = i / 48;
+    const p = new THREE.Vector3().copy(A).multiplyScalar(Math.sin((1 - t) * ang) / Math.sin(ang))
+      .add(new THREE.Vector3().copy(B).multiplyScalar(Math.sin(t * ang) / Math.sin(ang)));
+    pts.push(p.multiplyScalar(1.004 + lift * Math.sin(Math.PI * t)));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 96, .0055, 5, false), arcMat(1));
+  // A wider, fainter tube around it reads as glow.
+  const glow = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, .018, 6, false), arcMat(.22));
+  mesh.add(glow);
+  globe.add(mesh);
+  // A ripple where it lands.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 48), new THREE.MeshBasicMaterial({
+    color: 0x7fe3ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+  ring.position.copy(B).multiplyScalar(1.006);
+  ring.lookAt(new THREE.Vector3().copy(B).multiplyScalar(2));
+  globe.add(ring);
+  arcs.push({mesh, ring, born: time, dur: 2.6 + ang * .9});
+}
+
+// ------------------------------------------------------------ motion
+const TURN = 240;
+let nextArc = 0;
+// Start with a few arcs already in flight, so the first frame is alive.
+for (let i = 0; i < 3; i++) { launch(AT - i * 1.3); }
+nextArc = AT + 1.5;
+Frame.loop(t => {
+  const time = t + AT;
+  globe.rotation.y = time / TURN * Math.PI * 2;
+  // The globe drifts a few pixels and the halo breathes, so the bright rim
+  // never sits on the same pixels for hours.
+  world.position.set(.92 + .035 * Math.sin(time / 410), .3 + .025 * Math.sin(time / 330), 0);
+  halo.material.uniforms.uGain.value = .78 + .1 * Math.sin(time * .15);
+  orbit.rotation.y = time * .05;
+  sat.position.set(Math.cos(time * .21) * 1.55, 0, Math.sin(time * .21) * 1.55);
+  starfield.rotation.y = time * .0015;
+  if (time > nextArc) { launch(time); nextArc = time + 1.6 + rnd() * 2.2; }
+  for (let i = arcs.length - 1; i >= 0; i--) {
+    const a = arcs[i], age = (time - a.born) / a.dur;
+    a.mesh.material.uniforms.uHead.value = a.mesh.children[0].material.uniforms.uHead.value = age * 1.35;
+    // The ripple grows after the head lands.
+    const r = Math.max(0, (age - .74) / .5);
+    a.ring.scale.setScalar(.004 + r * .05);
+    a.ring.material.opacity = r > 0 && r < 1 ? (1 - r) * .9 : 0;
+    if (age > 1.3) {
+      globe.remove(a.mesh, a.ring);
+      for (const m of [a.mesh, a.mesh.children[0]]) { m.geometry.dispose(); m.material.dispose(); }
+      a.ring.geometry.dispose(); a.ring.material.dispose();
+      arcs.splice(i, 1);
+    }
+  }
+  renderer.render(scene, camera);
+});
+</script></body></html>

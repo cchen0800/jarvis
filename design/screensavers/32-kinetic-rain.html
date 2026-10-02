@@ -1,0 +1,237 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Kinetic rain</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Big Shoulders Display",sans-serif;--clock-size:200px;--clock-weight:800;--clock-style:normal;--clock-spacing:-.01em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#f6e2d0;--muted:rgb(246 226 208 / .62);--accent:#f2b48a;
+  --card-bg:rgb(16 12 9 / .6);--card-line:rgb(242 180 138 / .2);--card-radius:24px;--card-blur:0px;
+  --card-shadow:0 24px 60px rgb(0 0 0 / .4);
+  --shade:linear-gradient(180deg,rgb(10 9 7 / .55) 0,transparent 28%),linear-gradient(0deg,rgb(10 9 7 / .78) 0,transparent 40%);
+}
+.fr-stage{background:#0a0907}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:linear-gradient(160deg,rgb(40 28 20 / .62),rgb(14 10 8 / .6))}
+.fr-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,rgb(242 180 138 / .08),transparent 36%)}
+.fr-top{top:62px}
+.fr-clock{line-height:.86;text-transform:uppercase}
+.fr-ampm{font-family:"Big Shoulders Display";font-weight:800;font-size:44px;letter-spacing:.06em;color:var(--accent)}
+.fr-date{margin-top:10px;font-size:26px;font-weight:500;letter-spacing:.02em;color:rgb(246 226 208 / .78)}
+.fr-label{font-weight:500;font-size:14px;letter-spacing:.16em;color:rgb(242 180 138 / .72)}
+.fr-wx-temp{font-size:96px;line-height:.9}
+.fr-wx-orb.sun{background:radial-gradient(circle at 34% 30%,#fff1e2,#f2b48a 40%,#c27a4a 70%,#5a2e18);box-shadow:none}
+.fr-wx-orb.moon{background:radial-gradient(circle at 34% 30%,#fff1e2,#e8c3a5 38%,#a2694a 72%,#3a2014);box-shadow:none}
+.fr-np-title{font-family:"Big Shoulders Display";font-weight:800;font-size:36px;letter-spacing:.01em;text-transform:uppercase;line-height:.95;white-space:normal}
+.fr-np-bar i{background:var(--accent)}
+.fr-art{border-radius:14px;background:
+  radial-gradient(circle at 30% 26%,#fff1e2 0 3px,transparent 4px),
+  radial-gradient(circle at 62% 46%,#fff1e2 0 3px,transparent 4px),
+  radial-gradient(circle at 44% 70%,#fff1e2 0 2px,transparent 3px),
+  radial-gradient(circle at 30% 30%,#f2b48a,#c27a4a 34%,#5a2e18 70%,#1a0e08)}
+.fr-row.lit .fr-dot{box-shadow:0 0 10px var(--dot)}
+.fr-news-pic{background:
+  repeating-linear-gradient(90deg,transparent 0 23px,rgb(242 180 138 / .14) 23px 24px),
+  radial-gradient(ellipse at 30% 0%,rgb(242 180 138 / .5),transparent 60%),
+  linear-gradient(180deg,#3a2414,#140c08)}
+.fr-news-src{color:var(--accent)}
+.fr-news-text{background:linear-gradient(0deg,rgb(14 10 8 / .9),transparent)}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head><body>
+<script src="frame.js" data-id="32-kinetic-rain" data-name="Kinetic rain"></script>
+<script>
+// A grid of 32 by 24 polished copper drops, each on its own thread, rising and
+// falling together into slow shapes: a rolling wave, a ripple, a tilted
+// plane, a wing, a saddle. Each shape holds for about 30 seconds and then
+// melts into the next over 10. The drops are one instanced mesh; the threads
+// are one set of lines; the glossy floor is the same drops drawn upside down
+// under a dark, see-through floor. The copper gets its look from a small
+// room of glowing panels, blurred into a reflection map once at the start.
+Frame.fps = 30;
+const W = 960, H = 540;
+const canvas = document.createElement('canvas');
+canvas.width = W; canvas.height = H;
+Frame.scene.append(canvas);
+
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null, powerPreference: 'high-performance'});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0907);
+// Colours that pass through the shader are linear, so the room colour is
+// converted once; otherwise far floor and fog glow grey against the black.
+const ROOM = new THREE.Color(0x0a0907).convertSRGBToLinear();
+scene.fog = new THREE.Fog(ROOM, 17, 34);
+
+// ------------------------------------------------------------ the reflection room
+// A dark box with a big warm window up and to the left, a dim cool panel on
+// the right and a long strip above. Blurred once, it is what the copper sees.
+{
+  const env = new THREE.Scene();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 30), new THREE.MeshBasicMaterial({color: 0x120c08, side: THREE.BackSide}));
+  env.add(box);
+  const panel = (w, h, color, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({color, side: THREE.DoubleSide}));
+    m.position.set(...pos);
+    m.lookAt(0, 0, 0);
+    env.add(m);
+  };
+  panel(10, 6, new THREE.Color(9, 6.2, 3.8), [-11, 5, 6]);      // the warm key
+  panel(4, 9, new THREE.Color(0.9, 1.1, 1.5), [12, 1, -5]);       // a cool fill
+  panel(22, 1.2, new THREE.Color(2.2, 1.7, 1.2), [0, 6.8, -2]);   // a strip above
+  panel(30, 30, new THREE.Color(0.22, 0.13, 0.08), [0, -6.9, 0]); // warm floor bounce
+  panel(3, 3, new THREE.Color(5, 3.4, 2.2), [6, 4, 10]);         // a small lamp behind the camera
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(env, 0.035).texture;
+  pm.dispose();
+}
+
+// ------------------------------------------------------------ lights
+const key = new THREE.DirectionalLight(0xffcfa0, 2.6);
+key.position.set(-7, 9, 5);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fb4d8, 0.5);
+rim.position.set(8, 2, -6);
+scene.add(rim);
+
+// ------------------------------------------------------------ the drops
+const COLS = 32, ROWS = 24, N = COLS * ROWS, GAP = 0.34;
+const CEIL = 7.5, FLOOR = -1.75;
+// A drop: a round bottom that narrows into a point at the top.
+const profile = [];
+for (let i = 0; i <= 14; i++) {
+  const a = i / 14;                      // 0 at the bottom tip, 1 at the top
+  const y = -0.09 + a * 0.30;
+  let r;
+  if (a < 0.45) r = 0.09 * Math.sin(Math.acos(1 - a / 0.45 * 1.0));   // the round part
+  else r = 0.09 * Math.pow(1 - (a - 0.45) / 0.55, 1.35);              // the taper
+  profile.push(new THREE.Vector2(Math.max(r, 0.0005), y));
+}
+const dropGeo = new THREE.LatheGeometry(profile, 14);
+const copper = new THREE.MeshStandardMaterial({color: 0xc27a4a, metalness: 1, roughness: 0.24, envMapIntensity: 1.25});
+const drops = new THREE.InstancedMesh(dropGeo, copper, N);
+drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+drops.frustumCulled = false;
+scene.add(drops);
+
+// The threads: one line per drop from the ceiling to the drop's tip.
+const threadPos = new Float32Array(N * 6);
+const threadGeo = new THREE.BufferGeometry();
+threadGeo.setAttribute('position', new THREE.BufferAttribute(threadPos, 3).setUsage(THREE.DynamicDrawUsage));
+// Each thread fades from dark at the ceiling to dull bronze at the drop.
+const threadCol = new Float32Array(N * 6);
+const ceilCol = ROOM, dropCol = new THREE.Color(0x3a2e24).convertSRGBToLinear().multiplyScalar(1.6);
+for (let i = 0; i < N; i++) {
+  threadCol.set([ceilCol.r, ceilCol.g, ceilCol.b, dropCol.r, dropCol.g, dropCol.b], i * 6);
+}
+threadGeo.setAttribute('color', new THREE.BufferAttribute(threadCol, 3));
+const threadMat = new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: 0.7, fog: true});
+const threads = new THREE.LineSegments(threadGeo, threadMat);
+threads.frustumCulled = false;
+scene.add(threads);
+
+// The glossy floor: the same drops and threads, mirrored under the floor
+// line, seen through a dark floor that lets about a fifth of them through.
+const mirror = new THREE.Group();
+mirror.scale.y = -1;
+mirror.position.y = 2 * FLOOR;
+const mDrops = new THREE.InstancedMesh(dropGeo, copper, N);
+mDrops.instanceMatrix = drops.instanceMatrix;
+mDrops.frustumCulled = false;
+const mThreads = new THREE.LineSegments(threadGeo, threadMat);
+mThreads.frustumCulled = false;
+mirror.add(mDrops, mThreads);
+scene.add(mirror);
+// The floor takes no light of its own, so no lamp glares off it; a soft warm
+// pool painted under the sculpture stands in for the key light landing there.
+const floorMat = new THREE.MeshBasicMaterial({color: new THREE.Color(0x0d0a08).convertSRGBToLinear(), transparent: true, opacity: 0.76});
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = FLOOR;
+scene.add(floor);
+{
+  const pc = document.createElement('canvas');
+  pc.width = pc.height = 256;
+  const g = pc.getContext('2d');
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(242,180,138,.30)');
+  grad.addColorStop(.45, 'rgba(194,122,74,.10)');
+  grad.addColorStop(1, 'rgba(194,122,74,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(pc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(-1.2, FLOOR + 0.01, 0.6);
+  scene.add(pool);
+}
+
+// ------------------------------------------------------------ the shapes
+// Each shape gives a height for a point on the grid (u and v from -1 to 1)
+// at time t. Heights stay within about one metre either way.
+const SHAPES = [
+  // A rolling wave across the grid.
+  (u, v, t) => 0.85 * Math.sin(u * 3.1 + v * 0.8 - t * 0.55),
+  // A ripple spreading from the centre.
+  (u, v, t) => { const r = Math.hypot(u * 1.15, v); return 0.75 * Math.cos(r * 7.5 - t * 0.9) * Math.exp(-r * 0.9); },
+  // A tilted plane that slowly rocks.
+  (u, v, t) => 0.95 * (u * Math.cos(t * 0.12) * 0.8 + v * Math.sin(t * 0.12 + 1) * 0.6),
+  // A wing: a raised curve across the grid that flexes like a slow beat.
+  (u, v, t) => { const f = Math.sin(t * 0.35); return 0.9 * Math.pow(Math.abs(u), 1.4) * (0.5 + 0.5 * f) - 0.55 + 0.35 * Math.cos(v * 1.6) + 0.15 * Math.sin(v * 3 + t * 0.4); },
+  // A saddle turning on itself.
+  (u, v, t) => { const a = t * 0.08, x = u * Math.cos(a) - v * Math.sin(a), y = u * Math.sin(a) + v * Math.cos(a); return 0.8 * (x * x - y * y); },
+  // Two waves crossing.
+  (u, v, t) => 0.5 * Math.sin(u * 4 - t * 0.6) + 0.45 * Math.sin(v * 4.4 + t * 0.5),
+];
+const HOLD = 30, BLEND = 10, CYCLE = HOLD + BLEND;
+const smooth = x => x * x * (3 - 2 * x);
+
+const m4 = new THREE.Matrix4();
+function layout(t) {
+  const k = Math.floor(t / CYCLE), local = t - k * CYCLE;
+  const a = SHAPES[k % SHAPES.length], b = SHAPES[(k + 1) % SHAPES.length];
+  const mix = local < HOLD ? 0 : smooth((local - HOLD) / BLEND);
+  let i = 0;
+  for (let r = 0; r < ROWS; r++) {
+    const v = (r / (ROWS - 1)) * 2 - 1, z = (r - (ROWS - 1) / 2) * GAP;
+    for (let c = 0; c < COLS; c++, i++) {
+      const u = (c / (COLS - 1)) * 2 - 1, x = (c - (COLS - 1) / 2) * GAP;
+      let h = a(u, v, t);
+      if (mix > 0) h += (b(u, v, t) - h) * mix;
+      const y = 0.75 + h;
+      m4.makeTranslation(x, y, z);
+      drops.setMatrixAt(i, m4);
+      const o = i * 6;
+      threadPos[o] = x; threadPos[o + 1] = CEIL; threadPos[o + 2] = z;
+      threadPos[o + 3] = x; threadPos[o + 4] = y + 0.2; threadPos[o + 5] = z;
+    }
+  }
+  drops.instanceMatrix.needsUpdate = true;
+  threadGeo.attributes.position.needsUpdate = true;
+}
+
+// ------------------------------------------------------------ the camera
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 80);
+function aim(t) {
+  // A wide, slow arc around the sculpture, one sweep every four minutes.
+  const a = -0.55 + 0.5 * Math.sin(t * Math.PI * 2 / 240);
+  const r = 17.5 + 1.0 * Math.sin(t * Math.PI * 2 / 170);
+  camera.position.set(Math.sin(a) * r, 0.2 + 0.5 * Math.sin(t * Math.PI * 2 / 300), Math.cos(a) * r);
+  camera.lookAt(-0.6 * Math.cos(a), 1.35, 0.6 * Math.sin(a));
+}
+
+// ?at=120 starts two minutes in, to check the motion in a still.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t0 => {
+  const t = Math.max(0, t0) + at;   // the first frame can stamp a time just before the start
+  layout(t);
+  aim(t);
+  renderer.render(scene, camera);
+});
+</script></body></html>

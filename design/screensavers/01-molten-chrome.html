@@ -1,0 +1,180 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Molten chrome</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Unbounded",sans-serif;--clock-size:150px;--clock-weight:600;--clock-spacing:-.02em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#eef2f8;--muted:rgb(214 222 236 / .62);--accent:#ffb27a;
+  --card-bg:linear-gradient(180deg,rgb(30 33 41 / .62),rgb(16 17 22 / .58));
+  --card-line:rgb(255 255 255 / .07);--card-radius:36px;--card-blur:0px;
+  --card-shadow:inset 0 1px 0 rgb(255 255 255 / .25),inset 0 -1px 0 rgb(0 0 0 / .4),0 30px 70px rgb(0 0 0 / .45);
+  --shade:linear-gradient(180deg,rgb(8 9 12 / .35) 0,transparent 28%),linear-gradient(0deg,rgb(8 9 12 / .55) 0,transparent 40%);
+}
+.fr-stage{background:#111216}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-clock{background:linear-gradient(180deg,#ffffff 0%,#dfe6f1 46%,#8f99aa 54%,#e9eef6 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 6px 24px rgb(0 0 0 / .5))}
+.fr-ampm{color:#9aa4b4;-webkit-text-fill-color:#9aa4b4;font-weight:500;letter-spacing:.2em}
+.fr-date{font-size:24px;letter-spacing:.04em;color:rgb(214 222 236 / .7)}
+.fr-label{font-family:"Geist";font-weight:500;font-size:13px;letter-spacing:.2em}
+.fr-wx-temp{font-size:70px;letter-spacing:-.03em}
+.fr-wx-orb.sun{background:radial-gradient(circle at 34% 30%,#fff 0,#ffd9b8 22%,#ffb27a 55%,#6b4a38 100%)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 34% 30%,#fff 0,#dfe8f6 25%,#8aa1c4 60%,#2a3140 100%)}
+.fr-art{background:radial-gradient(circle at 30% 28%,#fff 0,#cfd8e6 18%,#5b6474 45%,#1b1d24 70%),#1b1d24;
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / .3)}
+.fr-np-bar i{background:linear-gradient(90deg,#7fb6ff,#ffb27a)}
+.fr-news-pic{background:radial-gradient(120% 90% at 85% 10%,#ffb27a55,transparent 60%),
+  radial-gradient(90% 90% at 10% 0%,#7fb6ff44,transparent 60%),linear-gradient(160deg,#2a2d36,#121318)}
+.fr-news-text{background:linear-gradient(0deg,rgb(10 11 14 / .85),transparent)}
+</style></head><body>
+<script src="frame.js" data-id="01-molten-chrome" data-name="Molten chrome"></script>
+<script>
+// Chrome metaballs, raymarched at half size. The blob centres come from
+// u_time inside the shader, so the page only sends the time.
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+Frame.fps = 30;
+const s = Frame.gl(c, `
+float T;
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+// Each blob drifts on its own slow Lissajous path (periods of 40 to 90 s).
+vec3 centre(float i){
+  float w1=6.2832/(40.+i*8.3), w2=6.2832/(52.+i*6.1), w3=6.2832/(61.+i*4.7);
+  return vec3(sin(T*w1+i*1.7)*1.15, sin(T*w2+i*2.3)*.42+.12, cos(T*w3+i*.9)*.95);
+}
+float map(vec3 p){
+  float d=1e5;
+  for(int k=0;k<6;k++){
+    float i=float(k);
+    float r=.24+.16*fract(sin(i*12.9)*43.7);
+    d=smin(d,length(p-centre(i))-r,.34);
+  }
+  return d;
+}
+vec3 nrm(vec3 p){
+  vec2 e=vec2(.002,-.002);
+  return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));
+}
+float gMin, gAt;
+float march(vec3 ro,vec3 rd,float maxT,int steps){
+  float t=.0; gMin=1e5; gAt=0.;
+  for(int i=0;i<64;i++){
+    if(i>=steps)break;
+    float d=map(ro+rd*t);
+    if(d<.0015)return t;
+    float a=d/max(t,.01);
+    if(a<gMin){gMin=a;gAt=t;}
+    t+=d*.95;
+    if(t>maxT)break;
+  }
+  return -1.;
+}
+// A made-up studio: dark room, a tall warm softbox, a long cool strip
+// overhead, a faint horizon. Fixed in the world, so highlights slide as
+// the camera turns.
+vec3 env(vec3 r){
+  float az=atan(r.z,r.x), el=r.y;
+  vec3 col=mix(vec3(.16,.165,.18),vec3(.03,.032,.04),smoothstep(.0,.6,el));
+  // tall warm box to one side
+  float a1=abs(mod(az-.6+3.1416,6.2832)-3.1416);
+  float warm=smoothstep(.55,.4,a1)*smoothstep(-.02,.1,el)*smoothstep(.95,.7,el);
+  col+=vec3(1.,.70,.48)*warm*2.6;
+  // second, thinner warm box opposite, dimmer
+  float a3=abs(mod(az+2.5+3.1416,6.2832)-3.1416);
+  col+=vec3(1.,.62,.4)*smoothstep(.06,.03,a3)*smoothstep(.0,.1,el)*smoothstep(.6,.5,el)*1.4;
+  // long cool strip overhead, running across the room
+  vec3 q=normalize(r);
+  float strip=smoothstep(.3,.2,abs(q.x*.8+q.z*.6))*smoothstep(.4,.6,el);
+  col+=vec3(.50,.71,1.)*strip*3.;
+  // a cool rim card low on the other side
+  float a2=abs(mod(az+1.3+3.1416,6.2832)-3.1416);
+  col+=vec3(.5,.7,1.)*smoothstep(.35,.2,a2)*smoothstep(.15,.0,abs(el-.12))*.9;
+  // horizon line and dark floor
+  // the lit sweep of the studio wall: a bright band at the horizon, warm on one side, cool on the other
+  vec3 band=mix(vec3(1.,.82,.66),vec3(.72,.84,1.),.5+.5*sin(az+.4));
+  col+=band*exp(-abs(el-.03)*12.)*.8+vec3(1.)*exp(-abs(el-.01)*70.)*.6;
+  // a big soft light straight overhead
+  col+=vec3(.85,.88,.95)*smoothstep(.82,.95,el)*1.6;
+  // the floor: a lit sweep near the horizon, darker underneath
+  vec3 flo=mix(vec3(.025,.026,.03),vec3(.42,.42,.45),exp(el*7.));
+  // light spill from the softboxes on the floor, so the undersides carry bands
+  flo+=vec3(1.,.8,.62)*smoothstep(.7,.3,a1)*exp(el*2.5)*.55;
+  flo+=vec3(.6,.75,1.)*smoothstep(.5,.2,a2)*exp(el*2.5)*.4;
+  col=mix(col,flo,smoothstep(.04,-.12,el));
+  return col;
+}
+vec3 chrome(vec3 p,vec3 rd){
+  vec3 n=nrm(p);
+  vec3 r=reflect(rd,n);
+  vec3 col=env(r);
+  // one bounce off the other blobs, so they mirror each other
+  float h=march(p+n*.01,r,3.,24);
+  if(h>0.){
+    vec3 p2=p+n*.01+r*h; vec3 n2=nrm(p2);
+    col=env(reflect(r,n2))*.7;
+  }
+  float f=pow(1.-max(dot(-rd,n),0.),4.);
+  col=col*vec3(.94,.96,1.)+f*vec3(.35,.38,.44)*env(r);
+  // the floor darkens the underside
+  col*=mix(.7,1.,smoothstep(-1.,.2,n.y*.6+p.y));
+  return col;
+}
+void main(){
+  T=u_time+137.;
+  vec2 uv=(gl_FragCoord.xy-.5*u_res)/u_res.y;
+  // put the group in the centre-right third, a little high
+  uv-=vec2(.38,.09);
+  float a=T*6.2832/240.;
+  vec3 ro=vec3(sin(a)*6.6,1.35,cos(a)*6.6);
+  vec3 ta=vec3(0.,-.05,0.);
+  vec3 fw=normalize(ta-ro), rt=normalize(cross(vec3(0,1,0),fw)), up=cross(fw,rt);
+  vec3 rd=normalize(uv.x*rt+uv.y*up+2.1*fw);
+
+  // studio backdrop: soft pool of light behind the group
+  vec2 sp=gl_FragCoord.xy/u_res;
+  float pool=exp(-dot(sp-vec2(.68,.6),(sp-vec2(.68,.6))*vec2(2.2,4.)));
+  vec3 col=mix(vec3(.004,.0045,.006),vec3(.03,.033,.042),pool);
+  col*=1.-.45*length(sp-vec2(.6,.5));
+
+  float floorY=-1.05;
+  float t=march(ro,rd,12.,64);
+  float tf=rd.y<0.?(floorY-ro.y)/rd.y:1e9;
+  float px=1.6/u_res.y/2.1;
+  float cover=0.; float tEdge=gAt; float mEdge=gMin;
+  if(t<0.&&mEdge<px&&tEdge<tf)cover=smoothstep(px,0.,mEdge);
+  if(t>0.&&t<tf){
+    col=chrome(ro+rd*t,rd);
+  }else if(tf<30.){
+    vec3 fp=ro+rd*tf;
+    float fade=exp(-tf*.09);
+    vec3 fl=mix(col,vec3(.008,.009,.011),.5);
+    // a soft spotlight pool on the floor under the group
+    fl+=vec3(.075,.078,.088)*exp(-dot(fp.xz,fp.xz)*.22);
+    // contact shadow
+    float dd=map(fp);
+    fl*=mix(.35,1.,smoothstep(.0,1.1,dd));
+    // faint mirror of the blobs in the floor
+    vec3 rr=reflect(rd,vec3(0,1,0));
+    float h=march(fp,rr,4.,40);
+    if(h>0.){
+      vec3 rc=chrome(fp+rr*h,rr);
+      fl+=rc*.3*exp(-h*1.1);
+    }
+    col=mix(col,fl,fade*smoothstep(30.,6.,tf));
+  }
+  // soften the silhouette: blend in the chrome at the near miss
+  if(cover>0.)col=mix(col,chrome(ro+rd*tEdge,rd),cover);
+  // filmic curve and a little noise against banding
+  col=col/(1.+col*.55);
+  col=pow(col,vec3(.4545));
+  col+=(hash(gl_FragCoord.xy+fract(T))-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`);
+// ?at=N starts the scene N seconds in, to preview later moments.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(t + at));
+</script></body></html>

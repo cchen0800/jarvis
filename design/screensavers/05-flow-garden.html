@@ -1,0 +1,373 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Flow garden</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Fraunces",Georgia,serif;--clock-size:170px;--clock-weight:600;--clock-style:italic;--clock-spacing:-.01em;
+  --ink:#1c1a17;--muted:rgb(28 26 23 / .6);--accent:#e63946;
+  --card-bg:rgb(242 233 214 / .94);--card-line:rgb(28 26 23 / .25);--card-radius:6px;--card-blur:0px;
+  --card-shadow:0 10px 30px rgb(60 42 20 / .14);
+  --shade:none;
+}
+.fr-stage{background:#d2cabd}
+/* The paper and the painting sit in the scene, dimmed to 88% so the TV is not a white wall. */
+.fr-scene{filter:brightness(.88)}
+.fr-scene .paper{position:absolute;inset:0;background:
+  radial-gradient(120% 90% at 50% 45%,#f7ecd7 0,#f2e6ce 55%,#e6d5b9 100%)}
+.fr-scene canvas{transition:none}
+.fr-scene .grain{position:absolute;inset:0;mix-blend-mode:multiply;opacity:.55;pointer-events:none}
+/* A soft paper fade under the cards only. */
+.fr-overlay::before{content:"";position:absolute;left:0;right:0;bottom:0;height:300px;
+  background:linear-gradient(0deg,rgb(212 199 175 / .8) 0,rgb(213 201 179 / .4) 50%,transparent 100%)}
+.fr-top{transition:transform 20s cubic-bezier(.45,0,.2,1)}
+.fr-clock{line-height:.95}
+.fr-ampm{font-family:"Fraunces",serif;font-style:italic;font-weight:600;font-size:34px;letter-spacing:.02em;color:var(--muted)}
+.fr-date{font-family:"Fraunces",serif;font-style:italic;font-weight:600;font-size:30px;margin-top:10px;color:var(--muted)}
+.fr-label{font-size:14px;letter-spacing:.16em;font-weight:600}
+.fr-card{border-top:3px solid var(--sw1,var(--ink))}
+.fr-wx-orb.sun,.fr-wx-orb.moon{background:var(--sw2,#f1c453);box-shadow:inset -10px -8px 0 rgb(28 26 23 / .12)}
+.fr-wx-temp{font-size:84px}
+.fr-art{border-radius:3px;background:var(--art)}
+.fr-np-title{font-family:"Fraunces",serif;font-style:italic;font-weight:600;font-size:26px}
+.fr-np-bar{background:rgb(28 26 23 / .14);height:3px}
+.fr-np-bar i{background:var(--accent)}
+.fr-row.lit .fr-dot{box-shadow:none}
+.fr-c-news{padding:26px 28px}
+.fr-news-pic{inset:auto 28px 26px auto;width:120px;height:6px;background:var(--art-row)}
+.fr-news-text{position:static;padding:0;background:none;gap:14px}
+.fr-news-src{color:var(--accent)}
+.fr-news-title{font-family:"Fraunces",serif;font-style:italic;font-weight:600;font-size:25px;line-height:1.18;-webkit-line-clamp:3;color:var(--ink)}
+</style></head><body>
+<script src="frame.js" data-id="05-flow-garden" data-name="Flow garden"></script>
+<script>
+// Flow garden: fat painted strokes grow along a hidden flow field until the
+// paper is full, then the painting fades away and a new one starts.
+const W = 1920, H = 1080;
+const TAU = Math.PI * 2;
+
+// Four palettes. Each colour has a weight: the first colours show up most.
+const PALETTES = [
+  {ink: ['#1d3557', '#e63946', '#f1c453', '#2a9d8f', '#264653'], weight: [3, 2, 2, 2, 1.4]},
+  {ink: ['#0f0f0f', '#d65a31', '#8fa9bd', '#7a9e7e'], weight: [3, 2, 1.6, 2]},
+  {ink: ['#283044', '#ef8354', '#4f6d7a', '#f2c14e', '#c0d6df'], weight: [2.6, 2, 2, 1.6, 1.2]},
+  {ink: ['#3d405b', '#e07a5f', '#81b29a', '#f2cc8f', '#1b1b1e'], weight: [2, 2.4, 2, 1.8, 1.4]},
+];
+
+// A small seeded random source, so every painting is new but reproducible.
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// Smooth 2D gradient noise, values about -1 to 1.
+function makeNoise(rand) {
+  const perm = new Uint8Array(512), gx = new Float32Array(256), gy = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { perm[i] = i; const a = rand() * TAU; gx[i] = Math.cos(a); gy[i] = Math.sin(a); }
+  for (let i = 255; i > 0; i--) { const j = rand() * (i + 1) | 0; [perm[i], perm[j]] = [perm[j], perm[i]]; }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+  return function (x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const X = xi & 255, Y = yi & 255;
+    const g = (h, dx, dy) => gx[h] * dx + gy[h] * dy;
+    const aa = perm[perm[X] + Y], ab = perm[perm[X] + Y + 1], ba = perm[perm[X + 1] + Y], bb = perm[perm[X + 1] + Y + 1];
+    const u = fade(xf), v = fade(yf);
+    const x1 = g(aa, xf, yf) + u * (g(ba, xf - 1, yf) - g(aa, xf, yf));
+    const x2 = g(ab, xf, yf - 1) + u * (g(bb, xf - 1, yf - 1) - g(ab, xf, yf - 1));
+    return (x1 + v * (x2 - x1)) * 1.4;
+  };
+}
+
+// The paper, then a static grain on top so the strokes look printed.
+const paper = document.createElement('div');
+paper.className = 'paper';
+Frame.scene.append(paper);
+const grain = document.createElement('canvas');
+grain.className = 'grain';
+{
+  grain.width = 960; grain.height = 540;
+  const g = grain.getContext('2d'), img = g.createImageData(960, 540), r = rng(7);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 255 - (r() * r()) * 46;
+    img.data[i] = v; img.data[i + 1] = v * .985; img.data[i + 2] = v * .96; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+// The clock keeps a patch of bare paper, so strokes flow around it.
+const clockBox = Frame.overlay.querySelector('.fr-top');
+let clockShift = [0, 0];
+function clockRect() {
+  return {x: clockBox.offsetLeft + clockShift[0] - 46, y: clockBox.offsetTop + clockShift[1] - 40,
+          w: Math.max(560, clockBox.offsetWidth) + 100, h: clockBox.offsetHeight + 84};
+}
+
+// ------------------------------------------------------------ one painting
+const OC = 6, OW = Math.ceil(W / OC) + 1, OH = Math.ceil(H / OC) + 1;   // occupancy grid cell size
+const FC = 24, FW = Math.ceil(W / FC) + 2, FH = Math.ceil(H / FC) + 2;  // flow field cell size
+
+function Painting(seed, paletteIndex) {
+  const rand = rng(seed), noise = makeNoise(rand);
+  const pal = PALETTES[paletteIndex % PALETTES.length];
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  Frame.scene.insertBefore(canvas, grain);
+  const ctx = canvas.getContext('2d');
+
+  // The flow field: a gently turning angle on a grid, stored as a direction.
+  const fdx = new Float32Array(FW * FH), fdy = new Float32Array(FW * FH);
+  const base = rand() * TAU, freq = 1 / (520 + rand() * 520), turn = .7 + rand() * .9;
+  const swirl = rand() < .35 ? (rand() - .5) * 1.6 : 0;
+  for (let j = 0; j < FH; j++) for (let i = 0; i < FW; i++) {
+    const x = i * FC, y = j * FC;
+    let a = base + noise(x * freq, y * freq) * Math.PI * turn + noise(x * freq * 2.6 + 40, y * freq * 2.6) * .35;
+    a += swirl * ((x - W / 2) * (y - H / 2)) / (W * H) * 4;
+    fdx[j * FW + i] = Math.cos(a); fdy[j * FW + i] = Math.sin(a);
+  }
+  function field(x, y) {
+    const fx = Math.min(FW - 1.001, Math.max(0, x / FC)), fy = Math.min(FH - 1.001, Math.max(0, y / FC));
+    const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, k = j * FW + i;
+    let dx = (fdx[k] * (1 - u) + fdx[k + 1] * u) * (1 - v) + (fdx[k + FW] * (1 - u) + fdx[k + FW + 1] * u) * v;
+    let dy = (fdy[k] * (1 - u) + fdy[k + 1] * u) * (1 - v) + (fdy[k + FW] * (1 - u) + fdy[k + FW + 1] * u) * v;
+    const m = Math.hypot(dx, dy) || 1;
+    return [dx / m, dy / m];
+  }
+
+  // Occupancy: which stroke owns each small cell, and at which step.
+  const occ = new Int32Array(OW * OH), occStep = new Int32Array(OW * OH);
+  const cr = clockRect();
+  for (let y = cr.y; y < cr.y + cr.h; y += OC) for (let x = cr.x; x < cr.x + cr.w; x += OC) {
+    const i = (x / OC | 0), j = (y / OC | 0);
+    if (i >= 0 && j >= 0 && i < OW && j < OH) occ[j * OW + i] = -1;
+  }
+
+  const total = pal.weight.reduce((a, b) => a + b, 0);
+  function pickColor() {
+    let r = rand() * total;
+    for (let i = 0; i < pal.ink.length; i++) { r -= pal.weight[i]; if (r <= 0) return pal.ink[i]; }
+    return pal.ink[0];
+  }
+  function shade(hex, k) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+    const f = v => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k))));
+    return `rgb(${f(r)},${f(g)},${f(b)})`;
+  }
+
+  let nextId = 1;
+  const STEP = 3;
+  // Walk the field from (x, y) in one direction until the stroke runs into
+  // another, leaves the canvas, or reaches its length.
+  function walk(x, y, sign, r, id, maxSteps, marks, stepOffset) {
+    const pts = [];
+    const lag = Math.ceil((r * 2.2) / STEP) + 3;
+    for (let s = 0; s < maxSteps; s++) {
+      const [dx, dy] = field(x, y);
+      const nx = x + dx * STEP * sign, ny = y + dy * STEP * sign;
+      if (nx < -60 || ny < -60 || nx > W + 60 || ny > H + 60) break;
+      // Look across the head of the stroke, a little wider than the stroke.
+      const px = -dy, py = dx, rr = r + 5;
+      let blocked = false;
+      for (let k = -2; k <= 2 && !blocked; k++) {
+        const sx = nx + px * rr * k / 2 + dx * sign * 4, sy = ny + py * rr * k / 2 + dy * sign * 4;
+        const i = sx / OC | 0, j = sy / OC | 0;
+        if (i < 0 || j < 0 || i >= OW || j >= OH) continue;
+        const o = occ[j * OW + i];
+        if (o === 0) continue;
+        if (o !== id || Math.abs(occStep[j * OW + i] - (stepOffset + s * sign)) > lag) blocked = true;
+      }
+      if (blocked) break;
+      // Claim the cells under this step.
+      for (let k = -r; k <= r; k += OC * .7) {
+        const i = (nx + px * k) / OC | 0, j = (ny + py * k) / OC | 0;
+        if (i < 0 || j < 0 || i >= OW || j >= OH) continue;
+        const c = j * OW + i;
+        if (occ[c] === 0) { occ[c] = id; occStep[c] = stepOffset + s * sign; marks.push(c); }
+      }
+      x = nx; y = ny;
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+
+  // Make one stroke: find a free spot, walk both ways, build the edges.
+  function makeStroke() {
+    for (let tries = 0; tries < 80; tries++) {
+      const x = rand() * W, y = rand() * H;
+      const i0 = x / OC | 0, j0 = y / OC | 0;
+      if (occ[j0 * OW + i0] !== 0) continue;
+      const wr = rand();
+      const w = wr < .22 ? 32 + rand() * 16 : wr < .6 ? 16 + rand() * 16 : 6 + rand() * 10;
+      const r = w / 2, id = nextId++, marks = [];
+      const maxSteps = (220 + rand() * 340) | 0;
+      const fwd = walk(x, y, 1, r, id, maxSteps, marks, 0);
+      const back = walk(x, y, -1, r, id, maxSteps - fwd.length, marks, 0);
+      const pts = back.reverse().concat([[x, y]], fwd);
+      if (pts.length * STEP < Math.max(90, w * 5)) {
+        for (const c of marks) occ[c] = 0;
+        continue;
+      }
+      return build(pts, w, pickColor());
+    }
+    return null;
+  }
+
+  function build(pts, w, color) {
+    const n = pts.length, L = new Float32Array(n * 2), R = new Float32Array(n * 2), C = new Float32Array(n * 4);
+    const ph = rand() * 100;
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 2)], b = pts[Math.min(n - 1, i + 2)];
+      let tx = b[0] - a[0], ty = b[1] - a[1];
+      const m = Math.hypot(tx, ty) || 1; tx /= m; ty /= m;
+      const u = i / (n - 1);
+      // Taper both ends, a touch more at the tail, like a loaded brush.
+      const taper = Math.pow(Math.sin(Math.PI * Math.min(1, u / .1, (1 - u) / .14) / 2), .7);
+      const wobL = Math.sin(i * .21 + ph) * .7 + Math.sin(i * .053 + ph * 2) * 1.1 + (rand() - .5) * .5;
+      const wobR = Math.sin(i * .19 + ph * 3) * .7 + Math.sin(i * .047 + ph) * 1.1 + (rand() - .5) * .5;
+      const hw = Math.max(.6, w / 2 * (.18 + .82 * taper));
+      L[i * 2] = pts[i][0] - ty * (hw + wobL * Math.min(1, w / 14)); L[i * 2 + 1] = pts[i][1] + tx * (hw + wobL * Math.min(1, w / 14));
+      R[i * 2] = pts[i][0] + ty * (hw + wobR * Math.min(1, w / 14)); R[i * 2 + 1] = pts[i][1] - tx * (hw + wobR * Math.min(1, w / 14));
+      C[i * 4] = pts[i][0]; C[i * 4 + 1] = pts[i][1]; C[i * 4 + 2] = -ty * hw; C[i * 4 + 3] = tx * hw;
+    }
+    // A few bristle lines inside the stroke, a shade lighter or darker.
+    const bristles = [];
+    const nb = w > 12 ? 4 : 2;
+    for (let b = 0; b < nb; b++) bristles.push({o: (rand() * 2 - 1) * .7, ph: rand() * 50,
+      color: shade(color, rand() < .5 ? .18 : -.22), width: Math.max(.8, w * (.04 + rand() * .05))});
+    const len = n * STEP;
+    const lum = parseInt(color.slice(1, 3), 16) * .3 + parseInt(color.slice(3, 5), 16) * .59 + parseInt(color.slice(5, 7), 16) * .11;
+    return {n, L, R, C, color, bristles, light: lum > 190, w, drawn: 0, age: 0, dur: Math.min(10, Math.max(4, len / 170)) * (.9 + rand() * .25)};
+  }
+
+  // Paint the part of the stroke between steps a and b.
+  function paint(s, a, b) {
+    const a0 = a;
+    a = Math.max(0, a - 1);
+    if (b <= a) return;
+    ctx.beginPath();
+    ctx.moveTo(s.L[a * 2], s.L[a * 2 + 1]);
+    for (let i = a + 1; i <= b; i++) ctx.lineTo(s.L[i * 2], s.L[i * 2 + 1]);
+    for (let i = b; i >= a; i--) ctx.lineTo(s.R[i * 2], s.R[i * 2 + 1]);
+    ctx.closePath();
+    ctx.fillStyle = s.color;
+    ctx.fill();
+    if (s.light) {
+      // A pale stroke gets a thin ink edge, so it does not vanish into the paper.
+      ctx.strokeStyle = 'rgba(28,26,23,.42)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(s.L[a0 * 2], s.L[a0 * 2 + 1]);
+      for (let i = a0 + 1; i <= b; i++) ctx.lineTo(s.L[i * 2], s.L[i * 2 + 1]);
+      ctx.moveTo(s.R[a0 * 2], s.R[a0 * 2 + 1]);
+      for (let i = a0 + 1; i <= b; i++) ctx.lineTo(s.R[i * 2], s.R[i * 2 + 1]);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+    for (const br of s.bristles) {
+      ctx.beginPath();
+      for (let i = a; i <= b; i++) {
+        const o = br.o + Math.sin(i * .03 + br.ph) * .12;
+        const x = s.C[i * 4] + s.C[i * 4 + 2] * o, y = s.C[i * 4 + 1] + s.C[i * 4 + 3] * o;
+        i === a ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.globalAlpha = .22;
+      ctx.strokeStyle = br.color;
+      ctx.lineWidth = br.width;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  const active = [];
+  let fails = 0, count = 0;
+  return {
+    canvas, pal, born: 0,
+    get full() { return fails >= 8; },
+    get count() { return count; },
+    // Paint a stroke all at once (used to start the first painting part-way).
+    instant() {
+      const s = makeStroke();
+      if (!s) { fails++; return; }
+      fails = 0; count++;
+      paint(s, 0, s.n - 1);
+    },
+    step(dt, want) {
+      while (active.length < want && fails < 8) {
+        const s = makeStroke();
+        if (!s) { fails++; break; }
+        fails = 0; count++;
+        active.push(s);
+      }
+      for (let k = active.length - 1; k >= 0; k--) {
+        const s = active[k];
+        s.age += dt;
+        let p = Math.min(1, s.age / s.dur);
+        p = p * p * (3 - 2 * p) * .5 + p * .5;   // a soft start and a soft lift of the brush
+        const target = Math.round(p * (s.n - 1));
+        if (target > s.drawn) { paint(s, s.drawn, target); s.drawn = target; }
+        if (s.drawn >= s.n - 1) active.splice(k, 1);
+      }
+    },
+  };
+}
+
+// ------------------------------------------------------------ the cycle
+let seed = (Date.now() / 1000 | 0) % 100000, palIndex = seed % PALETTES.length;
+let current = null, old = null, fadeT = 0, cycleT = 0;
+const FADE = 20, CYCLE = 8 * 60;
+
+function setPaletteVars(pal) {
+  const s = Frame.stage.style, ink = pal.ink;
+  s.setProperty('--accent', ink[1]);
+  s.setProperty('--sw1', ink[0]);
+  s.setProperty('--sw2', ink.find(c => /^#(f|e)/.test(c) && c !== '#8fa9bd') || ink[1]);
+  const n = ink.length;
+  s.setProperty('--art', `linear-gradient(160deg,${ink.map((c, i) => `${c} ${i / n * 100}% ${(i + 1) / n * 100}%`).join(',')})`);
+  s.setProperty('--art-row', `linear-gradient(90deg,${ink.map((c, i) => `${c} ${i / n * 100}% ${(i + 1) / n * 100}%`).join(',')})`);
+}
+
+function newPainting(prefill) {
+  seed = (seed * 9301 + 49297) % 233280;
+  palIndex = (palIndex + 1) % PALETTES.length;
+  const p = Painting(seed + 11, palIndex);
+  setPaletteVars(p.pal);
+  if (prefill) for (let i = 0; i < prefill && !p.full; i++) p.instant();
+  return p;
+}
+
+function tick(dt) {
+  cycleT += dt;
+  current.step(dt, 3);
+  if (!old && (current.full || cycleT > CYCLE)) {
+    // The painting is done: it fades back to paper while a new one begins.
+    old = current;
+    fadeT = 0;
+    cycleT = 0;
+    clockShift = [Math.round((Math.random() - .3) * 120), Math.round((Math.random() - .3) * 50)];
+    clockBox.style.transform = `translate(${clockShift[0]}px,${clockShift[1]}px)`;
+    current = newPainting(0);
+  }
+  if (old) {
+    fadeT += dt;
+    const k = Math.min(1, fadeT / FADE);
+    old.canvas.style.opacity = (1 - k * k * (3 - 2 * k)).toFixed(3);
+    if (k >= 1) { old.canvas.remove(); old = null; }
+  }
+}
+
+function start() {
+  current = newPainting(55);
+  // A screenshot (?still=40) paints the first 40 seconds straight away.
+  if (Frame.still) for (let i = 0; i < Frame.still * 30; i++) tick(1 / 30);
+  Frame.loop((t, dt) => tick(dt));
+}
+Frame.scene.append(grain);
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(start);
+</script></body></html>

@@ -1,0 +1,288 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Field of light</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Nunito",sans-serif;--clock-size:170px;--clock-weight:900;--clock-spacing:-.01em;
+  --ink:#fff3e4;--muted:rgb(255 243 228 / .6);--accent:#ffb36b;
+  --card-bg:rgb(10 8 20 / .55);--card-line:rgb(255 179 107 / .18);--card-radius:30px;--card-blur:14px;
+  --card-shadow:0 24px 70px rgb(0 0 0 / .5);
+  --shade:radial-gradient(ellipse 55% 50% at 10% 8%,rgb(5 6 13 / .5),transparent 70%),
+          linear-gradient(0deg,rgb(5 6 13 / .6) 0,transparent 34%);
+}
+.fr-stage{background:#05060d}
+.fr-clock{line-height:.84;text-shadow:0 0 50px rgb(255 179 107 / .25)}
+.fr-ampm{font-family:"Nunito";font-weight:900;font-size:30px;letter-spacing:.08em;color:var(--accent)}
+.fr-date{font-weight:400;letter-spacing:.02em;margin-top:22px}
+.fr-label{font-weight:500;letter-spacing:.16em}
+.fr-wx-temp{font-family:"Nunito";font-weight:900;font-size:84px}
+.fr-wx-orb.moon{background:radial-gradient(circle at 36% 34%,#fff3e4,#d9cfe8 60%,#8f86a8);box-shadow:0 0 24px rgb(180 140 255 / .45)}
+.fr-wx-orb.sun{box-shadow:0 0 24px rgb(255 179 107 / .6)}
+.fr-art{border-radius:20px;background:
+  radial-gradient(circle at 30% 70%,#ffb36b 0 7px,rgb(255 179 107 / .35) 8px,transparent 22px),
+  radial-gradient(circle at 62% 46%,#ff7fa8 0 6px,rgb(255 127 168 / .35) 7px,transparent 20px),
+  radial-gradient(circle at 78% 72%,#8ec9ff 0 5px,rgb(142 201 255 / .35) 6px,transparent 17px),
+  radial-gradient(circle at 46% 30%,#b48cff 0 4px,rgb(180 140 255 / .35) 5px,transparent 14px),
+  linear-gradient(180deg,#0b0d17,#2a2140)}
+.fr-np-bar i{background:linear-gradient(90deg,#ffb36b,#ff7fa8)}
+.fr-np-title{font-weight:700}
+.fr-news-pic{background:
+  radial-gradient(ellipse 80% 40% at 50% 70%,rgb(255 179 107 / .55),transparent 70%),
+  radial-gradient(ellipse 60% 30% at 20% 60%,rgb(180 140 255 / .5),transparent 70%),
+  linear-gradient(180deg,#05060d,#2a2140 70%,#0b0d17)}
+.fr-news-src{color:var(--accent)}
+</style></head><body>
+<script src="frame.js" data-id="19-field-of-light" data-name="Field of light"></script>
+<script type="module">
+// A hillside at night covered in four thousand glowing stems. Everything that
+// moves (the sway, the colour waves, the wrap as the camera travels) happens
+// in the vertex shaders, so the CPU only sets a few numbers each frame.
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+
+Frame.fps = 30;
+const W = 960, H = 540;
+const canvas = document.createElement('canvas');
+Frame.scene.append(canvas);
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, preserveDrawingBuffer: Frame.still !== null});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.setClearColor(0x05060d);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0d0b1a, 0.022);
+const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 200);
+
+const L = 84;          // the field repeats every L units sideways
+const N = 4000;
+const uniforms = {uTime: {value: 0}, uCamX: {value: 0}};
+
+// The hill, shared by every shader. Periodic in x so the wrap is seamless.
+const HILL = `
+  uniform float uTime; uniform float uCamX;
+  const float L = ${L.toFixed(1)};
+  const float TAU = 6.2831853;
+  float hill(float x, float z){
+    float d = -z;
+    return 0.055*d + 0.0006*d*d
+      + 0.9*sin(x*TAU/L*2.0 + d*0.05) * smoothstep(0.0, 25.0, d)
+      + 0.45*sin(x*TAU/L*5.0 - d*0.09 + 1.3)
+      + 0.25*sin(x*TAU/L*9.0 + d*0.21 + 4.0);
+  }
+  float wrapX(float x){ return mod(x - uCamX + L*0.5, L) - L*0.5 + uCamX; }
+  // The four bulb colours rolling across the field once every 30 seconds.
+  vec3 wave(vec2 p, float seed){
+    float ph = fract(p.x*0.018 + p.y*0.012 + sin(p.x*0.07 + p.y*0.05)*0.08 - uTime/30.0 + seed*0.06);
+    vec3 c0 = vec3(1.0,0.70,0.42), c1 = vec3(1.0,0.50,0.66), c2 = vec3(0.56,0.79,1.0), c3 = vec3(0.71,0.55,1.0);
+    float f = ph*4.0; float i = floor(f); float k = smoothstep(0.15, 0.85, fract(f));
+    vec3 a = i < 1.0 ? c0 : i < 2.0 ? c1 : i < 3.0 ? c2 : c3;
+    vec3 b = i < 1.0 ? c1 : i < 2.0 ? c2 : i < 3.0 ? c3 : c0;
+    return mix(a, b, k);
+  }
+  // A travelling gust: how far the top of a stem leans.
+  vec2 sway(vec2 p, float seed){
+    float g = sin(p.x*0.16 + p.y*0.05 - uTime*0.9) + 0.5*sin(p.x*0.41 - p.y*0.13 - uTime*1.7 + seed*6.0);
+    return vec2(0.10*g, 0.03*sin(uTime*1.3 + seed*20.0));
+  }
+`;
+
+// Instance data: base position, height and a seed per stem.
+const base = new Float32Array(N * 3), seeds = new Float32Array(N), heights = new Float32Array(N);
+let rnd = 7;
+const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+for (let i = 0; i < N; i++) {
+  base[i * 3] = rand() * L;
+  // more stems further back, so the field reads as a carpet toward the top of the hill
+  base[i * 3 + 2] = -(1.5 + Math.pow(rand(), 0.85) * 50);
+  seeds[i] = rand();
+  heights[i] = 0.75 + rand() * 0.55;
+}
+
+function instanced(geo) {
+  const g = new THREE.InstancedBufferGeometry().copy(geo);
+  g.instanceCount = N;
+  g.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
+  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
+  g.setAttribute('aHeight', new THREE.InstancedBufferAttribute(heights, 1));
+  return g;
+}
+
+function patch(mat, vertexBody, withColor) {
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aBase; attribute float aSeed; attribute float aHeight;\nvarying vec3 vTint;\n' + HILL)
+      .replace('#include <project_vertex>', vertexBody);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTint;')
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', withColor ? 'vec4 diffuseColor = vec4( vTint, opacity );' : 'vec4 diffuseColor = vec4( diffuse + vTint, opacity );');
+  };
+}
+
+// Stems: thin open cylinders from y=0 to y=1, bent toward the gust.
+const stemGeo = new THREE.CylinderGeometry(0.010, 0.016, 1, 4, 4, true).translate(0, 0.5, 0);
+const stemMat = new THREE.MeshBasicMaterial({color: 0x0f1120, fog: true});
+patch(stemMat, `
+  vec3 o = aBase; o.x = wrapX(o.x); o.y = hill(o.x, o.z);
+  float k = position.y;
+  vec3 p = vec3(position.x, position.y*aHeight, position.z);
+  vec2 s = sway(o.xz, aSeed);
+  p.x += s.x*k*k; p.z += s.y*k*k;
+  vTint = wave(o.xz, aSeed) * 0.07 * k*k*k*k;
+  vec4 mvPosition = modelViewMatrix * vec4(o + p, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+`, false);
+const stems = new THREE.Mesh(instanced(stemGeo), stemMat);
+stems.frustumCulled = false;
+scene.add(stems);
+
+// Bulbs: small spheres at the tip of each stem, lit from inside.
+const bulbGeo = new THREE.SphereGeometry(0.055, 8, 6);
+const bulbMat = new THREE.MeshBasicMaterial({color: 0xffffff, fog: false});
+patch(bulbMat, `
+  vec3 o = aBase; o.x = wrapX(o.x); o.y = hill(o.x, o.z);
+  vec2 s = sway(o.xz, aSeed);
+  vec3 tip = vec3(s.x, aHeight, s.y);
+  float fl = 0.85 + 0.15*sin(uTime*(0.6 + aSeed) + aSeed*40.0);
+  vec4 mvPosition = modelViewMatrix * vec4(o + tip + position*(0.9 + aSeed*0.4), 1.0);
+  float far = smoothstep(10.0, 70.0, -mvPosition.z);
+  vTint = mix(wave(o.xz, aSeed), vec3(1.0), 0.2) * fl * 1.1 * mix(1.0, 0.6, far);
+  gl_Position = projectionMatrix * mvPosition;
+`, true);
+const bulbs = new THREE.Mesh(instanced(bulbGeo), bulbMat);
+bulbs.frustumCulled = false;
+scene.add(bulbs);
+
+// Halos: one soft additive sprite per bulb.
+const haloGeo = new THREE.BufferGeometry();
+haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+haloGeo.setAttribute('aBase', new THREE.BufferAttribute(base, 3));
+haloGeo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+haloGeo.setAttribute('aHeight', new THREE.BufferAttribute(heights, 1));
+const haloMat = new THREE.ShaderMaterial({
+  uniforms: {...uniforms, uScale: {value: H / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))}},
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute vec3 aBase; attribute float aSeed; attribute float aHeight;
+    uniform float uScale;
+    varying vec3 vCol; varying float vFade;
+    ${HILL}
+    void main(){
+      vec3 o = aBase; o.x = wrapX(o.x); o.y = hill(o.x, o.z);
+      vec2 s = sway(o.xz, aSeed);
+      vec4 mv = modelViewMatrix * vec4(o + vec3(s.x, aHeight, s.y), 1.0);
+      float d = -mv.z;
+      float fl = 0.8 + 0.2*sin(uTime*(0.6 + aSeed) + aSeed*40.0);
+      vCol = wave(o.xz, aSeed) * fl;
+      vFade = exp(-d*0.018);
+      gl_PointSize = min(0.6*uScale/d, 110.0);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vFade;
+    void main(){
+      vec2 q = gl_PointCoord*2.0 - 1.0;
+      float r = dot(q, q);
+      if(r > 1.0) discard;
+      float g = exp(-r*3.2)*0.42 + exp(-r*18.0)*0.75;
+      gl_FragColor = vec4(vCol*g*vFade, 1.0);
+    }`,
+});
+const halos = new THREE.Points(haloGeo, haloMat);
+halos.frustumCulled = false;
+scene.add(halos);
+
+// The ground: a dark plane that follows the camera and takes the hill's
+// shape, with a faint pool of colour under the bulbs.
+const groundGeo = new THREE.PlaneGeometry(150, 96, 150, 96).rotateX(-Math.PI / 2).translate(0, 0, -46);
+const groundMat = new THREE.ShaderMaterial({
+  uniforms: {...uniforms, fogColor: {value: scene.fog.color}},
+  vertexShader: `
+    varying vec3 vW; varying float vD;
+    ${HILL}
+    void main(){
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      w.y = hill(w.x, w.z);
+      vW = w.xyz;
+      vec4 mv = viewMatrix * w;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform vec3 fogColor;
+    varying vec3 vW; varying float vD;
+    ${HILL}
+    void main(){
+      vec3 col = vec3(0.043,0.051,0.09);
+      // light spilling from the bulbs onto the grass
+      vec3 glow = wave(vW.xz, 0.5);
+      col += glow * 0.06 * (0.75 + 0.25*sin(vW.x*0.31 + vW.z*0.47)) * smoothstep(52.0, 30.0, -vW.z);
+      float f = 1.0 - exp(-vD*vD*0.022*0.022);
+      gl_FragColor = vec4(mix(col, fogColor, f), 1.0);
+    }`,
+});
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.frustumCulled = false;
+scene.add(ground);
+
+// The sky: drawn on a full-screen quad behind everything.
+const skyMat = new THREE.ShaderMaterial({
+  uniforms: {...uniforms, uLook: {value: 0}},
+  depthWrite: false, depthTest: false,
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.999, 1.0); }`,
+  fragmentShader: `
+    uniform float uTime; uniform float uLook; uniform float uCamX;
+    varying vec2 vUv;
+    float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+    void main(){
+      float y = vUv.y + uLook;
+      vec3 col = mix(vec3(0.165,0.129,0.251), vec3(0.02,0.024,0.05), smoothstep(0.35, 1.0, y));
+      col += vec3(0.25,0.14,0.2) * exp(-pow((y-0.42)*7.0, 2.0)) * 0.5;
+      // a faint band of the Milky Way across the sky
+      vec2 m = vec2(vUv.x*3.0 + uCamX*0.004, y*3.0);
+      float band = exp(-pow((y - 0.78 + (vUv.x - 0.5)*0.35)*4.5, 2.0));
+      float n = 0.0, a = 0.5; vec2 q = m;
+      for(int i=0;i<4;i++){ vec2 i0 = floor(q), f = fract(q); f = f*f*(3.0-2.0*f);
+        n += a*mix(mix(hash(i0), hash(i0+vec2(1,0)), f.x), mix(hash(i0+vec2(0,1)), hash(i0+vec2(1,1)), f.x), f.y);
+        q *= 2.1; a *= 0.5; }
+      // a wider, softer glow under the band, then its brighter knotted core
+      col += vec3(0.07,0.06,0.12) * exp(-pow((y - 0.78 + (vUv.x - 0.5)*0.35)*2.2, 2.0));
+      col += vec3(0.2,0.15,0.28) * band * smoothstep(0.3, 0.85, n) * 0.95;
+      // stars, slowly drifting with the camera
+      vec2 sp = vec2(vUv.x*960.0 + uCamX*1.2, y*540.0);
+      vec2 cell = floor(sp/3.0);
+      float h = hash(cell);
+      if(h > 0.990){
+        vec2 c = (cell + 0.5)*3.0;
+        float d = length(sp - c);
+        float tw = 0.65 + 0.35*sin(uTime*(0.5 + h) + h*300.0);
+        col += vec3(0.85,0.88,1.0) * exp(-d*d*0.9) * smoothstep(0.45, 0.8, y) * tw * (h - 0.990)/0.010 * (1.0 + 1.5*band);
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+});
+const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat);
+sky.frustumCulled = false;
+sky.renderOrder = -1;
+scene.add(sky);
+
+const SPEED = 0.32;   // units a second along the field
+function hill(x, z) {
+  const d = -z, k = 2 * Math.PI / L;
+  return 0.055 * d + 0.0006 * d * d + 0.9 * Math.sin(x * k * 2 + d * 0.05) * Math.min(1, Math.max(0, d / 25)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, d / 25)))
+    + 0.45 * Math.sin(x * k * 5 - d * 0.09 + 1.3) + 0.25 * Math.sin(x * k * 9 + d * 0.21 + 4.0);
+}
+
+function draw(t) {
+  const camX = (t * SPEED) % L;
+  uniforms.uTime.value = t;
+  uniforms.uCamX.value = camX;
+  const y0 = hill(camX, -3);
+  camera.position.set(camX, y0 + 1.05 + 0.3 * Math.sin(t * 0.045), 4);
+  camera.lookAt(camX + 3, y0 + 2.4 + 0.4 * Math.sin(t * 0.03 + 1), -30);
+  // the ground follows the camera in whole steps, so its grid never swims
+  ground.position.x = Math.round(camX);
+  skyMat.uniforms.uLook.value = 0.1 * Math.sin(t * 0.045);
+  renderer.render(scene, camera);
+}
+Frame.loop(t => draw(Frame.still !== null ? Frame.still : t));
+</script></body></html>

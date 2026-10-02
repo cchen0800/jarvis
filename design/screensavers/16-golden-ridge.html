@@ -1,0 +1,265 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Golden ridge</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",ui-sans-serif,system-ui,sans-serif;--clock-size:180px;--clock-weight:300;--clock-style:normal;--clock-spacing:-.045em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#fff6ea;--muted:rgb(255 240 222 / .7);--accent:#ffcf8a;
+  --card-bg:rgb(30 22 18 / .42);--card-line:rgb(255 230 200 / .16);--card-radius:28px;--card-blur:0px;
+  --card-shadow:0 24px 70px rgb(20 10 4 / .28);
+  --shade:linear-gradient(180deg,rgb(16 24 44 / .26) 0,transparent 30%),linear-gradient(0deg,rgb(18 14 20 / .55) 0,transparent 42%);
+}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:linear-gradient(165deg,rgb(52 38 30 / .5),rgb(24 18 16 / .42))}
+.fr-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(180deg,rgb(255 230 200 / .08),transparent 38%)}
+.fr-top{top:64px}
+.fr-clock{line-height:.9;text-shadow:0 4px 40px rgb(80 40 10 / .35)}
+.fr-ampm{font-weight:500;font-size:28px;letter-spacing:.14em;color:var(--muted)}
+.fr-date{margin-top:14px;font-size:27px;font-weight:400;letter-spacing:.005em;color:rgb(255 244 228 / .82);text-shadow:0 2px 20px rgb(60 30 10 / .4)}
+.fr-label{font-weight:500;font-size:14px;letter-spacing:.16em;color:rgb(255 220 180 / .66)}
+.fr-wx-temp{font-weight:300;font-size:84px;letter-spacing:-.04em}
+.fr-wx-orb.sun{background:radial-gradient(circle at 38% 36%,#fffaf0,#ffe1ad 45%,#ffb46a 75%,#f08c4a);box-shadow:0 0 34px rgb(255 190 110 / .5)}
+.fr-wx-orb.moon{background:radial-gradient(circle at 38% 34%,#fffaf0,#f0e2cf 60%,#c9b8a5);box-shadow:0 0 24px rgb(255 230 200 / .3)}
+.fr-np-title{font-weight:550}
+.fr-np-bar i{background:var(--accent)}
+.fr-art{border-radius:14px;background:
+  radial-gradient(circle at 68% 40%,#fff3d6 0 7px,rgb(255 214 150 / .55) 9px,transparent 36px),
+  linear-gradient(170deg,transparent 54%,#4a4e6a 55%,#3a4c6b 70%,transparent 71%),
+  linear-gradient(200deg,transparent 60%,#6b5a5c 61%,#2e3650 100%),
+  linear-gradient(180deg,#f6d6a8,#e9b48e 50%,#8ea6c4)}
+.fr-news-pic{background:
+  radial-gradient(ellipse at 76% 30%,rgb(255 225 170 / .9) 0 4%,rgb(255 200 140 / .35) 10%,transparent 40%),
+  linear-gradient(172deg,transparent 46%,#7a6a72 47%,#4a5574 62%,transparent 63%),
+  linear-gradient(188deg,transparent 52%,#59586e 53%,#2e3650 100%),
+  linear-gradient(180deg,#f2cf9f,#dba98c 45%,#8ea6c4)}
+.fr-news-text{background:linear-gradient(0deg,rgb(24 16 14 / .86),transparent)}
+</style></head><body>
+<script src="frame.js" data-id="16-golden-ridge" data-name="Golden ridge"></script>
+<script>
+// A slow flight over eroded mountain ridges at golden hour. The ground is a
+// height field made of layered noise whose slopes damp the finer layers
+// (Inigo Quilez's "Elevated" method), which gives ridges and gullies that
+// look worn by water. Each pixel walks a ray forward until it meets the
+// ground, then shades it with the low sun, a cool sky light and haze that
+// thickens in the valleys. Drawn at half size, 30 frames a second.
+Frame.fps = 30;
+const c = document.createElement('canvas');
+c.width = 960; c.height = 540;
+Frame.scene.append(c);
+const s = Frame.gl(c, `
+const mat2 M2 = mat2(0.8, -0.6, 0.6, 0.8);
+const vec3 SUN = vec3(0.5550, 0.1219, 0.8228);   // low, ahead and to the right
+const float SC = 2400.0;                            // size of a ridge in metres
+
+float hash(vec2 p) {
+  p = 50.0 * fract(p * 0.3183099 + vec2(0.71, 0.113));
+  return -1.0 + 2.0 * fract(p.x * p.y * (p.x + p.y));
+}
+// Value noise with its slope.
+vec3 noised(vec2 x) {
+  vec2 p = floor(x), f = fract(x);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  float a = hash(p), b = hash(p + vec2(1, 0)), c = hash(p + vec2(0, 1)), d = hash(p + vec2(1, 1));
+  float k1 = b - a, k2 = c - a, k4 = a - b - c + d;
+  return vec3(a + k1 * u.x + k2 * u.y + k4 * u.x * u.y, du * vec2(k1 + k4 * u.y, k2 + k4 * u.x));
+}
+// The ground height. Steep places get less fine detail, so slopes stay smooth
+// and the creases collect in the valleys.
+float ground(vec2 x, int oct) {
+  vec2 p = x / SC;
+  float a = 0.0, b = 1.0;
+  vec2 d = vec2(0.0);
+  for (int i = 0; i < 9; i++) {
+    if (i >= oct) break;
+    vec3 n = noised(p);
+    d += n.yz;
+    a += b * n.x / (1.0 + dot(d, d));
+    b *= 0.5;
+    p = M2 * p * 2.0;
+  }
+  return 1300.0 * a;
+}
+
+// The flight path: forward along z, a slow weave left and right.
+vec3 path(float t) {
+  float z = t * 80.0 + 4200.0;
+  return vec3(400.0 * sin(t * 0.021) + 100.0 * sin(t * 0.047 + 1.3), 0.0, z);
+}
+
+float march(vec3 ro, vec3 rd, out float steps) {
+  float t = 20.0, lastT = t, lastH = 0.0;
+  steps = 0.0;
+  for (int i = 0; i < 80; i++) {
+    vec3 p = ro + rd * t;
+    float h = p.y - ground(p.xz, 5);
+    if (h < 0.002 * t) {
+      // Step back between the last two points for a clean edge.
+      return lastT + (t - lastT) * lastH / max(lastH - h, 1e-3);
+    }
+    if (t > 24000.0 || (rd.y > 0.0 && p.y > 2600.0)) break;   // above every peak: sky
+    lastT = t; lastH = h;
+    t += max(mix(0.36, 0.62, smoothstep(1500.0, 9000.0, t)) * h, 0.0035 * t + 2.0);
+    steps += 1.0;
+  }
+  // Out of steps while still near the ground: call it a hit, or the sky
+  // shows through the gaps between ridges.
+  // A ray still far above the ground slid over a peak top: mark it, and it
+  // gets painted as haze rather than as a floating sliver of rock.
+  if (t > 24000.0 || (rd.y > 0.0 && ro.y + rd.y * t > 2600.0)) return -1.0;
+  if (lastH > 40.0 + 0.015 * t && rd.y > -0.03) steps = -1.0;
+  return t;
+}
+
+vec3 normalAt(vec3 p, float t) {
+  float e = 0.6 + 0.0015 * t;
+  int oct = t < 3000.0 ? 8 : 6;
+  float h = ground(p.xz, oct);
+  return normalize(vec3(h - ground(p.xz + vec2(e, 0), oct), e, h - ground(p.xz + vec2(0, e), oct)));
+}
+
+// A short, coarse walk toward the sun over the smooth ground: is a ridge in
+// the way? Sixteen steps is enough for the big shapes that matter at dusk.
+float sunShadow(vec3 p) {
+  float res = 1.0, t = 30.0;
+  for (int i = 0; i < 16; i++) {
+    vec3 q = p + SUN * t;
+    float h = q.y - ground(q.xz, 3);
+    res = min(res, 7.0 * h / t);
+    if (res < 0.0) break;
+    t += clamp(h, 45.0, 500.0);
+  }
+  res = clamp(res, 0.0, 1.0);
+  return res * res * (3.0 - 2.0 * res);
+}
+
+vec3 sky(vec3 rd) {
+  float y = max(rd.y, 0.0);
+  vec3 col = 0.74 * mix(vec3(0.985, 0.8, 0.58), vec3(0.40, 0.55, 0.80), pow(y, 0.5));
+  float sd = max(dot(rd, SUN), 0.0);
+  col += vec3(1.0, 0.62, 0.32) * 0.26 * pow(sd, 6.0);
+  col += vec3(1.0, 0.70, 0.40) * 0.30 * pow(sd, 64.0);
+  col += vec3(1.0, 0.80, 0.55) * 0.45 * pow(sd, 900.0);
+  return col;
+}
+
+// Soft clouds on a plane high above, moving slowly in the wind.
+vec4 clouds(vec3 ro, vec3 rd) {
+  if (rd.y < 0.01) return vec4(0.0);
+  float tt = (3200.0 - ro.y) / rd.y;
+  vec2 q = (ro.xz + rd.xz * tt) / 5200.0 + vec2(u_time * 0.004, 0.0);
+  float n = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { n += a * noised(q).x; q = M2 * q * 2.03; a *= 0.5; }
+  float d = smoothstep(0.08, 0.55, n) * 0.75;
+  float sd = max(dot(rd, SUN), 0.0);
+  vec3 col = mix(vec3(0.96, 0.78, 0.66), vec3(1.0, 0.9, 0.74), pow(sd, 3.0));
+  col = mix(col, vec3(0.62, 0.66, 0.8), 0.35 * (1.0 - sd));
+  d *= smoothstep(0.01, 0.12, rd.y);   // thin out near the horizon
+  return vec4(col, d);
+}
+
+void main() {
+  vec2 uv = (2.0 * gl_FragCoord.xy - u_res) / u_res.y;
+  float T = u_time + 6.0;
+
+  vec3 ro = path(T);
+  vec3 ahead = path(T + 6.0);
+  // Fly about 600 m above the smoothed ground, and start climbing early when
+  // a big peak lies ahead, so the camera never meets a wall.
+  float g0 = max(ground(ro.xz, 3), ground(ahead.xz, 3));
+  float g1 = max(ground(path(T + 14.0).xz, 3) - 150.0, ground(path(T + 26.0).xz, 3) - 320.0);
+  float g2 = ground(path(T + 40.0).xz, 3) - 520.0;
+  ro.y = max(max(g0, g1), g2) + 640.0;
+  ahead.y = ro.y - 115.0;
+
+  vec3 fw = normalize(ahead - ro);
+  float bank = 0.05 * sin(T * 6.2832 / 120.0);
+  vec3 upv = vec3(sin(bank), cos(bank), 0.0);
+  vec3 rt = normalize(cross(upv, fw));
+  vec3 up = cross(fw, rt);
+  vec3 rd = normalize(uv.x * rt + uv.y * up + 1.85 * fw);
+
+  float steps;
+  float t = march(ro, rd, steps);
+  float sd = max(dot(rd, SUN), 0.0);
+  vec3 col;
+  if (t < 0.0) {
+    col = sky(rd);
+    vec4 cl = clouds(ro, rd);
+    col = mix(col, cl.rgb, cl.a);
+    t = 30000.0;
+  } else if (steps < 0.0) {
+    col = vec3(0.0);
+    t = 30000.0;
+  } else {
+    vec3 p = ro + rd * t;
+    vec3 n = normalAt(p, t);
+    // Rock on the steep faces, dry grass on the gentler ground.
+    vec3 rock = vec3(0.54, 0.43, 0.345);
+    vec3 grass = vec3(0.47, 0.42, 0.28);
+    float flat1 = smoothstep(0.75, 0.92, n.y);
+    vec3 alb = mix(rock, grass, flat1 * 0.7);
+    alb *= 0.75 + 0.25 * smoothstep(-400.0, 900.0, p.y);
+    float dif = max(dot(n, SUN), 0.0);
+    float sha = dif > 0.0 ? sunShadow(p + n * 4.0) : 0.0;
+    float occ = clamp(0.5 + 0.5 * n.y, 0.0, 1.0) * (0.6 + 0.4 * smoothstep(-500.0, 800.0, p.y));
+    vec3 lin = vec3(1.0, 0.64, 0.34) * 5.4 * dif * sha;
+    lin += vec3(0.26, 0.42, 0.86) * 1.7 * occ;
+    lin += vec3(0.42, 0.30, 0.26) * 0.28 * max(dot(n, normalize(vec3(-SUN.x, 0.0, -SUN.z))), 0.0) * occ;
+    // A thin rim of light where a ridge line faces the sun edge on: the
+    // golden outline that makes backlit peaks read as layers.
+    float rim = pow(clamp(1.0 - abs(dot(n, -rd)), 0.0, 1.0), 4.0) * smoothstep(0.0, 0.35, dot(n, SUN) + 0.25);
+    lin += vec3(1.0, 0.62, 0.30) * 1.6 * rim * sha;
+    col = alb * lin * 0.5;
+    // Mist pooled in the valleys, lit warm where the sun reaches it.
+    float mist = smoothstep(80.0, -420.0, p.y) * smoothstep(700.0, 3200.0, t);
+    vec3 mistCol = mix(vec3(0.84, 0.86, 0.94), vec3(1.0, 0.86, 0.68), 0.3 + 0.7 * pow(sd, 3.0));
+    col = mix(col, mistCol, 0.66 * mist);
+  }
+
+  // Haze: thick near the valley floor, thinner with height, warm toward the
+  // sun. A ray that never met the ground still passes through the haze on its
+  // way to the horizon, so far ridges melt into it instead of ending.
+  vec3 haze = mix(vec3(0.54, 0.64, 0.78), vec3(0.93, 0.72, 0.56), pow(sd, 5.0));
+  float b = 0.0016;
+  float ry = abs(rd.y) < 1e-3 ? 1e-3 : rd.y;
+  float fogA = 0.00042 * exp(-ro.y * b) * (1.0 - exp(-t * ry * b)) / ry;
+  bool isSky = t > 29000.0 && steps >= 0.0;
+  float fog = 1.0 - exp(-fogA - (isSky ? 0.0 : t * 0.000045));
+  if (steps < 0.0) fog = 1.0;
+  if (!isSky) fog = max(fog, smoothstep(14000.0, 23000.0, t));   // the far edge melts away
+  col = mix(col, haze, clamp(fog, 0.0, 1.0));
+  col += vec3(1.0, 0.6, 0.3) * 0.10 * pow(sd, 8.0);   // glare toward the sun
+  // The sun disc sits on top of the haze so it stays clean and bright.
+
+  // Tone, a gentle warm grade, and a soft vignette.
+  col = col / (1.0 + col * 0.12);
+  col /= max(1.0, max(col.r, max(col.g, col.b)));   // scale, never clip, so the glow keeps its hue
+  col = pow(clamp(col, 0.0, 1.0), vec3(0.94, 0.97, 1.03));
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = clamp(mix(vec3(lum), col, 1.0 + 0.2 * (1.0 - lum)), 0.0, 1.0);   // a little more colour in the darks
+  // A film grade: shadows lean cool blue, light leans gold, and a gentle S
+  // curve adds depth. Without it the backlit rock reads as brown mud.
+  float sh = 1.0 - smoothstep(0.05, 0.55, lum);
+  col = mix(col, col * vec3(0.80, 0.93, 1.22), 0.75 * sh);
+  col *= mix(vec3(1.0), vec3(1.07, 1.0, 0.88), smoothstep(0.45, 0.95, lum));
+  col = clamp(col, 0.0, 1.0);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.45);
+  // The sun disc goes on last, over the haze and the grade, so it stays a
+  // clean warm white instead of clipping to grey.
+  // A soft corona (scaled, so it keeps its orange hue) and then the disc.
+  if (isSky) {
+    float cor = 0.5 * pow(sd, 120.0) + 0.5 * pow(sd, 900.0);
+    col = mix(col, vec3(1.0, 0.95, 0.82), clamp(cor, 0.0, 1.0));
+  }
+  vec2 q = gl_FragCoord.xy / u_res;
+  col *= 0.78 + 0.22 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.18);
+  if (isSky) col = mix(col, vec3(1.0, 0.99, 0.94), smoothstep(0.99972, 0.99985, sd));
+  gl_FragColor = vec4(col, 1.0);
+}`);
+// ?at=120 starts the flight two minutes in, to check the motion in a still.
+const at = Number(new URLSearchParams(location.search).get('at') || 0);
+Frame.loop(t => s.draw(Math.max(0, t) + at));
+</script></body></html>

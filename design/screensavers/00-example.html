@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Example glow</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{--accent:#7ad7ff}
+</style></head><body>
+<script src="frame.js" data-id="00-example" data-name="Example glow"></script>
+<script>
+// A full-screen shader at half resolution: soft drifting colour.
+const c=document.createElement('canvas');c.width=960;c.height=540;Frame.scene.append(c);
+const s=Frame.gl(c,`void main(){vec2 uv=gl_FragCoord.xy/u_res;float t=u_time*.05;
+vec3 col=.5+.5*cos(6.28*(vec3(.6,.7,.8)*(uv.x+uv.y*.5)+vec3(0.,.33,.67)+t));
+gl_FragColor=vec4(col*.35,1.);}`);
+Frame.loop(t=>s.draw(t));
+</script></body></html>

@@ -1,0 +1,294 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Ink mountains</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@400;600;700&display=block" rel="stylesheet">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Zen Old Mincho",serif;--clock-size:170px;--clock-weight:700;--clock-spacing:-.01em;
+  --ui-font:"Zen Old Mincho",serif;
+  --ink:#2b2b2e;--muted:rgb(43 43 46 / .62);--accent:#b8382a;
+  --card-bg:rgb(228 220 203 / .95);--card-line:rgb(43 43 46 / .25);--card-radius:4px;--card-blur:0px;
+  --card-shadow:inset 0 0 34px rgb(43 43 46 / .13),0 10px 30px rgb(43 43 46 / .12);
+  --shade:none;
+}
+.fr-stage{background:#c9c1b1}
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-clock{line-height:.9;gap:.12em;align-items:center}
+.fr-ampm{display:inline-flex;align-items:center;justify-content:center;width:62px;height:62px;
+  background:#b8382a;color:#f4ecdc;font-family:"Zen Old Mincho";font-weight:700;font-size:21px;letter-spacing:.06em;
+  border-radius:3px;box-shadow:inset 0 0 0 3px rgb(244 236 220 / .18);transform:translateY(-8px) rotate(-2deg)}
+.fr-date{font-weight:600;font-size:26px;letter-spacing:.06em;color:rgb(43 43 46 / .72);margin-top:16px}
+.fr-label{font-weight:700;font-size:14px;letter-spacing:.2em;color:#b8382a}
+.fr-wx-temp{font-weight:700;font-size:80px}
+.fr-wx-orb.sun{background:#b8382a}
+.fr-wx-orb.moon{background:none;box-shadow:inset 13px -7px 0 0 rgb(43 43 46 / .85)}
+.fr-wx-line{font-weight:600}
+.fr-art{border-radius:3px;background:
+  radial-gradient(ellipse 70% 40% at 30% 92%,rgb(43 43 46 / .85),transparent 70%),
+  radial-gradient(ellipse 60% 55% at 72% 100%,rgb(43 43 46 / .55),transparent 70%),
+  radial-gradient(ellipse 80% 60% at 45% 100%,rgb(154 168 184 / .7),transparent 75%),
+  radial-gradient(circle at 74% 26%,#b8382a 0 9px,transparent 10px),
+  #e9e2d2;box-shadow:inset 0 0 0 1px rgb(43 43 46 / .25)}
+.fr-np-title{font-weight:700}
+.fr-np-artist{font-weight:600}
+.fr-np-bar{height:3px;background:rgb(43 43 46 / .15)}
+.fr-np-bar i{background:#2b2b2e}
+.fr-row{font-weight:600}
+.fr-row.lit .fr-dot{box-shadow:0 0 0 2px rgb(43 43 46 / .15)}
+.fr-news-pic{background:
+  radial-gradient(circle at 80% 22%,#b8382a 0 8px,transparent 9px),
+  radial-gradient(ellipse 34% 30% at 64% 50%,rgb(43 43 46 / .62),transparent 72%),
+  radial-gradient(ellipse 40% 26% at 26% 52%,rgb(43 43 46 / .4),transparent 72%),
+  radial-gradient(ellipse 70% 30% at 50% 48%,rgb(154 168 184 / .65),transparent 75%),
+  #e4dccb}
+.fr-news-text{background:linear-gradient(0deg,rgb(228 220 203 / .98) 62%,rgb(228 220 203 / 0))}
+.fr-news-src{color:#b8382a;font-weight:700}
+.fr-news-title{font-weight:700}
+</style></head><body>
+<script src="frame.js" data-id="27-ink-mountains" data-name="Ink mountains"></script>
+<script>
+// A Japanese ink landscape on toned paper. Seven ridges are painted once,
+// pixel by pixel, into long offscreen canvases that repeat every 3000px.
+// Each frame only slides them at their own speed and drifts the mist.
+Frame.fps = 30;
+const W = 1920, H = 1080, P = 3000;
+const canvas = document.createElement('canvas');
+canvas.width = W; canvas.height = H;
+Frame.scene.append(canvas);
+const ctx = canvas.getContext('2d');
+
+let seed = 11;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// Smooth noise that repeats every 'cells' cells along x.
+function noise1(cells) {
+  const v = Array.from({length: cells}, rand);
+  return x => {
+    const f = x * cells, i = Math.floor(f), u = f - i, s = u * u * (3 - 2 * u);
+    const a = v[((i % cells) + cells) % cells], b = v[(((i + 1) % cells) + cells) % cells];
+    return a + (b - a) * s;
+  };
+}
+// A tileable 2D noise table for the brush texture.
+const T = 256, tex = new Float32Array(T * T);
+{
+  const g = 32, lat = Array.from({length: g * g}, rand);
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    let v = 0, amp = .5;
+    for (let o = 0, cell = g; o < 3; o++, cell /= 2, amp *= .5) {
+      const fx = x / T * (g >> (2 - o)), fy = y / T * (g >> (2 - o));
+      const n = g >> (2 - o);
+      const ix = Math.floor(fx), iy = Math.floor(fy), ux = fx - ix, uy = fy - iy;
+      const sx = ux * ux * (3 - 2 * ux), sy = uy * uy * (3 - 2 * uy);
+      const L = (a, b) => lat[((b % n) * g + (a % n)) % (g * g)];
+      const top = L(ix, iy) + (L(ix + 1, iy) - L(ix, iy)) * sx;
+      const bot = L(ix, iy + 1) + (L(ix + 1, iy + 1) - L(ix, iy + 1)) * sx;
+      v += amp * (top + (bot - top) * sy);
+    }
+    tex[y * T + x] = v / .875;
+  }
+}
+const texAt = (x, y) => tex[((Math.floor(y) % T + T) % T) * T + ((Math.floor(x) % T + T) % T)];
+// The same table read smoothly, for anything that changes slowly along a
+// ridge: a stepped read there paints faint vertical stripes.
+function texS(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), u = x - ix, v = y - iy;
+  const a = texAt(ix, iy), b = texAt(ix + 1, iy), c = texAt(ix, iy + 1), d = texAt(ix + 1, iy + 1);
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+}
+
+// The seven layers, far to near: where the ridge sits, how tall it is, its
+// ink, how fast it slides (px a second), and how deep its wash runs.
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const layers = [
+  {y: 560,  amp: 250, col: '#b2bbc5', speed: .9,  wash: 100, peaks: 1.0, cells: 5},
+  {y: 630,  amp: 290, col: '#9eaab8', speed: 1.4, wash: 110, peaks: .9,  cells: 4},
+  {y: 700,  amp: 260, col: '#86919e', speed: 2.1, wash: 120, peaks: .8,  cells: 6},
+  {y: 780,  amp: 240, col: '#666c74', speed: 3.0, wash: 140, peaks: .7,  cells: 5},
+  {y: 870,  amp: 230, col: '#47494e', speed: 4.3, wash: 160, peaks: .55, cells: 7},
+  {y: 975,  amp: 230, col: '#2f2f33', speed: 6.0, wash: 180, peaks: .4,  cells: 6},
+  {y: 1110, amp: 280, col: '#1c1c1f', speed: 8.2, wash: 220, peaks: .3,  cells: 5},
+]
+
+function paintLayer(Lr, li) {
+  const n = [noise1(Lr.cells), noise1(Lr.cells * 2), noise1(Lr.cells * 3), noise1(Lr.cells * 11), noise1(Lr.cells * 37), noise1(311)];
+  const ridge = new Float32Array(P);
+  for (let x = 0; x < P; x++) {
+    const u = x / P;
+    // big masses with deep valleys between them, where the mist can lie
+    const mass = n[0](u) * .65 + n[1](u) * .35;
+    let h = Math.pow(mass, 2.0) * 1.15;
+    // steep summits standing on the masses, taller and more of them far away
+    h += Math.pow(n[2](u), 4) * 1.1 * Lr.peaks * (.25 + mass);
+    h += (n[3](u) - .5) * .035 + (n[4](u) - .5) * .012 + (n[5](u) - .5) * .004;   // the brush wobble
+    ridge[x] = Lr.y - h * Lr.amp;
+  }
+  let top = H;
+  for (let x = 0; x < P; x++) top = Math.min(top, ridge[x]);
+  top = Math.max(0, Math.floor(top) - 4);
+  const h = H - top;
+  const c = document.createElement('canvas');
+  c.width = P; c.height = h;
+  const g = c.getContext('2d');
+  const img = g.createImageData(P, h), d = img.data;
+  const [cr, cg, cb] = hex(Lr.col);
+  const near = li / 6;
+  for (let x = 0; x < P; x++) {
+    const ry = ridge[x];
+    // how deep the wash runs below the crest wanders slowly along the ridge
+    const depth = Lr.wash * (0.7 + 0.6 * texS(x * .02, 3.0));
+    for (let y = 0; y < h; y++) {
+      const dy = y + top - ry;
+      if (dy < -1.5) continue;
+      if (dy > depth * 1.55) break;
+      const edge = Math.min(1, Math.max(0, (dy + 1.5) / 2.2));
+      // dark ink pooled along the top edge, then a wash that thins out
+      // the crest line thickens and breaks along the ridge, like a real brush
+      const press = .35 + .9 * texS(x * .01 + li * 37, li * 19);
+      const crest = Math.exp(-dy / ((4 + 7 * near) * press)) * Math.min(1, press * 1.2);
+      const body = .16 + .42 * Math.exp(-dy / (depth * .4));
+      const fade = 1 - Math.min(1, Math.max(0, (dy - depth * .45) / (depth * 1.1)));
+      // brush texture: streaks that run along the ridge, broken in places
+      const streak = texS(x * .025 + dy * .012, dy * .32) * .65 + texAt(x * .6, dy * .9) * .35;
+      const dry = Math.min(1, Math.max(0, (texS(x * .012, dy * .05 + 40) - .32) * 3));
+      let a = (crest * .7 * (.6 + .4 * dry) + body * (.55 + .9 * streak) * (.7 + .3 * dry)) * fade * edge;
+      a *= .85 + .15 * near;
+      const i = (y * P + x) * 4;
+      d[i] = cr; d[i + 1] = cg; d[i + 2] = cb;
+      d[i + 3] = Math.min(255, a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return {canvas: c, top};
+}
+
+// Paper: the toned ground, fibres and a soft darkening at the edges.
+const paper = document.createElement('canvas');
+paper.width = W; paper.height = H;
+{
+  const g = paper.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#cfc7b6');
+  grad.addColorStop(.55, '#d5cebd');
+  grad.addColorStop(1, '#c6bead');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, W, H);
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const f = (texAt(x * .35 + y * .1, y * .3 - x * .05) - .5) * 5 + (texAt(x * 2.3, y * 2.3) - .5) * 5;
+    const vx = (x / W - .5), vy = (y / H - .45);
+    const vig = 1 - (vx * vx * .35 + vy * vy * .5);
+    d[i] = d[i] * vig + f; d[i + 1] = d[i + 1] * vig + f; d[i + 2] = d[i + 2] * vig + f * .9;
+  }
+  g.putImageData(img, 0, 0);
+}
+
+// Mist: one soft sprite in the colour of the paper, reused at many sizes.
+const mist = document.createElement('canvas');
+mist.width = 512; mist.height = 128;
+{
+  const g = mist.getContext('2d');
+  const r = g.createRadialGradient(256, 64, 0, 256, 64, 256);
+  r.addColorStop(0, 'rgba(214,206,190,1)');
+  r.addColorStop(.45, 'rgba(214,206,190,.55)');
+  r.addColorStop(1, 'rgba(214,206,190,0)');
+  g.setTransform(1, 0, 0, .25, 0, 48);
+  g.fillStyle = r;
+  g.fillRect(0, -300, 512, 1200);
+}
+
+const painted = layers.map(paintLayer);
+
+// A band of mist at the foot of each ridge: the paper itself, faded in from
+// above, so every range rises out of the mist instead of sitting on the next.
+const bands = layers.slice(0, -1).map(Lr => {
+  const y0 = Math.round(Lr.y - Lr.amp * .55), y1 = Math.min(H, Lr.y + 140);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = y1 - y0;
+  const g = c.getContext('2d');
+  g.drawImage(paper, 0, y0, W, y1 - y0, 0, 0, W, y1 - y0);
+  g.globalCompositeOperation = 'destination-in';
+  const gr = g.createLinearGradient(0, 0, 0, y1 - y0);
+  const k = (Lr.y - y0) / (y1 - y0);
+  gr.addColorStop(0, 'rgba(0,0,0,0)');
+  gr.addColorStop(k * .55, 'rgba(0,0,0,.35)');
+  gr.addColorStop(k, 'rgba(0,0,0,.86)');
+  gr.addColorStop(1, 'rgba(0,0,0,.97)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, y1 - y0);
+  return {canvas: c, y: y0};
+});
+const mists = [];
+layers.forEach((Lr, i) => {
+  for (let k = 0; k < 4; k++) mists.push({
+    layer: i, x: rand() * P, y: Lr.y - 40 + rand() * 80, w: 1300 + rand() * 1100, h: 180 + rand() * 140,
+    a: .6 + rand() * .35, drift: (rand() - .3) * 3,
+  });
+});
+
+// The moon: a thin crescent with a pale wash around it, cut once.
+const moon = document.createElement('canvas');
+moon.width = moon.height = 120;
+{
+  const g = moon.getContext('2d');
+  g.fillStyle = '#f7f2e6';
+  g.beginPath(); g.arc(60, 60, 42, 0, Math.PI * 2); g.fill();
+  g.globalCompositeOperation = 'destination-out';
+  g.beginPath(); g.arc(76, 50, 40, 0, Math.PI * 2); g.fill();
+}
+function drawMoon(t) {
+  const mx = 1530 + 30 * Math.sin(t / 900), my = 190 + 10 * Math.sin(t / 700);
+  const halo = ctx.createRadialGradient(mx, my, 30, mx, my, 190);
+  halo.addColorStop(0, 'rgba(154,168,184,.32)');
+  halo.addColorStop(1, 'rgba(154,168,184,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(mx - 200, my - 200, 400, 400);
+  ctx.drawImage(moon, mx - 60, my - 60);
+}
+
+// Two small birds, once every three minutes, right to left.
+function drawBirds(t) {
+  const cyc = 180, dur = 34, u = (t % cyc) / dur;
+  if (u > 1) return;
+  for (let b = 0; b < 2; b++) {
+    const x = W + 60 - u * (W + 160) + b * 46, y = 330 + b * 22 + Math.sin(u * 9 + b) * 10 - u * 60;
+    const flap = Math.sin(t * 7 + b * 2.1);
+    const s = 13 - b * 2;
+    ctx.strokeStyle = 'rgba(43,43,46,.85)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - s, y - flap * s * .6);
+    ctx.quadraticCurveTo(x - s * .4, y - s * .35, x, y);
+    ctx.quadraticCurveTo(x + s * .4, y - s * .35, x + s, y - flap * s * .6);
+    ctx.stroke();
+  }
+}
+
+function draw(t) {
+  ctx.drawImage(paper, 0, 0);
+  drawMoon(t);
+  drawBirds(t);
+  painted.forEach((p, i) => {
+    const Lr = layers[i];
+    const off = (t * Lr.speed) % P;
+    const x0 = -off;
+    ctx.drawImage(p.canvas, x0, p.top);
+    if (x0 + P < W) ctx.drawImage(p.canvas, x0 + P, p.top);
+    if (bands[i]) ctx.drawImage(bands[i].canvas, 0, bands[i].y);
+    // the mist that lies in front of this ridge
+    for (const m of mists) {
+      if (m.layer !== i) continue;
+      const mx = ((m.x - t * (Lr.speed + m.drift)) % P + P) % P;
+      ctx.globalAlpha = m.a;
+      for (const px of [mx - P, mx]) if (px + m.w > 0 && px < W) ctx.drawImage(mist, px, m.y, m.w, m.h);
+      ctx.globalAlpha = 1;
+    }
+  });
+}
+// ?still=N draws the moment N seconds in, because a headless screenshot
+// does not run enough frames to get there.
+Frame.loop(t => draw(Frame.still !== null ? Frame.still : t));
+</script></body></html>
