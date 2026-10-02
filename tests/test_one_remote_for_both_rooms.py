@@ -268,6 +268,51 @@ class TheRoomsPicturesTests(unittest.TestCase):
             wallpapers.choose("bedroom", source="anywhere")
         self.assertFalse((self.dir / "room_wallpapers.json").exists())
 
+    # The bedroom TV follows the phone (2026-10-01): its screensaver's photo
+    # scene shows what the phone shows, by the phone's own rule.
+    def test_the_bedroom_tv_keeps_its_own_turns_until_the_phone_picks(self) -> None:
+        self.assertIsNone(wallpapers.screensaver("bedroom"))
+
+    def test_a_picked_picture_is_held_up_on_the_tv(self) -> None:
+        art = next(w for w in wallpapers.gallery() if w["from"] == "wallhaven")
+        wallpapers.choose("bedroom", source="bing")      # the phone showed Bing photos
+        wallpapers.choose("bedroom", wallpaper=art["id"])
+        got = wallpapers.screensaver("bedroom")
+        self.assertEqual(got["pick"], {"scene": "photos", "photo": art["src"]})
+        self.assertEqual({p["from"] for p in got["photos"]}, {"wallhaven"})
+        self.assertIn(art["src"], [p["src"] for p in got["photos"]])
+
+    def test_changing_pictures_take_turns_in_the_phones_order(self) -> None:
+        wallpapers.choose("bedroom", source="bing", rotate=True)
+        got = wallpapers.screensaver("bedroom")
+        self.assertEqual(got["pick"], {"scene": "photos"})
+        # The phone takes pool("bing")[now // 3 min % len] (web/remote.js);
+        # the TV takes the same place in this list (tvos/standby.js).
+        phone = [w["src"] for w in wallpapers.gallery() if w["from"] == "bing"]
+        self.assertEqual([p["src"] for p in got["photos"]], phone)
+
+    def test_stopping_the_turns_without_a_pick_holds_the_newest(self) -> None:
+        wallpapers.choose("bedroom", source="bing", rotate=False)
+        newest = next(w for w in wallpapers.gallery() if w["from"] == "bing")
+        self.assertEqual(wallpapers.screensaver("bedroom")["pick"],
+                         {"scene": "photos", "photo": newest["src"]})
+
+    def test_a_living_room_pick_leaves_the_bedroom_alone(self) -> None:
+        wallpapers.choose("living room", wallpaper=wallpapers.gallery()[0]["id"])
+        self.assertIsNone(wallpapers.screensaver("bedroom"))
+
+    def test_the_bedroom_screensaver_data_carries_the_pick(self) -> None:
+        quiet = (patch.object(server.spotify, "current", return_value=None),
+                 patch.object(server, "_tvos_headlines", return_value={"ok": True, "headlines": []}))
+        for p in quiet:
+            p.start()
+            self.addCleanup(p.stop)
+        self.assertNotIn("pick", server._tvos_standby())
+        wallpapers.choose("bedroom", source="wallhaven", rotate=True)
+        out = server._tvos_standby()
+        self.assertEqual(out["pick"], {"scene": "photos"})
+        self.assertEqual({p["from"] for p in out["photos"]}, {"wallhaven"})
+
     def test_a_guest_cannot_read_or_pick_pictures(self) -> None:
         with patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON})):
             for path in ("/wallpapers", "/wallpapers/choose"):

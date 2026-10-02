@@ -397,17 +397,28 @@
     if(!standbyOn) return;
     standbyOn=false;saver?.hide();focusFirst();
   }
-  function startStandby() {
+  function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;feedSaver();saver.show();loadExtras();
+    standbyOn=true;feedSaver();showPick(true);loadExtras(fresh);
   }
-  // Photos, music and headlines, from /standby. Only while it shows, and
-  // at most once a minute.
-  async function loadExtras() {
-    if(!standbyOn || Date.now()-extrasAt<EXTRAS_MS) return;
+  // Photos, music, headlines and the phone's wallpaper pick, from /standby.
+  // Only while it shows, and at most once a minute, unless the phone has
+  // just asked for the screensaver (`fresh`).
+  async function loadExtras(fresh=false) {
+    if(!standbyOn || (!fresh && Date.now()-extrasAt<EXTRAS_MS)) return;
     extrasAt=Date.now();
     try {extras=await api('/standby');} catch {return;}
-    feedSaver();
+    feedSaver();showPick();
+  }
+  // The phone's wallpaper pick (web/remote.html, Settings): one picture held
+  // up in the photo scene, or its collection taking turns. It is applied
+  // again only when it or the photos change, so a scene chosen on the TV
+  // with left or right is not undone every minute.
+  let pickShown='';
+  function showPick(always=false) {
+    const pick=extras.pick || {},key=JSON.stringify([pick,(extras.photos || []).map(p=>p.src)]);
+    if(!standbyOn || (!always && key===pickShown)) return;
+    pickShown=key;saver.show(pick);
   }
   function feedSaver() {
     if(!saver) return;
@@ -432,7 +443,7 @@
 
   if(tv) {
     // For the QA harness and for a remote that wants the screensaver now.
-    window.tvosStandby=()=>{lastActive=0;startStandby();};
+    window.tvosStandby=()=>{lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);};
     // The bedroom's stage link (bridge.js) calls these for the remote's
     // presses while no app is open: the launcher is the page itself then.
     const pointer=$('#tv-pointer');let pointerTimer=0;
@@ -466,7 +477,9 @@
         const p=at(fx,fy);const hit=document.elementFromPoint(p.x,p.y)?.closest('button,a');
         if(!hit) return '';hit.click();return hit.getAttribute('aria-label') || hit.textContent.trim().slice(0,40);
       },
-      standby() {lastActive=0;startStandby();},
+      // The phone asked: start the screensaver, or refresh it, with what
+      // the phone just picked.
+      standby() {lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);},
       // Night mode asks for a dark screen; anything else is the launcher.
       // ('idle' is also how the server starts, so only 'black' means dark.)
       stage(s) {$('#blackout').hidden=s.kind!=='black';},
