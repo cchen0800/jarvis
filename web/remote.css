@@ -186,14 +186,20 @@ body[data-open="none"] .scrim { opacity: 0; }
 .stepper button { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; }
 .stepper button:disabled { opacity: .35; }
 .stepper span { min-width: 26px; text-align: center; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.ultra-feeds { display: flex; flex-wrap: wrap; gap: 6px; }
-.ultra-feeds button { height: 34px; min-width: 34px; padding: 0 12px; border-radius: 17px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .10); font-size: 13px; font-weight: 600; }
-.ultra-feeds button[aria-pressed="true"] { background: var(--white); border-color: var(--white); color: var(--dark); }
-.ultra-swipe { flex: 1; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
+/* The TV in small. remote.js places each feed as the TV does (ultraGrid). */
+.ultra-map { position: relative; flex: none; width: min(100%, 46cqh * 16 / 9, (100cqh - 238px) * 16 / 9); min-width: 120px; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 10px; background: rgba(0, 0, 0, .34); border: .5px solid rgba(255, 255, 255, .14); }
+.ultra-map button { position: absolute; border-radius: 5px; background: rgba(255, 255, 255, .16); border: .5px solid rgba(255, 255, 255, .24); font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
+.ultra-map button.next { animation: feed-next .34s var(--ease-out); }
+.ultra-map button.prev { animation: feed-prev .34s var(--ease-out); }
+@keyframes feed-next { 40% { translate: 0 -14%; background-color: var(--accent); } }
+@keyframes feed-prev { 40% { translate: 0 14%; background-color: var(--accent); } }
+.ultra-swipe { flex: 1; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; text-align: center; }
 .ultra-swipe .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .9); }
+.ultra-swipe .h2 { font-size: 13px; color: rgba(255, 255, 255, .66); }
 .ultra-swipe .h3 { height: 20px; font-size: 14px; font-weight: 600; color: var(--accent); }
+@container (max-height: 300px) { .ultra-swipe .h2 { display: none; } }
 .ultra-ways { display: flex; gap: 10px; }
-.ultra-ways .key { flex: 1; }
+.ultra-ways .key { flex: 1; height: 52px; }
 .wheel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 60px; border-radius: 24px; background: rgba(0, 0, 0, .24); border: 1px solid rgba(255, 255, 255, .12); overflow: hidden; touch-action: none; cursor: ns-resize; transition: border-color .2s; }
 .wheel.up, .wheel.down { border-color: var(--accent); }
 .wheel-arrow { position: absolute; left: 0; right: 0; display: flex; justify-content: center; color: rgba(255, 255, 255, .55); transition: color .15s; }
@@ -205,6 +211,11 @@ body[data-open="none"] .scrim { opacity: 0; }
 
 .keys3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .keys5 { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1fr 1fr; gap: 8px; }
+/* Faces: each kind of thing on the TV keeps only the buttons that work on
+   it. Ultra scroll takes no typing, seeking or play key, so Home stands
+   alone and the pad gets the room. */
+body[data-face="ultra"] .keys5 { grid-template-columns: 1fr; }
+body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #open-typing { display: none; }
 .key { height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .92; }
 .key.white { background: var(--white); color: var(--dark); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 10px 30px rgba(0, 0, 0, .25); }
 .volume { display: grid; grid-template-columns: 76px minmax(0, 1fr) 76px; gap: 4px; padding: 4px; height: 56px; border-radius: 28px; }

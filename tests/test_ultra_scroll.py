@@ -143,7 +143,22 @@ class ThePhoneHasTheControls(unittest.TestCase):
         for site in tvos.ULTRA:
             self.assertIn(f'data-ultra-site="{site}"', page)
         js = (Path(server.config.APP_DIR) / "web" / "remote.js").read_text()
-        self.assertIn("type: 'ultra_next', way, feed: ultraFeed", js)
+        self.assertIn("type: 'ultra_next', way, feed", js)
+
+    def test_the_remote_turns_into_the_ultra_remote_while_it_is_on(self) -> None:
+        # The phone draws the TV's own grid, and hides the buttons that do
+        # nothing to a feed (Chris, 2026-10-02: "a dedicated remote").
+        page = (Path(server.config.APP_DIR) / "web" / "remote.html").read_text()
+        self.assertIn('id="ultra-map"', page)
+        css = (Path(server.config.APP_DIR) / "web" / "remote.css").read_text()
+        self.assertIn('body[data-face="ultra"] .keys5 > :not([data-home])', css)
+        js = (Path(server.config.APP_DIR) / "web" / "remote.js").read_text()
+        self.assertIn("ULTRA_PAGE = [608, 1080]", js)
+        swift = (Path(server.config.APP_DIR) / "BurseStage" / "Sources" / "BurseStage"
+                 / "UltraGrid.swift").read_text()
+        self.assertIn("NSSize(width: 608, height: 1080)", swift)
+        mjs = (Path(server.config.APP_DIR) / "livingroom" / "browser.mjs").read_text()
+        self.assertIn("ULTRA_PAGE={w:608,h:1080}", mjs)
         self.assertIn("type: 'ultra', service, count", js)
 
 

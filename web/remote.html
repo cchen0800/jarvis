@@ -65,7 +65,8 @@
 
 
 <main class="stage">
-  <!-- TV: the pad, the keys under it, the volume, and the typing field. -->
+  <!-- TV: the pad, the keys under it, the volume, and the typing field.
+       body[data-face] picks the buttons for what is on the TV (remote.css). -->
   <section class="panel tv" data-panel="tv" aria-label="TV remote">
     <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
       <div class="seg pad-mode" role="group" aria-label="Pad mode">
@@ -103,8 +104,9 @@
               <button type="button" data-ultra-step="1" aria-label="More feeds"><svg class="ic s20" aria-hidden="true"><use href="#i-plus"/></svg></button>
             </div>
           </div>
-          <div class="ultra-feeds" id="ultra-feeds" role="group" aria-label="Feed"></div>
-          <div class="ultra-swipe" aria-hidden="true"><span class="h1">Swipe for the next video</span><span class="h3" id="ultra-word"></span></div>
+          <!-- The TV in small, feeds where they sit: tap one to skip only it. -->
+          <div class="ultra-map" id="ultra-map" role="group" aria-label="Feeds on the TV"></div>
+          <div class="ultra-swipe" aria-hidden="true"><span class="h1">Swipe up for all</span><span class="h2">Tap a feed to skip just it</span><span class="h3" id="ultra-word"></span></div>
           <div class="ultra-ways">
             <button type="button" class="glass key" data-ultra-way="prev" aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
             <button type="button" class="glass key" data-ultra-way="next" aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
