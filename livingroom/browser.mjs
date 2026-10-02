@@ -49,10 +49,15 @@ export class Browser {
   constructor({home,profile,port=9225,headless=false,binary,volumeScript}) {
     Object.assign(this,{home,profile,port,headless,volumeScript});
     this.base = 'http://127.0.0.1:'+port; this.sessions = new Map(); this.cursor = {x:400,y:300};
+    // Chrome first since 2026-10-02 (Chris's pick); Edge is the fallback.
+    // Edge plays 4K on Netflix and Chrome stops at 1080p.
     this.binary = binary || (process.platform === 'win32' ? [
-      join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)','Microsoft/Edge/Application/msedge.exe'),
       join(process.env.ProgramFiles || 'C:\\Program Files','Google/Chrome/Application/chrome.exe'),
+      join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)','Microsoft/Edge/Application/msedge.exe'),
     ].find(existsSync) : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+    // On the P3 each browser keeps its own profile folder, so Chrome never
+    // opens the folder that holds Edge's sign-ins. The Mac keeps one folder.
+    if (process.platform === 'win32' && /chrome\.exe$/i.test(this.binary || '')) this.profile = profile + '-chrome';
   }
   async http(path,method='GET') {
     const result = await fetch(this.base+path,{method,signal:AbortSignal.timeout(2500)});

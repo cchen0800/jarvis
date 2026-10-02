@@ -223,5 +223,8 @@ node server.mjs --host 127.0.0.1 --headless
 Headless mode is for isolated browser testing, not streaming. `--port`,
 `--cdp-port`, `--browser` and `--state-dir` can override local defaults. Refuses
 to attach to another browser using the debugging port. On a Mac, the default
-is Chrome in `/Applications`; on the P3 the default is Edge. Do not start it
+is Chrome in `/Applications`; on the P3 the default is Chrome since
+2026-10-02, with Edge as the fallback. Chrome keeps its own profile folder
+(`browser-chrome`), so Edge's sign-ins stay in `browser`. Netflix plays 4K
+only in Edge. Do not start it
 from SSH and expect a visible TV: Windows needs the signed-in desktop session.
