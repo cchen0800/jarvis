@@ -23,6 +23,24 @@ The first launch shows the Google sign-in, the same one Safari shows. The app
 says it is Safari, because Google refuses sign-in inside apps that do not.
 If Google still refuses, that is the thing to fix next.
 
+## Faster at home
+
+Through the public door, every press goes out to Cloudflare and back: 100 to
+260 ms. At home the app talks to the Mini straight over the Wi-Fi instead,
+about 20 ms. That covers both rooms, because the living room remote goes
+through the Mini too (the Mini reaches the P3 in about 10 ms).
+
+- **The key:** after the first Google sign-in, the app asks the Mini for a key
+  of its own and keeps it in the Keychain. It is not the Mini's control token.
+- **Each time the app opens:** it knocks on the Mini's Wi-Fi address with the
+  key. An answer means the Wi-Fi; no answer within 1.2 s means the public door.
+- **The first time at home,** iOS asks to let Jarvis find devices on the local
+  network. Say Allow, or the app always takes the public door.
+- **To forget the phone:** `POST /device/forget {"name": "iPhone"}` on the Mini,
+  or delete `var/devices.json` to forget every device. The app then signs in
+  through Google again and gets a new key.
+- **The Mini's side** is `homectl/devices.py`.
+
 ## What the app adds to the page
 
 - **Haptics:** `remote.js` posts `{haptic: 'tap'}` to the `jarvis` handler.

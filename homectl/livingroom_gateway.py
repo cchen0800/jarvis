@@ -100,7 +100,12 @@ def serve(handler, path: str, method: str):
         return handler._reply(404, {"ok": False, "error": "No such living-room control."})
     body = None
     if method == "POST":
-        if (handler.headers.get("Origin") != PUBLIC_ORIGIN
+        # The iPhone app on the Wi-Fi talks to the Mini straight, so its
+        # page's origin is the Mini's own address, not the public one.
+        origins = {PUBLIC_ORIGIN}
+        if not handler._proxied():
+            origins.add("http://" + handler.headers.get("Host", ""))
+        if (handler.headers.get("Origin") not in origins
                 or handler.headers.get("X-Jarvis-Remote") != "1"
                 or not handler.headers.get("Content-Type", "").startswith("application/json")
                 or handler.headers.get("Transfer-Encoding")):

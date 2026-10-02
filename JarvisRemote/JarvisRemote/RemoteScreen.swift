@@ -6,10 +6,12 @@ import WebKit
 /// the same Google sign-in. The app asks for nothing wider.
 private let home = URL(string: "https://jarvis.leveragedxlabs.com/")!
 
-/// Sites that may open inside the app: the remote itself and Google's
-/// sign-in. Any other link opens in Safari.
+/// Sites that may open inside the app: the remote itself (through the public
+/// door or straight from the Mini on the Wi-Fi) and Google's sign-in. Any
+/// other link opens in Safari.
 private func isOurs(_ url: URL) -> Bool {
     guard let host = url.host?.lowercased() else { return true }
+    if let lan = Wifi.address?.host?.lowercased(), host == lan { return true }
     let ours = ["leveragedxlabs.com", "google.com", "gstatic.com", "googleusercontent.com"]
     return ours.contains { host == $0 || host.hasSuffix("." + $0) }
 }
@@ -83,24 +85,90 @@ struct RemoteWeb: UIViewRepresentable {
         #if DEBUG
         web.isInspectable = true
         #endif
-        web.load(URLRequest(url: home))
+        context.coordinator.web = web
         context.coordinator.reloads = reloads
+        Task { await context.coordinator.pickDoor() }
         return web
     }
 
     func updateUIView(_ web: WKWebView, context: Context) {
         guard context.coordinator.reloads != reloads else { return }
         context.coordinator.reloads = reloads
-        if web.url == nil { web.load(URLRequest(url: home)) } else { web.reload() }
+        Task { await context.coordinator.pickDoor(reload: true) }
     }
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let state: RemoteState
         var reloads = 0
+        weak var web: WKWebView?
+        private var enrolling = false
         private let tap = UIImpactFeedbackGenerator(style: .light)
         private let thud = UIImpactFeedbackGenerator(style: .medium)
 
-        init(state: RemoteState) { self.state = state }
+        init(state: RemoteState) {
+            self.state = state
+            super.init()
+            // Walking out of the house, or back in: check the door again.
+            NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                                   object: nil, queue: .main) { [weak self] _ in
+                Task { await self?.pickDoor() }
+            }
+        }
+
+        // MARK: which door
+
+        /// The Mini straight over the Wi-Fi when it answers this phone's key,
+        /// else the public door. The page and its room stay the same.
+        func pickDoor(reload: Bool = false) async {
+            guard let web else { return }
+            let page = Wifi.page(of: web.url)
+            if let lan = Wifi.address, let key = DeviceKey.read() {
+                switch await Wifi.knock(lan, key: key) {
+                case .open:
+                    if Wifi.isLan(web.url) && !reload { return }
+                    await Wifi.giveCookie(key, for: lan, to: web)
+                    return load(lan, page)
+                case .forgotten:
+                    // Forgotten on the Mini: drop it, and the public door mints a new one.
+                    DeviceKey.forget()
+                case .away:
+                    break
+                }
+            }
+            if web.url == nil || Wifi.isLan(web.url) || reload { load(home, page) }
+        }
+
+        private func load(_ base: URL, _ page: String) {
+            state.failed = nil
+            web?.load(URLRequest(url: URL(string: page, relativeTo: base)?.absoluteURL ?? base))
+        }
+
+        /// On the public page, signed in: ask the Mini for this phone's Wi-Fi
+        /// key once, and refresh where the Mini is on the Wi-Fi every time.
+        private func enroll(_ web: WKWebView) {
+            guard let url = web.url, url.host == home.host,
+                  !url.path.hasPrefix("/oauth2"), !enrolling else { return }
+            enrolling = true
+            let hasKey = DeviceKey.read() != nil
+            let js = hasKey
+                ? "const r = await fetch('/device/lan', {credentials: 'same-origin', cache: 'no-store'}); return r.ok ? await r.text() : null"
+                : "const r = await fetch('/device/key', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})}); return r.ok ? await r.text() : null"
+            web.callAsyncJavaScript(js, arguments: ["name": UIDevice.current.name], in: nil, in: .page) { [weak self] result in
+                guard let self else { return }
+                self.enrolling = false
+                guard case .success(let value) = result, let text = value as? String,
+                      let data = text.data(using: .utf8),
+                      let out = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+                if let lan = out["lan"] as? String, let url = URL(string: lan), url.scheme == "http" {
+                    Wifi.address = url
+                }
+                if let key = out["key"] as? String {
+                    DeviceKey.save(key)
+                    Task { await self.pickDoor() }
+                }
+            }
+        }
 
         // MARK: haptics
 
@@ -163,6 +231,11 @@ struct RemoteWeb: UIViewRepresentable {
         // MARK: failures
 
         func webView(_ web: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
+            // The Wi-Fi dropped between the knock and the load: take the public door.
+            let failing = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            if Wifi.isLan(failing ?? web.url) {
+                return load(home, Wifi.page(of: failing ?? web.url))
+            }
             fail(error)
         }
 
@@ -180,11 +253,100 @@ struct RemoteWeb: UIViewRepresentable {
 
         func webView(_ web: WKWebView, didFinish nav: WKNavigation!) {
             state.failed = nil
+            enroll(web)
         }
 
         // iOS can end the page's process while the app sits in the background.
         func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
             web.reload()
         }
+    }
+}
+
+// MARK: - the Wi-Fi door
+
+/// This phone's own key for the Mini on the Wi-Fi (homectl/devices.py on the
+/// Mini). It is not the Mini's control token: forgetting this phone on the
+/// Mini shuts this key out and nothing else. It lives in the Keychain and
+/// never leaves this phone except to the Mini.
+enum DeviceKey {
+    private static let service = "com.chris.jarvisremote.device-key"
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+    }
+
+    static func read() -> String? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+              let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ key: String) {
+        forget()
+        var q = query
+        q[kSecValueData as String] = Data(key.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(q as CFDictionary, nil)
+    }
+
+    static func forget() {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// The Mini straight over the home Wi-Fi: about 20 ms a press, where the
+/// public door through Cloudflare takes 100 to 260 ms (measured 2026-10-02).
+enum Wifi {
+    enum Knock { case open, forgotten, away }
+
+    /// Where the Mini is on the Wi-Fi. The Mini says so when the app signs in.
+    static var address: URL? {
+        get { UserDefaults.standard.url(forKey: "lan") }
+        set { UserDefaults.standard.set(newValue, forKey: "lan") }
+    }
+
+    static func isLan(_ url: URL?) -> Bool {
+        guard let url, let lan = address else { return false }
+        return url.host == lan.host && url.port == lan.port
+    }
+
+    /// The page to keep when changing doors: its path and query, so the
+    /// living room stays the living room.
+    static func page(of url: URL?) -> String {
+        guard let url, url.host == home.host || isLan(url),
+              !url.path.hasPrefix("/oauth2") else { return "/" }
+        let path = url.path.isEmpty ? "/" : url.path
+        return url.query.map { path + "?" + $0 } ?? path
+    }
+
+    /// Does the Mini answer on the Wi-Fi, and does it still know this key?
+    /// A short wait: away from home this fails, and the public door is next.
+    static func knock(_ lan: URL, key: String) async -> Knock {
+        var request = URLRequest(url: lan.appending(path: "device/check"), timeoutInterval: 1.2)
+        request.setValue(key, forHTTPHeaderField: "X-Jarvis-Device")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let code = (response as? HTTPURLResponse)?.statusCode else { return .away }
+        switch code {
+        case 200: return .open
+        case 401: return .forgotten
+        default: return .away
+        }
+    }
+
+    /// The page's own requests carry the key as a cookie, for the Mini's
+    /// address only, and never on a request another site starts.
+    @MainActor
+    static func giveCookie(_ key: String, for lan: URL, to web: WKWebView) async {
+        guard let host = lan.host, let cookie = HTTPCookie(properties: [
+            .name: "jarvis_device", .value: key, .domain: host, .path: "/",
+            .expires: Date().addingTimeInterval(400 * 86400),
+            .sameSitePolicy: HTTPCookieStringPolicy.sameSiteStrict,
+        ]) else { return }
+        await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
     }
 }

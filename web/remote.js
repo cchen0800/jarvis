@@ -680,6 +680,8 @@
     if (e.key === 'Escape' && menuOpen) toggleMenu(false);
   });
   if (TOKEN && location.origin !== PUBLIC) $('#app-link').href = '/app?token=' + encodeURIComponent(TOKEN);
+  // The iPhone app on the Wi-Fi has a device key, not the token: the old app opens through the public door.
+  else if (location.origin !== PUBLIC) $('#app-link').href = PUBLIC + '/app';
 
   // ======================================================== the TV panel
   const padEl = $('#pad'), mark = $('#touch-mark'), word = $('#pad-word');

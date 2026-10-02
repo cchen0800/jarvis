@@ -51,6 +51,7 @@ from homectl import airmusic
 from homectl import tvos as tvos_mod
 from homectl import strip as strip_mod
 from homectl import feeder
+from homectl import devices
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -243,7 +244,7 @@ def guest_room(role: str | None) -> str | None:
 
 
 def page_allowed(ip: str, sent: str, proxied: bool = False,
-                 sso: str = "") -> bool:
+                 sso: str = "", device: bool = False) -> bool:
     """May this client have a page with the control token baked into it?
 
     The pages ARE the token: serving one unauthenticated hands the whole room
@@ -255,6 +256,8 @@ def page_allowed(ip: str, sent: str, proxied: bool = False,
 
     A request through the public door is judged on the Google login instead,
     because it has no token to carry and its peer address is only Caddy's.
+    The iPhone app on the Wi-Fi carries a device key instead (homectl/devices);
+    the handler sets `device` only for a current key from a private address.
     """
     if proxied:
         role = sso_role(sso)
@@ -264,13 +267,13 @@ def page_allowed(ip: str, sent: str, proxied: bool = False,
             # careful gate just refused him.
             return False
         return role == OWNER
-    if _loopback(ip):
+    if _loopback(ip) or device:
         return True
     return bool(TOKEN) and bool(sent) and sent == TOKEN
 
 
 def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
-                sso: str = "") -> bool:
+                sso: str = "", device: bool = False) -> bool:
     """One rule for every route. /health and the static assets (icons, face
     clips) hold no secrets and stay open; everything else needs the token.
     An empty HOMECTL_TOKEN used to authorise everyone; now it authorises
@@ -285,6 +288,8 @@ def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
         if role in GUEST_ROLES:
             return path in allowed_paths(role)
         return False
+    if device:
+        return True
     if not TOKEN:
         return _loopback(ip)
     return bool(sent) and sent == TOKEN
@@ -6245,7 +6250,7 @@ class Handler(BaseHTTPRequestHandler):
         page = config.APP_DIR / "web" / name
         if not page.exists():
             return False
-        baked = TOKEN if token is None else token
+        baked = self._baked_token() if token is None else token
         body = page.read_text().replace("__TOKEN__", baked).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -6267,7 +6272,7 @@ class Handler(BaseHTTPRequestHandler):
                            ("__TVOS_TITLE__", "Jarvis TV"),
                            ("__TVOS_BRIDGE__", '<script src="/tvos/bridge.js" defer></script>'
                             if stage else ""),
-                           ("__TOKEN__", TOKEN)):
+                           ("__TOKEN__", self._baked_token())):
             text = text.replace(key, value)
         body = text.encode()
         self.send_response(200)
@@ -6289,7 +6294,7 @@ class Handler(BaseHTTPRequestHandler):
         text = (config.APP_DIR / "web" / "remote.html").read_text()
         for key, value in (("__REMOTE_ROOM__", room),
                            ("__REMOTE_VERSION__", _remote_version()),
-                           ("__TOKEN__", TOKEN)):
+                           ("__TOKEN__", self._baked_token())):
             text = text.replace(key, value)
         body = text.encode()
         self.send_response(200)
@@ -6430,10 +6435,44 @@ class Handler(BaseHTTPRequestHandler):
         word, not the caller's."""
         return self.headers.get(SSO_HEADER, "")
 
+    def _device(self) -> str | None:
+        """The iPhone app's device name, if it sent a current device key
+        straight to this port from the Wi-Fi. Never through Caddy: a request
+        from the public door is judged on the Google login and nothing else."""
+        if not hasattr(self, "_device_name"):
+            self._device_name = None
+            if not self._proxied() and devices.on_wifi(self.client_address[0]):
+                key = self.headers.get(devices.HEADER, "")
+                # A cookie rides along on any request, even one another site
+                # starts. remote.js marks its POSTs with X-Jarvis-Remote, which
+                # a page on another site cannot add without asking first.
+                if (not key and (self.command != "POST"
+                                 or self.headers.get("X-Jarvis-Remote") == "1")):
+                    from http.cookies import SimpleCookie
+                    jar = SimpleCookie()
+                    try:
+                        jar.load(self.headers.get("Cookie", ""))
+                    except Exception:
+                        pass
+                    key = jar[devices.COOKIE].value if devices.COOKIE in jar else ""
+                self._device_name = devices.check(key)
+        return self._device_name
+
+    def _by_device(self) -> bool:
+        return self._device() is not None
+
+    def _baked_token(self) -> str:
+        """The token a page carries. A page fetched with a device key carries
+        none: its requests send the key's cookie instead, so forgetting the
+        device shuts it out, which a copy of the token would not."""
+        if self._by_device() and self._sent_token(getattr(self, "_query", {})) != TOKEN:
+            return ""
+        return TOKEN
+
     def _authorised(self, path: str, query: dict) -> bool:
         return api_allowed(path, self.client_address[0],
                            self._sent_token(query),
-                           self._proxied(), self._sso())
+                           self._proxied(), self._sso(), self._by_device())
 
     def _handle(self, method: str) -> None:
         from urllib.parse import parse_qs, urlparse
@@ -6446,6 +6485,10 @@ class Handler(BaseHTTPRequestHandler):
         # by name, and so does every tool.
         path = parsed.path.rstrip("/") or "/"
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        self._query = query
+        # One request per handler instance is not true under keep-alive, so
+        # the device answer from the last request must not carry over.
+        self.__dict__.pop("_device_name", None)
 
         # The face clips for /os, packed into web/face/ by tools/facegen.py.
         # A prefix rule rather than six STATIC_FILES entries, and the name is
@@ -6547,7 +6590,7 @@ class Handler(BaseHTTPRequestHandler):
                 and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync",
                              "/living-room", "/living-room/remote")):
             if not page_allowed(self.client_address[0], self._sent_token(query),
-                                self._proxied(), self._sso()):
+                                self._proxied(), self._sso(), self._by_device()):
                 return self._page_denied(path)
             if path == "/tvos/lightsync":
                 return self._serve_tvos("lightsync.html")
@@ -6593,7 +6636,7 @@ class Handler(BaseHTTPRequestHandler):
             public = path in ("/2048-page", "/shop")
             if not public and not page_allowed(self.client_address[0],
                                                self._sent_token(query),
-                                               self._proxied(), self._sso()):
+                                               self._proxied(), self._sso(), self._by_device()):
                 return self._page_denied(path)
             page = {"/mic": "mic.html", "/jarvis": "jarvis.html",
                     # One stage page. The OS (built from ui/ into one
@@ -6627,7 +6670,7 @@ class Handler(BaseHTTPRequestHandler):
                                          "error": "web/livingroom.html missing"})
             if not page_allowed(self.client_address[0],
                                 self._sent_token(query),
-                                self._proxied(), self._sso()):
+                                self._proxied(), self._sso(), self._by_device()):
                 return self._page_denied(path)
             if self._serve_app("livingroom.html"):
                 return
@@ -6806,6 +6849,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if path.startswith("/device/"):
+            return self._device_route(method, path)
+
         handler = ROUTES.get(method, {}).get(path)
         if handler is None:
             known = sorted(k for m in ROUTES.values() for k in m)
@@ -6842,6 +6888,45 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             self._reply(500, {"ok": False, "error": str(e)})
+
+    def _device_route(self, method: str, path: str) -> None:
+        """The iPhone app's keys for the Wi-Fi (homectl/devices).
+
+        POST /device/key {name}   a new key, for the owner behind Google
+        GET  /device/check        200 while this key is current, else 401
+        GET  /device/lan          where the app finds this machine on the Wi-Fi
+        GET  /device/list         every device, never a key
+        POST /device/forget {name}
+        """
+        body = {}
+        if method == "POST":
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(min(length, 4096)) or b"{}")
+            except ValueError:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+        if method == "GET" and path == "/device/check":
+            return self._reply(200, {"ok": True, "device": self._device()})
+        if method == "GET" and path == "/device/lan":
+            return self._reply(200, {"ok": True, "lan": devices.lan_url(PORT)})
+        if method == "GET" and path == "/device/list":
+            return self._reply(200, {"ok": True, "devices": devices.listing()})
+        if method == "POST" and path == "/device/key":
+            # A key cannot mint a key. Forgetting a device has to stop it,
+            # and a device that could make itself a new one would not stop.
+            if self._by_device() and self._sent_token(getattr(self, "_query", {})) != TOKEN:
+                return self._reply(403, {"ok": False, "error": "Sign in with Google to add a device."})
+            try:
+                key = devices.mint(str(body.get("name") or "iPhone"))
+            except ValueError as e:
+                return self._reply(400, {"ok": False, "error": str(e)})
+            return self._reply(200, {"ok": True, "key": key, "lan": devices.lan_url(PORT)})
+        if method == "POST" and path == "/device/forget":
+            gone = devices.forget(str(body.get("name") or ""))
+            return self._reply(200 if gone else 404, {"ok": gone})
+        return self._reply(404, {"ok": False, "error": f"no route {method} {path}"})
 
     def do_GET(self):
         self._handle("GET")
