@@ -13,13 +13,16 @@ The browser opens full screen with Netflix, Hulu, YouTube, HBO Max, Disney+,
 Prime Video, Apple TV, Paramount+ and Peacock, plus more services.
 
 **One public entry point:** open `https://jarvis.leveragedxlabs.com`, sign in
-with the existing owner Google account, and choose **Living room · P3**. Both
-remotes have a room selector and a link back to the Jarvis app. Bedroom uses
-`/remote`; living room uses `/living-room/`. Each page controls only its own
-appliance; switching pages never wakes a TV or changes an input. The P3 must
-be running and reachable from the Mini. Public access needs no pairing PIN.
+with the existing owner Google account, and pick **Living room** from the room
+button at the top. Since 2026-10-01 the Mini serves one phone remote for both
+rooms (`web/remote.html` in this repo): the bare address opens it on the
+bedroom and `/living-room/` on the living room. No P3 page or
+file crosses the public door now, only the P3's API. Switching rooms never
+wakes a TV or changes an input. The P3 must be running and reachable from the
+Mini. Public access needs no pairing PIN.
 
-The TV also shows the phone remote's local address and a six-digit pairing code.
+The TV also shows its own local remote's address and a six-digit pairing code.
+That remote is the P3's older page (`public/remote.html`), for the home wifi.
 Connect the phone to the same home network, open that address in Safari or
 Chrome, and enter the code. A native phone app is not required. Add the page
 to the phone's home screen if desired. Pairing codes last ten minutes; the TV
@@ -57,8 +60,10 @@ them from `../tvos/` in the repo; **the P3 copy needs them in `public/`, and
 each opens a view: Earth and Beyond open Photos with that pool, Outside and
 Now Playing open Widgets on that card, Flow and Aurora open Clock.
 
-The **Ambient** button on the phone remote opens a scene chooser with animated
-previews. The TV's Ambient button starts the rotating collection immediately.
+The **Ambient** button on the P3's local remote opens a scene chooser with
+animated previews. On the Mini's remote the scenes are under Settings,
+Screensaver, and a wallpaper pick shows that picture as the screensaver. The
+TV's Ambient button starts the rotating collection immediately.
 Choose Flow, Aurora, Earth, Beyond, Outside or Now Playing to keep that scene,
 or **Surprise me** for a collection that rotates every three minutes. Choosing
 a scene returns Home and stops any streaming playback, just like Home.
@@ -155,8 +160,9 @@ network; use a trusted HTTPS endpoint/VPN before using it outside that network.
 The browser debugging port 9225 binds to localhost and must not be exposed.
 The public Jarvis door still terminates only on the Mini's port 18130, behind
 Caddy's existing Google gate. `homectl/livingroom_gateway.py` admits only the
-owner's normal authorised requests, forwards a closed list of remote assets
-and APIs to a configured private P3 address, and never forwards caller cookies,
+owner's normal authorised requests, forwards a closed list of APIs (status,
+catalogue, lights, ambient, looks, actions, command and wake) to a configured
+private P3 address, and never forwards caller cookies,
 bearer tokens, arbitrary URLs, the PIN/display page, or browser debugging.
 Public POSTs require the exact public Origin, JSON and `X-Jarvis-Remote: 1`.
 Existing guests keep their previous light-only permissions.

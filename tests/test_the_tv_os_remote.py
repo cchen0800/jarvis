@@ -525,36 +525,36 @@ class TheScreensAreServedTests(unittest.TestCase):
 
     def test_the_site_is_the_remote(self) -> None:
         """Chris, 2026-10-01: the whole public site is the remote. The bare
-        address lands an owner on it, the living room is the same page through
-        the gateway, a guest still gets his own page, and the old panel keeps
-        its address."""
+        address lands an owner on it, the living room is the same page
+        (web/remote.html, which reaches the P3 through the gateway), a guest
+        still gets his own page, and the old panel keeps its address."""
         door = {"X-Forwarded-For": "203.0.113.9", "X-Auth-Request-Email": CHRIS}
         with patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON})):
             status, body = get("/", headers=door)
             page = body.decode()
             self.assertEqual(status, 200)
-            self.assertIn('data-view="remote"', page)
-            self.assertIn('data-api="/tvos/api"', page)
-            self.assertIn('data-room="Bedroom"', page)
+            self.assertIn('src="/remote.js?v=', page)
+            self.assertIn('data-room="bedroom"', page)
             self.assertIn('rel="manifest"', page)
-            status, body = get("/remote?room=livingroom", headers=door)
-            page = body.decode()
-            self.assertEqual(status, 200)
-            self.assertIn('data-api="/living-room/api"', page)
-            self.assertIn('data-room="Living room"', page)
-            self.assertIn('data-pairing="0"', page)
-            self.assertNotIn("__TVOS_", page)
+            # The living room's addresses, including the one a phone may have
+            # saved from the first version of the site.
+            for path in ("/remote?room=livingroom", "/?room=livingroom", "/living-room/"):
+                status, body = get(path, headers=door)
+                page = body.decode()
+                self.assertEqual(status, 200, path)
+                self.assertIn('data-room="living"', page, path)
+                self.assertNotIn("__REMOTE_", page, path)
             # The roommate still lands on his own lights page.
             status, _ = get("/", headers={"X-Forwarded-For": "203.0.113.9", "X-Auth-Request-Email": AARON})
             self.assertEqual(status, 302)
             # The old phone panel is still there for what the remote lacks.
             status, body = get("/app", headers=door)
             self.assertEqual(status, 200)
-            self.assertNotIn('data-view="remote"', body.decode())
+            self.assertNotIn('src="/remote.js', body.decode())
         # On the wifi the bare address is the remote too, on the token rule.
         status, body = get("/")
         self.assertEqual(status, 200)
-        self.assertIn('data-view="remote"', body.decode())
+        self.assertIn('src="/remote.js?v=', body.decode())
         self.assertNotEqual(get("/", peer="192.168.1.77")[0], 200)
 
     def test_the_catalog_route_returns_the_shared_list(self) -> None:

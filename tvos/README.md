@@ -2,12 +2,12 @@
 
 Both rooms share `apps.json`, and **the public site is the remote**: since
 2026-10-01 `https://jarvis.leveragedxlabs.com` opens straight onto the phone
-remote in this folder, with a Bedroom / Living room picker at the top. The
-living room is the same page pointed at the Mini's gateway to the P3
-(`/remote?room=livingroom`); the P3's own page, with its ambient scenes and
-wallpaper gallery, is still at `/living-room/`. The old phone panel keeps
-`/app` for what the remote does not do yet (the camera, settings, money).
-Pick an app on the home screen, and it fills that room's TV and plays there.
+remote (`web/remote.html` on the Mini). A room button at its top switches
+between the bedroom and the living room, and `/living-room/` opens it on the
+living room. The living room's TV is reached through the Mini's gateway to the
+P3. The old phone panel keeps `/app` for what the remote does not do yet (the
+camera, settings, money). Pick an app on the home screen, and it fills that
+room's TV and plays there.
 Chris chose this on 2026-09-30: everything plays inside Jarvis. For a Fire TV
 app on the bedroom TV, use the Fire TV's own remote.
 
@@ -18,8 +18,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 
 - `apps.json`: the one list of apps (30 services), with each tile's colours and, where the app has one, its search page (`search`, with `{q}` for the words). Both rooms read it.
 - `home.html`: the TV. It has three screens: the home screen, the lights screen and More services. Both rooms have a screensaver.
-- `remote.html`: the phone remote, with three tabs: Remote, Apps and Room, and a TV sheet behind the device name.
-- `os.js`, `os.css`: the code and style for both pages.
+- `os.js`, `os.css`: the code and style for `home.html`. The remote half of `os.js` is old code that no page loads now.
 - `fonts/`: Geist, stored here so the P3 needs no internet to show it.
 
 ## The TV screens
@@ -38,10 +37,38 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 - **Room:** the looks, All on, All off, and each light's switch, slider and colours. A look sets every light at once; the one the room is in is lit.
 - **The TV sheet:** tap the device name (P3 or Mini). In the bedroom: TV on, TV off, the input (Mini, HDMI 1, HDMI 3) and a sleep timer (off, 30, 60, 90 minutes: the app closes and the TV goes dark). Both rooms: Full screen, Screensaver, pointer speed, Reconnect; Light sync and Unpair where the room has them.
 
-The pages never ask which room they are in. Each server fills in where its
-API lives, the room name, whether the phone pairs with a code, and the
-bedroom's token. Each room's status lists what it can do, and the remote
-hides every button the room does not have.
+The TV is drawn at 1920×1080 and scaled to fit, so it looks the same on a 4K
+panel and inside the bedroom's browser window. The arrow keys move to the
+nearest thing in that direction, and the remote's pointer highlights whatever
+it rests on.
+
+## The phone remote
+
+The remote lives in `web/remote.html`, `web/remote.css` and `web/remote.js`.
+A small bar at the bottom opens four panels. Tap the open one again to close
+it and see the wallpaper.
+
+- **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
+- **Typing:** the field under the pad. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".
+- **Lights:** the room's look tiles, then each light with a sideways slider and colours. Edit saves the room as it is now as a new look, or deletes one.
+- **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change.
+- **Settings:** the wallpaper, the screensaver and light sync, and the TV: power, input, a sleep timer and Hands off (bedroom), Full screen, pointer speed and Reconnect. The sleep timer closes the app and turns the TV off after 30, 60 or 90 minutes.
+- **The power button** at the top right (bedroom) wakes the TV and turns it to the Mini, or turns it off.
+
+The wallpaper comes from the Mini's picture pool, the same Bing photos and
+curated art the living room TV shows. A pick in the living room shows on
+that TV as its screensaver, and behind the phone's glass. Each room keeps
+its own pick in `var/room_wallpapers.json` (`GET /wallpapers`,
+`POST /wallpapers/choose`).
+
+The page never asks which room it is in. The Mini fills in the room it
+opens on and the bedroom's token. Each room's status lists what it can do,
+and the remote hides every button the room does not have.
+
+To try it with nothing real behind it, run `tools/remote_preview.py` (or
+the `remote-preview` entry in `.claude/launch.json`) and open
+`http://127.0.0.1:18147/remote`. Use `127.0.0.1`, not `localhost`: the
+pretend living room checks the address the page came from.
 
 ## The two rooms
 
@@ -49,7 +76,7 @@ hides every button the room does not have.
 |---|---|---|
 | Server | `livingroom/server.mjs` on the Windows P3 | `server.py` on the Mini |
 | Where apps play | Edge, full screen | The Jarvis screen's own browser, edge to edge |
-| Phone remote | `jarvis.leveragedxlabs.com` → Living room (through the gateway), or `http://<P3>:18140/remote` on the wifi with a six-digit code | `jarvis.leveragedxlabs.com` (or `/remote` on the wifi with the token) |
+| Phone remote | `jarvis.leveragedxlabs.com/living-room/`, or the room button; on the wifi, the P3's own `http://<P3>:18140/remote` with a six-digit code | `jarvis.leveragedxlabs.com` (or `/remote` on the wifi with the token) |
 | Copy protection | Edge supports Widevine and PlayReady | Apple FairPlay only (Hulu was tested and plays) |
 | Left side of home | The living room lights | The bedroom lights, then Continue |
 | Weather | Open-Meteo, straight from the P3 | The room's own forecast (`homectl/weather.py`) |
@@ -70,7 +97,7 @@ hides every button the room does not have.
 
 An animation on the TV that carries on past the edge of the picture into the
 Govee strip behind the TV and the light bars beside it. Start it with
-**Light sync** on the phone remote: in the settings sheet in the bedroom, under Ambient in the living room. The left and
+**Start light sync** in the phone remote's Settings, in either room. The left and
 right arrows change the effect. Without a press, it changes every 90 seconds.
 
 - **Pulse:** rings of colour start in the middle, cross the screen, light the wall, then reach the bars.
@@ -94,6 +121,9 @@ How it works, in one line each:
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.
 - **Logos for Spotify, Apple Music, Twitch and PBS** are drawn wordmarks, not the services' own artwork.
 - **The P3 remote's Continue row** still opens the front door; its own page (`livingroom/public/app.js`) does not read `resume` yet. The living room server records and resumes already.
+- **The phone's bedroom pick on the bedroom TV:** the bedroom screensaver's Photos view shows the whole pool in turn. It does not read the phone's bedroom pick (`var/room_wallpapers.json`) yet.
 
 The bedroom's checks live in `homectl/tvos.py`, with tests in
-`tests/test_the_tv_os_remote.py`. The living room's are in `livingroom/test/`.
+`tests/test_the_tv_os_remote.py`. The phone remote's tests are in
+`tests/test_one_remote_for_both_rooms.py`. The living room's are in
+`livingroom/test/`.

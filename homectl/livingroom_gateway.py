@@ -1,8 +1,12 @@
 """Owner-only phone controls through the existing Google-gated public door.
 
-A closed list of P3 remote resources and API calls. No arbitrary targets,
-headers, cookies, URLs, TV display/PIN page, browser debugging or SSH access.
-The separate P3 credential stays on the Mini and P3, never in phone HTML.
+A closed list of P3 API calls. No arbitrary targets, headers, cookies, URLs,
+TV display/PIN page, browser debugging or SSH access. The separate P3
+credential stays on the Mini and P3, never in phone HTML.
+
+Since 2026-10-01 the page itself is the Mini's own phone remote
+(web/remote.html, served by server.py at /living-room/), so no P3 page,
+script, style or font crosses this door any more: only the TV's API does.
 """
 from __future__ import annotations
 
@@ -17,19 +21,17 @@ from pathlib import Path
 PREFIX = "/living-room"
 PUBLIC_ORIGIN = "https://jarvis.leveragedxlabs.com"
 CONFIG = Path.home() / ".config/jarvis-livingroom/gateway.json"
-GET_PATHS = frozenset({"/remote", "/style.css", "/app.js", "/api/status", "/api/catalog", "/api/lights", "/api/ambient", "/api/looks"})
+GET_PATHS = frozenset({"/api/status", "/api/catalog", "/api/lights", "/api/ambient", "/api/looks"})
 POST_PATHS = frozenset({"/api/actions", "/api/command", "/api/wake", "/api/lights/set", "/api/looks/apply"})
 MAX_BODY = 16384
 MAX_RESPONSE = 2 * 1024 * 1024
 
 
 def remote_path(path: str, method: str) -> str | None:
-    if path == PREFIX:
-        return "/remote" if method == "GET" else None
     if not path.startswith(PREFIX + "/"):
         return None
     tail = path[len(PREFIX):]
-    if method == "GET" and (tail in GET_PATHS or re.fullmatch(r"/fonts/[a-zA-Z0-9.-]+\.(woff2|ttf)", tail)):
+    if method == "GET" and tail in GET_PATHS:
         return tail
     if method == "POST" and tail in POST_PATHS:
         return tail
@@ -96,12 +98,6 @@ def serve(handler, path: str, method: str):
     """Called only AFTER Handler's normal owner gate has admitted the request."""
     if not remote_path(path, method):
         return handler._reply(404, {"ok": False, "error": "No such living-room control."})
-    if method == "GET" and path == PREFIX and not handler.path.split("?", 1)[0].endswith("/"):
-        handler.send_response(302)
-        handler.send_header("Location", PREFIX + "/")
-        handler.send_header("Content-Length", "0")
-        handler.end_headers()
-        return
     body = None
     if method == "POST":
         if (handler.headers.get("Origin") != PUBLIC_ORIGIN

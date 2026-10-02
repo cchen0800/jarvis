@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>Remote</title>
+<link rel="stylesheet" href="/remote.css?v=__REMOTE_VERSION__">
+<script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
+</head>
+<!--
+  The phone remote for both rooms (design: the "Room Remotes Redesign" canvas,
+  2026-10-01). One small bar at the bottom opens four panels: TV, Lights, TJ
+  and Settings. Tap the open tab to close it and see the room's wallpaper.
+  The room picker at the top switches rooms without a reload.
+  server.py fills data-room (which room opens first) and data-token.
+-->
+<body data-room="__REMOTE_ROOM__" data-token="__TOKEN__" data-open="tv">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M4 6v12l8-6z"/><path d="M16 6v12M20 6v12"/></symbol>
+    <symbol id="i-rew" viewBox="0 0 24 24"><path d="M3 4v6h6"/><path d="M4.6 15a8.4 8.4 0 1 0 1.9-8.6L3 10"/><text x="13" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M21 4v6h-6"/><path d="M19.4 15a8.4 8.4 0 1 1-1.9-8.6L21 10"/><text x="11" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/></symbol>
+    <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></symbol>
+    <symbol id="i-paw" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="5.5" cy="10.5" rx="1.8" ry="2.3"/><ellipse cx="9" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="15" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="18.5" cy="10.5" rx="1.8" ry="2.3"/><path d="M12 11.8c-2.7 0-5.4 3.4-5.4 5.6 0 1.6 1.2 2.4 2.7 2.4 1.1 0 1.8-.6 2.7-.6s1.6.6 2.7.6c1.5 0 2.7-.8 2.7-2.4 0-2.2-2.7-5.6-5.4-5.6z"/></g></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12h10l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  </defs>
+</svg>
+
+<div class="wall" aria-hidden="true"><img id="wall-a" alt=""><img id="wall-b" alt=""></div>
+<div class="scrim" aria-hidden="true"></div>
+<h1 class="sr-only" id="page-title">Remote</h1>
+
+<header class="top">
+  <button type="button" id="room-button" class="glass capsule" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">
+    <i id="alive" class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span><svg class="ic s14 bold" aria-hidden="true"><use href="#i-down"/></svg>
+  </button>
+  <button type="button" id="power" class="glass round" aria-label="TV power" aria-pressed="false" data-only="bedroom" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
+</header>
+<p id="now" class="now" role="status">Connecting…</p>
+
+
+<main class="stage">
+  <!-- TV: the pad, the keys under it, the volume, and the typing field. -->
+  <section class="panel tv" data-panel="tv" aria-label="TV remote">
+    <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
+      <div class="seg pad-mode" role="group" aria-label="Pad mode">
+        <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button>
+      </div>
+      <div class="pad-hint" id="pad-hint" aria-hidden="true">
+        <span class="h1">Slide to move · tap to click</span>
+        <span class="h2" id="pad-hint2">Two fingers to scroll</span>
+        <span class="h3" id="pad-word"></span>
+      </div>
+      <div class="dpad" id="dpad" role="group" aria-label="Arrow keys" hidden>
+        <button type="button" class="dir up" data-arrow="up" aria-label="Up"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
+        <button type="button" class="dir left" data-arrow="left" aria-label="Left"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <button type="button" class="ok" data-arrow="enter">OK</button>
+        <button type="button" class="dir right" data-arrow="right" aria-label="Right"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
+        <button type="button" class="dir down" data-arrow="down" aria-label="Down"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+      </div>
+      <i id="touch-mark" class="touch-mark" hidden></i>
+      <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Scroll wheel. Drag up or down to scroll the TV." aria-orientation="vertical" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
+        <span class="wheel-arrow top" aria-hidden="true"><svg class="ic s22"><use href="#i-up"/></svg></span>
+        <span class="ridges" aria-hidden="true"><span class="ridge-track" id="ridges"></span></span>
+        <span class="wheel-arrow bottom" aria-hidden="true"><svg class="ic s22"><use href="#i-down"/></svg></span>
+      </div>
+    </div>
+    <div class="keys5">
+      <button type="button" class="glass key" data-key="back" aria-label="Back"><svg class="ic s24" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <button type="button" class="glass key" data-key="rewind" aria-label="Back 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-rew"/></svg></button>
+      <button type="button" class="key white" data-key="play_pause" aria-label="Play or pause"><svg class="ic s26" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button type="button" class="glass key" data-key="forward" aria-label="Forward 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+      <button type="button" class="glass key" data-home aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
+    </div>
+    <div class="glass volume" role="group" aria-label="Volume" data-needs="volume">
+      <button type="button" data-key="volume_down" aria-label="Volume down"><svg class="ic s22" aria-hidden="true"><use href="#i-minus"/></svg></button>
+      <button type="button" data-key="mute" class="mute"><svg class="ic s20" aria-hidden="true"><use href="#i-speaker"/></svg>Mute</button>
+      <button type="button" data-key="volume_up" aria-label="Volume up"><svg class="ic s22" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    </div>
+    <button type="button" class="glass ask" id="open-typing"><svg class="ic s22 accent" aria-hidden="true"><use href="#i-keys"/></svg>Type on the TV, or ask Jarvis</button>
+  </section>
+
+  <!-- Lights: the looks first (one tap sets every light), then each light. -->
+  <section class="panel glass card" data-panel="lights" aria-label="Lights" hidden>
+    <div class="head">
+      <div class="titles"><h2>Lights</h2><span id="look-line" class="sub">Reading the room…</span></div>
+      <div class="head-actions">
+        <button type="button" class="pill" id="edit-looks" aria-pressed="false">Edit</button>
+        <button type="button" class="pill" id="all-lights">All off</button>
+      </div>
+    </div>
+    <div id="looks" class="looks" role="group" aria-label="Looks"></div>
+    <div id="light-list" class="light-list"></div>
+    <div class="colour" id="colour">
+      <span class="sub" id="colour-line">Colour</span>
+      <div id="swatches" class="swatches" role="group" aria-label="Colour"></div>
+      <p id="plug-note" class="note" hidden>This lamp sits on a smart plug. It turns on and off, and nothing else.</p>
+    </div>
+    <p id="lights-note" class="note" role="status"></p>
+  </section>
+
+  <!-- TJ: one portion now, and the meal plan the feeder keeps itself. -->
+  <section class="panel glass card" data-panel="tj" aria-label="TJ" hidden>
+    <div class="head">
+      <div class="titles"><h2>TJ</h2><span id="tj-line" class="sub">Asking the feeder…</span></div>
+      <span id="tj-chip" class="chip" role="status"><i class="dot" aria-hidden="true"></i><span id="tj-chip-text">Checking</span></span>
+    </div>
+    <button type="button" id="tj-feed" class="feed"><svg class="ic s24" aria-hidden="true"><use href="#i-paw"/></svg><span class="feed-text"><span class="big">Feed 1 portion</span><span class="small" id="tj-last">No button feed yet today</span></span></button>
+    <p id="tj-said" class="note" aria-live="polite" hidden></p>
+    <div class="row-head"><h3>Meals</h3><span id="tj-total" class="sub"></span></div>
+    <div id="tj-meals" class="meals"></div>
+    <div class="two-buttons">
+      <button type="button" id="tj-add" class="pill big">Add meal</button>
+      <button type="button" id="tj-save" class="pill big save" disabled>Save schedule</button>
+    </div>
+    <p class="note centre">Meals are saved on the feeder, so they run even when Jarvis is down.</p>
+  </section>
+
+  <!-- Settings: the room's wallpaper, its screensaver, and the TV itself. -->
+  <section class="panel glass card settings" data-panel="settings" aria-label="Settings" hidden>
+    <h2>Wallpaper</h2>
+    <p class="note" id="wall-note"></p>
+    <div class="seg" role="group" aria-label="Collection"><button type="button" data-source="bing" aria-pressed="true">Bing photos</button><button type="button" data-source="wallhaven" aria-pressed="false">Curated art</button></div>
+    <div id="walls" class="walls" role="group" aria-label="Wallpaper"></div>
+    <label class="row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate"></label>
+
+    <h2>Screensaver</h2>
+    <div data-only="living" hidden>
+      <div id="scenes" class="chips" role="group" aria-label="Screensaver scene"></div>
+      <div class="row"><span>Start when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
+    </div>
+    <div data-only="bedroom" hidden>
+      <button type="button" class="row link" data-act="ambient" data-needs="ambient">Start the screensaver</button>
+    </div>
+    <button type="button" class="row link" data-act="lightsync" data-needs="lightsync">Start light sync</button>
+
+    <h2>TV</h2>
+    <div data-only="bedroom" hidden>
+      <label class="row"><span>TV power</span><input type="checkbox" switch class="switch" id="tv-power"></label>
+      <div class="row column"><span>Input</span>
+        <div class="seg three" id="inputs" role="group" aria-label="TV input"><button type="button" data-input="mini" aria-pressed="false">Mac Mini</button><button type="button" data-input="hdmi1" aria-pressed="false">HDMI 1</button><button type="button" data-input="hdmi3" aria-pressed="false">HDMI 3</button></div>
+      </div>
+      <div class="row column" data-needs="sleep"><span class="lines across"><span>Sleep</span><span class="sub" id="sleep-left"></span></span>
+        <div class="seg" role="group" aria-label="Sleep timer"><button type="button" data-sleep="0" aria-pressed="true">Off</button><button type="button" data-sleep="30" aria-pressed="false">30 min</button><button type="button" data-sleep="60" aria-pressed="false">60 min</button><button type="button" data-sleep="90" aria-pressed="false">90 min</button></div>
+      </div>
+      <label class="row"><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off"></label>
+    </div>
+    <button type="button" class="row link" data-key="fullscreen" data-needs="fullscreen">Full screen</button>
+    <label class="row column"><span class="lines across"><span>Pointer speed</span><span class="sub" id="speed-text">1.5×</span></span><input type="range" id="speed" min="0.5" max="3" step="0.25" value="1.5"></label>
+    <button type="button" class="row link" id="reconnect">Reconnect</button>
+  </section>
+
+  <!-- Typing: to the box picked on the TV, or a request to Jarvis. -->
+  <section class="panel glass card typing" data-panel="typing" aria-label="Send text" hidden>
+    <div class="head"><h2 id="type-title">Type on the TV</h2><button type="button" class="pill" id="typing-done">Done</button></div>
+    <div class="seg" role="group" aria-label="Send to"><button type="button" data-target="tv" aria-pressed="true">Type on the TV</button><button type="button" data-target="jarvis" aria-pressed="false">Ask Jarvis</button></div>
+    <form id="type-form">
+      <label class="sr-only" for="type-text" id="type-label">Text for the TV</label>
+      <textarea id="type-text" rows="3" maxlength="2000" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pick a box on the TV first, then type here"></textarea>
+      <div id="tv-tools" class="tools">
+        <label class="row slim"><span>Press Enter after sending</span><input type="checkbox" switch class="switch" id="type-enter" checked></label>
+        <div class="keys3 small">
+          <button type="button" class="pill big" data-key="backspace">Delete</button>
+          <button type="button" class="pill big" data-key="tab">Next field</button>
+          <button type="submit" class="pill big white">Send</button>
+        </div>
+      </div>
+      <div id="jarvis-tools" class="tools across" hidden>
+        <span class="note">Try: open HBO Max, find Severance on Netflix, lights off.</span>
+        <button type="submit" class="pill big white">Send</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>
+
+<nav id="bar" class="bar glass" aria-label="Remote">
+  <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
+  <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
+  <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
+  <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
+</nav>
+
+<!-- Last but one, so it draws over the panels: the glass needs no z-index. -->
+<div id="menu" class="glass menu" role="menu" aria-label="Rooms" hidden>
+  <button type="button" role="menuitemradio" data-room-pick="living" aria-checked="false"><span class="names"><span class="name">Living room</span><span class="sub" id="menu-living">P3</span></span><svg class="ic s18 bold tick" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <button type="button" role="menuitemradio" data-room-pick="bedroom" aria-checked="false"><span class="names"><span class="name">Bedroom</span><span class="sub" id="menu-bedroom">Mac Mini</span></span><svg class="ic s18 bold tick" aria-hidden="true"><use href="#i-check"/></svg></button>
+  <span class="rule" aria-hidden="true"></span>
+  <a id="app-link" role="menuitem" href="/app">Open the Jarvis app<svg class="ic s16 bold" aria-hidden="true"><use href="#i-out"/></svg></a>
+</div>
+
+<dialog id="look-dialog" class="glass look-dialog" aria-labelledby="look-dialog-title">
+  <form method="dialog" id="look-form">
+    <h3 id="look-dialog-title">Save this look</h3>
+    <p class="note" id="look-dialog-hint">A look stores every light in this room exactly as it is now.</p>
+    <label class="sr-only" for="look-name">Name</label>
+    <input id="look-name" maxlength="40" required autocomplete="off" placeholder="Name it, like Reading">
+    <label class="sr-only" for="look-desc">When Jarvis should pick it</label>
+    <input id="look-desc" maxlength="160" autocomplete="off" placeholder="When should Jarvis pick this?">
+    <div class="two-buttons">
+      <button type="button" class="pill big" id="look-cancel">Cancel</button>
+      <button type="submit" class="pill big white" id="look-save">Save</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

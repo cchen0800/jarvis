@@ -1,7 +1,7 @@
 """The bedroom half of the TV OS: the phone remote and the home screen.
 
-The living room (livingroom/server.mjs) and the bedroom share one front end
-(tvos/home.html, tvos/remote.html, tvos/os.js) and one small protocol: a
+The living room (livingroom/server.mjs) and the bedroom share one phone
+remote (web/remote.html, since 2026-10-01) and one small protocol: a
 catalog, a status, and a list of actions. This module is the bedroom's
 reading of that protocol. It checks every action before anything moves, then
 hands each one to `Hands`, which server.py fills with the stage functions it
@@ -377,16 +377,19 @@ def light_command(text, looks=()) -> dict | None:
     if not isinstance(text, str) or not text.strip() or len(text) > 500:
         return None
     s = re.sub(r"^(?:jarvis )", "", _norm(text))
-    s = re.sub(r"^(?:(?:please|turn|switch|set|make)\s+)+", "", s)
-    s = re.sub(r"^(?:(?:the|all|all of|my)\s+)+", "", s)
-    m = re.fullmatch(r"(?:lights?|everything) (on|off)", s) or re.fullmatch(r"(on|off)", s)
+    s = re.sub(r"^(?:(?:please|turn|switch|set|make|dim)\s+)+", "", s)
+    s = re.sub(r"^(?:(?:the|all|all of|my|bedroom|bed room)\s+)+", "", s)
+    m = (re.fullmatch(r"(?:lights?|everything) (on|off)", s) or re.fullmatch(r"(on|off)", s)
+         # "turn off the lights": the switch came before the lights.
+         or re.fullmatch(r"(on|off) (?:(?:the|all|all of|my|bedroom|bed room)\s+)*(?:lights?|everything)", s))
     if m:
         return {"set": {"name": "all", "on": m.group(1) == "on"}}
     m = re.fullmatch(r"(lights?|everything|brightness) (?:to |at )?(\d{1,3})(?: ?%| percent)?", s)
     if m and 1 <= int(m.group(2)) <= 100:
         return {"set": {"name": "all", "on": True, "brightness": int(m.group(2))}}
     for word, name in sorted(_LIGHT_WORDS.items(), key=lambda kv: -len(kv[0])):
-        m = re.fullmatch(re.escape(word) + r" (on|off)", s)
+        m = (re.fullmatch(re.escape(word) + r" (on|off)", s)
+             or re.fullmatch(r"(on|off) (?:the |my )?" + re.escape(word), s))
         if m:
             return {"set": {"name": name, "on": m.group(1) == "on"}}
         m = re.fullmatch(re.escape(word) + r" (?:to |at )?(\d{1,3})(?: ?%| percent)?", s)

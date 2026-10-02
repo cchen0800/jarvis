@@ -129,6 +129,7 @@ COMMAND_TOOLS = frozenset({
     "watch", "browse", "tv_queue", "set_voice", "display", "shape", "doodle",
     "clear",
     "stage_hints", "tv_lock", "tv_glow", "point_at", "annotate", "present",
+    "feed_tj",
 })
 # A run-on with no full stop in it is cut at this many words.
 COMMAND_WORDS = 16
@@ -390,6 +391,27 @@ TOOLS = [
             "type": "object",
             "properties": {"on": {"type": "boolean"}},
             "required": ["on"],
+        },
+    },
+    {
+        "name": "feed_tj",
+        "description": (
+            "TJ is Chris's cat. This drops dry food from his feeder into his "
+            "bowl. 'Feed TJ', 'give TJ two portions' is action feed. 'Did TJ "
+            "eat', 'when does TJ eat next' is action status, which carries "
+            "his feeding schedule. The schedule is edited on the TJ tab of "
+            "either phone remote, not by voice. Only feed when "
+            "Chris asks for it in this turn. Read the result: say what it "
+            "says, and if it refused, say why."),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["feed", "status"],
+                           "description": "Default feed."},
+                "portions": {"type": "integer",
+                             "description": "Only if he said a number. "
+                                            "Default 1."},
+            },
         },
     },
     {
@@ -1888,6 +1910,11 @@ def _panel_body(action: str, a: dict, heard: str = "") -> dict:
     return body
 
 
+def _feed_body(a: dict) -> dict:
+    return {"action": (a.get("action") or "feed").lower(),
+            "portions": a.get("portions") or 1, "by": "voice"}
+
+
 class Tools:
     """Runs a function call against homectl. Import the modules lazily, so a
     laptop running the test harness never needs Govee or ADB installed."""
@@ -1938,6 +1965,11 @@ class Tools:
         body = {"action": (a.get("action") or "start").lower(),
                 "show": a.get("show") or "", "seconds": a.get("seconds")}
         return self._server_post("/lightshow", body, timeout=10)
+
+    def _feed_tj(self, a: dict):
+        """At the room's route, so the daily cap is counted in one place
+        whichever door asked."""
+        return self._server_post("/feeder", _feed_body(a), timeout=20)
 
     def _tv_glow(self, a: dict):
         """A setting on the room server, so it lands where the page's acks
@@ -2466,6 +2498,9 @@ class HTTPTools(Tools):
         return self._req("POST", "/lightshow", {
             "action": (a.get("action") or "start").lower(),
             "show": a.get("show") or "", "seconds": a.get("seconds")})
+
+    def _feed_tj(self, a: dict):
+        return self._req("POST", "/feeder", _feed_body(a))
 
     def _tv_glow(self, a: dict):
         return self._req("POST", "/glow", {"on": bool(a.get("on", True))})
