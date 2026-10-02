@@ -22,6 +22,18 @@ handoff are not built. Details: `tvos/README.md`, Screensaver.
 - **Fixed on the way:** the bedroom's waking key or click also pressed the
   highlighted tile, so waking the screen opened an app.
 
+**Update, 17:30: the redesign is live on both TVs (`2dc303f`).** Moving
+scenes (flow, aurora, night sky, photos) with up to four small cards in a
+line along the bottom, and headlines with pictures, two of them Onion
+stories under a serious paper's name (Chris's gag; see `tvos/README.md`).
+The bridge copy was reinstalled (old one: `lights_bridge.before-photos.py`).
+
+- **Trap: a tar made on the Mac carries `._*` helper files.** The first P3
+  copy left 74 of them, one named `._.`, which PowerShell cannot open, and
+  the next backup step stopped on it. Build the tar with
+  `COPYFILE_DISABLE=1 tar --exclude='._*'`, and delete a stray one with
+  `cmd /c del "\\?\C:\Users\Public\JarvisLivingRoom\._."`.
+
 # Handoff: the TV OS night build (2026-10-01)
 
 Read this first. Older handoffs follow below (light sync, then the camera).
