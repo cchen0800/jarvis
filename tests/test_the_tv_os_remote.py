@@ -546,6 +546,20 @@ class TheScreensAreServedTests(unittest.TestCase):
             self.assertEqual(status, 200, path)
             self.assertNotIn(server.TOKEN.encode() or b"\0", body)
 
+    def test_the_screensaver_themes_are_served(self) -> None:
+        """Chris, 2026-10-02: cycle through the fifty new themes on the TV.
+        standby.js shows them in a frame from /tvos/themes/; nothing outside
+        the folder's own names comes back."""
+        for path in ("/tvos/themes/12-moon-sea.html", "/tvos/themes/frame.js",
+                     "/tvos/themes/frame.css", "/tvos/themes/themes.js"):
+            status, body = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 200, path)
+            self.assertNotIn(server.TOKEN.encode() or b"\0", body)
+        for path in ("/tvos/themes/README.md", "/tvos/themes/shot.sh",
+                     "/tvos/themes/..%2F..%2Fserver.py", "/tvos/themes/99-none.html"):
+            status, _ = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 404, path)
+
     def test_the_site_is_the_remote(self) -> None:
         """Chris, 2026-10-01: the whole public site is the remote. The bare
         address lands an owner on it, the living room is the same page

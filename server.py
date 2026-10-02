@@ -5554,6 +5554,16 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                    "anton", "nunito", "instrument-serif", "bricolage-grotesque",
                    "unbounded", "big-shoulders-display")}}
 _TVOS: dict = {}
+# The fifty screensaver themes in design/screensavers. tvos/standby.js shows
+# one at a time in a frame, from /tvos/themes/. Only names in the folder's
+# own pattern are served, and a theme page may load Google Fonts and cdnjs
+# (the README's rule) but talk to nothing.
+THEMES_DIR = config.APP_DIR / "design" / "screensavers"
+THEME_FILE = re.compile(r"^(\d\d-[a-z0-9-]+\.html|frame\.js|frame\.css|themes\.js)$")
+THEME_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+             "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
+             "connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 # The phone remote (web/remote.html) for both rooms. Its script and style hold
 # nothing secret, so they are open like the icons. The page asks for them by
 # a hash of their bytes, so a phone can cache them until they change.
@@ -6414,6 +6424,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", TVOS_ASSETS[path])
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if method == "GET" and path.startswith("/tvos/themes/"):
+            name = path.removeprefix("/tvos/themes/")
+            asset = THEMES_DIR / name
+            if not THEME_FILE.match(name) or not asset.is_file():
+                return self._reply(404, {"ok": False, "error": "unknown theme"})
+            body = asset.read_bytes()
+            kind = {"html": "text/html", "js": "text/javascript", "css": "text/css"}[name.rsplit(".", 1)[1]]
+            self.send_response(200)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", THEME_CSP)
             self.end_headers()
             self.wfile.write(body)
             return

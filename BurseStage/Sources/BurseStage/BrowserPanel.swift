@@ -178,6 +178,7 @@ final class BrowserPanel: NSView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()   // stays logged in between sites
         cfg.applicationNameForUserAgent = Self.safariAgentSuffix()
+        cfg.userContentController.addUserScript(PageFullscreen.script())
         web = WKWebView(frame: .zero, configuration: cfg)
         // Safari's own words, not WebKit's bare ones. A WKWebView introduces
         // itself without "Version/x Safari/x", and Amazon answers that with

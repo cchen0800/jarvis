@@ -139,3 +139,16 @@
 @keyframes jsb-ribbon{0%{transform:translateX(-7%) rotate(-7deg) skewX(-14deg) scaleY(.75)}100%{transform:translateX(7%) rotate(-3deg) skewX(12deg) scaleY(1.25)}}
 @keyframes jsb-breathe{to{transform:translate(-30px,-25px) scale(1.1)}}
 @media (prefers-reduced-motion:reduce){.jsb *{animation:none!important;transition:none!important}}
+
+/* ------------------------------------------------------------- themes */
+/* A designed theme (design/screensavers) is a whole page in a frame, with
+   its own clock and cards, so this file's step aside while one shows. The
+   frame reaches a little past the screen, so the minute step never shows
+   an edge. Nothing in it can be clicked or take the keys. */
+.jsb-theme iframe{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);border:0;
+  display:block;pointer-events:none;background:#000}
+.jsb.themed .jsb-shade,.jsb.themed .jsb-top,.jsb.themed .jsb-cards,.jsb.themed .jsb-credit,.jsb.themed .jsb-pager{display:none}
+/* the scene's name, for a few seconds after left or right */
+.jsb-name{position:absolute;left:50%;top:72px;transform:translateX(-50%);white-space:nowrap;padding:12px 22px;border-radius:999px;background:rgb(12 13 19 / .62);
+  border:1px solid var(--line);font-size:22px;letter-spacing:.02em;color:#fffce1;opacity:0;transition:opacity .5s ease}
+.jsb-name.on{opacity:1;transition-duration:.2s}

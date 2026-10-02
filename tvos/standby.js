@@ -21,6 +21,13 @@
 //
 // Left and right change the scene, and it then stays. Up and down hide and
 // show the cards. Any other key is the page's to treat as "wake up".
+//
+// After the four scenes, left and right walk on through the fifty designed
+// themes (design/screensavers, served beside this file at themes/). A theme
+// is a whole page with its own clock and cards, so it runs in a frame over
+// the backdrop and this file's clock and cards step aside. The frame is made
+// when its theme comes up and thrown away when it goes, so only one theme
+// ever draws. The automatic turn stays on the four scenes.
 (function() {
   'use strict';
   // name -> [family, weight, style]. Cell widths are measured from the
@@ -37,6 +44,11 @@
   const SCENES=['flow','aurora','sky','photos'];
   const SCENE_MS=3*60000,PHOTO_MS=3*60000,STORY_MS=20000,DRIFT_MS=60000;
   const KEY='jarvis-standby';
+  // Where the themes are: beside this file, so /tvos/standby.js finds
+  // /tvos/themes/ in the bedroom and /standby.js finds /themes/ in the
+  // living room.
+  const BASE=(document.currentScript?.src||'').replace(/standby\.js(\?.*)?$/,'themes/');
+  const THEME_ID=/^\d\d-[a-z0-9-]+$/;
 
   const el=(tag,cls,...kids)=>{const n=document.createElement(tag);if(cls) n.className=cls;for(const k of kids) n.append(k);return n;};
   const css=(n,props)=>{for(const [k,v] of Object.entries(props)) n.style.setProperty(k,v);return n;};
@@ -50,6 +62,18 @@
   const EASE='cubic-bezier(.2,.8,.2,1)';
   const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const moves=n=>Boolean(n && n.animate && !document.hidden && !calm());
+
+  const ago=at=>{if(!at) return '';const m=Math.max(1,Math.round((Date.now()/1000-at)/60));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} d ago`;};
+  const lightValue=l=>!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
+  // The list of themes is a script beside them (themes.js sets
+  // window.THEMES), loaded once, the first time a screensaver is made.
+  function loadThemes(done) {
+    const ready=()=>done((window.THEMES||[]).filter(t=>t&&THEME_ID.test(t.id)&&t.id!=='00-example')
+      .map(t=>({id:t.id,name:String(t.name||t.id)})).sort((a,b)=>a.id.localeCompare(b.id)));
+    if(window.THEMES) return ready();
+    if(!BASE.includes('themes/')) return;
+    const s=document.createElement('script');s.src=BASE+'themes.js';s.onload=ready;document.head.append(s);
+  }
 
   function load() {try {return JSON.parse(localStorage.getItem(KEY)||'{}')||{};} catch {return {};}}
   function save(v) {try {localStorage.setItem(KEY,JSON.stringify(v));} catch {}}
@@ -158,6 +182,8 @@
     delete settings.layout;
     let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[]};
     const warm=new Map();
+    let themes=[],frame=null,nameTimer=0;
+    loadThemes(list=>{themes=list;});
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
     // The arrive and leave animations now running; the next show or hide
     // cancels them, so a fast wake and sleep never leaves a card half faded.
@@ -172,7 +198,8 @@
     const photoA=el('div','jsb-photo'),photoB=el('div','jsb-photo');let photoFront=photoA;
     const scenes={flow:flow.box,aurora:auroraScene(),sky:skyScene(),
       photos:el('div','jsb-scene jsb-photos',el('div','jsb-photo-none'),photoA,photoB)};
-    const backdrop=el('div','jsb-backdrop',...SCENES.map(s=>scenes[s]),el('div','jsb-shade'));
+    const themeBox=el('div','jsb-scene jsb-theme');
+    const backdrop=el('div','jsb-backdrop',...SCENES.map(s=>scenes[s]),themeBox,el('div','jsb-shade'));
 
     // the clock and the cards sit on a 1920x1080 stage, scaled to fit
     const stage=el('div','jsb-stage'),drift=el('div','jsb-drift');
@@ -196,8 +223,11 @@
     const cNews=el('div','jsb-card jsb-c-news',newsPic,newsText);
     const cards=el('div','jsb-cards');
     const pager=el('div','jsb-pager',...SCENES.map(()=>el('i')));
+    // The scene's name, for a few seconds after left or right, so a theme
+    // worth keeping can be named: "Moon sea · 12 of 50".
+    const label=el('div','jsb-name');
 
-    drift.append(top,cards,credit,pager);stage.append(drift);
+    drift.append(top,cards,credit,pager);stage.append(drift,label);
     root.append(backdrop,stage,el('div','jsb-night-red'),el('div','jsb-night-dim'));
     cLights.addEventListener('click',e=>e.stopPropagation());
     root.addEventListener('click',()=>opts.onWake?.());
@@ -208,7 +238,7 @@
     fit();addEventListener('resize',fit);
     // A still clock on a panel for hours marks it. Step a few pixels each
     // minute; a step is free, where a running animation made the TV lag.
-    const step=()=>{const r=Math.random;drift.style.transform=`translate(${Math.round((r()-.5)*16)}px,${Math.round((r()-.5)*12)}px)`;};
+    const step=()=>{const r=Math.random;drift.style.transform=themeBox.style.transform=`translate(${Math.round((r()-.5)*16)}px,${Math.round((r()-.5)*12)}px)`;};
 
     // ---------------------------------------------------------- fonts
     async function applyFont() {
@@ -251,7 +281,7 @@
     function drawLights() {
       lightsRoom.textContent=(data.room||'Room')+' lights';
       rows.replaceChildren(...data.lights.slice(0,3).map(l=>{
-        const value=!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
+        const value=lightValue(l);
         const dot=el('span','dot');
         if(l.on) css(dot,{background:l.color||'#ffa757','box-shadow':`0 0 10px ${l.color||'#ffa757'}`});
         const row=el('div','jsb-row'+(l.on?' lit':''),dot,el('span','name',l.name),el('span','value',value));
@@ -262,7 +292,7 @@
     function drawStory() {
       const list=data.headlines;if(!list.length) return;
       const h=list[story%list.length];
-      const ago=at=>{if(!at) return '';const m=Math.max(1,Math.round((Date.now()/1000-at)/60));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} d ago`;};
+      postTheme();
       newsSrc.textContent=[h.source,ago(h.at)].filter(Boolean).join(' · ');
       newsTitle.textContent=h.title;
       cNews.classList.toggle('has-pic',!!h.photo);
@@ -319,20 +349,58 @@
     }
     // The photo scene needs photos; the drawn ones always work.
     const available=()=>SCENES.filter(s=>s!=='photos' || data.photos.length);
+    const isTheme=id=>themes.some(t=>t.id===id);
+    const ring=()=>[...available(),...themes.map(t=>t.id)];
+
+    // ---------------------------------------------------------- themes
+    // The room as a theme's cards want it (design/screensavers/frame.js).
+    function room() {
+      const m=data.music,h=data.headlines.length?data.headlines[story%data.headlines.length]:null,w=data.weather;
+      const at=m?.duration_ms?((m.progress_ms||0)+Math.max(0,Date.now()-(m.at||Date.now()/1000)*1000))/m.duration_ms:0;
+      return {room:data.room,
+        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky)}:null,
+        music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
+        lights:data.lights.slice(0,3).map(l=>({name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
+        headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
+    }
+    function postTheme() {
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare')},location.origin);
+    }
+    function openTheme(id) {
+      if(frame?.dataset.id===id) return;
+      closeTheme();
+      frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
+      frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
+      frame.addEventListener('load',postTheme);
+      frame.src=BASE+id+'.html';
+      themeBox.append(frame);
+    }
+    function closeTheme() {frame?.remove();frame=null;}
+    function announce() {
+      const t=themes.find(x=>x.id===scene);
+      label.textContent=t?`${t.name} · ${themes.indexOf(t)+1} of ${themes.length}`:cap(scene);
+      label.classList.add('on');clearTimeout(nameTimer);
+      nameTimer=setTimeout(()=>label.classList.remove('on'),4000);
+    }
     // A scene picked with left or right settles in from a touch closer while
     // it fades up. The automatic turn every few minutes only crossfades: a
     // long zoom under the glass cards is the kind of motion that made the
     // bedroom TV lag.
     const settling=new Map();
     function setScene(next,quick=false) {
-      scene=available().includes(next)?next:'flow';sceneAt=Date.now();
+      scene=available().includes(next)||isTheme(next)?next:'flow';sceneAt=Date.now();
+      const themed=isTheme(scene),box=themed?themeBox:scenes[scene];
       root.classList.toggle('quick',quick);
-      if(shown && quick && moves(scenes[scene])) {
+      root.classList.toggle('themed',themed);
+      if(shown && quick && moves(box) && !themed) {
         settling.get(scene)?.cancel();
-        const a=scenes[scene].animate([{transform:'scale(1.04)'},{transform:'none'}],{duration:900,easing:EASE});
+        const a=box.animate([{transform:'scale(1.04)'},{transform:'none'}],{duration:900,easing:EASE});
         a.finished.catch(()=>{});settling.set(scene,a);
       }
       for(const s of SCENES) scenes[s].classList.toggle('on',s===scene);
+      themeBox.classList.toggle('on',themed);
+      if(themed && shown) openTheme(scene);else closeTheme();
+      if(shown && quick) announce();
       [...pager.children].forEach((p,i)=>{p.classList.toggle('on',SCENES[i]===scene);p.hidden=!available().includes(SCENES[i]);});
       root.dataset.scene=scene;
       credit.textContent='';
@@ -360,7 +428,8 @@
         for(const h of data.headlines) if(h.photo && !warm.has(h.photo)) {const i=new Image();i.src=h.photo;warm.set(h.photo,i);}
         while(warm.size>12) warm.delete(warm.keys().next().value);
         drawWeather();drawMusic();drawLights();drawStory();drawCards();
-        if(shown) {tick();if(scene==='photos') drawPhoto();if(!available().includes(scene)) setScene('flow');}
+        if(shown) {tick();if(scene==='photos') drawPhoto();if(!available().includes(scene) && !isTheme(scene)) setScene('flow');}
+        postTheme();
       },
       configure(next={}) {
         if(next.font && FONTS[next.font]) settings.font=next.font;
@@ -372,7 +441,7 @@
       // With nothing passed the scenes take turns. `scene` keeps one up;
       // `photo` keeps one picture up in the photo scene.
       show(pick={}) {
-        pinnedScene=SCENES.includes(pick.scene)?pick.scene:null;
+        pinnedScene=SCENES.includes(pick.scene)||isTheme(pick.scene)?pick.scene:null;
         if((pick.photo||null)!==pinnedPhoto) {pinnedPhoto=pick.photo||null;photoAt=-1;}
         const wasShown=shown;shown=true;
         setScene(pinnedScene || (wasShown?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));
@@ -400,17 +469,17 @@
         fly(top,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-14px)'}],{duration:240,fill:'forwards'});
         // Cards already put away with down stay away: no flash back to view.
         if(!root.classList.contains('bare')) fly(cards,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(22px)'}],{duration:240,fill:'forwards'});
-        root.classList.remove('on');setTimeout(()=>{if(!shown) {root.hidden=true;land();}},360);
+        root.classList.remove('on');setTimeout(()=>{if(!shown) {root.hidden=true;land();closeTheme();}},360);
       },
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
       key(name) {
         if(!shown) return false;
         if(name==='left' || name==='right') {
-          const list=available(),i=list.indexOf(scene);
+          const list=ring(),i=list.indexOf(scene);
           pinnedScene=list[(i+(name==='right'?1:-1)+list.length)%list.length];setScene(pinnedScene,true);return true;
         }
-        if(name==='up' || name==='down') {root.classList.toggle('bare',name==='down');return true;}
+        if(name==='up' || name==='down') {root.classList.toggle('bare',name==='down');postTheme();return true;}
         return false;
       },
     };
@@ -419,5 +488,5 @@
     return api;
   }
 
-  window.JarvisStandby={mount,fonts:Object.keys(FONTS),scenes:SCENES};
+  window.JarvisStandby={mount,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
 })();

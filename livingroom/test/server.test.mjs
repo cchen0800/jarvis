@@ -101,3 +101,16 @@ test('Light sync: the remote button opens the page on the TV, only where the hel
   }
   assert.deepEqual(seen,['ensure','http://127.0.0.1:18142/?mode=orbit'],'the helper is started before the page opens');
 });
+
+test('The fifty screensaver themes are served for the screensaver frame, and nothing else',async t=> {
+  const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  for(const path of ['/themes/12-moon-sea.html','/themes/frame.js','/themes/frame.css','/themes/themes.js','/tvos/fonts/anton-latin.woff2']) {
+    const res=await fetch(base+path);assert.equal(res.status,200,path);await res.arrayBuffer();
+  }
+  assert.match((await fetch(base+'/themes/12-moon-sea.html')).headers.get('content-security-policy'),/frame-ancestors 'self'/);
+  for(const path of ['/themes/README.md','/themes/shot.sh','/themes/99-none.html','/themes/..%2Fserver.mjs']) {
+    const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
+  }
+});

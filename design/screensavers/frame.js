@@ -191,6 +191,56 @@
     addEventListener('pointermove', () => window.parent.postMessage({frameKey: 'move'}, '*'));
   }
 
+  // On a TV, the screensaver (tvos/standby.js) shows a theme in a frame and
+  // posts the room's real weather, music, lights and headline here, so the
+  // cards stop showing the sample data. {bare: true} puts the cards away.
+  const wxLow = wx.querySelector('.fr-wx-line .fr-muted'), wxSky = wx.querySelector('.fr-wx-line').firstChild;
+  const npTitle = np.querySelector('.fr-np-title'), npArtist = np.querySelector('.fr-np-artist');
+  const lightsLabel = lights.querySelector('.fr-label');
+  const newsSrc = news.querySelector('.fr-news-src'), newsTitle = news.querySelector('.fr-news-title');
+  const shown = (card, on) => { card.style.display = on ? '' : 'none'; };
+  function live(d) {
+    const w = d.weather;
+    wx.querySelector('.fr-wx-temp').textContent = w ? Math.round(w.temp) + '°' : '--°';
+    if (wxSky) wxSky.textContent = w ? w.sky : '';
+    if (wxLow) wxLow.textContent = w && Number.isFinite(w.low) ? ' · low ' + Math.round(w.low) + '°' : '';
+    const m = d.music;
+    shown(np, Boolean(m && m.track));
+    if (m && m.track) {
+      npTitle.textContent = m.track;
+      npArtist.textContent = m.artist || '';
+      if (m.art) {
+        art.style.backgroundImage = 'url("' + String(m.art).replace(/["\\\n]/g, '') + '")';
+        art.style.backgroundSize = 'cover';
+      }
+      bar.style.width = Math.round((m.progress || 0) * 100) + '%';
+    }
+    shown(lights, Boolean(d.lights && d.lights.length));
+    if (d.lights && d.lights.length) {
+      lightsLabel.textContent = (d.room || 'Room') + ' lights';
+      lights.querySelectorAll('.fr-row').forEach(r => r.remove());
+      for (const l of d.lights.slice(0, 3)) {
+        const dot = el('span', 'fr-dot');
+        if (l.on) dot.style.setProperty('--dot', l.color || '#ffa757');
+        lights.append(el('div', 'fr-row' + (l.on ? ' lit' : ''), dot, el('span', 'fr-name', l.name), el('span', 'fr-value', l.value)));
+      }
+    }
+    const h = d.headline;
+    shown(news, Boolean(h && h.title));
+    if (h && h.title) {
+      newsSrc.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+      newsTitle.textContent = h.title;
+      pic.style.backgroundImage = h.photo ? 'url("' + String(h.photo).replace(/["\\\n]/g, '') + '")' : '';
+      pic.style.backgroundSize = 'cover';
+      pic.style.backgroundPosition = 'center';
+    }
+  }
+  if (window.parent !== window) addEventListener('message', e => {
+    if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+    if (e.data.room) live(e.data.room);
+    if (typeof e.data.bare === 'boolean') document.documentElement.classList.toggle('fr-bare', e.data.bare);
+  });
+
   window.Frame = {
     stage, scene, overlay, cards, data, fps: 60, still,
     loop(fn) {

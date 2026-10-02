@@ -1,9 +1,16 @@
 # Screensaver themes
 
-Forty designs for the TV screensaver, for Chris to pick from. Each theme is one
+Fifty designs for the TV screensaver, for Chris to pick from. Each theme is one
 HTML file that runs on its own. Open `index.html` to see them all, then open
-one to watch it move. Nothing here is on the TVs yet: a picked theme moves into
-`tvos/standby.js` as a new scene.
+one to watch it move.
+
+**On the TVs (2026-10-02):** start the screensaver, then press Right. After the
+four built-in scenes (flow, aurora, sky, photos) come all fifty themes, with
+the name and number shown for a few seconds. `tvos/standby.js` shows a theme
+in a frame and posts it the room's real weather, music, lights and headline,
+so the cards stop showing the sample data. The bedroom serves this folder at
+`/tvos/themes/`; the living room at `/themes/`, and the P3 needs a copy of it
+in `public/themes/` (without `shots/`).
 
 ## How a theme file is made
 

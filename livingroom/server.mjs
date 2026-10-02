@@ -20,6 +20,15 @@ const shared=file => {
   const tvos=join(ROOT,'..','tvos',file);
   return existsSync(tvos)?tvos:own;
 };
+// The fifty screensaver themes the screensaver shows in a frame, at /themes/.
+// In the repo they are design/screensavers; the P3's copy keeps them in
+// public/themes/. A theme may load Google Fonts and cdnjs, and talk to nothing.
+const THEME_FILE=/^\/themes\/(\d\d-[a-z0-9-]+\.html|frame\.js|frame\.css|themes\.js)$/;
+const THEME_CSP="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+const theme=file => {
+  const own=join(ROOT,'public','themes',file);
+  return existsSync(own)?own:join(ROOT,'..','design','screensavers',file);
+};
 // Remembers the last few apps opened, newest first, with the page each one
 // was left on, for the Continue row. Resume opens that page, not the app's
 // front door. The page is the browser's own record (place), never a URL a
@@ -182,8 +191,15 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const trustedGateway=Boolean(gateway?.key && /^[a-f0-9]{64}$/.test(gateway.key) && gateway.peers?.includes(peer) && typeof gatewaySent==='string' && gatewaySent.length===gateway.key.length && timingSafeEqual(Buffer.from(gatewaySent),Buffer.from(gateway.key)));
       const authorised=pairing.verify(cookie) || trustedGateway;
       const sessionCookie=token => 'jarvis_remote='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+SESSION_AGE/1000;
-      if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
-        const file=shared(path.slice(1));
+      if(req.method==='GET' && THEME_FILE.test(path)) {
+        const name=path.slice('/themes/'.length),file=theme(name);
+        if(!existsSync(file))return respond(404,{error:'No such theme.'});
+        const type=name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html';
+        return respond(200,readFileSync(file,'utf8'),{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':THEME_CSP});
+      }
+      // frame.css asks for the clock fonts at /tvos/fonts/, the bedroom's address.
+      if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^(\/tvos)?\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
+        const file=shared(path.replace(/^\/tvos/,'').slice(1));
         if(!existsSync(file))return respond(404,{error:'No such asset.'});
         return respond(200,readFileSync(file),{'Content-Type':path.endsWith('.svg')?'image/svg+xml':path.endsWith('.woff2')?'font/woff2':'font/ttf'});
       }
