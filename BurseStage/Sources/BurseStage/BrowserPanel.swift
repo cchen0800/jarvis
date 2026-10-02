@@ -422,10 +422,17 @@ final class BrowserPanel: NSView {
         (try? String(data: JSONEncoder().encode(s), encoding: .utf8)) ?? "\"\""
     }
 
-    func media(_ verb: String, seconds: Double, id: Int) {
+    func media(_ verb: String, seconds: Double, id: Int,
+               script: String = "", readBack after: String = "") {
         guard isShowing else {
             return Home.post("/stage/act-result",
                              ["id": id, "ok": false, "why": "no panel is open"])
+        }
+        // The phone's video controls (tvos/media.js) ride in with the act,
+        // so YouTube's and Netflix's own buttons change without a rebuild.
+        // Whatever the script reports goes back to the room as it is.
+        if !script.isEmpty {
+            return mediaScript(verb, script: script, readBack: after, id: id)
         }
         let step = max(1, min(600, seconds))
         let js = """
@@ -490,6 +497,40 @@ final class BrowserPanel: NSView {
                                        "paused": paused, "at": at,
                                        "length": a["length"] as? Int ?? 0,
                                        "muted": a["muted"] as? Bool ?? false])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func mediaScript(_ verb: String, script: String, readBack: String, id: Int) {
+        web.evaluateJavaScript(script) { [weak self] value, error in
+            MainActor.assumeIsolated {
+                var d = value as? [String: Any] ?? [:]
+                if d["ok"] as? Bool != true {
+                    if d["why"] == nil {
+                        d["why"] = error?.localizedDescription ?? "it failed"
+                    }
+                    Log.say("panel \(verb) refused: \(d["why"] ?? "")")
+                    d["ok"] = false
+                    d["id"] = id
+                    return Home.post("/stage/act-result", d)
+                }
+                guard !readBack.isEmpty else {
+                    d["id"] = id
+                    return Home.post("/stage/act-result", d)
+                }
+                // A beat, then look: play() and a seek settle on their own time.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    self?.web.evaluateJavaScript(readBack) { now, _ in
+                        MainActor.assumeIsolated {
+                            var out = d
+                            for (k, v) in now as? [String: Any] ?? [:] { out[k] = v }
+                            out["ok"] = true
+                            out["verb"] = verb
+                            out["id"] = id
+                            Home.post("/stage/act-result", out)
                         }
                     }
                 }

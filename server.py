@@ -4072,7 +4072,11 @@ def _act_result(body: dict) -> dict:
 # loud, not the site's controls: every site draws its own play button and moves
 # it on a redesign, while the video element behaves the same everywhere.
 MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
-               "mute", "unmute")
+               "mute", "unmute",
+               # The phone's video card (tvos/media.js): a status read, a jump
+               # to a time, and the site's own next, skip, captions and full
+               # screen buttons.
+               "status", "seek", "next", "skip", "captions", "fullscreen")
 NAV_WAYS = ("back", "forward", "reload")
 
 
@@ -4182,19 +4186,32 @@ def _panel_media(body: dict) -> dict:
     for a film and not pause it, which made the whole feature a demo rather
     than something to use.
     """
-    _person_took_page(body)
+    verb = str(body.get("verb") or "toggle").strip().lower()
+    # Reading the video is not taking the page from the pilot.
+    if verb != "status":
+        _person_took_page(body)
     if (stage.state() or {}).get("kind") != "panel":
         return {"ok": False, "why": "no browser panel is open"}
-    verb = str(body.get("verb") or "toggle").strip().lower()
     if verb not in MEDIA_VERBS:
         return {"ok": False, "why": f"I can {', '.join(MEDIA_VERBS)}"}
     try:
         seconds = float(body.get("seconds") or 30)
     except (TypeError, ValueError):
         seconds = 30.0
+    act = {"do": "media", "verb": verb, "seconds": max(1.0, min(600.0, seconds))}
+    if verb == "seek":
+        try:
+            act["to"] = max(0.0, min(86400.0, float(body.get("to"))))
+        except (TypeError, ValueError):
+            return {"ok": False, "why": "say a time to jump to"}
 
-    got = _act({"do": "media", "verb": verb,
-                "seconds": max(1.0, min(600.0, seconds))})
+    got = _act(act)
+    if got.get("retry"):
+        # The player's controls were asleep and the page has just woken them.
+        time.sleep(0.4)
+        got = _act(dict(act, again=True))
+    if verb == "status":
+        return got
     if not got.get("answered", True):
         return {"ok": False, "verb": verb,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
@@ -4206,11 +4223,13 @@ def _panel_media(body: dict) -> dict:
     where = _clock(got.get("at"))
     total = _clock(got.get("length"))
     state = "paused" if got.get("paused") else "playing"
-    return {"ok": True, "verb": verb, "paused": bool(got.get("paused")),
+    out = {k: got[k] for k in ("app", "title", "skip", "next", "captions", "found")
+           if k in got}
+    return {**out, "ok": True, "verb": verb, "paused": bool(got.get("paused")),
             "muted": bool(got.get("muted")),
             "at": got.get("at"), "length": got.get("length"),
-            "say": f"{state} at {where}"
-                   + (f" of {total}" if got.get("length") else "")}
+            "say": got.get("say") or (f"{state} at {where}"
+                                      + (f" of {total}" if got.get("length") else ""))}
 
 
 def _panel_nav(body: dict) -> dict:
@@ -5547,6 +5566,7 @@ TVOS_HOME = f"http://127.0.0.1:{PORT}/tvos/home"
 TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
+               "/tvos/media.js": "text/javascript; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/feed.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
@@ -5829,7 +5849,8 @@ def _tvos() -> "tvos_mod.Remote":
             click_at=_tvos_click_at,
             pointer=_tvos_pointer,
             scroll=_tvos_scroll,
-            media=lambda verb, seconds=30: _panel_media({"verb": verb, "seconds": seconds}),
+            media=lambda verb, seconds=30, to=None: _panel_media(
+                {"verb": verb, "seconds": seconds, "to": to}),
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
             volume=_tvos_volume,

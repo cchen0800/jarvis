@@ -48,6 +48,11 @@ PANEL_KEYS = {
 SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
                 "volume_up", "volume_down", "mute")
 SEEK_S = 10            # one press of rewind or forward, in seconds
+# The phone's video card (tvos/media.js, the same in both rooms): a read of
+# what is playing, a jump to a time, and the site's own buttons.
+MEDIA_VERBS = ("status", "toggle", "seek", "back", "forward", "next", "skip",
+               "captions", "fullscreen")
+LONGEST_S = 86400      # a jump past a day is a mistake, not a film
 # The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
 TV_INPUTS = ("mini", "hdmi1", "hdmi3")
 SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
@@ -56,7 +61,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # on the TV and the phone from the start, and the bedroom's were only in the
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
-            "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra")
+            "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -239,6 +244,21 @@ def app_for(url: str) -> str | None:
     return None
 
 
+def _media_row(got: dict) -> dict | None:
+    """The video, the way the phone reads it in both rooms."""
+    if not got.get("found", True):
+        return None
+    return {"app": got.get("app"), "title": got.get("title") or "",
+            "at": got.get("at") or 0, "length": got.get("length") or 0,
+            "paused": bool(got.get("paused")), "skip": got.get("skip"),
+            "next": bool(got.get("next")), "captions": got.get("captions")}
+
+
+def _sentence(text: str) -> str:
+    text = str(text).strip()
+    return text[:1].upper() + text[1:] if text else text
+
+
 # ------------------------------------------------------------------ checking
 
 def validate(action) -> dict:
@@ -272,6 +292,17 @@ def validate(action) -> dict:
         return {"type": "key", "key": key}
     if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
+    if kind == "media":
+        verb = action.get("verb")
+        if verb not in MEDIA_VERBS:
+            raise ValueError("Unsupported video control.")
+        if verb != "seek":
+            return {"type": "media", "verb": verb}
+        to = action.get("to")
+        if (not isinstance(to, (int, float)) or isinstance(to, bool)
+                or to != to or not 0 <= to <= LONGEST_S):
+            raise ValueError("Invalid time.")
+        return {"type": "media", "verb": "seek", "to": float(to)}
     if kind == "launch":
         app = BY_ID.get(action.get("service"))
         if not app:
@@ -516,7 +547,7 @@ class Hands:
     click_at: Callable[[float, float], dict]
     pointer: Callable[[float, float], None]  # draw the pointer, fire and forget
     scroll: Callable[[str, float], None]     # "up"/"down", amount 0.1-1
-    media: Callable[..., dict]               # ("toggle") or ("back", seconds)
+    media: Callable[..., dict]               # ("toggle"), ("back", seconds), ("seek", s, to)
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
     volume: Callable[[str], dict]            # "up", "down", "mute"
@@ -636,7 +667,12 @@ class Remote:
             self.y = max(0.0, min(1.0, self.y + action["dy"] * self.MOVE_SCALE * 16 / 9))
 
         if not h.panel().get("open"):
+            if kind == "media":
+                return {"ok": True, "media": None}
             return self._on_launcher(action)
+
+        if kind == "media":
+            return self._media(action)
 
         if kind == "key":
             key = action["key"]
@@ -671,6 +707,22 @@ class Remote:
             h.pointer(self.x, self.y)
             return self._said(h.click_at(self.x, self.y), "Clicked")
         raise ValueError("Unsupported control.")
+
+    def _media(self, action: dict) -> dict:
+        """The video card: what is playing, read off the page, and a press on
+        it. The answer always carries the newest read, so the phone's bar
+        moves to where the video really is."""
+        verb = action["verb"]
+        got = self.hands.media(verb, SEEK_S, action.get("to")) or {}
+        if verb == "status":
+            if got.get("ok") is False:
+                # No panel, an old app, or a page with nothing on it: no card.
+                return {"ok": True, "media": None}
+            return {"ok": True, "media": _media_row(got)}
+        if got.get("ok") is False:
+            return {"ok": False, "error": _sentence(got.get("why") or "The video did not answer.")}
+        return {"ok": True, "message": _sentence(got.get("say") or "Sent"),
+                "media": _media_row(got)}
 
     def _on_launcher(self, action: dict) -> dict:
         """A press with no app open. The launcher page does it itself."""

@@ -34,6 +34,16 @@ export function feedScript() {
 }
 const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
 
+// The phone's video controls, shared with the bedroom (tvos/media.js). In
+// the repo it is read from tvos/; the P3's copy keeps it in public/. Read on
+// every call, so a copied file works without a restart.
+export function mediaScript() {
+  for(const file of [join(HERE,'public','media.js'),join(HERE,'..','tvos','media.js')])
+    if(existsSync(file)) return readFileSync(file,'utf8').trim();
+  throw new Error('The video controls are missing on this P3. Copy tvos/media.js to public/.');
+}
+export const mediaCall=(script,verb,arg={})=>`(\n${script}\n)(${JSON.stringify(verb)},${JSON.stringify(arg)})`;
+
 export class CDP {
   constructor(url) { this.socket = new WebSocket(url); this.pending = new Map(); this.id = 0;
     this.ready = new Promise((resolve,reject) => {
@@ -207,6 +217,26 @@ export class Browser {
     }
     catch {return {connected:false,title:'Start Jarvis on the P3 desktop',url:null};}
   }
+  // The video card: run tvos/media.js in the playing tab. Null on the home
+  // page, whose screensaver clips are videos too and not what is on.
+  async media(verb,arg={}) {
+    const {page,session}=await this.active();
+    if(page.id===this.homeId) return null;
+    const script=mediaScript();
+    const run=async(v,a)=>{
+      const read=await session.send('Runtime.evaluate',{expression:mediaCall(script,v,a),returnByValue:true,userGesture:true});
+      if(read.exceptionDetails) throw new Error('This player did not take that. Use its on-screen control.');
+      return read.result?.value || {ok:false,why:'The page did not answer.'};
+    };
+    let got=await run(verb,arg);
+    if(got.retry) {await sleep(400);got=await run(verb,{...arg,again:true});}
+    if(verb==='status') return got.ok && got.found ? got : null;
+    if(!got.ok) throw Object.assign(new Error(got.why ? got.why[0].toUpperCase()+got.why.slice(1)+'.' : 'The video did not answer.'),{status:409});
+    // A beat, then look: play() and a seek settle on their own time.
+    await sleep(350);
+    const now=await run('status',{});
+    return {...got,...(now.ok?now:{}),say:got.say};
+  }
   async cursorOverlay(session) {
     const {x,y}=this.cursor;
     await session.send('Runtime.evaluate',{expression:`(() => {
@@ -241,21 +271,12 @@ export class Browser {
     } else if (action.type==='text') {
       await session.send('Input.insertText',{text:action.text});
     } else if (action.type==='key') {
-      if (action.key==='play_pause') {
-        const result=await session.send('Runtime.evaluate',{expression:`(async () => {
-          const media=[...document.querySelectorAll('video,audio')].find(v=>v.getClientRects().length);
-          if(!media) return false;
-          if(media.paused) await media.play(); else media.pause();return true;
-        })()`,awaitPromise:true,returnByValue:true,userGesture:true});
-        if(result.exceptionDetails) throw new Error('This player did not accept play/pause. Use its on-screen control.');
-        if(!result.result?.value) throw new Error('No player was found. Use Touchpad to select the player’s play/pause button.');
-      } else if (action.key==='rewind' || action.key==='forward') {
-        const result=await session.send('Runtime.evaluate',{expression:`(() => {
-          const media=[...document.querySelectorAll('video,audio')].find(v=>v.getClientRects().length);
-          if(!media) return false;
-          media.currentTime=${action.key==='rewind'?'Math.max(0,media.currentTime-10)':'Math.min(media.duration || 1e9,media.currentTime+10)'};return true;
-        })()`,returnByValue:true,userGesture:true});
-        if(!result.result?.value) throw new Error('No player was found. Use Touchpad to reach the player’s own controls.');
+      // Through the shared video script, which seeks Netflix through its own
+      // player: setting currentTime there stops the film with an error.
+      if (['play_pause','rewind','forward'].includes(action.key)) {
+        const verb={play_pause:'toggle',rewind:'back',forward:'forward'}[action.key];
+        const got=await this.media(verb,{seconds:10});
+        if(!got) throw new Error('Open an app first.');
       } else if (action.key==='back') {
         const history=await session.send('Page.getNavigationHistory');
         if (history.currentIndex>0) await session.send('Page.navigateToHistoryEntry',{entryId:history.entries[history.currentIndex-1].id});

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -36,11 +37,57 @@ PORT = int(args[0]) if args else 18147
 PRETEND_SAYS = {"like": "Liked", "comments": "Comments open", "save": "Saved", "pause": "Paused"}
 
 
+class PretendVideo:
+    """A video that plays on its own clock, for the phone's video card. It
+    answers the way tvos/media.js does on a real page."""
+
+    def __init__(self, title: str, length: int, app: str | None) -> None:
+        self.title, self.length, self.app = title, length, app
+        self.at, self.since, self.paused, self.captions = length * .3, time.time(), False, False
+
+    def now(self) -> float:
+        if self.paused:
+            return self.at
+        return min(self.length, self.at + time.time() - self.since)
+
+    def read(self) -> dict:
+        at = self.now()
+        skip = "Skip Intro" if self.app == "netflix" and at < 90 else None
+        return {"ok": True, "found": True, "app": self.app, "title": self.title,
+                "at": round(at), "length": self.length, "paused": self.paused,
+                "skip": skip, "next": True, "captions": self.captions}
+
+    def press(self, verb: str, seconds: float = 10, to: float | None = None) -> dict:
+        say = ""
+        if verb == "status":
+            return self.read()
+        here = self.now()
+        if verb == "toggle":
+            self.paused = not self.paused
+        elif verb == "seek":
+            here = max(0.0, min(self.length - 1, float(to or 0)))
+        elif verb in ("back", "forward"):
+            here = max(0.0, min(self.length - 1, here + (seconds if verb == "forward" else -seconds)))
+        elif verb == "skip":
+            if not self.read()["skip"]:
+                return {"ok": False, "why": "nothing to skip right now"}
+            here, say = 91.0, "Skip Intro"
+        elif verb == "next":
+            here, say = 0.0, "Next episode"
+        elif verb == "captions":
+            self.captions = not self.captions
+            say = "Captions on" if self.captions else "Captions off"
+        elif verb == "fullscreen":
+            say = "Full screen"
+        self.at, self.since = here, time.time()
+        return {**self.read(), "say": say}
+
+
 class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "lightsync", "ultra"]
+                "volume", "lightsync", "ultra", "media"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -76,15 +123,25 @@ class PretendP3:
             out = {"ok": True}
         return 200, json.dumps(out).encode(), "application/json", None
 
+    video: PretendVideo | None = None
+
     def run(self, actions: list) -> dict:
         message = "Control sent"
         for a in actions:
             kind = a.get("type")
+            if kind == "media":
+                if a.get("verb") == "status" or not self.video:
+                    return {"ok": True, "media": self.video.read() if self.video else None}
+                got = self.video.press(a["verb"], 10, a.get("to"))
+                if not got["ok"]:
+                    return {"ok": False, "error": got["why"].capitalize() + "."}
+                return {"ok": True, "message": got["say"] or "Control sent", "media": got}
             if self.ambient["sleeping"] and kind not in ("standby", "ambient_settings"):
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
             if kind == "home":
                 self.title, self.app, message, self.ultra = "Home", None, "Home", None
+                self.video = None
             elif kind == "ultra":
                 self.ultra = {"service": a["service"], "count": a.get("count", 1)}
                 self.title, self.app = "TikTok" if a["service"] == "tiktok" else "Instagram", a["service"]
@@ -94,6 +151,8 @@ class PretendP3:
             elif kind == "launch":
                 self.app = a.get("service")
                 self.title = tvos.BY_ID.get(self.app, {}).get("name", "A website")
+                self.video = PretendVideo("Severance · S2:E3 Who Is Alive?", 3300,
+                                          "netflix" if self.app == "netflix" else None)
                 message = "Opened " + self.title + " website"
             elif kind == "standby":
                 scene = a.get("scene") or "auto"
@@ -132,10 +191,10 @@ class PretendHands:
             self.state = {"open": True, "src": url, "title": "",
                           "ultra": {"service": service, "count": count}}
             return {"ok": True}
-        def media(verb, seconds=30):
-            if verb == "toggle":
-                return {"ok": True, "say": "Paused at 12:04"}
-            return {"ok": True, "say": f"{'Back' if verb == 'back' else 'Forward'} {seconds} s, at 12:04"}
+        video = PretendVideo("Big Buck Bunny 60fps 4K · Blender", 635, "youtube")
+
+        def media(verb, seconds=30, to=None):
+            return video.press(verb, seconds, to)
         return tvos.Hands(show_page=show, home=home, launcher=ok, panel=lambda: dict(self.state),
                           keys=ok, type_text=ok, click_at=ok, pointer=lambda *a: None,
                           scroll=lambda *a: None, media=media,

@@ -217,6 +217,25 @@ body[data-open="none"] .scrim { opacity: 0; }
 .ridge-track i { display: block; height: 3px; margin: 0 6px; border-radius: 2px; background: rgba(255, 255, 255, .28); flex: none; }
 
 .keys3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* The video card. The bar is the slider: slide sideways to pick a time,
+   let go to jump there. The fill moves by transform only. */
+.now-card { flex: none; border-radius: 28px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.now-title { padding: 2px 8px 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-title:empty { display: none; }
+.scrub { position: relative; height: 44px; border-radius: 22px; overflow: hidden; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); touch-action: none; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
+.scrub .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.scrub.dragging { outline: 2px solid rgba(255, 255, 255, .9); }
+.scrub .t { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .3); }
+.scrub .at { left: 16px; }
+.scrub .len { right: 16px; color: var(--ink-2); }
+.now-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.now-chips::-webkit-scrollbar { display: none; }
+.now-chips .pill { flex: none; }
+.now-chips .icon-pill { width: 36px; padding: 0; margin-left: auto; display: flex; align-items: center; justify-content: center; }
+.now-chips .pill[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
+.now-chips .pill.offer { background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
+/* A short phone keeps the bar and the buttons, not the title. */
+@media (max-height: 700px) { .now-title { display: none; } }
 .keys5 { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1fr 1fr; gap: 8px; }
 /* Faces: each kind of thing on the TV keeps only the buttons that work on
    it. Ultra scroll takes no typing, seeking or play key, so Home stands

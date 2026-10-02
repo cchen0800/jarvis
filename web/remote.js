@@ -310,6 +310,8 @@
     paintStatus();
     paintWall();
     if (panel === 'settings') paintSettings();
+    if (tvAt() === 'busy' && !video) readVideoSoon(0);
+    else if (tvAt() !== 'busy' && video) takeVideo(null);
   }
   // The bedroom TV's power, input and lock. Asked of the Fire TV itself,
   // which is slow, so only every half minute and after a press.
@@ -521,6 +523,7 @@
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
     if (next === 'settings') { paintSettings(); if (room.key === 'bedroom') readTv(); }
+    if (next === 'tv') readVideoSoon(0);
     paintCredit();
     boxes.forEach(arrive);
   }
@@ -620,6 +623,7 @@
       try { history.replaceState(null, '', at + (rest ? '?' + rest : '')); } catch { /* file preview */ }
     }
     source = null;
+    takeVideo(null);
     paintStatus();
     shownWall = null;
     paintWall();
@@ -932,10 +936,127 @@
 
   // Keys. Each answers in its own words where the room has some to say.
   const SAYS = new Set(['play_pause', 'rewind', 'forward', 'volume_up', 'volume_down', 'mute', 'fullscreen', 'back']);
+  const MOVES_VIDEO = new Set(['play_pause', 'rewind', 'forward', 'back']);
   for (const b of $$('[data-key]')) b.addEventListener('click', () => {
     haptic();
     send({type: 'key', key: b.dataset.key}, SAYS.has(b.dataset.key));
+    if (MOVES_VIDEO.has(b.dataset.key)) readVideoSoon();
   });
+
+  // ------------------------------------------------------- the video card
+  // While an app is open, the phone reads the video every few seconds: its
+  // title, where it is, how long it is, and what the site offers to skip.
+  // Between reads a playing video's clock runs on the phone. The bar is the
+  // slider: slide sideways to pick a time, let go to jump there.
+  const card = $('#now-card'), scrub = $('#np-scrub'), npFill = $('#np-fill');
+  let video = null, videoAt = 0, videoRoom = null, scrubbing = false, videoAsk = 0, videoSoon = 0;
+  const clockOf = sec => {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+  };
+  // Where the video is now: the last read, plus the time since, if it plays.
+  const videoNow = () => !video ? 0 : video.paused ? video.at
+    : Math.min(video.length || Infinity, video.at + (performance.now() - videoAt) / 1000);
+  function drawBar(at) {
+    if (!video) return;
+    const len = video.length;
+    npFill.style.transform = `scaleX(${len ? Math.min(1, at / len) : 0})`;
+    $('#np-at').textContent = clockOf(at);
+    $('#np-len').textContent = len ? clockOf(len) : 'Live';
+    scrub.setAttribute('aria-valuemax', String(len));
+    scrub.setAttribute('aria-valuenow', String(Math.round(at)));
+    scrub.setAttribute('aria-valuetext', clockOf(at) + (len ? ' of ' + clockOf(len) : ''));
+  }
+  function paintVideo() {
+    const on = Boolean(video) && panel === 'tv' && videoRoom === room.key;
+    reveal(card, on, 'fade');
+    if (!on) return;
+    setText($('#np-title'), video.title || '');
+    const skip = $('#np-skip');
+    skip.hidden = !video.skip;
+    if (video.skip) skip.textContent = video.skip.length < 22 ? video.skip : 'Skip';
+    const cc = $('#np-captions');
+    cc.hidden = video.captions === null || video.captions === undefined;
+    cc.setAttribute('aria-pressed', String(Boolean(video.captions)));
+    $('#np-next').hidden = !video.next;
+    scrub.style.cursor = video.length ? '' : 'default';
+    if (!scrubbing) drawBar(videoNow());
+  }
+  function takeVideo(m, r = room) {
+    video = m || null; videoAt = performance.now(); videoRoom = r.key;
+    paintVideo();
+  }
+  // Only while the TV tab shows an app, the phone is in hand, and the room
+  // can read its video. A status read never waits behind a press.
+  async function readVideo() {
+    const r = room, s = here();
+    if (document.hidden || panel !== 'tv' || !features().has('media') || tvAt() !== 'busy') {
+      if (video && (tvAt() !== 'busy' || videoRoom !== r.key)) takeVideo(null, r);
+      return;
+    }
+    if (busy || flying || scrubbing || !s.status) return;
+    const ask = ++videoAsk;
+    try {
+      const out = await call(r.api + '/actions', {actions: [{type: 'media', verb: 'status'}]}, {timeout: 9000});
+      if (ask === videoAsk && r === room && !scrubbing) takeVideo(out.media, r);
+    } catch { /* the next read tries again */ }
+  }
+  function readVideoSoon(ms = 500) {
+    clearTimeout(videoSoon);
+    videoSoon = setTimeout(readVideo, ms);
+  }
+  async function videoPress(verb, extra = {}) {
+    if (!video) return;
+    videoAsk++;
+    try {
+      const out = await tvAction({type: 'media', verb, ...extra});
+      if (out.media !== undefined) takeVideo(out.media);
+      const msg = out.message || out.say || '';
+      if (msg && !PLAIN.has(msg)) say(msg);
+    } catch (e) { say(e.message, true); readVideoSoon(); }
+  }
+  for (const b of $$('[data-media]')) b.addEventListener('click', () => videoPress(b.dataset.media));
+  // The clock between reads: once a second, only while a video plays and
+  // nobody is sliding the bar.
+  setInterval(() => { if (video && !video.paused && !scrubbing && !card.hidden) drawBar(videoNow()); }, 1000);
+  setInterval(() => readVideo(), 4000);
+
+  // The bar: slide from where it is, the whole width is the whole video.
+  {
+    let id = null, x0 = 0, t0 = 0, t = 0, moved = false;
+    scrub.addEventListener('pointerdown', e => {
+      if (!video || !video.length || id !== null) return;
+      id = e.pointerId; x0 = e.clientX; t0 = t = videoNow(); moved = false;
+    });
+    scrub.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (!moved && Math.abs(dx) < 6) return;
+      if (!moved) { moved = true; scrubbing = true; scrub.classList.add('dragging'); scrub.setPointerCapture?.(id); haptic(); }
+      t = Math.max(0, Math.min(video.length - 1, t0 + dx / scrub.clientWidth * video.length));
+      drawBar(t);
+    });
+    const end = (e, cancel) => {
+      if (e.pointerId !== id) return;
+      id = null; scrub.classList.remove('dragging');
+      if (!moved) return;
+      scrubbing = false;
+      if (cancel) { drawBar(videoNow()); return; }
+      haptic();
+      // The bar stays where it was let go while the TV catches up.
+      video = {...video, at: t}; videoAt = performance.now();
+      videoPress('seek', {to: Math.round(t)});
+    };
+    scrub.addEventListener('pointerup', e => end(e, false));
+    scrub.addEventListener('pointercancel', e => end(e, true));
+    scrub.addEventListener('keydown', e => {
+      const d = {ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10}[e.key];
+      if (!d || !video) return;
+      e.preventDefault();
+      videoPress(d > 0 ? 'forward' : 'back');
+    });
+  }
   for (const b of $$('[data-home]')) b.addEventListener('click', () => { haptic(); send({type: 'home'}, true); });
   for (const b of $$('[data-act]')) b.addEventListener('click', () => {
     haptic();

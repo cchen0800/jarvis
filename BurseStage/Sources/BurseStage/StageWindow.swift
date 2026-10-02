@@ -339,7 +339,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelMedia":
                 window.panel.media((body["verb"] as? String) ?? "toggle",
                                    seconds: (body["seconds"] as? Double) ?? 30,
-                                   id: (body["id"] as? Int) ?? 0)
+                                   id: (body["id"] as? Int) ?? 0,
+                                   script: (body["script"] as? String) ?? "",
+                                   readBack: (body["readBack"] as? String) ?? "")
 
             case "panelNav":
                 window.panel.nav((body["how"] as? String) ?? "back",

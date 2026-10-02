@@ -63,6 +63,10 @@ export function appFor(url) {
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
 const SESSION_AGE=30*24*3600*1000;
+export const MEDIA_VERBS=['status','toggle','seek','back','forward','next','skip','captions','fullscreen'];
+// The video, the way the phone reads it in both rooms.
+const mediaRow=got=>got?{app:got.app || null,title:got.title || '',at:got.at || 0,length:got.length || 0,
+  paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),captions:got.captions ?? null}:null;
 const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 export function addresses() {
   return Object.values(networkInterfaces()).flat().filter(item=>item.family==='IPv4' && !item.internal).map(item=>item.address);
@@ -83,6 +87,13 @@ export function validateAction(action) {
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
+  // The phone's video card, the same verbs as the bedroom's (homectl/tvos.py).
+  if (action.type==='media') {
+    if(!MEDIA_VERBS.includes(action.verb)) throw new Error('Unsupported video control.');
+    if(action.verb!=='seek') return {type:'media',verb:action.verb};
+    if(typeof action.to!=='number' || !Number.isFinite(action.to) || action.to<0 || action.to>86400) throw new Error('Invalid time.');
+    return {type:'media',verb:'seek',to:action.to};
+  }
   if (action.type==='lightsync') {
     if(action.mode!==undefined && !LIGHTSYNC_MODES.includes(action.mode)) throw new Error('Invalid light sync effect.');
     return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
@@ -174,7 +185,15 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       await lightsync.ensure();
       return {...await browser.navigate(lightsync.url(action.mode)),message:'Light sync on the TV'};
     }
+    // Reading the video never wakes the screen.
+    if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
+    if(action.type==='media') {
+      if(!browser.media) throw new Error('This P3 has no video controls yet.');
+      const got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});
+      if(!got) throw new Error('Open an app first.');
+      return {message:got.say || 'Sent',media:mediaRow(got)};
+    }
     if(action.type==='home') {await leaving();return browser.homePage();}
     if(action.type==='ultra') {
       if(!browser.ultra) throw new Error('This TV has no ultra scroll.');
@@ -294,7 +313,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});

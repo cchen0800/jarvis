@@ -687,3 +687,87 @@ class TheScreensaverTests(unittest.TestCase):
         self.assertEqual(got["music"], None)
         self.assertEqual(got["headlines"], [])
         self.assertTrue(got["ok"])
+
+
+class TheVideoCardTests(unittest.TestCase):
+    """The phone's video card: a read of what plays, a jump to a time, and
+    the site's own buttons, all through tvos/media.js in the page."""
+
+    def test_only_known_verbs_and_a_real_time_pass(self) -> None:
+        self.assertEqual(tvos.validate({"type": "media", "verb": "seek", "to": 754}),
+                         {"type": "media", "verb": "seek", "to": 754.0})
+        self.assertEqual(tvos.validate({"type": "media", "verb": "skip", "to": 9}),
+                         {"type": "media", "verb": "skip"})
+        for bad in ({"type": "media", "verb": "eval"},
+                    {"type": "media", "verb": "seek"},
+                    {"type": "media", "verb": "seek", "to": -1},
+                    {"type": "media", "verb": "seek", "to": float("nan")},
+                    {"type": "media", "verb": "seek", "to": True},
+                    {"type": "media", "verb": "seek", "to": "12:04"},
+                    {"type": "media", "verb": "seek", "to": 90000}):
+            with self.assertRaises(ValueError, msg=bad):
+                tvos.validate(bad)
+        self.assertIn("media", tvos.FEATURES)
+
+    def test_a_jump_reaches_the_page_and_answers_with_the_new_place(self) -> None:
+        fake = FakeHands(src="https://www.netflix.com/watch/1")
+        fake.answer = {"ok": True, "found": True, "app": "netflix", "title": "Severance",
+                       "at": 754, "length": 3300, "paused": False, "skip": None,
+                       "next": True, "captions": False, "say": "playing at 12:34 of 55:00"}
+        got = remote(fake).run_all([{"type": "media", "verb": "seek", "to": 754}])
+        self.assertEqual(fake.calls, [("media", "seek", 10, 754.0)])
+        self.assertTrue(got["ok"])
+        self.assertEqual(got["message"], "Playing at 12:34 of 55:00")
+        self.assertEqual(got["media"]["at"], 754)
+        self.assertEqual(got["media"]["title"], "Severance")
+
+    def test_status_with_no_app_or_no_video_is_no_card(self) -> None:
+        closed = FakeHands(open_=False)
+        self.assertEqual(remote(closed).run_all([{"type": "media", "verb": "status"}]),
+                         {"ok": True, "media": None})
+        self.assertEqual(closed.calls, [])
+        fake = FakeHands()
+        fake.answer = {"ok": True, "found": False, "title": "Hulu"}
+        self.assertIsNone(remote(fake).run_all([{"type": "media", "verb": "status"}])["media"])
+        fake.answer = {"ok": False, "why": "I do not know how to status"}   # an older app
+        self.assertIsNone(remote(fake).run_all([{"type": "media", "verb": "status"}])["media"])
+
+    def test_a_refusal_is_said_in_the_sites_words(self) -> None:
+        fake = FakeHands()
+        fake.answer = {"ok": False, "why": "nothing to skip right now"}
+        got = remote(fake).run_all([{"type": "media", "verb": "skip"}])
+        self.assertEqual(got, {"ok": False, "error": "Nothing to skip right now"})
+
+    def test_the_stage_runs_the_shared_script_and_retries_a_sleeping_player(self) -> None:
+        acts: list = []
+        answers = [{"ok": False, "retry": True}, {"ok": True, "say": "Next episode", "at": 0}]
+
+        def act(payload, timeout=None):
+            acts.append(payload)
+            return answers.pop(0)
+        with patch.object(server, "_act", side_effect=act), \
+                patch.object(server.stage, "state", return_value={"kind": "panel"}), \
+                patch.object(server.time, "sleep"):
+            got = server._panel_media({"verb": "next"})
+        self.assertEqual([a.get("again") for a in acts], [None, True])
+        self.assertEqual(got["say"], "Next episode")
+        with patch.object(server, "_act", return_value={"ok": True}) as one, \
+                patch.object(server.stage, "state", return_value={"kind": "panel"}):
+            server._panel_media({"verb": "seek", "to": 99999})
+        self.assertEqual(one.call_args[0][0]["to"], 86400.0)
+
+    def test_reading_the_video_does_not_take_the_page_from_the_pilot(self) -> None:
+        with patch.object(server, "_act", return_value={"ok": True, "found": True}), \
+                patch.object(server.stage, "state", return_value={"kind": "panel"}), \
+                patch.object(server, "_person_took_page") as took:
+            server._panel_media({"verb": "status"})
+            self.assertFalse(took.called)
+            server._panel_media({"verb": "toggle"})
+            self.assertTrue(took.called)
+
+    def test_the_script_is_served_to_the_stage(self) -> None:
+        self.assertIn("/tvos/media.js", server.TVOS_ASSETS)
+        src = (Path(server.config.APP_DIR) / "tvos" / "media.js").read_text()
+        self.assertTrue(src.rstrip().endswith("})"), "the bridge wraps it as (src)(verb, arg)")
+        bridge = (Path(server.config.APP_DIR) / "tvos" / "bridge.js").read_text()
+        self.assertIn("media.js", bridge)

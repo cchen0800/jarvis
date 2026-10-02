@@ -33,10 +33,26 @@
   let lastAct=0,lastEpoch='';
   try {const saved=JSON.parse(localStorage.getItem(CURSOR) || '{}');lastEpoch=String(saved.epoch || '');lastAct=Math.max(0,Number(saved.id) || 0);} catch {}
   const remember=(epoch,id)=>{lastEpoch=epoch;lastAct=id;try {localStorage.setItem(CURSOR,JSON.stringify({epoch,id}));} catch {}};
+  // The video controls (tvos/media.js) run inside the playing page. The
+  // app evaluates whatever script rides with a media act, so this page reads
+  // the file once and sends it with each one; before it arrives, the app's
+  // own older controls answer.
+  let MEDIA='';
+  fetch(new URL('media.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(t=>{MEDIA=t.trim();}).catch(()=>{});
+  const mediaCall=(verb,arg)=>`(\n${MEDIA}\n)(${JSON.stringify(verb)},${JSON.stringify(arg)})`;
+  const media=a=>{
+    const out={action:'panelMedia',verb:a.verb,seconds:a.seconds,id:a.id};
+    if(!MEDIA) return out;
+    out.script=mediaCall(a.verb,{seconds:a.seconds,to:a.to,again:!!a.again});
+    // A look after the change, so the answer is what the video does now.
+    if(a.verb!=='status') out.readBack=mediaCall('status',{});
+    return out;
+  };
   const PANEL={scroll:a=>({action:'panelScroll',to:a.to,amount:a.amount}),read:()=>({action:'panelRead'}),
     click:a=>({action:'panelClick',ref:a.ref,expect:a.expect,expectURL:a.expect_url,orderSelector:a.order_selector,expectOrder:a.expect_order,id:a.id}),
     type:a=>({action:'panelType',ref:a.ref,expect:a.expect,expectURL:a.expect_url,text:a.text,enter:a.enter,id:a.id}),
-    media:a=>({action:'panelMedia',verb:a.verb,seconds:a.seconds,id:a.id}),nav:a=>({action:'panelNav',how:a.how,id:a.id}),
+    media,nav:a=>({action:'panelNav',how:a.how,id:a.id}),
     key:a=>({action:'panelKey',keys:a.keys,text:a.text,id:a.id}),peek:a=>({action:'panelPeek',x:a.x,y:a.y,id:a.id}),
     click_at:a=>({action:'panelClickAt',x:a.x,y:a.y,expect:a.expect,expectURL:a.expect_url,direct:!!a.direct,id:a.id}),
     hover:a=>({action:'panelHover',x:a.x,y:a.y,id:a.id}),shot:a=>({action:'panelShot',width:a.width,id:a.id}),
