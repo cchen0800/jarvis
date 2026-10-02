@@ -89,3 +89,14 @@ test('The video card through the P3 API: checked, read without waking, refused i
   assert.equal(jump.media.at, 754); assert.deepEqual(calls.at(-1), ['seek', {seconds: 10, to: 754}]); assert.equal(woke, 1);
   await assert.rejects(run({type: 'media', verb: 'skip'}), /Nothing to skip/);
 });
+
+test('Previous and Next theme go to the screensaver without waking it', async () => {
+  assert.deepEqual(validateAction({type: 'theme', step: -1}), {type: 'theme', step: -1});
+  for (const step of [0, 2, '1', true]) assert.throws(() => validateAction({type: 'theme', step}));
+  let woke = 0;
+  const browser = {status: async () => ({connected: true}), wake: async () => { woke++; return true; },
+    themeStep: async step => ({message: 'Aurora · 2 of 55', theme: {name: 'Aurora', n: 2, of: 55, step}})};
+  const app = createApp({browser});
+  const got = await app.run(validateAction({type: 'theme', step: 1}));
+  assert.equal(got.theme.name, 'Aurora'); assert.equal(woke, 0);
+});

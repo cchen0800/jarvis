@@ -526,6 +526,17 @@
         if(name==='up' || name==='down') {root.classList.toggle('bare',name==='down');postTheme();return true;}
         return false;
       },
+      // The phone's Previous and Next (web/remote.js): the same walk as left
+      // and right, answered with where it landed, so the phone can name it.
+      step(dir) {
+        if(!shown) return null;
+        api.key(dir<0?'left':'right');
+        return api.where();
+      },
+      where() {
+        const list=ring(),t=themes.find(x=>x.id===scene);
+        return {scene,name:t?t.name:cap(scene),n:list.indexOf(scene)+1,of:list.length};
+      },
     };
     root.classList.toggle('night',settings.night);
     applyFont();drawWeather();drawCards();setScene('flow');

@@ -189,6 +189,18 @@ export class Browser {
     const result=await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.sleep(${JSON.stringify(scene)},undefined,${JSON.stringify(wallpaper)})`,returnByValue:true});
     return {message:result.result?.value===false?'That scene is unavailable. Try Aurora or Flow.':wallpaper?'Wallpaper selected. Loading on the TV.':'Ambient on the TV.'};
   }
+  // The phone's Previous and Next theme. The screensaver lives on the home
+  // page, so a playing app closes first, the way standby() does it.
+  async themeStep(step) {
+    const {page}=await this.active();
+    if(page.id!==this.homeId) await this.homePage();
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home)throw new Error('Start the Jarvis browser first.');
+    const read=await (await this.session(home)).send('Runtime.evaluate',{expression:`window.jarvisStage?.step?.(${step===-1?-1:1})`,returnByValue:true});
+    const t=read.result?.value;
+    if(!t)throw Object.assign(new Error('The living room TV page is older than this remote. Copy the new one to the P3.'),{status:409});
+    return {message:`${t.name} · ${t.n} of ${t.of}`,theme:t};
+  }
   async ambientSettings(idleMinutes) {
     const home=(await this.pages()).find(p=>p.id===this.homeId);
     if(!home)throw new Error('Start the Jarvis browser first.');

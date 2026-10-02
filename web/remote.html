@@ -205,6 +205,11 @@
     <label class="row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate"></label>
 
     <h2>Screensaver</h2>
+    <div class="row stepper" data-needs="themes">
+      <button type="button" class="round" data-theme-step="-1" aria-label="Previous theme"><svg class="ic s22" aria-hidden="true"><use href="#i-left"/></svg></button>
+      <div class="step-name" aria-live="polite"><span id="theme-name">Themes</span><span class="sub" id="theme-count"></span></div>
+      <button type="button" class="round" data-theme-step="1" aria-label="Next theme"><svg class="ic s22" aria-hidden="true"><use href="#i-right"/></svg></button>
+    </div>
     <div data-only="living" hidden>
       <div id="scenes" class="chips" role="group" aria-label="Screensaver scene"></div>
       <div class="row"><span>Start when idle</span><button type="button" class="pill" id="idle">5 min</button></div>

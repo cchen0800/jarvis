@@ -83,11 +83,22 @@ class PretendVideo:
         return {**self.read(), "say": say}
 
 
+RING = ["flow", "aurora", "sky", "photos", "smiski",
+        *[f"{n:02d}-theme-{n}" for n in range(1, 51)]]
+
+
+def ring_step(at: int, step: int) -> tuple[int, dict]:
+    at = (at + step) % len(RING)
+    sid = RING[at]
+    name = sid.capitalize() if not sid[0].isdigit() else f"Theme {int(sid[:2])}"
+    return at, {"scene": sid, "name": name, "n": at + 1, "of": len(RING)}
+
+
 class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "lightsync", "ultra", "media"]
+                "volume", "lightsync", "ultra", "media", "themes"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -129,6 +140,12 @@ class PretendP3:
         message = "Control sent"
         for a in actions:
             kind = a.get("type")
+            if kind == "theme":
+                started = not self.ambient["sleeping"]
+                self.ambient["sleeping"], self.title, self.app, self.video = True, "Home", None, None
+                self.ring, t = ring_step(getattr(self, "ring", 0), 0 if started else a["step"])
+                self.ambient["view"] = t["scene"]
+                return {"ok": True, "message": f"{t['name']} · {t['n']} of {t['of']}", "theme": t}
             if kind == "media":
                 if a.get("verb") == "status" or not self.video:
                     return {"ok": True, "media": self.video.read() if self.video else None}
@@ -195,7 +212,14 @@ class PretendHands:
 
         def media(verb, seconds=30, to=None):
             return video.press(verb, seconds, to)
-        return tvos.Hands(show_page=show, home=home, launcher=ok, panel=lambda: dict(self.state),
+        spot = {"at": 0}
+
+        def launcher(act):
+            if act.get("do") != "tvos_theme":
+                return {"ok": True}
+            spot["at"], t = ring_step(spot["at"], act["step"])
+            return {"ok": True, "theme": t}
+        return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=lambda: dict(self.state),
                           keys=ok, type_text=ok, click_at=ok, pointer=lambda *a: None,
                           scroll=lambda *a: None, media=media,
                           nav=lambda h: {"ok": True, "moved": True}, fill=ok,

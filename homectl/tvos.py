@@ -61,7 +61,8 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # on the TV and the phone from the start, and the bedroom's were only in the
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
-            "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media")
+            "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
+            "themes")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -292,6 +293,10 @@ def validate(action) -> dict:
         return {"type": "key", "key": key}
     if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
+    if kind == "theme":
+        if action.get("step") not in (1, -1) or isinstance(action.get("step"), bool):
+            raise ValueError("Step one theme forward or back.")
+        return {"type": "theme", "step": action["step"]}
     if kind == "media":
         verb = action.get("verb")
         if verb not in MEDIA_VERBS:
@@ -641,6 +646,17 @@ class Remote:
             return self._sleep(action["minutes"])
         if kind in ("ultra", "ultra_next", "ultra_do"):
             return self._ultra(action)
+        if kind == "theme":
+            # The screensaver lives on the launcher, so an open app closes
+            # first (the phone asked before sending this).
+            if h.panel().get("open"):
+                self._leaving()
+                h.home()
+            got = h.launcher({"do": "tvos_theme", "step": action["step"]}) or {}
+            t = got.get("theme")
+            if got.get("ok") is False or not isinstance(t, dict):
+                return {"ok": False, "error": got.get("why") or "The screensaver did not answer."}
+            return {"ok": True, "message": f"{t.get('name')} · {t.get('n')} of {t.get('of')}", "theme": t}
         if kind == "ambient":
             self._leaving()
             got = h.home()

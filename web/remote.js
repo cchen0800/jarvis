@@ -339,7 +339,7 @@
     if (room.key === 'bedroom' && s.tv && s.tv.reachable !== false && s.tv.awake === false) return 'On the TV · TV is off';
     if (!x.connected) return x.why || x.title || 'The TV is not connected.';
     const a = x.ambient;
-    if (a && a.sleeping) return 'On the TV · Screensaver · ' + sceneName(a.scene);
+    if (a && a.sleeping) return 'On the TV · Screensaver · ' + (a.view ? themeLabel(a.view) : sceneName(a.scene));
     if (x.ultra) return 'On the TV · ' + x.ultra.count + ' ' + ULTRA_NAMES[x.ultra.service] + ' feed' + (x.ultra.count === 1 ? '' : 's');
     return 'On the TV · ' + (x.title || 'Home');
   }
@@ -1729,9 +1729,34 @@
       $('#hands-off').checked = Boolean(lock.locked || lock.on || lock.active);
       paintSleep();
     }
+    paintTheme();
     $('#speed').value = String(speed);
     $('#speed-text').textContent = speed + '×';
   }
+  // Previous and Next theme: the first press starts the screensaver, each
+  // one after walks the same ring the TV's left and right keys walk (the
+  // built-in scenes, then the fifty themes). The TV answers with where it
+  // landed; the living room also says it in its status.
+  const lastTheme = {bedroom: null, living: null};
+  const themeLabel = id => /^\d\d-/.test(id) ? id.slice(3).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())
+    : SCENES.some(x => x[0] === id) ? sceneName(id) : id.replace(/^./, c => c.toUpperCase());
+  function paintTheme() {
+    const t = lastTheme[room.key], a = here().status?.ambient;
+    const asleep = room.key === 'living' ? Boolean(a?.sleeping) : tvAt() !== 'busy';
+    const name = t && asleep ? t.name : room.key === 'living' && a?.sleeping && a.view ? themeLabel(a.view) : 'Themes';
+    setText($('#theme-name'), name);
+    $('#theme-count').textContent = t && asleep && name === t.name ? t.n + ' of ' + t.of : '';
+  }
+  for (const b of $$('[data-theme-step]')) b.addEventListener('click', async () => {
+    if (!mayTakeTv('Start the screensaver')) { if (tvAt() === 'off') say('The ' + room.device + ' is not answering', true); return; }
+    try {
+      const out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
+      if (out.theme) lastTheme[room.key] = out.theme;
+      paintTheme();
+    } catch (e) { say(e.message, true); }
+    poll();
+  });
+
   // The sleep timer (bedroom): the app closes and the TV turns off when it
   // runs out. The room keeps only the end time, so the lit button is the
   // shortest one that still covers the minutes left.

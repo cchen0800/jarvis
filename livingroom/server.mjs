@@ -87,6 +87,10 @@ export function validateAction(action) {
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
+  if (action.type==='theme') {
+    if(action.step!==1 && action.step!==-1) throw new Error('Invalid theme step.');
+    return {type:'theme',step:action.step};
+  }
   // The phone's video card, the same verbs as the bedroom's (homectl/tvos.py).
   if (action.type==='media') {
     if(!MEDIA_VERBS.includes(action.verb)) throw new Error('Unsupported video control.');
@@ -185,6 +189,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       await lightsync.ensure();
       return {...await browser.navigate(lightsync.url(action.mode)),message:'Light sync on the TV'};
     }
+    // A theme step goes to the screensaver itself; waking would end it.
+    if(action.type==='theme') return browser.themeStep(action.step);
     // Reading the video never wakes the screen.
     if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
@@ -313,7 +319,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});

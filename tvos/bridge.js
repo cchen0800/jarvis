@@ -80,6 +80,7 @@
     if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
     if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
     if(a.do==='ultra_do' && !FEED) return answer(a,false,{why:'The feed buttons are still loading.'});
+    if(a.do==='tvos_theme') {const t=tv.theme?.(a.step);return answer(a,!!t,t?{theme:t}:{why:'Go to the home screen first.'});}
     const make=PANEL[a.do];if(make) native(make(a));
   }
 

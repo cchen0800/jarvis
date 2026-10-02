@@ -335,6 +335,11 @@ body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #ope
 .wall-pick span { font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); transition: color .2s ease; }
 .wall-pick[aria-pressed="true"] span { color: var(--ink); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; border-top: .5px solid rgba(255, 255, 255, .14); font-size: 15px; }
+/* Previous and Next theme, with the theme on the TV between them. */
+.stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; padding: 6px 0; }
+.stepper .round { background: rgba(255, 255, 255, .12); color: var(--ink); }
+.stepper .step-name { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.stepper #theme-name { max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.column { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 0; }
 .row.slim { border-top: 0; min-height: 40px; font-size: 14px; }
 .row.link { width: 100%; text-align: left; }

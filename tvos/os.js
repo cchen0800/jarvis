@@ -721,6 +721,12 @@
       // The phone asked: start the screensaver, or refresh it, with what
       // the phone just picked.
       standby() {lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);},
+      // The phone's Previous and Next theme: the first press starts the
+      // screensaver, each one after takes a step. Null off the home screen.
+      theme(dir) {
+        if(!standbyOn) {lastActive=0;startStandby(true);return standbyOn?saver?.where?.()||null:null;}
+        return saver?.step?.(dir)||null;
+      },
       // Night mode asks for a dark screen; anything else is the launcher.
       // ('idle' is also how the server starts, so only 'black' means dark.)
       // The app's panel opening or closing is the launcher's cue to rest or

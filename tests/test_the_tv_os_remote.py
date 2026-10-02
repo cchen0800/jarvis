@@ -771,3 +771,30 @@ class TheVideoCardTests(unittest.TestCase):
         self.assertTrue(src.rstrip().endswith("})"), "the bridge wraps it as (src)(verb, arg)")
         bridge = (Path(server.config.APP_DIR) / "tvos" / "bridge.js").read_text()
         self.assertIn("media.js", bridge)
+
+
+class TheThemeStepperTests(unittest.TestCase):
+    """Previous and Next theme on the phone: one step of the screensaver's
+    ring, answered with the theme the TV landed on."""
+
+    def test_only_one_step_either_way(self) -> None:
+        self.assertEqual(tvos.validate({"type": "theme", "step": -1}), {"type": "theme", "step": -1})
+        for bad in (0, 2, True, "1", None):
+            with self.assertRaises(ValueError, msg=bad):
+                tvos.validate({"type": "theme", "step": bad})
+        self.assertIn("themes", tvos.FEATURES)
+
+    def test_a_step_closes_the_app_and_names_the_theme(self) -> None:
+        fake = FakeHands()
+        fake.answer = {"ok": True, "theme": {"scene": "07-neon", "name": "Neon", "n": 12, "of": 55}}
+        got = remote(fake).run_all([{"type": "theme", "step": 1}])
+        self.assertEqual([c[0] for c in fake.calls], ["home", "launcher"])
+        self.assertEqual(fake.calls[-1][1], {"do": "tvos_theme", "step": 1})
+        self.assertEqual(got["message"], "Neon · 12 of 55")
+
+    def test_off_the_home_screen_it_says_so(self) -> None:
+        fake = FakeHands(open_=False)
+        fake.answer = {"ok": False, "why": "Go to the home screen first."}
+        got = remote(fake).run_all([{"type": "theme", "step": -1}])
+        self.assertEqual(got, {"ok": False, "error": "Go to the home screen first."})
+        self.assertEqual([c[0] for c in fake.calls], ["launcher"])

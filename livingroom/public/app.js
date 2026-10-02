@@ -1549,6 +1549,16 @@
       sleep: sleepStage,
       canSelect: canSelectWallpaper,
       configure: configureAmbient,
+      // The phone's Previous and Next theme: the first press starts the
+      // screensaver as last picked, each one after takes a step.
+      step: (dir) => {
+        if (!saver?.step) return null;
+        if (!sleeping() || waking) {
+          if (!sleepStage(activeSaver || undefined)) sleepStage();
+          return saver.where();
+        }
+        return saver.step(dir);
+      },
       status: () => ({
         sleeping: sleeping() && !waking,
         scene: activeSaver,
