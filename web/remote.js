@@ -269,15 +269,25 @@
   // drawn by remote.css and nothing taps.
   const NATIVE_SWITCH = 'switch' in HTMLInputElement.prototype;
   if (!NATIVE_SWITCH) document.documentElement.classList.add('drawn-switches');
-  let tick = null;
+  let tick = null, tapped = 0;
   function haptic() {
     if (!NATIVE_SWITCH) return;
+    // One tap per press: a button that buzzes on pointerdown also clicks.
+    const now = performance.now();
+    if (now - tapped < 150) return;
+    tapped = now;
     if (!tick) {
       tick = el('label', {'aria-hidden': 'true', style: {display: 'none'}}, el('input', {type: 'checkbox', switch: true, tabindex: '-1'}));
       body.append(tick);
     }
     tick.click();
   }
+  // Every button taps, not only the ones that remember to call haptic().
+  // The arrows tap on pointerdown already, so they are left out here.
+  addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button, .menu a');
+    if (b && !b.disabled && !b.matches('[data-arrow]')) haptic();
+  }, true);
   const makeSwitch = (label, on, change) => {
     const s = el('input', {type: 'checkbox', class: 'switch', switch: true, 'aria-label': label});
     s.checked = Boolean(on);
@@ -353,12 +363,53 @@
   }
 
   // ---------------------------------------------------- sending, in order
-  // A phone sends sixty pointer moves a second. They are merged while one
-  // request is out, so a slow TV never builds a queue of stale movement.
+  // Presses (keys, clicks, typing) go one request at a time, in order.
+  // Movement does not wait for an answer. Through the public address one
+  // trip takes 100 to 180 ms, and a pointer that waited for each answer moved
+  // about six times a second (2026-10-02). Moves and scrolls are sums, so
+  // their order does not matter: the phone adds up the finger's travel and
+  // sends it every 33 ms, with up to four requests out at once. A scroll
+  // makes the bedroom TV read the whole page again, so scrolls go out at
+  // most every 100 ms.
   let busy = false, queue = [];
   const loud = new WeakSet();
+  const MOTION = {move: 33, scroll: 100}, FLYING = 4;
+  const drift = {move: null, scroll: null}, sentAt = {move: 0, scroll: 0};
+  let flying = 0, motionTimer = 0;
+  const forget = () => { queue = []; drift.move = drift.scroll = null; };
+  const takeMotion = () => ['move', 'scroll'].flatMap(k => {
+    const a = drift[k];
+    drift[k] = null;
+    return a ? [a] : [];
+  });
+  function moveOn() {
+    clearTimeout(motionTimer); motionTimer = 0;
+    // A press waits for nothing but the movement before it, and movement
+    // after a press waits for the press, so a click lands where the pointer was.
+    if (busy || queue.length || flying >= FLYING) return;
+    const now = performance.now(), actions = [];
+    let soonest = Infinity;
+    for (const k of ['move', 'scroll']) {
+      if (!drift[k]) continue;
+      const wait = sentAt[k] + MOTION[k] - now;
+      if (wait > 0) { soonest = Math.min(soonest, wait); continue; }
+      actions.push(drift[k]); drift[k] = null; sentAt[k] = now;
+    }
+    if (soonest < Infinity) motionTimer = setTimeout(moveOn, soonest);
+    if (!actions.length) return;
+    const r = room;
+    flying++;
+    call(r.api + '/actions', {actions}, {timeout: 30000})
+      .then(out => {
+        if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
+        if (out.woke) say('The TV woke up');
+      })
+      .catch(e => { drift.move = drift.scroll = null; say(e.message, true); poll(r); })
+      .finally(() => { flying--; if (queue.length) flush(); else moveOn(); });
+  }
   async function flush() {
-    if (busy || !queue.length) return;
+    // Movement still in the air lands first; its answer calls flush again.
+    if (busy || !queue.length || flying) return;
     busy = true;
     const r = room, actions = queue.splice(0, 32);
     try {
@@ -366,23 +417,29 @@
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
       if (out.woke) say('The TV woke up');
       else if (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message)) say(out.message);
-    } catch (e) { queue = []; say(e.message, true); poll(r); }
-    finally { busy = false; if (queue.length) setTimeout(flush, 0); }
+    } catch (e) { forget(); say(e.message, true); poll(r); }
+    finally { busy = false; if (queue.length) setTimeout(flush, 0); else moveOn(); }
   }
+  const clamp = v => Math.max(-2000, Math.min(2000, v));
   function send(action, announce = false) {
     const s = here();
     if (!s.status) { say(s.err || 'Still connecting to the TV.', true); return; }
-    const last = queue[queue.length - 1];
-    if (['move', 'scroll'].includes(action.type) && last?.type === action.type
-        && Math.abs(last.dx + action.dx) <= 2000 && Math.abs(last.dy + action.dy) <= 2000) {
-      last.dx += action.dx; last.dy += action.dy;
-    } else if (queue.length < 32) queue.push(action);
-    else { say('Catching up. Try again in a moment.', true); return; }
+    if (action.type in MOTION) {
+      const d = drift[action.type];
+      if (d) { d.dx = clamp(d.dx + action.dx); d.dy = clamp(d.dy + action.dy); }
+      else drift[action.type] = {type: action.type, dx: clamp(action.dx), dy: clamp(action.dy)};
+      moveOn();
+      return;
+    }
+    // Movement that has not gone yet rides ahead of the press, in the same request.
+    if (queue.length > 29) { say('Catching up. Try again in a moment.', true); return; }
+    queue.push(...takeMotion(), action);
     if (announce) loud.add(action);
-    if (!busy) setTimeout(flush, 30);
+    if (!busy) setTimeout(flush, 0);
   }
   async function ordered(path, payload) {
-    while (busy || queue.length) { await flush(); await new Promise(res => setTimeout(res, 30)); }
+    queue.push(...takeMotion());
+    while (busy || queue.length || flying) { await flush(); await new Promise(res => setTimeout(res, 30)); }
     busy = true;
     try { return await call(path, payload, {timeout: 30000}); }
     finally { busy = false; if (queue.length) setTimeout(flush, 0); }
@@ -532,7 +589,7 @@
   // ------------------------------------------------------------ the rooms
   function setRoom(key) {
     room = ROOMS[key] || ROOMS.bedroom;
-    queue = []; editing = false;
+    forget(); editing = false;
     body.dataset.room = room.key;
     $('#room-name').textContent = room.name;
     document.title = room.name + ' remote';
@@ -672,7 +729,7 @@
     fingers.delete(e.pointerId);
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
-    if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) send({type: 'click', button: 'left'});
+    if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); }
     mark.classList.remove('on'); last = null;
     setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
   };
@@ -1585,7 +1642,7 @@
   setInterval(() => { if (!document.hidden) loadWalls(); }, 10 * 60 * 1000);
   document.addEventListener('visibilitychange', () => {
     fingers.clear(); mark.classList.remove('on'); last = null;
-    if (document.hidden) { queue = []; return; }
+    if (document.hidden) { forget(); return; }
     poll(); paintWall();
     if (panel === 'lights') loadLights();
     if (panel === 'tj') loadTj(false);
