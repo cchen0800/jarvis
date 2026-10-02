@@ -5554,6 +5554,9 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                    "anton", "nunito", "instrument-serif", "bricolage-grotesque",
                    "unbounded", "big-shoulders-display")}}
 _TVOS: dict = {}
+# The screensaver's video clips, at /tvos/video/.
+TVOS_VIDEO_DIR = config.APP_DIR / "tvos" / "video"
+TVOS_VIDEO = re.compile(r"^[a-z0-9-]+\.mp4$")
 # The fifty screensaver themes in design/screensavers. tvos/standby.js shows
 # one at a time in a frame, from /tvos/themes/. Only names in the folder's
 # own pattern are served, and a theme page may load Google Fonts and cdnjs
@@ -6302,6 +6305,12 @@ class Handler(BaseHTTPRequestHandler):
         clip = clip_path(name)
         if clip is None:
             return self._reply(404, {"ok": False, "error": "no such clip"})
+        # The newest clip is still being written; a cached copy of it would
+        # be a shorter clip than the one on disk.
+        self._send_mp4(clip, "no-store")
+
+    def _send_mp4(self, clip: Path, cache: str) -> None:
+        """An MP4 file with HTTP ranges, a megabyte at a time (_serve_clip)."""
         size = clip.stat().st_size
         try:
             span = byte_range(self.headers.get("Range", ""), size)
@@ -6319,9 +6328,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(max(length, 0)))
         if span:
             self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
-        # The newest clip is still being written; a cached copy of it would
-        # be a shorter clip than the one on disk.
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         try:
             with clip.open("rb") as fh:
@@ -6427,6 +6434,14 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if method == "GET" and path.startswith("/tvos/video/"):
+            # The screensaver's Smiski clips (tvos/standby.js). WebKit plays
+            # a <video> only from a server that answers byte ranges.
+            name = path.removeprefix("/tvos/video/")
+            asset = TVOS_VIDEO_DIR / name
+            if not TVOS_VIDEO.match(name) or not asset.is_file():
+                return self._reply(404, {"ok": False, "error": "unknown video"})
+            return self._send_mp4(asset, "max-age=300")
         if method == "GET" and path.startswith("/tvos/themes/"):
             name = path.removeprefix("/tvos/themes/")
             asset = THEMES_DIR / name

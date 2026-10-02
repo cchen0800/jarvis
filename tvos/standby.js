@@ -2,7 +2,9 @@
 // screensaver", with small cards on top, each about a twenty-fifth of the
 // screen (one 384x216 tile of a five-by-five grid).
 //
-// The picture is one of four scenes, and they take turns every 3 minutes:
+// The picture is one of five scenes, and they take turns every 3 minutes:
+//   smiski  Smiski figurines by a stream, a video: by day in the sun, after
+//           dark glowing green (Chris, 2026-10-02; both TVs start on it)
 //   flow    particles of light circling a slow ring
 //   aurora  ribbons of green and blue over a starry sky
 //   sky     the night sky, a big moon and shooting stars
@@ -22,12 +24,12 @@
 // Left and right change the scene, and it then stays. Up and down hide and
 // show the cards. Any other key is the page's to treat as "wake up".
 //
-// After the four scenes, left and right walk on through the fifty designed
+// After the five scenes, left and right walk on through the fifty designed
 // themes (design/screensavers, served beside this file at themes/). A theme
 // is a whole page with its own clock and cards, so it runs in a frame over
 // the backdrop and this file's clock and cards step aside. The frame is made
 // when its theme comes up and thrown away when it goes, so only one theme
-// ever draws. The automatic turn stays on the four scenes.
+// ever draws. The automatic turn stays on the five scenes.
 (function() {
   'use strict';
   // name -> [family, weight, style]. Cell widths are measured from the
@@ -41,7 +43,7 @@
     'Big Shoulders':['"JSB Big Shoulders",sans-serif',800,'normal'],
     'Geist':['"JSB Geist",sans-serif',400,'normal'],
   };
-  const SCENES=['flow','aurora','sky','photos'];
+  const SCENES=['smiski','flow','aurora','sky','photos'];
   const SCENE_MS=3*60000,PHOTO_MS=3*60000,STORY_MS=20000,DRIFT_MS=60000;
   const KEY='jarvis-standby';
   // Where the themes are: beside this file, so /tvos/standby.js finds
@@ -49,6 +51,12 @@
   // living room.
   const BASE=(document.currentScript?.src||'').replace(/standby\.js(\?.*)?$/,'themes/');
   const THEME_ID=/^\d\d-[a-z0-9-]+$/;
+  // The Smiski clips, in tvos/video/: /tvos/video/ in the bedroom, /video/
+  // in the living room. From 6 AM to 6 PM the day clip, otherwise the night
+  // clip and the plain dark one in turn, the same hours as the weather card.
+  const VIDEO=(document.currentScript?.src||'').replace(/standby\.js(\?.*)?$/,'video/');
+  const CLIPS={day:['day'],night:['night','dark']};
+  const CLIP_FADE=1.2;  // seconds the next clip takes to fade in over the last
 
   const el=(tag,cls,...kids)=>{const n=document.createElement(tag);if(cls) n.className=cls;for(const k of kids) n.append(k);return n;};
   const css=(n,props)=>{for(const [k,v] of Object.entries(props)) n.style.setProperty(k,v);return n;};
@@ -148,6 +156,41 @@
   }
   // Light: particles flowing round a breathing ring. It draws only while
   // its scene is up and the screensaver shows.
+  // The Smiski scene. Each clip is ten seconds, so two videos take turns:
+  // the next starts a little before the last one ends and fades in over it,
+  // and the loop never jumps back to its first frame. Silent, and playing
+  // only while its scene is up and the screensaver shows.
+  function smiskiScene() {
+    const box=el('div','jsb-scene jsb-smiski');
+    const vids=[0,1].map(()=>{
+      const v=el('video');v.muted=true;v.defaultMuted=true;v.playsInline=true;v.preload='auto';
+      for(const a of ['muted','playsinline','aria-hidden']) v.setAttribute(a,a==='aria-hidden'?'true':'');
+      box.append(v);return v;
+    });
+    let front=0,count=0,running=false,parked=0;
+    const next=()=>{const h=new Date().getHours(),list=CLIPS[h<6||h>=18?'night':'day'];return VIDEO+'smiski-'+list[count++%list.length]+'.mp4';};
+    function cue(v) {
+      const src=next();
+      if(v.getAttribute('src')===src) v.currentTime=0;else v.src=src;
+      v.play()?.catch(()=>{});
+    }
+    function swap() {
+      if(!running) return;
+      const old=vids[front];front=1-front;const v=vids[front];
+      cue(v);v.classList.add('on');old.classList.remove('on');
+      clearTimeout(parked);parked=setTimeout(()=>{if(!old.classList.contains('on')) old.pause();},CLIP_FADE*1000+300);
+    }
+    for(const v of vids) {
+      v.addEventListener('timeupdate',()=>{if(v===vids[front] && v.duration && v.duration-v.currentTime<CLIP_FADE) swap();});
+      v.addEventListener('ended',()=>{if(v===vids[front]) swap();});
+    }
+    // A browser pauses a silent video on a page nobody can see; when the
+    // page shows again, the clip carries on.
+    document.addEventListener('visibilitychange',()=>{if(running && !document.hidden && vids[front].paused) vids[front].play()?.catch(()=>{});});
+    return {box,
+      start() {if(running) return;running=true;const v=vids[front];if(!v.getAttribute('src') || v.ended) cue(v);else v.play()?.catch(()=>{});v.classList.add('on');},
+      stop() {running=false;clearTimeout(parked);for(const v of vids) v.pause();}};
+  }
   function flowScene(isOn) {
     const box=el('div','jsb-scene jsb-flow'),c=el('canvas');c.width=1920;c.height=1080;
     box.append(el('i','jsb-flow-halo'),c);
@@ -194,9 +237,9 @@
     const root=el('div','jsb');root.hidden=true;root.setAttribute('aria-hidden','true');
 
     // the scenes fill the whole screen, whatever its shape
-    const flow=flowScene(()=>shown && scene==='flow');
+    const flow=flowScene(()=>shown && scene==='flow'),smiski=smiskiScene();
     const photoA=el('div','jsb-photo'),photoB=el('div','jsb-photo');let photoFront=photoA;
-    const scenes={flow:flow.box,aurora:auroraScene(),sky:skyScene(),
+    const scenes={smiski:smiski.box,flow:flow.box,aurora:auroraScene(),sky:skyScene(),
       photos:el('div','jsb-scene jsb-photos',el('div','jsb-photo-none'),photoA,photoB)};
     const themeBox=el('div','jsb-scene jsb-theme');
     const backdrop=el('div','jsb-backdrop',...SCENES.map(s=>scenes[s]),themeBox,el('div','jsb-shade'));
@@ -406,6 +449,7 @@
       credit.textContent='';
       if(scene==='photos') drawPhoto(true);
       if(scene==='flow' && shown) flow.start();else flow.stop();
+      if(scene==='smiski' && shown) smiski.start();else smiski.stop();
     }
     function turn() {
       if(pinnedScene || Date.now()-sceneAt<SCENE_MS) return;
@@ -462,7 +506,7 @@
       },
       hide() {
         if(!shown) return;
-        shown=false;flow.stop();timers.forEach(clearInterval);timers=[];
+        shown=false;flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
         // Leaving is quick: the clock lifts, the cards drop, the whole
         // screen fades in about a third of a second.
         land();settling.forEach(a=>a.cancel());settling.clear();

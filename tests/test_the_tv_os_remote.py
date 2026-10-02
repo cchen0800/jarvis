@@ -560,6 +560,23 @@ class TheScreensAreServedTests(unittest.TestCase):
             status, _ = get(path, peer="192.168.1.77")
             self.assertEqual(status, 404, path)
 
+    def test_the_smiski_clips_are_served_in_ranges(self) -> None:
+        """Chris, 2026-10-02: Smiski is the screensaver on both TVs.
+        standby.js plays tvos/video/ from /tvos/video/, and WebKit plays a
+        <video> only when the server answers a byte range."""
+        whole = (server.config.APP_DIR / "tvos" / "video" / "smiski-day.mp4").read_bytes()
+        for name in ("smiski-day", "smiski-night", "smiski-dark"):
+            status, body = get(f"/tvos/video/{name}.mp4", peer="192.168.1.77")
+            self.assertEqual(status, 200, name)
+            self.assertGreater(len(body), 100_000, name)
+        status, body = get("/tvos/video/smiski-day.mp4", peer="192.168.1.77",
+                           headers={"Range": "bytes=0-1"})
+        self.assertEqual((status, body), (206, whole[:2]))
+        for path in ("/tvos/video/none.mp4", "/tvos/video/..%2F..%2Fserver.py",
+                     "/tvos/video/smiski-day.mov"):
+            status, _ = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 404, path)
+
     def test_the_site_is_the_remote(self) -> None:
         """Chris, 2026-10-01: the whole public site is the remote. The bare
         address lands an owner on it, the living room is the same page

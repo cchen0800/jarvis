@@ -114,3 +114,19 @@ test('The fifty screensaver themes are served for the screensaver frame, and not
     const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
   }
 });
+
+test('The Smiski clips are served from tvos/video, in byte ranges',async t=> {
+  const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  for(const name of ['smiski-day','smiski-night','smiski-dark']) {
+    const res=await fetch(base+'/video/'+name+'.mp4');assert.equal(res.status,200,name);
+    assert.equal(res.headers.get('content-type'),'video/mp4');await res.arrayBuffer();
+  }
+  const part=await fetch(base+'/video/smiski-day.mp4',{headers:{Range:'bytes=0-1'}});
+  assert.equal(part.status,206);assert.equal((await part.arrayBuffer()).byteLength,2);
+  assert.match(part.headers.get('content-range'),/^bytes 0-1\/\d+$/);
+  for(const path of ['/video/none.mp4','/video/..%2Fserver.mjs','/video/smiski-day.mov']) {
+    const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
+  }
+});

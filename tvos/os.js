@@ -609,7 +609,7 @@
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;rest();feedSaver();showPick(true);loadExtras(fresh);
+    standbyOn=true;rest();feedSaver();showPick(true,!fresh);loadExtras(fresh);
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
   // covers it or the screensaver is up, and comes forward when both are gone.
@@ -650,11 +650,15 @@
   // up in the photo scene, or its collection taking turns. It is applied
   // again only when it or the photos change, so a scene chosen on the TV
   // with left or right is not undone every minute.
-  let pickShown='';
-  function showPick(always=false) {
-    const pick=extras.pick || {},key=JSON.stringify([pick,(extras.photos || []).map(p=>p.src)]);
+  // Smiski is the screensaver (Chris, 2026-10-02): falling asleep starts on
+  // it, and it stays up until the phone picks a new picture. A start the
+  // phone asked for shows the phone's picture, as before.
+  let pickShown='',pickSaid='';
+  function showPick(always=false,smiski=false) {
+    const pick=extras.pick || {},said=JSON.stringify(pick),key=JSON.stringify([pick,(extras.photos || []).map(p=>p.src)]);
     if(!standbyOn || (!always && key===pickShown)) return;
-    pickShown=key;saver.show(pick);
+    const stay=smiski || (!always && saver.scene==='smiski' && said===pickSaid);
+    pickShown=key;pickSaid=said;saver.show(stay?{scene:'smiski'}:pick);
   }
   function feedSaver() {
     if(!saver) return;

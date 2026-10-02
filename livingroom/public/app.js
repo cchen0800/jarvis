@@ -19,6 +19,7 @@
   };
   const sceneNames = {
     auto: "Slow rotation",
+    smiski: "Smiski",
     landscape: "Earth",
     futuristic: "Beyond",
     generative: "Flow",
@@ -1249,7 +1250,7 @@
         preview = b.querySelector(".scene-preview"),
         hint = b.querySelector("small");
       let src = null,
-        ready = ["auto", "generative", "aurora"].includes(kind);
+        ready = ["auto", "smiski", "generative", "aurora"].includes(kind);
       if (["landscape", "futuristic"].includes(kind)) {
         const host = kind === "landscape" ? "www.bing.com" : "w.wallhaven.cc";
         src = (ambient.wallpapers || [])
@@ -1370,6 +1371,7 @@
   const SCENE_VIEWS = {
     landscape: { scene: "photos", source: "bing" },
     futuristic: { scene: "photos", source: "wallhaven" },
+    smiski: { scene: "smiski" },
     generative: { scene: "flow" },
     aurora: { scene: "aurora" },
     sky: { scene: "sky" },
@@ -1404,7 +1406,7 @@
     });
   }
   function availableSavers() {
-    const savers = ["generative", "aurora"];
+    const savers = ["smiski", "generative", "aurora"];
     if (ambient.weather) savers.push("sky");
     if (wallpaperPool("bing").length) savers.unshift("landscape");
     if (wallpaperPool("wallhaven").length) savers.splice(1, 0, "futuristic");
@@ -1476,7 +1478,8 @@
     } catch {}
     return true;
   }
-  function sleepStage(pick = "auto", cycle, wallpaper) {
+  // Smiski is the screensaver (Chris, 2026-10-02); "auto" still rotates.
+  function sleepStage(pick = "smiski", cycle, wallpaper) {
     if (!tv || !saver || (pick !== "auto" && !availableSavers().includes(pick)))
       return false;
     if (wallpaper && !canSelectWallpaper(pick, wallpaper)) return false;

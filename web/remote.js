@@ -59,7 +59,7 @@
   let room = ROOMS[body.dataset.room] || ROOMS.bedroom;
 
   // The screensaver scenes the living room TV has (livingroom/public/app.js).
-  const SCENES = [['auto', 'Surprise me'], ['generative', 'Flow'], ['aurora', 'Aurora'],
+  const SCENES = [['auto', 'Surprise me'], ['smiski', 'Smiski'], ['generative', 'Flow'], ['aurora', 'Aurora'],
     ['landscape', 'Earth'], ['futuristic', 'Beyond'], ['sky', 'Outside'], ['music', 'Now playing']];
   const IDLE = [2, 5, 10, 15, 0];
   // Whites go to the bulbs as a colour temperature, which uses their white

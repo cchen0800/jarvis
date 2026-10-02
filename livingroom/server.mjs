@@ -82,7 +82,7 @@ export function validateAction(action) {
     return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
   }
   if (action.type==='standby') {
-    if(action.scene!==undefined && !['auto','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
+    if(action.scene!==undefined && !['auto','smiski','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
     if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
     return {type:action.type,...(action.scene?{scene:action.scene}:{}),...(action.wallpaper?{wallpaper:action.wallpaper}:{})};
   }
@@ -196,6 +196,19 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!existsSync(file))return respond(404,{error:'No such theme.'});
         const type=name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html';
         return respond(200,readFileSync(file,'utf8'),{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':THEME_CSP});
+      }
+      // The screensaver's Smiski clips: tvos/video/ in the repo, public/video/
+      // on the P3. Chrome seeks and loops a <video> by byte ranges, so a
+      // Range header gets the part it asked for. Each clip is a few MB.
+      if(req.method==='GET' && /^\/video\/[a-z0-9-]+\.mp4$/.test(path)) {
+        const file=shared(path.slice(1));
+        if(!existsSync(file))return respond(404,{error:'No such video.'});
+        const body=readFileSync(file),size=body.length,head={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'max-age=300'};
+        const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if(!m || (m[1]==='' && m[2]===''))return respond(200,body,head);
+        const first=m[1]===''?Math.max(0,size-Number(m[2])):Number(m[1]),last=m[1]===''||m[2]===''?size-1:Math.min(Number(m[2]),size-1);
+        if(first>=size || first>last)return respond(416,'',{...head,'Content-Range':'bytes */'+size});
+        return respond(206,body.subarray(first,last+1),{...head,'Content-Range':`bytes ${first}-${last}/${size}`});
       }
       // frame.css asks for the clock fonts at /tvos/fonts/, the bedroom's address.
       if(req.method==='GET' && (/^\/logos\/[a-z]+\.svg$/.test(path) || /^(\/tvos)?\/fonts\/[a-zA-Z0-9.-]+\.(woff2|ttf)$/.test(path))) {
