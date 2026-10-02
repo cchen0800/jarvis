@@ -46,7 +46,14 @@
     select:a=>({action:'panelSelect',ref:a.ref,expect:a.expect,expectURL:a.expect_url,option:a.option,id:a.id}),
     note:a=>({action:'panelNote',text:a.text}),dom:a=>({action:'panelDom',selector:a.selector,id:a.id}),
     silence:a=>({action:'panelSilence',on:a.on,id:a.id}),hints:a=>({action:'panelHints',on:a.on,js:a.js,id:a.id}),
-    ultra_key:a=>({action:'ultraKey',way:a.way,feed:a.feed})};
+    ultra_key:a=>({action:'ultraKey',way:a.way,feed:a.feed}),
+    ultra_do:a=>({action:'ultraDo',verb:a.verb,feed:a.feed,id:a.id,script:`(\n${FEED}\n)(${JSON.stringify(a.verb)})`})};
+  // Ultra scroll's like, comments, save and pause (tvos/feed.js) run inside
+  // each feed. The app runs whatever script rides with the act, so this page
+  // reads the file once and sends it with each press.
+  let FEED='';
+  fetch(new URL('feed.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(t=>{FEED=t.trim();}).catch(()=>{});
   // The launcher's own acts answer on the same channel the panel's do, so a
   // caller waiting on an act never waits for nothing.
   const answer=(a,ok,extra={})=>{if(a.id) fetch('/stage/act-result',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
@@ -56,6 +63,7 @@
     if(a.do==='tvos_key') {tv.key?.(a.key);return answer(a,true);}
     if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
     if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
+    if(a.do==='ultra_do' && !FEED) return answer(a,false,{why:'The feed buttons are still loading.'});
     const make=PANEL[a.do];if(make) native(make(a));
   }
 

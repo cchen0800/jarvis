@@ -47,6 +47,9 @@
     <symbol id="i-paw" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><ellipse cx="5.5" cy="10.5" rx="1.8" ry="2.3"/><ellipse cx="9" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="15" cy="6.8" rx="1.8" ry="2.3"/><ellipse cx="18.5" cy="10.5" rx="1.8" ry="2.3"/><path d="M12 11.8c-2.7 0-5.4 3.4-5.4 5.6 0 1.6 1.2 2.4 2.7 2.4 1.1 0 1.8-.6 2.7-.6s1.6.6 2.7.6c1.5 0 2.7-.8 2.7-2.4 0-2.2-2.7-5.6-5.4-5.6z"/></g></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12h10l1-12M9 7V4h6v3"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></symbol>
+    <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9z"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   </defs>
 </svg>
@@ -104,9 +107,15 @@
               <button type="button" data-ultra-step="1" aria-label="More feeds"><svg class="ic s20" aria-hidden="true"><use href="#i-plus"/></svg></button>
             </div>
           </div>
-          <!-- The TV in small, feeds where they sit: tap one to skip only it. -->
+          <!-- The TV in small, feeds where they sit: tap one to pick it. -->
           <div class="ultra-map" id="ultra-map" role="group" aria-label="Feeds on the TV"></div>
-          <div class="ultra-swipe" aria-hidden="true"><span class="h1">Swipe up for all</span><span class="h2">Tap a feed to skip just it</span><span class="h3" id="ultra-word"></span></div>
+          <div class="ultra-acts" role="group" aria-label="Feed buttons">
+            <button type="button" class="glass" data-ultra-do="like"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
+            <button type="button" class="glass" data-ultra-do="comments"><svg class="ic s22" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</button>
+            <button type="button" class="glass" data-ultra-do="save"><svg class="ic s22" aria-hidden="true"><use href="#i-bookmark"/></svg>Save</button>
+            <button type="button" class="glass" data-ultra-do="pause"><svg class="ic s22" aria-hidden="true"><use href="#i-play"/></svg>Pause</button>
+          </div>
+          <div class="ultra-swipe" aria-hidden="true"><span class="h1" id="ultra-pick">All feeds</span><span class="h2">Swipe up for next · tap a feed to pick it</span><span class="h3" id="ultra-word"></span></div>
           <div class="ultra-ways">
             <button type="button" class="glass key" data-ultra-way="prev" aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
             <button type="button" class="glass key" data-ultra-way="next" aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>

@@ -5548,6 +5548,7 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/os.js": "text/javascript; charset=utf-8",
                "/tvos/bridge.js": "text/javascript; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
+               "/tvos/feed.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
                "/tvos/standby.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
@@ -5679,6 +5680,14 @@ def _tvos_ultra_key(way: str, feed: int | None) -> None:
     """Next or previous video on one feed, or on every feed."""
     if ((stage.state() or {}).get("payload") or {}).get("ultra"):
         stage.act({"do": "ultra_key", "way": way, **({"feed": feed} if feed else {})})
+
+
+def _tvos_ultra_do(verb: str, feed: int | None) -> dict:
+    """Like, comments, save or pause on one feed, or on every feed. The app
+    runs tvos/feed.js in each and answers with what the page said."""
+    if not ((stage.state() or {}).get("payload") or {}).get("ultra"):
+        return {"ok": False, "why": "Ultra scroll is not on."}
+    return _act({"do": "ultra_do", "verb": verb, **({"feed": feed} if feed else {})}, timeout=4)
 
 
 def _tvos_panel() -> dict:
@@ -5830,7 +5839,8 @@ def _tvos() -> "tvos_mod.Remote":
             tv_input=lambda which: firetv.switch_input(which, asked=True),
             lightsync=lambda: _lightsync_show({}),
             ultra=_tvos_ultra,
-            ultra_key=_tvos_ultra_key))
+            ultra_key=_tvos_ultra_key,
+            ultra_do=_tvos_ultra_do))
     return _TVOS["remote"]
 
 

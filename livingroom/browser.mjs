@@ -1,6 +1,7 @@
 import { spawn, execFile } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { resolve, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -22,6 +23,15 @@ const UNMUTE=`setInterval(()=>{for(const v of document.querySelectorAll('video')
 // the pages made each added feed lay out every page again and restart every
 // video (Chris, 2026-10-02: "its laggy"). The bedroom uses the same size.
 export const ULTRA_PAGE={w:608,h:1080};
+// Ultra scroll's like, comments, save and pause, shared with the bedroom
+// (tvos/feed.js). In the repo it is read from tvos/; the P3's copy keeps it
+// in public/. Read on every press, so a copied file works without a restart.
+const HERE=dirname(fileURLToPath(import.meta.url));
+export function feedScript() {
+  for(const file of [join(HERE,'public','feed.js'),join(HERE,'..','tvos','feed.js')])
+    if(existsSync(file)) return readFileSync(file,'utf8').trim();
+  throw new Error('The feed buttons are missing on this P3. Copy tvos/feed.js to public/.');
+}
 const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
 
 export class CDP {
@@ -375,6 +385,23 @@ export class Browser {
       await session.send('Runtime.evaluate',{expression:UNMUTE_NOW,userGesture:true}).catch(()=>{});
     }));
     return {message:'Control sent'};
+  }
+  // Like, comments, save or pause on one feed or all, with the first
+  // feed's own words back, and "on 3 feeds" when there were more.
+  async ultraDo(verb,feed) {
+    const ids=this.ultraFeeds?.ids || [];
+    if(!ids.length) throw new Error('Ultra scroll is not on.');
+    const targets=feed==='all'?ids:ids.slice(feed-1,feed);
+    if(!targets.length) throw new Error('There is no feed '+feed+'.');
+    const expression=`(\n${feedScript()}\n)(${JSON.stringify(verb)})`;
+    const said=await Promise.all(targets.map(async id=>{
+      const session=await this.session(this.feedPage(id));
+      const read=await session.send('Runtime.evaluate',{expression,returnByValue:true,userGesture:true}).catch(e=>({error:e}));
+      return read.result?.value || {ok:false,why:'the page did not answer'};
+    }));
+    const good=said.filter(x=>x.ok);
+    if(!good.length) {const why=said[0].why || 'the page did not answer';throw new Error(why[0].toUpperCase()+why.slice(1)+'.');}
+    return {message:(good[0].say || 'Done')+(targets.length>1?` on ${good.length} feeds`:'')};
   }
   async close() {for(const session of this.sessions.values()) session.close();this.sessions.clear();this.process?.kill();}
 }

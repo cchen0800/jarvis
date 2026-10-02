@@ -217,6 +217,41 @@ final class UltraGrid: NSView, WKNavigationDelegate {
         next(0)
     }
 
+    /// Like, comments, save or pause (tvos/feed.js, `script`) on one feed or
+    /// all of them. Answers on /stage/act-result with the first feed's own
+    /// words, and "on 3 feeds" when there were more.
+    func run(_ script: String, feed: Int?, id: Int) {
+        let targets: [WKWebView]
+        if let feed {
+            targets = feeds.indices.contains(feed - 1) ? [feeds[feed - 1]] : []
+        } else {
+            targets = feeds
+        }
+        guard !script.isEmpty, !targets.isEmpty else {
+            return Home.post("/stage/act-result", ["id": id, "ok": false, "why": "There is no such feed."])
+        }
+        var said: [[String: Any]] = []
+        var left = targets.count
+        for view in targets {
+            view.evaluateJavaScript(script) { value, _ in
+                MainActor.assumeIsolated {
+                    said.append(value as? [String: Any] ?? ["ok": false, "why": "The page did not answer."])
+                    left -= 1
+                    guard left == 0 else { return }
+                    let good = said.filter { ($0["ok"] as? Bool) == true }
+                    guard let first = good.first else {
+                        let why = (said.first?["why"] as? String) ?? "The page did not answer."
+                        return Home.post("/stage/act-result", ["id": id, "ok": false,
+                                                               "why": why.prefix(1).uppercased() + why.dropFirst() + "."])
+                    }
+                    var say = (first["say"] as? String) ?? "Done"
+                    if targets.count > 1 { say += " on \(good.count) feeds" }
+                    Home.post("/stage/act-result", ["id": id, "ok": true, "say": say])
+                }
+            }
+        }
+    }
+
     /// The feeds drawn where they sit, for the stage's photograph of itself.
     func snapshot(_ done: @escaping ([(NSRect, NSImage)]) -> Void) {
         guard !isHidden, !feeds.isEmpty else { return done([]) }

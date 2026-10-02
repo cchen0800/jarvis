@@ -70,6 +70,8 @@ export function addresses() {
 // Ultra scroll: one to ten short-video feeds side by side. The phone names
 // the site and the address is ours. The bedroom keeps the same table in
 // homectl/tvos.py.
+// The buttons the ultra remote presses inside a feed (tvos/feed.js).
+export const ULTRA_DO=['like','comments','save','pause'];
 export const ULTRA={tiktok:{name:'TikTok',url:'https://www.tiktok.com/foryou'},reels:{name:'Reels',url:'https://www.instagram.com/reels/'}};
 export function validateAction(action) {
   if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid action.');
@@ -105,6 +107,12 @@ export function validateAction(action) {
     if (!['next','prev'].includes(way)) throw new Error('Ultra scroll goes to the next or the previous video.');
     if (feed!=='all' && !(Number.isInteger(feed) && feed>=1 && feed<=10)) throw new Error('Pick a feed from 1 to 10, or all of them.');
     return {type:'ultra_next',way,feed};
+  }
+  if (action.type==='ultra_do') {
+    const feed=action.feed ?? 'all';
+    if (!ULTRA_DO.includes(action.do)) throw new Error('Ultra scroll takes like, comments, save or pause.');
+    if (feed!=='all' && !(Number.isInteger(feed) && feed>=1 && feed<=10)) throw new Error('Pick a feed from 1 to 10, or all of them.');
+    return {type:'ultra_do',do:action.do,feed};
   }
   if (action.type==='launch') {
     const service=catalog.find(s=>s.id===action.service); if (!service) throw new Error('Unknown streaming service.');
@@ -177,6 +185,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(action.type==='ultra_next') {
       if(!browser.ultraNext) throw new Error('This TV has no ultra scroll.');
       return browser.ultraNext(action.way,action.feed);
+    }
+    if(action.type==='ultra_do') {
+      if(!browser.ultraDo) throw new Error('This TV has no feed buttons yet.');
+      return browser.ultraDo(action.do,action.feed);
     }
     // Over ultra scroll, up and down move every feed. A scroll is left alone:
     // the wheel sends one every 100 ms, which would skip a video each time.

@@ -273,6 +273,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "ultraKey":
                 window.ultra.press((body["way"] as? String) ?? "next",
                                    feed: body["feed"] as? Int)
+            case "ultraDo":
+                window.ultra.run((body["script"] as? String) ?? "",
+                                 feed: body["feed"] as? Int, id: (body["id"] as? Int) ?? 0)
 
             case "doodle":
                 let kind = Doodle(rawValue: (body["shape"] as? String) ?? "circle") ?? .circle

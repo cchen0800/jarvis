@@ -64,6 +64,8 @@ LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 ULTRA = {"tiktok": ("TikTok", "https://www.tiktok.com/foryou"),
          "reels": ("Reels", "https://www.instagram.com/reels/")}
 ULTRA_MAX = 10
+# The buttons the ultra remote presses inside a feed (tvos/feed.js).
+ULTRA_DO = ("like", "comments", "save", "pause")
 
 # The bedroom's lights, in the words Chris uses for them. The device names
 # are Govee's, and "RGBIC TV Backlight" is not what anyone calls a light.
@@ -308,6 +310,13 @@ def validate(action) -> dict:
         if feed != "all" and (type(feed) is not int or not 1 <= feed <= ULTRA_MAX):
             raise ValueError("Pick a feed from 1 to 10, or all of them.")
         return {"type": "ultra_next", "way": way, "feed": feed}
+    if kind == "ultra_do":
+        verb, feed = action.get("do"), action.get("feed", "all")
+        if verb not in ULTRA_DO:
+            raise ValueError("Ultra scroll takes like, comments, save or pause.")
+        if feed != "all" and (type(feed) is not int or not 1 <= feed <= ULTRA_MAX):
+            raise ValueError("Pick a feed from 1 to 10, or all of them.")
+        return {"type": "ultra_do", "do": verb, "feed": feed}
     if kind == "sleep":
         minutes = action.get("minutes")
         if type(minutes) is not int or minutes not in SLEEP_MINUTES:
@@ -522,6 +531,9 @@ class Hands:
     # the grid up, and (way, feed or None for all) moves to another video.
     ultra: Callable[[str, int, str], dict] | None = None
     ultra_key: Callable[[str, int | None], None] | None = None
+    # The site's own buttons on one feed or all (tvos/feed.js): (verb, feed
+    # or None) answers {ok, say} in the page's words.
+    ultra_do: Callable[[str, int | None], dict] | None = None
 
 
 class Remote:
@@ -596,7 +608,7 @@ class Remote:
             return self._tv(action)
         if kind == "sleep":
             return self._sleep(action["minutes"])
-        if kind in ("ultra", "ultra_next"):
+        if kind in ("ultra", "ultra_next", "ultra_do"):
             return self._ultra(action)
         if kind == "ambient":
             self._leaving()
@@ -691,6 +703,13 @@ class Remote:
                 return {"ok": False, "error": "Ultra scroll is not on."}
             h.ultra_key(action["way"], None if action["feed"] == "all" else action["feed"])
             return {"ok": True}
+        if action["type"] == "ultra_do":
+            if h.ultra_do is None:
+                return {"ok": False, "error": "This TV has no feed buttons yet."}
+            if not h.panel().get("ultra"):
+                return {"ok": False, "error": "Ultra scroll is not on."}
+            got = h.ultra_do(action["do"], None if action["feed"] == "all" else action["feed"])
+            return self._said(got, (got or {}).get("say") or "Done")
         name, url = ULTRA[action["service"]]
         if not h.panel().get("ultra"):
             self._leaving()

@@ -695,9 +695,10 @@
   }
 
   // Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. The
-  // phone draws the TV in small, each feed where it sits. Tap a feed to skip
-  // only it, swipe on it to move only it, swipe anywhere else to move them
-  // all. Up is the next video, the way the apps themselves scroll.
+  // phone draws the TV in small, each feed where it sits. Tap a feed to pick
+  // it: Like, Comments, Save, Pause and a swipe then act on it alone; tap it
+  // again for all of them. A swipe that starts on a feed moves only that
+  // one. Up is the next video, the way the apps themselves scroll.
   const ULTRA_NAMES = {tiktok: 'TikTok', reels: 'Reels'};
   // The same grid and page shape as the TVs (UltraGrid.swift, browser.mjs).
   const ULTRA_PAGE = [608, 1080];
@@ -711,7 +712,7 @@
     }
     return best;
   }
-  let ultraWordTimer = 0;
+  let ultraWordTimer = 0, ultraPick = 'all';
   function paintUltra() {
     const u = here().status?.ultra || null;
     $('#ultra-start').hidden = Boolean(u);
@@ -721,7 +722,10 @@
     $('#ultra-count').textContent = String(u.count);
     $('[data-ultra-step="-1"]').disabled = u.count <= 1;
     $('[data-ultra-step="1"]').disabled = u.count >= 10;
+    if (ultraPick !== 'all' && ultraPick > u.count) ultraPick = 'all';
+    $('#ultra-pick').textContent = ultraPick === 'all' ? (u.count === 1 ? 'One feed' : 'All feeds') : 'Feed ' + ultraPick;
     const map = $('#ultra-map');
+    for (const t of $$('#ultra-map [data-feed]')) t.setAttribute('aria-pressed', String(Number(t.dataset.feed) === ultraPick));
     if (map.dataset.count === String(u.count)) return;
     map.dataset.count = String(u.count);
     const W = 1920, H = 1080, {rows, cols} = ultraGrid(u.count, W, H);
@@ -731,7 +735,8 @@
       const row = Math.floor(i / cols), col = i % cols;
       const inRow = row === rows - 1 ? u.count - row * cols : cols;
       const x = (W - inRow * w) / 2 + col * w + (w - pw) / 2, y = row * h + (h - ph) / 2;
-      return el('button', {type: 'button', 'data-feed': String(i + 1), 'aria-label': 'Skip feed ' + (i + 1),
+      return el('button', {type: 'button', 'data-feed': String(i + 1), 'aria-label': 'Feed ' + (i + 1),
+        'aria-pressed': String(i + 1 === ultraPick),
         style: {left: pc(x, W), top: pc(y, H), width: pc(pw, W), height: pc(ph, H)}}, String(i + 1));
     }));
   }
@@ -758,14 +763,26 @@
     const n = Math.max(1, Math.min(10, u.count + Number(b.dataset.ultraStep)));
     if (n !== u.count) startUltra(u.service, n);
   });
-  function ultraGo(way, feed = 'all') {
+  function ultraWord(text) {
+    $('#ultra-word').textContent = text;
+    clearTimeout(ultraWordTimer);
+    ultraWordTimer = setTimeout(() => { $('#ultra-word').textContent = ''; }, 1400);
+  }
+  function ultraGo(way, feed = ultraPick) {
     send({type: 'ultra_next', way, feed});
     const tiles = feed === 'all' ? $$('#ultra-map [data-feed]') : $$(`#ultra-map [data-feed="${feed}"]`);
     for (const t of tiles) { t.classList.remove('next', 'prev'); void t.offsetWidth; t.classList.add(way); }
-    $('#ultra-word').textContent = (way === 'next' ? 'Next' : 'Back') + (feed === 'all' ? ' on all' : ' on ' + feed);
-    clearTimeout(ultraWordTimer);
-    ultraWordTimer = setTimeout(() => { $('#ultra-word').textContent = ''; }, 1200);
+    ultraWord((way === 'next' ? 'Next' : 'Back') + (feed === 'all' ? ' on all' : ' on ' + feed));
   }
+  // The site's own buttons, pressed inside the feed (tvos/feed.js). The TV
+  // answers in the page's words: Liked, Comments open, Saved, Paused.
+  for (const b of $$('[data-ultra-do]')) b.addEventListener('click', async () => {
+    const r = room, feed = ultraPick;
+    try {
+      const out = await tvAction({type: 'ultra_do', do: b.dataset.ultraDo, feed});
+      if (r === room) ultraWord(out.message || 'Done');
+    } catch (e) { say(e.message, true); }
+  });
   for (const b of $$('[data-ultra-way]')) b.addEventListener('click', () => ultraGo(b.dataset.ultraWay));
   // A tap on a feed skips it. A swipe that starts on a feed moves only that
   // one; a swipe on the rest of the pad moves every feed.
@@ -774,13 +791,15 @@
     const t = e.target.closest('[data-feed]');
     if (!t) return;
     if (swiped) { swiped = false; return; }
-    ultraGo('next', Number(t.dataset.feed));
+    const n = Number(t.dataset.feed);
+    ultraPick = ultraPick === n ? 'all' : n;
+    paintUltra();
   });
   padEl.addEventListener('pointerdown', e => {
     if (pad !== 'ultra' || !here().status?.ultra) return;
     const tile = e.target.closest('[data-feed]');
     if (!tile && e.target.closest('button')) return;
-    swipe = {id: e.pointerId, y: e.clientY, feed: tile ? Number(tile.dataset.feed) : 'all'};
+    swipe = {id: e.pointerId, y: e.clientY, feed: tile ? Number(tile.dataset.feed) : ultraPick};
     swiped = false;
   });
   padEl.addEventListener('pointerup', e => {
@@ -788,7 +807,7 @@
     const dy = e.clientY - swipe.y, feed = swipe.feed;
     swipe = null;
     if (Math.abs(dy) < 36) return;
-    swiped = feed !== 'all';
+    swiped = true;
     haptic();
     ultraGo(dy < 0 ? 'next' : 'prev', feed);
   });

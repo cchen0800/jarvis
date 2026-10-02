@@ -113,6 +113,10 @@ test('Ultra scroll: one to ten feeds of a named site, moved one at a time or all
   assert.deepEqual(validateAction({type:'ultra_next',way:'prev',feed:3}),{type:'ultra_next',way:'prev',feed:3});
   assert.throws(()=>validateAction({type:'ultra_next',feed:0}));
   assert.throws(()=>validateAction({type:'ultra_next',way:'sideways'}));
+  assert.deepEqual(validateAction({type:'ultra_do',do:'comments',feed:2}),{type:'ultra_do',do:'comments',feed:2});
+  assert.deepEqual(validateAction({type:'ultra_do',do:'save'}),{type:'ultra_do',do:'save',feed:'all'});
+  assert.throws(()=>validateAction({type:'ultra_do',do:'share'}));
+  assert.throws(()=>validateAction({type:'ultra_do',do:'like',feed:11}));
   assert.deepEqual(Browser.ultraGrid(10,1920,1080),{rows:2,cols:5});
   assert.deepEqual(Browser.ultraGrid(4,1920,1080),{rows:1,cols:4});
   assert.deepEqual(Browser.ultraGrid(1,1920,1080),{rows:1,cols:1});

@@ -32,6 +32,10 @@ if "--pool" in args:
 PORT = int(args[0]) if args else 18147
 
 
+# What a feed page answers to the ultra remote's buttons (tvos/feed.js).
+PRETEND_SAYS = {"like": "Liked", "comments": "Comments open", "save": "Saved", "pause": "Paused"}
+
+
 class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
@@ -85,6 +89,8 @@ class PretendP3:
                 self.ultra = {"service": a["service"], "count": a.get("count", 1)}
                 self.title, self.app = "TikTok" if a["service"] == "tiktok" else "Instagram", a["service"]
                 message = f"{self.ultra['count']} feeds"
+            elif kind == "ultra_do":
+                message = PRETEND_SAYS[a["do"]] + ("" if a.get("feed") != "all" else " on every feed")
             elif kind == "launch":
                 self.app = a.get("service")
                 self.title = tvos.BY_ID.get(self.app, {}).get("name", "A website")
@@ -135,7 +141,8 @@ class PretendHands:
                           scroll=lambda *a: None, media=media,
                           nav=lambda h: {"ok": True, "moved": True}, fill=ok,
                           volume=ok, lightsync=ok, tv_power=ok, tv_input=ok,
-                          ultra=ultra, ultra_key=lambda *a: None)
+                          ultra=ultra, ultra_key=lambda *a: None,
+                          ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]})
 
 
 def main() -> None:

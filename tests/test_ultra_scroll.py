@@ -42,7 +42,9 @@ class FakeHands:
             type_text=rec("type_text"), click_at=rec("click_at"),
             pointer=rec("pointer"), scroll=rec("scroll"), media=rec("media"),
             nav=rec("nav"), fill=rec("fill"), volume=rec("volume"),
-            ultra=rec("ultra"), ultra_key=rec("ultra_key"))
+            ultra=rec("ultra"), ultra_key=rec("ultra_key"),
+            ultra_do=lambda verb, feed: (self.calls.append(("ultra_do", verb, feed))
+                                         or {"ok": True, "say": "Liked"}))
 
 
 def remote(fake: FakeHands) -> tvos.Remote:
@@ -96,6 +98,32 @@ class TheBedroomRunsIt(unittest.TestCase):
         r.run_all([{"type": "ultra", "service": "tiktok", "count": 2}])
         r.run_all([{"type": "key", "key": "down"}, {"type": "scroll", "dx": 0, "dy": 400}])
         self.assertEqual(fake.calls[1:], [("ultra_key", "next", None)])
+
+    def test_like_comments_save_and_pause_reach_one_feed_or_all(self) -> None:
+        # Chris, 2026-10-02: "open close comments add to saved etc".
+        self.assertEqual(tvos.validate({"type": "ultra_do", "do": "comments", "feed": 4}),
+                         {"type": "ultra_do", "do": "comments", "feed": 4})
+        for bad in ({"do": "share"}, {"do": "like", "feed": 11}, {"do": "like", "feed": "2"}):
+            with self.assertRaises(ValueError, msg=bad):
+                tvos.validate(dict(bad, type="ultra_do"))
+        fake = FakeHands()
+        r = remote(fake)
+        r.run_all([{"type": "ultra", "service": "tiktok", "count": 3}])
+        out = r.run_all([{"type": "ultra_do", "do": "like", "feed": 2}])
+        r.run_all([{"type": "ultra_do", "do": "save"}])
+        self.assertEqual(out["message"], "Liked")
+        self.assertEqual(fake.calls[1:], [("ultra_do", "like", 2), ("ultra_do", "save", None)])
+
+    def test_the_page_script_is_one_function_both_rooms_share(self) -> None:
+        root = Path(server.config.APP_DIR)
+        js = (root / "tvos" / "feed.js").read_text()
+        for verb in tvos.ULTRA_DO:
+            self.assertIn(f"verb === '{verb}'", js)
+        self.assertIn("ultra_do:a=>({action:'ultraDo'", (root / "tvos" / "bridge.js").read_text())
+        self.assertIn('case "ultraDo":', (root / "BurseStage" / "Sources" / "BurseStage"
+                                          / "StageWindow.swift").read_text())
+        self.assertIn("join(HERE,'..','tvos','feed.js')", (root / "livingroom" / "browser.mjs").read_text())
+        self.assertIn("ULTRA_DO=['like','comments','save','pause']", (root / "livingroom" / "server.mjs").read_text())
 
     def test_next_with_no_grid_says_so(self) -> None:
         out = remote(FakeHands()).run_all([{"type": "ultra_next"}])
