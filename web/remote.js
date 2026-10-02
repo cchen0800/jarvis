@@ -269,13 +269,16 @@
   // drawn by remote.css and nothing taps.
   const NATIVE_SWITCH = 'switch' in HTMLInputElement.prototype;
   if (!NATIVE_SWITCH) document.documentElement.classList.add('drawn-switches');
+  // Inside the iPhone app (JarvisRemote/) the app taps the real engine.
+  const APP = window.webkit?.messageHandlers?.jarvis || null;
   let tick = null, tapped = 0;
   function haptic() {
-    if (!NATIVE_SWITCH) return;
+    if (!APP && !NATIVE_SWITCH) return;
     // One tap per press: a button that buzzes on pointerdown also clicks.
     const now = performance.now();
     if (now - tapped < 150) return;
     tapped = now;
+    if (APP) { try { APP.postMessage({haptic: 'tap'}); } catch { /* the app went away */ } return; }
     if (!tick) {
       tick = el('label', {'aria-hidden': 'true', style: {display: 'none'}}, el('input', {type: 'checkbox', switch: true, tabindex: '-1'}));
       body.append(tick);
