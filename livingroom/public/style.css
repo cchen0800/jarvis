@@ -223,6 +223,7 @@ body[data-view="tv"] {
   overflow: hidden;
 }
 .tv-home {
+  position: relative;
   display: grid;
   grid-template-columns: 600px 1fr;
   height: 100%;
@@ -234,6 +235,9 @@ body[data-view="tv"] {
   padding: 64px 72px;
   background: var(--plate);
   border-right: 1px solid var(--line2);
+}
+.room-plate .clock {
+  align-self: flex-start;
 }
 .clock {
   font-size: 88px;
@@ -405,15 +409,31 @@ body[data-view="tv"] {
   object-fit: cover;
   border-radius: inherit;
 }
-.tv-stage .service.is-focused:after,
-.tv-stage .service:focus-visible:after {
-  content: "";
+/* The focus highlight is one ring per screen (.focus-ring, placed by app.js)
+   that glides from tile to tile, so no tile draws its own. */
+.focus-ring {
   position: absolute;
-  inset: -9px;
+  left: 0;
+  top: 0;
+  z-index: 2;
   border: 3px solid var(--ink);
   border-radius: 24px;
   box-shadow: 0 24px 80px rgb(240 122 82 / 0.3);
   pointer-events: none;
+  transform-origin: center;
+  opacity: 0;
+  transition:
+    transform 300ms var(--ease-out),
+    opacity 200ms ease;
+}
+.focus-ring.is-compact {
+  border-radius: 22px;
+}
+.focus-ring.is-on {
+  opacity: 1;
+}
+.focus-ring.no-glide {
+  transition: opacity 200ms ease;
 }
 .tv-stage .service:focus-visible {
   outline: none;
@@ -1743,18 +1763,15 @@ button,
 }
 .tv-stage .service {
   transition:
-    transform 440ms var(--ease-out),
+    transform 300ms var(--ease-out),
     box-shadow 440ms ease,
     border-color 260ms ease;
 }
-.tv-stage .service.is-focused,
-.tv-stage .service:focus-visible {
+/* Only the tile with .is-focused lifts, because the one focus ring follows
+   .is-focused. A tile that keeps DOM focus after the pointer moved on must
+   not lift without its ring. */
+.tv-stage .service.is-focused {
   transform: translateY(-5px) scale(1.025);
-}
-.tv-stage .service:after {
-  transition:
-    opacity 350ms ease,
-    box-shadow 440ms ease;
 }
 .ambient-glow {
   animation: room-breathe 18s ease-in-out infinite alternate;
@@ -2439,4 +2456,214 @@ button,
 .room-looks .key[aria-pressed="true"] {
   color: var(--accent);
   background: var(--accent-fill);
+}
+
+/* ---------------------------------------------------------------------
+   Segues. Every animation here ends, and then the compositor sleeps.
+   Only transform, opacity and clip-path move. Things that leave go faster
+   than things that arrive.
+   --------------------------------------------------------------------- */
+:root {
+  /* Emil Kowalski's ease-in-out, for things that move across the screen. */
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Screen to screen (View Transitions API). The browser photographs the old
+   screen, app.js swaps the DOM, and these rules slide one into the other.
+   Keys reach the new screen at once. A tap during a segue ends it and goes
+   to what is under the finger (app.js), so nothing is dead while one plays. */
+::view-transition-group(*) {
+  animation-duration: 450ms;
+  animation-timing-function: var(--ease-move);
+}
+:root[data-segue="forward"]::view-transition-old(root) {
+  animation: segue-out-left 200ms var(--ease-out) both;
+}
+:root[data-segue="forward"]::view-transition-new(root) {
+  animation: segue-in-from-right 420ms var(--ease-out) both;
+}
+:root[data-segue="back"]::view-transition-old(root) {
+  animation: segue-out-right 200ms var(--ease-out) both;
+}
+:root[data-segue="back"]::view-transition-new(root) {
+  animation: segue-in-from-left 420ms var(--ease-out) both;
+}
+:root[data-segue="fade"]::view-transition-old(root) {
+  animation: segue-fade-out 160ms ease both;
+}
+:root[data-segue="fade"]::view-transition-new(root) {
+  animation: segue-fade-in 160ms ease both;
+}
+/* A light's row opening into its card: the moving box clips both pictures,
+   the row fades out early and the card fades in once the box is near its
+   size, so neither picture spills out of the box. */
+::view-transition-group(*.light) {
+  overflow: clip;
+  border-radius: 20px;
+}
+::view-transition-old(*.light) {
+  animation: segue-fade-out 180ms ease both;
+}
+::view-transition-new(*.light) {
+  animation: segue-fade-in 280ms ease 140ms both;
+}
+/* A named piece with no partner on the other screen leaves or arrives with
+   the screen it belongs to, instead of fading on the spot. */
+:root[data-segue="forward"]::view-transition-old(*):only-child {
+  animation: segue-out-left 200ms var(--ease-out) both;
+}
+:root[data-segue="forward"]::view-transition-new(*):only-child {
+  animation: segue-in-from-right 420ms var(--ease-out) both;
+}
+:root[data-segue="back"]::view-transition-old(*):only-child {
+  animation: segue-out-right 200ms var(--ease-out) both;
+}
+:root[data-segue="back"]::view-transition-new(*):only-child {
+  animation: segue-in-from-left 420ms var(--ease-out) both;
+}
+/* Words that fly change size on the way (the clock, the two titles), and
+   the old and new words never line up exactly. So the old words fade out
+   early and the new ones fade in late. A full-length crossfade showed both
+   at once, and the words looked doubled. */
+::view-transition-old(tv-clock),
+::view-transition-old(more-title),
+::view-transition-old(room-title) {
+  animation: segue-fade-out 170ms ease both;
+}
+::view-transition-new(tv-clock),
+::view-transition-new(more-title),
+::view-transition-new(room-title) {
+  animation: segue-fade-in 240ms ease 90ms both;
+}
+@keyframes segue-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.99);
+  }
+}
+@keyframes segue-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(28px) scale(0.99);
+  }
+}
+@keyframes segue-in-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(44px);
+  }
+}
+@keyframes segue-in-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-44px);
+  }
+}
+@keyframes segue-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes segue-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Shared pieces fly from one screen to the next instead of fading: the
+   clock shrinks into the corner, "More services" grows into the page title,
+   "Living room" becomes the room page's title, and each light's row on
+   Home opens into its card (those names are set in app.js). On the phone
+   the header and the section switch stay put while the panel slides. */
+@media (prefers-reduced-motion: no-preference) {
+  .room-plate .clock,
+  .tv-page .small-clock {
+    view-transition-name: tv-clock;
+  }
+  .watch-heading [data-mode="more"],
+  .more-page .page-heading h1 {
+    view-transition-name: more-title;
+  }
+  .quick-room [data-mode="livingroom"],
+  .tv-page.room-panel .page-heading h1 {
+    view-transition-name: room-title;
+  }
+  body[data-view="remote"] .remote-header {
+    view-transition-name: remote-header;
+  }
+  body[data-view="remote"] .modes {
+    view-transition-name: remote-modes;
+  }
+  /* A message on the TV holds still while the screen changes under it. */
+  .tv-feedback.is-shown {
+    view-transition-name: tv-toast;
+  }
+}
+
+/* The TV toast. It rises in, waits, and sinks away (app.js times it). A
+   transition, not keyframes, so a second message retargets smoothly. */
+.tv-feedback {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+.tv-feedback.is-shown {
+  opacity: 1;
+  transform: none;
+  transition-duration: 320ms;
+}
+@starting-style {
+  .tv-feedback.is-shown {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* Opening an app: the tile's picture grows to fill the TV, and shrinks back
+   into the tile when Home brings this page back. */
+.launch-cover {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  z-index: 4;
+  pointer-events: none;
+  transform-origin: 0 0;
+  background: var(--plate);
+}
+.launch-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* After 20 quiet seconds the decorative loops stop (app.js adds .settled),
+   so an idle screen, or the home screen under the screensaver, draws
+   nothing. The first press brings them back. */
+.settled .ambient-glow,
+.settled .ambient-orb,
+.settled .star,
+.settled .moon,
+.settled .moon:before,
+.settled .scene-preview:after {
+  animation-play-state: paused;
+}
+.settled .shooting-star,
+.settled #alive-dot,
+.settled .lightsync-orb {
+  animation: none;
+}
+.settled .shooting-star {
+  opacity: 0;
+}
+
+/* Reduced motion keeps short fades, never movement. */
+@media (prefers-reduced-motion: reduce) {
+  .tv-feedback,
+  .focus-ring {
+    transition: opacity 160ms ease !important;
+  }
 }

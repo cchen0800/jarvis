@@ -12,6 +12,9 @@
       duration,
       delay,
       easing: "cubic-bezier(.22,1,.36,1)",
+      // A delayed motion holds its first frame while it waits. Without this
+      // the element shows in place, vanishes, then rises.
+      fill: delay > 0 ? "backwards" : "auto",
     });
   };
   const sceneNames = {
@@ -40,36 +43,130 @@
       );
     }
   }
-  function enterPanel(panel, direction = 1) {
-    panel.getAnimations().forEach((a) => a.cancel());
-    motion(
-      panel,
-      [
-        {
-          opacity: 0,
-          transform: `translateY(12px) translateX(${direction * (tv ? 35 : 14)}px)`,
-        },
-        { opacity: 1, transform: "none" },
-      ],
-      tv ? 540 : 380,
-    );
-    const children = [
-      ...panel.querySelectorAll(
-        ".service,.light-card,.watch-heading,.clock,.weather-card",
-      ),
-    ].filter((e) => e.getClientRects().length);
-    children.slice(0, 20).forEach((el, i) =>
-      motion(
+  // Pieces that fly between screens on their own during a segue (see the
+  // view-transition-name rules in style.css, and the light rows below).
+  // They must not also rise with the stagger, or they would move twice.
+  const SHARED = tv
+    ? ".room-plate .clock,.tv-page .small-clock,.watch-heading,.quick-room,.tv-page .page-heading,.light-card"
+    : ".remote-header,.modes";
+  // What rises into place, in order, when a screen arrives. Rows on the TV
+  // (the groups on More services) come in as rows, tiles one by one.
+  const STAGGER = tv
+    ? ".room-plate > *,.watch-heading,[data-services=main] .service,.tv-page .page-heading,.service-groups > section,#light-status,.room-looks,.light-card,.refresh-key"
+    : ".service,.light-card,.room-actions,.room-looks";
+  // The rise has no end frame, so it ends on the element's own style. A
+  // focused tile then lands lifted, instead of landing flat and popping up.
+  const RISE = 14;
+  function rise(elements, step = 30, duration = tv ? 420 : 340) {
+    elements.slice(0, 24).forEach((el, i) => {
+      const a = motion(
         el,
+        // offset 0 makes this the first frame; a lone frame is the last.
+        [{ offset: 0, opacity: 0, transform: `translateY(${RISE}px)` }],
+        duration,
+        Math.min(i, 8) * step,
+      );
+      if (a) a.id = "rise";
+    });
+  }
+  function enterPanel(panel, direction = 1, photographed = false) {
+    panel.getAnimations().forEach((a) => a.cancel());
+    // A View Transition already slides the whole screen in. Without one,
+    // the panel itself slides.
+    if (!photographed)
+      motion(
+        panel,
         [
-          { opacity: 0, transform: "translateY(14px)" },
+          {
+            opacity: 0,
+            transform: `translateY(12px) translateX(${direction * (tv ? 35 : 14)}px)`,
+          },
           { opacity: 1, transform: "none" },
         ],
-        tv ? 600 : 420,
-        Math.min(i, 8) * 24,
+        tv ? 420 : 340,
+      );
+    rise(
+      [...panel.querySelectorAll(STAGGER)].filter(
+        (e) =>
+          e.getClientRects().length &&
+          !(photographed && (e.matches(SHARED) || e.querySelector(SHARED))),
       ),
     );
   }
+  // Screen to screen. With the View Transitions API the browser photographs
+  // the old screen, update() swaps the DOM, and style.css slides one into the
+  // other. Without it, update() runs at once and the caller does the older
+  // ghost-and-slide. A second press during a segue ends the first one at
+  // once (the browser skips it), so a screen is never left half faded.
+  const canSegue = typeof document.startViewTransition === "function";
+  let segueRun = null;
+  function segue(direction, update) {
+    if (!canSegue || document.hidden) return false;
+    const root = document.documentElement;
+    root.dataset.segue = reducedMotion.matches
+      ? "fade"
+      : direction > 0
+        ? "forward"
+        : "back";
+    let run;
+    try {
+      run = document.startViewTransition(() => update(true));
+    } catch {
+      delete root.dataset.segue;
+      return false;
+    }
+    segueRun = run;
+    const done = () => {
+      if (segueRun !== run) return;
+      segueRun = null;
+      delete root.dataset.segue;
+    };
+    run.finished.then(done, done);
+    // A skipped segue rejects `ready`. That is expected (a newer press won),
+    // so it must not show up as an error on the TV's console.
+    run.ready.catch(() => {});
+    return true;
+  }
+  // While a segue plays, Chrome sends every click to the page's root, so a
+  // tap would be lost. A press ends the segue at once (the new screen is
+  // already in place underneath), and its click goes to what is under it.
+  let pendingTap = null;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!segueRun || e.target !== document.documentElement) return;
+      const run = segueRun;
+      pendingTap = {
+        x: e.clientX,
+        y: e.clientY,
+        at: Date.now(),
+        done: run.finished.catch(() => {}),
+      };
+      run.skipTransition();
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (e) => {
+      const tap = pendingTap;
+      if (!tap || e.target !== document.documentElement) return;
+      pendingTap = null;
+      if (Date.now() - tap.at > 1000) return;
+      e.stopImmediatePropagation();
+      tap.done.then(() =>
+        requestAnimationFrame(() => {
+          const el = document
+            .elementFromPoint(tap.x, tap.y)
+            ?.closest("button,a,summary,label,select,textarea,input");
+          if (!el || el.disabled) return;
+          el.focus({ preventScroll: true });
+          el.click();
+        }),
+      );
+    },
+    true,
+  );
   function leavePanel(panel, direction) {
     if (reducedMotion.matches || !panel || !panel.getClientRects().length)
       return;
@@ -113,9 +210,96 @@
           transform: `translateX(${-direction * 18}px) scale(.99)`,
         },
       ],
-      220,
+      200,
     );
     a.finished.catch(() => {}).finally(() => clone.remove());
+  }
+  // A short line of text that changed: the new words rise a few pixels and
+  // fade in. Used for captions, values and status lines.
+  function freshen(el, distance = 8, duration = 240) {
+    if (!el || !el.getClientRects().length) return;
+    el.getAnimations().forEach((a) => a.cancel());
+    motion(
+      el,
+      [
+        { opacity: 0, transform: `translateY(${distance}px)` },
+        { opacity: 1, transform: "none" },
+      ],
+      duration,
+    );
+  }
+  // Opening an app on the TV. The tile's picture grows from the tile to fill
+  // the screen (tiles and the TV are both 16:9, so it only scales). The P3
+  // then puts the app's tab in front. When Home brings this page back, the
+  // picture shrinks back into its tile. If the app never takes the screen,
+  // or any key reaches this page first, it shrinks back at once.
+  const EASE = "cubic-bezier(.22,1,.36,1)";
+  let launch = null;
+  function tileFrame(tile) {
+    const stage = $("#tv-stage").getBoundingClientRect(),
+      r = tile.getBoundingClientRect(),
+      s = stage.width / 1920,
+      k = r.width / stage.width,
+      radius = (tile.closest(".compact") ? 14 : 16) / k;
+    return {
+      transform: `translate(${(r.left - stage.left) / s}px, ${(r.top - stage.top) / s}px) scale(${k})`,
+      clipPath: `inset(0 round ${radius}px)`,
+    };
+  }
+  const giveBack = () =>
+    setTimeout(() => {
+      if (!document.hidden) endLaunch();
+    }, 5000);
+  function launchSegue(tile) {
+    // The same tile pressed again while its picture is up: keep the picture
+    // and wait again, rather than flash back to the tile and grow twice.
+    if (launch?.tile === tile) {
+      clearTimeout(launch.timer);
+      launch.timer = giveBack();
+      return;
+    }
+    endLaunch(true);
+    if (!tile.getClientRects().length) return;
+    const cover = document.createElement("div");
+    cover.className = "launch-cover";
+    cover.setAttribute("aria-hidden", "true");
+    const picture = tile.querySelector("img");
+    if (picture) cover.append(picture.cloneNode());
+    $("#tv-stage").append(cover);
+    const frames = reducedMotion.matches
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [tileFrame(tile), { transform: "none", clipPath: "inset(0 round 0px)" }];
+    cover.animate(frames, {
+      duration: reducedMotion.matches ? 160 : 480,
+      easing: EASE,
+      fill: "backwards",
+    });
+    launch = { cover, tile, timer: giveBack() };
+  }
+  function endLaunch(instant = false) {
+    const run = launch;
+    if (!run) return;
+    launch = null;
+    clearTimeout(run.timer);
+    const { cover, tile } = run;
+    cover.getAnimations().forEach((a) => a.cancel());
+    if (instant || document.hidden || !tile.getClientRects().length) {
+      cover.remove();
+      return;
+    }
+    const frames = reducedMotion.matches
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : [
+          { transform: "none", clipPath: "inset(0 round 0px)", opacity: 1 },
+          { ...tileFrame(tile), opacity: 1, offset: 0.85 },
+          { ...tileFrame(tile), opacity: 0 },
+        ];
+    const a = cover.animate(frames, {
+      duration: reducedMotion.matches ? 160 : 380,
+      easing: EASE,
+      fill: "forwards",
+    });
+    a.finished.catch(() => {}).finally(() => cover.remove());
   }
   let connected = false,
     authenticated = false,
@@ -125,10 +309,31 @@
     lastTitle = "",
     tab = tv ? "apps" : "remote",
     focusedServiceId = "netflix";
+  // On the TV the message is a toast: it rises in, stays four seconds (seven
+  // for an error), then sinks away and empties. On the phone it is the
+  // status line, which keeps its last words and only freshens when they change.
+  let toastTimer = 0;
   const feedback = (text, error = false) => {
-    $("#feedback").textContent = text;
-    $("#feedback").classList.toggle("error", error);
-    if (!tv) {
+    const line = $("#feedback"),
+      changed = line.textContent !== text;
+    line.textContent = text;
+    line.classList.toggle("error", error);
+    if (tv) {
+      clearTimeout(toastTimer);
+      if (line.classList.contains("is-shown") && changed) freshen(line, 6, 200);
+      line.classList.add("is-shown");
+      toastTimer = setTimeout(
+        () => {
+          line.classList.remove("is-shown");
+          toastTimer = setTimeout(() => {
+            if (!line.classList.contains("is-shown")) line.textContent = "";
+          }, 260);
+        },
+        error ? 7000 : 4000,
+      );
+      if (error) endLaunch();
+    } else {
+      if (changed) freshen(line, 6, 220);
       $("#typing-feedback").textContent = text;
       $("#typing-feedback").classList.toggle("error", error);
     }
@@ -139,7 +344,9 @@
     queue = [];
     if (!tv) {
       for (const d of $$("dialog[open]")) d.close();
+      const arriving = $("#pair-panel").hidden;
       $("#pair-panel").hidden = false;
+      if (arriving) enterPanel($("#pair-panel"));
       $("#controls").hidden = true;
       $("#controls").disabled = true;
       $("#unpair").hidden = true;
@@ -252,6 +459,8 @@
       connected = s.connected;
       if (!tv) {
         const entering = $("#controls").hidden;
+        // The pairing card slides away as the remote rises in behind it.
+        if (entering) leavePanel($("#pair-panel"), 1);
         $("#pair-panel").hidden = true;
         $("#controls").hidden = false;
         $("#controls").disabled = false;
@@ -334,8 +543,88 @@
     for (const b of $$("[data-service]"))
       b.classList.toggle("is-focused", b.dataset.service === id);
     const b = $(`[data-service="${id}"]`);
-    for (const caption of $$("[data-focused-caption]"))
-      caption.textContent = b?.getAttribute("aria-label") || "";
+    for (const caption of $$("[data-focused-caption]")) {
+      const name = b?.getAttribute("aria-label") || "";
+      if (caption.textContent === name) continue;
+      caption.textContent = name;
+      if (tv) freshen(caption, 8, 220);
+    }
+    if (tv) placeRing(b);
+  }
+  // The TV's focus highlight: one ring per screen that glides from tile to
+  // tile. It is placed from layout offsets (in the 1920 x 1080 stage), so the
+  // stage's scale and the tiles' own lift do not throw it off.
+  const rings = new Map();
+  function offsetIn(el, host) {
+    let x = 0,
+      y = 0;
+    for (let n = el; n && n !== host; n = n.offsetParent) {
+      x += n.offsetLeft;
+      y += n.offsetTop;
+    }
+    return { x, y };
+  }
+  function hideRings(except) {
+    for (const [host, ring] of rings)
+      if (host !== except) ring.classList.remove("is-on");
+  }
+  function placeRing(tile) {
+    const host = tile?.closest("[data-panel]");
+    hideRings(host);
+    if (!host || host.hidden || !tile.offsetWidth) return;
+    let ring = rings.get(host);
+    if (!ring) {
+      ring = document.createElement("i");
+      ring.className = "focus-ring";
+      ring.setAttribute("aria-hidden", "true");
+      host.append(ring);
+      rings.set(host, ring);
+    }
+    const { x, y } = offsetIn(tile, host),
+      // A ring that was not showing appears in place; one that was showing
+      // glides there.
+      jump = !ring.classList.contains("is-on");
+    ring.classList.toggle("no-glide", jump);
+    ring.classList.toggle("is-compact", Boolean(tile.closest(".compact")));
+    ring.style.width = tile.offsetWidth + 18 + "px";
+    ring.style.height = tile.offsetHeight + 18 + "px";
+    // The tile lifts 5 px and grows 2.5% when focused; the ring does too.
+    const at = `translate(${x - 9}px, ${y - 14}px) scale(1.025)`;
+    ring.style.transform = at;
+    if (jump) {
+      void ring.offsetWidth;
+      ring.classList.remove("no-glide");
+      followRise(ring, tile, host, x, y);
+    }
+    ring.classList.add("is-on");
+  }
+  // When a screen is still rising in, a ring that appears rides up with its
+  // tile (or the tile's row), on the same clock, instead of waiting at the
+  // end point while the tile is still below it.
+  function followRise(ring, tile, host, x, y) {
+    let lead = null;
+    for (let n = tile; n && n !== host && !lead; n = n.parentElement)
+      lead = n
+        .getAnimations()
+        .find((a) => a.id === "rise" && a.playState !== "finished");
+    if (!lead || reducedMotion.matches) return;
+    const timing = lead.effect.getTiming(),
+      a = ring.animate(
+        [
+          {
+            offset: 0,
+            opacity: 0,
+            transform: `translate(${x - 9}px, ${y - 14 + RISE}px) scale(1.025)`,
+          },
+        ],
+        {
+          duration: timing.duration,
+          delay: timing.delay,
+          easing: "cubic-bezier(.22,1,.36,1)",
+          fill: "backwards",
+        },
+      );
+    if (lead.startTime !== null) a.startTime = lead.startTime;
   }
   async function loadCatalog() {
     try {
@@ -361,6 +650,7 @@
           b.addEventListener("click", () => {
             focusService(s.id);
             feedback("Opening " + s.name + " on the TV");
+            if (tv && connected) launchSegue(b);
             send({ type: "launch", service: s.id });
           });
           container.append(b);
@@ -369,35 +659,64 @@
         el.textContent = services.filter(
           (s) => s.group === el.dataset.count,
         ).length;
+      // The first time the tiles exist, the screen they belong to rises in.
+      // This goes before the focus, so the ring can rise with its tile.
+      const panel = tv && $(`[data-panel="${tab}"]`);
+      if (panel && !panel.hidden) enterPanel(panel);
       focusService(focusedServiceId);
       browserReady();
+      // The heading font can arrive after the first layout and move the
+      // tiles a little, so the ring is placed again once it has.
+      if (tv)
+        document.fonts?.ready.then(() =>
+          placeRing($(`[data-service="${focusedServiceId}"]`)),
+        );
     } catch (e) {
       feedback(e.message, true);
     }
   }
-  function changeTab(mode) {
+  // Each switch gets a number. A segue's DOM step can run late (the browser
+  // calls it after it photographs the old screen), so a step older than one
+  // already shown does nothing, and the newest press always wins.
+  let tabSeq = 0,
+    tabShown = 0;
+  function showPanel(mode, seq, previous, direction, photographed) {
+    if (seq < tabShown) return;
+    tabShown = seq;
+    const panel = $(`[data-panel="${mode}"]`);
+    for (const b of $$("[data-mode]"))
+      b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    for (const p of $$("[data-panel]")) p.hidden = p.dataset.panel !== mode;
+    if (tv) hideRings(panel);
+    syncSegments();
+    if (previous !== mode && direction) enterPanel(panel, direction, photographed);
+    if (tv) {
+      const b = panel.querySelector("[data-service]");
+      if (b) b.focus();
+      else panel.querySelector("button")?.focus();
+    }
+  }
+  function changeTab(mode, { instant = false } = {}) {
     const previous = tab,
       panel = $(`[data-panel="${mode}"]`);
     if (!panel) return;
     const order = tv
         ? ["apps", "more", "livingroom"]
         : ["remote", "apps", "livingroom"],
-      direction = Math.sign(order.indexOf(mode) - order.indexOf(previous)) || 1;
-    if (previous !== mode)
-      leavePanel($(`[data-panel="${previous}"]`), direction);
+      direction = Math.sign(order.indexOf(mode) - order.indexOf(previous)) || 1,
+      seq = ++tabSeq;
     tab = mode;
-    for (const b of $$("[data-mode]"))
-      b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
-    for (const panel of $$("[data-panel]"))
-      panel.hidden = panel.dataset.panel !== mode;
-    syncSegments();
-    if (previous !== mode) enterPanel(panel, direction);
-    loadLights();
-    if (tv) {
-      const b = $(`[data-panel="${mode}"] [data-service]`);
-      if (b) b.focus();
-      else $(`[data-panel="${mode}"] button`)?.focus();
+    if (previous === mode || instant)
+      showPanel(mode, seq, previous, instant ? 0 : direction, false);
+    else if (
+      !segue(direction, (photographed) =>
+        showPanel(mode, seq, previous, direction, photographed),
+      )
+    ) {
+      leavePanel($(`[data-panel="${previous}"]`), direction);
+      showPanel(mode, seq, previous, direction, false);
     }
+    loadLights();
   }
   $$("[data-mode]").forEach((b) =>
     b.addEventListener("click", () => changeTab(b.dataset.mode)),
@@ -488,7 +807,10 @@
               (l.on ? "Turn off " : "Turn on ") + l.name,
             );
             const value = b.querySelector(".light-value");
-            if (value) value.textContent = lightValue(l);
+            if (value && value.textContent !== lightValue(l)) {
+              value.textContent = lightValue(l);
+              freshen(value, 6, 220);
+            }
           }
         card.style.setProperty(
           "--light-color",
@@ -501,15 +823,21 @@
         if (!tv)
           card.querySelector(".light-heading small").textContent =
             lightValue(l);
-        const dim = (l.supports || []).some((s) => /brightness/i.test(s));
-        card.querySelector(".light-big").firstChild.textContent =
-          l.reachable === false
-            ? "—"
-            : dim
-              ? String(l.on ? (l.brightness ?? "—") : 0)
-              : l.on
-                ? "On"
-                : "Off";
+        const dim = (l.supports || []).some((s) => /brightness/i.test(s)),
+          big = card.querySelector(".light-big"),
+          shown =
+            l.reachable === false
+              ? "—"
+              : dim
+                ? String(l.on ? (l.brightness ?? "—") : 0)
+                : l.on
+                  ? "On"
+                  : "Off";
+        // The big number rolls up when the light really changed.
+        if (big.firstChild.textContent !== shown) {
+          big.firstChild.textContent = shown;
+          freshen(big, 12, 260);
+        }
         const range = card.querySelector("input[type=range]");
         if (range) {
           range.value = l.brightness ?? 60;
@@ -526,11 +854,25 @@
     list.dataset.signature = signature;
     list.replaceChildren();
     if (tv) $("#quick-lights").replaceChildren();
-    for (const l of lights) {
-      if (tv) $("#quick-lights").append(powerButton(l, true));
+    lights.forEach((l, i) => {
+      // On the TV, a light's row on Home and its card on the room page share
+      // a name, so the segue opens the row into the card and back.
+      const shared = tv && !reducedMotion.matches ? `light-${i}` : "";
+      if (tv) {
+        const row = powerButton(l, true);
+        if (shared) {
+          row.style.viewTransitionName = shared;
+          row.style.viewTransitionClass = "light";
+        }
+        $("#quick-lights").append(row);
+      }
       const card = document.createElement("article");
       card.className = "light-card";
       card.dataset.light = l.name;
+      if (shared) {
+        card.style.viewTransitionName = shared;
+        card.style.viewTransitionClass = "light";
+      }
       card.style.setProperty(
         "--light-color",
         "#" + (/^[0-9a-f]{6}$/i.test(l.color) ? l.color : "ffa757"),
@@ -626,6 +968,15 @@
         card.append(note);
       }
       list.append(card);
+    });
+    // Cards and rows that arrive after their screen did rise in one by one.
+    if (!segueRun || !tv) {
+      rise([...list.children].filter((e) => e.getClientRects().length), 40);
+      if (tv)
+        rise(
+          [...$("#quick-lights").children].filter((e) => e.getClientRects().length),
+          30,
+        );
     }
   }
   async function loadLights() {
@@ -660,7 +1011,8 @@
     try {
       roomLooks ??= (await api("/api/looks")).looks;
       if (!Array.isArray(roomLooks) || !roomLooks.length) return;
-      if (!row.children.length)
+      const building = !row.children.length;
+      if (building)
         for (const look of roomLooks) {
           const button = document.createElement("button");
           button.type = "button";
@@ -685,6 +1037,7 @@
           row.append(button);
         }
       row.hidden = false;
+      if (building && !segueRun) rise([...row.children], 25, 300);
       row
         .querySelectorAll("button")
         .forEach((b) =>
@@ -866,7 +1219,12 @@
             ? "Tonight"
             : "Outside"
         : "Outside";
-      $("[data-temperature]").textContent = w ? w.temp + "°" : "—";
+      const temperature = $("[data-temperature]"),
+        degrees = w ? w.temp + "°" : "—";
+      if (temperature.textContent !== degrees) {
+        temperature.textContent = degrees;
+        freshen(temperature, 12, 320);
+      }
       $("[data-weather-description]").textContent = desc + low;
       for (const el of $$("[data-weather-summary]"))
         el.textContent = w
@@ -1016,7 +1374,9 @@
     if (waking) return true;
     waking = true;
     saver.hide();
-    changeTab("apps");
+    // The screensaver covers the switch, so it happens at once; the screen
+    // rises in as the screensaver fades.
+    changeTab("apps", { instant: true });
     wakeTimer = setTimeout(
       () => {
         waking = false;
@@ -1103,13 +1463,35 @@
     }, 1000);
     document.addEventListener("visibilitychange", () => {
       document.body.classList.toggle("motion-paused", document.hidden);
-      if (!document.hidden) lastActivity = Date.now();
+      if (document.hidden) return;
+      lastActivity = Date.now();
+      // Back from an app: its picture shrinks into the tile it came from.
+      // Back without one (an app the phone opened): the screen settles in.
+      if (launch) endLaunch();
+      else if (!sleeping())
+        motion(
+          $(`[data-panel="${tab}"]`),
+          [
+            { opacity: 0, transform: "scale(1.015)" },
+            { opacity: 1, transform: "none" },
+          ],
+          380,
+        );
     });
     for (const name of ["pointerdown", "keydown", "wheel"])
       document.addEventListener(
         name,
         (e) => {
           lastActivity = Date.now();
+          // A press that reaches this page means the app never took the
+          // screen, so its opening picture gives the screen back.
+          // A second press on the same tile opens it again, so its picture
+          // stays up rather than shrinking under the new one.
+          const again =
+            launch &&
+            e.target?.closest?.("[data-service]") === launch.tile &&
+            (name === "pointerdown" || e.key === "Enter" || e.key === " ");
+          if (launch && !document.hidden && !again) endLaunch();
           // Left and right switch the screensaver's views, up and down
           // flip its card. Any other press wakes the TV, and only wakes it.
           const dir = {
@@ -1295,7 +1677,14 @@
       const value = code.value.replace(/\D/g, "").slice(0, 6);
       code.value = value;
       $$(".code-boxes span").forEach((el, i) => {
-        el.textContent = value[i] || "";
+        const digit = value[i] || "";
+        if (digit && el.textContent !== digit)
+          motion(
+            el,
+            [{ transform: "scale(.9)", opacity: 0.4 }, { transform: "none", opacity: 1 }],
+            180,
+          );
+        el.textContent = digit;
         el.classList.toggle("current", i === Math.min(value.length, 5));
       });
     }
@@ -1314,6 +1703,19 @@
         loadLights();
       } catch (err) {
         $("#pair-error").textContent = err.message;
+        // A wrong code shakes the boxes once, like a refused password.
+        motion(
+          $(".code-boxes"),
+          [
+            { transform: "none" },
+            { transform: "translateX(-8px)", offset: 0.2 },
+            { transform: "translateX(7px)", offset: 0.45 },
+            { transform: "translateX(-4px)", offset: 0.7 },
+            { transform: "none" },
+          ],
+          320,
+        );
+        freshen($("#pair-error"), 6, 200);
       } finally {
         b.disabled = false;
       }
@@ -1389,7 +1791,8 @@
       }
     });
     $("#standby-control").addEventListener("click", () => {
-      $("#settings-sheet").close();
+      // The settings sheet sinks while the ambient sheet rises over it.
+      closeSheet($("#settings-sheet"));
       openAmbient();
     });
     function openAmbient() {
@@ -1400,7 +1803,7 @@
     }
     $("#open-ambient").addEventListener("click", openAmbient);
     $("#open-wallpapers").addEventListener("click", () => {
-      $("#ambient-sheet").close();
+      closeSheet($("#ambient-sheet"));
       renderWallpaperGallery();
       openSheet($("#wallpaper-sheet"));
       loadAmbient();
@@ -1775,6 +2178,7 @@
             send({ type: "key", key });
             $("#pad-direction").textContent =
               key.charAt(0).toUpperCase() + key.slice(1);
+            freshen($("#pad-direction"), 4, 160);
             arrowTravel = { x: 0, y: 0 };
           }
         } else {
@@ -1862,6 +2266,26 @@
     if (reducedMotion.matches)
       document.getAnimations().forEach((a) => a.cancel());
   });
+  // Decorative loops (the breathing glow, the turning orb, the stars) run
+  // only while someone uses the screen. After 20 quiet seconds the body
+  // gets .settled and style.css pauses them, so an idle screen, or Home
+  // under the screensaver, costs the compositor nothing.
+  let settleTimer = 0,
+    lastStir = 0;
+  function stir() {
+    const now = Date.now();
+    if (now - lastStir < 500) return;
+    lastStir = now;
+    document.body.classList.remove("settled");
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(
+      () => document.body.classList.add("settled"),
+      20000,
+    );
+  }
+  for (const name of ["pointerdown", "pointermove", "keydown", "wheel"])
+    document.addEventListener(name, stir, { capture: true, passive: true });
+  stir();
   loadCatalog();
   setInterval(() => {
     if (!document.hidden) status();

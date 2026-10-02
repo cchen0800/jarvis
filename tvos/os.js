@@ -30,8 +30,89 @@
     node.focus({preventScroll:true});
     for(const n of document.querySelectorAll('.is-focus')) if(n!==node) n.classList.remove('is-focus');
     node.classList.add('is-focus');
-    if(node.dataset.service && node.classList.contains('small') && $('#more-caption')) $('#more-caption').textContent=node.getAttribute('aria-label').replace(/^Open /,'');
+    if(node.dataset.service && node.classList.contains('small') && $('#more-caption')) caption(node.getAttribute('aria-label').replace(/^Open /,''));
   };
+
+  // ------------------------------------------------------------ motion
+  // Every animation here runs once and ends: nothing loops, so an idle
+  // screen lets the compositor sleep. Only transform and opacity move.
+  // Each helper cancels the run it replaces, so a fast double press never
+  // leaves a screen half faded: a cancelled animation drops back to the
+  // element's own style, which is the finished state.
+  const EASE='cubic-bezier(.2,.8,.2,1)';
+  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canAnimate=node=>Boolean(node && node.animate && !document.hidden);
+  const running=new WeakMap();
+  // One animation per element and job; a new one replaces the old.
+  function play(node,job,frames,opts) {
+    if(!canAnimate(node)) return null;
+    const jobs=running.get(node) || {};running.set(node,jobs);
+    jobs[job]?.cancel();
+    const a=node.animate(frames,{easing:EASE,...opts});jobs[job]=a;
+    a.finished.catch(()=>{});
+    return a;
+  }
+  // Show or hide with a fade. The element is really hidden only once the
+  // fade ends, and a show during a hide takes it straight back.
+  function fade(node,show,inMs=360,outMs=200,lift=8) {
+    if(!node) return;
+    const leaving=node.classList.contains('is-leaving');
+    if(show===(!node.hidden && !leaving)) return;
+    if(show) {
+      node.classList.remove('is-leaving');node.hidden=false;
+      play(node,'fade',[{opacity:0,transform:calm() || !lift?'none':`translateY(${lift}px)`},{opacity:1,transform:'none'}],{duration:inMs});
+      return;
+    }
+    if(!canAnimate(node)) {node.classList.remove('is-leaving');node.hidden=true;return;}
+    node.classList.add('is-leaving');
+    // Start from where it is now, so a hide during a show does not flash.
+    const from=Number(getComputedStyle(node).opacity) || 0;
+    const a=play(node,'fade',[{opacity:from},{opacity:0}],{duration:outMs,fill:'forwards'});
+    const done=()=>{if(running.get(node)?.fade===a) {node.hidden=true;node.classList.remove('is-leaving');a.cancel();}};
+    a.finished.then(done,()=>{});
+    // A page that stops drawing (a covered window) never finishes the
+    // animation, so a timer makes sure the element really goes.
+    setTimeout(done,outMs+150);
+  }
+  // A short text that changes in place (the More services caption, the
+  // toast): the new words rise into place.
+  function swapText(node,text) {
+    if(!node || node.textContent===text) return;
+    node.textContent=text;
+    if(text) play(node,'text',[{opacity:0,transform:calm()?'none':'translateY(6px)'},{opacity:1,transform:'none'}],{duration:220});
+  }
+  const caption=text=>swapText($('#more-caption'),text);
+  // A press: the thing pressed dips and comes back, so Select feels heard
+  // even when the TV takes a second to answer.
+  function press(node) {
+    if(!node || calm() || !canAnimate(node)) return;
+    // Dip from the thing's own resting size (a focused key sits at 106%),
+    // so it never jumps to 100% first and back to 106% after.
+    const base=getComputedStyle(node).transform;
+    const at=base && base!=='none'?base:'';
+    play(node,'press',[{transform:at || 'none'},{transform:(at+' scale(.96)').trim(),offset:.35},{transform:at || 'none'}],{duration:220});
+  }
+  // A screen's parts arrive in order, each a beat after the last: the plate,
+  // the heading, then the tiles or cards. Capped, so a long list does not
+  // keep the screen moving.
+  const PARTS={home:['.plate','.grid-head','#tv-now:not([hidden])','#tv-grid>.tile'],
+    lights:['.page-top','.lights-head','.looks:not([hidden])','.light-card-tv'],
+    more:['.page-top','.more-head','.more-group','.more-caption']};
+  let arrivals=[];
+  function arrive(name,delay=0) {
+    for(const a of arrivals) a.cancel();arrivals=[];
+    const screen=$(`.screen[data-screen="${name}"]`);if(!canAnimate(screen)) return;
+    const quiet=calm();
+    const nodes=(PARTS[name] || []).flatMap(sel=>[...screen.querySelectorAll(sel)]).slice(0,14);
+    // Short rises and a tight stagger: the last part lands about 0.6 s
+    // after the press, so the screen never feels like it is waiting.
+    nodes.forEach((node,i)=> {
+      const from=quiet?'none':node.matches('.plate')?'translateX(-24px)':'translateY(16px)';
+      const a=node.animate([{opacity:0,transform:from},{opacity:1,transform:'none'}],
+        {duration:quiet?180:380,delay:delay+(quiet?0:Math.min(i,8)*28),easing:EASE,fill:'backwards'});
+      a.finished.catch(()=>{});arrivals.push(a);
+    });
+  }
   const body=document.body;
   const tv=body.dataset.view==='tv';
   const filled=value=>value && !value.startsWith('__');
@@ -56,7 +137,12 @@
   // The shared screensaver (tvos/standby.js), made once the TV page starts.
   let saver=null;
 
-  const feedback=(text,error=false)=> {const node=$('#feedback');if(!node)return;node.textContent=text || '';node.classList.toggle('error',error);};
+  const feedback=(text,error=false)=> {
+    const node=$('#feedback');if(!node)return;
+    // On the TV the toast rises in; the same words twice still show as new.
+    if(tv) {node.textContent='';swapText(node,text || '');} else node.textContent=text || '';
+    node.classList.toggle('error',error);
+  };
 
   async function api(path,payload) {
     const headers={};
@@ -109,7 +195,7 @@
   function setConnection(text,ok) {
     const line=$('#connection');if(!line) return;
     line.textContent=text;
-    if(tv) line.hidden=ok || !text;
+    if(tv) fade(line,!(ok || !text));
     else line.classList.toggle('quiet',ok);
     const dot=$('#alive');if(dot) {dot.classList.toggle('up',ok);dot.classList.toggle('bad',!ok);}
   }
@@ -136,7 +222,7 @@
       if(fresh!==JSON.stringify([recent,resume])) {recent=state.recent || [];resume=state.resume || {};renderRecent();}
       sleepAt=state.sleep_at || null;renderSleep();
       if(tv) {
-        $('#tv-now').hidden=!app;
+        fade($('#tv-now'),Boolean(app));
         if(app) $('#tv-now-title').textContent=now;
         $('#plate-lights').hidden=!features.has('lights');
         $('#plate-recent').hidden=!recent.length;
@@ -183,24 +269,57 @@
   const inStage=()=>Boolean(stage && $('.screen:not([hidden]) .focusable.is-focus'));
   const screenNow=()=>$$('.screen').find(s=>!s.hidden);
   function focusFirst() {const s=screenNow();focusOn(s?.querySelector('.tile.focusable:not([disabled])') || s?.querySelector('.focusable:not([disabled])'));}
+  // Home is the top; lights and More services sit one step in.
+  const DEPTH={home:0,lights:1,more:1};
+  let shownScreen=null,segue=null;
+  // True while an app's panel is open over the launcher (see rest()).
+  let panelUp=false;
   function showScreen() {
     const want=(location.hash || '#home').slice(1);
     const name=want==='more' || (want==='lights' && features.has('lights'))?want:'home';
-    for(const s of $$('.screen')) s.hidden=s.dataset.screen!==name;
-    if(name==='lights') renderLightCards();
-    focusFirst();
+    const from=shownScreen;shownScreen=name;
+    const swap=()=> {
+      for(const s of $$('.screen')) s.hidden=s.dataset.screen!==name;
+      if(name==='lights') renderLightCards();
+      focusFirst();
+    };
+    if(!from || from===name) return swap();
+    // A segue: going in, the old screen falls back and the new one comes
+    // forward; going back, the reverse. The browser's view transition draws
+    // the crossfade where it has one; the new screen's parts arrive in
+    // order either way. A second press while one runs skips it to the end.
+    const root=document.documentElement;
+    root.dataset.segue=(DEPTH[name] ?? 1)<(DEPTH[from] ?? 1)?'back':'in';
+    let swapped=false;
+    const go=()=>{if(swapped) return;swapped=true;swap();arrive(name);};
+    // No view transition while an app or the screensaver covers the
+    // launcher: nobody sees it, and a page that is not drawing would hold
+    // the swap back until it draws again.
+    if(!document.startViewTransition || document.hidden || panelUp || standbyOn) {go();delete root.dataset.segue;return;}
+    try {segue?.skipTransition();} catch {}
+    let t;
+    try {t=document.startViewTransition(go);} catch {go();delete root.dataset.segue;return;}
+    segue=t;
+    // The browser swaps the screen on its next frame. If that frame never
+    // comes, skip the transition, which swaps the screen right away.
+    setTimeout(()=>{if(!swapped) try {t.skipTransition();} catch {go();}},300);
+    t.ready.catch(()=>{});
+    t.finished.catch(()=>{}).finally(()=>{if(segue===t) {segue=null;delete root.dataset.segue;}});
   }
   function tile(app,small) {
     const logo=el('img',{src:app.logo || '/tvos/logos/'+encodeURIComponent(app.id)+'.svg',alt:'',onerror:()=>logo.replaceWith(el('span',{class:'word'},app.name))});
     const face=el('span',{class:'face'},logo);
     const node=el('button',{type:'button',class:'tile focusable'+(small?' small':''),data:{service:app.id},'aria-label':'Open '+app.name,
       onclick:()=>send({type:'launch',service:app.id}),onmouseenter:()=>focusOn(node),
-      onfocus:()=>{if(small) $('#more-caption').textContent=app.name;}},face);
+      onfocus:()=>{if(small) caption(app.name);}},face);
     paint(face,app);return node;
   }
   function renderTv() {
     const main=catalog.filter(a=>a.group==='main');
+    const first=!$('#tv-grid').children.length;
     $('#tv-grid').replaceChildren(...main.slice(0,9).map(a=>tile(a)));
+    // The first time the apps arrive, the home screen builds itself in.
+    if(first && !$('#screen-home').hidden) arrive('home');
     const box=$('#more-groups');box.replaceChildren();
     // A main app past the first nine still has a home: More services.
     const sets=[...(main.length>9?[{name:'More apps',apps:main.slice(9)}]:[]),
@@ -395,12 +514,17 @@
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
-    standbyOn=false;saver?.hide();focusFirst();
+    // Waking: the screensaver lifts away fast and the home screen comes
+    // forward out of its resting place.
+    standbyOn=false;saver?.hide();rest();focusFirst();
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;feedSaver();showPick(true);loadExtras(fresh);
+    standbyOn=true;rest();feedSaver();showPick(true);loadExtras(fresh);
   }
+  // The launcher rests (sinks back and dims, then holds still) while an app
+  // covers it or the screensaver is up, and comes forward when both are gone.
+  const rest=()=>stage?.classList.toggle('resting',panelUp || standbyOn);
   // Photos, music, headlines and the phone's wallpaper pick, from /standby.
   // Only while it shows, and at most once a minute, unless the phone has
   // just asked for the screensaver (`fresh`).
@@ -482,7 +606,12 @@
       standby() {lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);},
       // Night mode asks for a dark screen; anything else is the launcher.
       // ('idle' is also how the server starts, so only 'black' means dark.)
-      stage(s) {$('#blackout').hidden=s.kind!=='black';},
+      // The app's panel opening or closing is the launcher's cue to rest or
+      // come back. The dark screen fades in slowly and lifts quickly.
+      stage(s) {
+        fade($('#blackout'),s.kind==='black',600,260,0);
+        if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';rest();}
+      },
     };
     fit();addEventListener('resize',fit);
     addEventListener('hashchange',showScreen);
@@ -506,6 +635,7 @@
     });
     for(const kind of ['mousemove','mousedown','wheel','touchstart']) document.addEventListener(kind,activity,{passive:true});
     document.addEventListener('click',event=> {
+      press(event.target.closest?.('.focusable'));
       const go=event.target.closest('[data-go]');
       if(go) location.hash=go.dataset.go==='home'?'':go.dataset.go;
       const all=event.target.closest('[data-light-all]');if(all) setLight({name:'all',on:all.dataset.lightAll==='on'});

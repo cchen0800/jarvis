@@ -44,6 +44,13 @@
   const cap=s=>s?s.charAt(0).toUpperCase()+s.slice(1):'';
   const url=src=>`url("${String(src).replace(/["\\\n]/g,'')}")`;
 
+  // Motion: every animation here runs once and ends, so the screensaver
+  // never adds a loop of its own under the glass cards. Only transform and
+  // opacity move, and a reduced-motion screen gets the plain fade alone.
+  const EASE='cubic-bezier(.2,.8,.2,1)';
+  const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const moves=n=>Boolean(n && n.animate && !document.hidden && !calm());
+
   function load() {try {return JSON.parse(localStorage.getItem(KEY)||'{}')||{};} catch {return {};}}
   function save(v) {try {localStorage.setItem(KEY,JSON.stringify(v));} catch {}}
 
@@ -152,6 +159,11 @@
     let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[]};
     const warm=new Map();
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
+    // The arrive and leave animations now running; the next show or hide
+    // cancels them, so a fast wake and sleep never leaves a card half faded.
+    let flight=[];
+    const land=()=>{for(const a of flight) a.cancel();flight=[];};
+    const fly=(n,frames,opts)=>{if(!moves(n)) return null;const a=n.animate(frames,{easing:EASE,...opts});a.finished.catch(()=>{});flight.push(a);return a;};
 
     const root=el('div','jsb');root.hidden=true;root.setAttribute('aria-hidden','true');
 
@@ -180,7 +192,8 @@
     const cLights=el('div','jsb-card jsb-c-lights',lightsRoom,rows);
     // headline card
     const newsPic=el('div','jsb-news-pic'),newsSrc=el('span','jsb-label jsb-news-src'),newsTitle=el('span','jsb-news-title');
-    const cNews=el('div','jsb-card jsb-c-news',newsPic,el('div','jsb-news-text',newsSrc,newsTitle));
+    const newsText=el('div','jsb-news-text',newsSrc,newsTitle);
+    const cNews=el('div','jsb-card jsb-c-news',newsPic,newsText);
     const cards=el('div','jsb-cards');
     const pager=el('div','jsb-pager',...SCENES.map(()=>el('i')));
 
@@ -255,13 +268,35 @@
       cNews.classList.toggle('has-pic',!!h.photo);
       newsPic.style.backgroundImage=h.photo?url(h.photo):'none';
     }
-    // Only cards with something to say are shown, in this order.
+    // The next headline: the old one fades down, the new one rises in.
+    let storyTurn=null;
+    function turnStory() {
+      story++;
+      if(!shown || !moves(newsText) || data.headlines.length<2) return drawStory();
+      storyTurn?.forEach(a=>a.cancel());
+      const out=[newsText,newsPic].map(n=>n.animate([{opacity:1},{opacity:0}],{duration:220,easing:EASE,fill:'forwards'}));
+      storyTurn=out;
+      out[0].finished.then(()=>{
+        if(storyTurn!==out) return;
+        drawStory();
+        const back=[newsText.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:480,easing:EASE}),
+          newsPic.animate([{opacity:0},{opacity:1}],{duration:640,easing:EASE})];
+        for(const a of out) a.cancel();
+        storyTurn=back;
+      },()=>{});
+    }
+    // Only cards with something to say are shown, in this order. A card
+    // that joins the row while the screensaver shows rises into its place.
     function drawCards() {
       const list=[cWeather];
       if(data.music?.art) list.push(cMusic);
       if(data.lights.length) list.push(cLights);
       if(data.headlines.length) list.push(cNews);
+      const had=[...cards.children];
+      if(had.length===list.length && had.every((c,i)=>c===list[i])) return;
       cards.replaceChildren(...list);
+      if(shown) for(const c of list) if(!had.includes(c) && moves(c))
+        c.animate([{opacity:0,transform:'translateY(28px)'},{opacity:1,transform:'none'}],{duration:520,easing:EASE}).finished.catch(()=>{});
     }
     function drawPhoto(force) {
       const list=data.photos;
@@ -284,8 +319,19 @@
     }
     // The photo scene needs photos; the drawn ones always work.
     const available=()=>SCENES.filter(s=>s!=='photos' || data.photos.length);
-    function setScene(next) {
+    // A scene picked with left or right settles in from a touch closer while
+    // it fades up. The automatic turn every few minutes only crossfades: a
+    // long zoom under the glass cards is the kind of motion that made the
+    // bedroom TV lag.
+    const settling=new Map();
+    function setScene(next,quick=false) {
       scene=available().includes(next)?next:'flow';sceneAt=Date.now();
+      root.classList.toggle('quick',quick);
+      if(shown && quick && moves(scenes[scene])) {
+        settling.get(scene)?.cancel();
+        const a=scenes[scene].animate([{transform:'scale(1.04)'},{transform:'none'}],{duration:900,easing:EASE});
+        a.finished.catch(()=>{});settling.set(scene,a);
+      }
       for(const s of SCENES) scenes[s].classList.toggle('on',s===scene);
       [...pager.children].forEach((p,i)=>{p.classList.toggle('on',SCENES[i]===scene);p.hidden=!available().includes(SCENES[i]);});
       root.dataset.scene=scene;
@@ -331,16 +377,30 @@
         const wasShown=shown;shown=true;
         setScene(pinnedScene || (wasShown?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));
         if(wasShown) return;
+        land();
         root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare');
         step();tick(true);drawCards();
+        // Arriving: the picture dissolves in, then the clock rises, then the
+        // cards one after another, then the dots. All of it ends in about
+        // a second and a half.
+        fly(top,[{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:700,delay:250,fill:'backwards'});
+        [...cards.children].forEach((c,i)=>fly(c,[{opacity:0,transform:'translateY(36px)'},{opacity:1,transform:'none'}],
+          {duration:620,delay:400+Math.min(i,4)*70,fill:'backwards'}));
+        for(const n of [pager,credit]) fly(n,[{opacity:0},{opacity:1}],{duration:500,delay:700,fill:'backwards'});
         timers=[setInterval(()=>{tick();turn();},1000),
-          setInterval(()=>{story++;drawStory();},STORY_MS),
+          setInterval(turnStory,STORY_MS),
           setInterval(()=>{if(scene==='photos') drawPhoto();},15000),setInterval(step,DRIFT_MS)];
       },
       hide() {
         if(!shown) return;
         shown=false;flow.stop();timers.forEach(clearInterval);timers=[];
-        root.classList.remove('on');setTimeout(()=>{if(!shown) root.hidden=true;},700);
+        // Leaving is quick: the clock lifts, the cards drop, the whole
+        // screen fades in about a third of a second.
+        land();settling.forEach(a=>a.cancel());settling.clear();
+        fly(top,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-14px)'}],{duration:240,fill:'forwards'});
+        // Cards already put away with down stay away: no flash back to view.
+        if(!root.classList.contains('bare')) fly(cards,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(22px)'}],{duration:240,fill:'forwards'});
+        root.classList.remove('on');setTimeout(()=>{if(!shown) {root.hidden=true;land();}},360);
       },
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
@@ -348,7 +408,7 @@
         if(!shown) return false;
         if(name==='left' || name==='right') {
           const list=available(),i=list.indexOf(scene);
-          pinnedScene=list[(i+(name==='right'?1:-1)+list.length)%list.length];setScene(pinnedScene);return true;
+          pinnedScene=list[(i+(name==='right'?1:-1)+list.length)%list.length];setScene(pinnedScene,true);return true;
         }
         if(name==='up' || name==='down') {root.classList.toggle('bare',name==='down');return true;}
         return false;

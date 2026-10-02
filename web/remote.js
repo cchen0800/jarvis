@@ -109,17 +109,158 @@
   }
   const failed = (out, fallback) => out.error || out.why || out.said || out.say || out.message || fallback;
 
+  // ------------------------------------------------------------ motion
+  // Every change on this screen moves for a moment and then stops. Nothing
+  // moves while the remote sits still, because the glass blurs whatever is
+  // behind it and a blur under motion costs every frame (the bedroom TV
+  // lagged from that on 2026-08-31). Only transform, opacity and a clip
+  // ever animate. With less motion asked for (the phone's setting) things
+  // still fade, faster, and nothing slides or grows.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE = 'cubic-bezier(.23, 1, .32, 1)';     // a strong ease out, for arrivals
+  const MOVE = 'cubic-bezier(.77, 0, .175, 1)';    // in and out, for things moving across
+  const playing = new WeakMap();                   // the one entry or exit each node runs
+  // An animation that leaves the node as its CSS says when it ends. With
+  // own, a new one on the same node cancels the old, so a fast second press
+  // never leaves a node caught half way.
+  function play(node, frames, {duration = 280, delay = 0, easing = EASE, fill = 'none', own = true} = {}) {
+    if (!node || !node.animate) return null;
+    if (calm.matches) {
+      if (!frames.some(f => 'opacity' in f)) return null;
+      frames = frames.map(f => ({opacity: f.opacity ?? 1}));
+      duration = Math.min(duration, 150); delay = 0;
+    }
+    if (own) { playing.get(node)?.cancel(); node._parts = null; }
+    const a = node.animate(frames, {duration, delay, easing, fill});
+    if (own) playing.set(node, a);
+    return a;
+  }
+  const halt = node => {
+    playing.get(node)?.cancel(); playing.delete(node);
+    for (const p of node._parts || []) { playing.get(p)?.cancel(); playing.delete(p); }
+    node._parts = null;
+  };
+  // Glass stops blurring while anything around it is see-through: the
+  // browser blurs only what sits inside that faded box, so the glass goes
+  // clear and snaps back to frosted when the fade ends. So a box that holds
+  // glass but is not glass itself moves as one, and each glass piece in it
+  // fades on its own.
+  const isGlass = n => n.matches('.glass, .menu');
+  const faders = n => isGlass(n) || !n.querySelector('.glass') ? [n]
+    : [...n.children].filter(k => !k.hidden).flatMap(faders);
+  function playSplit(node, frames, opts = {}) {
+    const parts = node && node.animate ? faders(node) : [];
+    if (parts.length === 1 && parts[0] === node) return play(node, frames, opts);
+    const moves = frames.map(f => ({transform: f.transform ?? 'none'}));
+    const fades = frames.map(f => ({opacity: f.opacity ?? 1}));
+    const own = opts.own !== false;
+    if (own) halt(node);
+    const a = play(node, moves, opts);
+    const b = parts.map(p => play(p, fades, opts));
+    if (own) node._parts = parts;
+    if (opts.all) opts.all.push(a, ...b);
+    return a || b.find(Boolean) || null;
+  }
+  // How see-through a node is right now, read from its first glass piece.
+  const seen = node => node ? Number(getComputedStyle(faders(node)[0] || node).opacity) || 0 : 1;
+
+  // Show or hide a node with a short entry or exit. A node on its way out
+  // takes no taps and no focus, and a second call turns it round at once.
+  const LOOKS = {
+    rise: {in: [{opacity: 0, transform: 'translateY(10px) scale(.97)'}, {opacity: 1, transform: 'none'}],
+           out: [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(6px) scale(.98)'}], inMs: 280, outMs: 170},
+    menu: {in: [{opacity: 0, transform: 'translateY(-6px) scale(.95)'}, {opacity: 1, transform: 'none'}],
+           out: [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(-4px) scale(.97)'}], inMs: 230, outMs: 140},
+    credit: {in: [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}],
+             out: [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'none'}], inMs: 420, outMs: 120, delay: 90},
+    fade: {in: [{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}],
+           out: [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'none'}], inMs: 220, outMs: 140},
+  };
+  function reveal(node, open, look = 'rise', {instant = false} = {}) {
+    const L = LOOKS[look], shown = !node.hidden && !node._leaving;
+    if (open === shown && !(instant && node._leaving)) return;
+    halt(node);
+    node._leaving = false; node.inert = false;
+    if (open) {
+      node.hidden = false;
+      if (!instant) playSplit(node, L.in, {duration: L.inMs, delay: L.delay || 0, fill: 'backwards'});
+      return;
+    }
+    if (instant || node.hidden) { node.hidden = true; return; }
+    node._leaving = true; node.inert = true;
+    const a = playSplit(node, L.out, {duration: L.outMs, fill: 'forwards'});
+    const gone = () => { if (!node._leaving) return; node._leaving = false; node.inert = false; node.hidden = true; halt(node); };
+    if (a) a.onfinish = gone; else gone();
+  }
+  // A line of text that changes softly, and only when it really changed.
+  function setText(node, text) {
+    if (node.textContent === text) return;
+    const first = !node.textContent;
+    node.textContent = text;
+    if (!first) play(node, [{opacity: .2, transform: 'translateY(3px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
+  }
+
+  // Lists arrive one item after another, 30 ms apart and never more than
+  // 150 ms late. begin() opens a short window; anything drawn into the box
+  // inside it joins the same stagger where it already stands, so a list
+  // repainted a moment later never flashes.
+  const arrivals = new WeakMap();
+  const begin = box => { if (box && !calm.matches) arrivals.set(box, performance.now()); };
+  function arrive(box) {
+    const t0 = box && arrivals.get(box);
+    if (t0 == null) return;
+    const since = performance.now() - t0;
+    if (since > 520) { arrivals.delete(box); return; }
+    const across = box.id === 'walls' || box.id === 'scenes';
+    [...box.children].forEach((kid, i) => {
+      if (kid._arrived === t0 || kid.hidden || kid.classList.contains('thumb')) return;
+      kid._arrived = t0;
+      const all = [];
+      playSplit(kid, [{opacity: 0, transform: across ? 'translateX(16px)' : 'translateY(10px)'}, {opacity: 1, transform: 'none'}],
+        {duration: 300, delay: Math.min(i, 5) * 30, fill: 'backwards', own: false, all});
+      for (const a of all) if (a) a.currentTime = since;
+    });
+  }
+  // replaceChildren, plus the stagger when a list that was empty fills.
+  // `empty` is how many items an empty list still holds (the looks keep
+  // their New tile).
+  function refill(box, kids, empty = 0) {
+    const was = box.childElementCount;
+    box.replaceChildren(...kids);
+    if (was <= empty && box.childElementCount > empty) begin(box);
+    arrive(box);
+  }
+
+  // Press feedback: a button sinks under the finger (remote.css) and stays
+  // down at least 90 ms, so a quick tap shows too. iOS only applies :active
+  // to a page that listens for touches, hence the empty listener.
+  addEventListener('pointerdown', e => {
+    const b = e.target.closest && e.target.closest('button, .menu a');
+    if (!b || b.disabled) return;
+    const t0 = performance.now();
+    b.classList.add('is-pressed');
+    const up = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+      setTimeout(() => b.classList.remove('is-pressed'), Math.max(0, 90 - (performance.now() - t0)));
+    };
+    addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+  }, {capture: true, passive: true});
+  document.addEventListener('touchstart', () => {}, {passive: true});
+
   // ------------------------------------------------------------ the toast
   let toastTimer = 0;
   function say(text, bad = false) {
     if (!text) return;
-    const t = $('#toast');
+    const t = $('#toast'), up = !t.hidden && !t._leaving;
     $('#toast-text').textContent = text;
     t.classList.toggle('bad', bad);
     t.querySelector('use').setAttribute('href', bad ? '#i-x' : '#i-check');
-    t.hidden = false;
+    reveal(t, true, 'rise');
+    // Already up: the words change in place instead of the toast jumping.
+    if (up) play(t.firstElementChild, [{opacity: .4, transform: 'scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 220});
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 3600 : 1900);
+    toastTimer = setTimeout(() => reveal(t, false, 'rise'), bad ? 3600 : 1900);
   }
 
   // Safari's own switch (input switch) is the iPhone's switch, haptic tap
@@ -194,7 +335,7 @@
   };
   function paintStatus() {
     const s = here(), ok = Boolean(s.status && s.status.connected);
-    $('#now').textContent = nowText();
+    setText($('#now'), nowText());
     $('#alive').classList.toggle('up', ok);
     $('#alive').classList.toggle('bad', !ok && Boolean(s.err || s.status));
     if (room.key === 'bedroom') {
@@ -253,14 +394,53 @@
   }
 
   // ---------------------------------------------------------------- panels
+  // Changing panel is a segue. Between tabs the new panel slides in from
+  // the side its tab sits on and the old one drifts the other way. From the
+  // wallpaper a panel rises out of the bar, and closing sinks it back. The
+  // old panel fades over the new one for 170 ms and takes no taps meanwhile.
+  const TABS = ['tv', 'lights', 'tj', 'settings'];
+  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'], settings: ['#walls', '#scenes']};
+  const boxesOf = name => (BOXES[name] || []).map(q => $(q)).filter(Boolean);
+  // A panel at rest: shown or hidden, never caught half way.
+  function settle(p, hide) {
+    halt(p); p._leaving = false; p.inert = false; p.classList.remove('leaving'); p.hidden = hide;
+  }
+  function segue(from, to) {
+    const all = $$('[data-panel]');
+    const out = from !== to ? all.find(p => p.dataset.panel === from && !p.hidden) : null;
+    const inn = all.find(p => p.dataset.panel === to) || null;
+    const a = TABS.indexOf(from), b = TABS.indexOf(to);
+    const side = a >= 0 && b >= 0 ? Math.sign(b - a) : 0;
+    for (const p of all) if (p !== out && p !== inn) settle(p, true);
+    if (out) {
+      // A panel still on its way in leaves from where it got to, not from
+      // fully shown, so a fast second tap never flashes it.
+      const from0 = Math.min(1, seen(out));
+      settle(out, false);
+      out._leaving = true; out.inert = true; out.classList.add('leaving');
+      const away = side ? `translateX(${-side * 18}px)` : to === null ? 'translateY(16px) scale(.96)' : 'scale(.98)';
+      const gone = () => { if (out._leaving) settle(out, true); };
+      const x = playSplit(out, [{opacity: from0, transform: 'none'}, {opacity: 0, transform: away}], {duration: 170, fill: 'forwards'});
+      if (x) x.onfinish = gone; else gone();
+    }
+    if (inn) {
+      settle(inn, false);
+      const start = side ? `translateX(${side * 28}px)` : to === 'typing' ? 'translateY(20px)' : 'translateY(18px) scale(.96)';
+      playSplit(inn, [{opacity: 0, transform: start}, {opacity: 1, transform: 'none'}], {duration: side ? 300 : 340, fill: 'backwards'});
+    }
+  }
   function show(next) {
+    const prev = panel, before = barRects();
     panel = next;
     body.dataset.open = next || 'none';
-    for (const p of $$('[data-panel]')) p.hidden = p.dataset.panel !== next;
+    segue(prev, next);
     for (const b of $$('[data-tab]')) b.setAttribute('aria-expanded', String(b.dataset.tab === next));
+    glideBar(before, prev);
     toggleMenu(false);
     if (next === 'typing') $('#type-text').focus();
     else $('#type-text').blur();
+    const boxes = boxesOf(next);
+    boxes.forEach(begin);
     if (next === 'lights') {
       paintLights(); paintLooks();
       loadLights();
@@ -269,8 +449,82 @@
     if (next === 'tj') { paintTj(); loadTj(true); }
     if (next === 'settings') { paintSettings(); if (room.key === 'bedroom') readTv(); }
     paintCredit();
+    boxes.forEach(arrive);
   }
-  for (const b of $$('[data-tab]')) b.addEventListener('click', () => {
+
+  // The bar's white pill is one thumb, clipped to the open tab, that slides
+  // to the next tab. The icons slide too, since the open tab grows to show
+  // its name and pushes them over. Measured by centre, which a press does
+  // not move.
+  const bar = $('#bar'), tabs = $$('[data-tab]');
+  const barThumb = el('i', {class: 'thumb still', 'aria-hidden': 'true', style: {transition: 'opacity .2s ease'}});
+  bar.prepend(barThumb); bar.classList.add('glides');
+  const barRects = () => new Map(tabs.map(b => [b, b.getBoundingClientRect()]));
+  const inset = (x, y, w, h, W, H, r) => `inset(${y}px ${W - x - w}px ${H - y - h}px ${x}px round ${r}px)`;
+  function glideBar(before, prev, still = false) {
+    const on = tabs.find(b => b.dataset.tab === panel);
+    if (before && !still) for (const b of tabs) {
+      const was = before.get(b), now = b.getBoundingClientRect();
+      const dx = (was.left + was.width / 2) - (now.left + now.width / 2);
+      if (Math.abs(dx) > .5) play(b, [{transform: `translateX(${dx}px)`}, {transform: 'none'}], {duration: 320, easing: MOVE});
+    }
+    if (!on) { barThumb.style.opacity = '0'; return; }
+    const W = bar.clientWidth, H = bar.clientHeight;
+    const to = inset(on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight, W, H, 20);
+    const wasOn = barThumb.style.opacity === '1';
+    barThumb.style.clipPath = to;
+    barThumb.style.opacity = '1';
+    if (still) return;
+    const old = before && tabs.find(b => b.dataset.tab === prev);
+    if (old && wasOn) {
+      const box = bar.getBoundingClientRect(), r = before.get(old);
+      const from = inset(r.left - box.left - bar.clientLeft, r.top - box.top - bar.clientTop, r.width, r.height, W, H, 20);
+      play(barThumb, [{clipPath: from}, {clipPath: to}], {duration: 320, easing: MOVE});
+    } else {
+      const from = inset(on.offsetLeft + 8, on.offsetTop + 4, Math.max(0, on.offsetWidth - 16), Math.max(0, on.offsetHeight - 8), W, H, 16);
+      play(barThumb, [{opacity: 0, clipPath: from}, {opacity: 1, clipPath: to}], {duration: 260});
+    }
+    // The open tab's name fades in as the pill arrives.
+    const name = on.querySelector('span');
+    if (name && on !== old) play(name, [{opacity: 0}, {opacity: 1}], {duration: 220, delay: 80, fill: 'backwards'});
+  }
+
+  // Every segmented control (Pointer or Arrows, the TV inputs, the sleep
+  // timer...) gets the same kind of thumb. It follows aria-pressed, so the
+  // code that picks a button needs to know nothing about it. A CSS
+  // transition moves it, which picks up from where it is on a fast second
+  // press.
+  function glideSeg(seg, still = false) {
+    const t = seg._thumb;
+    if (!seg.offsetWidth) return;          // hidden: placed again when it shows
+    const on = [...seg.children].find(b => b.tagName === 'BUTTON' && b.getAttribute('aria-pressed') === 'true');
+    if (!on) { t.style.opacity = '0'; seg._at = ''; return; }
+    const to = inset(on.offsetLeft, on.offsetTop, on.offsetWidth, on.offsetHeight, seg.clientWidth, seg.clientHeight, 19);
+    if (to === seg._at && t.style.opacity === '1') return;
+    const jump = still || !seg._at || t.style.opacity !== '1';
+    if (jump) t.classList.add('still');
+    t.style.clipPath = to;
+    seg._at = to;
+    if (jump) { void t.offsetWidth; t.classList.remove('still'); }
+    t.style.opacity = '1';
+  }
+  const segWatch = new MutationObserver(recs => {
+    for (const seg of new Set(recs.map(r => r.target.closest('.seg')))) if (seg) glideSeg(seg);
+  });
+  const sized = 'ResizeObserver' in window ? new ResizeObserver(list => {
+    for (const e of list) if (e.target === bar) glideBar(null, null, true); else glideSeg(e.target, true);
+  }) : null;
+  for (const seg of $$('.seg')) {
+    seg._thumb = el('i', {class: 'thumb', 'aria-hidden': 'true'});
+    seg.prepend(seg._thumb);
+    seg.classList.add('glides');
+    segWatch.observe(seg, {subtree: true, attributes: true, attributeFilter: ['aria-pressed']});
+    sized?.observe(seg);
+  }
+  sized?.observe(bar);
+  addEventListener('resize', () => { glideBar(null, null, true); for (const seg of $$('.seg')) glideSeg(seg, true); });
+
+  for (const b of tabs) b.addEventListener('click', () => {
     haptic();
     show(panel === b.dataset.tab ? null : b.dataset.tab);
   });
@@ -301,10 +555,30 @@
     poll();
     if (room.key === 'bedroom') readTv();
   }
-  function toggleMenu(open = $('#menu').hidden) {
-    $('#menu').hidden = !open;
+  // The menu grows out of the room button and shrinks back into it.
+  let menuOpen = false;
+  function toggleMenu(open = !menuOpen, instant = false) {
+    menuOpen = open;
+    reveal($('#menu'), open, 'menu', {instant});
     $('#room-button').setAttribute('aria-expanded', String(open));
     if (open) { paintMenu(); poll(ROOMS.bedroom); poll(ROOMS.living); }
+  }
+  // A room switch is a view transition where Safari has one (iOS 18): the
+  // old room fades into the new, then the new room's panel arrives. Without
+  // one, the panel fades and rises in on its own.
+  function changeRoom(key) {
+    const swap = () => {
+      toggleMenu(false, true);
+      setRoom(key);
+      const boxes = boxesOf(panel);
+      boxes.forEach(begin);
+      boxes.forEach(arrive);
+    };
+    if (document.startViewTransition && !document.hidden) {
+      try { document.startViewTransition(swap); return; } catch { /* run it plainly */ }
+    }
+    swap();
+    playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
   }
   function paintMenu() {
     for (const r of Object.values(ROOMS)) {
@@ -315,20 +589,22 @@
   }
   $('#room-button').addEventListener('click', () => toggleMenu());
   for (const b of $$('[data-room-pick]')) b.addEventListener('click', () => {
-    haptic(); toggleMenu(false);
-    if (b.dataset.roomPick !== room.key) setRoom(b.dataset.roomPick);
+    haptic();
+    if (b.dataset.roomPick !== room.key) changeRoom(b.dataset.roomPick);
+    else toggleMenu(false);
   });
   document.addEventListener('pointerdown', e => {
-    if (!$('#menu').hidden && !e.target.closest('#menu,#room-button')) toggleMenu(false);
+    if (menuOpen && !e.target.closest('#menu,#room-button')) toggleMenu(false);
   });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('#menu').hidden) toggleMenu(false);
+    if (e.key === 'Escape' && menuOpen) toggleMenu(false);
   });
   if (TOKEN && location.origin !== PUBLIC) $('#app-link').href = '/app?token=' + encodeURIComponent(TOKEN);
 
   // ======================================================== the TV panel
   const padEl = $('#pad'), mark = $('#touch-mark'), word = $('#pad-word');
-  function setPad(next) {
+  function setPad(next, animate = false) {
+    const was = pad;
     pad = next === 'arrows' ? 'arrows' : 'pointer';
     store.set('pad', pad);
     for (const b of $$('[data-pad]')) b.setAttribute('aria-pressed', String(b.dataset.pad === pad));
@@ -336,8 +612,12 @@
     $('#pad-hint').hidden = pad === 'arrows';
     padEl.setAttribute('aria-label', pad === 'arrows' ? 'Arrow keys'
       : 'Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll');
+    // The ring of arrows grows in from the middle of the pad; the help text
+    // fades back in its place.
+    if (animate && was !== pad) play(pad === 'arrows' ? $('#dpad') : $('#pad-hint'),
+      [{opacity: 0, transform: 'scale(.92)'}, {opacity: 1, transform: 'none'}], {duration: 300});
   }
-  for (const b of $$('[data-pad]')) b.addEventListener('click', () => { haptic(); setPad(b.dataset.pad); });
+  for (const b of $$('[data-pad]')) b.addEventListener('click', () => { haptic(); setPad(b.dataset.pad, true); });
 
   // Pointer: slide to move, tap to click, two fingers to scroll, hold to
   // right click where the room has one.
@@ -347,9 +627,12 @@
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
   };
+  // The glow under the finger moves by transform only, so it never relays
+  // out the pad; remote.css fades it in and out.
   const showMark = at => {
     const r = padEl.getBoundingClientRect();
-    mark.style.left = (at.x - r.left) + 'px'; mark.style.top = (at.y - r.top) + 'px'; mark.hidden = false;
+    mark.style.transform = `translate(${at.x - r.left}px, ${at.y - r.top}px)`;
+    mark.classList.add('on');
   };
   padEl.addEventListener('pointerdown', e => {
     if (pad !== 'pointer' || e.target.closest('button,.wheel')) return;
@@ -390,7 +673,7 @@
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
     if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) send({type: 'click', button: 'left'});
-    mark.hidden = true; last = null;
+    mark.classList.remove('on'); last = null;
     setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
   };
   padEl.addEventListener('pointerup', e => lift(e));
@@ -468,6 +751,7 @@
 
   // ------------------------------------------------------------- typing
   function setTypeTo(next) {
+    const was = typeTo;
     typeTo = next === 'jarvis' ? 'jarvis' : 'tv';
     for (const b of $$('[data-target]')) b.setAttribute('aria-pressed', String(b.dataset.target === typeTo));
     const jarvis = typeTo === 'jarvis';
@@ -476,6 +760,10 @@
     $('#type-text').placeholder = jarvis ? 'Open Netflix, lights to 30 percent…' : 'Pick a box on the TV first, then type here';
     $('#tv-tools').hidden = jarvis;
     $('#jarvis-tools').hidden = !jarvis;
+    if (was !== typeTo) {
+      play($(jarvis ? '#jarvis-tools' : '#tv-tools'), [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
+      play($('#type-title'), [{opacity: .2}, {opacity: 1}], {duration: 220});
+    }
   }
   for (const b of $$('[data-target]')) b.addEventListener('click', () => { setTypeTo(b.dataset.target); $('#type-text').focus(); });
   $('#typing-done').addEventListener('click', () => show('tv'));
@@ -601,19 +889,19 @@
     // The bar is the slider: slide sideways from where it is. A tap picks
     // the light for the colours below, and the bulb switches it.
     const level = on ? (l.brightness ?? 0) : 0;
-    const fill = el('span', {class: 'fill', style: {width: level + '%', background: rgba(lightHex(l), 0.66)}});
+    const fill = el('span', {class: 'fill', style: {transform: `scaleX(${level / 100})`, background: rgba(lightHex(l), 0.66)}});
     const valEl = el('span', {class: 'val'}, val);
     const bulb = el('button', {type: 'button', class: 'bulb', 'aria-pressed': String(on),
       'aria-label': (on ? 'Turn off ' : 'Turn on ') + name,
       onclick: e => { e.stopPropagation(); haptic(); pick(); setLight(l, {on: !on}); }}, icon('bulb', 's18'));
     const row = el('div', {class: 'bar-light' + (on ? ' on' : '') + (quiet ? ' quiet' : '') + (picked ? ' picked' : ''),
-      data: {light: l.name}, role: 'slider', tabindex: '0', 'aria-label': name + ' brightness',
+      data: {light: l.name, level: String(level)}, role: 'slider', tabindex: '0', 'aria-label': name + ' brightness',
       'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(level), 'aria-valuetext': val},
     fill, bulb, el('span', {class: 'label'}, name), valEl);
     let id = null, x0 = 0, v0 = 0, v = 0, moved = false;
     const draw = n => {
-      fill.style.width = n + '%'; valEl.textContent = n ? n + '%' : 'Off';
-      row.classList.toggle('on', n > 0); row.setAttribute('aria-valuenow', String(n));
+      fill.style.transform = `scaleX(${n / 100})`; valEl.textContent = n ? n + '%' : 'Off';
+      row.classList.toggle('on', n > 0); row.setAttribute('aria-valuenow', String(n)); row.dataset.level = String(n);
     };
     row.addEventListener('pointerdown', e => {
       if (e.target.closest('.bulb') || id !== null) return;
@@ -623,19 +911,19 @@
       if (e.pointerId !== id) return;
       const dx = e.clientX - x0;
       if (!moved && Math.abs(dx) < 6) return;
-      if (!moved) { moved = true; dragging = true; row.setPointerCapture?.(id); }
+      if (!moved) { moved = true; dragging = true; row.classList.add('dragging'); row.setPointerCapture?.(id); }
       v = Math.max(1, Math.min(100, Math.round(v0 + dx / row.clientWidth * 100)));
       draw(v);
     });
     row.addEventListener('pointerup', e => {
       if (e.pointerId !== id) return;
-      id = null; dragging = false;
+      id = null; dragging = false; row.classList.remove('dragging');
       if (moved) { haptic(); setLight(l, {on: true, brightness: v}); } else pick();
     });
     row.addEventListener('pointercancel', e => {
       if (e.pointerId !== id) return;
-      id = null; dragging = false;
-      if (moved) draw(level);
+      id = null; dragging = false; row.classList.remove('dragging');
+      if (moved) draw(level);     // slides back, by the CSS transition
     });
     row.addEventListener('keydown', e => {
       const d = {ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10}[e.key];
@@ -652,7 +940,17 @@
   function paintLights() {
     const s = here(), list = s.lights;
     if (!list.some(l => l.name === s.pick)) s.pick = (list.find(l => !isPlug(l) && l.on) || list.find(l => !isPlug(l)) || list[0])?.name || null;
-    $('#light-list').replaceChildren(...list.map(lightRow));
+    // Rows are rebuilt on every read of the room. A level that changed
+    // slides from the old one, so a tap on a bulb or All off reads as the
+    // bar moving, not as the row being swapped.
+    const box = $('#light-list');
+    const levels = new Map([...box.children].map(r => [r.dataset.light, r.dataset.level]));
+    refill(box, list.map(lightRow));
+    for (const r of box.children) {
+      const was = levels.get(r.dataset.light), now = r.dataset.level;
+      if (was == null || now == null || was === now) continue;
+      play(r.querySelector('.fill'), [{transform: `scaleX(${was / 100})`}, {transform: `scaleX(${now / 100})`}], {duration: 380});
+    }
     const anyOn = list.some(l => l.on);
     $('#all-lights').textContent = anyOn ? 'All off' : 'All on';
     $('#all-lights').disabled = !list.length;
@@ -670,13 +968,27 @@
     $('#plug-note').hidden = !plug;
     $('#swatches').hidden = plug || !canColour(l) && !canWhite(l);
     if (plug) return;
-    $('#swatches').replaceChildren(...SWATCHES.filter(w => w.kelvin ? canWhite(l) || canColour(l) : canColour(l)).map(w => {
-      const picked = l.on && (w.kelvin ? Boolean(l.color_temp) && Math.abs(l.color_temp - w.kelvin) < 200
+    // The buttons stay put while only the pick changes, so the ring around
+    // the picked colour can grow in (remote.css) instead of popping.
+    const list = SWATCHES.filter(w => w.kelvin ? canWhite(l) || canColour(l) : canColour(l));
+    const box = $('#swatches'), key = list.map(w => w.hex).join();
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      refill(box, list.map(w => el('button', {type: 'button', class: 'swatch', style: {background: '#' + w.hex},
+        'aria-label': w.label, data: {hex: w.hex},
+        onclick: () => {
+          const cur = here().lights.find(x => x.name === here().pick);
+          if (!cur) return;
+          haptic();
+          setLight(cur, w.kelvin && canWhite(cur) ? {on: true, color_temp: w.kelvin} : {on: true, color: w.hex});
+        }})));
+    }
+    for (const b of box.children) {
+      const w = list.find(x => x.hex === b.dataset.hex);
+      const picked = w && l.on && (w.kelvin ? Boolean(l.color_temp) && Math.abs(l.color_temp - w.kelvin) < 200
         : !l.color_temp && (l.color || '').toLowerCase() === w.hex);
-      return el('button', {type: 'button', class: 'swatch', style: {background: '#' + w.hex}, 'aria-label': w.label,
-        'aria-pressed': String(Boolean(picked)),
-        onclick: () => { haptic(); setLight(l, w.kelvin && canWhite(l) ? {on: true, color_temp: w.kelvin} : {on: true, color: w.hex}); }});
-    }));
+      b.setAttribute('aria-pressed', String(Boolean(picked)));
+    }
   }
   function paintLookLine() {
     const s = here(), list = s.lights, n = list.filter(l => l.on).length;
@@ -693,6 +1005,8 @@
     const vals = Object.values(p.lights || {}).slice(0, 4);
     return (vals.length ? vals : [{}]).map(lookColour);
   };
+  let lookEditing = false;
+  const litLook = {};
   function paintLooks() {
     const s = here();
     const tiles = s.looks.map(p => {
@@ -708,7 +1022,19 @@
     });
     tiles.push(el('button', {type: 'button', class: 'look new', onclick: () => openLook(null)},
       icon('plus', 's16 heavy'), editing ? 'Save this look' : 'New look'));
-    $('#looks').replaceChildren(...tiles);
+    const box = $('#looks');
+    refill(box, tiles, 1);
+    // Edit: the delete badges pop in, one after another.
+    if (editing && !lookEditing) $$('#looks .kill').forEach((k, i) =>
+      play(k, [{opacity: 0, transform: 'scale(.5)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: Math.min(i, 6) * 30, fill: 'backwards'}));
+    lookEditing = editing;
+    // A look that just came on settles into place.
+    const was = litLook[room.key];
+    litLook[room.key] = s.scene;
+    if (was !== undefined && s.scene && was !== s.scene) {
+      const t = [...box.querySelectorAll('[data-look]')].find(n => n.dataset.look === s.scene);
+      if (t) play(t, [{transform: 'scale(.94)'}, {transform: 'none'}], {duration: 360});
+    }
     $('#edit-looks').textContent = editing ? 'Done' : 'Edit';
     $('#edit-looks').setAttribute('aria-pressed', String(editing));
     paintLookLine();
@@ -741,11 +1067,30 @@
     $('#look-name').value = p ? p.label || '' : '';
     $('#look-desc').value = p ? p.desc || '' : '';
     const d = $('#look-dialog');
-    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    // Opened again while it was still closing: turn it round.
+    if (lookClosing) { halt(d); lookShade?.cancel(); lookClosing = false; d.inert = false; }
+    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
     $('#look-name').focus();
   }
-  const closeLook = () => { const d = $('#look-dialog'); if (d.close) d.close(); else d.removeAttribute('open'); };
+  // The sheet grows in by CSS. Closing fades it and its shade out first,
+  // then closes it for real; Cancel, Escape and Save all come through here.
+  let lookClosing = false, lookShade = null;
+  const closeLook = () => {
+    const d = $('#look-dialog');
+    if (!d.open || lookClosing) return;
+    const shut = () => {
+      lookClosing = false; d.inert = false; halt(d); lookShade?.cancel(); lookShade = null;
+      if (d.close) d.close(); else d.removeAttribute('open');
+    };
+    const a = play(d, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.96)'}], {duration: 160, fill: 'forwards'});
+    if (!a) { shut(); return; }
+    // A closing sheet takes no second Save or Cancel.
+    lookClosing = true; d.inert = true;
+    a.onfinish = shut;
+    try { lookShade = d.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards', pseudoElement: '::backdrop'}); } catch { /* older Safari */ }
+  };
   $('#look-cancel').addEventListener('click', closeLook);
+  $('#look-dialog').addEventListener('cancel', e => { e.preventDefault(); closeLook(); });
   $('#look-form').addEventListener('submit', async e => {
     e.preventDefault();
     const label = $('#look-name').value.trim(), desc = $('#look-desc').value.trim();
@@ -793,7 +1138,8 @@
   }
   function tjSay(text, bad = false) {
     const n = $('#tj-said');
-    n.textContent = text || ''; n.hidden = !text; n.classList.toggle('bad', bad);
+    if (text) { setText(n, text); n.classList.toggle('bad', bad); }
+    reveal(n, Boolean(text), 'fade');
   }
   function paintTj() {
     const s = tj.status;
@@ -801,8 +1147,8 @@
     chip.classList.toggle('up', s?.online === true);
     chip.classList.toggle('bad', Boolean(s && (s.online === false || s.error)));
     $('#tj-chip-text').textContent = !s ? 'Checking' : s.error ? 'No answer' : s.online === false ? 'Feeder not answering' : 'Feeder online';
-    $('#tj-line').textContent = !s ? 'Asking the feeder…' : s.error ? s.error
-      : `${s.today ?? 0} of ${s.cap ?? 6} extra portions today`;
+    setText($('#tj-line'), !s ? 'Asking the feeder…' : s.error ? s.error
+      : `${s.today ?? 0} of ${s.cap ?? 6} extra portions today`);
     let lastLine = 'No button feed yet';
     if (s?.last_fed) {
       const day = s.last_fed.slice(0, 10), now = new Date(), yday = new Date(now - 864e5);
@@ -812,29 +1158,56 @@
     $('#tj-last').textContent = lastLine;
     paintMeals();
   }
-  function mealCard(m, i) {
-    const when = clock(m.time), max = tj.limits.max_portions;
+  // A meal card changes in place: the switch slides, a day lights up and
+  // the portions count changes under the finger, with no rebuild to cut
+  // those short. Only adding, removing and reading the feeder rebuild.
+  function mealCard(m) {
+    const max = tj.limits.max_portions;
+    const card = el('div', {class: 'meal'});
     const time = el('input', {type: 'time', value: m.time, class: 'fade', 'aria-label': 'Meal time'});
-    time.addEventListener('change', () => { if (time.value) { m.time = time.value.slice(0, 5); paintMeals(); } });
-    const less = el('button', {type: 'button', 'aria-label': 'Fewer portions', disabled: m.portions <= 1,
-      onclick: () => { m.portions = Math.max(1, m.portions - 1); paintMeals(); }}, icon('minus', 's16 heavy'));
-    const more = el('button', {type: 'button', 'aria-label': 'More portions', disabled: m.portions >= max,
-      onclick: () => { m.portions = Math.min(max, m.portions + 1); paintMeals(); }}, icon('plus', 's16 heavy'));
+    const count = el('output', {});
+    const less = el('button', {type: 'button', 'aria-label': 'Fewer portions',
+      onclick: () => { m.portions = Math.max(1, m.portions - 1); sync(); }}, icon('minus', 's16 heavy'));
+    const more = el('button', {type: 'button', 'aria-label': 'More portions',
+      onclick: () => { m.portions = Math.min(max, m.portions + 1); sync(); }}, icon('plus', 's16 heavy'));
     const days = DAYS.map((d, bit) => el('button', {type: 'button', 'aria-label': DAY_NAMES[bit],
-      'aria-pressed': String(Boolean(m.days & (1 << bit))),
-      onclick: () => { const next = m.days ^ (1 << bit); if (next) { m.days = next; paintMeals(); } }}, d));
-    return el('div', {class: 'meal' + (m.on ? '' : ' off')},
+      onclick: () => { const next = m.days ^ (1 << bit); if (next) { m.days = next; sync(); } }}, d));
+    const drop = el('button', {type: 'button', class: 'drop', onclick: () => dropMeal(m, card)}, icon('trash', 's18'));
+    const toggle = makeSwitch('', m.on, on => { m.on = on; sync(); });
+    time.addEventListener('change', () => { if (time.value) { m.time = time.value.slice(0, 5); sync(); } });
+    function sync(totals = true) {
+      const when = clock(m.time);
+      card.classList.toggle('off', !m.on);
+      count.textContent = m.portions + (m.portions === 1 ? ' portion' : ' portions');
+      less.disabled = m.portions <= 1;
+      more.disabled = m.portions >= max;
+      days.forEach((b, bit) => b.setAttribute('aria-pressed', String(Boolean(m.days & (1 << bit)))));
+      drop.setAttribute('aria-label', 'Remove the ' + when + ' meal');
+      toggle.setAttribute('aria-label', (m.on ? 'Turn off the ' : 'Turn on the ') + when + ' meal');
+      if (totals) paintMealTotal();
+    }
+    sync(false);
+    card.append(
       el('div', {class: 'line'}, time,
-        el('div', {class: 'stepper fade', role: 'group', 'aria-label': 'Portions'}, less,
-          el('output', {}, m.portions + (m.portions === 1 ? ' portion' : ' portions')), more),
-        el('button', {type: 'button', class: 'drop', 'aria-label': 'Remove the ' + when + ' meal',
-          onclick: () => { tj.plan.splice(i, 1); paintMeals(); }}, icon('trash', 's18'))),
-      el('div', {class: 'line'},
-        el('div', {class: 'days fade', role: 'group', 'aria-label': 'Days'}, ...days),
-        makeSwitch((m.on ? 'Turn off the ' : 'Turn on the ') + when + ' meal', m.on, on => { m.on = on; paintMeals(); })));
+        el('div', {class: 'stepper fade', role: 'group', 'aria-label': 'Portions'}, less, count, more), drop),
+      el('div', {class: 'line'}, el('div', {class: 'days fade', role: 'group', 'aria-label': 'Days'}, ...days), toggle));
+    return card;
+  }
+  // The meal leaves the plan at once, and its card shrinks away after.
+  function dropMeal(m, card) {
+    if (card._leaving) return;
+    const i = tj.plan.indexOf(m);
+    if (i >= 0) tj.plan.splice(i, 1);
+    paintMealTotal();
+    card._leaving = true; card.inert = true;
+    const a = play(card, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.95)'}], {duration: 170, fill: 'forwards'});
+    if (a) a.onfinish = () => { if (card.isConnected) paintMeals(); }; else paintMeals();
   }
   function paintMeals() {
-    $('#tj-meals').replaceChildren(...tj.plan.map(mealCard));
+    refill($('#tj-meals'), tj.plan.map(mealCard));
+    paintMealTotal();
+  }
+  function paintMealTotal() {
     const sum = tj.plan.filter(m => m.on).reduce((a, m) => a + m.portions, 0);
     $('#tj-total').textContent = tj.plan.length
       ? sum + (sum === 1 ? ' portion' : ' portions') + ' a day' + (dirty() ? ' · not saved' : '')
@@ -849,7 +1222,11 @@
       const out = await call('/feeder', {action: 'feed', portions: 1, by: 'remote'}, {timeout: 30000});
       const bad = !out.ok || out.confirmed === false;
       tjSay(out.said || (out.ok ? 'Fed TJ 1.' : 'Not fed.'), bad);
-      if (out.ok) say(out.said || 'Fed TJ 1.', out.confirmed === false);
+      if (out.ok) {
+        say(out.said || 'Fed TJ 1.', out.confirmed === false);
+        // The paw gives a little hop when the food drops.
+        play(b.querySelector('.ic'), [{transform: 'none'}, {transform: 'translateY(-5px) rotate(-12deg)'}, {transform: 'none'}], {duration: 460});
+      }
       loadTj(false);
     } catch (e) { tjSay(e.message, true); }
     finally { setTimeout(() => { b.disabled = false; }, 3000); }
@@ -858,6 +1235,7 @@
     haptic();
     tj.plan.push({time: '12:00', portions: 2, days: 0x7f, on: true});
     paintMeals();
+    play($('#tj-meals').lastElementChild, [{opacity: 0, transform: 'translateY(10px) scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 300});
   });
   $('#tj-save').addEventListener('click', async () => {
     $('#tj-save').disabled = true; haptic(); tjSay('Saving to the feeder…');
@@ -921,9 +1299,10 @@
     theme(w);
   }
   function paintCredit(w = currentWall()) {
-    const box = $('#credit');
-    box.hidden = panel !== null || !w;
-    if (box.hidden) return;
+    // The picture's name rises in once the panel has gone.
+    const box = $('#credit'), want = panel === null && Boolean(w);
+    reveal(box, want, 'credit');
+    if (!want) return;
     const art = w.from !== 'bing';
     const title = w.title || (art ? 'Curated art' : 'Bing photo');
     $('#credit-title').textContent = title.charAt(0).toUpperCase() + title.slice(1);
@@ -998,7 +1377,7 @@
     const key = [room.key, source, list.map(w => w.id).join()].join('|');
     if (key !== wallsKey) {
       wallsKey = key;
-      $('#walls').replaceChildren(...(list.length ? list.map(w => el('button', {type: 'button', class: 'wall-pick',
+      refill($('#walls'), (list.length ? list.map(w => el('button', {type: 'button', class: 'wall-pick',
         'data-id': w.id, 'aria-label': w.title || w.credit || 'Wallpaper', onclick: () => pickWall(w)},
       el('img', {src: w.thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer'}),
       el('span', {}, (w.from === 'bing' ? w.credit || w.title : w.title) || 'Picture'))) : [el('p', {class: 'note'}, 'No pictures yet. The Mini fetches new ones every 6 hours.')]));
@@ -1012,7 +1391,7 @@
       const sk = JSON.stringify([a?.sleeping, a?.rotating, a?.scene, a?.available]);
       if (sk !== scenesKey) {
         scenesKey = sk;
-        $('#scenes').replaceChildren(...SCENES.map(([id, name]) => el('button', {type: 'button',
+        refill($('#scenes'), SCENES.map(([id, name]) => el('button', {type: 'button',
           'aria-pressed': String(Boolean(a && a.sleeping && (a.rotating ? id === 'auto' : a.scene === id))),
           disabled: Boolean(a && id !== 'auto' && avail.size && !avail.has(id)),
           onclick: () => startScene(id)}, name)));
@@ -1056,7 +1435,10 @@
   });
 
   for (const b of $$('[data-source]')) b.addEventListener('click', () => {
-    haptic(); source = b.dataset.source; paintSettings();
+    haptic();
+    // The other collection's pictures slide in, one after another.
+    if (source !== b.dataset.source) { begin($('#walls')); $('#walls').scrollTo?.({left: 0}); }
+    source = b.dataset.source; paintSettings();
     if (choice().rotate) saveChoice({source, rotate: true}).then(() => wallToTv('Start the changing pictures')).catch(e => say(e.message, true));
   });
 
@@ -1202,7 +1584,7 @@
   setInterval(() => { if (!document.hidden) paintWall(); }, 15000);
   setInterval(() => { if (!document.hidden) loadWalls(); }, 10 * 60 * 1000);
   document.addEventListener('visibilitychange', () => {
-    fingers.clear(); mark.hidden = true; last = null;
+    fingers.clear(); mark.classList.remove('on'); last = null;
     if (document.hidden) { queue = []; return; }
     poll(); paintWall();
     if (panel === 'lights') loadLights();

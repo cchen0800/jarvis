@@ -159,6 +159,50 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 /* the remote's pointer on the launcher itself */
 .tv-pointer{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid var(--ink);background:rgb(240 122 82 / .85);box-shadow:0 0 0 2px rgb(0 0 0 / .55);z-index:30;pointer-events:none}
 
+/* ------------------------------------------------------------ TV motion
+   Every move here runs once and stops, so an idle screen costs nothing.
+   Only transform and opacity move. Arrivals take 300 to 450 ms; things that
+   leave take about half that. os.js runs the screen segues and the staggered
+   arrivals; this block holds the focus highlight and the resting state. */
+:root{--ease-out:cubic-bezier(.2,.8,.2,1);--ease-spring:cubic-bezier(.34,1.42,.56,1)}
+/* The highlight: the old tile settles fast, the new one springs up a little.
+   The lift sits on the face, so the button itself stays free for os.js. */
+.tile .face{transition:transform .2s var(--ease-out)}
+.tile:focus .face,.tile.is-focus .face{transform:scale(1.045);transition:transform .34s var(--ease-spring)}
+.tile::before{transform:scale(.95);transition:opacity .12s var(--ease-out),transform .2s var(--ease-out)}
+.tile:focus::before,.tile.is-focus::before{transform:scale(1.045);transition:opacity .2s var(--ease-out),transform .34s var(--ease-spring)}
+.page .key,.page .look-key,.light-card-tv .swatch{transition:transform .18s var(--ease-out)}
+.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus{transform:scale(1.06);transition:transform .3s var(--ease-spring)}
+/* Resting: an app covers the launcher, or the screensaver is up. The screen
+   sinks back and dims, then holds still. It leaves fast and comes back slow. */
+body[data-view=tv] .screen{transform-origin:50% 50%;transition:opacity .45s var(--ease-out),transform .5s var(--ease-out)}
+.stage.resting>.screen{opacity:.35;transform:scale(.965);transition-duration:.28s,.32s}
+/* Screen to screen, where the browser has view transitions: the old screen
+   falls back and fades, the new one comes forward. Going back, the reverse.
+   The overlay lets clicks through, so input never waits for it. */
+::view-transition{pointer-events:none}
+::view-transition-group(root){animation-duration:.36s}
+::view-transition-old(root),::view-transition-new(root){mix-blend-mode:normal}
+::view-transition-old(root){animation:tv-old-out .2s var(--ease-out) both}
+::view-transition-new(root){animation:tv-new-in .36s var(--ease-out) both}
+html[data-segue=back]::view-transition-old(root){animation-name:tv-old-out-back}
+html[data-segue=back]::view-transition-new(root){animation-name:tv-new-in-back}
+@keyframes tv-old-out{to{opacity:0;transform:scale(.97)}}
+@keyframes tv-new-in{from{opacity:0;transform:scale(1.03)}}
+@keyframes tv-old-out-back{to{opacity:0;transform:scale(1.03)}}
+@keyframes tv-new-in-back{from{opacity:0;transform:scale(.97)}}
+@keyframes tv-fade-out{to{opacity:0}}
+@keyframes tv-fade-in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .tile .face,.tile::before,.page .key,.page .look-key,.light-card-tv .swatch{transition:opacity .12s linear}
+  .tile.is-focus .face,.tile:focus .face,.page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus{transform:none}
+  .tile::before,.tile.is-focus::before,.tile:focus::before{transform:none}
+  .stage.resting>.screen{transform:none}
+  body[data-view=tv] .screen{transition:opacity .2s linear}
+  ::view-transition-old(root),html[data-segue=back]::view-transition-old(root){animation:tv-fade-out .16s linear both}
+  ::view-transition-new(root),html[data-segue=back]::view-transition-new(root){animation:tv-fade-in .16s linear both}
+}
+
 
 @keyframes twinkle{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:1;transform:scale(1)}}
 @keyframes halo{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.18);opacity:.85}}
