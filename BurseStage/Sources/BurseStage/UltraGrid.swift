@@ -12,10 +12,24 @@ import WebKit
 /// Every feed plays its own sound, all at once, by Chris's choice. The
 /// remote moves one feed or all of them to the next video with the arrow
 /// keys, which both sites take as "next" and "previous".
+///
+/// Every page stays one size, `page`, for as long as it is up. A feed that
+/// is added or taken away only moves and scales the pictures of the others,
+/// which the graphics chip does for nothing. The first version resized every
+/// web view instead, so each added Reel made Instagram lay out every page
+/// again and restart every video: that was the lag Chris saw (2026-10-02).
 @MainActor
-final class UltraGrid: NSView {
+final class UltraGrid: NSView, WKNavigationDelegate {
     private(set) var feeds: [WKWebView] = []
+    /// One holder per feed. It is the size the feed takes on the screen; the
+    /// page inside keeps `page` and is drawn scaled down to fit.
+    private var holders: [NSView] = []
     private var src: URL?
+    /// The size every feed page lays out at: a full height 9:16 column, the
+    /// shape of the grid's cells. TikTok still gives its desktop page here,
+    /// with the video about 440 wide (measured 2026-10-02). The living room
+    /// uses the same size (livingroom/browser.mjs ULTRA_PAGE).
+    static let page = NSSize(width: 608, height: 1080)
 
     var isShowing: Bool { !feeds.isEmpty }
 
@@ -34,34 +48,64 @@ final class UltraGrid: NSView {
     func show(url: URL, count: Int) {
         let n = max(1, min(10, count))
         if src != url { hide(); src = url }
-        while feeds.count > n { drop(feeds.removeLast()) }
+        while feeds.count > n { drop(at: feeds.count - 1) }
         while feeds.count < n {
             let feed = Self.makeFeed()
-            addSubview(feed)
+            feed.navigationDelegate = self
+            feed.frame = NSRect(origin: .zero, size: Self.page)
+            let holder = NSView(frame: .zero)
+            holder.wantsLayer = true
+            holder.addSubview(feed)
+            // A new feed shows once its page has drawn, not as a blank
+            // rectangle while Instagram loads (see didFinish).
+            holder.alphaValue = 0
+            addSubview(holder)
             feeds.append(feed)
+            holders.append(holder)
             feed.load(URLRequest(url: url))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak holder] in
+                MainActor.assumeIsolated { Self.reveal(holder) }
+            }
         }
         isHidden = false
-        place()
+        place(animated: true)
         Log.say("ultra: \(feeds.count) feed(s) of \(url.host ?? "?")")
     }
 
     func hide() {
-        for feed in feeds { drop(feed) }
-        feeds = []
+        while !feeds.isEmpty { drop(at: feeds.count - 1) }
         src = nil
         isHidden = true
     }
 
-    private func drop(_ feed: WKWebView) {
+    private func drop(at i: Int) {
+        let feed = feeds.remove(at: i), holder = holders.remove(at: i)
         // A blank page first, so its sound stops at once.
         feed.loadHTMLString("", baseURL: nil)
-        feed.removeFromSuperview()
+        feed.navigationDelegate = nil
+        holder.removeFromSuperview()
     }
 
     override func layout() {
         super.layout()
-        place()
+        place(animated: false)
+    }
+
+    func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
+        // A beat after the page says it finished, so its first video frame
+        // is there too.
+        let holder = view.superview
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak holder] in
+            MainActor.assumeIsolated { Self.reveal(holder) }
+        }
+    }
+
+    private static func reveal(_ holder: NSView?) {
+        guard let holder, holder.alphaValue < 1 else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.3
+            holder.animator().alphaValue = 1
+        }
     }
 
     /// The rows and columns that make each 9:16 video the widest. Ten feeds
@@ -79,23 +123,61 @@ final class UltraGrid: NSView {
         return best
     }
 
-    private func place() {
+    /// Where each feed goes: its cell in the grid, then the page's own
+    /// shape shrunk to fit the cell and centred in it.
+    private func place(animated: Bool) {
         guard !feeds.isEmpty, bounds.width > 1 else { return }
         let g = Self.grid(feeds.count, in: bounds.size)
         let w = bounds.width / CGFloat(g.cols), h = bounds.height / CGFloat(g.rows)
-        for (i, feed) in feeds.enumerated() {
+        let page = Self.page
+        let scale = min(w / page.width, h / page.height)
+        let size = NSSize(width: page.width * scale, height: page.height * scale)
+        for (i, holder) in holders.enumerated() {
             let row = i / g.cols, col = i % g.cols
             // A short last row sits in the middle, not against the left edge.
-            let inRow = row == g.rows - 1 ? feeds.count - row * g.cols : g.cols
+            let inRow = row == g.rows - 1 ? holders.count - row * g.cols : g.cols
             let x0 = (bounds.width - CGFloat(inRow) * w) / 2
-            feed.frame = NSRect(x: x0 + CGFloat(col) * w,
-                                y: bounds.height - CGFloat(row + 1) * h,
-                                width: w, height: h)
-            // Each site lays out as if on a full height screen, then shrinks
-            // to fit. A small window gets the phone page, which asks for the
-            // app instead of playing.
-            feed.pageZoom = max(0.4, min(1.0, h / 1000))
+            let cell = NSRect(x: x0 + CGFloat(col) * w,
+                              y: bounds.height - CGFloat(row + 1) * h, width: w, height: h)
+            let target = NSRect(x: cell.midX - size.width / 2, y: cell.midY - size.height / 2,
+                                width: size.width, height: size.height).integral
+            move(holder, to: target, animated: animated && holder.alphaValue > 0)
         }
+    }
+
+    /// The holder goes to `target` at once, so the model is always exact, and
+    /// the page inside is drawn scaled to fit without ever changing its size.
+    /// The way there is a spring on the holder's transform, the same one the
+    /// browser panel uses, so feeds glide to their new places.
+    private func move(_ holder: NSView, to target: NSRect, animated: Bool) {
+        let from = holder.frame
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holder.frame = target
+        // The holder's own coordinates stay page sized, so AppKit draws its
+        // contents scaled, the way a scroll view zooms. WebKit still sees the
+        // whole page as visible and paints all of it; a plain layer scale on
+        // a small holder left WebKit painting only the corner it thought was
+        // on screen.
+        holder.bounds = NSRect(origin: .zero, size: Self.page)
+        CATransaction.commit()
+        guard animated, let layer = holder.layer, from.width > 1, !from.equalTo(target) else { return }
+        let ap = layer.anchorPoint
+        let sx = from.width / target.width, sy = from.height / target.height
+        let fixedX = target.minX + ap.x * target.width, fixedY = target.minY + ap.y * target.height
+        var start = CATransform3DMakeScale(sx, sy, 1)
+        start = CATransform3DConcat(start, CATransform3DMakeTranslation(
+            from.minX - (fixedX - ap.x * target.width * sx),
+            from.minY - (fixedY - ap.y * target.height * sy), 0))
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.mass = 1
+        spring.stiffness = 260
+        spring.damping = 2 * sqrt(spring.stiffness)
+        spring.fromValue = NSValue(caTransform3D: start)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.duration = spring.settlingDuration
+        layer.transform = CATransform3DIdentity
+        layer.add(spring, forKey: "transform")
     }
 
     /// Next or previous video, on one feed (1 to 10) or on all of them.
@@ -140,8 +222,8 @@ final class UltraGrid: NSView {
         guard !isHidden, !feeds.isEmpty else { return done([]) }
         var out: [(NSRect, NSImage)] = []
         var left = feeds.count
-        for feed in feeds {
-            let rect = feed.frame
+        for (feed, holder) in zip(feeds, holders) {
+            let rect = holder.frame
             feed.takeSnapshot(with: nil) { image, _ in
                 MainActor.assumeIsolated {
                     if let image { out.append((rect, image)) }

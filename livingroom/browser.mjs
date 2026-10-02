@@ -17,6 +17,11 @@ export const keys = {
 // turns a muted, playing video back on; Chrome allows that once the page has
 // had a press, which UNMUTE_NOW gives it (sent with userGesture).
 const UNMUTE=`setInterval(()=>{for(const v of document.querySelectorAll('video')) if(v.muted && !v.paused) v.muted=false;},1000);`;
+// Every feed page lays out at this one size for as long as it is up, and a
+// new feed or a lost one only changes how far each page is shrunk. Resizing
+// the pages made each added feed lay out every page again and restart every
+// video (Chris, 2026-10-02: "its laggy"). The bedroom uses the same size.
+export const ULTRA_PAGE={w:608,h:1080};
 const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
 
 export class CDP {
@@ -262,19 +267,30 @@ export class Browser {
     if(!this.ultraFeeds) {
       // The app that was open goes, the way opening another app replaces it.
       for(const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
-      this.mediaId=null;this.ultraFeeds={service,ids:[]};
+      this.mediaId=null;this.ultraFeeds={service,ids:[],placed:new Map()};
     }
     const feeds=this.ultraFeeds;
     feeds.ids=feeds.ids.filter(id=>pages.some(p=>p.id===id));   // closed by hand
     while(feeds.ids.length>count) await this.closePage(feeds.ids.pop());
     const homeSession=await this.session(home);
     while(feeds.ids.length<count) {
-      const {targetId}=await homeSession.send('Target.createTarget',{url,newWindow:true});
+      // A blank window first, so the page is set up before the site loads:
+      // its size, and the script that keeps its sound on.
+      const {targetId}=await homeSession.send('Target.createTarget',{url:'about:blank',newWindow:true});
       feeds.ids.push(targetId);
       const session=await this.session(this.feedPage(targetId));
+      if(!this.ultraEdge) {
+        // The window's frame: its bar on top and its thin edges. Every feed
+        // window has the same one, so it is read once, before any shrinking.
+        const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
+        const side=m && m.ow>=m.iw ? Math.round((m.ow-m.iw)/2) : 0;
+        this.ultraEdge={side,bar:m && m.oh>=m.ih ? Math.max(0,m.oh-m.ih-side) : 0};
+      }
       // Sites mute a video that starts without a tap; this unmutes it again
       // once the page has had a press (see ultraWake).
       await session.send('Page.addScriptToEvaluateOnNewDocument',{source:UNMUTE}).catch(()=>{});
+      await this.ultraSize(session,1);
+      await session.send('Page.navigate',{url});
       for(const ms of [4000,10000]) setTimeout(()=>this.ultraWake(targetId).catch(()=>{}),ms);
     }
     await this.ultraPlace(homeSession);
@@ -302,38 +318,43 @@ export class Browser {
     }
     return best;
   }
+  // The page stays ULTRA_PAGE; only the shrink changes. A small window
+  // would otherwise get the phone page, which asks for the app.
+  async ultraSize(session,scale) {
+    await session.send('Emulation.setDeviceMetricsOverride',{width:ULTRA_PAGE.w,height:ULTRA_PAGE.h,deviceScaleFactor:0,mobile:false,scale});
+  }
   async ultraPlace(homeSession) {
-    const ids=this.ultraFeeds.ids;
+    const {ids,placed}=this.ultraFeeds;
     const read=await homeSession.send('Runtime.evaluate',{expression:'({x:screen.availLeft||0,y:screen.availTop||0,w:screen.availWidth,h:screen.availHeight})',returnByValue:true});
     const screen=read.result?.value || {x:0,y:0,w:1920,h:1080};
     const {rows,cols}=Browser.ultraGrid(ids.length,screen.w,screen.h);
     const w=screen.w/cols,h=screen.h/rows;
+    // Each window is the page shrunk to fit its cell, in the cell's middle.
+    const scale=Math.min(w/ULTRA_PAGE.w,h/ULTRA_PAGE.h);
+    const pw=Math.round(ULTRA_PAGE.w*scale),ph=Math.round(ULTRA_PAGE.h*scale);
     const tiles=ids.map((id,i)=>{
       const row=Math.floor(i/cols),col=i%cols;
       const inRow=row===rows-1?ids.length-row*cols:cols;
-      return {id,row,x:screen.x+(screen.w-inRow*w)/2+col*w,y:screen.y+row*h};
+      const x=screen.x+(screen.w-inRow*w)/2+col*w,y=screen.y+row*h;
+      return {id,row,left:Math.round(x+(w-pw)/2),top:Math.round(y+(h-ph)/2)};
     });
+    const {side,bar}=this.ultraEdge || {side:0,bar:0};
     // Bottom row first, so each row above is drawn over the window bar of
-    // the row below it. The top row's bar sits above the screen.
+    // the row below it. The top row's bar sits above the screen. A window
+    // that stays put is only raised, never resized.
     for(const tile of [...tiles].sort((a,b)=>b.row-a.row)) {
       const session=await this.session(this.feedPage(tile.id));
-      const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:tile.id});
-      await session.send('Emulation.clearDeviceMetricsOverride').catch(()=>{});
-      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
-      const rect={left:Math.round(tile.x),top:Math.round(tile.y),width:Math.round(w),height:Math.round(h)};
-      await session.send('Browser.setWindowBounds',{windowId,bounds:rect});
-      // The window's frame: its bar on top and its thin edges.
-      const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
-      if(m && m.ow>=m.iw && m.oh>=m.ih) {
-        const side=Math.max(0,Math.round((m.ow-m.iw)/2)),bar=Math.max(0,m.oh-m.ih-side);
-        await session.send('Browser.setWindowBounds',{windowId,bounds:{left:rect.left-side,top:rect.top-bar,width:rect.width+2*side,height:rect.height+bar+side}});
+      const spot=[tile.left,tile.top,pw,ph].join();
+      if(placed.get(tile.id)!==spot) {
+        const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:tile.id});
+        if(!placed.has(tile.id)) await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+        await session.send('Browser.setWindowBounds',{windowId,bounds:{left:tile.left-side,top:tile.top-bar,width:pw+2*side,height:ph+bar+side}});
+        await this.ultraSize(session,scale);
+        placed.set(tile.id,spot);
       }
-      // Each site lays out as if on a full height screen, then shrinks to
-      // fit. A small window gets the phone page, which asks for the app.
-      const zoom=Math.max(0.4,Math.min(1,h/1000));
-      await session.send('Emulation.setDeviceMetricsOverride',{width:Math.round(w/zoom),height:Math.round(h/zoom),deviceScaleFactor:0,mobile:false,scale:zoom});
       await session.send('Target.activateTarget',{targetId:tile.id}).catch(()=>{});
     }
+    for(const id of placed.keys()) if(!ids.includes(id)) placed.delete(id);
   }
   // A press the page counts as a person's, so its sound may play.
   async ultraWake(id) {
