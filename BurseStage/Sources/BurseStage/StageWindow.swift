@@ -11,6 +11,7 @@ import WebKit
 final class StageWindow: NSWindow {
     let web: WKWebView
     let panel = BrowserPanel(frame: .zero)
+    let ultra = UltraGrid(frame: .zero)
     let doodle = DoodleLayer(frame: .zero)
     private let bridge = Bridge()
 
@@ -87,11 +88,15 @@ final class StageWindow: NSWindow {
         web.autoresizingMask = [.width, .height]
         container.addSubview(web)
         container.addSubview(panel, positioned: .above, relativeTo: web)
+        // Ultra scroll covers the whole stage, over the panel it replaces.
+        ultra.frame = container.bounds
+        ultra.autoresizingMask = [.width, .height]
+        container.addSubview(ultra, positioned: .above, relativeTo: panel)
         // Above the panel, so Burse can ring a link on a live page. It refuses
         // hit testing, so the page underneath still takes clicks.
         doodle.frame = container.bounds
         doodle.autoresizingMask = [.width, .height]
-        container.addSubview(doodle, positioned: .above, relativeTo: panel)
+        container.addSubview(doodle, positioned: .above, relativeTo: ultra)
         contentView = container
 
         bridge.window = self
@@ -150,13 +155,20 @@ final class StageWindow: NSWindow {
         web.takeSnapshot(with: nil) { [weak self] stage, _ in
             guard let self, let stage else { return done(nil) }
             self.panel.snapshot { panel in
-                guard let panel else { return done(stage) }
-                let out = NSImage(size: stage.size)
-                out.lockFocus()
-                stage.draw(in: NSRect(origin: .zero, size: stage.size))
-                panel.draw(in: self.panel.frame)
-                out.unlockFocus()
-                done(out)
+                self.ultra.snapshot { feeds in
+                    if panel == nil && feeds.isEmpty { return done(stage) }
+                    let out = NSImage(size: stage.size)
+                    out.lockFocus()
+                    stage.draw(in: NSRect(origin: .zero, size: stage.size))
+                    panel?.draw(in: self.panel.frame)
+                    if !feeds.isEmpty {
+                        NSColor.black.setFill()
+                        NSRect(origin: .zero, size: stage.size).fill()
+                        for (rect, image) in feeds { image.draw(in: rect) }
+                    }
+                    out.unlockFocus()
+                    done(out)
+                }
             }
         }
     }
@@ -250,6 +262,17 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelHide":
                 Log.say("panel hidden")
                 window.panel.hide()
+
+            case "ultra":
+                guard let url = Self.safeURL(body["src"] as? String) else { break }
+                if window.panel.isShowing { window.panel.hide() }
+                window.ultra.show(url: url, count: (body["count"] as? Int) ?? 1)
+            case "ultraHide":
+                if window.ultra.isShowing { Log.say("ultra: closed") }
+                window.ultra.hide()
+            case "ultraKey":
+                window.ultra.press((body["way"] as? String) ?? "next",
+                                   feed: body["feed"] as? Int)
 
             case "doodle":
                 let kind = Doodle(rawValue: (body["shape"] as? String) ?? "circle") ?? .circle

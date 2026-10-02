@@ -40,12 +40,12 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   const base='http://127.0.0.1:'+app.server.address().port;browser.home=base+'/tv';
   t.after(async()=> {await browser.close();app.server.closeAllConnections();app.server.close();fixture.closeAllConnections();fixture.close();await sleep(400);rmSync(profile,{recursive:true,force:true});});
   await browser.start();
-  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===30);
+  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===32);
   assert.equal(await evalPage(browser,'document.querySelector("#tv-code").textContent'),app.pairing.pin);
   const homePages=await browser.pages();const home=homePages.find(p=>p.id===browser.homeId);const homeSession=await browser.session(home);
   await fixtureImages(homeSession);
   await homeSession.send('Page.reload');
-  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===30);
+  await until(()=>evalPage(browser,'document.querySelectorAll("[data-service]").length'),n=>n===32);
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   assert.equal(await evalPage(browser,'document.documentElement.scrollWidth<=innerWidth'),true);
   await until(()=>evalPage(browser,'document.querySelector(".home-date").textContent'),s=>s.includes('· 61° Clear'));
@@ -161,7 +161,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await capture(phoneSession,'phone-pair');
   await pe(`document.querySelector('#pair-code').value=${JSON.stringify(app.pairing.pin)};document.querySelector('#pair-form').requestSubmit()`);
   await until(()=>pe('!document.querySelector("#controls").disabled'),Boolean);
-  assert.equal(await pe('document.querySelectorAll("[data-service]").length'),30);
+  assert.equal(await pe('document.querySelectorAll("[data-service]").length'),32);
   await capture(phoneSession,'phone-remote-390');
   assert.equal(await pe('getComputedStyle(document.querySelector(".pad-modes")).position'),'absolute','pad mode switch stays at the top');
   await pe(`document.querySelector('#open-ambient').click()`);

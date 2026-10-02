@@ -13,6 +13,11 @@ export const keys = {
   space:[' ','Space',32], play_pause:['MediaPlayPause','MediaPlayPause',179],
   fullscreen:['F11','F11',122],
 };
+// Ultra scroll's feeds play their sound. UNMUTE runs in every feed page and
+// turns a muted, playing video back on; Chrome allows that once the page has
+// had a press, which UNMUTE_NOW gives it (sent with userGesture).
+const UNMUTE=`setInterval(()=>{for(const v of document.querySelectorAll('video')) if(v.muted && !v.paused) v.muted=false;},1000);`;
+const UNMUTE_NOW=`for(const v of document.querySelectorAll('video')) if(!v.paused) v.muted=false;`;
 
 export class CDP {
   constructor(url) { this.socket = new WebSocket(url); this.pending = new Map(); this.id = 0;
@@ -121,6 +126,7 @@ export class Browser {
     return {page,session:await this.session(page)};
   }
   async navigate(url) {
+    if (this.ultraFeeds) await this.ultraClose();
     const pages = await this.pages();
     if (!pages.some(p=>p.id===this.homeId)) throw new Error('Start the Jarvis browser first.');
     let page = pages.find(p=>p.id===this.mediaId);
@@ -166,7 +172,7 @@ export class Browser {
     for (const page of pages.filter(p=>p.id!==home.id)) {
       await this.http('/json/close/'+page.id); this.sessions.get(page.id)?.close();this.sessions.delete(page.id);
     }
-    await (await this.session(home)).send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;
+    await (await this.session(home)).send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
     return {message:'Home'};
   }
   async status() {
@@ -241,6 +247,113 @@ export class Browser {
         await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});
       }
     }
+  }
+  // ------------------------------------------------------------ ultra scroll
+  // One to ten TikTok or Reels feeds side by side (Chris, 2026-10-02). Both
+  // sites refuse to load inside another page, so each feed is a window of its
+  // own, tiled over the TV. They share this profile's sign-ins. Feeds already
+  // up keep playing; only new ones load. Every feed plays its sound.
+  ultraState() {return this.ultraFeeds?.ids.length ? {service:this.ultraFeeds.service,count:this.ultraFeeds.ids.length} : null;}
+  async ultra(url,count,service) {
+    const pages=await this.pages();
+    const home=pages.find(p=>p.id===this.homeId);
+    if(!home) throw new Error('Start the Jarvis browser first.');
+    if(this.ultraFeeds && this.ultraFeeds.service!==service) await this.ultraClose();
+    if(!this.ultraFeeds) {
+      // The app that was open goes, the way opening another app replaces it.
+      for(const page of pages.filter(p=>p.id!==home.id)) await this.closePage(page.id);
+      this.mediaId=null;this.ultraFeeds={service,ids:[]};
+    }
+    const feeds=this.ultraFeeds;
+    feeds.ids=feeds.ids.filter(id=>pages.some(p=>p.id===id));   // closed by hand
+    while(feeds.ids.length>count) await this.closePage(feeds.ids.pop());
+    const homeSession=await this.session(home);
+    while(feeds.ids.length<count) {
+      const {targetId}=await homeSession.send('Target.createTarget',{url,newWindow:true});
+      feeds.ids.push(targetId);
+      const session=await this.session(this.feedPage(targetId));
+      // Sites mute a video that starts without a tap; this unmutes it again
+      // once the page has had a press (see ultraWake).
+      await session.send('Page.addScriptToEvaluateOnNewDocument',{source:UNMUTE}).catch(()=>{});
+      for(const ms of [4000,10000]) setTimeout(()=>this.ultraWake(targetId).catch(()=>{}),ms);
+    }
+    await this.ultraPlace(homeSession);
+    this.activeId=feeds.ids[0];this.lastFocus=0;
+    return {message:'Ultra scroll on the TV',ultra:this.ultraState()};
+  }
+  feedPage(id) {return {id,webSocketDebuggerUrl:`ws://127.0.0.1:${this.port}/devtools/page/${id}`};}
+  async closePage(id) {
+    try {await this.http('/json/close/'+id);} catch {}
+    this.sessions.get(id)?.close();this.sessions.delete(id);
+  }
+  async ultraClose() {
+    for(const id of this.ultraFeeds?.ids || []) await this.closePage(id);
+    this.ultraFeeds=null;
+  }
+  // The grid that makes each 9:16 video the widest: ten feeds are two rows
+  // of five. The same rule as the bedroom's UltraGrid.swift.
+  static ultraGrid(n,w,h) {
+    let best={rows:1,cols:Math.max(1,n)},widest=0;
+    for(let rows=1;rows<=3;rows++) {
+      const cols=Math.ceil(n/rows);
+      if((rows-1)*cols>=n) continue;
+      const video=Math.min(w/cols,(h/rows)*9/16);
+      if(video>widest+0.5) {best={rows,cols};widest=video;}
+    }
+    return best;
+  }
+  async ultraPlace(homeSession) {
+    const ids=this.ultraFeeds.ids;
+    const read=await homeSession.send('Runtime.evaluate',{expression:'({x:screen.availLeft||0,y:screen.availTop||0,w:screen.availWidth,h:screen.availHeight})',returnByValue:true});
+    const screen=read.result?.value || {x:0,y:0,w:1920,h:1080};
+    const {rows,cols}=Browser.ultraGrid(ids.length,screen.w,screen.h);
+    const w=screen.w/cols,h=screen.h/rows;
+    const tiles=ids.map((id,i)=>{
+      const row=Math.floor(i/cols),col=i%cols;
+      const inRow=row===rows-1?ids.length-row*cols:cols;
+      return {id,row,x:screen.x+(screen.w-inRow*w)/2+col*w,y:screen.y+row*h};
+    });
+    // Bottom row first, so each row above is drawn over the window bar of
+    // the row below it. The top row's bar sits above the screen.
+    for(const tile of [...tiles].sort((a,b)=>b.row-a.row)) {
+      const session=await this.session(this.feedPage(tile.id));
+      const {windowId}=await session.send('Browser.getWindowForTarget',{targetId:tile.id});
+      await session.send('Emulation.clearDeviceMetricsOverride').catch(()=>{});
+      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+      const rect={left:Math.round(tile.x),top:Math.round(tile.y),width:Math.round(w),height:Math.round(h)};
+      await session.send('Browser.setWindowBounds',{windowId,bounds:rect});
+      // The window's frame: its bar on top and its thin edges.
+      const m=(await session.send('Runtime.evaluate',{expression:'({ow:outerWidth,oh:outerHeight,iw:innerWidth,ih:innerHeight})',returnByValue:true})).result?.value;
+      if(m && m.ow>=m.iw && m.oh>=m.ih) {
+        const side=Math.max(0,Math.round((m.ow-m.iw)/2)),bar=Math.max(0,m.oh-m.ih-side);
+        await session.send('Browser.setWindowBounds',{windowId,bounds:{left:rect.left-side,top:rect.top-bar,width:rect.width+2*side,height:rect.height+bar+side}});
+      }
+      // Each site lays out as if on a full height screen, then shrinks to
+      // fit. A small window gets the phone page, which asks for the app.
+      const zoom=Math.max(0.4,Math.min(1,h/1000));
+      await session.send('Emulation.setDeviceMetricsOverride',{width:Math.round(w/zoom),height:Math.round(h/zoom),deviceScaleFactor:0,mobile:false,scale:zoom});
+      await session.send('Target.activateTarget',{targetId:tile.id}).catch(()=>{});
+    }
+  }
+  // A press the page counts as a person's, so its sound may play.
+  async ultraWake(id) {
+    const session=await this.session(this.feedPage(id));
+    await session.send('Runtime.evaluate',{expression:UNMUTE_NOW,userGesture:true});
+  }
+  async ultraNext(way,feed) {
+    const ids=this.ultraFeeds?.ids || [];
+    if(!ids.length) throw new Error('Ultra scroll is not on.');
+    const targets=feed==='all'?ids:ids.slice(feed-1,feed);
+    if(!targets.length) throw new Error('There is no feed '+feed+'.');
+    const [key,code,windowsVirtualKeyCode]=keys[way==='prev'?'up':'down'];
+    const params={key,code,windowsVirtualKeyCode,...(process.platform==='win32'?{nativeVirtualKeyCode:windowsVirtualKeyCode}:{})};
+    await Promise.all(targets.map(async id=>{
+      const session=await this.session(this.feedPage(id));
+      await session.send('Input.dispatchKeyEvent',{type:'rawKeyDown',...params});
+      await session.send('Input.dispatchKeyEvent',{type:'keyUp',...params});
+      await session.send('Runtime.evaluate',{expression:UNMUTE_NOW,userGesture:true}).catch(()=>{});
+    }));
+    return {message:'Control sent'};
   }
   async close() {for(const session of this.sessions.values()) session.close();this.sessions.clear();this.process?.kill();}
 }

@@ -69,7 +69,7 @@
   <section class="panel tv" data-panel="tv" aria-label="TV remote">
     <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
       <div class="seg pad-mode" role="group" aria-label="Pad mode">
-        <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button>
+        <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button><button type="button" data-pad="ultra" aria-pressed="false" data-needs="ultra">Ultra</button>
       </div>
       <div class="pad-hint" id="pad-hint" aria-hidden="true">
         <span class="h1">Slide to move · tap to click</span>
@@ -82,6 +82,34 @@
         <button type="button" class="ok" data-arrow="enter">OK</button>
         <button type="button" class="dir right" data-arrow="right" aria-label="Right"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
         <button type="button" class="dir down" data-arrow="down" aria-label="Down"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+      </div>
+      <!-- Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. -->
+      <div class="ultra" id="ultra" hidden>
+        <div class="ultra-start" id="ultra-start">
+          <span class="h1">Ultra scroll</span>
+          <div class="ultra-sites">
+            <button type="button" class="pill big white" data-ultra-site="tiktok">TikTok</button>
+            <button type="button" class="pill big white" data-ultra-site="reels">Reels</button>
+          </div>
+        </div>
+        <div class="ultra-on" id="ultra-on" hidden>
+          <div class="ultra-top">
+            <div class="seg" role="group" aria-label="Site">
+              <button type="button" data-ultra-site="tiktok" aria-pressed="false">TikTok</button><button type="button" data-ultra-site="reels" aria-pressed="false">Reels</button>
+            </div>
+            <div class="stepper" role="group" aria-label="Feeds">
+              <button type="button" data-ultra-step="-1" aria-label="Fewer feeds"><svg class="ic s20" aria-hidden="true"><use href="#i-minus"/></svg></button>
+              <span id="ultra-count" aria-live="polite">1</span>
+              <button type="button" data-ultra-step="1" aria-label="More feeds"><svg class="ic s20" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            </div>
+          </div>
+          <div class="ultra-feeds" id="ultra-feeds" role="group" aria-label="Feed"></div>
+          <div class="ultra-swipe" aria-hidden="true"><span class="h1">Swipe for the next video</span><span class="h3" id="ultra-word"></span></div>
+          <div class="ultra-ways">
+            <button type="button" class="glass key" data-ultra-way="prev" aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
+            <button type="button" class="glass key" data-ultra-way="next" aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+          </div>
+        </div>
       </div>
       <i id="touch-mark" class="touch-mark" aria-hidden="true"></i>
       <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Scroll wheel. Drag up or down to scroll the TV." aria-orientation="vertical" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">

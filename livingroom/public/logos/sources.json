@@ -270,5 +270,21 @@
   "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
   "retrieved": "2026-10-01",
   "tile": "pbs.svg"
+ },
+ {
+  "id": "tiktok",
+  "source": "drawn here",
+  "page": "",
+  "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
+  "retrieved": "2026-10-02",
+  "tile": "tiktok.svg"
+ },
+ {
+  "id": "instagram",
+  "source": "drawn here",
+  "page": "",
+  "artwork": "wordmark in brand colours, no artwork; replace with the official tile when one is sourced",
+  "retrieved": "2026-10-02",
+  "tile": "instagram.svg"
  }
 ]

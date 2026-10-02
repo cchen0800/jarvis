@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
 import { createApp, Pairing, validateAction } from '../server.mjs';
+import { Browser } from '../browser.mjs';
 import { catalog, command } from '../catalog.mjs';
 
 test('service launches and YouTube searches resolve without guessing URLs',()=> {
-  assert.equal(catalog.length,30);assert.equal(new Set(catalog.map(s=>s.id)).size,30);
+  assert.equal(catalog.length,32);assert.equal(new Set(catalog.map(s=>s.id)).size,32);
   assert.deepEqual(command('Open HBO Max'),{type:'launch',service:'hbo'});
   assert.deepEqual(command('Open Disney Plus'),{type:'launch',service:'disney'});
   assert.deepEqual(command('Open YouTube TV'),{type:'launch',service:'youtubetv'});
@@ -100,6 +101,38 @@ test('Light sync: the remote button opens the page on the TV, only where the hel
     assert.equal(r.ok,expected,'a P3 without the helper says so');
   }
   assert.deepEqual(seen,['ensure','http://127.0.0.1:18142/?mode=orbit'],'the helper is started before the page opens');
+});
+
+test('Ultra scroll: one to ten feeds of a named site, moved one at a time or all together',async t=> {
+  assert.deepEqual(validateAction({type:'ultra',service:'tiktok'}),{type:'ultra',service:'tiktok',count:1});
+  assert.deepEqual(validateAction({type:'ultra',service:'reels',count:10}),{type:'ultra',service:'reels',count:10});
+  assert.throws(()=>validateAction({type:'ultra',service:'https://evil.example',count:2}));
+  assert.throws(()=>validateAction({type:'ultra',service:'tiktok',count:11}));
+  assert.throws(()=>validateAction({type:'ultra',service:'tiktok',count:2.5}));
+  assert.deepEqual(validateAction({type:'ultra_next'}),{type:'ultra_next',way:'next',feed:'all'});
+  assert.deepEqual(validateAction({type:'ultra_next',way:'prev',feed:3}),{type:'ultra_next',way:'prev',feed:3});
+  assert.throws(()=>validateAction({type:'ultra_next',feed:0}));
+  assert.throws(()=>validateAction({type:'ultra_next',way:'sideways'}));
+  assert.deepEqual(Browser.ultraGrid(10,1920,1080),{rows:2,cols:5});
+  assert.deepEqual(Browser.ultraGrid(4,1920,1080),{rows:1,cols:4});
+  assert.deepEqual(Browser.ultraGrid(1,1920,1080),{rows:1,cols:1});
+  const seen=[];let up=null;
+  const browser={status:async()=>({connected:true,title:'Test browser'}),
+    ultra:async(url,count,service)=> {seen.push(['ultra',url,count]);up={service,count};return {};},
+    ultraNext:async(way,feed)=> {seen.push(['next',way,feed]);return {};},
+    ultraState:()=>up,input:async a=> {seen.push(['input',a.type]);}};
+  const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  const r=await (await post('/api/actions',{actions:[{type:'ultra',service:'reels',count:3}]},cookie)).json();
+  assert.equal(r.message,'3 Reels feeds');
+  const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+  assert.ok(status.features.includes('ultra'));assert.deepEqual(status.ultra,{service:'reels',count:3});
+  await post('/api/actions',{actions:[{type:'ultra_next',feed:2},{type:'key',key:'up'},{type:'scroll',dx:0,dy:300}]},cookie);
+  assert.deepEqual(seen,[['ultra','https://www.instagram.com/reels/',3],['next','next',2],['next','prev','all']],
+    'the address is the TV\'s own, Up moves every feed, and a wheel scroll skips nothing');
 });
 
 test('The fifty screensaver themes are served for the screensaver frame, and nothing else',async t=> {

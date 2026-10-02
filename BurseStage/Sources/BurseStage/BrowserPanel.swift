@@ -163,7 +163,7 @@ final class BrowserPanel: NSView {
     /// Safari actually installed on this Mac instead of freezing a browser
     /// version in source. `Safari/605.1.15` is Apple's stable compatibility
     /// token; the meaningful release number is the dynamic `Version/` value.
-    private static func safariAgentSuffix() -> String {
+    static func safariAgentSuffix() -> String {
         let app = NSWorkspace.shared.urlForApplication(
             withBundleIdentifier: "com.apple.Safari")
         let version = app.flatMap { Bundle(url: $0) }?

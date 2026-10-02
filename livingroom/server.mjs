@@ -67,6 +67,10 @@ const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(addr
 export function addresses() {
   return Object.values(networkInterfaces()).flat().filter(item=>item.family==='IPv4' && !item.internal).map(item=>item.address);
 }
+// Ultra scroll: one to ten short-video feeds side by side. The phone names
+// the site and the address is ours. The bedroom keeps the same table in
+// homectl/tvos.py.
+export const ULTRA={tiktok:{name:'TikTok',url:'https://www.tiktok.com/foryou'},reels:{name:'Reels',url:'https://www.instagram.com/reels/'}};
 export function validateAction(action) {
   if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid action.');
   if (['move','scroll'].includes(action.type)) {
@@ -89,6 +93,18 @@ export function validateAction(action) {
   if (action.type==='ambient_settings') {
     if(![0,2,5,10,15].includes(action.idleMinutes)) throw new Error('Invalid ambient delay.');
     return {type:action.type,idleMinutes:action.idleMinutes};
+  }
+  if (action.type==='ultra') {
+    const count=action.count ?? 1;
+    if (!Object.hasOwn(ULTRA,action.service)) throw new Error('Ultra scroll takes TikTok or Reels.');
+    if (!Number.isInteger(count) || count<1 || count>10) throw new Error('Ultra scroll shows 1 to 10 feeds.');
+    return {type:'ultra',service:action.service,count};
+  }
+  if (action.type==='ultra_next') {
+    const way=action.way ?? 'next',feed=action.feed ?? 'all';
+    if (!['next','prev'].includes(way)) throw new Error('Ultra scroll goes to the next or the previous video.');
+    if (feed!=='all' && !(Number.isInteger(feed) && feed>=1 && feed<=10)) throw new Error('Pick a feed from 1 to 10, or all of them.');
+    return {type:'ultra_next',way,feed};
   }
   if (action.type==='launch') {
     const service=catalog.find(s=>s.id===action.service); if (!service) throw new Error('Unknown streaming service.');
@@ -152,6 +168,22 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     }
     if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='home') {await leaving();return browser.homePage();}
+    if(action.type==='ultra') {
+      if(!browser.ultra) throw new Error('This TV has no ultra scroll.');
+      if(!browser.ultraState()) await leaving();
+      const n=action.count,name=ULTRA[action.service].name;
+      return {...await browser.ultra(ULTRA[action.service].url,n,action.service),message:`${n} ${name} feed${n===1?'':'s'}`};
+    }
+    if(action.type==='ultra_next') {
+      if(!browser.ultraNext) throw new Error('This TV has no ultra scroll.');
+      return browser.ultraNext(action.way,action.feed);
+    }
+    // Over ultra scroll, up and down move every feed. A scroll is left alone:
+    // the wheel sends one every 100 ms, which would skip a video each time.
+    if(browser.ultraState?.()) {
+      if(action.type==='key' && ['up','down'].includes(action.key)) return browser.ultraNext(action.key==='up'?'prev':'next','all');
+      if(action.type==='scroll') return {message:'Control sent'};
+    }
     if(action.type==='launch') {
       await leaving();
       const service=catalog.find(item=>item.id===action.service);
@@ -250,10 +282,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
-        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume()});
+        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});
       }
       if(req.method==='POST') {
         // Same-origin JSON + an explicit header prevent forms, CSRF and DNS

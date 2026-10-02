@@ -56,8 +56,14 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # on the TV and the phone from the start, and the bedroom's were only in the
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
-            "tv_power", "tv_input", "sleep", "search", "lightsync")
+            "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
+# Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
+# The phone names the site and the address is ours, never the phone's. The
+# living room keeps the same table in livingroom/server.mjs.
+ULTRA = {"tiktok": ("TikTok", "https://www.tiktok.com/foryou"),
+         "reels": ("Reels", "https://www.instagram.com/reels/")}
+ULTRA_MAX = 10
 
 # The bedroom's lights, in the words Chris uses for them. The device names
 # are Govee's, and "RGBIC TV Backlight" is not what anyone calls a light.
@@ -288,6 +294,20 @@ def validate(action) -> dict:
         if what == "input" and action.get("input") in TV_INPUTS:
             return {"type": "tv", "what": "input", "input": action["input"]}
         raise ValueError("The TV takes on, off, or an input.")
+    if kind == "ultra":
+        service, count = action.get("service"), action.get("count", 1)
+        if service not in ULTRA:
+            raise ValueError("Ultra scroll takes TikTok or Reels.")
+        if type(count) is not int or not 1 <= count <= ULTRA_MAX:
+            raise ValueError("Ultra scroll shows 1 to 10 feeds.")
+        return {"type": "ultra", "service": service, "count": count}
+    if kind == "ultra_next":
+        way, feed = action.get("way", "next"), action.get("feed", "all")
+        if way not in ("next", "prev"):
+            raise ValueError("Ultra scroll goes to the next or the previous video.")
+        if feed != "all" and (type(feed) is not int or not 1 <= feed <= ULTRA_MAX):
+            raise ValueError("Pick a feed from 1 to 10, or all of them.")
+        return {"type": "ultra_next", "way": way, "feed": feed}
     if kind == "sleep":
         minutes = action.get("minutes")
         if type(minutes) is not int or minutes not in SLEEP_MINUTES:
@@ -498,6 +518,10 @@ class Hands:
     # bedroom. A person pressed the button, so the input may move.
     tv_power: Callable[[bool], dict] | None = None
     tv_input: Callable[[str], dict] | None = None
+    # Ultra scroll, optional like light sync: (address, feeds, site) puts
+    # the grid up, and (way, feed or None for all) moves to another video.
+    ultra: Callable[[str, int, str], dict] | None = None
+    ultra_key: Callable[[str, int | None], None] | None = None
 
 
 class Remote:
@@ -532,7 +556,7 @@ class Remote:
                 "features": list(FEATURES), "app": app, "title": title,
                 "url": (p.get("url") or src or None) if p.get("open") else None,
                 "recent": list(self.recent.ids), "resume": self.recent.resume(),
-                "sleep_at": self.sleep_at}
+                "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None}
 
     def run_all(self, actions: list) -> dict:
         if not isinstance(actions, list) or not 1 <= len(actions) <= 32:
@@ -572,6 +596,8 @@ class Remote:
             return self._tv(action)
         if kind == "sleep":
             return self._sleep(action["minutes"])
+        if kind in ("ultra", "ultra_next"):
+            return self._ultra(action)
         if kind == "ambient":
             self._leaving()
             got = h.home()
@@ -582,6 +608,16 @@ class Remote:
         if kind == "key" and action["key"] in ("volume_up", "volume_down", "mute"):
             return self._said(h.volume(action["key"].removeprefix("volume_")),
                               "Volume " + action["key"].replace("volume_", ""))
+
+        # Over ultra scroll, up and down move every feed. A scroll is left
+        # alone: the wheel sends one every 100 ms, which would skip a video
+        # each time. The phone sends ultra_next for a swipe instead.
+        if h.ultra_key and kind in ("key", "scroll") and h.panel().get("ultra"):
+            if kind == "key" and action["key"] in ("up", "down"):
+                h.ultra_key("prev" if action["key"] == "up" else "next", None)
+                return {"ok": True}
+            if kind == "scroll":
+                return {"ok": True}
 
         if kind == "move":
             self.x = max(0.0, min(1.0, self.x + action["dx"] * self.MOVE_SCALE))
@@ -645,6 +681,23 @@ class Remote:
         if kind == "text":
             return {"ok": False, "error": "Open an app with a search box first."}
         raise ValueError("Unsupported control.")
+
+    def _ultra(self, action: dict) -> dict:
+        h = self.hands
+        if h.ultra is None or h.ultra_key is None:
+            return {"ok": False, "error": "This TV has no ultra scroll."}
+        if action["type"] == "ultra_next":
+            if not h.panel().get("ultra"):
+                return {"ok": False, "error": "Ultra scroll is not on."}
+            h.ultra_key(action["way"], None if action["feed"] == "all" else action["feed"])
+            return {"ok": True}
+        name, url = ULTRA[action["service"]]
+        if not h.panel().get("ultra"):
+            self._leaving()
+        self.x, self.y = 0.5, 0.5
+        n = action["count"]
+        return self._said(h.ultra(url, n, action["service"]),
+                          f"{n} {name} feed" + ("" if n == 1 else "s"))
 
     def _leaving(self) -> None:
         """About to close or replace the app: remember the page it was on,

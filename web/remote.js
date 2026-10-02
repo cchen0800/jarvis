@@ -335,6 +335,7 @@
     if (!x.connected) return x.why || x.title || 'The TV is not connected.';
     const a = x.ambient;
     if (a && a.sleeping) return 'On the TV · Screensaver · ' + sceneName(a.scene);
+    if (x.ultra) return 'On the TV · ' + x.ultra.count + ' ' + ULTRA_NAMES[x.ultra.service] + ' feed' + (x.ultra.count === 1 ? '' : 's');
     return 'On the TV · ' + (x.title || 'Home');
   }
   const tvAt = () => {
@@ -360,6 +361,8 @@
     for (const n of $$('[data-needs]')) n.hidden = known && !f.has(n.dataset.needs);
     for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key;
     $('#pad-hint2').textContent = f.has('right_click') ? 'Hold for right click · two fingers to scroll' : 'Two fingers to scroll';
+    if (pad === 'ultra' && known && !f.has('ultra')) setPad('pointer');
+    if (pad === 'ultra') paintUltra();
   }
 
   // ---------------------------------------------------- sending, in order
@@ -662,18 +665,89 @@
   const padEl = $('#pad'), mark = $('#touch-mark'), word = $('#pad-word');
   function setPad(next, animate = false) {
     const was = pad;
-    pad = next === 'arrows' ? 'arrows' : 'pointer';
+    pad = ['arrows', 'ultra'].includes(next) ? next : 'pointer';
     store.set('pad', pad);
     for (const b of $$('[data-pad]')) b.setAttribute('aria-pressed', String(b.dataset.pad === pad));
     $('#dpad').hidden = pad !== 'arrows';
-    $('#pad-hint').hidden = pad === 'arrows';
-    padEl.setAttribute('aria-label', pad === 'arrows' ? 'Arrow keys'
+    $('#ultra').hidden = pad !== 'ultra';
+    $('#pad-hint').hidden = pad !== 'pointer';
+    padEl.classList.toggle('ultra-mode', pad === 'ultra');
+    padEl.setAttribute('aria-label', pad === 'arrows' ? 'Arrow keys' : pad === 'ultra' ? 'Ultra scroll'
       : 'Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll');
+    if (pad === 'ultra') paintUltra();
     // The ring of arrows grows in from the middle of the pad; the help text
     // fades back in its place.
-    if (animate && was !== pad) play(pad === 'arrows' ? $('#dpad') : $('#pad-hint'),
+    if (animate && was !== pad) play(pad === 'arrows' ? $('#dpad') : pad === 'ultra' ? $('#ultra') : $('#pad-hint'),
       [{opacity: 0, transform: 'scale(.92)'}, {opacity: 1, transform: 'none'}], {duration: 300});
   }
+
+  // Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. Swipe
+  // up for the next video, down for the one before, on the feed picked below
+  // the site, or on all of them. The TV says what is up; the phone only asks.
+  const ULTRA_NAMES = {tiktok: 'TikTok', reels: 'Reels'};
+  let ultraFeed = 'all', ultraWordTimer = 0;
+  function paintUltra() {
+    const u = here().status?.ultra || null;
+    $('#ultra-start').hidden = Boolean(u);
+    $('#ultra-on').hidden = !u;
+    if (!u) return;
+    for (const b of $$('#ultra-on [data-ultra-site]')) b.setAttribute('aria-pressed', String(b.dataset.ultraSite === u.service));
+    $('#ultra-count').textContent = String(u.count);
+    $('[data-ultra-step="-1"]').disabled = u.count <= 1;
+    $('[data-ultra-step="1"]').disabled = u.count >= 10;
+    if (ultraFeed !== 'all' && ultraFeed > u.count) ultraFeed = 'all';
+    const box = $('#ultra-feeds'), sig = u.count + '|' + ultraFeed;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    refill(box, ['all', ...Array.from({length: u.count}, (_, i) => i + 1)].map(f =>
+      el('button', {type: 'button', 'aria-pressed': String(f === ultraFeed),
+        'aria-label': f === 'all' ? 'All feeds' : 'Feed ' + f,
+        onclick: () => { ultraFeed = f; paintUltra(); }}, f === 'all' ? 'All' : String(f))));
+  }
+  async function startUltra(service, count) {
+    if (room.key === 'living' && !here().status?.ultra && !mayTakeTv('Ultra scroll')) return;
+    const r = room;
+    try {
+      const out = await tvAction({type: 'ultra', service, count});
+      // Until the next poll says so itself.
+      if (r === room && here().status) here().status.ultra = {service, count};
+      paintUltra(); paintStatus();
+      say(out.message || 'Ultra scroll on the TV');
+    } catch (e) { say(e.message, true); }
+    setTimeout(() => poll(r), 600);
+  }
+  for (const b of $$('[data-ultra-site]')) b.addEventListener('click', () => {
+    const u = here().status?.ultra;
+    if (u && u.service === b.dataset.ultraSite) return;
+    startUltra(b.dataset.ultraSite, u ? u.count : 1);
+  });
+  for (const b of $$('[data-ultra-step]')) b.addEventListener('click', () => {
+    const u = here().status?.ultra;
+    if (!u) return;
+    const n = Math.max(1, Math.min(10, u.count + Number(b.dataset.ultraStep)));
+    if (n !== u.count) startUltra(u.service, n);
+  });
+  function ultraGo(way) {
+    send({type: 'ultra_next', way, feed: ultraFeed});
+    $('#ultra-word').textContent = (way === 'next' ? 'Next' : 'Previous') + (ultraFeed === 'all' ? ' on every feed' : ' on feed ' + ultraFeed);
+    clearTimeout(ultraWordTimer);
+    ultraWordTimer = setTimeout(() => { $('#ultra-word').textContent = ''; }, 1200);
+  }
+  for (const b of $$('[data-ultra-way]')) b.addEventListener('click', () => ultraGo(b.dataset.ultraWay));
+  // A swipe anywhere on the pad's empty part: up is the next video, the way
+  // the apps themselves scroll.
+  let swipe = null;
+  padEl.addEventListener('pointerdown', e => {
+    if (pad !== 'ultra' || !here().status?.ultra || e.target.closest('button')) return;
+    swipe = {id: e.pointerId, y: e.clientY};
+  });
+  padEl.addEventListener('pointerup', e => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dy) >= 36) { haptic(); ultraGo(dy < 0 ? 'next' : 'prev'); }
+  });
+  padEl.addEventListener('pointercancel', () => { swipe = null; });
   for (const b of $$('[data-pad]')) b.addEventListener('click', () => { haptic(); setPad(b.dataset.pad, true); });
 
   // Pointer: slide to move, tap to click, two fingers to scroll, hold to

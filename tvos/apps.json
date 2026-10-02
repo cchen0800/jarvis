@@ -1,7 +1,7 @@
 {
   "_note": "The one list of TV apps, read by livingroom/catalog.mjs and homectl/tvos.py. Public entry points only: a remote can name an id, never a URL. color is the tile, ink the wordmark. search is the app's own search page with {q} for the words; an app without one cannot be searched.",
   "groups": [
-    {"id": "main", "name": "Apps"},
+    {"id": "main", "name": "Apps"}, {"id": "social", "name": "Social"},
     {"id": "more", "name": "More movies and shows"},
     {"id": "free", "name": "Free"},
     {"id": "live", "name": "Live TV and sports"},
@@ -17,6 +17,8 @@
     {"id": "apple", "name": "Apple TV", "url": "https://tv.apple.com/", "group": "main", "color": "#e8e8ed", "ink": "#111111", "aliases": ["apple tv plus"], "search": "https://tv.apple.com/search?term={q}"},
     {"id": "paramount", "name": "Paramount+", "url": "https://www.paramountplus.com/", "group": "main", "color": "#0064ff", "ink": "#ffffff", "aliases": ["paramount", "paramount plus"]},
     {"id": "peacock", "name": "Peacock", "url": "https://www.peacocktv.com/", "group": "main", "color": "#000000", "ink": "#ffffff"},
+    {"id": "tiktok", "name": "TikTok", "url": "https://www.tiktok.com/foryou", "group": "social", "color": "#000000", "ink": "#ffffff", "search": "https://www.tiktok.com/search?q={q}"},
+    {"id": "instagram", "name": "Instagram", "url": "https://www.instagram.com/reels/", "group": "social", "color": "#d62976", "ink": "#ffffff", "aliases": ["reels", "insta"]},
     {"id": "crunchyroll", "name": "Crunchyroll", "url": "https://www.crunchyroll.com/", "group": "more", "color": "#f47521", "ink": "#ffffff", "search": "https://www.crunchyroll.com/search?q={q}"},
     {"id": "starz", "name": "STARZ", "url": "https://www.starz.com/", "group": "more", "color": "#0d0d0d", "ink": "#ffffff"},
     {"id": "amc", "name": "AMC+", "url": "https://www.amcplus.com/", "group": "more", "color": "#1a1a1a", "ink": "#ffd500", "aliases": ["amc", "amc plus"]},

@@ -36,10 +36,11 @@ class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "lightsync"]
+                "volume", "lightsync", "ultra"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
+        self.ultra = None
         self.ambient = {"sleeping": False, "scene": "generative", "rotating": True, "idleMinutes": 5,
                         "available": ["landscape", "futuristic", "generative", "aurora", "sky"],
                         "wallpaper": None}
@@ -52,7 +53,7 @@ class PretendP3:
         if tail == "/api/status":
             out = {"connected": True, "title": self.title, "url": None, "ambient": dict(self.ambient),
                    "room": "Living room", "device": "P3", "features": self.FEATURES,
-                   "app": self.app, "recent": []}
+                   "app": self.app, "recent": [], "ultra": self.ultra}
         elif tail == "/api/actions":
             out = self.run(data.get("actions") or [])
         elif tail == "/api/command":
@@ -79,7 +80,11 @@ class PretendP3:
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
             if kind == "home":
-                self.title, self.app, message = "Home", None, "Home"
+                self.title, self.app, message, self.ultra = "Home", None, "Home", None
+            elif kind == "ultra":
+                self.ultra = {"service": a["service"], "count": a.get("count", 1)}
+                self.title, self.app = "TikTok" if a["service"] == "tiktok" else "Instagram", a["service"]
+                message = f"{self.ultra['count']} feeds"
             elif kind == "launch":
                 self.app = a.get("service")
                 self.title = tvos.BY_ID.get(self.app, {}).get("name", "A website")
@@ -116,6 +121,11 @@ class PretendHands:
         def home():
             self.state = {"open": False}
             return {"ok": True}
+
+        def ultra(url, count, service):
+            self.state = {"open": True, "src": url, "title": "",
+                          "ultra": {"service": service, "count": count}}
+            return {"ok": True}
         def media(verb, seconds=30):
             if verb == "toggle":
                 return {"ok": True, "say": "Paused at 12:04"}
@@ -124,7 +134,8 @@ class PretendHands:
                           keys=ok, type_text=ok, click_at=ok, pointer=lambda *a: None,
                           scroll=lambda *a: None, media=media,
                           nav=lambda h: {"ok": True, "moved": True}, fill=ok,
-                          volume=ok, lightsync=ok, tv_power=ok, tv_input=ok)
+                          volume=ok, lightsync=ok, tv_power=ok, tv_input=ok,
+                          ultra=ultra, ultra_key=lambda *a: None)
 
 
 def main() -> None:

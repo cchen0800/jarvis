@@ -45,7 +45,8 @@
     scroll_stop:a=>({action:'panelScrollStop',id:a.id}),zoom:a=>({action:'panelZoom',level:a.level,id:a.id}),
     select:a=>({action:'panelSelect',ref:a.ref,expect:a.expect,expectURL:a.expect_url,option:a.option,id:a.id}),
     note:a=>({action:'panelNote',text:a.text}),dom:a=>({action:'panelDom',selector:a.selector,id:a.id}),
-    silence:a=>({action:'panelSilence',on:a.on,id:a.id}),hints:a=>({action:'panelHints',on:a.on,js:a.js,id:a.id})};
+    silence:a=>({action:'panelSilence',on:a.on,id:a.id}),hints:a=>({action:'panelHints',on:a.on,js:a.js,id:a.id}),
+    ultra_key:a=>({action:'ultraKey',way:a.way,feed:a.feed})};
   // The launcher's own acts answer on the same channel the panel's do, so a
   // caller waiting on an act never waits for nothing.
   const answer=(a,ok,extra={})=>{if(a.id) fetch('/stage/act-result',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
@@ -65,11 +66,16 @@
   // --- the panel ----------------------------------------------------------
   // Keyed on when it was asked for, not only on what: the page navigates on
   // its own, so a repeat request for the same address must read as new.
-  let panelUp=false,lastSig='';
+  // Ultra scroll rides on the panel's state (its lease, its wake, its way
+  // home) with `ultra` in the payload; the app draws a grid of feeds instead.
+  let panelUp=false,ultraUp=false,lastSig='';
   function syncPanel(s) {
     const p=s.payload || {};
+    const ultra=s.kind==='panel' && p.ultra;
+    if(!ultra && ultraUp) {native({action:'ultraHide'});ultraUp=false;}
     if(s.kind!=='panel') {if(panelUp) {native({action:'panelHide'});panelUp=false;}lastSig='';return;}
     const sig=JSON.stringify(p)+'|'+s.at;if(sig===lastSig) return;lastSig=sig;
+    if(ultra) {native({action:'ultra',src:p.src || '',count:ultra.count || 1});ultraUp=true;panelUp=false;return;}
     native({action:'panel',src:p.src || p.url || '',size:p.size || 'card',at:p.at,x:p.x,y:p.y,w:p.w,h:p.h});
     panelUp=true;
   }

@@ -5405,8 +5405,9 @@ def _stage_paint(body: dict, held: dict) -> dict:
         # somebody else's, and nothing seizes all of it. That is a fact about
         # the room, not a sentence the model has to remember.
         place["size"] = _panel_ceiling(place["size"], body)
-        out = stage.show("panel", dict(place,
-                                       src=(stage.state().get("payload") or {}).get("src", "")))
+        now = stage.state().get("payload") or {}
+        out = stage.show("panel", dict(place, src=now.get("src", ""),
+                                       **({"ultra": now["ultra"]} if now.get("ultra") else {})))
         settle()
         return out
     if kind in ("panel", "browser", "browse"):
@@ -5419,7 +5420,8 @@ def _stage_paint(body: dict, held: dict) -> dict:
             raise ValueError("panel needs an http or https src")
         place = _panel_place(body)
         place["size"] = _panel_ceiling(place["size"], body)
-        out = stage.show("panel", dict(place, src=src))
+        ultra = _ultra_grid(body.get("ultra"))
+        out = stage.show("panel", dict(place, src=src, **({"ultra": ultra} if ultra else {})))
         settle()
         return out
     if kind in ("symbol", "emote", "react"):
@@ -5653,6 +5655,32 @@ def _tvos_click_at(x: float, y: float) -> dict:
     return got
 
 
+def _ultra_grid(raw) -> dict | None:
+    """Ultra scroll's grid as the panel carries it: which site, how many
+    feeds. Anything else is dropped, so a stray value is a plain panel."""
+    if not isinstance(raw, dict) or raw.get("service") not in tvos_mod.ULTRA:
+        return None
+    count = raw.get("count")
+    if type(count) is not int or not 1 <= count <= tvos_mod.ULTRA_MAX:
+        return None
+    return {"service": raw["service"], "count": count}
+
+
+def _tvos_ultra(url: str, count: int, service: str) -> dict:
+    """Ultra scroll on the bedroom TV: a person pressed it, so it fills the
+    screen the way an app does, and a film-length lease keeps it up."""
+    out = _stage_show(dict(_tvos_fill_body(), kind="panel", src=url, asked=True,
+                           ultra={"service": service, "count": count}))
+    stage.hold()
+    return dict(out, ok=True)
+
+
+def _tvos_ultra_key(way: str, feed: int | None) -> None:
+    """Next or previous video on one feed, or on every feed."""
+    if ((stage.state() or {}).get("payload") or {}).get("ultra"):
+        stage.act({"do": "ultra_key", "way": way, **({"feed": feed} if feed else {})})
+
+
 def _tvos_panel() -> dict:
     st = stage.state() or {}
     if st.get("kind") != "panel":
@@ -5663,8 +5691,12 @@ def _tvos_panel() -> dict:
     # The last read may be of the page before this one; only trust its title
     # when it is the same site.
     same = bool(seen) and urlparse(seen).hostname == urlparse(src).hostname
-    return {"open": True, "src": src, "url": seen if same else src,
-            "title": (_PANEL_TEXT.get("title") or "") if same else ""}
+    out = {"open": True, "src": src, "url": seen if same else src,
+           "title": (_PANEL_TEXT.get("title") or "") if same else ""}
+    ultra = (st.get("payload") or {}).get("ultra")
+    if ultra:
+        out["ultra"] = ultra
+    return out
 
 
 def _tvos_pointer(x: float, y: float) -> None:
@@ -5796,7 +5828,9 @@ def _tvos() -> "tvos_mod.Remote":
             # that may move the television's input (firetv.his_screen).
             tv_power=lambda on: firetv.on() if on else firetv.power(False),
             tv_input=lambda which: firetv.switch_input(which, asked=True),
-            lightsync=lambda: _lightsync_show({})))
+            lightsync=lambda: _lightsync_show({}),
+            ultra=_tvos_ultra,
+            ultra_key=_tvos_ultra_key))
     return _TVOS["remote"]
 
 
