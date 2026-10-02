@@ -129,11 +129,10 @@ def act(payload: dict | None = None) -> dict:
         # Starting something playing is not the same as touching the screen:
         # it is the last thing that will happen to it for the length of the
         # video. Pausing is, so a pause drops back to the ordinary clock.
-        if (row.get("do") == "media"
-                and str(row.get("verb") or "").lower() in _PLAYS):
-            _STATE["expires_at"] = (time.time() + PLAYING_LEASE
-                                    if _STATE.get("expires_at") is not None
-                                    else None)
+        if row.get("do") == "media" and _STATE.get("expires_at") is not None:
+            plays = str(row.get("verb") or "").lower() in _PLAYS
+            _STATE["expires_at"] = time.time() + (
+                PLAYING_LEASE if plays else LEASE.get(_STATE.get("kind"), 300.0))
         _persist()
         _COND.notify_all()
         return _snap()
@@ -171,12 +170,19 @@ def _touch() -> None:
     up, so a page Chris was reading, scrolling and asking about died on the
     same clock as a page nobody had looked at since it opened. Idle is time
     since anyone last touched it, not time since it appeared.
+
+    A touch never shortens a lease. An app opened from the launcher holds the
+    screen for hours, because a film runs longer than the panel's minute.
+    Every press of the remote inside it is a touch, and each one used to cut
+    the hours back to a minute, so a video went home a minute after the last
+    press (Chris, 2026-10-02). Only a pause gives the minute back, in `act`.
     """
-    if _STATE.get("expires_at") is None:
+    due = _STATE.get("expires_at")
+    if due is None:
         return
     ttl = LEASE.get(_STATE.get("kind"), 300.0)
     if ttl:
-        _STATE["expires_at"] = time.time() + ttl
+        _STATE["expires_at"] = max(due, time.time() + ttl)
 
 
 def touch() -> dict:

@@ -197,6 +197,20 @@ class TheBrowserGoesAfterAMinuteTests(unittest.TestCase):
         self.assertLessEqual(left, stage.LEASE["panel"] + 1,
                              "a paused video held the screen for hours")
 
+    def test_the_remote_does_not_cut_a_held_app_back_to_a_minute(self) -> None:
+        """Chris, 2026-10-02: "the app keeps going home in the middle of
+        video content." An app opened from the launcher holds the screen
+        for hours, and every remote press inside it is a touch. Each touch
+        set the clock to one minute, so the video went home a minute after
+        he picked it."""
+        stage.show("panel", {"src": "https://youtube.com/tv"})
+        stage.hold()
+        stage.act({"do": "key", "keys": ["Enter"]})
+        stage.act({"do": "click_at", "x": 0.5, "y": 0.5})
+        stage.point(0.4, 0.6)
+        left = stage.state()["expires_at"] - time.time()
+        self.assertGreater(left, 3000, "a remote press shrank the hold to a minute")
+
     def test_hold_never_invents_an_expiry_for_home(self) -> None:
         """Home has no lease. Handing it one would send home home."""
         stage.show("idle")
