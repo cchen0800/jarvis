@@ -991,9 +991,7 @@
   function paintSettings() {
     const c = choice();
     if (!source) source = c.source || 'bing';
-    $('#wall-note').textContent = room.key === 'living'
-      ? 'Picking one shows it on the living room TV as its screensaver, and here behind the glass.'
-      : 'The bedroom TV\'s photo screensaver shows every picture in turn, so a pick changes this phone only.';
+    $('#wall-note').textContent = 'Picking one shows it on the ' + room.tv + ' as its screensaver, and here behind the glass.';
     for (const b of $$('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === source));
     const showing = currentWall();
     const list = pool(source).slice(0, 24);
@@ -1059,7 +1057,7 @@
 
   for (const b of $$('[data-source]')) b.addEventListener('click', () => {
     haptic(); source = b.dataset.source; paintSettings();
-    if (choice().rotate) saveChoice({source, rotate: true}).then(() => { if (room.key === 'living') rotateOnTv(); });
+    if (choice().rotate) saveChoice({source, rotate: true}).then(() => wallToTv('Start the changing pictures')).catch(e => say(e.message, true));
   });
 
   async function saveChoice(patch) {
@@ -1068,46 +1066,60 @@
     choices[where] = {id: out.id, source: out.source, rotate: out.rotate, at: out.at};
     return out;
   }
-  // The living room TV only shows a picture in its screensaver, and starting
-  // the screensaver closes whatever is playing. So the phone asks first
-  // when something is on.
+  // A TV only shows a picture in its screensaver, and starting the
+  // screensaver closes whatever is playing. So the phone asks first when
+  // something is on.
   function mayTakeTv(what) {
     const at = tvAt();
     if (at === 'off') return false;
     if (at !== 'busy') return true;
     const title = here().status?.title || 'what is playing';
-    return confirm(what + ' on the living room TV now? That closes ' + title + '.');
+    return confirm(what + ' on the ' + room.tv + ' now? That closes ' + title + '.');
+  }
+  // The choice just saved, on the TV now, as its screensaver: `w` is one
+  // picture, none means the changing pictures. The living room's P3 takes
+  // the picture with its scene. The bedroom page asks this Mini for the
+  // choice itself (tvos/os.js, /tvos/api/standby), so it only needs the nudge.
+  async function wallToTv(what, w) {
+    if (!mayTakeTv(what)) {
+      say(tvAt() === 'off' ? 'The ' + room.device + ' is off, so only the phone changed' : 'Only the phone changed');
+      return;
+    }
+    const action = room.key === 'bedroom' ? {type: 'ambient'}
+      : w ? {type: 'standby', scene: w.from === 'bing' ? 'landscape' : 'futuristic', wallpaper: w.id}
+      : {type: 'standby', scene: source === 'wallhaven' ? 'futuristic' : 'landscape'};
+    let out;
+    // The choice is saved either way; a TV that refuses only says why.
+    try { out = await tvAction(action); } catch (e) { say(e.message, true); return; }
+    if (room.key === 'bedroom') {
+      const dark = st.bedroom.tv && st.bedroom.tv.awake === false;
+      say(dark ? 'Saved. The bedroom TV is off, so it shows when the TV is on.'
+        : w ? 'On the bedroom TV now' : 'Pictures change every 3 minutes on the bedroom TV');
+    } else say(out.message || (w ? 'Picture sent to the TV' : 'Pictures change every 3 minutes'));
+    setTimeout(() => poll(), 1200);
   }
   async function pickWall(w) {
     haptic();
     try {
       await saveChoice({id: w.id});
       source = w.from;
-      if (room.key === 'living') {
-        if (mayTakeTv('Show this picture')) {
-          const out = await tvAction({type: 'standby', scene: w.from === 'bing' ? 'landscape' : 'futuristic', wallpaper: w.id});
-          say(out.message || 'Picture sent to the TV');
-          setTimeout(() => poll(), 1200);
-        } else say(tvAt() === 'off' ? 'The P3 is off, so only the phone changed' : 'Only the phone changed');
-      } else say('The phone shows ' + (w.credit || w.title || 'the picture') + ' now');
+      await wallToTv('Show this picture', w);
     } catch (e) { say(e.message, true); }
     shownWall = null;
     paintWall(); paintSettings();
   }
-  async function rotateOnTv() {
-    if (!mayTakeTv('Start the changing pictures')) return;
-    try {
-      const out = await tvAction({type: 'standby', scene: source === 'wallhaven' ? 'futuristic' : 'landscape'});
-      say(out.message || 'Pictures change every 3 minutes');
-      setTimeout(() => poll(), 1200);
-    } catch (e) { say(e.message, true); }
-  }
   $('#rotate').addEventListener('change', async e => {
     const on = e.target.checked;
     try {
-      await saveChoice({rotate: on, source: source || 'bing'});
-      if (on && room.key === 'living') await rotateOnTv();
-      else say(on ? 'The picture changes every 3 minutes' : 'The picture stays put');
+      if (on) {
+        await saveChoice({rotate: true, source: source || 'bing'});
+        await wallToTv('Start the changing pictures');
+      } else {
+        // Keep the picture on screen now, here and on the TV.
+        const w = currentWall();
+        await saveChoice(w ? {id: w.id} : {rotate: false, source: source || 'bing'});
+        say('The picture stays put');
+      }
     } catch (err) { e.target.checked = !on; say(err.message, true); }
     shownWall = null;
     paintWall(); paintSettings();

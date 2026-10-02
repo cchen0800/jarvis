@@ -5738,7 +5738,8 @@ def _tvos_headlines() -> dict:
 
 def _tvos_standby() -> dict:
     """What the bedroom's screensaver shows besides the clock and the
-    weather: the wallpaper pool, what Spotify is playing, three headlines.
+    weather: the wallpaper pool (or the phone's pick from it, with `pick`
+    for standby.js), what Spotify is playing, three headlines.
     Each part fails on its own, and the screensaver draws what came back."""
     out = {"ok": True, "photos": [], "music": None, "headlines": []}
     try:
@@ -5746,6 +5747,14 @@ def _tvos_standby() -> dict:
         out["photos"] = tvos_mod.standby_photos(pool)
     except Exception:
         pass
+    # Once the phone picks a bedroom wallpaper, the photo scene follows it:
+    # that picture held up, or its collection in the phone's order.
+    try:
+        follow = wallpapers.screensaver(config.DEFAULT_ROOM)
+    except Exception:
+        follow = None
+    if follow:
+        out.update(follow)
     try:
         out["music"] = tvos_mod.standby_music(spotify.current(), time.time())
     except Exception:

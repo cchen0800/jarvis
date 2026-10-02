@@ -56,10 +56,18 @@ it and see the wallpaper.
 - **The power button** at the top right (bedroom) wakes the TV and turns it to the Mini, or turns it off.
 
 The wallpaper comes from the Mini's picture pool, the same Bing photos and
-curated art the living room TV shows. A pick in the living room shows on
-that TV as its screensaver, and behind the phone's glass. Each room keeps
-its own pick in `var/room_wallpapers.json` (`GET /wallpapers`,
-`POST /wallpapers/choose`).
+curated art both TVs show. A pick shows on that room's TV as its
+screensaver, and behind the phone's glass. Each room keeps its own pick in
+`var/room_wallpapers.json` (`GET /wallpapers`, `POST /wallpapers/choose`).
+
+The bedroom TV follows the phone since 2026-10-01. After a pick,
+`/tvos/api/standby` carries it (`pick`, from `wallpapers.screensaver`), and
+the bedroom page (`os.js`) holds that picture up in the photo scene. With
+"Change every 3 minutes" on, the photos are the collection in the phone's
+order, and both take the picture at the same place in it, so they match. A
+pick on the phone nudges the bedroom page at once, through the screensaver
+button's own path. Before the first pick, the scenes take turns as before,
+and a scene picked on the TV with left or right stays until the pick changes.
 
 The page never asks which room it is in. The Mini fills in the room it
 opens on and the bedroom's token. Each room's status lists what it can do,
@@ -121,7 +129,6 @@ How it works, in one line each:
 - **Search pages not yet checked on a TV:** HBO Max, Disney+, Prime Video, Apple TV, Crunchyroll, Tubi, ESPN, PBS and Apple Music have `search` templates written from memory on 2026-10-01. A wrong one lands on the app's front door, nothing worse. Netflix, YouTube, Hulu, Spotify and Twitch are known good.
 - **Logos for Spotify, Apple Music, Twitch and PBS** are drawn wordmarks, not the services' own artwork.
 - **The P3 remote's Continue row** still opens the front door; its own page (`livingroom/public/app.js`) does not read `resume` yet. The living room server records and resumes already.
-- **The phone's bedroom pick on the bedroom TV:** the bedroom screensaver's Photos view shows the whole pool in turn. It does not read the phone's bedroom pick (`var/room_wallpapers.json`) yet.
 
 The bedroom's checks live in `homectl/tvos.py`, with tests in
 `tests/test_the_tv_os_remote.py`. The phone remote's tests are in

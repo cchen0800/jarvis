@@ -332,3 +332,33 @@ def choose(room: str | None, wallpaper: str | None = None,
         tmp.write_text(json.dumps(row))
         tmp.replace(CHOICES_FILE)
     return {"ok": True, "room": where, **mine}
+
+
+def screensaver(room: str | None) -> dict | None:
+    """The photo scene of a room's screensaver, as the phone chose it, so the
+    TV follows the phone (web/remote.html, Settings, Wallpaper).
+
+    None until somebody picks: the screensaver keeps its own list and lets
+    its scenes take turns. After a pick: {"photos": [...], "pick": {...}} for
+    tvos/standby.js, whose `show(pick)` keeps the photo scene up.
+
+    The rule is the phone's own (currentWall in web/remote.js), so both show
+    the same picture. With "Change every 3 minutes" on, the photos are the
+    collection in the phone's order, and both take the picture at
+    now // 3 minutes, counted round the list. With it off, `pick.photo`
+    holds one up: the picked one, or else the collection's newest."""
+    mine = chosen()[_room_key(room)]
+    if not mine["at"]:
+        return None
+    rows = gallery()
+    if not rows:
+        return None
+    hit = None if mine["rotate"] else next((w for w in rows if w["id"] == mine["id"]), None)
+    source = hit["from"] if hit else mine["source"]
+    kind = [w for w in rows if w["from"] == source]
+    photos = [{"id": w["id"], "src": w["src"], "title": w["title"],
+               "credit": w["credit"], "from": w["from"]} for w in (kind or rows)]
+    if mine["rotate"] and kind:
+        return {"photos": photos, "pick": {"scene": "photos"}}
+    held = hit or (kind or rows)[0]
+    return {"photos": photos, "pick": {"scene": "photos", "photo": held["src"]}}
