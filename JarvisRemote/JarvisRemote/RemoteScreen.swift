@@ -112,6 +112,9 @@ struct RemoteWeb: UIViewRepresentable {
         init(state: RemoteState) {
             self.state = state
             super.init()
+            // A prepared engine buzzes the moment it is asked; a cold one
+            // can lag the finger.
+            tap.prepare()
             volumeKeys.onPress = { [weak self] key in
                 // The page sends it like its own volume key, through the
                 // door it already uses and with the room it is on.
@@ -184,8 +187,9 @@ struct RemoteWeb: UIViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any] else { return }
             switch body["haptic"] as? String {
-            case "strong": thud.impactOccurred()
-            case "tap": tap.impactOccurred()
+            case "strong": thud.impactOccurred(); thud.prepare()
+            // Prepared again after each buzz, so the next press is not late.
+            case "tap": tap.impactOccurred(); tap.prepare()
             default: break
             }
             // The page says when its room has a volume to turn.

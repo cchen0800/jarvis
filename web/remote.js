@@ -316,13 +316,19 @@
   // Inside the iPhone app (JarvisRemote/) the app taps the real engine.
   const APP = window.webkit?.messageHandlers?.jarvis || null;
   let tick = null, tapped = 0;
-  function haptic() {
+  // Keys that act when the finger goes down (onPress) buzz then, so their
+  // click buzzes nothing.
+  const tapsOnDown = new WeakSet();
+  // `strong` is for a long press; the hidden switch has one buzz for both.
+  function haptic(kind = 'tap') {
     if (!APP && !NATIVE_SWITCH) return;
-    // One tap per press: a button that buzzes on pointerdown also clicks.
+    // One buzz per moment: a button whose own handler buzzes gets the page's
+    // buzz on the same click too. Only 50 ms, so quick taps on an arrow each
+    // buzz (a held key repeats every 140 ms).
     const now = performance.now();
-    if (now - tapped < 150) return;
+    if (now - tapped < 50) return;
     tapped = now;
-    if (APP) { try { APP.postMessage({haptic: 'tap'}); } catch { /* the app went away */ } return; }
+    if (APP) { try { APP.postMessage({haptic: kind}); } catch { /* the app went away */ } return; }
     if (!tick) {
       tick = el('label', {'aria-hidden': 'true', style: {display: 'none'}}, el('input', {type: 'checkbox', switch: true, tabindex: '-1'}));
       body.append(tick);
@@ -333,7 +339,7 @@
   // Keys that act when the finger goes down tap then, so they are left out.
   addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button, .menu a');
-    if (b && !b.disabled && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
+    if (b && !b.disabled && !tapsOnDown.has(b) && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
 
   // ------------------------------------------------------------ the Wi-Fi line
@@ -1006,6 +1012,7 @@
   function onPress(b, fn, repeat = b.hasAttribute('data-repeat')) {
     let wait = 0, again = 0;
     const stop = () => { clearTimeout(wait); clearInterval(again); };
+    tapsOnDown.add(b);
     b.addEventListener('pointerdown', e => {
       if (e.button !== 0 || b.disabled) return;
       stop(); haptic(); fn();
@@ -1101,7 +1108,7 @@
       started = Date.now(); travelled = 0; several = false; held = false; movedAt = 0;
       clearTimeout(holdTimer);
       if (features().has('right_click')) holdTimer = setTimeout(() => {
-        if (travelled < 8 && fingers.size === 1) { held = true; haptic(); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
+        if (travelled < 8 && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
       }, 550);
     } else { several = true; clearTimeout(holdTimer); }
     last = centre(); showMark(last);
@@ -1801,7 +1808,7 @@
       const b = el('button', {type: 'button', class: 'chip-btn', 'aria-label': 'Start ' + sc.name},
         icon('sparkle', 's18'), sc.name);
       let holdTimer = 0, held = false;
-      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic(); editScene(sc); }, 520); });
+      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic('strong'); editScene(sc); }, 520); });
       for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(holdTimer));
       b.addEventListener('click', e => { if (held) { e.preventDefault(); return; } runScene(sc, b); });
       b.addEventListener('contextmenu', e => e.preventDefault());
