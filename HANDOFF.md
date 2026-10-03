@@ -1,3 +1,66 @@
+# Handoff: the intercom and the effects (2026-10-03)
+
+Chris asked for an intercom to either TV from the phone, "just like Apple
+HomePod", then for the old echo and "other fun little features", with the
+room lights playing along. It is the Talk tab on the phone remote. What it
+does is in `tvos/README.md`, "The intercom and the effects".
+
+- **Built on `claude/intercom-expressive-features-c39338`. Not pushed. Nothing
+  is live in either room.** No real TV, light or speaker was touched.
+- **New files:** `homectl/fx.py` (what may be asked), `homectl/fxlights.py`
+  (the light patterns), `tvos/fx.js` (the one script both TVs run),
+  `tests/test_the_intercom_and_the_effects.py`, `livingroom/test/fx.test.mjs`.
+- **Changed:** `server.py` (`POST /intercom`, `GET /intercom/clip`, `POST /fx`),
+  `homectl/livingroom_gateway.py` (`Gateway.fx`), `tvos/bridge.js` and
+  `tvos/home.html` (the bedroom TV page), `livingroom/server.mjs` and
+  `browser.mjs` (`POST /api/fx`), `web/remote.*` (the Talk tab),
+  `tools/remote_real.py` and `tools/remote_preview.py`.
+- **No Swift change.** The bedroom's app page gets the script through the same
+  door the video controls use (`panelMedia` with a script).
+
+## What is proven, and what is not
+
+- **Proven on the laptop:** the phone's recorder and upload (a pretend
+  microphone in the preview); the living room path in a real headless Chrome,
+  with pictures of every effect and the sound running with no tap; the real
+  bedroom TV app (`tools/remote_real.py`): its page plays sound with no tap,
+  fetches and decodes a clip, and the script lands inside an open app's page
+  and leaves it after.
+- **Not proven: that the bedroom TV app paints the picture.** On the laptop
+  its window sat behind other windows, and WebKit gives a hidden page no
+  frames. The same drawing code painted in Chrome. Look at the bedroom TV on
+  the first try.
+- **Not proven: an iPhone.** The hold button, the microphone prompt and the
+  upload ran in desktop Chromium only.
+- **Not proven: real lights.** The patterns ran on the simulator. Whether the
+  Mini reaches the living room TV strip over the local network decides if the
+  living room has any light at all in an effect.
+
+## To make it live (each step needs Chris's word)
+
+1. Push to main. The hook restarts the server; `requirements.txt` did not change.
+2. Restart the bedroom TV app, with no app open on the TV:
+   `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage`. The TV page
+   keeps the old `bridge.js` until then, and the phone says "the TV page did
+   not answer".
+3. Copy `livingroom/server.mjs`, `livingroom/browser.mjs` and `tvos/fx.js`
+   (into `public/`) to the P3, and restart its server with
+   `restart-jarvis-livingroom.ps1` while the TV is idle. Until then the phone
+   says "Living room: the P3 does not have the intercom files yet", and the
+   bedroom still works.
+
+## Traps found on the way
+
+- **An effect sent in the same step that opens an app** reached the page before
+  the app did, so nothing drew over the app. `bridge.js` now reads the state
+  (`appOn`), and waits 700 ms for a page that is only now opening.
+- **A hidden page never removed the canvas,** because only a drawn frame did.
+  A timer removes it now (`sweep` in `fx.js`).
+- **Telegram's `/echo` is broken on the TV OS, and was before this work.** It
+  asks the stage for kind `echo`, which the launcher page does not draw, and
+  the request closes an open app. Not fixed here: its tests pin the old
+  behaviour. The fix is to send it down the new path (`_fx_send`).
+
 # Handoff: one screensaver for both TVs (2026-10-01, evening)
 
 Chris gave the design `design_handoff_livingroom_v2` and asked for the

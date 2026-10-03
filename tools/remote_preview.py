@@ -185,6 +185,12 @@ class PretendP3:
 
     video: PretendVideo | None = None
 
+    def fx(self, body: bytes):
+        """An intercom message or an effect (homectl/fx.py). The pretend TV
+        takes every one, and keeps the last for a test to read."""
+        self.last_fx = json.loads(body or b"{}").get("fx")
+        return 200, b'{"ok":true}'
+
     def run(self, actions: list) -> dict:
         message = "Control sent"
         for a in actions:

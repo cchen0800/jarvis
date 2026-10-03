@@ -76,6 +76,27 @@
   let FEED='';
   fetch(new URL('feed.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
     .then(r=>r.ok?r.text():'').then(t=>{FEED=t.trim();}).catch(()=>{});
+  // The intercom and the effects (tvos/fx.js). This page always makes the
+  // sound: it is ours, and it is there whatever app is open. With an app
+  // over it, the app's page gets the same script to draw the picture, the
+  // way the video controls ride in with a media act.
+  let FX='';
+  fetch(new URL('fx.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(t=>{FX=t.trim();}).catch(()=>{});
+  // What the room's state says is on the TV now. An act can arrive in the
+  // same state that opens the app, one step before panelUp says so.
+  let appOn=false;
+  function fx(a) {
+    const spec=a.fx || {};
+    if(!window.jarvisFx) return answer(a,false,{why:'the TV page has no effects script. Restart the Jarvis app on the Mini'});
+    const {clip,...picture}=spec;
+    const paint=()=>{if(panelUp && FX) native({action:'panelMedia',verb:'status',seconds:0,id:0,
+      script:`${FX}\n;window.jarvisFx.run(${JSON.stringify({...picture,quiet:true})})`});};
+    // An app that is only now opening gets a moment for its page to load.
+    if(panelUp) paint();else if(appOn) setTimeout(paint,700);
+    window.jarvisFx.start({...spec,draw:!appOn})
+      .then(got=>answer(a,!!got.ok,got.ok?{now:'audio '+(got.audio || 'none')}:{why:got.why || 'the effect did not start'}));
+  }
   // The launcher's own acts answer on the same channel the panel's do, so a
   // caller waiting on an act never waits for nothing.
   const answer=(a,ok,extra={})=>{if(a.id) fetch('/stage/act-result',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
@@ -85,6 +106,7 @@
     if(a.do==='tvos_key') {tv.key?.(a.key);return answer(a,true);}
     if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
     if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
+    if(a.do==='tvos_fx') return fx(a);
     if(a.do==='ultra_do' && !FEED) return answer(a,false,{why:'The feed buttons are still loading.'});
     if(a.do==='tvos_theme') {const t=tv.theme?.(a.step);return answer(a,!!t,t?{theme:t}:{why:'Go to the home screen first.'});}
     const make=PANEL[a.do];if(make) native(make(a));
@@ -128,6 +150,7 @@
       lastVersion=s.version || lastVersion;
       if(s.mark && s.mark.id!==lastMark) {lastMark=s.mark.id;mark(s.mark);}
       if(s.kind!=='panel') pointer(s.pointer);
+      appOn=s.kind==='panel';
       const acts=s.acts && s.acts.length?s.acts:(s.act?[s.act]:[]);
       // The room restarted: its ids begin again at one, under a new epoch.
       const epoch=acts.length?(acts[acts.length-1].epoch || ''):'';

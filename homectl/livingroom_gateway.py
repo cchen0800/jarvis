@@ -28,6 +28,11 @@ GET_PATHS = frozenset({"/api/status", "/api/catalog", "/api/lights", "/api/ambie
 POST_PATHS = frozenset({"/api/actions", "/api/command", "/api/wake", "/api/lights/set", "/api/looks/apply"})
 MAX_BODY = 16384
 MAX_RESPONSE = 2 * 1024 * 1024
+# The intercom and the effects (homectl/fx.py). Not in the lists above: the
+# phone never posts here itself. This machine checks what the phone asked
+# for, then sends it, with up to 30 seconds of voice inside.
+FX_PATH = "/api/fx"
+FX_MAX_BODY = 2 * 1024 * 1024
 
 
 def remote_path(path: str, method: str) -> str | None:
@@ -95,6 +100,27 @@ class Gateway:
                 return status, data, mime, csp
         except Exception:
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
+
+
+    def fx(self, body: bytes) -> tuple[int, bytes]:
+        """One checked effect for the living room TV (server.py _fx_living).
+        Answers (status, body); 503 with the usual words when the P3 is off."""
+        if len(body) > FX_MAX_BODY:
+            return 413, b'{"error":"Request too large."}'
+        headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
+                   "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
+        request = urllib.request.Request(self.target + FX_PATH, data=body, method="POST", headers=headers)
+        try:
+            try:
+                response = self.opener(request, timeout=10)
+            except urllib.error.HTTPError as err:
+                response = err
+            with response:
+                if 300 <= response.code < 400:
+                    raise ValueError("Unexpected upstream redirect")
+                return response.code, response.read(MAX_BODY + 1)[:MAX_BODY]
+        except Exception:
+            return 503, b'{"error":"the P3 is off or not answering"}'
 
 
 def serve(handler, path: str, method: str):

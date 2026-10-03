@@ -112,6 +112,39 @@ export function checkedLink(text) {
     || /\.(local|localhost|lan|home|internal|arpa)$/.test(host)) throw new Error('That link points inside the house.');
   return u.href;
 }
+// The intercom and the effects (tvos/fx.js). The Mini checks what the phone
+// asked for (homectl/fx.py) and sends it here; this checks it again, since
+// this machine answers for its own TV. A closed list, the same as the Mini's.
+export const FX_VOICES=['normal','chipmunk','giant','robot','echo'];
+export const FX_BURSTS=['confetti','fireworks','hearts','balloons'];
+export const FX_SOUNDS=['airhorn','rimshot','trombone','applause','crickets'];
+export const FX_MAX_BODY=2*1024*1024;      // up to 30 seconds of voice, as text
+export function validateFx(fx) {
+  if(!fx || typeof fx!=='object' || Array.isArray(fx)) throw new Error('Invalid effect.');
+  const id=typeof fx.id==='string' && /^[a-f0-9]{1,32}$/.test(fx.id)?fx.id:randomBytes(6).toString('hex');
+  if(fx.kind==='intercom') {
+    const b64=fx.clip?.b64,seconds=fx.seconds;
+    if(!FX_VOICES.includes(fx.voice)) throw new Error('Invalid voice.');
+    if(typeof b64!=='string' || b64.length<64 || b64.length>1400000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error('Invalid clip.');
+    if(typeof seconds!=='number' || !Number.isFinite(seconds) || seconds<=0 || seconds>31) throw new Error('Invalid clip.');
+    const peaks=Array.isArray(fx.peaks)?fx.peaks.slice(0,64).map(v=>Math.max(0,Math.min(1,Number(v) || 0))):[];
+    return {id,kind:'intercom',voice:fx.voice,seconds,peaks,clip:{b64}};
+  }
+  if(fx.kind==='message') {
+    if(typeof fx.text!=='string' || !fx.text.trim() || fx.text.length>120) throw new Error('Invalid message.');
+    return {id,kind:'message',text:fx.text.trim()};
+  }
+  if(fx.kind==='echo') {
+    const word=typeof fx.word==='string'?fx.word.trim():'',emoji=typeof fx.emoji==='string'?fx.emoji.trim():'';
+    if((!word && !emoji) || word.length>24 || emoji.length>32) throw new Error('Invalid echo.');
+    const whole=(v,lo,hi,d)=>Number.isFinite(v)?Math.max(lo,Math.min(hi,Math.round(v))):d;
+    return {id,kind:'echo',word,emoji,count:whole(fx.count,8,80,40),takes:whole(fx.takes,0,8,word?8:0),
+      hold:Number.isFinite(fx.hold)?Math.max(2,Math.min(30,fx.hold)):7,speak:fx.speak===true};
+  }
+  if(fx.kind==='burst' && FX_BURSTS.includes(fx.name)) return {id,kind:'burst',name:fx.name};
+  if(fx.kind==='sound' && FX_SOUNDS.includes(fx.name)) return {id,kind:'sound',name:fx.name};
+  throw new Error('Unsupported effect.');
+}
 const linkName=url=>{const id=appFor(url);return id?catalog.find(s=>s.id===id).name:new URL(url).hostname.replace(/^www\./,'');};
 // What the screensaver can show by name: its scenes, one Smiski clip held
 // up, or one of the fifty themes by its id. "auto" and Now playing are for
@@ -407,8 +440,11 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         // Same-origin JSON + an explicit header prevent forms, CSRF and DNS
         // rebinding from turning a paired phone into an unauthorised remote.
         if(req.headers.origin!==origin.origin || req.headers['x-jarvis-remote']!=='1' || !(req.headers['content-type'] || '').startsWith('application/json')) return respond(403,{error:'Use the Jarvis remote page.'});
+        // Only a voice clip is large, and only a paired sender may send one.
+        if(path==='/api/fx' && !authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        const most=path==='/api/fx'?FX_MAX_BODY:16384;
         let raw='';
-        for await (const chunk of req) {raw+=chunk;if(Buffer.byteLength(raw)>16384) return respond(413,{error:'Request too large.'});}
+        for await (const chunk of req) {raw+=chunk;if(Buffer.byteLength(raw)>most) return respond(413,{error:'Request too large.'});}
         let body;try {body=JSON.parse(raw);} catch {return respond(400,{error:'Invalid JSON.'});}
         if(path==='/api/pair') {
           const token=pairing.pair(body?.pin,req.socket.remoteAddress);
@@ -426,6 +462,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.
           const result=await enqueue(async()=> {let last;for(const action of actions) {last=await run(action);if(last?.woke)break;}return last;});
           return respond(200,{ok:true,...result});
+        }
+        if(path==='/api/fx') {
+          const spec=validateFx(body?.fx);
+          if(!browser.fx) return respond(409,{ok:false,error:'This P3 has no effects yet.'});
+          const got=await enqueue(()=>browser.fx(spec));
+          if(!got?.ok) return respond(409,{ok:false,error:got?.why || 'the TV page did not start it'});
+          return respond(200,{ok:true,...(got.audio==='suspended'?{note:'The living room TV page could not play sound'}:{})});
         }
         if(path==='/api/command') {
           const lamp=lightCommand(body?.text);

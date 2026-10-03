@@ -1,7 +1,7 @@
 // The phone remote, for both rooms (web/remote.html). The TV tab has three
 // zones: Now (what is on the TV), the face (the buttons for what is on) and
-// the dock (Back, Pointer, Home and the volume). The bar opens Lights, TJ
-// and Settings. Design review, 2026-10-02:
+// the dock (Back, Pointer, Home and the volume). The bar opens Lights, Talk
+// (the intercom and the effects), TJ and Settings. Design review, 2026-10-02:
 // https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB
 //
 // The two rooms speak to different machines, so each has a short entry in
@@ -876,8 +876,9 @@
   // the side its tab sits on and the old one drifts the other way. From the
   // wallpaper a panel rises out of the bar, and closing sinks it back. The
   // old panel fades over the new one for 170 ms and takes no taps meanwhile.
-  const TABS = ['tv', 'lights', 'tj', 'settings'];
-  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'], settings: ['#scene-list', '#walls']};
+  const TABS = ['tv', 'lights', 'talk', 'tj', 'settings'];
+  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], talk: ['#talk-voices', '#talk-bursts', '#talk-sounds'],
+    tj: ['#tj-meals'], settings: ['#scene-list', '#walls']};
   const boxesOf = name => (BOXES[name] || []).map(q => $(q)).filter(Boolean);
   // A panel at rest: shown or hidden, never caught half way.
   function settle(p, hide) {
@@ -929,6 +930,8 @@
       loadLights();
       if (!here().looks.length) loadLooks();
     }
+    if (next === 'talk') paintTalk();
+    if (prev === 'talk' && next !== 'talk') talkLeave();
     if (next === 'tj') { paintTj(); loadTj(true); }
     if (next === 'settings') { paintSettings(); loadScenes(); if (room.key === 'bedroom') readTv(); }
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
@@ -1040,6 +1043,7 @@
     shownWall = null;
     paintWall();
     if (panel === 'lights') { paintLights(); paintLooks(); loadLights(); loadLooks(); }
+    if (panel === 'talk') paintTalk();
     if (panel === 'settings') paintSettings();
     poll();
     if (room.key === 'bedroom') readTv();
@@ -2521,6 +2525,194 @@
     } catch (e) { tjSay(e.message, true); paintMeals(); }
   });
 
+  // ============================================================== Talk
+  // The intercom and the effects (homectl/fx.py). Hold the button, speak and
+  // let go: the TV plays a chime, then the voice, the way a HomePod does.
+  // Under it, a typed line for the TV, the echo, and the effects. Each one
+  // goes to the bedroom TV, the living room TV, or both, and the lights of
+  // that room play along. The answer names each TV that took it and says
+  // why for one that did not.
+  const TALK_RATE = 16000, TALK_MAX_S = 30, TALK_MIN_MS = 400, TALK_IDLE_MS = 20000;
+  const TALK_VOICES = [['normal', 'Normal'], ['chipmunk', 'Chipmunk'], ['giant', 'Giant'], ['robot', 'Robot'], ['echo', 'Echo']];
+  const TALK_BURSTS = [['confetti', 'Confetti'], ['fireworks', 'Fireworks'], ['hearts', 'Hearts'], ['balloons', 'Balloons']];
+  const TALK_SOUNDS = [['airhorn', 'Airhorn'], ['rimshot', 'Rimshot'], ['trombone', 'Sad trombone'], ['applause', 'Applause'], ['crickets', 'Crickets']];
+  // Which TV it goes to: the room the remote is on, until he picks another.
+  let talkTo = '', talkVoice = store.get('talkVoice', 'normal');
+  if (!TALK_VOICES.some(v => v[0] === talkVoice)) talkVoice = 'normal';
+  const talkHold = $('#talk-hold');
+  let talkLineTimer = 0;
+  function talkSay(text, bad = false, rest = 0) {
+    const n = $('#talk-line');
+    setText(n, text);
+    n.classList.toggle('bad', bad);
+    clearTimeout(talkLineTimer);
+    if (rest) talkLineTimer = setTimeout(() => talkSay('Hold to talk'), rest);
+  }
+  function paintTalk() {
+    const to = talkTo || room.key;
+    for (const b of $$('#talk-to [data-to]')) b.setAttribute('aria-pressed', String(b.dataset.to === to));
+    const chips = (box, list, onTap, picked) => {
+      if (!box.childElementCount) refill(box, list.map(([id, name]) => el('button', {type: 'button', data: {id}, onclick: e => onTap(id, e.currentTarget)}, name)));
+      if (picked !== undefined) for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === picked));
+    };
+    chips($('#talk-voices'), TALK_VOICES, id => { talkVoice = id; store.set('talkVoice', id); paintTalk(); }, talkVoice);
+    chips($('#talk-bursts'), TALK_BURSTS, (id, b) => talkFx({kind: 'burst', name: id}, b));
+    chips($('#talk-sounds'), TALK_SOUNDS, (id, b) => talkFx({kind: 'sound', name: id}, b));
+  }
+  for (const b of $$('#talk-to [data-to]')) b.addEventListener('click', () => { talkTo = b.dataset.to; paintTalk(); });
+  // One effect, to the TVs picked. The button rests while the room answers,
+  // so a double tap is one burst and not two on top of each other.
+  async function talkFx(payload, b) {
+    if (b) { if (b.classList.contains('busy')) return; b.classList.add('busy'); }
+    try {
+      const out = await call('/fx', {...payload, to: talkTo || room.key}, {timeout: 15000});
+      if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
+      say(out.message || 'Sent', Boolean(out.partial));
+      return true;
+    } catch (e) { say(e.message, true); return false; }
+    finally { if (b) setTimeout(() => b.classList.remove('busy'), 600); }
+  }
+  $('#talk-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const box = $('#talk-text'), text = box.value.trim();
+    if (!text) { box.focus(); return; }
+    if (await talkFx({kind: 'message', text})) { box.value = ''; box.blur(); }
+  });
+  $('#talk-echo').addEventListener('click', async () => {
+    const box = $('#talk-text'), text = box.value.trim();
+    if (!text) { say('Type a word or an emoji first', true); box.focus(); return; }
+    if (await talkFx({kind: 'echo', text}, $('#talk-echo'))) { box.value = ''; box.blur(); }
+  });
+
+  // The microphone. The same recorder as the old app's hold-to-talk: raw
+  // 16 kHz mono samples, so nothing between here and the TV has to decode
+  // anything. It opens inside the first press (the browser asks then), stays
+  // warm for twenty seconds after a message, and is let go after that: iOS
+  // shows an orange dot for as long as a page holds it.
+  const mic = {stream: null, ctx: null, src: null, tap: null, parts: [], samples: 0, carry: new Float32Array(0),
+    held: false, live: false, busy: false, downAt: 0, idle: 0, level: 0};
+  function micResample(chunk, rate) {
+    if (rate === TALK_RATE) {
+      const out = new Int16Array(chunk.length);
+      for (let i = 0; i < chunk.length; i++) out[i] = Math.max(-32768, Math.min(32767, chunk[i] * 32768));
+      return out;
+    }
+    const merged = new Float32Array(mic.carry.length + chunk.length);
+    merged.set(mic.carry); merged.set(chunk, mic.carry.length);
+    const ratio = rate / TALK_RATE, n = Math.floor(merged.length / ratio), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const pos = i * ratio, lo = Math.floor(pos), hi = Math.min(lo + 1, merged.length - 1);
+      out[i] = Math.max(-32768, Math.min(32767, (merged[lo] + (merged[hi] - merged[lo]) * (pos - lo)) * 32768));
+    }
+    mic.carry = merged.slice(Math.floor(n * ratio));
+    return out;
+  }
+  async function micOpen() {
+    if (mic.stream) {
+      for (const t of mic.stream.getAudioTracks()) t.enabled = true;
+      if (mic.ctx.state === 'suspended') await mic.ctx.resume();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('The microphone works at jarvis.leveragedxlabs.com, not on this address.');
+    const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    const AC = window.AudioContext || window.webkitAudioContext;
+    let ctx;
+    // 16 kHz asked of the browser, whose resampler is a real one.
+    try { ctx = new AC({sampleRate: TALK_RATE}); } catch { ctx = new AC(); }
+    await ctx.resume();
+    const code = 'class Tap extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("tap",Tap)';
+    const url = URL.createObjectURL(new Blob([code], {type: 'application/javascript'}));
+    try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+    // Just under half of 16 kHz, so nothing higher folds down into the voice.
+    const guard = ctx.createBiquadFilter();
+    guard.type = 'lowpass'; guard.frequency.value = 7200; guard.Q.value = 0.707;
+    const tap = new AudioWorkletNode(ctx, 'tap');
+    tap.port.onmessage = ev => {
+      if (!mic.held) return;
+      if (mic.samples >= TALK_RATE * TALK_MAX_S) { talkSay('That is the limit. Let go to send', true); return; }
+      const pcm = micResample(ev.data, ctx.sampleRate);
+      mic.parts.push(pcm); mic.samples += pcm.length;
+      // The first samples are the moment the microphone is really open.
+      if (!mic.live) { mic.live = true; talkSay('Listening'); }
+      let sum = 0;
+      for (const v of ev.data) sum += v * v;
+      mic.level += (Math.min(1, Math.sqrt(sum / ev.data.length) * 6) - mic.level) * 0.5;
+      talkHold.style.setProperty('--level', mic.level.toFixed(2));
+    };
+    const src = ctx.createMediaStreamSource(stream);
+    src.connect(guard); guard.connect(tap);
+    Object.assign(mic, {stream, ctx, src, tap});
+  }
+  function micRelease() {
+    clearTimeout(mic.idle); mic.idle = 0;
+    if (!mic.stream) return;
+    for (const t of mic.stream.getTracks()) t.stop();
+    try { mic.src.disconnect(); } catch { /* already apart */ }
+    try { mic.ctx.close(); } catch { /* already closed */ }
+    Object.assign(mic, {stream: null, ctx: null, src: null, tap: null, carry: new Float32Array(0)});
+  }
+  async function talkDown() {
+    if (mic.busy || mic.held) return;
+    clearTimeout(mic.idle); mic.idle = 0;
+    Object.assign(mic, {parts: [], samples: 0, carry: new Float32Array(0), held: true, live: false, downAt: Date.now(), level: 0});
+    talkHold.classList.add('on');
+    talkHold.setAttribute('aria-pressed', 'true');
+    talkSay(mic.stream ? 'Listening' : 'One moment');
+    try { await micOpen(); }
+    catch (e) {
+      mic.held = false;
+      talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
+      talkSay(e.name === 'NotAllowedError' ? 'The microphone is blocked for this site' : e.message || 'No microphone', true, 5000);
+    }
+  }
+  async function talkUp() {
+    if (!mic.held) return;
+    mic.held = false;
+    const heldFor = Date.now() - mic.downAt;
+    talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
+    talkHold.style.setProperty('--level', '0');
+    if (mic.stream) for (const t of mic.stream.getAudioTracks()) t.enabled = false;
+    mic.idle = setTimeout(micRelease, TALK_IDLE_MS);
+    if (heldFor < TALK_MIN_MS || !mic.samples) { talkSay('Hold it down while you talk', true, 2500); return; }
+    const pcm = new Int16Array(mic.samples);
+    let at = 0;
+    for (const part of mic.parts) { pcm.set(part, at); at += part.length; }
+    mic.parts = [];
+    mic.busy = true; talkHold.classList.add('busy');
+    talkSay('Sending');
+    try {
+      const headers = {'Content-Type': 'application/octet-stream', 'X-Jarvis-Remote': '1'};
+      if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
+      let r;
+      try {
+        r = await fetch(`/intercom?to=${encodeURIComponent(talkTo || room.key)}&voice=${encodeURIComponent(talkVoice)}`,
+          {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body: pcm.buffer, signal: AbortSignal.timeout(25000)});
+      } catch (e) {
+        throw new Error(e && e.name === 'TimeoutError' ? 'No answer in time. Try again.' : 'No connection. Check the Wi-Fi.');
+      }
+      let out = {};
+      try { out = await r.json(); } catch { /* not JSON */ }
+      out = answered(r.status, out);
+      if (out.ok === false) throw new Error(failed(out, 'The TV did not play it.'));
+      talkSay(out.message || 'Played', Boolean(out.partial), 5000);
+      say(out.message || 'Played', Boolean(out.partial));
+    } catch (e) { talkSay(e.message, true, 6000); say(e.message, true); }
+    finally { mic.busy = false; talkHold.classList.remove('busy'); }
+  }
+  // Leaving the tab ends a hold, and lets the microphone go at once.
+  function talkLeave() { if (mic.held) { mic.held = false; talkHold.classList.remove('on'); } micRelease(); }
+  tapsOnDown.add(talkHold);
+  if (BUZZ) arm(talkHold);
+  talkHold.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    try { talkHold.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
+    haptic('strong'); talkDown();
+  });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) talkHold.addEventListener(t, () => talkUp());
+  // A keyboard or VoiceOver press has no "held": one press starts, the next sends.
+  talkHold.addEventListener('click', e => { if (e.detail === 0) { if (mic.held) talkUp(); else talkDown(); } });
+  talkHold.addEventListener('contextmenu', e => e.preventDefault());
+
   // ======================================================== the wallpaper
   // One picture per room. In the living room it is what the TV shows when
   // its screensaver runs on a picture, so the phone works out the TV's
@@ -3055,7 +3247,7 @@
   setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
     endTouches();
-    if (document.hidden) { forget(); wifi.open = false; return; }
+    if (document.hidden) { forget(); wifi.open = false; talkLeave(); return; }
     wifiWake();
     // Back on the phone: read everything at once, so the face is right
     // before the thumb lands.

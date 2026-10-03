@@ -51,6 +51,20 @@ If the server is restarted, refresh the TV page before using its displayed code.
   “Dim lights to 30%” are deterministic commands. This does not connect to the
   bedroom's AI conversation or implement an always-on microphone.
 
+## The intercom and the effects
+
+The phone remote's Talk tab sends a voice message or an effect to this TV
+(see `tvos/README.md`, "The intercom and the effects"). The Mini checks the
+request and posts it to `POST /api/fx`, which only the Mini's key or a paired
+phone may call. The server runs `tvos/fx.js` in the home page over DevTools,
+as a person's press, so Chrome plays the sound with nobody tapping. With an
+app in front, it also runs the script inside the app's page to draw there.
+
+**The P3 copy needs `tvos/fx.js` in `public/`,** beside `media.js` and
+`feed.js`. It is read on every call, so a copied file works with no restart.
+`server.mjs` and `browser.mjs` do need a restart. Until the P3 has them, the
+phone says "Living room: the P3 does not have the intercom files yet."
+
 ## Standby and live data
 
 The screensaver is the bedroom's too: `tvos/standby.js` and `tvos/standby.css`,

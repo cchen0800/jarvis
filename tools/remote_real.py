@@ -23,6 +23,10 @@ most of the TV's answer. This tool runs the real pieces instead:
 It needs a built TV app (swift build -c release --package-path BurseStage, or
 --stage PATH) and ffmpeg. A window opens on this Mac while it runs. It exits 1
 when a check fails, and 2 when this machine cannot run it.
+
+The intercom checks are the one part that is heard: the chime's two notes and
+a very quiet tone play on this Mac, because whether the TV app's page may
+play sound with nobody tapping it is the thing being checked.
 """
 from __future__ import annotations
 
@@ -36,6 +40,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -342,6 +347,51 @@ def main() -> int:
         press({"type": "key", "key": "back"})
         ok(until(lambda: video() is None and call("/tvos/api/status").get("title") == "Test menu", 8) is not None,
            "Back leaves the film: no playback buttons on the menu")
+        press({"type": "home"})
+
+        # --- the intercom and the effects (homectl/fx.py, tvos/fx.js)
+        def post_voice(path: str, pcm: bytes) -> dict:
+            req = urllib.request.Request(base + path, data=pcm, method="POST", headers={
+                "Content-Type": "application/octet-stream", "X-Jarvis-Remote": "1",
+                "Authorization": "Bearer " + server.TOKEN})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())
+
+        def bedroom(got: dict) -> dict:
+            return (got.get("rooms") or {}).get("bedroom") or {}
+
+        ok(until(lambda: call("/tvos/api/status").get("app") is None, 6) is not None, "home again, for the effects")
+        got = call("/fx", {"to": "bedroom", "kind": "burst", "name": "hearts"})
+        mine = bedroom(got)
+        ok(mine.get("ok") is True, "an effect starts on the home screen", got.get("message") or got.get("error"))
+        ok(mine.get("audio") == "running", "the TV app's page plays sound with nobody tapping it", mine.get("audio"))
+        ok((mine.get("lights") or {}).get("ok") is True, "and the bedroom's lights play along",
+           (mine.get("lights") or {}).get("why") or ", ".join((mine.get("lights") or {}).get("lights") or []))
+        import math
+        import struct
+        from homectl import fx as fx_mod
+        quiet = b"".join(struct.pack("<h", int(600 * math.sin(2 * math.pi * 220 * i / fx_mod.RATE)))
+                         for i in range(fx_mod.RATE))
+        got = post_voice("/intercom?to=bedroom&voice=echo", quiet)
+        mine = bedroom(got)
+        ok(mine.get("ok") is True and mine.get("audio") == "running",
+           "a voice message plays: the page fetched its clip and decoded it", got.get("message") or got.get("error"))
+        try:
+            post_voice("/intercom?to=bedroom", bytes(fx_mod.RATE * 2))
+            ok(False, "a silent clip is refused")
+        except urllib.error.HTTPError as e:
+            ok(e.code == 400, "a silent clip is refused, and nothing plays", json.loads(e.read()).get("error"))
+        time.sleep(2.5)                     # the voice ends before the next one
+        press({"type": "launch", "service": "youtube"})
+        until(lambda: (call("/tvos/api/status").get("title") or "") == "Test menu")
+        time.sleep(1.5)                     # the app's page has loaded, as it has when a person sends one
+        got = call("/fx", {"to": "bedroom", "kind": "burst", "name": "balloons"})
+        ok(bedroom(got).get("ok") is True, "an effect starts with an app open", got.get("message") or got.get("error"))
+        drawn = until(lambda: (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 4)
+        ok(bool(drawn), "and it is drawn inside the app's page, over the app")
+        tv_picture("4-balloons-over-the-app")
+        gone = until(lambda: not (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 9)
+        ok(bool(gone), "the picture leaves the app's page when it ends")
         press({"type": "home"})
 
         if args.phone:

@@ -54,6 +54,8 @@ from homectl import feeder
 from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
+from homectl import fx as fx_mod
+from homectl import fxlights
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -5642,6 +5644,7 @@ TVOS_ASSETS = {"/tvos/os.css": "text/css; charset=utf-8",
                "/tvos/media.js": "text/javascript; charset=utf-8",
                "/tvos/lightsync.js": "text/javascript; charset=utf-8",
                "/tvos/feed.js": "text/javascript; charset=utf-8",
+               "/tvos/fx.js": "text/javascript; charset=utf-8",
                "/tvos/standby.js": "text/javascript; charset=utf-8",
                "/tvos/standby.css": "text/css; charset=utf-8",
                "/tvos/fonts/geist-latin.woff2": "font/woff2",
@@ -6095,6 +6098,155 @@ def _tvos_command(text) -> dict:
         return _tvos_light_set(asked["set"])
 
 
+# ---------------------------------------------- the intercom and the effects
+# homectl/fx.py checks what the phone asked for; this is where it reaches the
+# two TVs. Each room answers for itself, and the phone is told what each one
+# said (fx.summary), never that something was "sent".
+_FX_CLIPS = fx_mod.Clips()
+
+
+def _fx_pattern(spec: dict, room: str) -> str | None:
+    """What the room's lights play for this effect (homectl/fxlights.py).
+    The bedroom's echo is homectl/echo.py's own: it plays the voice and the
+    lights together, so no pattern is added on top of it."""
+    kind = spec["kind"]
+    if kind in ("intercom", "message"):
+        return "chime"
+    if kind == "echo":
+        return None if room == "bedroom" else "echo"
+    return spec.get("name")
+
+
+def _bedroom_misses() -> str | None:
+    """Why nobody in the bedroom sees or hears the Mini right now, or None.
+    The TV is the Mini's screen and its speaker, so a TV that is off or on
+    another input shows and plays nothing of this. Nothing here turns the TV
+    on or moves its input: that stays his (firetv.his_screen)."""
+    try:
+        awake = firetv.awake()
+        if awake is False:
+            return "The bedroom TV is off, so nobody sees or hears it"
+        if awake and firetv.current_input() != firetv.MINI_HW:
+            return "The bedroom TV is on another input, so nobody sees or hears it"
+    except Exception:
+        pass
+    return None
+
+
+def _fx_bedroom(spec: dict, clip_id: str | None = None) -> dict:
+    """One effect on the bedroom TV: an act for the launcher page
+    (tvos/bridge.js), which answers once tvos/fx.js has started it."""
+    page = dict(spec)
+    if clip_id:
+        page["clip"] = {"url": "/intercom/clip?id=" + clip_id}
+    if spec["kind"] == "echo":
+        page["speak"] = False           # homectl/echo.py is the voice in here
+    missed: dict = {}
+    tv_check = threading.Thread(target=lambda: missed.update(why=_bedroom_misses()), daemon=True)
+    tv_check.start()
+    pattern = _fx_pattern(spec, "bedroom")
+    lights_on = fxlights.prepare("bedroom", pattern) if pattern else None
+    got = _act({"do": "tvos_fx", "fx": page}, timeout=3.0)
+    if not got.get("answered", True) or got.get("ok") is False:
+        if lights_on:
+            lights_on.cancel()
+        if not got.get("answered", True):
+            return {"ok": False, "why": "the TV page did not answer. Restart the Jarvis app on the Mini"}
+        return {"ok": False, "why": got.get("why") or "the TV page refused it"}
+    # What the page said about its sound: "audio running", or "audio
+    # suspended" when the browser would not start it.
+    out: dict = {"ok": True, "audio": str(got.get("now") or "").removeprefix("audio ").strip() or None}
+    notes = []
+    if lights_on:
+        out["lights"] = lights_on()
+    if spec["kind"] == "echo":
+        try:
+            echo_mod.start(spec.get("word", ""), spec.get("emoji", ""))
+        except Exception as e:
+            notes.append(f"The bedroom's voice did not start ({e})")
+    tv_check.join(1.5)
+    if missed.get("why"):
+        notes.append(missed["why"])
+    elif out["audio"] == "suspended":
+        notes.append("The bedroom TV page could not play sound")
+    if notes:
+        out["note"] = ". ".join(notes)
+    return out
+
+
+def _fx_living(spec: dict, wav: bytes | None = None) -> dict:
+    """One effect on the living room TV, through the gateway to the P3. The
+    voice clip rides inside the request: the P3's TV page may only load from
+    the P3 itself, so it cannot fetch the clip from this machine."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return {"ok": False, "why": "the living room connection is not set up"}
+    page = dict(spec)
+    if wav:
+        page["clip"] = {"b64": base64.b64encode(wav).decode()}
+    if spec["kind"] == "echo":
+        page["speak"] = True
+    pattern = _fx_pattern(spec, "living")
+    lights_on = fxlights.prepare("living", pattern) if pattern else None
+    status, data = gate.fx(json.dumps({"fx": page}).encode())
+    try:
+        got = json.loads(data or b"{}")
+    except ValueError:
+        got = {}
+    if status != 200 or got.get("ok") is False:
+        if lights_on:
+            lights_on.cancel()
+        if status == 404:
+            return {"ok": False, "why": "the P3 does not have the intercom files yet"}
+        return {"ok": False, "why": got.get("error") or "the living room TV did not answer"}
+    out: dict = {"ok": True}
+    if lights_on:
+        out["lights"] = lights_on()
+    if got.get("note"):
+        out["note"] = str(got["note"])[:160]
+    return out
+
+
+def _fx_send(spec: dict, to, wav: bytes | None = None) -> dict:
+    """The checked effect to each room asked for, both at once, and one
+    answer for the phone."""
+    rooms = fx_mod.targets(to)
+    clip_id = _FX_CLIPS.put(wav) if wav and "bedroom" in rooms else None
+    results: dict = {}
+
+    def go(room: str) -> None:
+        try:
+            results[room] = (_fx_bedroom(spec, clip_id) if room == "bedroom"
+                             else _fx_living(spec, wav))
+        except Exception as e:
+            results[room] = {"ok": False, "why": str(e)}
+
+    threads = [threading.Thread(target=go, args=(r,), daemon=True) for r in rooms]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(12)
+    for room in rooms:
+        results.setdefault(room, {"ok": False, "why": "it took too long to answer"})
+    return fx_mod.summary(results)
+
+
+def _fx_action(b: dict | None = None) -> dict:
+    """POST /fx {to, kind, ...}: a typed message, an echo, a burst or a
+    sound, on one TV or both."""
+    b = b or {}
+    return _fx_send(fx_mod.validate(b), b.get("to"))
+
+
+def _intercom_send(pcm: bytes, to, voice) -> dict:
+    """POST /intercom: what the phone recorded while the button was down,
+    played on one TV or both after a chime."""
+    fx_mod.targets(to)                  # a bad room fails before any work
+    spec = fx_mod.intercom(fx_mod.measure(pcm), voice or "normal")
+    return _fx_send(spec, to, fx_mod.wav(pcm))
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -6299,6 +6451,7 @@ ROUTES = {
         "/settings":  lambda q, b: _settings_action(b),
         "/glow":      lambda q, b: _glow_action(b),
         "/feeder":    lambda q, b: _feeder_action(b),
+        "/fx":        lambda q, b: _fx_action(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
         "/project":   lambda q, b: _project_action(b),
@@ -7067,6 +7220,47 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {"ok": False, "heard": heard,
                                          "error": str(e)})
             return self._reply(200, {**result, "heard": heard})
+
+        # The intercom (homectl/fx.py). The phone posts what it recorded
+        # while the button was down, the same raw 16 kHz PCM hold-to-talk
+        # sends, with the room and the voice in the address. The bedroom's TV
+        # page fetches its clip back by id; nothing is written to disk.
+        if method == "POST" and path in ("/intercom", "/fx") and self._proxied() \
+                and self.headers.get("X-Jarvis-Remote") != "1":
+            # Through the public door the Google cookie signs the request, so
+            # only the remote page may ask: another site cannot add this header.
+            self._drain()
+            return self._reply(403, {"ok": False, "error": "Use the Jarvis remote."})
+        if method == "POST" and path == "/intercom":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0:
+                return self._reply(400, {"ok": False, "error": "No audio arrived. Hold the button while you talk."})
+            if length > fx_mod.MAX_BYTES:
+                self.close_connection = True
+                return self._reply(413, {"ok": False,
+                                         "error": f"That is longer than {fx_mod.MAX_S:g} seconds."})
+            pcm = self.rfile.read(length)
+            try:
+                return self._reply(200, _intercom_send(pcm, query.get("to"), query.get("voice")))
+            except ValueError as e:
+                return self._reply(400, {"ok": False, "error": str(e)})
+            except Exception as e:
+                return self._reply(500, {"ok": False, "error": str(e)})
+
+        if method == "GET" and path == "/intercom/clip":
+            clip = _FX_CLIPS.get(query.get("id"))
+            if not clip:
+                return self._reply(404, {"ok": False, "error": "That clip is gone."})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(clip)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(clip)
+            return
 
         if method == "GET" and path == "/tvos/api/shot":
             jpeg, why = _tvos_shot()

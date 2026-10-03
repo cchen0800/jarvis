@@ -41,6 +41,14 @@ export function mediaScript() {
     if(existsSync(file)) return readFileSync(file,'utf8').trim();
   throw new Error('The video controls are missing on this P3. Copy tvos/media.js to public/.');
 }
+// The intercom and the effects, shared with the bedroom (tvos/fx.js). In the
+// repo it is read from tvos/; the P3's copy keeps it in public/. Read on
+// every call, so a copied file works without a restart.
+export function fxScript() {
+  for(const file of [join(HERE,'public','fx.js'),join(HERE,'..','tvos','fx.js')])
+    if(existsSync(file)) return readFileSync(file,'utf8').trim();
+  throw new Error('The effects are missing on this P3. Copy tvos/fx.js to public/.');
+}
 export const mediaCall=(script,verb,arg={})=>`(\n${script}\n)(${JSON.stringify(verb)},${JSON.stringify(arg)})`;
 
 export class CDP {
@@ -286,6 +294,28 @@ export class Browser {
     await sleep(350);
     const now=await run('status',{});
     return {...got,...(now.ok?now:{}),say:got.say};
+  }
+  // The intercom and the effects (tvos/fx.js). The home page always makes
+  // the sound: it is ours, it never closes, and no streaming site's rules
+  // apply to it. With an app in front, the app's page gets the same script
+  // to draw the picture (and to say an echo's word, since a page in front
+  // keeps time and one behind does not). Sent as a person's press, which is
+  // what lets Chrome play sound that nobody tapped for.
+  async fx(spec) {
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home) throw new Error('Start the Jarvis browser first.');
+    const script=fxScript();
+    const call=(verb,arg)=>`${script}\n;window.jarvisFx.${verb}(${JSON.stringify(arg)})`;
+    const {page,session}=await this.active();
+    const feeds=Boolean(this.ultraFeeds), covered=feeds || page.id!==home.id;
+    if(covered && !feeds) {
+      const {clip,...picture}=spec;
+      session.send('Runtime.evaluate',{expression:call('run',{...picture,quiet:true}),returnByValue:true,userGesture:true}).catch(()=>{});
+    }
+    const mine={...spec,draw:!covered,...(covered && !feeds?{speak:false}:{})};
+    const read=await (await this.session(home)).send('Runtime.evaluate',{expression:call('start',mine),returnByValue:true,awaitPromise:true,userGesture:true});
+    if(read.exceptionDetails) throw new Error('The TV page could not run the effect.');
+    return read.result?.value || {ok:false,why:'the TV page did not answer'};
   }
   // The phone's picture of the TV: one small still of the page on screen.
   // Asked for, never streamed. A playing film shows black in it (the

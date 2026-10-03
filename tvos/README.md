@@ -18,6 +18,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
 
 - `apps.json`: the one list of apps (30 services), with each tile's colours and, where the app has one, its search page (`search`, with `{q}` for the words). Both rooms read it.
 - `home.html`: the TV. It has three screens: the home screen, the lights screen and More services. Both rooms have a screensaver.
+- `fx.js`: the intercom and the effects, drawn and played on a TV. Both rooms run this one file.
 - `os.js`, `os.css`: the code and style for `home.html`. The remote half of `os.js` is old code that no page loads now.
 - `fonts/`: Geist, stored here so the P3 needs no internet to show it.
 
@@ -52,6 +53,7 @@ it and see the wallpaper.
 - **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
 - **Typing:** the field under the pad. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".
 - **Lights:** the room's look tiles, then each light with a sideways slider and colours. Edit saves the room as it is now as a new look, or deletes one.
+- **Talk:** the intercom and the effects, for the bedroom TV, the living room TV, or both. See "The intercom and the effects" below.
 - **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change. Under the meals, History lists every drop the feeder made, a day at a time, with who asked: a scheduled meal, the remote, the voice, or the feeder's own button or app. One portion is the least the feeder can drop, so there is no half portion.
 - **Settings:** the wallpaper, the screensaver and light sync, and the TV: power, input, a sleep timer and Hands off (bedroom), Full screen, pointer speed and Reconnect. The sleep timer closes the app and turns the TV off after 30, 60 or 90 minutes.
 - **The power button** at the top right (bedroom) wakes the TV and turns it to the Mini, or turns it off.
@@ -120,6 +122,39 @@ pretend living room checks the address the page came from.
 - **A locked TV** never gets the whole screen. Apps open at half size. The lock is off since Megan moved out.
 - **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't. For the same reason the ring has no animation: a hidden window pauses it.
 - **A push does not reload the screen app.** The deploy hook restarts the server only, and the TV keeps the old page. After a push that touches `tvos/`, run `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the Mini, while no app is open on the TV.
+
+## The intercom and the effects
+
+Chris asked for it on 2026-10-03: speak to either TV from the phone, the way a
+HomePod intercom works, and "other fun little features" with the room lights
+playing along. It is the Talk tab on the phone remote.
+
+- **Intercom:** hold the round button, speak, and let go. The TV plays two notes, then the voice, and shows a card with the voice as bars. Up to 30 seconds. A message shorter than 0.4 seconds, or one where the phone's microphone sent only silence, is refused, and the phone says why.
+- **Voice:** Normal, Chipmunk (faster and higher), Giant (slower and lower), Robot, and Echo (the voice repeats and fades).
+- **Message:** type a line and press Send. The TV plays the same two notes and shows the line large.
+- **Echo:** type a word, with an emoji when you want one, and press Echo. The word scatters across the TV the way iMessage does it. In the bedroom Jarvis says it eight times at different pitches and the lights hit on each one (`homectl/echo.py`, the old `/echo`). In the living room the TV's browser says it.
+- **Effects:** Confetti, Fireworks, Hearts, Balloons. Each one draws over whatever is on the TV and has its own sound.
+- **Sounds:** Airhorn, Rimshot, Sad trombone, Applause, Crickets. The TV page makes each one from plain tones and noise, so no sound file is stored.
+- **Bedroom, Living room, Both:** where it goes. It starts on the room the remote is on.
+
+How it works, in one line each:
+
+- **One list.** `homectl/fx.py` checks what the phone asked for, and nothing outside its list reaches a TV. The P3 checks it again (`livingroom/server.mjs`, `validateFx`).
+- **One script.** Both TVs run `tvos/fx.js`. It draws on one canvas and makes its own sounds, so it also runs inside a streaming site's page.
+- **The home page makes the sound.** It is always there under an open app. With an app open, the same script also runs inside the app's page to draw the picture, and it turns the app's own sound down while a message plays.
+- **The voice** is recorded on the phone as plain samples (`POST /intercom`), the same as the old hold-to-talk. The bedroom's page fetches it by an id (`GET /intercom/clip`). The living room gets it inside the request, because its TV page may only load from the P3. Clips stay in memory for 5 minutes and are never written to disk.
+- **The lights** play a short pattern for each effect (`homectl/fxlights.py`), on the same beat as the screen. The room is read first and put back after. A light Chris sets by hand in the middle stays his.
+- **Only lights on the local network play.** A light that is only on Govee's cloud takes a second for each change, and Govee stops answering a light that gets many changes in a minute. Today that means the three bedroom lights, and the living room TV strip if the Mini can reach it.
+- **The phone is told what happened in each room.** "On both TVs", or "On the bedroom TV. Living room: the P3 is off or not answering."
+- **Nothing turns the TV on or changes its input.** When the bedroom TV is off or on another input, the phone says nobody sees or hears it.
+
+Not done yet:
+
+- **TV to TV.** The intercom goes from the phone to a TV. A reply from a TV needs a microphone at that TV.
+- **The iPhone app on home Wi-Fi.** A page loaded from the Mini's Wi-Fi address has no microphone (browsers allow it only over https). The website has it.
+- **Telegram's `/echo`** still asks for the old stage page, which the TV no longer shows. The Talk tab's Echo is the working one.
+
+Checks: `tests/test_the_intercom_and_the_effects.py`, `livingroom/test/fx.test.mjs` (one test runs a real Chrome), and the intercom part of `tools/remote_real.py` (the real TV app).
 
 ## Light sync
 

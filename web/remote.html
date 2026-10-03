@@ -21,7 +21,7 @@
   Now (what is on the TV; tap it for the apps), the face (the buttons for
   what is on: Off, Home, Browse, Video, Music, Ultra or Screensaver), and the
   dock (Back, Pointer, Home and the volume, the same on every face). The bar
-  at the bottom opens Lights, TJ and Settings. Design review:
+  at the bottom opens Lights, Talk, TJ and Settings. Design review:
   https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB (2026-10-02).
   server.py fills data-room (which room opens first), data-token and #boot
   (the apps, the bedroom's status and the scenes, so the first paint needs
@@ -73,6 +73,7 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5"/><path d="M19.4 10A8 8 0 1 0 20 14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
   </defs>
 </svg>
 
@@ -299,6 +300,29 @@
     <p id="lights-note" class="note" role="status"></p>
   </section>
 
+  <!-- Talk: the intercom (hold the button, speak, let go: the TV plays it
+       after a chime), a typed line for the TV, and the effects. Each one
+       goes to the bedroom TV, the living room TV, or both. -->
+  <section class="panel glass card talk" data-panel="talk" aria-label="Talk" hidden>
+    <div class="head">
+      <div class="titles"><h2>Intercom</h2><span id="talk-line" class="sub" role="status">Hold to talk</span></div>
+    </div>
+    <div class="seg three" id="talk-to" role="group" aria-label="Send to"><button type="button" data-to="bedroom" aria-pressed="false">Bedroom</button><button type="button" data-to="living" aria-pressed="false">Living room</button><button type="button" data-to="both" aria-pressed="false">Both</button></div>
+    <button type="button" id="talk-hold" class="talk-hold" aria-label="Hold to talk" aria-pressed="false"><i class="talk-ring" aria-hidden="true"></i><svg class="ic s30" aria-hidden="true"><use href="#i-mic"/></svg></button>
+    <div class="row-head"><h3>Voice</h3></div>
+    <div class="chips" id="talk-voices" role="group" aria-label="Voice"></div>
+    <form class="talk-form" id="talk-form">
+      <label class="sr-only" for="talk-text">Message</label>
+      <input id="talk-text" maxlength="120" enterkeyhint="send" autocomplete="off" placeholder="Message">
+      <button type="submit" class="pill white">Send</button>
+      <button type="button" class="pill" id="talk-echo">Echo</button>
+    </form>
+    <div class="row-head"><h3>Effects</h3></div>
+    <div class="chips wrap" id="talk-bursts" role="group" aria-label="Effects"></div>
+    <div class="row-head"><h3>Sounds</h3></div>
+    <div class="chips wrap" id="talk-sounds" role="group" aria-label="Sounds"></div>
+  </section>
+
   <!-- TJ: one portion now, the meal plan the feeder keeps itself, and
        every drop the feeder reported, scheduled meals included. -->
   <section class="panel glass card" data-panel="tj" aria-label="TJ" hidden>
@@ -368,6 +392,7 @@
 <nav id="bar" class="bar glass" aria-label="Remote">
   <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
   <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
+  <button type="button" data-tab="talk" aria-label="Talk" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-mic"/></svg><span>Talk</span></button>
   <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
   <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
 </nav>
