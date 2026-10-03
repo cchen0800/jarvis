@@ -428,6 +428,7 @@
     for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key;
     $('#pad-hint2').textContent = f.has('right_click') ? 'Hold for right click · two fingers to scroll' : 'Two fingers to scroll';
     if (pad === 'picture' && known && !f.has('picture')) setPad('pointer');
+    tellApp();
   }
   let face = '';
   const facesBox = $('#faces');
@@ -785,6 +786,7 @@
     shown = ''; ultraPick = 'all'; homeKey = offKey = saverKey = sceneKey = '';
     clearSearch();
     body.dataset.room = room.key;
+    if (APP) try { APP.postMessage({room: room.key}); } catch { /* the app went away */ }
     $('#room-name').textContent = room.name;
     document.title = room.name + ' remote';
     $('#page-title').textContent = room.name + ' remote';
@@ -2656,6 +2658,30 @@
     const s = here();
     say(s.status?.connected ? 'Connected to the ' + room.device : s.err || 'The TV is not connected', !s.status?.connected);
   });
+
+  // ===================================================== the iPhone app
+  // Inside the iPhone app (JarvisRemote/) the phone's own volume buttons
+  // work the TV. The app asks the page to send each press, so it takes the
+  // same door to the same room as the volume keys on the dock. The app also
+  // keeps the room the remote is on: Siri and the Control Center buttons
+  // mean that TV when Chris does not name one.
+  let appVolume = null;
+  function tellApp() {
+    if (!APP) return;
+    const want = features().has('volume') && Boolean(here().status?.connected);
+    if (want === appVolume) return;
+    appVolume = want;
+    try { APP.postMessage({volumeKeys: want}); } catch { /* the app went away */ }
+  }
+  window.jarvisRemote = {
+    key(k) {
+      if (!['volume_up', 'volume_down', 'mute'].includes(k) || !features().has('volume')) return;
+      send({type: 'key', key: k});
+      // The dock's key sinks for a moment, so the phone shows it heard.
+      const b = $(`#dock [data-key="${k}"]`);
+      if (b) { b.classList.add('is-pressed'); setTimeout(() => b.classList.remove('is-pressed'), 120); }
+    },
+  };
 
   // ============================================================== start
   // The page came with the bedroom's status, so the first face draws before

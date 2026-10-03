@@ -87,6 +87,7 @@ struct RemoteWeb: UIViewRepresentable {
         #endif
         context.coordinator.web = web
         context.coordinator.reloads = reloads
+        context.coordinator.volumeKeys.attach(to: web)
         Task { await context.coordinator.pickDoor() }
         return web
     }
@@ -105,10 +106,17 @@ struct RemoteWeb: UIViewRepresentable {
         private var enrolling = false
         private let tap = UIImpactFeedbackGenerator(style: .light)
         private let thud = UIImpactFeedbackGenerator(style: .medium)
+        /// The phone's volume buttons, for the TV (VolumeKeys.swift).
+        let volumeKeys = VolumeKeys()
 
         init(state: RemoteState) {
             self.state = state
             super.init()
+            volumeKeys.onPress = { [weak self] key in
+                // The page sends it like its own volume key, through the
+                // door it already uses and with the room it is on.
+                self?.web?.evaluateJavaScript("window.jarvisRemote && window.jarvisRemote.key('\(key)')")
+            }
             // Walking out of the house, or back in: check the door again.
             NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
                                                    object: nil, queue: .main) { [weak self] _ in
@@ -170,7 +178,7 @@ struct RemoteWeb: UIViewRepresentable {
             }
         }
 
-        // MARK: haptics
+        // MARK: messages from the page
 
         func userContentController(_ controller: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
@@ -180,6 +188,10 @@ struct RemoteWeb: UIViewRepresentable {
             case "tap": tap.impactOccurred()
             default: break
             }
+            // The page says when its room has a volume to turn.
+            if let wanted = body["volumeKeys"] as? Bool { volumeKeys.wanted = wanted }
+            // The room it is on is what Siri and the buttons mean by "the TV".
+            if let room = (body["room"] as? String).flatMap(TVRoom.init(rawValue:)) { Vault.room = room }
         }
 
         // MARK: where links go
@@ -267,35 +279,13 @@ struct RemoteWeb: UIViewRepresentable {
 
 /// This phone's own key for the Mini on the Wi-Fi (homectl/devices.py on the
 /// Mini). It is not the Mini's control token: forgetting this phone on the
-/// Mini shuts this key out and nothing else. It lives in the Keychain and
-/// never leaves this phone except to the Mini.
+/// Mini shuts this key out and nothing else. It lives in the Keychain group
+/// the app shares with its extensions (Shared/Vault.swift) and never leaves
+/// this phone except to the Mini.
 enum DeviceKey {
-    private static let service = "com.chris.jarvisremote.device-key"
-    private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
-    }
-
-    static func read() -> String? {
-        var q = query
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func save(_ key: String) {
-        forget()
-        var q = query
-        q[kSecValueData as String] = Data(key.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
-    }
-
-    static func forget() {
-        SecItemDelete(query as CFDictionary)
-    }
+    static func read() -> String? { Vault.deviceKey }
+    static func save(_ key: String) { Vault.deviceKey = key }
+    static func forget() { Vault.deviceKey = nil }
 }
 
 /// The Mini straight over the home Wi-Fi: about 20 ms a press, where the
@@ -303,11 +293,21 @@ enum DeviceKey {
 enum Wifi {
     enum Knock { case open, forgotten, away }
 
-    /// Where the Mini is on the Wi-Fi. The Mini says so when the app signs in.
+    /// Where the Mini is on the Wi-Fi. The Mini says so when the app signs
+    /// in. Kept in the shared Keychain group for Siri and the buttons, and
+    /// read once here, because every link the page follows asks.
     static var address: URL? {
-        get { UserDefaults.standard.url(forKey: "lan") }
-        set { UserDefaults.standard.set(newValue, forKey: "lan") }
+        get {
+            if let known { return known }
+            known = Vault.lan ?? UserDefaults.standard.url(forKey: "lan")
+            return known
+        }
+        set {
+            known = newValue
+            if Vault.lan != newValue { Vault.lan = newValue }
+        }
     }
+    private static var known: URL?
 
     static func isLan(_ url: URL?) -> Bool {
         guard let url, let lan = address else { return false }
