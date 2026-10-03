@@ -307,33 +307,31 @@
     toastTimer = setTimeout(() => reveal(t, false, 'rise'), bad ? 3600 : 1900);
   }
 
-  // Safari's own switch (input switch) is the iPhone's switch, haptic tap
-  // included. Pressing a hidden one is also the only way a web page can tap
-  // the haptic engine, so remote keys use it too. Elsewhere the switches are
-  // drawn by remote.css and nothing taps.
+  // Haptics. Inside the iPhone app (JarvisRemote/) the page asks the app,
+  // which buzzes the moment a finger goes down. A web page has one way in:
+  // Safari's own switch (input switch) buzzes when it is tapped. Since iOS
+  // 26.5 only a real tap counts (WebKit bug 309082), so a click from code,
+  // which is what this page used to do, buzzes nothing. On the website every
+  // button carries a see-through label with a hidden switch (armIn, below):
+  // the finger lands on the label, Safari clicks the switch for it, and the
+  // switch buzzes on the tap, when the finger lifts.
   const NATIVE_SWITCH = 'switch' in HTMLInputElement.prototype;
   if (!NATIVE_SWITCH) document.documentElement.classList.add('drawn-switches');
-  // Inside the iPhone app (JarvisRemote/) the app taps the real engine.
   const APP = window.webkit?.messageHandlers?.jarvis || null;
-  let tick = null, tapped = 0;
+  let tapped = 0;
   // Keys that act when the finger goes down (onPress) buzz then, so their
   // click buzzes nothing.
   const tapsOnDown = new WeakSet();
-  // `strong` is for a long press; the hidden switch has one buzz for both.
+  // The app's buzz. `strong` is for a long press.
   function haptic(kind = 'tap') {
-    if (!APP && !NATIVE_SWITCH) return;
+    if (!APP) return;
     // One buzz per moment: a button whose own handler buzzes gets the page's
     // buzz on the same click too. Only 50 ms, so quick taps on an arrow each
     // buzz (a held key repeats every 140 ms).
     const now = performance.now();
     if (now - tapped < 50) return;
     tapped = now;
-    if (APP) { try { APP.postMessage({haptic: kind}); } catch { /* the app went away */ } return; }
-    if (!tick) {
-      tick = el('label', {'aria-hidden': 'true', style: {display: 'none'}}, el('input', {type: 'checkbox', switch: true, tabindex: '-1'}));
-      body.append(tick);
-    }
-    tick.click();
+    try { APP.postMessage({haptic: kind}); } catch { /* the app went away */ }
   }
   // Every button taps, not only the ones that remember to call haptic().
   // Keys that act when the finger goes down tap then, so they are left out.
@@ -341,6 +339,62 @@
     const b = e.target.closest && e.target.closest('button, .menu a');
     if (b && !b.disabled && !tapsOnDown.has(b) && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
+
+  // The website's buzz: a see-through label over each button's whole face,
+  // with a hidden switch inside (remote.css, label.buzz). The finger's
+  // pointer events reach the button as before. Its click goes to the switch
+  // first: the tap's click stops at the window, Safari clicks the switch for
+  // the label (the buzz), and the switch hands the button one click of its
+  // own once the switch has flipped. In that order because a button that
+  // redraws itself on a click takes its label and switch out of the page,
+  // and a switch out of the page does not flip (the light rows' bulbs did,
+  // 2026-10-02). The app buzzes natively and needs none of this.
+  const BUZZ = !APP && NATIVE_SWITCH && matchMedia('(pointer: coarse)').matches;
+  let handing = null;
+  function handOn(b, from) {
+    if (handing && handing.b === b) handing = null;
+    b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, view: window,
+      detail: from.detail || 1, button: from.button, clientX: from.clientX, clientY: from.clientY,
+      screenX: from.screenX, screenY: from.screenY,
+      altKey: from.altKey, ctrlKey: from.ctrlKey, metaKey: from.metaKey, shiftKey: from.shiftKey}));
+  }
+  function arm(b) {
+    if (b.querySelector(':scope > label.buzz')) return;
+    if (getComputedStyle(b).position === 'static') b.style.position = 'relative';
+    const sw = el('input', {type: 'checkbox', switch: true, tabindex: '-1', 'aria-hidden': 'true'});
+    for (const t of ['click', 'input']) sw.addEventListener(t, e => e.stopPropagation());
+    // After `change`: by then the switch has finished flipping, buzz and
+    // all, so a button that redraws itself can no longer cut it short.
+    sw.addEventListener('change', e => {
+      e.stopPropagation();
+      if (handing && handing.b === b) handOn(b, handing.from);
+    });
+    b.append(el('label', {class: 'buzz', 'aria-hidden': 'true'}, sw));
+  }
+  function armIn(node) {
+    if (node.nodeType !== 1) return;
+    if (node.matches('button')) arm(node);
+    for (const b of node.querySelectorAll('button')) arm(b);
+  }
+  if (BUZZ) {
+    addEventListener('click', e => {
+      const lab = e.target;
+      if (!e.isTrusted || !(lab instanceof HTMLLabelElement) || !lab.classList.contains('buzz')) return;
+      e.stopPropagation();
+      const b = lab.parentElement;
+      handing = {b, from: e};
+      // Safari found no switch to click: the button still gets its click.
+      setTimeout(() => { if (handing && handing.b === b) handOn(b, e); }, 0);
+    }, true);
+    armIn(body);
+    // New buttons, and a button whose text was rewritten, which drops its label.
+    new MutationObserver(list => {
+      for (const m of list) {
+        if (m.target.nodeType === 1 && m.target.matches('button')) arm(m.target);
+        for (const n of m.addedNodes) armIn(n);
+      }
+    }).observe(body, {childList: true, subtree: true});
+  }
 
   // ------------------------------------------------------------ the Wi-Fi line
   // At home a TV press goes straight to the Mini over the Wi-Fi, on a WebRTC

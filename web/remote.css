@@ -565,3 +565,13 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
   .toast { max-width: 440px; margin: 0 auto; }
 }
+
+/* The website's buzz (remote.js, arm): since iOS 26.5 only a real tap on a
+   switch's label buzzes, so every button carries a see-through label over its
+   whole face with a hidden switch inside. The button isolates it, so the
+   label never sits above anything outside the button. */
+button:has(> label.buzz) { isolation: isolate; }
+label.buzz { position: absolute; inset: 0; z-index: 1; border-radius: inherit; cursor: inherit;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+label.buzz > input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; visibility: hidden; pointer-events: none; }
+button:disabled > label.buzz { display: none; }

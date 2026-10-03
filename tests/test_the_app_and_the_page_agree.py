@@ -35,5 +35,28 @@ class TheAppAndThePageAgree(unittest.TestCase):
         self.assertRegex(PAGE, r"window\.jarvisRemote = \{\s*key\(k\)")
 
 
+
+class TheWebsiteBuzz(unittest.TestCase):
+    """Since iOS 26.5 (WebKit bug 309082) a page cannot buzz from code: only a
+    real tap on a switch's label does. The page used to click a hidden switch
+    from code, and on 2026-10-02 Chris found the website silent."""
+
+    CSS = (ROOT / "web" / "remote.css").read_text()
+
+    def test_no_switch_is_clicked_from_code(self):
+        self.assertNotIn("tick.click()", PAGE)
+        self.assertNotRegex(PAGE, r"label[^\n;]*\.click\(\)")
+
+    def test_every_button_carries_a_label_with_a_switch(self):
+        self.assertIn("b.append(el('label', {class: 'buzz'", PAGE)
+        self.assertIn("for (const b of node.querySelectorAll('button')) arm(b);", PAGE)
+        self.assertIn("label.buzz { position: absolute; inset: 0;", self.CSS)
+
+    def test_the_button_gets_its_click_after_the_switch_flips(self):
+        # A button that redraws itself on a click would take its switch out
+        # of the page before it flipped (the light rows' bulbs did).
+        self.assertRegex(PAGE, r"sw\.addEventListener\('change', e => \{\s*e\.stopPropagation\(\);\s*if \(handing")
+
+
 if __name__ == "__main__":
     unittest.main()
