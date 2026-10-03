@@ -1,19 +1,26 @@
 /* The phone remote, for both rooms. Glass panels over the room's wallpaper.
    The wallpaper sets two numbers: --accent (a colour picked from the picture)
    and --glass (how dark the glass is; a bright picture gets darker glass so
-   the white text stays readable). remote.js sets both. */
+   the white text stays readable). remote.js sets both.
+
+   Speed: only transform, opacity and a clip ever animate, and only big
+   containers are glass. A blur costs the phone an extra pass for every
+   frame that moves under it, so a row of small buttons inside one glass
+   card is plain see-through white, not glass of its own. */
 
 :root {
   --accent: #ffc27a;
   --glass: .3;
   --scrim: .1;
   --ink: #fff;
-  --ink-2: rgba(255, 255, 255, .72);
-  --ink-3: rgba(255, 255, 255, .55);
+  --ink-2: rgba(255, 255, 255, .74);
+  --ink-3: rgba(255, 255, 255, .58);
   --line: rgba(255, 255, 255, .14);
   --white: rgba(255, 255, 255, .94);
   --dark: #0b0d12;
   --bad: #ffa594;
+  --fill: rgba(255, 255, 255, .12);
+  --fill-2: rgba(255, 255, 255, .2);
   --top: max(env(safe-area-inset-top, 0px), 16px);
   --bottom: max(calc(env(safe-area-inset-bottom, 0px) - 4px), 14px);
   --kb: 0px;
@@ -21,7 +28,7 @@
      came. Things that move across the screen take the ease in and out. */
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --ease-move: cubic-bezier(.77, 0, .175, 1);
-  --t-press: 160ms;
+  --t-press: 140ms;
   color-scheme: dark;
 }
 
@@ -39,18 +46,19 @@ body {
   overscroll-behavior: none;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
-button { appearance: none; -webkit-appearance: none; border: 0; margin: 0; background: none; padding: 0; cursor: pointer; transition: transform var(--t-press) var(--ease-out); }
+/* touch-action: manipulation drops the browser's wait for a second tap. */
+button { appearance: none; -webkit-appearance: none; border: 0; margin: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; transition: transform var(--t-press) var(--ease-out); }
 button:disabled { cursor: default; }
 /* Every button sinks a little under the finger and springs back on release.
    remote.js adds .is-pressed for at least 90 ms, so a quick tap still shows.
    Wide rows sink less, so they do not look like they shrink. */
 button { --press: .95; }
-.row.link, .plug, .feed, .ask, .menu button, .menu a, .look, .wall-pick, .pill.big { --press: .975; }
+.row.link, .plug, .feed, .menu button, .menu a, .look, .wall-pick, .pill.big, .now, .search, .power-row, .scene-row { --press: .975; }
 @media (prefers-reduced-motion: no-preference) {
   button:active:not(:disabled), button.is-pressed:not(:disabled), .menu a.is-pressed { transform: scale(var(--press)); }
 }
 .menu a { transition: transform var(--t-press) var(--ease-out); }
-textarea, input[type="text"], input:not([type]) { -webkit-user-select: text; user-select: text; }
+textarea, input[type="text"], input[type="search"], input:not([type]) { -webkit-user-select: text; user-select: text; }
 h2, h3 { margin: 0; }
 h2 { font-size: 18px; font-weight: 700; }
 h3 { font-size: 15px; font-weight: 700; }
@@ -60,6 +68,7 @@ h3 { font-size: 15px; font-weight: 700; }
 .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ic.s14 { width: 14px; height: 14px; } .ic.s16 { width: 16px; height: 16px; } .ic.s18 { width: 18px; height: 18px; }
 .ic.s22 { width: 22px; height: 22px; } .ic.s24 { width: 24px; height: 24px; } .ic.s26 { width: 26px; height: 26px; }
+.ic.s30 { width: 30px; height: 30px; }
 .ic.bold { stroke-width: 2.4; } .ic.heavy { stroke-width: 2.6; }
 .ic.accent { color: var(--accent); }
 
@@ -85,6 +94,14 @@ body[data-open="none"] .scrim { opacity: 0; }
   border: .5px solid rgba(255, 255, 255, .24);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -1px 0 rgba(255, 255, 255, .06), 0 10px 30px rgba(0, 0, 0, .22);
 }
+/* Small keys inside a face skip the blur: every blurred layer costs the
+   phone's graphics chip on each frame, and the Video face had eleven. A
+   denser tint stands in for the frost. */
+.act.glass, .tool.glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(22, 25, 34, calc(var(--glass) + .34));
+}
 
 /* ----------------------------------------------------------------- header */
 .top { position: fixed; top: calc(var(--top) + 2px); left: 16px; right: 16px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
@@ -95,9 +112,9 @@ body[data-open="none"] .scrim { opacity: 0; }
 .alive { width: 8px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .4); transition: background .3s, box-shadow .3s; }
 .alive.up { background: #7ef0a8; box-shadow: 0 0 8px rgba(126, 240, 168, .9); }
 .alive.bad { background: #ff8f7a; box-shadow: 0 0 8px rgba(255, 143, 122, .7); }
-.round { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); transition: transform var(--t-press) var(--ease-out), color .25s ease; }
-.round[aria-pressed="true"] { color: var(--accent); }
-.now { position: fixed; top: calc(var(--top) + 56px); left: 20px; right: 20px; margin: 0; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, .88); text-shadow: 0 1px 10px rgba(0, 0, 0, .5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.round { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--ink-2); transition: transform var(--t-press) var(--ease-out), color .25s ease, background-color .2s ease; }
+#power.off { color: var(--ink-3); }
+#power.on { color: var(--accent); }
 
 .menu { position: fixed; top: calc(var(--top) + 52px); left: 16px; width: min(276px, calc(100vw - 32px)); padding: 6px; border-radius: 26px; display: flex; flex-direction: column; gap: 2px; -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 18px 40px rgba(0, 0, 0, .35); transform-origin: 30px 0; }
 .menu button { height: 58px; padding: 0 14px; border-radius: 20px; display: flex; align-items: center; gap: 12px; text-align: left; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
@@ -111,8 +128,10 @@ body[data-open="none"] .scrim { opacity: 0; }
 .menu a { height: 48px; padding: 0 14px; border-radius: 20px; display: flex; align-items: center; justify-content: space-between; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
 
 /* ------------------------------------------------------------- the panels */
-.stage { position: fixed; top: calc(var(--top) + 90px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
+.stage { position: fixed; top: calc(var(--top) + 56px); left: 16px; right: 16px; bottom: calc(var(--bottom) + 66px); }
 .panel { max-height: 100%; }
+/* A card's whole length scrolls inside it, so its first line is never cut
+   in half under the header. */
 .panel.card { border-radius: 34px; padding: 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; }
 .panel.card::-webkit-scrollbar { display: none; }
 /* Rows keep their height and the card scrolls; a squeezed row would vanish. */
@@ -124,17 +143,22 @@ body[data-open="none"] .scrim { opacity: 0; }
 .titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sub { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .note { margin: 0; font-size: 13px; line-height: 1.35; color: var(--ink-2); }
-.note.centre { text-align: center; font-size: 12px; color: rgba(255, 255, 255, .66); }
+.note.centre { text-align: center; font-size: 13px; }
 .note.bad { color: var(--bad); }
 .head-actions { flex: none; display: flex; gap: 6px; }
-.pill { height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(255, 255, 255, .12); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); font-size: 13px; font-weight: 600; white-space: nowrap; transition: transform var(--t-press) var(--ease-out), opacity .2s ease, background-color .2s ease, color .2s ease; }
+.pill { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--fill); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); font-size: 13px; font-weight: 600; white-space: nowrap; transition: transform var(--t-press) var(--ease-out), opacity .2s ease, background-color .2s ease, color .2s ease; }
 .pill.big { height: 44px; border-radius: 22px; font-size: 14px; }
 .pill.white, .pill.save:not(:disabled) { background: var(--white); color: var(--dark); border-color: transparent; font-weight: 700; }
 .pill:disabled { opacity: .45; }
+.pill.icon-pill { width: 44px; height: 44px; padding: 0; border-radius: 22px; display: flex; align-items: center; justify-content: center; }
 .two-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* A new scene has no Delete, so Save takes the whole row. */
+.two-buttons > [hidden] + :last-child { grid-column: 1 / -1; }
+.row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.row-head h3 { font-size: 14px; color: var(--ink-2); font-weight: 600; letter-spacing: .01em; }
 
-.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: 22px; background: rgba(0, 0, 0, .24); }
-.seg button { position: relative; height: 38px; padding: 0 12px; border-radius: 19px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .24s ease; white-space: nowrap; }
+.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: 24px; background: rgba(0, 0, 0, .24); }
+.seg button { position: relative; height: 40px; padding: 0 12px; border-radius: 20px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .24s ease; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--white); color: var(--dark); }
 /* The thumb: one white pill, clipped to the picked button, that slides
    when the pick changes. remote.js places it; the button then goes clear. */
@@ -142,29 +166,98 @@ body[data-open="none"] .scrim { opacity: 0; }
 .thumb.still { transition: none; }
 .seg.glides button[aria-pressed="true"], .bar.glides button[aria-expanded="true"] { background: transparent; }
 
-/* -------------------------------------------------------------------- TV */
-.panel.tv { height: 100%; display: flex; flex-direction: column; gap: 12px; }
-.pad { position: relative; flex: 1 1 auto; min-height: 150px; border-radius: 34px; touch-action: none; overflow: hidden; container-type: size; }
-/* A short pad (a small phone) keeps one line of help and clears the switch. */
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; flex: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+.chips:empty { display: none; }
+.chips button { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; border: .5px solid rgba(255, 255, 255, .18); background: var(--fill); font-size: 14px; font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 8px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease, opacity .2s ease; }
+.chips button[aria-pressed="true"] { background: var(--white); border-color: var(--white); color: var(--dark); }
+.chips button:disabled { opacity: .4; }
+.chips button.busy { opacity: .55; }
+.chips .add { width: 44px; padding: 0; justify-content: center; border-style: dashed; background: transparent; }
+
+/* ----------------------------------------------------------------- TV tab */
+.panel.tv { height: 100%; display: flex; flex-direction: column; gap: 10px; }
+
+/* Now: what is on the TV. The badge wears the app's own colours. */
+.now { position: relative; flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 36px; align-items: center; gap: 12px; min-height: 68px; padding: 11px 12px; border-radius: 26px; text-align: left; overflow: hidden; }
+.badge { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--app-bg, rgba(255, 255, 255, .14)); color: var(--app-ink, #fff); font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1; text-align: center; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); transition: background-color .3s ease, color .3s ease; }
+.badge .ic { width: 22px; height: 22px; }
+.now-lines { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.now-top { font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-sub { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-sub:empty { display: none; }
+.now-go { width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center; background: var(--fill); color: var(--ink-2); transition: background-color .2s ease, color .2s ease, transform .26s var(--ease-out); }
+body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); }
+/* A playing video's place, along the card's bottom edge. */
+.now-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); opacity: 0; transition: opacity .3s ease; }
+.now-bar.on { opacity: .9; }
+
+/* The faces share one box; only the one in use is shown. */
+.faces { position: relative; flex: 1 1 auto; min-height: 0; }
+.face { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; }
+.face-home { overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; padding-bottom: 6px; gap: 12px; }
+.face-home::-webkit-scrollbar { display: none; }
+.face-home > *, .home-body > * { flex-shrink: 0; }
+.home-body { display: flex; flex-direction: column; gap: 12px; }
+.face-home .chips { margin: 0 -16px; }
+
+/* Search: one field for the app's own search page and for a pasted link. */
+.search { flex: none; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 4px 0 16px; border-radius: 24px; color: var(--ink-2); }
+.search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 16px; -webkit-appearance: none; appearance: none; }
+.search input::placeholder { color: rgba(255, 255, 255, .55); }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.search .paste { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--ink-2); background: var(--fill); }
+.search-in { display: flex; flex-direction: column; gap: 8px; }
+.search-in .link-go { height: 52px; border-radius: 18px; background: var(--white); color: var(--dark); font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 16px; }
+.search-in .link-go span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-in .note { padding: 0 4px; }
+
+/* App tiles: the app's own colours and name. No pictures to wait for. */
+.recent-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; flex: none; scroll-snap-type: x proximity; scroll-padding: 0 16px; }
+.recent-row::-webkit-scrollbar { display: none; }
+.recent-row:empty { display: none; }
+.app-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.app { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px; padding: 9px 11px; border-radius: 16px; background: var(--app-bg, #222); color: var(--app-ink, #fff); text-align: left; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); --press: .94; transition: transform var(--t-press) var(--ease-out), opacity .2s ease; }
+.app .name { font-size: 15px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; }
+.app .more { font-size: 11px; font-weight: 600; opacity: .78; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-grid .app { height: 62px; }
+/* 14 px fits every name on one line in a third of a phone (measured 2026-10-02). */
+.app-grid .app .name { font-size: 14px; }
+.recent-row .app { flex: none; width: 140px; height: 82px; scroll-snap-align: start; }
+.recent-row .app .resume { position: absolute; top: 8px; left: 10px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .34); color: #fff; }
+.app.busy { opacity: .6; }
+.app.group-head { grid-column: 1 / -1; height: auto; padding: 8px 2px 0; background: none; box-shadow: none; color: var(--ink-2); font-size: 13px; font-weight: 600; pointer-events: none; }
+.ultra-start { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 20px; background: rgba(0, 0, 0, .22); }
+
+/* Off: one big button, then the apps that wake the TV and open. */
+.face-off { align-items: stretch; justify-content: center; gap: 14px; }
+.power-big { align-self: center; width: 148px; height: 148px; border-radius: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 700; color: var(--ink); --press: .93; }
+.power-big .ic { width: 34px; height: 34px; color: var(--accent); }
+.power-big.waking .ic { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+
+/* Browse: the pad fills the face; three tools under it. */
+.pad { position: relative; flex: 1 1 auto; min-height: 150px; border-radius: 30px; touch-action: none; overflow: hidden; container-type: size; }
 @container (max-height: 240px) {
   .pad-hint { top: 52px; padding-bottom: 0; }
   .pad-hint .h2 { display: none; }
 }
-.pad-mode { position: absolute; top: 12px; left: 12px; grid-auto-columns: auto; }
+.pad-mode { position: absolute; top: 10px; left: 10px; grid-auto-columns: auto; z-index: 1; }
 .pad-hint { position: absolute; top: 56px; bottom: 0; left: 0; right: 80px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 12px 44px; text-align: center; pointer-events: none; }
-.pad-hint .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .9); }
-.pad-hint .h2 { font-size: 13px; color: rgba(255, 255, 255, .66); }
+.pad-hint .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.pad-hint .h2 { font-size: 13px; color: var(--ink-2); }
 .pad-hint .h3 { height: 20px; font-size: 14px; font-weight: 600; color: var(--accent); }
 /* The finger's glow. remote.js moves it with transform only, and it fades
    and grows in on touch and fades out on release. */
-.touch-mark { position: absolute; top: 0; left: 0; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 28px; background: radial-gradient(circle, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 70%); pointer-events: none; opacity: 0; scale: .6; transition: opacity .22s ease, scale .26s var(--ease-out); }
+.touch-mark { position: absolute; top: 0; left: 0; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 28px; background: radial-gradient(circle, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 70%); pointer-events: none; opacity: 0; scale: .6; transition: opacity .22s ease, scale .26s var(--ease-out); will-change: transform; }
 .touch-mark.on { opacity: 1; scale: 1; transition-duration: .12s, .2s; }
-
 /* The ring fits whichever is smaller, the width or the height of the pad. */
 .dpad { position: absolute; top: 56px; bottom: 12px; left: 0; right: 80px; display: flex; align-items: center; justify-content: center; container-type: size; --dp: min(240px, 94cqmin); }
 .dpad::before { content: ""; position: absolute; width: var(--dp); height: var(--dp); border-radius: 50%; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
 .dpad > button { position: absolute; display: flex; align-items: center; justify-content: center; }
-.dpad .dir { width: calc(var(--dp) * .27); height: calc(var(--dp) * .27); border-radius: 50%; color: var(--ink); --press: .88; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.dpad .dir { width: max(48px, calc(var(--dp) * .27)); height: max(48px, calc(var(--dp) * .27)); border-radius: 50%; color: var(--ink); --press: .88; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
 .dpad .dir:active, .dpad .dir.is-pressed { background: rgba(255, 255, 255, .14); }
 /* translate, not transform, so the press scale stacks on top of it. */
 .dpad .up { translate: 0 calc(var(--dp) * -.36); }
@@ -172,83 +265,98 @@ body[data-open="none"] .scrim { opacity: 0; }
 .dpad .left { translate: calc(var(--dp) * -.36) 0; }
 .dpad .right { translate: calc(var(--dp) * .36) 0; }
 .dpad .ok { width: calc(var(--dp) * .38); height: calc(var(--dp) * .38); border-radius: 50%; background: var(--white); color: var(--dark); font-size: 17px; font-weight: 700; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
-
-/* Ultra scroll fills the pad below the mode switch; the wheel steps aside. */
-.pad.ultra-mode .wheel { display: none; }
-.ultra { position: absolute; top: 60px; bottom: 12px; left: 12px; right: 12px; display: flex; flex-direction: column; }
-.ultra-start { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-.ultra-start .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .9); }
-.ultra-sites { display: flex; gap: 10px; }
-.ultra-sites .pill { min-width: 108px; }
-.ultra-on { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.ultra-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.stepper { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 22px; background: rgba(0, 0, 0, .24); }
-.stepper button { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; }
-.stepper button:disabled { opacity: .35; }
-.stepper span { min-width: 26px; text-align: center; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-/* The TV in small. remote.js places each feed as the TV does (ultraGrid). */
-.ultra-map { position: relative; flex: none; width: min(100%, 46cqh * 16 / 9, (100cqh - 302px) * 16 / 9); min-width: 120px; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 10px; background: rgba(0, 0, 0, .34); border: .5px solid rgba(255, 255, 255, .14); }
-.ultra-map button { position: absolute; border-radius: 5px; background: rgba(255, 255, 255, .16); border: .5px solid rgba(255, 255, 255, .24); font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
-.ultra-map button[aria-pressed="true"] { background: var(--white); border-color: var(--white); color: var(--dark); }
-.ultra-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.ultra-acts button { height: 54px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, .86); --press: .92; transition: transform var(--t-press) var(--ease-out); }
-.ultra-map button.next { animation: feed-next .34s var(--ease-out); }
-.ultra-map button.prev { animation: feed-prev .34s var(--ease-out); }
-@keyframes feed-next { 40% { translate: 0 -14%; background-color: var(--accent); } }
-@keyframes feed-prev { 40% { translate: 0 14%; background-color: var(--accent); } }
-.ultra-swipe { flex: 1; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; text-align: center; }
-.ultra-swipe .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .9); }
-.ultra-swipe .h2 { font-size: 13px; color: rgba(255, 255, 255, .66); }
-.ultra-swipe .h3 { height: 20px; font-size: 14px; font-weight: 600; color: var(--accent); }
-/* A short pad (a small phone) drops the arrow keys: a swipe does the same. */
-@container (max-height: 400px) {
-  .ultra .ultra-ways, .ultra .ultra-swipe .h2 { display: none; }
-  .ultra-map { width: min(100%, (100cqh - 240px) * 16 / 9); }
-}
-.ultra-ways { display: flex; gap: 10px; }
-.ultra-ways .key { flex: 1; height: 52px; }
-.wheel { position: absolute; top: 12px; right: 12px; bottom: 12px; width: 60px; border-radius: 24px; background: rgba(0, 0, 0, .24); border: 1px solid rgba(255, 255, 255, .12); overflow: hidden; touch-action: none; cursor: ns-resize; transition: border-color .2s; }
+.wheel { position: absolute; top: 60px; right: 10px; bottom: 10px; width: 64px; border-radius: 24px; background: rgba(0, 0, 0, .24); border: 1px solid rgba(255, 255, 255, .12); overflow: hidden; touch-action: none; cursor: ns-resize; transition: border-color .2s; }
 .wheel.up, .wheel.down { border-color: var(--accent); }
 .wheel-arrow { position: absolute; left: 0; right: 0; display: flex; justify-content: center; color: rgba(255, 255, 255, .55); transition: color .15s; }
 .wheel-arrow.top { top: 12px; } .wheel-arrow.bottom { bottom: 12px; }
 .wheel.up .wheel-arrow.top, .wheel.down .wheel-arrow.bottom { color: var(--accent); }
 .ridges { position: absolute; top: 46px; bottom: 46px; left: 10px; right: 10px; overflow: hidden; border-radius: 14px; }
-.ridge-track { position: absolute; left: 0; right: 0; top: -28px; display: flex; flex-direction: column; gap: 11px; }
+.ridge-track { position: absolute; left: 0; right: 0; top: -28px; display: flex; flex-direction: column; gap: 11px; will-change: transform; }
 .ridge-track i { display: block; height: 3px; margin: 0 6px; border-radius: 2px; background: rgba(255, 255, 255, .28); flex: none; }
+/* The picture of the TV fills the pad; the wheel steps aside. */
+.pad.picture-mode .wheel { display: none; }
+.shot { position: absolute; top: 60px; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.shot-frame { position: relative; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; background: rgba(0, 0, 0, .4); display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.shot-frame img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; aspect-ratio: 16 / 9; object-fit: contain; transition: opacity .2s ease, filter .2s ease; }
+.shot-frame img:not([src]) { visibility: hidden; }
+.shot.loading .shot-frame img { opacity: .55; filter: saturate(.6); }
+.shot-tap { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .35); pointer-events: none; opacity: 0; }
+.shot-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 4px; }
+.tools { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.tool { height: 56px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--ink); padding: 0 8px; white-space: nowrap; }
+.tool span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.keys3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-/* The video card. The bar is the slider: slide sideways to pick a time,
-   let go to jump there. The fill moves by transform only. */
-.now-card { flex: none; border-radius: 28px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-.now-title { padding: 2px 8px 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.now-title:empty { display: none; }
-.scrub { position: relative; height: 44px; border-radius: 22px; overflow: hidden; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); touch-action: none; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
-.scrub .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* Video and music: a card with the bar and the transport, then the site's
+   own buttons. Only the card is glass; its buttons are plain fills. */
+.media-card { flex: none; border-radius: 30px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.scrub { position: relative; height: 48px; border-radius: 24px; overflow: hidden; background: var(--fill); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); touch-action: none; cursor: ew-resize; outline: 0 solid transparent; outline-offset: 2px; }
+.scrub .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: color-mix(in srgb, var(--accent) 55%, transparent); will-change: transform; }
 .scrub.dragging { outline: 2px solid rgba(255, 255, 255, .9); }
+.scrub.quiet { height: 30px; cursor: default; }
+.scrub.quiet:not(.on) { display: none; }
 .scrub .t { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .3); }
+.scrub.quiet .t { font-size: 12px; }
 .scrub .at { left: 16px; }
 .scrub .len { right: 16px; color: var(--ink-2); }
-.now-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-.now-chips::-webkit-scrollbar { display: none; }
-.now-chips .pill { flex: none; }
-.now-chips .icon-pill { width: 36px; padding: 0; margin-left: auto; display: flex; align-items: center; justify-content: center; }
-.now-chips .pill[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
-.now-chips .pill.offer { background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
-/* A short phone keeps the bar and the buttons, not the title. */
-@media (max-height: 700px) { .now-title { display: none; } }
-.keys5 { display: grid; grid-template-columns: 1fr 1fr 1.3fr 1fr 1fr; gap: 8px; }
+.transport { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.round.big { width: 60px; height: 60px; border-radius: 30px; background: var(--fill); color: var(--ink); --press: .9; }
+.play { width: 76px; height: 76px; border-radius: 38px; display: grid; place-items: center; background: var(--white); color: var(--dark); box-shadow: inset 0 1px 0 #fff, 0 10px 30px rgba(0, 0, 0, .25); --press: .92; }
+.play.wide { width: auto; min-width: 120px; padding: 0 28px; font-size: 17px; font-weight: 700; }
+.song { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 0; min-width: 0; }
+.song-title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.act { height: 56px; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--ink); padding: 0 12px; }
+.act[aria-pressed="true"] { background: var(--white); color: var(--dark); border-color: transparent; }
+.act.offer { grid-column: 1 / -1; background: var(--accent); color: var(--dark); border-color: transparent; font-weight: 700; }
+.act.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Ultra scroll: the TV in small, the feed buttons, the swipe area. */
+.face-ultra { border-radius: 30px; padding: 12px; container-type: size; }
+.ultra { position: absolute; inset: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ultra-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ultra .stepper { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 24px; background: rgba(0, 0, 0, .24); }
+.ultra .stepper button { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; }
+.ultra .stepper button:disabled { opacity: .35; }
+.ultra .stepper span { min-width: 26px; text-align: center; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The TV in small. remote.js places each feed as the TV does (ultraGrid). */
+.ultra-map { position: relative; flex: none; width: min(100%, 46cqh * 16 / 9, (100cqh - 290px) * 16 / 9); min-width: 120px; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 10px; background: rgba(0, 0, 0, .34); border: .5px solid rgba(255, 255, 255, .14); }
+.ultra-map button { position: absolute; border-radius: 5px; background: rgba(255, 255, 255, .16); border: .5px solid rgba(255, 255, 255, .24); font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
+.ultra-map button[aria-pressed="true"] { background: var(--white); border-color: var(--white); color: var(--dark); }
+.ultra-map button.next { animation: feed-next .34s var(--ease-out); }
+.ultra-map button.prev { animation: feed-prev .34s var(--ease-out); }
+@keyframes feed-next { 40% { translate: 0 -14%; background-color: var(--accent); } }
+@keyframes feed-prev { 40% { translate: 0 14%; background-color: var(--accent); } }
+.ultra-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ultra-acts button { height: 56px; border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, .88); --press: .92; background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.ultra-swipe { flex: 1; min-height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; touch-action: none; }
+.ultra-swipe .h1 { font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.ultra-swipe .h2 { font-size: 13px; color: var(--ink-2); }
+.ultra-swipe .h3 { height: 20px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.ultra-ways { display: flex; gap: 10px; }
+.ultra-ways .key { flex: 1; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; color: var(--ink); background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; --press: .92; }
+/* A short face (a small phone) drops the arrow keys: a swipe does the same. */
+@container (max-height: 400px) {
+  .ultra .ultra-ways, .ultra .ultra-swipe .h2 { display: none; }
+  .ultra-map { width: min(100%, (100cqh - 220px) * 16 / 9); }
+}
+
+/* Screensaver: the theme's name, previous and next, and Wake. */
+.face-saver { justify-content: center; }
+.saver-card { border-radius: 30px; padding: 22px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.saver-name { font-size: 24px; font-weight: 700; letter-spacing: -.01em; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saver-card .transport { margin-top: 16px; }
+
+/* The dock: Back, Pointer, Home and the volume, on every face. */
+.dock { flex: none; display: flex; gap: 2px; height: 60px; padding: 4px; border-radius: 30px; }
+.dk { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .16s ease, color .2s ease; }
+.dk:active, .dk.is-pressed { background: var(--fill-2); }
+#pad-key[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+.vol { flex: 2.4 1 0; display: flex; gap: 2px; padding: 0 0 0 2px; border-left: .5px solid rgba(255, 255, 255, .16); margin-left: 2px; }
+.vol .dk { background: rgba(255, 255, 255, .07); }
+
 /* Faces: each kind of thing on the TV keeps only the buttons that work on
-   it. Ultra scroll takes no typing, seeking or play key, so Home stands
-   alone and the pad gets the room. */
-body[data-face="ultra"] .keys5 { grid-template-columns: 1fr; }
-body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #open-typing { display: none; }
-.key { height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; color: var(--ink); --press: .92; }
-.key.white { background: var(--white); color: var(--dark); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 10px 30px rgba(0, 0, 0, .25); }
-.volume { display: grid; grid-template-columns: 76px minmax(0, 1fr) 76px; gap: 4px; padding: 4px; height: 56px; border-radius: 28px; }
-.volume button { border-radius: 24px; background: rgba(255, 255, 255, .12); display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
-.volume .mute { background: transparent; font-size: 15px; font-weight: 600; }
-.volume button:active, .volume button.is-pressed { background: rgba(255, 255, 255, .22); }
-.ask { height: 52px; border-radius: 26px; padding: 0 18px; display: flex; align-items: center; gap: 12px; color: rgba(255, 255, 255, .8); font-size: 15px; text-align: left; flex: none; }
+   it. Ultra scroll moves with swipes, so the Pointer key steps aside. */
+body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face="screensaver"] #pad-key { opacity: .35; pointer-events: none; }
 
 /* ---------------------------------------------------------------- Lights */
 .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -259,29 +367,30 @@ body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #ope
 .look .stripe { display: flex; gap: 2px; width: 28px; height: 3px; }
 .look .stripe i { flex: 1 1 0; height: 3px; border-radius: 2px; }
 .look .n { font-size: 14px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.look .d { font-size: 11px; line-height: 1.3; color: rgba(255, 255, 255, .7); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.look .d { font-size: 11px; line-height: 1.3; color: rgba(255, 255, 255, .72); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .look.new { border: 1px dashed rgba(255, 255, 255, .38); background: transparent; box-shadow: none; align-items: center; justify-content: center; gap: 4px; color: rgba(255, 255, 255, .82); font-size: 13px; font-weight: 600; text-align: center; }
 .kill { --press: .85; position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 14px; border: 2px solid rgba(16, 18, 26, .9); background: #ff8f7a; color: #1a0a08; display: flex; align-items: center; justify-content: center; }
 .kill .ic { width: 12px; height: 12px; stroke-width: 3.2; }
 
 .light-list { display: flex; flex-direction: column; gap: 8px; }
-.bar-light { position: relative; height: 52px; border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; }
+.bar-light { position: relative; height: 56px; border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, .10); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; }
 .bar-light.picked { outline: 2px solid rgba(255, 255, 255, .9); }
-/* The fill is full width and scaled, so a level change never relays out. */
+/* The fill is full width and scaled, so a level change never relays out.
+   It is bold enough to read as a level, the way Control Center's are. */
 .bar-light .fill { position: absolute; top: 0; left: 0; bottom: 0; right: 0; transform-origin: left center; transform: scaleX(0); transition: transform .32s var(--ease-out); }
 .bar-light.dragging .fill { transition: none; }
 .bar-light input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
-.bar-light .bulb { position: absolute; top: 6px; left: 6px; width: 40px; height: 40px; border-radius: 14px; background: rgba(0, 0, 0, .28); color: rgba(255, 255, 255, .8); display: flex; align-items: center; justify-content: center; --press: .88; }
+.bar-light .bulb { position: absolute; top: 6px; left: 6px; width: 44px; height: 44px; border-radius: 14px; background: rgba(0, 0, 0, .28); color: rgba(255, 255, 255, .8); display: flex; align-items: center; justify-content: center; --press: .88; }
 .bar-light.on .bulb { background: var(--white); color: var(--dark); }
 .bar-light .label, .bar-light .val { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .6); pointer-events: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .3); }
-.bar-light .label { left: 58px; right: 70px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 52px; }
+.bar-light .label { left: 62px; right: 70px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 56px; }
 .bar-light .val { right: 16px; font-size: 14px; }
 .bar-light.on .label, .bar-light.on .val { color: var(--ink); }
 .bar-light.quiet .val { color: var(--bad); }
-.plug { width: 100%; height: 52px; border-radius: 18px; padding: 0 16px 0 6px; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
+.plug { width: 100%; height: 56px; border-radius: 18px; padding: 0 16px 0 6px; display: flex; align-items: center; gap: 12px; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); outline: 0 solid transparent; outline-offset: 2px; transition: transform var(--t-press) var(--ease-out), background-color .2s ease; }
 .plug.on { background: rgba(255, 194, 122, .86); color: #2a1606; }
 .plug.picked { outline: 2px solid rgba(255, 255, 255, .9); }
-.plug .icon { width: 40px; height: 40px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .28); }
+.plug .icon { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .28); }
 .plug.on .icon { background: rgba(255, 255, 255, .55); }
 .plug .label { flex: 1; text-align: left; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plug .val { font-size: 14px; font-weight: 600; }
@@ -302,7 +411,6 @@ body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #ope
 .feed-text { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .feed .big { font-size: 17px; font-weight: 700; }
 .feed .small { font-size: 12px; font-weight: 500; color: rgba(11, 13, 18, .66); }
-.row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .meals { display: flex; flex-direction: column; gap: 10px; }
 .meal { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 20px; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .14); }
 .meal .line { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
@@ -311,18 +419,19 @@ body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #ope
 .meal input[type="time"] { flex: 1 1 auto; min-width: 92px; max-width: 140px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); color-scheme: dark; font-size: 19px; font-weight: 600; letter-spacing: -.01em; text-align: left; -webkit-user-select: text; user-select: text; }
 .meal input[type="time"]::-webkit-calendar-picker-indicator { display: none; }
 .meal input[type="time"]::-webkit-date-and-time-value { text-align: left; }
-.stepper { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding: 2px; border-radius: 20px; background: rgba(0, 0, 0, .24); }
-.stepper button { width: 36px; height: 36px; border-radius: 18px; background: rgba(255, 255, 255, .12); display: flex; align-items: center; justify-content: center; --press: .86; transition: transform var(--t-press) var(--ease-out), opacity .2s ease; }
-.stepper button:disabled { opacity: .35; }
-.stepper output { min-width: 58px; text-align: center; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.meal .drop { flex: none; width: 36px; height: 36px; border-radius: 18px; color: rgba(255, 255, 255, .7); display: flex; align-items: center; justify-content: center; }
+.meal .stepper { flex: none; display: flex; align-items: center; gap: 2px; height: 44px; padding: 2px; border-radius: 22px; background: rgba(0, 0, 0, .24); }
+.meal .stepper button { width: 40px; height: 40px; border-radius: 20px; background: rgba(255, 255, 255, .12); display: flex; align-items: center; justify-content: center; --press: .86; transition: transform var(--t-press) var(--ease-out), opacity .2s ease; }
+.meal .stepper button:disabled { opacity: .35; }
+.meal .stepper output { min-width: 58px; text-align: center; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.meal .drop { flex: none; width: 40px; height: 40px; border-radius: 20px; color: rgba(255, 255, 255, .7); display: flex; align-items: center; justify-content: center; }
 .days { display: flex; gap: 4px; }
-.days button { width: 32px; height: 32px; border-radius: 16px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); --press: .86; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
+.days button { width: 34px; height: 34px; border-radius: 17px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); --press: .86; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
 .days button[aria-pressed="true"] { background: var(--white); color: var(--dark); }
 
 /* -------------------------------------------------------------- Settings */
-.settings { gap: 0; padding-top: 4px; }
-.settings h2 { margin: 16px 0 6px; }
+.settings { gap: 0; }
+.settings h2 { margin: 18px 0 6px; }
+.settings h2:first-child { margin-top: 2px; }
 .settings > .note { margin-bottom: 12px; }
 .settings > .seg { margin-bottom: 12px; }
 .walls { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 6px 16px 6px; scroll-padding: 0 16px; scroll-snap-type: x proximity; }
@@ -335,25 +444,21 @@ body[data-face="ultra"] .keys5 > :not([data-home]), body[data-face="ultra"] #ope
 .wall-pick span { font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); transition: color .2s ease; }
 .wall-pick[aria-pressed="true"] span { color: var(--ink); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; border-top: .5px solid rgba(255, 255, 255, .14); font-size: 15px; }
-/* Previous and Next theme, with the theme on the TV between them. */
-.stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; padding: 6px 0; }
-.stepper .round { background: rgba(255, 255, 255, .12); color: var(--ink); }
-.stepper .step-name { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
-.stepper #theme-name { max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.column { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 0; }
-.row.slim { border-top: 0; min-height: 40px; font-size: 14px; }
+.row.slim { border-top: 0; min-height: 44px; font-size: 15px; }
 .row.link { width: 100%; text-align: left; }
 .row.link { transition: transform var(--t-press) var(--ease-out), color .16s ease; }
 .row.link:active, .row.link.is-pressed { color: var(--accent); }
 .lines { display: flex; flex-direction: column; gap: 2px; }
 .lines .note { font-size: 12px; color: rgba(255, 255, 255, .66); }
 .lines.across { flex-direction: row; justify-content: space-between; }
-.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 8px; padding: 2px 16px; }
-.chips::-webkit-scrollbar { display: none; }
-.chips button { flex: none; height: 40px; padding: 0 16px; border-radius: 20px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .10); font-size: 14px; font-weight: 600; white-space: nowrap; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease, border-color .2s ease; }
-.chips button[aria-pressed="true"] { background: var(--white); border-color: var(--white); color: var(--dark); }
-.chips button:disabled { opacity: .4; }
 input[type="range"]#speed { width: 100%; margin: 0; accent-color: var(--accent); }
+.scene-list { display: flex; flex-direction: column; }
+.scene-list:empty { display: none; }
+.scene-row { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: .5px solid rgba(255, 255, 255, .14); text-align: left; }
+.scene-row .lines { min-width: 0; }
+.scene-row .lines span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scene-row .room { font-size: 12px; color: var(--ink-3); flex: none; }
 
 /* Switches. On an iPhone these are Safari's own switches (input switch),
    which also tap the phone's haptic engine. Elsewhere, a drawn copy. */
@@ -367,65 +472,96 @@ input[type="range"]#speed { width: 100%; margin: 0; accent-color: var(--accent);
 /* ----------------------------------------------------------------- Typing */
 .panel.typing { position: fixed; left: 16px; right: 16px; bottom: calc(var(--kb) + 12px); top: auto; max-height: calc(100% - var(--kb) - var(--top) - 104px); border-radius: 30px; gap: 12px; }
 #type-form { display: flex; flex-direction: column; gap: 12px; }
-textarea { display: block; width: 100%; height: 96px; padding: 12px 14px; border-radius: 18px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); color: var(--ink); font-size: 16px; line-height: 1.35; resize: none; outline: none; }
-textarea::placeholder, .look-dialog input::placeholder { color: rgba(255, 255, 255, .45); }
-.tools { display: flex; flex-direction: column; gap: 12px; }
-.tools.across { flex-direction: row; align-items: center; justify-content: space-between; }
-.tools.across .pill { flex: none; padding: 0 26px; }
-.keys3.small { gap: 8px; }
+textarea { display: block; width: 100%; height: 88px; padding: 12px 14px; border-radius: 18px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); color: var(--ink); font-size: 16px; line-height: 1.35; resize: none; outline: none; }
+textarea::placeholder, .sheet input::placeholder, .look-dialog input::placeholder { color: rgba(255, 255, 255, .45); }
+.typing .tools { display: flex; flex-direction: column; gap: 12px; }
+.typing .tools.across { flex-direction: row; align-items: center; justify-content: space-between; }
+.typing .tools.across .pill { flex: none; padding: 0 26px; }
+.keys3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .keys3.small .pill { height: 48px; border-radius: 24px; }
 /* The header's buttons fade one by one, not the header as a whole: glass
    inside a see-through box stops blurring until the fade ends. */
-.top > *, .now { transition: opacity .24s var(--ease-out), visibility 0s, transform var(--t-press) var(--ease-out), color .25s ease; }
-body[data-open="typing"] .bar, body[data-open="typing"] .top > *, body[data-open="typing"] .now { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
+.top > * { transition: opacity .24s var(--ease-out), visibility 0s, transform var(--t-press) var(--ease-out), color .25s ease; }
+body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .16s; }
 
 /* ------------------------------------------------------- picture, toast, bar */
 .credit { position: fixed; left: 24px; right: 24px; bottom: calc(var(--bottom) + 74px); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); pointer-events: none; }
 .credit strong { font-size: 17px; font-weight: 700; }
 .credit span { font-size: 13px; color: rgba(255, 255, 255, .85); }
 .credit .tv-line { font-size: 12px; color: var(--accent); font-weight: 600; }
-.toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom) + 62px); display: flex; justify-content: center; pointer-events: none; }
-body[data-open="typing"] .toast { top: calc(var(--top) + 8px); bottom: auto; }
-.toast > span { max-width: 100%; min-height: 36px; padding: 8px 16px; border-radius: 18px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(16, 18, 26, .55); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 8px 24px rgba(0, 0, 0, .25); }
+/* The toast sits over the top of the screen, clear of the dock and of a
+   thumb that is still on a button. */
+.toast { position: fixed; left: 16px; right: 16px; top: calc(var(--top) + 2px); display: flex; justify-content: center; pointer-events: none; }
+.toast > span { max-width: 100%; min-height: 44px; padding: 10px 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; background: rgba(16, 18, 26, .62); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 8px 24px rgba(0, 0, 0, .25); }
+.toast > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast.bad .ic { color: var(--bad); }
 
-.bar { position: fixed; left: 50%; bottom: var(--bottom); transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 26px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: opacity .24s var(--ease-out), visibility 0s; }
+.bar { position: fixed; left: 50%; bottom: var(--bottom); transform: translateX(-50%); display: flex; gap: 2px; padding: 4px; border-radius: 28px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 10px 30px rgba(0, 0, 0, .25); transition: opacity .24s var(--ease-out), visibility 0s; }
 /* The bar's white pill is one thumb that slides between tabs (remote.js),
    and the icons slide over to make room for the open tab's name. */
-.bar button { position: relative; height: 40px; min-width: 48px; padding: 0; border-radius: 20px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
+.bar button { position: relative; height: 44px; min-width: 52px; padding: 0; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; color: rgba(255, 255, 255, .86); --press: .9; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .26s ease; }
 .bar button span { display: none; }
 .bar button[aria-expanded="true"] { padding: 0 16px; background: var(--white); color: var(--dark); }
 .bar button[aria-expanded="true"] span { display: inline; }
 
-/* ----------------------------------------------------- the save-a-look sheet */
+/* ------------------------------------------------------------ the sheets */
+.sheet { width: min(440px, calc(100vw - 24px)); max-height: calc(100% - var(--top) - 24px); margin: auto auto calc(var(--bottom) + 8px); padding: 16px; border-radius: 30px; color: var(--ink); overflow-y: auto; }
+.sheet[open] { display: flex; flex-direction: column; gap: 12px; }
+/* The sheet takes the focus itself (autofocus), so no button opens ringed. */
+.sheet:focus { outline: none; }
+.sheet form { display: flex; flex-direction: column; gap: 12px; }
+.sheet::backdrop, .look-dialog::backdrop { background: rgba(4, 6, 10, .38); }
+.sheet[open] { animation: sheet-up .3s var(--ease-out); }
+.sheet[open]::backdrop, .look-dialog[open]::backdrop { animation: fade .28s var(--ease-out); }
+.sheet .row:first-of-type { border-top: 0; }
+.sheet input:not([type="checkbox"]), .sheet select { width: 100%; height: 48px; padding: 0 14px; border-radius: 16px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); font-size: 16px; outline: none; color: var(--ink); }
+.sheet select { -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, .7) 50%), linear-gradient(135deg, rgba(255, 255, 255, .7) 50%, transparent 50%); background-position: calc(100% - 20px) 21px, calc(100% - 15px) 21px; background-size: 5px 5px; background-repeat: no-repeat; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.power-row { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 20px; background: var(--white); color: var(--dark); text-align: left; }
+.power-row .note { color: rgba(11, 13, 18, .62); }
+.power-row.on-now { background: var(--fill-2); color: var(--ink); }
+.power-row.on-now .note { color: var(--ink-2); }
+
 .look-dialog { width: min(360px, calc(100vw - 32px)); margin: calc(var(--top) + 96px) auto auto; padding: 18px; border-radius: 30px; color: var(--ink); }
-.look-dialog::backdrop { background: rgba(4, 6, 10, .35); }
 /* The sheet grows in from the middle, and its shade fades with it. */
 .look-dialog[open] { animation: sheet-in .28s var(--ease-out); }
-.look-dialog[open]::backdrop { animation: fade .28s var(--ease-out); }
 .look-dialog form { display: flex; flex-direction: column; gap: 12px; }
 .look-dialog input { width: 100%; height: 48px; padding: 0 14px; border-radius: 16px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); font-size: 16px; outline: none; }
 
 @keyframes sheet-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes sheet-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* The room switch is a view transition where the browser has one: the old
    room fades into the new. Taps pass through to the page underneath. */
 ::view-transition { pointer-events: none; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .3s; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: cubic-bezier(.23, 1, .32, 1); }
+
+/* A short phone (an SE): the Now card loses its third line and the faces
+   their spare air. */
+@media (max-height: 700px) {
+  .now { min-height: 60px; padding: 8px 12px; }
+  .now-sub { display: none; }
+  .media-card { padding: 10px; gap: 10px; }
+  .round.big { width: 54px; height: 54px; }
+  .play { width: 68px; height: 68px; }
+  .act { height: 50px; }
+}
 
 /* Less motion: things still fade, quickly, and nothing slides or grows. */
 @media (prefers-reduced-motion: reduce) {
-  .look-dialog[open] { animation: fade .15s ease; }
+  .look-dialog[open], .sheet[open] { animation: fade .15s ease; }
   .thumb, .capsule .ic, .menu .tick, .swatch::after, .wall-pick::before, .bar-light .fill { transition-property: opacity; transition-duration: .15s; }
   .menu .tick, .swatch::after, .wall-pick::before, .capsule .ic { transform: none; }
   .touch-mark { scale: 1; }
   .drawn-switches .switch::after { transition: none; }
+  .power-big.waking .ic { animation: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
 }
 @media (min-width: 560px) {
-  .stage, .top, .now, .menu { max-width: 440px; margin: 0 auto; }
-  .stage, .top, .now { left: 0; right: 0; }
+  .stage, .top, .menu { max-width: 440px; margin: 0 auto; }
+  .stage, .top { left: 0; right: 0; }
   .menu { left: calc(50% - 220px); }
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
+  .toast { max-width: 440px; margin: 0 auto; }
 }

@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hostname, networkInterfaces } from 'node:os';
+import { isIPv4, isIPv6 } from 'node:net';
 import { catalog, groups, command, searchUrl } from './catalog.mjs';
 import { Browser, keys } from './browser.mjs';
 import { Lights, lightCommand, validateLight } from './lights.mjs';
@@ -63,10 +64,12 @@ export function appFor(url) {
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
 const SESSION_AGE=30*24*3600*1000;
-export const MEDIA_VERBS=['status','toggle','seek','back','forward','next','skip','captions','fullscreen'];
-// The video, the way the phone reads it in both rooms.
-const mediaRow=got=>got?{app:got.app || null,title:got.title || '',at:got.at || 0,length:got.length || 0,
-  paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),captions:got.captions ?? null}:null;
+export const MEDIA_VERBS=['status','toggle','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle'];
+// The video or the song, the way the phone reads it in both rooms
+// (homectl/tvos.py _media_row is the same shape).
+const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
+  at:got.at || 0,length:got.length || 0,paused:Boolean(got.paused),skip:got.skip || null,next:Boolean(got.next),
+  previous:Boolean(got.previous),captions:got.captions ?? null,fullscreen:Boolean(got.fullscreen),liked:got.liked ?? null,shuffle:got.shuffle ?? null}:null;
 const loopback = address => ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(address);
 export function addresses() {
   return Object.values(networkInterfaces()).flat().filter(item=>item.family==='IPv4' && !item.internal).map(item=>item.address);
@@ -77,13 +80,55 @@ export function addresses() {
 // The buttons the ultra remote presses inside a feed (tvos/feed.js).
 export const ULTRA_DO=['like','comments','save','pause'];
 export const ULTRA={tiktok:{name:'TikTok',url:'https://www.tiktok.com/foryou'},reels:{name:'Reels',url:'https://www.instagram.com/reels/'}};
+// A link pasted on the phone, made safe to open on the TV: a public web page
+// only, never one of this house's machines. The bedroom keeps the same rule
+// (homectl/tvos.py checked_link).
+const PRIVATE_V4=[[0,8],[10,8],[100.64,10],[127,8],[169.254,16],[172.16,12],[192.0,24],[192.168,16],[198.18,15],[224,3]];
+function publicV4(host) {
+  const n=host.split('.').map(Number);
+  const value=((n[0]<<24)>>>0)+(n[1]<<16)+(n[2]<<8)+n[3];
+  return !PRIVATE_V4.some(([base,bits])=>{
+    const b=String(base).split('.').map(Number);while(b.length<4) b.push(0);
+    const start=((b[0]<<24)>>>0)+(b[1]<<16)+(b[2]<<8)+b[3];
+    const mask=bits===0?0:(0xffffffff<<(32-bits))>>>0;
+    return ((value & mask)>>>0)===((start & mask)>>>0);
+  });
+}
+export function checkedLink(text) {
+  if(typeof text!=='string' || !text.trim() || text.length>2000) throw new Error('Paste a web link.');
+  let raw=text.trim();
+  if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    if(/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[^/:]+:\d/.test(raw)) throw new Error('Only web links open on the TV.');
+    raw='https://'+raw;
+  }
+  let u;try {u=new URL(raw);} catch {throw new Error('That link has no web address in it.');}
+  if(!['http:','https:'].includes(u.protocol)) throw new Error('Only web links open on the TV.');
+  if(u.username || u.password) throw new Error('A link with a password in it stays off the TV.');
+  const host=u.hostname.toLowerCase().replace(/\.$/,'');
+  if(!host) throw new Error('That link has no web address in it.');
+  if(host.startsWith('[') || isIPv6(host)) throw new Error('That link points inside the house.');
+  if(isIPv4(host)) {if(!publicV4(host)) throw new Error('That link points inside the house.');}
+  else if(!host.includes('.') || host==='localhost' || /^(0x[0-9a-f]*|\d+)$/i.test(host.split('.').pop())
+    || /\.(local|localhost|lan|home|internal|arpa)$/.test(host)) throw new Error('That link points inside the house.');
+  return u.href;
+}
+const linkName=url=>{const id=appFor(url);return id?catalog.find(s=>s.id===id).name:new URL(url).hostname.replace(/^www\./,'');};
 export function validateAction(action) {
   if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid action.');
   if (['move','scroll'].includes(action.type)) {
     for (const key of ['dx','dy']) if (!Number.isFinite(action[key]) || Math.abs(action[key])>2000) throw new Error('Invalid movement.');
     return {type:action.type,dx:action.dx,dy:action.dy};
   }
-  if (action.type==='click' && ['left','right'].includes(action.button || 'left')) return {type:'click',button:action.button || 'left'};
+  if (action.type==='click' && ['left','right'].includes(action.button || 'left')) {
+    const out={type:'click',button:action.button || 'left'};
+    // A tap on the phone's picture of the TV: where, as a share of the screen.
+    if('x' in action || 'y' in action) {
+      for(const k of ['x','y']) if(typeof action[k]!=='number' || !Number.isFinite(action[k]) || action[k]<0 || action[k]>1) throw new Error('Tap inside the picture of the TV.');
+      Object.assign(out,{x:action.x,y:action.y});
+    }
+    return out;
+  }
+  if (action.type==='open') return {type:'open',url:checkedLink(action.url)};
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
@@ -193,7 +238,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(action.type==='theme') return browser.themeStep(action.step);
     // Reading the video never wakes the screen.
     if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
-    if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
+    // A press that goes somewhere new (an app, a link, Home) wakes the
+    // screen and goes; any other press only wakes it.
+    if(['launch','open','ultra','home'].includes(action.type)) await browser.wake?.();
+    else if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='media') {
       if(!browser.media) throw new Error('This P3 has no video controls yet.');
       const got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});
@@ -220,6 +268,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(browser.ultraState?.()) {
       if(action.type==='key' && ['up','down'].includes(action.key)) return browser.ultraNext(action.key==='up'?'prev':'next','all');
       if(action.type==='scroll') return {message:'Control sent'};
+    }
+    if(action.type==='open') {
+      await leaving();
+      const result=await browser.navigate(action.url),id=appFor(action.url);
+      if(id) recent.add(id);
+      return {...result,message:'Opened '+linkName(action.url)};
     }
     if(action.type==='launch') {
       await leaving();
@@ -315,11 +369,18 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         return respond(200,await lightWork(()=>lights.looks()));
       }
+      // A still of the page on the TV, for the phone's picture: one per ask.
+      if(req.method==='GET' && path==='/api/shot') {
+        if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        if(!browser.shot) return respond(409,{error:'This P3 cannot take a picture of the TV yet.'});
+        const jpeg=await enqueue(()=>browser.shot());
+        return respond(200,jpeg,{'Content-Type':'image/jpeg'});
+      }
       if(req.method==='GET' && path==='/api/status') {
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes',...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});

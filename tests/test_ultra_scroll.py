@@ -165,9 +165,10 @@ class TheStageCarriesTheGrid(unittest.TestCase):
 
 
 class ThePhoneHasTheControls(unittest.TestCase):
-    def test_a_third_pad_mode_shown_only_where_the_tv_has_it(self) -> None:
+    def test_ultra_is_offered_only_where_the_tv_has_it(self) -> None:
+        # Since 2026-10-02 it starts from a chip on the Home face.
         page = (Path(server.config.APP_DIR) / "web" / "remote.html").read_text()
-        self.assertIn('data-pad="ultra" aria-pressed="false" data-needs="ultra"', page)
+        self.assertIn('data-go="ultra" data-needs="ultra"', page)
         for site in tvos.ULTRA:
             self.assertIn(f'data-ultra-site="{site}"', page)
         js = (Path(server.config.APP_DIR) / "web" / "remote.js").read_text()
@@ -178,8 +179,9 @@ class ThePhoneHasTheControls(unittest.TestCase):
         # nothing to a feed (Chris, 2026-10-02: "a dedicated remote").
         page = (Path(server.config.APP_DIR) / "web" / "remote.html").read_text()
         self.assertIn('id="ultra-map"', page)
+        self.assertIn('data-face="ultra"', page)
         css = (Path(server.config.APP_DIR) / "web" / "remote.css").read_text()
-        self.assertIn('body[data-face="ultra"] .keys5 > :not([data-home])', css)
+        self.assertIn('body[data-face="ultra"] #pad-key', css)
         js = (Path(server.config.APP_DIR) / "web" / "remote.js").read_text()
         self.assertIn("ULTRA_PAGE = [608, 1080]", js)
         swift = (Path(server.config.APP_DIR) / "BurseStage" / "Sources" / "BurseStage"

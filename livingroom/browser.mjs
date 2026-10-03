@@ -249,6 +249,17 @@ export class Browser {
     const now=await run('status',{});
     return {...got,...(now.ok?now:{}),say:got.say};
   }
+  // The phone's picture of the TV: one small still of the page on screen.
+  // Asked for, never streamed. A playing film shows black in it (the
+  // studios' rule), so it is for menus.
+  async shot(width=960) {
+    const {session}=await this.active();
+    const size=await session.send('Runtime.evaluate',{expression:'({w:innerWidth,h:innerHeight})',returnByValue:true});
+    const {w=1920,h=1080}=size.result?.value || {};
+    const got=await session.send('Page.captureScreenshot',{format:'jpeg',quality:60,optimizeForSpeed:true,
+      clip:{x:0,y:0,width:w,height:h,scale:Math.min(1,width/w)}});
+    return Buffer.from(got.data,'base64');
+  }
   async cursorOverlay(session) {
     const {x,y}=this.cursor;
     await session.send('Runtime.evaluate',{expression:`(() => {
@@ -275,6 +286,14 @@ export class Browser {
       await session.send('Input.dispatchMouseEvent',{type:'mouseMoved',...this.cursor});
       await this.cursorOverlay(session);
     } else if (action.type==='click') {
+      if (Number.isFinite(action.x)) {
+        // A tap on the phone's picture: the pointer jumps there first.
+        const size=await session.send('Runtime.evaluate',{expression:'({w:innerWidth,h:innerHeight})',returnByValue:true});
+        const {w=1280,h=720}=size.result?.value || {};
+        this.cursor={x:Math.round(action.x*(w-1)),y:Math.round(action.y*(h-1))};
+        await session.send('Input.dispatchMouseEvent',{type:'mouseMoved',...this.cursor});
+        await this.cursorOverlay(session);
+      }
       const button=action.button || 'left';
       await session.send('Input.dispatchMouseEvent',{type:'mousePressed',...this.cursor,button,buttons:button==='right'?2:1,clickCount:1});
       await session.send('Input.dispatchMouseEvent',{type:'mouseReleased',...this.cursor,button,buttons:0,clickCount:1});

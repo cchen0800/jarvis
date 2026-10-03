@@ -167,16 +167,17 @@ class TheNightBuildsButtonsStayTests(unittest.TestCase):
         self.page = (config.APP_DIR / "web" / "remote.html").read_text()
 
     def test_the_seek_keys_are_keys_the_bedroom_takes(self) -> None:
-        for key in ("rewind", "forward"):
-            self.assertIn(f'data-key="{key}"', self.page)
-            self.assertEqual(tvos.validate({"type": "key", "key": key})["key"], key)
-        # The living room's server takes the same two names.
+        # Since 2026-10-02 they are the Video face's back and forward, which
+        # move the video itself (tvos/media.js) in both rooms.
+        for verb in ("back", "forward"):
+            self.assertIn(f'data-media-press="{verb}"', self.page)
+            self.assertEqual(tvos.validate({"type": "media", "verb": verb})["verb"], verb)
         p3 = (config.APP_DIR / "livingroom" / "server.mjs").read_text()
-        self.assertIn("'rewind','forward'", p3)
+        self.assertRegex(p3, r"MEDIA_VERBS\s*=\s*\[[^\]]*'back'[^\]]*'forward'")
 
     def test_every_sleep_button_is_a_time_the_bedroom_takes(self) -> None:
         minutes = [int(m) for m in re.findall(r'data-sleep="(\d+)"', self.page)]
-        self.assertEqual(minutes, [0, 30, 60, 90])
+        self.assertEqual(minutes, [0, 30, 60, 90, 120])
         for m in minutes:
             self.assertEqual(tvos.validate({"type": "sleep", "minutes": m}), {"type": "sleep", "minutes": m})
         self.assertIn('data-needs="sleep"', self.page)
@@ -184,7 +185,8 @@ class TheNightBuildsButtonsStayTests(unittest.TestCase):
 
     def test_light_sync_is_offered_in_either_room(self) -> None:
         # Not inside a block that only one room shows.
-        button = self.page.index('data-act="lightsync"')
+        self.assertEqual(tvos.validate({"type": "lightsync"}), {"type": "lightsync"})
+        button = self.page.index('data-go="lightsync"')
         opened = self.page.rfind("<div data-only=", 0, button)
         self.assertGreater(self.page.rfind("</div>", 0, button), opened)
 

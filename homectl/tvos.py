@@ -50,8 +50,8 @@ SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
 SEEK_S = 10            # one press of rewind or forward, in seconds
 # The phone's video card (tvos/media.js, the same in both rooms): a read of
 # what is playing, a jump to a time, and the site's own buttons.
-MEDIA_VERBS = ("status", "toggle", "seek", "back", "forward", "next", "skip",
-               "captions", "fullscreen")
+MEDIA_VERBS = ("status", "toggle", "seek", "back", "forward", "next", "previous", "skip",
+               "captions", "fullscreen", "exit_fullscreen", "like", "shuffle")
 LONGEST_S = 86400      # a jump past a day is a mistake, not a film
 # The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
 TV_INPUTS = ("mini", "hdmi1", "hdmi3")
@@ -62,7 +62,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes")
+            "themes", "picture", "links")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -246,13 +246,17 @@ def app_for(url: str) -> str | None:
 
 
 def _media_row(got: dict) -> dict | None:
-    """The video, the way the phone reads it in both rooms."""
+    """The video or the song, the way the phone reads it in both rooms
+    (livingroom/server.mjs mediaRow is the same shape)."""
     if not got.get("found", True):
         return None
-    return {"app": got.get("app"), "title": got.get("title") or "",
+    return {"app": got.get("app"), "kind": "music" if got.get("kind") == "music" else "video",
+            "title": got.get("title") or "", "artist": got.get("artist") or "",
             "at": got.get("at") or 0, "length": got.get("length") or 0,
             "paused": bool(got.get("paused")), "skip": got.get("skip"),
-            "next": bool(got.get("next")), "captions": got.get("captions")}
+            "next": bool(got.get("next")), "previous": bool(got.get("previous")),
+            "captions": got.get("captions"), "fullscreen": bool(got.get("fullscreen")),
+            "liked": got.get("liked"), "shuffle": got.get("shuffle")}
 
 
 def _sentence(text: str) -> str:
@@ -280,7 +284,17 @@ def validate(action) -> dict:
     if kind == "click":
         if action.get("button", "left") != "left":
             raise ValueError("Right click is not available on this TV.")
-        return {"type": "click", "button": "left"}
+        out = {"type": "click", "button": "left"}
+        # A tap on the phone's picture of the TV: where, as a share of the
+        # screen's width and height.
+        if "x" in action or "y" in action:
+            for k in ("x", "y"):
+                v = action.get(k)
+                if (not isinstance(v, (int, float)) or isinstance(v, bool)
+                        or v != v or not 0 <= v <= 1):
+                    raise ValueError("Tap inside the picture of the TV.")
+                out[k] = float(v)
+        return out
     if kind == "text":
         text = action.get("text")
         if not isinstance(text, str) or not text or len(text) > LIMIT:
@@ -325,6 +339,8 @@ def validate(action) -> dict:
         if action.get("resume") is True:
             out["resume"] = True
         return out
+    if kind == "open":
+        return {"type": "open", "url": checked_link(action.get("url"))}
     if kind == "tv":
         what = action.get("what")
         if what in ("on", "off"):
@@ -366,6 +382,54 @@ def search_url(app: dict, query: str) -> str:
     apps.json, so a remote names an app and some words, never an address."""
     from urllib.parse import quote
     return app["search"].replace("{q}", quote(query))
+
+
+def checked_link(text) -> str:
+    """A link pasted on the phone, made safe to open on the TV, or ValueError.
+
+    Only a public web page: http or https, a real host name, no password in
+    it, and never this house's own machines. The bedroom's panel runs on the
+    Mini, so a link to 127.0.0.1 would open the room's own controls with the
+    machine's own trust. The living room keeps the same rule (server.mjs)."""
+    import ipaddress
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000:
+        raise ValueError("Paste a web link.")
+    raw = text.strip()
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", raw, re.I):
+        if re.match(r"^[a-z][a-z0-9+.-]*:", raw, re.I) and not re.match(r"^[^/:]+:\d", raw):
+            raise ValueError("Only web links open on the TV.")
+        raw = "https://" + raw
+    u = urllib.parse.urlsplit(raw)
+    if u.scheme.lower() not in ("http", "https"):
+        raise ValueError("Only web links open on the TV.")
+    host = (u.hostname or "").lower().rstrip(".")
+    if u.username or u.password:
+        raise ValueError("A link with a password in it stays off the TV.")
+    if not host:
+        raise ValueError("That link has no web address in it.")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if not ip.is_global:
+            raise ValueError("That link points inside the house.")
+    # A browser reads a host that ends in a number ("0x7f.1", "2130706433")
+    # as an address, so only a name that ends in a word is a name.
+    elif ("." not in host or host == "localhost"
+          or re.fullmatch(r"(0x[0-9a-f]*|\d+)", host.rsplit(".", 1)[-1])
+          or host.endswith((".local", ".localhost", ".lan", ".home", ".internal", ".arpa"))):
+        raise ValueError("That link points inside the house.")
+    return urllib.parse.urlunsplit((u.scheme.lower(), u.netloc, u.path or "/", u.query, u.fragment))
+
+
+def link_name(url: str) -> str:
+    """What the phone calls an opened link: the app, or the site's name."""
+    app = app_for(url)
+    if app:
+        return BY_ID[app]["name"]
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    return host or "the link"
 
 
 def _norm(text: str) -> str:
@@ -570,6 +634,9 @@ class Hands:
     # The site's own buttons on one feed or all (tvos/feed.js): (verb, feed
     # or None) answers {ok, say} in the page's words.
     ultra_do: Callable[[str, int | None], dict] | None = None
+    # Whether the launcher's screensaver is up, as the TV page last said
+    # ({"on": bool, "view": theme id}). Optional: a test leaves it out.
+    standby: Callable[[], dict] | None = None
 
 
 class Remote:
@@ -600,11 +667,16 @@ class Remote:
             title = "Home"
         else:
             title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
-        return {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
-                "features": list(FEATURES), "app": app, "title": title,
-                "url": (p.get("url") or src or None) if p.get("open") else None,
-                "recent": list(self.recent.ids), "resume": self.recent.resume(),
-                "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None}
+        out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
+               "features": list(FEATURES), "app": app, "title": title,
+               "url": (p.get("url") or src or None) if p.get("open") else None,
+               "recent": list(self.recent.ids), "resume": self.recent.resume(),
+               "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None}
+        # The screensaver sits under an open app, so it only counts with none.
+        saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
+        if saver is not None:
+            out["ambient"] = {"sleeping": bool(saver.get("on")), "view": saver.get("view")}
+        return out
 
     def run_all(self, actions: list) -> dict:
         if not isinstance(actions, list) or not 1 <= len(actions) <= 32:
@@ -631,10 +703,25 @@ class Remote:
             self.recent.add(app["id"])
             self.x, self.y = 0.5, 0.5
             return self._said(got, f"Opened {app['name']}")
+        if kind == "open":
+            # A link pasted on the phone. Its app, when it has one, joins
+            # the recent row like any other opening.
+            self._leaving()
+            url = action["url"]
+            got = h.show_page(url)
+            app = app_for(url)
+            if app:
+                self.recent.add(app)
+            self.x, self.y = 0.5, 0.5
+            return self._said(got, f"Opened {link_name(url)}")
         if kind == "home":
             self._leaving()
             self.x, self.y = 0.5, 0.5
-            return self._said(h.home(), "Home")
+            got = h.home()
+            # Home from the phone means the apps, so a screensaver lifts too.
+            if h.standby and (h.standby() or {}).get("on") and got.get("ok") is not False:
+                h.launcher({"do": "tvos_key", "key": "escape"})
+            return self._said(got, "Home")
         if kind == "lightsync":
             if h.lightsync is None:
                 return {"ok": False, "message": "This room has no light sync."}
@@ -681,6 +768,10 @@ class Remote:
         if kind == "move":
             self.x = max(0.0, min(1.0, self.x + action["dx"] * self.MOVE_SCALE))
             self.y = max(0.0, min(1.0, self.y + action["dy"] * self.MOVE_SCALE * 16 / 9))
+        if kind == "click" and "x" in action:
+            # A tap on the picture: the pointer jumps there and clicks, and
+            # the next slide on the pad goes on from that spot.
+            self.x, self.y = action["x"], action["y"]
 
         if not h.panel().get("open"):
             if kind == "media":

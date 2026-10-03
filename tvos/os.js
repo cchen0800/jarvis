@@ -605,11 +605,21 @@
     if(!standbyOn) return;
     // Waking: the screensaver lifts away fast and the home screen comes
     // forward out of its resting place.
-    standbyOn=false;saver?.hide();rest();focusFirst();
+    standbyOn=false;saver?.hide();rest();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;rest();feedSaver();showPick(true,!fresh);loadExtras(fresh);
+    standbyOn=true;rest();feedSaver();showPick(true,!fresh);loadExtras(fresh);sayStandby(true);
+  }
+  // The phone remote shows its screensaver buttons while this is up, and
+  // only this page knows, so it says when the screensaver comes and goes,
+  // and once a minute while it shows (the Mini forgets a quiet page).
+  let standbySaidAt=0;
+  function sayStandby(now=false) {
+    if(!tv || (!now && (!standbyOn || Date.now()-standbySaidAt<60000))) return;
+    standbySaidAt=Date.now();
+    const view=standbyOn?saver?.where?.()?.scene:null;
+    api('/standby/state',{on:standbyOn,...(view?{view}:{})}).catch(()=>{});
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
   // covers it or the screensaver is up, and comes forward when both are gone.
@@ -725,7 +735,7 @@
       // screensaver, each one after takes a step. Null off the home screen.
       theme(dir) {
         if(!standbyOn) {lastActive=0;startStandby(true);return standbyOn?saver?.where?.()||null:null;}
-        return saver?.step?.(dir)||null;
+        const t=saver?.step?.(dir)||null;sayStandby(true);return t;
       },
       // Night mode asks for a dark screen; anything else is the launcher.
       // ('idle' is also how the server starts, so only 'black' means dark.)
@@ -734,6 +744,9 @@
       stage(s) {
         fade($('#blackout'),s.kind==='black',600,260,0);
         if(panelUp!==(s.kind==='panel')) {panelUp=s.kind==='panel';rest();}
+        // An app opened over the screensaver ends it, so closing the app
+        // lands on the apps, not on a screensaver nobody asked for.
+        if(panelUp && standbyOn) activity();
       },
     };
     fit();addEventListener('resize',fit);
@@ -783,7 +796,7 @@
       if(document.hidden) return;
       if(!standbyOn && Date.now()-lastActive>IDLE_MS) startStandby();
       else if(features.has('standby')) loadExtras();
-      showBackdrop();
+      showBackdrop();sayStandby();
     },10000);
     setInterval(()=>{if(!document.hidden && features.has('lights')) loadLights();},30000);
   }

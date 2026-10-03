@@ -52,6 +52,7 @@ from homectl import tvos as tvos_mod
 from homectl import strip as strip_mod
 from homectl import feeder
 from homectl import devices
+from homectl import remote_scenes
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -4080,8 +4081,9 @@ MEDIA_VERBS = ("play", "pause", "toggle", "forward", "back", "restart",
                "mute", "unmute",
                # The phone's video card (tvos/media.js): a status read, a jump
                # to a time, and the site's own next, skip, captions and full
-               # screen buttons.
-               "status", "seek", "next", "skip", "captions", "fullscreen")
+               # screen buttons, plus the music player's heart and shuffle.
+               "status", "seek", "next", "previous", "skip", "captions", "fullscreen",
+               "exit_fullscreen", "like", "shuffle")
 NAV_WAYS = ("back", "forward", "reload")
 
 
@@ -4228,7 +4230,8 @@ def _panel_media(body: dict) -> dict:
     where = _clock(got.get("at"))
     total = _clock(got.get("length"))
     state = "paused" if got.get("paused") else "playing"
-    out = {k: got[k] for k in ("app", "title", "skip", "next", "captions", "found")
+    out = {k: got[k] for k in ("app", "kind", "title", "artist", "skip", "next", "previous",
+                               "captions", "fullscreen", "liked", "shuffle", "found")
            if k in got}
     return {**out, "ok": True, "verb": verb, "paused": bool(got.get("paused")),
             "muted": bool(got.get("muted")),
@@ -5842,6 +5845,117 @@ def _tvos_standby() -> dict:
     return out
 
 
+# Whether the bedroom's screensaver is up. Only the TV page knows (the
+# launcher starts it after five idle minutes, or when asked), so tvos/os.js
+# says so when it comes up and goes away, and once a minute while it shows.
+# A report older than three minutes is a page that stopped talking.
+_TVOS_STANDBY = {"on": False, "view": None, "at": 0.0}
+STANDBY_FRESH_S = 180
+
+
+def _tvos_standby_state(body: dict) -> dict:
+    body = body or {}
+    view = body.get("view")
+    if not isinstance(view, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", view):
+        view = None
+    _TVOS_STANDBY.update(on=bool(body.get("on")), view=view, at=time.time())
+    return {"ok": True}
+
+
+def _tvos_standby_now() -> dict:
+    s = _TVOS_STANDBY
+    on = bool(s["on"]) and time.time() - s["at"] < STANDBY_FRESH_S
+    return {"on": on, "view": s["view"] if on else None}
+
+
+def _tvos_shot() -> tuple[bytes | None, str]:
+    """A still of the app on the bedroom TV, for the phone's picture: tap
+    on it and the TV clicks there. One photograph per ask, never a stream
+    (a screen capture made this TV lag once), and it never touches the
+    pilot's own photograph at /stage/panel-shot."""
+    if _no_panel():
+        return None, "Open an app first. The picture is for an app's menus."
+    got = _act({"do": "shot", "width": 960}, timeout=10)
+    if not got.get("ok") or not got.get("jpeg"):
+        why = str(got.get("why") or "no picture came back")
+        return None, why[:1].upper() + why[1:] + "."
+    return got["jpeg"], ""
+
+
+def _living_actions(actions: list) -> dict:
+    """Actions for the living room TV, sent the way the phone sends them:
+    through the gateway to the P3, under its own key."""
+    from homectl import livingroom_gateway as gw
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        return {"ok": False, "error": "The living room connection is not set up."}
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/actions", "POST",
+                                             json.dumps({"actions": actions}).encode())
+    try:
+        out = json.loads(data or b"{}")
+    except ValueError:
+        out = {}
+    if status != 200 or out.get("ok") is False:
+        return {"ok": False, "error": out.get("error") or "The living room TV did not answer."}
+    return out
+
+
+def _remote_scene_run(body: dict) -> dict:
+    """One scene, done the way the phone's own buttons do each part: the
+    look (on its own thread, since bulbs can take seconds), then the app,
+    then the sleep timer. A part that fails is named; the rest still run."""
+    scene = remote_scenes.find((body or {}).get("id"))
+    room, trouble = scene["room"], []
+
+    def look() -> None:
+        try:
+            got = presets.apply(scene["look"], room=remote_scenes.ROOMS[room])
+            if isinstance(got, dict) and got.get("ok") is False:
+                trouble.append("a light did not take the look")
+        except Exception as e:
+            trouble.append(f"the look did not go on ({e})")
+
+    lights_thread = None
+    if scene.get("look"):
+        lights_thread = threading.Thread(target=look, daemon=True)
+        lights_thread.start()
+    if scene.get("app"):
+        act = {"type": "launch", "service": scene["app"]}
+        if scene.get("resume"):
+            act["resume"] = True
+        try:
+            got = _tvos().run_all([act]) if room == "bedroom" else _living_actions([act])
+        except Exception as e:
+            got = {"ok": False, "error": str(e)}
+        if got.get("ok") is False:
+            trouble.append(got.get("error") or "the app did not open")
+    if scene.get("sleep") and room == "bedroom":
+        got = _tvos().run_all([{"type": "sleep", "minutes": scene["sleep"]}])
+        if got.get("ok") is False:
+            trouble.append(got.get("error") or "the sleep timer did not start")
+    if lights_thread:
+        lights_thread.join(timeout=10)
+    if trouble:
+        return {"ok": False, "error": scene["name"] + ": " + "; ".join(trouble) + "."}
+    return {"ok": True, "message": scene["name"] + " is on", "room": room}
+
+
+def _remote_boot() -> str:
+    """What the remote needs before its first request, baked into the page:
+    the apps (no address, only how each tile looks), the bedroom's status,
+    and the scenes. It saves a round trip through the public door, which is
+    the slow part of every press (100 to 260 ms)."""
+    apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
+            | {"search": bool(a.get("search"))} for a in tvos_mod.APPS]
+    boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
+    try:
+        boot["bedroom"] = _tvos().status()
+    except Exception:
+        pass
+    # In a <script> block: no "</" may close it early.
+    return json.dumps(boot, separators=(",", ":")).replace("<", "\\u003c")
+
+
 def _tvos() -> "tvos_mod.Remote":
     if "remote" not in _TVOS:
         _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
@@ -5866,7 +5980,8 @@ def _tvos() -> "tvos_mod.Remote":
             lightsync=lambda: _lightsync_show({}),
             ultra=_tvos_ultra,
             ultra_key=_tvos_ultra_key,
-            ultra_do=_tvos_ultra_do))
+            ultra_do=_tvos_ultra_do,
+            standby=_tvos_standby_now))
     return _TVOS["remote"]
 
 
@@ -5898,6 +6013,7 @@ ROUTES = {
         "/pilot/status": lambda q, b: _pilot_status(),
         "/stage/where": lambda q, b: _panel_where(),
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
+        "/remote/scenes": lambda q, b: {"ok": True, "scenes": remote_scenes.load()},
         "/tvos/api/status": lambda q, b: _tvos().status(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
@@ -6041,6 +6157,11 @@ ROUTES = {
         "/stage/click-at": lambda q, b: _panel_click_at(b),
         "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
+        "/tvos/api/standby/state": lambda q, b: _tvos_standby_state(b),
+        # The remote's scenes (homectl/remote_scenes.py), for both rooms.
+        "/remote/scenes/save": lambda q, b: remote_scenes.save(b),
+        "/remote/scenes/delete": lambda q, b: remote_scenes.delete(b.get("id")),
+        "/remote/scenes/run": lambda q, b: _remote_scene_run(b),
         "/wallpapers/choose": lambda q, b: wallpapers.choose(
                         b.get("room"), wallpaper=b.get("id"),
                         source=b.get("source"),
@@ -6294,6 +6415,7 @@ class Handler(BaseHTTPRequestHandler):
         text = (config.APP_DIR / "web" / "remote.html").read_text()
         for key, value in (("__REMOTE_ROOM__", room),
                            ("__REMOTE_VERSION__", _remote_version()),
+                           ("__REMOTE_BOOT__", _remote_boot()),
                            ("__TOKEN__", self._baked_token())):
             text = text.replace(key, value)
         body = text.encode()
@@ -6817,6 +6939,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(200, {"ok": False, "heard": heard,
                                          "error": str(e)})
             return self._reply(200, {**result, "heard": heard})
+
+        if method == "GET" and path == "/tvos/api/shot":
+            jpeg, why = _tvos_shot()
+            if not jpeg:
+                return self._reply(409, {"ok": False, "error": why})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(jpeg)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(jpeg)
+            return
 
         if method == "GET" and path == "/stage/panel-shot":
             if not _PANEL_SHOT["bytes"]:

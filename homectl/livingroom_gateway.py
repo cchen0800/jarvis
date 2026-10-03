@@ -21,7 +21,10 @@ from pathlib import Path
 PREFIX = "/living-room"
 PUBLIC_ORIGIN = "https://jarvis.leveragedxlabs.com"
 CONFIG = Path.home() / ".config/jarvis-livingroom/gateway.json"
-GET_PATHS = frozenset({"/api/status", "/api/catalog", "/api/lights", "/api/ambient", "/api/looks"})
+# /api/shot is a still of what the living room TV shows, for the remote's
+# picture (tap on it and the TV clicks there). Chris chose it on 2026-10-02.
+GET_PATHS = frozenset({"/api/status", "/api/catalog", "/api/lights", "/api/ambient", "/api/looks",
+                       "/api/shot"})
 POST_PATHS = frozenset({"/api/actions", "/api/command", "/api/wake", "/api/lights/set", "/api/looks/apply"})
 MAX_BODY = 16384
 MAX_RESPONSE = 2 * 1024 * 1024

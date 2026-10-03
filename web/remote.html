@@ -17,13 +17,18 @@
 <script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
 </head>
 <!--
-  The phone remote for both rooms (design: the "Room Remotes Redesign" canvas,
-  2026-10-01). One small bar at the bottom opens four panels: TV, Lights, TJ
-  and Settings. Tap the open tab to close it and see the room's wallpaper.
-  The room picker at the top switches rooms without a reload.
-  server.py fills data-room (which room opens first) and data-token.
+  The phone remote for both rooms. Three zones on the TV tab, top to bottom:
+  Now (what is on the TV; tap it for the apps), the face (the buttons for
+  what is on: Off, Home, Browse, Video, Music, Ultra or Screensaver), and the
+  dock (Back, Pointer, Home and the volume, the same on every face). The bar
+  at the bottom opens Lights, TJ and Settings. Design review:
+  https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB (2026-10-02).
+  server.py fills data-room (which room opens first), data-token and #boot
+  (the apps, the bedroom's status and the scenes, so the first paint needs
+  no request).
 -->
-<body data-room="__REMOTE_ROOM__" data-token="__TOKEN__" data-open="tv">
+<body data-room="__REMOTE_ROOM__" data-token="__TOKEN__" data-open="tv" data-face="">
+<script id="boot" type="application/json">__REMOTE_BOOT__</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
@@ -35,9 +40,13 @@
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></symbol>
-    <symbol id="i-play" viewBox="0 0 24 24"><path d="M4 6v12l8-6z"/><path d="M16 6v12M20 6v12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></symbol>
+    <symbol id="i-playpause" viewBox="0 0 24 24"><path d="M4 6v12l8-6z"/><path d="M16 6v12M20 6v12"/></symbol>
     <symbol id="i-rew" viewBox="0 0 24 24"><path d="M3 4v6h6"/><path d="M4.6 15a8.4 8.4 0 1 0 1.9-8.6L3 10"/><text x="13" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
     <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M21 4v6h-6"/><path d="M19.4 15a8.4 8.4 0 1 1-1.9-8.6L21 10"/><text x="11" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5L9 12l10 7z" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M5 5l10 7-10 7z" fill="currentColor"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/></symbol>
@@ -51,6 +60,18 @@
     <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9z"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6l8 6-8 6z"/><path d="M13 6l8 6-8 6z"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h3.5c4 0 6 10 10 10H21M3 17h3.5c1.6 0 2.8-1.6 3.8-3.6M14 9.6c.9-1.4 1.9-2.6 3.5-2.6H21"/><path d="M18 4l3 3-3 3M18 14l3 3-3 3"/></symbol>
+    <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1.2L15 20l-2.6 1.1-2.5-6.7L6 18z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 4h6v3H9z"/><path d="M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5"/><path d="M19.4 10A8 8 0 1 0 20 14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   </defs>
 </svg>
@@ -63,41 +84,144 @@
   <button type="button" id="room-button" class="glass capsule" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">
     <i id="alive" class="alive" aria-hidden="true"></i><span id="room-name">Bedroom</span><svg class="ic s14 bold" aria-hidden="true"><use href="#i-down"/></svg>
   </button>
-  <button type="button" id="power" class="glass round" aria-label="TV power" aria-pressed="false" data-only="bedroom" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
+  <button type="button" id="power" class="glass round" aria-label="TV power" aria-haspopup="dialog" data-only="bedroom" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-power"/></svg></button>
 </header>
-<p id="now" class="now" role="status">Connecting…</p>
-
 
 <main class="stage">
-  <!-- TV: the pad, the keys under it, the volume, and the typing field.
-       body[data-face] picks the buttons for what is on the TV (remote.css). -->
+  <!-- TV: Now, the face, the dock. -->
   <section class="panel tv" data-panel="tv" aria-label="TV remote">
-    <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
-      <div class="seg pad-mode" role="group" aria-label="Pad mode">
-        <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button><button type="button" data-pad="ultra" aria-pressed="false" data-needs="ultra">Ultra</button>
+    <!-- Now: what is on the TV. Tap it for the apps; tap again to go back. -->
+    <button type="button" class="glass now" id="now" aria-describedby="now-sub">
+      <span class="badge" id="now-badge" aria-hidden="true"><svg class="ic s20"><use href="#i-tv"/></svg></span>
+      <span class="now-lines">
+        <span class="now-top" id="now-top">On the TV</span>
+        <span class="now-title" id="now-title" role="status">Connecting…</span>
+        <span class="now-sub" id="now-sub"></span>
+      </span>
+      <span class="now-go" id="now-go" aria-hidden="true"><svg class="ic s16 bold"><use href="#i-grid"/></svg></span>
+      <i class="now-bar" id="now-bar" aria-hidden="true"></i>
+    </button>
+
+    <div class="faces" id="faces">
+      <!-- Off: the TV is dark (bedroom) or the P3 does not answer. -->
+      <div class="face face-off" data-face="off" hidden>
+        <button type="button" class="glass power-big" id="turn-on"><svg class="ic s26" aria-hidden="true"><use href="#i-power"/></svg><span id="turn-on-text">Turn on</span></button>
+        <p class="note centre" id="off-note"></p>
+        <div class="row-head" id="wake-head"><h3>Turn on and open</h3></div>
+        <div class="recent-row" id="wake-apps" role="group" aria-label="Turn on and open"></div>
       </div>
-      <div class="pad-hint" id="pad-hint" aria-hidden="true">
-        <span class="h1">Slide to move · tap to click</span>
-        <span class="h2" id="pad-hint2">Two fingers to scroll</span>
-        <span class="h3" id="pad-word"></span>
-      </div>
-      <div class="dpad" id="dpad" role="group" aria-label="Arrow keys" hidden>
-        <button type="button" class="dir up" data-arrow="up" aria-label="Up"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
-        <button type="button" class="dir left" data-arrow="left" aria-label="Left"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
-        <button type="button" class="ok" data-arrow="enter">OK</button>
-        <button type="button" class="dir right" data-arrow="right" aria-label="Right"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
-        <button type="button" class="dir down" data-arrow="down" aria-label="Down"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
-      </div>
-      <!-- Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. -->
-      <div class="ultra" id="ultra" hidden>
-        <div class="ultra-start" id="ultra-start">
-          <span class="h1">Ultra scroll</span>
-          <div class="ultra-sites">
-            <button type="button" class="pill big white" data-ultra-site="tiktok">TikTok</button>
-            <button type="button" class="pill big white" data-ultra-site="reels">Reels</button>
+
+      <!-- Home: the apps. Also what Now opens on any other face. -->
+      <div class="face face-home" data-face="home" hidden>
+        <form class="search glass" id="search-form" role="search">
+          <svg class="ic s18" aria-hidden="true"><use href="#i-search"/></svg>
+          <label class="sr-only" for="search">Search or paste a link</label>
+          <input id="search" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search or paste a link">
+          <button type="button" class="paste" id="paste" aria-label="Paste a link"><svg class="ic s18" aria-hidden="true"><use href="#i-paste"/></svg></button>
+        </form>
+        <div class="search-in" id="search-in" role="group" aria-label="Search in" hidden></div>
+        <div class="home-body" id="home-body">
+          <div class="chips scenes" id="scene-chips" role="group" aria-label="Scenes"></div>
+          <div class="row-head" id="recent-head"><h3>Recent</h3></div>
+          <div class="recent-row" id="recent" role="group" aria-label="Recent apps"></div>
+          <div class="row-head"><h3>Apps</h3><button type="button" class="pill" id="all-apps" aria-expanded="false">All</button></div>
+          <div class="app-grid" id="apps" role="group" aria-label="Apps"></div>
+          <div class="chips" id="home-chips" role="group" aria-label="More">
+            <button type="button" class="chip-btn" data-go="ultra" data-needs="ultra"><svg class="ic s18" aria-hidden="true"><use href="#i-grid"/></svg>Ultra scroll</button>
+            <button type="button" class="chip-btn" data-go="screensaver" data-needs="standby"><svg class="ic s18" aria-hidden="true"><use href="#i-moon"/></svg>Screensaver</button>
+            <button type="button" class="chip-btn" data-go="lightsync" data-needs="lightsync"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Light sync</button>
+          </div>
+          <div class="ultra-start" id="ultra-start" hidden>
+            <span class="sub">Ultra scroll: one to ten feeds side by side</span>
+            <div class="two-buttons">
+              <button type="button" class="pill big white" data-ultra-site="tiktok">TikTok</button>
+              <button type="button" class="pill big white" data-ultra-site="reels">Reels</button>
+            </div>
           </div>
         </div>
-        <div class="ultra-on" id="ultra-on" hidden>
+      </div>
+
+      <!-- Browse: an app is open and nothing plays. The pad, or a picture
+           of the TV to tap on. Also what the dock's Pointer opens. -->
+      <div class="face face-browse" data-face="browse" hidden>
+        <div id="pad" class="glass pad" role="application" aria-label="Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll">
+          <div class="seg pad-mode" role="group" aria-label="Pad mode">
+            <button type="button" data-pad="pointer" aria-pressed="true">Pointer</button><button type="button" data-pad="arrows" aria-pressed="false">Arrows</button><button type="button" data-pad="picture" aria-pressed="false" data-needs="picture">Picture</button>
+          </div>
+          <div class="pad-hint" id="pad-hint" aria-hidden="true">
+            <span class="h1">Slide to move · tap to click</span>
+            <span class="h2" id="pad-hint2">Two fingers to scroll</span>
+            <span class="h3" id="pad-word"></span>
+          </div>
+          <div class="dpad" id="dpad" role="group" aria-label="Arrow keys" hidden>
+            <button type="button" class="dir up" data-arrow="up" aria-label="Up"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
+            <button type="button" class="dir left" data-arrow="left" aria-label="Left"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
+            <button type="button" class="ok" data-arrow="enter">OK</button>
+            <button type="button" class="dir right" data-arrow="right" aria-label="Right"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
+            <button type="button" class="dir down" data-arrow="down" aria-label="Down"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+          </div>
+          <!-- A still of the TV. Tap on it: the TV clicks there. -->
+          <div class="shot" id="shot" hidden>
+            <div class="shot-frame" id="shot-frame"><img id="shot-img" alt="The TV screen. Tap where you want to click."><i class="shot-tap" id="shot-tap" aria-hidden="true"></i></div>
+            <div class="shot-bar"><span class="sub" id="shot-word">Tap where you want to click</span><button type="button" class="pill icon-pill" id="shot-refresh" aria-label="New picture"><svg class="ic s18" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+          </div>
+          <i id="touch-mark" class="touch-mark" aria-hidden="true"></i>
+          <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Scroll wheel. Drag up or down to scroll the TV." aria-orientation="vertical" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
+            <span class="wheel-arrow top" aria-hidden="true"><svg class="ic s22"><use href="#i-up"/></svg></span>
+            <span class="ridges" aria-hidden="true"><span class="ridge-track" id="ridges"></span></span>
+            <span class="wheel-arrow bottom" aria-hidden="true"><svg class="ic s22"><use href="#i-down"/></svg></span>
+          </div>
+        </div>
+        <div class="tools" id="browse-tools">
+          <button type="button" class="glass tool" id="open-typing"><svg class="ic s20" aria-hidden="true"><use href="#i-keys"/></svg>Type</button>
+          <button type="button" class="glass tool" id="app-search" hidden><svg class="ic s20" aria-hidden="true"><use href="#i-search"/></svg><span id="app-search-text">Search</span></button>
+          <button type="button" class="glass tool" data-key="fullscreen" data-needs="fullscreen"><svg class="ic s20" aria-hidden="true"><use href="#i-expand"/></svg>Full screen</button>
+        </div>
+      </div>
+
+      <!-- Video: a time bar, the transport, and the site's own buttons. -->
+      <div class="face face-video" data-face="video" hidden>
+        <div class="glass media-card">
+          <div class="scrub" id="np-scrub" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <span class="fill" id="np-fill"></span>
+            <span class="t at" id="np-at">0:00</span>
+            <span class="t len" id="np-len"></span>
+          </div>
+          <div class="transport">
+            <button type="button" class="round big" data-media-press="back" aria-label="Back 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-rew"/></svg></button>
+            <button type="button" class="play" data-media-press="toggle" id="np-play" aria-label="Pause"><svg class="ic s30" aria-hidden="true"><use href="#i-pause"/></svg></button>
+            <button type="button" class="round big" data-media-press="forward" aria-label="Forward 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-fwd"/></svg></button>
+          </div>
+        </div>
+        <div class="acts" role="group" aria-label="Video buttons">
+          <button type="button" class="glass act offer" data-media="skip" id="np-skip" hidden><svg class="ic s22" aria-hidden="true"><use href="#i-skip"/></svg><span id="np-skip-text">Skip</span></button>
+          <button type="button" class="glass act" data-media="captions" id="np-captions" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-cc"/></svg>Captions</button>
+          <button type="button" class="glass act" data-media="next" id="np-next"><svg class="ic s22" aria-hidden="true"><use href="#i-next"/></svg>Next</button>
+          <button type="button" class="glass act" data-media="fullscreen" id="np-full"><svg class="ic s22" aria-hidden="true"><use href="#i-expand"/></svg>Full screen</button>
+          <button type="button" class="glass act" data-media="exit_fullscreen" id="np-window"><svg class="ic s22" aria-hidden="true"><use href="#i-shrink"/></svg>Exit full screen</button>
+        </div>
+      </div>
+
+      <!-- Music: the song, previous, play and next, like and shuffle. -->
+      <div class="face face-music" data-face="music" hidden>
+        <div class="glass media-card">
+          <div class="song"><span class="song-title" id="song-title"></span><span class="sub" id="song-artist"></span></div>
+          <div class="scrub quiet" id="song-bar" aria-hidden="true"><span class="fill" id="song-fill"></span><span class="t at" id="song-at"></span><span class="t len" id="song-len"></span></div>
+          <div class="transport">
+            <button type="button" class="round big" data-media-press="previous" aria-label="Previous song"><svg class="ic s26" aria-hidden="true"><use href="#i-prev"/></svg></button>
+            <button type="button" class="play" data-media-press="toggle" id="song-play" aria-label="Pause"><svg class="ic s30" aria-hidden="true"><use href="#i-pause"/></svg></button>
+            <button type="button" class="round big" data-media-press="next" aria-label="Next song"><svg class="ic s26" aria-hidden="true"><use href="#i-next"/></svg></button>
+          </div>
+        </div>
+        <div class="acts two" role="group" aria-label="Song buttons">
+          <button type="button" class="glass act" data-media="like" id="song-like" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
+          <button type="button" class="glass act" data-media="shuffle" id="song-shuffle" aria-pressed="false"><svg class="ic s22" aria-hidden="true"><use href="#i-shuffle"/></svg>Shuffle</button>
+        </div>
+      </div>
+
+      <!-- Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. -->
+      <div class="face face-ultra glass" data-face="ultra" hidden>
+        <div class="ultra" id="ultra">
           <div class="ultra-top">
             <div class="seg" role="group" aria-label="Site">
               <button type="button" data-ultra-site="tiktok" aria-pressed="false">TikTok</button><button type="button" data-ultra-site="reels" aria-pressed="false">Reels</button>
@@ -114,50 +238,46 @@
             <button type="button" class="glass" data-ultra-do="like"><svg class="ic s22" aria-hidden="true"><use href="#i-heart"/></svg>Like</button>
             <button type="button" class="glass" data-ultra-do="comments"><svg class="ic s22" aria-hidden="true"><use href="#i-bubble"/></svg>Comments</button>
             <button type="button" class="glass" data-ultra-do="save"><svg class="ic s22" aria-hidden="true"><use href="#i-bookmark"/></svg>Save</button>
-            <button type="button" class="glass" data-ultra-do="pause"><svg class="ic s22" aria-hidden="true"><use href="#i-play"/></svg>Pause</button>
+            <button type="button" class="glass" data-ultra-do="pause"><svg class="ic s22" aria-hidden="true"><use href="#i-playpause"/></svg>Pause</button>
           </div>
-          <div class="ultra-swipe" aria-hidden="true"><span class="h1" id="ultra-pick">All feeds</span><span class="h2">Swipe up for next · tap a feed to pick it</span><span class="h3" id="ultra-word"></span></div>
+          <div class="ultra-swipe" id="ultra-swipe" aria-hidden="true"><span class="h1" id="ultra-pick">All feeds</span><span class="h2">Swipe up for next · tap a feed to pick it</span><span class="h3" id="ultra-word"></span></div>
           <div class="ultra-ways">
-            <button type="button" class="glass key" data-ultra-way="prev" aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
-            <button type="button" class="glass key" data-ultra-way="next" aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+            <button type="button" class="glass key" data-ultra-way="prev" data-press aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
+            <button type="button" class="glass key" data-ultra-way="next" data-press aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
           </div>
         </div>
       </div>
-      <i id="touch-mark" class="touch-mark" aria-hidden="true"></i>
-      <div id="wheel" class="wheel" role="slider" tabindex="0" aria-label="Scroll wheel. Drag up or down to scroll the TV." aria-orientation="vertical" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
-        <span class="wheel-arrow top" aria-hidden="true"><svg class="ic s22"><use href="#i-up"/></svg></span>
-        <span class="ridges" aria-hidden="true"><span class="ridge-track" id="ridges"></span></span>
-        <span class="wheel-arrow bottom" aria-hidden="true"><svg class="ic s22"><use href="#i-down"/></svg></span>
+
+      <!-- Screensaver: step through the themes, or wake the TV. -->
+      <div class="face face-saver" data-face="screensaver" hidden>
+        <div class="glass saver-card">
+          <span class="sub">Screensaver</span>
+          <span class="saver-name" id="theme-name">Themes</span>
+          <span class="sub" id="theme-count"></span>
+          <div class="transport">
+            <button type="button" class="round big" data-theme-step="-1" data-needs="themes" aria-label="Previous theme"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
+            <button type="button" class="play wide" id="wake" data-press>Wake</button>
+            <button type="button" class="round big" data-theme-step="1" data-needs="themes" aria-label="Next theme"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
+          </div>
+        </div>
+        <div data-only="living" hidden>
+          <div class="row-head"><h3>Scenes on the TV</h3></div>
+          <div id="saver-scenes" class="chips wrap" role="group" aria-label="Screensaver scene"></div>
+        </div>
       </div>
     </div>
-    <!-- The video on the TV: slide the bar to jump, and the site's own buttons. -->
-    <div class="glass now-card" id="now-card" hidden>
-      <div class="now-title" id="np-title"></div>
-      <div class="scrub" id="np-scrub" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-        <span class="fill" id="np-fill"></span>
-        <span class="t at" id="np-at">0:00</span>
-        <span class="t len" id="np-len"></span>
-      </div>
-      <div class="now-chips">
-        <button type="button" class="pill offer" id="np-skip" data-media="skip" hidden>Skip</button>
-        <button type="button" class="pill" id="np-captions" data-media="captions" aria-pressed="false">Captions</button>
-        <button type="button" class="pill" id="np-next" data-media="next">Next</button>
-        <button type="button" class="pill icon-pill" data-media="fullscreen" aria-label="Full screen"><svg class="ic s18" aria-hidden="true"><use href="#i-expand"/></svg></button>
-      </div>
+
+    <!-- The dock: the same keys on every face, where the thumb rests. -->
+    <div class="glass dock" id="dock" role="group" aria-label="Remote keys">
+      <button type="button" class="dk" data-key="back" data-press aria-label="Back"><svg class="ic s24" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <button type="button" class="dk" id="pad-key" aria-pressed="false" aria-label="Pointer"><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+      <button type="button" class="dk" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
+      <span class="vol" data-needs="volume" role="group" aria-label="Volume">
+        <button type="button" class="dk" data-key="volume_down" data-press data-repeat aria-label="Volume down"><svg class="ic s22" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <button type="button" class="dk" data-key="mute" data-press aria-label="Mute"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
+        <button type="button" class="dk" data-key="volume_up" data-press data-repeat aria-label="Volume up"><svg class="ic s22" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </span>
     </div>
-    <div class="keys5">
-      <button type="button" class="glass key" data-key="back" aria-label="Back"><svg class="ic s24" aria-hidden="true"><use href="#i-back"/></svg></button>
-      <button type="button" class="glass key" data-key="rewind" aria-label="Back 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-rew"/></svg></button>
-      <button type="button" class="key white" data-key="play_pause" aria-label="Play or pause"><svg class="ic s26" aria-hidden="true"><use href="#i-play"/></svg></button>
-      <button type="button" class="glass key" data-key="forward" aria-label="Forward 10 seconds"><svg class="ic s26" aria-hidden="true"><use href="#i-fwd"/></svg></button>
-      <button type="button" class="glass key" data-home aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
-    </div>
-    <div class="glass volume" role="group" aria-label="Volume" data-needs="volume">
-      <button type="button" data-key="volume_down" aria-label="Volume down"><svg class="ic s22" aria-hidden="true"><use href="#i-minus"/></svg></button>
-      <button type="button" data-key="mute" class="mute"><svg class="ic s20" aria-hidden="true"><use href="#i-speaker"/></svg>Mute</button>
-      <button type="button" data-key="volume_up" aria-label="Volume up"><svg class="ic s22" aria-hidden="true"><use href="#i-plus"/></svg></button>
-    </div>
-    <button type="button" class="glass ask" id="open-typing"><svg class="ic s22 accent" aria-hidden="true"><use href="#i-keys"/></svg>Type on the TV, or ask Jarvis</button>
   </section>
 
   <!-- Lights: the looks first (one tap sets every light), then each light. -->
@@ -196,58 +316,38 @@
     <p class="note centre">Meals are saved on the feeder, so they run even when Jarvis is down.</p>
   </section>
 
-  <!-- Settings: the room's wallpaper, its screensaver, and the TV itself. -->
+  <!-- Settings: things set once. Tonight's controls live on the TV tab. -->
   <section class="panel glass card settings" data-panel="settings" aria-label="Settings" hidden>
+    <h2>Scenes</h2>
+    <p class="note">One button for an evening: a look, an app and a sleep timer.</p>
+    <div id="scene-list" class="scene-list"></div>
+    <button type="button" class="row link" id="new-scene">New scene</button>
+
     <h2>Wallpaper</h2>
     <p class="note" id="wall-note"></p>
     <div class="seg" role="group" aria-label="Collection"><button type="button" data-source="bing" aria-pressed="true">Bing photos</button><button type="button" data-source="wallhaven" aria-pressed="false">Curated art</button></div>
     <div id="walls" class="walls" role="group" aria-label="Wallpaper"></div>
     <label class="row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate"></label>
 
-    <h2>Screensaver</h2>
-    <div class="row stepper" data-needs="themes">
-      <button type="button" class="round" data-theme-step="-1" aria-label="Previous theme"><svg class="ic s22" aria-hidden="true"><use href="#i-left"/></svg></button>
-      <div class="step-name" aria-live="polite"><span id="theme-name">Themes</span><span class="sub" id="theme-count"></span></div>
-      <button type="button" class="round" data-theme-step="1" aria-label="Next theme"><svg class="ic s22" aria-hidden="true"><use href="#i-right"/></svg></button>
-    </div>
-    <div data-only="living" hidden>
-      <div id="scenes" class="chips" role="group" aria-label="Screensaver scene"></div>
-      <div class="row"><span>Start when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
-    </div>
-    <div data-only="bedroom" hidden>
-      <button type="button" class="row link" data-act="ambient" data-needs="ambient">Start the screensaver</button>
-    </div>
-    <button type="button" class="row link" data-act="lightsync" data-needs="lightsync">Start light sync</button>
-
     <h2>TV</h2>
-    <div data-only="bedroom" hidden>
-      <label class="row"><span>TV power</span><input type="checkbox" switch class="switch" id="tv-power"></label>
-      <div class="row column"><span>Input</span>
-        <div class="seg three" id="inputs" role="group" aria-label="TV input"><button type="button" data-input="mini" aria-pressed="false">Mac Mini</button><button type="button" data-input="hdmi1" aria-pressed="false">HDMI 1</button><button type="button" data-input="hdmi3" aria-pressed="false">HDMI 3</button></div>
-      </div>
-      <div class="row column" data-needs="sleep"><span class="lines across"><span>Sleep</span><span class="sub" id="sleep-left"></span></span>
-        <div class="seg" role="group" aria-label="Sleep timer"><button type="button" data-sleep="0" aria-pressed="true">Off</button><button type="button" data-sleep="30" aria-pressed="false">30 min</button><button type="button" data-sleep="60" aria-pressed="false">60 min</button><button type="button" data-sleep="90" aria-pressed="false">90 min</button></div>
-      </div>
-      <label class="row"><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off"></label>
-    </div>
-    <button type="button" class="row link" data-key="fullscreen" data-needs="fullscreen">Full screen</button>
+    <div class="row" data-only="living" hidden><span>Screensaver starts when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
+    <label class="row" data-only="bedroom" hidden><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off"></label>
     <label class="row column"><span class="lines across"><span>Pointer speed</span><span class="sub" id="speed-text">1.5×</span></span><input type="range" id="speed" min="0.5" max="3" step="0.25" value="1.5"></label>
     <button type="button" class="row link" id="reconnect">Reconnect</button>
   </section>
 
-  <!-- Typing: to the box picked on the TV, or a request to Jarvis. -->
+  <!-- Typing: letters go to the TV as they are typed, or a request to Jarvis. -->
   <section class="panel glass card typing" data-panel="typing" aria-label="Send text" hidden>
     <div class="head"><h2 id="type-title">Type on the TV</h2><button type="button" class="pill" id="typing-done">Done</button></div>
     <div class="seg" role="group" aria-label="Send to"><button type="button" data-target="tv" aria-pressed="true">Type on the TV</button><button type="button" data-target="jarvis" aria-pressed="false">Ask Jarvis</button></div>
     <form id="type-form">
       <label class="sr-only" for="type-text" id="type-label">Text for the TV</label>
-      <textarea id="type-text" rows="3" maxlength="2000" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pick a box on the TV first, then type here"></textarea>
+      <textarea id="type-text" rows="3" maxlength="2000" enterkeyhint="send" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Letters show on the TV as you type"></textarea>
       <div id="tv-tools" class="tools">
-        <label class="row slim"><span>Press Enter after sending</span><input type="checkbox" switch class="switch" id="type-enter" checked></label>
         <div class="keys3 small">
-          <button type="button" class="pill big" data-key="backspace">Delete</button>
-          <button type="button" class="pill big" data-key="tab">Next field</button>
-          <button type="submit" class="pill big white">Send</button>
+          <button type="button" class="pill big" data-key="backspace" data-press data-repeat>Delete</button>
+          <button type="button" class="pill big" data-key="tab" data-press>Next field</button>
+          <button type="submit" class="pill big white">Enter</button>
         </div>
       </div>
       <div id="jarvis-tools" class="tools across" hidden>
@@ -275,6 +375,35 @@
   <span class="rule" aria-hidden="true"></span>
   <a id="app-link" role="menuitem" href="/app">Open the Jarvis app<svg class="ic s16 bold" aria-hidden="true"><use href="#i-out"/></svg></a>
 </div>
+
+<!-- The bedroom TV itself: power, the input and the sleep timer. -->
+<dialog id="tv-sheet" class="glass sheet" aria-labelledby="tv-sheet-title" autofocus>
+  <div class="head"><h3 id="tv-sheet-title">Bedroom TV</h3><button type="button" class="pill" data-close>Done</button></div>
+  <button type="button" class="power-row" id="tv-power"><svg class="ic s22" aria-hidden="true"><use href="#i-power"/></svg><span class="lines"><span id="tv-power-text">Turn the TV off</span><span class="note" id="tv-power-note"></span></span></button>
+  <div class="row column"><span>Input</span>
+    <div class="seg three" id="inputs" role="group" aria-label="TV input"><button type="button" data-input="mini" aria-pressed="false">Mac Mini</button><button type="button" data-input="hdmi1" aria-pressed="false">HDMI 1</button><button type="button" data-input="hdmi3" aria-pressed="false">HDMI 3</button></div>
+  </div>
+  <div class="row column" data-needs="sleep"><span class="lines across"><span>Sleep</span><span class="sub" id="sleep-left"></span></span>
+    <div class="seg" role="group" aria-label="Sleep timer in minutes"><button type="button" data-sleep="0" aria-pressed="true">Off</button><button type="button" data-sleep="30" aria-pressed="false">30</button><button type="button" data-sleep="60" aria-pressed="false">60</button><button type="button" data-sleep="90" aria-pressed="false">90</button><button type="button" data-sleep="120" aria-pressed="false">120</button></div>
+  </div>
+</dialog>
+
+<!-- A scene: a name, a look, an app and (bedroom) a sleep timer. -->
+<dialog id="scene-dialog" class="glass sheet" aria-labelledby="scene-dialog-title" autofocus>
+  <form method="dialog" id="scene-form">
+    <div class="head"><h3 id="scene-dialog-title">New scene</h3><button type="button" class="pill" id="scene-cancel">Cancel</button></div>
+    <label class="sr-only" for="scene-name">Name</label>
+    <input id="scene-name" maxlength="40" required autocomplete="off" placeholder="Name it, like Movie night">
+    <label class="field"><span>Lights</span><select id="scene-look"></select></label>
+    <label class="field"><span>App</span><select id="scene-app"></select></label>
+    <label class="row slim" id="scene-resume-row"><span>Where I left off</span><input type="checkbox" switch class="switch" id="scene-resume" checked></label>
+    <label class="field" id="scene-sleep-row"><span>Sleep</span><select id="scene-sleep"><option value="0">Off</option><option value="30">30 min</option><option value="60">1 hour</option><option value="90">1 hour 30</option><option value="120">2 hours</option></select></label>
+    <div class="two-buttons">
+      <button type="button" class="pill big" id="scene-delete">Delete</button>
+      <button type="submit" class="pill big white" id="scene-save">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="look-dialog" class="glass look-dialog" aria-labelledby="look-dialog-title">
   <form method="dialog" id="look-form">

@@ -1,15 +1,26 @@
-// The phone remote, for both rooms (web/remote.html). One small bar opens
-// four panels: TV, Lights, TJ and Settings.
+// The phone remote, for both rooms (web/remote.html). The TV tab has three
+// zones: Now (what is on the TV), the face (the buttons for what is on) and
+// the dock (Back, Pointer, Home and the volume). The bar opens Lights, TJ
+// and Settings. Design review, 2026-10-02:
+// https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB
 //
 // The two rooms speak to different machines, so each has a short entry in
 // ROOMS and the rest of the file asks that entry instead of naming a room:
 //
 // - The TV. The bedroom's is /tvos/api on this Mini (homectl/tvos.py). The
 //   living room's is the P3, through /living-room/api (homectl/
-//   livingroom_gateway.py). Both take the same three calls: status, actions
-//   and command.
-// - Lights, looks, TJ's feeder and the wallpaper live on this Mini for both
-//   rooms, so they keep working while the P3 is off.
+//   livingroom_gateway.py). Both take the same calls: status, actions,
+//   command and shot.
+// - Lights, looks, scenes, TJ's feeder and the wallpaper live on this Mini
+//   for both rooms, so they keep working while the P3 is off.
+//
+// Speed (Chris, 2026-10-02: "extremely snappy and reactive"). Every press
+// through the public door goes out to Cloudflare and back: about 50 ms on a
+// warm connection, 100 to 260 ms on a cold one. So the phone never waits on
+// the TV to draw. Keys act when the finger goes down, the screen changes at
+// once and the room's answer only corrects it, the status is read again
+// right after a press, and the page arrives with the apps, the bedroom's
+// status and the scenes already in it (#boot).
 //
 // Nothing here claims a light or the TV moved. A change is drawn at once,
 // then the room is read again and the screen shows what the room says.
@@ -58,8 +69,22 @@
   };
   let room = ROOMS[body.dataset.room] || ROOMS.bedroom;
 
+  // What the page arrived with (server.py _remote_boot): the apps, as tiles
+  // look (never where they go), the bedroom's status and the scenes. The
+  // first paint asks for nothing.
+  const BOOT = (() => { try { return JSON.parse($('#boot').textContent) || {}; } catch { return {}; } })();
+  const APPS = Array.isArray(BOOT.apps) ? BOOT.apps : [];
+  const GROUPS = Array.isArray(BOOT.groups) ? BOOT.groups : [];
+  const BY_ID = Object.fromEntries(APPS.map(a => [a.id, a]));
+  // The tiles under Apps before "All": the big services, the two social
+  // feeds and Spotify.
+  const FIRST_APPS = APPS.filter(a => a.group === 'main' || a.group === 'social' || a.id === 'spotify').map(a => a.id);
+  // The apps a search goes to first, after the ones he used last.
+  const SEARCH_FIRST = ['youtube', 'netflix', 'hulu', 'hbo', 'disney', 'prime', 'apple', 'tiktok', 'spotify'];
+  let sceneList = Array.isArray(BOOT.scenes) ? BOOT.scenes : [];
+
   // The screensaver scenes the living room TV has (livingroom/public/app.js).
-  const SCENES = [['auto', 'Surprise me'], ['smiski', 'Smiski'], ['generative', 'Flow'], ['aurora', 'Aurora'],
+  const SAVERS = [['auto', 'Surprise me'], ['smiski', 'Smiski'], ['generative', 'Flow'], ['aurora', 'Aurora'],
     ['landscape', 'Earth'], ['futuristic', 'Beyond'], ['sky', 'Outside'], ['music', 'Now playing']];
   const IDLE = [2, 5, 10, 15, 0];
   // Whites go to the bulbs as a colour temperature, which uses their white
@@ -73,13 +98,21 @@
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];   // bit 0 is Monday
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   // Answers too plain to be worth a toast.
-  const PLAIN = new Set(['Sent', 'Sent.', 'Control sent', 'Clicked', 'Typed']);
+  const PLAIN = new Set(['Sent', 'Sent.', 'Control sent', 'Clicked', 'Typed', 'Home', 'Back']);
 
+  // Per room: the TV's status and power, its lights, and what plays on it.
+  // `opening` is an app pressed a moment ago that the status does not show
+  // yet; `media` is the video or song the open app is playing.
   const blank = () => ({status: null, err: '', tv: null, lock: null, lights: [], scene: null,
-    looks: [], pick: null, lightsErr: '', lightsRead: false, pending: null});
+    looks: [], pick: null, lightsErr: '', lightsRead: false, pending: null,
+    opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false});
   const st = {bedroom: blank(), living: blank()};
+  if (BOOT.bedroom && typeof BOOT.bedroom === 'object') st.bedroom.status = BOOT.bedroom;
   const here = () => st[room.key];
   let panel = 'tv', pad = 'pointer', editing = false, typeTo = 'tv';
+  // A face the phone shows over the TV's own for a moment: 'apps' (Now was
+  // tapped) or 'pad' (the dock's Pointer). A change on the TV puts it away.
+  let shown = '';
   let walls = [], choices = {}, source = null;
   let speed = Number(store.get('speed', 1.5));
   if (!(speed >= 0.5 && speed <= 3)) speed = 1.5;
@@ -211,7 +244,7 @@
     if (t0 == null) return;
     const since = performance.now() - t0;
     if (since > 520) { arrivals.delete(box); return; }
-    const across = box.id === 'walls' || box.id === 'scenes';
+    const across = ['walls', 'recent', 'wake-apps'].includes(box.id);
     [...box.children].forEach((kid, i) => {
       if (kid._arrived === t0 || kid.hidden || kid.classList.contains('thumb')) return;
       kid._arrived = t0;
@@ -286,10 +319,10 @@
     tick.click();
   }
   // Every button taps, not only the ones that remember to call haptic().
-  // The arrows tap on pointerdown already, so they are left out here.
+  // Keys that act when the finger goes down tap then, so they are left out.
   addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button, .menu a');
-    if (b && !b.disabled && !b.matches('[data-arrow]')) haptic();
+    if (b && !b.disabled && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
   const makeSwitch = (label, on, change) => {
     const s = el('input', {type: 'checkbox', class: 'switch', switch: true, 'aria-label': label});
@@ -303,18 +336,29 @@
   const polling = {bedroom: false, living: false};
   async function poll(r = room) {
     const s = st[r.key];
-    if (polling[r.key]) return;
+    // A read already on its way may have left before the press that asked
+    // for this one, so it reads once more when it lands.
+    if (polling[r.key]) { s.again = true; return; }
     polling[r.key] = true;
     try { s.status = await call(r.api + '/status', undefined, {timeout: 9000}); s.err = ''; }
     catch (e) { s.status = null; s.err = e.message; }
     finally { polling[r.key] = false; }
+    const x = s.status, o = s.opening;
+    // An app pressed a moment ago stays drawn until the TV shows it.
+    if (o && (!x || Date.now() > o.until || (o.app ? x.app === o.app : (x.url || '') !== o.was))) s.opening = null;
     paintMenu();
+    if (s.again) { s.again = false; poll(r); }
     if (r !== room) return;
     paintStatus();
     paintWall();
     if (panel === 'settings') paintSettings();
-    if (tvAt() === 'busy' && !video) readVideoSoon(0);
-    else if (tvAt() !== 'busy' && video) takeVideo(null);
+    if (appOpen() && !s.media && (!s.mediaAt || performance.now() - s.mediaAt > 2500)) readMediaSoon(0);
+  }
+  // A press changes the TV a moment later, so the phone looks again soon
+  // after it, instead of at the next three-second read.
+  function pollSoon(...after) {
+    const r = room;
+    for (const ms of after.length ? after : [250, 1200]) setTimeout(() => { if (r === room && !document.hidden) poll(r); }, ms);
   }
   // The bedroom TV's power, input and lock. Asked of the Fire TV itself,
   // which is slow, so only every half minute and after a press.
@@ -331,67 +375,178 @@
     if (panel === 'settings') paintSettings();
   }
 
-  const sceneName = id => (SCENES.find(x => x[0] === id) || [null, 'Screensaver'])[1];
-  function nowText() {
+  // ------------------------------------------------------------ the faces
+  // The TV tab wears the face for what is on the TV: Off, Home, Browse (an
+  // app with nothing playing), Video, Music, Ultra or Screensaver. Each one
+  // keeps only the buttons that work there (Chris, 2026-10-02: "a custom
+  // remote page for each app so it is tailored and not cluttered").
+  function tvOff() {
+    if (room.key !== 'bedroom') return false;
+    const s = st.bedroom;
+    if (s.pending) return !s.pending.on;
+    return Boolean(s.tv && s.tv.reachable !== false && s.tv.awake === false);
+  }
+  const atHome = x => !x.app && (!x.title || x.title === 'Home');
+  function appOpen() {
     const s = here(), x = s.status;
-    if (!x) return s.err || 'Connecting…';
-    if (room.key === 'bedroom' && s.pending) return s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
-    if (room.key === 'bedroom' && s.tv && s.tv.reachable !== false && s.tv.awake === false) return 'On the TV · TV is off';
-    if (!x.connected) return x.why || x.title || 'The TV is not connected.';
-    const a = x.ambient;
-    if (a && a.sleeping) return 'On the TV · Screensaver · ' + (a.view ? themeLabel(a.view) : sceneName(a.scene));
-    if (x.ultra) return 'On the TV · ' + x.ultra.count + ' ' + ULTRA_NAMES[x.ultra.service] + ' feed' + (x.ultra.count === 1 ? '' : 's');
-    return 'On the TV · ' + (x.title || 'Home');
+    return Boolean(x && x.connected && !x.ultra && !(x.ambient && x.ambient.sleeping) && (s.opening || !atHome(x)));
+  }
+  function faceNow() {
+    const s = here(), x = s.status;
+    if (!x) return s.err ? 'off' : '';
+    if (!x.connected || tvOff()) return 'off';
+    if (x.ultra) return 'ultra';
+    if (x.ambient && x.ambient.sleeping) return 'screensaver';
+    if (s.opening) return 'browse';
+    if (atHome(x)) return 'home';
+    if (s.media) return s.media.kind === 'music' ? 'music' : 'video';
+    return 'browse';
   }
   const tvAt = () => {
-    const x = here().status;
-    if (!x || !x.connected) return 'off';
-    if (x.ambient && x.ambient.sleeping) return 'screensaver';
-    return !x.app && (!x.title || x.title === 'Home') ? 'home' : 'busy';
+    const f = faceNow();
+    return !f || f === 'off' ? 'off' : f === 'screensaver' || f === 'home' ? f : 'busy';
   };
   function paintStatus() {
     const s = here(), ok = Boolean(s.status && s.status.connected);
-    setText($('#now'), nowText());
     $('#alive').classList.toggle('up', ok);
     $('#alive').classList.toggle('bad', !ok && Boolean(s.err || s.status));
     if (room.key === 'bedroom') {
       const awake = s.pending ? s.pending.on : Boolean(s.tv && s.tv.awake);
-      $('#power').setAttribute('aria-pressed', String(awake));
-      $('#power').setAttribute('aria-label', awake ? 'Turn the TV off' : 'Turn the TV on');
+      const p = $('#power');
+      p.classList.toggle('on', awake);
+      p.classList.toggle('off', Boolean(s.tv) && !awake);
+      p.setAttribute('aria-label', s.tv ? 'Bedroom TV, ' + (awake ? 'on' : 'off') : 'Bedroom TV');
     }
     paintFeatures();
+    paintFace();
+    paintNow();
+    if (tvSheet.open) paintTvSheet();
   }
   function paintFeatures() {
     const f = features(), known = Boolean(here().status);
     for (const n of $$('[data-needs]')) n.hidden = known && !f.has(n.dataset.needs);
     for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key;
     $('#pad-hint2').textContent = f.has('right_click') ? 'Hold for right click · two fingers to scroll' : 'Two fingers to scroll';
-    if (pad === 'ultra' && known && !f.has('ultra')) setPad('pointer');
-    paintFace();
-    if (pad === 'ultra') paintUltra();
+    if (pad === 'picture' && known && !f.has('picture')) setPad('pointer');
   }
-  // The remote changes with what is on the TV, and keeps only the buttons
-  // that work there (body[data-face] in remote.css). Ultra scroll is the
-  // first face; the pad follows it when it starts and when it ends.
   let face = '';
+  const facesBox = $('#faces');
   function paintFace() {
-    const next = here().status?.ultra ? 'ultra' : '';
-    if (next === face) return;
-    if (next === 'ultra') setPad('ultra');
-    else if (face === 'ultra' && pad === 'ultra') setPad('pointer');
-    face = next;
-    document.body.dataset.face = face;
+    const next = faceNow();
+    if (next !== face) {
+      // Something new on the TV puts away the apps or the pad the phone had
+      // up over the old face.
+      if (face && shown) shown = '';
+      face = next;
+    }
+    const want = shown === 'apps' ? 'home' : shown === 'pad' ? 'browse' : face;
+    body.dataset.face = face;
+    body.dataset.shown = shown;
+    $('#pad-key').setAttribute('aria-pressed', String(want === 'browse'));
+    for (const n of facesBox.children) {
+      const on = n.dataset.face === want;
+      if (on !== n.hidden) continue;
+      n.hidden = !on;
+      if (on) {
+        playSplit(n, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+        if (n.dataset.face === 'browse' && pad === 'picture') takeShot();
+      } else if (n.dataset.face === 'browse') endTouches();
+    }
+    if (want === 'home') paintHome();
+    else if (want === 'off') paintOff();
+    else if (want === 'browse') paintBrowse();
+    else if (want === 'video' || want === 'music') paintMedia();
+    else if (want === 'ultra') paintUltra();
+    else if (want === 'screensaver') paintSaver();
   }
+
+  // ------------------------------------------------------------- the Now card
+  // What is on the TV, in the app's own colours. A tap shows the apps over
+  // whatever face is up; a second tap puts them away.
+  const badgeText = name => name.charAt(0).toUpperCase() + (/\+$/.test(name) ? '+' : '');
+  function paintBadge(node, a, iconName) {
+    const key = a ? 'app:' + a.id : 'ic:' + iconName;
+    if (node._key === key) return;
+    const first = !node._key;
+    node._key = key;
+    if (a) {
+      node.style.setProperty('--app-bg', a.color);
+      node.style.setProperty('--app-ink', a.ink);
+      node.replaceChildren(badgeText(a.name));
+    } else {
+      node.style.removeProperty('--app-bg');
+      node.style.removeProperty('--app-ink');
+      node.replaceChildren(icon(iconName, 's20'));
+    }
+    if (!first) play(node, [{transform: 'scale(.8)', opacity: .3}, {transform: 'none', opacity: 1}], {duration: 260});
+  }
+  function sleepText() {
+    const at = room.key === 'bedroom' ? st.bedroom.status?.sleep_at : null;
+    if (!at) return '';
+    const left = Math.max(0, Math.ceil((at * 1000 - Date.now()) / 60000));
+    return 'Sleep in ' + (left >= 60 ? Math.floor(left / 60) + ' h ' + (left % 60 ? (left % 60) + ' min' : '') : left + ' min').trim();
+  }
+  function paintNow() {
+    const s = here(), x = s.status, m = s.media;
+    let top = 'On the TV', title, sub = '', a = null, ic = 'tv';
+    const sleep = sleepText();
+    const tv = room.key === 'bedroom' ? s.tv : null;
+    const elsewhere = tv && tv.awake && tv.showing && !/mac mini/i.test(tv.showing) ? 'The TV is on ' + tv.showing : '';
+    if (!x) {
+      title = s.err ? (room.key === 'living' ? 'The P3 is not answering' : 'Not connected') : 'Connecting…';
+      sub = room.key === 'living' ? '' : s.err;
+    } else if (room.key === 'bedroom' && s.pending) {
+      ic = 'power'; title = s.pending.on ? 'Waking the TV…' : 'Turning the TV off…';
+    } else if (face === 'off') {
+      ic = 'power';
+      title = !x.connected ? (room.key === 'living' ? 'The P3 is not answering' : 'Not connected') : 'TV is off';
+      sub = !x.connected ? (x.why || '') : tv && tv.reachable === false ? 'The TV is not answering' : '';
+    } else if (face === 'ultra') {
+      a = BY_ID[x.ultra.service === 'reels' ? 'instagram' : 'tiktok'] || null;
+      top = 'Ultra scroll';
+      title = x.ultra.count + ' ' + (ULTRA_NAMES[x.ultra.service] || '') + (x.ultra.count === 1 ? ' feed' : ' feeds');
+      sub = sleep;
+    } else if (face === 'screensaver') {
+      ic = 'moon'; title = 'Screensaver'; sub = saverName();
+    } else if (face === 'home') {
+      ic = 'home'; title = 'Home'; sub = elsewhere || sleep;
+    } else {
+      a = BY_ID[(s.opening && s.opening.app) || x.app] || null;
+      top = a ? a.name : 'On the TV';
+      if (s.opening) title = s.opening.link ? 'Opening the link…' : 'Opening…';
+      else if (m) {
+        title = m.title || x.title || (a ? a.name : 'Playing');
+        sub = [m.kind === 'music' ? m.artist : '', m.paused ? 'Paused' : '', elsewhere || sleep].filter(Boolean).join(' · ');
+      } else { title = x.title || (a ? a.name : 'A web page'); sub = elsewhere || sleep; }
+    }
+    $('#now-top').textContent = top;
+    setText($('#now-title'), title);
+    $('#now-sub').textContent = sub || '';
+    paintBadge($('#now-badge'), a, ic);
+    paintNowBar();
+  }
+  function paintNowBar() {
+    const m = here().media, bar = $('#now-bar');
+    const on = Boolean(m && m.length && (face === 'video' || face === 'music'));
+    bar.classList.toggle('on', on);
+    if (on) bar.style.transform = `scaleX(${Math.min(1, mediaNow() / m.length)})`;
+  }
+  $('#now').addEventListener('click', () => {
+    // At home the apps are already up: the tap goes to the search box.
+    if (face === 'home' && !shown) { $('#search').focus(); return; }
+    shown = shown === 'apps' ? '' : 'apps';
+    paintFace();
+  });
 
   // ---------------------------------------------------- sending, in order
   // Presses (keys, clicks, typing) go one request at a time, in order.
   // Movement does not wait for an answer. Through the public address one
-  // trip takes 100 to 180 ms, and a pointer that waited for each answer moved
+  // trip takes 50 to 260 ms, and a pointer that waited for each answer moved
   // about six times a second (2026-10-02). Moves and scrolls are sums, so
   // their order does not matter: the phone adds up the finger's travel and
   // sends it every 33 ms, with up to four requests out at once. A scroll
   // makes the bedroom TV read the whole page again, so scrolls go out at
-  // most every 100 ms.
+  // most every 100 ms. Presses made in the same moment ride one request.
   let busy = false, queue = [];
   const loud = new WeakSet();
   const MOTION = {move: 33, scroll: 100}, FLYING = 4;
@@ -436,34 +591,42 @@
     try {
       const out = await call(r.api + '/actions', {actions}, {timeout: 30000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
-      if (out.woke) say('The TV woke up');
-      else if (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message)) say(out.message);
-    } catch (e) { forget(); say(e.message, true); poll(r); }
-    finally { busy = false; if (queue.length) setTimeout(flush, 0); else moveOn(); }
+      if (out.woke) { say('The TV woke up'); pollSoon(150); }
+      // A TV that stayed on another input says so, every time.
+      else if (out.tv_held || (actions.some(a => loud.has(a)) && out.message && !PLAIN.has(out.message))) say(out.message);
+    } catch (e) {
+      forget(); say(e.message, true);
+      if (actions.some(a => a.type === 'launch' || a.type === 'open')) st[r.key].opening = null;
+      poll(r);
+    }
+    finally { busy = false; if (queue.length) queueMicrotask(flush); else moveOn(); }
   }
   const clamp = v => Math.max(-2000, Math.min(2000, v));
   function send(action, announce = false) {
     const s = here();
-    if (!s.status) { say(s.err || 'Still connecting to the TV.', true); return; }
+    if (!s.status) { say(s.err || 'Still connecting to the TV.', true); return false; }
     if (action.type in MOTION) {
       const d = drift[action.type];
       if (d) { d.dx = clamp(d.dx + action.dx); d.dy = clamp(d.dy + action.dy); }
       else drift[action.type] = {type: action.type, dx: clamp(action.dx), dy: clamp(action.dy)};
       moveOn();
-      return;
+      return true;
     }
     // Movement that has not gone yet rides ahead of the press, in the same request.
-    if (queue.length > 29) { say('Catching up. Try again in a moment.', true); return; }
+    if (queue.length > 120) { say('Catching up. Try again in a moment.', true); return false; }
     queue.push(...takeMotion(), action);
     if (announce) loud.add(action);
-    if (!busy) setTimeout(flush, 0);
+    // A microtask, not a timer: every press made in this same moment joins
+    // the request, and the request still leaves before the next frame.
+    if (!busy) queueMicrotask(flush);
+    return true;
   }
   async function ordered(path, payload) {
     queue.push(...takeMotion());
     while (busy || queue.length || flying) { await flush(); await new Promise(res => setTimeout(res, 30)); }
     busy = true;
     try { return await call(path, payload, {timeout: 30000}); }
-    finally { busy = false; if (queue.length) setTimeout(flush, 0); }
+    finally { busy = false; if (queue.length) queueMicrotask(flush); }
   }
   async function tvAction(action) {
     const out = await ordered(room.api + '/actions', {actions: [action]});
@@ -477,7 +640,7 @@
   // wallpaper a panel rises out of the bar, and closing sinks it back. The
   // old panel fades over the new one for 170 ms and takes no taps meanwhile.
   const TABS = ['tv', 'lights', 'tj', 'settings'];
-  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'], settings: ['#walls', '#scenes']};
+  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'], settings: ['#scene-list', '#walls']};
   const boxesOf = name => (BOXES[name] || []).map(q => $(q)).filter(Boolean);
   // A panel at rest: shown or hidden, never caught half way.
   function settle(p, hide) {
@@ -515,8 +678,13 @@
     for (const b of $$('[data-tab]')) b.setAttribute('aria-expanded', String(b.dataset.tab === next));
     glideBar(before, prev);
     toggleMenu(false);
-    if (next === 'typing') $('#type-text').focus();
-    else $('#type-text').blur();
+    const box = $('#type-text');
+    if (next === 'typing') {
+      // The TV's box is a new one each time, so the phone's starts empty too.
+      if (typeTo === 'tv') { box.value = ''; typed = ''; }
+      box.focus();
+    } else box.blur();
+    if (prev === 'tv' && next !== 'tv') endTouches();
     const boxes = boxesOf(next);
     boxes.forEach(begin);
     if (next === 'lights') {
@@ -525,8 +693,8 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); if (room.key === 'bedroom') readTv(); }
-    if (next === 'tv') readVideoSoon(0);
+    if (next === 'settings') { paintSettings(); loadScenes(); if (room.key === 'bedroom') readTv(); }
+    if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
     boxes.forEach(arrive);
   }
@@ -612,6 +780,10 @@
   function setRoom(key) {
     room = ROOMS[key] || ROOMS.bedroom;
     forget(); editing = false;
+    // The other room's faces start fresh: nothing shown over them, nothing
+    // picked, and every list drawn again for this room.
+    shown = ''; ultraPick = 'all'; homeKey = offKey = saverKey = sceneKey = '';
+    clearSearch();
     body.dataset.room = room.key;
     $('#room-name').textContent = room.name;
     document.title = room.name + ' remote';
@@ -626,7 +798,6 @@
       try { history.replaceState(null, '', at + (rest ? '?' + rest : '')); } catch { /* file preview */ }
     }
     source = null;
-    takeVideo(null);
     paintStatus();
     shownWall = null;
     paintWall();
@@ -634,6 +805,8 @@
     if (panel === 'settings') paintSettings();
     poll();
     if (room.key === 'bedroom') readTv();
+    // An app open on arrival: its video face comes with the first answer.
+    readMediaSoon(0);
   }
   // The menu grows out of the room button and shrinks back into it.
   let menuOpen = false;
@@ -655,7 +828,9 @@
       boxes.forEach(arrive);
     };
     if (document.startViewTransition && !document.hidden) {
-      try { document.startViewTransition(swap); return; } catch { /* run it plainly */ }
+      // A transition the browser skips (a hidden page) still runs the swap;
+      // only its `ready` promise fails, and that is not worth an error.
+      try { document.startViewTransition(swap).ready.catch(() => {}); return; } catch { /* run it plainly */ }
     }
     swap();
     playSplit($('.stage'), [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 320});
@@ -684,166 +859,105 @@
   else if (location.origin !== PUBLIC) $('#app-link').href = PUBLIC + '/app';
 
   // ======================================================== the TV panel
+  // Keys that act when the finger goes down, the way a real remote does,
+  // instead of when it lifts (a tenth of a second later). Hold one that
+  // repeats (the volume, Delete) to keep it going. A keyboard or VoiceOver
+  // press arrives as a click with no pointer, and does the same thing once.
+  function onPress(b, fn, repeat = b.hasAttribute('data-repeat')) {
+    let wait = 0, again = 0;
+    const stop = () => { clearTimeout(wait); clearInterval(again); };
+    b.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || b.disabled) return;
+      stop(); haptic(); fn();
+      if (repeat) wait = setTimeout(() => { again = setInterval(() => { haptic(); fn(); }, 140); }, 420);
+    });
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) b.addEventListener(t, stop);
+    b.addEventListener('click', e => { if (e.detail === 0) fn(); });
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // ---------------------------------------------------------------- the dock
+  // Back, Pointer, Home and the volume, the same on every face.
+  const KEY_SAYS = new Set(['mute', 'fullscreen']);
+  function keyPress(key) {
+    if (key === 'backspace' && panel === 'typing' && typeTo === 'tv') {
+      // Delete on the TV, and the same letter off the box here.
+      const t = $('#type-text');
+      t.value = t.value.slice(0, -1); typed = t.value;
+    }
+    if (key === 'tab' && panel === 'typing') { $('#type-text').value = ''; typed = ''; }
+    send({type: 'key', key}, KEY_SAYS.has(key));
+    if (key === 'back') pollSoon(400, 1500);
+  }
+  for (const b of $$('[data-key]')) {
+    const go = () => keyPress(b.dataset.key);
+    if (b.hasAttribute('data-press')) onPress(b, go); else b.addEventListener('click', go);
+  }
+  // Home: the face goes home at once; the next read corrects it if the TV
+  // did something else.
+  function goHome() {
+    const s = here();
+    if (!send({type: 'home'})) return;
+    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null,
+      ambient: s.status.ambient ? {...s.status.ambient, sleeping: false} : s.status.ambient};
+    s.opening = null; s.media = null; shown = '';
+    paintStatus();
+    pollSoon(300, 1500);
+  }
+  for (const b of $$('[data-home]')) onPress(b, goHome);
+  $('#pad-key').addEventListener('click', () => {
+    if (face === 'browse' && !shown) return;
+    shown = shown === 'pad' ? '' : 'pad';
+    paintFace();
+  });
+
+  // ---------------------------------------------------------------- the pad
   const padEl = $('#pad'), mark = $('#touch-mark'), word = $('#pad-word');
   function setPad(next, animate = false) {
     const was = pad;
-    pad = ['arrows', 'ultra'].includes(next) ? next : 'pointer';
+    pad = ['arrows', 'picture'].includes(next) ? next : 'pointer';
     store.set('pad', pad);
     for (const b of $$('[data-pad]')) b.setAttribute('aria-pressed', String(b.dataset.pad === pad));
     $('#dpad').hidden = pad !== 'arrows';
-    $('#ultra').hidden = pad !== 'ultra';
+    $('#shot').hidden = pad !== 'picture';
     $('#pad-hint').hidden = pad !== 'pointer';
-    padEl.classList.toggle('ultra-mode', pad === 'ultra');
-    padEl.setAttribute('aria-label', pad === 'arrows' ? 'Arrow keys' : pad === 'ultra' ? 'Ultra scroll'
+    padEl.classList.toggle('picture-mode', pad === 'picture');
+    padEl.setAttribute('aria-label', pad === 'arrows' ? 'Arrow keys' : pad === 'picture' ? 'A picture of the TV. Tap where you want to click.'
       : 'Touchpad: slide to move the TV pointer, tap to click, two fingers to scroll');
-    if (pad === 'ultra') paintUltra();
+    if (pad === 'picture' && was !== 'picture') takeShot();
     // The ring of arrows grows in from the middle of the pad; the help text
     // fades back in its place.
-    if (animate && was !== pad) play(pad === 'arrows' ? $('#dpad') : pad === 'ultra' ? $('#ultra') : $('#pad-hint'),
-      [{opacity: 0, transform: 'scale(.92)'}, {opacity: 1, transform: 'none'}], {duration: 300});
+    if (animate && was !== pad) play(pad === 'arrows' ? $('#dpad') : pad === 'picture' ? $('#shot') : $('#pad-hint'),
+      [{opacity: 0, transform: 'scale(.94)'}, {opacity: 1, transform: 'none'}], {duration: 260});
   }
-
-  // Ultra scroll: one to ten TikTok or Reels feeds on the TV at once. The
-  // phone draws the TV in small, each feed where it sits. Tap a feed to pick
-  // it: Like, Comments, Save, Pause and a swipe then act on it alone; tap it
-  // again for all of them. A swipe that starts on a feed moves only that
-  // one. Up is the next video, the way the apps themselves scroll.
-  const ULTRA_NAMES = {tiktok: 'TikTok', reels: 'Reels'};
-  // The same grid and page shape as the TVs (UltraGrid.swift, browser.mjs).
-  const ULTRA_PAGE = [608, 1080];
-  function ultraGrid(n, w, h) {
-    let best = {rows: 1, cols: Math.max(1, n)}, widest = 0;
-    for (let rows = 1; rows <= 3; rows++) {
-      const cols = Math.ceil(n / rows);
-      if ((rows - 1) * cols >= n) continue;
-      const video = Math.min(w / cols, (h / rows) * 9 / 16);
-      if (video > widest + 0.5) { best = {rows, cols}; widest = video; }
-    }
-    return best;
-  }
-  let ultraWordTimer = 0, ultraPick = 'all';
-  function paintUltra() {
-    const u = here().status?.ultra || null;
-    $('#ultra-start').hidden = Boolean(u);
-    $('#ultra-on').hidden = !u;
-    if (!u) return;
-    for (const b of $$('#ultra-on [data-ultra-site]')) b.setAttribute('aria-pressed', String(b.dataset.ultraSite === u.service));
-    $('#ultra-count').textContent = String(u.count);
-    $('[data-ultra-step="-1"]').disabled = u.count <= 1;
-    $('[data-ultra-step="1"]').disabled = u.count >= 10;
-    if (ultraPick !== 'all' && ultraPick > u.count) ultraPick = 'all';
-    $('#ultra-pick').textContent = ultraPick === 'all' ? (u.count === 1 ? 'One feed' : 'All feeds') : 'Feed ' + ultraPick;
-    const map = $('#ultra-map');
-    for (const t of $$('#ultra-map [data-feed]')) t.setAttribute('aria-pressed', String(Number(t.dataset.feed) === ultraPick));
-    if (map.dataset.count === String(u.count)) return;
-    map.dataset.count = String(u.count);
-    const W = 1920, H = 1080, {rows, cols} = ultraGrid(u.count, W, H);
-    const w = W / cols, h = H / rows, k = Math.min(w / ULTRA_PAGE[0], h / ULTRA_PAGE[1]);
-    const pw = ULTRA_PAGE[0] * k, ph = ULTRA_PAGE[1] * k, pc = (n, of) => (100 * n / of).toFixed(3) + '%';
-    refill(map, Array.from({length: u.count}, (_, i) => {
-      const row = Math.floor(i / cols), col = i % cols;
-      const inRow = row === rows - 1 ? u.count - row * cols : cols;
-      const x = (W - inRow * w) / 2 + col * w + (w - pw) / 2, y = row * h + (h - ph) / 2;
-      return el('button', {type: 'button', 'data-feed': String(i + 1), 'aria-label': 'Feed ' + (i + 1),
-        'aria-pressed': String(i + 1 === ultraPick),
-        style: {left: pc(x, W), top: pc(y, H), width: pc(pw, W), height: pc(ph, H)}}, String(i + 1));
-    }));
-  }
-  async function startUltra(service, count) {
-    if (room.key === 'living' && !here().status?.ultra && !mayTakeTv('Ultra scroll')) return;
-    const r = room;
-    try {
-      const out = await tvAction({type: 'ultra', service, count});
-      // Until the next poll says so itself.
-      if (r === room && here().status) here().status.ultra = {service, count};
-      paintUltra(); paintStatus();
-      say(out.message || 'Ultra scroll on the TV');
-    } catch (e) { say(e.message, true); }
-    setTimeout(() => poll(r), 600);
-  }
-  for (const b of $$('[data-ultra-site]')) b.addEventListener('click', () => {
-    const u = here().status?.ultra;
-    if (u && u.service === b.dataset.ultraSite) return;
-    startUltra(b.dataset.ultraSite, u ? u.count : 1);
-  });
-  for (const b of $$('[data-ultra-step]')) b.addEventListener('click', () => {
-    const u = here().status?.ultra;
-    if (!u) return;
-    const n = Math.max(1, Math.min(10, u.count + Number(b.dataset.ultraStep)));
-    if (n !== u.count) startUltra(u.service, n);
-  });
-  function ultraWord(text) {
-    $('#ultra-word').textContent = text;
-    clearTimeout(ultraWordTimer);
-    ultraWordTimer = setTimeout(() => { $('#ultra-word').textContent = ''; }, 1400);
-  }
-  function ultraGo(way, feed = ultraPick) {
-    send({type: 'ultra_next', way, feed});
-    const tiles = feed === 'all' ? $$('#ultra-map [data-feed]') : $$(`#ultra-map [data-feed="${feed}"]`);
-    for (const t of tiles) { t.classList.remove('next', 'prev'); void t.offsetWidth; t.classList.add(way); }
-    ultraWord((way === 'next' ? 'Next' : 'Back') + (feed === 'all' ? ' on all' : ' on ' + feed));
-  }
-  // The site's own buttons, pressed inside the feed (tvos/feed.js). The TV
-  // answers in the page's words: Liked, Comments open, Saved, Paused.
-  for (const b of $$('[data-ultra-do]')) b.addEventListener('click', async () => {
-    const r = room, feed = ultraPick;
-    try {
-      const out = await tvAction({type: 'ultra_do', do: b.dataset.ultraDo, feed});
-      if (r === room) ultraWord(out.message || 'Done');
-    } catch (e) { say(e.message, true); }
-  });
-  for (const b of $$('[data-ultra-way]')) b.addEventListener('click', () => ultraGo(b.dataset.ultraWay));
-  // A tap on a feed skips it. A swipe that starts on a feed moves only that
-  // one; a swipe on the rest of the pad moves every feed.
-  let swipe = null, swiped = false;
-  $('#ultra-map').addEventListener('click', e => {
-    const t = e.target.closest('[data-feed]');
-    if (!t) return;
-    if (swiped) { swiped = false; return; }
-    const n = Number(t.dataset.feed);
-    ultraPick = ultraPick === n ? 'all' : n;
-    paintUltra();
-  });
-  padEl.addEventListener('pointerdown', e => {
-    if (pad !== 'ultra' || !here().status?.ultra) return;
-    const tile = e.target.closest('[data-feed]');
-    if (!tile && e.target.closest('button')) return;
-    swipe = {id: e.pointerId, y: e.clientY, feed: tile ? Number(tile.dataset.feed) : ultraPick};
-    swiped = false;
-  });
-  padEl.addEventListener('pointerup', e => {
-    if (!swipe || e.pointerId !== swipe.id) return;
-    const dy = e.clientY - swipe.y, feed = swipe.feed;
-    swipe = null;
-    if (Math.abs(dy) < 36) return;
-    swiped = true;
-    haptic();
-    ultraGo(dy < 0 ? 'next' : 'prev', feed);
-  });
-  padEl.addEventListener('pointercancel', () => { swipe = null; });
-  for (const b of $$('[data-pad]')) b.addEventListener('click', () => { haptic(); setPad(b.dataset.pad, true); });
+  for (const b of $$('[data-pad]')) b.addEventListener('click', () => setPad(b.dataset.pad, true));
 
   // Pointer: slide to move, tap to click, two fingers to scroll, hold to
   // right click where the room has one.
   const fingers = new Map();
-  let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false, movedAt = 0;
+  let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false, movedAt = 0, padBox = null;
   const centre = () => {
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
   };
   // The glow under the finger moves by transform only, so it never relays
-  // out the pad; remote.css fades it in and out.
+  // out the pad; remote.css fades it in and out. The pad's place is read
+  // once per touch, not on every move.
   const showMark = at => {
-    const r = padEl.getBoundingClientRect();
+    const r = padBox || (padBox = padEl.getBoundingClientRect());
     mark.style.transform = `translate(${at.x - r.left}px, ${at.y - r.top}px)`;
     mark.classList.add('on');
   };
+  function endTouches() {
+    fingers.clear(); clearTimeout(holdTimer); mark.classList.remove('on'); last = null; padBox = null;
+  }
   padEl.addEventListener('pointerdown', e => {
     if (pad !== 'pointer' || e.target.closest('button,.wheel')) return;
     e.preventDefault();
     padEl.setPointerCapture?.(e.pointerId);
     fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
     if (fingers.size === 1) {
+      padBox = padEl.getBoundingClientRect();
       started = Date.now(); travelled = 0; several = false; held = false; movedAt = 0;
       clearTimeout(holdTimer);
       if (features().has('right_click')) holdTimer = setTimeout(() => {
@@ -876,8 +990,8 @@
     fingers.delete(e.pointerId);
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
-    if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); }
-    mark.classList.remove('on'); last = null;
+    if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); }
+    mark.classList.remove('on'); last = null; padBox = null;
     setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
   };
   padEl.addEventListener('pointerup', e => lift(e));
@@ -888,17 +1002,7 @@
   // Arrows: a ring of keys. Hold a direction to keep moving.
   for (const b of $$('[data-arrow]')) {
     const key = b.dataset.arrow;
-    let wait = 0, again = 0;
-    const stop = () => { clearTimeout(wait); clearInterval(again); };
-    b.addEventListener('pointerdown', e => {
-      e.preventDefault(); stop(); haptic();
-      send({type: 'key', key});
-      if (key !== 'enter') wait = setTimeout(() => { again = setInterval(() => send({type: 'key', key}), 160); }, 420);
-    });
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) b.addEventListener(t, stop);
-    // A press from a keyboard or VoiceOver arrives as a click with no pointer.
-    b.addEventListener('click', e => { if (e.detail === 0) send({type: 'key', key}); });
-    b.addEventListener('contextmenu', e => e.preventDefault());
+    onPress(b, () => send({type: 'key', key}), key !== 'enter');
   }
 
   // The wheel: one finger up or down scrolls the TV, and the ridges follow.
@@ -939,107 +1043,239 @@
     clearTimeout(wheelQuiet); wheelQuiet = setTimeout(() => wheelWay(''), 400);
   });
 
-  // Keys. Each answers in its own words where the room has some to say.
-  const SAYS = new Set(['play_pause', 'rewind', 'forward', 'volume_up', 'volume_down', 'mute', 'fullscreen', 'back']);
-  const MOVES_VIDEO = new Set(['play_pause', 'rewind', 'forward', 'back']);
-  for (const b of $$('[data-key]')) b.addEventListener('click', () => {
-    haptic();
-    send({type: 'key', key: b.dataset.key}, SAYS.has(b.dataset.key));
-    if (MOVES_VIDEO.has(b.dataset.key)) readVideoSoon();
-  });
+  // Picture: one still of the TV (never a stream: a screen capture made the
+  // bedroom TV lag once). Tap on it and the TV clicks there; slide on it to
+  // scroll the page. A new still comes a moment after each tap or slide, or
+  // from the refresh key. A playing film shows black in it, so it is for
+  // menus, like a profile picker.
+  const shotBox = $('#shot'), shotImg = $('#shot-img'), shotFrame = $('#shot-frame'), shotTap = $('#shot-tap');
+  const browseFace = $('.face-browse');
+  let shotUrl = '', shotBusy = false, shotAgain = false, shotTimer = 0;
+  async function takeShot() {
+    if (pad !== 'picture' || panel !== 'tv' || document.hidden || !features().has('picture') || browseFace.hidden) return;
+    if (shotBusy) { shotAgain = true; return; }
+    shotBusy = true; shotBox.classList.add('loading');
+    const r = room;
+    try {
+      const res = await fetch(r.api + '/shot', {credentials: 'same-origin', cache: 'no-store',
+        headers: TOKEN ? {Authorization: 'Bearer ' + TOKEN} : {}, signal: AbortSignal.timeout(12000)});
+      if (!res.ok) {
+        let why = '';
+        try { why = (await res.json()).error || ''; } catch { /* not JSON */ }
+        throw new Error(why || 'No picture came back. Try again.');
+      }
+      const url = URL.createObjectURL(await res.blob());
+      if (r !== room) { URL.revokeObjectURL(url); return; }
+      // Swap only once the new one is decoded, so the old one never blinks.
+      // A page in the background may never decode, so it waits 800 ms at most.
+      const img = new Image();
+      img.src = url;
+      await Promise.race([img.decode().catch(() => {}), new Promise(res => setTimeout(res, 800))]);
+      shotImg.src = url;
+      if (shotUrl) URL.revokeObjectURL(shotUrl);
+      shotUrl = url;
+      $('#shot-word').textContent = 'Tap to click · slide to scroll';
+    } catch (e) {
+      $('#shot-word').textContent = e.name === 'TimeoutError' ? 'The TV took too long. Try again.' : e.message;
+    } finally {
+      shotBusy = false; shotBox.classList.remove('loading');
+      if (shotAgain) { shotAgain = false; takeShot(); }
+    }
+  }
+  const shotSoon = (ms = 450) => { clearTimeout(shotTimer); shotTimer = setTimeout(takeShot, ms); };
+  $('#shot-refresh').addEventListener('click', () => takeShot());
+  {
+    let id = null, x0 = 0, y0 = 0, yLast = 0, slid = false;
+    shotFrame.addEventListener('pointerdown', e => {
+      if (id !== null || !shotImg.naturalWidth) return;
+      id = e.pointerId; x0 = e.clientX; y0 = yLast = e.clientY; slid = false;
+      shotFrame.setPointerCapture?.(id);
+    });
+    shotFrame.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      if (!slid && Math.hypot(e.clientX - x0, e.clientY - y0) < 12) return;
+      slid = true;
+      const dy = e.clientY - yLast;
+      yLast = e.clientY;
+      if (dy) send({type: 'scroll', dx: 0, dy: -dy * 4});
+    });
+    shotFrame.addEventListener('pointerup', e => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (slid) { shotSoon(500); return; }
+      // Where the tap fell on the picture itself, as a share of the screen.
+      const r = shotImg.getBoundingClientRect();
+      const k = Math.min(r.width / shotImg.naturalWidth, r.height / shotImg.naturalHeight);
+      const w = shotImg.naturalWidth * k, h = shotImg.naturalHeight * k;
+      const fx = (e.clientX - (r.left + (r.width - w) / 2)) / w, fy = (e.clientY - (r.top + (r.height - h) / 2)) / h;
+      if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) return;
+      haptic();
+      const f = shotFrame.getBoundingClientRect();
+      shotTap.style.left = (e.clientX - f.left) + 'px';
+      shotTap.style.top = (e.clientY - f.top) + 'px';
+      play(shotTap, [{opacity: 1, transform: 'scale(.4)'}, {opacity: 0, transform: 'scale(1.5)'}], {duration: 460, easing: 'ease-out'});
+      send({type: 'click', x: Math.round(fx * 1e4) / 1e4, y: Math.round(fy * 1e4) / 1e4});
+      shotSoon(450); pollSoon(700);
+    });
+    shotFrame.addEventListener('pointercancel', e => { if (e.pointerId === id) id = null; });
+  }
 
-  // ------------------------------------------------------- the video card
-  // While an app is open, the phone reads the video every few seconds: its
-  // title, where it is, how long it is, and what the site offers to skip.
-  // Between reads a playing video's clock runs on the phone. The bar is the
-  // slider: slide sideways to pick a time, let go to jump there.
-  const card = $('#now-card'), scrub = $('#np-scrub'), npFill = $('#np-fill');
-  let video = null, videoAt = 0, videoRoom = null, scrubbing = false, videoAsk = 0, videoSoon = 0;
+  // ---------------------------------------------------------- Browse face
+  // The pad, Type, a search inside the app when it has a search page, and
+  // full screen.
+  function paintBrowse() {
+    const x = here().status, a = x && BY_ID[here().opening?.app || x.app];
+    const b = $('#app-search');
+    b.hidden = !(a && a.search && features().has('search'));
+    if (!b.hidden) b.setAttribute('aria-label', 'Search ' + a.name);
+  }
+  $('#app-search').addEventListener('click', () => {
+    shown = 'apps'; paintFace();
+    const s = $('#search');
+    s.focus();
+    const a = BY_ID[here().status?.app];
+    if (a) s.placeholder = 'Search ' + a.name;
+  });
+  $('#open-typing').addEventListener('click', () => show('typing'));
+
+  // ------------------------------------------------- the video and the song
+  // While an app is open the phone reads its video or song: soon after it
+  // opens, then every four seconds while the TV tab is up. Between reads a
+  // playing video's clock runs on the phone. A face never flips on one empty
+  // read, because a player can sit between two videos for a moment.
+  let mediaAsk = 0, mediaSoonTimer = 0, scrubbing = false;
   const clockOf = sec => {
     sec = Math.max(0, Math.round(sec));
     const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, '0');
     return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
   };
   // Where the video is now: the last read, plus the time since, if it plays.
-  const videoNow = () => !video ? 0 : video.paused ? video.at
-    : Math.min(video.length || Infinity, video.at + (performance.now() - videoAt) / 1000);
-  function drawBar(at) {
-    if (!video) return;
-    const len = video.length;
-    npFill.style.transform = `scaleX(${len ? Math.min(1, at / len) : 0})`;
-    $('#np-at').textContent = clockOf(at);
-    $('#np-len').textContent = len ? clockOf(len) : 'Live';
-    scrub.setAttribute('aria-valuemax', String(len));
-    scrub.setAttribute('aria-valuenow', String(Math.round(at)));
-    scrub.setAttribute('aria-valuetext', clockOf(at) + (len ? ' of ' + clockOf(len) : ''));
+  const mediaNow = () => {
+    const s = here(), m = s.media;
+    return !m ? 0 : m.paused ? m.at : Math.min(m.length || Infinity, m.at + (performance.now() - s.mediaAt) / 1000);
+  };
+  function setMedia(m, r = room) {
+    const s = st[r.key];
+    s.media = m || null; s.mediaAt = performance.now();
+    if (r === room) { paintFace(); paintNow(); }
   }
-  function paintVideo() {
-    const on = Boolean(video) && panel === 'tv' && videoRoom === room.key;
-    reveal(card, on, 'fade');
-    if (!on) return;
-    setText($('#np-title'), video.title || '');
-    const skip = $('#np-skip');
-    skip.hidden = !video.skip;
-    if (video.skip) skip.textContent = video.skip.length < 22 ? video.skip : 'Skip';
-    const cc = $('#np-captions');
-    cc.hidden = video.captions === null || video.captions === undefined;
-    cc.setAttribute('aria-pressed', String(Boolean(video.captions)));
-    $('#np-next').hidden = !video.next;
-    scrub.style.cursor = video.length ? '' : 'default';
-    if (!scrubbing) drawBar(videoNow());
-  }
-  function takeVideo(m, r = room) {
-    video = m || null; videoAt = performance.now(); videoRoom = r.key;
-    paintVideo();
-  }
-  // Only while the TV tab shows an app, the phone is in hand, and the room
-  // can read its video. A status read never waits behind a press.
-  async function readVideo() {
+  async function readMedia() {
     const r = room, s = here();
-    if (document.hidden || panel !== 'tv' || !features().has('media') || tvAt() !== 'busy') {
-      if (video && (tvAt() !== 'busy' || videoRoom !== r.key)) takeVideo(null, r);
-      return;
-    }
-    if (busy || flying || scrubbing || !s.status) return;
-    const ask = ++videoAsk;
+    if (document.hidden || panel !== 'tv' || !features().has('media')) return;
+    if (!appOpen() || s.opening) { if (s.media && !s.opening) setMedia(null, r); return; }
+    if (busy || flying || scrubbing) return;
+    const ask = ++mediaAsk;
     try {
       const out = await call(r.api + '/actions', {actions: [{type: 'media', verb: 'status'}]}, {timeout: 9000});
-      if (ask === videoAsk && r === room && !scrubbing) takeVideo(out.media, r);
+      if (ask !== mediaAsk || r !== room || scrubbing) return;
+      if (out.media) { s.mediaMiss = 0; setMedia(out.media, r); }
+      else if (++s.mediaMiss >= 2 || !s.media) setMedia(null, r);
+      else s.mediaAt = performance.now();
     } catch { /* the next read tries again */ }
   }
-  function readVideoSoon(ms = 500) {
-    clearTimeout(videoSoon);
-    videoSoon = setTimeout(readVideo, ms);
+  function readMediaSoon(ms = 500) {
+    clearTimeout(mediaSoonTimer);
+    mediaSoonTimer = setTimeout(readMedia, ms);
   }
-  async function videoPress(verb, extra = {}) {
-    if (!video) return;
-    videoAsk++;
+  // Four times a second while a video plays, so it writes only what changed.
+  const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  function drawBar(at) {
+    const m = here().media;
+    if (!m) return;
+    const len = m.length, music = m.kind === 'music';
+    const fill = $(music ? '#song-fill' : '#np-fill');
+    fill.style.transform = `scaleX(${len ? Math.min(1, at / len) : 0})`;
+    put($(music ? '#song-at' : '#np-at'), clockOf(at));
+    put($(music ? '#song-len' : '#np-len'), len ? clockOf(len) : 'Live');
+    if (!music) {
+      const scrub = $('#np-scrub');
+      scrub.setAttribute('aria-valuemax', String(len));
+      scrub.setAttribute('aria-valuenow', String(Math.round(at)));
+      scrub.setAttribute('aria-valuetext', clockOf(at) + (len ? ' of ' + clockOf(len) : ''));
+    }
+    paintNowBar();
+  }
+  const playIcon = (b, paused) => {
+    b.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    const use = b.querySelector('use');
+    if (use.getAttribute('href') !== (paused ? '#i-play' : '#i-pause')) use.setAttribute('href', paused ? '#i-play' : '#i-pause');
+  };
+  function paintMedia() {
+    const m = here().media;
+    if (!m) return;
+    if (m.kind === 'music') {
+      setText($('#song-title'), m.title || 'Music');
+      $('#song-artist').textContent = m.artist || '';
+      $('#song-bar').classList.toggle('on', Boolean(m.length));
+      playIcon($('#song-play'), m.paused);
+      $('[data-media-press="previous"]').disabled = m.previous === false;
+      $('[data-media-press="next"]').disabled = !m.next;
+      const like = $('#song-like'), shuffle = $('#song-shuffle');
+      like.hidden = m.liked === null || m.liked === undefined;
+      like.setAttribute('aria-pressed', String(Boolean(m.liked)));
+      shuffle.hidden = m.shuffle === null || m.shuffle === undefined;
+      shuffle.setAttribute('aria-pressed', String(Boolean(m.shuffle)));
+    } else {
+      playIcon($('#np-play'), m.paused);
+      const skip = $('#np-skip');
+      skip.hidden = !m.skip;
+      if (m.skip) $('#np-skip-text').textContent = m.skip.length < 24 ? m.skip : 'Skip';
+      const cc = $('#np-captions');
+      cc.hidden = m.captions === null || m.captions === undefined;
+      cc.setAttribute('aria-pressed', String(Boolean(m.captions)));
+      $('#np-next').hidden = !m.next;
+      // Two buttons, not one that flips: the one that is true now is lit.
+      $('#np-full').setAttribute('aria-pressed', String(Boolean(m.fullscreen)));
+      $('#np-window').setAttribute('aria-pressed', 'false');
+      $('#np-scrub').style.cursor = m.length ? '' : 'default';
+    }
+    if (!scrubbing) drawBar(mediaNow());
+  }
+  // A press on the video: drawn at once, then corrected by the TV's answer,
+  // which always carries the newest read.
+  async function mediaPress(verb, extra = {}) {
+    const r = room, s = here(), m = s.media;
+    if (!m) return;
+    mediaAsk++;
+    if (verb === 'toggle') { m.at = mediaNow(); m.paused = !m.paused; s.mediaAt = performance.now(); }
+    if (verb === 'back' || verb === 'forward') { m.at = Math.max(0, Math.min(m.length || Infinity, mediaNow() + (verb === 'back' ? -10 : 10))); s.mediaAt = performance.now(); }
+    if (verb === 'captions' && m.captions !== null) m.captions = !m.captions;
+    if (verb === 'fullscreen') m.fullscreen = true;
+    if (verb === 'exit_fullscreen') m.fullscreen = false;
+    if (verb === 'like' && m.liked !== null) m.liked = !m.liked;
+    if (verb === 'shuffle' && m.shuffle !== null) m.shuffle = !m.shuffle;
+    paintMedia(); paintNow();
     try {
       const out = await tvAction({type: 'media', verb, ...extra});
-      if (out.media !== undefined) takeVideo(out.media);
+      if (r === room && out.media !== undefined) setMedia(out.media, r);
       const msg = out.message || out.say || '';
-      if (msg && !PLAIN.has(msg)) say(msg);
-    } catch (e) { say(e.message, true); readVideoSoon(); }
+      if (msg && !PLAIN.has(msg) && !['toggle', 'back', 'forward', 'seek'].includes(verb)) say(msg);
+    } catch (e) { say(e.message, true); readMediaSoon(); }
   }
-  for (const b of $$('[data-media]')) b.addEventListener('click', () => videoPress(b.dataset.media));
-  // The clock between reads: once a second, only while a video plays and
-  // nobody is sliding the bar.
-  setInterval(() => { if (video && !video.paused && !scrubbing && !card.hidden) drawBar(videoNow()); }, 1000);
-  setInterval(() => readVideo(), 4000);
+  for (const b of $$('[data-media-press]')) onPress(b, () => mediaPress(b.dataset.mediaPress));
+  for (const b of $$('[data-media]')) b.addEventListener('click', () => mediaPress(b.dataset.media));
+  // The clock between reads: four times a second while something plays,
+  // so the bar moves smoothly, and nothing at all otherwise.
+  setInterval(() => {
+    const m = here().media;
+    if (m && !m.paused && !scrubbing && !document.hidden && panel === 'tv' && (face === 'video' || face === 'music')) drawBar(mediaNow());
+  }, 250);
 
   // The bar: slide from where it is, the whole width is the whole video.
   {
+    const scrub = $('#np-scrub');
     let id = null, x0 = 0, t0 = 0, t = 0, moved = false;
     scrub.addEventListener('pointerdown', e => {
-      if (!video || !video.length || id !== null) return;
-      id = e.pointerId; x0 = e.clientX; t0 = t = videoNow(); moved = false;
+      const m = here().media;
+      if (!m || !m.length || id !== null) return;
+      id = e.pointerId; x0 = e.clientX; t0 = t = mediaNow(); moved = false;
     });
     scrub.addEventListener('pointermove', e => {
       if (e.pointerId !== id) return;
-      const dx = e.clientX - x0;
-      if (!moved && Math.abs(dx) < 6) return;
+      const m = here().media, dx = e.clientX - x0;
+      if (!m || (!moved && Math.abs(dx) < 6)) return;
       if (!moved) { moved = true; scrubbing = true; scrub.classList.add('dragging'); scrub.setPointerCapture?.(id); haptic(); }
-      t = Math.max(0, Math.min(video.length - 1, t0 + dx / scrub.clientWidth * video.length));
+      t = Math.max(0, Math.min(m.length - 1, t0 + dx / scrub.clientWidth * m.length));
       drawBar(t);
     });
     const end = (e, cancel) => {
@@ -1047,69 +1283,480 @@
       id = null; scrub.classList.remove('dragging');
       if (!moved) return;
       scrubbing = false;
-      if (cancel) { drawBar(videoNow()); return; }
+      if (cancel) { drawBar(mediaNow()); return; }
       haptic();
       // The bar stays where it was let go while the TV catches up.
-      video = {...video, at: t}; videoAt = performance.now();
-      videoPress('seek', {to: Math.round(t)});
+      const s = here();
+      if (s.media) { s.media.at = t; s.mediaAt = performance.now(); }
+      mediaPress('seek', {to: Math.round(t)});
     };
     scrub.addEventListener('pointerup', e => end(e, false));
     scrub.addEventListener('pointercancel', e => end(e, true));
     scrub.addEventListener('keydown', e => {
       const d = {ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10}[e.key];
-      if (!d || !video) return;
+      if (!d || !here().media) return;
       e.preventDefault();
-      videoPress(d > 0 ? 'forward' : 'back');
+      mediaPress(d > 0 ? 'forward' : 'back');
     });
   }
-  for (const b of $$('[data-home]')) b.addEventListener('click', () => { haptic(); send({type: 'home'}, true); });
-  for (const b of $$('[data-act]')) b.addEventListener('click', () => {
-    haptic();
-    if (room.key === 'living' && !mayTakeTv(b.textContent.trim())) return;
-    send({type: b.dataset.act}, true);
+
+  // ------------------------------------------------------------ ultra scroll
+  // One to ten TikTok or Reels feeds on the TV at once. The phone draws the
+  // TV in small, each feed where it sits. Tap a feed to pick it: Like,
+  // Comments, Save, Pause and a swipe then act on it alone; tap it again for
+  // all of them. A swipe that starts on a feed moves only that one. Up is
+  // the next video, the way the apps themselves scroll.
+  const ULTRA_NAMES = {tiktok: 'TikTok', reels: 'Reels'};
+  // The same grid and page shape as the TVs (UltraGrid.swift, browser.mjs).
+  const ULTRA_PAGE = [608, 1080];
+  function ultraGrid(n, w, h) {
+    let best = {rows: 1, cols: Math.max(1, n)}, widest = 0;
+    for (let rows = 1; rows <= 3; rows++) {
+      const cols = Math.ceil(n / rows);
+      if ((rows - 1) * cols >= n) continue;
+      const video = Math.min(w / cols, (h / rows) * 9 / 16);
+      if (video > widest + 0.5) { best = {rows, cols}; widest = video; }
+    }
+    return best;
+  }
+  let ultraWordTimer = 0, ultraPick = 'all';
+  function paintUltra() {
+    const u = here().status?.ultra || null;
+    if (!u) return;
+    for (const b of $$('.face-ultra [data-ultra-site]')) b.setAttribute('aria-pressed', String(b.dataset.ultraSite === u.service));
+    $('#ultra-count').textContent = String(u.count);
+    $('[data-ultra-step="-1"]').disabled = u.count <= 1;
+    $('[data-ultra-step="1"]').disabled = u.count >= 10;
+    if (ultraPick !== 'all' && ultraPick > u.count) ultraPick = 'all';
+    $('#ultra-pick').textContent = ultraPick === 'all' ? (u.count === 1 ? 'One feed' : 'All feeds') : 'Feed ' + ultraPick;
+    const map = $('#ultra-map');
+    for (const t of $$('#ultra-map [data-feed]')) t.setAttribute('aria-pressed', String(Number(t.dataset.feed) === ultraPick));
+    if (map.dataset.count === String(u.count)) return;
+    map.dataset.count = String(u.count);
+    const W = 1920, H = 1080, {rows, cols} = ultraGrid(u.count, W, H);
+    const w = W / cols, h = H / rows, k = Math.min(w / ULTRA_PAGE[0], h / ULTRA_PAGE[1]);
+    const pw = ULTRA_PAGE[0] * k, ph = ULTRA_PAGE[1] * k, pc = (n, of) => (100 * n / of).toFixed(3) + '%';
+    refill(map, Array.from({length: u.count}, (_, i) => {
+      const row = Math.floor(i / cols), col = i % cols;
+      const inRow = row === rows - 1 ? u.count - row * cols : cols;
+      const x = (W - inRow * w) / 2 + col * w + (w - pw) / 2, y = row * h + (h - ph) / 2;
+      return el('button', {type: 'button', 'data-feed': String(i + 1), 'aria-label': 'Feed ' + (i + 1),
+        'aria-pressed': String(i + 1 === ultraPick),
+        style: {left: pc(x, W), top: pc(y, H), width: pc(pw, W), height: pc(ph, H)}}, String(i + 1));
+    }));
+  }
+  async function startUltra(service, count) {
+    if (room.key === 'living' && !here().status?.ultra && !mayTakeTv('Ultra scroll')) return;
+    const r = room, s = here();
+    // Drawn at once: the ultra face comes up before the TV has the feeds.
+    if (s.status) s.status = {...s.status, ultra: {service, count}};
+    $('#ultra-start').hidden = true;
+    paintStatus();
+    try {
+      const out = await tvAction({type: 'ultra', service, count});
+      say(out.message || 'Ultra scroll on the TV');
+    } catch (e) { say(e.message, true); }
+    if (r === room) pollSoon(400, 1500);
+  }
+  for (const b of $$('[data-ultra-site]')) b.addEventListener('click', () => {
+    const u = here().status?.ultra;
+    if (u && u.service === b.dataset.ultraSite) return;
+    startUltra(b.dataset.ultraSite, u ? u.count : 1);
   });
-  $('#open-typing').addEventListener('click', () => { haptic(); show('typing'); });
+  for (const b of $$('[data-ultra-step]')) b.addEventListener('click', () => {
+    const u = here().status?.ultra;
+    if (!u) return;
+    const n = Math.max(1, Math.min(10, u.count + Number(b.dataset.ultraStep)));
+    if (n !== u.count) startUltra(u.service, n);
+  });
+  function ultraWord(text) {
+    $('#ultra-word').textContent = text;
+    clearTimeout(ultraWordTimer);
+    ultraWordTimer = setTimeout(() => { $('#ultra-word').textContent = ''; }, 1400);
+  }
+  function ultraGo(way, feed = ultraPick) {
+    send({type: 'ultra_next', way, feed});
+    const tiles = feed === 'all' ? $$('#ultra-map [data-feed]') : $$(`#ultra-map [data-feed="${feed}"]`);
+    for (const t of tiles) { t.classList.remove('next', 'prev'); void t.offsetWidth; t.classList.add(way); }
+    ultraWord((way === 'next' ? 'Next' : 'Back') + (feed === 'all' ? ' on all' : ' on ' + feed));
+  }
+  // The site's own buttons, pressed inside the feed (tvos/feed.js). The TV
+  // answers in the page's words: Liked, Comments open, Saved, Paused.
+  for (const b of $$('[data-ultra-do]')) b.addEventListener('click', async () => {
+    const r = room, feed = ultraPick;
+    try {
+      const out = await tvAction({type: 'ultra_do', do: b.dataset.ultraDo, feed});
+      if (r === room) ultraWord(out.message || 'Done');
+    } catch (e) { say(e.message, true); }
+  });
+  for (const b of $$('[data-ultra-way]')) onPress(b, () => ultraGo(b.dataset.ultraWay));
+  // A tap on a feed picks it. A swipe that starts on a feed moves only that
+  // one; a swipe on the rest of the face moves every feed.
+  const ultraFace = $('.face-ultra');
+  let swipe = null, swiped = false;
+  $('#ultra-map').addEventListener('click', e => {
+    const t = e.target.closest('[data-feed]');
+    if (!t) return;
+    if (swiped) { swiped = false; return; }
+    const n = Number(t.dataset.feed);
+    ultraPick = ultraPick === n ? 'all' : n;
+    paintUltra();
+  });
+  ultraFace.addEventListener('pointerdown', e => {
+    if (!here().status?.ultra) return;
+    const tile = e.target.closest('[data-feed]');
+    if (!tile && e.target.closest('button')) return;
+    swipe = {id: e.pointerId, y: e.clientY, feed: tile ? Number(tile.dataset.feed) : ultraPick};
+    swiped = false;
+  });
+  ultraFace.addEventListener('pointerup', e => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dy = e.clientY - swipe.y, feed = swipe.feed;
+    swipe = null;
+    if (Math.abs(dy) < 36) return;
+    swiped = true;
+    haptic();
+    ultraGo(dy < 0 ? 'next' : 'prev', feed);
+  });
+  ultraFace.addEventListener('pointercancel', () => { swipe = null; });
+
+  // -------------------------------------------------------------- the apps
+  // Home: search (or a pasted link), the scenes, the apps he used last
+  // (Resume opens the page he left), every app, and a few more things the
+  // TV does. Tiles wear each app's own colours and name, so there is no
+  // picture to wait for.
+  const recentIds = () => (here().status?.recent || []).filter(id => BY_ID[id]);
+  function appTile(a, onTap, {resume = null, more = ''} = {}) {
+    const b = el('button', {type: 'button', class: 'app', data: {app: a.id},
+      style: {'--app-bg': a.color, '--app-ink': a.ink},
+      'aria-label': (resume ? 'Resume ' : more ? more + ' in ' : 'Open ') + a.name + (resume && resume.title ? ': ' + resume.title : '')},
+    resume ? el('span', {class: 'resume'}, 'Resume') : null,
+    el('span', {class: 'name'}, a.name),
+    resume && resume.title ? el('span', {class: 'more'}, resume.title) : more ? el('span', {class: 'more'}, more) : null);
+    b.addEventListener('click', () => onTap(b));
+    return b;
+  }
+  // An app opens at once on the phone: Now wears it and the face turns to
+  // Browse while the TV loads it.
+  function openApp(id, {resume = false, query = null} = {}) {
+    const a = BY_ID[id], s = here();
+    if (!a) return;
+    const action = {type: 'launch', service: id};
+    if (query) action.query = query; else if (resume) action.resume = true;
+    if (!send(action)) return;
+    s.opening = {app: id, until: Date.now() + 9000};
+    s.media = null; s.mediaMiss = 0; shown = '';
+    paintStatus();
+    pollSoon(350, 1500, 3500);
+    setTimeout(() => readMediaSoon(0), 2500);
+  }
+  function openLink(text) {
+    const s = here();
+    if (!send({type: 'open', url: text})) return;
+    s.opening = {app: null, link: true, was: s.status?.url || '', until: Date.now() + 9000};
+    s.media = null; shown = '';
+    paintStatus();
+    pollSoon(350, 1500, 3500);
+    setTimeout(() => readMediaSoon(0), 2500);
+  }
+  let homeKey = '', allApps = false;
+  function paintHome() {
+    const x = here().status || {}, recent = recentIds(), resume = x.resume || {};
+    const key = JSON.stringify([room.key, recent, resume, allApps, APPS.length]);
+    paintSceneChips();
+    if (key === homeKey) return;
+    homeKey = key;
+    refill($('#recent'), recent.map(id => appTile(BY_ID[id], () => openApp(id, {resume: Boolean(resume[id])}),
+      {resume: resume[id] || null})));
+    $('#recent-head').hidden = !recent.length;
+    const grid = [];
+    if (!allApps) for (const id of FIRST_APPS) grid.push(appTile(BY_ID[id], () => openApp(id)));
+    else for (const g of GROUPS) {
+      const list = APPS.filter(a => a.group === g.id);
+      if (!list.length) continue;
+      grid.push(el('span', {class: 'app group-head'}, g.name));
+      for (const a of list) grid.push(appTile(a, () => openApp(a.id)));
+    }
+    $('#apps').replaceChildren(...grid);
+    $('#all-apps').textContent = allApps ? 'Fewer' : 'All ' + APPS.length;
+    $('#all-apps').setAttribute('aria-expanded', String(allApps));
+  }
+  $('#all-apps').addEventListener('click', () => { allApps = !allApps; homeKey = ''; paintHome(); });
+
+  // One box searches inside an app (its own search page, no box to pick on
+  // the TV) or opens a pasted link.
+  const searchBox = $('#search'), searchIn = $('#search-in');
+  const looksLikeLink = t => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(t) && !/\s/.test(t);
+  let searchKind = '';
+  function paintSearch() {
+    const q = searchBox.value.trim();
+    searchIn.hidden = !q;
+    $('#home-body').hidden = Boolean(q);
+    if (!q) { searchKind = ''; return; }
+    const kind = looksLikeLink(q) ? 'link' : 'search';
+    if (kind === 'link') {
+      const go = searchIn.querySelector('.link-go span');
+      if (searchKind === 'link' && go) { go.textContent = 'Open on the TV · ' + q.replace(/^https?:\/\/(www\.)?/i, ''); return; }
+      searchKind = 'link';
+      searchIn.replaceChildren(features().has('links')
+        ? el('button', {type: 'button', class: 'link-go', onclick: () => { openLink(searchBox.value.trim()); clearSearch(); }},
+          icon('link', 's20'), el('span', {}, 'Open on the TV · ' + q.replace(/^https?:\/\/(www\.)?/i, '')))
+        : el('p', {class: 'note'}, 'This TV opens links once its new version is in.'));
+      return;
+    }
+    if (searchKind === 'search') return;
+    searchKind = 'search';
+    const ids = [...new Set([...recentIds(), ...SEARCH_FIRST, ...APPS.map(a => a.id)])].filter(id => BY_ID[id]?.search);
+    searchIn.replaceChildren(el('div', {class: 'app-grid'}, ...ids.map(id => appTile(BY_ID[id], () => {
+      const words = searchBox.value.trim();
+      if (words) openApp(id, {query: words});
+      clearSearch();
+    }, {more: 'Search'}))));
+  }
+  function clearSearch() {
+    searchBox.value = ''; searchBox.blur(); searchBox.placeholder = 'Search or paste a link';
+    paintSearch();
+  }
+  searchBox.addEventListener('input', paintSearch);
+  searchBox.addEventListener('keydown', e => { if (e.key === 'Escape') clearSearch(); });
+  $('#search-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = searchBox.value.trim();
+    if (!q) return;
+    if (looksLikeLink(q)) openLink(q);
+    else {
+      // The app on the TV if it searches, else the one used last that does.
+      const now = here().status?.app;
+      const id = BY_ID[now]?.search ? now : [...recentIds(), ...SEARCH_FIRST].find(i => BY_ID[i]?.search);
+      if (id) openApp(id, {query: q});
+    }
+    clearSearch();
+  });
+  // Paste: a link opens on the TV at once; words go into the box.
+  $('#paste').addEventListener('click', async () => {
+    let text = '';
+    try { text = (await navigator.clipboard.readText()).trim(); }
+    catch { say('Long-press the box and choose Paste', true); searchBox.focus(); return; }
+    if (!text) { say('Nothing copied yet', true); return; }
+    if (looksLikeLink(text)) openLink(text);
+    else { searchBox.value = text.slice(0, 200); paintSearch(); searchBox.focus(); }
+  });
+
+  // The rest of Home: ultra scroll, the screensaver and light sync.
+  for (const b of $$('[data-go]')) b.addEventListener('click', () => {
+    const what = b.dataset.go, s = here();
+    if (what === 'ultra') {
+      const box = $('#ultra-start');
+      box.hidden = !box.hidden;
+      if (!box.hidden) play(box, [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+      return;
+    }
+    if (what === 'screensaver') {
+      if (!send(room.key === 'bedroom' ? {type: 'ambient'} : {type: 'standby', scene: 'auto'})) return;
+      if (s.status) s.status = {...s.status, ambient: {...(s.status.ambient || {}), sleeping: true}};
+      shown = ''; paintStatus(); pollSoon(500, 2000);
+      return;
+    }
+    if (what === 'lightsync') {
+      if (room.key === 'living' && !mayTakeTv('Light sync')) return;
+      if (send({type: 'lightsync'}, true)) { shown = ''; pollSoon(500, 2000); }
+    }
+  });
+
+  // ------------------------------------------------------------- Off face
+  // The bedroom TV is dark, or the living room's P3 does not answer. One
+  // big button, and the apps he used last, which wake the TV and open.
+  let offKey = '';
+  function paintOff() {
+    const s = here(), living = room.key === 'living';
+    const waking = !living && Boolean(s.pending?.on);
+    $('#turn-on-text').textContent = living ? 'Try again' : waking ? 'Waking…' : 'Turn on';
+    $('#turn-on').classList.toggle('waking', waking);
+    $('#off-note').textContent = living ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
+      : s.tv?.reachable === false ? 'The TV is not answering. It may be unplugged.' : '';
+    const ids = living ? [] : (recentIds().length ? recentIds() : FIRST_APPS.slice(0, 4)).slice(0, 6);
+    const resume = s.status?.resume || {};
+    const key = JSON.stringify([room.key, ids, resume]);
+    $('#wake-head').hidden = !ids.length;
+    if (key === offKey) return;
+    offKey = key;
+    refill($('#wake-apps'), ids.map(id => appTile(BY_ID[id], () => { tvPower(true); openApp(id, {resume: Boolean(resume[id])}); },
+      {resume: resume[id] || null})));
+  }
+  $('#turn-on').addEventListener('click', () => {
+    if (room.key === 'living') { say('Asking the P3 again'); poll(); return; }
+    tvPower(true);
+  });
+
+  // ------------------------------------------------------ Screensaver face
+  // Previous and Next walk the same ring the TV's left and right keys walk
+  // (the built-in scenes, then the fifty themes). The TV answers with where
+  // it landed. Wake lands on the apps.
+  const lastTheme = {bedroom: null, living: null};
+  const saverName0 = id => (SAVERS.find(x => x[0] === id) || [null, 'Screensaver'])[1];
+  const themeLabel = id => /^\d\d-/.test(id) ? id.slice(3).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())
+    : SAVERS.some(x => x[0] === id) ? saverName0(id) : id.replace(/^./, c => c.toUpperCase());
+  function saverName() {
+    const t = lastTheme[room.key], a = here().status?.ambient;
+    return t ? t.name : a?.view ? themeLabel(a.view) : a?.scene ? saverName0(a.scene) : '';
+  }
+  let saverKey = '';
+  function paintSaver() {
+    const t = lastTheme[room.key];
+    setText($('#theme-name'), saverName() || 'Screensaver');
+    $('#theme-count').textContent = t ? t.n + ' of ' + t.of : '';
+    if (room.key !== 'living') return;
+    const a = here().status?.ambient, avail = new Set(a?.available || []);
+    const key = JSON.stringify([a?.rotating, a?.scene, a?.available]);
+    if (key === saverKey) return;
+    saverKey = key;
+    refill($('#saver-scenes'), SAVERS.map(([id, name]) => el('button', {type: 'button',
+      'aria-pressed': String(Boolean(a && (a.rotating ? id === 'auto' : a.scene === id))),
+      disabled: Boolean(a && id !== 'auto' && avail.size && !avail.has(id)),
+      onclick: () => startSaver(id)}, name)));
+  }
+  function startSaver(id) {
+    tvAction({type: 'standby', scene: id})
+      .then(out => { say(out.message || saverName0(id) + ' on the TV'); pollSoon(600, 1800); })
+      .catch(e => say(e.message, true));
+  }
+  for (const b of $$('[data-theme-step]')) b.addEventListener('click', async () => {
+    try {
+      const out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
+      if (out.theme) lastTheme[room.key] = out.theme;
+      paintSaver(); paintNow();
+    } catch (e) { say(e.message, true); }
+    pollSoon(300);
+  });
+  onPress($('#wake'), () => {
+    const s = here(), r = room;
+    lastTheme[r.key] = null;
+    if (s.status?.ambient) s.status = {...s.status, ambient: {...s.status.ambient, sleeping: false}};
+    paintStatus();
+    if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
+    else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }
+  });
+
+  // ------------------------------------------------------------- scenes
+  // One button for an evening (homectl/remote_scenes.py): a look, an app and
+  // a sleep timer. The Mini runs each part with the calls the buttons make.
+  // A long press on a scene opens it to change.
+  let scenesRead = false;
+  async function loadScenes() {
+    try {
+      const out = await call('/remote/scenes');
+      sceneList = out.scenes || [];
+      scenesRead = true;
+    } catch { /* keep the list the page came with */ }
+    paintSceneChips();
+    if (panel === 'settings') paintSceneList();
+  }
+  let sceneKey = '';
+  function paintSceneChips() {
+    const list = sceneList.filter(sc => sc.room === room.key);
+    const key = JSON.stringify([room.key, list]);
+    if (key === sceneKey) return;
+    sceneKey = key;
+    const chips = list.map(sc => {
+      const b = el('button', {type: 'button', class: 'chip-btn', 'aria-label': 'Start ' + sc.name},
+        icon('sparkle', 's18'), sc.name);
+      let holdTimer = 0, held = false;
+      b.addEventListener('pointerdown', () => { held = false; holdTimer = setTimeout(() => { held = true; haptic(); editScene(sc); }, 520); });
+      for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => clearTimeout(holdTimer));
+      b.addEventListener('click', e => { if (held) { e.preventDefault(); return; } runScene(sc, b); });
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      return b;
+    });
+    // With no scenes yet the chip says what it makes.
+    chips.push(list.length
+      ? el('button', {type: 'button', class: 'add', 'aria-label': 'New scene', onclick: () => editScene(null)}, icon('plus', 's18 heavy'))
+      : el('button', {type: 'button', class: 'chip-btn', onclick: () => editScene(null)}, icon('plus', 's18 heavy'), 'New scene'));
+    $('#scene-chips').replaceChildren(...chips);
+  }
+  async function runScene(sc, b) {
+    const s = st[sc.room];
+    b?.classList.add('busy');
+    if (sc.app && sc.room === room.key) { s.opening = {app: sc.app, until: Date.now() + 9000}; s.media = null; shown = ''; paintStatus(); }
+    try {
+      const out = await call('/remote/scenes/run', {id: sc.id}, {timeout: 30000});
+      if (out.ok === false) throw new Error(failed(out, sc.name + ' did not finish.'));
+      say(out.message || sc.name + ' is on');
+    } catch (e) { s.opening = null; say(e.message, true); }
+    finally { b?.classList.remove('busy'); pollSoon(200, 1500, 4000); if (panel === 'lights') loadLights(); }
+  }
 
   // ------------------------------------------------------------- typing
+  // Type on the TV: each letter goes to the TV as it is typed, and a letter
+  // deleted here is deleted there, so the two boxes say the same thing.
+  // Enter presses the TV's Enter. Ask Jarvis sends the whole request at the
+  // end, as before.
+  let typed = '';
   function setTypeTo(next) {
     const was = typeTo;
     typeTo = next === 'jarvis' ? 'jarvis' : 'tv';
     for (const b of $$('[data-target]')) b.setAttribute('aria-pressed', String(b.dataset.target === typeTo));
-    const jarvis = typeTo === 'jarvis';
+    const jarvis = typeTo === 'jarvis', box = $('#type-text');
     $('#type-title').textContent = jarvis ? 'Ask Jarvis' : 'Type on the TV';
     $('#type-label').textContent = jarvis ? 'A request for Jarvis' : 'Text for the TV';
-    $('#type-text').placeholder = jarvis ? 'Open Netflix, lights to 30 percent…' : 'Pick a box on the TV first, then type here';
+    box.placeholder = jarvis ? 'Open Netflix, lights to 30 percent…' : 'Letters show on the TV as you type';
     $('#tv-tools').hidden = jarvis;
     $('#jarvis-tools').hidden = !jarvis;
     if (was !== typeTo) {
+      // A request half written for Jarvis never lands on the TV, and the
+      // other way round.
+      box.value = ''; typed = '';
       play($(jarvis ? '#jarvis-tools' : '#tv-tools'), [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260});
       play($('#type-title'), [{opacity: .2}, {opacity: 1}], {duration: 220});
     }
   }
   for (const b of $$('[data-target]')) b.addEventListener('click', () => { setTypeTo(b.dataset.target); $('#type-text').focus(); });
   $('#typing-done').addEventListener('click', () => show('tv'));
-  $('#type-text').addEventListener('keydown', e => {
+
+  // What changed since the TV last heard: the start both share stays, the
+  // TV deletes the rest of its text, then types the new end. Counted in
+  // characters, not in UTF-16 halves, so an emoji is one Delete.
+  function syncTyped() {
+    if (typeTo !== 'tv') return;
+    const now = $('#type-text').value;
+    if (now === typed) return;
+    const a = Array.from(typed), b = Array.from(now);
+    let same = 0;
+    while (same < a.length && same < b.length && a[same] === b[same]) same++;
+    // Presses made together ride one request, 32 to a trip.
+    const gone = a.length - same, add = b.slice(same).join('');
+    for (let i = 0; i < Math.min(gone, 100); i++) send({type: 'key', key: 'backspace'});
+    if (add) send({type: 'text', text: add});
+    typed = now;
+  }
+  const typeBox = $('#type-text');
+  typeBox.addEventListener('input', e => { if (!e.isComposing) syncTyped(); });
+  typeBox.addEventListener('compositionend', syncTyped);
+  typeBox.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#type-form').requestSubmit(); }
   });
   $('#type-form').addEventListener('submit', async e => {
     e.preventDefault();
-    const input = $('#type-text'), text = input.value;
+    const input = $('#type-text');
+    if (typeTo === 'tv') {
+      // Whatever is still in flight goes first, then Enter.
+      syncTyped();
+      send({type: 'key', key: 'enter'});
+      input.value = ''; typed = '';
+      pollSoon(600, 2000);
+      return;
+    }
+    const text = input.value;
     if (!text.trim()) return;
     const buttons = $$('#type-form [type="submit"]');
     for (const b of buttons) b.disabled = true;
     try {
-      let out;
-      if (typeTo === 'jarvis') out = await ordered(room.api + '/command', {text});
-      else {
-        const actions = [{type: 'text', text}];
-        if ($('#type-enter').checked) actions.push({type: 'key', key: 'enter'});
-        out = await ordered(room.api + '/actions', {actions});
-      }
+      const out = await ordered(room.api + '/command', {text});
       if (out.ok === false) throw new Error(failed(out, 'That did not work.'));
       if (input.value === text) input.value = '';
       const msg = out.message || out.say || '';
-      say(msg && !PLAIN.has(msg) ? msg : typeTo === 'jarvis' ? 'Done' : 'Sent to the TV');
-      if (typeTo === 'jarvis') { poll(); if (out.lights || /light/i.test(text)) setTimeout(() => loadLights(), 900); }
+      say(msg && !PLAIN.has(msg) ? msg : 'Done');
+      pollSoon(300, 1500);
+      if (out.lights || /light/i.test(text)) setTimeout(() => loadLights(), 900);
     } catch (err) { say(err.message, true); }
     finally { for (const b of buttons) b.disabled = false; }
   });
@@ -1685,9 +2332,11 @@
   }
 
   // ========================================================== Settings
-  // The status check repaints Settings every 3 seconds. Rebuilding a row
-  // that did not change would snap a scrolled row back to its start.
-  let wallsKey = '', scenesKey = '';
+  // Things set once: the scenes, the wallpaper and how the TV behaves.
+  // Tonight's controls (power, input, sleep, the screensaver) live on the TV
+  // tab. The status check repaints Settings every 3 seconds, and rebuilding
+  // a row that did not change would snap a scrolled row back to its start.
+  let wallsKey = '', sceneRowsKey = '';
   function paintSettings() {
     const c = choice();
     if (!source) source = c.source || 'bing';
@@ -1705,63 +2354,189 @@
     }
     for (const b of $$('#walls [data-id]')) b.setAttribute('aria-pressed', String(Boolean(showing) && showing.id === b.dataset.id));
     $('#rotate').checked = Boolean(c.rotate);
-
-    const x = here().status, a = x?.ambient;
     if (room.key === 'living') {
-      const avail = new Set(a?.available || []);
-      const sk = JSON.stringify([a?.sleeping, a?.rotating, a?.scene, a?.available]);
-      if (sk !== scenesKey) {
-        scenesKey = sk;
-        refill($('#scenes'), SCENES.map(([id, name]) => el('button', {type: 'button',
-          'aria-pressed': String(Boolean(a && a.sleeping && (a.rotating ? id === 'auto' : a.scene === id))),
-          disabled: Boolean(a && id !== 'auto' && avail.size && !avail.has(id)),
-          onclick: () => startScene(id)}, name)));
-      }
-      const idle = a?.idleMinutes;
+      const idle = here().status?.ambient?.idleMinutes;
       $('#idle').textContent = idle === 0 ? 'Only by hand' : (idle ?? 5) + ' min';
     } else {
-      const s = st.bedroom, tv = s.tv, lock = s.lock || {};
-      const p = $('#tv-power');
-      p.checked = s.pending ? s.pending.on : Boolean(tv && tv.awake);
-      p.disabled = !tv || tv.reachable === false;
-      const showingInput = String(tv?.showing || '');
-      const m = showingInput.match(/hdmi (\d)/);
-      const input = /mac mini/i.test(showingInput) ? 'mini' : m ? 'hdmi' + m[1] : '';
-      for (const b of $$('[data-input]')) b.setAttribute('aria-pressed', String(Boolean(tv && tv.awake) && b.dataset.input === input));
+      const lock = st.bedroom.lock || {};
       $('#hands-off').checked = Boolean(lock.locked || lock.on || lock.active);
-      paintSleep();
     }
-    paintTheme();
     $('#speed').value = String(speed);
     $('#speed-text').textContent = speed + '×';
+    paintSceneList();
   }
-  // Previous and Next theme: the first press starts the screensaver, each
-  // one after walks the same ring the TV's left and right keys walk (the
-  // built-in scenes, then the fifty themes). The TV answers with where it
-  // landed; the living room also says it in its status.
-  const lastTheme = {bedroom: null, living: null};
-  const themeLabel = id => /^\d\d-/.test(id) ? id.slice(3).replace(/-/g, ' ').replace(/^./, c => c.toUpperCase())
-    : SCENES.some(x => x[0] === id) ? sceneName(id) : id.replace(/^./, c => c.toUpperCase());
-  function paintTheme() {
-    const t = lastTheme[room.key], a = here().status?.ambient;
-    const asleep = room.key === 'living' ? Boolean(a?.sleeping) : tvAt() !== 'busy';
-    const name = t && asleep ? t.name : room.key === 'living' && a?.sleeping && a.view ? themeLabel(a.view) : 'Themes';
-    setText($('#theme-name'), name);
-    $('#theme-count').textContent = t && asleep && name === t.name ? t.n + ' of ' + t.of : '';
+
+  // ---------------------------------------------------------- the scenes
+  // Every scene in both rooms, each with what it does. A tap opens it to
+  // change; New scene makes one for the room the remote is on.
+  const lookLabel = (r, id) => {
+    const p = st[r].looks.find(x => x.name === id);
+    return p ? p.label || p.name.replace(/_/g, ' ') : id.replace(/_/g, ' ');
+  };
+  const sceneLine = sc => [sc.look ? lookLabel(sc.room, sc.look) : '', sc.app ? (BY_ID[sc.app]?.name || sc.app) : '',
+    sc.sleep ? 'sleep in ' + sc.sleep + ' min' : ''].filter(Boolean).join(' · ');
+  function paintSceneList() {
+    const list = [...sceneList].sort((a, b) => (a.room === room.key ? 0 : 1) - (b.room === room.key ? 0 : 1));
+    const key = JSON.stringify([room.key, list]);
+    if (key === sceneRowsKey) return;
+    sceneRowsKey = key;
+    refill($('#scene-list'), list.map(sc => el('button', {type: 'button', class: 'scene-row',
+      'aria-label': 'Change ' + sc.name, onclick: () => editScene(sc)},
+    el('span', {class: 'lines'}, el('span', {}, sc.name), el('span', {class: 'note'}, sceneLine(sc))),
+    el('span', {class: 'room'}, ROOMS[sc.room]?.name || ''))));
   }
-  for (const b of $$('[data-theme-step]')) b.addEventListener('click', async () => {
-    if (!mayTakeTv('Start the screensaver')) { if (tvAt() === 'off') say('The ' + room.device + ' is not answering', true); return; }
+
+  // The scene sheet: a name, a look, an app and (bedroom) a sleep timer.
+  const sceneSheet = $('#scene-dialog');
+  let sceneTarget = null, sceneRoom = room;
+  const option = (value, text) => el('option', {value}, text);
+  function fillLooks(want) {
+    const sel = $('#scene-look'), looks = st[sceneRoom.key].looks;
+    sel.replaceChildren(option('', 'Leave them as they are'),
+      ...looks.map(p => option(p.name, p.label || p.name.replace(/_/g, ' '))));
+    // A look not read yet keeps its place, so saving never drops it.
+    if (want && !looks.some(p => p.name === want)) sel.append(option(want, want.replace(/_/g, ' ')));
+    sel.value = want || '';
+  }
+  function paintSceneSheet() {
+    const app = $('#scene-app').value;
+    $('#scene-resume-row').hidden = !app;
+    $('#scene-sleep-row').hidden = sceneRoom.key !== 'bedroom';
+  }
+  function editScene(sc) {
+    sceneTarget = sc || null;
+    sceneRoom = sc ? ROOMS[sc.room] || room : room;
+    $('#scene-dialog-title').textContent = sc ? 'Change scene' : 'New scene · ' + sceneRoom.name;
+    $('#scene-name').value = sc ? sc.name : '';
+    fillLooks(sc?.look || '');
+    if (!st[sceneRoom.key].looks.length) loadLooks(sceneRoom).then(() => { if (sceneSheet.open) fillLooks($('#scene-look').value); });
+    $('#scene-app').replaceChildren(option('', 'No app'), ...APPS.map(a => option(a.id, a.name)));
+    $('#scene-app').value = sc?.app || '';
+    $('#scene-resume').checked = sc ? sc.resume !== false : true;
+    $('#scene-sleep').value = String(sc?.sleep || 0);
+    $('#scene-delete').hidden = !sc;
+    paintSceneSheet();
+    openSheet(sceneSheet);
+    if (!sc) $('#scene-name').focus();
+  }
+  $('#scene-app').addEventListener('change', paintSceneSheet);
+  $('#new-scene').addEventListener('click', () => editScene(null));
+  $('#scene-cancel').addEventListener('click', () => closeSheet(sceneSheet));
+  $('#scene-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const name = $('#scene-name').value.trim();
+    if (!name) return;
+    const row = {name, room: sceneRoom.key};
+    if (sceneTarget) row.id = sceneTarget.id;
+    const look = $('#scene-look').value, app = $('#scene-app').value, sleep = Number($('#scene-sleep').value);
+    if (look) row.look = look;
+    if (app) { row.app = app; row.resume = $('#scene-resume').checked; }
+    if (sceneRoom.key === 'bedroom' && sleep) row.sleep = sleep;
+    $('#scene-save').disabled = true;
     try {
-      const out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
-      if (out.theme) lastTheme[room.key] = out.theme;
-      paintTheme();
-    } catch (e) { say(e.message, true); }
-    poll();
+      const out = await call('/remote/scenes/save', row);
+      if (out.ok === false) throw new Error(failed(out, 'The scene was not saved.'));
+      sceneList = out.scenes || sceneList;
+      closeSheet(sceneSheet);
+      say('Saved ' + name);
+      paintSceneChips(); paintSceneList();
+    } catch (err) { say(err.message, true); }
+    finally { $('#scene-save').disabled = false; }
+  });
+  $('#scene-delete').addEventListener('click', async () => {
+    const sc = sceneTarget;
+    if (!sc || !confirm('Delete the scene "' + sc.name + '"?')) return;
+    try {
+      const out = await call('/remote/scenes/delete', {id: sc.id});
+      if (out.ok === false) throw new Error(failed(out, 'The scene was not deleted.'));
+      sceneList = out.scenes || sceneList.filter(x => x.id !== sc.id);
+      closeSheet(sceneSheet);
+      say('Deleted ' + sc.name);
+      paintSceneChips(); paintSceneList();
+    } catch (err) { say(err.message, true); loadScenes(); }
   });
 
-  // The sleep timer (bedroom): the app closes and the TV turns off when it
-  // runs out. The room keeps only the end time, so the lit button is the
-  // shortest one that still covers the minutes left.
+  // A sheet grows in by CSS. Closing fades it and its shade out first, then
+  // closes it for real. Escape, a tap on the shade and the buttons all come
+  // through here.
+  function openSheet(d) {
+    if (d._closing) { halt(d); d._shade?.cancel(); d._closing = false; d.inert = false; }
+    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  }
+  function closeSheet(d) {
+    if (!d.open || d._closing) return;
+    const shut = () => {
+      d._closing = false; d.inert = false; halt(d); d._shade?.cancel(); d._shade = null;
+      if (d.close) d.close(); else d.removeAttribute('open');
+    };
+    const a = play(d, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.96)'}], {duration: 160, fill: 'forwards'});
+    if (!a) { shut(); return; }
+    d._closing = true; d.inert = true;
+    a.onfinish = shut;
+    try { d._shade = d.animate([{opacity: 1}, {opacity: 0}], {duration: 160, fill: 'forwards', pseudoElement: '::backdrop'}); } catch { /* older Safari */ }
+  }
+  for (const d of [sceneSheet, $('#tv-sheet')]) {
+    d.addEventListener('cancel', e => { e.preventDefault(); closeSheet(d); });
+    // A tap on the shade around the sheet closes it.
+    d.addEventListener('click', e => {
+      if (e.target !== d) return;
+      const r = d.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeSheet(d);
+    });
+    for (const b of d.querySelectorAll('[data-close]')) b.addEventListener('click', () => closeSheet(d));
+  }
+
+  // ------------------------------------------------- the bedroom TV sheet
+  // The power key at the top opens the TV itself: power, the input and the
+  // sleep timer. The same routes the Jarvis app uses.
+  const tvSheet = $('#tv-sheet');
+  function paintTvSheet() {
+    const s = st.bedroom, tv = s.tv;
+    const awake = s.pending ? s.pending.on : Boolean(tv && tv.awake);
+    $('#tv-power-text').textContent = s.pending ? (s.pending.on ? 'Waking the TV…' : 'Turning the TV off…')
+      : awake ? 'Turn the TV off' : 'Turn the TV on';
+    // On the Mini the input row already says so.
+    $('#tv-power-note').textContent = !tv ? 'Asking the TV…' : tv.reachable === false ? 'The TV is not answering'
+      : awake && tv.showing && !/mac mini/i.test(tv.showing) ? 'Showing ' + tv.showing : '';
+    $('#tv-power').classList.toggle('on', awake);
+    const showingInput = String(tv?.showing || '');
+    const m = showingInput.match(/hdmi (\d)/i);
+    const input = /mac mini/i.test(showingInput) ? 'mini' : m ? 'hdmi' + m[1] : '';
+    for (const b of $$('[data-input]')) b.setAttribute('aria-pressed', String(awake && b.dataset.input === input));
+    paintSleep();
+  }
+  $('#power').addEventListener('click', () => {
+    openSheet(tvSheet);
+    paintTvSheet();
+    readTv();
+  });
+  // On wakes the panel and turns it to the Mini, which takes about 20 seconds.
+  async function tvPower(on) {
+    if (st.bedroom.pending?.on === on) return;
+    st.bedroom.pending = {on, until: Date.now() + (on ? 30000 : 10000)};
+    paintStatus();
+    try {
+      const out = await call('/tv', {action: on ? 'on' : 'off'}, {timeout: 30000});
+      if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
+      say(on ? 'Waking the TV and turning it to the Mac Mini' : 'Turning the TV off');
+      for (const ms of out.landing ? [3000, 8000, 15000, 23000] : [2000, 6000]) setTimeout(readTv, ms);
+    } catch (e) { st.bedroom.pending = null; paintStatus(); say(e.message, true); readTv(); }
+  }
+  $('#tv-power').addEventListener('click', () => {
+    const s = st.bedroom;
+    tvPower(!(s.pending ? s.pending.on : s.tv && s.tv.awake));
+  });
+  for (const b of $$('[data-input]')) b.addEventListener('click', async () => {
+    try {
+      const out = await call('/tv', {action: 'input', value: b.dataset.input}, {timeout: 30000});
+      if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
+      say('Turning the TV to ' + b.textContent);
+      setTimeout(readTv, 2500);
+    } catch (e) { say(e.message, true); }
+  });
+  // The sleep timer: the app closes and the TV turns off when it runs out.
+  // The room keeps only the end time, so the lit button is the shortest one
+  // that still covers the minutes left.
   function paintSleep() {
     const at = st.bedroom.status?.sleep_at;
     const left = at ? Math.max(0, Math.ceil((at * 1000 - Date.now()) / 60000)) : 0;
@@ -1771,23 +2546,24 @@
     for (const b of $$('[data-sleep]')) b.setAttribute('aria-pressed', String(Number(b.dataset.sleep) === lit));
   }
   for (const b of $$('[data-sleep]')) b.addEventListener('click', async () => {
-    haptic();
-    const minutes = Number(b.dataset.sleep);
+    const minutes = Number(b.dataset.sleep), s = st.bedroom;
+    // Lit at once; the room's answer has the last word.
+    if (s.status) s.status = {...s.status, sleep_at: minutes ? Date.now() / 1000 + minutes * 60 : null};
+    paintSleep(); paintNow();
     try {
       const out = await tvAction({type: 'sleep', minutes});
       say(out.message || (minutes ? 'TV off in ' + minutes + ' min' : 'Sleep timer off'));
     } catch (e) { say(e.message, true); }
-    poll();
+    pollSoon(300);
   });
 
+  // ---------------------------------------------------------- wallpaper
   for (const b of $$('[data-source]')) b.addEventListener('click', () => {
-    haptic();
     // The other collection's pictures slide in, one after another.
     if (source !== b.dataset.source) { begin($('#walls')); $('#walls').scrollTo?.({left: 0}); }
     source = b.dataset.source; paintSettings();
     if (choice().rotate) saveChoice({source, rotate: true}).then(() => wallToTv('Start the changing pictures')).catch(e => say(e.message, true));
   });
-
   async function saveChoice(patch) {
     const where = room.lights;
     const out = await call('/wallpapers/choose', {room: where, ...patch});
@@ -1824,10 +2600,9 @@
       say(dark ? 'Saved. The bedroom TV is off, so it shows when the TV is on.'
         : w ? 'On the bedroom TV now' : 'Pictures change every 3 minutes on the bedroom TV');
     } else say(out.message || (w ? 'Picture sent to the TV' : 'Pictures change every 3 minutes'));
-    setTimeout(() => poll(), 1200);
+    pollSoon(600, 1800);
   }
   async function pickWall(w) {
-    haptic();
     try {
       await saveChoice({id: w.id});
       source = w.from;
@@ -1852,49 +2627,14 @@
     shownWall = null;
     paintWall(); paintSettings();
   });
-  function startScene(id) {
-    haptic();
-    if (!mayTakeTv('Start the screensaver')) { if (tvAt() === 'off') say('The P3 is off', true); return; }
-    tvAction({type: 'standby', scene: id})
-      .then(out => { say(out.message || sceneName(id) + ' on the TV'); setTimeout(() => poll(), 1200); })
-      .catch(e => say(e.message, true));
-  }
+
+  // ------------------------------------------------------------- the TV
   $('#idle').addEventListener('click', () => {
-    haptic();
     const now = here().status?.ambient?.idleMinutes ?? 5;
     const next = IDLE[(IDLE.indexOf(now) + 1) % IDLE.length];
     tvAction({type: 'ambient_settings', idleMinutes: next})
       .then(out => { say(out.message || 'Saved'); poll(); })
       .catch(e => say(e.message, true));
-  });
-
-  // The bedroom TV itself, through the same routes the Jarvis app uses. On
-  // wakes the panel and turns it to the Mini, which takes about 20 seconds.
-  async function tvPower(on) {
-    haptic();
-    try {
-      const out = await call('/tv', {action: on ? 'on' : 'off'}, {timeout: 30000});
-      if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
-      st.bedroom.pending = {on, until: Date.now() + (on ? 30000 : 10000)};
-      paintStatus();
-      if (panel === 'settings') paintSettings();
-      say(on ? 'Waking the TV and turning it to the Mac Mini' : 'Turning the TV off');
-      for (const ms of out.landing ? [3000, 8000, 15000, 23000] : [2000, 6000]) setTimeout(readTv, ms);
-    } catch (e) { say(e.message, true); readTv(); }
-  }
-  $('#power').addEventListener('click', () => {
-    const s = st.bedroom;
-    tvPower(!(s.pending ? s.pending.on : s.tv && s.tv.awake));
-  });
-  $('#tv-power').addEventListener('change', e => tvPower(e.target.checked));
-  for (const b of $$('[data-input]')) b.addEventListener('click', async () => {
-    haptic();
-    try {
-      const out = await call('/tv', {action: 'input', value: b.dataset.input}, {timeout: 30000});
-      if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
-      say('Turning the TV to ' + b.textContent);
-      setTimeout(readTv, 2500);
-    } catch (e) { say(e.message, true); }
   });
   $('#hands-off').addEventListener('change', async e => {
     const on = e.target.checked;
@@ -1911,7 +2651,6 @@
     store.set('speed', speed);
   });
   $('#reconnect').addEventListener('click', async () => {
-    haptic();
     await poll();
     if (room.key === 'bedroom') readTv();
     const s = here();
@@ -1919,6 +2658,8 @@
   });
 
   // ============================================================== start
+  // The page came with the bedroom's status, so the first face draws before
+  // any request returns.
   setPad(store.get('pad', 'pointer'));
   setTypeTo('tv');
   setRoom(room.key);
@@ -1929,11 +2670,16 @@
   setInterval(() => { if (!document.hidden && panel === 'lights') loadLights(); }, 30000);
   setInterval(() => { if (!document.hidden) paintWall(); }, 15000);
   setInterval(() => { if (!document.hidden) loadWalls(); }, 10 * 60 * 1000);
+  setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
-    fingers.clear(); mark.classList.remove('on'); last = null;
+    endTouches();
     if (document.hidden) { forget(); return; }
-    poll(); paintWall();
+    // Back on the phone: read everything at once, so the face is right
+    // before the thumb lands.
+    poll(); paintWall(); readMediaSoon(300); takeShot();
+    if (room.key === 'bedroom') readTv();
     if (panel === 'lights') loadLights();
     if (panel === 'tj') loadTj(false);
+    if (panel === 'settings') loadScenes();
   });
 })();
