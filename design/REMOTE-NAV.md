@@ -49,6 +49,27 @@ Other facts found:
 - **YouTube has a TV version made for arrow keys.** `youtube.com/tv` sends its TV app to a TV user agent, and a redirect notice to a desktop one. In the bedroom TV's browser engine on the laptop (`PROBE_UA=... panel_probe`), its welcome screen loaded and a real Down press moved YouTube's own highlight. Not tested: signing in, or playing a video.
 - **A real click where the ring sits opens the title.** Checked in the bedroom TV's browser engine on Netflix's public page: the tile was scrolled to the middle, one real click at that spot landed on the title's page.
 
+## The signed-in sites, from public sources
+
+Not seen by me. The HBO Max line is from its own help page, which I read on
+2026-10-03. The rest is from a research pass over other people's add-on
+scripts for these sites.
+
+- **HBO Max says arrows already work.** Its help page (help.hbomax.com/au-en/answer/detail/000002553): "Press Tab or the Arrow keys to move between items. Press Spacebar to choose the selected item. Press Enter to activate links." Both rooms can send `tab` and `space` (`PANEL_KEYS`), but the phone's Arrows pad has no button for either. Try this before writing any rule for HBO Max.
+- **Netflix opens a details window** on a tile click, and a tile grows when the pointer rests on it. Netflix has tested a new page layout since June 2026, so a rule must cover two layouts. New-layout markers reported: `a[data-uia="standard-card"]`, `a[data-uia="progress-card"]`, rows under `[data-uia="browse-page-sections"] section` with an `h2`, `[data-uia="carousel-scroller"]`. The old `.slider-item` and `.title-card` are going away.
+- **Disney+:** `a[data-testid='set-item']`, title in `aria-label`. **Prime Video:** `article[data-testid="card"]`, link `a[href*="/detail/"]`. **HBO Max:** `a[class*='StyledTileLinkNormal-']`. All reported, none checked.
+- **Hulu:** nothing current found. It needs a look at the real page.
+- **Where the markers come from:** github.com/Dreamlinerm/Netflix-Prime-Auto-Skip (tile and title rules for six services, kept current).
+
+## Other findings from the research pass
+
+- **YouTube's TV version is in real use.** VacuumTube (github.com/shy1132/VacuumTube) and others run `youtube.com/tv` with a TV user agent on every request. Sign-in works with a code typed on a phone. Once signed in, the YouTube phone app can link to that TV and pick videos for it. No report found of the trick being blocked or an account banned.
+- **Chrome still has a built-in arrow-key mode** behind the start-up flag `--enable-spatial-navigation`. One line in `livingroom/browser.mjs` to try. How it behaves on these sites is unknown. The bedroom's WebKit has no way to turn its own version on from a WKWebView that was found.
+- **An open library does the "nearest tile" rule:** github.com/bbc/lrud-spatial (Apache-2.0), one function by box geometry. Our own `moveFocus` already runs on both TVs, so keep ours and read theirs for edge cases.
+- **A click made by a script is not a real click.** The browser may then refuse full screen or sound. Open a tile with the real click both rooms already have, or by its link.
+- **Netflix's terms (updated 2026-04-10) forbid inserting code and automated access.** Read on the page itself. `tvos/media.js` already runs inside Netflix. No report found of an account flagged for a personal script. Chris decides.
+- **Keep the pointer off the tiles while the ring is in use**, so Netflix's grow-on-hover previews stay shut.
+
 ## The two fixes share one engine
 
 One script inside the app's page, run the way `tvos/media.js` already runs in
