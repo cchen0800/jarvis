@@ -1,6 +1,6 @@
 # Picking a title from the phone: audit and plan
 
-Written 2026-10-03. Nothing is built yet. The page with the demo and the
+Written 2026-10-03, with a check on the real bedroom TV the same day. Nothing is built yet. The page with the demo and the
 tables is https://claude.ai/artifact/7nxDKePMvyeQS3am1DqfP3.
 
 Chris asked for an audit of how every remote picks a show inside Netflix,
@@ -38,8 +38,9 @@ key steps `left`, `right`, `up`, `down` and `enter`.
 | Apple TV | Nothing (a sign-up sheet held the keys) | 51 in 7 rows | 0 of 7 | The page scrolls inside a box, not the window |
 | YouTube results | Not pressed | 2 videos, 7 ads | n/a | Ads come first; `browse.py` already has an ad rule |
 
-Not tested: Netflix signed in, Hulu, HBO Max, Disney+. They need a sign-in.
-The test browser has none, and neither TV was touched.
+Not tested on the laptop: the signed-in pages. The test browser has no
+sign-ins. Netflix and HBO Max were then checked on the bedroom TV (next
+section). Disney+ is still not tested.
 
 Other facts found:
 
@@ -49,14 +50,45 @@ Other facts found:
 - **YouTube has a TV version made for arrow keys.** `youtube.com/tv` sends its TV app to a TV user agent, and a redirect notice to a desktop one. In the bedroom TV's browser engine on the laptop (`PROBE_UA=... panel_probe`), its welcome screen loaded and a real Down press moved YouTube's own highlight. Not tested: signing in, or playing a video.
 - **A real click where the ring sits opens the title.** Checked in the bedroom TV's browser engine on Netflix's public page: the tile was scrolled to the middle, one real click at that spot landed on the title's page.
 
-## The signed-in sites, from public sources
+## On the real bedroom TV, signed in, 2026-10-03
+
+Chris said to go ahead while he was away. The TV was on, on the Mini, with
+the screensaver up. Nothing played, each page was silenced, and the TV's
+power, input and volume were not touched. It is back on its screensaver.
+
+**Netflix** (signed in, the new page layout):
+
+- **Profile picker first** ("Who's watching?"). Two Rights moved nothing. A real click on the profile worked.
+- **Arrows on Home:** eight Downs moved the page 126 px. Nothing was selected.
+- **Cards:** `a[data-uia="standard-card"]` 55, `a[data-uia="progress-card"]` 11 (Continue Watching), 7 `[data-uia="carousel-scroller"]`, 9 sections under `[data-uia="browse-page-sections"]`. The old markers (`.slider-item`, `.title-card`, `.lolomoRow`, `a[href^="/watch/"]`) match nothing.
+- **Names:** every card has one (its `aria-label`; its inner text is empty). Row names are headings ("Continue Watching for Christopher", "New on Netflix").
+- **Links:** every card is `/browse?jbv=<id>`, which opens the details window, not the player.
+- **Rows do not follow `scrollIntoView`.** An off-screen card stayed at x = 1.54 screens. One real click on the row's own Next arrow (right edge, x 0.96 to 0.98) brought it to x = 0.60.
+- **A real click on a card** opened `.previewModal--container` (Play, add to list, like, 74 things to press). No film played. The phone's Back closed it and the page kept its place.
+- **A preview opens under a resting pointer:** a box about four times a card's size sat where the pointer was left.
+- **The first screen is a banner.** The first row starts at the bottom edge.
+
+**HBO Max** (signed in, no profile picker):
+
+- **It has its own highlight, moved by arrow keys.** With nothing selected the arrows do nothing. After Tab the page has a selected item, and then Down went from the banner to the first card of the first row, Right moved card to card, ten Rights along a row stayed on screen (the row slid by itself), and Down went to the next row. The ring is white and easy to see.
+- **OK (Enter) on a card** opened `/show/<uuid>`. No film played. Back returned to Home at the same place.
+- **Cards** are links, `/show/<uuid>` and `/movie/<uuid>`. Rows are named. The page is 14,028 px tall and loads rows as it scrolls.
+- **So HBO Max needs no script for Fix A.** The Arrows pad must send a Tab before the first arrow when nothing is selected. I reached the first row with six Tabs and a Down; one Tab then Down is not tried.
+
+**Hulu:** signed out on the bedroom TV. It landed on `hulu.com/welcome`. Not tested.
+
+**Timing, measured on the Mini itself:** one key press through the remote's own path took 67, 69, 146, 70 and 161 ms. One page query (`/stage/dom`) took 5 to 8 ms. A ring moved by a script is quicker than a real key.
+
+**How to run this again without taking the TV:** `POST /tv/show {"kind":"panel","src":URL,"x":0,"y":0,"w":1,"h":1,"wake":false}` opens the page and leaves the TV's power and input alone. Then `POST /stage/silence {"on":true}`, `GET /stage/panel-text?full=1` (every clickable thing with its name, link and box), `POST /stage/dom {"selector":...}` (count and boxes; `:focus` tells what the page has selected), `GET /tvos/api/shot`, and presses through `POST /tvos/api/actions`. `{"type":"ambient"}` puts the screensaver back. The panel closes itself 60 seconds after the last act.
+
+## Still from public sources only
 
 Not seen by me. The HBO Max line is from its own help page, which I read on
 2026-10-03. The rest is from a research pass over other people's add-on
 scripts for these sites.
 
-- **HBO Max says arrows already work.** Its help page (help.hbomax.com/au-en/answer/detail/000002553): "Press Tab or the Arrow keys to move between items. Press Spacebar to choose the selected item. Press Enter to activate links." Both rooms can send `tab` and `space` (`PANEL_KEYS`), but the phone's Arrows pad has no button for either. Try this before writing any rule for HBO Max.
-- **Netflix opens a details window** on a tile click, and a tile grows when the pointer rests on it. Netflix has tested a new page layout since June 2026, so a rule must cover two layouts. New-layout markers reported: `a[data-uia="standard-card"]`, `a[data-uia="progress-card"]`, rows under `[data-uia="browse-page-sections"] section` with an `h2`, `[data-uia="carousel-scroller"]`. The old `.slider-item` and `.title-card` are going away.
+- **HBO Max's help page** (help.hbomax.com/au-en/answer/detail/000002553) says "Press Tab or the Arrow keys to move between items. Press Spacebar to choose the selected item. Press Enter to activate links." The bedroom TV confirmed it (above).
+- **Netflix has tested a new page layout since June 2026.** Chris's account is on the new one. Another profile or the living room could still get the old one (`.slider-item`, `.title-card`).
 - **Disney+:** `a[data-testid='set-item']`, title in `aria-label`. **Prime Video:** `article[data-testid="card"]`, link `a[href*="/detail/"]`. **HBO Max:** `a[class*='StyledTileLinkNormal-']`. All reported, none checked.
 - **Hulu:** nothing current found. It needs a look at the real page.
 - **Where the markers come from:** github.com/Dreamlinerm/Netflix-Prime-Auto-Skip (tile and title rules for six services, kept current).
@@ -79,17 +111,18 @@ tile, go back.
 - **Fix A, a ring on the TV moved by arrows.** Works on every page (profile picker, details window, Play button), needs no pictures, reuses `moveFocus`. Weak spot: rows that slide with a transform need a per-site rule that presses the row's own Next arrow.
 - **Fix B, the TV's tiles as a list on the phone.** Fastest for a long row. A tile is a link, so the TV can go straight to it even when it is off the screen. Weak spot: needs good row names and posters per site, and sites that load rows on scroll need the phone's scroll to move the TV.
 
-**Recommendation:** engine, then A, then B. A repairs the Arrows pad
-everywhere at once. B reuses everything A built.
+**Recommendation:** use a site's own keys where it has them, and the ring
+where it does not. HBO Max first (no script, only a Tab). Then the engine and
+A for Netflix and the rest. Then B, which reuses everything A built.
 
 ## Build order
 
-1. Check Netflix, Hulu and HBO Max signed in (read-only, about 10 minutes). Needs Chris: either his OK to open them on a TV, or a sign-in in the test browser.
-2. Write `tvos/tiles.js`, with tests on saved copies of real pages.
+1. HBO Max with no script: the Arrows pad sends a Tab before the first arrow when nothing is selected, and HBO Max opens on Arrows.
+2. Write `tvos/tiles.js`, with tests on saved copies of real pages. Netflix's rule first: its cards, its row arrow, its details window, its profile picker.
 3. Wire both rooms. Bedroom: `tvos/bridge.js` sends the script like the video script. BurseStage already runs whatever script rides with a media act (`mediaScript` in `BrowserPanel.swift`), so it needs no rebuild. Living room: `livingroom/browser.mjs`, and copy the file to the P3's `public/`.
 4. Phone, Fix A: arrows and swipes move the ring, OK opens.
 5. Phone, Fix B: a List face with rows and posters.
-6. Site rules for Netflix, Hulu, HBO Max, then the rest, each proven on a real TV.
+6. Hulu (Chris must sign it in on the bedroom TV first) and the rest, each proven on a real TV.
 7. Try YouTube's TV version as its own small experiment.
 
 ## Traps to remember
