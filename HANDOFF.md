@@ -6,8 +6,9 @@ room lights playing along. It is the first section of Settings on the phone
 remote (Chris, the same day: "don't add it as a tab add it in the settings
 tab"). What it does is in `tvos/README.md`, "The intercom and the effects".
 
-- **Built on `claude/intercom-expressive-features-c39338`. Not pushed. Nothing
-  is live in either room.** No real TV, light or speaker was touched.
+- **Live in both rooms since 2026-10-03, about 15:48** (main `c7dc4ae`). Chris:
+  "deploy it." It is proven by reads only. Nobody has sent a real message or
+  effect yet, so no real TV, light or speaker has played one.
 - **New files:** `homectl/fx.py` (what may be asked), `homectl/fxlights.py`
   (the light patterns), `tvos/fx.js` (the one script both TVs run),
   `tests/test_the_intercom_and_the_effects.py`, `livingroom/test/fx.test.mjs`.
@@ -37,7 +38,18 @@ tab"). What it does is in `tvos/README.md`, "The intercom and the effects".
   Mini reaches the living room TV strip over the local network decides if the
   living room has any light at all in an effect.
 
-## To make it live (each step needs Chris's word)
+## How it went live (2026-10-03), and how to do it again
+
+Main had moved one commit (d249368), so the branch was rebased first. The
+push was at 15:44:54, the bedroom TV app restart at 15:46:17 (the TV was on
+Home, no app open), and the P3 restart at 15:48:24 (old files in
+`backup-20261003-intercom`). Read back after: the Mini serves `fx.js`,
+`bridge.js`, `remote.js` and `remote.css` byte for byte; the bedroom page
+fetched the new `fx.js`; a bad effect name is refused by the Mini (400) and
+by the P3 (400, "Unsupported effect."; the old server answered 404); the
+public door still sends a caller with no login to Google; no error in
+`homectl.log` since the push. An unkeyed POST to the P3 answers 401 on the
+old server too, so that proves nothing.
 
 1. Push to main. The hook restarts the server; `requirements.txt` did not change.
 2. Restart the bedroom TV app, with no app open on the TV:
