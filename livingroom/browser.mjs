@@ -133,6 +133,7 @@ export class Browser {
     const home = existing?.find(page=>page.url === this.home);
     if (!home) throw new Error('Browser did not start. Run Start Jarvis from the signed-in Windows desktop.');
     this.homeId = home.id; this.activeId = home.id;
+    await this.fill(await this.session(home),home.id);
     if(this.process)await (await this.session(home)).send('Page.bringToFront');
     else {
       // Reattaching after an app update must preserve the programme on screen.
@@ -140,6 +141,19 @@ export class Browser {
       const {page}=await this.active();
       if(page.id!==home.id)this.mediaId=page.id;
     }
+  }
+  // The TV's window fills the whole screen: no tabs, no address bar, no
+  // taskbar. --start-fullscreen counts only when Chrome launches, and on
+  // 2026-10-02 the reattached window sat maximized with all three showing.
+  // A window that is maximized must go back to normal before it can fill.
+  async fill(session,targetId) {
+    if(this.headless) return;
+    try {
+      const {windowId,bounds}=await session.send('Browser.getWindowForTarget',{targetId});
+      if(bounds?.windowState==='fullscreen') return;
+      if(bounds?.windowState!=='normal') await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+      await session.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'fullscreen'}});
+    } catch {}   // never the reason the TV does not start or go home
   }
   async active() {
     const pages = await this.pages();
@@ -168,6 +182,7 @@ export class Browser {
     const result = await session.send('Page.navigate',{url});
     if (result.errorText) throw new Error(result.errorText);
     await session.send('Page.bringToFront');this.activeId=page.id;this.lastFocus=0;
+    await this.fill(session,page.id);
     this.cursor={x:400,y:300};
     return {message:'Opened website',url}; // Playback/subscription status is not inferred.
   }
@@ -217,7 +232,9 @@ export class Browser {
     for (const page of pages.filter(p=>p.id!==home.id)) {
       await this.http('/json/close/'+page.id); this.sessions.get(page.id)?.close();this.sessions.delete(page.id);
     }
-    await (await this.session(home)).send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
+    const homeSession=await this.session(home);
+    await homeSession.send('Page.bringToFront');this.activeId=home.id;this.mediaId=null;this.lastFocus=0;this.ultraFeeds=null;
+    await this.fill(homeSession,home.id);
     return {message:'Home'};
   }
   async status() {

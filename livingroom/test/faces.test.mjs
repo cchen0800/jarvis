@@ -150,3 +150,19 @@ test('a music player is read off its own bar, and its buttons are pressed',()=> 
 test('the shared script is the one the P3 copy reads',()=> {
   assert.equal(mediaScript(),readFileSync(new URL('../../tvos/media.js',import.meta.url),'utf8').trim());
 });
+
+test('the TV window fills the screen, from maximized too',async ()=> {
+  const sent=[];let state='maximized';
+  const session={send:async(method,params)=> {
+    sent.push([method,params]);
+    if(method==='Browser.getWindowForTarget') return {windowId:7,bounds:{windowState:state}};
+    return {};
+  }};
+  const browser=new Browser({home:'http://127.0.0.1:1/tv',profile:'/tmp/x'});
+  await browser.fill(session,'home');
+  assert.deepEqual(sent.filter(([m])=>m==='Browser.setWindowBounds').map(([,p])=>p.bounds.windowState),['normal','fullscreen']);
+  sent.length=0;state='fullscreen';
+  await browser.fill(session,'home');
+  assert.equal(sent.filter(([m])=>m==='Browser.setWindowBounds').length,0,'a full window is left alone');
+  await browser.fill({send:async()=>{throw new Error('closed');}},'home');   // never throws
+});
