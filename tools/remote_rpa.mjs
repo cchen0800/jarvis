@@ -42,6 +42,7 @@ const SHOTS = opt('--shots') || '';
 const PORT = Number(opt('--port') || 18149);
 const REAL = opt('--real') || '';
 const KEYS = opt('--keys') || '';      // where remote_real.py says which keys its pretend TV got
+const SELECTED = opt('--selected') || '';   // and what its TV app's page has selected
 if (SHOTS) mkdirSync(SHOTS, {recursive: true});
 
 let chromium;
@@ -617,6 +618,35 @@ async function phoneReal(browser, url) {
   const calm = await holds('browse', 5000);
   ok(!calm, 'and it stays on the menu', calm);
   await shot('4-back-on-the-menu');
+
+  // An app that moves its own highlight with the arrow keys (HBO Max in the
+  // real rooms; a page of tiles here) opens on Arrows, and the phone's arrows
+  // move the highlight on the TV. The first one wakes it.
+  if (SELECTED) {
+    const onTv = async () => (await (await fetch(SELECTED)).json()).text;
+    const tvUntil = async (want, ms = 5000) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { if (await onTv() === want) return true; await sleep(150); }
+      return false;
+    };
+    await tap('[data-home]');
+    await until(s => s.up === 'home', 5000);
+    await look();
+    await tap('#apps [data-app="hbo"]');
+    t = await until(s => s.up === 'browse' && s.pad === 'arrows', 5000);
+    s = await state();
+    ok(t >= 0, 'an app with its own highlight opens on Arrows', `face ${s.up}, pad ${s.pad}`);
+    await sleep(2500);                    // the page loads on the TV
+    await tap('#dpad [data-arrow="down"]');
+    ok(await tvUntil('Menu'), 'the first arrow wakes the highlight on the TV', await onTv());
+    await look();
+    await tap('#dpad [data-arrow="down"]');
+    ok(await tvUntil('Tile 1'), 'the next one moves it to the first tile', await onTv());
+    await look();
+    await tap('#dpad [data-arrow="right"]');
+    ok(await tvUntil('Tile 2'), 'and Right goes tile to tile', await onTv());
+    await shot('5-arrows');
+  }
 
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
   ok(bad.length === 0, 'no server errors', bad.slice(0, 3).join(' | '));

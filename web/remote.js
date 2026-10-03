@@ -643,6 +643,9 @@
   const facesBox = $('#faces');
   // Each app the TV opens starts on the pointer (Chris, 2026-10-02). Arrows
   // or Picture, once picked, stay until the TV goes home or to another app.
+  // An app that moves its own highlight with the arrow keys (HBO Max,
+  // `arrows` in tvos/apps.json) starts on Arrows instead, in a room that
+  // can wake that highlight (the "arrows" feature).
   const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
   let padFor = store.get('padFor', '');
   function padForApp() {
@@ -652,7 +655,8 @@
     const app = (s.opening && s.opening.app) || x.app || hostOf(x.url || '');
     if (!app || room.key + ' ' + app === padFor) return;
     padFor = room.key + ' ' + app; store.set('padFor', padFor);
-    if (pad !== 'pointer') setPad('pointer');
+    const first = BY_ID[app]?.arrows && features().has('arrows') ? 'arrows' : 'pointer';
+    if (pad !== first) setPad(first);
   }
   // A face that takes the place of another by itself (a video started or
   // ended on the TV) takes no press for the first 350 ms. A tap already on

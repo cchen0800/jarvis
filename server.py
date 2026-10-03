@@ -5741,6 +5741,17 @@ def _tvos_launcher(payload: dict) -> dict:
     return got
 
 
+def _tvos_selected() -> dict | None:
+    """What the app's page has selected, for an app that moves its own
+    highlight with the arrow keys (homectl/tvos.py _wake_highlight):
+    {"tag": "a"}, {} for nothing, or None when the screen did not say."""
+    got = _act({"do": "dom", "selector": ":focus"}, timeout=1.5)
+    if not got.get("ok"):
+        return None
+    found = got.get("dom") or []
+    return {"tag": str(found[0].get("tag") or "")} if found else {}
+
+
 def _tvos_click_at(x: float, y: float) -> dict:
     """A press of the remote with an app open. The person is pointing, so
     the click goes straight in: no peek first, no quarter-second finger, and
@@ -6019,7 +6030,8 @@ def _remote_boot() -> str:
     and the scenes. It saves a round trip through the public door, which is
     the slow part of every press (100 to 260 ms)."""
     apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
-            | {"search": bool(a.get("search"))} for a in tvos_mod.APPS]
+            | {"search": bool(a.get("search"))}
+            | ({"arrows": True} if a.get("arrows") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
     try:
         boot["bedroom"] = _tvos().status()
@@ -6079,7 +6091,8 @@ def _tvos() -> "tvos_mod.Remote":
             ultra=_tvos_ultra,
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
-            standby=_tvos_standby_now))
+            standby=_tvos_standby_now,
+            selected=_tvos_selected))
     return _TVOS["remote"]
 
 

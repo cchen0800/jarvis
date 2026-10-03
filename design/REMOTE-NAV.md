@@ -1,6 +1,9 @@
 # Picking a title from the phone: audit and plan
 
-Written 2026-10-03, with a check on the real bedroom TV the same day. Nothing is built yet. The page with the demo and the
+Written 2026-10-03, with a check on the real bedroom TV the same day. Step 1
+of the build order (HBO Max) is built on branch
+`claude/streaming-remote-nav-audit-3aa617`. It is not pushed, so it is on
+neither TV. The rest is not built. The page with the demo and the
 tables is https://claude.ai/artifact/7nxDKePMvyeQS3am1DqfP3.
 
 Chris asked for an audit of how every remote picks a show inside Netflix,
@@ -117,7 +120,7 @@ A for Netflix and the rest. Then B, which reuses everything A built.
 
 ## Build order
 
-1. HBO Max with no script: the Arrows pad sends a Tab before the first arrow when nothing is selected, and HBO Max opens on Arrows.
+1. **Built, not deployed.** HBO Max with no script: when an arrow selects nothing, the room presses Tab once, and HBO Max opens on Arrows. See "Step 1 as built" below.
 2. Write `tvos/tiles.js`, with tests on saved copies of real pages. Netflix's rule first: its cards, its row arrow, its details window, its profile picker.
 3. Wire both rooms. Bedroom: `tvos/bridge.js` sends the script like the video script. BurseStage already runs whatever script rides with a media act (`mediaScript` in `BrowserPanel.swift`), so it needs no rebuild. Living room: `livingroom/browser.mjs`, and copy the file to the P3's `public/`.
 4. Phone, Fix A: arrows and swipes move the ring, OK opens.
@@ -139,3 +142,36 @@ A for Netflix and the rest. Then B, which reuses everything A built.
 - Keep the ring inside an open details window, and let Back close it.
 - Show search results as the phone list: type, tap, done.
 - One short check per site that counts tiles, to catch a site changing its page.
+
+## Step 1 as built (HBO Max), 2026-10-03
+
+The plan said "a Tab before the first arrow". A second look at the real TV
+changed it to "the arrow first, then a Tab only if nothing got selected":
+
+- **After Back, HBO Max puts its ring back by itself** on the first arrow. A Tab first would have moved it to the menu button.
+- **A title page opens with its `<main>` selected,** which is not a thing to press. One Tab from there lands on the Watch button.
+- **A fresh Home page:** the Tab lands on the menu button (top left). Down goes to the banner, and Down again to the first row.
+
+How it works:
+
+- **`"arrows": true`** on an app in `tvos/apps.json` (HBO Max only today).
+- **Bedroom:** `Remote._wake_highlight` in `homectl/tvos.py`. After an arrow it asks the page what is selected (`server._tvos_selected`, the `:focus` selector, 5 to 8 ms). Nothing, or a tag that is not a link, button or field: one `tab`. One Tab for a page until the page is seen with something selected, or after a click. No Tab over a playing film.
+- **Living room:** the same rule, `wakeHighlight` in `livingroom/server.mjs` and `selected()` in `livingroom/browser.mjs`.
+- **Phone:** an app with `arrows` opens on the Arrows pad, in a room whose status lists the `arrows` feature (`padForApp` in `web/remote.js`).
+- **TV app:** `tabFocusesLinks` in `BrowserPanel.swift`, so Tab stops on links and buttons whatever the Mac's "Keyboard navigation" setting is. The Mini has that setting on and a laptop has it off, where the waking Tab selected nothing.
+
+A limit to know: the room's question only sees the selection while the TV
+app's window has the keyboard. On the Mini it has. When it does not, the
+rule falls back to one Tab for a page, which is still right.
+
+Proof: `tests/test_the_arrows_wake_the_apps_own_highlight.py` (19 tests),
+`livingroom/test/server.test.mjs`, and `tools/remote_real.py --phone` (62
+checks on the real server and the real TV app in a window, with a page of
+tiles that behaves like HBO Max). Not proven: HBO Max itself with this code,
+because that needs a deploy.
+
+To deploy: push to main (the hook rebuilds the TV app, because Swift
+changed). For the living room, copy `livingroom/browser.mjs`,
+`livingroom/server.mjs` and `tvos/apps.json` to the P3 and restart it with
+`restart-jarvis-livingroom.ps1`. Until then the living room lists no
+`arrows` feature and HBO Max opens on Pointer there, as before.

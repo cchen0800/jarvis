@@ -59,6 +59,11 @@ export class Recent {
   resume() {return Object.fromEntries(this.rows.filter(r=>r.url).map(r=>[r.id,{title:r.title || '',at:r.at}]));}
   save() {if(this.file) try {mkdirSync(dirname(this.file),{recursive:true});writeFileSync(this.file,JSON.stringify(this.rows));} catch {}}
 }
+// The arrow keys, and the tags a page's own highlight can sit on. HBO Max
+// puts the keyboard on its <main> when a title page opens, which is a place,
+// not a thing to press.
+const ARROWS=new Set(['up','down','left','right']);
+const ITEM_TAGS=new Set(['a','button','input','select','textarea','summary']);
 export function appFor(url) {
   let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
@@ -332,7 +337,28 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const url=action.query ? searchUrl(service,action.query) : (action.resume && recent.urlFor(service.id)) || service.url;
       const result=await browser.navigate(url);recent.add(service.id);return {...result,message:'Opened '+service.name+' website'};
     }
-    await browser.input(action);return {message:'Control sent'};
+    // A click can take the page's highlight away, so the next arrow may wake it again.
+    if(action.type==='click') woke=null;
+    await browser.input(action);
+    if(action.type==='key' && ARROWS.has(action.key)) await wakeHighlight();
+    return {message:'Control sent'};
+  }
+  // After an arrow key in an app that moves its own highlight (`arrows` in
+  // apps.json, HBO Max): if the arrow selected nothing, one Tab puts the
+  // highlight on the page. The same rule as the bedroom's _wake_highlight
+  // in homectl/tvos.py: the arrow goes first, the Tab goes in once for a
+  // page until the page is seen with something selected, and a playing film
+  // gets none, because the Tab would land on the player's own buttons.
+  let woke=null;
+  async function wakeHighlight() {
+    if(!browser.selected) return;
+    let now;try {now=await browser.selected();} catch {return;}
+    if(!catalog.find(s=>s.id===appFor(now.url))?.arrows) return;
+    if(ITEM_TAGS.has(now.tag)) {woke=null;return;}
+    if(woke===now.url) return;
+    if(await browser.media?.('status').catch(()=>null)) return;
+    woke=now.url;
+    await browser.input({type:'key',key:'tab'});
   }
   // About to close or replace the app: remember the page it was on, so
   // Continue can bring it back. Read from the browser, never from the phone.
@@ -431,7 +457,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});

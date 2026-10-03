@@ -1,0 +1,218 @@
+"""HBO Max moves its own highlight with the arrow keys. The remote wakes it.
+
+Seen on the bedroom TV on 2026-10-03. HBO Max's website has a white ring that
+the arrow keys move from tile to tile, the way a TV app does. But it only
+moves once something on the page is selected, and a fresh page has nothing
+selected, so the phone's Arrows pad looked dead. One Tab puts the ring on the
+page. After that the arrows are HBO Max's own.
+
+The rule, the same in both rooms (homectl/tvos.py _wake_highlight,
+livingroom/server.mjs wakeHighlight):
+
+- the arrow goes in first, because the app often needs no help: after Back,
+  HBO Max puts its ring back on the tile it was on;
+- if nothing a person can press is selected after it, one Tab goes in;
+- only one Tab for a page, until the page is seen with something selected,
+  or a second one would walk the ring along the page;
+- a playing film gets none: the Tab would land on the player's own buttons.
+
+An app is marked with `arrows` in tvos/apps.json, and the phone opens such an
+app on its Arrows pad.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests import support  # noqa: F401  dev profile before actuator imports
+from homectl import tvos
+import server
+from tests.test_the_tv_os_remote import FakeHands, remote as plain_remote
+
+HBO_HOME = "https://play.hbomax.com/"
+HBO_TITLE = "https://play.hbomax.com/show/8c11d041"
+DOWN = {"type": "key", "key": "down"}
+ROOT = Path(server.config.APP_DIR)
+
+
+class Screen(FakeHands):
+    """A TV that can say what its page has selected, and whether a film is on."""
+
+    def __init__(self, src=HBO_HOME, selected=None, film=False):
+        super().__init__(src=src, title="HBO Max")
+        self.selected: dict | None = {} if selected is None else selected
+        self.film = film
+        self.blind = False            # the TV does not answer the question
+
+    def remote(self) -> tvos.Remote:
+        r = plain_remote(self)
+
+        def keys(names):
+            self.calls.append(("keys", names))
+            # What HBO Max does with a Tab: it selects the first thing.
+            if names == "tab" and not self.blind:
+                self.selected = {"tag": "button"}
+            return {"ok": True}
+
+        def media(*args):
+            self.calls.append(("media", *args))
+            return {"ok": True, "found": self.film}
+        r.hands = dataclasses.replace(
+            r.hands, keys=keys, media=media,
+            selected=lambda: None if self.blind else dict(self.selected))
+        return r
+
+    def pressed(self) -> list[str]:
+        return [c[1] for c in self.calls if c[0] == "keys"]
+
+
+class OneTabWakesTheRingTests(unittest.TestCase):
+    def test_an_arrow_that_selects_nothing_is_followed_by_one_tab(self) -> None:
+        tv = Screen()
+        tv.remote().run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab"])
+
+    def test_the_arrow_goes_first_and_an_app_that_took_it_gets_no_tab(self) -> None:
+        # After Back, HBO Max puts its ring on the tile it was on by itself.
+        tv = Screen(selected={"tag": "a"})
+        tv.remote().run_all([DOWN, {"type": "key", "key": "right"}])
+        self.assertEqual(tv.pressed(), ["arrowdown", "arrowright"])
+        self.assertNotIn("media", [c[0] for c in tv.calls], "no question about a film either")
+
+    def test_a_title_page_has_its_main_selected_which_is_not_a_thing_to_press(self) -> None:
+        tv = Screen(src=HBO_TITLE, selected={"tag": "main"})
+        tv.remote().run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab"])
+
+    def test_only_one_tab_for_a_page_until_something_is_seen_selected(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+        r.run_all([DOWN])
+        tv.selected = {}                       # the Tab found nothing to select
+        r.run_all([DOWN, DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "arrowdown"],
+                         "a second Tab would walk the ring along the page")
+        tv.selected = {"tag": "a"}             # the ring is seen on a tile...
+        r.run_all([DOWN])
+        tv.selected = {}                       # ...and later it is gone
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed()[-2:], ["arrowdown", "tab"])
+
+    def test_a_new_page_may_be_woken_again(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+        r.run_all([DOWN])
+        tv.state["src"] = HBO_TITLE
+        tv.selected = {"tag": "main"}
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "tab"])
+
+    def test_a_click_may_take_the_ring_away_so_the_next_arrow_may_wake_it(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+        r.run_all([DOWN])
+        tv.selected = {}
+        r.run_all([{"type": "click", "button": "left"}, DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "tab"])
+
+    def test_a_playing_film_gets_no_tab(self) -> None:
+        tv = Screen(film=True)
+        tv.remote().run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown"],
+                         "a Tab would land on the player's own buttons, and OK would press one")
+
+    def test_a_tv_that_does_not_say_gets_no_tab(self) -> None:
+        tv = Screen()
+        tv.blind = True
+        tv.remote().run_all([DOWN, DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "arrowdown"])
+
+    def test_ok_and_the_other_keys_are_left_alone(self) -> None:
+        tv = Screen()
+        tv.remote().run_all([{"type": "key", "key": k} for k in ("enter", "escape", "tab", "space")])
+        self.assertEqual(tv.pressed(), ["enter", "escape", "tab", "space"])
+
+
+class OnlyAppsThatSayItTests(unittest.TestCase):
+    def test_hbo_max_is_the_app_marked_today(self) -> None:
+        marked = [a["id"] for a in tvos.APPS if a.get("arrows")]
+        self.assertEqual(marked, ["hbo"])
+
+    def test_netflix_and_a_game_get_the_raw_arrows_and_no_question(self) -> None:
+        # Netflix ignores Tab-then-arrows, and 2048 needs the arrows as they are.
+        for src in ("https://www.netflix.com/browse", "https://play2048.co/"):
+            tv = Screen(src=src)
+            tv.remote().run_all([DOWN])
+            self.assertEqual([c[0] for c in tv.calls], ["keys"], src)
+            self.assertEqual(tv.pressed(), ["arrowdown"], src)
+
+    def test_a_room_that_cannot_read_the_page_does_not_claim_the_feature(self) -> None:
+        self.assertNotIn("arrows", plain_remote(FakeHands()).status()["features"])
+        self.assertIn("arrows", Screen().remote().status()["features"])
+
+
+class TheBedroomReadsTheSelectionTests(unittest.TestCase):
+    def test_the_question_is_a_selector_and_the_answer_is_a_tag(self) -> None:
+        asked = []
+
+        def act(payload, timeout=None):
+            asked.append(payload)
+            return {"ok": True, "dom": [{"tag": "a", "box": {}}], "of": 1}
+        with patch.object(server, "_act", act):
+            self.assertEqual(server._tvos_selected(), {"tag": "a"})
+        self.assertEqual(asked, [{"do": "dom", "selector": ":focus"}])
+
+    def test_nothing_selected_and_no_answer_are_different(self) -> None:
+        with patch.object(server, "_act", lambda p, timeout=None: {"ok": True, "dom": [], "of": 0}):
+            self.assertEqual(server._tvos_selected(), {})
+        with patch.object(server, "_act", lambda p, timeout=None: {"ok": False, "answered": False}):
+            self.assertIsNone(server._tvos_selected())
+
+
+class TabStopsOnLinksInTheTvAppTests(unittest.TestCase):
+    def test_the_bedroom_browser_does_not_follow_the_macs_keyboard_setting(self) -> None:
+        # With the Mac's "Keyboard navigation" off, Tab stops only on text
+        # boxes, and the waking Tab selected nothing (tools/remote_real.py on
+        # a laptop, 2026-10-03). The Mini has it on, which is luck.
+        swift = (ROOT / "BurseStage" / "Sources" / "BurseStage" / "BrowserPanel.swift").read_text()
+        self.assertIn("cfg.preferences.tabFocusesLinks = true", swift)
+
+
+class ThePhoneOpensItOnArrowsTests(unittest.TestCase):
+    def test_the_page_is_told_which_apps_take_arrows(self) -> None:
+        with patch.object(server, "_tvos", side_effect=RuntimeError("no stage")):
+            apps = {a["id"]: a for a in json.loads(server._remote_boot())["apps"]}
+        self.assertIs(apps["hbo"].get("arrows"), True)
+        self.assertNotIn("arrows", apps["netflix"])
+        self.assertNotIn("url", apps["hbo"], "still no address in the page")
+
+    def test_such_an_app_starts_on_arrows_only_where_the_room_can_wake_it(self) -> None:
+        js = (ROOT / "web" / "remote.js").read_text()
+        self.assertRegex(js, r"BY_ID\[app\]\?\.arrows && features\(\)\.has\('arrows'\) \? 'arrows' : 'pointer'")
+
+
+class TheLivingRoomHasTheSameRuleTests(unittest.TestCase):
+    def test_the_same_words_in_both_servers(self) -> None:
+        mjs = (ROOT / "livingroom" / "server.mjs").read_text()
+        self.assertIn("async function wakeHighlight()", mjs)
+        tags = set(re.search(r"ITEM_TAGS=new Set\(\[([^\]]+)\]", mjs).group(1).replace("'", "").split(","))
+        self.assertEqual(tags, set(tvos.ITEM_TAGS))
+        self.assertIn("browser.selected?['arrows']:[]", mjs)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_living_rooms_own_tests_pass(self) -> None:
+        done = subprocess.run(["node", "--test", "--test-name-pattern", "wakes",
+                               "test/server.test.mjs"],
+                              cwd=ROOT / "livingroom", capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-500:])
+        self.assertRegex(done.stdout, r"\bpass [1-9]", "the test ran, and was not only skipped")
+
+
+if __name__ == "__main__":
+    unittest.main()

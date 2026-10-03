@@ -9,10 +9,13 @@ most of the TV's answer. This tool runs the real pieces instead:
   the room server    server.py in the dev profile, so no light, TV or
                      speaker is real
   the TV app         BurseStage in a window, with no microphone
-  two test pages     a menu with a small looping trailer, and a film. They
-                     open in the TV app's own browser. The film is a silent
-                     ten-minute video made with ffmpeg, so nothing plays out
-                     loud. "YouTube" on the phone opens the test menu.
+  three test pages   a menu with a small looping trailer, a film, and a page
+                     of tiles. They open in the TV app's own browser. The
+                     film is a silent ten-minute video made with ffmpeg, so
+                     nothing plays out loud. "YouTube" on the phone opens the
+                     test menu. "HBO Max" opens the tiles, which move their
+                     own highlight with the arrow keys the way HBO Max does:
+                     only once something on the page is selected.
   the phone          its own API (/tvos/api/actions), and with --phone the
                      phone page itself, tapped by tools/remote_rpa.mjs
 
@@ -63,6 +66,42 @@ video{width:100%;height:100%;background:#000}</style>
 <track kind="captions" srclang="en" label="English" src="captions.vtt"></video></div>
 <script>try{navigator.mediaSession.metadata=new MediaMetadata({title:'The test film',artist:'Jarvis'})}catch(e){}</script>
 """
+# A page that moves its own highlight with the arrow keys, the way HBO Max
+# does (seen on the bedroom TV, 2026-10-03): with nothing selected the arrows
+# do nothing, Tab selects the first thing (a menu button), Down from there
+# goes to the first tile, and then the arrows go tile to tile. A Tab that
+# should not have gone in shows, because Tab also steps to the next tile.
+# The page writes what it has selected into #says after every key and click.
+# The room's own question (":focus") only sees it while the TV app's window
+# has the keyboard, which it has on the TV and may not have in this test.
+TILES = """<!doctype html><meta charset="utf-8"><title>Test tiles</title>
+<style>html,body{margin:0;height:100%;background:#0b0c10;color:#fff;font:22px system-ui}
+#menu{position:absolute;left:40px;top:16px;font:inherit}
+#grid{position:absolute;left:40px;top:80px;display:grid;grid-template-columns:repeat(4,180px);gap:14px}
+a{display:grid;place-items:center;height:110px;background:#263042;color:#fff;text-decoration:none;border-radius:10px}
+a:focus,button:focus{outline:5px solid #fff}</style>
+<button id="menu">Menu</button>
+<div id="grid"></div>
+<p id="says" style="position:absolute;left:40px;bottom:20px;margin:0;opacity:.5"></p>
+<script>
+const grid=document.getElementById('grid');
+for(let i=1;i<=8;i++){const a=document.createElement('a');a.href='#t'+i;a.textContent='Tile '+i;grid.append(a);}
+const tiles=[...grid.children];
+addEventListener('keydown',e=>{
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4}[e.key];
+  if(!step) return;
+  const on=document.activeElement;
+  if(on.id==='menu'){if(e.key==='ArrowDown'){tiles[0].focus();e.preventDefault();}return;}
+  const i=tiles.indexOf(on);
+  if(i<0) return;
+  const next=tiles[i+step];
+  if(next){next.focus();e.preventDefault();}
+});
+const says=document.getElementById('says');
+const tell=()=>setTimeout(()=>{const on=document.activeElement;says.textContent=on && on!==document.body?on.textContent:'nothing';},0);
+addEventListener('keydown',tell);addEventListener('keyup',tell);addEventListener('mousedown',tell);addEventListener('mouseup',tell);tell();
+</script>
+"""
 CAPTIONS = "WEBVTT\n\n00:00.000 --> 10:00.000\nThe test film\n"
 KINDS = {".html": "text/html; charset=utf-8", ".mp4": "video/mp4", ".vtt": "text/vtt"}
 
@@ -88,6 +127,7 @@ def make_site(folder: Path) -> None:
     clip("trailer.mp4", 20, "hue=s=0")
     (folder / "menu.html").write_text(MENU)
     (folder / "film.html").write_text(FILM)
+    (folder / "tiles.html").write_text(TILES)
     (folder / "captions.vtt").write_text(CAPTIONS)
 
 
@@ -190,6 +230,9 @@ def main() -> int:
     threading.Thread(target=room.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{args.port}"
     tvos.BY_ID["youtube"]["url"] = site_url + "/menu.html"      # "YouTube" is the test menu
+    # "HBO Max" is the page of tiles. It is on another name for this machine,
+    # so the room tells the two test apps apart by their address.
+    tvos.BY_ID["hbo"]["url"] = f"http://localhost:{args.port + 1}/tiles.html"
     server._tvos().recent = tvos.Recent(tmp / "recent.json")
     stage.show("idle")
 
@@ -224,6 +267,15 @@ def main() -> int:
 
     def video() -> dict | None:
         return press({"type": "media", "verb": "status"}).get("media")
+
+    def selected() -> str:
+        """The words on what the page of tiles has selected, "" for nothing,
+        as the page itself says it."""
+        got = server._act({"do": "dom", "selector": "#says"})
+        said = ((got.get("dom") or [{}])[0].get("text") or "") if got.get("ok") else "?"
+        return "" if said == "nothing" else said
+    # For the robot, which taps the phone's arrows and looks at the TV.
+    facts["/selected"] = lambda: {"text": selected()}
 
     def until(test, seconds: float = 12.0, every: float = 0.25):
         deadline = time.time() + seconds
@@ -392,6 +444,36 @@ def main() -> int:
         tv_picture("4-balloons-over-the-app")
         gone = until(lambda: not (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 9)
         ok(bool(gone), "the picture leaves the app's page when it ends")
+
+        # --- an app that moves its own highlight (HBO Max): the arrows wake it
+        down, right = {"type": "key", "key": "down"}, {"type": "key", "key": "right"}
+        press({"type": "launch", "service": "hbo"})
+        ok(until(lambda: (call("/tvos/api/status").get("title") or "") == "Test tiles"),
+           "the TV app loaded the page of tiles", call("/tvos/api/status").get("title"))
+        ok("arrows" in call("/tvos/api/status").get("features", []),
+           "the room says it can wake an app's own highlight")
+        ok(selected() == "", "a fresh page has nothing selected", selected())
+        sees = server._tvos_selected() is not None
+        press(right)
+        ok(until(lambda: selected() == "Menu", 4) is not None,
+           "an arrow that selects nothing is followed by one Tab", selected())
+        press(down)
+        ok(until(lambda: selected() == "Tile 1", 4) is not None,
+           "then the arrows are the page's own", selected())
+        press(right, right)
+        ok(until(lambda: selected() == "Tile 3", 4) is not None,
+           "and no Tab rides with them", selected())
+        press(down)
+        ok(until(lambda: selected() == "Tile 7", 4) is not None, "down a row", selected())
+        tv_picture("5-tiles")
+        press({"type": "click"})                     # an empty spot: the highlight goes
+        ok(until(lambda: selected() == "", 4) is not None, "a click on an empty spot takes the highlight away", selected())
+        press(down)
+        ok(until(lambda: selected() == "Menu", 4) is not None,
+           "and the next arrow wakes it again", selected())
+        has_keyboard = bool(server._tvos_selected())
+        print(f"      (the room {'can' if sees else 'cannot'} ask the page what is selected, and the TV app's "
+              f"window {'has' if has_keyboard else 'does not have'} the keyboard)")
         press({"type": "home"})
 
         if args.phone:
@@ -400,7 +482,7 @@ def main() -> int:
                 print("node is missing, so the phone page was not tapped.", file=sys.stderr)
                 return 2
             cmd = [node, "tools/remote_rpa.mjs", "--real", f"{base}/remote?token={server.TOKEN}",
-                   "--keys", site_url + "/keys"]
+                   "--keys", site_url + "/keys", "--selected", site_url + "/selected"]
             if args.shots:
                 cmd += ["--shots", args.shots]
             code = subprocess.run(cmd, cwd=ROOT).returncode

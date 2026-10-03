@@ -1,5 +1,5 @@
 {
-  "_note": "The one list of TV apps, read by livingroom/catalog.mjs and homectl/tvos.py. Public entry points only: a remote can name an id, never a URL. color is the tile, ink the wordmark. search is the app's own search page with {q} for the words; an app without one cannot be searched.",
+  "_note": "The one list of TV apps, read by livingroom/catalog.mjs and homectl/tvos.py. Public entry points only: a remote can name an id, never a URL. color is the tile, ink the wordmark. search is the app's own search page with {q} for the words; an app without one cannot be searched. arrows marks an app that moves its own highlight with the arrow keys: the remote opens it on Arrows, and the room wakes that highlight with one Tab when an arrow selects nothing.",
   "groups": [
     {"id": "main", "name": "Apps"}, {"id": "social", "name": "Social"},
     {"id": "more", "name": "More movies and shows"},
@@ -11,7 +11,7 @@
     {"id": "netflix", "name": "Netflix", "url": "https://www.netflix.com/", "group": "main", "color": "#141414", "ink": "#e50914", "search": "https://www.netflix.com/search?q={q}"},
     {"id": "youtube", "name": "YouTube", "url": "https://www.youtube.com/", "group": "main", "color": "#ff0033", "ink": "#ffffff", "search": "https://www.youtube.com/results?search_query={q}"},
     {"id": "hulu", "name": "Hulu", "url": "https://www.hulu.com/", "group": "main", "color": "#0b0c0f", "ink": "#1ce783", "search": "https://www.hulu.com/search?q={q}"},
-    {"id": "hbo", "name": "HBO Max", "url": "https://www.hbomax.com/", "group": "main", "color": "#002be7", "ink": "#ffffff", "aliases": ["hbo", "max"], "search": "https://www.hbomax.com/search?q={q}"},
+    {"id": "hbo", "name": "HBO Max", "url": "https://www.hbomax.com/", "group": "main", "color": "#002be7", "ink": "#ffffff", "aliases": ["hbo", "max"], "search": "https://www.hbomax.com/search?q={q}", "arrows": true},
     {"id": "disney", "name": "Disney+", "url": "https://www.disneyplus.com/", "group": "main", "color": "#0e2a6e", "ink": "#ffffff", "aliases": ["disney", "disney plus"], "search": "https://www.disneyplus.com/search/{q}"},
     {"id": "prime", "name": "Prime Video", "url": "https://www.primevideo.com/", "group": "main", "color": "#00a8e1", "ink": "#0f171e", "aliases": ["amazon prime", "prime"], "search": "https://www.primevideo.com/search?phrase={q}"},
     {"id": "apple", "name": "Apple TV", "url": "https://tv.apple.com/", "group": "main", "color": "#e8e8ed", "ink": "#111111", "aliases": ["apple tv plus"], "search": "https://tv.apple.com/search?term={q}"},

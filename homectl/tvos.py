@@ -63,7 +63,15 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes", "picture", "links")
+            "themes", "picture", "links", "arrows")
+# An app with `arrows` in apps.json moves its own highlight with the arrow
+# keys (HBO Max). It does so only once something on its page is selected,
+# and a fresh page has nothing selected, so the arrows look dead (seen on the
+# bedroom TV, 2026-10-03). One Tab puts the highlight on the page. These are
+# the tags a highlight can sit on. HBO Max puts the keyboard on its <main>
+# when a title page opens, which is a place, not a thing to press.
+ARROWS = ("up", "down", "left", "right")
+ITEM_TAGS = ("a", "button", "input", "select", "textarea", "summary")
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -657,6 +665,10 @@ class Hands:
     # Whether the launcher's screensaver is up, as the TV page last said
     # ({"on": bool, "view": theme id}). Optional: a test leaves it out.
     standby: Callable[[], dict] | None = None
+    # What the app's page has selected: {"tag": "a"}, {} for nothing, or
+    # None when the TV did not say. Optional: without it the arrows go in
+    # as they are and the room has no "arrows" feature.
+    selected: Callable[[], dict | None] | None = None
 
 
 class Remote:
@@ -678,6 +690,9 @@ class Remote:
         # The sleep timer: when it fires, the app closes and the TV goes off.
         self.sleep_at: float | None = None
         self._sleep_timer: threading.Timer | None = None
+        # The page a Tab went into to wake its highlight, until the page is
+        # seen with something selected (see _wake_highlight).
+        self._woke: str | None = None
 
     def status(self) -> dict:
         p = self.hands.panel()
@@ -687,8 +702,9 @@ class Remote:
             title = "Home"
         else:
             title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
+        features = [f for f in FEATURES if f != "arrows" or self.hands.selected]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
-               "features": list(FEATURES), "app": app, "title": title,
+               "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,
                "recent": list(self.recent.ids), "resume": self.recent.resume(),
                "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None}
@@ -793,6 +809,10 @@ class Remote:
             # A tap on the picture: the pointer jumps there and clicks, and
             # the next slide on the pad goes on from that spot.
             self.x, self.y = action["x"], action["y"]
+        if kind == "click":
+            # A click can take the page's highlight away, so the next arrow
+            # may wake it again.
+            self._woke = None
 
         if not h.panel().get("open"):
             if kind == "media":
@@ -820,7 +840,10 @@ class Remote:
                 return self._said(got, "Back")
             if key == "fullscreen":
                 return self._fullscreen()
-            return self._said(h.keys(PANEL_KEYS[key]), "Sent")
+            got = h.keys(PANEL_KEYS[key])
+            if key in ARROWS and (got or {}).get("ok") is not False:
+                self._wake_highlight()
+            return self._said(got, "Sent")
         if kind == "text":
             return self._said(h.type_text(action["text"]), "Typed")
         if kind == "move":
@@ -835,6 +858,38 @@ class Remote:
             h.pointer(self.x, self.y)
             return self._said(h.click_at(self.x, self.y), "Clicked")
         raise ValueError("Unsupported control.")
+
+    def _wake_highlight(self) -> None:
+        """After an arrow key in an app that moves its own highlight: if the
+        arrow selected nothing, one Tab puts the highlight on the page.
+
+        The arrow goes first, because the app often needs no help: after
+        Back, HBO Max puts its highlight on the tile it was on. The Tab goes
+        in once for a page. A second one would walk the highlight along the
+        page, so none follows until the page is seen with something
+        selected. A playing film gets no Tab: it would land on the player's
+        own buttons, and OK would then press one.
+        """
+        h = self.hands
+        if h.selected is None:
+            return
+        p = h.panel()
+        url = p.get("url") or p.get("src") or ""
+        if not BY_ID.get(app_for(url) or "", {}).get("arrows"):
+            return
+        now = h.selected()
+        if now is None:                      # the TV did not say
+            return
+        if now.get("tag") in ITEM_TAGS:
+            self._woke = None
+            return
+        if self._woke == url:
+            return
+        film = h.media("status", SEEK_S, None) or {}
+        if film.get("ok") is not False and film.get("found") is True:
+            return
+        self._woke = url
+        h.keys("tab")
 
     def _fullscreen(self) -> dict:
         """The pad's Full screen button: the video's own full screen, on or

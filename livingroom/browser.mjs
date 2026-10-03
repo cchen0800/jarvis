@@ -317,6 +317,14 @@ export class Browser {
     if(read.exceptionDetails) throw new Error('The TV page could not run the effect.');
     return read.result?.value || {ok:false,why:'the TV page did not answer'};
   }
+  // What the page on screen has selected, for an app that moves its own
+  // highlight with the arrow keys (server.mjs wakeHighlight): the page's
+  // address and the selected thing's tag, '' for nothing.
+  async selected() {
+    const {page,session}=await this.active();
+    const read=await session.send('Runtime.evaluate',{expression:"(document.activeElement && document.activeElement!==document.body ? document.activeElement.tagName : '').toLowerCase()",returnByValue:true});
+    return {url:page.url || '',tag:read.result?.value || ''};
+  }
   // The phone's picture of the TV: one small still of the page on screen.
   // Asked for, never streamed. A playing film shows black in it (the
   // studios' rule), so it is for menus.

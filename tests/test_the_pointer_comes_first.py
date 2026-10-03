@@ -74,7 +74,11 @@ class TheTvTellsAMenuFromAVideo(unittest.TestCase):
 
 class ThePhoneOpensOnThePointer(unittest.TestCase):
     def test_each_new_app_starts_on_the_pointer(self) -> None:
-        self.assertIn("if (pad !== 'pointer') setPad('pointer');", PAGE)
+        # Every app but one that moves its own highlight with the arrow keys
+        # (HBO Max): that one starts on Arrows, in a room that can wake the
+        # highlight (tests/test_the_arrows_wake_the_apps_own_highlight.py).
+        self.assertIn("const first = BY_ID[app]?.arrows && features().has('arrows') ? 'arrows' : 'pointer';", PAGE)
+        self.assertIn("if (pad !== first) setPad(first);", PAGE)
         self.assertRegex(PAGE, r"face = next;\s*\}\s*padForApp\(\);")
 
     def test_the_phone_looks_again_soon_after_a_click_ok_or_back(self) -> None:

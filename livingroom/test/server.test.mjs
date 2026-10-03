@@ -167,3 +167,36 @@ test('The Smiski clips are served from tvos/video, in byte ranges',async t=> {
     const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
   }
 });
+
+test('an arrow that selects nothing wakes HBO Max\'s own highlight with one Tab',async t=> {
+  // HBO Max moves its own ring with the arrow keys, but only once something
+  // on its page is selected (seen on the bedroom TV, 2026-10-03). The arrow
+  // goes first; a Tab follows only when nothing a person can press is
+  // selected, once for a page, and never over a playing film.
+  const seen=[];
+  const page={url:'https://play.hbomax.com/',tag:'',film:false};
+  const browser={status:async()=>({connected:true,title:'Test browser',url:page.url}),
+    selected:async()=>({url:page.url,tag:page.tag}),
+    media:async()=>page.film ? {ok:true,found:true} : null,
+    input:async a=> {seen.push(a.type==='key'?a.key:a.type);if(a.key==='tab') page.tag='button';}};
+  const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  const press=async(...keys)=> {seen.length=0;await post('/api/actions',{actions:keys.map(k=>k==='click'?{type:'click',button:'left'}:{type:'key',key:k})},cookie);return [...seen];};
+  const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+  assert.ok(status.features.includes('arrows'),'the phone may open HBO Max on Arrows here');
+
+  assert.deepEqual(await press('down'),['down','tab'],'nothing was selected, so one Tab follows the arrow');
+  assert.deepEqual(await press('down','right'),['down','right'],'the ring is on the page: the arrows are HBO Max\'s own');
+  page.url='https://play.hbomax.com/show/8c11d041';page.tag='main';
+  assert.deepEqual(await press('down'),['down','tab'],'a title page has its <main> selected, which is not a thing to press');
+  page.tag='';
+  assert.deepEqual(await press('down','down'),['down','down'],'only one Tab for a page until something is seen selected');
+  assert.deepEqual(await press('click','down'),['click','down','tab'],'a click may take the ring away, so the next arrow may wake it');
+  page.url='https://play.hbomax.com/video/watch/1/2';page.tag='';page.film=true;
+  assert.deepEqual(await press('down'),['down'],'a playing film gets no Tab');
+  page.url='https://www.netflix.com/browse';page.film=false;
+  assert.deepEqual(await press('down','enter'),['down','enter'],'an app that is not marked gets the raw keys');
+});

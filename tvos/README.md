@@ -51,6 +51,7 @@ A small bar at the bottom opens four panels. Tap the open one again to close
 it and see the wallpaper.
 
 - **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
+- **An app with its own highlight (HBO Max):** HBO Max's website moves a white ring from tile to tile with the arrow keys, the way a TV app does, but only once something on its page is selected. So the remote opens it on Arrows, and when an arrow selects nothing the room presses Tab once to put the ring on the page. After that the arrows and OK are HBO Max's own. The arrow always goes first (after Back, HBO Max puts the ring back by itself), only one Tab goes in for a page, and a playing film gets none. An app is marked with `"arrows": true` in `apps.json`. Netflix has no highlight of its own; see `design/REMOTE-NAV.md` for the plan there.
 - **Typing:** the field under the pad. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".
 - **Lights:** the room's look tiles, then each light with a sideways slider and colours. Edit saves the room as it is now as a new look, or deletes one.
 - **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change. Under the meals, History lists every drop the feeder made, a day at a time, with who asked: a scheduled meal, the remote, the voice, or the feeder's own button or app. One portion is the least the feeder can drop, so there is no half portion.
@@ -120,6 +121,7 @@ pretend living room checks the address the page came from.
 - **Home** closes the app and shows the launcher.
 - **A locked TV** never gets the whole screen. Apps open at half size. The lock is off since Megan moved out.
 - **The highlight follows a class, not the browser's focus style.** WebKit only draws `:focus` while its window has the keyboard, and the bedroom's panel often doesn't. For the same reason the ring has no animation: a hidden window pauses it.
+- **Tab stops on links and buttons** in the app's browser (`tabFocusesLinks` in `BrowserPanel.swift`). Without it, what Tab selects follows the Mac's "Keyboard navigation" setting, which is on on the Mini and off on a laptop.
 - **A push does not reload the screen app.** The deploy hook restarts the server only, and the TV keeps the old page. After a push that touches `tvos/`, run `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the Mini, while no app is open on the TV.
 
 ## The intercom and the effects

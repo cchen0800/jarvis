@@ -179,6 +179,13 @@ final class BrowserPanel: NSView {
         cfg.websiteDataStore = .default()   // stays logged in between sites
         cfg.applicationNameForUserAgent = Self.safariAgentSuffix()
         cfg.userContentController.addUserScript(PageFullscreen.script())
+        // Tab stops on links and buttons, not only on text boxes. The remote
+        // wakes an app's own highlight with one Tab (homectl/tvos.py
+        // _wake_highlight). Without this, what Tab selects follows the Mac's
+        // "Keyboard navigation" setting: on on the Mini, off on a laptop,
+        // where the same Tab selected nothing (tools/remote_real.py,
+        // 2026-10-03).
+        cfg.preferences.tabFocusesLinks = true
         web = WKWebView(frame: .zero, configuration: cfg)
         // Safari's own words, not WebKit's bare ones. A WKWebView introduces
         // itself without "Version/x Safari/x", and Amazon answers that with
