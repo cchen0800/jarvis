@@ -312,9 +312,8 @@
   // Safari's own switch (input switch) buzzes when it is tapped. Since iOS
   // 26.5 only a real tap counts (WebKit bug 309082), so a click from code,
   // which is what this page used to do, buzzes nothing. On the website every
-  // button carries a see-through label with a hidden switch (armIn, below):
-  // the finger lands on the label, Safari clicks the switch for it, and the
-  // switch buzzes on the tap, when the finger lifts.
+  // button carries a hidden switch of its own (arm, below), and the switch
+  // buzzes when the finger lifts.
   const NATIVE_SWITCH = 'switch' in HTMLInputElement.prototype;
   if (!NATIVE_SWITCH) document.documentElement.classList.add('drawn-switches');
   const APP = window.webkit?.messageHandlers?.jarvis || null;
@@ -340,15 +339,23 @@
     if (b && !b.disabled && !tapsOnDown.has(b) && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
 
-  // The website's buzz: a see-through label over each button's whole face,
-  // with a hidden switch inside (remote.css, label.buzz). The finger's
-  // pointer events reach the button as before. Its click goes to the switch
-  // first: the tap's click stops at the window, Safari clicks the switch for
-  // the label (the buzz), and the switch hands the button one click of its
-  // own once the switch has flipped. In that order because a button that
-  // redraws itself on a click takes its label and switch out of the page,
-  // and a switch out of the page does not flip (the light rows' bulbs did,
-  // 2026-10-02). The app buzzes natively and needs none of this.
+  // The website's buzz, two ways (remote.css, .buzz):
+  // - A key that acts when the finger goes down (onPress) has a see-through
+  //   switch over its whole face. The switch takes the touch and flips
+  //   itself when the finger lifts, buzz and all, on every touch. Keys get
+  //   tapped fast, and on iOS a fast second tap often makes no click, so a
+  //   buzz that waited for one went missing (2026-10-02). A page cannot
+  //   scroll from under such a switch, and no key sits on one that scrolls.
+  // - Every other button has a see-through label over its face with the
+  //   switch hidden inside, so a list still scrolls under the finger. Its
+  //   click goes to the switch first: the tap's click stops at the window,
+  //   Safari clicks the switch for the label (the buzz), and the switch
+  //   hands the button one click of its own once it has flipped. In that
+  //   order because a button that redraws itself on a click takes its label
+  //   and switch out of the page, and a switch out of the page does not flip
+  //   (the light rows' bulbs did, 2026-10-02).
+  // Either way the finger's pointer events reach the button as before. The
+  // app buzzes natively and needs none of this.
   const BUZZ = !APP && NATIVE_SWITCH && matchMedia('(pointer: coarse)').matches;
   let handing = null;
   function handOn(b, from) {
@@ -359,7 +366,9 @@
       altKey: from.altKey, ctrlKey: from.ctrlKey, metaKey: from.metaKey, shiftKey: from.shiftKey}));
   }
   function arm(b) {
-    if (b.querySelector(':scope > label.buzz')) return;
+    const key = tapsOnDown.has(b), had = b.querySelector(':scope > .buzz');
+    if (had && had.classList.contains('key') === key) return;
+    had?.remove();
     if (getComputedStyle(b).position === 'static') b.style.position = 'relative';
     const sw = el('input', {type: 'checkbox', switch: true, tabindex: '-1', 'aria-hidden': 'true'});
     for (const t of ['click', 'input']) sw.addEventListener(t, e => e.stopPropagation());
@@ -368,8 +377,10 @@
     sw.addEventListener('change', e => {
       e.stopPropagation();
       if (handing && handing.b === b) handOn(b, handing.from);
+      else if (key) handOn(b, e);
     });
-    b.append(el('label', {class: 'buzz', 'aria-hidden': 'true'}, sw));
+    if (key) sw.className = 'buzz key';
+    b.append(key ? sw : el('label', {class: 'buzz', 'aria-hidden': 'true'}, sw));
   }
   function armIn(node) {
     if (node.nodeType !== 1) return;
@@ -1067,6 +1078,7 @@
     let wait = 0, again = 0;
     const stop = () => { clearTimeout(wait); clearInterval(again); };
     tapsOnDown.add(b);
+    if (BUZZ) arm(b);
     b.addEventListener('pointerdown', e => {
       if (e.button !== 0 || b.disabled) return;
       stop(); haptic(); fn();

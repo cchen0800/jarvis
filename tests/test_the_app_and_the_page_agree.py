@@ -48,9 +48,21 @@ class TheWebsiteBuzz(unittest.TestCase):
         self.assertNotRegex(PAGE, r"label[^\n;]*\.click\(\)")
 
     def test_every_button_carries_a_label_with_a_switch(self):
-        self.assertIn("b.append(el('label', {class: 'buzz'", PAGE)
+        self.assertIn("b.append(key ? sw : el('label', {class: 'buzz'", PAGE)
         self.assertIn("for (const b of node.querySelectorAll('button')) arm(b);", PAGE)
         self.assertIn("label.buzz { position: absolute; inset: 0;", self.CSS)
+
+    def test_a_key_has_the_switch_itself_under_the_finger(self):
+        # On iOS a fast second tap often makes no click, so a key's buzz
+        # that waited for one went missing. A switch under the finger flips
+        # itself on every touch. onPress marks the key before it arms it.
+        self.assertRegex(PAGE, r"tapsOnDown\.add\(b\);\s*if \(BUZZ\) arm\(b\);")
+        self.assertIn("const key = tapsOnDown.has(b)", PAGE)
+        rule = re.search(r"\ninput\.buzz \{([^}]*)\}", self.CSS)
+        self.assertIsNotNone(rule, "a key's switch has no rule of its own")
+        self.assertIn("inset: 0", rule.group(1))
+        for hides in ("visibility: hidden", "pointer-events: none", "display: none"):
+            self.assertNotIn(hides, rule.group(1), "a key's switch must take the finger")
 
     def test_the_button_gets_its_click_after_the_switch_flips(self):
         # A button that redraws itself on a click would take its switch out
