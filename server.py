@@ -4019,12 +4019,25 @@ def _act_result(body: dict) -> dict:
            "why": str(body.get("why") or "")[:120],
            "now": str(body.get("now") or "")[:70]}
     for key in ("paused", "muted", "moved", "running", "stopped", "secret",
-                "silent"):
+                "silent", "next", "previous", "fullscreen", "retry"):
         if key in body:
             got[key] = bool(body.get(key))
     for key in ("url", "clicked", "chose", "label", "tag", "href"):
         if body.get(key):
             got[key] = str(body[key])[:300]
+    # The phone's video buttons (tvos/media.js). These fields were dropped
+    # here, so the bedroom's phone never heard "no video on this page" and
+    # showed the playback buttons over every menu, with no title and no
+    # Next, Skip or Captions (Chris, 2026-10-02: "playback is very buggy").
+    if isinstance(body.get("found"), bool):
+        got["found"] = body["found"]
+    for key in ("app", "kind", "title", "artist", "skip", "say", "verb"):
+        if body.get(key):
+            got[key] = str(body[key])[:200]
+    for key in ("captions", "liked", "shuffle"):
+        # Three answers: on, off, and "this video has none" (null).
+        if key in body:
+            got[key] = None if body[key] is None else bool(body[key])
     for key in ("at", "length", "w", "h", "ms", "waited", "of", "pressed"):
         try:
             if body.get(key) is not None:
@@ -4228,6 +4241,8 @@ def _panel_media(body: dict) -> dict:
 
     # What the video is doing, read back off the page after the fact. Saying
     # "paused" because pause was asked for is saying the request out loud.
+    if "paused" in got and got.get("found", True):
+        stage.video(playing=not got["paused"])
     where = _clock(got.get("at"))
     total = _clock(got.get("length"))
     state = "paused" if got.get("paused") else "playing"
@@ -4965,6 +4980,42 @@ def _pilot_is_working() -> bool:
         return False        # never let the guard be the thing that breaks
 
 
+# How far apart the sweeper's two looks at a video are. A video that plays
+# moved on between them; one that ended or stalled did not.
+VIDEO_LOOK_GAP_S = 2.5
+
+
+def _video_now() -> dict | None:
+    """The video on the panel if the page says one is running, else None."""
+    got = _act({"do": "media", "verb": "status"}, timeout=3.0)
+    if not got.get("ok") or not got.get("found", True) or got.get("paused", True):
+        return None
+    return got
+
+
+def _video_is_playing() -> bool:
+    """True when the browser panel has a video that is moving.
+
+    The sweeper asks before it sends an expired panel home. An app holds the
+    screen for three hours, and a long film or a run of episodes outlasts
+    that; going home in the middle of one reads as a crash. Two looks, a
+    moment apart: a video that plays has moved on, and one that ended or
+    stalled has not, so an end screen does not hold the TV for ever.
+    """
+    snap = stage.state() or {}
+    if snap.get("kind") != "panel" or (snap.get("payload") or {}).get("ultra"):
+        return False
+    try:
+        first = _video_now()
+        if first is None:
+            return False
+        time.sleep(VIDEO_LOOK_GAP_S)
+        second = _video_now()
+        return second is not None and second.get("at") != first.get("at")
+    except Exception:
+        return False        # never let the guard be the thing that breaks
+
+
 def _sweep_once() -> str:
     """One pass of the lease rule. Returns what it did, so this is a thing a
     test can ask rather than a thing a test has to read the source of."""
@@ -4981,6 +5032,16 @@ def _sweep_once() -> str:
         # minute, a page he just asked about would vanish mid-sentence.
         stage.touch()
         return "held"
+    if _video_is_playing():
+        # The film's hours, and no claim that a person opened the page: a
+        # page the room opened itself still gets its minute back on a pause.
+        stage.video(playing=True)
+        return "playing"
+    # Said out loud in the log: a press that sends the TV home leaves a line
+    # of its own, so "it closed by itself" can be told from "he closed it".
+    was = stage.state() or {}
+    print(f"lease sweeper: {was.get('kind')} went home after its idle time"
+          f" ({str((was.get('payload') or {}).get('src') or '')[:80]})", file=sys.stderr)
     _stage_home()
     return "home"
 
@@ -5753,8 +5814,10 @@ def _tvos_scroll(to: str, amount: float) -> None:
 
 
 def _tvos_volume(direction: str) -> dict:
+    # Answered at once and sent in the background: a key costs this TV about
+    # a second, and the remote's other presses must not wait behind it.
     try:
-        return firetv.volume(direction)
+        return firetv.volume_soon(direction)
     except Exception as e:
         return {"ok": False, "why": f"the TV did not take the volume: {e}"}
 

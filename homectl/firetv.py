@@ -10,12 +10,15 @@ KEYCODE_TV_INPUT opens Amazon's on-screen picker and the choice has to be
 walked with the D-pad. current_input() reads which input is actually on
 screen, so every switch is verified instead of assumed.
 
-macOS quirk: a detached adb server loses Local Network permission, so every
-call retries once through a fresh kill-server + connect. Slow path costs ~2 s.
+macOS quirk: a detached adb server loses Local Network permission, so a call
+that could not reach the TV retries once through a fresh kill-server +
+connect. Slow path costs ~2 s. A shell command that only found nothing (grep
+exits 1) reached the TV, and is left alone: see _link_down.
 """
 from __future__ import annotations
 
 import subprocess
+import threading
 import time
 
 from . import config, devmode, tvlock
@@ -50,20 +53,60 @@ BRIGHT_NORMAL = 102
 BRIGHT_MIN = 10
 
 
+def _link_down(code: int, out: str, err: str) -> bool:
+    """True when adb could not reach the TV, as opposed to a shell command on
+    the TV that ran and found nothing.
+
+    The difference was missing, and it was expensive. "Which input is on" is
+    a grep, and grep exits 1 when the TV shows one of its own apps and no
+    input at all. That counted as a dead link, so every poll restarted the
+    adb server: about every seven seconds for as long as Chris watched the
+    TV's own YouTube, 54,000 restarts in five weeks (adb's log on the Mini,
+    2026-10-02). Each restart drops the link for a second, and a volume key
+    sent in that second was late, lost or sent twice.
+
+    Measured the same night: the grep that finds nothing is exit 1 with no
+    words at all, and a call cut off by a dying server is exit 255.
+
+    adb says its own troubles on stderr. What the TV answered (`out`) is
+    never searched for these words: an app named "offline" on the screen is
+    not a dead link.
+    """
+    said = err.lower()
+    if ("offline" in said or "not found" in said or "no route" in said
+            or "cannot connect" in said or "no devices" in said
+            or "daemon not running" in said):
+        return True
+    return code == 255 or (code != 0 and bool(said.strip()))
+
+
+# One repair at a time. Two adb servers started in the same moment fight over
+# the port and one of them aborts, which is the pile of adb crash reports on
+# the Mini.
+_REPAIR = threading.Lock()
+_REPAIRED = {"at": 0.0}
+
+
+def _repair() -> None:
+    with _REPAIR:
+        if time.time() - _REPAIRED["at"] < 2.0:
+            return                      # another thread has just done it
+        subprocess.run([ADB, "kill-server"], capture_output=True, timeout=10)
+        subprocess.run([ADB, "connect", TV], capture_output=True, timeout=10)
+        time.sleep(0.8)
+        _REPAIRED["at"] = time.time()
+
+
 def _adb(*args: str, retry: bool = True) -> str:
     if devmode.faking("tv"):
         return devmode.adb(args)
     p = subprocess.run([ADB, "-s", TV, *args],
                        capture_output=True, text=True, timeout=20)
-    blob = (p.stdout or "") + (p.stderr or "")
-    bad = (p.returncode != 0 or "offline" in blob or "not found" in blob
-           or "no route" in blob.lower() or "cannot connect" in blob.lower())
-    if bad:
+    if _link_down(p.returncode, p.stdout or "", p.stderr or ""):
         if retry:
-            subprocess.run([ADB, "kill-server"], capture_output=True, timeout=10)
-            subprocess.run([ADB, "connect", TV], capture_output=True, timeout=10)
-            time.sleep(0.8)
+            _repair()
             return _adb(*args, retry=False)
+        blob = (p.stdout or "") + (p.stderr or "")
         raise RuntimeError(f"TV unreachable over adb: {blob.strip()[:200]}")
     return p.stdout or ""
 
@@ -313,13 +356,64 @@ def brightness(value: int | None = None) -> dict:
             "floor": level == BRIGHT_MIN}
 
 
+_VOLUME_KEY = {"up": "KEYCODE_VOLUME_UP", "down": "KEYCODE_VOLUME_DOWN",
+               "mute": "KEYCODE_VOLUME_MUTE"}
+
+
 def volume(action: str) -> dict:
     if tvlock.locked():
         return tvlock.refuse("volume")
-    key = {"up": "KEYCODE_VOLUME_UP", "down": "KEYCODE_VOLUME_DOWN",
-           "mute": "KEYCODE_VOLUME_MUTE"}[action]
+    key = _VOLUME_KEY[action]
     _key(key)
     return {"ok": True, "volume": action}
+
+
+# The remote's volume keys. A key costs this TV about a second (the Java
+# process Fire OS starts for `input`), so five quick taps on the phone took
+# five seconds, one after the other, and every other press of the remote
+# waited behind them (Chris, 2026-10-02: "sound is very buggy"). The taps are
+# now collected: the first leaves at once, and the ones that arrive while it
+# is on its way ride together in one call (see _keys: about 0.3 s each).
+VOLUME_BATCH = 8            # keys in one call
+# A held key repeats seven times a second (web/remote.js), which is faster
+# than this TV takes them. No more wait than fit in one call, so the volume
+# stops within about two seconds of the finger lifting instead of running on
+# for as long as the hold lasted.
+VOLUME_WAITING = VOLUME_BATCH
+_VOLUME_COND = threading.Condition()
+_VOLUME_TAPS: list[str] = []
+_VOLUME = {"thread": None}
+_UNDOES = {"up": "down", "down": "up", "mute": "mute"}
+
+
+def volume_soon(action: str) -> dict:
+    """Take a volume tap and answer at once; a worker sends it."""
+    if tvlock.locked():
+        return tvlock.refuse("volume")
+    if action not in _VOLUME_KEY:
+        raise KeyError(action)
+    with _VOLUME_COND:
+        if _VOLUME_TAPS and _VOLUME_TAPS[-1] == _UNDOES[action]:
+            _VOLUME_TAPS.pop()          # an up and a down that have not left yet
+        elif len(_VOLUME_TAPS) < VOLUME_WAITING:
+            _VOLUME_TAPS.append(action)
+        worker = _VOLUME["thread"]
+        if worker is None or not worker.is_alive():
+            worker = threading.Thread(target=_volume_worker, daemon=True, name="tv-volume")
+            _VOLUME["thread"] = worker
+            worker.start()
+        _VOLUME_COND.notify()
+    return {"ok": True, "volume": action}
+
+
+def _volume_worker() -> None:
+    while True:
+        with _VOLUME_COND:
+            while not _VOLUME_TAPS:
+                _VOLUME_COND.wait()
+            batch = _VOLUME_TAPS[:VOLUME_BATCH]
+            del _VOLUME_TAPS[:VOLUME_BATCH]
+        _keys(*[_VOLUME_KEY[a] for a in batch])
 
 
 def _showing_hdmi(hw: str | None = None) -> bool:

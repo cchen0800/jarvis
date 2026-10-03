@@ -69,9 +69,12 @@ class NotWhileHeIsTalkingTests(unittest.TestCase):
             home.assert_not_called()
 
     def test_a_quiet_room_gets_its_screen_back(self) -> None:
+        # No video plays on it: the sweeper asks the page first now
+        # (tests/test_an_app_stays_open_while_a_video_plays.py).
         with mock.patch.object(stage, "expired", lambda now=None: True), \
              mock.patch.object(stage, "busy", lambda: False), \
              mock.patch.object(server, "_pilot_is_working", lambda: False), \
+             mock.patch.object(server, "_video_is_playing", lambda: False), \
              mock.patch.object(server, "_stage_home") as home:
             self.assertEqual(server._sweep_once(), "home")
             home.assert_called_once()

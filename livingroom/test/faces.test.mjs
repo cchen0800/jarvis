@@ -166,3 +166,81 @@ test('the TV window fills the screen, from maximized too',async ()=> {
   assert.equal(sent.filter(([m])=>m==='Browser.setWindowBounds').length,0,'a full window is left alone');
   await browser.fill({send:async()=>{throw new Error('closed');}},'home');   // never throws
 });
+
+// Chris, 2026-10-02, after trying the TV himself: "full screen doesn't work
+// sometimes." The pad's Full screen button sent F11, Chrome's own key, so a
+// press took the whole window out of full screen and showed the tabs and the
+// taskbar. It is now the video's own full screen, like the Video face's.
+test('the pad\'s Full screen button is the video\'s full screen, on or off',async ()=> {
+  const browser=new Browser({home:'http://127.0.0.1:1/tv',profile:'/tmp/x'});
+  browser.homeId='home';
+  let full=false,video=true,filled=0;const asked=[];
+  const session={send:async(method,params)=> {
+    if(method==='Runtime.evaluate' && /fullscreenElement/.test(params.expression)) return {result:{value:full}};
+    return {};
+  }};
+  browser.active=async()=>({page:{id:'app'},session});
+  browser.media=async verb=> {
+    asked.push(verb);
+    if(!video) throw Object.assign(new Error('Nothing is playing on this page.'),{status:409});
+    full=verb==='fullscreen';
+    return {ok:true,found:true,say:full?'Full screen':'Full screen off',fullscreen:full};
+  };
+  browser.fill=async()=>{filled++;};
+  assert.equal((await browser.fullscreenKey()).say,'Full screen');
+  assert.equal((await browser.fullscreenKey()).say,'Full screen off');
+  assert.deepEqual(asked,['fullscreen','exit_fullscreen']);
+  assert.equal(filled,0,'the window is left alone while a video takes the press');
+  // No video on the page: the window is only made to fill the TV again.
+  video=false;
+  assert.equal(await browser.fullscreenKey(),null);
+  assert.equal(filled,1);
+  // The same key through input(), and never a key to Chrome.
+  const keysSent=[];
+  session.send=async(method,params)=> {if(method==='Input.dispatchKeyEvent') keysSent.push(params.key);return {result:{value:false}};};
+  await browser.input({type:'key',key:'fullscreen'});
+  assert.deepEqual(keysSent,[]);
+});
+
+test('the Full screen key answers with what the video did',async t=> {
+  let got={ok:true,found:true,say:'Full screen',fullscreen:true,title:'A film',at:5,length:600,paused:false};
+  const browser={status:async()=>({connected:true,title:'YouTube',url:'https://www.youtube.com/watch?v=x'}),home:'http://127.0.0.1:1/tv',
+    wake:async()=>false,fullscreenKey:async()=>got,input:async()=>{throw new Error('the key went to the page');}};
+  const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie)=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  const on=await (await post('/api/actions',{actions:[{type:'key',key:'fullscreen'}]},cookie)).json();
+  assert.equal(on.message,'Full screen');assert.equal(on.media.fullscreen,true);
+  got=null;
+  const none=await (await post('/api/actions',{actions:[{type:'key',key:'fullscreen'}]},cookie)).json();
+  assert.equal(none.message,'No video on this page');
+});
+
+// "Sound is very buggy" (the same night). Every volume press started a new
+// PowerShell and compiled the key code again, 0.4 s each time on the P3.
+test('the volume keys share one PowerShell that stays open',async ()=> {
+  const browser=new Browser({home:'http://127.0.0.1:1/tv',profile:'/tmp/x',volumeScript:'volume.ps1'});
+  const shells=[];
+  browser.spawnVolume=()=> {
+    const handlers={},written=[];
+    const shell={written,stdin:{write:line=>written.push(line),on:()=>{}},on:(name,fn)=>{handlers[name]=fn;},handlers};
+    shells.push(shell);return shell;
+  };
+  for(const key of ['volume_up','volume_up','volume_down','mute']) await browser.volumeKey(key);
+  assert.equal(shells.length,1,'one PowerShell for every press');
+  assert.deepEqual(shells[0].written,['volume_up\n','volume_up\n','volume_down\n','mute\n']);
+  // It ended (the P3 woke from sleep, say): the next press starts another.
+  shells[0].handlers.exit(0);
+  await browser.volumeKey('volume_up');
+  assert.equal(shells.length,2);
+  assert.deepEqual(shells[1].written,['volume_up\n']);
+});
+
+test('volume.ps1 takes one press, or stays open and takes a line for each',()=> {
+  const ps1=readFileSync(new URL('../volume.ps1',import.meta.url),'utf8');
+  assert.match(ps1,/\[switch\]\$Serve/);
+  assert.match(ps1,/\[Console\]::In\.ReadLine\(\)/);
+  assert.match(ps1,/\[JarvisVolume\]::Press\(\$keys\[\$Action\]\)/);
+});

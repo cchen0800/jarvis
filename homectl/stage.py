@@ -24,10 +24,12 @@ _FLAG = config.APP_DIR / "var" / "speaking_until"
 # Jarvis is listening rather than leaving Chris guessing whether he woke.
 _EARS = config.APP_DIR / "var" / "listening_until"
 
-# Media verbs that leave something running. `pause`, `stop` and `mute` do
-# not, so they get the ordinary idle clock.
+# Media verbs that leave something running, and the ones that stop it. Any
+# other verb (a read of the video, captions, full screen, mute, a toggle the
+# page has not answered yet) is a touch and no more.
 _PLAYS = frozenset({"play", "resume", "unpause", "forward", "back", "seek",
-                    "skip", "next"})
+                    "skip", "next", "previous", "restart"})
+_STOPS = frozenset({"pause", "stop"})
 
 _COND = threading.Condition()
 # Marks have their own counter so the page can tell "a new doodle" from "the
@@ -38,14 +40,14 @@ _MARKS = {"id": 0}
 # publishing it as one would re-scroll on every reconnect.
 _ACTS = {"id": 0, "epoch": uuid.uuid4().hex[:12]}
 _STATE: dict = {"version": 1, "kind": "idle", "payload": {}, "at": time.time(),
-                "expires_at": None}
+                "expires_at": None, "held": False}
 # What the page last confirmed drawing. See ack().
 _ACK: dict = {}
 
 _SAVE = config.APP_DIR / "var" / "stage.json"
-# The five facts worth keeping. Marks and acts are events, not state: a
+# The six facts worth keeping. Marks and acts are events, not state: a
 # restored scroll would re-scroll a page nobody touched.
-_KEEP = ("version", "kind", "payload", "at", "expires_at")
+_KEEP = ("version", "kind", "payload", "at", "expires_at", "held")
 
 
 def _persist() -> None:
@@ -77,7 +79,8 @@ def _restore() -> None:
                 kind=str(saved.get("kind") or "idle"),
                 payload=saved.get("payload") or {},
                 at=float(saved.get("at") or time.time()),
-                expires_at=saved.get("expires_at"))
+                expires_at=saved.get("expires_at"),
+                held=bool(saved.get("held")))
     except Exception:
         pass
 
@@ -128,11 +131,18 @@ def act(payload: dict | None = None) -> dict:
         _touch()
         # Starting something playing is not the same as touching the screen:
         # it is the last thing that will happen to it for the length of the
-        # video. Pausing is, so a pause drops back to the ordinary clock.
+        # video. A pause is a touch, so it drops back to the ordinary clock.
+        # Any other verb is left to `_touch`, which never shortens a lease.
+        # The phone reads the video every four seconds (verb "status"), and
+        # each read used to count as a pause: the hours an app holds were cut
+        # to a minute, and the TV went home a minute after the phone looked
+        # away (Chris, 2026-10-02: "the app tends to crash often").
         if row.get("do") == "media" and _STATE.get("expires_at") is not None:
-            plays = str(row.get("verb") or "").lower() in _PLAYS
-            _STATE["expires_at"] = time.time() + (
-                PLAYING_LEASE if plays else LEASE.get(_STATE.get("kind"), 300.0))
+            verb = str(row.get("verb") or "").lower()
+            if verb in _PLAYS:
+                _STATE["expires_at"] = time.time() + PLAYING_LEASE
+            elif verb in _STOPS:
+                _paused()
         _persist()
         _COND.notify_all()
         return _snap()
@@ -175,7 +185,8 @@ def _touch() -> None:
     screen for hours, because a film runs longer than the panel's minute.
     Every press of the remote inside it is a touch, and each one used to cut
     the hours back to a minute, so a video went home a minute after the last
-    press (Chris, 2026-10-02). Only a pause gives the minute back, in `act`.
+    press (Chris, 2026-10-02). Only a pause gives the minute back, and only
+    to a page nobody is holding (see `_paused`).
     """
     due = _STATE.get("expires_at")
     if due is None:
@@ -183,6 +194,28 @@ def _touch() -> None:
     ttl = LEASE.get(_STATE.get("kind"), 300.0)
     if ttl:
         _STATE["expires_at"] = max(due, time.time() + ttl)
+
+
+def _paused() -> None:
+    """A video stopped. Caller holds _COND. A page the room opened by itself
+    goes back to its idle clock. An app a person opened keeps its hours: he
+    paused it, he did not leave."""
+    if not _STATE.get("held"):
+        _STATE["expires_at"] = time.time() + LEASE.get(_STATE.get("kind"), 300.0)
+
+
+def video(playing: bool) -> dict:
+    """What the page says its video is doing, read back after a press or a
+    look. A toggle is a play or a pause and only the page knows which, so the
+    lease follows the answer, never the request."""
+    with _COND:
+        if _STATE.get("expires_at") is not None:
+            if playing:
+                _STATE["expires_at"] = time.time() + PLAYING_LEASE
+            else:
+                _paused()
+            _persist()
+        return _snap()
 
 
 def touch() -> dict:
@@ -211,6 +244,9 @@ def hold(seconds: float = PLAYING_LEASE) -> dict:
     with _COND:
         if _STATE.get("expires_at") is not None:
             _STATE["expires_at"] = time.time() + max(0.0, float(seconds))
+            # A person is behind this screen, so a pause does not take its
+            # hours away (see `_paused`).
+            _STATE["held"] = True
             _persist()
         return _snap()
 
@@ -312,7 +348,8 @@ def show(kind: str, payload: dict | None = None,
     with _COND:
         _STATE.update(version=_STATE["version"] + 1, kind=kind,
                       payload=payload or {}, at=time.time(),
-                      expires_at=(time.time() + ttl) if ttl else None)
+                      expires_at=(time.time() + ttl) if ttl else None,
+                      held=False)
         _persist()
         _COND.notify_all()
         return _snap()

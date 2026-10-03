@@ -6,7 +6,8 @@
 // it as `(<this file>)(verb, {seconds, to})` and reads back a plain object.
 //
 // Verbs:
-//   status            what is playing: title, time, length, paused, what can be skipped
+//   status            what is playing: title, time, length, paused, what can be skipped.
+//                     `found` is false on an app's menus (see watched, below).
 //   play, pause, toggle
 //   seek {to}         jump to a time, in seconds
 //   back, forward {seconds}
@@ -55,6 +56,39 @@
       var r = m.getBoundingClientRect();
       var s = (m.readyState > 0 ? 1e9 : 0) + (m.tagName === 'VIDEO' ? r.width * r.height : 1);
       if (s > score) { best = m; score = s; }
+    });
+    return best;
+  }
+  // Is a video on, or is the app showing its menus? Chris, 2026-10-02: the
+  // remote shows the pointer until a video plays, and the playback buttons
+  // only while one does. A paused video still counts, so Play is there.
+  // YouTube and Netflix say it in the address: any page but their player is
+  // a menu, even with a trailer or a small player going on it. On any other
+  // site the film is a video that covers a quarter of the screen or more,
+  // and runs four minutes or more, or is live with its sound on. A looping
+  // clip, a trailer at the top of a menu and a muted live preview are not.
+  var PLAYER = {youtube: /^\/(watch|shorts\/|live\/|embed\/)/, netflix: /^\/watch\//};
+  function share(m) {
+    var full = document.fullscreenElement || document.webkitFullscreenElement;
+    if (full && (full === m || full.contains(m))) return 1;
+    var r = m.getBoundingClientRect();
+    var w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+    var h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    return w * h / Math.max(1, innerWidth * innerHeight);
+  }
+  function watched() {
+    if (PLAYER[app]) {
+      // YouTube's TV page keeps its place after the #.
+      var path = /^#\//.test(location.hash) ? location.hash.slice(1) : location.pathname;
+      return PLAYER[app].test(path) ? film() : null;
+    }
+    var best = null, most = -1;
+    [].slice.call(document.querySelectorAll('video, audio')).forEach(function (m) {
+      var d = m.duration;
+      if (!(m.readyState > 0) || m.loop || !(d === Infinity ? !m.muted : d >= 240)) return;
+      var s = m.tagName === 'VIDEO' ? share(m) : 0;
+      if (m.tagName === 'VIDEO' && s < 0.25) return;
+      if (s > most) { best = m; most = s; }
     });
     return best;
   }
@@ -236,7 +270,17 @@
     if (app === 'youtube') {
       var b = $('.ytp-subtitles-button');
       if (!b || b.style.display === 'none') return null;
-      return b.getAttribute('aria-pressed') === 'true';
+      var on = b.getAttribute('aria-pressed') === 'true';
+      // A video with no captions keeps the button, and a press on it does
+      // nothing. The player's list of caption tracks decides: it is the
+      // fact. The button's words are only asked when there is no list, since
+      // they go stale (measured 2026-10-03: a video with two tracks whose
+      // button still said "unavailable").
+      var list = null;
+      try { list = $('#movie_player').getOption('captions', 'tracklist'); } catch (e) { /* an older player */ }
+      var none = Array.isArray(list) ? !list.length
+        : /unavailable/i.test(b.getAttribute('data-title-no-tooltip') || b.getAttribute('data-tooltip-title') || '');
+      return !on && none ? null : on;
     }
     var p = netflix();
     if (p) {
@@ -250,7 +294,9 @@
 
   function read(v) {
     var p = netflix();
-    var at = v ? v.currentTime : 0, length = v ? v.duration : 0, paused = v ? v.paused : true;
+    // A video that reached its end is not playing, though `paused` stays
+    // false: the phone shows Play, and a press starts it again.
+    var at = v ? v.currentTime : 0, length = v ? v.duration : 0, paused = v ? v.paused || v.ended : true;
     if (p) {
       try {
         at = p.getCurrentTime() / 1000;
@@ -271,8 +317,10 @@
     };
   }
 
-  var v = film();
-  if (verb === 'status') return read(v);
+  // A press still finds a video on a menu (a voice "pause" stops a trailer),
+  // but only a video that is on makes the phone show its buttons.
+  if (verb === 'status') return read(watched());
+  var v = watched() || film();
   if (!v) return {ok: false, why: 'Nothing is playing on this page'};
   var p = netflix();
 
@@ -288,7 +336,7 @@
   if (verb === 'play') { if (p) p.play(); else v.play(); }
   else if (verb === 'pause') { if (p) p.pause(); else v.pause(); }
   else if (verb === 'toggle') {
-    var paused = p ? p.isPaused() : v.paused;
+    var paused = p ? p.isPaused() : v.paused || v.ended;
     if (p) { if (paused) p.play(); else p.pause(); }
     else if (paused) v.play(); else v.pause();
   }

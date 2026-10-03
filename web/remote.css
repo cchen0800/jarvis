@@ -197,6 +197,9 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 /* The faces share one box; only the one in use is shown. */
 .faces { position: relative; flex: 1 1 auto; min-height: 0; }
 .face { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; }
+/* A face that came up by itself takes no press for a moment (remote.js,
+   paintFace). The pad still takes a slide at once; only its taps wait. */
+.face.settling:not(.face-browse), .face-browse.settling :is(.dpad, .shot, .tools) { pointer-events: none; }
 .face-home { overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; padding-bottom: 6px; gap: 12px; }
 .face-home::-webkit-scrollbar { display: none; }
 .face-home > *, .home-body > * { flex-shrink: 0; }

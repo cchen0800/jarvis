@@ -159,7 +159,12 @@ class WhatEachPressDoesTests(unittest.TestCase):
         r.run_all([{"type": "key", "key": "play_pause"}, {"type": "key", "key": "back"},
                    {"type": "key", "key": "fullscreen"}, {"type": "key", "key": "volume_up"},
                    {"type": "key", "key": "mute"}, {"type": "text", "text": "café 🎬"}])
-        self.assertEqual(fake.calls[4:], [("media", "toggle"), ("nav", "back"), ("fill",),
+        # Full screen is the video's own (tests/test_the_pointer_comes_first.py):
+        # a look at the video, then the press. It used to be ("fill",), which
+        # only stretched a frame that already covered the TV.
+        self.assertEqual(fake.calls[4:], [("media", "toggle"), ("nav", "back"),
+                                          ("media", "status", tvos.SEEK_S, None),
+                                          ("media", "fullscreen", tvos.SEEK_S, None),
                                           ("volume", "up"), ("volume", "mute"),
                                           ("type_text", "café 🎬")])
 

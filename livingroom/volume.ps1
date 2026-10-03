@@ -1,4 +1,7 @@
-param([ValidateSet('volume_up','volume_down','mute')][string]$Action)
+# One press: -Action volume_up. Or -Serve: stay open and press one key for
+# each line on standard input, so a press does not pay for PowerShell's start
+# and the compile below every time (browser.mjs volumeKey).
+param([ValidateSet('volume_up','volume_down','mute')][string]$Action,[switch]$Serve)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -25,4 +28,12 @@ public class JarvisVolume {
 }
 '@
 $keys = @{volume_up=175;volume_down=174;mute=173}
+if ($Serve) {
+  while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $name = $line.Trim()
+    # One press that Windows refuses must not end the ones after it.
+    if ($keys.ContainsKey($name)) { try { [JarvisVolume]::Press($keys[$name]) } catch {} }
+  }
+  exit 0
+}
 [JarvisVolume]::Press($keys[$Action])

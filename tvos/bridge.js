@@ -35,13 +35,19 @@
   const remember=(epoch,id)=>{lastEpoch=epoch;lastAct=id;try {localStorage.setItem(CURSOR,JSON.stringify({epoch,id}));} catch {}};
   // The video controls (tvos/media.js) run inside the playing page. The
   // app evaluates whatever script rides with a media act, so this page reads
-  // the file once and sends it with each one; before it arrives, the app's
-  // own older controls answer.
-  let MEDIA='';
-  fetch(new URL('media.js',document.currentScript?.src || location.origin+'/tvos/'),{cache:'no-store'})
-    .then(r=>r.ok?r.text():'').then(t=>{MEDIA=t.trim();}).catch(()=>{});
+  // the file and sends it with each one; before it arrives, the app's own
+  // older controls answer. A copy a minute old is read again, so a new
+  // media.js reaches the TV without restarting the app.
+  let MEDIA='',mediaRead=0;
+  const MEDIA_URL=new URL('media.js',document.currentScript?.src || location.origin+'/tvos/');
+  const readMediaFile=()=>{
+    mediaRead=Date.now();
+    fetch(MEDIA_URL,{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{if(t.trim()) MEDIA=t.trim();}).catch(()=>{});
+  };
+  readMediaFile();
   const mediaCall=(verb,arg)=>`(\n${MEDIA}\n)(${JSON.stringify(verb)},${JSON.stringify(arg)})`;
   const media=a=>{
+    if(Date.now()-mediaRead>60000) readMediaFile();
     const out={action:'panelMedia',verb:a.verb,seconds:a.seconds,id:a.id};
     if(!MEDIA) return out;
     out.script=mediaCall(a.verb,{seconds:a.seconds,to:a.to,again:!!a.again});

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -257,6 +258,25 @@ def _media_row(got: dict) -> dict | None:
             "next": bool(got.get("next")), "previous": bool(got.get("previous")),
             "captions": got.get("captions"), "fullscreen": bool(got.get("fullscreen")),
             "liked": got.get("liked"), "shuffle": got.get("shuffle")}
+
+
+def _journal(actions: list) -> None:
+    """One log line for the presses in a batch. Presses that come over the
+    Wi-Fi line make no HTTP request, so without this nothing records that
+    Home was pressed, and "the app closed by itself" cannot be told from "he
+    closed it". Names only: never the text typed or a link. The pointer's
+    moves and the phone's own looks at the video are left out."""
+    if config.ENV.get("JARVIS_PROFILE") == "dev":
+        return                  # a test run or the laptop: no room to explain
+    names = []
+    for a in actions:
+        kind = a.get("type")
+        if kind in ("move", "scroll") or (kind == "media" and a.get("verb") == "status"):
+            continue
+        names.append(str(a.get("key") or a.get("verb") or a.get("service") or kind))
+    if names:
+        print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} remote: {" ".join(names)[:160]}',
+              file=sys.stderr)
 
 
 def _sentence(text: str) -> str:
@@ -682,6 +702,7 @@ class Remote:
         if not isinstance(actions, list) or not 1 <= len(actions) <= 32:
             raise ValueError("Send 1-32 controls.")
         checked = [validate(a) for a in actions]   # all checked before any moves
+        _journal(checked)
         last: dict = {"ok": True, "message": "Sent."}
         with self.lock:
             for action in checked:
@@ -798,7 +819,7 @@ class Remote:
                     return self._said(h.keys("escape"), "Back")
                 return self._said(got, "Back")
             if key == "fullscreen":
-                return self._said(h.fill(), "Full screen")
+                return self._fullscreen()
             return self._said(h.keys(PANEL_KEYS[key]), "Sent")
         if kind == "text":
             return self._said(h.type_text(action["text"]), "Typed")
@@ -814,6 +835,28 @@ class Remote:
             h.pointer(self.x, self.y)
             return self._said(h.click_at(self.x, self.y), "Clicked")
         raise ValueError("Unsupported control.")
+
+    def _fullscreen(self) -> dict:
+        """The pad's Full screen button: the video's own full screen, on or
+        off.
+
+        It used to stretch the app's frame, and the app already covers the
+        TV, so the press changed nothing (Chris, 2026-10-02: "full screen
+        doesn't work sometimes"). The Video face's button did the right
+        thing, and this one now does the same.
+        """
+        h = self.hands
+        now = h.media("status", SEEK_S, None) or {}
+        if now.get("ok") is False:
+            # An old TV app with no video script: its frame is all there is.
+            return self._said(h.fill(), "Full screen")
+        got = h.media("exit_fullscreen" if now.get("fullscreen") else "fullscreen",
+                      SEEK_S, None) or {}
+        if got.get("ok") is False:
+            h.fill()
+            return {"ok": True, "message": "No video on this page"}
+        return {"ok": True, "message": _sentence(got.get("say") or "Full screen"),
+                "media": _media_row(got)}
 
     def _media(self, action: dict) -> dict:
         """The video card: what is playing, read off the page, and a press on

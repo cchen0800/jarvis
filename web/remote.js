@@ -641,6 +641,28 @@
   }
   let face = '';
   const facesBox = $('#faces');
+  // Each app the TV opens starts on the pointer (Chris, 2026-10-02). Arrows
+  // or Picture, once picked, stay until the TV goes home or to another app.
+  const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
+  let padFor = store.get('padFor', '');
+  function padForApp() {
+    const s = here(), x = s.status || {};
+    if (face === 'home') { if (padFor) { padFor = ''; store.set('padFor', ''); } return; }
+    if (face !== 'browse' && face !== 'video' && face !== 'music') return;
+    const app = (s.opening && s.opening.app) || x.app || hostOf(x.url || '');
+    if (!app || room.key + ' ' + app === padFor) return;
+    padFor = room.key + ' ' + app; store.set('padFor', padFor);
+    if (pad !== 'pointer') setPad('pointer');
+  }
+  // A face that takes the place of another by itself (a video started or
+  // ended on the TV) takes no press for the first 350 ms. A tap already on
+  // its way to the pad must not land on Next, and one on its way to Pause
+  // must not click the TV. The pad still takes a slide at once; only its
+  // taps wait. A face his own press opened is live at once.
+  let byHand = false;
+  for (const t of ['pointerdown', 'click', 'keydown', 'submit']) window.addEventListener(t, () => {
+    byHand = true; setTimeout(() => { byHand = false; }, 0);
+  }, true);
   function paintFace() {
     const next = faceNow();
     if (next !== face) {
@@ -649,15 +671,18 @@
       if (face && shown) shown = '';
       face = next;
     }
+    padForApp();
     const want = shown === 'apps' ? 'home' : shown === 'pad' ? 'browse' : face;
     body.dataset.face = face;
     body.dataset.shown = shown;
     $('#pad-key').setAttribute('aria-pressed', String(want === 'browse'));
+    const swap = !byHand && [...facesBox.children].some(n => !n.hidden);
     for (const n of facesBox.children) {
       const on = n.dataset.face === want;
       if (on !== n.hidden) continue;
       n.hidden = !on;
       if (on) {
+        if (swap) { n.classList.add('settling'); setTimeout(() => n.classList.remove('settling'), 350); }
         playSplit(n, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
         if (n.dataset.face === 'browse' && pad === 'picture') takeShot();
       } else if (n.dataset.face === 'browse') endTouches();
@@ -701,7 +726,9 @@
     let top = 'On the TV', title, sub = '', a = null, ic = 'tv';
     const sleep = sleepText();
     const tv = room.key === 'bedroom' ? s.tv : null;
-    const elsewhere = tv && tv.awake && tv.showing && !/mac mini/i.test(tv.showing) ? 'The TV is on ' + tv.showing : '';
+    // An app of the TV's own that has no name here reads "unknown".
+    const elsewhere = tv && tv.awake && tv.showing && !/mac mini/i.test(tv.showing)
+      ? 'The TV is on ' + (tv.showing === 'unknown' ? 'another app' : tv.showing) : '';
     if (!x) {
       title = s.err ? (room.key === 'living' ? 'The P3 is not answering' : 'Not connected') : 'Connecting…';
       sub = room.key === 'living' ? '' : s.err;
@@ -1100,7 +1127,7 @@
     }
     if (key === 'tab' && panel === 'typing') { $('#type-text').value = ''; typed = ''; }
     send({type: 'key', key}, KEY_SAYS.has(key));
-    if (key === 'back') pollSoon(400, 1500);
+    if (key === 'back') { pollSoon(400, 1500); mediaAfterPress(true); }
   }
   for (const b of $$('[data-key]')) {
     const go = () => keyPress(b.dataset.key);
@@ -1149,6 +1176,7 @@
   // right click where the room has one.
   const fingers = new Map();
   let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false, movedAt = 0, padBox = null;
+  let early = false;   // the touch began while the pad was still coming up by itself
   const centre = () => {
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
@@ -1172,9 +1200,10 @@
     if (fingers.size === 1) {
       padBox = padEl.getBoundingClientRect();
       started = Date.now(); travelled = 0; several = false; held = false; movedAt = 0;
+      early = browseFace.classList.contains('settling');
       clearTimeout(holdTimer);
       if (features().has('right_click')) holdTimer = setTimeout(() => {
-        if (travelled < 8 && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
+        if (!early && travelled < 8 && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
       }, 550);
     } else { several = true; clearTimeout(holdTimer); }
     last = centre(); showMark(last);
@@ -1203,7 +1232,7 @@
     fingers.delete(e.pointerId);
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
-    if (!cancel && !several && !held && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); }
+    if (!cancel && !several && !held && !early && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); mediaAfterPress(); }
     mark.classList.remove('on'); last = null; padBox = null;
     setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
   };
@@ -1215,7 +1244,7 @@
   // Arrows: a ring of keys. Hold a direction to keep moving.
   for (const b of $$('[data-arrow]')) {
     const key = b.dataset.arrow;
-    onPress(b, () => send({type: 'key', key}), key !== 'enter');
+    onPress(b, () => { send({type: 'key', key}); if (key === 'enter') mediaAfterPress(); }, key !== 'enter');
   }
 
   // The wheel: one finger up or down scrolls the TV, and the ridges follow.
@@ -1328,7 +1357,7 @@
       shotTap.style.top = (e.clientY - f.top) + 'px';
       play(shotTap, [{opacity: 1, transform: 'scale(.4)'}, {opacity: 0, transform: 'scale(1.5)'}], {duration: 460, easing: 'ease-out'});
       send({type: 'click', x: Math.round(fx * 1e4) / 1e4, y: Math.round(fy * 1e4) / 1e4});
-      shotSoon(450); pollSoon(700);
+      shotSoon(450); pollSoon(700); mediaAfterPress();
     });
     shotFrame.addEventListener('pointercancel', e => { if (e.pointerId === id) id = null; });
   }
@@ -1357,6 +1386,8 @@
   // playing video's clock runs on the phone. A face never flips on one empty
   // read, because a player can sit between two videos for a moment.
   let mediaAsk = 0, mediaSoonTimer = 0, scrubbing = false;
+  // True for a few seconds after a press that may start or leave a video.
+  const looking = s => performance.now() < (s.lookUntil || 0);
   const clockOf = sec => {
     sec = Math.max(0, Math.round(sec));
     const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, '0');
@@ -1376,20 +1407,38 @@
     const r = room, s = here();
     if (document.hidden || panel !== 'tv' || !features().has('media')) return;
     if (!appOpen() || s.opening) { if (s.media && !s.opening) setMedia(null, r); return; }
-    if (busy || flying || scrubbing) return;
+    if (busy || flying || scrubbing) { if (looking(s)) readMediaSoon(400); return; }
     const ask = ++mediaAsk;
     try {
       const out = await call(r.api + '/actions', {actions: [{type: 'media', verb: 'status'}]}, {timeout: 9000});
       if (ask !== mediaAsk || r !== room || scrubbing) return;
+      const had = Boolean(s.media);
       if (out.media) { s.mediaMiss = 0; setMedia(out.media, r); }
-      else if (++s.mediaMiss >= 2 || !s.media) setMedia(null, r);
-      else s.mediaAt = performance.now();
+      // After Back, the first read with no video is believed: he asked to leave.
+      else if (++s.mediaMiss >= (s.left && looking(s) ? 1 : 2) || !s.media) setMedia(null, r);
+      // One empty read: look again soon, so leaving the player brings the
+      // pointer back in about two seconds, not eight.
+      else { s.mediaAt = performance.now(); readMediaSoon(1500); return; }
+      // The TV has not followed the press yet (a page is loading, or going
+      // back): look again in a second, until it has or the time is up.
+      if (looking(s)) { if (Boolean(s.media) === had) readMediaSoon(1000); else s.lookUntil = 0; }
     } catch { /* the next read tries again */ }
   }
   function readMediaSoon(ms = 500) {
     clearTimeout(mediaSoonTimer);
     mediaSoonTimer = setTimeout(readMedia, ms);
   }
+  // A click, OK or Back in an app may start a video or leave one, so the
+  // phone looks a moment later instead of at the next four-second read, and
+  // keeps looking every second for a few seconds: on the real TV a page takes
+  // a moment to load or to go back, and one early look found nothing new,
+  // which left the wrong buttons up for six seconds. `left` is a Back.
+  const mediaAfterPress = (left = false) => {
+    if (!appOpen()) return;
+    const s = here();
+    s.lookUntil = performance.now() + 5500; s.left = left;
+    readMediaSoon(left ? 700 : 1200);
+  };
   // Four times a second while a video plays, so it writes only what changed.
   const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   function drawBar(at) {

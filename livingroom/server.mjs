@@ -130,7 +130,7 @@ export function validateAction(action) {
   }
   if (action.type==='open') return {type:'open',url:checkedLink(action.url)};
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
-  if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
+  if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','fullscreen','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
   if (action.type==='theme') {
     if(action.step!==1 && action.step!==-1) throw new Error('Invalid theme step.');
@@ -247,6 +247,11 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const got=await browser.media(action.verb,{seconds:10,...(action.verb==='seek'?{to:action.to}:{})});
       if(!got) throw new Error('Open an app first.');
       return {message:got.say || 'Sent',media:mediaRow(got)};
+    }
+    // The pad's Full screen button: the video's own full screen, on or off.
+    if(action.type==='key' && action.key==='fullscreen' && browser.fullscreenKey) {
+      const got=await browser.fullscreenKey();
+      return got ? {message:got.say || 'Full screen',media:mediaRow(got)} : {message:'No video on this page'};
     }
     if(action.type==='home') {await leaving();return browser.homePage();}
     if(action.type==='ultra') {

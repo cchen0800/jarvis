@@ -1,0 +1,644 @@
+// The phone remote, used by a robot. Chris, 2026-10-02: a video app opens on
+// the pointer, and the playback buttons show only while a video plays; "use
+// RPA to guarantee UX QA". Two parts:
+//
+//   tv     The TV's own check (tvos/media.js): is a video on, or is the app on
+//          its menus? It runs on test pages: a film, a paused film, a trailer
+//          on a menu, a looping background, a small player, a live preview,
+//          and pages that pass for YouTube and Netflix. With --live it also
+//          runs on the real YouTube and on a public Netflix page.
+//   phone  Real taps on the remote (web/remote.html) in a phone-sized browser,
+//          against tools/remote_preview.py, so nothing real moves. It opens
+//          apps, starts and leaves videos, reloads, and checks which face is up
+//          at each step, and how long the face takes to follow the TV.
+//
+//   real   With --real URL, the same taps on the phone page of a real room
+//          server with the real TV app behind it. tools/remote_real.py starts
+//          both and runs this; "YouTube" there is a test menu and a silent film.
+//
+//   node tools/remote_rpa.mjs [--only tv|phone] [--live] [--shots DIR] [--media FILE]
+//   node tools/remote_rpa.mjs --real URL [--shots DIR]
+//
+// --media runs the TV part on another copy of media.js, such as the last
+// commit's (git show HEAD:tvos/media.js > old.js), to see what changed.
+//
+// It needs Node, ffmpeg (for the test videos) and Playwright. Without a
+// Playwright of its own, it uses the copy in ~/.claude/skills/qa/scripts.
+// It exits 1 when a check fails, and 2 when this machine cannot run it.
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, createReadStream } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const ONLY = opt('--only') || '';
+const LIVE = args.includes('--live');
+const SHOTS = opt('--shots') || '';
+const PORT = Number(opt('--port') || 18149);
+const REAL = opt('--real') || '';
+const KEYS = opt('--keys') || '';      // where remote_real.py says which keys its pretend TV got
+if (SHOTS) mkdirSync(SHOTS, {recursive: true});
+
+let chromium;
+try { ({ chromium } = await import('playwright')); }
+catch {
+  const qa = join(homedir(), '.claude/skills/qa/scripts/x.js');
+  try { ({ chromium } = createRequire(qa)('playwright')); }
+  catch { console.error('Playwright is missing. Install it, or the qa skill, first.'); process.exit(2); }
+}
+
+// Exit 2 means "this machine cannot run the robot", not "a check failed".
+const launch = async options => {
+  try { return await chromium.launch(options); }
+  catch (e) { console.error('Playwright has no browser to start: ' + String(e.message).split('\n')[0]); process.exit(2); }
+};
+const need = (tool, flag) => {
+  try { execFileSync(tool, [flag], {stdio: 'ignore'}); }
+  catch { console.error(tool + ' is missing.'); process.exit(2); }
+};
+
+let failed = 0;
+const ok = (good, what, extra = '') => {
+  if (!good) failed++;
+  console.log(`${good ? 'ok  ' : 'FAIL'}  ${what}${extra ? '  (' + extra + ')' : ''}`);
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const MEDIA = readFileSync(opt('--media') || join(ROOT, 'tvos/media.js'), 'utf8').trim();
+const media = (page, verb = 'status') => page.evaluate(code => (0, eval)(code), `(\n${MEDIA}\n)(${JSON.stringify(verb)}, {})`);
+
+// ------------------------------------------------------------------ tv part
+// Two quiet test videos, made once: a 5-minute film and a 1-minute trailer.
+function videos() {
+  const dir = mkdtempSync(join(tmpdir(), 'remote-rpa-'));
+  for (const [name, seconds] of [['film', 300], ['trailer', 60]])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x203040:s=64x36:r=2:d=${seconds}`,
+      '-c:v', 'libvpx', '-b:v', '20k', join(dir, name + '.webm')]);
+  return dir;
+}
+// Serves the videos with byte ranges, so a page can jump into the film.
+function videoServer(dir) {
+  const srv = createServer((req, res) => {
+    const file = join(dir, req.url.split('?')[0].replace(/^\/+/, ''));
+    if (!/\.webm$/.test(file) || !existsSync(file)) { res.writeHead(404).end(); return; }
+    const size = statSync(file).size, m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+    if (!m) { res.writeHead(200, {'Content-Type': 'video/webm', 'Content-Length': size, 'Accept-Ranges': 'bytes'}); createReadStream(file).pipe(res); return; }
+    const start = m[1] ? Number(m[1]) : 0, end = m[2] ? Number(m[2]) : size - 1;
+    res.writeHead(206, {'Content-Type': 'video/webm', 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes ${start}-${end}/${size}`});
+    createReadStream(file, {start, end}).pipe(res);
+  });
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
+}
+
+// A test page. `video` is the tag; `after` runs once the video can play and
+// then sets window.ready. A page with no video is ready at once.
+function testPage({video = '', more = '', after = ''}) {
+  return `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:#111;color:#ccc;font:16px system-ui}
+    .rows{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:24px}.rows i{height:140px;background:#333;border-radius:8px}</style>
+    ${video}${more}<script>
+    const v = document.querySelector('video');
+    const done = async () => { try { ${after} } catch (e) { console.log(e); } window.ready = true; };
+    if (!v) window.ready = true;
+    else if (v.readyState > 0) done(); else v.addEventListener('loadedmetadata', done, {once: true});
+    </script>`;
+}
+const ROWS = `<div class="rows">${'<i></i>'.repeat(30)}</div>`;
+const FULL = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
+// A live picture: a canvas streamed into the video, so it has no end.
+const live = muted => testPage({more: `<canvas width="64" height="36" style="display:none"></canvas>
+  <video autoplay playsinline ${muted ? 'muted' : ''} style="${FULL}"></video><script>
+  const c = document.querySelector('canvas'), g = c.getContext('2d');
+  setInterval(() => { g.fillStyle = '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0'); g.fillRect(0, 0, 64, 36); }, 100);
+  const lv = document.querySelector('video'); lv.srcObject = c.captureStream(10);
+  lv.addEventListener('loadedmetadata', () => { window.ready = true; }, {once: true});
+  </script>`});
+
+async function tvPart() {
+  console.log('\n== the TV: is a video on, or is the app on its menus? (tvos/media.js)');
+  need('ffmpeg', '-version');
+  const browser = await launch({args: ['--autoplay-policy=no-user-gesture-required']});
+  const dir = videos(), srv = await videoServer(dir), base = `http://127.0.0.1:${srv.address().port}`;
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 720}, userAgent: UA});
+  // Pages that pass for YouTube and Netflix: their addresses are what count.
+  const fake = new Map();
+  for (const host of ['https://www.youtube.com/**', 'https://www.netflix.com/**'])
+    await ctx.route(host, route => {
+      const u = new URL(route.request().url());
+      if (u.pathname.startsWith('/__rpa/')) return route.fulfill({path: join(dir, u.pathname.slice(7)), contentType: 'video/webm'});
+      return route.fulfill({contentType: 'text/html', body: fake.get(u.origin + u.pathname) || testPage({})});
+    });
+  const cases = [
+    // [what, address, page, a video is on?]
+    ['a film that fills the screen', '/film', testPage({video: `<video src="${base}/film.webm" autoplay style="${FULL}"></video>`}), true],
+    ['the same film, paused at 1:40', '/paused', testPage({video: `<video src="${base}/film.webm" autoplay style="${FULL}"></video>`,
+      after: `v.currentTime = 100; await new Promise(r => v.addEventListener('seeked', r, {once: true})); v.pause();`}), true],
+    ['a long video in a player beside the page', '/inline', testPage({video: `<video src="${base}/film.webm" autoplay style="display:block;width:62vw;height:60vh;margin:24px"></video>`, more: ROWS}), true],
+    ['a live channel with its sound on', '/live', live(false), true],
+    ['a menu with no video', '/menu', testPage({more: ROWS}), false],
+    ['a 1-minute trailer with sound at the top of a menu', '/trailer', testPage({video: `<video src="${base}/trailer.webm" autoplay style="display:block;width:100vw;height:60vh;object-fit:cover"></video>`, more: ROWS}), false],
+    ['a looping background, full screen', '/loop', testPage({video: `<video src="${base}/film.webm" autoplay muted loop style="${FULL}"></video>`, more: ROWS}), false],
+    ['a long video in a small corner player', '/corner', testPage({video: `<video src="${base}/film.webm" autoplay style="position:fixed;right:16px;bottom:16px;width:20vw;height:20vh"></video>`, more: ROWS}), false],
+    ['a live preview with no sound', '/live-muted', live(true), false],
+    ['a film scrolled almost out of sight', '/scrolled', testPage({video: `<video src="${base}/film.webm" autoplay style="display:block;width:100vw;height:100vh"></video>`,
+      more: ROWS + ROWS, after: `scrollTo(0, innerHeight * 0.93);`}), false],
+    ['Netflix home, its trailer full screen with sound', 'https://www.netflix.com/browse', testPage({video: `<video src="/__rpa/film.webm" autoplay style="${FULL}"></video>`, more: ROWS}), false],
+    ['Netflix, a title page with its trailer', 'https://www.netflix.com/title/80100172', testPage({video: `<video src="/__rpa/trailer.webm" autoplay style="width:60vw;height:60vh"></video>`}), false],
+    ['Netflix, the player', 'https://www.netflix.com/watch/80100172', testPage({video: `<video src="/__rpa/film.webm" autoplay style="${FULL}"></video>`}), true],
+    ['YouTube home, a video still going in a small player', 'https://www.youtube.com/', testPage({video: `<video src="/__rpa/film.webm" autoplay style="position:fixed;right:16px;bottom:16px;width:24vw;height:24vh"></video>`, more: ROWS}), false],
+    ['YouTube, a channel page with its trailer', 'https://www.youtube.com/@blender', testPage({video: `<video src="/__rpa/film.webm" autoplay style="display:block;width:70vw;height:60vh"></video>`, more: ROWS}), false],
+    ['YouTube, a 1-minute video on its watch page', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', testPage({video: `<video src="/__rpa/trailer.webm" autoplay style="width:66vw;height:66vh"></video>`}), true],
+    ['YouTube, a Short', 'https://www.youtube.com/shorts/abc123', testPage({video: `<video src="/__rpa/trailer.webm" autoplay loop style="height:100vh"></video>`}), true],
+    ['YouTube TV page, watching', 'https://www.youtube.com/tv#/watch?v=aqz-KE-bpKQ', testPage({video: `<video src="/__rpa/film.webm" autoplay style="${FULL}"></video>`}), true],
+    ['YouTube TV page, its menus', 'https://www.youtube.com/tv#/', testPage({video: `<video src="/__rpa/film.webm" autoplay style="width:30vw;height:30vh"></video>`}), false],
+  ];
+  const page = await ctx.newPage();
+  for (const [what, where, html, want] of cases) {
+    let url = where.startsWith('http') ? where : base + where;
+    if (!where.startsWith('http')) await ctx.route(url, r => r.fulfill({contentType: 'text/html', body: html}));
+    else { const u = new URL(where); fake.set(u.origin + u.pathname, html); }
+    await page.goto('about:blank');      // a fresh page, even when only the # changes
+    await page.goto(url);
+    try { await page.waitForFunction(() => window.ready === true, null, {timeout: 8000}); }
+    catch { ok(false, what, 'the page never got ready'); continue; }
+    const got = await media(page);
+    ok(Boolean(got.found) === want, what, `${want ? 'on' : 'menu'}; read ${got.found ? 'on' : 'menu'}`);
+  }
+  // A voice "pause" on a menu still stops what plays there.
+  await page.goto('https://www.youtube.com/');
+  await page.waitForFunction(() => window.ready === true, null, {timeout: 8000}).catch(() => {});
+  const paused = await media(page, 'pause');
+  ok(paused.ok === true && await page.evaluate(() => document.querySelector('video').paused), 'a pause on a menu still stops its video');
+  await browser.close(); srv.close();
+}
+
+// The real sites, read-only: YouTube's home and watch page, and a Netflix
+// page anyone can open without signing in.
+async function livePart() {
+  console.log('\n== the real sites (--live)');
+  const browser = await launch({args: ['--autoplay-policy=no-user-gesture-required']});
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 720}, userAgent: UA, locale: 'en-US'});
+  const page = await ctx.newPage();
+  const tryGo = async url => { try { await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 20000}); return true; } catch { return false; } };
+  if (await tryGo('https://www.youtube.com/')) {
+    await page.waitForSelector('ytd-rich-item-renderer, ytd-browse', {timeout: 15000}).catch(() => {});
+    await sleep(3000);
+    const thumb = page.locator('ytd-rich-item-renderer a#thumbnail').first();
+    if (await thumb.count()) { await thumb.hover().catch(() => {}); await sleep(3500); }
+    const home = await media(page);
+    const videos = await page.evaluate(() => document.querySelectorAll('video').length);
+    ok(!home.found, 'YouTube home is a menu', `${videos} video element(s) on the page`);
+  } else console.log('skip  YouTube did not load');
+  if (await tryGo('https://www.youtube.com/watch?v=aqz-KE-bpKQ')) {
+    const loaded = await page.waitForFunction(() => { const v = document.querySelector('#movie_player video'); return v && v.readyState > 0; },
+      null, {timeout: 20000}).then(() => true, () => false);
+    const on = await media(page);
+    ok(loaded && on.found === true, 'YouTube watch page: a video is on', on.title || '');
+    await media(page, 'pause'); await sleep(800);
+    const still = await media(page);
+    ok(still.found === true && still.paused === true, 'YouTube, paused: still on, so Play shows');
+    const logo = page.locator('a#logo').first();
+    if (await logo.count()) {
+      await logo.click().catch(() => {});
+      await page.waitForURL(u => new URL(u).pathname === '/', {timeout: 10000}).catch(() => {});
+      await sleep(2500);
+      const back = await media(page);
+      ok(!back.found, 'YouTube, back home from a video: a menu again', new URL(page.url()).pathname);
+    }
+  } else console.log('skip  the YouTube watch page did not load');
+  if (await tryGo('https://www.netflix.com/title/80100172')) {
+    await sleep(5000);
+    const title = await media(page);
+    ok(!title.found, 'Netflix title page is a menu', `${await page.evaluate(() => document.querySelectorAll('video').length)} video element(s)`);
+  } else console.log('skip  Netflix did not load');
+  await browser.close();
+}
+
+// ------------------------------------------------------------- phone part
+async function preview() {
+  const proc = spawn(join(ROOT, '.venv/bin/python'), ['-u', 'tools/remote_preview.py', String(PORT)], {cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe']});
+  let log = '';
+  proc.stdout.on('data', d => { log += d; });
+  proc.stderr.on('data', d => { log += d; });
+  for (let i = 0; i < 100 && !/remote preview:/.test(log); i++) await sleep(100);
+  if (!/remote preview:/.test(log)) { proc.kill(); throw new Error('The preview did not start:\n' + log); }
+  return proc;
+}
+
+// The face once it holds still. The phone learns the bedroom TV's power a
+// moment after its first paint, so Home can show for an instant before "TV
+// is off". A robot that taps in that instant taps a face that is leaving
+// (2026-10-03: the run stopped at its first tap, one time in two).
+async function settledFace(state, ms = 10000, still = 900) {
+  let last = '', since = Date.now();
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(50)) {
+    const up = (await state()).up;
+    if (up !== last) { last = up; since = Date.now(); }
+    else if (up && Date.now() - since >= still) break;
+  }
+  return last;
+}
+
+async function phoneRoom(browser, room, path, dark = false) {
+  console.log(`\n== the phone, ${room}${dark ? ', dark' : ''} (real taps on ${path})`);
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+    colorScheme: dark ? 'dark' : 'light'});
+  const page = await ctx.newPage();
+  const errors = [], bad = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', r => { if (r.status() >= 500) bad.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  // Every press the phone sends to the TV, to see what a touch really did.
+  // The Wi-Fi line (homectl/rtc.py) gets no answer it can use here, so each
+  // press is a request this robot can read. The line has its own tests
+  // (tests/test_the_wifi_line.py), and the real chain (--real) uses it.
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  const posts = [];
+  page.on('request', r => { if (r.method() === 'POST' && /\/actions$/.test(new URL(r.url()).pathname)) posts.push(r.postData() || ''); });
+  const touch = await ctx.newCDPSession(page);
+  const url = `http://127.0.0.1:${PORT}${path}`;
+  const state = () => page.evaluate(() => ({
+    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
+    pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
+    play: document.querySelector('#np-play')?.getAttribute('aria-label') || ''}));
+  // Waits for one face, and says how long the phone took to show it.
+  const waitFace = async (want, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if ((await state()).up === want) return Date.now() - t0;
+      await sleep(50);
+    }
+    return -1;
+  };
+  // Watches the face for a while: it must stay `want` the whole time.
+  const holds = async (want, ms) => {
+    const seen = new Set(), t0 = Date.now();
+    while (Date.now() - t0 < ms) { seen.add((await state()).up); await sleep(200); }
+    return [...seen].every(f => f === want) ? '' : [...seen].join(' then ');
+  };
+  const shot = async name => { if (SHOTS) await page.screenshot({path: join(SHOTS, `${room}${dark ? '-dark' : ''}-${name}.png`)}); };
+  // A person looks at a face that just came up before they tap it. A face
+  // that comes up by itself takes no press for its first 350 ms, so the
+  // robot waits as a person would; `atOnce` is the tap already on its way.
+  const look = () => sleep(450);
+  const tapPad = async (atOnce = false) => {
+    if (!atOnce) await look();
+    const b = await page.locator('#pad').boundingBox();
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.55);
+  };
+  // One finger down on the pad, a short slide to the right, and up.
+  const slidePad = async () => {
+    const b = await page.locator('#pad').boundingBox();
+    const x = b.x + b.width * 0.3, y = b.y + b.height * 0.55;
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+    for (let i = 1; i <= 8; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x + i * 8, y}]}); await sleep(16); }
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  };
+  const tap = sel => page.tap(sel);
+  // A press on the TV that does not come from this phone.
+  const elsewhere = action => page.evaluate(async ([api, act]) => {
+    await fetch(api + '/actions', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [act]})});
+  }, [room === 'living' ? '/living-room/api' : '/tvos/api', action]);
+  // Returns as soon as the face changes, to tap in the same moment.
+  const flipTo = async (want, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { if ((await state()).up === want) return true; await sleep(15); }
+    return false;
+  };
+
+  await page.goto(url);
+  if (await settledFace(state) === 'off') await tap('#turn-on');
+  let t = await waitFace('home', 8000);
+  ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
+  await shot('1-home');
+
+  // 1. A video app opens on the pointer, and stays there while nothing plays.
+  await tap('#apps [data-app="youtube"]');
+  t = await waitFace('browse', 2000);
+  let s = await state();
+  ok(t >= 0 && s.pad === 'pointer', 'YouTube opens on the pointer', `face ${s.up}, pad ${s.pad}, ${t} ms`);
+  const drift = await holds('browse', 9000);
+  ok(!drift, 'no playback buttons for 9 s while YouTube shows its menus', drift);
+  await shot('2-youtube-menus');
+
+  // 2. A video starts: the playback buttons come up by themselves.
+  await tapPad();
+  t = await waitFace('video', 5000);
+  ok(t >= 0, 'a tap on a video brings up the playback buttons', `${t} ms`);
+  await shot('3-video');
+  // 3. Paused is still a video: Play stays up.
+  await look();
+  await tap('#np-play');
+  await sleep(300);
+  s = await state();
+  ok(s.play === 'Play', 'Pause turns into Play', s.play);
+  const kept = await holds('video', 6000);
+  ok(!kept, 'a paused video keeps its playback buttons', kept);
+  // 4. The dock's Pointer still opens the pad over a video, and closes it.
+  await tap('#pad-key');
+  ok((await state()).up === 'browse', 'the dock Pointer opens the pad over the video');
+  await tap('#pad-key');
+  ok((await state()).up === 'video', 'a second tap puts the pad away');
+  // 5. Back leaves the video: the pointer comes back.
+  await tap('#dock [data-key="back"]');
+  t = await waitFace('browse', 6000);
+  ok(t >= 0 && t < 4000, 'Back from a video brings the pointer back', `${t} ms`);
+  await shot('4-back-to-menus');
+
+  // 5b. A tap already on its way when the face changes by itself presses
+  // nothing, but a slide on the pad still moves the pointer at once.
+  await tapPad();
+  ok(await flipTo('video', 5000), 'a video plays again');
+  const nb = await page.locator('#np-next').boundingBox();
+  await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
+  await sleep(700);
+  let at = await page.locator('#np-at').textContent();
+  ok(!/^0:0/.test(at), 'a tap that lands on Next as the playback buttons appear presses nothing', `the video is at ${at}`);
+  await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
+  await sleep(700);
+  at = await page.locator('#np-at').textContent();
+  ok(/^0:0/.test(at), 'Next works a moment later', `the video is at ${at}`);
+  await elsewhere({type: 'key', key: 'back'});
+  ok(await flipTo('browse', 10000), 'the video ends by itself');
+  let from = posts.length;
+  await slidePad();
+  await sleep(500);
+  let sent = posts.slice(from).join(' ');
+  ok(/"type":"move"/.test(sent) && !/"type":"click"/.test(sent), 'a slide on the pad as it appears moves the pointer at once', `${(sent.match(/"type":"move"/g) || []).length} moves sent`);
+  await tapPad();
+  ok(await flipTo('video', 5000), 'a video plays again');
+  await elsewhere({type: 'key', key: 'back'});
+  ok(await flipTo('browse', 10000), 'the video ends by itself');
+  from = posts.length;
+  await tapPad(true);
+  const quiet = await holds('browse', 5000);
+  sent = posts.slice(from).join(' ');
+  ok(!quiet && !/"type":"click"/.test(sent), 'a tap that lands on the pad as it appears does not click the TV', quiet);
+
+  // 6. Arrows, once picked, stay for this app; OK starts a video too.
+  await tap('#pad [data-pad="arrows"]');
+  await tap('[data-arrow="enter"]');
+  t = await waitFace('video', 5000);
+  ok(t >= 0, 'OK on the arrows starts a video', `${t} ms`);
+  await tap('#dock [data-key="back"]');
+  t = await waitFace('browse', 6000);
+  s = await state();
+  ok(t >= 0 && s.pad === 'arrows', 'back on the menus, the arrows stay for this app', `pad ${s.pad}`);
+
+  // 7. Another app starts on the pointer again.
+  await tap('#dock [data-home]');
+  ok(await waitFace('home', 4000) >= 0, 'Home goes home');
+  await tap('#apps [data-app="netflix"]');
+  t = await waitFace('browse', 2000);
+  s = await state();
+  ok(t >= 0 && s.pad === 'pointer', 'Netflix opens on the pointer, not the arrows', `pad ${s.pad}`);
+  await shot('5-netflix-menus');
+
+  // 8. The picture: a tap on the TV's still starts a video (where the room has it).
+  const hasPicture = await page.locator('#pad [data-pad="picture"]').isVisible();
+  if (hasPicture) {
+    await tap('#pad [data-pad="picture"]');
+    await page.waitForFunction(() => document.querySelector('#shot-img')?.naturalWidth > 0, null, {timeout: 6000}).catch(() => {});
+    const img = await page.locator('#shot-img').boundingBox();
+    if (img) await page.touchscreen.tap(img.x + img.width / 2, img.y + img.height / 2);
+    t = await waitFace('video', 5000);
+    ok(t >= 0, 'a tap on the picture starts a video', `${t} ms`);
+    await tap('#dock [data-key="back"]');
+    ok(await waitFace('browse', 6000) >= 0, 'Back from it: the picture again');
+    await tap('#pad [data-pad="pointer"]');
+  }
+
+  // 9. Opening the remote: on the video while one plays, on the pointer while none does.
+  await tapPad();
+  ok(await waitFace('video', 5000) >= 0, 'a video plays again');
+  await page.reload();
+  t = await waitFace('video', 8000);
+  ok(t >= 0, 'the remote opens on the playback buttons while a video plays', `${t} ms after load`);
+  await tap('#dock [data-key="back"]');
+  ok(await waitFace('browse', 6000) >= 0, 'Back: the pointer');
+  await page.reload();
+  t = await waitFace('browse', 8000);
+  const calm = await holds('browse', 6000);
+  ok(t >= 0 && !calm, 'the remote opens on the pointer while nothing plays, and stays there', calm || `${t} ms after load`);
+
+  // 10. The TV changes with no press from this phone (another remote, the
+  // video's own end): the phone follows it.
+  await elsewhere({type: 'click', button: 'left'});
+  t = await waitFace('video', 9000);
+  ok(t >= 0, 'a video started from somewhere else: the playback buttons come up', `${t} ms`);
+  await elsewhere({type: 'key', key: 'back'});
+  t = await waitFace('browse', 10000);
+  ok(t >= 0, 'a video that ends by itself: the pointer comes back', `${t} ms`);
+
+  // 11. Another app, opened while a video plays, starts on the pointer at once.
+  await tapPad();
+  ok(await waitFace('video', 5000) >= 0, 'a video plays again');
+  await tap('#now');
+  ok((await state()).up === 'home', 'a tap on Now shows the apps over the video');
+  await tap('#apps [data-app="hulu"]');
+  t = await waitFace('browse', 2000);
+  const steady = await holds('browse', 7000);
+  s = await state();
+  ok(t >= 0 && !steady && s.pad === 'pointer', 'Hulu, opened over a playing video, starts on the pointer and stays', steady || `${t} ms`);
+
+  // 12. A pasted link to a video plays at once: playback, with no tap.
+  await tap('#dock [data-home]');
+  await waitFace('home', 4000);
+  await tap('#search');
+  await page.keyboard.type('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.keyboard.press('Enter');
+  t = await waitFace('video', 9000);
+  ok(t >= 0, 'a pasted video link comes up on the playback buttons', `${t} ms`);
+  await shot('7-pasted-link');
+
+  // 13. The other room keeps its own face, and this one comes back as it was.
+  const other = room === 'living' ? 'bedroom' : 'living';
+  await tap('#room-button');
+  await tap(`[data-room-pick="${other}"]`);
+  t = await waitFace('home', 6000);
+  ok(t >= 0, `the ${other} remote shows its own TV (Home), not this room's video`, (await state()).up);
+  await tap('#room-button');
+  await tap(`[data-room-pick="${room}"]`);
+  t = await waitFace('video', 8000);
+  ok(t >= 0, 'back in this room, the video is still on the playback buttons', `${t} ms`);
+
+  // 14. Music is not a video app: the song's buttons come up as before.
+  await tap('#dock [data-home]');
+  await waitFace('home', 4000);
+  await tap('#apps [data-app="spotify"]');
+  t = await waitFace('music', 8000);
+  ok(t >= 0, 'Spotify opens on its song', `${t} ms`);
+  await shot('6-spotify');
+  await tap('#dock [data-home]');
+  await waitFace('home', 4000);
+
+  ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  ok(bad.length === 0, 'no server errors', bad.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+// ------------------------------------------------------- the real chain
+// The phone page of a real room server, with the real TV app behind it
+// (tools/remote_real.py). Nothing here is pretend but the site: the YouTube
+// tile opens a test menu, and a click on it plays a silent ten-minute film.
+async function phoneReal(browser, url) {
+  console.log('\n== the phone on the real chain (real taps, the real server, the real TV app)');
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = [], bad = [], posts = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('response', r => { if (r.status() >= 500) bad.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  page.on('request', r => { if (r.method() === 'POST' && /\/actions$/.test(new URL(r.url()).pathname)) posts.push(r.postData() || ''); });
+  const state = () => page.evaluate(() => ({
+    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
+    pad: document.querySelector('#pad [data-pad][aria-pressed="true"]')?.dataset.pad || '',
+    play: document.querySelector('#np-play')?.getAttribute('aria-label') || '',
+    title: document.querySelector('#now-title')?.textContent || '',
+    len: document.querySelector('#np-len')?.textContent || '',
+    at: document.querySelector('#np-at')?.textContent || '',
+    cc: document.querySelector('#np-captions')?.hidden ? 'none' : document.querySelector('#np-captions')?.getAttribute('aria-pressed'),
+    next: !document.querySelector('#np-next')?.hidden,
+    full: document.querySelector('#np-full')?.getAttribute('aria-pressed'),
+    toast: document.querySelector('#toast')?.hidden ? '' : document.querySelector('#toast-text')?.textContent || ''}));
+  const until = async (test, ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { if (test(await state())) return Date.now() - t0; await sleep(50); }
+    return -1;
+  };
+  const holds = async (want, ms) => {
+    const seen = new Set(), t0 = Date.now();
+    while (Date.now() - t0 < ms) { seen.add((await state()).up); await sleep(200); }
+    return [...seen].every(f => f === want) ? '' : [...seen].join(' then ');
+  };
+  const shot = async name => { if (SHOTS) await page.screenshot({path: join(SHOTS, `real-${name}.png`)}); };
+  const look = () => sleep(450);          // a person looks before they tap
+  const tap = sel => page.tap(sel);
+  const tapPad = async () => {
+    await look();
+    const b = await page.locator('#pad').boundingBox();
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.55);
+  };
+  const secs = t => { const m = /^(\d+):(\d\d)$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : -1; };
+
+  await page.goto(url);
+  if (await settledFace(state) === 'off') await tap('#turn-on');
+  let t = await until(s => s.up === 'home', 10000);
+  ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
+
+  // The app opens on the pointer, and its menu (with a trailer playing in a
+  // corner) never brings the playback buttons.
+  await tap('#apps [data-app="youtube"]');
+  t = await until(s => s.up === 'browse', 3000);
+  let s = await state();
+  ok(t >= 0 && s.pad === 'pointer', 'the app opens on the pointer', `face ${s.up}, pad ${s.pad}, ${t} ms`);
+  const drift = await holds('browse', 8000);
+  ok(!drift, 'no playback buttons for 8 s on the real menu', drift);
+  await shot('1-menu');
+
+  // A tap on the pad clicks the TV: the film starts, and the phone follows.
+  await tapPad();
+  t = await until(s => s.up === 'video', 8000);
+  ok(t >= 0, 'a tap that starts the film brings up the playback buttons', `${t} ms`);
+  await until(s => s.len === '10:00', 4000);
+  s = await state();
+  ok(/The test film/.test(s.title) && s.len === '10:00', 'with its title and its length', `"${s.title}", ${s.len}`);
+  ok(s.cc === 'false', 'a Captions button, because this film has captions', `captions ${s.cc}`);
+  await shot('2-film');
+
+  // Pause, and it stays paused on the TV.
+  await look();
+  await tap('#np-play');
+  t = await until(s => s.play === 'Play', 2000);
+  ok(t >= 0, 'Pause turns into Play', (await state()).play);
+  await sleep(2600);                      // past the next look at the TV
+  const a = secs((await state()).at);
+  await sleep(4200);
+  const b = secs((await state()).at);
+  s = await state();
+  ok(s.up === 'video' && s.play === 'Play' && a === b, 'the TV really paused: the time stands still', `${a} s then ${b} s`);
+  await tap('#np-play');
+  t = await until(s => s.play === 'Pause', 2500);
+  await sleep(4500);
+  const c = secs((await state()).at);
+  ok(t >= 0 && c > b + 1, 'Play starts it again: the time moves', `${b} s then ${c} s`);
+
+  // Captions and full screen answer with what the TV did.
+  await tap('#np-captions');
+  t = await until(s => s.cc === 'true', 3000);
+  ok(t >= 0, 'Captions turn on', `${t} ms`);
+  await sleep(4500);
+  ok((await state()).cc === 'true', 'and stay on at the next look');
+  await tap('#np-full');
+  t = await until(s => s.full === 'true', 3000);
+  await sleep(4500);
+  ok(t >= 0 && (await state()).full === 'true', 'Full screen is on, and stays on at the next look', `${t} ms`);
+  await shot('3-full-screen');
+  await tap('#np-window');
+  t = await until(s => s.full === 'false', 3000);
+  ok(t >= 0, 'Exit full screen takes it back', `${t} ms`);
+
+  // The pad's own Full screen button, over the film.
+  await tap('#pad-key');
+  await until(s => s.up === 'browse', 1500);
+  await look();
+  await tap('#browse-tools [data-key="fullscreen"]');
+  t = await until(s => /^Full screen$/.test(s.toast), 4000);
+  ok(t >= 0, 'the pad\'s Full screen button fills the screen with the film', (await state()).toast || 'no word');
+  await sleep(2200);
+  await tap('#browse-tools [data-key="fullscreen"]');
+  t = await until(s => /Full screen off/.test(s.toast), 4000);
+  ok(t >= 0, 'and a second press takes it back', (await state()).toast || 'no word');
+
+  // Five quick taps on the volume: every one reaches the TV. At home the
+  // presses ride the Wi-Fi line and make no request, so they are counted
+  // where they land when the test's own TV can say.
+  const landed = async () => KEYS ? (await (await fetch(KEYS)).json()).volume_up : null;
+  const from = posts.length, had = await landed();
+  for (let i = 0; i < 5; i++) { await tap('#dock [data-key="volume_up"]'); await sleep(90); }
+  await sleep(1500);
+  const sent = (posts.slice(from).join(' ').match(/volume_up/g) || []).length;
+  const got = KEYS ? await landed() - had : sent;
+  ok(got === 5 && bad.length === 0, 'five quick volume taps all reach the TV', KEYS ? `${got} keys at the TV, ${sent} by request` : `${sent} sent`);
+
+  // Back leaves the film, and the pointer is all there is on the menu.
+  await tap('#pad-key');
+  await until(s => s.up === 'video', 1500);
+  await look();
+  await tap('#dock [data-key="back"]');
+  t = await until(s => s.up === 'browse', 6000);
+  ok(t >= 0 && t < 4500, 'Back from the film brings the pointer back', `${t} ms`);
+  const calm = await holds('browse', 5000);
+  ok(!calm, 'and it stays on the menu', calm);
+  await shot('4-back-on-the-menu');
+
+  ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  ok(bad.length === 0, 'no server errors', bad.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
+async function phonePart() {
+  const browser = await launch();
+  const proc = await preview();
+  try {
+    await phoneRoom(browser, 'bedroom', '/remote');
+    await phoneRoom(browser, 'living', '/living-room/');
+    if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
+  } finally { await browser.close(); proc.kill(); }
+}
+
+if (REAL) {
+  const browser = await launch();
+  try { await phoneReal(browser, REAL); } finally { await browser.close(); }
+} else {
+  if (ONLY !== 'phone') { await tvPart(); if (LIVE) await livePart(); }
+  if (ONLY !== 'tv') await phonePart();
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');
+process.exit(failed ? 1 : 0);

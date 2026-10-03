@@ -5,6 +5,10 @@ pretend P3 behind /living-room/ and pretend hands on the bedroom TV. Every
 button can be pressed and nothing real moves: no TV, no light, no feeder, no
 P3. The lights and the feeder are the dev profile's own simulators.
 
+A video app opens on its menus, with nothing playing, the way a real one
+does. A click on the pad or the picture, or OK, starts a video, and Back
+leaves it. A music app has its song from the start.
+
     .venv/bin/python tools/remote_preview.py [port] [--pool PATH]
 
 Then open http://127.0.0.1:18147/remote (or /living-room/) in a window the
@@ -113,6 +117,16 @@ class PretendVideo:
         return {**self.read(), "say": say}
 
 
+MUSIC = ("spotify", "applemusic")
+
+
+def pretend_video(app: str | None) -> PretendVideo:
+    """The video a click on an app's menus starts."""
+    if app == "youtube":
+        return PretendVideo("Big Buck Bunny 60fps 4K · Blender", 635, "youtube")
+    return PretendVideo("Severance · S2:E3 Who Is Alive?", 3300, "netflix" if app == "netflix" else None)
+
+
 RING = ["flow", "aurora", "sky", "photos", "smiski",
         *[f"{n:02d}-theme-{n}" for n in range(1, 51)]]
 
@@ -204,17 +218,22 @@ class PretendP3:
                 self.app, self.ultra = a.get("service"), None
                 self.title = tvos.BY_ID.get(self.app, {}).get("name", "A website")
                 self.url = "https://example.com/" + str(self.app)
-                self.video = (PretendVideo.songs(self.app) if self.app in ("spotify", "applemusic")
-                              else PretendVideo("Severance · S2:E3 Who Is Alive?", 3300,
-                                                "netflix" if self.app == "netflix" else None))
+                self.video = PretendVideo.songs(self.app) if self.app in MUSIC else None
                 self.recent = [self.app] + [x for x in self.recent if x != self.app]
                 message = "Opened " + self.title
             elif kind == "open":
                 self.url, self.ultra = a["url"], None
                 self.app = tvos.app_for(self.url)
                 self.title = tvos.link_name(self.url)
-                self.video = PretendVideo("A pasted video", 600, self.app) if self.app == "youtube" else None
+                self.video = pretend_video(self.app) if "/watch" in self.url else None
                 message = "Opened " + self.title
+            elif kind in ("click", "key") and self.app and self.app not in MUSIC:
+                # A click or OK on the menus picks a video; Back leaves it.
+                key = a.get("key")
+                if not self.video and (kind == "click" or key == "enter"):
+                    self.video = pretend_video(self.app)
+                elif self.video and key == "back":
+                    self.video = None
             elif kind == "standby":
                 scene = a.get("scene") or "auto"
                 self.ambient.update(sleeping=True, rotating=scene == "auto",
@@ -237,30 +256,55 @@ class PretendHands:
     def __init__(self) -> None:
         self.state = {"open": False}
         self.saver = {"on": False, "view": None}
+        self.playing: PretendVideo | None = None
 
     def hands(self) -> tvos.Hands:
         ok = lambda *a: {"ok": True}  # noqa: E731
 
         def show(url):
-            # An app opened over the screensaver ends it (tvos/os.js).
+            # An app opened over the screensaver ends it (tvos/os.js). It
+            # opens on its menus, with nothing playing; a link to a video
+            # plays at once.
             self.state = {"open": True, "src": url, "title": ""}
             self.saver = {"on": False, "view": None}
+            self.playing = pretend_video(tvos.app_for(url)) if "/watch" in url else None
             return {"ok": True}
 
         def home():
             self.state = {"open": False}
+            self.playing = None
             return {"ok": True}
+
+        def app():
+            return tvos.app_for(self.state.get("src") or "") if self.state.get("open") else None
+
+        def pick(*_):
+            # A click or OK on an app's menus starts a video.
+            if self.state.get("open") and not self.playing and app() not in MUSIC:
+                self.playing = pretend_video(app())
+            return {"ok": True}
+
+        def keys(key, *_):
+            return pick() if key == "enter" else {"ok": True}
+
+        def nav(how):
+            if how == "back":
+                self.playing = None
+            return {"ok": True, "moved": True}
 
         def ultra(url, count, service):
             self.state = {"open": True, "src": url, "title": "",
                           "ultra": {"service": service, "count": count}}
             return {"ok": True}
-        video = PretendVideo("Big Buck Bunny 60fps 4K · Blender", 635, "youtube")
         music = PretendVideo.songs("spotify")
 
         def media(verb, seconds=30, to=None):
-            src = self.state.get("src") or ""
-            return (music if "spotify" in src else video).press(verb, seconds, to)
+            if app() in MUSIC:
+                return music.press(verb, seconds, to)
+            if not self.playing:
+                return {"ok": True, "found": False} if verb == "status" else \
+                    {"ok": False, "why": "Nothing is playing on this page"}
+            return self.playing.press(verb, seconds, to)
         spot = {"at": 0}
 
         def launcher(act):
@@ -275,9 +319,8 @@ class PretendHands:
             self.saver = {"on": True, "view": t["scene"]}
             return {"ok": True, "theme": t}
         return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=lambda: dict(self.state),
-                          keys=ok, type_text=ok, click_at=ok, pointer=lambda *a: None,
-                          scroll=lambda *a: None, media=media,
-                          nav=lambda h: {"ok": True, "moved": True}, fill=ok,
+                          keys=keys, type_text=ok, click_at=pick, pointer=lambda *a: None,
+                          scroll=lambda *a: None, media=media, nav=nav, fill=ok,
                           volume=ok, lightsync=ok, tv_power=ok, tv_input=ok,
                           ultra=ultra, ultra_key=lambda *a: None,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},

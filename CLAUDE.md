@@ -89,6 +89,19 @@ voice starts with `browse(action="do", goal=...)`. Buying is off unless the
 own voice. Never switch `buy` on to test: `tools/pilot_e2e.py --only shop`
 does it against the pretend shop and puts it back.
 
+The phone remote (`web/remote.*`, `tvos/media.js`, `homectl/tvos.py`) has two
+tools of its own. Both run on the laptop, and no TV, light or speaker is real.
+
+```
+tools/remote_real.py --phone       # the real server and the real TV app in a window, then taps on the phone page
+node tools/remote_rpa.mjs --live   # taps on the phone page with a pretend TV: both rooms, and dark mode
+```
+
+Run `remote_real.py` before you call a remote change proven. The pretend TV
+skips the step where `server.py` filters the TV page's answer (`_act_result`),
+and a fault in that step passed every pretend check on 2026-10-02. It needs a
+built TV app: `swift build -c release --package-path BurseStage`.
+
 ## The traps that are invisible in the code
 
 - **`swift build` is not enough.** `BurseStage.app` goes stale and you test

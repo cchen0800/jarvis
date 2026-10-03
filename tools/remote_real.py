@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""The phone remote against the real chain, on this machine.
+
+tools/remote_preview.py pretends the TV, and that was not enough. On
+2026-10-02 the bedroom's phone showed the playback buttons over every menu,
+and the fault sat in the one step a pretend TV skips: server.py threw away
+most of the TV's answer. This tool runs the real pieces instead:
+
+  the room server    server.py in the dev profile, so no light, TV or
+                     speaker is real
+  the TV app         BurseStage in a window, with no microphone
+  two test pages     a menu with a small looping trailer, and a film. They
+                     open in the TV app's own browser. The film is a silent
+                     ten-minute video made with ffmpeg, so nothing plays out
+                     loud. "YouTube" on the phone opens the test menu.
+  the phone          its own API (/tvos/api/actions), and with --phone the
+                     phone page itself, tapped by tools/remote_rpa.mjs
+
+    tools/remote_real.py             the checks, then it closes everything
+    tools/remote_real.py --phone     the checks, then the robot taps the page
+    tools/remote_real.py --stay      leave it running, to try by hand
+
+It needs a built TV app (swift build -c release --package-path BurseStage, or
+--stage PATH) and ffmpeg. A window opens on this Mac while it runs. It exits 1
+when a check fails, and 2 when this machine cannot run it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+MENU = """<!doctype html><meta charset="utf-8"><title>Test menu</title>
+<style>html,body{margin:0;height:100%;background:#101418;color:#fff;font:28px system-ui}
+a{position:fixed;inset:0;display:grid;place-items:center;color:#fff;text-decoration:none}
+video{position:fixed;top:24px;left:24px;width:22%;border-radius:12px}</style>
+<video src="trailer.mp4" autoplay muted loop playsinline></video>
+<a href="film.html">The test menu. A click anywhere plays the film.</a>
+"""
+FILM = """<!doctype html><meta charset="utf-8"><title>The test film</title>
+<style>html,body{margin:0;height:100%;background:#000}
+#box{position:absolute;left:5%;top:5%;width:80%;height:80%}
+video{width:100%;height:100%;background:#000}</style>
+<div id="box"><video id="film" src="film.mp4" autoplay playsinline>
+<track kind="captions" srclang="en" label="English" src="captions.vtt"></video></div>
+<script>try{navigator.mediaSession.metadata=new MediaMetadata({title:'The test film',artist:'Jarvis'})}catch(e){}</script>
+"""
+CAPTIONS = "WEBVTT\n\n00:00.000 --> 10:00.000\nThe test film\n"
+KINDS = {".html": "text/html; charset=utf-8", ".mp4": "video/mp4", ".vtt": "text/vtt"}
+
+failed = 0
+
+
+def ok(good: bool, what: str, extra: object = "") -> bool:
+    global failed
+    if not good:
+        failed += 1
+    print(f"{'ok  ' if good else 'FAIL'}  {what}" + (f"  ({extra})" if extra != "" else ""), flush=True)
+    return bool(good)
+
+
+def make_site(folder: Path) -> None:
+    """The two pages and their videos. No sound track, so nothing is heard."""
+    def clip(name: str, seconds: int, look: str) -> None:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"testsrc=size=320x180:rate=5,{look}", "-t", str(seconds),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                        "-g", "10", "-movflags", "+faststart", str(folder / name)], check=True)
+    clip("film.mp4", 600, "null")
+    clip("trailer.mp4", 20, "hue=s=0")
+    (folder / "menu.html").write_text(MENU)
+    (folder / "film.html").write_text(FILM)
+    (folder / "captions.vtt").write_text(CAPTIONS)
+
+
+def site_handler(folder: Path, facts: dict):
+    class Site(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path in facts:
+                # A fact about the pretend TV, for the robot (see /keys below).
+                data = json.dumps(facts[self.path]()).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            f = folder / (self.path.split("?")[0].lstrip("/") or "menu.html")
+            if not f.is_file() or f.parent != folder:
+                return self.send_error(404)
+            data = f.read_bytes()
+            start, end = 0, len(data) - 1
+            asked = self.headers.get("Range", "")
+            # WebKit plays an mp4 only from a server that answers byte ranges.
+            if asked.startswith("bytes="):
+                a, _, b = asked[6:].partition("-")
+                if a:
+                    start, end = int(a), min(end, int(b)) if b else end
+                else:
+                    start = max(0, len(data) - int(b))
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+            else:
+                self.send_response(200)
+            self.send_header("Content-Type", KINDS.get(f.suffix, "application/octet-stream"))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.end_headers()
+            try:
+                self.wfile.write(data[start:end + 1])
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+    return Site
+
+
+def find_stage(given: str | None) -> Path | None:
+    places = [given, os.environ.get("BURSE_STAGE_BIN"),
+              ROOT / "BurseStage/.build/release/BurseStage",
+              ROOT / "BurseStage/.build/arm64-apple-macosx/release/BurseStage",
+              ROOT / "BurseStage/BurseStage.app/Contents/MacOS/BurseStage"]
+    for p in places:
+        if p and Path(p).is_file():
+            return Path(p)
+    return None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--port", type=int, default=18151)
+    ap.add_argument("--stage", help="the built TV app (the BurseStage program)")
+    ap.add_argument("--size", default="1536x864", help="the TV app's window; 1536x864 is what a page sees on the TV")
+    ap.add_argument("--phone", action="store_true", help="then tap the phone page with tools/remote_rpa.mjs")
+    ap.add_argument("--shots", help="a folder for pictures of the TV app and of the phone")
+    ap.add_argument("--stay", action="store_true", help="leave everything running until Ctrl-C")
+    args = ap.parse_args()
+
+    binary = find_stage(args.stage)
+    if binary is None:
+        print("No built TV app. Run: swift build -c release --package-path BurseStage", file=sys.stderr)
+        return 2
+    if not shutil.which("ffmpeg"):
+        print("ffmpeg is missing.", file=sys.stderr)
+        return 2
+
+    tmp = Path(tempfile.mkdtemp(prefix="jarvis-real-"))
+    site_dir = tmp / "site"
+    site_dir.mkdir()
+    make_site(site_dir)
+    facts: dict = {}
+    site = ThreadingHTTPServer(("127.0.0.1", args.port + 1), site_handler(site_dir, facts))
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    site_url = f"http://127.0.0.1:{args.port + 1}"
+
+    # The room, in the dev profile: every light, the TV and the speaker are
+    # pretend. Only the stage and the TV app's browser are real.
+    from tests import support  # noqa: F401
+    from homectl import config
+    config.ENV["HOMECTL_PORT"] = str(args.port)
+    import server
+    from homectl import devmode, stage, tvos
+    # The volume keys the pretend TV has had. Presses over the Wi-Fi line make
+    # no request the robot can see, so it counts them where they land.
+    facts["/keys"] = lambda: {"volume_up": sum(
+        1 for e in list(devmode._EVENTS) if e.get("key") == "KEYCODE_VOLUME_UP")}
+    # A token of its own, made now and gone when this ends: the room's real
+    # one never rides in this test's addresses.
+    server.TOKEN = secrets.token_urlsafe(18)
+    room = server.QuietHTTPServer(("127.0.0.1", args.port), server.Handler)
+    threading.Thread(target=room.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{args.port}"
+    tvos.BY_ID["youtube"]["url"] = site_url + "/menu.html"      # "YouTube" is the test menu
+    server._tvos().recent = tvos.Recent(tmp / "recent.json")
+    stage.show("idle")
+
+    log = open(tmp / "stage.log", "w")
+    app = subprocess.Popen([str(binary)], stdout=log, stderr=subprocess.STDOUT, env=dict(
+        os.environ, BURSE_STAGE_URL=base + "/stage", BURSE_MIC="0", BURSE_ROOM="0",
+        BURSE_WINDOW=args.size, BURSE_SHOT_S="0", BURSE_REPORT_DIR=str(tmp)))
+
+    def call(path: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            base + path, data=None if body is None else json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "X-Jarvis-Remote": "1",
+                     "Authorization": "Bearer " + server.TOKEN})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+
+    def tv_picture(name: str) -> None:
+        """What the TV app shows now, saved as a picture (with --shots)."""
+        if not args.shots:
+            return
+        req = urllib.request.Request(base + "/tvos/api/shot",
+                                     headers={"Authorization": "Bearer " + server.TOKEN})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                Path(args.shots).mkdir(parents=True, exist_ok=True)
+                (Path(args.shots) / f"tv-{name}.jpg").write_bytes(r.read())
+        except Exception as e:
+            print(f"      (no picture of the TV: {e})")
+
+    def press(*actions: dict) -> dict:
+        return call("/tvos/api/actions", {"actions": list(actions)})
+
+    def video() -> dict | None:
+        return press({"type": "media", "verb": "status"}).get("media")
+
+    def until(test, seconds: float = 12.0, every: float = 0.25):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            got = test()
+            if got:
+                return got
+            time.sleep(every)
+        return None
+
+    def hours() -> float:
+        due = stage.state().get("expires_at")
+        return (due - time.time()) / 3600 if due else -1.0
+
+    def video_share() -> float:
+        """How much of the TV the film covers, 0 to 1, read off the page."""
+        got = server._act({"do": "dom", "selector": "video#film"})
+        box = ((got.get("dom") or [{}])[0].get("box") or {})
+        return round(float(box.get("w") or 0) * float(box.get("h") or 0), 2)
+
+    try:
+        print(f"== the real chain: the room at {base}, the TV app in a {args.size} window")
+        ok(until(lambda: stage._ACK.get("screen") == "launcher", 25), "the TV app drew the home screen",
+           stage._ACK.get("screen") or "no word from the TV app")
+
+        # --- a menu is not a video
+        got = press({"type": "launch", "service": "youtube"})
+        ok(got.get("ok") is not False, "the app opens", got.get("message") or got.get("error"))
+        ok(until(lambda: (call("/tvos/api/status").get("title") or "") == "Test menu"),
+           "the TV app loaded the menu", call("/tvos/api/status").get("title"))
+        ok(hours() > 2.5, "an app a person opened has hours", f"{hours():.2f} h")
+        reads = []
+        for _ in range(4):
+            reads.append(video())
+            time.sleep(0.8)
+        ok(all(r is None for r in reads), "a menu with a looping trailer shows no playback buttons",
+           "the phone was told a video is on" if any(reads) else "")
+        tv_picture("1-menu")
+
+        # --- a click starts the film
+        press({"type": "click"})
+        row = until(video)
+        ok(bool(row), "a click on the menu starts the film, and the phone hears it")
+        row = row or {}
+        ok(row.get("title") == "The test film · Jarvis", "the title reaches the phone", row.get("title"))
+        ok(abs((row.get("length") or 0) - 600) <= 2 and row.get("paused") is False,
+           "its length and that it plays", f"{row.get('length')} s, paused {row.get('paused')}")
+        ok(row.get("captions") is False and row.get("fullscreen") is False,
+           "captions are there and off, and it is not full screen",
+           f"captions {row.get('captions')}, full screen {row.get('fullscreen')}")
+
+        # --- nothing the phone does closes the app
+        for _ in range(6):
+            video()
+            time.sleep(0.4)
+        ok(hours() > 2.5, "six looks at the video leave the app its hours", f"{hours():.2f} h")
+        got = press({"type": "media", "verb": "toggle"})
+        ok((got.get("media") or {}).get("paused") is True, "Pause pauses it")
+        ok(hours() > 2.5, "a paused film keeps the app open", f"{hours():.2f} h")
+        a = (video() or {}).get("at")
+        time.sleep(1.5)
+        b = (video() or {}).get("at")
+        ok(a is not None and a >= 1 and a == b, "and it stays where it was paused", f"{a} s then {b} s")
+        got = press({"type": "media", "verb": "toggle"})
+        ok((got.get("media") or {}).get("paused") is False, "Play starts it again")
+
+        # --- the bar, the captions, full screen
+        got = press({"type": "media", "verb": "seek", "to": 300})
+        at = (got.get("media") or {}).get("at") or 0
+        ok(abs(at - 300) <= 3, "a jump on the bar lands there", f"at {at} s")
+        got = press({"type": "media", "verb": "captions"})
+        ok(got.get("message") == "Captions on" and (got.get("media") or {}).get("captions") is True,
+           "Captions turn on", got.get("message"))
+        got = press({"type": "media", "verb": "captions"})
+        ok((got.get("media") or {}).get("captions") is False, "and off")
+        small = video_share()
+        tv_picture("2-film")
+        got = press({"type": "key", "key": "fullscreen"})
+        row = video() or {}
+        big = video_share()
+        ok(got.get("message") == "Full screen" and row.get("fullscreen") is True,
+           "the pad's Full screen button fills the screen with the video", got.get("message"))
+        ok(0 < small < 0.9 and big >= 0.99, "the film covers the whole TV",
+           f"{small:.0%} of the screen, then {big:.0%}")
+        tv_picture("3-film-full-screen")
+        got = press({"type": "key", "key": "fullscreen"})
+        ok(got.get("message") == "Full screen off" and (video() or {}).get("fullscreen") is False
+           and video_share() == small, "a second press takes it back", got.get("message"))
+        got = press({"type": "media", "verb": "fullscreen"})
+        ok((got.get("media") or {}).get("fullscreen") is True, "the Video face's Full screen does the same")
+        press({"type": "media", "verb": "exit_fullscreen"})
+
+        # --- the volume keys answer at once
+        t0 = time.time()
+        for _ in range(8):
+            press({"type": "key", "key": "volume_up"})
+        took = time.time() - t0
+        ok(took < 1.5, "eight volume taps are taken at once", f"{took:.2f} s for all eight")
+
+        # --- the lease: a playing film is never sent home, an idle app is
+        with stage._COND:
+            stage._STATE["expires_at"] = time.time() - 1
+        what = server._sweep_once()
+        ok(what == "playing" and hours() > 2.5, "when the time runs out, a playing film gets three more hours",
+           f"{what}, {hours():.2f} h")
+        press({"type": "media", "verb": "seek", "to": 597})
+        row = until(lambda: (video() or {}).get("paused") and video(), 10)
+        ok(bool(row), "a film that reached its end reads as stopped", f"at {(row or {}).get('at')} of 600")
+        with stage._COND:
+            stage._STATE["expires_at"] = time.time() - 1
+        what = server._sweep_once()
+        ok(what == "home", "and an app whose film is over goes home when its time runs out", what)
+        ok(until(lambda: call("/tvos/api/status").get("app") is None, 6) is not None,
+           "the phone sees the home screen again")
+
+        # --- back out of a film
+        press({"type": "launch", "service": "youtube"})
+        until(lambda: (call("/tvos/api/status").get("title") or "") == "Test menu")
+        press({"type": "click"})
+        ok(bool(until(video)), "the film plays again")
+        press({"type": "key", "key": "back"})
+        ok(until(lambda: video() is None and call("/tvos/api/status").get("title") == "Test menu", 8) is not None,
+           "Back leaves the film: no playback buttons on the menu")
+        press({"type": "home"})
+
+        if args.phone:
+            node = shutil.which("node")
+            if not node:
+                print("node is missing, so the phone page was not tapped.", file=sys.stderr)
+                return 2
+            cmd = [node, "tools/remote_rpa.mjs", "--real", f"{base}/remote?token={server.TOKEN}",
+                   "--keys", site_url + "/keys"]
+            if args.shots:
+                cmd += ["--shots", args.shots]
+            code = subprocess.run(cmd, cwd=ROOT).returncode
+            if code == 2:
+                return 2
+            ok(code == 0, "the robot's taps on the phone page")
+        if args.stay:
+            print(f"\nrunning. The phone page: {base}/remote?token={server.TOKEN}   (Ctrl-C to stop)")
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
+    finally:
+        app.terminate()
+        try:
+            app.wait(5)
+        except subprocess.TimeoutExpired:
+            app.kill()
+        log.close()
+        room.shutdown()
+        site.shutdown()
+        if failed:
+            print(f"\nthe TV app's log: {tmp / 'stage.log'}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{failed} check(s) failed" if failed else "\nevery check passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

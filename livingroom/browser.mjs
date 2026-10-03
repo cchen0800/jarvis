@@ -12,7 +12,6 @@ export const keys = {
   enter:['Enter','Enter',13], escape:['Escape','Escape',27],
   tab:['Tab','Tab',9], backspace:['Backspace','Backspace',8],
   space:[' ','Space',32], play_pause:['MediaPlayPause','MediaPlayPause',179],
-  fullscreen:['F11','F11',122],
 };
 // Ultra scroll's feeds play their sound. UNMUTE runs in every feed page and
 // turns a muted, playing video back on; Chrome allows that once the page has
@@ -288,12 +287,58 @@ export class Browser {
       clearTimeout(window.__jarvis_pointer_timer);window.__jarvis_pointer_timer=setTimeout(()=>dot.remove(),1800);
     })()`});
   }
+  // The volume keys go to one PowerShell that stays open (volume.ps1 -Serve).
+  // Starting one for each press cost 0.4 s (measured on the P3, 2026-10-02):
+  // PowerShell's own start, then compiling the key code. Five quick taps
+  // took two seconds, one after the other, and every other press waited
+  // behind them (Chris, 2026-10-02: "sound is very buggy"). When the open
+  // one cannot be used, the press goes the old way.
+  async volumeKey(key) {
+    if(!this.volumeOneByOne) {
+      try {
+        if(!this.volumeShell) {
+          const shell=this.spawnVolume();
+          const gone=()=>{if(this.volumeShell===shell) this.volumeShell=null;};
+          // A shell that ends at once is an older volume.ps1 with no -Serve.
+          const born=Date.now();
+          shell.on('exit',code=>{gone();if(code && Date.now()-born<5000) this.volumeOneByOne=true;});
+          shell.on('error',()=>{gone();this.volumeOneByOne=true;});
+          shell.stdin.on('error',gone);
+          this.volumeShell=shell;
+        }
+        this.volumeShell.stdin.write(key+'\n');
+        return;
+      } catch {this.volumeShell=null;}
+    }
+    await exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Action',key],{timeout:8000,windowsHide:true});
+  }
+  spawnVolume() {
+    return spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Serve'],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+  }
+  // The pad's Full screen button: the video's own full screen, on or off.
+  // It used to send F11, which is Chrome's key, not the video's: a press
+  // took the whole window out of full screen and showed Chrome's tabs and
+  // the Windows taskbar on the TV (Chris, 2026-10-02). With no video on the
+  // page, the window is only made to fill the TV again. Returns what the
+  // video does now, or null when there is none.
+  async fullscreenKey() {
+    const {page,session}=await this.active();
+    let got=null;
+    if(page.id!==this.homeId) {
+      const read=await session.send('Runtime.evaluate',{expression:'Boolean(document.fullscreenElement || document.webkitFullscreenElement)',returnByValue:true});
+      try {got=await this.media(read.result?.value ? 'exit_fullscreen' : 'fullscreen');}
+      catch(error) {if(error.status!==409) throw error;}   // 409: no video on this page
+    }
+    if(!got) await this.fill(session,page.id);
+    return got;
+  }
   async input(action) {
     if (['volume_up','volume_down','mute'].includes(action.key)) {
       if (process.platform !== 'win32' || !this.volumeScript) throw new Error('System volume is available on the Windows P3.');
-      await exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Action',action.key],{timeout:8000,windowsHide:true});
+      await this.volumeKey(action.key);
       return;
     }
+    if (action.type==='key' && action.key==='fullscreen') {await this.fullscreenKey();return;}
     const {session}=await this.active();
     if (action.type==='move') {
       const size=await session.send('Runtime.evaluate',{expression:'({w:innerWidth,h:innerHeight})',returnByValue:true});
