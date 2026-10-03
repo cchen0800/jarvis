@@ -876,9 +876,9 @@
   // the side its tab sits on and the old one drifts the other way. From the
   // wallpaper a panel rises out of the bar, and closing sinks it back. The
   // old panel fades over the new one for 170 ms and takes no taps meanwhile.
-  const TABS = ['tv', 'lights', 'talk', 'tj', 'settings'];
-  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], talk: ['#talk-voices', '#talk-bursts', '#talk-sounds'],
-    tj: ['#tj-meals'], settings: ['#scene-list', '#walls']};
+  const TABS = ['tv', 'lights', 'tj', 'settings'];
+  const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'],
+    settings: ['#talk-voices', '#talk-bursts', '#talk-sounds', '#scene-list', '#walls']};
   const boxesOf = name => (BOXES[name] || []).map(q => $(q)).filter(Boolean);
   // A panel at rest: shown or hidden, never caught half way.
   function settle(p, hide) {
@@ -930,10 +930,9 @@
       loadLights();
       if (!here().looks.length) loadLooks();
     }
-    if (next === 'talk') paintTalk();
-    if (prev === 'talk' && next !== 'talk') talkLeave();
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); loadScenes(); if (room.key === 'bedroom') readTv(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); if (room.key === 'bedroom') readTv(); }
+    if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
     boxes.forEach(arrive);
@@ -1043,8 +1042,7 @@
     shownWall = null;
     paintWall();
     if (panel === 'lights') { paintLights(); paintLooks(); loadLights(); loadLooks(); }
-    if (panel === 'talk') paintTalk();
-    if (panel === 'settings') paintSettings();
+    if (panel === 'settings') { paintSettings(); paintTalk(); }
     poll();
     if (room.key === 'bedroom') readTv();
     // An app open on arrival: its video face comes with the first answer.
@@ -2525,14 +2523,15 @@
     } catch (e) { tjSay(e.message, true); paintMeals(); }
   });
 
-  // ============================================================== Talk
-  // The intercom and the effects (homectl/fx.py). Hold the button, speak and
-  // let go: the TV plays a chime, then the voice, the way a HomePod does.
-  // Under it, a typed line for the TV, the echo, and the effects. Each one
+  // ========================================================= the intercom
+  // The intercom and the effects (homectl/fx.py), at the top of Settings.
+  // Hold the button, speak and let go: the TV plays a chime, then the voice,
+  // the way a HomePod does. Under it, a typed line for the TV, the echo, and
+  // the effects. Each one
   // goes to the bedroom TV, the living room TV, or both, and the lights of
   // that room play along. The answer names each TV that took it and says
   // why for one that did not.
-  const TALK_RATE = 16000, TALK_MAX_S = 30, TALK_MIN_MS = 400, TALK_IDLE_MS = 20000;
+  const TALK_RATE = 16000, TALK_MAX_S = 30, TALK_MIN_MS = 400, TALK_IDLE_MS = 20000, TALK_SLIDE_MS = 500, TALK_SLIDE_PX = 24;
   const TALK_VOICES = [['normal', 'Normal'], ['chipmunk', 'Chipmunk'], ['giant', 'Giant'], ['robot', 'Robot'], ['echo', 'Echo']];
   const TALK_BURSTS = [['confetti', 'Confetti'], ['fireworks', 'Fireworks'], ['hearts', 'Hearts'], ['balloons', 'Balloons']];
   const TALK_SOUNDS = [['airhorn', 'Airhorn'], ['rimshot', 'Rimshot'], ['trombone', 'Sad trombone'], ['applause', 'Applause'], ['crickets', 'Crickets']];
@@ -2699,14 +2698,32 @@
     } catch (e) { talkSay(e.message, true, 6000); say(e.message, true); }
     finally { mic.busy = false; talkHold.classList.remove('busy'); }
   }
-  // Leaving the tab ends a hold, and lets the microphone go at once.
-  function talkLeave() { if (mic.held) { mic.held = false; talkHold.classList.remove('on'); } micRelease(); }
+  // A hold that ends with nothing sent: the clip is thrown away.
+  function talkDrop() {
+    if (!mic.held) return;
+    mic.held = false; mic.parts = []; mic.samples = 0;
+    talkHold.classList.remove('on'); talkHold.setAttribute('aria-pressed', 'false');
+    talkHold.style.setProperty('--level', '0');
+    if (mic.stream) for (const t of mic.stream.getAudioTracks()) t.enabled = false;
+    mic.idle = setTimeout(micRelease, TALK_IDLE_MS);
+    talkSay('Hold to talk');
+  }
+  // Leaving Settings ends a hold, and lets the microphone go at once.
+  function talkLeave() { talkDrop(); micRelease(); }
   tapsOnDown.add(talkHold);
   if (BUZZ) arm(talkHold);
+  // Settings scrolls, and the button is in the way of a thumb. A finger that
+  // slides off at once meant to scroll, so that hold sends nothing.
+  let talkFrom = null;
   talkHold.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     try { talkHold.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
+    talkFrom = {x: e.clientX, y: e.clientY, at: performance.now()};
     haptic('strong'); talkDown();
+  });
+  talkHold.addEventListener('pointermove', e => {
+    if (!mic.held || !talkFrom || performance.now() - talkFrom.at > TALK_SLIDE_MS) return;
+    if (Math.hypot(e.clientX - talkFrom.x, e.clientY - talkFrom.y) > TALK_SLIDE_PX) talkDrop();
   });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) talkHold.addEventListener(t, () => talkUp());
   // A keyboard or VoiceOver press has no "held": one press starts, the next sends.

@@ -300,29 +300,6 @@
     <p id="lights-note" class="note" role="status"></p>
   </section>
 
-  <!-- Talk: the intercom (hold the button, speak, let go: the TV plays it
-       after a chime), a typed line for the TV, and the effects. Each one
-       goes to the bedroom TV, the living room TV, or both. -->
-  <section class="panel glass card talk" data-panel="talk" aria-label="Talk" hidden>
-    <div class="head">
-      <div class="titles"><h2>Intercom</h2><span id="talk-line" class="sub" role="status">Hold to talk</span></div>
-    </div>
-    <div class="seg three" id="talk-to" role="group" aria-label="Send to"><button type="button" data-to="bedroom" aria-pressed="false">Bedroom</button><button type="button" data-to="living" aria-pressed="false">Living room</button><button type="button" data-to="both" aria-pressed="false">Both</button></div>
-    <button type="button" id="talk-hold" class="talk-hold" aria-label="Hold to talk" aria-pressed="false"><i class="talk-ring" aria-hidden="true"></i><svg class="ic s30" aria-hidden="true"><use href="#i-mic"/></svg></button>
-    <div class="row-head"><h3>Voice</h3></div>
-    <div class="chips" id="talk-voices" role="group" aria-label="Voice"></div>
-    <form class="talk-form" id="talk-form">
-      <label class="sr-only" for="talk-text">Message</label>
-      <input id="talk-text" maxlength="120" enterkeyhint="send" autocomplete="off" placeholder="Message">
-      <button type="submit" class="pill white">Send</button>
-      <button type="button" class="pill" id="talk-echo">Echo</button>
-    </form>
-    <div class="row-head"><h3>Effects</h3></div>
-    <div class="chips wrap" id="talk-bursts" role="group" aria-label="Effects"></div>
-    <div class="row-head"><h3>Sounds</h3></div>
-    <div class="chips wrap" id="talk-sounds" role="group" aria-label="Sounds"></div>
-  </section>
-
   <!-- TJ: one portion now, the meal plan the feeder keeps itself, and
        every drop the feeder reported, scheduled meals included. -->
   <section class="panel glass card" data-panel="tj" aria-label="TJ" hidden>
@@ -343,8 +320,31 @@
     <div id="tj-log" class="meals"></div>
   </section>
 
-  <!-- Settings: things set once. Tonight's controls live on the TV tab. -->
+  <!-- Settings: the intercom first, then things set once. Tonight's
+       controls live on the TV tab. The intercom: hold the button, speak, let
+       go, and the TV plays it after a chime. Under it a typed line for the
+       TV and the effects. Each one goes to the bedroom TV, the living room
+       TV, or both. -->
   <section class="panel glass card settings" data-panel="settings" aria-label="Settings" hidden>
+    <h2>Intercom</h2>
+    <p class="note" id="talk-line" role="status">Hold to talk</p>
+    <div class="talk">
+      <div class="seg three" id="talk-to" role="group" aria-label="Send to"><button type="button" data-to="bedroom" aria-pressed="false">Bedroom</button><button type="button" data-to="living" aria-pressed="false">Living room</button><button type="button" data-to="both" aria-pressed="false">Both</button></div>
+      <button type="button" id="talk-hold" class="talk-hold" aria-label="Hold to talk" aria-pressed="false"><i class="talk-ring" aria-hidden="true"></i><svg class="ic s30" aria-hidden="true"><use href="#i-mic"/></svg></button>
+      <div class="row-head"><h3>Voice</h3></div>
+      <div class="chips" id="talk-voices" role="group" aria-label="Voice"></div>
+      <form class="talk-form" id="talk-form">
+        <label class="sr-only" for="talk-text">Message</label>
+        <input id="talk-text" maxlength="120" enterkeyhint="send" autocomplete="off" placeholder="Message">
+        <button type="submit" class="pill white">Send</button>
+        <button type="button" class="pill" id="talk-echo">Echo</button>
+      </form>
+      <div class="row-head"><h3>Effects</h3></div>
+      <div class="chips wrap" id="talk-bursts" role="group" aria-label="Effects"></div>
+      <div class="row-head"><h3>Sounds</h3></div>
+      <div class="chips wrap" id="talk-sounds" role="group" aria-label="Sounds"></div>
+    </div>
+
     <h2>Scenes</h2>
     <p class="note">One button for an evening: a look, an app and a sleep timer.</p>
     <div id="scene-list" class="scene-list"></div>
@@ -392,7 +392,6 @@
 <nav id="bar" class="bar glass" aria-label="Remote">
   <button type="button" data-tab="tv" aria-label="TV" aria-expanded="true"><svg class="ic s20" aria-hidden="true"><use href="#i-tv"/></svg><span>TV</span></button>
   <button type="button" data-tab="lights" aria-label="Lights" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-bulb"/></svg><span>Lights</span></button>
-  <button type="button" data-tab="talk" aria-label="Talk" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-mic"/></svg><span>Talk</span></button>
   <button type="button" data-tab="tj" aria-label="TJ" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-paw"/></svg><span>TJ</span></button>
   <button type="button" data-tab="settings" aria-label="Settings" aria-expanded="false"><svg class="ic s20" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
 </nav>

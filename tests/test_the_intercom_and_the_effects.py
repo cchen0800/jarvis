@@ -246,6 +246,26 @@ class TheLightsPlayAlongTests(unittest.TestCase):
         self.assertEqual(after["Bedroom bulb"][2], 77, "his brightness was not painted over")
         self.assertNotEqual(after["Bedroom bulb"][1], self.before["Bedroom bulb"][1], "nor was his blue put back to warm")
 
+    def test_a_step_that_lands_on_his_command_is_undone(self) -> None:
+        # lights.set_light changes the light and writes the claim a moment
+        # later. A step of the pattern in between painted over his light, and
+        # then nothing put it right (a full run of the suite caught it,
+        # 2026-10-03). Here the two halves are a quarter second apart.
+        bulb = next(t for t in fxlights.targets("bedroom") if t["name"] == "Bedroom bulb")
+        ask = {"on": True, "brightness": 77, "color": "blue"}
+        for when in (0.2, 0.62):                      # mid-pattern, and on its last step
+            with self.subTest(when=when):
+                lights.clear_claims()
+                fxlights.prepare("bedroom", "fireworks")()
+                time.sleep(when)
+                lights.apply(bulb, **ask)
+                time.sleep(0.12)
+                self.assertNotEqual(self.look()["Bedroom bulb"][2], 77, "a step did land on it")
+                lights.claim(["Bedroom bulb"], look=ask)
+                fxlights.wait("bedroom")
+                self.assertEqual(self.look()["Bedroom bulb"][2], 77)
+                lights.set_light("Bedroom bulb", on=True, brightness=30, color="warm", claim_look=False)
+
     def test_one_at_a_time_in_a_room(self) -> None:
         self.assertTrue(fxlights.prepare("bedroom", "hearts")()["ok"])
         second = fxlights.prepare("bedroom", "confetti")()
@@ -430,9 +450,18 @@ class TheDoorTests(unittest.TestCase):
         self.assertIn("/tvos/fx.js", server.TVOS_ASSETS)
         self.assertIn("fx.js", (ROOT / "tvos" / "home.html").read_text())
         self.assertIn("tvos_fx", (ROOT / "tvos" / "bridge.js").read_text())
+        # Chris, 2026-10-03: "don't add it as a tab add it in the settings
+        # tab". The intercom is the first thing in Settings, and the bar has
+        # no tab of its own for it.
         page = (ROOT / "web" / "remote.html").read_text()
-        self.assertIn('data-panel="talk"', page)
-        self.assertIn('data-tab="talk"', page)
+        settings = page[page.index('data-panel="settings"'):]
+        settings = settings[:settings.index("</section>")]
+        for part in ('id="talk-hold"', 'id="talk-to"', 'id="talk-voices"', 'id="talk-form"',
+                     'id="talk-echo"', 'id="talk-bursts"', 'id="talk-sounds"'):
+            self.assertIn(part, settings)
+        self.assertLess(settings.index("<h2>Intercom</h2>"), settings.index("<h2>Scenes</h2>"))
+        self.assertNotIn('data-tab="talk"', page)
+        self.assertNotIn('data-panel="talk"', page)
 
 
 if __name__ == "__main__":

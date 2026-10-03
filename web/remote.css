@@ -409,8 +409,10 @@ body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face
 .chip .dot { width: 7px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .45); }
 .chip.up .dot { background: #7ef0a8; }
 .chip.bad .dot { background: #ff8f7a; }
-/* Talk: the intercom's hold button. It fills with the accent while the
-   finger is down, and its ring grows with the voice (--level, 0 to 1). */
+/* The intercom, at the top of Settings. Its hold button fills with the
+   accent while the finger is down, and its ring grows with the voice
+   (--level, 0 to 1). */
+.talk { display: flex; flex-direction: column; gap: 14px; }
 .talk-hold { align-self: center; position: relative; width: 132px; height: 132px; margin: 4px 0; border-radius: 50%; background: var(--white); color: var(--dark); display: grid; place-items: center; box-shadow: inset 0 1px 0 #fff, 0 10px 30px rgba(0, 0, 0, .25); touch-action: none; -webkit-touch-callout: none; --press: .94; --level: 0; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, opacity .2s ease; }
 .talk-hold .ic { width: 44px; height: 44px; }
 .talk-ring { position: absolute; inset: -7px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; transform: scale(calc(1 + var(--level) * .2)); transition: opacity .2s ease, transform .09s linear; pointer-events: none; }
@@ -422,7 +424,6 @@ body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face
 .talk-form input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 24px; border: .5px solid rgba(255, 255, 255, .18); background: rgba(0, 0, 0, .26); font-size: 16px; outline: none; color: var(--ink); -webkit-user-select: text; user-select: text; }
 .talk-form input::placeholder { color: rgba(255, 255, 255, .45); }
 .talk-form .pill { flex: none; height: 48px; padding: 0 16px; border-radius: 24px; font-size: 14px; }
-.talk .sub.bad { color: var(--bad); }
 
 .feed { height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--white); color: var(--dark); box-shadow: inset 0 1px 0 #fff, 0 10px 30px rgba(0, 0, 0, .25); flex: none; transition: transform var(--t-press) var(--ease-out), opacity .2s ease; }
 .feed:disabled { opacity: .6; }

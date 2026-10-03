@@ -53,9 +53,8 @@ it and see the wallpaper.
 - **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
 - **Typing:** the field under the pad. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".
 - **Lights:** the room's look tiles, then each light with a sideways slider and colours. Edit saves the room as it is now as a new look, or deletes one.
-- **Talk:** the intercom and the effects, for the bedroom TV, the living room TV, or both. See "The intercom and the effects" below.
 - **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change. Under the meals, History lists every drop the feeder made, a day at a time, with who asked: a scheduled meal, the remote, the voice, or the feeder's own button or app. One portion is the least the feeder can drop, so there is no half portion.
-- **Settings:** the wallpaper, the screensaver and light sync, and the TV: power, input, a sleep timer and Hands off (bedroom), Full screen, pointer speed and Reconnect. The sleep timer closes the app and turns the TV off after 30, 60 or 90 minutes.
+- **Settings:** first the intercom and the effects, for the bedroom TV, the living room TV, or both (see "The intercom and the effects" below). Then the wallpaper, the screensaver and light sync, and the TV: power, input, a sleep timer and Hands off (bedroom), Full screen, pointer speed and Reconnect. The sleep timer closes the app and turns the TV off after 30, 60 or 90 minutes.
 - **The power button** at the top right (bedroom) wakes the TV and turns it to the Mini, or turns it off.
 
 The wallpaper comes from the Mini's picture pool, the same Bing photos and
@@ -127,7 +126,9 @@ pretend living room checks the address the page came from.
 
 Chris asked for it on 2026-10-03: speak to either TV from the phone, the way a
 HomePod intercom works, and "other fun little features" with the room lights
-playing along. It is the Talk tab on the phone remote.
+playing along. It is the first section of Settings on the phone remote. It
+had a tab of its own for an hour; Chris the same day: "don't add it as a tab
+add it in the settings tab".
 
 - **Intercom:** hold the round button, speak, and let go. The TV plays two notes, then the voice, and shows a card with the voice as bars. Up to 30 seconds. A message shorter than 0.4 seconds, or one where the phone's microphone sent only silence, is refused, and the phone says why.
 - **Voice:** Normal, Chipmunk (faster and higher), Giant (slower and lower), Robot, and Echo (the voice repeats and fades).
@@ -152,7 +153,7 @@ Not done yet:
 
 - **TV to TV.** The intercom goes from the phone to a TV. A reply from a TV needs a microphone at that TV.
 - **The iPhone app on home Wi-Fi.** A page loaded from the Mini's Wi-Fi address has no microphone (browsers allow it only over https). The website has it.
-- **Telegram's `/echo`** still asks for the old stage page, which the TV no longer shows. The Talk tab's Echo is the working one.
+- **Telegram's `/echo`** still asks for the old stage page, which the TV no longer shows. The Echo button in Settings is the working one.
 
 Checks: `tests/test_the_intercom_and_the_effects.py`, `livingroom/test/fx.test.mjs` (one test runs a real Chrome), and the intercom part of `tools/remote_real.py` (the real TV app).
 

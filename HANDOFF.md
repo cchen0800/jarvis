@@ -2,8 +2,9 @@
 
 Chris asked for an intercom to either TV from the phone, "just like Apple
 HomePod", then for the old echo and "other fun little features", with the
-room lights playing along. It is the Talk tab on the phone remote. What it
-does is in `tvos/README.md`, "The intercom and the effects".
+room lights playing along. It is the first section of Settings on the phone
+remote (Chris, the same day: "don't add it as a tab add it in the settings
+tab"). What it does is in `tvos/README.md`, "The intercom and the effects".
 
 - **Built on `claude/intercom-expressive-features-c39338`. Not pushed. Nothing
   is live in either room.** No real TV, light or speaker was touched.
@@ -13,7 +14,7 @@ does is in `tvos/README.md`, "The intercom and the effects".
 - **Changed:** `server.py` (`POST /intercom`, `GET /intercom/clip`, `POST /fx`),
   `homectl/livingroom_gateway.py` (`Gateway.fx`), `tvos/bridge.js` and
   `tvos/home.html` (the bedroom TV page), `livingroom/server.mjs` and
-  `browser.mjs` (`POST /api/fx`), `web/remote.*` (the Talk tab),
+  `browser.mjs` (`POST /api/fx`), `web/remote.*` (the Intercom section of Settings),
   `tools/remote_real.py` and `tools/remote_preview.py`.
 - **No Swift change.** The bedroom's app page gets the script through the same
   door the video controls use (`panelMedia` with a script).
@@ -51,6 +52,10 @@ does is in `tvos/README.md`, "The intercom and the effects".
 
 ## Traps found on the way
 
+- **The hold button sits in a panel that scrolls.** A thumb that lands on
+  it to scroll would record the room and send it. A finger that moves more
+  than 24 px in the first half second sends nothing (`talkDrop` in
+  `web/remote.js`). A slow drift during a long hold still sends.
 - **An effect sent in the same step that opens an app** reached the page before
   the app did, so nothing drew over the app. `bridge.js` now reads the state
   (`appOn`), and waits 700 ms for a page that is only now opening.

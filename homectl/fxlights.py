@@ -114,6 +114,27 @@ def _paint(target: dict, colour: str | None, level: int, fake: bool) -> None:
         pass
 
 
+def _his(target: dict, saved: dict) -> bool:
+    """Chris set this light by hand after the room was read."""
+    return lights.claimed_at(target["name"]) > saved[target["name"]].get("_claimed_at", 0.0)
+
+
+def _give_back(target: dict) -> None:
+    """Send once more what Chris asked of a light he set during a pattern.
+
+    lights.set_light changes the light first and writes the claim after, so
+    one step of the pattern can land on top of his command in between. With
+    nothing sent again, the light would stay on the pattern's colour: the
+    pattern stops and _restore leaves a claimed light alone. The voice lights
+    do the same (homectl/voicelight.py)."""
+    look = lights.claimed_look(target["name"])
+    if look:
+        try:
+            lights.apply(target, **look)
+        except Exception:
+            pass
+
+
 def timeline(pattern: list[tuple[float, str, int, float]]) -> list[tuple[float, str | None, int]]:
     """A pattern as single steps in time order: (when, colour or None,
     brightness). A hit is its colour at full, then the fall. A fall stops
@@ -148,11 +169,15 @@ def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool) ->
                 time.sleep(wait)
             # A light he set by hand since the room was read is his now: it
             # takes no more of the pattern, and _restore leaves it alone too.
-            mine = [t for t in mine
-                    if lights.claimed_at(t["name"]) <= saved[t["name"]].get("_claimed_at", 0.0)]
+            for t in [t for t in mine if _his(t, saved)]:
+                mine.remove(t)
+                _give_back(t)
             for t in mine:
                 _paint(t, colour, level, fake)
         time.sleep(0.15)
+        # One he set during the last step is seen only here.
+        for t in [t for t in mine if _his(t, saved)]:
+            _give_back(t)
     finally:
         express._restore(saved)
         with _lock:

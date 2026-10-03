@@ -53,7 +53,8 @@ If the server is restarted, refresh the TV page before using its displayed code.
 
 ## The intercom and the effects
 
-The phone remote's Talk tab sends a voice message or an effect to this TV
+The intercom in the phone remote's Settings sends a voice message or an
+effect to this TV
 (see `tvos/README.md`, "The intercom and the effects"). The Mini checks the
 request and posts it to `POST /api/fx`, which only the Mini's key or a paired
 phone may call. The server runs `tvos/fx.js` in the home page over DevTools,
