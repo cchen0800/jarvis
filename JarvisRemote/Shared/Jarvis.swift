@@ -28,6 +28,12 @@ enum Jarvis {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "X-Jarvis-Remote")
         request.setValue(key, forHTTPHeaderField: "X-Jarvis-Device")
+        // The living room's gateway takes a press only from the remote's own
+        // origin (homectl/livingroom_gateway.py), which on the Wi-Fi is the
+        // Mini's address. A browser could never claim it; this app may.
+        if let host = lan.host() {
+            request.setValue("http://" + host + (lan.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Origin")
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: ["actions": actions])
         let data: Data
         let response: URLResponse
