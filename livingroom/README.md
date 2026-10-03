@@ -126,7 +126,11 @@ same signed-in user each time to retain streaming logins. Closing the console
 stops the server. No logon task, Windows account change, or TV input switching
 is installed automatically.
 
-After a power cut nothing starts the server: run **Start Jarvis.cmd** on the
+`Install-LogonTask.ps1` (run as administrator) adds the one task that Chris
+asked for on 2026-10-03: `JarvisLivingRoom` starts the server when
+`SHERWOOD\cchen` signs in, and starts nothing if a server already runs. It is
+installed on the P3. After a power cut, sign in at the TV and the home screen
+comes back. To start the server by hand, run **Start Jarvis.cmd** on the
 desktop, or `C:\Users\Public\restart-jarvis-livingroom.ps1` over ssh. One
 run is enough. The server opens the browser one time, waits up to 60 seconds
 for it, and then looks for it again every 5 seconds until the TV attaches.
