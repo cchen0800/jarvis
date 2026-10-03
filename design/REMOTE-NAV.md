@@ -27,6 +27,8 @@ The iPhone app and the P3's own Wi-Fi remote page send the same presses.
 
 A tile finder with no site rules (`tools/panel_probe/tiles_probe.js`), run in
 a desktop browser at the TV's page size (1536 by 864), then real arrow keys.
+`panel_probe` now takes `PROBE_UA` (the browser name the site sees) and the
+key steps `left`, `right`, `up`, `down` and `enter`.
 
 | Site | Arrow keys | Tiles found | Rows named | Note |
 |---|---|---|---|---|
@@ -44,7 +46,8 @@ Other facts found:
 - **Reading the page is cheap.** All 680 titles with row names and poster addresses: 3 ms, 190 KB as JSON (58 KB for the first 12 of each row).
 - **Posters load on a phone.** Netflix's poster address answered with no sign-in and a foreign referer. YouTube's thumbnails did too (`i.ytimg.com/vi/<id>/mqdefault.jpg`).
 - **Netflix's public tiles have no `<img>`.** The poster is a CSS background. A finder that looks only for `<img>` finds nothing there.
-- **YouTube has a TV version.** `youtube.com/tv` sent its TV app (211 KB) to a TV user agent, and a redirect notice to a desktop one. Not tested: playing a video, or sign-in.
+- **YouTube has a TV version made for arrow keys.** `youtube.com/tv` sends its TV app to a TV user agent, and a redirect notice to a desktop one. In the bedroom TV's browser engine on the laptop (`PROBE_UA=... panel_probe`), its welcome screen loaded and a real Down press moved YouTube's own highlight. Not tested: signing in, or playing a video.
+- **A real click where the ring sits opens the title.** Checked in the bedroom TV's browser engine on Netflix's public page: the tile was scrolled to the middle, one real click at that spot landed on the title's page.
 
 ## The two fixes share one engine
 
@@ -62,7 +65,7 @@ everywhere at once. B reuses everything A built.
 
 1. Check Netflix, Hulu and HBO Max signed in (read-only, about 10 minutes). Needs Chris: either his OK to open them on a TV, or a sign-in in the test browser.
 2. Write `tvos/tiles.js`, with tests on saved copies of real pages.
-3. Wire both rooms. Bedroom: `tvos/bridge.js` sends the script like the video script, so BurseStage likely needs no rebuild. Living room: `livingroom/browser.mjs`, and copy the file to the P3's `public/`.
+3. Wire both rooms. Bedroom: `tvos/bridge.js` sends the script like the video script. BurseStage already runs whatever script rides with a media act (`mediaScript` in `BrowserPanel.swift`), so it needs no rebuild. Living room: `livingroom/browser.mjs`, and copy the file to the P3's `public/`.
 4. Phone, Fix A: arrows and swipes move the ring, OK opens.
 5. Phone, Fix B: a List face with rows and posters.
 6. Site rules for Netflix, Hulu, HBO Max, then the rest, each proven on a real TV.

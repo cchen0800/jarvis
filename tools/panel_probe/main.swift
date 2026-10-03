@@ -17,7 +17,8 @@ import WebKit
 //
 // Steps: {"wait": s}, {"load": url}, {"until": js, "timeout": s}, {"js": js},
 // {"measure": name}, {"media": verb, "arg": {}}, {"shot": name},
-// {"click": [fx, fy]}, {"dblclick": [fx, fy]}, {"move": [fx, fy]}, {"key": "f"}.
+// {"click": [fx, fy]}, {"dblclick": [fx, fy]}, {"move": [fx, fy]}, {"key": "f"}
+// (also "left", "right", "up", "down", "enter").
 //
 // The window is 960x540 at zoom 0.625, so the page sees 1536x864, the same
 // as the TV's 1920x1080 at zoom 1.25. Every video is muted.
@@ -79,6 +80,9 @@ let MEASURE = """
         let size = NSSize(width: 960, height: 540)
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
         web.pageZoom = 0.625
+        // PROBE_UA: the browser name the site sees, to try a page a site
+        // keeps for TVs (youtube.com/tv). Unset, it is the TV app's own.
+        if let ua = ProcessInfo.processInfo.environment["PROBE_UA"], !ua.isEmpty { web.customUserAgent = ua }
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         win = NSWindow(contentRect: NSRect(x: screen.maxX - size.width - 12, y: screen.minY + 12,
                                            width: size.width, height: size.height),
@@ -216,7 +220,9 @@ let MEASURE = """
             }
             if let p = s["move"] as? [Double], p.count == 2 { mouse(.mouseMoved, fx: p[0], fy: p[1]); say(i, "move", p); continue }
             if let k = s["key"] as? String {
-                let codes: [String: (String, UInt16)] = ["f": ("f", 3), "t": ("t", 17), "escape": ("\u{1b}", 53), "space": (" ", 49), "i": ("i", 34), "k": ("k", 40)]
+                let codes: [String: (String, UInt16)] = ["f": ("f", 3), "t": ("t", 17), "escape": ("\u{1b}", 53), "space": (" ", 49), "i": ("i", 34), "k": ("k", 40),
+                    // The arrows as AppKit sends them (BrowserPanel+Acts.swift), and Enter.
+                    "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126), "enter": ("\r", 36)]
                 if let c = codes[k] { key(c.0, code: c.1) }
                 say(i, "key", k); continue
             }
