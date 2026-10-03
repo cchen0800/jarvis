@@ -31,6 +31,10 @@ with sample data, not pictures:
 - **`frame.js`** builds the stage, the clock, the cards and the loop. Read its top comment for the API.
 - **`frame.css`** holds the default look and lists the variables a theme may set.
 - **`shot.sh NN-name.html [seconds]`** writes `shots/NN-name.png` and prints any page error.
+- **`thumbs/NN-name.jpg`** is the 320x180 tile the phone's Settings page shows for a theme. A new theme needs one, or its tile is blank:
+  `sips -s format jpeg -s formatOptions 60 -z 180 320 shots/NN-name.jpg --out thumbs/NN-name.jpg`.
+  A Smiski clip's still is made the same size from the clip:
+  `ffmpeg -ss 3 -i tvos/video/NAME.mp4 -frames:v 1 -vf scale=320:180 -q:v 5 tvos/video/NAME.jpg`.
 
 ## Rules that keep the TV fast
 

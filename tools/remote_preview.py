@@ -243,6 +243,9 @@ class PretendP3:
                 message = "Wallpaper selected. Loading on the TV." if a.get("wallpaper") else "Ambient on the TV."
             elif kind == "lightsync":
                 self.title, self.app, message = "Light sync", None, "Light sync"
+            elif kind == "ambient_settings" and a.get("saver"):
+                self.ambient.update(saver=a["saver"], saverWallpaper=a.get("wallpaper"))
+                message = "Screensaver saved."
             elif kind == "ambient_settings":
                 self.ambient["idleMinutes"] = a.get("idleMinutes")
                 message = (f"Ambient starts after {a['idleMinutes']} idle minutes."

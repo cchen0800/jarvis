@@ -113,6 +113,12 @@ export function checkedLink(text) {
   return u.href;
 }
 const linkName=url=>{const id=appFor(url);return id?catalog.find(s=>s.id===id).name:new URL(url).hostname.replace(/^www\./,'');};
+// What the screensaver can show by name: its scenes, one Smiski clip held
+// up, or one of the fifty themes by its id. "auto" and Now playing are for
+// tonight, not for keeping.
+const SAVER_SCENES=['smiski','smiski-day','smiski-night','smiski-dark','landscape','futuristic','generative','aurora','sky'];
+const saverScene=(scene,tonight) => typeof scene==='string' && (SAVER_SCENES.includes(scene) || /^\d\d-[a-z0-9-]{1,56}$/.test(scene) || (tonight && ['auto','music'].includes(scene)));
+const saverWallpaper=({scene,wallpaper}) => typeof wallpaper==='string' && /^[a-f0-9]{16}$/.test(wallpaper) && ['landscape','futuristic'].includes(scene);
 export function validateAction(action) {
   if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid action.');
   if (['move','scroll'].includes(action.type)) {
@@ -148,11 +154,18 @@ export function validateAction(action) {
     return {type:'lightsync',...(action.mode?{mode:action.mode}:{})};
   }
   if (action.type==='standby') {
-    if(action.scene!==undefined && !['auto','smiski','landscape','futuristic','generative','aurora','music','sky'].includes(action.scene)) throw new Error('Invalid ambient scene.');
-    if(action.wallpaper!==undefined && (typeof action.wallpaper!=='string' || !/^[a-f0-9]{16}$/.test(action.wallpaper) || !['landscape','futuristic'].includes(action.scene))) throw new Error('Invalid wallpaper.');
+    if(action.scene!==undefined && !saverScene(action.scene,true)) throw new Error('Invalid ambient scene.');
+    if(action.wallpaper!==undefined && !saverWallpaper(action)) throw new Error('Invalid wallpaper.');
     return {type:action.type,...(action.scene?{scene:action.scene}:{}),...(action.wallpaper?{wallpaper:action.wallpaper}:{})};
   }
+  // Things set once on the phone's Settings page: how long the TV waits
+  // before its screensaver starts, and which screensaver that is.
   if (action.type==='ambient_settings') {
+    if(action.saver!==undefined) {
+      if(!saverScene(action.saver,false)) throw new Error('Invalid screensaver.');
+      if(action.wallpaper!==undefined && !saverWallpaper({scene:action.saver,wallpaper:action.wallpaper})) throw new Error('Invalid wallpaper.');
+      return {type:action.type,saver:action.saver,...(action.wallpaper?{wallpaper:action.wallpaper}:{})};
+    }
     if(![0,2,5,10,15].includes(action.idleMinutes)) throw new Error('Invalid ambient delay.');
     return {type:action.type,idleMinutes:action.idleMinutes};
   }
@@ -226,7 +239,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     const next=tail.then(work);tail=next.catch(()=>{}).finally(()=>{queued--;});return next;
   }
   async function run(action) {
-    if(action.type==='ambient_settings')return browser.ambientSettings(action.idleMinutes);
+    if(action.type==='ambient_settings')return action.saver?browser.keepSaver(action.saver,action.wallpaper):browser.ambientSettings(action.idleMinutes);
     if(action.type==='standby')return browser.standby(action.scene,action.wallpaper);
     // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
     if(action.type==='lightsync') {

@@ -609,16 +609,16 @@
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;rest();feedSaver();showPick(true,!fresh);loadExtras(fresh);sayStandby(true);
+    standbyOn=true;rest();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
   }
   // The phone remote shows its screensaver buttons while this is up, and
   // only this page knows, so it says when the screensaver comes and goes,
   // and once a minute while it shows (the Mini forgets a quiet page).
-  let standbySaidAt=0;
+  let standbySaidAt=0,saidView=null;
   function sayStandby(now=false) {
     if(!tv || (!now && (!standbyOn || Date.now()-standbySaidAt<60000))) return;
     standbySaidAt=Date.now();
-    const view=standbyOn?saver?.where?.()?.scene:null;
+    const view=standbyOn?saver?.where?.()?.scene:null;saidView=view;
     api('/standby/state',{on:standbyOn,...(view?{view}:{})}).catch(()=>{});
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
@@ -656,19 +656,28 @@
     };
     img.src=src;
   }
-  // The phone's wallpaper pick (web/remote.html, Settings): one picture held
-  // up in the photo scene, or its collection taking turns. It is applied
-  // again only when it or the photos change, so a scene chosen on the TV
-  // with left or right is not undone every minute.
-  // Smiski is the screensaver (Chris, 2026-10-02): falling asleep starts on
-  // it, and it stays up until the phone picks a new picture. A start the
-  // phone asked for shows the phone's picture, as before.
-  let pickShown='',pickSaid='';
-  function showPick(always=false,smiski=false) {
-    const pick=extras.pick || {},said=JSON.stringify(pick),key=JSON.stringify([pick,(extras.photos || []).map(p=>p.src)]);
+  // The phone's screensaver pick (web/remote.html, Settings): Smiski, a
+  // scene, one of the fifty themes, or a picture held up in the photo scene
+  // (or its collection taking turns). Smiski until the phone picks (Chris,
+  // 2026-10-02). It is applied again only when it changes (or, for the
+  // photo scene, when the photos do), so a scene chosen on the TV with left
+  // or right is not undone every minute.
+  let pickShown='';
+  function showPick(always=false) {
+    const pick=extras.pick?.scene?extras.pick:{scene:'smiski'};
+    const key=JSON.stringify([pick,pick.scene==='photos'?(extras.photos || []).map(p=>p.src):0]);
     if(!standbyOn || (!always && key===pickShown)) return;
-    const stay=smiski || (!always && saver.scene==='smiski' && said===pickSaid);
-    pickShown=key;pickSaid=said;saver.show(stay?{scene:'smiski'}:pick);
+    pickShown=key;saver.show(pick);
+    // The phone names what is up, so a pick that changed it is said at once.
+    if(saver.where?.()?.scene!==saidView) sayStandby(true);
+  }
+  // The phone asked for the screensaver, often a moment after it saved a new
+  // pick. The pick is read first and the screensaver starts on it, so the
+  // old one never flashes up; a read that fails starts it all the same.
+  function wantStandby() {
+    lastActive=0;pickShown='';
+    const read=loadExtras(true);
+    if(!standbyOn) read.finally(()=>startStandby());
   }
   function feedSaver() {
     if(!saver) return;
@@ -693,7 +702,7 @@
 
   if(tv) {
     // For the QA harness and for a remote that wants the screensaver now.
-    window.tvosStandby=()=>{lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);};
+    window.tvosStandby=wantStandby;
     // The bedroom's stage link (bridge.js) calls these for the remote's
     // presses while no app is open: the launcher is the page itself then.
     const pointer=$('#tv-pointer');let pointerTimer=0;
@@ -730,7 +739,7 @@
       },
       // The phone asked: start the screensaver, or refresh it, with what
       // the phone just picked.
-      standby() {lastActive=0;if(standbyOn) loadExtras(true);else startStandby(true);},
+      standby() {wantStandby();},
       // The phone's Previous and Next theme: the first press starts the
       // screensaver, each one after takes a step. Null off the home screen.
       theme(dir) {

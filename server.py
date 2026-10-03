@@ -5653,6 +5653,9 @@ _TVOS: dict = {}
 # The screensaver's video clips, at /tvos/video/.
 TVOS_VIDEO_DIR = config.APP_DIR / "tvos" / "video"
 TVOS_VIDEO = re.compile(r"^[a-z0-9-]+\.mp4$")
+# One still of each clip, and of each theme, for the phone's Settings page.
+TVOS_STILL = re.compile(r"^[a-z0-9-]+\.jpg$")
+THEME_THUMB = re.compile(r"^thumbs/\d\d-[a-z0-9-]+\.jpg$")
 # The fifty screensaver themes in design/screensavers. tvos/standby.js shows
 # one at a time in a frame, from /tvos/themes/. Only names in the folder's
 # own pattern are served, and a theme page may load Google Fonts and cdnjs
@@ -6173,7 +6176,8 @@ ROUTES = {
         "/presets":  lambda q, b: presets.all_presets(q.get("room")),
         # The phone remote's pictures, and which one each room wears.
         "/wallpapers": lambda q, b: {"ok": True, "wallpapers": wallpapers.gallery(),
-                                     "rooms": wallpapers.chosen()},
+                                     "rooms": wallpapers.chosen(),
+                                     "themes": wallpapers.themes()},
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
@@ -6262,7 +6266,8 @@ ROUTES = {
         "/wallpapers/choose": lambda q, b: wallpapers.choose(
                         b.get("room"), wallpaper=b.get("id"),
                         source=b.get("source"),
-                        rotate=b.get("rotate") if "rotate" in b else None),
+                        rotate=b.get("rotate") if "rotate" in b else None,
+                        saver=b.get("saver")),
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.
@@ -6598,6 +6603,17 @@ class Handler(BaseHTTPRequestHandler):
         # be a shorter clip than the one on disk.
         self._send_mp4(clip, "no-store")
 
+    def _send_jpeg(self, still: Path) -> None:
+        """A small still, kept by the phone for a day."""
+        body = still.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _send_mp4(self, clip: Path, cache: str) -> None:
         """An MP4 file with HTTP ranges, a megabyte at a time (_serve_clip)."""
         size = clip.stat().st_size
@@ -6766,12 +6782,16 @@ class Handler(BaseHTTPRequestHandler):
             # a <video> only from a server that answers byte ranges.
             name = path.removeprefix("/tvos/video/")
             asset = TVOS_VIDEO_DIR / name
+            if TVOS_STILL.match(name) and asset.is_file():
+                return self._send_jpeg(asset)
             if not TVOS_VIDEO.match(name) or not asset.is_file():
                 return self._reply(404, {"ok": False, "error": "unknown video"})
             return self._send_mp4(asset, "max-age=300")
         if method == "GET" and path.startswith("/tvos/themes/"):
             name = path.removeprefix("/tvos/themes/")
             asset = THEMES_DIR / name
+            if THEME_THUMB.match(name) and asset.is_file():
+                return self._send_jpeg(asset)
             if not THEME_FILE.match(name) or not asset.is_file():
                 return self._reply(404, {"ok": False, "error": "unknown theme"})
             body = asset.read_bytes()

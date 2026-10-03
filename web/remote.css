@@ -454,6 +454,15 @@ body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face
 .wall-pick[aria-pressed="true"]::before { opacity: 1; transform: none; }
 .wall-pick span { font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); transition: color .2s ease; }
 .wall-pick[aria-pressed="true"] span { color: var(--ink); }
+/* Smiski and the themes are TV pictures, wider than tall, in two rows. */
+.walls.wide { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 132px; gap: 12px 10px; }
+.walls.wide .wall-pick { width: 132px; }
+.walls.wide .wall-pick img, .wall-pick .drawn { display: block; width: 132px; height: 74px; object-fit: cover; border-radius: 14px; background: rgba(255, 255, 255, .08); }
+.walls.wide .wall-pick::before { width: 140px; height: 82px; border-radius: 18px; }
+/* The three drawn scenes have no still, so each tile is a small sketch of its sky. */
+.drawn.flow { background: radial-gradient(circle at 50% 50%, transparent 0 17px, rgba(246, 185, 166, .75) 18px 19px, transparent 20px), radial-gradient(circle at 50% 50%, rgba(26, 142, 210, .5), transparent 62%), #05070d; }
+.drawn.aurora { background: linear-gradient(170deg, transparent 24%, rgba(80, 255, 170, .6) 40%, rgba(70, 150, 255, .45) 54%, transparent 70%), #04060f; }
+.drawn.sky { background: radial-gradient(circle at 74% 34%, #ffecc8 0 9px, rgba(255, 236, 200, .28) 10px 20px, transparent 21px), linear-gradient(#060a1c, #1a2748); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; border-top: .5px solid rgba(255, 255, 255, .14); font-size: 15px; }
 .row.column { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding: 12px 0; }
 .row.slim { border-top: 0; min-height: 44px; font-size: 15px; }

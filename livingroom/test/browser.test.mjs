@@ -122,13 +122,30 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
   assert.equal(await evalPage(browser,'window.jarvisStage.sleep("music")'),false,'missing playback cannot show a fake music scene');
   await browser.ambientSettings(2);
+  // The phone's Settings page picks the screensaver: a theme, kept across a
+  // reload, is what an idle TV starts on.
+  assert.equal((await browser.status()).ambient.saver,'smiski','Smiski until the phone picks');
+  assert.deepEqual(await browser.keepSaver('12-moon-sea'),{message:'Screensaver saved.'});
+  assert.equal((await browser.status()).ambient.sleeping,false,'keeping a screensaver does not start it');
   await homeSession.send('Page.reload');
   await until(()=>evalPage(browser,'window.jarvisStage?.status().idleMinutes'),n=>n===2);
   assert.equal((await browser.status()).ambient.idleMinutes,2,'idle preference persists on the TV and is visible to the remote');
+  assert.equal((await browser.status()).ambient.saver,'12-moon-sea','the picked screensaver persists on the TV');
   await evalPage(browser,'window.realNow=Date.now;Date.now=()=>window.realNow()+121000');
   await until(()=>evalPage(browser,'window.jarvisStage.status().sleeping'),Boolean);
   await evalPage(browser,'Date.now=window.realNow');
+  await until(()=>evalPage(browser,'document.querySelector(".jsb").dataset.scene'),s=>s==='12-moon-sea');
+  assert.match(await evalPage(browser,'document.querySelector(".jsb-theme iframe").src'),/\/themes\/12-moon-sea\.html$/,'an idle TV starts on the picked theme');
   await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  // One Smiski clip, held up whatever the hour.
+  await browser.standby('smiski-night');
+  await until(()=>evalPage(browser,`[...document.querySelectorAll('.jsb-smiski video')].map(v=>v.getAttribute('src')||'').join()`),src=>src.includes('smiski-night.mp4'));
+  assert.equal(await evalPage(browser,'document.querySelector(".jsb").dataset.scene'),'smiski');
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  await assert.rejects(browser.keepSaver('music'),/not on the living room TV/);
+  await browser.keepSaver('landscape','2222222222222222');
+  assert.deepEqual([(await browser.status()).ambient.saver,(await browser.status()).ambient.saverWallpaper],['landscape','2222222222222222']);
+  await browser.keepSaver('smiski');
   await browser.ambientSettings(5);
   await evalPage(browser,'window.jarvisStage.sleep("generative")');
   await sleep(1000);await capture(homeSession,'standby-generative');

@@ -56,6 +56,8 @@
   // clip and the plain dark one in turn, the same hours as the weather card.
   const VIDEO=(document.currentScript?.src||'').replace(/standby\.js(\?.*)?$/,'video/');
   const CLIPS={day:['day'],night:['night','dark']};
+  // One clip held up whatever the hour, as the phone's Settings page asks.
+  const HELD={'smiski-day':'day','smiski-night':'night','smiski-dark':'dark'};
   const CLIP_FADE=1.2;  // seconds the next clip takes to fade in over the last
 
   const el=(tag,cls,...kids)=>{const n=document.createElement(tag);if(cls) n.className=cls;for(const k of kids) n.append(k);return n;};
@@ -167,8 +169,8 @@
       for(const a of ['muted','playsinline','aria-hidden']) v.setAttribute(a,a==='aria-hidden'?'true':'');
       box.append(v);return v;
     });
-    let front=0,count=0,running=false,parked=0;
-    const next=()=>{const h=new Date().getHours(),list=CLIPS[h<6||h>=18?'night':'day'];return VIDEO+'smiski-'+list[count++%list.length]+'.mp4';};
+    let front=0,count=0,running=false,parked=0,held=null;
+    const next=()=>{const h=new Date().getHours(),list=held?[held]:CLIPS[h<6||h>=18?'night':'day'];return VIDEO+'smiski-'+list[count++%list.length]+'.mp4';};
     function cue(v) {
       const src=next();
       if(v.getAttribute('src')===src) v.currentTime=0;else v.src=src;
@@ -188,6 +190,12 @@
     // page shows again, the clip carries on.
     document.addEventListener('visibilitychange',()=>{if(running && !document.hidden && vids[front].paused) vids[front].play()?.catch(()=>{});});
     return {box,
+      // Keep one clip up (day, night or dark), or none: the hour picks.
+      hold(clip=null) {
+        if(clip===held) return;
+        held=clip;
+        if(running) swap();else vids[front].removeAttribute('src');
+      },
       start() {if(running) return;running=true;const v=vids[front];if(!v.getAttribute('src') || v.ended) cue(v);else v.play()?.catch(()=>{});v.classList.add('on');},
       stop() {running=false;clearTimeout(parked);for(const v of vids) v.pause();}};
   }
@@ -226,8 +234,15 @@
     let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[]};
     const warm=new Map();
     let themes=[],frame=null,nameTimer=0;
-    loadThemes(list=>{themes=list;});
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
+    // A theme asked for before the list of themes has loaded comes up as
+    // soon as the list is here.
+    let wanted=null;
+    loadThemes(list=>{
+      themes=list;
+      if(wanted && isTheme(wanted)) {pinnedScene=wanted;if(shown) setScene(wanted);}
+      wanted=null;
+    });
     // The arrive and leave animations now running; the next show or hide
     // cancels them, so a fast wake and sleep never leaves a card half faded.
     let flight=[];
@@ -482,10 +497,17 @@
         save(settings);
         return applyFont().then(()=>{if(shown) tick(true);return api.settings;});
       },
-      // With nothing passed the scenes take turns. `scene` keeps one up;
-      // `photo` keeps one picture up in the photo scene.
+      // With nothing passed the scenes take turns. `scene` keeps one up: a
+      // scene, a theme's id, or one Smiski clip (smiski-day, smiski-night,
+      // smiski-dark). `photo` keeps one picture up in the photo scene.
       show(pick={}) {
-        pinnedScene=SCENES.includes(pick.scene)||isTheme(pick.scene)?pick.scene:null;
+        const clip=HELD[pick.scene]||null,want=clip?'smiski':pick.scene;
+        // Leaving Smiski stops it first, so letting go of a held clip does
+        // not fetch the next one for a scene that is on its way out.
+        if(want!=='smiski') smiski.stop();
+        smiski.hold(clip);
+        pinnedScene=SCENES.includes(want)||isTheme(want)?want:null;
+        wanted=!pinnedScene && !themes.length && THEME_ID.test(want||'')?want:null;
         if((pick.photo||null)!==pinnedPhoto) {pinnedPhoto=pick.photo||null;photoAt=-1;}
         const wasShown=shown;shown=true;
         setScene(pinnedScene || (wasShown?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));

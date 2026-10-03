@@ -565,6 +565,22 @@ class TheScreensAreServedTests(unittest.TestCase):
             status, _ = get(path, peer="192.168.1.77")
             self.assertEqual(status, 404, path)
 
+    def test_the_phone_gets_a_small_still_of_each_theme_and_clip(self) -> None:
+        """Chris, 2026-10-03: pick a theme or a Smiski clip on the phone's
+        Settings page. Each tile is a 320x180 still; nothing else in either
+        folder comes back as a picture."""
+        for path in ("/tvos/themes/thumbs/12-moon-sea.jpg", "/tvos/themes/thumbs/50-last-light.jpg",
+                     "/tvos/video/smiski-day.jpg", "/tvos/video/smiski-night.jpg",
+                     "/tvos/video/smiski-dark.jpg"):
+            status, body = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 200, path)
+            self.assertEqual(body[:3], b"\xff\xd8\xff", path)
+            self.assertLess(len(body), 40_000, path)
+        for path in ("/tvos/themes/thumbs/00-example.jpg", "/tvos/themes/shots/12-moon-sea.jpg",
+                     "/tvos/themes/thumbs/..%2F..%2Fx.jpg", "/tvos/video/none.jpg"):
+            status, _ = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 404, path)
+
     def test_the_smiski_clips_are_served_in_ranges(self) -> None:
         """Chris, 2026-10-02: Smiski is the screensaver on both TVs.
         standby.js plays tvos/video/ from /tvos/video/, and WebKit plays a

@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import threading
 import time
 import urllib.parse
@@ -221,6 +222,45 @@ SOURCES = ("bing", "wallhaven")
 GALLERY_MAX = 32          # per source; the living room helper sends the same 32
 _choices_lock = threading.Lock()
 
+# What a room's screensaver may be (tvos/standby.js): the Smiski clips taking
+# turns by the hour or one of them held, a drawn scene, the photo scene, or
+# one of the fifty designed themes. Smiski until somebody picks (Chris,
+# 2026-10-02).
+THEMES_FILE = config.APP_DIR / "design" / "screensavers" / "themes.js"
+THEME_ID = re.compile(r"^\d\d-[a-z0-9-]{1,56}$")
+SAVERS = ("smiski", "smiski-day", "smiski-night", "smiski-dark", "flow", "aurora", "sky", "photos")
+SAVER = "smiski"
+_themes: dict = {"at": None, "rows": []}
+
+
+def themes() -> list[dict]:
+    """The fifty themes as the phone lists them: [{id, name, group}].
+
+    Read from the list the TV itself loads (themes.js sets window.THEMES),
+    so the phone can never offer a theme the TV does not have."""
+    try:
+        at = THEMES_FILE.stat().st_mtime
+        if _themes["at"] != at:
+            text = THEMES_FILE.read_text()
+            rows = json.loads(text[text.index("["):text.rindex("]") + 1])
+            _themes.update(at=at, rows=sorted(
+                ({"id": r["id"], "name": str(r.get("name") or r["id"])[:60],
+                  "group": str(r.get("group") or "")[:40]}
+                 for r in rows if isinstance(r, dict) and THEME_ID.match(str(r.get("id") or ""))
+                 and r["id"] != "00-example"), key=lambda r: r["id"]))
+    except (OSError, ValueError):
+        return []
+    return list(_themes["rows"])
+
+
+def _saver(value) -> str | None:
+    """`value` if it names a screensaver a TV has, else None."""
+    if value in SAVERS:
+        return value
+    if isinstance(value, str) and any(t["id"] == value for t in themes()):
+        return value
+    return None
+
 
 def wallpaper_id(src: str) -> str:
     """The id the living room TV knows a picture by. Same rule as the P3's
@@ -283,8 +323,9 @@ def _room_key(room: str | None) -> str:
 
 
 def chosen() -> dict:
-    """Each room's picture as last picked: {room: {id, source, rotate, at}}.
-    A room nobody picked for yet shows the newest Bing photo."""
+    """Each room's picture and screensaver as last picked:
+    {room: {id, source, rotate, saver, at}}. A room nobody picked for yet
+    shows the newest Bing photo, and its screensaver is Smiski."""
     try:
         row = json.loads(CHOICES_FILE.read_text())
     except (OSError, ValueError):
@@ -295,16 +336,21 @@ def chosen() -> dict:
         source = got.get("source") if got.get("source") in SOURCES else "bing"
         out[room] = {"id": got.get("id") if isinstance(got.get("id"), str) else None,
                      "source": source, "rotate": bool(got.get("rotate")),
+                     "saver": _saver(got.get("saver")) or SAVER,
                      "at": float(got.get("at") or 0)}
     return out
 
 
 def choose(room: str | None, wallpaper: str | None = None,
-           source: str | None = None, rotate: bool | None = None) -> dict:
-    """Pin one picture to a room, or let it change every 3 minutes.
+           source: str | None = None, rotate: bool | None = None,
+           saver: str | None = None) -> dict:
+    """Pin one picture to a room, or let it change every 3 minutes, or pick
+    its screensaver (`saver`: one of SAVERS, or a theme's id).
 
     Only an id from the gallery is taken, never an address, so the phone
-    cannot put an arbitrary picture in front of anyone."""
+    cannot put an arbitrary picture in front of anyone. A picture picked is
+    a picture wanted on the TV, so it also makes the photo scene the
+    screensaver."""
     where = _room_key(room)
     with _choices_lock:
         try:
@@ -325,6 +371,12 @@ def choose(room: str | None, wallpaper: str | None = None,
             mine["source"] = source
         if rotate is not None:
             mine["rotate"] = bool(rotate)
+        if saver is not None:
+            if not _saver(saver):
+                raise ValueError("That screensaver is not on the TV.")
+            mine["saver"] = saver
+        elif wallpaper is not None or rotate is not None:
+            mine["saver"] = "photos"
         mine["at"] = time.time()
         row[where] = mine
         CHOICES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -335,12 +387,14 @@ def choose(room: str | None, wallpaper: str | None = None,
 
 
 def screensaver(room: str | None) -> dict | None:
-    """The photo scene of a room's screensaver, as the phone chose it, so the
-    TV follows the phone (web/remote.html, Settings, Wallpaper).
+    """A room's screensaver as the phone chose it, so the TV follows the
+    phone (web/remote.html, Settings, Wallpaper).
 
-    None until somebody picks: the screensaver keeps its own list and lets
-    its scenes take turns. After a pick: {"photos": [...], "pick": {...}} for
-    tvos/standby.js, whose `show(pick)` keeps the photo scene up.
+    None until somebody picks: the screensaver keeps its own list and starts
+    on Smiski. After a pick: {"photos": [...], "pick": {...}} for
+    tvos/standby.js, whose `show(pick)` keeps that scene up. `pick.scene` is
+    the screensaver; `pick.photo` is the room's picture, which the photo
+    scene holds up and the home screen wears behind its apps.
 
     The rule is the phone's own (currentWall in web/remote.js), so both show
     the same picture. With "Change every 3 minutes" on, the photos are the
@@ -351,14 +405,15 @@ def screensaver(room: str | None) -> dict | None:
     if not mine["at"]:
         return None
     rows = gallery()
+    scene = mine["saver"]
     if not rows:
-        return None
+        return None if scene == "photos" else {"pick": {"scene": scene}}
     hit = None if mine["rotate"] else next((w for w in rows if w["id"] == mine["id"]), None)
     source = hit["from"] if hit else mine["source"]
     kind = [w for w in rows if w["from"] == source]
     photos = [{"id": w["id"], "src": w["src"], "title": w["title"],
                "credit": w["credit"], "from": w["from"]} for w in (kind or rows)]
     if mine["rotate"] and kind:
-        return {"photos": photos, "pick": {"scene": "photos"}}
+        return {"photos": photos, "pick": {"scene": scene}}
     held = hit or (kind or rows)[0]
-    return {"photos": photos, "pick": {"scene": "photos", "photo": held["src"]}}
+    return {"photos": photos, "pick": {"scene": scene, "photo": held["src"]}}

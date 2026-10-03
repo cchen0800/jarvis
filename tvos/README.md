@@ -67,8 +67,27 @@ the bedroom page (`os.js`) holds that picture up in the photo scene. With
 "Change every 3 minutes" on, the photos are the collection in the phone's
 order, and both take the picture at the same place in it, so they match. A
 pick on the phone nudges the bedroom page at once, through the screensaver
-button's own path. Before the first pick, the scenes take turns as before,
-and a scene picked on the TV with left or right stays until the pick changes.
+button's own path. Before the first pick the screensaver is Smiski, and a
+scene picked on the TV with left or right stays until the pick changes.
+
+Since 2026-10-03 the phone's Settings page picks the screensaver itself, in
+four tabs: Smiski (the clips by the hour, or one held: day, night, dark),
+Themes (Flow, Aurora, Outside, then the fifty themes), Photos and Art. The
+room's choice is `saver` in `var/room_wallpapers.json`: `smiski`,
+`smiski-day`, `smiski-night`, `smiski-dark`, `flow`, `aurora`, `sky`,
+`photos`, or a theme's id. A picture picked sets it to `photos`.
+
+- **Bedroom:** `pick.scene` in `/tvos/api/standby` is the `saver`, and
+  `pick.photo` is still the picture behind the home screen. `os.js` starts
+  the screensaver on it, when idle and when the phone asks.
+- **Living room:** the P3 cannot ask the Mini, so the phone tells it twice.
+  `{type: "ambient_settings", saver}` keeps the choice in the TV page
+  (`jarvis-saver` in its localStorage), and `{type: "standby", scene}` shows
+  it now. The TV page starts on the kept choice when it sits idle.
+- **Tile pictures:** `design/screensavers/thumbs/NN-name.jpg` (320x180, at
+  `/tvos/themes/thumbs/`) and `tvos/video/smiski-*.jpg` (at `/tvos/video/`).
+  A new theme or clip needs its still made by hand: see
+  `design/screensavers/README.md`.
 
 The page never asks which room it is in. The Mini fills in the room it
 opens on and the bedroom's token. Each room's status lists what it can do,

@@ -234,6 +234,16 @@ export class Browser {
     await session.send('Runtime.evaluate',{expression:`window.jarvisStage?.configure(${idleMinutes})`});
     return {message:idleMinutes?`Ambient starts after ${idleMinutes} idle minutes.`:'Automatic ambient is off.'};
   }
+  // The screensaver this TV starts on when it sits idle, as picked on the
+  // phone's Settings page. The TV page keeps it; nothing changes on screen.
+  async keepSaver(scene,wallpaper) {
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home)throw new Error('Start the Jarvis browser first.');
+    const read=await (await this.session(home)).send('Runtime.evaluate',{expression:`window.jarvisStage?.keep?.(${JSON.stringify(scene)},${JSON.stringify(wallpaper)})`,returnByValue:true});
+    if(read.result?.value===undefined)throw Object.assign(new Error('The living room TV page is older than this remote. Copy the new one to the P3.'),{status:409});
+    if(!read.result.value)throw Object.assign(new Error('That screensaver is not on the living room TV.'),{status:409});
+    return {message:'Screensaver saved.'};
+  }
   async homePage() {
     const pages = await this.pages();
     const home=pages.find(p=>p.id===this.homeId);

@@ -41,7 +41,8 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
     wakes = 0,
     standby = 0;
   const choices = [],
-    delays = [];
+    delays = [],
+    keeps = [];
   const browser = {
     status: async () => ({ connected: true }),
     wake: async () => {
@@ -56,6 +57,10 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
     ambientSettings: async (delay) => {
       delays.push(delay);
       return { message: "Saved" };
+    },
+    keepSaver: async (scene, wallpaper) => {
+      keeps.push([scene, wallpaper]);
+      return { message: "Screensaver saved." };
     },
   };
   const app = createApp({
@@ -176,6 +181,38 @@ test("ambient, wake and standby preserve pairing and CSRF boundaries", async (t)
       wallpaper: "0123456789abcdef",
     }),
   );
+  // The phone's Settings page: one Smiski clip or one of the fifty themes,
+  // shown now, and kept as what the TV starts on when it sits idle.
+  for (const scene of ["smiski-day", "smiski-night", "smiski-dark", "12-moon-sea"]) {
+    assert.deepEqual(validateAction({ type: "standby", scene }), { type: "standby", scene });
+    assert.deepEqual(validateAction({ type: "ambient_settings", saver: scene }), {
+      type: "ambient_settings",
+      saver: scene,
+    });
+  }
+  assert.deepEqual(
+    validateAction({ type: "ambient_settings", saver: "landscape", wallpaper: "0123456789abcdef" }),
+    { type: "ambient_settings", saver: "landscape", wallpaper: "0123456789abcdef" },
+  );
+  for (const bad of [
+    { type: "standby", scene: "12-Moon Sea" },
+    { type: "standby", scene: "../server" },
+    { type: "ambient_settings", saver: "auto" },
+    { type: "ambient_settings", saver: "music" },
+    { type: "ambient_settings", saver: "https://evil.example" },
+    { type: "ambient_settings", saver: "aurora", wallpaper: "0123456789abcdef" },
+    { type: "ambient_settings", saver: "12-moon-sea", wallpaper: "0123456789abcdef" },
+  ])
+    assert.throws(() => validateAction(bad), JSON.stringify(bad));
+  assert.equal(
+    (
+      await post("/api/actions", {
+        actions: [{ type: "ambient_settings", saver: "12-moon-sea" }],
+      })
+    ).status,
+    200,
+  );
+  assert.deepEqual(keeps.at(-1), ["12-moon-sea", undefined]);
   for (const idleMinutes of [0, 2, 5, 10, 15]) {
     assert.equal(
       (

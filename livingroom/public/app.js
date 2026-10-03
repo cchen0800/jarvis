@@ -1478,9 +1478,49 @@
     } catch {}
     return true;
   }
-  // Smiski is the screensaver (Chris, 2026-10-02); "auto" still rotates.
+  // One Smiski clip held up, or one of the fifty themes by its id: the
+  // screensaver (tvos/standby.js) takes these names as they are.
+  const direct = (pick) =>
+    /^smiski-(day|night|dark)$/.test(pick) || /^\d\d-[a-z0-9-]+$/.test(pick);
+  // The screensaver this TV starts on. Smiski (Chris, 2026-10-02) until the
+  // phone's Settings page picks another: a scene, a clip, a theme, or one
+  // picture.
+  let kept = { scene: "smiski" };
+  if (tv) {
+    try {
+      const saved = JSON.parse(localStorage.getItem("jarvis-saver") || "null");
+      if (saved && (SCENE_VIEWS[saved.scene] || direct(saved.scene)))
+        kept = {
+          scene: saved.scene,
+          ...(/^[a-f0-9]{16}$/.test(saved.wallpaper || "")
+            ? { wallpaper: saved.wallpaper }
+            : {}),
+        };
+    } catch {}
+  }
+  function keepSaver(scene, wallpaper) {
+    if (scene === "music" || !(SCENE_VIEWS[scene] || direct(scene))) return false;
+    kept = { scene, ...(wallpaper ? { wallpaper } : {}) };
+    try {
+      localStorage.setItem("jarvis-saver", JSON.stringify(kept));
+    } catch {}
+    return true;
+  }
+  // Start the kept screensaver. One that cannot show now (its pictures did
+  // not load) gives way to Smiski, so an idle TV never stays lit.
+  const sleepKept = () =>
+    sleepStage(
+      kept.scene,
+      undefined,
+      canSelectWallpaper(kept.scene, kept.wallpaper) ? kept.wallpaper : undefined,
+    ) || sleepStage("smiski");
+  // "auto" rotates the scenes.
   function sleepStage(pick = "smiski", cycle, wallpaper) {
-    if (!tv || !saver || (pick !== "auto" && !availableSavers().includes(pick)))
+    if (
+      !tv ||
+      !saver ||
+      (pick !== "auto" && !direct(pick) && !availableSavers().includes(pick))
+    )
       return false;
     if (wallpaper && !canSelectWallpaper(pick, wallpaper)) return false;
     selectedWallpaper = wallpaper || null;
@@ -1495,7 +1535,7 @@
     waking = false;
     activeSaver = pick;
     updateSaverData();
-    const scene = SCENE_VIEWS[pick] || {};
+    const scene = SCENE_VIEWS[pick] || (direct(pick) ? { scene: pick } : {});
     const photo = wallpaper
       ? (ambient.wallpapers || []).find((w) => w.id === wallpaper)?.src
       : undefined;
@@ -1549,12 +1589,13 @@
       sleep: sleepStage,
       canSelect: canSelectWallpaper,
       configure: configureAmbient,
+      keep: keepSaver,
       // The phone's Previous and Next theme: the first press starts the
       // screensaver as last picked, each one after takes a step.
       step: (dir) => {
         if (!saver?.step) return null;
         if (!sleeping() || waking) {
-          if (!sleepStage(activeSaver || undefined)) sleepStage();
+          if (!sleepStage(activeSaver || undefined)) sleepKept();
           return saver.where();
         }
         return saver.step(dir);
@@ -1567,6 +1608,8 @@
         idleMinutes,
         available: availableSavers(),
         wallpaper: selectedWallpaper,
+        saver: kept.scene,
+        saverWallpaper: kept.wallpaper || null,
       }),
     };
     saver =
@@ -1577,7 +1620,7 @@
           if (l) setLight({ name, on: !l.on });
         },
       }) || null;
-    $("#tv-ambient").addEventListener("click", () => sleepStage());
+    $("#tv-ambient").addEventListener("click", () => sleepKept());
     const more = $(".more-tile");
     more.addEventListener("focus", () => focusService("more"));
     hoverFocus(more, "more");
@@ -1607,7 +1650,7 @@
           idleMinutes > 0 &&
           Date.now() - lastActivity >= idleMinutes * 60000
         )
-          sleepStage();
+          sleepKept();
       }
     }, 1000);
     document.addEventListener("visibilitychange", () => {
@@ -1746,7 +1789,7 @@
       else if (e.key === "ArrowUp") {
         const chip = chips.includes(lastChip) ? lastChip : chips[0];
         chip?.focus({ preventScroll: true });
-      } else if (e.key === "ArrowDown") sleepStage();
+      } else if (e.key === "ArrowDown") sleepKept();
       else return false;
       return true;
     }
@@ -1767,7 +1810,7 @@
     );
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        if (tab === "apps") sleepStage();
+        if (tab === "apps") sleepKept();
         else changeTab("apps");
         e.preventDefault();
         return;

@@ -113,7 +113,7 @@
   // A face the phone shows over the TV's own for a moment: 'apps' (Now was
   // tapped) or 'pad' (the dock's Pointer). A change on the TV puts it away.
   let shown = '';
-  let walls = [], choices = {}, source = null;
+  let walls = [], choices = {}, source = null, themes = [];
   let speed = Number(store.get('speed', 1.5));
   if (!(speed >= 0.5 && speed <= 3)) speed = 1.5;
 
@@ -1814,7 +1814,12 @@
       return;
     }
     if (what === 'screensaver') {
-      if (!send(room.key === 'bedroom' ? {type: 'ambient'} : {type: 'standby', scene: 'auto'})) return;
+      // The living room's P3 says which screensaver it keeps; one that
+      // does not say yet (an older page) takes turns, as before.
+      const a = s.status?.ambient;
+      if (!send(room.key === 'bedroom' ? {type: 'ambient'}
+        : a?.saver ? {type: 'standby', scene: a.saver, ...(a.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})}
+        : {type: 'standby', scene: 'auto'})) return;
       if (s.status) s.status = {...s.status, ambient: {...(s.status.ambient || {}), sleeping: true}};
       shown = ''; paintStatus(); pollSoon(500, 2000);
       return;
@@ -2523,7 +2528,8 @@
   // changes every 3 minutes, the one at this moment's place in the list.
   let shownWall = null, layer = 0;
   const accents = store.get('accents', {});
-  const choice = () => choices[room.lights] || {id: null, source: 'bing', rotate: false};
+  const choice = () => ({id: null, source: 'bing', rotate: false, ...(choices[room.lights] || {}),
+    saver: choices[room.lights]?.saver || 'smiski'});
   const pool = from => walls.filter(w => w.from === from);
   const nowPick = list => list.length ? list[Math.floor(Date.now() / 180000) % list.length] : null;
   function onTv() {
@@ -2546,6 +2552,7 @@
       const got = await call('/wallpapers', undefined, {timeout: 15000});
       walls = got.wallpapers || [];
       choices = got.rooms || {};
+      themes = got.themes || [];
     } catch { /* keep what we have */ }
     paintWall();
     if (panel === 'settings') paintSettings();
@@ -2635,22 +2642,50 @@
   // tab. The status check repaints Settings every 3 seconds, and rebuilding
   // a row that did not change would snap a scrolled row back to its start.
   let wallsKey = '', sceneRowsKey = '';
+  // The Screensaver tabs. Photos and Art are pictures from the gallery. The
+  // other two are things the screensaver draws or plays (tvos/standby.js):
+  // the Smiski clips, taking turns by the hour or one held up, and the
+  // three drawn scenes with the fifty themes after them.
+  const isPhotos = s => s === 'bing' || s === 'wallhaven';
+  const photoSource = () => isPhotos(source) ? source : choice().source || 'bing';
+  const tabOf = id => id === 'photos' ? null : id.startsWith('smiski') ? 'smiski' : 'themes';
+  const SMISKI = [['smiski', 'Auto'], ['smiski-day', 'Day'], ['smiski-night', 'Night'], ['smiski-dark', 'Dark']];
+  const DRAWN = [['flow', 'Flow'], ['aurora', 'Aurora'], ['sky', 'Outside']];
+  function saverTiles(tab) {
+    if (tab === 'themes') return [...DRAWN.map(([id, name]) => ({id, name})),
+      ...themes.map(t => ({id: t.id, name: t.name, img: '/tvos/themes/thumbs/' + t.id + '.jpg'}))];
+    // Auto wears the clip the hour would play: day from 6 AM to 6 PM.
+    const h = new Date().getHours(), now = h < 6 || h >= 18 ? 'smiski-night' : 'smiski-day';
+    return SMISKI.map(([id, name]) => ({id, name, img: '/tvos/video/' + (id === 'smiski' ? now : id) + '.jpg'}));
+  }
+  const saverLabel = id => id === 'smiski' ? 'Smiski' : id.startsWith('smiski-') ? 'Smiski ' + id.slice(7)
+    : DRAWN.find(x => x[0] === id)?.[1] || themes.find(t => t.id === id)?.name || 'Screensaver';
   function paintSettings() {
     const c = choice();
-    if (!source) source = c.source || 'bing';
-    $('#wall-note').textContent = 'Picking one shows it on the ' + room.tv + ' as its screensaver, and here behind the glass.';
+    if (!source) source = tabOf(c.saver) || c.source || 'bing';
+    const photos = isPhotos(source);
+    $('#wall-note').textContent = photos ? 'Picking one shows it on the ' + room.tv + ' as its screensaver, and here behind the glass.'
+      : 'What the ' + room.tv + ' shows when it rests.';
     for (const b of $$('[data-source]')) b.setAttribute('aria-pressed', String(b.dataset.source === source));
     const showing = currentWall();
-    const list = pool(source).slice(0, 24);
-    const key = [room.key, source, list.map(w => w.id).join()].join('|');
+    const list = photos ? pool(source).slice(0, 24) : saverTiles(source);
+    const key = [room.key, source, list.map(w => w.id + (w.img || '')).join()].join('|');
     if (key !== wallsKey) {
       wallsKey = key;
-      refill($('#walls'), (list.length ? list.map(w => el('button', {type: 'button', class: 'wall-pick',
-        'data-id': w.id, 'aria-label': w.title || w.credit || 'Wallpaper', onclick: () => pickWall(w)},
-      el('img', {src: w.thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer'}),
-      el('span', {}, (w.from === 'bing' ? w.credit || w.title : w.title) || 'Picture'))) : [el('p', {class: 'note'}, 'No pictures yet. The Mini fetches new ones every 6 hours.')]));
+      $('#walls').classList.toggle('wide', !photos);
+      refill($('#walls'), !photos ? list.map(t => el('button', {type: 'button', class: 'wall-pick',
+        'data-saver': t.id, 'aria-label': t.name, onclick: () => pickSaver(t)},
+      t.img ? el('img', {src: t.img, alt: '', loading: 'lazy', decoding: 'async'}) : el('i', {class: 'drawn ' + t.id}),
+      el('span', {}, t.name)))
+        : (list.length ? list.map(w => el('button', {type: 'button', class: 'wall-pick',
+          'data-id': w.id, 'aria-label': w.title || w.credit || 'Wallpaper', onclick: () => pickWall(w)},
+        el('img', {src: w.thumb, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer'}),
+        el('span', {}, (w.from === 'bing' ? w.credit || w.title : w.title) || 'Picture'))) : [el('p', {class: 'note'}, 'No pictures yet. The Mini fetches new ones every 6 hours.')]));
     }
-    for (const b of $$('#walls [data-id]')) b.setAttribute('aria-pressed', String(Boolean(showing) && showing.id === b.dataset.id));
+    // The ring is on the screensaver the TV rests on, and on nothing else.
+    for (const b of $$('#walls [data-id]')) b.setAttribute('aria-pressed', String(c.saver === 'photos' && Boolean(showing) && showing.id === b.dataset.id));
+    for (const b of $$('#walls [data-saver]')) b.setAttribute('aria-pressed', String(c.saver === b.dataset.saver));
+    $('#rotate-row').hidden = !photos;
     $('#rotate').checked = Boolean(c.rotate);
     if (room.key === 'living') {
       const idle = here().status?.ambient?.idleMinutes;
@@ -2861,12 +2896,15 @@
     // The other collection's pictures slide in, one after another.
     if (source !== b.dataset.source) { begin($('#walls')); $('#walls').scrollTo?.({left: 0}); }
     source = b.dataset.source; paintSettings();
-    if (choice().rotate) saveChoice({source, rotate: true}).then(() => wallToTv('Start the changing pictures')).catch(e => say(e.message, true));
+    // Changing pictures follow the collection, but only while pictures are
+    // the screensaver: a look at the photos never takes the TV off Smiski.
+    const c = choice();
+    if (isPhotos(source) && c.rotate && c.saver === 'photos') saveChoice({source, rotate: true}).then(() => wallToTv('Start the changing pictures')).catch(e => say(e.message, true));
   });
   async function saveChoice(patch) {
     const where = room.lights;
     const out = await call('/wallpapers/choose', {room: where, ...patch});
-    choices[where] = {id: out.id, source: out.source, rotate: out.rotate, at: out.at};
+    choices[where] = {id: out.id, source: out.source, rotate: out.rotate, saver: out.saver, at: out.at};
     return out;
   }
   // A TV only shows a picture in its screensaver, and starting the
@@ -2880,26 +2918,45 @@
     return confirm(what + ' on the ' + room.tv + ' now? That closes ' + title + '.');
   }
   // The choice just saved, on the TV now, as its screensaver: `w` is one
-  // picture, none means the changing pictures. The living room's P3 takes
-  // the picture with its scene. The bedroom page asks this Mini for the
-  // choice itself (tvos/os.js, /tvos/api/standby), so it only needs the nudge.
-  async function wallToTv(what, w) {
+  // picture, none means the changing pictures; `id` is a Smiski clip, a
+  // scene or a theme instead. The bedroom page asks this Mini for the
+  // choice itself (tvos/os.js, /tvos/api/standby), so it only needs the
+  // nudge. The living room's P3 has no way to ask, so it is told twice:
+  // once to keep the choice for the next time the TV rests, once to show it.
+  const livingScene = id => id === 'flow' ? 'generative' : id;
+  async function wallToTv(what, w, id) {
+    const living = room.key === 'living';
+    const scene = id ? livingScene(id) : (w ? w.from : photoSource()) === 'wallhaven' ? 'futuristic' : 'landscape';
+    const pick = {scene, ...(w ? {wallpaper: w.id} : {})};
+    let kept = '';
+    if (living) {
+      try { await tvAction({type: 'ambient_settings', saver: pick.scene, ...(w ? {wallpaper: w.id} : {})}); }
+      catch (e) { kept = e.message; }
+    }
     if (!mayTakeTv(what)) {
-      say(tvAt() === 'off' ? 'The ' + room.device + ' is off, so only the phone changed' : 'Only the phone changed');
+      say(kept || (tvAt() === 'off' ? 'Saved. The ' + room.tv + ' is off, so it shows when it is on.'
+        : 'Saved. It shows the next time the ' + room.tv + ' rests.'), Boolean(kept));
       return;
     }
-    const action = room.key === 'bedroom' ? {type: 'ambient'}
-      : w ? {type: 'standby', scene: w.from === 'bing' ? 'landscape' : 'futuristic', wallpaper: w.id}
-      : {type: 'standby', scene: source === 'wallhaven' ? 'futuristic' : 'landscape'};
     let out;
     // The choice is saved either way; a TV that refuses only says why.
-    try { out = await tvAction(action); } catch (e) { say(e.message, true); return; }
-    if (room.key === 'bedroom') {
+    try { out = await tvAction(living ? {type: 'standby', ...pick} : {type: 'ambient'}); } catch (e) { say(e.message, true); return; }
+    if (kept) say('On the TV now, but not saved on it: ' + kept, true);
+    else if (!living) {
       const dark = st.bedroom.tv && st.bedroom.tv.awake === false;
       say(dark ? 'Saved. The bedroom TV is off, so it shows when the TV is on.'
-        : w ? 'On the bedroom TV now' : 'Pictures change every 3 minutes on the bedroom TV');
-    } else say(out.message || (w ? 'Picture sent to the TV' : 'Pictures change every 3 minutes'));
+        : id ? saverLabel(id) + ' on the bedroom TV now' : w ? 'On the bedroom TV now' : 'Pictures change every 3 minutes on the bedroom TV');
+    } else say(id ? saverLabel(id) + ' on the living room TV now' : out.message || (w ? 'Picture sent to the TV' : 'Pictures change every 3 minutes'));
     pollSoon(600, 1800);
+  }
+  // Smiski, a scene or a theme, picked as the room's screensaver.
+  async function pickSaver(t) {
+    try {
+      await saveChoice({saver: t.id});
+      paintSettings();
+      await wallToTv('Show ' + saverLabel(t.id), null, t.id);
+    } catch (e) { say(e.message, true); }
+    paintSettings();
   }
   async function pickWall(w) {
     try {
@@ -2914,12 +2971,12 @@
     const on = e.target.checked;
     try {
       if (on) {
-        await saveChoice({rotate: true, source: source || 'bing'});
+        await saveChoice({rotate: true, source: photoSource()});
         await wallToTv('Start the changing pictures');
       } else {
         // Keep the picture on screen now, here and on the TV.
         const w = currentWall();
-        await saveChoice(w ? {id: w.id} : {rotate: false, source: source || 'bing'});
+        await saveChoice(w ? {id: w.id} : {rotate: false, source: photoSource()});
         say('The picture stays put');
       }
     } catch (err) { e.target.checked = !on; say(err.message, true); }

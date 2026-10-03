@@ -247,7 +247,8 @@ class TheRoomsPicturesTests(unittest.TestCase):
         self.assertFalse(any(s.startswith("http:") for s in srcs))
 
     def test_each_room_keeps_its_own_picture(self) -> None:
-        self.assertEqual(wallpapers.chosen()["bedroom"], {"id": None, "source": "bing", "rotate": False, "at": 0.0})
+        self.assertEqual(wallpapers.chosen()["bedroom"],
+                         {"id": None, "source": "bing", "rotate": False, "saver": "smiski", "at": 0.0})
         pick = wallpapers.gallery()[3]["id"]
         out = wallpapers.choose("living room", wallpaper=pick)
         self.assertEqual((out["ok"], out["room"], out["id"]), (True, "living room", pick))
@@ -314,6 +315,55 @@ class TheRoomsPicturesTests(unittest.TestCase):
         out = server._tvos_standby()
         self.assertEqual(out["pick"], {"scene": "photos"})
         self.assertEqual({p["from"] for p in out["photos"]}, {"wallhaven"})
+
+    # Chris, 2026-10-03: "choose from all the different themes and wall
+    # papers, including the smiski ones", on the Settings page.
+    def test_the_phone_lists_the_fifty_themes_the_tv_has(self) -> None:
+        rows = wallpapers.themes()
+        self.assertEqual(len(rows), 50)
+        self.assertEqual(rows[11], {"id": "12-moon-sea", "name": "Moon sea", "group": "Nature"})
+        self.assertNotIn("00-example", [r["id"] for r in rows])
+        for r in rows:
+            self.assertTrue((wallpapers.THEMES_FILE.parent / f"{r['id']}.html").is_file(), r["id"])
+            self.assertTrue((wallpapers.THEMES_FILE.parent / "thumbs" / f"{r['id']}.jpg").is_file(), r["id"])
+
+    def test_a_theme_or_a_smiski_clip_becomes_the_rooms_screensaver(self) -> None:
+        for saver in ("12-moon-sea", "smiski-night", "aurora", "smiski"):
+            out = wallpapers.choose("bedroom", saver=saver)
+            self.assertEqual(out["saver"], saver)
+            self.assertEqual(wallpapers.chosen()["bedroom"]["saver"], saver)
+            self.assertEqual(wallpapers.screensaver("bedroom")["pick"]["scene"], saver)
+        self.assertEqual(wallpapers.chosen()["living room"]["saver"], "smiski")
+        for bad in ("99-not-a-theme", "00-example", "../server", "music", ""):
+            with self.assertRaises(ValueError):
+                wallpapers.choose("bedroom", saver=bad)
+        self.assertEqual(wallpapers.chosen()["bedroom"]["saver"], "smiski")
+
+    def test_a_theme_keeps_the_rooms_picture_behind_the_apps(self) -> None:
+        pick = wallpapers.gallery()[2]
+        wallpapers.choose("bedroom", wallpaper=pick["id"])
+        self.assertEqual(wallpapers.chosen()["bedroom"]["saver"], "photos")
+        wallpapers.choose("bedroom", saver="07-skyspace")
+        got = wallpapers.screensaver("bedroom")
+        # The home screen wears pick.photo; the screensaver shows pick.scene.
+        self.assertEqual(got["pick"], {"scene": "07-skyspace", "photo": pick["src"]})
+        self.assertEqual(wallpapers.chosen()["bedroom"]["id"], pick["id"])
+        # A picture picked again, or the changing pictures, is the photo scene.
+        wallpapers.choose("bedroom", source="bing", rotate=True)
+        self.assertEqual(wallpapers.screensaver("bedroom")["pick"], {"scene": "photos"})
+
+    def test_a_choice_saved_before_there_were_screensavers_is_smiski(self) -> None:
+        # The Mini's file from before 2026-10-03 has a picture and no saver.
+        pick = wallpapers.gallery()[0]
+        wallpapers.CHOICES_FILE.write_text(json.dumps(
+            {"bedroom": {"id": pick["id"], "source": "bing", "rotate": False, "at": 5.0}}))
+        self.assertEqual(wallpapers.chosen()["bedroom"]["saver"], "smiski")
+        self.assertEqual(wallpapers.screensaver("bedroom")["pick"], {"scene": "smiski", "photo": pick["src"]})
+
+    def test_a_screensaver_with_no_pictures_fetched_yet_still_shows(self) -> None:
+        wallpapers.choose("bedroom", saver="41-first-light")
+        self.file.write_text(json.dumps({"pool": [], "at": 0}))
+        self.assertEqual(wallpapers.screensaver("bedroom"), {"pick": {"scene": "41-first-light"}})
 
     def test_a_guest_cannot_read_or_pick_pictures(self) -> None:
         with patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON})):
