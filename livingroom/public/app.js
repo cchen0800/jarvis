@@ -809,7 +809,7 @@
   const roomVisible = () => tv || tab === "livingroom";
   const shortName = (name) =>
     ({
-      "Living room lamp": "Lamp",
+      "Living room lamp": "Arch lamp",
       "living room TV light": "TV light",
       "Living room ikea lamp": "IKEA lamp",
     })[name] || name;

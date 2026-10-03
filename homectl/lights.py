@@ -371,7 +371,8 @@ ALIASES = {
     "Living room ikea lamp": ("ikea lamp", "the ikea lamp", "ikea",
                               "floor lamp", "the floor lamp", "plug",
                               "the plug", "smart plug"),
-    "Living room lamp": ("living room lamp", "the living room lamp"),
+    "Living room lamp": ("living room lamp", "the living room lamp",
+                         "arch lamp", "the arch lamp"),
     "living room TV light": ("living room tv", "living room tv light",
                              "living room backlight", "living room strip"),
 }

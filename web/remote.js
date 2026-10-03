@@ -94,7 +94,7 @@
     {label: 'Daylight', hex: 'eef3ff', kelvin: 5600}, {label: 'Coral', hex: 'f07a52'},
     {label: 'Blue', hex: '6f9dff'}, {label: 'Violet', hex: 'b38cff'}];
   const SHORT = {'bedroom bulb': 'Bulb', 'chris light bars': 'Light bars', 'rgbic tv backlight': 'TV backlight',
-    'living room lamp': 'Lamp', 'living room tv light': 'TV light', 'living room ikea lamp': 'IKEA lamp'};
+    'living room lamp': 'Arch lamp', 'living room tv light': 'TV light', 'living room ikea lamp': 'IKEA lamp'};
   const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];   // bit 0 is Monday
   const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   // Answers too plain to be worth a toast.
