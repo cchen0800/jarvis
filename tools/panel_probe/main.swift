@@ -24,6 +24,16 @@ import WebKit
 // Written 2026-10-02 for "full screen doesn't work sometimes for YouTube":
 // YouTube's own full screen worked here in all 11 cases, so the fault was
 // the remote's second Full screen button, not the page.
+//
+// PROBE_SHOT_S=3 also takes the TV app's own photo of the page every 3
+// seconds, the way Snapshot.swift does (snapshot, join, JPEG, write), and
+// prints what each one cost. glide.json scrolls a page 4 px a frame for 21
+// seconds and counts the late frames:
+//
+//   PROBE_SHOT_S=3 /tmp/panel_probe "https://www.youtube.com/results?search_query=skateboarding" tools/panel_probe/glide.json /tmp/shots tvos/media.js
+//
+// Measured 2026-10-03 on an M5 laptop: 0 and 2 freezes over 50 ms with the
+// photo off, 8 and 9 with it on, one every 3 seconds, 65 to 97 ms each.
 
 let SOFT = ProcessInfo.processInfo.environment["PROBE_SOUND"] == "soft"
 // Muted by default. "soft" leaves the sound on at 1 percent, to try a play
@@ -81,6 +91,40 @@ let MEASURE = """
         web.navigationDelegate = self
         win.orderFrontRegardless()
         win.makeFirstResponder(web)
+    }
+
+    // The TV app's own photo of the page, on a timer (PROBE_SHOT_S).
+    var shotBusy = false
+    var shotTimer: Timer?
+    func startShots(every: Double) {
+        guard every > 0 else { return }
+        let t = Timer(timeInterval: every, repeats: true) { _ in
+            Task { @MainActor in self.takePeriodicShot() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        shotTimer = t
+    }
+    func takePeriodicShot() {
+        guard !shotBusy else { print("{\"shot\":\"skipped, one is in flight\"}"); fflush(stdout); return }
+        shotBusy = true
+        let t0 = Date()
+        web.takeSnapshot(with: nil) { image, _ in
+            let t1 = Date()
+            defer { self.shotBusy = false }
+            guard let image else { print("{\"shot\":\"no image\"}"); fflush(stdout); return }
+            // The stage underneath and the panel over it, as StageWindow.snapshot draws them.
+            let out = NSImage(size: image.size)
+            out.lockFocus()
+            image.draw(in: NSRect(origin: .zero, size: image.size))
+            image.draw(in: NSRect(origin: .zero, size: image.size))
+            out.unlockFocus()
+            guard let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.6]) else { return }
+            try? data.write(to: self.out.appendingPathComponent("periodic-shot.jpg"), options: .atomic)
+            let t2 = Date()
+            print("{\"shot\":{\"page_ms\":\(Int(t1.timeIntervalSince(t0) * 1000)),\"app_ms\":\(Int(t2.timeIntervalSince(t1) * 1000)),\"w\":\(rep.pixelsWide),\"h\":\(rep.pixelsHigh),\"kb\":\(data.count / 1024)}}")
+            fflush(stdout)
+        }
     }
 
     func js(_ source: String) async -> Any? {
@@ -194,6 +238,7 @@ app.setActivationPolicy(.accessory)
 MainActor.assumeIsolated {
     let probe = Probe(steps: steps, out: outDir, media: media.trimmingCharacters(in: .whitespacesAndNewlines))
     probe.web.load(URLRequest(url: url))
+    probe.startShots(every: Double(ProcessInfo.processInfo.environment["PROBE_SHOT_S"] ?? "") ?? 0)
     Task { @MainActor in
         await probe.run()
         exit(0)

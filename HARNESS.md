@@ -83,7 +83,11 @@ own two web views and composites them the way the screen stacks them: the
 stage underneath, the browser panel over it at the frame it really occupies.
 No permission is involved, because an app photographing its own content needs
 none. Every three seconds by default (`BURSE_SHOT_S`, 0 turns it off), skipped
-rather than queued while one is in flight. It lands as `shot.jpg` beside
+rather than queued while one is in flight. The launch file sets it to 0
+(`launchd/com.chris.burse-stage.plist`): each photo holds the app's main
+thread, and a scroll froze for about 0.1 s every 3 seconds (2026-10-03).
+With the timer off this file is old or missing; read `X-Shot-Age`, or ask
+for a fresh picture of the open app with `POST /stage/shot`. It lands as `shot.jpg` beside
 `status.json`, and `GET /stage/shot` serves it behind the token with its real
 age in the `X-Shot-Age` header.
 
