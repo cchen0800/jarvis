@@ -431,6 +431,24 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   return {server,pairing,run,enqueue};
 }
 
+// Keeps trying until the TV's browser is attached. After a power cut Chrome
+// was slower than one try, and the server ran with no TV until a person
+// restarted it (2026-10-03). browser.start() opens the browser one time only,
+// so each later try looks for that same browser.
+export async function attachTv(browser,{every=5000,log=console,wait=ms=>new Promise(done=>setTimeout(done,ms)),stopped=()=>false}={}) {
+  let last;
+  while(!stopped()) {
+    try {await browser.start();log.log('Living-room browser connected.');return true;}
+    catch(error) {
+      // One line for each new reason, not one line for each try.
+      if(error.message!==last) log.error(error.message+' Trying again every '+every/1000+' seconds.');
+      last=error.message;
+    }
+    await wait(every);
+  }
+  return false;
+}
+
 async function main() {
   if(typeof WebSocket==='undefined') throw new Error('Node 22 or later is required.');
   const args=process.argv.slice(2);
@@ -448,10 +466,9 @@ async function main() {
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');
-  if(args.includes('--open-tv') || args.includes('--headless')) {
-    try {await browser.start();console.log('Living-room browser connected.');} catch(error) {console.error(error.message);}
-  }
-  const stop=async()=> {server.close();server.closeAllConnections();await browser.close();process.exit(0);};
+  let stopping=false;
+  const stop=async()=> {stopping=true;server.close();server.closeAllConnections();await browser.close();process.exit(0);};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
+  if(args.includes('--open-tv') || args.includes('--headless')) attachTv(browser,{stopped:()=>stopping});
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) main().catch(error=> {console.error(error.message);process.exit(1);});

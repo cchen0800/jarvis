@@ -75,8 +75,10 @@ export class CDP {
 }
 
 export class Browser {
-  constructor({home,profile,port=9225,headless=false,binary,volumeScript}) {
-    Object.assign(this,{home,profile,port,headless,volumeScript});
+  // startWait is how long start() looks for the browser's home page. After a
+  // power cut the P3's Chrome took longer than the old 10 seconds (2026-10-03).
+  constructor({home,profile,port=9225,headless=false,binary,volumeScript,startWait=60000}) {
+    Object.assign(this,{home,profile,port,headless,volumeScript,startWait});
     this.base = 'http://127.0.0.1:'+port; this.sessions = new Map(); this.cursor = {x:400,y:300};
     // Chrome first since 2026-10-02 (Chris's pick); Edge is the fallback.
     // Edge plays 4K on Netflix and Chrome stops at 1080p.
@@ -102,31 +104,41 @@ export class Browser {
       throw new Error('Refusing a browser connection outside this P3.');
     const session = new CDP(url.href); await session.ready; this.sessions.set(page.id,session); return session;
   }
+  // Opens the TV's browser. start() calls this one time only: a second
+  // start() after a slow launch looks for that browser again and never opens
+  // a second one.
+  launch() {
+    if (!this.binary || !existsSync(this.binary)) throw new Error('Edge or Chrome was not found.');
+    mkdirSync(this.profile,{recursive:true});
+    // Chrome dropped --disable-session-crashed-bubble; --hide-crash-restore-bubble
+    // is what keeps "Restore pages?" off the TV after a real crash now.
+    const args = ['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+this.port,
+      '--user-data-dir='+resolve(this.profile),'--no-first-run','--disable-session-crashed-bubble',
+      '--hide-crash-restore-bubble',
+      '--new-window',...(this.headless ? ['--headless=new','--window-size=1280,800'] : ['--start-fullscreen']),this.home];
+    // Detached, because on Windows node puts a child in a job that dies
+    // with node. Every server restart killed the TV's browser: the app on
+    // screen closed, and Chrome came back asking "Restore pages?" (2026-10-02).
+    // Detached, it outlives the server, and the next start() reattaches.
+    this.process = spawn(this.binary,args,{stdio:'ignore',detached:!this.headless});
+    if(!this.headless) this.process.unref();
+    this.process.once('error',e => {this.spawnError=e;});
+  }
   async start() {
     let existing;
     try { existing = await this.pages(); } catch {}
-    if (existing && !existing.some(page => page.url === this.home))
+    const atHome = () => existing?.some(page => page.url === this.home);
+    // A browser that this server opened is ours, even before its page loads.
+    if (existing && !this.process && !atHome())
       throw new Error('Debugging port is in use by another browser. Close that browser or choose a different CDP port.');
-    if (!existing) {
-      if (!this.binary || !existsSync(this.binary)) throw new Error('Edge or Chrome was not found.');
-      mkdirSync(this.profile,{recursive:true});
-      // Chrome dropped --disable-session-crashed-bubble; --hide-crash-restore-bubble
-      // is what keeps "Restore pages?" off the TV after a real crash now.
-      const args = ['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+this.port,
-        '--user-data-dir='+resolve(this.profile),'--no-first-run','--disable-session-crashed-bubble',
-        '--hide-crash-restore-bubble',
-        '--new-window',...(this.headless ? ['--headless=new','--window-size=1280,800'] : ['--start-fullscreen']),this.home];
-      // Detached, because on Windows node puts a child in a job that dies
-      // with node. Every server restart killed the TV's browser: the app on
-      // screen closed, and Chrome came back asking "Restore pages?" (2026-10-02).
-      // Detached, it outlives the server, and the next start() reattaches.
-      this.process = spawn(this.binary,args,{stdio:'ignore',detached:!this.headless});
-      if(!this.headless) this.process.unref();
-      let spawnError; this.process.once('error',e => {spawnError=e;});
-      for (let i=0;i<40;i++) {
-        if (spawnError) throw spawnError;
-        try {existing = await this.pages(); if (existing.some(page=>page.url === this.home)) break;} catch {}
+    if (!existing && !this.process) this.launch();
+    if (this.process) {
+      const end = Date.now()+this.startWait;
+      while (!atHome() && Date.now() < end) {
+        // A browser that could not launch at all may be opened again.
+        if (this.spawnError) {const error=this.spawnError;this.spawnError=null;this.process=null;throw error;}
         await sleep(250);
+        try {existing = await this.pages();} catch {}
       }
     }
     const home = existing?.find(page=>page.url === this.home);
