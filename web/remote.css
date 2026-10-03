@@ -427,6 +427,14 @@ body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face
 .meal .stepper button:disabled { opacity: .35; }
 .meal .stepper output { min-width: 58px; text-align: center; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .meal .drop { flex: none; width: 40px; height: 40px; border-radius: 20px; color: rgba(255, 255, 255, .7); display: flex; align-items: center; justify-content: center; }
+.log-day { display: flex; flex-direction: column; padding: 4px 14px; border-radius: 20px; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .14); }
+.log-day .line { display: flex; align-items: baseline; gap: 10px; min-height: 40px; padding: 10px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.log-day .line + .line { border-top: .5px solid rgba(255, 255, 255, .12); }
+.log-day .line.day { font-weight: 600; }
+.log-day .when { flex: none; width: 76px; }
+.log-day .who { flex: 1 1 auto; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-day .line.day .who { color: var(--ink); }
+.log-day .n { flex: none; color: var(--ink-2); }
 .days { display: flex; gap: 4px; }
 .days button { width: 34px; height: 34px; border-radius: 17px; font-size: 12px; font-weight: 700; background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .75); --press: .86; transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .2s ease; }
 .days button[aria-pressed="true"] { background: var(--white); color: var(--dark); }

@@ -12,6 +12,7 @@ import json
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +27,9 @@ class _Base(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         log = Path(self.dir.name) / "feeder.jsonl"
         for p in (mock.patch.object(feeder, "LOG_FILE", log),
+                  mock.patch.object(feeder, "HISTORY_FILE",
+                                    Path(self.dir.name) / "history.jsonl"),
+                  mock.patch.object(feeder, "_history_read_at", 0.0),
                   mock.patch.object(feeder, "DAILY_CAP", 6),
                   mock.patch.object(feeder, "MAX_PER_FEED", 3)):
             p.start()
@@ -222,6 +226,204 @@ class TheScheduleIsTheFeedersOwnTests(_Base):
             out = feeder.set_schedule([{"time": "08:00", "portions": 1}])
         self.assertFalse(out["confirmed"])
         self.assertIn("did not confirm", out["said"])
+
+
+def _ms(day: datetime, clock: str) -> int:
+    hour, minute, second = (int(x) for x in clock.split(":"))
+    return int(day.replace(hour=hour, minute=minute, second=second,
+                           microsecond=0).timestamp() * 1000)
+
+
+def _cloud_lines(day: datetime) -> list[dict]:
+    """One day of TJ's feeder as the Tuya cloud returned it on 2026-10-03,
+    newest first: a button feed of 1 at 14:44 and the 19:08 meal of 3."""
+    return [{"event_time": _ms(day, at), "code": code, "value": value}
+            for at, code, value in (
+                ("19:08:24", "feed_state", "standby"),
+                ("19:08:21", "feed_state", "done"),
+                ("19:08:21", "feed_report", 3),
+                ("19:07:58", "feed_state", "feeding"),
+                ("14:44:29", "feed_state", "standby"),
+                ("14:44:26", "feed_state", "done"),
+                ("14:44:26", "feed_report", 1),
+                ("14:44:25", "feed_state", "feeding"),
+                ("12:43:15", "meal_plan", "fwYeAwF/EwgDAQ=="))]
+
+
+class EveryDropIsInTheHistoryTests(_Base):
+    """The feeder reports each drop to the Tuya cloud, whoever asked for it.
+    The history is those reports, kept in a file past the cloud's 7 days."""
+
+    MEALS = [{"time": "06:30", "portions": 3, "days": 0x7F, "on": True},
+             {"time": "19:08", "portions": 3, "days": 0x7F, "on": True}]
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(feeder, "SCHEDULE_FILE",
+                              Path(self.dir.name) / "schedule.json")
+        p.start()
+        self.addCleanup(p.stop)
+        feeder._save_copy(self.MEALS, feeder.encode_plan(self.MEALS), True,
+                          "test")
+        self.day = datetime.now() - timedelta(days=1)
+
+    def _history(self, lines, **kw):
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_cloud_events",
+                               return_value=lines) as cloud:
+            out = feeder.history(**kw)
+        return out, cloud
+
+    def test_a_meal_and_a_button_feed_are_told_apart(self):
+        drops = feeder.read_drops(_cloud_lines(self.day), [], self.MEALS)
+        self.assertEqual([(d["portions"], d["by"]) for d in drops],
+                         [(1, "manual"), (3, "schedule")])
+
+    def test_the_time_is_when_the_food_started_to_fall(self):
+        meal = feeder.read_drops(_cloud_lines(self.day), [], self.MEALS)[1]
+        self.assertEqual(meal["at"] * 1000, _ms(self.day, "19:07:58"))
+        self.assertEqual(meal["id"], _ms(self.day, "19:08:21"))
+
+    def test_a_feed_jarvis_sent_carries_who_asked(self):
+        own = [{"at": _ms(self.day, "14:44:24") / 1000, "portions": 1,
+                "by": "remote", "sent": True}]
+        drops = feeder.read_drops(_cloud_lines(self.day), own, self.MEALS)
+        self.assertEqual(drops[0]["by"], "remote")
+        self.assertEqual(drops[1]["by"], "schedule")
+
+    def test_a_meal_of_an_older_plan_is_still_a_meal(self):
+        lines = _cloud_lines(self.day)
+        drops = feeder.read_drops(lines, [], [])   # the plan is in the lines
+        self.assertEqual(drops[1]["by"], "schedule")
+        drops = feeder.read_drops(lines[:-1], [], [])
+        self.assertEqual(drops[1]["by"], "manual")
+
+    def test_a_report_with_no_start_line_keeps_its_own_time(self):
+        lines = [x for x in _cloud_lines(self.day)
+                 if x["value"] != "feeding"]
+        drops = feeder.read_drops(lines, [], self.MEALS)
+        self.assertEqual(drops[1]["at"] * 1000, _ms(self.day, "19:08:21"))
+        self.assertEqual(drops[1]["by"], "schedule")
+
+    def test_the_history_is_a_day_at_a_time_newest_first(self):
+        out, _ = self._history(_cloud_lines(self.day))
+        self.assertTrue(out["complete"])
+        day = out["days"][0]
+        self.assertEqual(day["day"], self.day.strftime("%Y-%m-%d"))
+        self.assertEqual(day["portions"], 4)
+        self.assertEqual([(f["at"][11:], f["portions"], f["by"])
+                          for f in day["feeds"]],
+                         [("19:08", 3, "schedule"), ("14:44", 1, "manual")])
+
+    def test_reading_twice_never_doubles_a_drop(self):
+        lines = _cloud_lines(self.day)
+        self._history(lines, refresh=True)
+        out, _ = self._history(lines, refresh=True)
+        self.assertEqual(out["days"][0]["portions"], 4)
+        self.assertEqual(len(feeder.HISTORY_FILE.read_text().splitlines()), 2)
+
+    def test_the_file_keeps_what_the_cloud_forgot(self):
+        self._history(_cloud_lines(self.day), refresh=True)
+        out, _ = self._history([], refresh=True)
+        self.assertEqual(out["days"][0]["portions"], 4)
+
+    def test_the_cloud_is_asked_from_the_last_drop_on(self):
+        self._history(_cloud_lines(self.day), refresh=True)
+        _, cloud = self._history([], refresh=True)
+        since = cloud.call_args[0][0]
+        self.assertEqual(since * 1000,
+                         _ms(self.day, "19:08:21") - feeder.OVERLAP_S * 1000)
+
+    def test_the_cloud_is_not_asked_on_every_read(self):
+        self._history(_cloud_lines(self.day))
+        _, cloud = self._history(_cloud_lines(self.day))
+        cloud.assert_not_called()
+        _, cloud = self._history(_cloud_lines(self.day), refresh=True)
+        cloud.assert_called_once()
+
+    def test_a_cloud_that_fails_shows_the_file_and_says_so(self):
+        self._history(_cloud_lines(self.day), refresh=True)
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_cloud_events",
+                               side_effect=RuntimeError("quota")):
+            out = feeder.history(refresh=True)
+        self.assertEqual(out["days"][0]["portions"], 4)
+        self.assertEqual(out["error"], "quota")
+
+    def test_without_cloud_keys_it_shows_only_what_jarvis_sent(self):
+        feeder.feed(2, by="remote")
+        out, _ = self._history(None)
+        self.assertFalse(out["complete"])
+        self.assertEqual(out["days"][0]["feeds"][0]["by"], "remote")
+        self.assertEqual(out["days"][0]["portions"], 2)
+
+    def test_the_dev_profile_never_asks_the_cloud(self):
+        feeder.feed(1, by="remote")
+        with mock.patch.object(feeder, "_cloud_events",
+                               side_effect=AssertionError("real cloud")):
+            out = feeder.history()
+        self.assertEqual(out["days"][0]["portions"], 1)
+
+    def test_status_counts_the_meals_too(self):
+        dev = mock.Mock()
+        dev.status.return_value = {"dps": {"4": "standby"}}
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_device", return_value=dev), \
+             mock.patch.object(feeder, "_today",
+                               return_value=self.day.strftime("%Y-%m-%d")), \
+             mock.patch.object(feeder, "_cloud_events",
+                               return_value=_cloud_lines(self.day)):
+            out = feeder.status()
+        self.assertEqual(out["dropped_today"], 4)
+        self.assertEqual(out["last_drop"]["by"], "schedule")
+        self.assertEqual(out["today"], 0)   # the cap counts Jarvis's share
+
+    def test_a_feed_makes_the_next_read_ask_the_cloud(self):
+        self._history(_cloud_lines(self.day))
+        dev = mock.Mock()
+        dev.status.return_value = {"dps": {"4": "done"}}
+        with mock.patch.object(devmode, "faking", return_value=False), \
+             mock.patch.object(feeder, "_device", return_value=dev), \
+             mock.patch.object(feeder.time, "sleep"):
+            feeder.feed(1)
+        _, cloud = self._history(_cloud_lines(self.day))
+        cloud.assert_called_once()
+
+
+class ReadingTheHistoryNeverFeedsTests(unittest.TestCase):
+    """A room that predates the history took any action it did not know as
+    "feed". So the history is a GET on a path of its own, which that room
+    answers with 404, and an unknown action now feeds nothing."""
+
+    def test_an_unknown_action_drops_no_food(self):
+        import server
+        with mock.patch.object(feeder, "feed") as feed:
+            for action in ("history", "log", "half"):
+                out = server._feeder_action({"action": action})
+                self.assertFalse(out["ok"], action)
+        feed.assert_not_called()
+
+    def test_no_action_is_still_a_feed(self):
+        import server
+        with mock.patch.object(feeder, "feed", return_value={"ok": True}) as feed:
+            server._feeder_action({"portions": 2})
+        feed.assert_called_once_with(2, by="voice")
+
+    def test_the_voice_reads_it_with_a_get(self):
+        with mock.patch.object(live.Tools, "_server_post") as post, \
+             mock.patch.object(live.Tools, "_server_get",
+                               return_value={"days": []}) as get:
+            live.Tools().run("feed_tj", {"action": "history"})
+        post.assert_not_called()
+        self.assertEqual(get.call_args[0][0], "/feeder/history")
+
+    def test_the_phone_reads_it_with_a_get(self):
+        from homectl import config
+        js = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("call('/feeder/history'", js)
+        self.assertNotIn("action: 'history'", js)
+        self.assertIn('id="tj-log"',
+                      (config.APP_DIR / "web" / "remote.html").read_text())
 
 
 class BothRemotesGetTheTabTests(unittest.TestCase):

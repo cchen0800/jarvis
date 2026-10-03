@@ -2340,8 +2340,9 @@
 
   // ============================================================== TJ
   // His feeder (homectl/feeder.py): one portion now, under the same caps as
-  // the voice, and the meal plan, which is written onto the feeder itself.
-  const tj = {status: null, plan: [], saved: '[]', limits: {max_meals: 10, max_portions: 12}, known: true};
+  // the voice, the meal plan, which is written onto the feeder itself, and
+  // the history: every drop the feeder reported, whoever asked for it.
+  const tj = {status: null, plan: [], saved: '[]', limits: {max_meals: 10, max_portions: 12}, known: true, history: null};
   const dirty = () => JSON.stringify(tj.plan) !== tj.saved;
   const clock = t => {
     const [h, m] = t.split(':').map(Number);
@@ -2353,9 +2354,12 @@
     if (tjBusy) return;
     tjBusy = true;
     try {
-      const [s, sc] = await Promise.all([call('/feeder', {action: 'status'}, {timeout: 25000}),
-        call('/feeder', {action: 'schedule', refresh: Boolean(refresh)}, {timeout: 25000})]);
+      // The history fails alone: an older room without it still feeds.
+      const [s, sc, h] = await Promise.all([call('/feeder', {action: 'status'}, {timeout: 25000}),
+        call('/feeder', {action: 'schedule', refresh: Boolean(refresh)}, {timeout: 25000}),
+        call('/feeder/history' + (refresh ? '?refresh=1' : ''), undefined, {timeout: 25000}).catch(() => null)]);
       tj.status = s;
+      if (h && Array.isArray(h.days)) tj.history = h;
       tj.known = sc.known !== false;
       tj.limits = {max_meals: sc.max_meals || 10, max_portions: sc.max_portions || 12};
       if (!dirty() || !tj.plan.length) {
@@ -2387,6 +2391,36 @@
     }
     $('#tj-last').textContent = lastLine;
     paintMeals();
+    paintLog();
+  }
+  // Who asked for a drop. The feeder does not say, so the room works it out.
+  const ASKED = {schedule: 'Scheduled', remote: 'Remote', voice: 'Voice', claude: 'Claude', manual: 'Feeder or app'};
+  const portions = n => n + (n === 1 ? ' portion' : ' portions');
+  function dayName(day, today) {
+    const [y, m, d] = day.split('-').map(Number);
+    if (day === today) return 'Today';
+    const [ty, tm, td] = today.split('-').map(Number);
+    if (Math.round((new Date(ty, tm - 1, td) - new Date(y, m - 1, d)) / 864e5) === 1) return 'Yesterday';
+    return new Date(y, m - 1, d).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+  }
+  let logShown = '';
+  function paintLog() {
+    const h = tj.history;
+    const days = h?.days || [];
+    const today = h?.today || dayOf(new Date());
+    const fedToday = days.find(d => d.day === today)?.portions || 0;
+    $('#tj-log-total').textContent = !h ? '' : !days.length ? 'Nothing yet'
+      : portions(fedToday) + ' today' + (h.complete ? '' : ' · Jarvis only');
+    // The same history is not drawn twice: the list would blink on each read.
+    const next = JSON.stringify([today, days]);
+    if (next === logShown) return;
+    logShown = next;
+    refill($('#tj-log'), days.map(d => el('div', {class: 'log-day'},
+      el('div', {class: 'line day'}, el('span', {class: 'who'}, dayName(d.day, today)), el('span', {class: 'n'}, portions(d.portions))),
+      ...d.feeds.map(f => el('div', {class: 'line'},
+        el('span', {class: 'when'}, clock(f.at.slice(11, 16))),
+        el('span', {class: 'who'}, ASKED[f.by] || 'Other'),
+        el('span', {class: 'n'}, portions(f.portions)))))));
   }
   // A meal card changes in place: the switch slides, a day lights up and
   // the portions count changes under the finger, with no rebuild to cut
@@ -2456,6 +2490,8 @@
         say(out.said || 'Fed TJ 1.', out.confirmed === false);
         // The paw gives a little hop when the food drops.
         play(b.querySelector('.ic'), [{transform: 'none'}, {transform: 'translateY(-5px) rotate(-12deg)'}, {transform: 'none'}], {duration: 460});
+        // The feeder's report of the drop reaches the history a little late.
+        setTimeout(() => loadTj(true), 8000);
       }
       loadTj(false);
     } catch (e) { tjSay(e.message, true); }

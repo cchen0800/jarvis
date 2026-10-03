@@ -299,7 +299,8 @@
     <p id="lights-note" class="note" role="status"></p>
   </section>
 
-  <!-- TJ: one portion now, and the meal plan the feeder keeps itself. -->
+  <!-- TJ: one portion now, the meal plan the feeder keeps itself, and
+       every drop the feeder reported, scheduled meals included. -->
   <section class="panel glass card" data-panel="tj" aria-label="TJ" hidden>
     <div class="head">
       <div class="titles"><h2>TJ</h2><span id="tj-line" class="sub">Asking the feeder…</span></div>
@@ -314,6 +315,8 @@
       <button type="button" id="tj-save" class="pill big save" disabled>Save schedule</button>
     </div>
     <p class="note centre">Meals are saved on the feeder, so they run even when Jarvis is down.</p>
+    <div class="row-head"><h3>History</h3><span id="tj-log-total" class="sub"></span></div>
+    <div id="tj-log" class="meals"></div>
   </section>
 
   <!-- Settings: things set once. Tonight's controls live on the TV tab. -->

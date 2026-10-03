@@ -755,9 +755,13 @@ def tv_glow(on: bool = True) -> str:
 @mcp.tool()
 def feed_tj(action: str = "feed", portions: int = 1) -> str:
     """TJ is Chris's cat. action "feed" drops that many portions of dry food
-    into his bowl; action "status" says when he last ate and how much today.
+    into his bowl; action "status" says when he last ate and how much today;
+    action "history" lists every drop the feeder made, scheduled meals
+    included. Whole portions only: the feeder cannot drop half of one.
     Only feed when Chris asks. The room caps portions per feed and per day,
     and the reply says so when it refuses."""
+    if (action or "").lower() == "history":
+        return _homectl_get("/feeder/history", timeout=20)
     return _homectl_post("/feeder", {"action": action, "portions": portions,
                                      "by": "claude"}, timeout=20)
 

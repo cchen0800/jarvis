@@ -1422,6 +1422,9 @@ def _feeder_action(b: dict | None = None) -> dict:
         return feeder.schedule(refresh=bool(b.get("refresh")))
     if action == "set_schedule":
         return feeder.set_schedule(b.get("meals"), by=b.get("by") or "app")
+    if action != "feed":
+        # A word this room does not know must never drop food.
+        return {"ok": False, "said": f"I do not know how to {action} the feeder."}
     return feeder.feed(b.get("portions", 1), by=b.get("by") or "voice")
 
 
@@ -6147,6 +6150,11 @@ ROUTES = {
         "/echo":     lambda q, b: echo_mod.status(),
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
+        # A path of its own, and a GET: a room that predates the history
+        # answers 404 here. Sent as a POST action it would have fed him.
+        "/feeder/history": lambda q, b: feeder.history(
+            q.get("days") or feeder.HISTORY_DAYS,
+            refresh=q.get("refresh") == "1"),
         "/tv":       lambda q, b: dict(firetv.status(), lock=tvlock.state()),
         "/tv/lock":  lambda q, b: tvlock.state(),
         "/audio-devices": lambda q, b: audio.devices(),

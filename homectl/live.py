@@ -399,14 +399,18 @@ TOOLS = [
             "TJ is Chris's cat. This drops dry food from his feeder into his "
             "bowl. 'Feed TJ', 'give TJ two portions' is action feed. 'Did TJ "
             "eat', 'when does TJ eat next' is action status, which carries "
-            "his feeding schedule. The schedule is edited on the TJ tab of "
+            "his feeding schedule, dropped_today (all the food that fell "
+            "today, scheduled meals included) and last_drop. 'What did TJ "
+            "eat this week' is action history: every drop, a day at a time. "
+            "A portion is the least the feeder can drop, so there is no "
+            "half portion. The schedule is edited on the TJ tab of "
             "either phone remote, not by voice. Only feed when "
             "Chris asks for it in this turn. Read the result: say what it "
             "says, and if it refused, say why."),
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["feed", "status"],
+                "action": {"type": "string", "enum": ["feed", "status", "history"],
                            "description": "Default feed."},
                 "portions": {"type": "integer",
                              "description": "Only if he said a number. "
@@ -1969,6 +1973,8 @@ class Tools:
     def _feed_tj(self, a: dict):
         """At the room's route, so the daily cap is counted in one place
         whichever door asked."""
+        if _feed_body(a)["action"] == "history":
+            return self._server_get("/feeder/history", timeout=20)
         return self._server_post("/feeder", _feed_body(a), timeout=20)
 
     def _tv_glow(self, a: dict):
@@ -2500,6 +2506,8 @@ class HTTPTools(Tools):
             "show": a.get("show") or "", "seconds": a.get("seconds")})
 
     def _feed_tj(self, a: dict):
+        if _feed_body(a)["action"] == "history":
+            return self._req("GET", "/feeder/history")
         return self._req("POST", "/feeder", _feed_body(a))
 
     def _tv_glow(self, a: dict):

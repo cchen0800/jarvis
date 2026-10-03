@@ -345,6 +345,19 @@ def main() -> None:
         meals = [{"time": "06:30", "portions": 6, "days": 127, "on": True},
                  {"time": "19:08", "portions": 4, "days": 127, "on": True}]
         feeder._save_copy(meals, feeder.encode_plan(meals), True, "preview")
+    if not feeder.HISTORY_FILE.exists():
+        from datetime import datetime, timedelta
+        noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        drops = []
+        for back in range(6, -1, -1):
+            day = noon - timedelta(days=back)
+            for hour, minute, n, by in ((6, 30, 3, "schedule"), (14, 44, 1, "remote" if back % 2 else "manual"), (19, 8, 3, "schedule")):
+                at = day.replace(hour=hour, minute=minute)
+                if at < datetime.now() and (hour != 14 or back % 3):
+                    drops.append({"id": int(at.timestamp() * 1000), "at": at.timestamp(),
+                                  "day": at.strftime("%Y-%m-%d"), "portions": n, "by": by})
+        feeder.HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        feeder.HISTORY_FILE.write_text("".join(json.dumps(d) + "\n" for d in drops))
     httpd = server.QuietHTTPServer(("127.0.0.1", PORT), server.Handler)
     print(f"remote preview: http://127.0.0.1:{PORT}/remote", flush=True)
     httpd.serve_forever()

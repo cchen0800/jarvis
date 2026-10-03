@@ -52,7 +52,7 @@ it and see the wallpaper.
 - **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
 - **Typing:** the field under the pad. "Type on the TV" sends text to the box picked on the TV. "Ask Jarvis" takes "Open Hulu", "find Severance on Netflix" (any app with a search page), "search Hulu for the bear", or the lights: "lights off", "lamp 30%", "movie".
 - **Lights:** the room's look tiles, then each light with a sideways slider and colours. Edit saves the room as it is now as a new look, or deletes one.
-- **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change.
+- **TJ:** one button feeds one portion. Below it, the meals the feeder runs by itself, which you can change. Under the meals, History lists every drop the feeder made, a day at a time, with who asked: a scheduled meal, the remote, the voice, or the feeder's own button or app. One portion is the least the feeder can drop, so there is no half portion.
 - **Settings:** the wallpaper, the screensaver and light sync, and the TV: power, input, a sleep timer and Hands off (bedroom), Full screen, pointer speed and Reconnect. The sleep timer closes the app and turns the TV off after 30, 60 or 90 minutes.
 - **The power button** at the top right (bedroom) wakes the TV and turns it to the Mini, or turns it off.
 
