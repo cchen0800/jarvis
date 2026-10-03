@@ -119,8 +119,17 @@
 
   // ------------------------------------------------------------ talking
   async function call(path, payload, {timeout = 12000} = {}) {
+    // At home a TV press takes the Wi-Fi line (below). A press the line did
+    // not take comes back here and goes through the door with its id, and
+    // the Mini runs it once whichever way it arrived first.
+    let press = '';
+    if (payload !== undefined && wifi.open && WIFI_ROOM[path]) {
+      try { return await wifiSend(path, payload, timeout); }
+      catch (e) { if (!e.door) throw e; press = e.press; }
+    }
     const headers = {};
     if (payload !== undefined) Object.assign(headers, {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'});
+    if (press) headers['X-Jarvis-Press'] = press;
     if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
     let r;
     try {
@@ -132,13 +141,15 @@
     }
     let out = {};
     try { out = await r.json(); } catch { /* not JSON */ }
-    if (!r.ok) {
-      let why = out.error || out.said || out.why || '';
-      if (r.status === 401) why = 'Sign in to Jarvis again.';
-      if (/living-room remote/.test(why)) why = 'Open the remote at jarvis.leveragedxlabs.com to work the living room TV.';
-      throw new Error(why || 'That did not work.');
-    }
-    return out;
+    return answered(r.status, out);
+  }
+  // The room's answer, or the error the phone shows for it.
+  function answered(status, out) {
+    if (status >= 200 && status < 300) return out;
+    let why = out.error || out.said || out.why || '';
+    if (status === 401) why = 'Sign in to Jarvis again.';
+    if (/living-room remote/.test(why)) why = 'Open the remote at jarvis.leveragedxlabs.com to work the living room TV.';
+    throw new Error(why || 'That did not work.');
   }
   const failed = (out, fallback) => out.error || out.why || out.said || out.say || out.message || fallback;
 
@@ -324,6 +335,133 @@
     const b = e.target.closest && e.target.closest('button, .menu a');
     if (b && !b.disabled && !b.matches('[data-arrow], [data-press], [data-media-press]')) haptic();
   }, true);
+
+  // ------------------------------------------------------------ the Wi-Fi line
+  // At home a TV press goes straight to the Mini over the Wi-Fi, on a WebRTC
+  // data channel (homectl/rtc.py): about 20 ms, against 100 to 260 ms out to
+  // Cloudflare and back. The page asks for the line through the door like
+  // any other call, so only the owner gets one, and the Mini answers with
+  // its home addresses only, so away from home the line never opens and the
+  // door carries everything as before. The iPhone app at home already talks
+  // to the Mini's Wi-Fi address, so it needs no line.
+  const WIFI_ROOM = {'/tvos/api/actions': 'bedroom', '/living-room/api/actions': 'living'};
+  const WIFI_OK = typeof RTCPeerConnection === 'function' && !APP
+    && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname));
+  const ON_WIFI_PAGE = /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(location.hostname);
+  // `open` only after a ping came back. A line that slept with the phone is
+  // pinged again before it carries a press.
+  const wifi = {pc: null, dc: null, open: false, ms: 0, tried: 0, waiting: new Map(), retries: 0, timer: 0};
+  let pressCount = 0;
+  const pressId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10) + (pressCount++).toString(36);
+  const gathered = (pc, ms) => new Promise(done => {
+    if (pc.iceGatheringState === 'complete') return done();
+    const timer = setTimeout(done, ms);
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(timer); done(); }
+    });
+  });
+  async function wifiOpen() {
+    if (!WIFI_OK || wifi.pc || document.hidden) return;
+    wifi.tried = Date.now();
+    const pc = new RTCPeerConnection({iceServers: []});
+    const dc = pc.createDataChannel('remote');
+    Object.assign(wifi, {pc, dc});
+    const mine = () => wifi.pc === pc;
+    dc.onopen = async () => {
+      const ms = await wifiPing(1500);
+      if (!mine()) return;
+      if (ms == null) { wifiShut(); return; }
+      Object.assign(wifi, {open: true, ms, retries: 0});
+      paintWifi();
+    };
+    dc.onclose = () => { if (mine()) wifiShut(); };
+    dc.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      wifi.waiting.get(m && m.id)?.hear(m);
+    };
+    pc.onconnectionstatechange = () => {
+      if (mine() && ['failed', 'disconnected', 'closed'].includes(pc.connectionState)) wifiShut();
+    };
+    try {
+      await pc.setLocalDescription(await pc.createOffer());
+      await gathered(pc, 600);
+      if (!mine()) return;
+      const out = await call('/rtc/offer', {sdp: pc.localDescription.sdp}, {timeout: 9000});
+      if (!mine()) return;
+      await pc.setRemoteDescription({type: 'answer', sdp: out.sdp});
+      // Away from home the Mini's addresses never answer: give up quietly.
+      setTimeout(() => { if (mine() && !wifi.open) wifiShut(); }, 6000);
+    } catch { if (mine()) wifiShut(); }
+  }
+  function wifiShut() {
+    const {pc, waiting} = wifi;
+    Object.assign(wifi, {pc: null, dc: null, open: false});
+    try { pc?.close(); } catch { /* already closed */ }
+    // Whatever was still on the line goes through the door instead.
+    for (const w of [...waiting.values()]) w.lost();
+    waiting.clear();
+    paintWifi();
+    // Try again later, less often each time: away from home it never opens.
+    clearTimeout(wifi.timer);
+    if (WIFI_OK) {
+      const wait = [10, 30, 60, 300][Math.min(wifi.retries++, 3)] * 1000;
+      wifi.timer = setTimeout(() => { if (!document.hidden) wifiOpen(); }, wait);
+    }
+  }
+  function wifiPing(ms) {
+    return new Promise(done => {
+      const dc = wifi.dc, id = pressId(), t0 = performance.now();
+      if (!dc || dc.readyState !== 'open') return done(null);
+      const end = v => { clearTimeout(timer); wifi.waiting.delete(id); done(v); };
+      const timer = setTimeout(() => end(null), ms);
+      wifi.waiting.set(id, {hear: m => { if (m.pong) end(Math.round(performance.now() - t0)); }, lost: () => end(null)});
+      try { dc.send(JSON.stringify({id, ping: true})); } catch { end(null); }
+    });
+  }
+  // One press on the line, answered like call(). A press the Mini did not
+  // acknowledge rejects with `door`, and call() sends it through the door.
+  function wifiSend(path, payload, timeout) {
+    return new Promise((resolve, reject) => {
+      const id = pressId(), t0 = performance.now();
+      let got = false;
+      const end = () => { clearTimeout(ack); clearTimeout(limit); wifi.waiting.delete(id); };
+      // On the Wi-Fi the Mini acknowledges in a few ms. Nothing in 700 ms
+      // means the line died with the press on it.
+      const ack = setTimeout(() => { if (!got) wifiShut(); }, 700);
+      const limit = setTimeout(() => { end(); reject(new Error('No answer in time. Try again.')); }, timeout);
+      wifi.waiting.set(id, {
+        hear(m) {
+          if (m.got) {
+            got = true; clearTimeout(ack);
+            const ms = performance.now() - t0;
+            wifi.ms = Math.round(wifi.ms ? wifi.ms * 0.7 + ms * 0.3 : ms);
+            return;
+          }
+          if (!('status' in m)) return;
+          end();
+          try { resolve(answered(m.status, m.out || {})); } catch (e) { reject(e); }
+        },
+        lost() { end(); reject(Object.assign(new Error('The Wi-Fi line dropped.'), {door: true, press: id})); },
+      });
+      try { wifi.dc.send(JSON.stringify({id, room: WIFI_ROOM[path], actions: payload.actions})); }
+      catch { wifiShut(); }
+    });
+  }
+  // Back on the phone: a line that slept with it must answer a ping before
+  // it carries a press. One that does not, or none at all, opens anew.
+  async function wifiWake() {
+    if (!WIFI_OK) return;
+    if (wifi.pc) {
+      const ms = await wifiPing(600);
+      if (ms != null && wifi.pc) { Object.assign(wifi, {open: true, ms}); paintWifi(); return; }
+      wifiShut();
+    }
+    if (Date.now() - wifi.tried > 15000) wifiOpen();
+  }
+  function paintWifi() {
+    const t = $('#wifi-line');
+    if (t) t.textContent = wifi.open ? 'Wi-Fi · ' + Math.max(1, wifi.ms) + ' ms' : ON_WIFI_PAGE ? 'Wi-Fi' : 'Internet';
+  }
   const makeSwitch = (label, on, change) => {
     const s = el('input', {type: 'checkbox', class: 'switch', switch: true, 'aria-label': label});
     s.checked = Boolean(on);
@@ -2365,6 +2503,7 @@
     }
     $('#speed').value = String(speed);
     $('#speed-text').textContent = speed + '×';
+    paintWifi();
     paintSceneList();
   }
 
@@ -2653,6 +2792,7 @@
     store.set('speed', speed);
   });
   $('#reconnect').addEventListener('click', async () => {
+    if (WIFI_OK) { wifiShut(); wifiOpen(); }
     await poll();
     if (room.key === 'bedroom') readTv();
     const s = here();
@@ -2691,6 +2831,7 @@
   setRoom(room.key);
   show('tv');
   loadWalls();
+  wifiOpen();
   setInterval(() => { if (!document.hidden) poll(); }, 3000);
   setInterval(() => { if (!document.hidden && room.key === 'bedroom') readTv(); }, 30000);
   setInterval(() => { if (!document.hidden && panel === 'lights') loadLights(); }, 30000);
@@ -2699,7 +2840,8 @@
   setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
     endTouches();
-    if (document.hidden) { forget(); return; }
+    if (document.hidden) { forget(); wifi.open = false; return; }
+    wifiWake();
     // Back on the phone: read everything at once, so the face is right
     // before the thumb lands.
     poll(); paintWall(); readMediaSoon(300); takeShot();

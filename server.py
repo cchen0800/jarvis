@@ -52,6 +52,7 @@ from homectl import tvos as tvos_mod
 from homectl import strip as strip_mod
 from homectl import feeder
 from homectl import devices
+from homectl import rtc
 from homectl import remote_scenes
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -5956,6 +5957,31 @@ def _remote_boot() -> str:
     return json.dumps(boot, separators=(",", ":")).replace("<", "\\u003c")
 
 
+def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
+    """One press from the Wi-Fi line (homectl/rtc.py), run the way the door
+    runs /tvos/api/actions or /living-room/api/actions, errors included."""
+    try:
+        if room == "bedroom":
+            return 200, _tvos().run_all(actions)
+        from homectl import livingroom_gateway as gw
+        gateway = gw.Gateway.from_file()
+        if gateway is None:
+            return 503, {"ok": False, "error": "Living-room connection is not configured."}
+        code, data, _mime, _csp = gateway.request(gw.PREFIX + "/api/actions", "POST",
+                                                  json.dumps({"actions": actions}).encode())
+        try:
+            out = json.loads(data)
+        except ValueError:
+            out = None
+        return code, out if isinstance(out, dict) else {"ok": code < 400}
+    except KeyError as e:
+        return 400, {"ok": False, "error": f"missing field {e}"}
+    except ValueError as e:
+        return 400, {"ok": False, "error": str(e)}
+    except Exception as e:
+        return 500, {"ok": False, "error": str(e)}
+
+
 def _tvos() -> "tvos_mod.Remote":
     if "remote" not in _TVOS:
         _TVOS["remote"] = tvos_mod.Remote(tvos_mod.Hands(
@@ -6802,6 +6828,17 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised(path, query):
             return self._reply(401, {"ok": False, "error": "bad or missing token"})
 
+        # A press the Wi-Fi line may already have carried (homectl/rtc.py).
+        # The page sends one through the door only after the line went quiet,
+        # and the copy that arrives second is answered without running.
+        press = self.headers.get(rtc.PRESS_HEADER, "")
+        if (method == "POST" and path in rtc.PRESS_PATHS
+                and rtc.PRESS_ID.fullmatch(press) and not rtc.claim(press)):
+            self._drain()
+            return self._reply(200, {"ok": True, "message": "Sent", "again": True})
+        if path.startswith("/rtc/"):
+            return self._rtc_route(method, path)
+
         # The public owner app reaches the P3 through this same door. Guests
         # remain on their existing light-only page; no role gains new rights.
         if path == "/living-room" or path.startswith("/living-room/"):
@@ -7022,6 +7059,56 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "error": str(e)})
         except Exception as e:
             self._reply(500, {"ok": False, "error": str(e)})
+
+    def _drain(self) -> None:
+        """Reads a body the reply does not need, so the next request on this
+        connection starts where it should."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if 0 <= length <= 65536:
+            self.rfile.read(length)
+        else:
+            self.close_connection = True
+
+    def _rtc_route(self, method: str, path: str) -> None:
+        """The remote's own line over the Wi-Fi (homectl/rtc.py).
+
+        POST /rtc/offer {sdp}   the Mini's answer, with home addresses only
+        GET  /rtc/status        lines open now, and whether aiortc is here
+        """
+        if method == "GET" and path == "/rtc/status":
+            return self._reply(200, {"ok": True, **rtc.status()})
+        if method != "POST" or path != "/rtc/offer":
+            return self._reply(404, {"ok": False, "error": f"no route {method} {path}"})
+        # Only the remote page asks. A page on another site cannot add this
+        # header without asking first, and this server never says yes.
+        if (self.headers.get("X-Jarvis-Remote") != "1"
+                or not self.headers.get("Content-Type", "").startswith("application/json")):
+            self._drain()
+            return self._reply(403, {"ok": False, "error": "Use the Jarvis remote."})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 < length <= rtc.MAX_OFFER:
+            self.close_connection = True
+            return self._reply(413, {"ok": False, "error": "That offer is too large."})
+        try:
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            body = None
+        sdp = body.get("sdp") if isinstance(body, dict) else None
+        if not isinstance(sdp, str) or not sdp.startswith("v=0"):
+            return self._reply(400, {"ok": False, "error": "That is not an offer."})
+        try:
+            return self._reply(200, {"ok": True, "type": "answer", "sdp": rtc.answer(sdp, _rtc_run)})
+        except rtc.Unavailable as e:
+            return self._reply(503, {"ok": False, "error": str(e)})
+        except Exception as e:
+            print(f"rtc: no line: {e!r}", flush=True)
+            return self._reply(500, {"ok": False, "error": "The Wi-Fi line did not open."})
 
     def _device_route(self, method: str, path: str) -> None:
         """The iPhone app's keys for the Wi-Fi (homectl/devices).

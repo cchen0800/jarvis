@@ -61,6 +61,9 @@ through the Mini too (the Mini reaches the P3 in about 10 ms).
   or delete `var/devices.json` to forget every device. The app then signs in
   through Google again and gets a new key.
 - **The Mini's side** is `homectl/devices.py`.
+- **The website gets the same speed** without the app (since 2026-10-02). It
+  opens a WebRTC data channel to the Mini over the Wi-Fi (`homectl/rtc.py`).
+  Settings > Connection says "Wi-Fi" with the time a press takes, or "Internet".
 
 ## What the app adds to the page
 

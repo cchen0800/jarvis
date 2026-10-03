@@ -95,6 +95,10 @@ websockets==16.1.1
 yarl==1.24.5
 zeroconf==0.150.0
 
+# The remote's line over the Wi-Fi (homectl/rtc.py), a WebRTC data channel.
+# Optional at run time: without it the website keeps using the public door.
+aiortc==1.15.0
+
 # local TTS (SPEECH_ENGINE=kokoro); model files: see README setup
 kokoro-onnx
 
