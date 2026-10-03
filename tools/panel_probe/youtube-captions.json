@@ -1,0 +1,12 @@
+[
+ {"until": "document.querySelector('#movie_player video') && document.querySelector('#movie_player video').readyState > 2", "timeout": 25, "what": "the player loaded"},
+ {"wait": 5},
+ {"js": "(() => { const b = document.querySelector('.ytp-subtitles-button'); const mp = document.querySelector('#movie_player'); let tracks; try { const l = mp.getOption('captions', 'tracklist'); tracks = Array.isArray(l) ? l.length : String(l); } catch (e) { tracks = String(e).slice(0, 60); } return {pressed: b && b.getAttribute('aria-pressed'), tracks}; })()", "as": "what the player says"},
+ {"media": "status"},
+ {"media": "captions"},
+ {"wait": 1.5},
+ {"media": "status"},
+ {"media": "captions"},
+ {"wait": 1.5},
+ {"media": "status"}
+]

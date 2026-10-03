@@ -102,6 +102,11 @@ skips the step where `server.py` filters the TV page's answer (`_act_result`),
 and a fault in that step passed every pretend check on 2026-10-02. It needs a
 built TV app: `swift build -c release --package-path BurseStage`.
 
+`tools/panel_probe/` opens a real site (YouTube, Netflix) in the TV app's
+browser engine on the laptop, with the TV app's full screen script and
+`tvos/media.js`. Use it when a fault shows only on a real site. The build
+line and three examples are at the top of its `main.swift`.
+
 ## The traps that are invisible in the code
 
 - **`swift build` is not enough.** `BurseStage.app` goes stale and you test
