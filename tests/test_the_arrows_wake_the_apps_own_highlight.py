@@ -121,6 +121,20 @@ class OneTabWakesTheRingTests(unittest.TestCase):
         r.run_all([{"type": "click", "button": "left"}, DOWN])
         self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "tab"])
 
+    def test_ok_may_take_the_ring_away_so_the_next_arrow_may_wake_it(self) -> None:
+        # The bedroom TV, 2026-10-03: the first Tab lands on HBO Max's "Skip
+        # to Main Content" link. OK on it selects the whole page, which is
+        # not a thing to press, and the arrows were dead after it.
+        tv = Screen()
+        r = tv.remote()
+        r.run_all([DOWN])
+        tv.selected = {"tag": "main"}          # what OK on that link leaves
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown"], "still one Tab for a page")
+        tv.selected = {"tag": "main"}
+        r.run_all([{"type": "key", "key": "enter"}, DOWN])
+        self.assertEqual(tv.pressed()[-3:], ["enter", "arrowdown", "tab"])
+
     def test_a_playing_film_gets_no_tab(self) -> None:
         tv = Screen(film=True)
         tv.remote().run_all([DOWN])

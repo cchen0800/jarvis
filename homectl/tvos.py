@@ -809,9 +809,11 @@ class Remote:
             # A tap on the picture: the pointer jumps there and clicks, and
             # the next slide on the pad goes on from that spot.
             self.x, self.y = action["x"], action["y"]
-        if kind == "click":
-            # A click can take the page's highlight away, so the next arrow
-            # may wake it again.
+        if kind == "click" or (kind == "key" and action.get("key") == "enter"):
+            # A click or OK can take the page's highlight away, so the next
+            # arrow may wake it again. OK on HBO Max's "Skip to Main Content"
+            # link selects the whole page, and the arrows were dead after it
+            # (the bedroom TV, 2026-10-03).
             self._woke = None
 
         if not h.panel().get("open"):

@@ -150,12 +150,12 @@ changed it to "the arrow first, then a Tab only if nothing got selected":
 
 - **After Back, HBO Max puts its ring back by itself** on the first arrow. A Tab first would have moved it to the menu button.
 - **A title page opens with its `<main>` selected,** which is not a thing to press. One Tab from there lands on the Watch button.
-- **A fresh Home page:** the Tab lands on the menu button (top left). Down goes to the banner, and Down again to the first row.
+- **A fresh Home page:** the Tab lands on a small "Skip to Main Content" link (top left). Down goes to the menu button, Down again to the banner, and Down again to the first row.
 
 How it works:
 
 - **`"arrows": true`** on an app in `tvos/apps.json` (HBO Max only today).
-- **Bedroom:** `Remote._wake_highlight` in `homectl/tvos.py`. After an arrow it asks the page what is selected (`server._tvos_selected`, the `:focus` selector, 5 to 8 ms). Nothing, or a tag that is not a link, button or field: one `tab`. One Tab for a page until the page is seen with something selected, or after a click. No Tab over a playing film.
+- **Bedroom:** `Remote._wake_highlight` in `homectl/tvos.py`. After an arrow it asks the page what is selected (`server._tvos_selected`, the `:focus` selector, 5 to 8 ms). Nothing, or a tag that is not a link, button or field: one `tab`. One Tab for a page until the page is seen with something selected, or after a click or OK. No Tab over a playing film.
 - **Living room:** the same rule, `wakeHighlight` in `livingroom/server.mjs` and `selected()` in `livingroom/browser.mjs`.
 - **Phone:** an app with `arrows` opens on the Arrows pad, in a room whose status lists the `arrows` feature (`padForApp` in `web/remote.js`).
 - **TV app:** `tabFocusesLinks` in `BrowserPanel.swift`, so Tab stops on links and buttons whatever the Mac's "Keyboard navigation" setting is. The Mini has that setting on and a laptop has it off, where the waking Tab selected nothing.
@@ -164,14 +164,34 @@ A limit to know: the room's question only sees the selection while the TV
 app's window has the keyboard. On the Mini it has. When it does not, the
 rule falls back to one Tab for a page, which is still right.
 
-Proof: `tests/test_the_arrows_wake_the_apps_own_highlight.py` (19 tests),
-`livingroom/test/server.test.mjs`, and `tools/remote_real.py --phone` (62
+Proof: `tests/test_the_arrows_wake_the_apps_own_highlight.py` (20 tests),
+`livingroom/test/server.test.mjs`, and `tools/remote_real.py --phone` (71
 checks on the real server and the real TV app in a window, with a page of
-tiles that behaves like HBO Max). Not proven: HBO Max itself with this code,
-because that needs a deploy.
+tiles that behaves like HBO Max).
 
-To deploy: push to main (the hook rebuilds the TV app, because Swift
-changed). For the living room, copy `livingroom/browser.mjs`,
+## Step 1 on the real bedroom TV, 2026-10-03 17:45
+
+Pushed as `7a7d154` and live on the Mini. HBO Max was opened the way the
+phone opens it, with its sound off, and nothing was played. After each press
+the page was asked what it had selected.
+
+- **Fresh Home page:** nothing selected. Down: "Skip to Main Content". Down: the menu button. Down: the banner. Down: the first tile of the first row.
+- **In the rows:** Right moves tile to tile, Down goes to the next row, and the page scrolls by itself. HBO Max's white ring shows on the TV.
+- **OK on a tile** opens the title's page. Down there selects the Resume button (not pressed).
+- **Back** returns to the rows with nothing selected. The first arrow puts the ring back on the tile that was open, with no Tab.
+- **The phone page** is told that HBO Max takes arrows, and the room lists the `arrows` feature.
+
+One fault found, fixed in the next commit (not yet on the TV when this was
+written): OK on "Skip to Main Content" selects the whole page, and the
+arrows did nothing after it, because the one Tab for that page was spent.
+OK now resets that, like a click. A Tab sent by hand from that spot landed
+on the banner, and the arrows worked again.
+
+Still rough: a fresh page costs three presses of Down before the first row.
+A rule that presses OK on a "Skip to ..." link and then Tab would land on
+the banner in one press. Not built.
+
+The living room does not have it yet. Copy `livingroom/browser.mjs`,
 `livingroom/server.mjs` and `tvos/apps.json` to the P3 and restart it with
 `restart-jarvis-livingroom.ps1`. Until then the living room lists no
 `arrows` feature and HBO Max opens on Pointer there, as before.

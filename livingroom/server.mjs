@@ -337,8 +337,8 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       const url=action.query ? searchUrl(service,action.query) : (action.resume && recent.urlFor(service.id)) || service.url;
       const result=await browser.navigate(url);recent.add(service.id);return {...result,message:'Opened '+service.name+' website'};
     }
-    // A click can take the page's highlight away, so the next arrow may wake it again.
-    if(action.type==='click') woke=null;
+    // A click or OK can take the page's highlight away, so the next arrow may wake it again.
+    if(action.type==='click' || (action.type==='key' && action.key==='enter')) woke=null;
     await browser.input(action);
     if(action.type==='key' && ARROWS.has(action.key)) await wakeHighlight();
     return {message:'Control sent'};

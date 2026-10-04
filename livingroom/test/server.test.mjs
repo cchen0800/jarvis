@@ -195,6 +195,9 @@ test('an arrow that selects nothing wakes HBO Max\'s own highlight with one Tab'
   page.tag='';
   assert.deepEqual(await press('down','down'),['down','down'],'only one Tab for a page until something is seen selected');
   assert.deepEqual(await press('click','down'),['click','down','tab'],'a click may take the ring away, so the next arrow may wake it');
+  page.tag='main';
+  assert.deepEqual(await press('down'),['down'],'still one Tab for this page');
+  assert.deepEqual(await press('enter','down'),['enter','down','tab'],'OK on "Skip to Main Content" selects the whole page, so the next arrow may wake it');
   page.url='https://play.hbomax.com/video/watch/1/2';page.tag='';page.film=true;
   assert.deepEqual(await press('down'),['down'],'a playing film gets no Tab');
   page.url='https://www.netflix.com/browse';page.film=false;
