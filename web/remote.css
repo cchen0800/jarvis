@@ -180,9 +180,14 @@ body[data-open="none"] .scrim { opacity: 0; }
 .panel.tv { height: 100%; display: flex; flex-direction: column; gap: 10px; }
 
 /* Now: what is on the TV. The badge wears the app's own colours. */
-.now { position: relative; flex: none; display: grid; grid-template-columns: 44px minmax(0, 1fr) 36px; align-items: center; gap: 12px; min-height: 68px; padding: 11px 12px; border-radius: 26px; text-align: left; overflow: hidden; }
+.now { position: relative; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) 36px; align-items: center; gap: 12px; min-height: 68px; padding: 11px 12px; border-radius: 26px; text-align: left; overflow: hidden; }
 .badge { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--app-bg, rgba(255, 255, 255, .14)); color: var(--app-ink, #fff); font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1; text-align: center; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); transition: background-color .3s ease, color .3s ease; }
 .badge .ic { width: 22px; height: 22px; }
+/* An app wears its logo: the same 16:9 tile the TV's home screen shows.
+   The letter stays under it, for a logo that does not load. */
+.badge { position: relative; }
+.badge.has-logo { width: 78px; }
+.badge .logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .now-lines { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .now-top { font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .now-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -217,7 +222,9 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .search-in .link-go span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-in .note { padding: 0 4px; }
 
-/* App tiles: the app's own colours and name. No pictures to wait for. */
+/* App tiles: the app's logo, the same 16:9 tile the TV's home screen shows,
+   over the app's own colours and name. A logo that does not load is taken
+   out (remote.js), and the name shows as before. */
 .recent-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; flex: none; scroll-snap-type: x proximity; scroll-padding: 0 16px; }
 .recent-row::-webkit-scrollbar { display: none; }
 .recent-row:empty { display: none; }
@@ -225,11 +232,16 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .app { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px; padding: 9px 11px; border-radius: 16px; background: var(--app-bg, #222); color: var(--app-ink, #fff); text-align: left; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); --press: .94; transition: transform var(--t-press) var(--ease-out), opacity .2s ease; }
 .app .name { font-size: 15px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word; }
 .app .more { font-size: 11px; font-weight: 600; opacity: .78; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.app-grid .app { height: 62px; }
+.app .logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* The logo brings its own background, so the app's colour does not show as a thin line at the round corners. */
+.app:has(> .logo) { background: #0c0d12; }
+.app:has(> .logo) .name { display: none; }
+.app:has(> .logo) .more { position: relative; align-self: stretch; margin: 0 -11px -9px; padding: 16px 11px 7px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .8)); color: #fff; opacity: 1; }
+.app-grid .app { aspect-ratio: 16 / 9; min-height: 62px; }
 /* 14 px fits every name on one line in a third of a phone (measured 2026-10-02). */
 .app-grid .app .name { font-size: 14px; }
-.recent-row .app { flex: none; width: 140px; height: 82px; scroll-snap-align: start; }
-.recent-row .app .resume { position: absolute; top: 8px; left: 10px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .34); color: #fff; }
+.recent-row .app { flex: none; width: 144px; height: 81px; scroll-snap-align: start; }
+.recent-row .app .resume { position: absolute; top: 6px; left: 6px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .62); color: #fff; }
 .app.busy { opacity: .6; }
 .app.group-head { grid-column: 1 / -1; height: auto; padding: 8px 2px 0; background: none; box-shadow: none; color: var(--ink-2); font-size: 13px; font-weight: 600; pointer-events: none; }
 .ultra-start { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 20px; background: rgba(0, 0, 0, .22); }
@@ -256,10 +268,14 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
    and grows in on touch and fades out on release. */
 .touch-mark { position: absolute; top: 0; left: 0; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 28px; background: radial-gradient(circle, rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 70%); pointer-events: none; opacity: 0; scale: .6; transition: opacity .22s ease, scale .26s var(--ease-out); will-change: transform; }
 .touch-mark.on { opacity: 1; scale: 1; transition-duration: .12s, .2s; }
-/* The ring fits whichever is smaller, the width or the height of the pad. */
-.dpad { position: absolute; top: 56px; bottom: 12px; left: 0; right: 80px; display: flex; align-items: center; justify-content: center; container-type: size; --dp: min(240px, 94cqmin); }
-.dpad::before { content: ""; position: absolute; width: var(--dp); height: var(--dp); border-radius: 50%; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
-.dpad > button { position: absolute; display: flex; align-items: center; justify-content: center; }
+/* The ring fits whichever is smaller, the width or the height of the pad.
+   One grid cell holds the ring and all five keys, each in the middle of it,
+   and `translate` moves an arrow out to its side. Not `position: absolute`:
+   on an iPhone the keys carried `position: relative` (remote.js, arm) and
+   sat in a row across the pad, with Up at the far left (2026-10-04). */
+.dpad { position: absolute; top: 56px; bottom: 12px; left: 0; right: 80px; display: grid; place-items: center; container-type: size; --dp: min(272px, 94cqmin); }
+.dpad::before { content: ""; grid-area: 1 / 1; width: var(--dp); height: var(--dp); border-radius: 50%; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.dpad > button { grid-area: 1 / 1; position: relative; display: flex; align-items: center; justify-content: center; }
 .dpad .dir { width: max(48px, calc(var(--dp) * .27)); height: max(48px, calc(var(--dp) * .27)); border-radius: 50%; color: var(--ink); --press: .88; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
 .dpad .dir:active, .dpad .dir.is-pressed { background: rgba(255, 255, 255, .14); }
 /* translate, not transform, so the press scale stacks on top of it. */

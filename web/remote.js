@@ -703,6 +703,14 @@
   // What is on the TV, in the app's own colours. A tap shows the apps over
   // whatever face is up; a second tap puts them away.
   const badgeText = name => name.charAt(0).toUpperCase() + (/\+$/.test(name) ? '+' : '');
+  // An app's logo: the 16:9 tile the TV's home screen shows (/tvos/logos,
+  // open like the icons). It lies over the app's colours and its name or
+  // letter, so a logo that does not load takes itself out and they show.
+  function logoFor(a, onGone) {
+    const img = el('img', {class: 'logo', src: '/tvos/logos/' + encodeURIComponent(a.id) + '.svg', alt: '', decoding: 'async', draggable: 'false'});
+    img.addEventListener('error', () => { img.remove(); if (onGone) onGone(); });
+    return img;
+  }
   function paintBadge(node, a, iconName) {
     const key = a ? 'app:' + a.id : 'ic:' + iconName;
     if (node._key === key) return;
@@ -711,8 +719,10 @@
     if (a) {
       node.style.setProperty('--app-bg', a.color);
       node.style.setProperty('--app-ink', a.ink);
-      node.replaceChildren(badgeText(a.name));
+      node.classList.add('has-logo');
+      node.replaceChildren(badgeText(a.name), logoFor(a, () => node.classList.remove('has-logo')));
     } else {
+      node.classList.remove('has-logo');
       node.style.removeProperty('--app-bg');
       node.style.removeProperty('--app-ink');
       node.replaceChildren(icon(iconName, 's20'));
@@ -1691,13 +1701,14 @@
   // -------------------------------------------------------------- the apps
   // Home: search (or a pasted link), the scenes, the apps he used last
   // (Resume opens the page he left), every app, and a few more things the
-  // TV does. Tiles wear each app's own colours and name, so there is no
-  // picture to wait for.
+  // TV does. A tile wears the app's logo over its own colours and name, so
+  // a logo that does not load leaves a tile that still says what it is.
   const recentIds = () => (here().status?.recent || []).filter(id => BY_ID[id]);
   function appTile(a, onTap, {resume = null, more = ''} = {}) {
     const b = el('button', {type: 'button', class: 'app', data: {app: a.id},
       style: {'--app-bg': a.color, '--app-ink': a.ink},
       'aria-label': (resume ? 'Resume ' : more ? more + ' in ' : 'Open ') + a.name + (resume && resume.title ? ': ' + resume.title : '')},
+    logoFor(a),
     resume ? el('span', {class: 'resume'}, 'Resume') : null,
     el('span', {class: 'name'}, a.name),
     resume && resume.title ? el('span', {class: 'more'}, resume.title) : more ? el('span', {class: 'more'}, more) : null);
