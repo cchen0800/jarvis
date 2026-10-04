@@ -290,6 +290,9 @@ export class Browser {
     if(got.retry) {await sleep(400);got=await run(verb,{...arg,again:true});}
     if(verb==='status') return got.ok && got.found ? got : null;
     if(!got.ok) throw Object.assign(new Error(got.why ? got.why[0].toUpperCase()+got.why.slice(1)+'.' : 'The video did not answer.'),{status:409});
+    // The page asked for a real key: YouTube Shorts step with the arrow
+    // keys, and a script cannot press one.
+    if(got.key==='up' || got.key==='down') {await this.input({type:'key',key:got.key});await sleep(450);}
     // A beat, then look: play() and a seek settle on their own time.
     await sleep(350);
     const now=await run('status',{});
@@ -319,11 +322,13 @@ export class Browser {
   }
   // What the page on screen has selected, for an app that moves its own
   // highlight with the arrow keys (server.mjs wakeHighlight): the page's
-  // address and the selected thing's tag, '' for nothing.
+  // address, the selected thing's tag ('' for nothing) and its words, which
+  // tell a "Skip to Main Content" link from a tile.
   async selected() {
     const {page,session}=await this.active();
-    const read=await session.send('Runtime.evaluate',{expression:"(document.activeElement && document.activeElement!==document.body ? document.activeElement.tagName : '').toLowerCase()",returnByValue:true});
-    return {url:page.url || '',tag:read.result?.value || ''};
+    const read=await session.send('Runtime.evaluate',{expression:"(()=>{const a=document.activeElement;return a && a!==document.body?{tag:a.tagName.toLowerCase(),text:(a.innerText || a.value || '').replace(/\\s+/g,' ').trim().slice(0,80)}:{tag:'',text:''};})()",returnByValue:true});
+    const got=read.result?.value || {};
+    return {url:page.url || '',tag:got.tag || '',text:got.text || ''};
   }
   // The phone's picture of the TV: one small still of the page on screen.
   // Asked for, never streamed. A playing film shows black in it (the

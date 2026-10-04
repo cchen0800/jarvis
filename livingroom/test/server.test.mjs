@@ -203,3 +203,62 @@ test('an arrow that selects nothing wakes HBO Max\'s own highlight with one Tab'
   page.url='https://www.netflix.com/browse';page.film=false;
   assert.deepEqual(await press('down','enter'),['down','enter'],'an app that is not marked gets the raw keys');
 });
+
+// A browser that answers like one page, and a paired phone that presses keys on it.
+async function pressing(t,page,more={}) {
+  const seen=[];
+  const browser={status:async()=>({connected:true,title:'Test browser',url:page.url}),
+    selected:async()=>({url:page.url,tag:page.tag,text:page.text || ''}),
+    media:async verb=> {if(verb==='status') return page.film ? {ok:true,found:true} : null;seen.push('media '+verb);return {ok:true,found:false};},
+    input:async a=> {seen.push(a.type==='key'?a.key:a.type);page.onKey?.(a.key);},...more};
+  const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
+  const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
+  const press=async(...keys)=> {seen.length=0;await post('/api/actions',{actions:keys.map(k=>({type:'key',key:k}))},cookie);return [...seen];};
+  const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
+  return {press,status};
+}
+
+test('a Tab that lands on "Skip to Main Content" goes through it, so the first arrow wakes the banner',async t=> {
+  // A fresh HBO Max page on the bedroom TV, 2026-10-03: the first Tab stop
+  // is a small skip link, OK on it selects <main>, and a Tab from there
+  // selects the banner. From the link itself the first row was three more
+  // presses of Down.
+  const page={url:'https://play.hbomax.com/',tag:'',text:''};
+  page.onKey=key=> {
+    if(key==='tab') Object.assign(page,page.tag?{tag:'a',text:'The Pitt Watch Now'}:{tag:'a',text:'Skip to Main Content'});
+    else if(key==='enter' && page.text.startsWith('Skip')) Object.assign(page,{tag:'main',text:'Home'});
+  };
+  const {press}=await pressing(t,page);
+  assert.deepEqual(await press('down'),['down','tab','enter','tab']);
+  assert.equal(page.text,'The Pitt Watch Now','the highlight is on the banner');
+  assert.deepEqual(await press('down','right'),['down','right'],'the next arrows are HBO Max\'s own');
+  // A Tab that lands on a real thing stops there: OK is never pressed for him.
+  Object.assign(page,{url:'https://play.hbomax.com/show/8c11d041',tag:'main',text:'',onKey:key=> {if(key==='tab') Object.assign(page,{tag:'button',text:'Skip to the end'});}});
+  assert.deepEqual(await press('down'),['down','tab']);
+});
+
+test('OK in a feed of short videos plays or pauses, and a selected box still gets Enter',async t=> {
+  // TikTok and Instagram Reels (`feed` in apps.json): Up and Down are the
+  // site's own previous and next, and its OK does nothing. Chris pressed
+  // Down, Down, OK, OK on TikTok on 2026-10-04.
+  const page={url:'https://www.tiktok.com/foryou',tag:''};
+  const {press,status}=await pressing(t,page);
+  assert.ok(status.features.includes('feed'),'the phone may open TikTok on Arrows here');
+  assert.deepEqual(await press('down','down','enter'),['down','down','media toggle'],'no Tab, and OK pauses');
+  page.tag='section';
+  assert.deepEqual(await press('enter'),['media toggle'],'a click leaves the video itself selected');
+  for(const tag of ['input','button','a']) {page.tag=tag;assert.deepEqual(await press('enter'),['enter'],tag);}
+  Object.assign(page,{url:'https://www.instagram.com/reels/Dd9NV9AjQ48/',tag:''});
+  assert.deepEqual(await press('up','enter'),['up','media toggle'],'Reels too');
+  Object.assign(page,{url:'https://www.youtube.com/watch?v=1',tag:''});
+  assert.deepEqual(await press('enter'),['enter'],'an app that is not a feed gets Enter');
+});
+
+test('a P3 that cannot read the page keeps Enter and does not claim OK in a feed',async t=> {
+  const {press,status}=await pressing(t,{url:'https://www.tiktok.com/foryou',tag:''},{selected:undefined});
+  assert.ok(!status.features.includes('feed'));
+  assert.deepEqual(await press('enter'),['enter']);
+});

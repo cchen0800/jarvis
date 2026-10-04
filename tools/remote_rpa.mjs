@@ -638,7 +638,7 @@ async function phoneReal(browser, url) {
     ok(t >= 0, 'an app with its own highlight opens on Arrows', `face ${s.up}, pad ${s.pad}`);
     await sleep(2500);                    // the page loads on the TV
     await tap('#dpad [data-arrow="down"]');
-    ok(await tvUntil('Menu'), 'the first arrow wakes the highlight on the TV', await onTv());
+    ok(await tvUntil('Banner'), 'the first arrow wakes the highlight on the TV, past the skip link', await onTv());
     await look();
     await tap('#dpad [data-arrow="down"]');
     ok(await tvUntil('Tile 1'), 'the next one moves it to the first tile', await onTv());

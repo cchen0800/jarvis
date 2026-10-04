@@ -100,3 +100,126 @@ test('Previous and Next theme go to the screensaver without waking it', async ()
   const got = await app.run(validateAction({type: 'theme', step: 1}));
   assert.equal(got.theme.name, 'Aurora'); assert.equal(woke, 0);
 });
+
+// A fuller pretend page for the faults found on the real sites on 2026-10-04:
+// several videos with their own places on a 1536 by 864 screen, YouTube's two
+// players, and a page that can be pinned "full screen" the way the bedroom
+// TV app's own full screen script pins it.
+function site({host, path = '/', videos = [], nodes = {}}) {
+  const clicked = [], W = 1536, H = 864;
+  const box = (x, y, w, h) => ({getBoundingClientRect: () => ({left: x, top: y, right: x + w, bottom: y + h, width: w, height: h})});
+  const made = videos.map(o => ({tagName: 'VIDEO', readyState: 4, currentTime: 0, duration: 600, paused: false, muted: false, loop: false,
+    textTracks: [], parentElement: {...box(0, 0, 1, 1), dispatchEvent() {}}, play() { this.paused = false; }, pause() { this.paused = true; },
+    ...box(...(o.at || [0, 0, W, H])), ...o}));
+  const state = {pinned: null, exits: 0};
+  // nodes: selector -> {at: [x, y, w, h], classes: [], label, inside: {selector: {...}}}
+  const build = (q, o) => {
+    const kids = Object.entries(o.inside || {}).map(([k, v]) => build(k, v));
+    return {q, ...box(...(o.at || [0, 0, 0, 0])), innerText: o.label || '', style: {}, getAttribute: () => null,
+      classList: {contains: c => (o.classes || []).includes(c)}, click: () => { clicked.push(q); o.onClick?.(state); },
+      querySelectorAll: sel => kids.filter(k => sel.split(', ').includes(k.q)), kids};
+  };
+  const top = Object.entries(nodes).map(([k, v]) => build(k, v));
+  const every = top.flatMap(n => [n, ...n.kids]);
+  const document = {
+    title: 'A page',
+    get fullscreenElement() { return state.pinned; },
+    exitFullscreen() { state.exits++; state.pinned = null; },
+    querySelector: q => every.find(n => q.split(', ').includes(n.q)) || null,
+    querySelectorAll: q => q === 'video, audio' ? made : every.filter(n => q.split(', ').includes(n.q)),
+    body: box(0, 0, W, H),
+  };
+  const run = new Function('location', 'document', 'navigator', 'window', 'MouseEvent', 'innerWidth', 'innerHeight',
+    'return (' + mediaScript() + ')');
+  const fn = run({hostname: host, pathname: path, hash: ''}, document, {}, {}, class {}, W, H);
+  return {call: (verb, arg) => fn(verb, arg || {}), videos: made, clicked, state, page: document};
+}
+
+test('A feed never shows playback buttons, and a press acts on the clip on screen', () => {
+  // The real TikTok, 2026-10-04: one clip in three ran over four minutes,
+  // which made the phone swap its arrows for a time bar in mid scroll. The
+  // feed keeps the next clip loaded at the same size, just off the screen.
+  for (const host of ['www.tiktok.com', 'www.instagram.com']) {
+    const p = site({host, path: '/foryou', videos: [{at: [355, 880, 832, 832], duration: 300}, {at: [355, 16, 832, 832], duration: 526}]});
+    const s = p.call('status');
+    assert.equal(s.found, false, host + ': the phone keeps its pad');
+    assert.equal(s.ok, true);
+    assert.equal(s.length, 526, host + ': the clip on screen is still the one read');
+    assert.equal(p.call('toggle').ok, true);
+    assert.equal(p.videos[1].paused, true, host + ': the clip on screen paused');
+    assert.equal(p.videos[0].paused, false, host + ': the one loaded below it did not');
+    p.call('toggle'); assert.equal(p.videos[1].paused, false);
+  }
+  // The same long video on any other site is still a film.
+  assert.equal(site({host: 'www.example.com', videos: [{at: [355, 16, 832, 832], duration: 526}]}).call('status').found, true);
+});
+
+test('Full screen on a YouTube menu is refused, and a page left pinned is let go', () => {
+  // The results page keeps the big player in the page with no size, with
+  // its buttons. A press on its hidden Full screen button pinned the whole
+  // page: it said "Full screen", nothing changed, and the page could not
+  // scroll until Escape. "Full screen off" pressed the same button again.
+  const hidden = {'#movie_player': {at: [0, 0, 0, 0], inside: {'.ytp-fullscreen-button': {at: [0, 0, 0, 0], onClick: st => { st.pinned = {contains: () => true}; }}}}};
+  const p = site({host: 'www.youtube.com', path: '/results', videos: [{at: [0, 0, 0, 0]}], nodes: hidden});
+  assert.deepEqual(p.call('fullscreen'), {ok: false, why: 'No video on this page'});
+  assert.deepEqual(p.clicked, [], 'the hidden button was not pressed');
+  assert.equal(p.state.pinned, null);
+  // A page an older press left pinned: the next press lets it go.
+  p.state.pinned = {contains: () => true};
+  assert.equal(p.call('status').fullscreen, true);
+  assert.equal(p.call('exit_fullscreen').say, 'Full screen off');
+  assert.equal(p.state.pinned, null); assert.equal(p.state.exits, 1);
+  assert.deepEqual(p.clicked, [], 'and not by the hidden button, which would pin it again');
+});
+
+test('Full screen on a YouTube video still presses the player\'s own button, both ways', () => {
+  const player = cls => ({'#movie_player': {at: [16, 68, 1054, 593], classes: cls, inside: {'.ytp-fullscreen-button': {at: [1000, 620, 48, 40]}}}});
+  const small = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [16, 68, 1054, 593]}], nodes: player([])});
+  assert.equal(small.call('fullscreen').say, 'Full screen');
+  assert.deepEqual(small.clicked, ['.ytp-fullscreen-button']);
+  assert.equal(small.call('exit_fullscreen').say, 'Not full screen');
+  const big = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [0, 0, 1536, 864]}], nodes: player(['ytp-fullscreen'])});
+  assert.equal(big.call('fullscreen').say, 'Already full screen');
+  assert.equal(big.call('exit_fullscreen').say, 'Full screen off');
+  assert.deepEqual(big.clicked, ['.ytp-fullscreen-button']); assert.equal(big.state.exits, 0, 'the player puts itself back');
+});
+
+test('Shorts step with the real arrow keys, and have no full screen', () => {
+  // Shorts keep the big player hidden. Its nextVideo() answered "Next
+  // video" three times and the Short on screen never changed. The real
+  // Down key moved it, so the page asks the room to press that key.
+  const nodes = {
+    '#movie_player': {at: [0, 0, 0, 0], inside: {'.ytp-fullscreen-button': {at: [0, 0, 0, 0]}}},
+    '#shorts-player': {at: [631, 66, 416, 765]},
+  };
+  const p = site({host: 'www.youtube.com', path: '/shorts/abc123', videos: [{at: [631, 66, 416, 765], duration: 60}, {at: [0, 0, 0, 0], readyState: 0}], nodes});
+  const s = p.call('status');
+  assert.equal(s.found, true); assert.equal(s.next, true); assert.equal(s.length, 60);
+  assert.deepEqual(p.call('next'), {ok: true, verb: 'next', key: 'down', say: 'Next video'});
+  assert.deepEqual(p.call('previous'), {ok: true, verb: 'previous', key: 'up', say: 'Previous video'});
+  assert.deepEqual(p.clicked, [], 'nothing on the page is pressed by script');
+  assert.deepEqual(p.call('fullscreen'), {ok: false, why: 'Shorts have no full screen'});
+  assert.equal(p.state.pinned, null);
+  // On a watch page, previous is still the start of this video, and no key is asked for.
+  const w = site({host: 'www.youtube.com', path: '/watch', videos: [{currentTime: 90}]});
+  const back = w.call('previous');
+  assert.equal(back.say, 'From the start'); assert.equal(back.key, undefined); assert.equal(w.videos[0].currentTime, 0);
+});
+
+test('YouTube pauses and plays through its own player', () => {
+  // A pause of the video element behind the player's back did not hold while
+  // a video was starting: two presses in ten on the real site, 2026-10-04.
+  const asked = [];
+  const nodes = {'#movie_player': {at: [16, 68, 1054, 593]}};
+  const p = site({host: 'www.youtube.com', path: '/watch', videos: [{at: [16, 68, 1054, 593]}], nodes});
+  const mp = p.page.querySelector('#movie_player');
+  mp.pauseVideo = () => { asked.push('pause'); p.videos[0].paused = true; };
+  mp.playVideo = () => { asked.push('play'); p.videos[0].paused = false; };
+  p.videos[0].pause = () => asked.push('element pause');
+  p.videos[0].play = () => asked.push('element play');
+  p.call('toggle'); p.call('toggle'); p.call('pause'); p.call('play');
+  assert.deepEqual(asked, ['pause', 'play', 'pause', 'play']);
+  // A player with no such buttons, and every other site, take the element.
+  const other = site({host: 'www.example.com', videos: [{at: [0, 0, 1536, 864]}]});
+  other.call('toggle'); assert.equal(other.videos[0].paused, true);
+});

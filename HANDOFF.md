@@ -1,3 +1,111 @@
+# Handoff: TikTok, YouTube and HBO Max on the remote (2026-10-04)
+
+Chris: "There are several bugs in the UX, such as TikTok, HBO Max, YouTube.
+Figure it out, address them, then loop until smooth." He named no fault, so
+each one below was found by pressing the real site in the TV app's own
+browser on the laptop, and by reading his presses in the Mini's log
+(`remote:` lines in `homectl.log`).
+
+**Not pushed. Nothing here is on either TV.** A push restarts the bedroom's
+server and rebuilds the TV app (Swift changed), which closes whatever is
+open on the bedroom TV.
+
+## What was wrong, and what changed
+
+- **TikTok and Instagram: the phone swapped its arrows for playback buttons
+  in mid scroll.** A clip over four minutes passed for a film (one TikTok
+  clip in three). `tvos/media.js` never reports a film on those two sites.
+- **TikTok and Instagram: OK did nothing.** His presses at 12:02 were Down,
+  Down, OK, OK, then back to the pointer to pause. Apps marked `"feed": true`
+  in `tvos/apps.json` now open on Arrows, and OK plays or pauses the clip on
+  screen (`_ok_is_play_pause` in `homectl/tvos.py`, `okIsPlayPause` in
+  `livingroom/server.mjs`). A selected search box or button still gets a
+  real Enter.
+- **YouTube: Full screen on a menu locked the page.** The press reached a
+  player that YouTube keeps hidden on its home and results pages. The whole
+  page was pinned, said "Full screen", showed nothing new, and could not
+  scroll until Escape. Now it answers "No video on this page", and a page
+  that an older press left pinned is let go.
+- **YouTube Shorts: Next did nothing, and Full screen got stuck the same
+  way.** Next and Previous on Shorts now ask the room for the real Down or
+  Up key (`key` in the script's answer; `_panel_media` in `server.py` and
+  `media()` in `livingroom/browser.mjs` press it). Full screen on a Short
+  is refused in words.
+- **YouTube: a Pause pressed as a video starts did not hold** (2 in 10 on
+  the real site: the player started the video again). Pause and Play now go
+  through YouTube's own player. 20 of 20 held after the change.
+- **HBO Max: the first arrow landed on "Skip to Main Content"**, three
+  presses of Down from the first row. When the waking Tab lands on a link
+  that says "Skip to", the room presses OK and one more Tab, which lands on
+  the banner (`SKIP_LINK`).
+- **HBO Max: the phone never got its page title.** HBO Max opens at
+  www.hbomax.com and moves to play.hbomax.com, and the server only trusted a
+  title from the same host. The same app now counts (`_tvos_panel`).
+- **TV app:** the room's question "what is selected" (`:focus`) is answered
+  from the page's own record, so it works when the app's window does not
+  have the keyboard. Three settings for tests only: `BURSE_QUIET` (every page
+  muted), `BURSE_ZOOM` and `BURSE_FRONT` (a small window that stays on top).
+
+## How it was checked
+
+- `tools/streaming_qa.py --rounds 5`: the real YouTube, TikTok and Instagram
+  through the real server and the real TV app on the laptop.
+  Five rounds: every check that ran passed, 24 checks each round (13 on
+  YouTube, 4 on TikTok, 7 on Instagram). Six checks could not run for a
+  visitor (see below). A key press took 212 ms in the middle and 537 ms at
+  the slowest, with no network to a phone in it.
+- `tools/remote_real.py --phone`: the stand-in pages, with the page of tiles
+  now behaving like HBO Max's fresh page (skip link, banner, rows).
+  72 checks passed, with the robot tapping the phone page.
+- Unit tests: 2,410 ran, one failed, and it is the wake test that was
+  already red on main (`test_a_stream_that_throws_stops_asking`). The living
+  room's 58 node tests passed. New: `tests/test_a_feed_keeps_the_arrows.py`,
+  `tests/test_youtube_full_screen_and_shorts.py`, and more cases in
+  `tests/test_the_arrows_wake_the_apps_own_highlight.py`,
+  `livingroom/test/media.test.mjs` and `livingroom/test/server.test.mjs`.
+- The phone page itself, at phone size, against the real TikTok: the TikTok
+  tile opened on Arrows, OK paused the clip, OK again played it, and the pad
+  stayed up.
+- A trap for the next test: `/stage/silence` suspends all playback, so a
+  test that uses it sees every video paused. Use `BURSE_QUIET=1`.
+- A trap in the node tests: the effects test with a real browser
+  (`fx.test.mjs`, "Execution context was destroyed") failed 3 runs in 5 on
+  this laptop and passed in the last full run. This work did not touch it.
+
+## What is not proven
+
+- **Nothing was pressed on a real TV.** The bedroom TV was on the Mini with
+  Chris home, so it was left alone.
+- **HBO Max itself.** It shows nothing without a sign-in, and only the
+  bedroom TV is signed in. The skip link rule is proven on a stand-in page
+  that copies what the bedroom TV showed on 2026-10-03.
+- **TikTok and Instagram past the first clip or two.** A visitor gets a
+  first-visit sheet and then a sign-in sheet over the feed. OK as play and
+  pause ran on unit tests and pretend pages only. Instagram put a paused
+  Reel back to paused when a script played it, on a visitor's page that
+  would not play at all; whether a signed-in Reel does the same is unknown.
+- **Next on Shorts.** YouTube gave the test visitor a feed of one Short, so
+  there was no next one to go to. The real Down key did move Shorts earlier
+  the same day, before YouTube cut the visitor's feed.
+- **The living room.** Same code, tested with its own node tests. The P3
+  needs `livingroom/server.mjs`, `livingroom/browser.mjs`, `tvos/apps.json`
+  and `tvos/media.js` (into `public/`) copied, then
+  `restart-jarvis-livingroom.ps1`.
+
+## To ship
+
+1. Push to main (Chris's word first). The hook restarts the server and
+   rebuilds the TV app.
+2. `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` if the TV page
+   keeps the old `bridge.js`. `media.js` alone reaches the TV within a minute
+   with no restart.
+3. On the bedroom TV, signed in: HBO Max (first Down lands on the banner,
+   the next on the first row), TikTok (opens on Arrows, Down, OK pauses, OK
+   plays, a long clip keeps the arrows), YouTube (Full screen on the home
+   page says "No video on this page" and the page still scrolls; a Short's
+   Next goes to the next Short).
+4. Copy the four files to the P3 and restart it.
+
 # Handoff: the intercom and the effects (2026-10-03)
 
 Chris asked for an intercom to either TV from the phone, "just like Apple

@@ -15,7 +15,10 @@ most of the TV's answer. This tool runs the real pieces instead:
                      nothing plays out loud. "YouTube" on the phone opens the
                      test menu. "HBO Max" opens the tiles, which move their
                      own highlight with the arrow keys the way HBO Max does:
-                     only once something on the page is selected.
+                     only once something on the page is selected, and the
+                     first thing Tab selects is a "Skip to Main Content" link.
+                     The real YouTube, TikTok and Instagram are the job of
+                     tools/streaming_qa.py.
   the phone          its own API (/tvos/api/actions), and with --phone the
                      phone page itself, tapped by tools/remote_rpa.mjs
 
@@ -67,38 +70,46 @@ video{width:100%;height:100%;background:#000}</style>
 <script>try{navigator.mediaSession.metadata=new MediaMetadata({title:'The test film',artist:'Jarvis'})}catch(e){}</script>
 """
 # A page that moves its own highlight with the arrow keys, the way HBO Max
-# does (seen on the bedroom TV, 2026-10-03): with nothing selected the arrows
-# do nothing, Tab selects the first thing (a menu button), Down from there
-# goes to the first tile, and then the arrows go tile to tile. A Tab that
-# should not have gone in shows, because Tab also steps to the next tile.
+# does (seen on the bedroom TV, 2026-10-03). With nothing selected the arrows
+# do nothing. The first thing Tab selects is a "Skip to Main Content" link.
+# From it, Down goes to the menu button, Down again to the banner, and Down
+# again to the first tile; then the arrows go tile to tile. OK on the skip
+# link selects <main>, which is a place and not a thing to press, and a Tab
+# from there selects the banner. A Tab that should not have gone in shows,
+# because Tab also steps to the next thing.
 # The page writes what it has selected into #says after every key and click.
-# The room's own question (":focus") only sees it while the TV app's window
-# has the keyboard, which it has on the TV and may not have in this test.
 TILES = """<!doctype html><meta charset="utf-8"><title>Test tiles</title>
 <style>html,body{margin:0;height:100%;background:#0b0c10;color:#fff;font:22px system-ui}
-#menu{position:absolute;left:40px;top:16px;font:inherit}
-#grid{position:absolute;left:40px;top:80px;display:grid;grid-template-columns:repeat(4,180px);gap:14px}
+#skip{position:absolute;left:8px;top:4px;font-size:13px;color:#fff;height:auto;background:none;display:inline}
+#menu{position:absolute;left:40px;top:28px;font:inherit}
+main{position:absolute;left:40px;top:80px;width:762px;height:298px;outline:none}
+#banner{height:50px;margin-bottom:14px}
+#grid{display:grid;grid-template-columns:repeat(4,180px);gap:14px}
 a{display:grid;place-items:center;height:110px;background:#263042;color:#fff;text-decoration:none;border-radius:10px}
 a:focus,button:focus{outline:5px solid #fff}</style>
+<a id="skip" href="#main">Skip to Main Content</a>
 <button id="menu">Menu</button>
-<div id="grid"></div>
+<main id="main" tabindex="-1"><a id="banner" href="#b">Banner</a><div id="grid"></div></main>
 <p id="says" style="position:absolute;left:40px;bottom:20px;margin:0;opacity:.5"></p>
 <script>
-const grid=document.getElementById('grid');
+const $=id=>document.getElementById(id),grid=$('grid'),main=$('main');
 for(let i=1;i<=8;i++){const a=document.createElement('a');a.href='#t'+i;a.textContent='Tile '+i;grid.append(a);}
 const tiles=[...grid.children];
+$('skip').addEventListener('click',e=>{e.preventDefault();main.focus();});
 addEventListener('keydown',e=>{
   const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4}[e.key];
   if(!step) return;
-  const on=document.activeElement;
-  if(on.id==='menu'){if(e.key==='ArrowDown'){tiles[0].focus();e.preventDefault();}return;}
+  const on=document.activeElement,go=to=>{to.focus();e.preventDefault();};
+  if(on.id==='skip'){if(e.key==='ArrowDown') go($('menu'));return;}
+  if(on.id==='menu'){if(e.key==='ArrowDown') go($('banner'));return;}
+  if(on.id==='banner'){if(e.key==='ArrowDown') go(tiles[0]);return;}
   const i=tiles.indexOf(on);
   if(i<0) return;
   const next=tiles[i+step];
-  if(next){next.focus();e.preventDefault();}
+  if(next) go(next);else if(e.key==='ArrowUp') go($('banner'));
 });
-const says=document.getElementById('says');
-const tell=()=>setTimeout(()=>{const on=document.activeElement;says.textContent=on && on!==document.body?on.textContent:'nothing';},0);
+const says=$('says');
+const tell=()=>setTimeout(()=>{const on=document.activeElement;says.textContent=!on || on===document.body?'nothing':on===main?'main':on.textContent;},0);
 addEventListener('keydown',tell);addEventListener('keyup',tell);addEventListener('mousedown',tell);addEventListener('mouseup',tell);tell();
 </script>
 """
@@ -455,8 +466,10 @@ def main() -> int:
         ok(selected() == "", "a fresh page has nothing selected", selected())
         sees = server._tvos_selected() is not None
         press(right)
-        ok(until(lambda: selected() == "Menu", 4) is not None,
-           "an arrow that selects nothing is followed by one Tab", selected())
+        ok(until(lambda: selected() == "Banner", 4) is not None,
+           "the first arrow wakes the highlight, past the skip link, on the banner", selected())
+        ok(server._tvos_selected() == {"tag": "a", "text": "Banner"},
+           "the room reads what is selected, with its words", server._tvos_selected())
         press(down)
         ok(until(lambda: selected() == "Tile 1", 4) is not None,
            "then the arrows are the page's own", selected())
@@ -469,11 +482,9 @@ def main() -> int:
         press({"type": "click"})                     # an empty spot: the highlight goes
         ok(until(lambda: selected() == "", 4) is not None, "a click on an empty spot takes the highlight away", selected())
         press(down)
-        ok(until(lambda: selected() == "Menu", 4) is not None,
+        ok(until(lambda: selected() == "Banner", 4) is not None,
            "and the next arrow wakes it again", selected())
-        has_keyboard = bool(server._tvos_selected())
-        print(f"      (the room {'can' if sees else 'cannot'} ask the page what is selected, and the TV app's "
-              f"window {'has' if has_keyboard else 'does not have'} the keyboard)")
+        print(f"      (the room {'can' if sees else 'cannot'} ask the page what is selected)")
         press({"type": "home"})
 
         if args.phone:

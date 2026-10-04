@@ -338,7 +338,16 @@ extension BrowserPanel {
             var out = [];
             var vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
             var els;
-            try { els = document.querySelectorAll(sel); } catch (e) { return {ok: false, why: 'bad selector'}; }
+            // ":focus" is the room asking what the page has selected. As a
+            // selector it matches nothing while this window does not have
+            // the keyboard, though the page still has its selection, so the
+            // page's own record answers instead.
+            var on = document.activeElement;
+            try {
+              els = sel === ':focus'
+                ? (on && on !== document.body && on !== document.documentElement ? [on] : [])
+                : document.querySelectorAll(sel);
+            } catch (e) { return {ok: false, why: 'bad selector'}; }
             for (var i = 0; i < els.length && out.length < 120; i++) {
               var el = els[i];
               var r = el.getBoundingClientRect();

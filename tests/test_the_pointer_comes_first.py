@@ -57,10 +57,10 @@ class TheTvTellsAMenuFromAVideo(unittest.TestCase):
     def test_youtube_and_netflix_say_it_in_the_address(self) -> None:
         # Any page but their player is a menu, whatever plays on it.
         self.assertIn(r"var PLAYER = {youtube: /^\/(watch|shorts\/|live\/|embed\/)/, netflix: /^\/watch\//};", MEDIA)
-        self.assertIn("return PLAYER[app].test(path) ? film() : null;", MEDIA)
+        self.assertIn("if (PLAYER[app]) return PLAYER[app].test(place()) ? film() : null;", MEDIA)
 
     def test_the_phone_is_told_only_about_a_video_that_is_on(self) -> None:
-        self.assertIn("if (verb === 'status') return read(watched());", MEDIA)
+        self.assertIn("if (seen || !feed) return read(seen);", MEDIA)
 
     def test_a_press_still_reaches_a_video_on_a_menu(self) -> None:
         # A voice "pause" stops a trailer, as before.
@@ -74,10 +74,12 @@ class TheTvTellsAMenuFromAVideo(unittest.TestCase):
 
 class ThePhoneOpensOnThePointer(unittest.TestCase):
     def test_each_new_app_starts_on_the_pointer(self) -> None:
-        # Every app but one that moves its own highlight with the arrow keys
-        # (HBO Max): that one starts on Arrows, in a room that can wake the
+        # Every app but two kinds. One that moves its own highlight with the
+        # arrow keys (HBO Max) starts on Arrows, in a room that can wake the
         # highlight (tests/test_the_arrows_wake_the_apps_own_highlight.py).
-        self.assertIn("const first = BY_ID[app]?.arrows && features().has('arrows') ? 'arrows' : 'pointer';", PAGE)
+        # So does a feed of short videos, where OK can pause
+        # (tests/test_a_feed_keeps_the_arrows.py).
+        self.assertIn("const first = a && ((a.feed && features().has('feed')) || (a.arrows && features().has('arrows'))) ? 'arrows' : 'pointer';", PAGE)
         self.assertIn("if (pad !== first) setPad(first);", PAGE)
         self.assertRegex(PAGE, r"face = next;\s*\}\s*padForApp\(\);")
 

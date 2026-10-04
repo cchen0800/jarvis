@@ -179,6 +179,17 @@ final class BrowserPanel: NSView {
         cfg.websiteDataStore = .default()   // stays logged in between sites
         cfg.applicationNameForUserAgent = Self.safariAgentSuffix()
         cfg.userContentController.addUserScript(PageFullscreen.script())
+        if Config.quietPages {
+            // A test on a laptop: a video is muted before it starts, and one
+            // that a page unmutes is muted again.
+            let quiet = """
+            (() => {
+              setInterval(() => { document.querySelectorAll('video,audio').forEach(m => { if (!m.muted) m.muted = true; }); }, 200);
+            })();
+            """
+            cfg.userContentController.addUserScript(
+                WKUserScript(source: quiet, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         // Tab stops on links and buttons, not only on text boxes. The remote
         // wakes an app's own highlight with one Tab (homectl/tvos.py
         // _wake_highlight). Without this, what Tab selects follows the Mac's
@@ -192,7 +203,7 @@ final class BrowserPanel: NSView {
         // an "unsupported browser" page before anything else can happen. The
         // engine IS Safari's, so this is the truthful label, not a disguise.
         // A television is read from across a room. A laptop is not.
-        if Config.windowSize == nil { web.pageZoom = 1.25 }
+        web.pageZoom = Config.windowSize == nil ? 1.25 : Config.windowZoom
         super.init(frame: frame)
 
         // Two layers of view on purpose. A shadow is drawn outside the bounds

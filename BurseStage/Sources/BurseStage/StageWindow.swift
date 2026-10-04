@@ -19,8 +19,12 @@ final class StageWindow: NSWindow {
     static func frame(on target: NSScreen) -> (NSRect, NSWindow.StyleMask) {
         guard let size = Config.windowSize else { return (target.frame, [.borderless]) }
         let v = target.visibleFrame
-        let r = NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2,
-                       width: min(size.width, v.width), height: min(size.height, v.height))
+        let w = min(size.width, v.width), h = min(size.height, v.height)
+        // A test window that floats sits in the bottom right corner, out of
+        // the way of the work it floats over.
+        let r = Config.windowFloats
+            ? NSRect(x: v.maxX - w - 12, y: v.minY + 12, width: w, height: h)
+            : NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: w, height: h)
         return (r, [.titled, .closable, .miniaturizable, .resizable])
     }
 
@@ -45,7 +49,7 @@ final class StageWindow: NSWindow {
         hasShadow = windowed
         isMovable = windowed
         if windowed {
-            level = .normal
+            level = Config.windowFloats ? .floating : .normal
         } else {
             // Above the menu bar and the Dock, which is the only way to be
             // rid of them here.

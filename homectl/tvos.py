@@ -63,7 +63,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes", "picture", "links", "arrows")
+            "themes", "picture", "links", "arrows", "feed")
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,
 # and a fresh page has nothing selected, so the arrows look dead (seen on the
@@ -72,6 +72,12 @@ FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
 # when a title page opens, which is a place, not a thing to press.
 ARROWS = ("up", "down", "left", "right")
 ITEM_TAGS = ("a", "button", "input", "select", "textarea", "summary")
+# The first thing that Tab selects on HBO Max is a small link at the top
+# left, "Skip to Main Content". From there the first row is three more
+# presses of Down (the bedroom TV, 2026-10-03). OK on that link and one more
+# Tab land on the banner, so the room does both and the first arrow puts the
+# highlight on the page itself.
+SKIP_LINK = re.compile(r"\s*skip to\b", re.I)
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -666,8 +672,9 @@ class Hands:
     # ({"on": bool, "view": theme id}). Optional: a test leaves it out.
     standby: Callable[[], dict] | None = None
     # What the app's page has selected: {"tag": "a"}, {} for nothing, or
-    # None when the TV did not say. Optional: without it the arrows go in
-    # as they are and the room has no "arrows" feature.
+    # None when the TV did not say. A link also carries its words ("text"),
+    # which is how a "Skip to ..." link is known. Optional: without it the
+    # arrows go in as they are and the room has no "arrows" feature.
     selected: Callable[[], dict | None] | None = None
 
 
@@ -702,7 +709,9 @@ class Remote:
             title = "Home"
         else:
             title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
-        features = [f for f in FEATURES if f != "arrows" or self.hands.selected]
+        # "arrows" and "feed" both need a TV that says what its page has
+        # selected: one to wake a highlight, one to tell OK from Enter.
+        features = [f for f in FEATURES if f not in ("arrows", "feed") or self.hands.selected]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,
@@ -842,6 +851,8 @@ class Remote:
                 return self._said(got, "Back")
             if key == "fullscreen":
                 return self._fullscreen()
+            if key == "enter" and self._ok_is_play_pause():
+                return self._said(h.media("toggle"), "Play / pause")
             got = h.keys(PANEL_KEYS[key])
             if key in ARROWS and (got or {}).get("ok") is not False:
                 self._wake_highlight()
@@ -870,7 +881,9 @@ class Remote:
         in once for a page. A second one would walk the highlight along the
         page, so none follows until the page is seen with something
         selected. A playing film gets no Tab: it would land on the player's
-        own buttons, and OK would then press one.
+        own buttons, and OK would then press one. A Tab that lands on a
+        "Skip to ..." link goes through it (SKIP_LINK): OK, then one more
+        Tab, which lands on the banner.
         """
         h = self.hands
         if h.selected is None:
@@ -892,6 +905,31 @@ class Remote:
             return
         self._woke = url
         h.keys("tab")
+        first = h.selected() or {}
+        if first.get("tag") == "a" and SKIP_LINK.match(str(first.get("text") or "")):
+            h.keys("enter")
+            h.keys("tab")
+
+    def _ok_is_play_pause(self) -> bool:
+        """OK in a feed of short videos plays or pauses the video on screen.
+
+        An app with `feed` in apps.json (TikTok, Instagram Reels) takes Up
+        and Down as its own previous and next video, and does nothing with
+        OK. Chris pressed Down, Down, OK, OK on TikTok on 2026-10-04 and the
+        two OKs did nothing. A real Enter still goes in when the page has a
+        link, a button or a box selected (its search box, a sign-in button),
+        and when the TV does not say what is selected. The phone opens such
+        an app on Arrows only where the room lists the "feed" feature, which
+        is a room that can say what is selected.
+        """
+        h = self.hands
+        p = h.panel()
+        if not BY_ID.get(app_for(p.get("url") or p.get("src") or "") or "", {}).get("feed"):
+            return False
+        if h.selected is None:
+            return False
+        now = h.selected()
+        return now is not None and now.get("tag") not in ITEM_TAGS
 
     def _fullscreen(self) -> dict:
         """The pad's Full screen button: the video's own full screen, on or

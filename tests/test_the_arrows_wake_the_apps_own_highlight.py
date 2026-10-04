@@ -14,7 +14,11 @@ livingroom/server.mjs wakeHighlight):
 - if nothing a person can press is selected after it, one Tab goes in;
 - only one Tab for a page, until the page is seen with something selected,
   or a second one would walk the ring along the page;
-- a playing film gets none: the Tab would land on the player's own buttons.
+- a playing film gets none: the Tab would land on the player's own buttons;
+- a Tab that lands on a "Skip to ..." link is followed by OK and one more
+  Tab. On a fresh HBO Max page the first Tab stop is a small "Skip to Main
+  Content" link, and the first row was three more presses of Down from it.
+  OK on the link and a Tab land on the banner (the bedroom TV, 2026-10-03).
 
 An app is marked with `arrows` in tvos/apps.json, and the phone opens such an
 app on its Arrows pad.
@@ -153,6 +157,68 @@ class OneTabWakesTheRingTests(unittest.TestCase):
         self.assertEqual(tv.pressed(), ["enter", "escape", "tab", "space"])
 
 
+class FreshHome(Screen):
+    """HBO Max's fresh Home page, as the bedroom TV showed it: the first Tab
+    selects the "Skip to Main Content" link, OK on that link selects <main>,
+    and a Tab from <main> selects the banner."""
+
+    def remote(self) -> tvos.Remote:
+        r = super().remote()
+
+        def keys(names):
+            self.calls.append(("keys", names))
+            now = self.selected.get("tag")
+            if names == "tab":
+                self.selected = ({"tag": "a", "text": "Skip to Main Content"} if not now
+                                 else {"tag": "a", "text": "The Pitt Watch Now"})
+            elif names == "enter" and (self.selected.get("text") or "").startswith("Skip"):
+                self.selected = {"tag": "main", "text": "Home"}
+            return {"ok": True}
+        r.hands = dataclasses.replace(r.hands, keys=keys)
+        return r
+
+
+class TheFirstArrowLandsOnThePageTests(unittest.TestCase):
+    def test_a_tab_that_lands_on_the_skip_link_goes_through_it(self) -> None:
+        tv = FreshHome()
+        tv.remote().run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "enter", "tab"])
+        self.assertEqual(tv.selected["text"], "The Pitt Watch Now", "the highlight is on the banner")
+
+    def test_the_next_arrow_is_hbo_maxs_own(self) -> None:
+        tv = FreshHome()
+        r = tv.remote()
+        r.run_all([DOWN])
+        r.run_all([DOWN, {"type": "key", "key": "right"}])
+        self.assertEqual(tv.pressed()[4:], ["arrowdown", "arrowright"])
+
+    def test_a_tab_that_lands_on_a_real_thing_stops_there(self) -> None:
+        # A title page: the Tab lands on the Watch button, and OK must not
+        # be pressed for him.
+        tv = Screen(src=HBO_TITLE, selected={"tag": "main"})
+        tv.remote().run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab"])
+
+    def test_only_a_link_that_says_skip_to(self) -> None:
+        self.assertTrue(tvos.SKIP_LINK.match("Skip to Main Content"))
+        self.assertTrue(tvos.SKIP_LINK.match(" skip to content"))
+        for words in ("", "Skip Intro", "The Skipper", "Watch Now", "Skip"):
+            self.assertIsNone(tvos.SKIP_LINK.match(words), words)
+
+    def test_a_button_that_says_skip_to_is_left_alone(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+
+        def keys(names):
+            tv.calls.append(("keys", names))
+            if names == "tab":
+                tv.selected = {"tag": "button", "text": "Skip to the end"}
+            return {"ok": True}
+        r.hands = dataclasses.replace(r.hands, keys=keys)
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab"])
+
+
 class OnlyAppsThatSayItTests(unittest.TestCase):
     def test_hbo_max_is_the_app_marked_today(self) -> None:
         marked = [a["id"] for a in tvos.APPS if a.get("arrows")]
@@ -177,9 +243,9 @@ class TheBedroomReadsTheSelectionTests(unittest.TestCase):
 
         def act(payload, timeout=None):
             asked.append(payload)
-            return {"ok": True, "dom": [{"tag": "a", "box": {}}], "of": 1}
+            return {"ok": True, "dom": [{"tag": "a", "text": "Skip to Main Content", "box": {}}], "of": 1}
         with patch.object(server, "_act", act):
-            self.assertEqual(server._tvos_selected(), {"tag": "a"})
+            self.assertEqual(server._tvos_selected(), {"tag": "a", "text": "Skip to Main Content"})
         self.assertEqual(asked, [{"do": "dom", "selector": ":focus"}])
 
     def test_nothing_selected_and_no_answer_are_different(self) -> None:
@@ -208,13 +274,14 @@ class ThePhoneOpensItOnArrowsTests(unittest.TestCase):
 
     def test_such_an_app_starts_on_arrows_only_where_the_room_can_wake_it(self) -> None:
         js = (ROOT / "web" / "remote.js").read_text()
-        self.assertRegex(js, r"BY_ID\[app\]\?\.arrows && features\(\)\.has\('arrows'\) \? 'arrows' : 'pointer'")
+        self.assertRegex(js, r"\(a\.arrows && features\(\)\.has\('arrows'\)\)\) \? 'arrows' : 'pointer'")
 
 
 class TheLivingRoomHasTheSameRuleTests(unittest.TestCase):
     def test_the_same_words_in_both_servers(self) -> None:
         mjs = (ROOT / "livingroom" / "server.mjs").read_text()
         self.assertIn("async function wakeHighlight()", mjs)
+        self.assertIn("const SKIP_LINK=/^\\s*skip to\\b/i;", mjs)
         tags = set(re.search(r"ITEM_TAGS=new Set\(\[([^\]]+)\]", mjs).group(1).replace("'", "").split(","))
         self.assertEqual(tags, set(tvos.ITEM_TAGS))
         self.assertIn("browser.selected?['arrows']:[]", mjs)

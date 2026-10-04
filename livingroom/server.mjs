@@ -64,6 +64,7 @@ export class Recent {
 // not a thing to press.
 const ARROWS=new Set(['up','down','left','right']);
 const ITEM_TAGS=new Set(['a','button','input','select','textarea','summary']);
+const SKIP_LINK=/^\s*skip to\b/i;
 export function appFor(url) {
   let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
@@ -339,6 +340,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     }
     // A click or OK can take the page's highlight away, so the next arrow may wake it again.
     if(action.type==='click' || (action.type==='key' && action.key==='enter')) woke=null;
+    // OK in a feed of short videos plays or pauses the video on screen.
+    if(action.type==='key' && action.key==='enter' && await okIsPlayPause()) {
+      const got=await browser.media('toggle',{seconds:10});
+      if(!got) throw new Error('Open an app first.');
+      return {message:'Play / pause'};
+    }
     await browser.input(action);
     if(action.type==='key' && ARROWS.has(action.key)) await wakeHighlight();
     return {message:'Control sent'};
@@ -359,6 +366,23 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(await browser.media?.('status').catch(()=>null)) return;
     woke=now.url;
     await browser.input({type:'key',key:'tab'});
+    // HBO Max's first Tab stop is a small "Skip to Main Content" link. OK on
+    // it and one more Tab land on the banner (the bedroom TV, 2026-10-03).
+    let first;try {first=await browser.selected();} catch {return;}
+    if(first.tag==='a' && SKIP_LINK.test(first.text || '')) {
+      await browser.input({type:'key',key:'enter'});
+      await browser.input({type:'key',key:'tab'});
+    }
+  }
+  // OK in a feed of short videos (`feed` in apps.json: TikTok, Instagram
+  // Reels) plays or pauses the video on screen, because the site's own OK
+  // does nothing. A real Enter still goes in when the page has a link, a
+  // button or a box selected. The same rule as the bedroom's
+  // _ok_is_play_pause in homectl/tvos.py.
+  async function okIsPlayPause() {
+    if(!browser.selected || !browser.media) return false;
+    let now;try {now=await browser.selected();} catch {return false;}
+    return Boolean(catalog.find(s=>s.id===appFor(now.url))?.feed) && !ITEM_TAGS.has(now.tag);
   }
   // About to close or replace the app: remember the page it was on, so
   // Continue can bring it back. Read from the browser, never from the phone.
@@ -457,7 +481,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});

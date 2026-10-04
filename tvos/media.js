@@ -11,12 +11,21 @@
 //   play, pause, toggle
 //   seek {to}         jump to a time, in seconds
 //   back, forward {seconds}
-//   next, previous    the next or the last video, episode or song
+//   next, previous    the next or the last video, episode or song. On YouTube Shorts the
+//                     answer carries `key` ("down" or "up"): the room presses that real
+//                     arrow key, which is how Shorts step.
 //   skip              the intro, the recap or the ad, when the site offers to skip it
 //   captions          captions on or off
 //   fullscreen        the player's own full screen (a press while full screen does nothing)
 //   exit_fullscreen   back out of it (a press while not full screen does nothing)
+//                     On YouTube only a video that is on can go full screen. A press on its
+//                     menus or on Shorts is refused in words, because it used to pin the whole
+//                     page, which then could not scroll (the real YouTube, 2026-10-04).
 //   like, shuffle     the music player's own heart and shuffle (Spotify, Apple Music)
+//
+// TikTok and Instagram are feeds of short videos. `status` never finds a film
+// there, so the phone keeps its arrows, which are the feed's own next and
+// previous. A press (toggle, mute) acts on the clip in the middle of the screen.
 //
 // Music is read off the player's own bar, not a video element: Spotify and
 // Apple Music keep their audio out of the page. `kind` says which it is.
@@ -27,8 +36,9 @@
 // once more a moment later.
 //
 // Netflix stops with error M7375 when a page sets currentTime itself, so on
-// Netflix every seek goes through the site's own player. YouTube and every
-// other site take the video element as it is.
+// Netflix every seek goes through the site's own player. YouTube pauses and
+// plays through its own player too, and every other site takes the video
+// element as it is.
 (function (verb, arg) {
   'use strict';
   arg = arg || {};
@@ -36,8 +46,11 @@
   var app = /(^|\.)youtube\.com$/.test(host) ? 'youtube'
     : /(^|\.)netflix\.com$/.test(host) ? 'netflix'
     : /(^|\.)spotify\.com$/.test(host) ? 'spotify'
-    : /(^|\.)music\.apple\.com$/.test(host) ? 'applemusic' : null;
+    : /(^|\.)music\.apple\.com$/.test(host) ? 'applemusic'
+    : /(^|\.)tiktok\.com$/.test(host) ? 'tiktok'
+    : /(^|\.)instagram\.com$/.test(host) ? 'instagram' : null;
   var music = app === 'spotify' || app === 'applemusic';
+  var feed = app === 'tiktok' || app === 'instagram';
   var $ = function (q) { try { return document.querySelector(q); } catch (e) { return null; } };
   var shown = function (el) {
     if (!el) return false;
@@ -48,13 +61,16 @@
   var label = function (el) { return el ? (el.getAttribute('aria-label') || el.getAttribute('title') || text(el)) : ''; };
 
   // The film, not the muted preview in the sidebar: a video that has loaded
-  // something beats one that has not, and the biggest beats the rest.
+  // something beats one that has not, and the biggest beats the rest. A feed
+  // keeps the next clip loaded at the same size just off the screen, so
+  // there the one that covers the most of the screen wins.
   function film() {
     var all = [].slice.call(document.querySelectorAll('video, audio'));
     var best = null, score = -1;
     all.forEach(function (m) {
       var r = m.getBoundingClientRect();
-      var s = (m.readyState > 0 ? 1e9 : 0) + (m.tagName === 'VIDEO' ? r.width * r.height : 1);
+      var size = m.tagName !== 'VIDEO' ? 1 : feed ? 1 + share(m) * 1e6 : r.width * r.height;
+      var s = (m.readyState > 0 ? 1e9 : 0) + size;
       if (s > score) { best = m; score = s; }
     });
     return best;
@@ -67,7 +83,13 @@
   // site the film is a video that covers a quarter of the screen or more,
   // and runs four minutes or more, or is live with its sound on. A looping
   // clip, a trailer at the top of a menu and a muted live preview are not.
+  // A feed is neither. A TikTok clip over four minutes passed the test, and
+  // the phone swapped its arrows for playback buttons in the middle of a
+  // scroll, then swapped back on the next short clip (2026-10-04).
   var PLAYER = {youtube: /^\/(watch|shorts\/|live\/|embed\/)/, netflix: /^\/watch\//};
+  // YouTube's TV page keeps its place after the #.
+  function place() { return /^#\//.test(location.hash) ? location.hash.slice(1) : location.pathname; }
+  function shorts() { return app === 'youtube' && /^\/shorts(\/|$)/.test(place()); }
   function share(m) {
     var full = document.fullscreenElement || document.webkitFullscreenElement;
     if (full && (full === m || full.contains(m))) return 1;
@@ -77,11 +99,8 @@
     return w * h / Math.max(1, innerWidth * innerHeight);
   }
   function watched() {
-    if (PLAYER[app]) {
-      // YouTube's TV page keeps its place after the #.
-      var path = /^#\//.test(location.hash) ? location.hash.slice(1) : location.pathname;
-      return PLAYER[app].test(path) ? film() : null;
-    }
+    if (feed) return null;
+    if (PLAYER[app]) return PLAYER[app].test(place()) ? film() : null;
     var best = null, most = -1;
     [].slice.call(document.querySelectorAll('video, audio')).forEach(function (m) {
       var d = m.duration;
@@ -117,10 +136,30 @@
     el.click();
     return true;
   }
+  var all = function (q) { try { return [].slice.call(document.querySelectorAll(q)); } catch (e) { return []; } };
+  function fullEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  // YouTube's player on screen: the big one, or Shorts' own. Its menus keep
+  // the big one in the page with no size, with all of its buttons.
+  function ytPlayer() { return all('#movie_player, #shorts-player').filter(shown)[0] || null; }
+  function ytFullButton() {
+    var mp = ytPlayer();
+    return mp && mp.querySelectorAll ? [].slice.call(mp.querySelectorAll('.ytp-fullscreen-button')).filter(shown)[0] || null : null;
+  }
   function fullscreenNow() {
-    if (document.fullscreenElement || document.webkitFullscreenElement) return true;
-    var mp = app === 'youtube' && $('#movie_player');
+    if (fullEl()) return true;
+    var mp = app === 'youtube' && ytPlayer();
     return !!(mp && mp.classList.contains('ytp-fullscreen'));
+  }
+  // YouTube's own player, the one that may pause. A pause of its video
+  // element behind its back did not hold while a video was starting: two
+  // presses in ten on the real site, the player started the video again and
+  // it played on (2026-10-04).
+  function youtube() {
+    var mp = app === 'youtube' && (ytPlayer() || $('#movie_player'));
+    return mp && typeof mp.pauseVideo === 'function' && typeof mp.playVideo === 'function' ? mp : null;
+  }
+  function unpin() {
+    try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { /* nothing was pinned */ }
   }
 
   // What the site offers to skip right now, with its own words.
@@ -311,7 +350,7 @@
       length: isFinite(length) && length > 0 ? Math.round(length) : 0,
       paused: !!paused, muted: !!(v && v.muted),
       skip: skip ? (text(skip) || 'Skip') : null,
-      next: !!(app === 'netflix' || nextButton()),
+      next: !!(app === 'netflix' || shorts() || nextButton()),
       captions: captionsState(v),
       fullscreen: fullscreenNow()
     };
@@ -319,7 +358,15 @@
 
   // A press still finds a video on a menu (a voice "pause" stops a trailer),
   // but only a video that is on makes the phone show its buttons.
-  if (verb === 'status') return read(watched());
+  if (verb === 'status') {
+    var seen = watched();
+    if (seen || !feed) return read(seen);
+    // A feed: the clip on screen is read, so a "pause" can be answered with
+    // what it did, but it is never a film to the phone.
+    var row = read(film());
+    row.found = false;
+    return row;
+  }
   var v = watched() || film();
   if (!v) return {ok: false, why: 'Nothing is playing on this page'};
   var p = netflix();
@@ -332,12 +379,13 @@
     v.currentTime = t;
   }
 
-  var say = '';
-  if (verb === 'play') { if (p) p.play(); else v.play(); }
-  else if (verb === 'pause') { if (p) p.pause(); else v.pause(); }
+  var say = '', y = youtube();
+  if (verb === 'play') { if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
+  else if (verb === 'pause') { if (p) p.pause(); else if (y) y.pauseVideo(); else v.pause(); }
   else if (verb === 'toggle') {
     var paused = p ? p.isPaused() : v.paused || v.ended;
     if (p) { if (paused) p.play(); else p.pause(); }
+    else if (y) { if (paused) y.playVideo(); else y.pauseVideo(); }
     else if (paused) v.play(); else v.pause();
   }
   else if (verb === 'seek') {
@@ -349,7 +397,7 @@
     var step = Math.max(1, Math.min(600, Number(arg.seconds) || 10));
     seekTo(read(v).at + (verb === 'back' ? -step : step));
   }
-  else if (verb === 'restart') { seekTo(0); if (p) p.play(); else v.play(); }
+  else if (verb === 'restart') { seekTo(0); if (p) p.play(); else if (y) y.playVideo(); else v.play(); }
   else if (verb === 'mute') v.muted = true;
   else if (verb === 'unmute') { v.muted = false; v.volume = Math.max(v.volume, 0.3); }
   else if (verb === 'skip') {
@@ -357,6 +405,13 @@
     if (!s) return {ok: false, why: 'Nothing to skip right now'};
     say = text(s) || 'Skipped';
     press(s);
+  }
+  // Shorts keep the big player hidden, and its nextVideo() answered "Next
+  // video" and changed nothing on the screen (the real YouTube, 2026-10-04).
+  // The real Down and Up keys are what moved a Short, and a page cannot
+  // press a real key, so it asks the room to.
+  else if (shorts() && (verb === 'next' || verb === 'previous')) {
+    return {ok: true, verb: verb, key: verb === 'next' ? 'down' : 'up', say: verb === 'next' ? 'Next video' : 'Previous video'};
   }
   else if (verb === 'next') {
     var n = nextButton();
@@ -397,7 +452,18 @@
     // Two buttons, not a toggle: a press never undoes what is already true.
     var on = fullscreenNow(), enter = verb === 'fullscreen';
     if (on === enter) return {ok: true, verb: verb, say: enter ? 'Already full screen' : 'Not full screen'};
-    if (app === 'youtube' && press($('.ytp-fullscreen-button'))) say = enter ? 'Full screen' : 'Full screen off';
+    if (app === 'youtube') {
+      // Only the player on screen has a full screen. The hidden player on a
+      // menu or under Shorts took the press before, pinned the whole page,
+      // and never let it go: the page stopped scrolling until Escape.
+      var mp = ytPlayer(), own = !!(mp && mp.classList.contains('ytp-fullscreen')), b = ytFullButton();
+      if (enter) {
+        if (!watched() || !b) return {ok: false, why: shorts() ? 'Shorts have no full screen' : 'No video on this page'};
+        press(b);
+      } else if (own && b) press(b);
+      else unpin();   // the page was pinned with no player in it
+      say = enter ? 'Full screen' : 'Full screen off';
+    }
     else {
       var box = app === 'netflix' ? ($('.watch-video') || v.parentElement) : (v.parentElement || v);
       try {

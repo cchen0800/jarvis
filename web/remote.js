@@ -645,7 +645,10 @@
   // or Picture, once picked, stay until the TV goes home or to another app.
   // An app that moves its own highlight with the arrow keys (HBO Max,
   // `arrows` in tvos/apps.json) starts on Arrows instead, in a room that
-  // can wake that highlight (the "arrows" feature).
+  // can wake that highlight (the "arrows" feature). So does a feed of short
+  // videos (TikTok, Instagram Reels, `feed`): Up and Down are the site's
+  // own previous and next, and OK plays or pauses in a room that has the
+  // "feed" feature.
   const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
   let padFor = store.get('padFor', '');
   function padForApp() {
@@ -655,7 +658,8 @@
     const app = (s.opening && s.opening.app) || x.app || hostOf(x.url || '');
     if (!app || room.key + ' ' + app === padFor) return;
     padFor = room.key + ' ' + app; store.set('padFor', padFor);
-    const first = BY_ID[app]?.arrows && features().has('arrows') ? 'arrows' : 'pointer';
+    const a = BY_ID[app];
+    const first = a && ((a.feed && features().has('feed')) || (a.arrows && features().has('arrows'))) ? 'arrows' : 'pointer';
     if (pad !== first) setPad(first);
   }
   // A face that takes the place of another by itself (a video started or

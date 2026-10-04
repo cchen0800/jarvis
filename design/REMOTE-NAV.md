@@ -187,9 +187,12 @@ arrows did nothing after it, because the one Tab for that page was spent.
 OK now resets that, like a click. A Tab sent by hand from that spot landed
 on the banner, and the arrows worked again.
 
-Still rough: a fresh page costs three presses of Down before the first row.
-A rule that presses OK on a "Skip to ..." link and then Tab would land on
-the banner in one press. Not built.
+A fresh page cost three presses of Down before the first row. Built on
+2026-10-04: when the waking Tab lands on a link that says "Skip to", the
+room presses OK and one more Tab, which lands on the banner
+(`SKIP_LINK` in `homectl/tvos.py`, the same in `livingroom/server.mjs`).
+Proven on the page of tiles in `tools/remote_real.py`, which now behaves
+like HBO Max's fresh page. Not yet pressed on HBO Max itself.
 
 The living room does not have it yet. Copy `livingroom/browser.mjs`,
 `livingroom/server.mjs` and `tvos/apps.json` to the P3 and restart it with

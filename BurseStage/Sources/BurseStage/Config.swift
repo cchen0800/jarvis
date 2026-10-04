@@ -94,6 +94,29 @@ enum Config {
         return NSSize(width: w, height: h)
     }
 
+    /// In a window: shrink an app's page by this much, and keep the window
+    /// above the others, in a corner.
+    ///
+    /// For a test that opens a real site (tools/streaming_qa.py). A small
+    /// window whose page still sees the TV's 1536 by 864 is BURSE_WINDOW=768x432
+    /// with BURSE_ZOOM=0.5. BURSE_FRONT=1 keeps it in view: WebKit stops the
+    /// clock of a page that is covered, and a feed that scrolls by animation
+    /// then never moves (Instagram Reels, 2026-10-04). Both mean nothing on
+    /// the Mini, where the app owns the whole display.
+    static var windowZoom: Double {
+        max(0.25, min(3.0, Double(env("BURSE_ZOOM") ?? "") ?? 1.0))
+    }
+    static var windowFloats: Bool { flag("BURSE_FRONT") ?? false }
+
+    /// Every page in the browser panel is muted, and stays muted.
+    ///
+    /// For a test on a laptop that opens the real YouTube or TikTok
+    /// (tools/streaming_qa.py), which would otherwise play out loud. The
+    /// room's `/stage/silence` is not this: it suspends all playback, so
+    /// nothing the test presses could play. Absent, as on the Mini, a page
+    /// keeps its own sound.
+    static var quietPages: Bool { flag("BURSE_QUIET") ?? false }
+
     /// A room appliance has no cursor. Off by default; set to 0 while debugging.
     static var hideCursor: Bool {
         // Never in a window: it is not the only thing on the screen.

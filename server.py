@@ -4030,6 +4030,10 @@ def _act_result(body: dict) -> dict:
     for key in ("url", "clicked", "chose", "label", "tag", "href"):
         if body.get(key):
             got[key] = str(body[key])[:300]
+    # A page that asks the room for a real arrow key (tvos/media.js on
+    # YouTube Shorts). Two names and nothing else.
+    if body.get("key") in ("up", "down"):
+        got["key"] = body["key"]
     # The phone's video buttons (tvos/media.js). These fields were dropped
     # here, so the bedroom's phone never heard "no video on this page" and
     # showed the playback buttons over every menu, with no title and no
@@ -4238,6 +4242,15 @@ def _panel_media(body: dict) -> dict:
         got = _act(dict(act, again=True))
     if verb == "status":
         return got
+    if got.get("ok") and got.get("key") in ("up", "down"):
+        # The page asked for a real key: YouTube Shorts step with the arrow
+        # keys, and a script cannot press one. Then a look at what is on,
+        # since the page's own look came before the key.
+        _panel_key({"keys": "arrow" + got["key"], "quick": True, "confirm": True})
+        time.sleep(0.8)
+        now = _act({"do": "media", "verb": "status", "seconds": 1.0})
+        if now.get("ok"):
+            got = {**got, **{k: v for k, v in now.items() if k not in ("id", "say", "verb", "key")}}
     if not got.get("answered", True):
         return {"ok": False, "verb": verb,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
@@ -5744,12 +5757,15 @@ def _tvos_launcher(payload: dict) -> dict:
 def _tvos_selected() -> dict | None:
     """What the app's page has selected, for an app that moves its own
     highlight with the arrow keys (homectl/tvos.py _wake_highlight):
-    {"tag": "a"}, {} for nothing, or None when the screen did not say."""
+    {"tag": "a", "text": its words}, {} for nothing, or None when the screen
+    did not say. The words tell a "Skip to Main Content" link from a tile."""
     got = _act({"do": "dom", "selector": ":focus"}, timeout=1.5)
     if not got.get("ok"):
         return None
     found = got.get("dom") or []
-    return {"tag": str(found[0].get("tag") or "")} if found else {}
+    if not found:
+        return {}
+    return {"tag": str(found[0].get("tag") or ""), "text": str(found[0].get("text") or "")[:80]}
 
 
 def _tvos_click_at(x: float, y: float) -> dict:
@@ -5808,8 +5824,12 @@ def _tvos_panel() -> dict:
     from urllib.parse import urlparse
     seen = _PANEL_TEXT.get("url") or ""
     # The last read may be of the page before this one; only trust its title
-    # when it is the same site.
-    same = bool(seen) and urlparse(seen).hostname == urlparse(src).hostname
+    # when it is the same site. The same app counts as the same site: HBO
+    # Max opens at www.hbomax.com and moves to play.hbomax.com by itself, so
+    # the phone never got its title, and its address stayed the front door.
+    app = tvos_mod.app_for(src)
+    same = bool(seen) and (urlparse(seen).hostname == urlparse(src).hostname
+                           or (app is not None and tvos_mod.app_for(seen) == app))
     out = {"open": True, "src": src, "url": seen if same else src,
            "title": (_PANEL_TEXT.get("title") or "") if same else ""}
     ultra = (st.get("payload") or {}).get("ultra")
@@ -6031,7 +6051,8 @@ def _remote_boot() -> str:
     the slow part of every press (100 to 260 ms)."""
     apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
             | {"search": bool(a.get("search"))}
-            | ({"arrows": True} if a.get("arrows") else {}) for a in tvos_mod.APPS]
+            | ({"arrows": True} if a.get("arrows") else {})
+            | ({"feed": True} if a.get("feed") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
     try:
         boot["bedroom"] = _tvos().status()

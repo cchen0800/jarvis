@@ -102,6 +102,13 @@ skips the step where `server.py` filters the TV page's answer (`_act_result`),
 and a fault in that step passed every pretend check on 2026-10-02. It needs a
 built TV app: `swift build -c release --package-path BurseStage`.
 
+`tools/streaming_qa.py --rounds 5` presses the real YouTube, TikTok and
+Instagram through the same chain, round after round, and prints how often
+each check passed. Use it when a fault is in what a real site does. Nothing
+there is signed in, so TikTok and Instagram put a sign-in sheet over the feed
+after a clip or two, and those checks are counted as "not run". A small
+window stays on top in the corner of this Mac while it runs.
+
 `tools/panel_probe/` opens a real site (YouTube, Netflix) in the TV app's
 browser engine on the laptop, with the TV app's full screen script and
 `tvos/media.js`. Use it when a fault shows only on a real site. The build
