@@ -1,3 +1,78 @@
+# Handoff: the screensaver comes up and goes away with one animation (2026-10-04, night)
+
+Chris: "Can we add an animation, like a really nice, beautiful one when I hit
+the wake button and get rid of the screensaver and vice versa when i set the
+screensaver".
+
+**Built and tested on the laptop, on branch
+`claude/wake-screensaver-animations-31583a`. Not pushed, so nothing is live.**
+Chris was sent two short videos of it (in the worktree, `var/preview/`). He
+has not said yes to the look yet.
+
+## What it does
+
+- **The clock is the hinge.** The home screen's small clock and the
+  screensaver's big clock are the same clock, at the same top left corner.
+  When the screensaver comes up, the big clock grows out of the small one.
+  On a wake it shrinks back onto it.
+- **Coming up takes about a second and a half.** The apps sink away, the
+  picture dissolves over the wallpaper, the clock grows, and the cards rise
+  one after another.
+- **A wake takes about half a second.** The cards drop, the picture
+  dissolves, the clock shrinks, and the apps rise from the left. The home
+  screen takes presses from the first moment.
+- **A press in the middle turns it round** from where it is. Nothing starts
+  over and nothing jumps.
+- How it is built, and why: `tvos/README.md`, "Coming up and going away".
+
+## A second fix in the same branch
+
+The phone's Previous and Next theme made the bedroom TV step, and then the
+phone said "The screensaver did not answer." The server dropped the theme's
+name from the TV's answer (`server._act_result`). Fixed in its own commit.
+
+## What is proven, and what is not
+
+- **Proven on the laptop:** 2,594 Python tests (one failure, the wake test
+  already red on main). 7 of them are new and run both moves in headless
+  Chrome: the big clock starts and ends on the small one to half a pixel, a
+  press in the middle turns the move round, and the home screen is whole
+  after. The living room's node tests with the real browser test.
+  `tools/remote_real.py --phone`, 92 checks with the real server and the real
+  TV app, 7 of them new: the screensaver comes up, wakes, and comes back in
+  the middle of a wake.
+- **Not proven:** anything on a real TV. Nobody has watched it in the TV
+  app's own browser engine: the real-chain check proves the moves start
+  and end there, not how they look. The bedroom's link shows 30 pictures a
+  second, so how smooth it is there is not known.
+
+## What Chris has to say yes to
+
+1. **The look.** If he wants it slower, faster or different, the times are
+   plain numbers in `comeUp` and `goAway` in `tvos/standby.js`.
+2. **Push** (`git push origin HEAD:main` from the worktree, after a rebase).
+   It restarts the room's server, because the theme fix is in `server.py`.
+   Then `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the
+   Mini with no app open, so the bedroom TV page loads the new files.
+3. **The P3:** copy `tvos/standby.js` and `tvos/standby.css` into `public/`,
+   and `livingroom/public/app.js`, then reload `/tv` over CDP. The volume
+   files from the handoff below are still owed there too. That TV is
+   shared, so ask first.
+
+## Traps met
+
+- **The browser pane cannot show it.** Its page counts as hidden, and
+  `standby.js` skips every move on a hidden page. Use headless Chrome:
+  `Page.startScreencast` gives real frames.
+- **Two tests fail at random on untouched code:** the remote's record of
+  presses (`tests/test_the_remote_keeps_a_record.py`, line 214) and the
+  living room's browser test (`livingroom/test/browser.test.mjs`, line 55).
+  Neither is this change.
+- **`tools/remote_real.py` uses ports 18151 and 18152.** Another session's
+  run can hold them. Pass `--port`.
+
+---
+
 # Handoff: scrolling, taps and the white screen in the bedroom (2026-10-04, night)
 
 Chris: "there is a bug for youtube and general scrolling, using the pointer
