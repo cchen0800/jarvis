@@ -47,10 +47,18 @@ soft shade at the head and the foot so the home screen's text reads.
   served), and later `NAME.mp4` (a loop of the picture moving).
 - **`tools/picture_theme.py`** makes them. `widen` sends a tall or small
   picture to Google's image model, which paints the same scene out to 16:9
-  (about 25 cents on `GEMINI_API_KEY`). `mask` and `thumb` are free.
-- **The video is not made yet.** `Picture({video: ...})` plays a loop over
-  the still picture when the file exists. No clip has been generated: that
-  step costs money and waits for Chris's word.
+  (about 25 cents on `GEMINI_API_KEY`). `clean` costs the same. `mask`,
+  `video` and `thumb` are free.
+- **A picture that is a poster** (wide, with words printed on it) takes
+  another way: `clean` has the image model paint it sharp without the words,
+  and the theme page sets the room's own words where the poster's were, in
+  the poster's type. `Picture({cards: false})` leaves out the glass cards;
+  `75-under-the-sky.html` is the one to copy.
+- **The video is Chris's step.** He makes the clip in his own Gemini account
+  from `NAME.jpg` (camera held still, the last frame like the first), and
+  `tools/picture_theme.py video CLIP THEME` makes it ready for a TV. Then
+  `Picture({video: ...})` plays it over the still picture, round and round.
+  74 has its clip; 73 and 75 do not yet.
 - **The living room's P3 needs the copy too:** `picture.js`, `picture.css`,
   the theme page and `pictures/` (without `-source`) in `public/themes/`.
 

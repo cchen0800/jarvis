@@ -669,10 +669,10 @@ class TheScreensAreServedTests(unittest.TestCase):
                            headers={"Range": "bytes=0-1"})
         self.assertEqual((status, body), (206, clip[:2]))
         # Every file a picture theme's page names is there to be served.
-        for theme in ("73-seaside-kitchen", "74-cloud-door"):
+        for theme in ("73-seaside-kitchen", "74-cloud-door", "75-under-the-sky"):
             page = (server.THEMES_DIR / f"{theme}.html").read_text()
             named = re.findall(r"'(pictures/[a-z0-9-]+\.[a-z0-9]+)'", page)
-            self.assertGreaterEqual(len(named), 3, theme)
+            self.assertTrue(named, theme)
             for name in named:
                 self.assertTrue(server.THEME_PICTURE.match(name), name)
                 self.assertTrue((server.THEMES_DIR / name).is_file(), name)

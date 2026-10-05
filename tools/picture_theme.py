@@ -15,6 +15,13 @@ shape (tall) and too small, so the steps are:
         Costs about 25 cents on GEMINI_API_KEY (.env). Look at the result:
         run it again when the model changed the middle or drew something odd.
 
+    .venv/bin/python tools/picture_theme.py clean PICTURE under-the-sky --turn left
+        For a picture that is a poster: wide already (or wide once turned),
+        with words printed on it. The image model paints the same picture
+        sharp and without the words, and the theme sets the clock where the
+        words were. Writes the same three files, for the same 25 cents.
+        --turn left or right turns a picture that lies on its side first.
+
     Then write design/screensavers/NN-seaside-kitchen.html by hand from
     73-seaside-kitchen.html: measure where the picture shows the open air
     (`outside`), water and a sunbeam. Add the theme to themes.js.
@@ -56,6 +63,12 @@ WIDEN = ("Extend this picture to the left and to the right so it becomes a wide 
          "in the same style, colours, light and brushwork, and keep it in the centre as the main "
          "subject. Continue the scene on both sides in the same style. {more} "
          "No people, no text, no watermark, no border.")
+CLEAN = ("This is a small, soft copy of a photograph with words printed over it. Paint the same "
+         "photograph again as a sharp wide 16:9 picture: everything in the same place, the same "
+         "colours and light, with fine natural detail. Take away every word, number, line and mark "
+         "printed over the picture, and fill those places with what lies behind them. {more} "
+         "No text, no watermark, no border.")
+TURN = {"left": "transpose=2", "right": "transpose=1"}
 MASK_W, MASK_H = 960, 540      # the size picture.js draws the weather at
 
 
@@ -76,18 +89,20 @@ def ffmpeg(*args: str, data: bytes | None = None) -> bytes:
     return got.stdout
 
 
-def widen(args) -> None:
+def paint(args, ask: str, smooth: str = "", quality: str = "3") -> None:
+    """Send the picture and what to do with it to the image model; write the backdrop and its soft copy."""
     from google import genai
     from google.genai import types
 
     src = Path(args.picture)
     PICTURES.mkdir(exist_ok=True)
     shutil.copyfile(src, PICTURES / f"{args.slug}-source{src.suffix.lower()}")
-    png = ffmpeg("-i", str(src), "-f", "image2pipe", "-vcodec", "png", "-")
+    turn = ["-vf", TURN[args.turn]] if getattr(args, "turn", None) else []
+    png = ffmpeg("-i", str(src), *turn, "-f", "image2pipe", "-vcodec", "png", "-")
     client = genai.Client(api_key=key())      # held in a name: a client nobody holds closes before it sends
     got = client.models.generate_content(
         model=MODEL,
-        contents=[types.Part.from_bytes(data=png, mime_type="image/png"), WIDEN.format(more=args.more)],
+        contents=[types.Part.from_bytes(data=png, mime_type="image/png"), ask.format(more=args.more)],
         config=types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(aspect_ratio="16:9", image_size="4K")))
@@ -96,10 +111,22 @@ def widen(args) -> None:
         sys.exit(f"The model sent no picture ({got.candidates[0].finish_reason}).")
     out = PICTURES / f"{args.slug}.jpg"
     # The model's 16:9 is a little wider than a TV's: trim to the exact shape.
-    ffmpeg("-i", "-", "-vf", "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=3840:2160:flags=lanczos",
-           "-q:v", "3", str(out), data=wide)
+    ffmpeg("-i", "-", "-vf", "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=3840:2160:flags=lanczos" + smooth,
+           "-q:v", quality, str(out), data=wide)
     ffmpeg("-i", str(out), "-vf", "scale=384:216,gblur=sigma=5", "-q:v", "4", str(PICTURES / f"{args.slug}-soft.jpg"))
     print(f"wrote {out.relative_to(ROOT)} and its soft copy. Look at it before building on it.")
+
+
+def widen(args) -> None:
+    paint(args, WIDEN)
+
+
+def clean(args) -> None:
+    # A poster saved from Pinterest is heavily compressed, and the model
+    # paints the blotches of that back in: they show in a plain sky on a big
+    # screen. Smooth what is nearly flat and leave the edges, then add a
+    # little grain so the smooth sky does not show bands.
+    paint(args, CLEAN, ",bilateral=sigmaS=14:sigmaR=0.035,noise=alls=4:allf=u", quality="2")
 
 
 def page(theme: str) -> tuple[Path, str]:
@@ -172,6 +199,12 @@ def main() -> None:
     w.add_argument("slug", help="the theme's name in the file names, e.g. seaside-kitchen")
     w.add_argument("--more", default="", help="a sentence on what belongs at the sides")
     w.set_defaults(run=widen)
+    c = sub.add_parser("clean", help="paint a wide poster sharp and without its words (about 25 cents)")
+    c.add_argument("picture")
+    c.add_argument("slug", help="the theme's name in the file names, e.g. under-the-sky")
+    c.add_argument("--turn", choices=sorted(TURN), help="turn a picture that lies on its side first")
+    c.add_argument("--more", default="", help="a sentence on what to keep or leave out")
+    c.set_defaults(run=clean)
     m = sub.add_parser("mask", help="find the sky and the sea inside the theme's `outside` places")
     m.add_argument("theme", help="e.g. 73-seaside-kitchen")
     m.set_defaults(run=mask)

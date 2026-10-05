@@ -29,6 +29,15 @@
              picture that is all sky takes less (.6), or fog hides it whole.
     water    where the sun glints on water
     air      one place indoors where dust drifts in the sunlight
+    cards    false for a theme that sets its own words on the picture (a
+             poster, 75-under-the-sky.html) in place of the glass cards.
+             The page puts them in an element of class pic-ui, so they go
+             away under the home screen, and reads the class pic-night on
+             the page for its pale ink.
+    pale     how dim the hour and the weather make the picture before the
+             ink turns pale: the sum of the colour laid over it, 330 unless
+             given (deep night only). Words set straight on the picture
+             need more (580), or dark ink sinks into a rain sky.
 
   What is alive without a video: the real hour colours the picture (pink at
   dawn, plain at midday, gold in the evening, deep blue at night), the real
@@ -109,7 +118,7 @@
       const byHour = mix(c0, c1, Math.min(1, Math.max(0, (hour - h0) / (h1 - h0))));
       kind = Frame.sky(Frame.data.weather).kind;
       const c = byHour.map((v, k) => Math.round(v * WEATHER[kind][k] / 255));
-      night = c[0] + c[1] + c[2] < 330;
+      night = c[0] + c[1] + c[2] < (cfg.pale || 330);
       root.style.setProperty('--tone', 'rgb(' + c.join(' ') + ')');
       grade.style.display = c.every(v => v > 252) ? 'none' : '';
       root.classList.toggle('pic-night', night);
@@ -175,49 +184,53 @@
     }
 
     // ---------------------------------------------------------- the cards
-    const glass = (cls, ...kids) => el('div', 'pic-glass ' + cls, el('i', 'pic-bg'), el('i', 'pic-tint'), el('div', 'pic-body', ...kids));
-    const wx = el('div', 'pic-wx');
-    const clock = glass('pic-clock', Frame.overlay.querySelector('.fr-top'), wx);
-    const song = el('div', 'pic-song'); song.hidden = true;
-    const dock = el('div', 'pic-dock', clock, song);
-    const src = el('div', 'src'), title = el('div', 'title');
-    const news = glass('pic-news', src, title); news.hidden = true;
-    const ui = el('div', 'pic-ui', dock, news);
-    Frame.scene.append(ui);
-    if (cfg.soft) for (const n of ui.querySelectorAll('.pic-bg')) n.style.backgroundImage = url(cfg.soft);
-    // Each card's glass shows the piece of the blurred picture that lies
-    // behind it, so the card has to know where it stands on the screen.
-    function fit() {
-      const s = Frame.stage.getBoundingClientRect(), k = s.width / W || 1;
-      for (const n of ui.querySelectorAll('.pic-glass')) {
-        const r = n.getBoundingClientRect();
-        n.firstChild.style.backgroundPosition = (-(r.left - s.left) / k).toFixed(0) + 'px ' + (-(r.top - s.top) / k).toFixed(0) + 'px';
-      }
-    }
-    function setWeather(w) {
-      wx.hidden = !w;
-      if (!w) return;
-      const k = Frame.sky(w).kind, name = k === 'storm' ? 'rain' : k === 'clear' ? (night ? 'moon' : 'sun') : k;
-      wx.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[name] + '</svg>';
-      const temp = el('b', '', Math.round(w.temp) + '°'), rest = el('span', '', [w.sky, Number.isFinite(w.low) ? 'low ' + Math.round(w.low) + '°' : ''].filter(Boolean).join(' · '));
-      wx.append(temp, rest);
-    }
-    function setSong(m) {
-      const on = Boolean(m && m.track);
-      song.hidden = !on;
-      song.replaceChildren();
-      if (!on) return;
-      const art = el('span', 'art'); if (m.art) art.style.backgroundImage = url(m.art);
-      song.append(art, el('span', 't', m.track), el('span', 'a', m.artist || ''));
-    }
-    function setStory(h, animate) {
-      news.hidden = !(h && h.title);
-      if (news.hidden) return;
-      src.replaceChildren(el('i'), h.source || '', el('span', 'ago', h.ago || ''));
-      title.textContent = h.title;
-      if (animate && title.animate) for (const n of [src, title])
-        n.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 600, easing: 'cubic-bezier(.2,.8,.2,1)'});
-    }
+    const none = () => {};
+    let fit = none, setWeather = none, setSong = none, setStory = none;
+    if (cfg.cards !== false) (function () {
+      const glass = (cls, ...kids) => el('div', 'pic-glass ' + cls, el('i', 'pic-bg'), el('i', 'pic-tint'), el('div', 'pic-body', ...kids));
+      const wx = el('div', 'pic-wx');
+      const clock = glass('pic-clock', Frame.overlay.querySelector('.fr-top'), wx);
+      const song = el('div', 'pic-song'); song.hidden = true;
+      const dock = el('div', 'pic-dock', clock, song);
+      const src = el('div', 'src'), title = el('div', 'title');
+      const news = glass('pic-news', src, title); news.hidden = true;
+      const ui = el('div', 'pic-ui', dock, news);
+      Frame.scene.append(ui);
+      if (cfg.soft) for (const n of ui.querySelectorAll('.pic-bg')) n.style.backgroundImage = url(cfg.soft);
+      // Each card's glass shows the piece of the blurred picture that lies
+      // behind it, so the card has to know where it stands on the screen.
+      fit = function () {
+        const s = Frame.stage.getBoundingClientRect(), k = s.width / W || 1;
+        for (const n of ui.querySelectorAll('.pic-glass')) {
+          const r = n.getBoundingClientRect();
+          n.firstChild.style.backgroundPosition = (-(r.left - s.left) / k).toFixed(0) + 'px ' + (-(r.top - s.top) / k).toFixed(0) + 'px';
+        }
+      };
+      setWeather = function (w) {
+        wx.hidden = !w;
+        if (!w) return;
+        const k = Frame.sky(w).kind, name = k === 'storm' ? 'rain' : k === 'clear' ? (night ? 'moon' : 'sun') : k;
+        wx.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[name] + '</svg>';
+        const temp = el('b', '', Math.round(w.temp) + '°'), rest = el('span', '', [w.sky, Number.isFinite(w.low) ? 'low ' + Math.round(w.low) + '°' : ''].filter(Boolean).join(' · '));
+        wx.append(temp, rest);
+      };
+      setSong = function (m) {
+        const on = Boolean(m && m.track);
+        song.hidden = !on;
+        song.replaceChildren();
+        if (!on) return;
+        const art = el('span', 'art'); if (m.art) art.style.backgroundImage = url(m.art);
+        song.append(art, el('span', 't', m.track), el('span', 'a', m.artist || ''));
+      };
+      setStory = function (h, animate) {
+        news.hidden = !(h && h.title);
+        if (news.hidden) return;
+        src.replaceChildren(el('i'), h.source || '', el('span', 'ago', h.ago || ''));
+        title.textContent = h.title;
+        if (animate && title.animate) for (const n of [src, title])
+          n.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 600, easing: 'cubic-bezier(.2,.8,.2,1)'});
+      };
+    })();
 
     let first = true;
     Frame.onData((d, changed) => {

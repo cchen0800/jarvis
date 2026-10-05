@@ -377,5 +377,12 @@ window.THEMES = [
   "group": "Pictures",
   "family": "picture",
   "pitch": "A thin door frame alone in still water, a tall white cloud behind it and its mirror image below, under a deep blue sky that takes the real hour and the real weather."
+ },
+ {
+  "id": "75-under-the-sky",
+  "name": "Under the sky",
+  "group": "Pictures",
+  "family": "picture",
+  "pitch": "Tall storm clouds seen from below, from a poster Chris picked, with the time, the weather and the date set straight on the cloud in the poster's own heavy type."
  }
 ];
