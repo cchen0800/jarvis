@@ -5,8 +5,31 @@ bedroom". The bedroom's power key (on, off, input, sleep timer) works its
 Fire TV. The living room had no such key, because nothing could talk to its
 TV. That TV is an LG, and an LG takes all four over the Wi-Fi.
 
-**Built and proven on a pretend TV only. Not pushed, and the real TV has not
-been touched.** Branch `claude/living-room-tv-control-72ec52`.
+**Live on the Mini since 2026-10-04 18:56** (main `2d89da1`; Chris: "push
+it"). The push restarted the server, the ear and the watcher. HBO Max stayed
+open on the bedroom TV. **Proven on a pretend TV only: the real TV has not
+been touched, and it is not connected yet.** Read on the Mini after the
+push: `GET /living-tv` answers in 0.01 s with `paired: false` and sends
+nothing to the TV, an unknown action does nothing, and the page carries the
+power key in both rooms.
+
+**The living room PC cannot be reached, and that is not this work.** The
+P3's wired link went down between 15:08 and 18:00 on 2026-10-04 (Windows
+says "Media disconnected" for `vEthernet (LAN)`). It fell back to the Wi-Fi
+at 192.168.1.52, and the Mini still looks for it at 192.168.1.148, so the
+living room remote says "The P3 is not answering". The power key and its
+sheet still work, because they go from the Mini to the TV and not through
+the P3. Two ways back:
+
+- **Plug the P3's network cable back in** (or wake its switch). The old
+  address returns and nothing else has to change.
+- **Or follow the P3 to the Wi-Fi:** set `target` in the Mini's
+  `~/.config/jarvis-livingroom/gateway.json` to `http://192.168.1.52:18140`,
+  and restart the P3's server (`restart-jarvis-livingroom.ps1`). The server
+  lists the addresses it answers to once, at start, so until a restart it
+  says "Unknown host." to its new one. `ssh p3` also points at .148:
+  `ssh -o HostName=192.168.1.52 -o HostKeyAlias=192.168.1.148 p3` reaches it.
+  The address can change again; the router can be told to keep it.
 
 ## What changed
 
@@ -50,8 +73,8 @@ been touched.** Branch `claude/living-room-tv-control-72ec52`.
 
 ## What Chris has to do, once, at the living room TV
 
-1. After the push: open the remote on the living room, press the power key,
-   press Connect, and press Accept on the TV with its own remote.
+1. Open the remote on the living room, press the power key, press Connect,
+   and press Accept on the TV with its own remote.
 2. Switch on "Turn on via Wi-Fi" in the TV's settings. Without it Off works
    and On does not. The menu path in `livingroom/README.md` is from LG's
    manuals and was not checked on this model (55UA7700PUB).
