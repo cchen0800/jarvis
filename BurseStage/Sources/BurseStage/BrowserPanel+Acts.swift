@@ -238,6 +238,7 @@ extension BrowserPanel {
     /// nothing else: no answer, no read of the page. Menus and buttons that
     /// light up under a mouse light up, which a drawn dot never did.
     func glide(fx: Double, fy: Double) {
+        pointerAt = (fx, fy)
         guard let win = window, let p = screenPoint(fx: fx, fy: fy) else { return }
         mouse(.mouseMoved, at: p, in: win)
     }
@@ -253,11 +254,14 @@ extension BrowserPanel {
     func clickAt(fx: Double, fy: Double, expect: String, expectURL: String,
                  direct: Bool = false, id: Int) {
         scrollStop(why: "click")
+        // The page stops where it is, so the click lands on what he sees.
+        wheelStop()
         guard isShowing, let win = window else {
             return Home.post("/stage/act-result",
                              ["id": id, "ok": false, "why": "no panel is open"])
         }
         if direct {
+            pointerAt = (fx, fy)
             guard let at = screenPoint(fx: fx, fy: fy) else {
                 return Home.post("/stage/act-result",
                                  ["id": id, "ok": false, "why": "the pointer is not over the app"])

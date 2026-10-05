@@ -113,6 +113,27 @@ const tell=()=>setTimeout(()=>{const on=document.activeElement;says.textContent=
 addEventListener('keydown',tell);addEventListener('keyup',tell);addEventListener('mousedown',tell);addEventListener('mouseup',tell);tell();
 </script>
 """
+# A long page with a list of its own at the side, for the wheel. It counts
+# what it is sent: the wheel events, the times the page moved, the largest
+# single wheel event, where the page and the list are, and how tall the
+# screen is. The size of a jump is read off the wheel events and not off the
+# page's moves: a page in a window behind other windows is told of its moves
+# late and several at a time, though the picture moved each frame.
+LONG = """<!doctype html><meta charset="utf-8"><title>Test long page</title>
+<style>html,body{margin:0;background:#101418;color:#fff;font:24px system-ui}
+#list{position:fixed;left:0;top:0;width:30%;height:100%;overflow:auto;background:#1c2530}
+#list div{height:4000px}main{display:block;margin-left:34%;height:12000px}
+#says{position:fixed;right:20px;top:20px;margin:0}</style>
+<div id="list"><div>A list of its own</div></div><main>A long page</main><p id="says"></p>
+<script>
+let wheels=0,steps=0,big=0;
+const says=document.getElementById('says'),list=document.getElementById('list');
+const tell=()=>{says.textContent=[wheels,steps,Math.round(big),Math.round(scrollY),Math.round(list.scrollTop),innerHeight].join(' ');};
+addEventListener('wheel',e=>{wheels++;big=Math.max(big,Math.abs(e.deltaY));tell();},{passive:true,capture:true});
+addEventListener('scroll',()=>{steps++;tell();},{passive:true});
+list.addEventListener('scroll',tell,{passive:true});tell();
+</script>
+"""
 CAPTIONS = "WEBVTT\n\n00:00.000 --> 10:00.000\nThe test film\n"
 KINDS = {".html": "text/html; charset=utf-8", ".mp4": "video/mp4", ".vtt": "text/vtt"}
 
@@ -139,6 +160,7 @@ def make_site(folder: Path) -> None:
     (folder / "menu.html").write_text(MENU)
     (folder / "film.html").write_text(FILM)
     (folder / "tiles.html").write_text(TILES)
+    (folder / "long.html").write_text(LONG)
     (folder / "captions.vtt").write_text(CAPTIONS)
 
 
@@ -450,6 +472,77 @@ def main() -> int:
         press({"type": "key", "key": "back"})
         ok(until(lambda: video() is None and call("/tvos/api/status").get("title") == "Test menu", 8) is not None,
            "Back leaves the film: no playback buttons on the menu")
+        press({"type": "home"})
+
+        # --- Back on the page an app opened on (2026-10-04: "stuck at
+        # white"). An app comes back on the film it was left on. The only
+        # page behind that film is the empty one the TV app holds while it is
+        # closed, and Back used to go there.
+        ok(until(lambda: call("/tvos/api/status").get("app") is None, 6) is not None, "home, with no app open")
+        time.sleep(1.0)                     # the TV app empties its page a moment after it closes
+        server._tvos_show(site_url + "/film.html")
+        ok(bool(until(video)), "the app opens straight on its film")
+        got = press({"type": "key", "key": "back"})
+        ok(got.get("message") == "Back to YouTube"
+           and until(lambda: call("/tvos/api/status").get("title") == "Test menu", 8) is not None,
+           "Back there goes to the app's own menu, not to an empty page",
+           f"{got.get('message') or got.get('error')}, then {call('/tvos/api/status').get('title')!r}")
+        tv_picture("4-back-at-the-start")
+
+        # --- the wheel (2026-10-04: far down YouTube the page went black, and
+        # a tap after a scroll opened the wrong video). A scroll used to be a
+        # jump of a tenth of the screen or more, ten times a second, with a
+        # read of the whole page after each. It is real wheel events now, a
+        # little each frame, and one read when it stops.
+        def counts() -> dict:
+            got = server._act({"do": "dom", "selector": "#says"})
+            n = [float(x) for x in (((got.get("dom") or [{}])[0].get("text") or "").split() or ["0"] * 6)]
+            return dict(zip(("wheels", "steps", "largest", "page", "list", "screen"), n + [0.0] * (6 - len(n))))
+
+        server._tvos_show(site_url + "/long.html")
+        ok(until(lambda: call("/tvos/api/status").get("title") == "Test long page", 10) is not None,
+           "a long page opens")
+        time.sleep(1.0)
+        for _ in range(10):                 # the phone: a part of a screen, ten times a second
+            press({"type": "scroll", "dx": 0, "dy": 150})
+            time.sleep(0.1)
+        time.sleep(1.5)
+        c = counts()
+        tall = c["screen"] or 1
+        ok(c["wheels"] >= 20, "a scroll from the phone reaches the page as real wheel events",
+           f"{c['wheels']:.0f} of them")
+        ok(abs(c["page"] / tall - 2.5) <= 0.25, "the page goes as far as the phone asked",
+           f"{c['page'] / tall:.2f} screens of 2.5")
+        ok(c["steps"] >= 10 and 0 < c["largest"] / tall <= 0.1, "a little at a time, and no jump",
+           f"the largest wheel event was {c['largest'] / tall:.3f} of a screen; the page told of {c['steps']:.0f} moves")
+        ok(c["list"] == 0, "the list at the side stays where it is")
+        seen = until(lambda: server._PANEL_TEXT.get("by") == "scroll"
+                     and abs((server._PANEL_TEXT.get("y") or 0) - c["page"]) <= 2, 4)
+        ok(bool(seen), "the room reads the page once it has stopped, and knows where it is",
+           f"read by {server._PANEL_TEXT.get('by')!r} at {server._PANEL_TEXT.get('y')} of {c['page']:.0f}")
+        wheeled = [ln for ln in open(tmp / "stage.log", errors="replace") if "panel wheeled" in ln]
+        ok(len(wheeled) == 1, "ten messages from the phone were one scroll to the TV app", f"{len(wheeled)} in its log")
+        # A list of its own under the pointer takes the wheel, as it does
+        # under a mouse. The old scroll moved the window and nothing else.
+        press({"type": "move", "dx": -0.35 * 1400, "dy": 0})        # from the middle to over the list
+        time.sleep(0.3)
+        for _ in range(5):
+            press({"type": "scroll", "dx": 0, "dy": 150})
+            time.sleep(0.1)
+        time.sleep(1.2)
+        d = counts()
+        ok(d["list"] > 0.5 * tall and d["page"] == c["page"],
+           "with the pointer over a list of its own, the list scrolls and the page stays",
+           f"the list went {d['list'] / tall:.2f} screens, the page {(d['page'] - c['page']) / tall:.2f}")
+        for _ in range(3):
+            press({"type": "scroll", "dx": 0, "dy": -2000})
+            time.sleep(0.1)
+        e = counts()
+        press({"type": "scroll", "dx": 0, "dy": 600})               # a turn the other way starts at once
+        time.sleep(0.25)
+        f = counts()
+        ok(f["list"] > e["list"], "a turn the other way starts at once, not after what was left",
+           f"the list at {e['list']:.0f}, then {f['list']:.0f}")
         press({"type": "home"})
 
         # --- the intercom and the effects (homectl/fx.py, tvos/fx.js)

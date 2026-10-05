@@ -33,6 +33,7 @@ class FakeHands:
         self.calls: list[tuple] = []
         self.state = {"open": open_, "src": src, "title": title}
         self.answer: dict = {"ok": True}
+        self.answers: dict[str, dict] = {}      # one hand's own answer, by name
 
     def hands(self) -> tvos.Hands:
         def rec(name):
@@ -42,7 +43,7 @@ class FakeHands:
                     self.state = {"open": True, "src": args[0], "title": ""}
                 if name == "home":
                     self.state = {"open": False}
-                return dict(self.answer)
+                return dict(self.answers.get(name, self.answer))
             return call
         return tvos.Hands(
             show_page=rec("show_page"), home=rec("home"), launcher=rec("launcher"),
@@ -187,6 +188,64 @@ class WhatEachPressDoesTests(unittest.TestCase):
         fake.answer = {"ok": True, "moved": True}
         remote(fake).run_all([{"type": "key", "key": "back"}])
         self.assertEqual(fake.calls, [("nav", "back")])
+
+    def test_back_on_the_page_an_app_opened_on_goes_to_the_apps_front_page(self) -> None:
+        # Chris, 2026-10-04: "the screen is just stuck at white". An app opens
+        # on the video it was left on, and the only page behind that one is
+        # the empty page the TV app holds while closed.
+        fake = FakeHands(src="https://www.youtube.com/watch?v=abc")
+        fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
+        out = remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("show_page", "https://www.youtube.com/")])
+        self.assertEqual(out, {"ok": True, "message": "Back to YouTube"})
+
+    def test_back_on_an_apps_front_page_is_escape(self) -> None:
+        fake = FakeHands(src="https://www.youtube.com/")
+        fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("keys", "escape")])
+
+    def test_back_on_a_search_goes_to_the_app_and_not_to_its_namesake(self) -> None:
+        # tv.youtube.com ends in youtube.com, and is another app.
+        fake = FakeHands(src="https://tv.youtube.com/browse/abc")
+        fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls[-1], ("show_page", "https://tv.youtube.com/"))
+        # HBO Max opens at one address and lives at another.
+        fake = FakeHands(src="https://play.hbomax.com/show/abc")
+        fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls[-1], ("show_page", "https://www.hbomax.com/"))
+
+    def test_a_tv_app_from_before_the_fix_is_brought_back_from_its_empty_page(self) -> None:
+        # It goes back to the empty page and says it moved there.
+        fake = FakeHands(src="https://www.youtube.com/watch?v=abc")
+        fake.answers["nav"] = {"ok": True, "moved": True, "url": "about:blank"}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("show_page", "https://www.youtube.com/")])
+        fake = FakeHands(src="https://www.youtube.com/")
+        fake.answers["nav"] = {"ok": True, "moved": True, "url": "about:blank"}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("show_page", "https://www.youtube.com/")])
+
+    def test_a_page_that_is_not_an_app_gets_escape_and_no_address(self) -> None:
+        fake = FakeHands(src="https://example.com/a/b")
+        fake.answers["nav"] = {"ok": False, "why": "there is nothing behind this page", "first": True}
+        remote(fake).run_all([{"type": "key", "key": "back"}])
+        self.assertEqual(fake.calls, [("nav", "back"), ("keys", "escape")])
+
+    def test_a_slow_finger_scrolls_a_little_and_a_fast_one_a_screen_at_most(self) -> None:
+        # The TV app adds the parts up and glides, so there is no least
+        # amount. It used to jump a tenth of the screen for one pixel.
+        fake = FakeHands()
+        r = remote(fake)
+        r.run_all([{"type": "scroll", "dx": 0, "dy": 6}])
+        self.assertEqual(fake.calls[-1], ("scroll", "down", 0.01))
+        r.run_all([{"type": "scroll", "dx": 0, "dy": -2000}])
+        self.assertEqual(fake.calls[-1], ("scroll", "up", 1.0))
+        fake.calls.clear()
+        r.run_all([{"type": "scroll", "dx": 0, "dy": 0.4}])
+        self.assertEqual(fake.calls, [])
 
     def test_the_stages_refusal_reaches_the_phone_in_its_own_words(self) -> None:
         fake = FakeHands()

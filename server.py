@@ -4447,7 +4447,11 @@ def _panel_nav(body: dict) -> dict:
         return {"ok": False, "how": how,
                 "why": f"the screen did not answer within {CLICK_WAIT_S:g}s"}
     if not got.get("ok"):
-        return {"ok": False, "how": how, "why": got.get("why", "it failed")}
+        out = {"ok": False, "how": how, "why": got.get("why", "it failed")}
+        if got.get("first"):
+            # The app's first page: there is no page behind it to go back to.
+            out["first"] = True
+        return out
     moved = got.get("moved", True)
     return {"ok": True, "went": how, "moved": bool(moved),
             "url": got.get("url", ""),
@@ -6006,10 +6010,22 @@ def _tvos_pointer(x: float, y: float) -> None:
     stage.point(x, y)
 
 
+# The remote's wheel on the bedroom TV. The TV app scrolls with real wheel
+# events, a little each frame (BurseStage BrowserPanel+Wheel.swift), and reads
+# these two numbers from each act, so they change with a push and need no new
+# build of the app. WHEEL_SPEED is the most screens in a second: a faster
+# scroll outruns what the page can draw and load, and far down YouTube the
+# screen went black (2026-10-04). WHEEL_HOLD is the most screens the page may
+# still owe, so it stops about a third of a second after the finger does.
+WHEEL_SPEED = 4.0
+WHEEL_HOLD = 1.5
+
+
 def _tvos_scroll(to: str, amount: float) -> None:
     if (stage.state() or {}).get("kind") == "panel":
         with _ACT_LOCK:
-            stage.act({"do": "scroll", "to": to, "amount": amount})
+            stage.act({"do": "scroll", "to": to, "amount": amount, "glide": True,
+                       "speed": WHEEL_SPEED, "hold": WHEEL_HOLD})
 
 
 def _tvos_volume(direction: str) -> dict:

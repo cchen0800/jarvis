@@ -1504,8 +1504,17 @@
   // Pointer: slide to move, tap to click, two fingers to scroll, hold to
   // right click where the room has one.
   const fingers = new Map();
-  let started = 0, last = null, several = false, travelled = 0, holdTimer = 0, held = false, movedAt = 0, padBox = null;
+  let started = 0, last = null, several = false, holdTimer = 0, held = false, movedAt = 0, padBox = null;
   let early = false;   // the touch began while the pad was still coming up by itself
+  // A tap is not a slide. A finger rolls a few pixels as it lands and as it
+  // lifts, and each pixel went to the TV as a move, so the pointer had left
+  // what he aimed at by the time the click landed (Chris, 2026-10-04: "it
+  // selects the wrong thing"). The pointer now stays put until the finger is
+  // SLOP pixels from where it landed. A touch that never gets that far is a
+  // tap, however much it trembled on the way: the old rule added up the
+  // tremble, and a tap that trembled 10 pixels was dropped.
+  const SLOP = 8;
+  let landed = null, sliding = false;
   const centre = () => {
     const p = [...fingers.values()];
     return {x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length};
@@ -1528,11 +1537,12 @@
     fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
     if (fingers.size === 1) {
       padBox = padEl.getBoundingClientRect();
-      started = Date.now(); travelled = 0; several = false; held = false; movedAt = 0;
+      started = Date.now(); several = false; held = false; movedAt = 0;
+      landed = {x: e.clientX, y: e.clientY}; sliding = false;
       early = browseFace.classList.contains('settling');
       clearTimeout(holdTimer);
       if (features().has('right_click')) holdTimer = setTimeout(() => {
-        if (!early && travelled < 8 && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
+        if (!early && !sliding && fingers.size === 1) { held = true; haptic('strong'); send({type: 'click', button: 'right'}); word.textContent = 'Right click'; }
       }, 550);
     } else { several = true; clearTimeout(holdTimer); }
     last = centre(); showMark(last);
@@ -1542,10 +1552,11 @@
     e.preventDefault();
     fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
     const next = centre(), dx = next.x - last.x, dy = next.y - last.y;
-    travelled += Math.hypot(dx, dy);
     showMark(next);
     if (fingers.size > 1) send({type: 'scroll', dx: -dx * 2, dy: -dy * 2});
+    else if (!sliding && landed && Math.hypot(next.x - landed.x, next.y - landed.y) < SLOP) { /* still a tap */ }
     else if (dx || dy) {
+      sliding = true;
       // Like a trackpad: a slow finger moves the pointer less, for aim, and
       // a flick moves it further. 0.7x at a creep, 2.2x at a flick, on top
       // of the pointer speed setting.
@@ -1561,7 +1572,7 @@
     fingers.delete(e.pointerId);
     if (fingers.size) { last = centre(); return; }
     clearTimeout(holdTimer);
-    if (!cancel && !several && !held && !early && travelled < 10 && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); mediaAfterPress(); }
+    if (!cancel && !several && !held && !early && !sliding && Date.now() - started < 500) { haptic(); send({type: 'click', button: 'left'}); pollSoon(600); mediaAfterPress(); }
     mark.classList.remove('on'); last = null; padBox = null;
     setTimeout(() => { if (!fingers.size) word.textContent = ''; }, 900);
   };

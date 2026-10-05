@@ -310,7 +310,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             case "panelScroll":
                 let how = (body["to"] as? String) ?? "down"
                 let amount = (body["amount"] as? Double) ?? 0.8
-                window.panel.scroll(to: how, amount: amount)
+                // The remote's wheel asks for a glide: real wheel events, a
+                // little each frame. Anything else is the jump it always was.
+                if body["glide"] as? Bool == true, how == "up" || how == "down" {
+                    window.panel.wheel(by: how == "up" ? -amount : amount,
+                                       speed: (body["speed"] as? Double) ?? 4,
+                                       hold: (body["hold"] as? Double) ?? 1.5)
+                } else {
+                    window.panel.scroll(to: how, amount: amount)
+                }
 
             case "panelRead":
                 window.panel.report(by: "asked")

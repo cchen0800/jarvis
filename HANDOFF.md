@@ -1,3 +1,117 @@
+# Handoff: scrolling, taps and the white screen in the bedroom (2026-10-04, night)
+
+Chris: "there is a bug for youtube and general scrolling, using the pointer
+doesnt actually select items, sometimes i move it to the element i want to
+select, hit tap, and then it selects the wrong thing, and then for youtube
+when i am scrolling, when i scroll down far enough, the page turns
+completely black cause nothing is loading in, there are times when i launch
+the app that the screen is just stuck at white as well".
+
+**Built on branch `claude/streaming-remote-nav-audit-3aa617`. Not pushed. The
+bedroom TV still runs the old code.** A push rebuilds the TV app on the Mini
+and restarts it (the hook does that when `BurseStage/Sources/` changes). So
+push only while nothing is playing on the bedroom TV, and expect the Netflix
+keychain pop-up once more, because a new build is a new app to the keychain.
+
+## What was wrong, and what changed
+
+- **The white screen was the Back key.** The TV app keeps one browser for
+  every app. When an app closes, the browser goes to an empty page. That
+  empty page was white, and it stayed in the browser's history. So Back on
+  the first page of an app went to it, and the TV sat white with the app
+  still "open". The Mini's log has it seven times, three of them on
+  2026-10-04, the last at 19:16 (`panel went back: about:blank`).
+  - Back on the page an app opened on now goes to the app's own front page
+    ("Back to YouTube"). On the front page, Back is Escape, as before.
+  - Back never goes to a page from before the TV was last on Home.
+  - The empty page is black now, so a slow site shows a black TV and not a
+    white one while it loads.
+  - A page that sends nothing for 5 seconds is asked for once more, and the
+    log says how long each page took to start (`panel started ... in N ms`).
+    At 19:37 that day YouTube sent nothing for 6.5 seconds and Chris gave
+    up. The old log could not say why, and the cause is still not known.
+- **A scroll was a row of jumps.** Each message from the phone moved the
+  page a tenth of the screen or more in one go, ten times a second, and the
+  TV app read the whole page after every jump. The bedroom TV draws 4K, so
+  far down a long page the picture could not keep up.
+  - The TV app now adds up what the phone asks for and scrolls a little each
+    frame with real wheel events (`BrowserPanel+Wheel.swift`). It reads the
+    page once, half a second after the scroll stops.
+  - A list of its own under the pointer (a side panel, a chat) now scrolls.
+    The old scroll moved the window and nothing else.
+  - The speed is capped at 4 screens a second (`WHEEL_SPEED` in `server.py`).
+    Lower it there if the bedroom TV still shows black; it needs a push, not
+    a new build.
+- **A tap moved the pointer.** A finger rolls a few pixels as it lands and
+  lifts. The phone sent each pixel as a move, so the click landed a little
+  off. The pointer now waits until the finger is 8 pixels from where it
+  landed (`SLOP` in `web/remote.js`). The old rule also dropped a tap whose
+  tremble added up to 10 pixels; that tap now clicks.
+- **A tap now stops a scroll first,** so the click lands on what is on
+  screen, not on what arrives a moment later.
+
+## What is proven, and where
+
+All on the laptop: the real TV app in a window, the real YouTube signed out.
+
+- **Back:** reproduced the white page, then the same steps gave YouTube's
+  front page. `tools/remote_real.py` checks it now.
+- **Scroll:** with the same phone messages, the page was seen in 8 places a
+  second before (each a quarter of a screen apart) and in 44 after (0.04 of
+  a screen apart). It stops 0.2 s after the last message.
+  `tools/remote_real.py` checks the wheel events, the distance, the single
+  read after, the list under the pointer, and a turn the other way.
+- **Taps:** 6 of 6 taps right after a scroll opened the video under the
+  pointer. `tools/remote_rpa.mjs --live` (120 checks) and
+  `tools/remote_real.py --phone` (78 checks) pass with the new pad code.
+- **Black, not white:** a page held back for 4 seconds showed a black TV.
+  A page held back for 9 seconds was asked for again at 5 and arrived.
+- **The unit suite:** 2,540 tests, one failure, the wake test that is red on
+  main.
+
+## What is not proven
+
+- **The black page on the bedroom TV.** It did not show on the laptop, old
+  code or new: the laptop draws a sixth of the TV's pixels. The new scroll
+  removes the two things most likely to cause it (jumps, and a read of the
+  page ten times a second). Only the bedroom TV can show whether it is gone.
+- **The wrong video after a tap.** Never reproduced by pointing: the room's
+  pointer and the click agree to the pixel. The two causes found are the
+  finger's roll and a tap during a scroll, and both are fixed. One more was
+  found and is NOT fixed, see below.
+- **The living room.** None of the TV app changes reach it: the P3 moves a
+  real mouse and a real wheel already. The tap rule reaches it, because it
+  is in the phone page.
+
+## Found and not fixed
+
+- **YouTube's own preview can eat a tap.** Rest the pointer on a thumbnail
+  for a second and YouTube plays a preview over it. The preview has a thin
+  bar along its bottom edge for jumping in the clip. A tap on that bar jumps
+  in the preview and opens nothing. It happened once in about eight taps on
+  a thumbnail that the pointer had rested on. A real mouse does the same on
+  a computer. A style that lets the tap through to the video was tried and
+  could not be checked, because the preview would not start on demand in
+  the test tool. Aim at the title, or tap again.
+- **Continue brings back an older video.** After Next on YouTube, Home and
+  then YouTube opened the video from before Next. The room's record of the
+  address is from its last read of the page.
+- **One run of `tools/remote_real.py` failed because a Netflix page showed
+  up in its TV app.** Another session ran the same tool on this laptop at
+  that minute. It passed when run alone, on another port. The cause was not
+  found.
+
+## How to take it live
+
+1. Check nothing is playing on the bedroom TV (the last `remote:` line in
+   `homectl.log`, and `/tvos/api/status`).
+2. Push. The hook rebuilds the TV app and restarts it.
+3. Read `stage.log` on the Mini: a new start, and after the first app
+   opens, a line `panel started <site> in N ms`.
+4. On the TV: open YouTube from Continue, press Back (YouTube's front
+   page, not white). Scroll far down a search (no black). Tap a video.
+5. The living room needs nothing copied.
+
 # Handoff: the living room power key aims at the wrong TV (2026-10-04, 21:50)
 
 **The living room TV is a Fire TV. The power key built today speaks to an

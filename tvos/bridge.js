@@ -55,7 +55,10 @@
     if(a.verb!=='status') out.readBack=mediaCall('status',{});
     return out;
   };
-  const PANEL={scroll:a=>({action:'panelScroll',to:a.to,amount:a.amount}),read:()=>({action:'panelRead'}),
+  // A scroll from the remote asks for a glide (real wheel events in the app,
+  // BrowserPanel+Wheel.swift). `speed` and `hold` ride along from the room,
+  // so they change with a push and not with a new build of the app.
+  const PANEL={scroll:a=>({action:'panelScroll',to:a.to,amount:a.amount,glide:!!a.glide,speed:a.speed,hold:a.hold}),read:()=>({action:'panelRead'}),
     click:a=>({action:'panelClick',ref:a.ref,expect:a.expect,expectURL:a.expect_url,orderSelector:a.order_selector,expectOrder:a.expect_order,id:a.id}),
     type:a=>({action:'panelType',ref:a.ref,expect:a.expect,expectURL:a.expect_url,text:a.text,enter:a.enter,id:a.id}),
     media,nav:a=>({action:'panelNav',how:a.how,id:a.id}),

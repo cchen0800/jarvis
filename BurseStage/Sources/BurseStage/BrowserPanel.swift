@@ -120,6 +120,26 @@ final class BrowserPanel: NSView {
     /// the drawing layer; nil on a stage with none.
     var onPoint: ((NSRect) -> Void)?
 
+    /// The remote's wheel (BrowserPanel+Wheel.swift): how far the page still
+    /// has to scroll, in points, and the timer that moves it a little each
+    /// frame. Internal, not private: the extension drives them.
+    var wheelLeft: CGFloat = 0
+    var wheelCap: CGFloat = 0
+    var wheelTimer: Timer?
+    var wheelRead: DispatchWorkItem?
+    var wheelSum: CGFloat = 0
+    var wheelBegan = Date()
+    /// Where the remote's pointer last was, as fractions of the screen. The
+    /// wheel scrolls what is under it, the way a mouse wheel does.
+    var pointerAt: (x: Double, y: Double)?
+    /// The address a `show` asked for, until that page starts to arrive, and
+    /// when it was asked. A load that never starts is asked for once more.
+    var wanted: (url: URL, at: Date, again: Bool)?
+    /// The pages this web view had been on before the panel last came up.
+    /// Back never goes to one of them: they belong to whatever was open
+    /// before, which may be another app.
+    private var before: [WKBackForwardListItem] = []
+
     /// The DOM walker, fetched from homectl rather than written here.
     ///
     /// `browse.py` runs this exact script in the Chrome on the Mini. The whole
@@ -254,6 +274,16 @@ final class BrowserPanel: NSView {
 
         isHidden = true
         alphaValue = 0
+        blank()
+    }
+
+    /// The empty page a closed panel holds. It is black, not white: the next
+    /// app is shown over it before its own page arrives, and WebKit paints
+    /// `about:blank` white. A white TV in a dark room, for as long as a site
+    /// takes to answer, is what "stuck at white" was (2026-10-04).
+    private func blank() {
+        web.loadHTMLString("<!doctype html><html style=\"background:#000\"><body></body></html>",
+                           baseURL: nil)
     }
 
     /// Big enough to read as deliberate, small enough not to eat the corners
@@ -317,8 +347,14 @@ final class BrowserPanel: NSView {
         // (nytimes.com -> nytimes.com/) makes a naive string compare true every
         // time, so every move reloaded the page, threw away the scroll position
         // and left nothing for `locate` to find.
+        if firstTime {
+            let list = web.backForwardList
+            before = list.backList + (list.currentItem.map { [$0] } ?? [])
+        }
         if let url, Self.differs(web.url, url) {
+            wheelStop(read: false)
             web.load(URLRequest(url: url))
+            watch(url)
         }
         let target = want.rect(in: container)
 
@@ -342,9 +378,35 @@ final class BrowserPanel: NSView {
         animate(to: want.rect(in: container), alpha: 1)
     }
 
+    /// A page that was asked for and never started to arrive is asked for
+    /// once more. On 2026-10-04 YouTube was opened on the bedroom TV and
+    /// nothing came for six seconds, with no error, until Chris gave up; the
+    /// log could not say whether the page had started. `didCommit` now says
+    /// so, and this is the second try when it has not.
+    private func watch(_ url: URL, again: Bool = false) {
+        wanted = (url, Date(), again)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.startWait) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isShowing, let w = self.wanted, w.url == url, w.again == again
+                else { return }
+                guard !again else {
+                    self.wanted = nil
+                    return Log.say("panel still has no page from \(url.host ?? "?") after a second try")
+                }
+                Log.say("panel got no page from \(url.host ?? "?") in \(Int(Self.startWait)) s; asking again")
+                self.web.stopLoading()
+                self.web.load(URLRequest(url: url))
+                self.watch(url, again: true)
+            }
+        }
+    }
+    private static let startWait: TimeInterval = 5
+
     func hide() {
         guard isShowing else { return }
         isShowing = false
+        wanted = nil
+        wheelStop(read: false)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
@@ -359,7 +421,7 @@ final class BrowserPanel: NSView {
                 // Stop whatever was playing. A hidden panel still runs its
                 // page, and a live video behind a hidden view is a real audio
                 // and battery problem.
-                self.web.load(URLRequest(url: URL(string: "about:blank")!))
+                self.blank()
             }
         }
     }
@@ -568,16 +630,27 @@ final class BrowserPanel: NSView {
         }
         let can: Bool
         switch how {
-        case "back":    can = web.canGoBack
-        case "forward": can = web.canGoForward
+        // Behind an app's first page is whatever this web view showed before
+        // the app opened: the empty page it holds while closed, or the last
+        // page of the app before this one. Back went to the empty page, and
+        // the TV sat blank and white with the app still "open" (the bedroom,
+        // 2026-10-04, seven times in the log). Neither is a page to go back to.
+        case "back":
+            let back = web.backForwardList.backItem
+            can = web.canGoBack && back?.url.host != nil
+                && !before.contains { $0 === back }
+        case "forward": can = web.canGoForward && web.backForwardList.forwardItem?.url.host != nil
         default:        can = true
         }
         guard can else {
             let why = how == "back" ? "there is nothing behind this page"
                         : "there is nothing ahead of this page"
             Log.say("panel \(how): \(why)")
+            // `first` is how the room knows this is the app's first page, so
+            // its Back can do something better than say no.
             return Home.post("/stage/act-result",
-                             ["id": id, "ok": false, "why": why])
+                             ["id": id, "ok": false, "why": why, "first": how == "back",
+                              "url": web.url?.absoluteString ?? ""])
         }
         let before = web.url?.absoluteString ?? ""
         switch how {
@@ -1128,8 +1201,21 @@ extension BrowserPanel: WKUIDelegate {
 /// nothing is the single most likely failure here, and it is invisible from a
 /// terminal without this.
 extension BrowserPanel: WKNavigationDelegate {
+    /// The page has started to arrive: from here the site's own picture
+    /// replaces the black one. Logged with how long it took, because
+    /// "panel loaded" comes only when the whole page is in, which Netflix
+    /// reaches minutes later or never.
+    func webView(_ view: WKWebView, didCommit nav: WKNavigation!) {
+        guard let host = view.url?.host else { return }   // the empty page on hide
+        if let w = wanted {
+            Log.say("panel started \(host) in \(Int(Date().timeIntervalSince(w.at) * 1000)) ms"
+                    + (w.again ? " (second try)" : ""))
+        }
+        wanted = nil
+    }
+
     func webView(_ view: WKWebView, didFinish nav: WKNavigation!) {
-        guard let host = view.url?.host else { return }   // about:blank on hide
+        guard let host = view.url?.host else { return }   // the empty page on hide
         Log.say("panel loaded \(host)")
         publish(load: "ok")
         // The bar says where he is. Written from the page's own title, which

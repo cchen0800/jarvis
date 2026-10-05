@@ -18,7 +18,11 @@ import WebKit
 // Steps: {"wait": s}, {"load": url}, {"until": js, "timeout": s}, {"js": js},
 // {"measure": name}, {"media": verb, "arg": {}}, {"shot": name},
 // {"click": [fx, fy]}, {"dblclick": [fx, fy]}, {"move": [fx, fy]}, {"key": "f"}
-// (also "left", "right", "up", "down", "enter").
+// (also "left", "right", "up", "down", "enter"), and
+// {"wheel": [fx, fy, points, frames]}: real wheel events at a point, so many
+// points down the page, spread over so many frames (1 when left out). It is
+// the event the TV app's scroll sends (BrowserPanel+Wheel.swift). A wheel at
+// a point moves the list under that point when it has one of its own.
 //
 // The window is 960x540 at zoom 0.625, so the page sees 1536x864, the same
 // as the TV's 1920x1080 at zoom 1.25. Every video is muted.
@@ -163,6 +167,24 @@ let MEASURE = """
         }
     }
 
+    func wheel(fx: Double, fy: Double, dy: Double) {
+        let b = web.bounds
+        let at = web.convert(NSPoint(x: b.width * fx, y: b.height * (web.isFlipped ? fy : 1 - fy)), to: nil)
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                               wheel1: Int32(-dy.rounded()), wheel2: 0, wheel3: 0) else { return }
+        // An event made this way has no window. AppKit then gives its place
+        // on the screen as its place "in the window", and WebKit reads that
+        // as a point in the window. So the point in the window is written
+        // as if it were on the screen. Setting the window on the event
+        // (fields 91 and 92) does not carry over, and the true place on the
+        // screen scrolls the page but never the list under the pointer
+        // (both tried here, 2026-10-04).
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        cg.location = CGPoint(x: at.x, y: top - at.y)
+        guard let ev = NSEvent(cgEvent: cg) else { return }
+        web.scrollWheel(with: ev)
+    }
+
     func key(_ chars: String, code: UInt16) {
         for kind in [NSEvent.EventType.keyDown, .keyUp] {
             guard let ev = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [],
@@ -219,6 +241,14 @@ let MEASURE = """
                 say(i, "dblclick", p); continue
             }
             if let p = s["move"] as? [Double], p.count == 2 { mouse(.mouseMoved, fx: p[0], fy: p[1]); say(i, "move", p); continue }
+            if let w = s["wheel"] as? [Double], w.count >= 3 {
+                let frames = w.count > 3 ? max(1, Int(w[3])) : 1
+                for _ in 0..<frames {
+                    wheel(fx: w[0], fy: w[1], dy: w[2] / Double(frames))
+                    if frames > 1 { try? await Task.sleep(nanoseconds: 16_000_000) }
+                }
+                say(i, "wheel", w); continue
+            }
             if let k = s["key"] as? String {
                 let codes: [String: (String, UInt16)] = ["f": ("f", 3), "t": ("t", 17), "escape": ("\u{1b}", 53), "space": (" ", 49), "i": ("i", 34), "k": ("k", 40),
                     // The arrows as AppKit sends them (BrowserPanel+Acts.swift), and Enter.

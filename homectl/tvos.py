@@ -50,6 +50,7 @@ PANEL_KEYS = {
 SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
                 "volume_up", "volume_down", "mute")
 SEEK_S = 10            # one press of rewind or forward, in seconds
+WHEEL_SCREEN = 600     # the phone's scroll units in one screenful
 # The phone's video card (tvos/media.js, the same in both rooms): a read of
 # what is playing, a jump to a time, and the site's own buttons.
 # "pause" is never on the phone's card. The Mini sends it when a TV goes off,
@@ -266,6 +267,28 @@ def app_for(url: str) -> str | None:
         if host == h or host.endswith("." + h):
             return app["id"]
     return None
+
+
+def _app_at(url: str) -> dict | None:
+    """The app an address belongs to, for its front page. An app whose own
+    site this is comes first: tv.youtube.com is YouTube TV, though it also
+    ends in youtube.com."""
+    from urllib.parse import urlparse
+    host = (urlparse(url or "").hostname or "").removeprefix("www.")
+    for app in APPS:
+        if host and host == (urlparse(app["url"]).hostname or "").removeprefix("www."):
+            return app
+    return BY_ID.get(app_for(url) or "")
+
+
+def _same_page(a: str, b: str) -> bool:
+    """Two addresses for one page: `www.` and a last slash do not count."""
+    from urllib.parse import urlparse
+
+    def key(url: str) -> tuple:
+        u = urlparse(url or "")
+        return ((u.hostname or "").removeprefix("www."), u.path.rstrip("/"), u.query)
+    return key(a) == key(b)
 
 
 def _media_row(got: dict) -> dict | None:
@@ -665,7 +688,7 @@ class Hands:
     type_text: Callable[[str], dict]
     click_at: Callable[[float, float], dict]
     pointer: Callable[[float, float], None]  # draw the pointer, fire and forget
-    scroll: Callable[[str, float], None]     # "up"/"down", amount 0.1-1
+    scroll: Callable[[str, float], None]     # "up"/"down", a part of the screen up to 1
     media: Callable[..., dict]               # ("toggle"), ("back", seconds), ("seek", s, to)
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
@@ -901,6 +924,8 @@ class Remote:
                 return self._said(got, (got or {}).get("say") or f"{SEEK_S} seconds")
             if key == "back":
                 got = h.nav("back") or {}
+                if self._first_page(got):
+                    return self._back_at_the_start(got)
                 if got.get("ok") and got.get("moved") is False:
                     # Nothing to go back to: Back closes a dialog or a menu
                     # instead, the way a TV remote's Back does.
@@ -920,14 +945,49 @@ class Remote:
             h.pointer(self.x, self.y)
             return {"ok": True}
         if kind == "scroll":
+            # 600 of the phone's units is one screenful. No least amount: the
+            # TV app adds the parts up and glides, so a slow finger moves the
+            # page slowly. (It used to jump a tenth of the screen at least.)
             dy = action["dy"]
             if abs(dy) >= 1:
-                h.scroll("down" if dy > 0 else "up", max(0.1, min(1.0, abs(dy) / 600)))
+                h.scroll("down" if dy > 0 else "up", min(1.0, abs(dy) / WHEEL_SCREEN))
             return {"ok": True}
         if kind == "click":
             h.pointer(self.x, self.y)
             return self._said(h.click_at(self.x, self.y), "Clicked")
         raise ValueError("Unsupported control.")
+
+    @staticmethod
+    def _first_page(got: dict) -> bool:
+        """Whether Back was pressed on the first page an app opened on.
+
+        The TV app says so (`first`). An app built before 2026-10-04 does
+        not: it goes back to the empty page it holds while closed, and says
+        it moved to `about:blank`. Both mean the same thing."""
+        if got.get("first") or "nothing behind this page" in str(got.get("why") or ""):
+            return True
+        return bool(got.get("ok")) and str(got.get("url") or "").startswith("about:")
+
+    def _back_at_the_start(self, got: dict) -> dict:
+        """Back, with no page behind this one.
+
+        An app opens on the page it was left on (a video), or on a search.
+        Back from there used to show an empty white page, with the app still
+        "open" and nothing to press (the bedroom TV, 2026-10-04). Now it goes
+        to the app's own front page. On the front page already, Back is what
+        it is on any page that does not move: Escape, which closes a menu."""
+        h = self.hands
+        src = h.panel().get("src") or ""
+        app = _app_at(src)
+        if app and not _same_page(src, app["url"]):
+            self._woke = None
+            return self._said(h.show_page(app["url"]), f"Back to {app['name']}")
+        if src and str(got.get("url") or "").startswith("about:"):
+            # A TV app from before the fix is on its empty page by now, so
+            # the page it had is asked for again.
+            self._woke = None
+            return self._said(h.show_page(src), "Back")
+        return self._said(h.keys("escape"), "Back")
 
     def _wake_highlight(self) -> None:
         """After an arrow key in an app that moves its own highlight: if the
