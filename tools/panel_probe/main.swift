@@ -53,6 +53,24 @@ import WebKit
 // and 14. With the photo on, one group every 3 seconds each time, so the
 // photo cost every app the same, not YouTube alone.
 
+//
+// screensaver.json watches the screensaver come up and go away
+// (tvos/standby.js) on its test page, which a small server must hand out:
+//
+//   python3 -m http.server 18190 --bind 127.0.0.1 &
+//   PROBE_SEEN=1 /tmp/panel_probe "http://127.0.0.1:18190/tests/fixtures/pages/standby-home.html" tools/panel_probe/screensaver.json /tmp/shots tvos/media.js
+//
+// What must show: the big clock sits on the home clock at the first frame
+// of coming up and at the last frame of going away (it is at its full size
+// at the first frame of going away, so "false" is right there). At each
+// first frame every part is paused, none has a delay, and none has an end
+// left out. Then, every 200 ms: the picture's number climbs or falls
+// steadily, each card's number passes through values between 0 and 1 (in
+// the fault of 2026-10-05 each card stayed at 0 and then was 1), and no
+// move ever has hold of an app.
+// WebKit shows faults here that Chrome hides, so this is the check that
+// counts for the bedroom TV.
+
 let SOFT = ProcessInfo.processInfo.environment["PROBE_SOUND"] == "soft"
 // Muted by default. "soft" leaves the sound on at 1 percent, to try a play
 // that WebKit may only allow for a silent video.
@@ -97,6 +115,17 @@ let MEASURE = """
         let size = NSSize(width: 960, height: 540)
         web = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
         web.pageZoom = 0.625
+        // PROBE_SEEN=1: the page counts as on screen even when this Mac's
+        // screen is locked or off. Without it such a page is "hidden": it
+        // draws no frames, and a page that skips its animations while
+        // hidden (tvos/standby.js) shows nothing to measure.
+        if ProcessInfo.processInfo.environment["PROBE_SEEN"] == "1" {
+            let sel = Selector(("_setWindowOcclusionDetectionEnabled:"))
+            if web.responds(to: sel) {
+                typealias Fn = @convention(c) (AnyObject, Selector, Bool) -> Void
+                unsafeBitCast(web.method(for: sel), to: Fn.self)(web, sel, false)
+            }
+        }
         // PROBE_UA: the browser name the site sees, to try a page a site
         // keeps for TVs (youtube.com/tv). Unset, it is the TV app's own.
         if let ua = ProcessInfo.processInfo.environment["PROBE_UA"], !ua.isEmpty { web.customUserAgent = ua }

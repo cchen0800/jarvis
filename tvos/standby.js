@@ -27,12 +27,18 @@
 // Coming up and going away is one move in two directions, and the clock is
 // its hinge (Chris, 2026-10-04: "a really nice, beautiful one"). Both home
 // screens keep a small clock at the top left. The big clock here is the same
-// clock: it grows out of the small one as the picture comes up over the
-// wallpaper, and shrinks back onto it on a wake. A page that wants this
-// says what is on its home screen:
+// clock: it grows out of the small one as the picture dissolves over the
+// home screen, and shrinks back onto it on a wake. The home screen itself
+// holds still under the picture (Chris, 2026-10-05: "the tiles, they don't
+// stay put"). A page that wants this says where its clock is, and which
+// parts sit beside it, in the big clock's way:
 //
-//   JarvisStandby.mount({home:()=>({clock, parts, tiles, backdrop}), ...})
+//   JarvisStandby.mount({home:()=>({clock, parts, whole}), ...})
 //   JarvisStandby.digits(clock, '9:41')   // draw the home clock in our cells
+//
+// `whole` is the home screen as one thing. It is used only when the picture
+// is see-through and so cannot cover the home screen: the home screen then
+// fades as one, in its place.
 //
 // Without `home` the picture still dissolves and the clock rises in.
 //
@@ -44,8 +50,7 @@
 // ever draws. The automatic turn stays on the five scenes.
 (function() {
   'use strict';
-  // name -> [family, weight, style]. Cell widths are measured from the
-  // font itself once it loads, so no font clips or gapes.
+  // name -> [family, weight, style].
   const FONTS={
     'Condensed bold':['"JSB Anton",sans-serif',400,'normal'],
     'Rounded bold':['"JSB Nunito",ui-rounded,sans-serif',900,'normal'],
@@ -55,6 +60,24 @@
     'Big Shoulders':['"JSB Big Shoulders",sans-serif',800,'normal'],
     'Geist':['"JSB Geist",sans-serif',400,'normal'],
   };
+  // How wide a digit's cell and the colon's cell are in each of those
+  // fonts, in ems: the widest digit plus 2 percent, and the colon plus .04.
+  // They are written down, not measured on the TV. A measure taken before
+  // the font had loaded gave cells for the stand-in font, and they stayed
+  // until the page restarted: the two clocks then had cells of two widths,
+  // and the time jumped when one took over from the other (2026-10-05, 1
+  // start in 5 in the bedroom TV's engine). A test measures every font
+  // against this list.
+  const CELLS={
+    'JSB Anton 400 normal':['0.504em','0.282em'],
+    'JSB Nunito 900 normal':['0.612em','0.312em'],
+    'JSB Instrument Serif 400 italic':['0.470em','0.339em'],
+    'JSB Bricolage 700 normal':['0.617em','0.267em'],
+    'JSB Unbounded 600 normal':['0.935em','0.359em'],
+    'JSB Big Shoulders 800 normal':['0.490em','0.279em'],
+    'JSB Geist 400 normal':['0.676em','0.337em'],
+  };
+  const firstFamily=family=>String(family).split(',')[0].trim().replace(/^["']|["']$/g,'');
   const SCENES=['smiski','flow','aurora','sky','photos'];
   const SCENE_MS=3*60000,PHOTO_MS=3*60000,STORY_MS=20000,DRIFT_MS=60000;
   const KEY='jarvis-standby';
@@ -87,19 +110,23 @@
   const SWELL='cubic-bezier(.65,0,.35,1)';
   // A dissolve: nearly even, soft at both ends.
   const FADE='cubic-bezier(.37,0,.63,1)';
-  // The clock shrinking on a wake: off at once, then a glide the eye can
-  // follow all the way down (the curve of an iOS sheet).
-  const GLIDE='cubic-bezier(.32,.72,0,1)';
+  // The clock shrinking on a wake: a soft start, then a long glide down.
+  // The bedroom TV draws 30 pictures a second, and a curve that is off at
+  // once covers a sixth of the way in its first two: that read as a jump.
+  const SETTLE='cubic-bezier(.3,.1,.2,1)';
   // How long the screensaver takes to go on a wake, in milliseconds.
-  const AWAY_MS=700;
+  const AWAY_MS=1000;
   const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const able=n=>Boolean(n && n.animate && !document.hidden);
   const moves=n=>able(n) && !calm();
   const laidOut=n=>Boolean(n && n.getClientRects && n.getClientRects().length);
 
   // How wide the widest digit and the colon are in a font, in ems. Every
-  // digit gets a cell that wide, so the clock never changes width.
+  // digit gets a cell that wide, so the clock never changes width. Only a
+  // font that is not in the list is measured.
   function widths(style,weight,family) {
+    const known=CELLS[`${firstFamily(family)} ${weight} ${style}`];
+    if(known) return {digit:known[0],colon:known[1]};
     const ctx=document.createElement('canvas').getContext('2d');ctx.font=`${style} ${weight} 100px ${family}`;
     let w=0;for(let d=0;d<10;d++) w=Math.max(w,ctx.measureText(String(d)).width);
     return {digit:(w/100*1.02).toFixed(3)+'em',colon:(Math.max(ctx.measureText(':').width/100,.18)+.04).toFixed(3)+'em'};
@@ -336,28 +363,30 @@
       if(done) Promise.allSettled(list.map(a=>a.finished)).then(()=>{if(mine===run) done();});
     }
     const styleOf=(n,keys)=>{const c=getComputedStyle(n);return Object.fromEntries(keys.map(k=>[k,c[k]]));};
+    const REST={opacity:'1',transform:'none'};
     function fly(side,n,pose,arriving,{duration,delay=0,easing=EASE}) {
       const map=flights[side],was=map.get(n);
       // Only what the pose names is touched (and what the move it replaces
       // touched), so a thing that only fades keeps its own place free.
       const keys=[...new Set([...Object.keys(pose),...(was?was.keys:[])])];
+      // Caught on its way, it starts from where it is now.
       let from=null;
       if(was) {from=styleOf(n,keys);was.a.cancel();}
+      // Both ends of every move are written down: where it is, and where it
+      // goes. A frame left for the browser to work out is wrong on the
+      // bedroom TV: when the thing's style changes on the way (the row of
+      // cards is switched on just before its turn), WebKit works the frame
+      // out again from the moving value. The thing then stops where it is
+      // and jumps to its place at the end (2026-10-05: each card popped
+      // in). At rest every part of this file is solid and in its place; a
+      // part of the home screen is read, with no move of ours on it.
+      const own=side==='own'?Object.fromEntries(keys.map(k=>[k,REST[k]])):styleOf(n,keys);
+      const first=arriving?(from||pose):(from||own),last=arriving?own:pose;
       const total=delay+duration,at=delay/total;
-      // Arriving, the thing's own style is never written down: the last
-      // frame is left out, and the browser reads it as the move runs. A
-      // focused app then lands lifted, even when the focus moved while it
-      // rose. Leaving, a thing that waits needs its start written down, to
-      // hold it there.
-      let frames,all='linear';
-      if(arriving) {
-        const first=from||pose;
-        frames=delay?[{offset:0,...first},{offset:at,...first,easing}]:[{offset:0,...first,easing}];
-      } else if(delay || from) {
-        const first=from||styleOf(n,keys);
-        frames=delay?[{offset:0,...first},{offset:at,...first,easing},{offset:1,...pose}]:[{offset:0,...first,easing},{offset:1,...pose}];
-      } else {frames=[pose];all=easing;}
-      const a=n.animate(frames,{duration:total,easing:all,fill:'both'});
+      // A part that waits its turn holds its first frame until then.
+      const frames=delay?[{offset:0,...first},{offset:at,...first,easing},{offset:1,...last}]
+        :[{offset:0,...first,easing},{offset:1,...last}];
+      const a=n.animate(frames,{duration:total,easing:'linear',fill:'both'});
       if(batch) {a.pause();batch.push(a);}
       // It holds its last frame until its move lands it: one that left,
       // until the screensaver is put away; one that arrived, until every
@@ -424,9 +453,13 @@
     async function applyFont() {
       const f=FONTS[settings.font]||FONTS['Condensed bold'];
       root.style.setProperty('--clock-font',f[0]);root.style.setProperty('--clock-weight',f[1]);root.style.setProperty('--clock-style',f[2]);
+      // The cells are set at once, before the font is asked for: a load
+      // that is slow, or never answers, must not leave the clock in cells
+      // of another width.
+      const fit=()=>{const w=widths(f[2],f[1],f[0]);root.style.setProperty('--digit',w.digit);root.style.setProperty('--colon',w.colon);};
+      fit();
       try {await document.fonts.load(`${f[2]} ${f[1]} 100px ${f[0]}`,'0123456789:');} catch {}
-      const w=widths(f[2],f[1],f[0]);
-      root.style.setProperty('--digit',w.digit);root.style.setProperty('--colon',w.colon);
+      fit();
     }
 
     // ---------------------------------------------------------- drawing
@@ -595,12 +628,17 @@
     // Where the big clock sits when it is the home screen's small clock:
     // the move that puts its digits exactly on the home screen's digits.
     // Null when there is no clock to sit on: a theme draws its own clock,
-    // and the page may be on another screen or not have said.
+    // and the page may be on another screen or not have said. Null too when
+    // the two clocks would not be the same picture (another font, or another
+    // count of digits): the big clock then fades in by itself, because a
+    // stand-in that does not match is a jump.
     function seat(small) {
       if(!laidOut(small) || root.classList.contains('themed')) return null;
       const s=stage.getBoundingClientRect(),unit=s.width/1920,to=small.getBoundingClientRect(),big=clock.digits.offsetHeight;
       if(!unit || !big || !to.height) return null;
       const k=to.height/unit/big;
+      if(Math.abs(clock.digits.offsetWidth*k*unit-to.width)>1) return null;
+      if(firstFamily(getComputedStyle(small).fontFamily)!==firstFamily(getComputedStyle(clock.digits).fontFamily)) return null;
       const x=(to.left-s.left)/unit-driftX-top.offsetLeft-clock.digits.offsetLeft*k;
       const y=(to.top-s.top)/unit-driftY-top.offsetTop-clock.digits.offsetTop*k;
       return `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${k.toFixed(4)})`;
@@ -615,23 +653,30 @@
       if(n) n.style.visibility='hidden';
     }
     const homeNow=()=>{let h=null;try {h=opts.home?.();} catch {} return h||{};};
-    // The home screen's apps that are in view, left to right.
-    const inView=list=>[...(list||[])].filter(laidOut).map(n=>[n,n.getBoundingClientRect()])
-      .filter(([,r])=>r.right>0 && r.left<innerWidth).sort((a,b)=>a[1].left-b[1].left).map(([n])=>n);
-    const SUNK={opacity:0,transform:'translateY(30px)'},GONE={opacity:0};
+    // The home screen's parts beside its clock (AM, the date). They are in
+    // the big clock's way, so they fade while it stands there. They never
+    // change place, and nothing else on the home screen is touched: its
+    // apps hold still and the picture dissolves over them.
+    const beside=home=>[...(home.parts||[])].filter(laidOut);
+    // A picture that is see-through cannot cover the home screen, so the
+    // home screen itself fades then, as one and in its place. Under a solid
+    // picture it is left alone: two fades at once would dip to black.
+    const seeThrough=()=>/^transparent$|^rgba\(.*,\s*0\)$|\/\s*0\)$/.test(getComputedStyle(veil).backgroundColor);
+    const wholeOf=home=>seeThrough() && laidOut(home.whole)?home.whole:null;
+    const GONE={opacity:0};
     let gone=0,cardsDue=0,themeDue=0;
     function putAway() {
       if(shown) return;
       root.hidden=true;root.classList.remove('leaving');
       land('own');carry(null);
-      // A theme is a whole page. It is closed once the home screen's apps
-      // have landed, not under them.
+      // A theme is a whole page. It is closed a moment after the home
+      // screen is back, not in the same frame.
       clearTimeout(themeDue);themeDue=setTimeout(()=>{if(!shown) closeTheme();},600);
     }
-    // Coming up, about a second and a half. The apps sink away first. Then
-    // the picture dissolves over the wallpaper and settles from a touch
-    // closer, the clock grows out of the home screen's, and the cards rise
-    // one after another.
+    // Coming up, a little over two seconds. The picture dissolves over the
+    // home screen, which holds still, and settles from a touch closer. The
+    // clock grows out of the home screen's. Then the cards rise one after
+    // another.
     function comeUp(fresh) {
       clearTimeout(gone);clearTimeout(cardsDue);clearTimeout(themeDue);
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
@@ -647,31 +692,33 @@
       const home=homeNow(),at=seat(home.clock);
       if(at) carry(home.clock);else if(fresh) tick('roll');
       const mine=hold();
-      fly('own',veil,GONE,true,{duration:900,easing:SWELL});
-      for(const n of nightLayers) fly('own',n,GONE,true,{duration:900,easing:SWELL});
-      fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:1400,easing:SWELL});
+      fly('own',veil,GONE,true,{duration:1400,easing:SWELL});
+      for(const n of nightLayers) fly('own',n,GONE,true,{duration:1400,easing:SWELL});
+      fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:2200,easing:SWELL});
       if(at) {
-        fly('own',top,{transform:at},true,{duration:1000,easing:SWELL});
-        for(const n of [clock.ampm,sub]) fly('own',n,GONE,true,{duration:500,delay:550});
-      } else fly('own',top,{opacity:0,transform:'translateY(18px)'},true,{duration:700,delay:250});
+        fly('own',top,{transform:at},true,{duration:1500,easing:SWELL});
+        for(const n of [clock.ampm,sub]) fly('own',n,GONE,true,{duration:600,delay:900,easing:FADE});
+      } else fly('own',top,{opacity:0,transform:'translateY(18px)'},true,{duration:900,delay:400});
       // The glass cards blur what is behind them, so they are not drawn at
       // all until their turn.
       if(fresh) cards.style.visibility='hidden';
-      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:640,delay:800+Math.min(i,4)*80}));
-      for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:500,delay:1100});
-      // The home screen's half: its apps sink from the right, the rest fades.
-      const tiles=inView(home.tiles);
-      tiles.forEach((t,i)=>fly('home',t,SUNK,false,{duration:300,delay:(tiles.length-1-i)*24}));
-      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,false,{duration:240});
-      release(mine,()=>{if(fresh) cardsDue=setTimeout(()=>{cards.style.visibility='';},780);},
+      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:800,delay:1300+Math.min(i,4)*120}));
+      for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:600,delay:1700,easing:FADE});
+      // The home screen's half: only what is in the big clock's way fades,
+      // and only when the big clock stands on the home clock.
+      const parts=at?beside(home):[],whole=wholeOf(home),named=new Set([...parts,whole]);
+      for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
+      for(const n of parts) fly('home',n,GONE,false,{duration:350,easing:FADE});
+      if(whole) fly('home',whole,GONE,false,{duration:900,easing:FADE});
+      release(mine,()=>{if(fresh) cardsDue=setTimeout(()=>{cards.style.visibility='';},1280);},
         // Every part has arrived and the picture covers the home screen:
         // all of it is let go at once.
         ()=>{if(shown) {land('own');land('home');carry(null);}});
     }
-    // Going away, about two thirds of a second. The cards drop, the picture
-    // swells past and dissolves, the clock shrinks onto the home screen's,
-    // and the apps rise in from the left. The home screen takes presses
-    // from the first moment.
+    // Going away, one second. The cards drop, the picture swells past and
+    // dissolves off the home screen, which is already in its place, and
+    // the clock shrinks onto the home screen's. The home screen takes
+    // presses from the first moment.
     function goAway() {
       clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
       root.classList.remove('on');
@@ -681,26 +728,26 @@
       const home=homeNow(),at=seat(home.clock);
       carry(at?home.clock:null);
       const mine=hold();
-      // The cards drop from the left, where the apps will rise first. Cards
-      // already put away with down stay away: no flash back to view.
-      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:200,delay:i*33}));
-      for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:200});
+      // Cards already put away with down stay away: no flash back to view.
+      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:320,delay:Math.min(i,4)*50,easing:FADE}));
+      for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:300,easing:FADE});
       if(at) {
-        fly('own',top,{transform:at},false,{duration:640,easing:GLIDE});
-        for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:200});
-      } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:280});
-      fly('own',veil,GONE,false,{duration:520,easing:FADE});
-      for(const n of nightLayers) fly('own',n,GONE,false,{duration:520,easing:FADE});
-      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:680,easing:GLIDE});
+        fly('own',top,{transform:at},false,{duration:AWAY_MS,easing:SETTLE});
+        for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:300,easing:FADE});
+      } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:400,easing:FADE});
+      fly('own',veil,GONE,false,{duration:900,easing:FADE});
+      for(const n of nightLayers) fly('own',n,GONE,false,{duration:900,easing:FADE});
+      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:AWAY_MS,easing:SETTLE});
       // The home screen's half. A part it no longer names is let go at
-      // once, so a wake can never leave one switched off.
-      const tiles=inView(home.tiles),parts=[...(home.parts||[])].filter(laidOut),named=new Set([...tiles,...parts]);
+      // once, so a wake can never leave one switched off. The parts beside
+      // the clock come back as the big clock lands.
+      const parts=at?beside(home):[],whole=wholeOf(home),named=new Set([...parts,whole]);
       for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
-      const rising=[...tiles.map((t,i)=>fly('home',t,SUNK,true,{duration:520,delay:130+Math.min(i,9)*33})),
-        ...parts.map(n=>fly('home',n,GONE,true,{duration:420,delay:160}))];
+      const back=parts.map(n=>fly('home',n,GONE,true,{duration:450,delay:500,easing:FADE}));
+      if(whole) back.push(fly('home',whole,GONE,true,{duration:900,easing:FADE}));
       release(mine,()=>{gone=setTimeout(putAway,AWAY_MS);});
-      // The home screen redraws once, when its last app has landed.
-      Promise.allSettled(rising.map(a=>a.finished)).then(()=>{if(mine===run) land('home');});
+      // The home screen redraws once, when its last part is back.
+      Promise.allSettled(back.map(a=>a.finished)).then(()=>{if(mine===run) land('home');});
     }
 
     // ---------------------------------------------------------- the API

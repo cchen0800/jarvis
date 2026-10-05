@@ -363,14 +363,31 @@
     const inRow=Boolean($('#tv-row .is-focus'));
     const again=recent.map(appById).filter(Boolean).slice(0,4);
     const main=catalog.filter(a=>a.group==='main').slice(0,9).filter(a=>!again.includes(a));
-    const more=el('button',{type:'button',class:'tile focusable row more-tile',data:{go:'more',service:'more'},'aria-label':'More services',
-      onmouseenter:()=>focusOn(more,true)},el('span',{class:'face'},'More services'));
-    track.replaceChildren(...again.map(a=>tile(a,'row',true)),...main.map(a=>tile(a,'row')),more);
+    // A tile already in the row is kept, not made again. A new tile draws
+    // its logo afresh, and the list of what was watched changes each time
+    // an app closes: the whole row was made again a few seconds after every
+    // Home press, and it flickered (Chris, 2026-10-05). A row that is
+    // already these tiles in this order is not touched at all, and in one
+    // that changed, a tile that stays is not taken out and put back.
+    const old=new Map(rowTiles().map(n=>[n.dataset.key,n]));
+    const keep=(key,make)=>{const n=old.get(key) || make();n.dataset.key=key;return n;};
+    const next=[...again.map(a=>keep(`again:${a.id}:${resume[a.id]?1:0}`,()=>tile(a,'row',true))),
+      ...main.map(a=>keep('app:'+a.id,()=>tile(a,'row'))),
+      keep('more',()=> {
+        const more=el('button',{type:'button',class:'tile focusable row more-tile',data:{go:'more',service:'more'},'aria-label':'More services',
+          onmouseenter:()=>focusOn(more,true)},el('span',{class:'face'},'More services'));
+        return more;
+      })];
+    const staying=new Set(next);
+    for(const n of [...track.children]) if(!staying.has(n)) n.remove();
+    next.forEach((n,i)=>{if(track.children[i]!==n) track.insertBefore(n,track.children[i] || null);});
     // The highlight stays on the same app when the row reorders, once
     // somebody has moved it. Before that it sits on the first app.
     const at=rowMoved?rowTiles().findIndex(t=>t.dataset.service===was):0;
     rowAt=at>=0?at:Math.min(rowAt,rowTiles().length-1);
     if(inRow && !$('#screen-home').hidden) focusRow(rowAt);else slideRow(rowAt);
+    // The name under the row may be a new title for the same tile.
+    if($('#screen-home .is-focus')) renderLabel();
     ready();
   }
   // How far the row slides for the tile at i. A tile reached with the
@@ -603,18 +620,20 @@
   // views, up and down flip its card; any other key, the pointer or a click
   // wakes the TV and lands on the apps.
   const IDLE_MS=5*60*1000,EXTRAS_MS=60*1000,BACKDROP_MS=5*60*1000,PHOTO_MS=3*60*1000;
-  let lastActive=Date.now(),standbyOn=false,extras={},extrasAt=0;
+  // saverMovedAt: when the screensaver last started to come up or go away.
+  const SAVER_MOVE_MS=3000;
+  let lastActive=Date.now(),standbyOn=false,extras={},extrasAt=0,saverMovedAt=0;
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
-    // Waking: the picture dissolves, the big clock shrinks onto the home
-    // clock and the apps rise in (tvos/standby.js runs all of it). Both
+    // Waking: the picture dissolves off the home screen and the big clock
+    // shrinks onto the home clock (tvos/standby.js runs all of it). Both
     // clocks say the same minute first, so no digit changes on the way.
-    standbyOn=false;clock();saver?.hide();focusFirst();sayStandby(true);
+    standbyOn=false;saverMovedAt=Date.now();clock();saver?.hide();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;clock();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
+    standbyOn=true;saverMovedAt=Date.now();clock();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
   }
   // The phone remote shows its screensaver buttons while this is up, and
   // only this page knows, so it says when the screensaver comes and goes,
@@ -643,10 +662,14 @@
   // The home screen's wallpaper: the same picture the screensaver's photo
   // scene would show (the phone's pick, or its collection in turn, or the
   // shared pool). It holds still. A new one loads behind the old and fades
-  // over it. With no photo, the still night sky shows through.
+  // over it. With no photo, the still night sky shows through. It never
+  // changes while the screensaver is coming up or going away: the picture
+  // is dissolving over it then, and a second fade under the first read as
+  // the home screen moving (Chris, 2026-10-05). It changes a moment later.
   let backdropSrc='',backdropFront=0;
   function showBackdrop() {
     const layers=$$('.mn-photo');if(layers.length<2) return;
+    if(Date.now()-saverMovedAt<SAVER_MOVE_MS) return;
     const list=(extras.photos || []).filter(p=>p && p.src);
     const pinned=extras.pick?.photo;
     const src=pinned && list.some(p=>p.src===pinned)?pinned:list.length?list[Math.floor(Date.now()/PHOTO_MS)%list.length].src:'';
@@ -654,12 +677,16 @@
     backdropSrc=src;
     if(!src) {for(const l of layers) l.classList.remove('on');return;}
     const img=new Image();
-    img.onload=()=> {
+    const put=()=> {
       if(backdropSrc!==src) return;  // a newer picture won
+      // A picture that arrives in the middle of a move waits for its end.
+      const wait=SAVER_MOVE_MS-(Date.now()-saverMovedAt);
+      if(wait>0) {setTimeout(put,wait);return;}
       const back=layers[1-backdropFront];
       back.style.backgroundImage=`url("${src.replace(/["\\]/g,'\\$&')}")`;
       back.classList.add('on');layers[backdropFront].classList.remove('on');backdropFront=1-backdropFront;
     };
+    img.onload=put;
     img.src=src;
   }
   // The phone's screensaver pick (web/remote.html, Settings): Smiski, a
@@ -801,14 +828,20 @@
       if(go) location.hash=go.dataset.go==='home'?'':go.dataset.go;
       const all=event.target.closest('[data-light-all]');if(all) setLight({name:'all',on:all.dataset.lightAll==='on'});
     });
-    clock();setInterval(clock,15000);
+    // The home clock turns over on the minute itself. It used to look every
+    // 15 seconds, so it could be late, and a late clock changed its digits
+    // at the press that started the screensaver.
+    const everyMinute=()=>{clock();setTimeout(everyMinute,60000-Date.now()%60000+30);};
+    everyMinute();
     drawSky();renderHint();
     renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
-    // What the screensaver moves on the home screen as it comes and goes:
-    // the clock it grows out of, the parts that fade, the apps that sink
-    // and rise one by one, and the wallpaper that settles on a wake.
+    // What the screensaver touches on the home screen as it comes and
+    // goes: the clock its big clock grows out of, and the parts beside
+    // that clock, which fade out of the big clock's way. The apps, the
+    // lights and the wallpaper hold still under the picture. `whole` is
+    // the home screen as one thing, for a picture that is see-through.
     const homeParts=()=>screenNow()?.dataset.screen==='home'?{clock:$('#tv-time'),
-      parts:$$('#tv-ampm,.mn-top .date,#tv-now,#chips,.mn-label,.mn-foot'),tiles:$$('#tv-row>.tile')}:{};
+      parts:$$('#tv-ampm,.mn-top .date,#tv-now'),whole:$('#screen-home')}:{};
     saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
     }}) || null;

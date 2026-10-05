@@ -18,7 +18,7 @@
 .jsb{position:fixed;inset:0;z-index:9000;color:#fffce1;overflow:hidden;
   font-family:"JSB Geist","Geist",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
   cursor:none;user-select:none;
-  --clock-font:"JSB Anton",sans-serif;--clock-weight:400;--clock-style:normal;--digit:.5em;--colon:.24em;
+  --clock-font:"JSB Anton",sans-serif;--clock-weight:400;--clock-style:normal;--digit:.504em;--colon:.282em;
   --glass:rgb(12 13 19 / .48);--line:rgb(255 252 225 / .13);--muted:rgb(255 252 225 / .64)}
 .jsb[hidden]{display:none}
 /* It comes up slowly, as a dissolve over the home screen, and goes fast,
@@ -78,7 +78,11 @@
 
 .jsb-top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;gap:10px;text-shadow:0 2px 30px rgb(0 0 0 / .45);transform-origin:0 0}
 .jsb-sub{font-size:30px;color:rgb(255 252 225 / .82)}
-.jsb-clock{display:inline-flex;align-items:baseline;font-size:168px;font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);line-height:1}
+/* The clock's shadow is the home clock's (0 2px 24px, 40 percent) made
+   larger by 168/76, the way the clock itself is larger. Shrunk onto the
+   home clock, the big one is then the same picture, shadow and all. */
+.jsb-clock{display:inline-flex;align-items:baseline;font-size:168px;font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);line-height:1;
+  text-shadow:0 4.42px 53px rgb(0 0 0 / .4)}
 .jsb-digits{display:inline-flex;font-variant-numeric:tabular-nums}
 .jsb-cell{display:inline-block;height:1em;line-height:1;width:var(--digit);text-align:center;clip-path:inset(0 -.3em)}
 .jsb-col{display:flex;flex-direction:column;transform:translateY(0);transition-property:transform;transition-timing-function:cubic-bezier(.45,1.45,.45,1)}

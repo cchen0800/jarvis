@@ -1561,9 +1561,9 @@
     changeTab("apps", { instant: true });
     tickClock();
     saver.hide();
-    // The screensaver brings Home in itself: the picture dissolves and the
-    // apps rise as it goes. An older standby.js does not, so Home rises in
-    // the old way once that one has faded.
+    // The screensaver brings Home in itself: the picture dissolves off it
+    // and the big clock shrinks onto the home clock. An older standby.js
+    // does not, so Home rises in the old way once that one has faded.
     const own = Boolean(window.JarvisStandby?.digits);
     wakeTimer = setTimeout(
       () => {
@@ -1625,17 +1625,17 @@
         saverWallpaper: kept.wallpaper || null,
       }),
     };
-    // What the screensaver moves on Home as it comes and goes: the clock it
-    // grows out of, the parts that fade, the apps that sink and rise one by
-    // one, and the wallpaper that settles on a wake. Nothing off Home.
+    // What the screensaver touches on Home as it comes and goes: the clock
+    // its big clock grows out of, and the parts beside that clock, which
+    // fade out of the big clock's way. The apps, the lights and the
+    // wallpaper hold still under the picture. `whole` is Home as one thing,
+    // for a picture that is see-through. Nothing off Home.
     const homeParts = () =>
       tab === "apps"
         ? {
             clock: $(".home-clock [data-clock]"),
-            parts: $$(
-              ".home-clock small,.home-date,.home-chips,#quick-light-status,.focus-row,.pair-line,.app-track > .focus-ring",
-            ),
-            tiles: $$(".app-track > button"),
+            parts: $$(".home-clock small,.home-date"),
+            whole: $('[data-panel="apps"]'),
           }
         : {};
     saver =
@@ -1664,9 +1664,15 @@
     fit();
     addEventListener("resize", fit);
     stars($(".home-stars"), 110);
-    tickClock();
     renderWeather();
-    setInterval(tickClock, 15000);
+    // The home clock turns over on the minute itself. It used to look every
+    // 15 seconds, so it could be late, and a late clock changed its digits
+    // at the press that started the screensaver.
+    const everyMinute = () => {
+      tickClock();
+      setTimeout(everyMinute, 60000 - (Date.now() % 60000) + 30);
+    };
+    everyMinute();
     setInterval(() => {
       if (!document.hidden) loadAmbient();
     }, 60000);

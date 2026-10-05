@@ -29,20 +29,30 @@
   const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
   const fit=()=>{$('#home').style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/1920,innerHeight/1080)})`;};
   fit();addEventListener('resize',fit);
-  JarvisStandby.digits($('#time'),'10:41');
+  // The home clock says the time of day, as a real page's does, and it is
+  // set again before the screensaver starts or goes: both clocks then say
+  // the same minute, at any hour the tests run.
+  const now=()=>{const d=new Date();return (d.getHours()%12 || 12)+':'+String(d.getMinutes()).padStart(2,'0');};
+  const sync=()=>JarvisStandby.digits($('#time'),now());
+  sync();
   window.woke=0;
   window.saver=JarvisStandby.mount({onWake() {window.woke++;},
-    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),tiles:$$('#row button')})})});
+    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),whole:$('#home')})})});
+  for(const way of ['show','hide']) {const go=saver[way];saver[way]=(...a)=>{sync();return go(...a);};}
   saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
   // What a test reads: the boxes of the big digits and of the small ones,
-  // and whether anything is hidden or still moving.
+  // whether anything is hidden or still moving, and the row of apps (where
+  // each one is, how solid it is, and whether any move has hold of one).
   const box=n=>{const b=n.getBoundingClientRect();return [b.left,b.top,b.width,b.height];};
   window.moves=()=>document.getAnimations().filter(a=>!(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
   window.look=()=>({big:$$('.jsb-top .jsb-cell,.jsb-top .jsb-colon').map(box),small:$$('#time>span').map(box),
     saverHidden:$('.jsb').hidden,passes:getComputedStyle($('.jsb')).pointerEvents==='none',veil:Number(getComputedStyle($('.jsb-veil')).opacity),
     top:getComputedStyle($('.jsb-top')).transform,digits:$('#time').style.visibility || 'visible',
     tiles:$$('#row button:not(#gone)').map(n=>Number(getComputedStyle(n).opacity)),lifted:getComputedStyle($('.lifted')).transform,
-    parts:$$('#ampm,#date').map(n=>Number(getComputedStyle(n).opacity)),moving:moves().length});
+    parts:$$('#ampm,#date').map(n=>Number(getComputedStyle(n).opacity)),moving:moves().length,
+    row:JSON.stringify($$('#row button:not(#gone)').map(n=>[...box(n),getComputedStyle(n).opacity,getComputedStyle(n).transform])),
+    rowMoves:moves().filter(a=>a.effect.target?.closest?.('#row')).length,
+    home:Number(getComputedStyle($('#home')).opacity)});
   window.wait=ms=>new Promise(r=>setTimeout(r,ms));
   window.ready=document.fonts.ready.then(()=>wait(50));
 </script>
