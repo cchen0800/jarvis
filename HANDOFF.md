@@ -75,6 +75,9 @@ showing TikTok. No press on a real TV has been read back from it yet.
 - **Watch for:** the Wi-Fi address can change, and it goes away if the
   cable returns and the Wi-Fi drops. The remote then says "The P3 is not
   answering" again. Put the backup file back, or set the new address.
+- **That happened at 21:06 the same evening.** The cable returned, and the
+  backup file is back in place since 21:23. See "The living room PC dropped
+  off its cable" in the next section.
 
 ## What it does not do
 
@@ -107,23 +110,31 @@ power key in both rooms.
 second way below was taken (see "the record of presses" above, "Found on the
 way"). The wired link itself is still down.
 
-**The living room PC cannot be reached, and that is not this work.** The
-P3's wired link went down between 15:08 and 18:00 on 2026-10-04 (Windows
-says "Media disconnected" for `vEthernet (LAN)`). It fell back to the Wi-Fi
-at 192.168.1.52, and the Mini still looks for it at 192.168.1.148, so the
-living room remote says "The P3 is not answering". The power key and its
-sheet still work, because they go from the Mini to the TV and not through
-the P3. Two ways back:
+**The living room PC dropped off its cable for six hours that day, and it
+is back.** Not this work, but it broke the living room remote twice:
 
-- **Plug the P3's network cable back in** (or wake its switch). The old
-  address returns and nothing else has to change.
-- **Or follow the P3 to the Wi-Fi:** set `target` in the Mini's
-  `~/.config/jarvis-livingroom/gateway.json` to `http://192.168.1.52:18140`,
-  and restart the P3's server (`restart-jarvis-livingroom.ps1`). The server
-  lists the addresses it answers to once, at start, so until a restart it
-  says "Unknown host." to its new one. `ssh p3` also points at .148:
-  `ssh -o HostName=192.168.1.52 -o HostKeyAlias=192.168.1.148 p3` reaches it.
-  The address can change again; the router can be told to keep it.
+- **15:13 to 21:06 on 2026-10-04:** the P3's wired link was down (Chris
+  plugged the cable back in). The P3 fell back to the Wi-Fi at
+  192.168.1.52, and the Mini looked for it at 192.168.1.148, so the remote
+  said "The P3 is not answering". The trading server on that PC had no
+  network for the same six hours (`~/context/trading.md`).
+- **20:28:** another session followed the P3 to the Wi-Fi (the section
+  above). That worked until the cable returned: with both links up, the
+  Mini's calls to the Wi-Fi address time out.
+- **21:20, with Chris's word ("restart it"):** the P3's server was
+  restarted with `restart-jarvis-livingroom.ps1`, with only the home screen
+  on the TV. The server lists the addresses it answers to once, at start,
+  and it had started on the Wi-Fi alone, so it said "Unknown host." to its
+  cable address. Then the Mini's `gateway.json` went back to the cable
+  address (the file from `gateway.json.before-wifi-20261004`; the Wi-Fi one
+  is kept as `gateway.json.wifi-20261004`). No Mini restart: the file is
+  read on each call.
+- **Read back at 21:23, through the Mini's own door:** status 200 in 0.05 s,
+  `connected: true`, title Home; 32 apps; the three lights listed.
+- **When the remote says "The P3 is not answering" again:** sweep the Wi-Fi
+  for port 18140 before starting anything. The P3 was up the whole time,
+  at another address. The remote's own advice ("Start Jarvis on its
+  desktop") is right for a PC that is off and wrong for one that moved.
 
 ## What changed
 
