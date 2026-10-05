@@ -378,11 +378,27 @@ passed).
   the send. Five levels in 0.18 s: on the last one 0.02 s after the last
   send. Back to 44 in 0.05 s. A second program on the P3 then read 44 from
   Windows. Nothing was playing, so none of this made a sound.
-- **Stop.** With nothing playing it answers "Stopped." in 27 ms. That answer
-  comes from `jarvisFx.stop()` in the real TV page, so the page has the new
-  `fx.js`. **No effect has been played and stopped on that TV**: an effect
-  draws, plays a sound and moves the lights in a shared room, and it was
-  23:20. That is the one thing left to see there.
+- **Stop, with a real effect (23:27 to 23:30; Chris: "test an effect and
+  stop on the living room tv").** The LG was on, and the TV page was on Home.
+  - Balloons (5.6 s long), Stop 2.4 s in: the TV page said it was drawing for
+    2.3 s, then nothing. A picture of the page in the middle shows the
+    balloons, and one after shows a clean Home.
+  - Hearts: the living room TV light went from 45 percent warm orange
+    (`ff8a3c`) to the heart colour (`ff2d55`).
+  - Fireworks (its lights play for 4.0 s), Stop 1.15 s in: "Stopped." and
+    `lights: back` 0.9 s later. The light read 45 percent `ff8a3c` again
+    2.1 s in, two seconds before the pattern would have ended by itself, and
+    the same at 7 s.
+  - Only the TV light plays there: it is the one living room light on the
+    local network. The volume stayed at 44.
+- **How the TV page was watched.** A small read-only node script on the P3
+  asked the page over Chrome's own debug port (9225) what `jarvisFx.status()`
+  said every 0.1 s, and took two pictures. It is
+  `C:\Users\Public\jarvis-staging-slider\probe.mjs`. It changes nothing on
+  the page.
+- **A trap in the timing.** Most light patterns end in 2 to 3.5 s by
+  themselves. A Stop sent 2 s in proves nothing about the lights: they would
+  be back anyway. Use fireworks (4.0 s) and stop it in the first second.
 - **A trap in the checking.** A POST to `/living-room/api/...` needs the
   `Origin` header the phone page sends (the Mini's own address, or the
   public one). Without it the door answers 403 "Use the Jarvis living-room
@@ -393,8 +409,7 @@ passed).
 1. **The slider under Chris's own thumb**, in both rooms. Every test above
    was sent by a script on the Mini. No finger has slid it on his iPhone
    against a real TV yet.
-2. **One effect and Stop on the living room TV**, with Chris there.
-3. **A firmware update on the bedroom TV** turns the quick way off by
+2. **A firmware update on the bedroom TV** turns the quick way off by
    itself (the check is tied to `PS7715.5585N`). Run
    `firetv.volume_calibrate()` on the Mini again: `cd ~/apps/homectl &&
    .venv/bin/python -c "from homectl import firetv;
