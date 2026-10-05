@@ -834,12 +834,12 @@ async function livingTv(browser) {
   ok(!s.left && !s.sub, 'and ends the sleep timer', `${s.left} ${s.sub}`);
   await done();
 
-  // A TV with "Turn on via Wi-Fi" switched off never wakes.
+  // A TV that does not answer the wake never comes on.
   await tv({wakes: false, delay: 1});
   await sleep(450);
   await tap('#turn-on');
-  s = await until(x => /Turn on via Wi-Fi/.test(x.off), 9000);
-  ok(s.face === 'off' && /Turn on via Wi-Fi/.test(s.off), 'a TV that will not wake says which setting it needs', s.off);
+  s = await until(x => /did not turn on/.test(x.off), 9000);
+  ok(s.face === 'off' && /did not turn on/.test(s.off), 'a TV that will not wake says so', s.off);
 
   await tv({wakes: true, delay: 1});
   await sleep(450);

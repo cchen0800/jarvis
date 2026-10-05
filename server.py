@@ -52,7 +52,7 @@ from homectl import tvos as tvos_mod
 from homectl import activity as activity_mod
 from homectl import strip as strip_mod
 from homectl import feeder
-from homectl import lgtv
+from homectl import livingtv
 from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
@@ -1441,9 +1441,9 @@ LIVING_SLEEP_MAX = 240
 def _living_tv_state(tv: dict | None = None) -> dict:
     """What the living room TV says about itself, plus what this machine
     knows about it: the sleep timer, and how the last wake ended."""
-    out = dict(lgtv.status() if tv is None else tv)
+    out = dict(livingtv.status() if tv is None else tv)
     out["sleep_at"] = _LIVING_SLEEP["at"]
-    out["wake"] = lgtv.wake_state()
+    out["wake"] = livingtv.wake_state()
     return out
 
 
@@ -1455,7 +1455,7 @@ def _living_sleep(minutes: int) -> dict:
     _LIVING_SLEEP.update(at=None, timer=None)
     if not minutes:
         return {"ok": True, "message": "Sleep timer off", "sleep_at": None}
-    if not lgtv.paired():
+    if not livingtv.paired():
         return {"ok": False, "error": "Connect the living room TV first."}
     timer = threading.Timer(minutes * 60, _living_sleep_now)
     timer.daemon = True
@@ -1470,12 +1470,12 @@ def _living_sleep_now() -> None:
         _living_actions([{"type": "home"}])
     except Exception as e:
         print(f"living tv sleep: home failed: {e}", flush=True)
-    got = lgtv.off()
+    got = livingtv.off()
     print(f"living tv sleep: off {'ok' if got.get('ok') else got.get('error')}", flush=True)
 
 
 # Presses that put something new on the living room TV. The bedroom turns
-# its TV to the Mini for these (`asked=True`); the living room turns its LG
+# its TV to the Mini for these (`asked=True`); the living room turns its TV
 # to the Jarvis PC, and wakes it when it is off.
 LIVING_TAKES_TV = frozenset({"launch", "open", "lightsync", "ultra"})
 
@@ -1493,14 +1493,14 @@ def _living_tv_follow(actions) -> bool:
         return False
     if not any(isinstance(a, dict) and a.get("type") in LIVING_TAKES_TV for a in actions):
         return False
-    if not lgtv.paired():
+    if not livingtv.paired():
         return False
-    threading.Thread(target=lgtv.show_jarvis, daemon=True).start()
+    threading.Thread(target=livingtv.show_jarvis, daemon=True).start()
     return True
 
 
 def _living_tv_action(b: dict | None = None) -> dict:
-    """The living room TV itself, the LG: power, the input, the sleep timer
+    """The living room TV itself, a Fire TV: power, the input, the sleep timer
     and the one-time pairing. The bedroom's `_tv_action`, for the other TV.
 
     Every action here follows a press on the phone remote. Nothing calls it
@@ -1511,21 +1511,21 @@ def _living_tv_action(b: dict | None = None) -> dict:
     if action == "status":
         return _living_tv_state()
     if action == "pair":
-        # Puts "Accept?" on the TV and waits up to a minute for the press.
-        return _living_tv_state(lgtv.pair())
+        # The first time, the TV asks to allow this machine and waits a minute.
+        return _living_tv_state(livingtv.pair())
     if action == "on":
-        if not lgtv.paired():
-            return _living_tv_state(lgtv.on())
+        if not livingtv.paired():
+            return _living_tv_state(livingtv.on())
         _living_sleep(0)
         if b.get("wait"):
-            return _living_tv_state(lgtv.on())
-        # A TV takes 5 to 20 seconds from the wake packet to its picture.
+            return _living_tv_state(livingtv.on())
+        # A TV takes a few seconds from the wake key to its picture.
         # The press is answered now and the phone reads the TV again.
-        threading.Thread(target=lgtv.on, daemon=True).start()
+        threading.Thread(target=livingtv.on, daemon=True).start()
         return {"ok": True, "tv": "on", "landing": True}
     if action == "off":
         _living_sleep(0)
-        got = lgtv.off()
+        got = livingtv.off()
         if got.get("ok"):
             # What is playing on the P3 would play on into a dark TV. Not
             # waited for: a P3 that is off takes ten seconds to say so.
@@ -1536,7 +1536,7 @@ def _living_tv_action(b: dict | None = None) -> dict:
         value = str(b.get("value") or "")
         if not re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
             return {"ok": False, "error": "The TV has no input called that."}
-        return _living_tv_state(lgtv.switch(value))
+        return _living_tv_state(livingtv.switch(value))
     if action == "sleep":
         try:
             minutes = int(b.get("minutes") or 0)

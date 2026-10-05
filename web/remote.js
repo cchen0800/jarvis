@@ -2181,7 +2181,7 @@
     $('#turn-on-text').textContent = lost ? 'Try again' : waking ? 'Waking…' : 'Turn on';
     $('#turn-on').classList.toggle('waking', waking);
     $('#off-note').textContent = lost ? (s.err || s.status?.why || 'The living room P3 is not answering. Start Jarvis on its desktop.')
-      : living ? (s.tv?.wake === 'failed' ? 'The TV did not turn on. It needs “Turn on via Wi-Fi” switched on in its settings.' : '')
+      : living ? (s.tv?.wake === 'failed' ? 'The TV did not turn on. Try its own remote once.' : '')
       : s.tv?.reachable === false ? 'The TV is not answering. It may be unplugged.' : '';
     const ids = lost ? [] : (recentIds().length ? recentIds() : FIRST_APPS.slice(0, 4)).slice(0, 6);
     const resume = s.status?.resume || {};
@@ -3398,7 +3398,7 @@
   // The power key at the top opens the TV itself: power, the input and the
   // sleep timer. The bedroom's are the routes the Jarvis app uses (/tv, the
   // Fire TV). The living room's go to its LG (/living-tv), which this
-  // machine has to be introduced to once: Connect puts "Accept?" on the TV.
+  // machine has to be introduced to once: Connect makes the TV ask to allow Jarvis.
   const tvSheet = $('#tv-sheet');
   let pairing = false, inputsKey = '';
   function paintTvSheet() {
@@ -3409,7 +3409,7 @@
     $('#tv-power').hidden = unpaired;
     $('#tv-pair').hidden = !unpaired;
     $('#tv-pair-text').textContent = pairing ? 'Waiting…' : 'Connect';
-    $('#tv-pair-note').textContent = pairing ? 'Press Accept on the TV' : 'Press Accept on the TV when it asks';
+    $('#tv-pair-note').textContent = pairing ? 'Press OK on the TV' : 'Press OK on the TV when it asks';
     $('#tv-power-text').textContent = s.pending ? (s.pending.on ? 'Waking the TV…' : 'Turning the TV off…')
       : awake ? 'Turn the TV off' : 'Turn the TV on';
     // On the Mini (or the Jarvis PC) the input row already says so.
@@ -3474,7 +3474,7 @@
     const s = here();
     tvPower(!(s.pending ? s.pending.on : tvIsOn(s.tv)));
   });
-  // The LG asks "Accept?" on its own screen, once, and waits a minute.
+  // The TV asks to allow Jarvis on its own screen, once, and waits a minute.
   $('#tv-pair').addEventListener('click', async () => {
     if (pairing) return;
     pairing = true; paintTvSheet();

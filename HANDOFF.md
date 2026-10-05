@@ -40,6 +40,20 @@ be the living room TV since the bedroom is a Fire TV". Nobody checked.
    app opened from the phone brings the TV to the Jarvis PC".
 5. Push only when Chris says so. Until then Connect stays a risk.
 
+**Built the same night, not pushed (22:30):** `homectl/livingtv.py` works
+the Fire TV over adb and answers in the shape `lgtv.py` did, so `server.py`
+now calls it and the phone page kept its code. Chris turned on ADB Debugging
+and allowed the Mini; `adb devices` there lists `192.168.1.161:5555 device`.
+Read from the TV: Fire OS 8.1.8.5, HDMI 2 (`HW3`) is the Jarvis PC, HDMI 3
+(`HW4`) is the PS5. The module's read of the real TV parses: on, HDMI_2,
+"Jarvis". Tests: `tests/test_the_living_room_fire_tv.py`, 17.
+
+**Not tried on the real TV:** Off, On and an input change. The input change
+uses a direct "show this input" request, which the bedroom's older Fire OS
+refuses; if this TV refuses it too, the module says "The TV did not change
+input" and the bedroom's way (walk the TV's input list with arrow keys) is
+the fallback to build. Ask Chris before each: they move his screen.
+
 Every section below that says "the LG" describes the build for the wrong TV.
 
 # Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
