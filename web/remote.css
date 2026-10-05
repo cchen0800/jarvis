@@ -35,6 +35,10 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
+/* The page never moves under a finger. A browser takes this rule for the
+   whole page from the html element, not from the body, so it goes here
+   as well as on the body. */
+html { overscroll-behavior: none; }
 body {
   position: fixed; inset: 0; overflow: hidden;
   background: #05070c; color: var(--ink);
@@ -205,7 +209,13 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 /* A face that came up by itself takes no press for a moment (remote.js,
    paintFace). The pad still takes a slide at once; only its taps wait. */
 .face.settling:not(.face-browse), .face-browse.settling :is(.dpad, .shot, .tools) { pointer-events: none; }
-.face-home { overflow-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; padding-bottom: 6px; gap: 12px; }
+/* Home moves up and down only. Its rows (scenes, recent, more) run to the
+   screen's edges, 16 px past the stage on each side. The face runs there
+   too and keeps the 16 px as padding, so nothing inside is wider than the
+   face and it has nowhere to slide sideways. Before, the rows were 16 px
+   wider than the face, and a finger on the apps moved the whole list
+   (Chris, 2026-10-03: "the whole screen moves when i try to browse apps"). */
+.face-home { inset: 0 -16px; padding: 0 16px 6px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior: contain; gap: 12px; }
 .face-home::-webkit-scrollbar { display: none; }
 .face-home > *, .home-body > * { flex-shrink: 0; }
 .home-body { display: flex; flex-direction: column; gap: 12px; }
@@ -237,7 +247,10 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .app:has(> .logo) { background: #0c0d12; }
 .app:has(> .logo) .name { display: none; }
 .app:has(> .logo) .more { position: relative; align-self: stretch; margin: 0 -11px -9px; padding: 16px 11px 7px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .8)); color: #fff; opacity: 1; }
-.app-grid .app { aspect-ratio: 16 / 9; min-height: 62px; }
+/* max-width: on a phone under 379 px wide a column is under 110 px. Without
+   it, the 62 px floor makes the tile 110 px wide (16:9 of 62), over the
+   next tile and past the edge of Home. */
+.app-grid .app { aspect-ratio: 16 / 9; min-height: 62px; max-width: 100%; }
 /* 14 px fits every name on one line in a third of a phone (measured 2026-10-02). */
 .app-grid .app .name { font-size: 14px; }
 .recent-row .app { flex: none; width: 144px; height: 81px; scroll-snap-align: start; }
@@ -635,6 +648,10 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
   .stage, .top { left: 0; right: 0; }
   .menu { left: calc(50% - 220px); }
   .panel.typing { left: calc(50% - 220px); right: calc(50% - 220px); }
+  /* The column has air on both sides here, so Home and its rows end at the
+     column's edges, and still nothing inside is wider than the face. */
+  .face-home { inset: 0; padding: 0 0 6px; }
+  .face-home :is(.chips, .recent-row) { margin: 0; padding-left: 0; padding-right: 0; scroll-padding: 0; }
   .toast { max-width: 440px; margin: 0 auto; }
 }
 

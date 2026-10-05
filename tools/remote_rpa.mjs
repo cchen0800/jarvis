@@ -16,11 +16,12 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone] [--live] [--shots DIR] [--media FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone] [--live] [--shots DIR] [--media FILE] [--css FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
 // commit's (git show HEAD:tvos/media.js > old.js), to see what changed.
+// --css does the same for the phone page's styles (web/remote.css).
 //
 // It needs Node, ffmpeg (for the test videos) and Playwright. Without a
 // Playwright of its own, it uses the copy in ~/.claude/skills/qa/scripts.
@@ -41,6 +42,7 @@ const LIVE = args.includes('--live');
 const SHOTS = opt('--shots') || '';
 const PORT = Number(opt('--port') || 18149);
 const REAL = opt('--real') || '';
+const CSS = opt('--css') || '';
 const KEYS = opt('--keys') || '';      // where remote_real.py says which keys its pretend TV got
 const SELECTED = opt('--selected') || '';   // and what its TV app's page has selected
 if (SHOTS) mkdirSync(SHOTS, {recursive: true});
@@ -261,6 +263,10 @@ async function slideVolume(page, touch, dy, {lift = true} = {}) {
     await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - dy * i / steps}]});
     await sleep(16);
   }
+  // Two frames, so the page has taken the last move before its number is
+  // read. Read at once, a busy page showed the move before (2026-10-04: the
+  // phone read 39 and then sent 42, and three checks failed for it).
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   const during = await page.locator('#vol-num').textContent();
   if (lift) await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   return {shownIn, before, during, x, y: y - dy};
@@ -276,6 +282,53 @@ async function tapBlank(page) {
     return [4, 4];
   });
   await page.touchscreen.tap(at[0], at[1]);
+}
+
+// Home moves up and down only. Chris, 2026-10-03: "the apps on the remote are
+// not locked so the whole screen moves when i try to browse apps". The rows
+// on Home were 16 px wider than Home, so a finger across the apps moved the
+// whole list sideways. One finger goes across the apps here, then across the
+// row of buttons under them, which must still slide by itself.
+async function homeStaysPut(page, touch, state) {
+  const home = () => page.evaluate(() => {
+    const f = document.querySelector('.face-home'), more = document.querySelector('#home-chips');
+    return {left: f.scrollLeft, wider: f.scrollWidth - f.clientWidth, apps: Math.round(document.querySelector('#apps').getBoundingClientRect().left),
+      more: more.scrollLeft, moreRoom: more.scrollWidth - more.clientWidth};
+  });
+  // A finger from the right side of a box, 150 px to the left, and up. Home
+  // first moves up or down (never sideways) to put the box in its middle:
+  // with a Recent row, the buttons under the apps start below the dock.
+  const across = async sel => {
+    await page.evaluate(q => {
+      const f = document.querySelector('.face-home'), a = f.getBoundingClientRect(), b = document.querySelector(q).getBoundingClientRect();
+      f.scrollTop += (b.top + b.height / 2) - (a.top + a.height / 2);
+    }, sel);
+    await sleep(150);
+    const b = await page.locator(sel).boundingBox();
+    const x = b.x + b.width - 24, y = b.y + b.height / 2;
+    const under = await page.evaluate(([q, px, py]) => Boolean(document.elementFromPoint(px, py)?.closest(q)), [sel, x, y]);
+    if (!under) ok(false, `the robot's finger reaches ${sel}`, `something else is at ${Math.round(x)}, ${Math.round(y)}`);
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+    for (let i = 1; i <= 12; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: x - i * 12.5, y}]}); await sleep(16); }
+    const during = await home();
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    await sleep(350);
+    return during;
+  };
+  const was = await home();
+  ok(was.wider <= 0, 'nothing on Home is wider than Home', `${was.wider} px wider`);
+  const during = await across('#apps');
+  let now = await home();
+  ok(!during.left && !now.left && during.apps === was.apps && now.apps === was.apps, 'a finger across the apps does not move Home sideways',
+    `Home moved ${Math.max(during.left, now.left)} px`);
+  ok((await state()).up === 'home', 'and that finger opens no app', (await state()).up);
+  if (was.moreRoom > 0) {
+    await across('#home-chips');
+    now = await home();
+    ok(now.more > 0 && !now.left, 'the row of buttons under the apps still slides by itself', `the row ${now.more} px, Home ${now.left} px`);
+  }
+  // Home goes back to its top, as the next step expects to find it.
+  await page.evaluate(() => { document.querySelector('.face-home').scrollTop = 0; document.querySelector('#home-chips').scrollLeft = 0; });
 }
 
 async function phoneRoom(browser, room, path, dark = false) {
@@ -295,6 +348,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   const posts = [];
   page.on('request', r => { if (r.method() === 'POST' && /\/actions$/.test(new URL(r.url()).pathname)) posts.push(r.postData() || ''); });
   const touch = await ctx.newCDPSession(page);
+  if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
   const url = `http://127.0.0.1:${PORT}${path}`;
   const state = () => page.evaluate(() => ({
     up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
@@ -351,6 +405,7 @@ async function phoneRoom(browser, room, path, dark = false) {
   let t = await waitFace('home', 8000);
   ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
   await shot('1-home');
+  await homeStaysPut(page, touch, state);
 
   // 0. The volume: one key, and a slider that opens under the finger.
   {
@@ -578,6 +633,17 @@ async function phoneRoom(browser, room, path, dark = false) {
   await tap('#dock [data-home]');
   await waitFace('home', 4000);
 
+  // 15. The other tabs: a card moves up and down only, like Home.
+  const tabs = await page.evaluate(() => [...document.querySelectorAll('[data-tab]')]
+    .filter(b => b.getClientRects().length && b.dataset.tab !== 'tv').map(b => b.dataset.tab));
+  for (const tab of tabs) {
+    await tap(`[data-tab="${tab}"]`);
+    await sleep(500);
+    const wider = await page.evaluate(() => { const c = document.querySelector('.panel.card:not([hidden])'); return c ? c.scrollWidth - c.clientWidth : -1; });
+    ok(wider === 0, `nothing on the ${tab} card is wider than the card`, wider < 0 ? 'no card came up' : `${wider} px wider`);
+  }
+  await tap('[data-tab="tv"]');
+
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
   ok(bad.length === 0, 'no server errors', bad.slice(0, 3).join(' | '));
   await ctx.close();
@@ -631,6 +697,7 @@ async function phoneReal(browser, url) {
   if (await settledFace(state) === 'off') await tap('#turn-on');
   let t = await until(s => s.up === 'home', 10000);
   ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
+  await homeStaysPut(page, await ctx.newCDPSession(page), state);
 
   // The app opens on the pointer, and its menu (with a trailer playing in a
   // corner) never brings the playback buttons.
@@ -876,6 +943,35 @@ async function livingTv(browser) {
   await ctx.close();
 }
 
+// A narrow phone, 320 px: the app tiles keep to their columns. A tile has a
+// 16:9 shape and a floor of 62 px for its height, and that pair made it
+// 110 px wide in a 91 px column: over the next tile, and 4 px past the edge
+// of Home (found 2026-10-04, with the fault above).
+async function narrowHome(browser) {
+  console.log('\n== the phone, 320 px wide (real taps on /remote)');
+  const ctx = await browser.newContext({viewport: {width: 320, height: 568}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  const state = () => page.evaluate(() => ({
+    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(',')}));
+  await page.goto(`http://127.0.0.1:${PORT}/remote`);
+  if (await settledFace(state) === 'off') await page.tap('#turn-on');
+  for (const t0 = Date.now(); Date.now() - t0 < 8000 && (await state()).up !== 'home';) await sleep(50);
+  await sleep(600);
+  const got = await page.evaluate(() => {
+    const f = document.querySelector('.face-home');
+    const t = [...document.querySelectorAll('#apps .app')].slice(0, 3).map(e => e.getBoundingClientRect());
+    return {wider: f.scrollWidth - f.clientWidth, tiles: t.length,
+      over: t.length === 3 ? Math.round(Math.max(t[0].right - t[1].left, t[1].right - t[2].left) * 10) / 10 : 0};
+  });
+  ok((await state()).up === 'home' && got.tiles === 3, 'Home comes up with its apps', `${(await state()).up}, ${got.tiles} tiles`);
+  ok(got.wider <= 0, 'nothing on Home is wider than Home', `${got.wider} px wider`);
+  ok(got.over <= 0, 'no app tile lies over the next one', got.over > 0 ? `${got.over} px over` : `${-got.over} px between them`);
+  if (SHOTS) await page.screenshot({path: join(SHOTS, 'narrow-1-home.png')});
+  await ctx.close();
+}
+
 async function phonePart() {
   const browser = await launch();
   const proc = await preview();
@@ -883,6 +979,7 @@ async function phonePart() {
     await phoneRoom(browser, 'bedroom', '/remote');
     await phoneRoom(browser, 'living', '/living-room/');
     await livingTv(browser);
+    await narrowHome(browser);
     if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
   } finally { await browser.close(); proc.kill(); }
 }
