@@ -1,3 +1,47 @@
+# Handoff: the living room power key aims at the wrong TV (2026-10-04, 21:50)
+
+**The living room TV is a Fire TV. The power key built today speaks to an
+LG, and the LG is someone else's TV.** Chris stood at the living room TV and
+sent a photo of Fire TV's Settings screen, looking for "Turn on via Wi-Fi".
+
+What was read that minute, with nothing sent to a TV:
+
+- The P3 names its screen "Fire TV", maker TCL (`WmiMonitorID`).
+- The bedroom TV (192.168.1.125, Insignia `AFTDCT31`) showed an HDMI input,
+  not Settings. So the photo was the living room.
+- "Chris's Fire TV" is on the Wi-Fi as model `AFTDEC012E` at 192.168.1.161.
+  Its port 5555 was closed: ADB Debugging was off.
+- The LG `55UA7700PUB` at 192.168.1.101 is another TV in the apartment.
+  Nobody has said whose.
+
+The mistake started on 2026-10-03: the PS5 notes say the LG was "assumed to
+be the living room TV since the bedroom is a Fire TV". Nobody checked.
+
+**What is live on the Mini and wrong** (main `2d89da1` and later):
+
+- `GET`/`POST /living-tv` and `homectl/lgtv.py` aim at the LG.
+- `on`, `off` and `input` refuse without a pairing key. They send nothing.
+- **`pair` would put "Accept?" on the LG.** That is the Connect button in
+  the living room's power sheet. Chris was told not to press it.
+- The Off face's advice ("Turn on via Wi-Fi") names a setting a Fire TV
+  does not have.
+
+**What to do next:**
+
+1. Chris turns on ADB Debugging on the living room TV: Settings, Device &
+   Software, About, press the TV's name 7 times, Back, Developer Options.
+2. Ask him, then run `adb connect 192.168.1.161:5555` on the Mini. The TV
+   asks "Allow USB debugging?", and he ticks Always allow.
+3. Read the TV before writing code: its Fire OS version, the names of its
+   HDMI inputs, which input the P3 is on, and whether it answers while
+   asleep. The bedroom's answers are in `homectl/firetv.py`.
+4. Put `/living-tv` on adb and take it off the LG. The phone side carries
+   over: the power key, the sheet, the Off face, the sleep timer and "an
+   app opened from the phone brings the TV to the Jarvis PC".
+5. Push only when Chris says so. Until then Connect stays a risk.
+
+Every section below that says "the LG" describes the build for the wrong TV.
+
 # Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
 
 Chris: "For the volume, it shouldn't be the plus or minus. It should actually

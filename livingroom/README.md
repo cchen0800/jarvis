@@ -53,6 +53,13 @@ If the server is restarted, refresh the TV page before using its displayed code.
 
 ## The TV itself: power, input, sleep
 
+**Wrong TV, found 2026-10-04 21:50.** The living room TV is a Fire TV
+(192.168.1.161 that day). The LG this section describes is someone else's
+TV in the apartment. Do not press Connect: it puts "Accept?" on that LG.
+The living room needs the bedroom's way, adb, and that is not built. See
+the top of `HANDOFF.md`. The rest of this section is the LG build as
+written.
+
 The power key at the top right of the phone remote works the living room TV
 the way the bedroom's works the Fire TV. The TV is an LG, and it takes these
 over the Wi-Fi. None of this runs on the P3: a PC cannot turn a TV on or tell

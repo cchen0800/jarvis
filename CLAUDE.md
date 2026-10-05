@@ -40,13 +40,15 @@ for the last physical inch.
   that counts as him watching. New code that reaches the television passes
   `asked=True` only if a person is behind it. Everything else paints the stage
   and lets it wait behind the programme.
-- **The living room TV is shared too, and it is an LG.** Since 2026-10-04
-  `homectl/lgtv.py` turns it on and off and moves its input over the Wi-Fi,
-  and only from a press on the phone remote: the power key
-  (`POST /living-tv`), or an app opened there, which brings the TV to the
-  Jarvis PC as the bedroom's does. Reading its status never draws on it.
-  `pair` puts "Accept?" on its screen and `on` moves it to the Jarvis PC,
-  so ask before you run either by hand.
+- **The living room TV is shared too, and it is a Fire TV, not the LG.**
+  On 2026-10-04 `homectl/lgtv.py` and `POST /living-tv` were built for an LG
+  found on the Wi-Fi (192.168.1.101). That LG is someone else's TV in the
+  apartment: the P3 names its own screen "Fire TV" (192.168.1.161 that day).
+  Never run `pair`, and never press Connect in the phone's power sheet: it
+  puts "Accept?" on the LG. `on`, `off` and `input` refuse without a
+  pairing, so they send nothing. The living room needs the bedroom's way
+  (adb, as in `homectl/firetv.py`), and that is not built. Before code for
+  a device, read which device it is from the machine plugged into it.
 - **The Mini drives the real bedroom.** It was muted on 2026-08-30 so Chris
   could work on the laptop. Confirm that is still what he wants before waking
   anything there.
