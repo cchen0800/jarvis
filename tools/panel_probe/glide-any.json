@@ -1,0 +1,28 @@
+[
+ {
+  "until": "document.readyState === 'complete' && document.body && document.documentElement.scrollHeight > innerHeight * 2",
+  "timeout": 30,
+  "what": "the page is loaded and taller than two screens"
+ },
+ {
+  "wait": 6
+ },
+ {
+  "js": "(() => ({title: document.title.slice(0,60), host: location.host, path: location.pathname, vw: innerWidth, vh: innerHeight, tall: document.documentElement.scrollHeight, imgs: document.images.length, videos: document.querySelectorAll('video').length}))()",
+  "as": "page"
+ },
+ {
+  "js": "(() => { const t=[]; const at=[]; const t0=performance.now(); let last=t0; let dir=1; let ly=scrollY; window.__m={t,at,stop:false,turns:0,moved:0}; function f(now){ t.push(now-last); at.push(now-t0); last=now; if (scrollY!==ly) { window.__m.moved++; ly=scrollY; } const max=document.documentElement.scrollHeight-innerHeight; if (dir>0 && scrollY>=max-2) { dir=-1; window.__m.turns++; } else if (dir<0 && scrollY<=0) { dir=1; window.__m.turns++; } window.scrollBy(0,4*dir); if(!window.__m.stop) requestAnimationFrame(f);} requestAnimationFrame(f); return 'meter started'; })()",
+  "as": "start"
+ },
+ {
+  "wait": 21
+ },
+ {
+  "js": "(() => { const m=window.__m; m.stop=true; const t=m.t.slice(3), at=m.at.slice(3); const n=t.length; const s=[...t].sort((a,b)=>a-b); const q=p=>Math.round(s[Math.min(n-1,Math.floor(n*p))]*10)/10; return {frames:n, seconds:Math.round(at[at.length-1]/100)/10, late:t.filter(x=>x>25).length, freezes:t.filter(x=>x>50).length, worst_ms:Math.round(s[n-1]), p50:q(0.5), p95:q(0.95), p99:q(0.99), over_40ms_at_s:t.map((x,i)=>x>40?[Math.round(at[i]/100)/10, Math.round(x)]:null).filter(Boolean).slice(0,40), y:Math.round(scrollY), moved:m.moved, turns:m.turns}; })()",
+  "as": "frames"
+ },
+ {
+  "shot": "end"
+ }
+]

@@ -39,6 +39,19 @@ import WebKit
 //
 // Measured 2026-10-03 on an M5 laptop: 0 and 2 freezes over 50 ms with the
 // photo off, 8 and 9 with it on, one every 3 seconds, 65 to 97 ms each.
+//
+// glide-any.json is the same measure for any app. It waits for the page,
+// then scrolls down and back up, 4 px a frame for 21 seconds. It also says
+// on how many frames the page moved (`moved`): 0 means a box over the page
+// stopped the scroll, so the count is of frozen frames on a still page.
+//
+//   PROBE_SHOT_S=3 /tmp/panel_probe "https://www.hbomax.com/" tools/panel_probe/glide-any.json /tmp/shots tvos/media.js
+//
+// Measured 2026-10-04, signed out, same laptop. HBO Max's front page: 1
+// and 2 freezes with the photo off (at the same two places in the page), 10
+// with it on. Apple TV's front page (its sign-up box stops the scroll): 0
+// and 14. With the photo on, one group every 3 seconds each time, so the
+// photo cost every app the same, not YouTube alone.
 
 let SOFT = ProcessInfo.processInfo.environment["PROBE_SOUND"] == "soft"
 // Muted by default. "soft" leaves the sound on at 1 percent, to try a play
