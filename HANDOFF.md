@@ -1,3 +1,83 @@
+# Handoff: the living room TV's power key (2026-10-04)
+
+Chris: "can we set up the tv control in the living room tv just like my
+bedroom". The bedroom's power key (on, off, input, sleep timer) works its
+Fire TV. The living room had no such key, because nothing could talk to its
+TV. That TV is an LG, and an LG takes all four over the Wi-Fi.
+
+**Built and proven on a pretend TV only. Not pushed, and the real TV has not
+been touched.** Branch `claude/living-room-tv-control-72ec52`.
+
+## What changed
+
+- **`homectl/lgtv.py`** (new): the LG's `firetv.py`. Status, on, off, switch
+  input, and the one-time pairing. It started as the file of the same name
+  on the PS5 branch (`bc98a00`, never pushed), which could read and switch
+  the input only. That branch will hit a both-added conflict on this file
+  when it is rebased: keep this one, it still has `status`, `switch`, `off`,
+  `pair` and `set_inputs` under the same names.
+- **`server.py`**: `GET` and `POST /living-tv` (`_living_tv_action`), owner
+  only. The sleep timer for that TV lives here (`_LIVING_SLEEP`), because
+  the P3 can close its app but cannot turn the TV off.
+- **`web/remote.*`**: the power key shows in both rooms. One sheet, filled
+  for the room it is on. The living room has the Off face now, with Turn on
+  and the apps that wake the TV and open.
+- **Opening an app brings the TV to it**, as in the bedroom. After the P3
+  takes a press that opens an app, a link, Light sync or Ultra scroll, the
+  Mini wakes the LG or turns it to the Jarvis PC (`_living_tv_follow` in
+  `server.py`, `lgtv.show_jarvis`). It rides on all three ways a press
+  arrives: the door (`livingroom_gateway.serve`), the Wi-Fi line
+  (`_rtc_run`) and a scene (`_living_actions`). Nothing happens until the
+  TV is connected.
+- **Nothing on the P3 changed.** The Mini does all of it.
+
+## How it was checked
+
+- `tests/test_the_living_room_tv.py`: 62 tests, on a pretend TV that
+  answers the way an LG does.
+- `node tools/remote_rpa.mjs --only phone`: 95 checks passed, 19 of them
+  new, with real taps on the living room TV's sheet (`livingTv`). The
+  pretend TV is set up for each case through `POST /preview/lgtv`: not
+  connected, will not wake, stopped answering.
+- `tools/remote_real.py --phone`: 72 checks passed, the same count as
+  before this work. It proves the bedroom's remote did not change; the LG
+  is not part of that chain.
+- The unit tests: 2,488 ran after the rebase onto main `c588b46`, and the
+  one failure is the wake test that is already red on main
+  (`test_a_stream_that_throws_stops_asking`).
+- **The robot's port 18149 was held by another session's preview**, so the
+  robot ran with `--port 18153`.
+
+## What Chris has to do, once, at the living room TV
+
+1. After the push: open the remote on the living room, press the power key,
+   press Connect, and press Accept on the TV with its own remote.
+2. Switch on "Turn on via Wi-Fi" in the TV's settings. Without it Off works
+   and On does not. The menu path in `livingroom/README.md` is from LG's
+   manuals and was not checked on this model (55UA7700PUB).
+
+## What is not known until the real TV is connected
+
+- **Whether the TV wakes from the packet at all.** That needs the setting
+  above, and nobody has looked whether the TV is on the Wi-Fi or a cable.
+- **What the TV calls the P3's input.** "Jarvis" on the phone needs the TV to
+  name it "PC", or the P3 to be the one other thing plugged in beside the
+  PS5. If not: `python -m homectl.lgtv inputs <ps5> <pc>` on the Mini.
+- **How the TV answers in its first seconds after Off.** The code allows 20
+  seconds of it still saying "Active" (`OFF_SETTLE`).
+- **Whether the Mini's server may send a broadcast.** The Govee lights
+  already do from the same process, so it should.
+- **Whether the card number it learns is the right one.** The wake packet
+  needs the number of the TV's network card. It is read two ways while the
+  TV answers: off the Mini's address table (`arp`), and from the TV's own
+  software page (`device_id`). On this laptop (macOS 27) Python's `arp`
+  came back empty though the shell's did not; on the Mini (macOS 26.2, over
+  ssh) it answered. The wake goes to every number learned. After Connect,
+  look for `mac` or `macs` in `~/.config/jarvis-livingroom/lgtv.json`.
+
+Read from the laptop and the Mini on 2026-10-04 18:20, sending nothing: the
+TV answers on port 3001 at 192.168.1.101, and the Mini has its card number.
+
 # Handoff: TikTok, YouTube and HBO Max on the remote (2026-10-04)
 
 Chris: "There are several bugs in the UX, such as TikTok, HBO Max, YouTube.

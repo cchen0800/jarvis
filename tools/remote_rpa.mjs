@@ -653,12 +653,131 @@ async function phoneReal(browser, url) {
   await ctx.close();
 }
 
+// The living room TV itself (the LG): the power key and its sheet. The TV
+// is the preview's pretend one (homectl/lgtv.py), set up for each case
+// through POST /preview/lgtv.
+async function livingTv(browser) {
+  console.log('\n== the phone, the living room TV itself (real taps on /living-room/)');
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  const tv = set => page.evaluate(async b => (await fetch('/preview/lgtv', {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify(b)})).json(), set);
+  // The phone asks the TV itself only every half minute; coming back to the
+  // page asks at once, which is what a person picking the phone up does.
+  const lookAgain = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const read = () => page.evaluate(() => {
+    const q = sel => document.querySelector(sel), text = sel => q(sel)?.textContent || '';
+    return {face: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
+      key: q('#power').getAttribute('aria-label'), keyHidden: q('#power').hidden, title: text('#tv-sheet-title'),
+      now: text('#now-title'), sub: text('#now-sub'), power: text('#tv-power-text'), note: text('#tv-power-note'),
+      powerHidden: q('#tv-power').hidden, pairHidden: q('#tv-pair').hidden, off: text('#off-note'),
+      inputs: [...document.querySelectorAll('#living-inputs [data-tv-input]')].map(b => b.dataset.name + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join(' '),
+      bedroomInputs: q('#inputs').hidden, sleepHidden: q('#tv-sleep-row').hidden, left: text('#sleep-left')};
+  });
+  const until = async (test, ms = 6000) => {
+    let s;
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(80)) { s = await read(); if (test(s)) return s; }
+    return s;
+  };
+  const tap = sel => page.tap(sel);
+  const done = () => tap('#tv-sheet [data-close]');
+
+  await page.goto(`http://127.0.0.1:${PORT}/living-room/`);
+  await tv({paired: true, on: true, input: 'HDMI_1', wakes: true, delay: 0, silent: false});
+  await lookAgain();
+  let s = await until(x => x.key === 'Living room TV, on' && x.face === 'home');
+  ok(!s.keyHidden && s.key === 'Living room TV, on', 'the power key is there and says the TV is on', s.key);
+
+  await tap('#power');
+  s = await until(x => x.inputs.includes('Jarvis*'));
+  ok(s.title === 'Living room TV' && s.power === 'Turn the TV off', 'the sheet is the living room TV\'s', `${s.title}, ${s.power}`);
+  ok(s.inputs === 'Jarvis* PS5' && s.bedroomInputs, 'its inputs are the TV\'s own, under the room\'s names', s.inputs);
+
+  await tap('#living-inputs [data-tv-input="HDMI_2"]');
+  s = await until(x => x.inputs === 'Jarvis PS5*');
+  ok(s.inputs === 'Jarvis PS5*' && s.note === 'Showing PS5', 'PS5 turns the TV to the PS5', `${s.inputs}, ${s.note}`);
+  ok(s.sub === 'The TV is on PS5', 'and the phone says the TV is not on Jarvis', s.sub);
+  await tap('#living-inputs [data-tv-input="HDMI_1"]');
+  s = await until(x => x.inputs === 'Jarvis* PS5');
+  ok(s.inputs === 'Jarvis* PS5' && !s.sub, 'Jarvis turns it back', `${s.inputs}, ${s.sub}`);
+
+  // An app opened from the phone brings the TV to it, as in the bedroom.
+  await tap('#living-inputs [data-tv-input="HDMI_2"]');
+  await until(x => x.inputs === 'Jarvis PS5*');
+  await done();
+  await sleep(450);
+  s = await until(x => x.sub === 'The TV is on PS5');
+  await tap('#apps [data-app="youtube"]');
+  s = await until(x => x.face === 'browse' && !x.sub.includes('PS5'), 8000);
+  const shows = await page.evaluate(async () => (await (await fetch('/living-tv')).json()).showing);
+  ok(shows === 'Jarvis' && !s.sub.includes('PS5'), 'an app opened while the TV shows the PS5 turns the TV to Jarvis', `the TV shows ${shows}; the phone says "${s.sub}"`);
+  await tap('#dock [data-home]');
+  await until(x => x.face === 'home');
+  await tap('#power');
+  await until(x => x.inputs.includes('Jarvis*'));
+
+  await tap('#tv-sheet [data-sleep="30"]');
+  s = await until(x => x.left === '30 min left' && /Sleep in 30/.test(x.sub));
+  ok(s.left === '30 min left' && /Sleep in 30/.test(s.sub), 'the sleep timer starts', `${s.left}, ${s.sub}`);
+
+  await tap('#tv-power');
+  s = await until(x => x.face === 'off' && x.now === 'TV is off', 9000);
+  ok(s.face === 'off' && s.key === 'Living room TV, off', 'Turn the TV off puts up the Off face', `${s.face}, ${s.key}`);
+  ok(!s.left && !s.sub, 'and ends the sleep timer', `${s.left} ${s.sub}`);
+  await done();
+
+  // A TV with "Turn on via Wi-Fi" switched off never wakes.
+  await tv({wakes: false, delay: 1});
+  await sleep(450);
+  await tap('#turn-on');
+  s = await until(x => /Turn on via Wi-Fi/.test(x.off), 9000);
+  ok(s.face === 'off' && /Turn on via Wi-Fi/.test(s.off), 'a TV that will not wake says which setting it needs', s.off);
+
+  await tv({wakes: true, delay: 1});
+  await sleep(450);
+  await tap('#wake-apps button');
+  s = await until(x => x.now === 'Waking the TV…', 3000);
+  ok(s.now === 'Waking the TV…', 'an app on the Off face wakes the TV', s.now);
+  s = await until(x => x.key === 'Living room TV, on' && x.face !== 'off' && x.now !== 'Waking the TV…', 12000);
+  ok(s.key === 'Living room TV, on' && s.face !== 'off', 'and opens on it', `${s.key}, ${s.face}, ${s.now}`);
+
+  // The LG is silent when it is off, and when it fell off the Wi-Fi. With
+  // an app open the phone must keep that app's buttons.
+  await tv({silent: true});
+  await lookAgain();
+  s = await until(x => x.sub.includes('The TV is not answering'));
+  ok(s.face !== 'off' && s.sub.includes('The TV is not answering'), 'a TV that stops answering keeps the open app\'s buttons', `${s.face}, ${s.sub}`);
+  await tap('#dock [data-home]');
+  s = await until(x => x.face === 'off', 9000);
+  ok(s.face === 'off', 'and with nothing open it counts as off', s.face);
+
+  await tv({silent: false, paired: false});
+  await lookAgain();
+  s = await until(x => x.face === 'home' && x.key === 'Living room TV');
+  ok(s.face === 'home' && s.key === 'Living room TV', 'a TV that is not connected changes nothing on the remote', `${s.face}, ${s.key}`);
+  await tap('#power');
+  s = await until(x => !x.pairHidden);
+  ok(!s.pairHidden && s.powerHidden && s.sleepHidden, 'its sheet has Connect and nothing else', JSON.stringify([s.pairHidden, s.powerHidden, s.sleepHidden]));
+  await tap('#tv-pair');
+  s = await until(x => x.pairHidden && x.inputs.includes('Jarvis'));
+  ok(s.pairHidden && !s.powerHidden && s.key === 'Living room TV, on', 'Connect connects it', `${s.key}, ${s.inputs}`);
+  if (SHOTS) await page.screenshot({path: join(SHOTS, 'living-tv-sheet.png')});
+
+  await tv({paired: true, on: true, input: 'HDMI_1', wakes: true, delay: 0, silent: false});
+  ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 async function phonePart() {
   const browser = await launch();
   const proc = await preview();
   try {
     await phoneRoom(browser, 'bedroom', '/remote');
     await phoneRoom(browser, 'living', '/living-room/');
+    await livingTv(browser);
     if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
   } finally { await browser.close(); proc.kill(); }
 }

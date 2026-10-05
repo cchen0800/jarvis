@@ -180,8 +180,13 @@ class TheNightBuildsButtonsStayTests(unittest.TestCase):
         self.assertEqual(minutes, [0, 30, 60, 90, 120])
         for m in minutes:
             self.assertEqual(tvos.validate({"type": "sleep", "minutes": m}), {"type": "sleep", "minutes": m})
-        self.assertIn('data-needs="sleep"', self.page)
+        # The row shows in the bedroom when its TV app has the feature. Since
+        # 2026-10-04 the living room has the same row for its own TV, so the
+        # sheet decides (paintTvSheet) and not a data-needs mark.
+        script = (config.APP_DIR / "web" / "remote.js").read_text()
+        self.assertIn("features().has('sleep')", script)
         self.assertIn("sleep", tvos.FEATURES)
+        self.assertGreaterEqual(server.LIVING_SLEEP_MAX, max(minutes))
 
     def test_light_sync_is_offered_in_either_room(self) -> None:
         # Not inside a block that only one room shows.

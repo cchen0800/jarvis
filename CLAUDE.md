@@ -40,6 +40,13 @@ for the last physical inch.
   that counts as him watching. New code that reaches the television passes
   `asked=True` only if a person is behind it. Everything else paints the stage
   and lets it wait behind the programme.
+- **The living room TV is shared too, and it is an LG.** Since 2026-10-04
+  `homectl/lgtv.py` turns it on and off and moves its input over the Wi-Fi,
+  and only from a press on the phone remote: the power key
+  (`POST /living-tv`), or an app opened there, which brings the TV to the
+  Jarvis PC as the bedroom's does. Reading its status never draws on it.
+  `pair` puts "Accept?" on its screen and `on` moves it to the Jarvis PC,
+  so ask before you run either by hand.
 - **The Mini drives the real bedroom.** It was muted on 2026-08-30 so Chris
   could work on the laptop. Confirm that is still what he wants before waking
   anything there.

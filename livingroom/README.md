@@ -51,6 +51,64 @@ If the server is restarted, refresh the TV page before using its displayed code.
   “Dim lights to 30%” are deterministic commands. This does not connect to the
   bedroom's AI conversation or implement an always-on microphone.
 
+## The TV itself: power, input, sleep
+
+The power key at the top right of the phone remote works the living room TV
+the way the bedroom's works the Fire TV. The TV is an LG, and it takes these
+over the Wi-Fi. None of this runs on the P3: a PC cannot turn a TV on or tell
+it which input to show. The Mini does it (`homectl/lgtv.py`, behind
+`GET` and `POST /living-tv` in `server.py`, owner only).
+
+- **Turn the TV on:** sends a wake packet (Wake-on-LAN) to the TV, waits up
+  to 30 seconds for it to answer, then turns it to the Jarvis PC.
+- **Turn the TV off:** turns it off, and pauses what the P3 is playing.
+- **Input:** the inputs the TV says have something plugged in. The P3 reads
+  "Jarvis" and the PS5 reads "PS5"; the rest keep the TV's own names.
+- **Sleep:** after 30, 60, 90 or 120 minutes the P3 goes Home and the TV
+  turns off. The timer lives on the Mini, so a deploy forgets it.
+- **Off face:** when the TV is off, the remote shows one Turn on button and
+  the last apps. A tap on an app wakes the TV and opens the app.
+- **Opening an app brings the TV to it.** An app, a link, Light sync or
+  Ultra scroll opened from the phone wakes the TV when it is off, and turns
+  it to the Jarvis PC when it shows another input (the PS5). The bedroom
+  does the same with its TV. A key, a pointer move or Pause never does. A
+  TV that was never connected is left out of it.
+
+**Set it up once, two things, both at the TV:**
+
+1. Open the remote on the living room, press the power key, press
+   **Connect**, and press **Accept** on the TV with its own remote. The TV
+   waits one minute. Only this button puts that question on the screen; no
+   status read ever does.
+2. On the TV, switch on **Turn on via Wi-Fi** (Settings, General, Devices,
+   External Devices, TV On With Mobile; the path is from LG's manuals and
+   was not checked on this model). Without it the TV turns off from the
+   phone but will not turn on. The remote then says so on the Off face.
+
+What to know before changing it:
+
+- **A TV that is off does not answer at all.** Off, unplugged and "fell off
+  the Wi-Fi" look the same. So the remote calls the TV off only when the TV
+  said so, or when the remote turned it off and it has been silent since. A
+  TV that goes silent for no known reason counts as off only while nothing
+  is open on the P3. With an app open the app's buttons stay, and the line
+  under the title says "The TV is not answering".
+- **The Mini keeps what it learned** in `~/.config/jarvis-livingroom/lgtv.json`
+  (mode 0600, outside the repo): the key from Accept, the TV's address, and
+  its network card number for the wake packet. The address is found again
+  by a search when it changes. Delete the file to forget the TV.
+- **Which input is the P3** is read off the TV's own names ("PC"), or it is
+  the one other thing plugged in beside the PS5. When the TV has two unnamed
+  things plugged in, say it by hand on the Mini:
+  `.venv/bin/python -m homectl.lgtv inputs HDMI_2 HDMI_1` (PS5, then the P3).
+  Until then on does not move the input.
+- **By hand, on the Mini:** `.venv/bin/python -m homectl.lgtv status`, and
+  `pair`, `on`, `off`, `switch pc`. `pair` puts Accept on the shared TV, so
+  ask first.
+- **The laptop is the dev profile**, so the TV is a pretend one there.
+  `tools/remote_preview.py` sets it up for each case through
+  `POST /preview/lgtv` (not connected, will not wake, stopped answering).
+
 ## The intercom and the effects
 
 The intercom in the phone remote's Settings sends a voice message or an

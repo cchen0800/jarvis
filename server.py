@@ -51,6 +51,7 @@ from homectl import airmusic
 from homectl import tvos as tvos_mod
 from homectl import strip as strip_mod
 from homectl import feeder
+from homectl import lgtv
 from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
@@ -1428,6 +1429,122 @@ def _feeder_action(b: dict | None = None) -> dict:
         # A word this room does not know must never drop food.
         return {"ok": False, "said": f"I do not know how to {action} the feeder."}
     return feeder.feed(b.get("portions", 1), by=b.get("by") or "voice")
+
+
+# The living room TV's sleep timer. Kept here and not on the P3: the P3 can
+# close its app, but only this machine can turn the TV off.
+_LIVING_SLEEP: dict = {"at": None, "timer": None}
+LIVING_SLEEP_MAX = 240
+
+
+def _living_tv_state(tv: dict | None = None) -> dict:
+    """What the living room TV says about itself, plus what this machine
+    knows about it: the sleep timer, and how the last wake ended."""
+    out = dict(lgtv.status() if tv is None else tv)
+    out["sleep_at"] = _LIVING_SLEEP["at"]
+    out["wake"] = lgtv.wake_state()
+    return out
+
+
+def _living_sleep(minutes: int) -> dict:
+    """Off in N minutes: the app closes and the TV goes dark. 0 cancels."""
+    timer = _LIVING_SLEEP["timer"]
+    if timer:
+        timer.cancel()
+    _LIVING_SLEEP.update(at=None, timer=None)
+    if not minutes:
+        return {"ok": True, "message": "Sleep timer off", "sleep_at": None}
+    if not lgtv.paired():
+        return {"ok": False, "error": "Connect the living room TV first."}
+    timer = threading.Timer(minutes * 60, _living_sleep_now)
+    timer.daemon = True
+    _LIVING_SLEEP.update(at=time.time() + minutes * 60, timer=timer)
+    timer.start()
+    return {"ok": True, "message": f"TV off in {minutes} min", "sleep_at": _LIVING_SLEEP["at"]}
+
+
+def _living_sleep_now() -> None:
+    _LIVING_SLEEP.update(at=None, timer=None)
+    try:
+        _living_actions([{"type": "home"}])
+    except Exception as e:
+        print(f"living tv sleep: home failed: {e}", flush=True)
+    got = lgtv.off()
+    print(f"living tv sleep: off {'ok' if got.get('ok') else got.get('error')}", flush=True)
+
+
+# Presses that put something new on the living room TV. The bedroom turns
+# its TV to the Mini for these (`asked=True`); the living room turns its LG
+# to the Jarvis PC, and wakes it when it is off.
+LIVING_TAKES_TV = frozenset({"launch", "open", "lightsync", "ultra"})
+
+
+def _living_tv_follow(actions) -> bool:
+    """After the P3 took a press: if it opened something, bring the TV itself
+    to the Jarvis screen. Not waited for, and nothing happens for a TV that
+    was never connected. True when the TV was asked."""
+    if isinstance(actions, (bytes, str)):
+        try:
+            actions = json.loads(actions).get("actions")
+        except (ValueError, AttributeError):
+            return False
+    if not isinstance(actions, list):
+        return False
+    if not any(isinstance(a, dict) and a.get("type") in LIVING_TAKES_TV for a in actions):
+        return False
+    if not lgtv.paired():
+        return False
+    threading.Thread(target=lgtv.show_jarvis, daemon=True).start()
+    return True
+
+
+def _living_tv_action(b: dict | None = None) -> dict:
+    """The living room TV itself, the LG: power, the input, the sleep timer
+    and the one-time pairing. The bedroom's `_tv_action`, for the other TV.
+
+    Every action here follows a press on the phone remote. Nothing calls it
+    on a timer but the sleep timer a press set. An unknown action does
+    nothing."""
+    b = b or {}
+    action = str(b.get("action") or "status").lower()
+    if action == "status":
+        return _living_tv_state()
+    if action == "pair":
+        # Puts "Accept?" on the TV and waits up to a minute for the press.
+        return _living_tv_state(lgtv.pair())
+    if action == "on":
+        if not lgtv.paired():
+            return _living_tv_state(lgtv.on())
+        _living_sleep(0)
+        if b.get("wait"):
+            return _living_tv_state(lgtv.on())
+        # A TV takes 5 to 20 seconds from the wake packet to its picture.
+        # The press is answered now and the phone reads the TV again.
+        threading.Thread(target=lgtv.on, daemon=True).start()
+        return {"ok": True, "tv": "on", "landing": True}
+    if action == "off":
+        _living_sleep(0)
+        got = lgtv.off()
+        if got.get("ok"):
+            # What is playing on the P3 would play on into a dark TV. Not
+            # waited for: a P3 that is off takes ten seconds to say so.
+            threading.Thread(target=_living_actions, daemon=True,
+                             args=([{"type": "media", "verb": "pause"}],)).start()
+        return _living_tv_state(got)
+    if action == "input":
+        value = str(b.get("value") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,24}", value):
+            return {"ok": False, "error": "The TV has no input called that."}
+        return _living_tv_state(lgtv.switch(value))
+    if action == "sleep":
+        try:
+            minutes = int(b.get("minutes") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Sleep takes minutes."}
+        if not 0 <= minutes <= LIVING_SLEEP_MAX:
+            return {"ok": False, "error": f"Sleep takes 0 to {LIVING_SLEEP_MAX} minutes."}
+        return _living_sleep(minutes)
+    return {"ok": False, "error": f"Unknown living room TV action {action!r}."}
 
 
 def _settings_action(b: dict) -> dict:
@@ -6042,6 +6159,7 @@ def _living_actions(actions: list) -> dict:
         out = {}
     if status != 200 or out.get("ok") is False:
         return {"ok": False, "error": out.get("error") or "The living room TV did not answer."}
+    _living_tv_follow(actions)
     return out
 
 
@@ -6119,6 +6237,8 @@ def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
             out = json.loads(data)
         except ValueError:
             out = None
+        if code == 200:
+            _living_tv_follow(actions)
         return code, out if isinstance(out, dict) else {"ok": code < 400}
     except KeyError as e:
         return 400, {"ok": False, "error": f"missing field {e}"}
@@ -6380,6 +6500,7 @@ ROUTES = {
         "/echo":     lambda q, b: echo_mod.status(),
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
+        "/living-tv": lambda q, b: _living_tv_state(),
         # A path of its own, and a GET: a room that predates the history
         # answers 404 here. Sent as a POST action it would have fed him.
         "/feeder/history": lambda q, b: feeder.history(
@@ -6526,6 +6647,7 @@ ROUTES = {
         "/settings":  lambda q, b: _settings_action(b),
         "/glow":      lambda q, b: _glow_action(b),
         "/feeder":    lambda q, b: _feeder_action(b),
+        "/living-tv": lambda q, b: _living_tv_action(b),
         "/fx":        lambda q, b: _fx_action(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
@@ -7164,7 +7286,7 @@ class Handler(BaseHTTPRequestHandler):
         # remain on their existing light-only page; no role gains new rights.
         if path == "/living-room" or path.startswith("/living-room/"):
             from homectl import livingroom_gateway
-            return livingroom_gateway.serve(self, path, method)
+            return livingroom_gateway.serve(self, path, method, after_actions=_living_tv_follow)
 
         # A guest is confined to one room. Two things get forced into his
         # request: the room, so "all" cannot mean the apartment, and strict,

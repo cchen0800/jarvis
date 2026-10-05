@@ -3,7 +3,8 @@
 Serves server.Handler on 127.0.0.1 in the dev profile (tests.support), with a
 pretend P3 behind /living-room/ and pretend hands on the bedroom TV. Every
 button can be pressed and nothing real moves: no TV, no light, no feeder, no
-P3. The lights and the feeder are the dev profile's own simulators.
+P3. The lights, the feeder and the living room's own TV (the LG) are the dev
+profile's own simulators.
 
 A video app opens on its menus, with nothing playing, the way a real one
 does. A click on the pad or the picture, or OK, starts a video, and Back
@@ -26,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import support  # noqa: E402,F401  dev profile before anything else
 import server  # noqa: E402
-from homectl import feeder, livingroom_gateway as gw, remote_scenes, tvos, wallpapers  # noqa: E402
+from homectl import feeder, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers  # noqa: E402
 
 args = [a for a in sys.argv[1:]]
 POOL = None
@@ -348,6 +349,15 @@ def main() -> None:
     hands = server._TVOS["remote"].hands
     server._tvos_shot = lambda: (SHOT, "") if hands.panel().get("open") else (None, "Open an app first.")
     remote_scenes.FILE = Path(tempfile.mkdtemp()) / "remote_scenes.json"
+    # The living room's own TV is the dev profile's pretend LG. This sets it
+    # up for a look at each state: {"paired": false} is a TV not connected
+    # yet, {"on": false, "wakes": false} one that will not turn on,
+    # {"delay": 4} one that takes four seconds to wake, and {"silent": true}
+    # one that stopped answering.
+    def pretend_lgtv(q, b):
+        lgtv._FAKE.update({k: b[k] for k in ("paired", "wakes", "on", "input", "delay", "silent") if k in b})
+        return dict(lgtv._FAKE)
+    server.ROUTES["POST"]["/preview/lgtv"] = pretend_lgtv
     if POOL:
         wallpapers.FILE = POOL
     if not feeder.SCHEDULE_FILE.exists():
