@@ -122,8 +122,8 @@ def video_of(media) -> dict | None:
 
 def press_names(actions) -> list[str]:
     """The presses in a batch, by name. A name comes from a closed list or is
-    a number. The pointer's moves, a scroll and the phone's own looks at the
-    video are not presses and are left out."""
+    a number. The pointer's moves, a scroll, the volume slider's levels and
+    the phone's own looks at the video are not presses and are left out."""
     names = []
     for action in actions if isinstance(actions, list) else []:
         name = _name(action)
@@ -140,7 +140,9 @@ def _name(a) -> str | None:
     if not isinstance(a, dict):
         return "other"
     kind = a.get("type")
-    if kind in ("move", "scroll"):
+    # A thumb on the volume slider sends a level many times a second. The
+    # bedroom TV's own log line says where it ended (firetv._note).
+    if kind in ("move", "scroll", "volume"):
         return None
     if kind == "key":
         key = a.get("key")

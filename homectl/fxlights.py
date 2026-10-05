@@ -21,6 +21,8 @@ The rules every borrower of the lights keeps:
   cannot be read cannot be put back.
 - One pattern per room at a time, and none while a light show or light sync
   owns the lights.
+- A pattern can be stopped in the middle (stop). The room is put back at
+  once, the same way as when the pattern ends by itself.
 """
 from __future__ import annotations
 
@@ -70,7 +72,10 @@ PATTERNS: dict[str, list[tuple[float, str, int, float]]] = {
 }
 
 _busy: dict[str, threading.Thread] = {}
+_halt: dict[str, threading.Event] = {}      # set to end this room's pattern now
+_stopped_at: dict[str, float] = {}          # the last stop, for a pattern read but not started
 _lock = threading.Lock()
+STOP_WAIT_S = 4.0      # how long a stop waits for the lights to be put back
 
 
 def targets(room: str) -> list[dict]:
@@ -153,7 +158,9 @@ def timeline(pattern: list[tuple[float, str, int, float]]) -> list[tuple[float, 
     return steps
 
 
-def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool) -> None:
+def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool,
+         halt: threading.Event | None = None) -> None:
+    halt = halt or threading.Event()
     try:
         for t in chosen:
             if t.get("transport") == "lan" and not fake:
@@ -165,8 +172,9 @@ def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool) ->
         mine = list(chosen)
         for at, colour, level in steps:
             wait = t0 + at - time.time()
-            if wait > 0:
-                time.sleep(wait)
+            # A stop ends the wait and the pattern; `finally` puts the room back.
+            if (halt.wait(wait) if wait > 0 else halt.is_set()):
+                break
             # A light he set by hand since the room was read is his now: it
             # takes no more of the pattern, and _restore leaves it alone too.
             for t in [t for t in mine if _his(t, saved)]:
@@ -174,14 +182,16 @@ def _run(room: str, chosen: list[dict], saved: dict, steps: list, fake: bool) ->
                 _give_back(t)
             for t in mine:
                 _paint(t, colour, level, fake)
-        time.sleep(0.15)
+        halt.wait(0.15)
         # One he set during the last step is seen only here.
         for t in [t for t in mine if _his(t, saved)]:
             _give_back(t)
     finally:
         express._restore(saved)
         with _lock:
-            _busy.pop(room, None)
+            if _busy.get(room) is threading.current_thread():
+                _busy.pop(room, None)
+                _halt.pop(room, None)
 
 
 def prepare(room: str, name: str):
@@ -218,12 +228,20 @@ def prepare(room: str, name: str):
             _busy.pop(room, None)
         return no("no light in this room is on the local network")
     steps = timeline(pattern)
+    read_at = time.time()
 
     def start() -> dict:
-        thread = threading.Thread(target=_run, args=(room, chosen, saved, steps, fake),
+        halt = threading.Event()
+        thread = threading.Thread(target=_run, args=(room, chosen, saved, steps, fake, halt),
                                   daemon=True, name=f"fx-lights-{room}")
         with _lock:
+            # Stop was pressed after the room was read and before this: the
+            # lights were never changed, so there is nothing to play or put back.
+            if _stopped_at.get(room, 0.0) >= read_at:
+                _busy.pop(room, None)
+                return {"ok": False, "why": "stopped"}
             _busy[room] = thread
+            _halt[room] = halt
         thread.start()
         return {"ok": True, "lights": [t["name"] for t in chosen]}
 
@@ -233,6 +251,23 @@ def prepare(room: str, name: str):
 
     start.cancel = cancel
     return start
+
+
+def stop(room: str, timeout: float = STOP_WAIT_S) -> dict:
+    """End this room's pattern now and put its lights back.
+
+    Answers when the lights are back as they were (or `timeout` has passed):
+    {"ok", "stopped": a pattern was playing, "restored": the room is back}.
+    A light Chris set by hand during the pattern stays his, as always."""
+    with _lock:
+        _stopped_at[room] = time.time()
+        halt, thread = _halt.get(room), _busy.get(room)
+        if halt:
+            halt.set()
+    if not halt or thread is None or thread is threading.current_thread():
+        return {"ok": True, "stopped": False, "restored": True}
+    thread.join(timeout)
+    return {"ok": True, "stopped": True, "restored": not thread.is_alive()}
 
 
 def wait(room: str, timeout: float = 10.0) -> None:

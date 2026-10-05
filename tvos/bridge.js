@@ -97,6 +97,15 @@
     window.jarvisFx.start({...spec,draw:!appOn})
       .then(got=>answer(a,!!got.ok,got.ok?{now:'audio '+(got.audio || 'none')}:{why:got.why || 'the effect did not start'}));
   }
+  // Stop: this page ends its picture and every sound, and the open app's
+  // page ends the picture it was drawing and lets its own sound back up.
+  function fxStop(a) {
+    if(panelUp && FX) native({action:'panelMedia',verb:'status',seconds:0,id:0,
+      script:`${FX}\n;window.jarvisFx.stop()`});
+    try {window.jarvisFx?.stop?.();} catch(e) {return answer(a,false,{why:String(e && e.message || e).slice(0,120)});}
+    // `running` is read from the page after the stop, not assumed.
+    answer(a,true,{now:'stopped',running:(window.jarvisFx?.status?.().layers || 0)>0});
+  }
   // The launcher's own acts answer on the same channel the panel's do, so a
   // caller waiting on an act never waits for nothing.
   const answer=(a,ok,extra={})=>{if(a.id) fetch('/stage/act-result',{method:'POST',headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},
@@ -107,6 +116,7 @@
     if(a.do==='tvos_click') {const label=tv.click?.(a.x,a.y) || '';return answer(a,true,{clicked:label});}
     if(a.do==='tvos_standby') {tv.standby?.();return answer(a,true);}
     if(a.do==='tvos_fx') return fx(a);
+    if(a.do==='tvos_fx_stop') return fxStop(a);
     if(a.do==='ultra_do' && !FEED) return answer(a,false,{why:'The feed buttons are still loading.'});
     if(a.do==='tvos_theme') {const t=tv.theme?.(a.step);return answer(a,!!t,t?{theme:t}:{why:'Go to the home screen first.'});}
     const make=PANEL[a.do];if(make) native(make(a));

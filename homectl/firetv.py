@@ -17,7 +17,10 @@ exits 1) reached the TV, and is left alone: see _link_down.
 """
 from __future__ import annotations
 
+import json
+import re
 import subprocess
+import sys
 import threading
 import time
 
@@ -414,6 +417,248 @@ def _volume_worker() -> None:
             batch = _VOLUME_TAPS[:VOLUME_BATCH]
             del _VOLUME_TAPS[:VOLUME_BATCH]
         _keys(*[_VOLUME_KEY[a] for a in batch])
+        _LEVEL["at"] = 0.0              # the number last read is old now
+
+
+# ------------------------------------------------------ the volume, by number
+# The phone's volume slider (web/remote.js) sets a number instead of pressing
+# a key many times. On this TV the volume is Android's music stream, 0 to 100
+# (`media volume --stream 3 --get`, read on 2026-10-02 and 2026-10-04).
+#
+# There are two ways to set it, and they differ by ten times in speed:
+#
+# - The slow way, `media volume --set N --get`. Fire OS starts a Java process
+#   for it: 1.03 s a call, measured twice on 2026-10-04. The link itself
+#   answers in 0.07 s, so the whole second is that process starting.
+# - The quick way, `service call audio ...`. It is a small native program,
+#   so it costs about the 0.07 s of the link. It names the audio service's
+#   functions by number, and those numbers belong to one firmware. A wrong
+#   number is another function. So the quick way is used only after
+#   volume_calibrate() has checked three of the numbers against what the slow
+#   way reads, and only on the firmware it was checked on. Until then, and
+#   after any firmware update, the slow way carries it.
+#
+# Either way the newest number wins: while one call is on its way, a newer
+# level replaces the one waiting, so the TV ends on where the thumb stopped.
+VOLUME_STREAM = "3"
+VOLUME_FILE = config.APP_DIR / "var" / "tv_volume.json"
+# Android 9's audio service, by number (IAudioService.aidl, in order).
+_AUDIO = {"set": 7, "get": 12, "min": 13, "max": 14}
+_SAYS_LEVEL = re.compile(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]")
+_SAYS_PARCEL = re.compile(r"Result: Parcel\(\s*([0-9a-fA-F]{8})(?:\s+([0-9a-fA-F]{8}))?")
+# What was last read or set: the level, its range, and when.
+_LEVEL: dict = {"level": None, "low": 0, "high": 100, "at": 0.0,
+                "fast": None, "set_missed": 0}
+_LEVEL_COND = threading.Condition()
+_LEVEL_WANT: list[int] = []         # at most one: the newest level asked for
+_LEVEL_WORKER: dict = {"thread": None}
+_LEVEL_BUSY = {"n": 0}              # 1 while a level is on its way to the TV
+SET_MISSES = 2          # after this many sets that did not take, keys carry it
+KEYS_AT_MOST = 24       # the most keys one move of the slider may turn into
+
+
+def _media_volume(*extra: str) -> tuple[int, int, int] | None:
+    """The slow way. Answers (level, lowest, highest), or None when the TV
+    said nothing that reads as a level."""
+    out = _adb("shell", "media", "volume", "--stream", VOLUME_STREAM, *extra)
+    m = _SAYS_LEVEL.search(out)
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def _audio_call(code: int, *args: str) -> int | None:
+    """The quick way: one function of the audio service, by number. Answers
+    its number (0 for a function that answers nothing), or None when the
+    service refused or said nothing."""
+    out = _adb("shell", "service", "call", "audio", str(code), *args)
+    m = _SAYS_PARCEL.search(out)
+    if not m or int(m[1], 16) != 0:
+        return None
+    return int(m[2], 16) if m[2] else 0
+
+
+def _firmware() -> str:
+    return _adb("shell", "getprop", "ro.build.fingerprint").strip()
+
+
+def _fast() -> bool:
+    """True when the quick way was checked on the firmware the TV runs now.
+
+    Asked of the file once, and again when the file changes: the check can
+    be run from a shell on the Mini (volume_calibrate), and the server that
+    is already running takes it up on the next change of the volume."""
+    try:
+        written = VOLUME_FILE.stat().st_mtime
+    except OSError:
+        written = 0.0
+    if _LEVEL["fast"] is None or written != _LEVEL.get("file_at"):
+        _LEVEL.update(fast=False, file_at=written)
+        try:
+            saved = json.loads(VOLUME_FILE.read_text())
+            if saved.get("fast") is True and saved.get("codes") == _AUDIO:
+                now = _firmware()
+                _LEVEL["fast"] = bool(now) and now == saved.get("firmware")
+        except Exception:
+            pass
+    return bool(_LEVEL["fast"])
+
+
+def _remember(level: int, low: int | None = None, high: int | None = None) -> None:
+    _LEVEL.update(level=int(level), at=time.time())
+    if low is not None and high is not None and high > low:
+        _LEVEL.update(low=int(low), high=int(high))
+
+
+def _note(text: str) -> None:
+    """One line in the room's log for a volume the TV was set to, so "the
+    sound jumped" can be read back. Never in a test run or on the laptop."""
+    if config.ENV.get("JARVIS_PROFILE") != "dev":
+        print(f'{time.strftime("%d/%b/%Y %H:%M:%S")} tv: {text}', file=sys.stderr)
+
+
+def volume_calibrate() -> dict:
+    """Check the quick way against the slow one. Three reads, and the sound
+    does not change.
+
+    The top of the range is asked first. No other function of the service
+    answers 100, so a firmware whose numbers differ is found on that read,
+    before anything else is asked. All three must agree with the slow way;
+    then the quick way is kept for this firmware (VOLUME_FILE)."""
+    truth = _media_volume("--get")
+    if not truth:
+        return {"ok": False, "why": "the TV did not say its volume"}
+    level, low, high = truth
+    _remember(level, low, high)
+    for name, want in (("max", high), ("min", low), ("get", level)):
+        got = _audio_call(_AUDIO[name], "i32", VOLUME_STREAM)
+        if got != want:
+            _LEVEL["fast"] = False
+            VOLUME_FILE.unlink(missing_ok=True)     # an older yes is no longer true
+            return {"ok": False, "fast": False, "level": level,
+                    "why": f"the quick way read {got} where the TV says {want} "
+                           f"({name}), so the slider keeps the slow way"}
+    firmware = _firmware()
+    if not firmware:
+        return {"ok": False, "fast": False, "why": "the TV did not say its firmware"}
+    VOLUME_FILE.parent.mkdir(parents=True, exist_ok=True)
+    VOLUME_FILE.write_text(json.dumps({"fast": True, "firmware": firmware, "codes": _AUDIO,
+                                       "checked": time.strftime("%Y-%m-%d %H:%M")}, indent=1))
+    _LEVEL.update(fast=True, file_at=VOLUME_FILE.stat().st_mtime)
+    return {"ok": True, "fast": True, "level": level, "range": [low, high]}
+
+
+def volume_known() -> dict | None:
+    """The level last read or set, with its age in seconds. Asks the TV
+    nothing. None before the first read."""
+    if _LEVEL["level"] is None:
+        return None
+    return {"level": _LEVEL["level"], "max": _LEVEL["high"],
+            "age": round(max(0.0, time.time() - _LEVEL["at"]), 1)}
+
+
+def volume_level() -> dict:
+    """Ask the TV its volume now: {"ok", "level", "max"}."""
+    try:
+        if _fast():
+            level = _audio_call(_AUDIO["get"], "i32", VOLUME_STREAM)
+            if level is not None and _LEVEL["low"] <= level <= _LEVEL["high"]:
+                _remember(level)
+                return {"ok": True, "level": level, "max": _LEVEL["high"]}
+        got = _media_volume("--get")
+    except Exception as e:
+        return {"ok": False, "why": f"the TV did not say its volume: {e}"}
+    if not got:
+        return {"ok": False, "why": "the TV did not say its volume"}
+    _remember(*got)
+    return {"ok": True, "level": got[0], "max": got[2]}
+
+
+def volume_set_soon(level: int) -> dict:
+    """Take a level for the TV and answer at once; a worker sends it. A
+    newer level replaces one that has not left yet."""
+    if tvlock.locked():
+        return tvlock.refuse("volume")
+    level = max(_LEVEL["low"], min(_LEVEL["high"], int(level)))
+    with _LEVEL_COND:
+        _LEVEL_WANT[:] = [level]
+        worker = _LEVEL_WORKER["thread"]
+        if worker is None or not worker.is_alive():
+            worker = threading.Thread(target=_level_worker, daemon=True, name="tv-volume-level")
+            _LEVEL_WORKER["thread"] = worker
+            worker.start()
+        _LEVEL_COND.notify()
+    return {"ok": True, "volume": level, "max": _LEVEL["high"]}
+
+
+def _level_waiting() -> bool:
+    with _LEVEL_COND:
+        return bool(_LEVEL_WANT)
+
+
+def _level_worker() -> None:
+    while True:
+        with _LEVEL_COND:
+            while not _LEVEL_WANT:
+                _LEVEL_COND.wait()
+            level = _LEVEL_WANT.pop()
+            _LEVEL_BUSY["n"] = 1
+        try:
+            _volume_send(level)
+        except Exception as e:
+            _note(f"volume {level} did not go: {e}")
+        with _LEVEL_COND:
+            _LEVEL_BUSY["n"] = 0
+            _LEVEL_COND.notify_all()        # volume_settle is waiting on this
+
+
+def _volume_send(level: int) -> None:
+    """Set the TV to `level` by the quickest way that is known to work, and
+    remember what the TV says it is at after."""
+    was = _LEVEL["level"]
+    if _fast():
+        took = _audio_call(_AUDIO["set"], "i32", VOLUME_STREAM, "i32", str(level),
+                           "i32", "0", "s16", "com.android.shell")
+        if took is not None:
+            if _level_waiting():            # a newer level is waiting: no time to look
+                _remember(level)
+                return
+            if _audio_call(_AUDIO["get"], "i32", VOLUME_STREAM) == level:
+                _remember(level)
+                _note(f"volume {level} (was {was})")
+                return
+        # It answered and the level is not there: never trust it again here.
+        _LEVEL["fast"] = False
+        _note("the quick volume call did not take; using the slow one")
+    if _LEVEL["set_missed"] < SET_MISSES:
+        got = _media_volume("--set", str(level), "--get")
+        if got:
+            _remember(*got)
+            if got[0] == level:
+                _LEVEL["set_missed"] = 0
+                _note(f"volume {level} (was {was})")
+                return
+            _LEVEL["set_missed"] += 1
+            _note(f"asked for volume {level}, the TV says {got[0]}")
+    # Setting by number does not work on this TV: press the key instead, the
+    # way the old buttons did. Stops early when a newer level arrives.
+    now = volume_level()
+    if not now.get("ok"):
+        return
+    gap = level - now["level"]
+    keys = [_VOLUME_KEY["up" if gap > 0 else "down"]] * min(abs(gap), KEYS_AT_MOST)
+    for i in range(0, len(keys), VOLUME_BATCH):
+        if _level_waiting():
+            break
+        _keys(*keys[i:i + VOLUME_BATCH])
+    _LEVEL["at"] = 0.0
+    _note(f"volume toward {level} with {len(keys)} keys")
+
+
+def volume_settle(timeout: float = 5.0) -> None:
+    """For the tests: wait until no level is waiting or on its way."""
+    end = time.time() + timeout
+    with _LEVEL_COND:
+        while (_LEVEL_WANT or _LEVEL_BUSY["n"]) and time.time() < end:
+            _LEVEL_COND.wait(0.05)
 
 
 def _showing_hdmi(hw: str | None = None) -> bool:

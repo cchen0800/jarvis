@@ -8,7 +8,8 @@ Mini, so a change there reaches the app with no rebuild.
 It also does four things a web page cannot:
 
 - **Volume buttons:** the iPhone's own buttons turn the TV up and down while the
-  remote is open. Music playing on the phone keeps them for the phone.
+  remote is open, and the remote's volume slider comes up to show the level.
+  Music playing on the phone keeps them for the phone.
 - **Siri:** "Pause the TV with Jarvis", "Open Netflix on the TV with Jarvis",
   "TV volume down with Jarvis", "TV home with Jarvis". No setup needed.
 - **Control Center and Lock Screen buttons:** Play or pause, TV home, Mute and
@@ -70,7 +71,9 @@ through the Mini too (the Mini reaches the P3 in about 10 ms).
 - **Haptics:** `remote.js` posts `{haptic: 'tap'}` to the `jarvis` handler.
 - **Volume buttons:** `remote.js` posts `{volumeKeys: true}` when the room has a
   volume; the app answers each press with `jarvisRemote.key('volume_up')`
-  (`VolumeKeys.swift`). It posts `{room: 'living'}` on a room change.
+  (`VolumeKeys.swift`). The page moves its slider two steps for a press where
+  the room's volume has a number, and sends the key where it has none. It
+  posts `{room: 'living'}` on a room change.
 - **No browser bars:** the page draws under the notch and home bar itself.
 - **Links:** the remote and Google stay in the app; anything else opens in Safari.
 - **A retry screen** when the Mini does not answer.

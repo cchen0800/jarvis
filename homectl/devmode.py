@@ -64,7 +64,13 @@ PLUGS = [
 _COND = threading.Condition()
 _VERSION = 1
 _LIGHTS: dict[str, dict] = {}
-_TV: dict = {"power": False, "input": None, "app": None, "brightness": 102}
+_TV: dict = {"power": False, "input": None, "app": None, "brightness": 102,
+             "volume": 20, "muted": False}
+# The pretend TV's firmware name, and how it numbers its audio service: the
+# same numbers as the real one (homectl/firetv.py _AUDIO). A test changes
+# AUDIO_SHIFT to play a firmware that numbers them another way.
+TV_FIRMWARE = "pretend/tv/tv:9/TEST/1:user/release-keys"
+AUDIO_SHIFT = 0
 _MUSIC: dict = {"playing": False, "track": None, "artist": None,
                 "art": None, "volume": 40, "device": None}
 _SAID: deque = deque(maxlen=40)
@@ -280,7 +286,7 @@ def reset() -> dict:
     with _COND:
         for d in _LIGHTS.values():
             d.update(on=False, brightness=60, rgb=[255, 170, 90], kelvin=None)
-        _TV.update(power=False, input=None, app=None, page=None)
+        _TV.update(power=False, input=None, app=None, page=None, volume=20, muted=False)
         _MUSIC.update(playing=False, track=None, artist=None, art=None)
         _SAID.clear()
         _EVENTS.clear()
@@ -306,9 +312,18 @@ def adb(args: tuple) -> str:
     """Answer the handful of dumpsys queries firetv.py actually asks, so every
     public function in that module works unchanged with no TV on the network."""
     cmd = " ".join(args)
+    words = cmd.split()
     with _COND:
         if "keyevent" in cmd:
             key = args[-1]
+            # Several keys can ride in one call (firetv._keys).
+            for name in (words[words.index("keyevent") + 1:] if "keyevent" in words else []):
+                if name == "KEYCODE_VOLUME_UP":
+                    _TV["volume"] = min(100, _TV["volume"] + 1)
+                elif name == "KEYCODE_VOLUME_DOWN":
+                    _TV["volume"] = max(0, _TV["volume"] - 1)
+                elif name == "KEYCODE_VOLUME_MUTE":
+                    _TV["muted"] = not _TV["muted"]
             if key == "KEYCODE_WAKEUP":
                 _TV["power"] = True
             elif key == "KEYCODE_POWER":
@@ -319,6 +334,29 @@ def adb(args: tuple) -> str:
                 _TV.update(power=True, app="fire tv home", input=None)
             _bump("tv", {"key": key})
             return ""
+        if "media volume" in cmd:
+            # The slow way: `media volume --stream 3 [--set N] [--get]`.
+            _bump("tv", {"adb": cmd[:80]})
+            if "--set" in words:
+                wanted = int(words[words.index("--set") + 1])
+                if 0 <= wanted <= 100:
+                    _TV["volume"] = wanted
+            return ("[v] will control stream=3 (STREAM_MUSIC)\n[v] Connecting to AudioService\n"
+                    f"[v] volume is {_TV['volume']} in range [0..100]\n") if "--get" in words else ""
+        if "service call audio" in cmd:
+            # The quick way, by number: 7 sets, 12 reads, 13 and 14 are the range.
+            _bump("tv", {"adb": cmd[:80]})
+            code = int(words[words.index("audio") + 1]) - AUDIO_SHIFT
+            numbers = [int(words[i + 1]) for i, a in enumerate(words) if a == "i32"]
+            answer = {12: _TV["volume"], 13: 0, 14: 100}.get(code)
+            if code == 7 and len(numbers) >= 2:
+                _TV["volume"] = max(0, min(100, numbers[1]))
+                return "Result: Parcel(00000000    '....')"
+            if answer is None:
+                return "Result: Parcel(00000000 00000000   '........')"
+            return f"Result: Parcel(00000000 {answer:08x}   '........')"
+        if "ro.build.fingerprint" in cmd:
+            return TV_FIRMWARE
         if "screen_brightness" in cmd and "put" in cmd:
             _TV["brightness"] = int(args[-1].rsplit(" ", 1)[-1])
             _bump("tv", {"brightness": _TV["brightness"]})

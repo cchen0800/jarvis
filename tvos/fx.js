@@ -10,6 +10,8 @@
 //   jarvisFx.start(spec)   plays it, and answers (a promise) once it has
 //                          started: {ok, audio} or {ok:false, why}
 //   jarvisFx.run(spec)     the same with no waiting, for a page that only draws
+//   jarvisFx.stop()        ends everything now: the picture, every sound, the
+//                          voice, and an app's own sound goes back up
 //
 // A spec (homectl/fx.py):
 //   {kind:'intercom', voice, clip:{url}|{b64}, peaks, seconds}   a chime, then the voice
@@ -31,8 +33,11 @@
 //   time here and change it there.
 (() => {
   'use strict';
-  const V = 1;
+  const V = 2;
   if (window.jarvisFx && window.jarvisFx.v >= V) return;
+  // An older copy in this page is stopped first: this one cannot reach what
+  // that one drew.
+  try { window.jarvisFx && window.jarvisFx.stop && window.jarvisFx.stop(); } catch { /* it had no stop */ }
 
   const LOUD = ['#ff2d55', '#ffd60a', '#1a8ed2', '#30d158', '#bf5af2', '#ff9f0a', '#64d2ff', '#ff375f'];
   const BALLOONS = ['#ff5f6d', '#ffc371', '#47c9af', '#5b8def', '#c86dd7'];
@@ -64,18 +69,23 @@
   }
 
   // ---------------------------------------------------------------- sound
-  let ac = null, master = null, noiseBuf = null;
+  let ac = null, master = null, squash = null, noiseBuf = null;
+  // Every sound goes through `master`. A stop cuts that one off and makes a
+  // new one, so every note still waiting for its time plays into nothing.
+  function newMaster() {
+    master = ac.createGain();
+    master.gain.value = 0.9;
+    master.connect(squash);
+  }
   function audio() {
     if (!ac) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ac = new AC();
       // One loud sound never clips the TV's speakers.
-      const squash = ac.createDynamicsCompressor();
-      master = ac.createGain();
-      master.gain.value = 0.9;
-      master.connect(squash);
+      squash = ac.createDynamicsCompressor();
       squash.connect(ac.destination);
+      newMaster();
     }
     if (ac.state !== 'running') ac.resume().catch(() => {});
     return ac;
@@ -178,6 +188,17 @@
     },
   };
 
+  // What a stop has to end: timers still waiting, voice clips still
+  // playing, and the apps' own sound that was turned down. `stops` counts
+  // the stops, so a message that was waiting its turn knows not to start.
+  let stops = 0;
+  const waits = new Set(), voices = new Set(), ducked = new Set();
+  function later(fn, ms) {
+    const id = setTimeout(() => { waits.delete(id); fn(); }, ms);
+    waits.add(id);
+    return id;
+  }
+
   // The voice. One at a time: a second message waits for the first to end.
   let talking = Promise.resolve();
   async function decode(clip) {
@@ -231,7 +252,8 @@
     const read = () => { level.getByteTimeDomainData(data); let m = 0; for (const v of data) m = Math.max(m, Math.abs(v - 128)); return m / 128; };
     // The clip's own end, not a timer: a browser slows the timers of a page
     // that sits behind an app, and never the sound.
-    const ended = new Promise(done => { src.onended = done; });
+    const ended = new Promise(done => { src.onended = () => { voices.delete(src); done(); }; });
+    voices.add(src);
     return {length, read, ended};
   }
   // The echo's voice, where the room has none of its own: the browser says
@@ -243,7 +265,7 @@
       const semis = ECHO_STEPS[i % ECHO_STEPS.length];
       if (ac) tone(i * ECHO_BEAT, {freq: 330 * Math.pow(2, semis / 12), dur: 0.22, gain: synth && word ? 0.05 : 0.2, type: 'triangle'});
       if (!synth || !word) continue;
-      setTimeout(() => {
+      later(() => {
         try {
           const u = new SpeechSynthesisUtterance(word);
           u.pitch = clamp(Math.pow(2, semis / 12), 0.3, 2); u.rate = 1.15; u.volume = 1;
@@ -261,7 +283,10 @@
       held.push([m, m.volume]);
       try { m.volume = m.volume * 0.25; } catch { /* the site holds it */ }
     }
-    if (held.length) setTimeout(() => { for (const [m, v] of held) try { m.volume = v; } catch { /* gone */ } }, seconds * 1000);
+    if (!held.length) return;
+    const back = () => { ducked.delete(back); for (const [m, v] of held) try { m.volume = v; } catch { /* gone */ } };
+    ducked.add(back);
+    later(back, seconds * 1000);
   }
 
   // -------------------------------------------------------------- picture
@@ -585,9 +610,12 @@
       }
       if (!sound || !spec.clip) return {ok: false, why: sound ? 'no clip came with the message' : 'this TV page has no sound'};
       let buffer;
+      const asked = stops;
       try { buffer = await decode(spec.clip); } catch (e) { return {ok: false, why: e.message || 'the clip did not load'}; }
+      if (asked !== stops) return {ok: false, why: 'stopped'};
       // After the last message, never over it.
       const mine = talking.then(() => {
+        if (asked !== stops) return;       // stopped while it waited its turn
         chime();
         const {length, read, ended} = speak(buffer, spec.voice, VOICE_AT);
         if (drawing(spec)) drawIntercom(spec, length, read);
@@ -630,7 +658,25 @@
         new Promise(r => setTimeout(() => r({ok: false, why: 'the effect did not start in time'}), 3000))]);
     },
     run(spec) { start(spec).catch(() => {}); return {ok: true}; },
-    stop() { layers = []; sweep(); },
-    status() { return {v: V, audio: audioState(), layers: layers.length}; },
+    // Everything ends now. The picture goes, every sound is cut (also the
+    // notes that had not played yet), the voice stops, and an app's own
+    // sound goes back to where it was.
+    stop() {
+      const had = {layers: layers.length, voices: voices.size};
+      stops++;
+      for (const id of waits) clearTimeout(id);
+      waits.clear();
+      for (const back of [...ducked]) back();
+      for (const src of [...voices]) { try { src.onended = null; src.stop(); } catch { /* not started */ } }
+      voices.clear();
+      talking = Promise.resolve();
+      try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch { /* no voice here */ }
+      if (ac && master) { try { master.disconnect(); } catch { /* already cut */ } newMaster(); }
+      layers = [];
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (canvas) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); canvas.remove(); }
+      return {ok: true, ...had};
+    },
+    status() { return {v: V, audio: audioState(), layers: layers.length, voices: voices.size}; },
   };
 })();

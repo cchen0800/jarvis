@@ -67,6 +67,10 @@ _EMOJI = re.compile(
 _lock = threading.Lock()           # one performance at a time
 _thread: threading.Thread | None = None
 _state: dict = {}
+# One flag per performance that has not ended yet. stop() sets them all:
+# the one playing, and one still waiting its turn.
+_halts: list[threading.Event] = []
+_NEVER = threading.Event()
 
 
 def parse(text: str) -> dict:
@@ -179,7 +183,8 @@ def _to_wav(pcm, rate: int) -> Path:
     return path
 
 
-def _hit(targets: list[dict], colour: str, seconds: float, fake: bool) -> None:
+def _hit(targets: list[dict], colour: str, seconds: float, fake: bool,
+         halt: threading.Event = _NEVER) -> None:
     """One drum hit on the lights: full brightness in the new colour, then a
     fall to a glow over the length of the take. LAN and the simulator only;
     a cloud light cannot move this fast and is left to the snapshot."""
@@ -187,6 +192,8 @@ def _hit(targets: list[dict], colour: str, seconds: float, fake: bool) -> None:
     steps = 6
     dwell = max(0.03, seconds / steps)
     for i in range(steps):
+        if halt.is_set():
+            return                      # stopped: the room is being put back
         level = round(100 - (100 - 18) * (i / (steps - 1)))
         for t in targets:
             try:
@@ -199,7 +206,7 @@ def _hit(targets: list[dict], colour: str, seconds: float, fake: bool) -> None:
                                  color=f"{rgb[0]},{rgb[1]},{rgb[2]}" if i == 0 else None)
             except Exception:
                 pass
-        time.sleep(dwell)
+        halt.wait(dwell)
 
 
 def _light_targets() -> list[dict]:
@@ -219,7 +226,7 @@ def hold_for(word: str) -> float:
     return round(2.5 + takes_for(word) * (per_take + GAP_S), 1)
 
 
-def _perform(word: str, emoji: str) -> None:
+def _perform(word: str, emoji: str, halt: threading.Event = _NEVER) -> None:
     fake_lights = devmode.faking("lights")
     fake_speaker = devmode.faking("speaker")
     targets = _light_targets()
@@ -248,7 +255,11 @@ def _perform(word: str, emoji: str) -> None:
     speech._mark_speaking(time.time() + 30)
     try:
         beats = takes or [(0, None, 0)] * min(4, len(PALETTE))
+        hits: list[threading.Thread] = []
         for i, (semis, clip, rate) in enumerate(beats):
+            if halt.is_set():
+                _state["stopped"] = True
+                break
             if clip is not None and hasattr(clip, "result"):
                 clip = clip.result()          # the shift, when the worker has it
             colour = PALETTE[i % len(PALETTE)]
@@ -256,12 +267,14 @@ def _perform(word: str, emoji: str) -> None:
                     else 0.45)
             # The hit first, in its own thread, then the audio: the light
             # is instant and the speaker is a few milliseconds behind it.
-            threading.Thread(target=_hit, args=(targets, colour, secs, fake_lights),
-                             daemon=True).start()
+            hit = threading.Thread(target=_hit, args=(targets, colour, secs, fake_lights, halt),
+                                   daemon=True)
+            hit.start()
+            hits.append(hit)
             if clip is None or fake_speaker:
                 if clip is not None:
                     devmode.said(f"{word} ({semis:+d})", via="echo")
-                time.sleep(secs)
+                halt.wait(secs)
             else:
                 path = _to_wav(clip, rate)
                 try:
@@ -273,23 +286,34 @@ def _perform(word: str, emoji: str) -> None:
                 finally:
                     path.unlink(missing_ok=True)
             _state["takes_done"] = i + 1
-            time.sleep(GAP_S)
+            halt.wait(GAP_S)
     finally:
         speech._mark_speaking(time.time() + 0.3)
-        time.sleep(0.15)
+        # No hit may paint after the room is put back.
+        for hit in hits[-2:]:
+            hit.join(1.0)
+        if not halt.is_set():
+            time.sleep(0.15)
         express._restore(saved)
         _state.update(running=False, ended=time.time())
 
 
-def _run(word: str, emoji: str) -> None:
-    with _lock:
-        _state.clear()
-        _state.update(running=True, word=word, emoji=emoji,
-                      since=time.time(), takes=takes_for(word), takes_done=0)
-        try:
-            _perform(word, emoji)
-        except Exception as e:
-            _state.update(running=False, error=f"{type(e).__name__}: {e}")
+def _run(word: str, emoji: str, halt: threading.Event | None = None) -> None:
+    halt = halt or threading.Event()
+    try:
+        with _lock:
+            if halt.is_set():
+                return                  # stopped while it waited its turn
+            _state.clear()
+            _state.update(running=True, word=word, emoji=emoji,
+                          since=time.time(), takes=takes_for(word), takes_done=0)
+            try:
+                _perform(word, emoji, halt)
+            except Exception as e:
+                _state.update(running=False, error=f"{type(e).__name__}: {e}")
+    finally:
+        if halt in _halts:
+            _halts.remove(halt)
 
 
 def start(word: str, emoji: str) -> dict:
@@ -300,11 +324,27 @@ def start(word: str, emoji: str) -> dict:
     emoji = str(emoji or "").strip()[:MAX_EMOJI]
     if not word and not emoji:
         raise ValueError("echo needs a word or an emoji")
-    _thread = threading.Thread(target=_run, args=(word, emoji), daemon=True,
+    halt = threading.Event()
+    _halts.append(halt)
+    _thread = threading.Thread(target=_run, args=(word, emoji, halt), daemon=True,
                                name="echo")
     _thread.start()
     return {"ok": True, "word": word, "emoji": emoji, "takes": takes_for(word),
             "seconds": hold_for(word)}
+
+
+def stop(timeout: float = 4.0) -> dict:
+    """End the echo now: no more takes, and the lights go back as they were.
+    A take that is already sounding ends by itself (under a second). Answers
+    when the room is put back: {"ok", "stopped": one was playing}."""
+    live = list(_halts)
+    for halt in live:
+        halt.set()
+    t = _thread
+    if not live or t is None or not t.is_alive():
+        return {"ok": True, "stopped": False}
+    t.join(timeout)
+    return {"ok": True, "stopped": True, "restored": not t.is_alive()}
 
 
 def wait(timeout: float = 20.0) -> None:

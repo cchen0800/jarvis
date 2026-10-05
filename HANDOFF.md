@@ -1,3 +1,90 @@
+# Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
+
+Chris: "For the volume, it shouldn't be the plus or minus. It should actually
+be a slider that pops up when I hit the volume button. Focus on increasing
+the speed between the slider and the volume button. At the same time, I also
+want the ability to pause any animation that I send to the screen and that
+everything reverts back to the original state including the lights."
+
+**Built and tested on the laptop. Not pushed, so nothing is live.** A push is
+a deploy, and the two real TVs have not been touched except for reads.
+
+## What changed
+
+- **The dock has one volume key.** Touching it opens a slider over it. The
+  same touch can slide it. Details and reasons: `tvos/README.md`, "The phone
+  remote" and "The volume, as a number".
+- **Both rooms take the volume as a number.** The bedroom over adb
+  (`homectl/firetv.py`), the living room through Windows' own volume
+  (`livingroom/volume.ps1`). A room that only has keys still works: the slide
+  presses the key.
+- **Stop** is a button at the top right of the Intercom section in Settings.
+  It ends the picture, the sound and the voice on the TV, and puts the lights
+  back as they were (`POST /fx/stop`).
+- **The bedroom TV reads, 2026-10-04:** one `media volume` call costs 1.03 s.
+  The link itself answers in 0.07 s. The firmware is Fire OS 7.7.1.5
+  (`Amazon/duckie/duckie:9/PS7715.5585N`), Android 9.
+
+## What is proven, and what is not
+
+- **Proven on the laptop:** 2,470 Python tests (one failure, the wake test
+  that is already red on main), 67 living room tests (the real Chrome effects
+  test fails some runs when all files run together, as before, and passes
+  alone), `tools/remote_rpa.mjs --only phone` (148 checks, both rooms and dark
+  mode), and `tools/remote_real.py --phone` (the real server and the real TV
+  app: every check passed). In those runs the slider was up 2 to 16 ms after
+  the finger landed, and the pretend TV was on the level within 3 ms of the
+  lift.
+- **Not proven:** anything on a real TV. `media volume --set` has never been
+  sent to the bedroom TV. `volume.ps1` has never run on Windows with its new
+  part; this Mac has no PowerShell, so not even its syntax was checked by a
+  machine. Stop has not ended a real effect on a real light.
+
+## What Chris has to say yes to
+
+1. **Push** (the bedroom goes live). Then `launchctl kickstart -k
+   gui/$(id -u)/com.chris.burse-stage` on the Mini with no app open, so the TV
+   page loads the new `bridge.js` and `fx.js`. Until then Stop says "the TV
+   page did not answer" (the lights still go back).
+2. **The first slide on the bedroom TV, with him there.** It is the first
+   `--set` this TV has had. If the TV does not take a number, the room finds
+   out from the read that comes back with it and presses the key instead.
+3. **The quick way** (1 s down to about 0.1 s for each change): run
+   `firetv.volume_calibrate()` on the Mini once. Three reads, no change to
+   the sound. On the Mini: `cd ~/apps/homectl && .venv/bin/python -c "from
+   homectl import firetv; print(firetv.volume_calibrate())"`. It writes
+   `var/tv_volume.json`, and the running server takes it up on the next
+   change of the volume. No restart.
+4. **The P3:** copy `livingroom/server.mjs`, `browser.mjs`, `volume.ps1` and
+   `tvos/fx.js` (into `public/`), then `restart-jarvis-livingroom.ps1`. The
+   P3's log says "Volume: N of 100." when the new part works, or "Volume:
+   keys only." when it does not. That TV is shared, so ask first.
+
+## Not done: the Netflix pop-up on the Mini
+
+Chris sent a picture the same evening: every time Netflix loads, macOS asks
+for the login keychain password ("Burse Stage wants to use ... Burse Stage
+WebCrypto Master Key"). The cause, from the code: `BurseStage/build.sh` signs
+the app with no identity (`codesign -s -`), so every rebuild is a new app to
+macOS, and the keychain item made by an older build asks again. "Always
+Allow" lasts until the next rebuild. Nothing was changed for it: this
+session's safety check refused both the read of that keychain item on the
+Mini and a test of the fix on the laptop. The two fixes to choose from are
+written in `~/context/jarvis.md` ("The Netflix keychain pop-up").
+
+## Traps met
+
+- **A fixed-position box inside glass is placed inside the glass.** The
+  slider is at the end of `<body>`, not in the dock, because the dock's blur
+  makes it the box that `position: fixed` is measured from.
+- **The pretend TV counted nothing.** The first volume tests passed with the
+  quick way never checked, because the pretend adb did not record its volume
+  calls. It records them now (`devmode.adb`).
+- **`let round` broke `tvos/fx.js`.** The file has a `round()` function for
+  rounded boxes. `node --check` finds this in a second.
+- **The preview has no TV page**, so an effect and Stop each wait 3 s there
+  and say the TV page did not answer. `tools/remote_real.py` is the check
+  that has one.
 # Handoff: the record of presses (2026-10-04, evening)
 
 Chris: "do we have an audit log of all activity so we can record everything

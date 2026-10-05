@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests import support  # noqa: E402,F401  dev profile before anything else
 import server  # noqa: E402
-from homectl import feeder, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers  # noqa: E402
+from homectl import feeder, firetv, lgtv, livingroom_gateway as gw, remote_scenes, tvos, wallpapers  # noqa: E402
 
 args = [a for a in sys.argv[1:]]
 POOL = None
@@ -143,10 +143,12 @@ class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "lightsync", "ultra", "media", "themes", "links", "picture"]
+                "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
+        # Windows' volume, as a number, and the keys it was pressed with.
+        self.level, self.muted, self.keys = 30, False, []
         self.ultra, self.recent, self.url = None, [], None
         self.ambient = {"sleeping": False, "scene": "generative", "rotating": True, "idleMinutes": 5,
                         "available": ["landscape", "futuristic", "generative", "aurora", "sky"],
@@ -161,7 +163,10 @@ class PretendP3:
             out = {"connected": True, "title": self.title, "url": None, "ambient": dict(self.ambient),
                    "room": "Living room", "device": "P3", "features": self.FEATURES,
                    "app": self.app, "url": self.url, "recent": self.recent[:6], "resume": {},
-                   "ultra": self.ultra}
+                   "ultra": self.ultra,
+                   "volume": {"level": self.level, "max": 100, "muted": self.muted, "age": 0}}
+        elif tail == "/api/volume":
+            out = {"ok": True, "level": self.level, "max": 100, "muted": self.muted}
         elif tail == "/api/shot":
             if self.title == "Home" or self.ambient["sleeping"]:
                 return 409, b'{"error":"Open an app first."}', "application/json", None
@@ -192,6 +197,10 @@ class PretendP3:
         self.last_fx = json.loads(body or b"{}").get("fx")
         return 200, b'{"ok":true}'
 
+    def fx_stop(self):
+        self.last_fx, self.stops = None, getattr(self, "stops", 0) + 1
+        return 200, b'{"ok":true}'
+
     def run(self, actions: list) -> dict:
         message = "Control sent"
         for a in actions:
@@ -209,6 +218,17 @@ class PretendP3:
                 if not got["ok"]:
                     return {"ok": False, "error": got["why"].capitalize() + "."}
                 return {"ok": True, "message": got["say"] or "Control sent", "media": got}
+            # The volume is Windows' own: it wakes nothing.
+            if kind == "volume":
+                self.level = max(0, min(100, int(a["level"])))
+                return {"ok": True, "message": f"Volume {self.level}",
+                        "volume": {"level": self.level, "max": 100, "muted": self.muted}}
+            if kind == "key" and a.get("key") in ("volume_up", "volume_down", "mute"):
+                self.keys.append(a["key"])
+                self.level = max(0, min(100, self.level + {"volume_up": 2, "volume_down": -2}.get(a["key"], 0)))
+                self.muted = self.muted != (a["key"] == "mute")
+                message = "Control sent"
+                continue
             if self.ambient["sleeping"] and kind not in ("standby", "ambient_settings"):
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
@@ -331,7 +351,11 @@ class PretendHands:
         return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=lambda: dict(self.state),
                           keys=keys, type_text=ok, click_at=pick, pointer=lambda *a: None,
                           scroll=lambda *a: None, media=media, nav=nav, fill=ok,
-                          volume=ok, lightsync=ok, tv_power=ok, tv_input=ok,
+                          # The dev profile's pretend Fire TV keeps the level,
+                          # through the room's own code (homectl/firetv.py).
+                          volume=server._tvos_volume, volume_set=server._tvos_volume_set,
+                          volume_known=firetv.volume_known,
+                          lightsync=ok, tv_power=ok, tv_input=ok,
                           ultra=ultra, ultra_key=lambda *a: None,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},
                           standby=lambda: dict(self.saver))

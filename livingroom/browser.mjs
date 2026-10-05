@@ -87,6 +87,8 @@ export class Browser {
   // power cut the P3's Chrome took longer than the old 10 seconds (2026-10-03).
   constructor({home,profile,port=9225,headless=false,binary,volumeScript,startWait=60000}) {
     Object.assign(this,{home,profile,port,headless,volumeScript,startWait});
+    // Windows' volume, by key and by number (volume.ps1).
+    this.volumeOn=process.platform==='win32' && Boolean(volumeScript);
     this.base = 'http://127.0.0.1:'+port; this.sessions = new Map(); this.cursor = {x:400,y:300};
     // Chrome first since 2026-10-02 (Chris's pick); Edge is the fallback.
     // Edge plays 4K on Netflix and Chrome stops at 1080p.
@@ -332,6 +334,18 @@ export class Browser {
     if(read.exceptionDetails) throw new Error('The TV page could not run the effect.');
     return read.result?.value || {ok:false,why:'the TV page did not answer'};
   }
+  // Stop: the home page ends its picture and every sound, and an app in
+  // front ends the picture it was drawing and lets its own sound back up.
+  async fxStop() {
+    const home=(await this.pages()).find(p=>p.id===this.homeId);
+    if(!home) throw new Error('Start the Jarvis browser first.');
+    const stop=`${fxScript()}\n;window.jarvisFx.stop()`;
+    const {page,session}=await this.active();
+    if(page.id!==home.id) session.send('Runtime.evaluate',{expression:stop,returnByValue:true}).catch(()=>{});
+    const read=await (await this.session(home)).send('Runtime.evaluate',{expression:stop,returnByValue:true});
+    if(read.exceptionDetails) throw new Error('The TV page could not stop the effect.');
+    return read.result?.value || {ok:false,why:'the TV page did not answer'};
+  }
   // What the page on screen has selected, for an app that moves its own
   // highlight with the arrow keys (server.mjs wakeHighlight): the page's
   // address, the selected thing's tag ('' for nothing) and its words, which
@@ -373,24 +387,74 @@ export class Browser {
   async volumeKey(key) {
     if(!this.volumeOneByOne) {
       try {
-        if(!this.volumeShell) {
-          const shell=this.spawnVolume();
-          const gone=()=>{if(this.volumeShell===shell) this.volumeShell=null;};
-          // A shell that ends at once is an older volume.ps1 with no -Serve.
-          const born=Date.now();
-          shell.on('exit',code=>{gone();if(code && Date.now()-born<5000) this.volumeOneByOne=true;});
-          shell.on('error',()=>{gone();this.volumeOneByOne=true;});
-          shell.stdin.on('error',gone);
-          this.volumeShell=shell;
-        }
-        this.volumeShell.stdin.write(key+'\n');
+        this.volumeShellUp().stdin.write(key+'\n');
+        // A key moves the number, and nothing here knows by how much.
+        if(this.volumeNow) this.volumeNow.at=0;
         return;
       } catch {this.volumeShell=null;}
     }
     await exec('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Action',key],{timeout:8000,windowsHide:true});
   }
+  // The one PowerShell that stays open, started when it is first needed.
+  volumeShellUp() {
+    if(!this.volumeShell) {
+      const shell=this.spawnVolume();
+      const gone=()=>{if(this.volumeShell===shell) {this.volumeShell=null;this.volumeHeard('');}};
+      // A shell that ends at once is an older volume.ps1 with no -Serve.
+      const born=Date.now();
+      shell.on('exit',code=>{gone();if(code && Date.now()-born<5000) this.volumeOneByOne=true;});
+      shell.on('error',()=>{gone();this.volumeOneByOne=true;});
+      shell.stdin.on('error',gone);
+      // Its answers to "get" and "set N": one line each, in the order asked.
+      let rest='';
+      shell.stdout?.on('data',chunk=>{
+        rest+=chunk;
+        for(let end;(end=rest.indexOf('\n'))>=0;rest=rest.slice(end+1)) this.volumeHeard(rest.slice(0,end).trim());
+      });
+      this.volumeShell=shell;
+    }
+    return this.volumeShell;
+  }
   spawnVolume() {
-    return spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Serve'],{windowsHide:true,stdio:['pipe','ignore','ignore']});
+    return spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',this.volumeScript,'-Serve'],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+  }
+  // The volume as a number, for the phone's slider (volume.ps1 "get" and
+  // "set N"): Windows' own volume, 0 to 100, set in one step. An older
+  // volume.ps1 answers nothing; after one ask with no answer, this says so
+  // at once and the phone falls back to the keys.
+  volumeHeard(line) {
+    const ask=this.volumeAsks?.shift();
+    const m=/^level (\d{1,3}) ([01])$/.exec(line);
+    if(m) this.volumeNow={level:Math.min(100,Number(m[1])),muted:m[2]==='1',at:Date.now()};
+    if(!ask) return;
+    clearTimeout(ask.timer);
+    if(m) this.volumeHasLevel=true;
+    ask.done(m?{level:this.volumeNow.level,max:100,muted:this.volumeNow.muted}:null);
+  }
+  volumeAsk(line,wait=this.volumeHasLevel?2500:12000) {
+    // The first ask also pays for PowerShell's start and its compile.
+    if(this.volumeOneByOne || this.volumeHasLevel===false) return Promise.resolve(null);
+    return new Promise(done=>{
+      const ask={done};
+      ask.timer=setTimeout(()=>{
+        const at=this.volumeAsks.indexOf(ask);
+        if(at>=0) this.volumeAsks.splice(at,1);
+        // Never answered once: this volume.ps1 has no numbers.
+        if(this.volumeHasLevel===undefined) this.volumeHasLevel=false;
+        done(null);
+      },wait);
+      (this.volumeAsks ||= []).push(ask);
+      try {this.volumeShellUp().stdin.write(line+'\n');}
+      catch {this.volumeShell=null;this.volumeHeard('');}
+    });
+  }
+  // Ask Windows now. null where the volume has no number.
+  volumeLevel() {return this.volumeOn?this.volumeAsk('get'):Promise.resolve(null);}
+  volumeSet(level) {return this.volumeOn?this.volumeAsk('set '+Math.max(0,Math.min(100,Math.round(level)))):Promise.resolve(null);}
+  // What was last heard, with its age in seconds: asks nothing.
+  volumeKnown() {
+    const now=this.volumeNow;
+    return now?{level:now.level,max:100,muted:now.muted,age:Math.round((Date.now()-now.at)/100)/10}:null;
   }
   // The pad's Full screen button: the video's own full screen, on or off.
   // It used to send F11, which is Chrome's key, not the video's: a press

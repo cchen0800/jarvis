@@ -24,7 +24,7 @@ CONFIG = Path.home() / ".config/jarvis-livingroom/gateway.json"
 # /api/shot is a still of what the living room TV shows, for the remote's
 # picture (tap on it and the TV clicks there). Chris chose it on 2026-10-02.
 GET_PATHS = frozenset({"/api/status", "/api/catalog", "/api/lights", "/api/ambient", "/api/looks",
-                       "/api/shot"})
+                       "/api/shot", "/api/volume"})
 POST_PATHS = frozenset({"/api/actions", "/api/command", "/api/wake", "/api/lights/set", "/api/looks/apply"})
 MAX_BODY = 16384
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -32,6 +32,7 @@ MAX_RESPONSE = 2 * 1024 * 1024
 # phone never posts here itself. This machine checks what the phone asked
 # for, then sends it, with up to 30 seconds of voice inside.
 FX_PATH = "/api/fx"
+FX_STOP_PATH = "/api/fx/stop"
 FX_MAX_BODY = 2 * 1024 * 1024
 
 
@@ -102,14 +103,19 @@ class Gateway:
             return 503, b'{"error":"Living-room P3 is offline. Start Jarvis on its Windows desktop."}', "application/json", None
 
 
-    def fx(self, body: bytes) -> tuple[int, bytes]:
+    def fx_stop(self) -> tuple[int, bytes]:
+        """Stop whatever effect the living room TV is playing (server.py
+        _fx_stop_living). Answers like fx()."""
+        return self.fx(b"{}", path=FX_STOP_PATH)
+
+    def fx(self, body: bytes, path: str = FX_PATH) -> tuple[int, bytes]:
         """One checked effect for the living room TV (server.py _fx_living).
         Answers (status, body); 503 with the usual words when the P3 is off."""
         if len(body) > FX_MAX_BODY:
             return 413, b'{"error":"Request too large."}'
         headers = {"X-Jarvis-Gateway": self.key, "Accept": "*/*", "Origin": self.target,
                    "Content-Type": "application/json", "X-Jarvis-Remote": "1"}
-        request = urllib.request.Request(self.target + FX_PATH, data=body, method="POST", headers=headers)
+        request = urllib.request.Request(self.target + path, data=body, method="POST", headers=headers)
         try:
             try:
                 response = self.opener(request, timeout=10)

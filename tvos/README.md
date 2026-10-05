@@ -50,6 +50,7 @@ The remote lives in `web/remote.html`, `web/remote.css` and `web/remote.js`.
 A small bar at the bottom opens four panels. Tap the open one again to close
 it and see the wallpaper.
 
+- **Volume:** one key on the dock, and a slider that opens over it (since 2026-10-04; it was a minus, a mute and a plus). Touch the key and the slider is up at once; keep the finger down and slide to change the level, or lift and slide on the slider. A slide moves the level by how far the finger travels, so a thumb that lands high never jumps the TV to full. Mute is the button under it. The slider goes away after about three seconds, or on a touch anywhere else. The iPhone app's own volume buttons move the same slider, two steps a press. How the level reaches each TV is in "The volume, as a number" below.
 - **TV:** the touchpad, the scroll wheel beside it, Back, Home, back 10 s, Play/pause, forward 10 s and volume. On Pointer, slide to move, tap to click, two fingers to scroll, and hold to right-click (living room). The pointer goes further when you flick and less when you creep, like a trackpad. On Arrows, tap the ring for arrow keys (hold one to keep moving) and OK to select.
 - **An app with its own highlight (HBO Max):** HBO Max's website moves a white ring from tile to tile with the arrow keys, the way a TV app does, but only once something on its page is selected. So the remote opens it on Arrows, and when an arrow selects nothing the room presses Tab once to put the ring on the page. After that the arrows and OK are HBO Max's own. The arrow always goes first (after Back, HBO Max puts the ring back by itself), and a playing film gets no Tab. A page with nothing selected always gets its Tab, after a second look a moment later. It used to be one Tab for a page, kept by the page's address, and on the bedroom TV on 2026-10-04 the arrows were dead after HBO Max was closed and opened again (same address), or after an arrow pressed while it loaded. One Tab for a page now holds only while a thing that is no tile is selected (a title page's `<main>`). An app is marked with `"arrows": true` in `apps.json`. Netflix has no highlight of its own; see `design/REMOTE-NAV.md` for the plan there. The first thing Tab selects on a fresh HBO Max page is a small "Skip to Main Content" link, three presses of Down away from the first row. When the Tab lands on a link that says "Skip to", the room presses OK and Tab once more, which lands on the banner (2026-10-04).
 - **A feed of short videos (TikTok, Instagram Reels):** the site's own Up and Down are the previous and the next video, so the remote opens these on Arrows too. The site's OK does nothing, so the room makes OK play or pause the video on screen. A real Enter still goes in when the page has a link, a button or a box selected (a search box, a sign-in button). The phone never swaps the pad for playback buttons there: one TikTok clip in three runs over four minutes, which used to pass for a film and flipped the phone in the middle of a scroll (2026-10-04). An app is marked with `"feed": true` in `apps.json`, and a room that can do this lists the `feed` feature.
@@ -142,6 +143,7 @@ add it in the settings tab".
 - **Effects:** Confetti, Fireworks, Hearts, Balloons. Each one draws over whatever is on the TV and has its own sound.
 - **Sounds:** Airhorn, Rimshot, Sad trombone, Applause, Crickets. The TV page makes each one from plain tones and noise, so no sound file is stored.
 - **Bedroom, Living room, Both:** where it goes. It starts on the room the remote is on.
+- **Stop** (since 2026-10-04), at the top right of the section: whatever is playing ends now. The picture leaves the screen, every sound is cut, the voice stops, and the lights go back to how they were before the effect. It goes to the TVs picked, and to any TV that got something in the last minute.
 
 How it works, in one line each:
 
@@ -153,6 +155,7 @@ How it works, in one line each:
 - **Only lights on the local network play.** A light that is only on Govee's cloud takes a second for each change, and Govee stops answering a light that gets many changes in a minute. Today that means the three bedroom lights, and the living room TV strip if the Mini can reach it.
 - **The phone is told what happened in each room.** "On both TVs", or "On the bedroom TV. Living room: the P3 is off or not answering."
 - **Nothing turns the TV on or changes its input.** When the bedroom TV is off or on another input, the phone says nobody sees or hears it.
+- **Stop is three things at once** (`POST /fx/stop`, `_fx_stop` in `server.py`). The TV page stops (`jarvisFx.stop()` in `tvos/fx.js`: the canvas, the sound, the voice, and an app's own sound back up). The light pattern stops and the room is put back (`fxlights.stop`). In the bedroom the echo's voice stops too (`echo.stop`). The lights do not wait for the page: a TV page that does not answer still gets its lights back. A light Chris set by hand during the effect stays his.
 
 Not done yet:
 
@@ -160,7 +163,20 @@ Not done yet:
 - **The iPhone app on home Wi-Fi.** A page loaded from the Mini's Wi-Fi address has no microphone (browsers allow it only over https). The website has it.
 - **Telegram's `/echo`** still asks for the old stage page, which the TV no longer shows. The Echo button in Settings is the working one.
 
-Checks: `tests/test_the_intercom_and_the_effects.py`, `livingroom/test/fx.test.mjs` (one test runs a real Chrome), and the intercom part of `tools/remote_real.py` (the real TV app).
+Checks: `tests/test_the_intercom_and_the_effects.py`, `tests/test_stop_ends_an_effect.py`, `livingroom/test/fx.test.mjs` (one test runs a real Chrome), and the intercom part of `tools/remote_real.py` (the real TV app).
+
+## The volume, as a number
+
+The slider sends `{type: "volume", level}` (0 to 100) in the same request a key press uses, so at home it rides the Wi-Fi line. A room says it takes a number with `volume_level` in its features, and its status carries the level it last knew (`volume: {level, max, age}`). `GET <room>/api/volume` asks the TV now.
+
+- **Only the newest level goes.** The phone sends one level at a time and keeps only the newest one waiting. The room does the same toward the TV. So the TV ends where the thumb stopped and does not work through every level on the way.
+- **A level never waits behind a press.** A batch of only levels skips the remote's lock in the bedroom and the press queue on the P3, so an app that is opening does not hold the volume.
+- **An old number is checked first.** A level the phone learned more than 10 seconds ago may be wrong (the TV's own remote). The slider moves at once on the old number, the phone asks for the true one, and it holds its sends until the answer or 1.2 seconds. Then the slide is done again on the true number.
+- **Bedroom (`homectl/firetv.py`).** The TV's volume is Android's music stream, 0 to 100. The slow way is `media volume --set N --get`: 1.03 s a call, measured twice on 2026-10-04, all of it a Java process starting on the TV. The quick way is `service call audio`, a small native program: about 0.07 s, the cost of the link. It names the audio service's functions by number, and the numbers belong to one firmware, so it is off until `firetv.volume_calibrate()` has run. That check reads three numbers and compares them with the slow way; it changes no sound. It asks for the top of the range first, because no other function answers 100, so a firmware with other numbers is found on that read. A quick set that does not take is never trusted again, and a firmware update turns the quick way off until the check runs again. If a number cannot be set at all, the key is pressed instead, 24 presses at most for one move.
+- **Living room (`livingroom/volume.ps1`, `browser.mjs`).** The PowerShell that stays open for the keys also takes `get` and `set N`: Windows' own volume for the speaker in use. One line comes back for each ask. An older `volume.ps1` answers nothing; after one ask with no answer the room does not claim `volume_level`.
+- **A room with keys only** (the P3 before its update): the same slide presses the volume key, once for every 14 px, and the slider shows no number.
+
+Checks: `tests/test_the_volume_is_a_slider.py`, `livingroom/test/volume.test.mjs`, and the slider steps in `tools/remote_rpa.mjs` and `tools/remote_real.py --phone`.
 
 ## Light sync
 

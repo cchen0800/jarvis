@@ -6021,6 +6021,20 @@ def _tvos_volume(direction: str) -> dict:
         return {"ok": False, "why": f"the TV did not take the volume: {e}"}
 
 
+def _tvos_volume_set(level: int) -> dict:
+    # The phone's slider. Answered at once like a key; the newest level wins.
+    try:
+        return firetv.volume_set_soon(level)
+    except Exception as e:
+        return {"ok": False, "why": f"the TV did not take the volume: {e}"}
+
+
+def _tvos_volume_read() -> dict:
+    """GET /tvos/api/volume: the TV asked for its volume now, for the moment
+    the slider opens. The status carries the last answer in between."""
+    return firetv.volume_level()
+
+
 # The bedroom's lights, in the shape the shared pages already read for the
 # living room (livingroom/bridge/lights_bridge.py is the model). Every call is
 # clamped to the bedroom: `room` is fixed here and `strict` keeps "all" from
@@ -6326,6 +6340,8 @@ def _tvos() -> "tvos_mod.Remote":
             nav=lambda how: _panel_nav({"how": how}),
             fill=lambda: _stage_show(dict(_tvos_fill_body(), kind="move")),
             volume=_tvos_volume,
+            volume_set=_tvos_volume_set,
+            volume_known=firetv.volume_known,
             # A button in the app is a person asking, which is the one thing
             # that may move the television's input (firetv.his_screen).
             tv_power=lambda on: firetv.on() if on else firetv.power(False),
@@ -6498,6 +6514,88 @@ def _fx_action(b: dict | None = None) -> dict:
     return _fx_send(fx_mod.validate(b), b.get("to"))
 
 
+def _fx_lights_back(room: str, out: dict) -> None:
+    """End the room's light pattern (and the bedroom's echo) and say what
+    came of it: `lights` is "back" once they are as they were."""
+    try:
+        got = fxlights.stop(room)
+        voice = echo_mod.stop() if room == "bedroom" else {}
+        if got.get("stopped") or voice.get("stopped"):
+            back = got.get("restored", True) and voice.get("restored", True)
+            out["lights"] = "back" if back else "still going back"
+    except Exception as e:
+        out["lights_error"] = str(e)[:120]
+
+
+def _fx_stop_bedroom() -> dict:
+    """Stop in the bedroom: the lights and the echo's voice end here, and
+    the TV page ends its picture and its sound (tvos/bridge.js). Both at
+    once, so the lights do not wait for the page."""
+    out: dict = {}
+    lights_off = threading.Thread(target=_fx_lights_back, args=("bedroom", out), daemon=True)
+    lights_off.start()
+    got = _act({"do": "tvos_fx_stop"}, timeout=3.0)
+    lights_off.join(fxlights.STOP_WAIT_S + 1)
+    if not got.get("answered", True):
+        return {**out, "ok": False, "why": "the TV page did not answer. Restart the Jarvis app on the Mini"}
+    if got.get("ok") is False:
+        return {**out, "ok": False, "why": got.get("why") or "the TV page refused it"}
+    out["ok"] = True
+    # What the page said it is drawing after the stop.
+    if "running" in got:
+        out["screen"] = "still drawing" if got["running"] else "clear"
+    if out.get("lights") == "still going back":
+        out["note"] = "The bedroom lights are still going back"
+    return out
+
+
+def _fx_stop_living() -> dict:
+    from homectl import livingroom_gateway as gw
+    out: dict = {}
+    lights_off = threading.Thread(target=_fx_lights_back, args=("living", out), daemon=True)
+    lights_off.start()
+    gate = gw.Gateway.from_file()
+    if gate is None:
+        lights_off.join(fxlights.STOP_WAIT_S + 1)
+        return {**out, "ok": False, "why": "the living room connection is not set up"}
+    status, data = gate.fx_stop()
+    lights_off.join(fxlights.STOP_WAIT_S + 1)
+    try:
+        got = json.loads(data or b"{}")
+    except ValueError:
+        got = {}
+    if status == 404:
+        return {**out, "ok": False, "why": "the P3 does not have Stop yet"}
+    if status != 200 or got.get("ok") is False:
+        return {**out, "ok": False, "why": got.get("error") or "the living room TV did not answer"}
+    out["ok"] = True
+    if out.get("lights") == "still going back":
+        out["note"] = "The living room lights are still going back"
+    return out
+
+
+def _fx_stop(b: dict | None = None) -> dict:
+    """POST /fx/stop {to}: end whatever effect is playing on one TV or both.
+    The picture and the sound stop, and the lights go back as they were."""
+    rooms = fx_mod.targets((b or {}).get("to") or "both")
+    results: dict = {}
+
+    def go(room: str) -> None:
+        try:
+            results[room] = _fx_stop_bedroom() if room == "bedroom" else _fx_stop_living()
+        except Exception as e:
+            results[room] = {"ok": False, "why": str(e)}
+
+    threads = [threading.Thread(target=go, args=(r,), daemon=True) for r in rooms]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(12)
+    for room in rooms:
+        results.setdefault(room, {"ok": False, "why": "it took too long to answer"})
+    return fx_mod.stopped(results)
+
+
 def _intercom_send(pcm: bytes, to, voice) -> dict:
     """POST /intercom: what the phone recorded while the button was down,
     played on one TV or both after a chime."""
@@ -6521,6 +6619,7 @@ ROUTES = {
         "/tvos/api/catalog": lambda q, b: tvos_mod.catalog(),
         "/remote/scenes": lambda q, b: {"ok": True, "scenes": remote_scenes.load()},
         "/tvos/api/status": lambda q, b: _tvos().status(),
+        "/tvos/api/volume": lambda q, b: _tvos_volume_read(),
         "/tvos/api/weather": lambda q, b: _tvos_weather(),
         "/tvos/api/standby": lambda q, b: _tvos_standby(),
         "/tvos/api/headlines": lambda q, b: _tvos_headlines(),
@@ -6713,6 +6812,7 @@ ROUTES = {
         "/feeder":    lambda q, b: _feeder_action(b),
         "/living-tv": lambda q, b: _living_tv_press(b),
         "/fx":        lambda q, b: _fx_action(b),
+        "/fx/stop":   lambda q, b: _fx_stop(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
         "/project":   lambda q, b: _project_action(b),
@@ -7489,7 +7589,7 @@ class Handler(BaseHTTPRequestHandler):
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
         # sends, with the room and the voice in the address. The bedroom's TV
         # page fetches its clip back by id; nothing is written to disk.
-        if method == "POST" and path in ("/intercom", "/fx") and self._proxied() \
+        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop") and self._proxied() \
                 and self.headers.get("X-Jarvis-Remote") != "1":
             # Through the public door the Google cookie signs the request, so
             # only the remote page may ask: another site cannot add this header.

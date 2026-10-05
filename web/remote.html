@@ -20,7 +20,8 @@
   The phone remote for both rooms. Three zones on the TV tab, top to bottom:
   Now (what is on the TV; tap it for the apps), the face (the buttons for
   what is on: Off, Home, Browse, Video, Music, Ultra or Screensaver), and the
-  dock (Back, Pointer, Home and the volume, the same on every face). The bar
+  dock (Back, Pointer, Home and the volume, the same on every face; the
+  volume key opens a slider over itself). The bar
   at the bottom opens Lights, Talk, TJ and Settings. Design review:
   https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB (2026-10-02).
   server.py fills data-room (which room opens first), data-token and #boot
@@ -50,6 +51,7 @@
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></symbol>
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M16.5 9.5l4.5 5M21 9.5l-4.5 5"/></symbol>
     <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></symbol>
     <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></symbol>
@@ -273,11 +275,7 @@
       <button type="button" class="dk" data-key="back" data-press aria-label="Back"><svg class="ic s24" aria-hidden="true"><use href="#i-back"/></svg></button>
       <button type="button" class="dk" id="pad-key" aria-pressed="false" aria-label="Pointer"><svg class="ic s22" aria-hidden="true"><use href="#i-pointer"/></svg></button>
       <button type="button" class="dk" data-home data-press aria-label="Home"><svg class="ic s24" aria-hidden="true"><use href="#i-home"/></svg></button>
-      <span class="vol" data-needs="volume" role="group" aria-label="Volume">
-        <button type="button" class="dk" data-key="volume_down" data-press data-repeat aria-label="Volume down"><svg class="ic s22" aria-hidden="true"><use href="#i-minus"/></svg></button>
-        <button type="button" class="dk" data-key="mute" data-press aria-label="Mute"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
-        <button type="button" class="dk" data-key="volume_up" data-press data-repeat aria-label="Volume up"><svg class="ic s22" aria-hidden="true"><use href="#i-plus"/></svg></button>
-      </span>
+      <button type="button" class="dk vol-key" id="vol-key" data-needs="volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false"><svg class="ic s22" aria-hidden="true"><use href="#i-speaker"/></svg></button>
     </div>
   </section>
 
@@ -324,9 +322,9 @@
        controls live on the TV tab. The intercom: hold the button, speak, let
        go, and the TV plays it after a chime. Under it a typed line for the
        TV and the effects. Each one goes to the bedroom TV, the living room
-       TV, or both. -->
+       TV, or both. Stop ends whatever is playing and puts the lights back. -->
   <section class="panel glass card settings" data-panel="settings" aria-label="Settings" hidden>
-    <h2>Intercom</h2>
+    <div class="row-head talk-head"><h2>Intercom</h2><button type="button" class="pill" id="talk-stop">Stop</button></div>
     <p class="note" id="talk-line" role="status">Hold to talk</p>
     <div class="talk">
       <div class="seg three" id="talk-to" role="group" aria-label="Send to"><button type="button" data-to="bedroom" aria-pressed="false">Bedroom</button><button type="button" data-to="living" aria-pressed="false">Living room</button><button type="button" data-to="both" aria-pressed="false">Both</button></div>
@@ -387,6 +385,14 @@
 </main>
 
 <div id="credit" class="credit" hidden><strong id="credit-title"></strong><span id="credit-line"></span><span id="credit-tv" class="tv-line"></span></div>
+<!-- The volume slider. It opens over the dock's volume key the moment the
+     key is touched, and the same touch can slide it. A slide moves the level
+     by how far the finger travels: it never jumps to where the finger is. -->
+<div id="vol-pop" class="vol-pop" hidden>
+  <span class="vol-num" id="vol-num" aria-hidden="true"></span>
+  <div class="vol-track" id="vol-track" role="slider" tabindex="-1" aria-label="Volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="vol-fill" id="vol-fill"></i></div>
+  <button type="button" class="vol-mute" id="vol-mute" aria-label="Mute"><svg class="ic s22" aria-hidden="true"><use href="#i-mute"/></svg></button>
+</div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden><span class="glass"><svg class="ic s16 heavy accent" aria-hidden="true"><use href="#i-check"/></svg><span id="toast-text"></span></span></div>
 
 <nav id="bar" class="bar glass" aria-label="Remote">

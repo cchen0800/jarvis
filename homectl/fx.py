@@ -21,6 +21,10 @@ What a spec can be:
 - sound: one of the soundboard's sounds. Each one is made in the page from
   plain tones and noise, so no sound file is stored or sent.
 
+And one thing that is not a spec: Stop. It ends whatever is playing in a
+room, on the screen, in the speakers and on the lights, and the lights go
+back to how they were (server.py _fx_stop).
+
 Nothing here talks to a screen, a speaker or the network, so the whole
 module is testable without a room.
 """
@@ -173,6 +177,24 @@ def validate(body) -> dict:
             raise ValueError("Pick a sound from the board.")
         return _stamp({"kind": "sound", "name": body["name"]})
     raise ValueError("Unsupported effect.")
+
+
+def stopped(results: dict) -> dict:
+    """What the phone is told after Stop, from what each room answered:
+    "Stopped", or each room that could not stop with its reason."""
+    took = [r for r in ROOMS if results.get(r, {}).get("ok")]
+    failed = {r: results[r] for r in ROOMS if r in results and not results[r].get("ok")}
+    notes = [results[r]["note"] for r in took if results[r].get("note")]
+    parts = ["Stopped"] if took else []
+    for room, got in failed.items():
+        why = str(got.get("why") or "it did not answer").rstrip(".")
+        parts.append(f"{ROOM_NAMES[room].capitalize()}: {why}")
+    parts.extend(notes)
+    out = {"ok": bool(took), "rooms": results}
+    out["message" if took else "error"] = ". ".join(parts) + "."
+    if took and (failed or notes):
+        out["partial"] = True
+    return out
 
 
 def summary(results: dict) -> dict:

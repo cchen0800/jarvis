@@ -19,7 +19,8 @@ What an action means in the bedroom:
   or, with no app open, the launcher's own acts (tvos_key, tvos_click),
   which tvos/bridge.js hands to the page. A move is neither: the pointer's
   position is state on the stage, and the appliance draws it itself.
-- volume_up, volume_down, mute: the television's own volume.
+- volume_up, volume_down, mute: the television's own volume, one key.
+- volume: the television's volume set to a number, for the phone's slider.
 """
 from __future__ import annotations
 
@@ -63,9 +64,10 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # controls. Lights and looks since 2026-10-01: the living room had its lights
 # on the TV and the phone from the start, and the bedroom's were only in the
 # Jarvis app.
-FEATURES = ("volume", "ambient", "fullscreen", "standby", "lights", "looks",
+FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
             "themes", "picture", "links", "arrows", "feed")
+VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,
 # and a fresh page has nothing selected, so the arrows look dead (seen on the
@@ -291,7 +293,9 @@ def _journal(actions: list) -> None:
     names = []
     for a in actions:
         kind = a.get("type")
-        if kind in ("move", "scroll") or (kind == "media" and a.get("verb") == "status"):
+        # The slider sends a level many times a second while a thumb is on
+        # it. The TV's own log line says where it ended (firetv._note).
+        if kind in ("move", "scroll", "volume") or (kind == "media" and a.get("verb") == "status"):
             continue
         names.append(str(a.get("key") or a.get("verb") or a.get("service") or kind))
     if names:
@@ -345,6 +349,12 @@ def validate(action) -> dict:
         if key not in PANEL_KEYS and key not in SPECIAL_KEYS:
             raise ValueError("Unsupported key.")
         return {"type": "key", "key": key}
+    if kind == "volume":
+        level = action.get("level")
+        if (not isinstance(level, (int, float)) or isinstance(level, bool)
+                or level != level or not 0 <= level <= VOLUME_TOP):
+            raise ValueError(f"Set the volume from 0 to {VOLUME_TOP}.")
+        return {"type": "volume", "level": int(round(level))}
     if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
     if kind == "theme":
@@ -660,6 +670,11 @@ class Hands:
     nav: Callable[[str], dict]               # "back"
     fill: Callable[[], dict]                 # make the open panel full screen
     volume: Callable[[str], dict]            # "up", "down", "mute"
+    # The volume as a number, for the phone's slider. Both optional: a room
+    # or a test without them has only the keys and no "volume_level" feature.
+    volume_set: Callable[[int], dict] | None = None      # answers at once
+    # The level last read or set, {"level", "max", "age"}, asking the TV nothing.
+    volume_known: Callable[[], dict | None] | None = None
     # Light sync (tvos/lightsync.html) on the TV. Optional, so a room or a
     # test without strips leaves it out and the button never shows.
     lightsync: Callable[[], dict] | None = None
@@ -721,7 +736,8 @@ class Remote:
             title = p.get("title") or (BY_ID[app]["name"] if app else "A web page")
         # "arrows" and "feed" both need a TV that says what its page has
         # selected: one to wake a highlight, one to tell OK from Enter.
-        features = [f for f in FEATURES if f not in ("arrows", "feed") or self.hands.selected]
+        features = [f for f in FEATURES if (f not in ("arrows", "feed") or self.hands.selected)
+                    and (f != "volume_level" or self.hands.volume_set)]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,
@@ -731,6 +747,10 @@ class Remote:
         saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
         if saver is not None:
             out["ambient"] = {"sleeping": bool(saver.get("on")), "view": saver.get("view")}
+        # Where the slider starts, from what was last read: no call to the TV.
+        known = self.hands.volume_known() if self.hands.volume_known else None
+        if known:
+            out["volume"] = known
         return out
 
     def run_all(self, actions: list, via: str = "") -> dict:
@@ -740,8 +760,16 @@ class Remote:
             raise ValueError("Send 1-32 controls.")
         checked = [validate(a) for a in actions]   # all checked before any moves
         _journal(checked)
-        press = self.activity.press("bedroom", checked, via) if self.activity else None
         last: dict = {"ok": True, "message": "Sent."}
+        # The slider's levels touch nothing a press touches, so they never
+        # wait behind one: an app that is opening must not hold the volume.
+        # They are not rows in the record of presses either (activity.py):
+        # the TV's own log line says where a slide ended (firetv._note).
+        if all(a["type"] == "volume" for a in checked):
+            for action in checked:
+                last = self.run(action)
+            return last
+        press = self.activity.press("bedroom", checked, via) if self.activity else None
         try:
             with self.lock:
                 for action in checked:
@@ -820,6 +848,15 @@ class Remote:
         if kind == "key" and action["key"] in ("volume_up", "volume_down", "mute"):
             return self._said(h.volume(action["key"].removeprefix("volume_")),
                               "Volume " + action["key"].replace("volume_", ""))
+        if kind == "volume":
+            if not h.volume_set:
+                return {"ok": False, "error": "This TV takes the volume one step at a time."}
+            got = h.volume_set(action["level"])
+            out = self._said(got, f"Volume {action['level']}")
+            if out["ok"]:
+                out["volume"] = {"level": got.get("volume", action["level"]),
+                                 "max": got.get("max", VOLUME_TOP)}
+            return out
 
         # Over ultra scroll, up and down move every feed. A scroll is left
         # alone: the wheel sends one every 100 ms, which would skip a video

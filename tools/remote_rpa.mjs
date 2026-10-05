@@ -245,6 +245,39 @@ async function settledFace(state, ms = 10000, still = 900) {
   return last;
 }
 
+// The volume slider, worked by one finger: down on the dock's volume key, a
+// slide up or down by `dy` px, and up. Answers what the phone showed and how
+// long the slider took to appear after the finger landed.
+async function slideVolume(page, touch, dy, {lift = true} = {}) {
+  const b = await page.locator('#vol-key').boundingBox();
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  const t0 = Date.now();
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]});
+  await page.waitForFunction(() => !document.querySelector('#vol-pop').hidden, null, {timeout: 2000});
+  const shownIn = Date.now() - t0;
+  const before = await page.locator('#vol-num').textContent();
+  const steps = Math.max(1, Math.round(Math.abs(dy) / 6));
+  for (let i = 1; i <= steps; i++) {
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: y - dy * i / steps}]});
+    await sleep(16);
+  }
+  const during = await page.locator('#vol-num').textContent();
+  if (lift) await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  return {shownIn, before, during, x, y: y - dy};
+}
+const volumeUp = page => page.evaluate(() => !document.querySelector('#vol-pop').hidden);
+// One touch on a part of the page that is no button, so it presses nothing.
+async function tapBlank(page) {
+  const at = await page.evaluate(() => {
+    for (let y = 700; y > 60; y -= 12) for (const x of [14, 195, 376]) {
+      const n = document.elementFromPoint(x, y);
+      if (n && !n.closest('button, a, input, label, #vol-pop, #pad, .wheel')) return [x, y];
+    }
+    return [4, 4];
+  });
+  await page.touchscreen.tap(at[0], at[1]);
+}
+
 async function phoneRoom(browser, room, path, dark = false) {
   console.log(`\n== the phone, ${room}${dark ? ', dark' : ''} (real taps on ${path})`);
   const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
@@ -318,6 +351,72 @@ async function phoneRoom(browser, room, path, dark = false) {
   let t = await waitFace('home', 8000);
   ok(t >= 0, 'opens on Home while the TV is home', (await state()).up);
   await shot('1-home');
+
+  // 0. The volume: one key, and a slider that opens under the finger.
+  {
+    const api = room === 'living' ? '/living-room/api' : '/tvos/api';
+    const tvLevel = () => page.evaluate(async a => (await (await fetch(a + '/volume', {credentials: 'same-origin'})).json()).level, api);
+    ok(await page.locator('#dock [data-key="volume_up"], #dock [data-key="volume_down"]').count() === 0, 'the dock has no plus or minus');
+    const had = await tvLevel();
+    let from = posts.length;
+    // 46 px is a quarter of the track: 25 of 100.
+    const up = await slideVolume(page, touch, 46);
+    ok(up.shownIn < 250, 'the slider is up as the finger lands on the volume key', `${up.shownIn} ms`);
+    ok(Number(up.before) === had, 'it opens on the TV\'s own level', `phone ${up.before}, TV ${had}`);
+    const want = had + Math.round((46 - 6) / 184 * 100);
+    ok(Math.abs(Number(up.during) - want) <= 1, 'a slide moves the level by how far the finger went', `${up.before} to ${up.during}, wanted ${want}`);
+    await shot('0-volume');
+    let t0 = Date.now(), now = had;
+    while (Date.now() - t0 < 3000 && (now = await tvLevel()) !== Number(up.during)) await sleep(40);
+    ok(now === Number(up.during), 'the TV ends on the level the thumb stopped at', `TV ${now}, phone ${up.during}, ${Date.now() - t0} ms after the lift`);
+    const levels = (posts.slice(from).join(' ').match(/"type":"volume"/g) || []).length;
+    ok(levels >= 1 && levels <= 12, 'only the newest level is sent, not every one on the way', `${levels} sends for ${Number(up.during) - had} steps`);
+    // The slider stays up for another touch, and a slide on it works too.
+    ok(await volumeUp(page), 'the slider stays up after the lift');
+    const pb = await page.locator('#vol-track').boundingBox();
+    const px = pb.x + pb.width / 2, py = pb.y + 20;
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: px, y: py}]});
+    for (let i = 1; i <= 10; i++) { await touch.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: px, y: py + i * 5}]}); await sleep(16); }
+    await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+    const down = Number(await page.locator('#vol-num').textContent());
+    ok(down < Number(up.during) && down > 0, 'a touch high on the slider does not jump the level; the slide down lowers it', `${up.during} to ${down}`);
+    t0 = Date.now();
+    while (Date.now() - t0 < 3000 && (now = await tvLevel()) !== down) await sleep(40);
+    ok(now === down, 'and the TV follows down', `TV ${now}, phone ${down}`);
+    // A touch anywhere else puts it away.
+    await tapBlank(page);
+    await sleep(300);
+    ok(!(await volumeUp(page)), 'a touch outside puts the slider away');
+    // It also goes by itself.
+    await slideVolume(page, touch, 0);
+    await sleep(3400);
+    ok(!(await volumeUp(page)), 'and it goes away by itself after about three seconds');
+    // The level goes back to where the test found it.
+    await page.evaluate(async ([a, level]) => fetch(a + '/actions', {method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}, body: JSON.stringify({actions: [{type: 'volume', level}]})}), [api, had]);
+    if (room === 'living') {
+      // A room whose volume has no number (the P3 before its update): the
+      // same slide presses the volume key, once for every 14 px.
+      let keysOnly = true;
+      await ctx.route('**/living-room/api/status', async route => {
+        if (!keysOnly) return route.continue();
+        try {
+          const r = await route.fetch(), j = await r.json();
+          j.features = (j.features || []).filter(f => f !== 'volume_level'); delete j.volume;
+          await route.fulfill({response: r, json: j});
+        } catch { await route.continue().catch(() => {}); }
+      });
+      await sleep(3600);                // the next read of the status
+      from = posts.length;
+      const keys = await slideVolume(page, touch, 6 + 14 * 4);
+      await sleep(600);
+      const pressed = (posts.slice(from).join(' ').match(/volume_up/g) || []).length;
+      ok(pressed === 4 && keys.during === '', 'with no number for the volume, a slide presses the key: 4 for 56 px', `${pressed} presses, shown "${keys.during}"`);
+      await tapBlank(page);
+      keysOnly = false;
+      await sleep(3400);
+    }
+  }
 
   // 1. A video app opens on the pointer, and stays there while nothing plays.
   await tap('#apps [data-app="youtube"]');
@@ -597,16 +696,22 @@ async function phoneReal(browser, url) {
   t = await until(s => /Full screen off/.test(s.toast), 4000);
   ok(t >= 0, 'and a second press takes it back', (await state()).toast || 'no word');
 
-  // Five quick taps on the volume: every one reaches the TV. At home the
-  // presses ride the Wi-Fi line and make no request, so they are counted
-  // where they land when the test's own TV can say.
-  const landed = async () => KEYS ? (await (await fetch(KEYS)).json()).volume_up : null;
-  const from = posts.length, had = await landed();
-  for (let i = 0; i < 5; i++) { await tap('#dock [data-key="volume_up"]'); await sleep(90); }
-  await sleep(1500);
-  const sent = (posts.slice(from).join(' ').match(/volume_up/g) || []).length;
-  const got = KEYS ? await landed() - had : sent;
-  ok(got === 5 && bad.length === 0, 'five quick volume taps all reach the TV', KEYS ? `${got} keys at the TV, ${sent} by request` : `${sent} sent`);
+  // The volume slider: finger down on the key, slide up, lift. The level
+  // rides the Wi-Fi line at home and makes no request, so it is read where
+  // it lands: the test's own TV says what its volume is.
+  if (KEYS) {
+    const touch = await ctx.newCDPSession(page);
+    const tvLevel = async () => (await (await fetch(KEYS)).json()).volume;
+    const had = await tvLevel();
+    const slid = await slideVolume(page, touch, 46);
+    ok(slid.shownIn < 250, 'the volume slider is up as the finger lands', `${slid.shownIn} ms`);
+    ok(Number(slid.before) === had, 'it opens on the TV\'s own level', `phone ${slid.before}, TV ${had}`);
+    let t0 = Date.now(), now = had;
+    while (Date.now() - t0 < 4000 && (now = await tvLevel()) !== Number(slid.during)) await sleep(40);
+    ok(now === Number(slid.during) && now > had && bad.length === 0, 'a slide sets the TV to the level the thumb stopped at',
+      `TV ${had} to ${now}, phone ${slid.during}, ${Date.now() - t0} ms after the lift`);
+    await tapBlank(page);
+  }
 
   // Back leaves the film, and the pointer is all there is on the menu.
   await tap('#pad-key');

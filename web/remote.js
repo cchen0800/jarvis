@@ -1,6 +1,6 @@
 // The phone remote, for both rooms (web/remote.html). The TV tab has three
 // zones: Now (what is on the TV), the face (the buttons for what is on) and
-// the dock (Back, Pointer, Home and the volume). The bar opens Lights, Talk
+// the dock (Back, Pointer, Home and the volume slider). The bar opens Lights, Talk
 // (the intercom and the effects), TJ and Settings. Design review, 2026-10-02:
 // https://claude.ai/artifact/MV2nQKWTpAm3qxzLtrPrjB
 //
@@ -105,7 +105,7 @@
   // yet; `media` is the video or song the open app is playing.
   const blank = () => ({status: null, err: '', tv: null, lock: null, lights: [], scene: null,
     looks: [], pick: null, lightsErr: '', lightsRead: false, pending: null,
-    opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false});
+    opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false, vol: null});
   const st = {bedroom: blank(), living: blank()};
   if (BOOT.bedroom && typeof BOOT.bedroom === 'object') st.bedroom.status = BOOT.bedroom;
   const here = () => st[room.key];
@@ -552,6 +552,8 @@
     try { s.status = await call(r.api + '/status', undefined, {timeout: 9000}); s.err = ''; }
     catch (e) { s.status = null; s.err = e.message; }
     finally { polling[r.key] = false; }
+    volHear(r, s.status && s.status.volume);
+    volWarm(r);
     const x = s.status, o = s.opening;
     // An app pressed a moment ago stays drawn until the TV shows it.
     if (o && (!x || Date.now() > o.until || (o.app ? x.app === o.app : (x.url || '') !== o.was))) s.opening = null;
@@ -958,6 +960,7 @@
     }
   }
   function show(next) {
+    volClose();
     const prev = panel, before = barRects();
     panel = next;
     body.dataset.open = next || 'none';
@@ -1066,6 +1069,7 @@
 
   // ------------------------------------------------------------ the rooms
   function setRoom(key) {
+    volClose();
     room = ROOMS[key] || ROOMS.bedroom;
     forget(); editing = false;
     // The other room's faces start fresh: nothing shown over them, nothing
@@ -1201,6 +1205,280 @@
     shown = shown === 'pad' ? '' : 'pad';
     paintFace();
   });
+
+  // -------------------------------------------------------------- the volume
+  // One key on the dock. Touching it opens a slider over it at once, and the
+  // same touch slides it: finger down on the key, slide up, lift. A slide
+  // moves the level by how far the finger travels, the way Control Center's
+  // does, so a thumb that lands high never jumps the TV to full.
+  //
+  // Where the room gives its volume a number (`volume_level`) the slider
+  // shows it and sets it. Only the newest level is ever on its way: while
+  // one send is in the air a newer level replaces the one waiting, so the TV
+  // ends where the thumb stopped and never works through the ones between.
+  // Where the room has only the keys, the slide presses them: one press for
+  // every 14 px of travel.
+  const volKey = $('#vol-key'), volPop = $('#vol-pop'), volTrack = $('#vol-track');
+  const VOL_TRAVEL = 184;       // px of travel for the whole range: the track's height
+  const VOL_SLACK = 6;          // px a finger may wander before it is a slide
+  const VOL_STEP_PX = 14;       // px for one key press, where there is no number
+  const VOL_NUDGE = 2;          // one press of the phone's own volume button
+  const VOL_FRESH_MS = 10000;   // a level older than this is asked again before it is changed
+  const VOL_WAIT_MS = 1200;     // the longest a slide waits for that answer
+  const VOL_LINGER_MS = 2600;   // how long the slider stays up after the last touch
+  const volUi = {open: false, touch: null, timer: 0, held: 0};
+  const volOf = r => st[r.key].vol || (st[r.key].vol = {level: null, max: 100, at: 0, muted: null,
+    setAt: 0, want: null, flying: false, reading: null, unsure: false, was: null, doubt: 0});
+  const vol = () => volOf(room);
+  const volHasLevel = () => features().has('volume_level');
+  const volSure = v => !v.unsure && v.level != null && Date.now() - v.at < VOL_FRESH_MS;
+  // The phone changed the level a moment ago, so what the room last read is older than what the phone shows.
+  const volMoving = v => v.unsure || v.flying || v.want != null || Date.now() - v.setAt < 2500;
+
+  function volPaint() {
+    const v = vol(), numbered = volHasLevel(), t = volUi.touch;
+    volPop.classList.toggle('steps', !numbered);
+    // With no number the fill is a thumb in the middle that follows the finger.
+    const share = numbered ? (v.level == null ? 0 : v.level / v.max)
+      : Math.max(.06, Math.min(1, .5 + (t ? t.steps : 0) * .04));
+    $('#vol-fill').style.transform = `scaleY(${share.toFixed(3)})`;
+    $('#vol-num').textContent = numbered && v.level != null ? String(v.level) : '';
+    volTrack.setAttribute('aria-valuemax', String(v.max));
+    volTrack.setAttribute('aria-valuenow', String(v.level ?? 0));
+    const mute = $('#vol-mute');
+    if (typeof v.muted === 'boolean') mute.setAttribute('aria-pressed', String(v.muted)); else mute.removeAttribute('aria-pressed');
+  }
+  function volAdopt(r, got, at = Date.now()) {
+    const v = volOf(r);
+    Object.assign(v, {level: got.level, max: got.max || 100, at});
+    if (typeof got.muted === 'boolean') v.muted = got.muted;
+    if (r === room && volUi.open) volPaint();
+  }
+  // A level the room reported with its status. One the phone set a moment
+  // ago is newer than what the room last read, so it is not replaced.
+  function volHear(r, got) {
+    if (!got || typeof got.level !== 'number') return;
+    const v = volOf(r), at = Date.now() - (Number(got.age) || 0) * 1000;
+    if (volMoving(v) || (r === room && volUi.touch) || at <= v.at) return;
+    volAdopt(r, got, at);
+  }
+  // Ask the room for its volume now.
+  function volRead(r = room) {
+    const v = volOf(r);
+    if (v.reading) return v.reading;
+    let heard = null;
+    v.reading = call(r.api + '/volume', undefined, {timeout: 4000})
+      .then(got => { if (got && typeof got.level === 'number') heard = got; })
+      .catch(() => { /* the slider goes on with the last level known */ })
+      .finally(() => {
+        v.reading = null;
+        if (v.unsure) volConfirm(r, heard);
+        else if (heard && !volMoving(v) && !(r === room && volUi.touch)) volAdopt(r, heard);
+        if (r === room) volHeld();
+      });
+    return v.reading;
+  }
+  // The level is old: somebody may have turned the TV up by hand since. The
+  // phone shows the slide at once on the old number, asks for the true one,
+  // and holds its sends until the answer (or VOL_WAIT_MS, whichever is
+  // first). A slide sent on a wrong number would make the TV jump.
+  function volDoubt(r = room) {
+    const v = volOf(r);
+    if (v.unsure) return;
+    const mine = ++v.doubt;
+    Object.assign(v, {unsure: true, was: v.level});
+    volRead(r);
+    setTimeout(() => { if (v.unsure && v.doubt === mine) volConfirm(r, null); }, VOL_WAIT_MS);
+  }
+  // The true number arrived (or the wait ran out): what the thumb did on the
+  // old number is done again on the true one, and the sends go.
+  function volConfirm(r, heard) {
+    const v = volOf(r), t = r === room ? volUi.touch : null;
+    if (!v.unsure) return;
+    v.unsure = false;
+    const moved = v.was != null && v.level != null ? v.level - v.was : 0;
+    if (heard) {
+      v.max = heard.max || 100;
+      if (typeof heard.muted === 'boolean') v.muted = heard.muted;
+      if (t && t.numbered) t.base = t.base == null ? heard.level : t.base + heard.level - (v.was ?? heard.level);
+      v.level = Math.max(0, Math.min(v.max, heard.level + moved));
+      v.at = Date.now();
+      if (moved) Object.assign(v, {want: v.level, setAt: Date.now()});
+    }
+    if (t && t.numbered && t.moved) volSlide(t);
+    if (v.want != null) volPump(r);
+    if (r === room && volUi.open) volPaint();
+  }
+  // Presses of the phone's own buttons that came before the room had said
+  // any number at all.
+  function volHeld() {
+    if (!volUi.held) return;
+    const by = volUi.held, v = vol();
+    volUi.held = 0;
+    if (v.level != null) volTarget(v.level + by);
+    // The room never said a number: the presses go as keys after all.
+    else for (let i = 0; i < Math.min(8, Math.ceil(Math.abs(by) / VOL_NUDGE)); i++) send({type: 'key', key: by > 0 ? 'volume_up' : 'volume_down'});
+  }
+  // The level the TV should be at. The phone shows it at once, and the send
+  // carries the newest one only.
+  function volTarget(level) {
+    const v = vol();
+    level = Math.max(0, Math.min(v.max, Math.round(level)));
+    if (level === v.level) return;
+    if (v.level != null && Math.floor(level / 5) !== Math.floor(v.level / 5)) haptic();
+    Object.assign(v, {level, want: level, at: Date.now(), setAt: Date.now()});
+    volPaint();
+    if (!v.unsure) volPump(room);
+  }
+  async function volPump(r) {
+    const v = volOf(r);
+    if (v.flying || v.want == null) return;
+    const level = v.want;
+    v.want = null; v.flying = true;
+    try {
+      const out = await call(r.api + '/actions', {actions: [{type: 'volume', level}]}, {timeout: 8000});
+      if (out.ok === false) throw new Error(failed(out, 'The TV did not take the volume.'));
+    } catch (e) {
+      // What the phone shows may be wrong now: ask the room what is true.
+      Object.assign(v, {want: null, setAt: 0, at: 0});
+      say(e.message, true);
+      volRead(r);
+    } finally { v.flying = false; if (v.want != null && !v.unsure) volPump(r); }
+  }
+  // A slide, as a level: where the level was when the finger landed, plus
+  // the travel since.
+  function volSlide(t) {
+    if (t.base != null) volTarget(t.base + t.dy / VOL_TRAVEL * vol().max);
+  }
+  // A slide, as key presses, for a room with no number.
+  function volSteps(t) {
+    const n = Math.trunc(t.dy / VOL_STEP_PX);
+    for (; t.steps < n; t.steps++) { haptic(); send({type: 'key', key: 'volume_up'}); }
+    for (; t.steps > n; t.steps--) { haptic(); send({type: 'key', key: 'volume_down'}); }
+    volPaint();
+  }
+
+  // The slider should open on the right number with no wait, so the level is
+  // read when the room first says it has one, and again when it is a minute
+  // old. Not while the bedroom TV is off: it has no sound to set.
+  function volWarm(r) {
+    const s = st[r.key], v = volOf(r);
+    if (r !== room || document.hidden || !s.status || !(s.status.features || []).includes('volume_level')) return;
+    if (volMoving(v) || volUi.touch || tvOff()) return;
+    if (v.level == null || Date.now() - v.at > 60000) volRead(r);
+  }
+  function volOpen() {
+    clearTimeout(volUi.timer);
+    if (volUi.open) return;
+    volUi.open = true;
+    // Over the key, kept on the screen. The slider is 68 px wide.
+    const k = volKey.getBoundingClientRect();
+    volPop.style.left = Math.round(Math.max(8, Math.min(innerWidth - 76, k.left + k.width / 2 - 34))) + 'px';
+    volPop.style.bottom = Math.round(innerHeight - k.top + 10) + 'px';
+    volPop.hidden = false;
+    volKey.setAttribute('aria-expanded', 'true');
+    volPaint();
+    // In at once: it takes the finger from its first frame, and 110 ms of
+    // fade is over before a thumb has moved.
+    play(volPop, [{opacity: 0, transform: 'translateY(10px) scale(.94)'}, {opacity: 1, transform: 'none'}], {duration: 110});
+    if (volHasLevel() && !volSure(vol())) volRead();     // the number shown is put right if it is old
+  }
+  function volClose() {
+    clearTimeout(volUi.timer);
+    if (!volUi.open) return;
+    volUi.open = false; volUi.touch = null;
+    volPop.classList.remove('dragging');
+    volKey.setAttribute('aria-expanded', 'false');
+    // It stays faded out until it is hidden (or opened again, which cancels this).
+    const gone = () => { if (!volUi.open) volPop.hidden = true; };
+    const out = play(volPop, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(8px) scale(.96)'}], {duration: 120, fill: 'forwards'});
+    if (out && out.finished) out.finished.then(gone, gone); else gone();
+  }
+  const volLinger = () => {
+    clearTimeout(volUi.timer);
+    volUi.timer = setTimeout(() => { if (volUi.touch) volLinger(); else volClose(); }, VOL_LINGER_MS);
+  };
+
+  function volDown(e, onKey) {
+    if (e.button !== 0 || volUi.touch) return;
+    const wasOpen = volUi.open;
+    volOpen();
+    const v = vol();
+    const t = volUi.touch = {id: e.pointerId, y0: e.clientY, dy: 0, moved: false, onKey, wasOpen,
+      numbered: volHasLevel(), base: null, steps: 0};
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* an old browser */ }
+    if (!t.numbered) return;
+    if (!volSure(v)) volDoubt();
+    // No level at all yet (the page has only just opened): the answer to
+    // the read fills it in (volConfirm).
+    t.base = v.level;
+  }
+  function volMove(e) {
+    const t = volUi.touch;
+    if (!t || e.pointerId !== t.id) return;
+    if (!t.moved) {
+      const far = t.y0 - e.clientY;
+      if (Math.abs(far) < VOL_SLACK) return;
+      // The slide starts where the slack ends, so the level does not jump
+      // by the slack and no travel after it is lost.
+      t.moved = true; t.y0 -= Math.sign(far) * VOL_SLACK;
+      volPop.classList.add('dragging');
+    }
+    t.dy = t.y0 - e.clientY;
+    if (t.numbered) volSlide(t); else volSteps(t);
+  }
+  function volUp(e) {
+    const t = volUi.touch;
+    if (!t || e.pointerId !== t.id) return;
+    volUi.touch = null;
+    volPop.classList.remove('dragging');
+    // A tap on the key with the slider already up puts it away.
+    if (t.onKey && !t.moved && t.wasOpen) { volClose(); return; }
+    if (!t.numbered) volPaint();
+    volLinger();
+  }
+  // One step, from the phone's own volume buttons or the keyboard. False
+  // when this room has no number, and the press goes as a key instead.
+  function volBump(by) {
+    if (!volHasLevel()) return false;
+    const v = vol();
+    volOpen(); volLinger();
+    if (v.level == null) { volUi.held += by; volRead(); return true; }
+    if (!volSure(v)) volDoubt();
+    volTarget(v.level + by);
+    return true;
+  }
+  tapsOnDown.add(volKey);
+  if (BUZZ) arm(volKey);
+  volKey.addEventListener('pointerdown', e => { haptic(); volDown(e, true); });
+  volPop.addEventListener('pointerdown', e => { if (!e.target.closest('#vol-mute')) volDown(e, false); });
+  for (const n of [volKey, volPop]) {
+    n.addEventListener('pointermove', volMove);
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) n.addEventListener(t, volUp);
+    n.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  // A keyboard or VoiceOver press arrives as a click with no pointer.
+  volKey.addEventListener('click', e => {
+    if (e.detail !== 0) return;
+    if (volUi.open) { volClose(); return; }
+    volOpen(); volLinger(); volTrack.focus();
+  });
+  volTrack.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { volClose(); volKey.focus(); return; }
+    const by = {ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5}[e.key];
+    if (!by) return;
+    e.preventDefault();
+    if (!volBump(by * VOL_NUDGE)) send({type: 'key', key: by > 0 ? 'volume_up' : 'volume_down'});
+  });
+  $('#vol-mute').addEventListener('click', () => {
+    keyPress('mute');
+    const v = vol();
+    if (typeof v.muted === 'boolean') { v.muted = !v.muted; volPaint(); }
+    volLinger();
+  });
+  document.addEventListener('pointerdown', e => {
+    if (volUi.open && !e.target.closest('#vol-pop, #vol-key')) volClose();
+  }, true);
 
   // ---------------------------------------------------------------- the pad
   const padEl = $('#pad'), mark = $('#touch-mark'), word = $('#pad-word');
@@ -2626,13 +2904,37 @@
   async function talkFx(payload, b) {
     if (b) { if (b.classList.contains('busy')) return; b.classList.add('busy'); }
     try {
-      const out = await call('/fx', {...payload, to: talkTo || room.key}, {timeout: 15000});
+      const to = talkTo || room.key;
+      talkSent(to);
+      const out = await call('/fx', {...payload, to}, {timeout: 15000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not take that.'));
       say(out.message || 'Sent', Boolean(out.partial));
       return true;
     } catch (e) { say(e.message, true); return false; }
     finally { if (b) setTimeout(() => b.classList.remove('busy'), 600); }
   }
+  // Stop: whatever is playing ends on the screen and in the speakers, and
+  // the lights go back to how they were. It goes to the TVs picked, and to
+  // any TV that got something in the last minute, so a change of the picker
+  // in between does not leave one playing.
+  const talkSentAt = {bedroom: 0, living: 0};
+  function talkSent(to) {
+    for (const r of to === 'both' ? ['bedroom', 'living'] : [to]) talkSentAt[r] = Date.now();
+  }
+  async function talkStop() {
+    const b = $('#talk-stop');
+    if (b.classList.contains('busy')) return;
+    b.classList.add('busy');
+    const picked = talkTo || room.key, since = Date.now() - 60000;
+    const rooms = ['bedroom', 'living'].filter(r => picked === r || picked === 'both' || talkSentAt[r] > since);
+    try {
+      const out = await call('/fx/stop', {to: rooms.length > 1 ? 'both' : rooms[0]}, {timeout: 15000});
+      if (out.ok === false) throw new Error(failed(out, 'It did not stop.'));
+      say(out.message || 'Stopped', Boolean(out.partial));
+    } catch (e) { say(e.message, true); }
+    finally { b.classList.remove('busy'); }
+  }
+  $('#talk-stop').addEventListener('click', () => { haptic(); talkStop(); });
   $('#talk-form').addEventListener('submit', async e => {
     e.preventDefault();
     const box = $('#talk-text'), text = box.value.trim();
@@ -2746,6 +3048,7 @@
       if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
       let r;
       try {
+        talkSent(talkTo || room.key);
         r = await fetch(`/intercom?to=${encodeURIComponent(talkTo || room.key)}&voice=${encodeURIComponent(talkVoice)}`,
           {method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body: pcm.buffer, signal: AbortSignal.timeout(25000)});
       } catch (e) {
@@ -3370,10 +3673,11 @@
   window.jarvisRemote = {
     key(k) {
       if (!['volume_up', 'volume_down', 'mute'].includes(k) || !features().has('volume')) return;
-      send({type: 'key', key: k});
+      // Up and down move the slider, which comes up to show the level. A
+      // room with no number for its volume gets the key, as before.
+      if (k === 'mute' || !volBump(k === 'volume_up' ? VOL_NUDGE : -VOL_NUDGE)) send({type: 'key', key: k});
       // The dock's key sinks for a moment, so the phone shows it heard.
-      const b = $(`#dock [data-key="${k}"]`);
-      if (b) { b.classList.add('is-pressed'); setTimeout(() => b.classList.remove('is-pressed'), 120); }
+      volKey.classList.add('is-pressed'); setTimeout(() => volKey.classList.remove('is-pressed'), 120);
     },
   };
 
@@ -3394,7 +3698,7 @@
   setInterval(() => readMedia(), 4000);
   document.addEventListener('visibilitychange', () => {
     endTouches();
-    if (document.hidden) { forget(); wifi.open = false; talkLeave(); return; }
+    if (document.hidden) { forget(); wifi.open = false; talkLeave(); volClose(); return; }
     wifiWake();
     // Back on the phone: read everything at once, so the face is right
     // before the thumb lands.

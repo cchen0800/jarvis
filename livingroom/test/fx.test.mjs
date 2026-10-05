@@ -51,7 +51,34 @@ test('The shared script is found, and running it twice is safe',()=> {
   const run=new Function('window','document','performance','requestAnimationFrame',script+'\n;return window.jarvisFx;');
   const first=run(window,document,{now:()=>0},()=>0);
   assert.equal(run(window,document,{now:()=>0},()=>0),first,'the second run keeps the first');
-  assert.deepEqual(first.status(),{v:1,audio:'none',layers:0});
+  assert.deepEqual(first.status(),{v:2,audio:'none',layers:0,voices:0});
+  assert.deepEqual(first.stop(),{ok:true,layers:0,voices:0},'a stop with nothing playing is nothing');
+});
+
+// Chris, 2026-10-04: "the ability to pause any animation that I send to the
+// screen". The Mini asks this machine to stop its TV (homectl server.py
+// _fx_stop_living); the lights are the Mini's own to put back.
+test('Stop reaches the TV page, and only the Mini or a paired phone may press it',async t=> {
+  let stops=0,answer={ok:true,layers:2,voices:0};
+  const browser={status:async()=>({connected:true,title:'Test'}),fx:async()=>({ok:true}),fxStop:async()=> {stops++;return answer;}};
+  const app=createApp({browser,gateway:{key:KEY,peers:['127.0.0.1']}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  const post=(extra={})=>fetch(base+'/api/fx/stop',{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1','X-Jarvis-Gateway':KEY,...extra},body:'{}'});
+  assert.equal((await post({'X-Jarvis-Gateway':''})).status,401,'no key, no stop');
+  assert.equal((await post({Origin:'https://evil.example'})).status,403);
+  assert.equal(stops,0);
+  const good=await post();
+  assert.equal(good.status,200);assert.deepEqual(await good.json(),{ok:true});assert.equal(stops,1);
+  answer={ok:false,why:'the TV page did not answer'};
+  const failed=await post();
+  assert.equal(failed.status,409);assert.equal((await failed.json()).error,'the TV page did not answer');
+  // A P3 that has the effects and not yet the stop says so.
+  const old=createApp({browser:{status:browser.status,fx:browser.fx},gateway:{key:KEY,peers:['127.0.0.1']}});old.server.listen(0,'127.0.0.1');await once(old.server,'listening');
+  t.after(()=> {old.server.closeAllConnections();old.server.close();});
+  const at='http://127.0.0.1:'+old.server.address().port;
+  const r=await fetch(at+'/api/fx/stop',{method:'POST',headers:{Origin:at,'Content-Type':'application/json','X-Jarvis-Remote':'1','X-Jarvis-Gateway':KEY},body:'{}'});
+  assert.equal(r.status,409);
 });
 
 test('Only the Mini or a paired phone may send one, and a TV page that fails is said',async t=> {
@@ -100,7 +127,7 @@ test('real browser: the voice plays from the home page, and an effect draws over
   // At home: the page draws, and its sound runs with no tap.
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[0.2,1,0.6],clip:{b64:clip(2)}}),[200,{ok:true}]);
   await sleep(700);
-  assert.deepEqual(await on(browser.homeId,state),{v:1,audio:'running',layers:1,canvas:true});
+  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:1,voices:1,canvas:true});
   assert.deepEqual(await post({id:'a1',kind:'intercom',voice:'robot',seconds:2,peaks:[1],clip:{b64:clip(2)}}),[200,{ok:true}],'the same send again is taken');
   assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),1,'and plays once');
   assert.deepEqual(await post({id:'a2',kind:'intercom',voice:'normal',seconds:2,clip:{b64:Buffer.from('not a sound file at all, only words '.repeat(4)).toString('base64')}}),
@@ -109,15 +136,29 @@ test('real browser: the voice plays from the home page, and an effect draws over
   for(const name of ['airhorn','rimshot','trombone','applause','crickets']) assert.equal((await post({kind:'sound',name}))[0],200,name);
   assert.equal((await post({id:'b9',kind:'echo',word:'Steven',emoji:'🔥',count:40,takes:8,hold:3,speak:true}))[0],200);
   assert.equal((await post({id:'b8',kind:'message',text:'Dinner is ready'}))[0],200);
-  await on(browser.homeId,'window.jarvisFx.stop()');await sleep(300);
-  assert.equal(await on(browser.homeId,'Boolean(document.getElementById("__jarvis_fx"))'),false,'the canvas leaves the page when nothing plays');
+  await sleep(300);
+  assert.ok(await on(browser.homeId,'window.jarvisFx.status().layers')>=6,'the bursts, the echo and the message are all up');
+  // Stop, the way the Mini asks for it: everything ends at once.
+  const stop=()=>fetch(base+'/api/fx/stop',{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1','X-Jarvis-Gateway':KEY},body:'{}'}).then(async r=>[r.status,await r.json()]);
+  assert.deepEqual(await stop(),[200,{ok:true}]);
+  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:0,voices:0,canvas:false},'the picture and the voice are gone, and the canvas left the page');
+  await sleep(700);
+  assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),0,'and nothing that was waiting its turn starts after');
+  assert.deepEqual(await post({id:'b10',kind:'burst',name:'confetti'}),[200,{ok:true}],'the next effect plays as usual');
+  await sleep(200);
+  assert.equal(await on(browser.homeId,'window.jarvisFx.status().layers'),1);
+  await stop();
 
   // An app in front. The P3's own remote page stands in for a streaming
   // site: its rules forbid inline script and inline style.
   await browser.navigate(base+'/remote');await sleep(800);
   assert.deepEqual(await post({id:'c1',kind:'burst',name:'hearts'}),[200,{ok:true}]);
   await sleep(500);
-  assert.deepEqual(await on(browser.mediaId,state),{v:1,audio:'none',layers:1,canvas:true},'the app page draws and makes no sound');
-  assert.deepEqual(await on(browser.homeId,state),{v:1,audio:'running',layers:0,canvas:false},'the home page makes the sound and draws nothing');
+  assert.deepEqual(await on(browser.mediaId,state),{v:2,audio:'none',layers:1,voices:0,canvas:true},'the app page draws and makes no sound');
+  assert.deepEqual(await on(browser.homeId,state),{v:2,audio:'running',layers:0,voices:0,canvas:false},'the home page makes the sound and draws nothing');
+  // Stop with an app in front: the app's page stops drawing too.
+  assert.deepEqual(await stop(),[200,{ok:true}]);
+  await sleep(300);
+  assert.deepEqual(await on(browser.mediaId,state),{v:2,audio:'none',layers:0,voices:0,canvas:false},'the app page stopped drawing');
   await browser.homePage();
 });

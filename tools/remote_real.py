@@ -233,7 +233,8 @@ def main() -> int:
     # The volume keys the pretend TV has had. Presses over the Wi-Fi line make
     # no request the robot can see, so it counts them where they land.
     facts["/keys"] = lambda: {"volume_up": sum(
-        1 for e in list(devmode._EVENTS) if e.get("key") == "KEYCODE_VOLUME_UP")}
+        1 for e in list(devmode._EVENTS) if e.get("key") == "KEYCODE_VOLUME_UP"),
+        "volume": devmode._TV["volume"]}
     # A token of its own, made now and gone when this ends: the room's real
     # one never rides in this test's addresses.
     server.TOKEN = secrets.token_urlsafe(18)
@@ -469,6 +470,18 @@ def main() -> int:
         ok(mine.get("audio") == "running", "the TV app's page plays sound with nobody tapping it", mine.get("audio"))
         ok((mine.get("lights") or {}).get("ok") is True, "and the bedroom's lights play along",
            (mine.get("lights") or {}).get("why") or ", ".join((mine.get("lights") or {}).get("lights") or []))
+        # Stop, in the middle of it (Chris, 2026-10-04): the page ends its
+        # picture and the lights are back as they were, well before the four
+        # seconds the hearts had left.
+        time.sleep(0.6)
+        before_stop = time.time()
+        got = call("/fx/stop", {"to": "bedroom"})
+        mine = bedroom(got)
+        ok(mine.get("ok") is True and got.get("message") == "Stopped.", "Stop ends an effect on the home screen",
+           got.get("message") or got.get("error"))
+        ok(mine.get("screen") == "clear", "the TV page says it draws nothing after it", mine.get("screen"))
+        ok(mine.get("lights") == "back" and time.time() - before_stop < 3,
+           "and the lights are back as they were", f"{mine.get('lights')}, {time.time() - before_stop:.1f} s")
         import math
         import struct
         from homectl import fx as fx_mod
@@ -494,6 +507,15 @@ def main() -> int:
         tv_picture("4-balloons-over-the-app")
         gone = until(lambda: not (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 9)
         ok(bool(gone), "the picture leaves the app's page when it ends")
+        # Stop with an app open: the app's page stops drawing at once.
+        call("/fx", {"to": "bedroom", "kind": "burst", "name": "balloons"})
+        ok(bool(until(lambda: (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 4)),
+           "a second effect is drawn over the app")
+        before_stop = time.time()
+        got = call("/fx/stop", {"to": "bedroom"})
+        gone = until(lambda: not (server._act({"do": "dom", "selector": "#__jarvis_fx"}).get("dom") or None), 2)
+        ok(bedroom(got).get("ok") is True and bool(gone), "Stop takes it off the app's page at once",
+           f"{time.time() - before_stop:.1f} s, {got.get('message') or got.get('error')}")
 
         # --- an app that moves its own highlight (HBO Max): the arrows wake it
         down, right = {"type": "key", "key": "down"}, {"type": "key", "key": "right"}

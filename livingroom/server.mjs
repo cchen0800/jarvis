@@ -179,6 +179,11 @@ export function validateAction(action) {
   if (action.type==='text' && typeof action.text==='string' && action.text.length<=2000) return {type:'text',text:action.text};
   if (action.type==='key' && (Object.hasOwn(keys,action.key) || ['back','rewind','forward','fullscreen','volume_up','volume_down','mute'].includes(action.key))) return {type:'key',key:action.key};
   if (action.type==='home') return {type:action.type};
+  // The phone's volume slider: the volume as a number.
+  if (action.type==='volume') {
+    if(typeof action.level!=='number' || !Number.isFinite(action.level) || action.level<0 || action.level>100) throw new Error('Invalid volume.');
+    return {type:'volume',level:Math.round(action.level)};
+  }
   if (action.type==='theme') {
     if(action.step!==1 && action.step!==-1) throw new Error('Invalid theme step.');
     return {type:'theme',step:action.step};
@@ -290,6 +295,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     }
     // A theme step goes to the screensaver itself; waking would end it.
     if(action.type==='theme') return browser.themeStep(action.step);
+    // The volume is Windows' own: it needs no page and wakes nothing.
+    if(action.type==='volume') {
+      const got=await browser.volumeSet?.(action.level);
+      if(!got) throw Object.assign(new Error('This TV takes the volume one step at a time.'),{status:409});
+      return {message:'Volume '+got.level,volume:got};
+    }
     // Reading the video never wakes the screen.
     if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
     // Pause, and never play: the Mini sends it when the TV itself goes off,
@@ -500,10 +511,18 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
-        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null});
+        const volume=browser.volumeKnown?.();
+        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null,...(volume?{volume}:{})});
+      }
+      // The volume asked of Windows now, for the moment the slider opens.
+      if(req.method==='GET' && path==='/api/volume') {
+        if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
+        const got=await browser.volumeLevel?.();
+        if(!got) return respond(409,{ok:false,error:'This TV takes the volume one step at a time.'});
+        return respond(200,{ok:true,...got});
       }
       if(req.method==='POST') {
         // Same-origin JSON + an explicit header prevent forms, CSRF and DNS
@@ -529,7 +548,9 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(path==='/api/actions') {
           if(!Array.isArray(body?.actions) || !body.actions.length || body.actions.length>32) return respond(400,{error:'Send 1–32 controls.'});
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.
-          const result=await enqueue(async()=> {let last;for(const action of actions) {last=await run(action);if(last?.woke)break;}return last;});
+          const all=async()=> {let last;for(const action of actions) {last=await run(action);if(last?.woke)break;}return last;};
+          // The slider's levels need no page, so they never wait behind a press that does.
+          const result=actions.every(a=>a.type==='volume')?await all():await enqueue(all);
           return respond(200,{ok:true,...result});
         }
         if(path==='/api/fx') {
@@ -538,6 +559,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           const got=await enqueue(()=>browser.fx(spec));
           if(!got?.ok) return respond(409,{ok:false,error:got?.why || 'the TV page did not start it'});
           return respond(200,{ok:true,...(got.audio==='suspended'?{note:'The living room TV page could not play sound'}:{})});
+        }
+        if(path==='/api/fx/stop') {
+          if(!browser.fxStop) return respond(409,{ok:false,error:'This P3 has no effects yet.'});
+          const got=await enqueue(()=>browser.fxStop());
+          if(!got?.ok) return respond(409,{ok:false,error:got?.why || 'the TV page did not stop it'});
+          return respond(200,{ok:true});
         }
         if(path==='/api/command') {
           const lamp=lightCommand(body?.text);
@@ -591,6 +618,9 @@ async function main() {
   await new Promise((resolve,reject)=> {server.once('error',reject);server.listen(port,option('--host','0.0.0.0'),resolve);});
   console.log('Jarvis living room: http://'+hostname().toLowerCase()+':'+port+'/remote');
   console.log('Open the TV screen at '+home+'. Pairing code appears there.');
+  // One read of the volume now: it starts the PowerShell that stays open,
+  // and it tells the status whether this room's volume has a number.
+  browser.volumeLevel().then(got=>console.log(got?'Volume: '+got.level+' of 100.':'Volume: keys only.')).catch(()=>{});
   let stopping=false;
   const stop=async()=> {stopping=true;server.close();server.closeAllConnections();await browser.close();process.exit(0);};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
