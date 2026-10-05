@@ -34,9 +34,9 @@ showing TikTok. No press on a real TV has been read back from it yet.
   the right app, title and video place beside each.
 - On the Mini after the push: `/health` answered 200, no error in
   `homectl.log` since the start, and the report ran there.
-- Not checked: a press on a real TV, a real streaming site, and the living
-  room against the real P3. The living room's half ran only against a
-  pretend gateway.
+- The living room's half ran against the real P3 at 20:31: a look at its
+  screen and one press, both in the file.
+- Not checked: a press on a real streaming site, in either room.
 
 ## Found on the way: the TV went off and the film played on
 
@@ -53,20 +53,28 @@ showing TikTok. No press on a real TV has been read back from it yet.
   `livingroom/`, 59 pass) and the Python suite (2534 tests, the one wake
   failure). `tests/test_the_living_room_tv.py` now checks that what the
   Mini sends is on the P3's list, which is the check that was missing.
-- **Not live.** The fix is on the P3's side, and three things stand
-  between it and the living room:
-  1. The Mini cannot reach the P3 at all (2026-10-04 20:30). The P3 is on
-     the Wi-Fi at 192.168.1.52 and the Mini's gateway still asks
-     192.168.1.148. See "The living room PC cannot be reached" below.
-  2. The P3's copy is older than main. Four files differ: `server.mjs`,
-     `browser.mjs`, `apps.json` and `public\media.js`. Copying them also
-     brings the TikTok, YouTube and HBO Max fixes of 2026-10-04 to the
-     living room. Copy all four together: the new `server.mjs` expects the
-     new `browser.mjs`.
-  3. Its server must restart (`restart-jarvis-livingroom.ps1`), with the TV
-     idle.
-  Until then the record shows a refused living room press with `via`
-  `tv_off` each time the TV is turned off.
+- **Live in the living room since 2026-10-04 20:30** (main `9d6c87b`;
+  Chris: "Do all of it now"). Three steps, in this order:
+  1. Pushed. The hook restarted the Mini's server, ears and watcher.
+  2. Four files copied to the P3 from main: `server.mjs`, `browser.mjs`,
+     `apps.json` and `public\media.js`. The old ones are in
+     `backup-20261004-pause`. This also took the TikTok, YouTube and HBO
+     Max fixes of 2026-10-04 to the living room. The server was restarted
+     at 20:28 with `restart-jarvis-livingroom.ps1`, while the TV showed
+     only its home screen. The TV's Chrome kept its process.
+  3. The Mini's `gateway.json` now asks the P3 at its Wi-Fi address,
+     `http://192.168.1.52:18140`. The old file is beside it as
+     `gateway.json.before-wifi-20261004`.
+- **Read back.** Through the Mini's own door, the P3 answered the pause
+  with 200 and "Nothing was playing" (it was "Unsupported video control."
+  before), and its screensaver stayed asleep. The record of presses kept
+  both rows, its first from the real P3.
+- **Not seen:** a film that was playing stop when the TV goes off. That
+  needs something playing and the LG turned off by the phone, and the LG is
+  not connected to the Mini yet.
+- **Watch for:** the Wi-Fi address can change, and it goes away if the
+  cable returns and the Wi-Fi drops. The remote then says "The P3 is not
+  answering" again. Put the backup file back, or set the new address.
 
 ## What it does not do
 
@@ -94,6 +102,10 @@ been touched, and it is not connected yet.** Read on the Mini after the
 push: `GET /living-tv` answers in 0.01 s with `paired: false` and sends
 nothing to the TV, an unknown action does nothing, and the page carries the
 power key in both rooms.
+
+**Update, 20:30: the living room PC is reached again, over the Wi-Fi.** The
+second way below was taken (see "the record of presses" above, "Found on the
+way"). The wired link itself is still down.
 
 **The living room PC cannot be reached, and that is not this work.** The
 P3's wired link went down between 15:08 and 18:00 on 2026-10-04 (Windows
@@ -351,6 +363,9 @@ recent press that is not yours means Chris is using the TV.
 
 ## What is left
 
+- **The living room has the files since 2026-10-04 20:28** (copied with the
+  pause fix, see the top of this file). Nobody has pressed these fixes on
+  the living room TV. What this said before:
 - **The living room.** Same code, tested with its own node tests only. The
   P3 needs `livingroom/server.mjs`, `livingroom/browser.mjs`,
   `tvos/apps.json` and `tvos/media.js` (into `public/`) copied, then
