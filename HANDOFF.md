@@ -7,11 +7,33 @@ when i am scrolling, when i scroll down far enough, the page turns
 completely black cause nothing is loading in, there are times when i launch
 the app that the screen is just stuck at white as well".
 
-**Built on branch `claude/streaming-remote-nav-audit-3aa617`. Not pushed. The
-bedroom TV still runs the old code.** A push rebuilds the TV app on the Mini
-and restarts it (the hook does that when `BurseStage/Sources/` changes). So
-push only while nothing is playing on the bedroom TV, and expect the Netflix
-keychain pop-up once more, because a new build is a new app to the keychain.
+**Live on the Mini since 2026-10-04 22:34** (main `91ef6de`; Chris: "push it
+and test on the bedroom tv"). The hook rebuilt the TV app and restarted it,
+the server, the ears and the watcher. The bedroom TV was on its home screen
+with nothing playing. No error in `homectl.log` since.
+
+## What the real bedroom TV showed (22:36 to 22:40, signed in)
+
+Pressed through the room's own door, the way the phone presses, and read
+back from the page and from the TV app's log.
+
+- **Back on the first page.** YouTube opened on a search. Back answered
+  "Back to YouTube" and the signed-in front page loaded (31 videos). Back
+  again went to the search, and a third Back was Escape. The log has no
+  `about:blank` since the new app started.
+- **A long scroll.** 30 seconds down a search, at 3.3 screens a second: the
+  page went 54 screens down, YouTube loaded 106 results on the way, and the
+  page answered a question in 11 to 61 ms the whole time. 25 seconds down
+  the home feed: 47 screens, 366 videos loaded. The TV app's own picture of
+  the page showed a drawn page at the end of both.
+- **Taps.** After a scroll, the pointer was slid to a result and tapped,
+  four times. All four opened the video under the pointer, in 0.8 s each.
+- **Pages start fast.** Four opens of YouTube took 184 to 451 ms to start
+  (`panel started` in `stage.log`). No second try was needed.
+- **Put back:** Home, then the screensaver. The TV stayed on the Mini's
+  input the whole time.
+- **Left behind:** the four taps opened four skateboarding videos for under
+  a second each, then paused them. They are in Chris's YouTube history.
 
 ## What was wrong, and what changed
 
@@ -52,7 +74,8 @@ keychain pop-up once more, because a new build is a new app to the keychain.
 
 ## What is proven, and where
 
-All on the laptop: the real TV app in a window, the real YouTube signed out.
+On the laptop, before the push: the real TV app in a window, the real
+YouTube signed out.
 
 - **Back:** reproduced the white page, then the same steps gave YouTube's
   front page. `tools/remote_real.py` checks it now.
@@ -71,10 +94,12 @@ All on the laptop: the real TV app in a window, the real YouTube signed out.
 
 ## What is not proven
 
-- **The black page on the bedroom TV.** It did not show on the laptop, old
-  code or new: the laptop draws a sixth of the TV's pixels. The new scroll
-  removes the two things most likely to cause it (jumps, and a read of the
-  page ten times a second). Only the bedroom TV can show whether it is gone.
+- **The black page, as the eye sees it.** Nobody has looked at the glass.
+  The TV app's picture of the page is made by the page, not taken off the
+  screen, so it cannot show a part the screen has not drawn yet. What is
+  proven on the TV is that the page keeps up: it moved, loaded and answered
+  the whole way down. If the TV still shows black, lower `WHEEL_SPEED` in
+  `server.py` (4 screens a second); that needs a push and no new build.
 - **The wrong video after a tap.** Never reproduced by pointing: the room's
   pointer and the click agree to the pixel. The two causes found are the
   finger's roll and a tap during a scroll, and both are fixed. One more was
@@ -100,17 +125,6 @@ All on the laptop: the real TV app in a window, the real YouTube signed out.
   up in its TV app.** Another session ran the same tool on this laptop at
   that minute. It passed when run alone, on another port. The cause was not
   found.
-
-## How to take it live
-
-1. Check nothing is playing on the bedroom TV (the last `remote:` line in
-   `homectl.log`, and `/tvos/api/status`).
-2. Push. The hook rebuilds the TV app and restarts it.
-3. Read `stage.log` on the Mini: a new start, and after the first app
-   opens, a line `panel started <site> in N ms`.
-4. On the TV: open YouTube from Continue, press Back (YouTube's front
-   page, not white). Scroll far down a search (no black). Tap a video.
-5. The living room needs nothing copied.
 
 # Handoff: the living room power key aims at the wrong TV (2026-10-04, 21:50)
 
