@@ -303,8 +303,11 @@ everything reverts back to the original state including the lights."
 
 **Live in the bedroom since 2026-10-04 21:35** (main `1d00ae0`). Chris said
 "push it and test on the bedroom tv". The TV page was restarted at 21:37 with
-no app open, so it runs the new `bridge.js` and `fx.js`. The living room is
-not updated: the P3 still runs the old files.
+no app open, so it runs the new `bridge.js` and `fx.js`.
+
+**Live in the living room since 2026-10-04 23:21.** Chris said "copy the
+files to the P3", and ran the last step (the copy into place and the restart)
+himself, because this session's safety check counts that step as a deploy.
 
 ## What changed
 
@@ -357,17 +360,40 @@ test that is already red on main), 67 living room tests, `tools/remote_rpa.mjs
 --only phone` (148 checks) and `tools/remote_real.py --phone` (every check
 passed).
 
+## What the living room did (2026-10-04, 22:06 to 23:24)
+
+- **Before the copy.** The P3's four files were the exact versions from
+  before this work, so nothing of its own was lost. They are in
+  `backup-20261004-slider`. The new ones were checked in a staging folder
+  first (`C:\Users\Public\jarvis-staging-slider`, still there, safe to
+  delete): no syntax error in `volume.ps1`, `node --check` on the scripts,
+  and the new part of `volume.ps1` read Windows' volume on its first run on
+  Windows ("level 44 0": 44, not muted). PowerShell there is 5.1.
+- **After the restart (23:21:57).** The four live files equal main byte for
+  byte. The log says "Volume: 44 of 100." and the error log is empty. The
+  TV's Chrome kept its process (pid 26488 since 2026-10-03) and its page.
+  The TV page was on Home with no app open, before and after.
+- **The volume, through the Mini's door.** Status carries `volume_level` and
+  the level. A read costs about 35 ms. Down to 42: on the level 0.16 s after
+  the send. Five levels in 0.18 s: on the last one 0.02 s after the last
+  send. Back to 44 in 0.05 s. A second program on the P3 then read 44 from
+  Windows. Nothing was playing, so none of this made a sound.
+- **Stop.** With nothing playing it answers "Stopped." in 27 ms. That answer
+  comes from `jarvisFx.stop()` in the real TV page, so the page has the new
+  `fx.js`. **No effect has been played and stopped on that TV**: an effect
+  draws, plays a sound and moves the lights in a shared room, and it was
+  23:20. That is the one thing left to see there.
+- **A trap in the checking.** A POST to `/living-room/api/...` needs the
+  `Origin` header the phone page sends (the Mini's own address, or the
+  public one). Without it the door answers 403 "Use the Jarvis living-room
+  remote.", which reads like a fault and is not one.
+
 ## Still open
 
-1. **The slider under Chris's own thumb.** Every test above was sent by a
-   script on the Mini. No finger has slid it on his iPhone against the real
-   TV yet.
-2. **The P3.** Copy `livingroom/server.mjs`, `browser.mjs`, `volume.ps1` and
-   `tvos/fx.js` (into `public/`), then `restart-jarvis-livingroom.ps1`. The
-   P3's log says "Volume: N of 100." when the new part works, or "Volume:
-   keys only." when it does not. The new part of `volume.ps1` has never run
-   on Windows. That TV is shared, so ask first. Until then the slider presses
-   the key there, and Stop says "the P3 does not have Stop yet".
+1. **The slider under Chris's own thumb**, in both rooms. Every test above
+   was sent by a script on the Mini. No finger has slid it on his iPhone
+   against a real TV yet.
+2. **One effect and Stop on the living room TV**, with Chris there.
 3. **A firmware update on the bedroom TV** turns the quick way off by
    itself (the check is tied to `PS7715.5585N`). Run
    `firetv.volume_calibrate()` on the Mini again: `cd ~/apps/homectl &&
