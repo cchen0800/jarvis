@@ -7,9 +7,10 @@ bedroom kept the key's name in `homectl.log`, the living room kept nothing,
 and nothing kept the screen. He chose the text rows and a report first, and
 screenshots later only if the text leaves him guessing.
 
-**Built and committed on `claude/bookmark-app-icon-37c190`. Not pushed, so
-the Mini is not writing the file yet.** A push is a deploy; it waits for
-Chris.
+**Live on the Mini since 2026-10-04 20:09** (`6d049cb`, pushed when Chris
+said "push"). The hook restarted the server, the ears and the watcher. The
+file had its first two rows a second later: the start, and the bedroom TV
+showing TikTok. No press on a real TV has been read back from it yet.
 
 ## What it is
 
@@ -31,9 +32,20 @@ Chris.
 - `tools/remote_real.py` (the real server, the real TV app in a window, the
   test pages): every check passed, and 33 presses landed in the file with
   the right app, title and video place beside each.
-- Not checked: the Mini itself, a real streaming site, and the living room
-  against the real P3. The living room's half ran only against a pretend
-  gateway.
+- On the Mini after the push: `/health` answered 200, no error in
+  `homectl.log` since the start, and the report ran there.
+- Not checked: a press on a real TV, a real streaming site, and the living
+  room against the real P3. The living room's half ran only against a
+  pretend gateway.
+
+## Found on the way
+
+- **Turning the living room TV off does not pause the P3.** `server.py`
+  `_living_tv_action` sends `{"type": "media", "verb": "pause"}`, and the
+  P3 takes no verb called `pause` (`MEDIA_VERBS` in
+  `livingroom/server.mjs`), so it answers "Unsupported video control."
+  Not fixed here. The record will show it as a refused living room press
+  with `via` `tv_off`.
 
 ## What it does not do
 
