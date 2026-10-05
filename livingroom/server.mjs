@@ -289,7 +289,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   }
   async function run(action) {
     if(action.type==='ambient_settings')return action.saver?browser.keepSaver(action.saver,action.wallpaper):browser.ambientSettings(action.idleMinutes);
-    if(action.type==='standby')return browser.standby(action.scene,action.wallpaper);
+    if(action.type==='standby') {ambient.stale?.();return browser.standby(action.scene,action.wallpaper);}
     // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
     if(action.type==='lightsync') {
       if(!lightsync) throw new Error('Light sync is not set up on this P3.');

@@ -4,6 +4,46 @@ import { once } from "node:events";
 import { Ambient } from "../ambient.mjs";
 import { createApp, Pairing, validateAction } from "../server.mjs";
 
+test("the layouts the phone chose cross whole, and a fresh read can be asked for", async () => {
+  // Chris, 2026-10-05: he picks where the time and the news stand on a
+  // picture theme. The Mini keeps it and the TV page reads it from here.
+  let now = 100,
+    reads = 0,
+    kept = {
+      "74-cloud-door": "serif,rise,tl,tl,tl,br,off",
+      "75-under-the-sky": "auto:2",
+      "73-seaside-kitchen": '"><script>',
+      "../x": "auto",
+      "76-number": 5,
+    };
+  const ambient = new Ambient({
+    clock: () => now,
+    bridge: {
+      request: async () => {
+        reads++;
+        return { ok: true, layouts: kept };
+      },
+    },
+  });
+  assert.deepEqual((await ambient.snapshot()).layouts, {
+    "74-cloud-door": "serif,rise,tl,tl,tl,br,off",
+    "75-under-the-sky": "auto:2",
+  });
+  kept = { "74-cloud-door": "auto" };
+  now += 1000;
+  assert.equal(Object.keys((await ambient.snapshot()).layouts).length, 2);
+  assert.equal(reads, 1, "inside 45 seconds the old answer serves");
+  // The phone starts the screensaver a moment after it saves a layout.
+  ambient.stale();
+  assert.deepEqual((await ambient.snapshot()).layouts, { "74-cloud-door": "auto" });
+  assert.equal(reads, 2);
+  for (const junk of [null, [], "x", 3]) {
+    kept = junk;
+    ambient.stale();
+    assert.deepEqual((await ambient.snapshot()).layouts, {});
+  }
+});
+
 test("ambient reads are shared, cached and survive a failed refresh", async () => {
   let now = 100,
     reads = 0,

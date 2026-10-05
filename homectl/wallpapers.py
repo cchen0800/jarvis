@@ -253,6 +253,52 @@ def themes() -> list[dict]:
     return list(_themes["rows"])
 
 
+# --- Where a picture theme's words stand ---------------------------------------
+# Chris, 2026-10-05: "i can choose where i want the time news etc". A theme
+# made from a picture (design/screensavers/picture.js) takes a layout: a look,
+# a way of moving, and one of nine places (or off) for each of the time, the
+# date, the weather, the news and the song. The phone sends one for a theme,
+# both TVs read it from here, and the theme's own comes back when it is
+# cleared. "auto:2" is the second other layout picture.js chooses.
+LAYOUTS_FILE = config.APP_DIR / "var" / "theme_layouts.json"
+LAYOUT = re.compile(r"^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)"
+                    r"(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$")
+_layouts_lock = threading.Lock()
+
+
+def layouts() -> dict:
+    """{theme id: layout} for every theme whose layout the phone changed."""
+    try:
+        row = json.loads(LAYOUTS_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(row, dict):
+        return {}
+    return {k: v for k, v in row.items()
+            if isinstance(k, str) and THEME_ID.match(k) and isinstance(v, str) and LAYOUT.match(v)}
+
+
+def set_layout(theme, layout) -> dict:
+    """Keep `layout` for a picture theme, or give the theme its own back
+    (`layout` empty). Only a theme in the Pictures group takes one, and only
+    text in the layout's own grammar is kept, because a TV page reads it."""
+    if not any(t["id"] == theme and t["group"] == "Pictures" for t in themes()):
+        raise ValueError("That theme has no layout to change.")
+    if layout not in (None, "") and not (isinstance(layout, str) and LAYOUT.match(layout)):
+        raise ValueError("That is not a layout.")
+    with _layouts_lock:
+        row = layouts()
+        if layout:
+            row[theme] = layout
+        else:
+            row.pop(theme, None)
+        LAYOUTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LAYOUTS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(row))
+        tmp.replace(LAYOUTS_FILE)
+    return {"ok": True, "theme": theme, "layout": layout or "", "layouts": row}
+
+
 def _saver(value) -> str | None:
     """`value` if it names a screensaver a TV has, else None."""
     if value in SAVERS:

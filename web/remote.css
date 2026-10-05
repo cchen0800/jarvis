@@ -530,6 +530,22 @@ body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face
 .wall-pick[aria-pressed="true"] span { color: var(--ink); }
 /* Smiski and the themes are TV pictures, wider than tall, in two rows. */
 .walls.wide { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 132px; gap: 12px 10px; }
+/* Where the words stand on a picture theme: a small TV with nine places. */
+.layout { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.layout[hidden] { display: none; }
+.lay-tools { display: flex; gap: 8px; }
+.lay-screen { position: relative; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); aspect-ratio: 16 / 9; border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, .08) center / cover; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); }
+.lay-screen button { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 8px; min-width: 0; align-items: flex-start; justify-content: flex-start; --press: .96; }
+.lay-screen button[data-at^="m"] { justify-content: center; }
+.lay-screen button[data-at^="b"] { justify-content: flex-end; }
+.lay-screen button[data-at$="c"] { align-items: center; }
+.lay-screen button[data-at$="r"] { align-items: flex-end; }
+.lay-screen button::before { content: ""; position: absolute; inset: 3px; border-radius: 13px; border: 1px dashed rgba(255, 255, 255, .34); background: rgba(8, 12, 20, .12); transition: background-color .2s ease, border-color .2s ease; }
+.lay-screen button[aria-pressed="true"]::before { border: 1.5px solid #fff; background: rgba(8, 12, 20, .3); }
+.lay-screen i { position: relative; font-style: normal; font-size: 10px; font-weight: 700; line-height: 1; padding: 4px 6px; border-radius: 7px; background: rgba(8, 12, 20, .62); color: rgba(255, 255, 255, .86); white-space: nowrap; }
+.lay-screen i.on { background: var(--white); color: var(--dark); }
+#lay-parts button.off { opacity: .5; text-decoration: line-through; }
+.layout .seg button { padding: 0 4px; }
 .walls.wide .wall-pick { width: 132px; }
 .walls.wide .wall-pick img, .wall-pick .drawn { display: block; width: 132px; height: 74px; object-fit: cover; border-radius: 14px; background: rgba(255, 255, 255, .08); }
 .walls.wide .wall-pick::before { width: 140px; height: 82px; border-radius: 18px; }

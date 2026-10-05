@@ -6147,6 +6147,11 @@ def _tvos_standby() -> dict:
         follow = None
     if follow:
         out.update(follow)
+    # The layouts the phone chose for themes made from a picture.
+    try:
+        out["layouts"] = wallpapers.layouts()
+    except Exception:
+        pass
     try:
         out["music"] = tvos_mod.standby_music(spotify.current(), time.time())
     except Exception:
@@ -6721,7 +6726,8 @@ ROUTES = {
         # The phone remote's pictures, and which one each room wears.
         "/wallpapers": lambda q, b: {"ok": True, "wallpapers": wallpapers.gallery(),
                                      "rooms": wallpapers.chosen(),
-                                     "themes": wallpapers.themes()},
+                                     "themes": wallpapers.themes(),
+                                     "layouts": wallpapers.layouts()},
         "/timers":   lambda q, b: timers.list_timers(),
         "/costs":    lambda q, b: costs.summary(),
         "/conversation": lambda q, b: (
@@ -6812,6 +6818,8 @@ ROUTES = {
                         source=b.get("source"),
                         rotate=b.get("rotate") if "rotate" in b else None,
                         saver=b.get("saver")),
+        # Where a picture theme's words stand (design/screensavers/picture.js).
+        "/wallpapers/layout": lambda q, b: wallpapers.set_layout(b.get("theme"), b.get("layout")),
         # Light sync (tvos/lightsync.html). The page posts each frame's strip
         # colours here; homectl/strip.py streams them and ends the sync when
         # the page goes quiet.

@@ -71,6 +71,16 @@ soft shade at the head and the foot so the home screen's text reads.
   lies behind it. `tools/picture_theme.py read THEME` writes the map that
   choice reads. To try one: `74-cloud-door.html?layout=serif,rise,tl,tl,tl,br,bl`
   or `?layout=auto:2` (the second other choice).
+- **The phone moves the words.** Settings, Screensaver, Themes: with a
+  picture theme picked, a small TV shows nine places. Pick a part (Time,
+  Date, Weather, News, Song), then its place, or Hide; pick a look and a
+  motion; Shuffle asks for the next layout chosen for the picture, Reset
+  gives the theme its own back. The Mini keeps one line of text per theme
+  (`var/theme_layouts.json`, `POST /wallpapers/layout`), the same for both
+  rooms. The bedroom's page reads it in its screensaver data, the living
+  room's through the P3's helper on the Mini, and `tvos/standby.js` hands
+  it to the theme. Four files check that text against one pattern
+  (`homectl/wallpapers.py` LAYOUT); a test keeps them the same.
 - **A Pinterest board makes themes by itself.** `tools/board.py run BOARD`
   reads a public board's feed and, for each new pin, does every step above
   with no hand in it: a model names the picture and says what should move,

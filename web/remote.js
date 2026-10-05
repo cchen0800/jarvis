@@ -113,7 +113,7 @@
   // A face the phone shows over the TV's own for a moment: 'apps' (Now was
   // tapped) or 'pad' (the dock's Pointer). A change on the TV puts it away.
   let shown = '';
-  let walls = [], choices = {}, source = null, themes = [];
+  let walls = [], choices = {}, source = null, themes = [], layouts = {};
   let speed = Number(store.get('speed', 1.5));
   if (!(speed >= 0.5 && speed <= 3)) speed = 1.5;
 
@@ -3159,6 +3159,7 @@
       walls = got.wallpapers || [];
       choices = got.rooms || {};
       themes = got.themes || [];
+      layouts = got.layouts || {};
     } catch { /* keep what we have */ }
     paintWall();
     if (panel === 'settings') paintSettings();
@@ -3312,6 +3313,7 @@
     for (const b of $$('#walls [data-id]')) b.setAttribute('aria-pressed', String(c.saver === 'photos' && Boolean(showing) && showing.id === b.dataset.id));
     for (const b of $$('#walls [data-saver]')) b.setAttribute('aria-pressed', String(c.saver === b.dataset.saver));
     $('#rotate-row').hidden = !photos;
+    paintLayout();
     $('#rotate').checked = Boolean(c.rotate);
     if (room.key === 'living') {
       const idle = here().status?.ambient?.idleMinutes;
@@ -3583,6 +3585,106 @@
       say(out.message || (minutes ? 'TV off in ' + minutes + ' min' : 'Sleep timer off'));
     } catch (e) { say(e.message, true); }
     if (living) readTv(r); else pollSoon(300);
+  });
+
+  // ---------------------------------------------------------- the layout
+  // A theme made from a picture (the Pictures group) shows the time, the
+  // date, the weather, the news and the song, each at one of nine places
+  // or hidden, in one of five looks, arriving in one of five ways. The
+  // phone sends one line of text for a theme ('serif,rise,tl,tl,tl,br,bl',
+  // or 'auto:2' for the second other layout chosen for the picture), the
+  // Mini keeps it, and both TVs read it from there. The part that chooses
+  // is the theme's own file (design/screensavers/picture.js), loaded here
+  // so the phone and the TVs agree on what 'auto' means for a picture.
+  const LAY_PARTS = [['time', 'Time'], ['date', 'Date'], ['weather', 'Weather'], ['news', 'News'], ['song', 'Song']];
+  const layFacts = {};                 // theme id -> {map, focus, own}, read once from the theme's page
+  let layPart = 'time', layKey = '', layLib = null;
+  const layTheme = () => { const t = themes.find(x => x.id === choice().saver); return t && t.group === 'Pictures' ? t : null; };
+  function layLoad(t) {
+    layLib = layLib || new Promise((done, fail) => {
+      const tag = el('script', {src: '/tvos/themes/picture.js'});
+      tag.onload = () => window.PictureLayout ? done(window.PictureLayout) : fail(new Error('no layout'));
+      tag.onerror = () => { layLib = null; fail(new Error('no layout')); };
+      document.head.append(tag);
+    });
+    const facts = layFacts[t.id] || (layFacts[t.id] = fetch('/tvos/themes/' + t.id + '.html', {credentials: 'same-origin'}).then(r => r.ok ? r.text() : Promise.reject(new Error('no theme')))
+      .then(page => {
+        const f = /focus: \[([\d.]+), ([\d.]+)\]/.exec(page), own = /\n  layout: '([a-z0-9:,]+)'/.exec(page);
+        return {map: (/\n  map: '([0-9a-f]+)'/.exec(page) || [])[1] || '', focus: f ? [Number(f[1]), Number(f[2])] : [.5, .5],
+          seed: ((/\n  image: 'pictures\/([a-z0-9-]+\.jpg)'/.exec(page) || [])[1]) || t.id,
+          // A theme with words of its own (cards: false) has no layout until one is picked.
+          own: own ? own[1] : /cards: false/.test(page) ? null : 'glass,rise,bl,bl,bl,br,bl'};
+      }).catch(e => { delete layFacts[t.id]; throw e; }));
+    return Promise.all([layLib, facts]);
+  }
+  // The layout a theme wears now, made whole: what was kept for it, else its own.
+  function layNow(L, facts, id) {
+    const kept = layouts[id] || facts.own || 'auto';
+    const auto = /^auto(?::(\d+))?$/.exec(kept);
+    return {kept: layouts[id] || '', n: auto ? Number(auto[1] || 0) : -1,
+      at: auto ? L.choose({map: facts.map, focus: facts.focus, seed: facts.seed, n: Number(auto[1] || 0)}) : L.parse(kept)};
+  }
+  function paintLayout() {
+    const t = source === 'themes' ? layTheme() : null, box = $('#layout');
+    box.hidden = !t;
+    if (!t) { layKey = ''; return; }
+    layLoad(t).then(([L, facts]) => {
+      if (layTheme() !== t || source !== 'themes') return;
+      const now = layNow(L, facts, t.id), key = [room.key, t.id, L.text(now.at), layPart, now.kept].join('|');
+      if (key === layKey) return;
+      layKey = key;
+      const screen = $('#lay-screen');
+      screen.style.backgroundImage = 'url("/tvos/themes/thumbs/' + t.id + '.jpg")';
+      refill(screen, L.SPOTS.map(at => el('button', {type: 'button', 'data-at': at, 'aria-pressed': String(now.at[layPart] === at),
+        'aria-label': LAY_PLACE[at], onclick: () => layPut(t, {[layPart]: at})},
+      ...LAY_PARTS.filter(([k]) => now.at[k] === at).map(([k, name]) => el('i', {class: k === layPart ? 'on' : ''}, name)))));
+      refill($('#lay-parts'), [...LAY_PARTS.map(([k, name]) => el('button', {type: 'button', 'data-part': k, class: now.at[k] === 'off' ? 'off' : '',
+        'aria-pressed': String(k === layPart), onclick: () => { layPart = k; paintLayout(); }}, name)),
+      el('button', {type: 'button', 'data-part-off': '', 'aria-pressed': String(now.at[layPart] === 'off'),
+        onclick: () => layPut(t, {[layPart]: now.at[layPart] === 'off' ? 'bl' : 'off'})}, 'Hide')]);
+      // The two rows of buttons are in the page, so their white pill slides: only the pick is set here.
+      for (const b of $$('#lay-look button')) b.setAttribute('aria-pressed', String(b.dataset.look === now.at.look));
+      for (const b of $$('#lay-motion button')) b.setAttribute('aria-pressed', String(b.dataset.motion === now.at.motion));
+      $('#lay-reset').disabled = !now.kept;
+    }).catch(() => { box.hidden = true; });
+  }
+  const LAY_PLACE = {tl: 'Top left', tc: 'Top', tr: 'Top right', ml: 'Left', mc: 'Middle', mr: 'Right', bl: 'Bottom left', bc: 'Bottom', br: 'Bottom right'};
+  // Keep a layout for the theme, then show it: the screensaver starts on a
+  // TV that is resting, and a TV with something on is left alone.
+  async function laySave(t, text) {
+    const before = layouts[t.id];
+    if (text) layouts[t.id] = text; else delete layouts[t.id];
+    paintLayout();
+    try {
+      const out = await call('/wallpapers/layout', {theme: t.id, layout: text});
+      layouts = out.layouts || layouts;
+    } catch (e) {
+      if (before) layouts[t.id] = before; else delete layouts[t.id];
+      paintLayout(); say(e.message, true);
+      return;
+    }
+    paintLayout();
+    const at = tvAt();
+    if (at === 'off' || at === 'busy') { say(at === 'off' ? 'Saved' : 'Saved. It shows the next time the ' + room.tv + ' rests.'); return; }
+    try {
+      await tvAction(room.key === 'living' ? {type: 'standby', scene: livingScene(t.id)} : {type: 'ambient'});
+      if (here().status) saverSaid(true);
+      say('On the ' + room.tv + ' now');
+      pollSoon(600, 1800);
+    } catch (e) { say(e.message, true); }
+  }
+  // One change to the layout the theme wears now.
+  function layPut(t, patch) {
+    layLoad(t).then(([L, facts]) => laySave(t, L.text({...layNow(L, facts, t.id).at, ...patch}))).catch(e => say(e.message, true));
+  }
+  $('#lay-shuffle').addEventListener('click', () => {
+    const t = layTheme();
+    if (t) layLoad(t).then(([L, facts]) => laySave(t, 'auto:' + (Math.max(0, layNow(L, facts, t.id).n) % 20 + 1))).catch(e => say(e.message, true));
+  });
+  $('#lay-reset').addEventListener('click', () => { const t = layTheme(); if (t) laySave(t, ''); });
+  for (const b of $$('#lay-look button, #lay-motion button')) b.addEventListener('click', () => {
+    const t = layTheme();
+    if (t) layPut(t, b.dataset.look ? {look: b.dataset.look} : {motion: b.dataset.motion});
   });
 
   // ---------------------------------------------------------- wallpaper

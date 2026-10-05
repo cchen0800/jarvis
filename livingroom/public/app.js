@@ -1398,6 +1398,7 @@
       weather: ambient.weather,
       music: musicArt() ? ambient.music : null,
       photos: pool.map((w) => ({ src: w.src, title: w.title, credit: w.credit })),
+      layouts: ambient.layouts || {},
       headlines: (ambient.headlines || []).map((h) =>
         storyPhotos.get(h.title) ? { ...h, photo: storyPhotos.get(h.title) } : h,
       ),

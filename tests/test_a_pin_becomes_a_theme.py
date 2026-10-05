@@ -14,17 +14,28 @@ model and no TV:
 - tools/picture_theme.py `read` writes the map that choice reads.
 - tools/board.py reads a Pinterest board's feed and asks fal.ai for a clip
   that starts and ends on the same frame.
+- The phone sends a layout for a theme (web/remote.js, Settings). The Mini
+  keeps it (homectl/wallpapers.py) and both TVs read it from there: the
+  bedroom's page in its screensaver data, the living room's through the
+  P3's helper on the Mini. Only text in the layout's own grammar is kept,
+  because a TV page puts it in an address.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from tests import support  # noqa: F401  dev profile before the room's code loads
+from homectl import wallpapers
+import server
 
 ROOT = Path(__file__).resolve().parent.parent
 THEMES = ROOT / "design" / "screensavers"
@@ -196,6 +207,72 @@ class TheClipFromFal(unittest.TestCase):
         said = board.motion_of("74-cloud-door")
         self.assertIn("camera is locked off", said)
         self.assertIn("last frame is the same as the first frame", said)
+
+
+class TheLayoutThePhoneChose(unittest.TestCase):
+    def setUp(self) -> None:
+        self.home = Path(tempfile.mkdtemp())
+        self.file = self.home / "apps" / "homectl" / "var" / "theme_layouts.json"
+        self.file.parent.mkdir(parents=True)
+        p = patch.object(wallpapers, "LAYOUTS_FILE", self.file)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_picture_theme_keeps_a_layout_and_gives_it_back(self) -> None:
+        got = wallpapers.set_layout("74-cloud-door", "serif,rise,tl,tl,tl,br,off")
+        self.assertEqual((got["ok"], got["layout"]), (True, "serif,rise,tl,tl,tl,br,off"))
+        wallpapers.set_layout("75-under-the-sky", "auto:3")
+        self.assertEqual(wallpapers.layouts(), {"74-cloud-door": "serif,rise,tl,tl,tl,br,off", "75-under-the-sky": "auto:3"})
+        # Empty gives the theme its own layout back.
+        self.assertEqual(wallpapers.set_layout("74-cloud-door", "")["layouts"], {"75-under-the-sky": "auto:3"})
+        self.assertEqual(wallpapers.set_layout("75-under-the-sky", None)["layouts"], {})
+
+    def test_only_a_picture_theme_and_only_a_real_layout(self) -> None:
+        for theme in ("01-molten-chrome", "99-not-a-theme", "", None, "../server"):
+            with self.assertRaises(ValueError, msg=theme):
+                wallpapers.set_layout(theme, "auto")
+        for layout in ("serif", "serif,rise,tl,tl,tl,br", "serif,rise,tl,tl,tl,br,xx", "neon,rise,tl,tl,tl,br,bl",
+                       "auto:999", "auto:1&x=1", "<script>", 7, {"look": "serif"}):
+            with self.assertRaises(ValueError, msg=str(layout)):
+                wallpapers.set_layout("74-cloud-door", layout)
+        self.assertEqual(wallpapers.layouts(), {})
+        # A file somebody edited by hand: what is not a layout is not handed on.
+        self.file.write_text(json.dumps({"74-cloud-door": "poster,wipe,ml,ml,ml,ml,bl", "75-under-the-sky": "\"><script>",
+                                         "../x": "auto", "73-seaside-kitchen": 5}))
+        self.assertEqual(wallpapers.layouts(), {"74-cloud-door": "poster,wipe,ml,ml,ml,ml,bl"})
+
+    def test_both_tvs_and_the_phone_read_the_same_layouts(self) -> None:
+        wallpapers.set_layout("74-cloud-door", "fine,wipe,bl,tl,tl,br,tr")
+        want = {"74-cloud-door": "fine,wipe,bl,tl,tl,br,tr"}
+        # The bedroom's page, in its screensaver data.
+        self.assertEqual(server._tvos_standby()["layouts"], want)
+        # The living room's, through the P3's helper on the Mini.
+        spec = importlib.util.spec_from_file_location("lights_bridge_for_layouts", ROOT / "livingroom" / "bridge" / "lights_bridge.py")
+        bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bridge)
+
+        def no_call(*args, **kwargs):
+            raise OSError("no room in a test")
+        with patch.object(Path, "home", return_value=self.home):
+            self.assertEqual(bridge.ambient(no_call)["layouts"], want)
+            self.file.write_text(json.dumps({**want, "75-under-the-sky": "nope", "bad id": "auto"}))
+            self.assertEqual(bridge.ambient(no_call)["layouts"], want, "the helper checks the file again itself")
+        self.file.unlink()
+        with patch.object(Path, "home", return_value=self.home):
+            self.assertEqual(bridge.ambient(no_call)["layouts"], {})
+
+    def test_the_tvs_page_and_the_theme_hold_the_same_grammar(self) -> None:
+        """Four places check a layout's text: the Mini, its helper for the
+        P3, the P3, and the screensaver page. One that falls behind would
+        drop a layout the others pass."""
+        mine = wallpapers.LAYOUT.pattern
+        for path in ("tvos/standby.js", "livingroom/ambient.mjs", "livingroom/bridge/lights_bridge.py"):
+            text = re.sub(r'"\s*\n\s*r"', "", (ROOT / path).read_text())      # a pattern written over two lines
+            self.assertIn(mine, text.replace("\\\\", "\\"), path)
+        page = (THEMES / "picture.js").read_text()
+        for word in re.findall(r"[a-z]{2,6}", mine):
+            if word not in ("auto", "off"):
+                self.assertIn(f"'{word}'", page, f"picture.js does not know {word}")
 
 
 if __name__ == "__main__":

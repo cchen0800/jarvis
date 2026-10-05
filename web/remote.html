@@ -353,6 +353,14 @@
     <div class="seg" role="group" aria-label="Collection"><button type="button" data-source="smiski" aria-pressed="false">Smiski</button><button type="button" data-source="themes" aria-pressed="false">Themes</button><button type="button" data-source="bing" aria-pressed="true">Photos</button><button type="button" data-source="wallhaven" aria-pressed="false">Art</button></div>
     <div id="walls" class="walls" role="group" aria-label="Screensaver"></div>
     <label class="row" id="rotate-row"><span>Change every 3 minutes</span><input type="checkbox" switch class="switch" id="rotate"></label>
+    <!-- Where the words stand on a theme made from a picture. Pick a part, then its place. -->
+    <div class="layout" id="layout" hidden>
+      <div class="row-head"><h3>Layout</h3><span class="lay-tools"><button type="button" class="pill" id="lay-reset">Reset</button><button type="button" class="pill" id="lay-shuffle">Shuffle</button></span></div>
+      <div class="lay-screen" id="lay-screen" role="group" aria-label="Place"></div>
+      <div class="chips" id="lay-parts" role="group" aria-label="Part"></div>
+      <div class="seg" id="lay-look" role="group" aria-label="Look"><button type="button" data-look="glass" aria-pressed="false">Glass</button><button type="button" data-look="poster" aria-pressed="false">Poster</button><button type="button" data-look="serif" aria-pressed="false">Serif</button><button type="button" data-look="fine" aria-pressed="false">Fine</button><button type="button" data-look="block" aria-pressed="false">Block</button></div>
+      <div class="seg" id="lay-motion" role="group" aria-label="Motion"><button type="button" data-motion="rise" aria-pressed="false">Rise</button><button type="button" data-motion="fade" aria-pressed="false">Fade</button><button type="button" data-motion="wipe" aria-pressed="false">Wipe</button><button type="button" data-motion="zoom" aria-pressed="false">Zoom</button><button type="button" data-motion="type" aria-pressed="false">Type</button></div>
+    </div>
 
     <h2>TV</h2>
     <div class="row" data-only="living" hidden><span>Screensaver starts when idle</span><button type="button" class="pill" id="idle">5 min</button></div>

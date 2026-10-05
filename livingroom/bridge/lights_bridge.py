@@ -138,7 +138,7 @@ def ambient(call):
     """Fixed read requests only. No caller-supplied paths, files or music actions."""
     from urllib.parse import urlparse
     import time
-    out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": []}
+    out = {"ok": True, "weather": None, "wallpapers": [], "music": None, "headlines": [], "layouts": {}}
     try:
         w = call("/weather", None)
         now, day = w.get("now") or {}, (w.get("days") or [{}])[0]
@@ -161,6 +161,17 @@ def ambient(call):
                                               "src": src, "from": source,
                                               "title": str(row.get("title", ""))[:120],
                                               "credit": str(row.get("credit", ""))[:200]})
+    except Exception:
+        pass
+    # Where the words stand on a theme made from a picture, as the phone
+    # chose (homectl/wallpapers.py keeps the file and the same grammar).
+    try:
+        import re
+        ok = re.compile(r"^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)"
+                        r"(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$")
+        kept = json.loads((Path.home() / "apps/homectl/var/theme_layouts.json").read_text())
+        out["layouts"] = {k: v for k, v in list(kept.items())[:99]
+                          if isinstance(k, str) and re.match(r"^\d\d-[a-z0-9-]{1,56}$", k) and isinstance(v, str) and ok.match(v)}
     except Exception:
         pass
     try:

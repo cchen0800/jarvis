@@ -587,8 +587,13 @@
         lights:data.lights.slice(0,3).map(l=>({name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
         headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
     }
+    // A theme made from a picture takes a layout (where its words stand):
+    // the one the phone chose for it, or '' for its own. Only text in the
+    // layout's own grammar goes on.
+    const LAYOUT=/^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$/;
+    const layoutOf=id=>{const l=data.layouts?.[id];return typeof l==='string' && LAYOUT.test(l)?l:'';};
     function postTheme() {
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused},location.origin);
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id)},location.origin);
     }
     let paused=false;
     function openTheme(id) {
@@ -597,7 +602,9 @@
       frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
       frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
       frame.addEventListener('load',postTheme);
-      frame.src=BASE+id+'.html';
+      // The layout goes in the address too, so the theme opens in it and
+      // its own layout never shows first.
+      frame.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
       under.append(frame);under.hidden=false;
       try {opts.onUnder?.(id);} catch {}
     }

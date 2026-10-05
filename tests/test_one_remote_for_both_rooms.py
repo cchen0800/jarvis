@@ -374,7 +374,7 @@ class TheRoomsPicturesTests(unittest.TestCase):
 
     def test_a_guest_cannot_read_or_pick_pictures(self) -> None:
         with patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON})):
-            for path in ("/wallpapers", "/wallpapers/choose"):
+            for path in ("/wallpapers", "/wallpapers/choose", "/wallpapers/layout"):
                 self.assertFalse(server.api_allowed(path, "127.0.0.1", "", proxied=True, sso=AARON), path)
                 self.assertTrue(server.api_allowed(path, "127.0.0.1", "", proxied=True, sso=CHRIS), path)
 
