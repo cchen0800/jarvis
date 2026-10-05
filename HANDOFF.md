@@ -2,12 +2,12 @@
 
 Chris: "Can we add an animation, like a really nice, beautiful one when I hit
 the wake button and get rid of the screensaver and vice versa when i set the
-screensaver".
+screensaver". Then: "push it and test on the bedroom tv".
 
-**Built and tested on the laptop, on branch
-`claude/wake-screensaver-animations-31583a`. Not pushed, so nothing is live.**
-Chris was sent two short videos of it (in the worktree, `var/preview/`). He
-has not said yes to the look yet.
+**Live in the bedroom since 2026-10-04 23:03** (main `395e93b`, pushed at
+23:02). The TV page was restarted at 23:03 with no app open, so it runs the
+new `standby.js`. The living room is not updated: the P3 still runs the old
+files.
 
 ## What it does
 
@@ -25,49 +25,69 @@ has not said yes to the look yet.
   over and nothing jumps.
 - How it is built, and why: `tvos/README.md`, "Coming up and going away".
 
-## A second fix in the same branch
+## A second fix in the same push
 
 The phone's Previous and Next theme made the bedroom TV step, and then the
 phone said "The screensaver did not answer." The server dropped the theme's
-name from the TV's answer (`server._act_result`). Fixed in its own commit.
+name from the TV's answer (`server._act_result`). Fixed in its own commit
+(`416bfd0`). On the real TV the phone now hears "Photos · 5 of 55".
 
-## What is proven, and what is not
+## What the real bedroom TV did (2026-10-04, 23:03 to 23:05)
 
-- **Proven on the laptop:** 2,594 Python tests (one failure, the wake test
-  already red on main). 7 of them are new and run both moves in headless
-  Chrome: the big clock starts and ends on the small one to half a pixel, a
-  press in the middle turns the move round, and the home screen is whole
-  after. The living room's node tests with the real browser test.
-  `tools/remote_real.py --phone`, 92 checks with the real server and the real
-  TV app, 7 of them new: the screensaver comes up, wakes, and comes back in
-  the middle of a wake.
-- **Not proven:** anything on a real TV. Nobody has watched it in the TV
-  app's own browser engine: the real-chain check proves the moves start
-  and end there, not how they look. The bedroom's link shows 30 pictures a
-  second, so how smooth it is there is not known.
+Every press went through the room's own API on the Mini, the way the phone's
+press does. The TV was on the Mini's input, on Home, with the screensaver up
+(Photos). It was left the same way.
 
-## What Chris has to say yes to
+- **It comes up and wakes, three rounds in a row.** The TV page said "up"
+  0.16 to 0.30 s after the press was answered, and "gone" at once on a wake.
+  A wake press is answered in 0.03 s.
+- **A wake in the middle of coming up** (0.35 s in) put it away, and the TV
+  was on Home.
+- **Next theme in the middle of a wake** (0.25 s in) brought it back, and the
+  phone was told "Photos · 5 of 55".
+- **The home screen took arrow presses after all of it.**
+- **The moves are light on the Mini.** Percent of one core, read each second:
 
-1. **The look.** If he wants it slower, faster or different, the times are
-   plain numbers in `comeUp` and `goAway` in `tvos/standby.js`.
-2. **Push** (`git push origin HEAD:main` from the worktree, after a rebase).
-   It restarts the room's server, because the theme fix is in `server.py`.
-   Then `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the
-   Mini with no app open, so the bedroom TV page loads the new files.
-3. **The P3:** copy `tvos/standby.js` and `tvos/standby.css` into `public/`,
-   and `livingroom/public/app.js`, then reload `/tv` over CDP. The volume
-   files from the handoff below are still owed there too. That TV is
-   shared, so ask first.
+  | | the compositor | the page's graphics process | the page |
+  | --- | --- | --- | --- |
+  | Home, at rest | 1 | 0 | 0 |
+  | Screensaver up and still (Photos) | 27 to 28 | 1 to 2 | 11 to 13 |
+  | The second of a wake | 31 | 18 | 12 |
+  | Coming up | 30 | 7 to 11 | 12 |
+
+  The screensaver itself costs the compositor about 28 percent while it is
+  up (the photo drifts). The moves add about a fifth of one core for one
+  second. Nothing near the 100 to 400 percent that went with a laggy TV.
+- **The first screensaver press after the TV page restarts took 3.25 s to
+  answer.** The next two took 0.30 and 0.60 s. Not looked into.
+- **The TV link is still 4K at 30 pictures a second**, so no move can be
+  smoother than that until the Mini's display setting changes.
+
+Before the push, on the laptop, on the code as pushed: 2,618 Python tests
+(one failure, the wake test already red on main), 68 living room tests, and
+`tools/remote_real.py --phone` (104 checks, every one passed).
+
+## Still open
+
+1. **Chris's own eyes.** No script can see the picture on the TV. Press Wake
+   on the phone, then the screensaver button. If it should be slower, faster
+   or different, the times are plain numbers in `comeUp` and `goAway` in
+   `tvos/standby.js`.
+2. **The P3:** copy `tvos/standby.js` and `tvos/standby.css` into `public/`,
+   and `livingroom/public/app.js`, then reload `/tv` over CDP. That TV is
+   shared, so ask first. Until then the living room fades the old way.
 
 ## Traps met
 
 - **The browser pane cannot show it.** Its page counts as hidden, and
   `standby.js` skips every move on a hidden page. Use headless Chrome:
   `Page.startScreencast` gives real frames.
+- **`top` cuts long process names**, so "the page's graphics process" read as
+  zero at first. Read the process numbers from `ps`, then ask `top` by number.
 - **Two tests fail at random on untouched code:** the remote's record of
   presses (`tests/test_the_remote_keeps_a_record.py`, line 214) and the
   living room's browser test (`livingroom/test/browser.test.mjs`, line 55).
-  Neither is this change.
+  Neither is this change. Another session has them.
 - **`tools/remote_real.py` uses ports 18151 and 18152.** Another session's
   run can hold them. Pass `--port`.
 
