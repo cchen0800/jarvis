@@ -90,6 +90,8 @@
   // The clock shrinking on a wake: off at once, then a glide the eye can
   // follow all the way down (the curve of an iOS sheet).
   const GLIDE='cubic-bezier(.32,.72,0,1)';
+  // How long the screensaver takes to go on a wake, in milliseconds.
+  const AWAY_MS=700;
   const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   const able=n=>Boolean(n && n.animate && !document.hidden);
   const moves=n=>able(n) && !calm();
@@ -304,23 +306,63 @@
     // its way starts from where it is now, so a wake in the middle of
     // falling asleep (or the reverse) turns round on the spot.
     const flights={own:new Map(),home:new Map()};
-    const land=side=>{for(const f of flights[side].values()) f.a.cancel();flights[side].clear();};
-    function fly(side,n,pose,arriving,opts) {
+    const drop=(side,n)=>{flights[side].get(n)?.a.cancel();flights[side].delete(n);};
+    const land=side=>{for(const n of [...flights[side].keys()]) drop(side,n);};
+    // A move is many parts, and they must start as one. The bedroom TV
+    // (WebKit, 4K, 30 pictures a second) showed two faults when they did
+    // not: a part that started late lost its first frames and jumped, and
+    // the first picture took so long to draw that the move was under way
+    // before it was seen. So a part that waits its turn has the wait inside
+    // its frames, never as a delay: every part is then moving from the
+    // first moment, and the screen's own clock runs all of them together.
+    // And every part is made held on its first frame. `release` starts
+    // them together once that frame is on the screen.
+    let batch=null,run=0;
+    const hold=()=>{batch=[];return ++run;};
+    function release(mine,started,done) {
+      const list=batch||[];batch=null;
+      let went=false;
+      const go=()=>{
+        if(went) return;went=true;clearTimeout(late);
+        // A part that a newer move did not take over still runs: nothing
+        // is ever left held.
+        for(const a of list) if(a.playState==='paused') a.play();
+        if(mine===run) started?.();
+      };
+      // The first frame draws the held picture; the second comes once it
+      // is on the screen. A page that has stopped drawing still lets go.
+      const late=setTimeout(go,300);
+      requestAnimationFrame(()=>requestAnimationFrame(go));
+      if(done) Promise.allSettled(list.map(a=>a.finished)).then(()=>{if(mine===run) done();});
+    }
+    const styleOf=(n,keys)=>{const c=getComputedStyle(n);return Object.fromEntries(keys.map(k=>[k,c[k]]));};
+    function fly(side,n,pose,arriving,{duration,delay=0,easing=EASE}) {
       const map=flights[side],was=map.get(n);
       // Only what the pose names is touched (and what the move it replaces
       // touched), so a thing that only fades keeps its own place free.
       const keys=[...new Set([...Object.keys(pose),...(was?was.keys:[])])];
       let from=null;
-      if(was) {const c=getComputedStyle(n);from=Object.fromEntries(keys.map(k=>[k,c[k]]));was.a.cancel();}
-      // The thing's own style is never written down: the frame for it is
-      // left out, and the browser reads it as the move runs. A focused app
-      // then lands lifted, even when the focus moved while it rose.
-      const frames=arriving?[{offset:0,...(from||pose)}]:from?[{offset:0,...from},pose]:[pose];
-      const a=n.animate(frames,{easing:EASE,fill:'both',...opts});
-      const f={a,keys};map.set(n,f);
-      // Arrived: let go. One that left holds its last frame until the
-      // screensaver is put away.
-      a.finished.then(()=>{if(arriving && map.get(n)===f) {a.cancel();map.delete(n);}},()=>{});
+      if(was) {from=styleOf(n,keys);was.a.cancel();}
+      const total=delay+duration,at=delay/total;
+      // Arriving, the thing's own style is never written down: the last
+      // frame is left out, and the browser reads it as the move runs. A
+      // focused app then lands lifted, even when the focus moved while it
+      // rose. Leaving, a thing that waits needs its start written down, to
+      // hold it there.
+      let frames,all='linear';
+      if(arriving) {
+        const first=from||pose;
+        frames=delay?[{offset:0,...first},{offset:at,...first,easing}]:[{offset:0,...first,easing}];
+      } else if(delay || from) {
+        const first=from||styleOf(n,keys);
+        frames=delay?[{offset:0,...first},{offset:at,...first,easing},{offset:1,...pose}]:[{offset:0,...first,easing},{offset:1,...pose}];
+      } else {frames=[pose];all=easing;}
+      const a=n.animate(frames,{duration:total,easing:all,fill:'both'});
+      if(batch) {a.pause();batch.push(a);}
+      // It holds its last frame until its move lands it: one that left,
+      // until the screensaver is put away; one that arrived, until every
+      // part has, so the page redraws once and after the motion.
+      map.set(n,{a,keys});
       return a;
     }
 
@@ -577,31 +619,35 @@
     const inView=list=>[...(list||[])].filter(laidOut).map(n=>[n,n.getBoundingClientRect()])
       .filter(([,r])=>r.right>0 && r.left<innerWidth).sort((a,b)=>a[1].left-b[1].left).map(([n])=>n);
     const SUNK={opacity:0,transform:'translateY(30px)'},GONE={opacity:0};
-    let gone=0,cardsDue=0;
+    let gone=0,cardsDue=0,themeDue=0;
     function putAway() {
       if(shown) return;
       root.hidden=true;root.classList.remove('leaving');
-      land('own');carry(null);closeTheme();
+      land('own');carry(null);
+      // A theme is a whole page. It is closed once the home screen's apps
+      // have landed, not under them.
+      clearTimeout(themeDue);themeDue=setTimeout(()=>{if(!shown) closeTheme();},600);
     }
     // Coming up, about a second and a half. The apps sink away first. Then
     // the picture dissolves over the wallpaper and settles from a touch
     // closer, the clock grows out of the home screen's, and the cards rise
     // one after another.
     function comeUp(fresh) {
-      clearTimeout(gone);clearTimeout(cardsDue);
+      clearTimeout(gone);clearTimeout(cardsDue);clearTimeout(themeDue);
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
       if(fresh) step();
       drawCards();
       if(!able(root)) {land('own');land('home');carry(null);tick('roll');return;}
       // A screen that asks for less motion gets the plain fade.
-      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'});tick('roll');return;}
+      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'}).finished.then(()=>{if(shown) land('own');},()=>{});tick('roll');return;}
       // The digits are drawn before they are measured. A clock that grows
       // out of the home screen's already says the time; one with no clock
       // to grow out of opens from zero, as it always has.
       tick('snap');
       const home=homeNow(),at=seat(home.clock);
       if(at) carry(home.clock);else if(fresh) tick('roll');
-      const up=fly('own',veil,GONE,true,{duration:900,easing:SWELL});
+      const mine=hold();
+      fly('own',veil,GONE,true,{duration:900,easing:SWELL});
       for(const n of nightLayers) fly('own',n,GONE,true,{duration:900,easing:SWELL});
       fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:1400,easing:SWELL});
       if(at) {
@@ -610,44 +656,51 @@
       } else fly('own',top,{opacity:0,transform:'translateY(18px)'},true,{duration:700,delay:250});
       // The glass cards blur what is behind them, so they are not drawn at
       // all until their turn.
-      if(fresh) {cards.style.visibility='hidden';cardsDue=setTimeout(()=>{cards.style.visibility='';},780);}
+      if(fresh) cards.style.visibility='hidden';
       [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:640,delay:800+Math.min(i,4)*80}));
       for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:500,delay:1100});
       // The home screen's half: its apps sink from the right, the rest fades.
       const tiles=inView(home.tiles);
-      tiles.forEach((t,i)=>fly('home',t,SUNK,false,{duration:260,delay:(tiles.length-1-i)*18}));
-      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,false,{duration:220});
-      // Once the picture covers the home screen, the home screen is let go.
-      up.finished.then(()=>{if(shown) {land('home');carry(null);}},()=>{});
+      tiles.forEach((t,i)=>fly('home',t,SUNK,false,{duration:300,delay:(tiles.length-1-i)*24}));
+      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,false,{duration:240});
+      release(mine,()=>{if(fresh) cardsDue=setTimeout(()=>{cards.style.visibility='';},780);},
+        // Every part has arrived and the picture covers the home screen:
+        // all of it is let go at once.
+        ()=>{if(shown) {land('own');land('home');carry(null);}});
     }
-    // Going away, about half a second, because a press is waiting. The
-    // cards drop, the picture swells past and dissolves, the clock shrinks
-    // onto the home screen's, and the apps rise in from the left. The home
-    // screen takes presses from the first moment.
+    // Going away, about two thirds of a second. The cards drop, the picture
+    // swells past and dissolves, the clock shrinks onto the home screen's,
+    // and the apps rise in from the left. The home screen takes presses
+    // from the first moment.
     function goAway() {
       clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
       root.classList.remove('on');
       if(!able(root)) {land('home');return putAway();}
       root.classList.add('leaving');
       if(calm()) {land('home');carry(null);fly('own',root,GONE,false,{duration:180,easing:'linear'});gone=setTimeout(putAway,200);return;}
-      const home=homeNow(),at=seat(home.clock),covered=!flights.own.has(veil);
+      const home=homeNow(),at=seat(home.clock);
       carry(at?home.clock:null);
+      const mine=hold();
       // The cards drop from the left, where the apps will rise first. Cards
       // already put away with down stay away: no flash back to view.
-      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:170,delay:i*24}));
-      for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:160});
+      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:200,delay:i*33}));
+      for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:200});
       if(at) {
-        fly('own',top,{transform:at},false,{duration:520,easing:GLIDE});
-        for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:160});
-      } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:240});
-      fly('own',veil,GONE,false,{duration:440,easing:FADE});
-      for(const n of nightLayers) fly('own',n,GONE,false,{duration:440,easing:FADE});
-      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:560,easing:GLIDE});
-      // The wallpaper settles only when the picture hid its start.
-      if(covered && laidOut(home.backdrop)) fly('home',home.backdrop,{transform:'scale(1.05)'},true,{duration:800});
-      inView(home.tiles).forEach((t,i)=>fly('home',t,SUNK,true,{duration:440,delay:110+Math.min(i,9)*30}));
-      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,true,{duration:360,delay:140});
-      gone=setTimeout(putAway,560);
+        fly('own',top,{transform:at},false,{duration:640,easing:GLIDE});
+        for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:200});
+      } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:280});
+      fly('own',veil,GONE,false,{duration:520,easing:FADE});
+      for(const n of nightLayers) fly('own',n,GONE,false,{duration:520,easing:FADE});
+      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:680,easing:GLIDE});
+      // The home screen's half. A part it no longer names is let go at
+      // once, so a wake can never leave one switched off.
+      const tiles=inView(home.tiles),parts=[...(home.parts||[])].filter(laidOut),named=new Set([...tiles,...parts]);
+      for(const n of [...flights.home.keys()]) if(!named.has(n)) drop('home',n);
+      const rising=[...tiles.map((t,i)=>fly('home',t,SUNK,true,{duration:520,delay:130+Math.min(i,9)*33})),
+        ...parts.map(n=>fly('home',n,GONE,true,{duration:420,delay:160}))];
+      release(mine,()=>{gone=setTimeout(putAway,AWAY_MS);});
+      // The home screen redraws once, when its last app has landed.
+      Promise.allSettled(rising.map(a=>a.finished)).then(()=>{if(mine===run) land('home');});
     }
 
     // ---------------------------------------------------------- the API
@@ -732,5 +785,5 @@
     return api;
   }
 
-  window.JarvisStandby={mount,digits:drawDigits,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
+  window.JarvisStandby={mount,digits:drawDigits,awayMs:AWAY_MS,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
 })();

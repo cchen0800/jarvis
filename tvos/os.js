@@ -808,7 +808,7 @@
     // the clock it grows out of, the parts that fade, the apps that sink
     // and rise one by one, and the wallpaper that settles on a wake.
     const homeParts=()=>screenNow()?.dataset.screen==='home'?{clock:$('#tv-time'),
-      parts:$$('#tv-ampm,.mn-top .date,#tv-now,#chips,.mn-label,.mn-foot'),tiles:$$('#tv-row>.tile'),backdrop:$('#screen-home .backdrop')}:{};
+      parts:$$('#tv-ampm,.mn-top .date,#tv-now,#chips,.mn-label,.mn-foot'),tiles:$$('#tv-row>.tile')}:{};
     saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
     }}) || null;

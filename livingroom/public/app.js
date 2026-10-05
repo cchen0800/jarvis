@@ -1571,7 +1571,7 @@
         lastActivity = Date.now();
         if (!own) enterPanel($('[data-panel="apps"]'));
       },
-      reducedMotion.matches ? 0 : own ? 560 : 650,
+      reducedMotion.matches ? 0 : own ? (window.JarvisStandby.awayMs || 560) : 650,
     );
     return true;
   }
@@ -1636,7 +1636,6 @@
               ".home-clock small,.home-date,.home-chips,#quick-light-status,.focus-row,.pair-line,.app-track > .focus-ring",
             ),
             tiles: $$(".app-track > button"),
-            backdrop: $(".home-backdrop"),
           }
         : {};
     saver =

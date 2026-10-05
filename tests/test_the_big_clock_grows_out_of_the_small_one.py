@@ -13,6 +13,9 @@ What must hold, and what these tests check in a real browser engine:
 - the home screen is never left with a part switched off, under the picture
   or after a wake;
 - a press in the middle of either move turns it round from where it is;
+- every part of a move starts at the same moment, held on its first frame
+  until that frame is drawn, and no part waits with a delay (on the bedroom
+  TV a part that started late lost its first frames and jumped);
 - a page that says nothing about its home screen still gets a screensaver.
 """
 import unittest
@@ -61,8 +64,8 @@ class TheClockIsTheHingeTests(unittest.TestCase):
 
     def test_coming_up_the_big_clock_starts_on_the_small_one(self):
         self.open()
-        got = self.run_js("""saver.show({scene:'aurora'});
-          moves().forEach(a=>{a.pause();a.currentTime=0;});await wait(30);return look();""")
+        # Read at once: the move holds on its first frame by itself.
+        got = self.run_js("saver.show({scene:'aurora'});return look();")
         self.assertSameBoxes(got["big"], got["small"])
         self.assertEqual(got["digits"], "hidden", "the small digits step aside while the big ones stand in")
         self.assertEqual(got["veil"], 0, "the picture has not started to cover the home screen")
@@ -83,7 +86,7 @@ class TheClockIsTheHingeTests(unittest.TestCase):
           const first=look();
           moves().forEach(a=>{a.pause();a.currentTime=a.effect.getComputedTiming().endTime;});await wait(30);
           const last=look();
-          moves().forEach(a=>a.finish());await wait(700);
+          moves().forEach(a=>a.finish());await wait(1100);
           return {first,last,after:look()};""")
         first, last, after = got["first"], got["last"], got["after"]
         self.assertTrue(first["passes"], "the home screen takes presses from the first moment")
@@ -102,7 +105,7 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         got = self.run_js("""saver.show({scene:'aurora'});await wait(450);
           const before=look();saver.hide();const turned=look();
           await wait(120);const later=look();
-          moves().forEach(a=>a.finish());await wait(700);
+          moves().forEach(a=>a.finish());await wait(1100);
           return {before,turned,later,after:look()};""")
         before, turned, later, after = got["before"], got["turned"], got["later"], got["after"]
         self.assertGreater(before["veil"], 0)
@@ -119,7 +122,7 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.open()
         got = self.run_js("saver.show({scene:'aurora'});" + FINISH + """saver.hide();await wait(200);
           const before=look();saver.show({scene:'aurora'});const turned=look();
-          moves().forEach(a=>a.finish());await wait(700);
+          moves().forEach(a=>a.finish());await wait(1100);
           return {before,turned,after:look(),showing:saver.showing};""")
         before, turned, after = got["before"], got["turned"], got["after"]
         self.assertAlmostEqual(turned["veil"], before["veil"], delta=0.02)
@@ -132,10 +135,37 @@ class TheClockIsTheHingeTests(unittest.TestCase):
         self.assertEqual(after["digits"], "visible")
         self.assertEqual(after["moving"], 0)
 
+    def test_every_part_of_a_move_starts_together(self):
+        self.open()
+        read = """({n:moves().length,
+            states:[...new Set(moves().map(a=>a.playState))],
+            starts:[...new Set(moves().map(a=>Math.round(a.startTime)))].length,
+            delays:moves().filter(a=>a.effect.getTiming().delay).length,
+            veil:Number(getComputedStyle($('.jsb-veil')).opacity),tiles:look().tiles})"""
+        got = self.run_js("""saver.show({scene:'aurora'});const upHeld=%s;await wait(200);const upRunning=%s;
+          moves().forEach(a=>a.finish());await wait(30);
+          saver.hide();const awayHeld=%s;await wait(200);const awayRunning=%s;
+          return {upHeld,upRunning,awayHeld,awayRunning};""" % (read, read, read, read))
+        for way in ("up", "away"):
+            held, running = got[way + "Held"], got[way + "Running"]
+            self.assertGreater(held["n"], 8, way)
+            self.assertEqual(held["states"], ["paused"], "%s: every part waits for the first frame" % way)
+            self.assertEqual(held["delays"], 0, "%s: a part's wait is inside its frames, never a delay" % way)
+            self.assertEqual(running["states"], ["running"], "%s: then all of them run" % way)
+            self.assertEqual(running["starts"], 1, "%s: and they started at the same moment" % way)
+        # Held, the picture is as it was: nothing shows before the move starts.
+        self.assertEqual(got["upHeld"]["veil"], 0)
+        self.assertEqual(got["upHeld"]["tiles"], [1, 1, 1, 1])
+        self.assertEqual(got["awayHeld"]["veil"], 1)
+        self.assertEqual(got["awayHeld"]["tiles"], [0, 0, 0, 0])
+        # The apps still rise one after another: the wait is in the frames.
+        rising = got["awayRunning"]["tiles"]
+        self.assertGreater(rising[0], rising[-1])
+
     def test_a_page_that_says_nothing_about_its_home_screen_still_works(self):
         self.open("?bare")
         got = self.run_js("""saver.show({scene:'aurora'});const first=look();""" + FINISH + """const up=look();
-          saver.hide();moves().forEach(a=>a.finish());await wait(700);return {first,up,after:look()};""")
+          saver.hide();moves().forEach(a=>a.finish());await wait(1100);return {first,up,after:look()};""")
         self.assertEqual(got["first"]["digits"], "visible", "no clock is asked to step aside")
         self.assertEqual(got["up"]["veil"], 1)
         self.assertEqual(got["up"]["top"], "none")

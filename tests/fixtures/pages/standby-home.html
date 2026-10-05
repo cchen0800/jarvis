@@ -32,7 +32,7 @@
   JarvisStandby.digits($('#time'),'10:41');
   window.woke=0;
   window.saver=JarvisStandby.mount({onWake() {window.woke++;},
-    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),tiles:$$('#row button'),backdrop:$('#wall')})})});
+    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),tiles:$$('#row button')})})});
   saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
   // What a test reads: the boxes of the big digits and of the small ones,
   // and whether anything is hidden or still moving.
