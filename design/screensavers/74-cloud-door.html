@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cloud door</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+</head><body>
+<script src="frame.js" data-id="74-cloud-door" data-name="Cloud door"></script>
+<script src="picture.js"></script>
+<script>
+// A thin door frame alone in still water, a tall white cloud behind it and
+// its mirror image below, under a deep blue sky. From a small picture on
+// Chris's Pinterest board (pictures/cloud-door-source.png), painted wide and
+// sharp for the TV by tools/picture_theme.py. The whole picture is open air,
+// so the weather falls across all of it, thinner than through a window.
+Picture({
+  image: 'pictures/cloud-door.jpg',
+  soft: 'pictures/cloud-door-soft.jpg',
+  focus: [.49, .42],
+  outside: [[0, 0, 1, 1]],
+  veil: .6,
+  water: [[.04, .52, .96, .70], [.30, .70, .70, .90]],
+});
+</script>
+</body></html>

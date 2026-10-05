@@ -77,7 +77,8 @@ def widen(args) -> None:
     PICTURES.mkdir(exist_ok=True)
     shutil.copyfile(src, PICTURES / f"{args.slug}-source{src.suffix.lower()}")
     png = ffmpeg("-i", str(src), "-f", "image2pipe", "-vcodec", "png", "-")
-    got = genai.Client(api_key=key()).models.generate_content(
+    client = genai.Client(api_key=key())      # held in a name: a client nobody holds closes before it sends
+    got = client.models.generate_content(
         model=MODEL,
         contents=[types.Part.from_bytes(data=png, mime_type="image/png"), WIDEN.format(more=args.more)],
         config=types.GenerateContentConfig(

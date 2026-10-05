@@ -24,6 +24,8 @@
     mask     a picture of exactly which pixels in those places are sky and
              sea (tools/picture_theme.py mask makes it), so the weather
              falls behind a plant or a window frame, not over it
+    veil     how thick the grey of bad weather lies, 1 unless given. A
+             picture that is all sky takes less (.6), or fog hides it whole.
     water    where the sun glints on water
     air      one place indoors where dust drifts in the sunlight
 
@@ -101,8 +103,9 @@
     const outside = (cfg.outside || []).map(box), water = (cfg.water || []).map(box), air = cfg.air ? box(cfg.air) : null;
     let mask = null;
     if (cfg.mask) { const m = new Image(); m.onload = () => { mask = m; }; m.src = cfg.mask; }
+    const veil = cfg.veil == null ? 1 : cfg.veil;
     const glints = [];
-    for (const r of water) for (let n = Math.max(3, Math.round(r[2] * r[3] / 260)); n > 0; n--)
+    for (const r of water) for (let n = Math.min(70, Math.max(3, Math.round(r[2] * r[3] / 260))); n > 0; n--)
       glints.push({x: r[0] + Math.random() * r[2], y: r[1] + Math.random() * r[3], p: Math.random() * 6.3, s: .5 + Math.random() * .9});
     const motes = [];
     if (air) for (let n = 0; n < 28; n++)
@@ -121,8 +124,10 @@
         g.save();
         g.beginPath(); for (const r of outside) g.rect(...r); g.clip();
         // A grey veil takes the summer blue out of the sky; fog is the veil alone, thick.
-        g.fillStyle = kind === 'fog' ? 'rgba(236,240,243,.66)' : kind === 'cloud' ? 'rgba(206,214,224,.3)' : kind === 'snow' ? 'rgba(222,228,236,.42)' : 'rgba(176,188,204,.44)';
+        g.fillStyle = kind === 'fog' ? 'rgb(236,240,243)' : kind === 'cloud' ? 'rgb(206,214,224)' : kind === 'snow' ? 'rgb(222,228,236)' : 'rgb(176,188,204)';
+        g.globalAlpha = veil * (kind === 'fog' ? .66 : kind === 'cloud' ? .3 : kind === 'snow' ? .42 : .44);
         g.fillRect(0, 0, CW, CH);
+        g.globalAlpha = 1;
         if (kind === 'snow') {
           g.fillStyle = 'rgba(255,255,255,.92)';
           for (const d of drops) { d.y += d.v * dt; d.x += Math.sin(t * .6 + d.v) * 6 * dt; if (d.y > CH) { d.y = -2; d.x = Math.random() * CW; } g.fillRect(d.x, d.y, 2, 2); }

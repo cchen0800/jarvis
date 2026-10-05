@@ -370,5 +370,12 @@ window.THEMES = [
   "group": "Pictures",
   "family": "picture",
   "pitch": "A sunlit kitchen that opens on the sea, from a picture Chris picked: the real hour colours it, the real weather shows outside its windows, and the clock sits on glass at the foot."
+ },
+ {
+  "id": "74-cloud-door",
+  "name": "Cloud door",
+  "group": "Pictures",
+  "family": "picture",
+  "pitch": "A thin door frame alone in still water, a tall white cloud behind it and its mirror image below, under a deep blue sky that takes the real hour and the real weather."
  }
 ];
