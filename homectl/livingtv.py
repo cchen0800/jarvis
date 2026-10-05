@@ -40,6 +40,10 @@ TIMEOUT = 8
 WAKE_WAIT = 30
 OFF_SETTLE = 20
 PAIR_WAIT = 60
+# This TV refuses every input request adb can make (tried 2026-10-04), so the
+# phone is given no inputs to offer. `on()` still asks for the Jarvis PC and
+# reads back where the TV landed.
+CAN_SWITCH = False
 
 # One shell call reads the panel, the app in front and the live input.
 _READ = ('dumpsys display | grep -m1 mScreenState; '
@@ -162,7 +166,7 @@ def _read_tv() -> dict:
     return {"ok": True, "reachable": True, "paired": True, "on": lit,
             "input": current if lit else None, "showing": showing if lit else "",
             "pc_input": roles["pc"], "ps5_input": roles["ps5"], "can_wake": True,
-            "inputs": inputs}
+            "inputs": inputs if CAN_SWITCH else []}
 
 
 def _failed(e: Exception) -> dict:

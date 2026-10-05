@@ -65,8 +65,14 @@ class WhatTheTvSays(Base):
         self.assertEqual(got["showing"], "Jarvis")
 
     def test_the_ps5_is_hdmi_3_by_name(self):
-        names = {i["id"]: i["name"] for i in livingtv.status()["inputs"]}
+        with patch.object(livingtv, "CAN_SWITCH", True):
+            names = {i["id"]: i["name"] for i in livingtv.status()["inputs"]}
         self.assertEqual(names, {"HDMI_1": "HDMI 1", "HDMI_2": "Jarvis", "HDMI_3": "PS5"})
+
+    def test_the_phone_is_offered_no_input_the_tv_will_not_take(self):
+        got = livingtv.status()
+        self.assertEqual(got["inputs"], [])
+        self.assertEqual(got["showing"], "Jarvis")
 
     def test_an_app_on_the_tv_is_no_input(self):
         self.tv.app = True
