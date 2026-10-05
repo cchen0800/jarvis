@@ -49,11 +49,14 @@ Chris saw it on the bedroom TV, and said "copy it to the P3". The fix is
   the new file (`JarvisStandby.awayMs` is 700), the screensaver is back up
   as it was found, and nothing is left moving or hidden. No wake or sleep
   was pressed on that TV: nobody has seen the move there yet.
-- **Not loaded in the bedroom yet.** The push (23:32) restarted nothing. At
-  23:32 and again at 23:45 YouTube was open on the bedroom TV (last press
-  23:20), so the TV page was not restarted. It needs
-  `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` on the Mini
-  with no app open, and Chris's word.
+- **Loaded in the bedroom at 2026-10-04 23:47:51.** The push (23:32)
+  restarted nothing, and YouTube was open until 23:46. Chris pressed Home,
+  tried the screensaver and Wake at 23:46 on the old page, and said "dont
+  see any difference really, shouldnt it be faster". The TV page was then
+  restarted with no app open. The Mini serves the new `standby.js` with
+  `no-store`, so the page has it. One round through the room's API after
+  the restart: up in 0.18 s, Wake at once, TV left on Home. Chris has not
+  judged the new version yet. The TV link is still 30 Hz (read 23:47).
 
 ## What it does
 
