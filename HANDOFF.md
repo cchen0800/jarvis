@@ -1,3 +1,52 @@
+# Handoff: the record of presses (2026-10-04, evening)
+
+Chris: "do we have an audit log of all activity so we can record everything
+and make improvements based on actual activity, logs should have good screen
+awareness so we can see what I was seeing on the TV." There was none: the
+bedroom kept the key's name in `homectl.log`, the living room kept nothing,
+and nothing kept the screen. He chose the text rows and a report first, and
+screenshots later only if the text leaves him guessing.
+
+**Built and committed on `claude/bookmark-app-icon-37c190`. Not pushed, so
+the Mini is not writing the file yet.** A push is a deploy; it waits for
+Chris.
+
+## What it is
+
+- `homectl/activity.py`: the recorder, and the rules that find a fault.
+- `tools/activity_report.py`: the report. Problems first, then counts, and
+  `--timeline` for every row.
+- `var/activity.jsonl` on the Mini. Two kinds of row: `press` (the keys by
+  name, the TV's answer, the time the Mini took, the screen the press met)
+  and `screen` (the screen changed, or the look 1.5 s after a press).
+- The bedroom's presses reach it in `tvos.Remote.run_all`. The living
+  room's are read in `server.py` `_living_watch` as they pass to the P3,
+  and its TV's own power key in `_living_tv_press`. Nothing changes on the
+  P3.
+
+## How it was checked
+
+- `tests/test_the_remote_keeps_a_record.py`, 40 tests. The whole suite:
+  2533 tests, one failure, the wake test that is red on main.
+- `tools/remote_real.py` (the real server, the real TV app in a window, the
+  test pages): every check passed, and 33 presses landed in the file with
+  the right app, title and video place beside each.
+- Not checked: the Mini itself, a real streaming site, and the living room
+  against the real P3. The living room's half ran only against a pretend
+  gateway.
+
+## What it does not do
+
+- **No pictures.** Netflix and HBO Max protect their video, so a screenshot
+  is black where the video is. Text first, by Chris's choice.
+- **Arrows are not judged.** The file does not know which tile the
+  highlight is on, so a dead arrow shows only when he gives up and presses
+  something else. Reading the highlight costs an act on the TV page.
+- **The living room between phone visits.** Nobody looks at that TV unless
+  a phone has its remote open, so a change there has a time only then.
+- **Aaron.** His presses on the P3's own page are not in the file. What he
+  is watching is, if Chris opens the living room remote while it plays.
+  Chris has been told, and has not said to change it.
 # Handoff: the living room TV's power key (2026-10-04)
 
 Chris: "can we set up the tv control in the living room tv just like my

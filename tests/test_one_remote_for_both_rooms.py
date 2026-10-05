@@ -154,7 +154,7 @@ class TheBedroomTakesLightsOffTests(unittest.TestCase):
         with patch.object(server, "_tvos", return_value=remote), \
                 patch.object(server.lights, "set_light") as set_light:
             self.assertEqual(server._tvos_command("open hulu")["message"], "Opened Hulu")
-        remote.run_all.assert_called_once_with([{"type": "launch", "service": "hulu"}])
+        remote.run_all.assert_called_once_with([{"type": "launch", "service": "hulu"}], via="words")
         set_light.assert_not_called()
 
 

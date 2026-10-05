@@ -693,9 +693,12 @@ class Remote:
     # default speed crosses about a third of the TV.
     MOVE_SCALE = 1 / 1400
 
-    def __init__(self, hands: Hands, recent: Recent | None = None):
+    def __init__(self, hands: Hands, recent: Recent | None = None, activity=None):
         self.hands = hands
         self.recent = recent or Recent()
+        # The record of presses (homectl/activity.py Recorder). Optional: a
+        # test leaves it out and nothing is written.
+        self.activity = activity
         self.x, self.y = 0.5, 0.5
         self.lock = threading.Lock()
         # The sleep timer: when it fires, the app closes and the TV goes off.
@@ -728,15 +731,25 @@ class Remote:
             out["ambient"] = {"sleeping": bool(saver.get("on")), "view": saver.get("view")}
         return out
 
-    def run_all(self, actions: list) -> dict:
+    def run_all(self, actions: list, via: str = "") -> dict:
+        """`via` is how the press got here ("web", "wifi", "words",
+        "scene"), for the record of presses only."""
         if not isinstance(actions, list) or not 1 <= len(actions) <= 32:
             raise ValueError("Send 1-32 controls.")
         checked = [validate(a) for a in actions]   # all checked before any moves
         _journal(checked)
+        press = self.activity.press("bedroom", checked, via) if self.activity else None
         last: dict = {"ok": True, "message": "Sent."}
-        with self.lock:
-            for action in checked:
-                last = self.run(action)
+        try:
+            with self.lock:
+                for action in checked:
+                    last = self.run(action)
+        except Exception as e:
+            if press:
+                press.done({"ok": False, "error": str(e)})
+            raise
+        if press:
+            press.done(last)
         return last
 
     def run(self, action: dict) -> dict:
@@ -1088,6 +1101,10 @@ class Remote:
         return {"ok": True, "message": f"TV off in {minutes} min", "sleep_at": self.sleep_at}
 
     def _sleep_now(self) -> None:
+        # A row of its own in the record of presses, so the app closing here
+        # does not read as the app closing by itself.
+        press = (self.activity.press("bedroom", via="timer", names=["sleep_timer"])
+                 if self.activity else None)
         with self.lock:
             self.sleep_at = None
             self._sleep_timer = None
@@ -1098,6 +1115,8 @@ class Remote:
                     self.hands.tv_power(False)
             except Exception:
                 pass
+        if press:
+            press.done({"ok": True, "message": "TV off"})
 
     @staticmethod
     def _said(got: dict | None, message: str) -> dict:

@@ -36,7 +36,7 @@ class FakeRemote:
     def __init__(self):
         self.ran = []
 
-    def run_all(self, actions):
+    def run_all(self, actions, via=""):
         self.ran.append(actions)
         return {"ok": True, "message": "Opened Netflix"}
 

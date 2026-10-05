@@ -123,11 +123,15 @@ class Gateway:
             return 503, b'{"error":"the P3 is off or not answering"}'
 
 
-def serve(handler, path: str, method: str, after_actions=None):
+def serve(handler, path: str, method: str, after_actions=None, watch=None):
     """Called only AFTER Handler's normal owner gate has admitted the request.
 
     `after_actions` gets the body of a press the P3 took (server.py uses it
-    to bring the TV itself to the Jarvis screen when an app opens)."""
+    to bring the TV itself to the Jarvis screen when an app opens).
+
+    `watch` is the record of presses (server.py _living_watch): it sees the
+    request before it goes and the P3's answer after. It never changes
+    either, and a fault in it never reaches the phone."""
     if not remote_path(path, method):
         return handler._reply(404, {"ok": False, "error": "No such living-room control."})
     body = None
@@ -154,12 +158,23 @@ def serve(handler, path: str, method: str, after_actions=None):
     gateway = Gateway.from_file()
     if gateway is None:
         return handler._reply(503, {"ok": False, "error": "Living-room connection is not configured."})
+    seen = None
+    if watch:
+        try:
+            seen = watch(remote_path(path, method), body)
+        except Exception:
+            seen = None
     status, data, mime, csp = gateway.request(path, method, body)
     if after_actions and status == 200 and method == "POST" and path == PREFIX + "/api/actions":
         try:
             after_actions(body)
         except Exception:
             pass                # never the reason a press goes unanswered
+    if seen:
+        try:
+            seen(status, data)
+        except Exception:
+            pass
     handler.send_response(status)
     handler.send_header("Content-Type", mime)
     handler.send_header("Content-Length", str(len(data)))

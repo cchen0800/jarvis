@@ -49,6 +49,7 @@ from homectl import (ambient, attention, audio, cloud, config, convo, costs,
                      voice_intents, voices, weather)
 from homectl import airmusic
 from homectl import tvos as tvos_mod
+from homectl import activity as activity_mod
 from homectl import strip as strip_mod
 from homectl import feeder
 from homectl import lgtv
@@ -1528,7 +1529,7 @@ def _living_tv_action(b: dict | None = None) -> dict:
         if got.get("ok"):
             # What is playing on the P3 would play on into a dark TV. Not
             # waited for: a P3 that is off takes ten seconds to say so.
-            threading.Thread(target=_living_actions, daemon=True,
+            threading.Thread(target=_living_actions, daemon=True, kwargs={"via": "tv_off"},
                              args=([{"type": "media", "verb": "pause"}],)).start()
         return _living_tv_state(got)
     if action == "input":
@@ -6144,15 +6145,71 @@ def _tvos_shot() -> tuple[bytes | None, str]:
     return got["jpeg"], ""
 
 
-def _living_actions(actions: list) -> dict:
+# What was pressed and what each TV showed (homectl/activity.py). The
+# bedroom's presses reach it inside tvos.Remote. The living room's pass
+# through this machine on their way to the P3, and _living_watch reads them
+# there.
+_ACTIVITY = activity_mod.Recorder()
+
+
+def _living_watch(tail: str, body: bytes | None, via: str = "web"):
+    """The living room's half of the record of presses. Call it before a
+    request goes to the P3. It answers a function for the P3's answer
+    (status, data), or None for a request that is not kept. Never raises: the
+    record must not cost a press."""
+    def read(data) -> dict:
+        try:
+            out = json.loads(data or b"{}")
+        except ValueError:
+            out = {}
+        return out if isinstance(out, dict) else {}
+    try:
+        if tail == "/api/status":
+            return lambda status, data: _ACTIVITY.saw(
+                "living", status=read(data) if status == 200 else {"connected": False})
+        if tail == "/api/actions":
+            press = _ACTIVITY.press("living", read(body).get("actions"), via)
+        elif tail == "/api/command":
+            # "Ask Jarvis" in words. The words are typed text and stay out.
+            press = _ACTIVITY.press("living", via="words", names=["words"])
+        else:
+            return None
+        return lambda status, data: press.done(
+            dict(read(data), ok=False) if status >= 400 else read(data))
+    except Exception:
+        return None
+
+
+def _living_tv_press(b: dict | None) -> dict:
+    """A press on the living room TV itself (power, input, sleep), kept in
+    the record of presses like the bedroom's. The phone's own looks at the
+    TV are not presses."""
+    b = b if isinstance(b, dict) else {}
+    action = str(b.get("action") or "status").lower()
+    names = {"on": ["tv:on"], "off": ["tv:off"], "pair": ["tv:pair"],
+             "input": ["tv:input"]}.get(action)
+    if action == "sleep" and type(b.get("minutes")) is int and 0 <= b["minutes"] <= 1440:
+        names = [f"sleep:{b['minutes']}"]
+    press = _ACTIVITY.press("living", via="web", names=names) if names else None
+    out = _living_tv_action(b)
+    if press:
+        press.done(out)
+    return out
+
+
+def _living_actions(actions: list, via: str = "scene") -> dict:
     """Actions for the living room TV, sent the way the phone sends them:
-    through the gateway to the P3, under its own key."""
+    through the gateway to the P3, under its own key. `via` is who asked,
+    for the record of presses."""
     from homectl import livingroom_gateway as gw
     gate = gw.Gateway.from_file()
     if gate is None:
         return {"ok": False, "error": "The living room connection is not set up."}
-    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/actions", "POST",
-                                             json.dumps({"actions": actions}).encode())
+    body = json.dumps({"actions": actions}).encode()
+    seen = _living_watch("/api/actions", body, via=via)
+    status, data, _mime, _csp = gate.request(gw.PREFIX + "/api/actions", "POST", body)
+    if seen:
+        seen(status, data)
     try:
         out = json.loads(data or b"{}")
     except ValueError:
@@ -6187,13 +6244,14 @@ def _remote_scene_run(body: dict) -> dict:
         if scene.get("resume"):
             act["resume"] = True
         try:
-            got = _tvos().run_all([act]) if room == "bedroom" else _living_actions([act])
+            got = (_tvos().run_all([act], via="scene") if room == "bedroom"
+                   else _living_actions([act]))
         except Exception as e:
             got = {"ok": False, "error": str(e)}
         if got.get("ok") is False:
             trouble.append(got.get("error") or "the app did not open")
     if scene.get("sleep") and room == "bedroom":
-        got = _tvos().run_all([{"type": "sleep", "minutes": scene["sleep"]}])
+        got = _tvos().run_all([{"type": "sleep", "minutes": scene["sleep"]}], via="scene")
         if got.get("ok") is False:
             trouble.append(got.get("error") or "the sleep timer did not start")
     if lights_thread:
@@ -6226,13 +6284,16 @@ def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
     runs /tvos/api/actions or /living-room/api/actions, errors included."""
     try:
         if room == "bedroom":
-            return 200, _tvos().run_all(actions)
+            return 200, _tvos().run_all(actions, via="wifi")
         from homectl import livingroom_gateway as gw
         gateway = gw.Gateway.from_file()
         if gateway is None:
             return 503, {"ok": False, "error": "Living-room connection is not configured."}
-        code, data, _mime, _csp = gateway.request(gw.PREFIX + "/api/actions", "POST",
-                                                  json.dumps({"actions": actions}).encode())
+        body = json.dumps({"actions": actions}).encode()
+        seen = _living_watch("/api/actions", body, via="wifi")
+        code, data, _mime, _csp = gateway.request(gw.PREFIX + "/api/actions", "POST", body)
+        if seen:
+            seen(code, data)
         try:
             out = json.loads(data)
         except ValueError:
@@ -6274,7 +6335,10 @@ def _tvos() -> "tvos_mod.Remote":
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
             standby=_tvos_standby_now,
-            selected=_tvos_selected))
+            selected=_tvos_selected), activity=_ACTIVITY)
+        # The bedroom's status is this process's own memory, so the record
+        # of presses reads it fresh at every press and on its slow clock.
+        _ACTIVITY.look("bedroom", lambda: _tvos().status())
     return _TVOS["remote"]
 
 
@@ -6283,7 +6347,7 @@ def _tvos_command(text) -> dict:
     the lights. Deterministic words, no model. The app grammar is shared
     with the living room; the light words are the bedroom's own."""
     try:
-        return _tvos().run_all([tvos_mod.command(text)])
+        return _tvos().run_all([tvos_mod.command(text)], via="words")
     except ValueError as not_an_app:
         asked = tvos_mod.light_command(text, scenes.list_scenes(config.DEFAULT_ROOM))
         if not asked:
@@ -6604,7 +6668,7 @@ ROUTES = {
         "/stage/key": lambda q, b: _panel_key(b),
         "/stage/peek": lambda q, b: _panel_peek(b),
         "/stage/click-at": lambda q, b: _panel_click_at(b),
-        "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions")),
+        "/tvos/api/actions": lambda q, b: _tvos().run_all(b.get("actions"), via="web"),
         "/tvos/api/command": lambda q, b: _tvos_command(b.get("text")),
         "/tvos/api/standby/state": lambda q, b: _tvos_standby_state(b),
         # The remote's scenes (homectl/remote_scenes.py), for both rooms.
@@ -6647,7 +6711,7 @@ ROUTES = {
         "/settings":  lambda q, b: _settings_action(b),
         "/glow":      lambda q, b: _glow_action(b),
         "/feeder":    lambda q, b: _feeder_action(b),
-        "/living-tv": lambda q, b: _living_tv_action(b),
+        "/living-tv": lambda q, b: _living_tv_press(b),
         "/fx":        lambda q, b: _fx_action(b),
         "/weather":   lambda q, b: _weather_action(b),
         "/queue":     lambda q, b: _queue_action(b),
@@ -7286,7 +7350,8 @@ class Handler(BaseHTTPRequestHandler):
         # remain on their existing light-only page; no role gains new rights.
         if path == "/living-room" or path.startswith("/living-room/"):
             from homectl import livingroom_gateway
-            return livingroom_gateway.serve(self, path, method, after_actions=_living_tv_follow)
+            return livingroom_gateway.serve(self, path, method, after_actions=_living_tv_follow,
+                                            watch=_living_watch)
 
         # A guest is confined to one room. Two things get forced into his
         # request: the room, so "all" cannot mean the apartment, and strict,
@@ -7656,6 +7721,11 @@ def main() -> int:
     threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
     threading.Thread(target=_airmusic_boot, daemon=True).start()
+    # The record of presses: a line for this start, then a look at the
+    # bedroom's own stage state every few seconds. No TV is asked anything.
+    _ACTIVITY.note("start")
+    _tvos()
+    threading.Thread(target=_ACTIVITY.watch, args=("bedroom",), daemon=True).start()
     print(f"homectl listening on http://{HOST}:{PORT}", file=sys.stderr)
     srv.serve_forever()
     return 0

@@ -202,7 +202,7 @@ class ScenesTests(unittest.TestCase):
     def test_running_a_bedroom_scene_uses_the_buttons_own_calls(self) -> None:
         self.save({"name": "Movie night", "room": "bedroom", "look": "movie", "app": "netflix", "sleep": 120})
         runs = []
-        fake_remote = type("R", (), {"run_all": lambda self, a: runs.append(a) or {"ok": True}})()
+        fake_remote = type("R", (), {"run_all": lambda self, a, via="": runs.append(a) or {"ok": True}})()
         with patch.object(server.presets, "apply", return_value={"ok": True}) as look, \
                 patch.object(server, "_tvos", return_value=fake_remote):
             out = server._remote_scene_run({"id": "movie_night"})
@@ -227,7 +227,7 @@ class ScenesTests(unittest.TestCase):
 
     def test_a_part_that_fails_is_named_and_the_rest_still_run(self) -> None:
         self.save({"name": "Late", "room": "bedroom", "look": "night", "app": "youtube"})
-        fake_remote = type("R", (), {"run_all": lambda self, a: {"ok": False, "error": "the TV is locked"}})()
+        fake_remote = type("R", (), {"run_all": lambda self, a, via="": {"ok": False, "error": "the TV is locked"}})()
         with patch.object(server.presets, "apply", return_value={"ok": True}), \
                 patch.object(server, "_tvos", return_value=fake_remote):
             out = server._remote_scene_run({"id": "late"})

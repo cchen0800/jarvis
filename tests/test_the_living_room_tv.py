@@ -451,7 +451,8 @@ class ThePhonesPowerKey(unittest.TestCase):
         self.sent = []
         import inspect
         self.real_living_actions = inspect.getsource(server._living_actions)
-        p = patch.object(server, "_living_actions", lambda actions: self.sent.append(actions) or {"ok": True})
+        p = patch.object(server, "_living_actions",
+                         lambda actions, via="": self.sent.append(actions) or {"ok": True})
         p.start()
         self.addCleanup(p.stop)
         self.addCleanup(server._living_sleep, 0)

@@ -121,6 +121,39 @@ browser engine on the laptop, with the TV app's full screen script and
 `tvos/media.js`. Use it when a fault shows only on a real site. The build
 line and three examples are at the top of its `main.swift`.
 
+## The record of presses
+
+Since 2026-10-04 every press of the remote is one row in
+`var/activity.jsonl` on the Mini, for both rooms, with what the TV showed
+when the press arrived: the app, the page's title and address, and the
+video's place. A screen that changes gets a row of its own, so an app that
+closes by itself has a time (`homectl/activity.py`).
+
+```
+ssh mac-mini 'cd ~/apps/homectl && .venv/bin/python tools/activity_report.py'
+```
+
+**When Chris says a press did nothing, read this before the code.** The
+report lists the faults first: the TV said no, a press had nothing to work
+on, one button pressed again and again on a page that stayed the same, a
+slow press, an app that closed with no press behind it. `--timeline` prints
+every row in order, `--since 3h` and `--room living` narrow it.
+
+- **It adds no work to a TV.** It writes only what the Mini already had: the
+  bedroom's stage state, and the answers the phone's page asks for anyway.
+  Do not add an act or a screenshot to it without asking Chris: a screen
+  capture made the bedroom TV lag once.
+- **It never holds what was typed.** A press is named from the closed lists
+  in `homectl/tvos.py`. The text typed, the words searched and a pasted link
+  stay out, and an address loses its query except the part that names the
+  video. A new action type needs a name in `press_names`, or it reads as
+  `other`.
+- **The living room is seen only while a phone has its remote open.** Its
+  status passes through the Mini then, and at no other time. A press made on
+  the P3's own page never reaches the Mini and is not in the file.
+- **A dev run writes `var/activity.dev.jsonl`**, so a test never reads as a
+  real evening.
+
 ## The traps that are invisible in the code
 
 - **`swift build` is not enough.** `BurseStage.app` goes stale and you test
