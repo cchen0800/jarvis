@@ -878,3 +878,30 @@ class TheThemeStepperTests(unittest.TestCase):
         got = remote(fake).run_all([{"type": "theme", "step": -1}])
         self.assertEqual(got, {"ok": False, "error": "Go to the home screen first."})
         self.assertEqual([c[0] for c in fake.calls], ["launcher"])
+
+    @staticmethod
+    def kept(theme) -> dict:
+        """What the server keeps of the TV page's answer (server._act_result)."""
+        server._act_result({"id": 987101, "ok": True, "theme": theme})
+        return server._ACT_RESULTS.pop(987101)
+
+    def test_the_theme_passes_the_servers_filter_on_its_way_to_the_phone(self) -> None:
+        # The fake TV above answers the remote directly. The real one answers
+        # through the server's filter, which dropped `theme`: the bedroom TV
+        # took the step and the phone said "The screensaver did not answer."
+        # (found by tools/remote_real.py, 2026-10-04).
+        kept = self.kept({"scene": "07-neon", "name": "Neon", "n": 12, "of": 55, "more": "x"})
+        self.assertEqual(kept["theme"], {"scene": "07-neon", "name": "Neon", "n": 12, "of": 55})
+        fake = FakeHands()
+        fake.answer = kept
+        got = remote(fake).run_all([{"type": "theme", "step": 1}])
+        self.assertEqual(got["message"], "Neon · 12 of 55")
+
+    def test_a_theme_that_is_not_one_is_dropped(self) -> None:
+        # An answer can come from a page on the internet, so the filter keeps
+        # a plain name, a short label and two small numbers, and nothing else.
+        for bad in ("flow", ["flow"], None, {"name": "Neon"}, {"scene": "../x"}, {"scene": "Flow <b>"},
+                    {"scene": "flow", "n": "many"}):
+            self.assertNotIn("theme", self.kept(bad), repr(bad))
+        cut = self.kept({"scene": "flow", "name": "n" * 500, "n": 10 ** 9, "of": -5})["theme"]
+        self.assertEqual((len(cut["name"]), cut["n"], cut["of"]), (60, 999, 0))

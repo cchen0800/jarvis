@@ -4152,6 +4152,19 @@ def _act_result(body: dict) -> dict:
     # YouTube Shorts). Two names and nothing else.
     if body.get("key") in ("up", "down"):
         got["key"] = body["key"]
+    # Where a step through the screensaver's themes landed (tvos/os.js,
+    # theme()). It was dropped here, so the bedroom's phone said "The
+    # screensaver did not answer." after a step the TV had taken. The pretend
+    # TV skips this filter; tools/remote_real.py found it on 2026-10-04.
+    # A name, a short label and two small numbers, and nothing else.
+    t = body.get("theme")
+    if isinstance(t, dict) and re.fullmatch(r"[a-z0-9-]{1,40}", str(t.get("scene") or "")):
+        try:
+            got["theme"] = {"scene": str(t["scene"]), "name": str(t.get("name") or "")[:60],
+                            "n": max(0, min(999, int(t.get("n") or 0))),
+                            "of": max(0, min(999, int(t.get("of") or 0)))}
+        except (TypeError, ValueError):
+            pass
     # The phone's video buttons (tvos/media.js). These fields were dropped
     # here, so the bedroom's phone never heard "no video on this page" and
     # showed the playback buttons over every menu, with no title and no
