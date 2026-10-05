@@ -300,7 +300,8 @@ export class Browser {
       const was=await clip();
       press: for(let n=0;n<2;n++) {
         await this.input({type:'key',key:got.key});
-        for(let i=0;i<11;i++) {await sleep(80);const c=await clip();if(c!==null && c!==was) break press;}
+        const end=Date.now()+750;
+        do {await sleep(50);const c=await clip();if(c!==null && c!==was) break press;} while(Date.now()<end);
         if(was===null) break;
       }
     }

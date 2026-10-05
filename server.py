@@ -4210,30 +4210,38 @@ def _panel_close(body: dict) -> dict:
 
 
 # A Short changes 0.28 to 0.38 s after its key (the bedroom TV, 2026-10-04).
-# The room looks this often, this many times, before it calls a key lost.
-STEP_LOOK_S, STEP_LOOKS = 0.08, 11
+# The room looks for STEP_WAIT_S before it calls a key lost. The wait is in
+# seconds, not in looks: one look took 0.01 s on a quiet page and 0.1 s on a
+# Short that had just opened, and eleven looks came to 1.5 s.
+STEP_WAIT_S, STEP_LOOK_S = 0.75, 0.05
+_step_clock = time.monotonic
 
 
 def _step_key(key: str) -> dict:
     """Press the arrow key a page asked for, and say what is on after it.
 
-    The first Down after a Short opens from a link is lost: on the bedroom TV
-    on 2026-10-04 the first press of Next did nothing, five times in five,
-    and every press after it worked. So the room looks at the clip before
-    the key and after it, and a key that changed nothing is pressed once
-    more. It used to press once and wait 0.8 s, which was both slower and
-    blind. A page that does not say what is on gets one key and no guess.
+    A Short opened from a link (Continue, or a link from the phone) loses
+    its first Down key: on the bedroom TV on 2026-10-04 the first press of
+    Next did nothing, five times in five, and every press after it worked.
+    A Short opened with a click on its tile loses none. So the room looks at
+    the clip before the key and after it, and a key that changed nothing is
+    pressed once more. It used to press once and wait 0.8 s, which was both
+    slower and blind. A page that does not say what is on gets one key and
+    no guess.
     """
     look = lambda: _act({"do": "media", "verb": "status", "seconds": 1.0})  # noqa: E731
     clip = lambda row: (row.get("title"), row.get("length"))               # noqa: E731
     was = now = look()
     for _ in range(2):
         _panel_key({"keys": "arrow" + key, "quick": True, "confirm": True})
-        for _ in range(STEP_LOOKS):
+        end = _step_clock() + STEP_WAIT_S
+        while True:
             time.sleep(STEP_LOOK_S)
             now = look()
             if now.get("ok") and clip(now) != clip(was):
                 return now
+            if _step_clock() >= end:
+                break
         if not (was.get("ok") and now.get("ok")):
             break
     return now

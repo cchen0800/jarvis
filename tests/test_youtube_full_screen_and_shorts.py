@@ -14,9 +14,10 @@ browser (tools/panel_probe, tools/streaming_qa.py):
   it, so tvos/media.js now answers with `key`, and the room presses it.
 
 A fourth, seen on the bedroom TV the same day, signed in: the first Down key
-after a Short opens from a link is lost. The room looks at the clip before
-the key and after it, and presses once more when nothing changed
-(server._step_key, and the same lines in livingroom/browser.mjs).
+after a Short opens from a link is lost. (A Short opened with a click on
+its tile loses none.) The room looks at the clip before the key and after
+it, and presses once more when nothing changed (server._step_key, and the
+same lines in livingroom/browser.mjs).
 
 The script's own behaviour is tested against pretend pages in
 livingroom/test/media.test.mjs. This file tests the bedroom's part: the key
@@ -41,22 +42,40 @@ SECOND = {"ok": True, "found": True, "title": "The next Short", "at": 0, "length
 
 
 class TheRoomPressesTheKeyTests(unittest.TestCase):
+    LOOK_S = 0.1          # what one look cost on a Short that had just opened
+
     def press(self, first: dict, verb: str = "next", looks=(FIRST, SECOND)):
         """`looks` is what the page says is on, look after look. The last
-        one repeats."""
-        acts, keys, left = [], [], list(looks)
+        one repeats. The clock moves only when the room waits or looks."""
+        acts, keys, left, clock = [], [], list(looks), [0.0]
 
         def act(payload, timeout=None):
             acts.append(payload)
             if payload["verb"] != "status":
                 return dict(first)
+            clock[0] += self.LOOK_S
             return dict(left.pop(0) if len(left) > 1 else left[0])
+
+        def nap(seconds):
+            clock[0] += seconds
         with patch.object(server, "_act", side_effect=act), \
                 patch.object(server, "_panel_key", side_effect=lambda body: keys.append(body) or {"ok": True}), \
                 patch.object(server.stage, "state", return_value={"kind": "panel"}), \
-                patch.object(server.time, "sleep"):
+                patch.object(server, "_step_clock", side_effect=lambda: clock[0]), \
+                patch.object(server.time, "sleep", side_effect=nap):
             got = server._panel_media({"verb": verb})
+        self.waited = clock[0]
         return got, acts, keys
+
+    @property
+    def looks_in_a_wait(self) -> int:
+        """How many looks fit in the wait after one key."""
+        n, t = 0, 0.0
+        while True:
+            t += server.STEP_LOOK_S + self.LOOK_S
+            n += 1
+            if t >= server.STEP_WAIT_S:
+                return n
 
     def test_next_on_shorts_presses_the_real_down_key_then_looks(self) -> None:
         got, acts, keys = self.press({"ok": True, "verb": "next", "key": "down", "say": "Next video",
@@ -74,14 +93,15 @@ class TheRoomPressesTheKeyTests(unittest.TestCase):
     def test_a_first_key_that_is_lost_is_pressed_once_more(self) -> None:
         # The bedroom TV, 2026-10-04: a Short opened from a link, and the
         # first press of Next did nothing, five times in five.
-        lost = [FIRST] * (1 + server.STEP_LOOKS)          # before the key, then every look after it
+        lost = [FIRST] * (1 + self.looks_in_a_wait)       # before the key, then every look after it
         got, acts, keys = self.press({"ok": True, "verb": "next", "key": "down", "say": "Next video"},
                                      looks=lost + [SECOND])
         self.assertEqual([k["keys"] for k in keys], ["arrowdown", "arrowdown"])
         self.assertEqual(got["title"], "The next Short")
+        self.assertLess(self.waited, 1.3, "the first Next took 3.3 s when the wait was counted in looks")
 
     def test_a_slow_short_is_not_skipped_twice(self) -> None:
-        slow = [FIRST] * server.STEP_LOOKS                # it changes at the last look
+        slow = [FIRST] * self.looks_in_a_wait             # it changes at the last look
         _, _, keys = self.press({"ok": True, "verb": "next", "key": "down"}, looks=slow + [SECOND])
         self.assertEqual(len(keys), 1)
 
@@ -95,10 +115,14 @@ class TheRoomPressesTheKeyTests(unittest.TestCase):
         _, _, keys = self.press({"ok": True, "verb": "next", "key": "down"}, looks=[quiet])
         self.assertEqual(len(keys), 1)
 
-    def test_the_looks_fit_what_the_tv_showed(self) -> None:
+    def test_the_wait_fits_what_the_tv_showed(self) -> None:
         # A Short changed 0.28 to 0.38 s after its key. The room waits about
-        # twice that before it calls the key lost.
-        self.assertTrue(0.7 <= server.STEP_LOOK_S * server.STEP_LOOKS <= 1.0)
+        # twice that before it calls the key lost, however slow a look is.
+        self.assertTrue(0.7 <= server.STEP_WAIT_S <= 0.9)
+        for slow in (0.01, 0.1, 0.3):
+            self.LOOK_S = slow
+            self.press({"ok": True, "verb": "next", "key": "down"}, looks=[FIRST])
+            self.assertLess(self.waited, 2 * (server.STEP_WAIT_S + server.STEP_LOOK_S + slow) + slow + 0.01, slow)
 
     def test_a_video_that_asks_for_no_key_gets_none(self) -> None:
         got, acts, keys = self.press({"ok": True, "verb": "next", "say": "Next video", "found": True})
@@ -135,6 +159,7 @@ class TheLivingRoomDoesTheSameTests(unittest.TestCase):
         self.assertIn("if(got.key==='up' || got.key==='down') {", mjs)
         self.assertIn("await this.input({type:'key',key:got.key});", mjs)
         self.assertIn("if(c!==null && c!==was) break press;", mjs, "and it looks, then presses once more")
+        self.assertIn("const end=Date.now()+750;", mjs, "the same wait as the bedroom's STEP_WAIT_S")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_video_scripts_own_tests_pass(self) -> None:
