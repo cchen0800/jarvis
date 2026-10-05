@@ -1,0 +1,31 @@
+<script>
+// Added by tools/phone_sim/proxy.py, never served by the room. __probe(tag)
+// reports what the page measures; the loop runs what sim.sh js asks.
+(function () {
+  function probe(tag) {
+    var d = document.documentElement, t = document.createElement('div'), units = {};
+    t.style.cssText = 'position:fixed;left:0;top:0;width:1px;visibility:hidden';
+    ['100vh', '100lvh', '100svh', '100dvh', 'env(safe-area-inset-top)', 'env(safe-area-inset-bottom)'].forEach(function (u) {
+      t.style.height = u; document.body.appendChild(t); units[u] = t.getBoundingClientRect().height; t.remove();
+    });
+    var wall = document.querySelector('.wall'), bar = document.querySelector('.bar');
+    fetch('/__log', {method: 'POST', body: JSON.stringify({tag: tag, standalone: navigator.standalone,
+      ih: innerHeight, oh: outerHeight, ch: d.clientHeight, docH: document.scrollingElement.scrollHeight,
+      screen: screen.width + 'x' + screen.height, vvh: visualViewport.height, vvTop: visualViewport.offsetTop,
+      scrollY: scrollY, units: units, wall: wall && wall.getBoundingClientRect().height,
+      barBottom: bar && Math.round(bar.getBoundingClientRect().bottom), open: document.body.dataset.open,
+      tint: getComputedStyle(d).getPropertyValue('--top-tint')})});
+  }
+  window.__probe = probe;
+  var seen = '';
+  setInterval(function () {
+    fetch('/__cmd', {cache: 'no-store'}).then(function (r) { return r.text(); }).then(function (text) {
+      if (!text || text === seen) return;
+      seen = text;
+      try { (0, eval)(text.slice(text.indexOf('\n') + 1)); }
+      catch (e) { fetch('/__log', {method: 'POST', body: 'cmd error ' + e}); }
+    }).catch(function () {});
+  }, 700);
+  addEventListener('load', function () { setTimeout(function () { probe('load'); }, 3000); });
+})();
+</script>

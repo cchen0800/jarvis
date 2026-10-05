@@ -118,6 +118,12 @@ there is signed in, so TikTok and Instagram put a sign-in sheet over the feed
 after a clip or two, and those checks are counted as "not run". A small
 window stays on top in the corner of this Mac while it runs.
 
+`tools/phone_sim/sim.sh` opens the phone remote from the Home Screen of a
+simulated iPhone, the way Chris opens it, and taps it. Use it when a fault
+shows only on his iPhone: iOS shows a Home Screen page in its own way (a
+shorter page, its own colour behind the status bar), and Safari, a Mac and
+the Browser pane do not. The steps are at the top of the script.
+
 `tools/panel_probe/` opens a real site (YouTube, Netflix) in the TV app's
 browser engine on the laptop, with the TV app's full screen script and
 `tvos/media.js`. Use it when a fault shows only on a real site. The build
