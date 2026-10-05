@@ -32,6 +32,12 @@ shape (tall) and too small, so the steps are:
         or a window frame and not over it. Writes seaside-kitchen-outside.png.
         Free.
 
+    .venv/bin/python tools/picture_theme.py read 74-cloud-door
+        Reads the backdrop and writes two lines into the theme page: `map`
+        (how bright and how busy each part of the picture is, so the words
+        go where it is calm and take ink that reads there) and `ink` (a
+        dark colour taken from the picture). Free.
+
     .venv/bin/python tools/picture_theme.py video CLIP 74-cloud-door
         Takes a clip of the picture moving (Chris makes it in his Gemini
         account from NAME.jpg: locked camera, 16:9, the last frame like the
@@ -169,6 +175,39 @@ def mask(args) -> None:
     print(f"wrote {out.relative_to(ROOT)}: {m.mean() * 100:.0f}% of the picture is open air")
 
 
+def measure(picture: Path) -> tuple[str, str]:
+    """The map and the ink of a backdrop (picture.js says what they are for)."""
+    import colorsys
+    import numpy as np
+
+    raw = ffmpeg("-i", str(picture), "-vf", "scale=320:180", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    a = np.frombuffer(raw, np.uint8).reshape(180, 320, 3).astype(float)
+    grey = a @ np.array([.2126, .7152, .0722])
+    cells = grey.reshape(18, 10, 32, 10).transpose(0, 2, 1, 3).reshape(576, 100)     # 32 by 18 cells of 10 by 10
+    lum = np.clip(cells.mean(1), 0, 255).round().astype(int)
+    busy = np.clip(cells.std(1) * 4, 0, 255).round().astype(int)                     # 64 of 255 is a strong edge
+    # The ink: the colour the picture has most of, made dark. Each pixel
+    # votes for its hue with the strength of its colour.
+    hi, lo = a.max(2), a.min(2)
+    strong = np.where(hi > 0, (hi - lo) / np.maximum(hi, 1), 0) * (hi / 255)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    hue = np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)
+    angle = np.arctan2((np.sin(hue) * strong).sum(), (np.cos(hue) * strong).sum()) % (2 * np.pi)
+    ink = colorsys.hls_to_rgb(angle / (2 * np.pi), .17, min(.75, .25 + strong.mean() * 1.6))
+    return ("".join(f"{v:02x}" for v in [*lum, *busy]), "#" + "".join(f"{round(v * 255):02x}" for v in ink))
+
+
+def read(args) -> None:
+    html, slug = page(args.theme)
+    hexmap, ink = measure(PICTURES / f"{slug}.jpg")
+    text = re.sub(r"\n  (map|ink): '[^']*',", "", html.read_text())
+    found = re.search(r"\n  image: '[^']*',", text)
+    if not found:
+        sys.exit("The theme page has no `image:` line to write under.")
+    html.write_text(text[:found.end()] + f"\n  map: '{hexmap}',\n  ink: '{ink}'," + text[found.end():])
+    print(f"wrote map and ink ({ink}) into {html.relative_to(ROOT)}")
+
+
 def video(args) -> None:
     _, slug = page(args.theme)
     out = PICTURES / f"{slug}.mp4"
@@ -208,6 +247,9 @@ def main() -> None:
     m = sub.add_parser("mask", help="find the sky and the sea inside the theme's `outside` places")
     m.add_argument("theme", help="e.g. 73-seaside-kitchen")
     m.set_defaults(run=mask)
+    r = sub.add_parser("read", help="write the picture's map and ink into the theme page")
+    r.add_argument("theme", help="e.g. 74-cloud-door")
+    r.set_defaults(run=read)
     v = sub.add_parser("video", help="make a clip of the picture moving ready for a TV")
     v.add_argument("clip")
     v.add_argument("theme", help="e.g. 74-cloud-door")

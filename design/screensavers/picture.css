@@ -1,18 +1,20 @@
 /*
   The look of a theme made from one picture (picture.js). The picture fills
-  the screen and stays the main thing. The clock, the song and the story sit
-  along the foot of it on glass cards: each card shows a blurred copy of the
+  the screen and stays the main thing. The time, the date, the weather, the
+  story and the song each stand at one of nine places, in one of five looks
+  (picture.js says which). On glass, each card shows a blurred copy of the
   picture behind it, so it reads as frosted glass with no live blur (a live
-  blur over motion made the TV lag).
+  blur over motion made the TV lag). In the other looks the words lie
+  straight on the picture, in dark or pale ink, whichever reads there.
 */
 :root{
   --clock-font:"Geist",sans-serif;--clock-size:128px;--clock-weight:300;--clock-style:normal;--clock-spacing:-.045em;
   --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
   --ink:#1b2a3d;--muted:rgb(27 42 61 / .62);--line:rgb(27 42 61 / .12);
-  --shade:none;--tone:#fff;
+  --shade:none;--tone:#fff;--ink-dark:#16283a;--ink-pale:#f6f2ea;
 }
 .pic-night{--ink:#f3eee2;--muted:rgb(243 238 226 / .64);--line:rgb(243 238 226 / .14)}
-.fr-cards,.fr-shade{display:none}
+.fr-cards,.fr-shade,.fr-top{display:none}
 
 /* The picture, and what belongs to it: the weather in its windows, the
    glints on its water. A still picture breathes in and out very slowly. */
@@ -36,13 +38,43 @@
 /* Under the TV's home screen the picture stays alone: the home screen has
    its own clock. */
 .fr-home .pic-ui{display:none}
-.pic-dock{position:absolute;left:72px;bottom:72px;display:flex;align-items:flex-end;gap:20px}
+/* A layout was asked for on a theme with its own words: its own step aside. */
+.pic-set-on .pic-ui:not(.pic-set){display:none}
 
+/* The nine places. A place holds the parts that stand there, one under the
+   other, against its own edge of the screen. */
+.pic-set{--px:72px;--py:72px;--gap:20px}
+.pic-spot{position:absolute;display:flex;flex-direction:column;gap:var(--gap);isolation:isolate;
+  transform:translate(var(--tx,0),var(--ty,0))}
+.pic-spot[data-at^="t"]{top:var(--py)}
+.pic-spot[data-at^="b"]{bottom:var(--py)}
+.pic-spot[data-at^="m"]{top:50%;--ty:-50%}
+.pic-spot[data-at$="l"]{left:var(--px);align-items:flex-start;text-align:left}
+.pic-spot[data-at$="r"]{right:var(--px);align-items:flex-end;text-align:right}
+.pic-spot[data-at$="c"]{left:50%;--tx:-50%;align-items:center;text-align:center}
+.pic-p[hidden],.pic-glass[hidden]{display:none}
+.pic-story .title{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.pic-story .title .rest{visibility:hidden}
+.pic-story .src{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.pic-story .src i{display:none}
+.pic-story .src .ago{opacity:.62}
+.pic-spot[data-at$="r"] .src{justify-content:flex-end}
+.pic-spot[data-at$="c"] .src{justify-content:center}
+.pic-track .t,.pic-track .a{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:460px}
+.pic-track .a{opacity:.66}
+
+/* ------------------------------------------------------------ glass */
+/* Along the head and the foot the cards stand side by side. */
+.pic-look-glass .pic-spot{text-align:left}
+.pic-look-glass .pic-spot:not([data-at^="m"]){flex-direction:row;align-items:flex-end}
+.pic-look-glass .pic-spot[data-at^="t"]{align-items:flex-start}
+.pic-look-glass .pic-spot[data-at="tr"],.pic-look-glass .pic-spot[data-at="br"]{flex-direction:row-reverse}
+.pic-look-glass .src,.pic-look-glass .pic-spot .src{justify-content:flex-start}
 .pic-glass{position:relative;border-radius:34px;overflow:hidden;border:1px solid rgb(255 255 255 / .66);
   box-shadow:0 28px 70px rgb(24 40 66 / .26),0 2px 8px rgb(24 40 66 / .1)}
 .pic-night .pic-glass{border-color:rgb(255 255 255 / .16);box-shadow:0 28px 70px rgb(0 0 0 / .4)}
 .pic-bg,.pic-tint{position:absolute;inset:0}
-.pic-bg{background-size:1920px 1080px;background-repeat:no-repeat}
+.pic-bg{background-image:var(--soft);background-size:1920px 1080px;background-repeat:no-repeat}
 .pic-bg::after{content:"";position:absolute;inset:0;background:var(--tone);mix-blend-mode:multiply}
 .pic-tint{background:linear-gradient(165deg,rgb(255 253 247 / .8),rgb(255 253 247 / .58))}
 .pic-night .pic-tint{background:linear-gradient(165deg,rgb(14 22 42 / .7),rgb(14 22 42 / .54))}
@@ -50,30 +82,92 @@
 
 /* The clock card: the time light and large, the date in an italic serif. */
 .pic-clock .pic-body{padding:30px 44px 28px 40px}
-.pic-clock .fr-top{position:static}
-.pic-clock .fr-clock{line-height:.86}
-.pic-clock .fr-ampm{font-size:24px;font-weight:500;letter-spacing:.08em;color:var(--muted)}
-.pic-clock .fr-date{font-family:"Instrument Serif",serif;font-style:italic;font-size:40px;line-height:1;margin-top:14px;color:var(--ink)}
-.pic-wx{display:flex;align-items:center;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:22px;white-space:nowrap}
-.pic-wx svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.pic-wx span{color:var(--muted)}
+.pic-look-glass .fr-clock{line-height:.86}
+.pic-look-glass .fr-ampm{font-size:24px;font-weight:500;letter-spacing:.08em;color:var(--muted)}
+.pic-look-glass .pic-date{font-family:"Instrument Serif",serif;font-style:italic;font-size:40px;line-height:1;margin-top:14px;white-space:nowrap}
+.pic-look-glass .pic-weather{display:flex;align-items:center;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:22px;white-space:nowrap}
+.pic-look-glass .pic-body>.pic-p:first-child{margin-top:0;padding-top:0;border-top:0}
+.pic-weather svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pic-look-glass .pic-weather span{color:var(--muted)}
 
 /* The song: a dark pill beside the clock, there only while music plays. */
-.pic-song{display:flex;align-items:center;gap:14px;padding:10px 26px 10px 10px;border-radius:999px;background:#10151d;color:#f3eee2;
+.pic-look-glass .pic-track{display:flex;align-items:center;gap:14px;padding:10px 26px 10px 10px;border-radius:999px;background:#10151d;color:#f3eee2;
   box-shadow:0 20px 50px rgb(10 20 40 / .3);font-size:20px;max-width:560px}
-.pic-song[hidden]{display:none}
-.pic-night .pic-song{background:#f3eee2;color:#10151d;box-shadow:0 20px 50px rgb(0 0 0 / .4)}
-.pic-night .pic-song .a{color:rgb(16 21 29 / .6)}
-.pic-song .art{width:52px;height:52px;border-radius:50%;flex:none;background:#2a313c center/cover}
-.pic-song .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pic-song .a{color:rgb(243 238 226 / .6);white-space:nowrap}
+.pic-look-glass .pic-track[hidden]{display:none}
+.pic-night .pic-look-glass .pic-track{background:#f3eee2;color:#10151d;box-shadow:0 20px 50px rgb(0 0 0 / .4)}
+.pic-look-glass .pic-track .art{width:52px;height:52px;border-radius:50%;flex:none;background:#2a313c center/cover}
+.pic-look-glass .pic-track .t{font-weight:600;max-width:300px}
+.pic-look-glass .pic-track .a{opacity:.6;max-width:200px}
 
-/* The story: one card at the foot on the right. */
-.pic-news{position:absolute;right:72px;bottom:72px;width:520px}
-.pic-news[hidden]{display:none}
+/* The story: one card. */
+.pic-news{width:520px;flex:none}
 .pic-news .pic-body{padding:26px 32px 30px}
-.pic-news .src{display:flex;align-items:center;gap:10px;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.pic-news .src i{width:8px;height:8px;border-radius:50%;background:#2f78c4}
-.pic-news .src .ago{margin-left:auto;letter-spacing:0;text-transform:none}
-.pic-news .title{margin-top:12px;font-size:29px;line-height:1.2;font-weight:600;letter-spacing:-.012em;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pic-look-glass .src{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.pic-look-glass .src i{display:block;width:8px;height:8px;border-radius:50%;background:#2f78c4}
+.pic-look-glass .src .ago{margin-left:auto;letter-spacing:0;text-transform:none;opacity:1}
+.pic-look-glass .title{margin-top:12px;font-size:29px;line-height:1.2;font-weight:600;letter-spacing:-.012em;-webkit-line-clamp:3}
+
+/* ------------------------------------------------------------ words on the picture */
+/* Every look but glass. Each part takes dark ink or pale ink from the
+   picture behind it (picture.js sets .pale), and a soft shade of the other
+   kind where the picture is busy (--shade, 0 to about .4). */
+.pic-set:not(.pic-look-glass) .pic-spot{--gap:0px}
+.pic-set:not(.pic-look-glass) .pic-p{position:relative;color:var(--ink-dark);--haze:255 255 255;transition:color 1.2s}
+.pic-set:not(.pic-look-glass) .pic-p.pale{color:var(--ink-pale);--haze:6 14 28}
+.pic-set:not(.pic-look-glass) .pic-p::before{content:"";position:absolute;inset:-46px -90px;z-index:-1;pointer-events:none;
+  opacity:var(--shade,0);transition:opacity 1.2s;
+  background:radial-gradient(closest-side,rgb(var(--haze) / .85) 0,rgb(var(--haze) / .6) 40%,rgb(var(--haze) / .22) 72%,rgb(var(--haze) / 0) 100%)}
+.pic-set:not(.pic-look-glass) .fr-clock{color:inherit;white-space:nowrap}
+.pic-set:not(.pic-look-glass) .fr-ampm{color:inherit}
+.pic-set:not(.pic-look-glass) .pic-spot[data-at$="r"] .fr-clock{justify-content:flex-end}
+.pic-set:not(.pic-look-glass) .pic-spot[data-at$="c"] .fr-clock{justify-content:center}
+.pic-set:not(.pic-look-glass) .pic-spot>.pic-p:first-child{margin-top:0}
+
+/* Poster: one heavy plain face, the weather said as a sentence. */
+.pic-look-poster{--px:120px;--py:104px;font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:21px;line-height:1.22;font-weight:500}
+.pic-look-poster .fr-clock{font-family:inherit;font-size:164px;font-weight:700;letter-spacing:-.06em;line-height:.84;margin:0 -8px}
+.pic-look-poster .fr-ampm{font-family:inherit;font-size:32px;font-weight:700;letter-spacing:-.02em;text-transform:lowercase;margin-left:12px}
+.pic-look-poster .pic-weather{font-size:62px;font-weight:700;letter-spacing:-.05em;line-height:1;margin-top:10px;white-space:nowrap}
+.pic-look-poster .pic-story{width:440px;margin-top:60px}
+.pic-look-poster .src{font-weight:700}
+.pic-look-poster .title{font-size:27px;line-height:1.3;margin-top:8px}
+.pic-look-poster .pic-story:not(:last-child)::after{content:"";display:block;width:150px;height:2px;background:currentColor;margin-top:46px}
+.pic-look-poster .pic-spot[data-at$="r"] .pic-story::after{margin-left:auto}
+.pic-look-poster .pic-spot[data-at$="c"] .pic-story::after{margin-left:auto;margin-right:auto}
+.pic-look-poster .pic-date{display:flex;align-items:center;gap:16px;margin-top:46px;white-space:nowrap}
+.pic-look-poster .pic-date .n{font-size:50px;font-weight:700;letter-spacing:-.05em;line-height:.9}
+.pic-look-poster .pic-track{margin-top:40px}
+.pic-look-poster .pic-track .t{font-weight:700}
+
+/* Serif: the time in a tall italic, the labels in small capitals. */
+.pic-look-serif{--px:112px;--py:92px}
+.pic-look-serif .fr-clock{font-family:"Instrument Serif",serif;font-style:italic;font-weight:400;font-size:236px;letter-spacing:-.025em;line-height:.8;gap:.06em}
+.pic-look-serif .fr-ampm{font-size:19px;font-weight:500;letter-spacing:.26em;opacity:.8;align-self:flex-start;margin-top:26px}
+.pic-look-serif .pic-date,.pic-look-serif .src{font-size:18px;font-weight:500;letter-spacing:.26em;text-transform:uppercase;white-space:nowrap}
+.pic-look-serif .pic-date{margin-top:34px}
+.pic-look-serif .pic-weather{font-family:"Instrument Serif",serif;font-style:italic;font-size:42px;line-height:1;margin-top:14px;white-space:nowrap}
+.pic-look-serif .pic-story{width:580px;margin-top:52px}
+.pic-look-serif .title{font-family:"Instrument Serif",serif;font-style:italic;font-size:46px;line-height:1.08;margin-top:14px;-webkit-line-clamp:3}
+.pic-look-serif .pic-track{font-family:"Instrument Serif",serif;font-style:italic;font-size:32px;line-height:1.15;margin-top:36px}
+
+/* Fine: thin numbers and small capitals, a lot of air. */
+.pic-look-fine{--px:104px;--py:92px}
+.pic-look-fine .fr-clock{font-family:"Geist",sans-serif;font-weight:200;font-size:212px;letter-spacing:-.055em;line-height:.8;margin:0 -10px}
+.pic-look-fine .fr-ampm{font-size:18px;font-weight:500;letter-spacing:.26em;margin-left:16px}
+.pic-look-fine .pic-date,.pic-look-fine .pic-weather,.pic-look-fine .pic-track,.pic-look-fine .src{font-size:17px;font-weight:500;letter-spacing:.26em;text-transform:uppercase;white-space:nowrap}
+.pic-look-fine .pic-date{margin-top:34px}
+.pic-look-fine .pic-weather{margin-top:12px}
+.pic-look-fine .pic-story{width:500px;margin-top:48px}
+.pic-look-fine .title{font-size:28px;font-weight:400;line-height:1.3;margin-top:12px;-webkit-line-clamp:3}
+.pic-look-fine .pic-track{margin-top:40px;line-height:1.6}
+
+/* Block: tall condensed capitals. */
+.pic-look-block{--px:100px;--py:84px}
+.pic-look-block .fr-clock{font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:304px;letter-spacing:-.012em;line-height:.76;gap:.05em}
+.pic-look-block .fr-ampm{font-family:"Big Shoulders Display",sans-serif;font-size:58px;font-weight:800;letter-spacing:.01em}
+.pic-look-block .pic-date{font-family:"Big Shoulders Display",sans-serif;font-size:58px;font-weight:800;text-transform:uppercase;line-height:.94;margin-top:22px;white-space:nowrap}
+.pic-look-block .pic-weather,.pic-look-block .src,.pic-look-block .pic-track{font-size:20px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap}
+.pic-look-block .pic-weather{margin-top:20px}
+.pic-look-block .pic-story{width:500px;margin-top:44px}
+.pic-look-block .title{font-size:29px;font-weight:600;line-height:1.22;letter-spacing:-.01em;margin-top:10px;-webkit-line-clamp:3}
+.pic-look-block .pic-track{margin-top:36px;line-height:1.5}
