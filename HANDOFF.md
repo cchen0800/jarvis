@@ -194,6 +194,8 @@ the fallback to build. Ask Chris before each: they move his screen.
 - **The blind walk of the side panel is not usable.** Three more passes, one checking `mCurrentFocus` for `com.amazon.tv.quicksettings` before and after: the result did not follow the number of Down presses, the panel sometimes stayed open into the next try, and a try took 12 to 20 s. One thing held every time: panel open, 3 Up, OK lands on HDMI 2.
 - Left on HDMI 2. Next idea, not tried: a photo of the panel from Chris so the walk is not blind, or the PS5's own HDMI link for HDMI 3.
 
+**2026-10-04 22:55, Chris's photo of the Inputs screen:** a full screen titled "Inputs", one row left to right: HDMI2, HDMI3, HDMI1, Cable/Antenna, one more; "Media Player" on a second row. That is what the Input button on his own remote opens. It is NOT what `KEYCODE_TV_INPUT` opens over adb (a narrow panel on the right side, `com.amazon.tv.quicksettings`). A left-to-right walk of the adb panel (5 Left, N Right, OK) stayed on HDMI 2 five times out of five. So the adb key and the remote's key open different things; the photo's screen is likely the Home screen's own Inputs page, not yet reached over adb.
+
 Every section below that says "the LG" describes the build for the wrong TV.
 
 # Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
