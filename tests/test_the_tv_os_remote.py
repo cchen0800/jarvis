@@ -662,13 +662,20 @@ class TheScreensAreServedTests(unittest.TestCase):
                      "/tvos/themes/pictures/none.jpg", "/tvos/themes/pictures/none.mp4"):
             status, _ = get(path, peer="192.168.1.77")
             self.assertEqual(status, 404, path)
-        # Every file the theme page names is there to be served.
-        page = (server.THEMES_DIR / "73-seaside-kitchen.html").read_text()
-        named = re.findall(r"'(pictures/[a-z0-9-]+\.[a-z0-9]+)'", page)
-        self.assertGreaterEqual(len(named), 3)
-        for name in named:
-            self.assertTrue(server.THEME_PICTURE.match(name), name)
-            self.assertTrue((server.THEMES_DIR / name).is_file(), name)
+        # The cloud door moves: its clip goes out in byte ranges, the way
+        # WebKit asks for a <video>.
+        clip = (server.THEMES_DIR / "pictures" / "cloud-door.mp4").read_bytes()
+        status, body = get("/tvos/themes/pictures/cloud-door.mp4", peer="192.168.1.77",
+                           headers={"Range": "bytes=0-1"})
+        self.assertEqual((status, body), (206, clip[:2]))
+        # Every file a picture theme's page names is there to be served.
+        for theme in ("73-seaside-kitchen", "74-cloud-door"):
+            page = (server.THEMES_DIR / f"{theme}.html").read_text()
+            named = re.findall(r"'(pictures/[a-z0-9-]+\.[a-z0-9]+)'", page)
+            self.assertGreaterEqual(len(named), 3, theme)
+            for name in named:
+                self.assertTrue(server.THEME_PICTURE.match(name), name)
+                self.assertTrue((server.THEMES_DIR / name).is_file(), name)
 
     def test_the_smiski_clips_are_served_in_ranges(self) -> None:
         """Chris, 2026-10-02: Smiski is the screensaver on both TVs.

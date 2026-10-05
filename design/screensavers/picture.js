@@ -15,9 +15,10 @@
   of the picture, 0 to 1:
     image    the picture, 16:9, in pictures/
     soft     the same picture small and blurred: the glass of the cards
-    video    a loop of the picture moving, when one exists. It plays over
-             the still picture; until it plays, or without one, the still
-             picture breathes in and out slowly.
+    video    a clip of the picture moving, when one exists (tools/
+             picture_theme.py video makes it from the clip Chris sends). It
+             plays over the still picture, round and round. Until it plays,
+             or without one, the still picture breathes in and out slowly.
     focus    [x, y], the point that slow move holds still
     outside  where the picture shows the open air (windows, a door). Rain,
              snow and fog are drawn there and nowhere else.
@@ -67,15 +68,35 @@
     const grade = el('div', 'pic-grade');
     Frame.scene.append(world, grade, el('div', 'pic-homeshade'));
 
-    // The loop of video, when the theme has one. It fades in over the still
-    // picture once it plays, and stops while an app covers the home screen.
+    // The loop of video, when the theme has one. Two players take turns,
+    // the way the Smiski clips do (tvos/standby.js): the next starts a
+    // little before the last one ends and fades in over it, so the loop
+    // never jumps back to its first frame. The clip stops while an app
+    // covers the home screen. Until it plays, the still picture shows.
     let moving = false;
     if (cfg.video && Frame.still === null) {
-      const v = el('video', 'pic-video');
-      v.muted = v.defaultMuted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; v.src = cfg.video;
-      v.addEventListener('playing', () => { moving = true; v.classList.add('on'); world.style.transform = ''; }, {once: true});
-      world.insertBefore(v, fx);
-      Frame.onRun(on => { if (on) v.play().catch(() => {}); else v.pause(); });
+      const FADE = 1.5;
+      let front = 0, shown = true, parked = 0;
+      const vids = [0, 1].map(() => {
+        const v = el('video', 'pic-video');
+        v.muted = v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.src = cfg.video;
+        for (const a of ['muted', 'playsinline']) v.setAttribute(a, '');
+        world.insertBefore(v, fx);
+        return v;
+      });
+      const swap = () => {
+        const old = vids[front]; front = 1 - front; const v = vids[front];
+        v.currentTime = 0; v.play().catch(() => {});
+        old.style.zIndex = 1; v.style.zIndex = 2; v.classList.add('on');
+        clearTimeout(parked);
+        parked = setTimeout(() => { old.classList.remove('on'); old.pause(); }, FADE * 1000 + 300);
+      };
+      for (const v of vids) {
+        v.addEventListener('timeupdate', () => { if (shown && v === vids[front] && v.duration && v.duration - v.currentTime < FADE) swap(); });
+        v.addEventListener('ended', () => { if (shown && v === vids[front]) swap(); });
+      }
+      vids[0].addEventListener('playing', () => { moving = true; vids[0].style.zIndex = 2; vids[0].classList.add('on'); world.style.transform = ''; }, {once: true});
+      Frame.onRun(on => { shown = on; if (on) vids[front].play().catch(() => {}); else for (const v of vids) v.pause(); });
     }
 
     // ---------------------------------------------------------- the hour and the weather

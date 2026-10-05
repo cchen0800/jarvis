@@ -25,6 +25,13 @@ shape (tall) and too small, so the steps are:
         or a window frame and not over it. Writes seaside-kitchen-outside.png.
         Free.
 
+    .venv/bin/python tools/picture_theme.py video CLIP 74-cloud-door
+        Takes a clip of the picture moving (Chris makes it in his Gemini
+        account from NAME.jpg: locked camera, 16:9, the last frame like the
+        first) and writes pictures/cloud-door.mp4 the way a TV wants it:
+        1920x1080, no sound, ready to start before it has all arrived. Then
+        add `video: 'pictures/cloud-door.mp4'` to the theme page. Free.
+
     .venv/bin/python tools/picture_theme.py thumb 73-seaside-kitchen
         Takes the screenshot and makes the tile the phone shows. Free.
 
@@ -135,6 +142,19 @@ def mask(args) -> None:
     print(f"wrote {out.relative_to(ROOT)}: {m.mean() * 100:.0f}% of the picture is open air")
 
 
+def video(args) -> None:
+    _, slug = page(args.theme)
+    out = PICTURES / f"{slug}.mp4"
+    # A clip from the Gemini app is 1280x720 with a sound track. A sharp
+    # resize and a touch of sharpening hold up better on a big screen than
+    # the browser's own stretch.
+    ffmpeg("-i", args.clip, "-an", "-vf", "scale=1920:1080:flags=lanczos,unsharp=5:5:0.5:5:5:0.0",
+           "-c:v", "libx264", "-preset", "slow", "-crf", "19", "-pix_fmt", "yuv420p", "-g", "48",
+           "-movflags", "+faststart", str(out))
+    print(f"wrote {out.relative_to(ROOT)} ({out.stat().st_size / 1e6:.1f} MB). "
+          f"Add video: 'pictures/{slug}.mp4' to {args.theme}.html")
+
+
 def thumb(args) -> None:
     page(args.theme)
     subprocess.run(["./shot.sh", f"{args.theme}.html", "6", "&hour=12&quiet"], cwd=THEMES, check=True)
@@ -155,6 +175,10 @@ def main() -> None:
     m = sub.add_parser("mask", help="find the sky and the sea inside the theme's `outside` places")
     m.add_argument("theme", help="e.g. 73-seaside-kitchen")
     m.set_defaults(run=mask)
+    v = sub.add_parser("video", help="make a clip of the picture moving ready for a TV")
+    v.add_argument("clip")
+    v.add_argument("theme", help="e.g. 74-cloud-door")
+    v.set_defaults(run=video)
     t = sub.add_parser("thumb", help="take the screenshot and make the phone's tile")
     t.add_argument("theme")
     t.set_defaults(run=thumb)

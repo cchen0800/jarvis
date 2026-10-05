@@ -18,7 +18,7 @@
    glints on its water. A still picture breathes in and out very slowly. */
 .pic-world{position:absolute;inset:0;will-change:transform}
 .pic-img,.pic-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.pic-video{opacity:0;transition:opacity 1.2s}
+.pic-video{opacity:0;transition:opacity 1.5s linear}
 .pic-video.on{opacity:1}
 /* The hour and the weather colour the whole picture: one flat colour,
    multiplied over it. White at midday, so the layer goes away. */

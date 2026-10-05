@@ -160,6 +160,8 @@ test('A theme made from a picture gets its picture, and not the picture as it ca
     ['/themes/pictures/seaside-kitchen.jpg','image/jpeg'],['/themes/pictures/seaside-kitchen-soft.jpg','image/jpeg'],['/themes/pictures/seaside-kitchen-outside.png','image/png']]) {
     const res=await fetch(base+path);assert.equal(res.status,200,path);assert.match(res.headers.get('content-type'),new RegExp('^'+type),path);await res.arrayBuffer();
   }
+  const clip=await fetch(base+'/themes/pictures/cloud-door.mp4',{headers:{Range:'bytes=0-1'}});
+  assert.equal(clip.status,206);assert.equal(clip.headers.get('content-type'),'video/mp4');assert.equal((await clip.arrayBuffer()).byteLength,2);
   for(const path of ['/themes/pictures/seaside-kitchen-source.webp','/themes/pictures/none.jpg','/themes/pictures/none.mp4','/themes/pictures/..%2F..%2Fserver.mjs']) {
     const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
   }
