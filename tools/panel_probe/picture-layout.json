@@ -1,0 +1,135 @@
+[
+ {
+  "until": "window.ready && document.querySelector('iframe').contentDocument.querySelector('.pic-unit')",
+  "timeout": 15,
+  "what": "the theme is up"
+ },
+ {
+  "wait": 2.5
+ },
+ {
+  "js": "go('serif,rise,tl,tl,tl,br,bl'), 'sent'",
+  "as": "rise: asked"
+ },
+ {
+  "wait": 3.6
+ },
+ {
+  "js": "readings()",
+  "as": "rise: the words arrive"
+ },
+ {
+  "js": "story('Scientists Confirm the Moon Is Still Up There, Doing Fine (rise)'), 'sent'",
+  "as": "rise: a new story asked"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "js": "readings()",
+  "as": "rise: the story changes"
+ },
+ {
+  "shot": "layout-rise"
+ },
+ {
+  "js": "go('fine,fade,bl,tl,tl,br,tr'), 'sent'",
+  "as": "fade: asked"
+ },
+ {
+  "wait": 3.6
+ },
+ {
+  "js": "readings()",
+  "as": "fade: the words arrive"
+ },
+ {
+  "js": "story('Scientists Confirm the Moon Is Still Up There, Doing Fine (fade)'), 'sent'",
+  "as": "fade: a new story asked"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "js": "readings()",
+  "as": "fade: the story changes"
+ },
+ {
+  "shot": "layout-fade"
+ },
+ {
+  "js": "go('poster,wipe,tl,bl,bl,tr,br'), 'sent'",
+  "as": "wipe: asked"
+ },
+ {
+  "wait": 3.6
+ },
+ {
+  "js": "readings()",
+  "as": "wipe: the words arrive"
+ },
+ {
+  "js": "story('Scientists Confirm the Moon Is Still Up There, Doing Fine (wipe)'), 'sent'",
+  "as": "wipe: a new story asked"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "js": "readings()",
+  "as": "wipe: the story changes"
+ },
+ {
+  "shot": "layout-wipe"
+ },
+ {
+  "js": "go('block,zoom,tl,bl,bl,tr,br'), 'sent'",
+  "as": "zoom: asked"
+ },
+ {
+  "wait": 3.6
+ },
+ {
+  "js": "readings()",
+  "as": "zoom: the words arrive"
+ },
+ {
+  "js": "story('Scientists Confirm the Moon Is Still Up There, Doing Fine (zoom)'), 'sent'",
+  "as": "zoom: a new story asked"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "js": "readings()",
+  "as": "zoom: the story changes"
+ },
+ {
+  "shot": "layout-zoom"
+ },
+ {
+  "js": "go('glass,type,bl,bl,bl,br,bl'), 'sent'",
+  "as": "type: asked"
+ },
+ {
+  "wait": 3.6
+ },
+ {
+  "js": "readings()",
+  "as": "type: the words arrive"
+ },
+ {
+  "js": "story('Scientists Confirm the Moon Is Still Up There, Doing Fine (type)'), 'sent'",
+  "as": "type: a new story asked"
+ },
+ {
+  "wait": 2
+ },
+ {
+  "js": "readings()",
+  "as": "type: the story changes"
+ },
+ {
+  "shot": "layout-type"
+ }
+]

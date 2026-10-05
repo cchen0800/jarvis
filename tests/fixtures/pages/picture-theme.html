@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><title>A picture theme, as the TV's page holds it</title>
+<style>html,body{margin:0;height:100%;background:#000}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
+</head><body>
+<!--
+  Holds one picture theme in a frame, the way tvos/standby.js does, and
+  sends it a layout or a new story. It also watches the words move, one
+  reading a frame, so tools/panel_probe/picture-layout.json can say whether
+  a move was smooth in the bedroom TV's browser engine.
+    ?theme=74-cloud-door
+    go('serif,rise,tl,tl,tl,br,bl')   another layout: the words arrive
+    story('A new headline')           the story changes
+    readings()                        what the last move looked like
+-->
+<script>
+const theme = new URLSearchParams(location.search).get('theme') || '74-cloud-door';
+const frame = document.createElement('iframe');
+frame.src = '../../../design/screensavers/' + theme + '.html?quiet';
+document.body.append(frame);
+window.ready = false;
+frame.addEventListener('load', () => { frame.contentWindow.postMessage({home: false, run: true}, location.origin); window.ready = true; });
+let rows = [];
+function watch(seconds, pick) {
+  rows = [];
+  const t0 = performance.now();
+  const tick = () => {
+    const doc = frame.contentDocument, ms = performance.now() - t0;
+    rows.push({ms, parts: [...doc.querySelectorAll(pick)].slice(0, 4).map(n => {
+      const s = frame.contentWindow.getComputedStyle(n), m = new DOMMatrixReadOnly(s.transform === 'none' ? undefined : s.transform);
+      return [Number(s.opacity), m.f, m.a, s.clipPath];
+    })});
+    if (ms < seconds * 1000) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+window.go = text => { frame.contentWindow.postMessage({layout: text}, location.origin); watch(3.2, '.pic-unit'); };
+window.story = title => {
+  frame.contentWindow.postMessage({room: {headline: {source: 'Reuters', ago: '1 min ago', title}}}, location.origin);
+  watch(1.6, '.pic-story');
+};
+// For each part: how many readings, how many different values it passed
+// through, and the largest step between two readings. A move that jumps
+// shows as few values and one large step.
+window.readings = () => {
+  const count = Math.max(0, ...rows.map(r => r.parts.length)), out = {frames: rows.length, ms: Math.round(rows.at(-1)?.ms || 0),
+    longest_gap_ms: Math.round(Math.max(0, ...rows.slice(1).map((r, i) => r.ms - rows[i].ms))), parts: []};
+  for (let p = 0; p < count; p++) {
+    const of = k => rows.filter(r => r.parts[p]).map(r => r.parts[p][k]);
+    const inset = of(3).map(c => { const m = /inset\(\S+ (calc\(100% \+ )?(-?[\d.]+)(px|%)/.exec(c); return m ? Number(m[2]) + (m[1] ? 1000 : 0) : 0; });
+    const step = v => Math.max(0, ...v.slice(1).map((x, i) => Math.abs(x - v[i])));
+    out.parts.push({opacity_values: new Set(of(0).map(v => v.toFixed(2))).size, opacity_step: +step(of(0)).toFixed(2),
+      shift_values: new Set(of(1).map(v => v.toFixed(1))).size, shift_step: +step(of(1)).toFixed(1),
+      scale_values: new Set(of(2).map(v => v.toFixed(3))).size, clip_values: new Set(of(3)).size,
+      ends_at_rest: of(0).at(-1) === 1 && Math.abs(of(1).at(-1)) < .01 && Math.abs(of(2).at(-1) - 1) < .001});
+  }
+  return out;
+};
+</script>
+</body></html>

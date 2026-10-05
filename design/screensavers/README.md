@@ -60,6 +60,31 @@ soft shade at the head and the foot so the home screen's text reads.
   `Picture({video: ...})` plays it over the still picture, round and round.
   74 and 75 have their clips; 73 does not yet. `fade` in the theme page
   says how slowly one round fades into the next.
+- **Each picture gets its own layout.** The time, the date, the weather, the
+  story and the song are five parts. A layout says where each one stands
+  (nine places, or off), which of five looks they wear (glass cards, or the
+  words straight on the picture as poster, serif, fine or block type), and
+  which of five ways they arrive and change (rise, fade, wipe, zoom, type).
+  `layout: 'auto'` in the theme page has `picture.js` choose: the words go
+  where the picture is calm, clear of its subject, and a picture too busy
+  for bare words gets glass. Each part takes dark or pale ink from what
+  lies behind it. `tools/picture_theme.py read THEME` writes the map that
+  choice reads. To try one: `74-cloud-door.html?layout=serif,rise,tl,tl,tl,br,bl`
+  or `?layout=auto:2` (the second other choice).
+- **A Pinterest board makes themes by itself.** `tools/board.py run BOARD`
+  reads a public board's feed and, for each new pin, does every step above
+  with no hand in it: a model names the picture and says what should move,
+  the image model makes the backdrop, fal.ai makes a clip that starts and
+  ends on the same frame (so the loop has no jump), and the theme page, its
+  line in `themes.js` and its tile are written. About 1 dollar and 5 cents a
+  pin; `FAL_KEY` in `.env`, or the theme is a still picture. Read the top of
+  the file.
+- **To watch the words move in the bedroom TV's browser engine:**
+  `tools/panel_probe/picture-layout.json` on
+  `tests/fixtures/pages/picture-theme.html` (the build line is at the top of
+  `tools/panel_probe/main.swift`; serve the repo with `python3 -m http.server`).
+  For each part it prints how many values the move passed through and its
+  largest step. A move that jumps shows few values and one large step.
 - **The living room's P3 needs the copy too:** `picture.js`, `picture.css`,
   the theme page and `pictures/` (without `-source`) in `public/themes/`.
 
