@@ -39,9 +39,18 @@ html, body { height: 100%; margin: 0; }
    whole page from the html element, not from the body, so it goes here
    as well as on the body. */
 html { overscroll-behavior: none; }
+/* The Home Screen app on iOS 26 and later makes the page 68 points shorter
+   than the screen (the status bar's height). Once anything scrolls the page
+   to its top, a black strip shows at the bottom. A page as tall as the
+   screen has nothing to scroll; lvh is the full screen there. */
+@media (display-mode: standalone) {
+  html { min-height: 100lvh; }
+}
 body {
   position: fixed; inset: 0; overflow: hidden;
-  background: #05070c; color: var(--ink);
+  /* iOS paints the body's colour behind the status bar, fading down over
+     the picture. remote.js sets it to the colour at the top of the picture. */
+  background: var(--top-tint, #05070c); color: var(--ink);
   font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;

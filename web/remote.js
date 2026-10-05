@@ -3169,12 +3169,16 @@
     $('#credit-tv').textContent = tv && tv.id === w.id ? 'On the living room TV now' : '';
   }
   // The accent colour and the glass come from the picture itself. A bright
-  // picture gets darker glass, so white text stays readable on it.
+  // picture gets darker glass, so white text stays readable on it. iOS
+  // paints the page's background colour behind the status bar, so that
+  // colour is the one at the top of the picture.
   async function theme(w) {
     let t = accents[w.id];
-    if (!t) {
-      t = await sample(w);
-      if (t) {
+    if (!t || !t.top) {
+      // A sample kept from before has no top colour; it stays if this fails.
+      const fresh = await sample(w);
+      if (fresh) {
+        t = fresh;
         accents[w.id] = t;
         const ids = Object.keys(accents);
         if (ids.length > 120) for (const id of ids.slice(0, ids.length - 120)) delete accents[id];
@@ -3186,6 +3190,8 @@
     root.setProperty('--accent', t.accent);
     root.setProperty('--glass', t.glass);
     root.setProperty('--scrim', t.scrim);
+    if (t.top) root.setProperty('--top-tint', t.top);
+    else root.removeProperty('--top-tint');
   }
   async function sample(w) {
     try {
@@ -3215,10 +3221,24 @@
     }
     light /= n || 1;
     const glass = (0.2 + light * 0.28).toFixed(2), scrim = (0.04 + light * 0.14).toFixed(2);
-    if (weight / (n || 1) < 0.02) return {accent: '#ffd2a1', glass, scrim};
+    const top = topOf(d);
+    if (weight / (n || 1) < 0.02) return {accent: '#ffd2a1', glass, scrim, top};
     let hue = Math.atan2(y, x) * 180 / Math.PI;
     if (hue < 0) hue += 360;
-    return {accent: `hsl(${Math.round(hue)}, 85%, 74%)`, glass, scrim};
+    return {accent: `hsl(${Math.round(hue)}, 85%, 74%)`, glass, scrim, top};
+  }
+  // The mean colour of the top 3 rows of the 32 x 32 sample, middle half
+  // only: the phone shows a wide picture cut to the middle.
+  function topOf(d) {
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 8; col < 24; col++) {
+        const i = (row * 32 + col) * 4;
+        sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++;
+      }
+    }
+    return `rgb(${sum.map(v => Math.round(v / n)).join(', ')})`;
   }
 
   // ========================================================== Settings

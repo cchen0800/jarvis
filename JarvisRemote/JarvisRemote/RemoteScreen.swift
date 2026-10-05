@@ -81,6 +81,15 @@ struct RemoteWeb: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
+        // iOS 26 and later lay a soft dark fade over a page that runs under
+        // the status bar. The page draws its own picture there, so no edge
+        // gets one.
+        if #available(iOS 26.0, *) {
+            let scroll = web.scrollView
+            for edge in [scroll.topEdgeEffect, scroll.bottomEdgeEffect, scroll.leftEdgeEffect, scroll.rightEdgeEffect] {
+                edge.isHidden = true
+            }
+        }
         web.allowsBackForwardNavigationGestures = false
         #if DEBUG
         web.isInspectable = true
