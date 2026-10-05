@@ -19,6 +19,9 @@
              picture_theme.py video makes it from the clip Chris sends). It
              plays over the still picture, round and round. Until it plays,
              or without one, the still picture breathes in and out slowly.
+    fade     how many seconds one round of the clip takes to fade into the
+             next, 1.5 unless given. A clip that ends far from where it
+             began (a cloud that has grown) takes longer (3).
     focus    [x, y], the point that slow move holds still
     outside  where the picture shows the open air (windows, a door). Rain,
              snow and fog are drawn there and nowhere else.
@@ -84,12 +87,13 @@
     // covers the home screen. Until it plays, the still picture shows.
     let moving = false;
     if (cfg.video && Frame.still === null) {
-      const FADE = 1.5;
+      const FADE = cfg.fade || 1.5;
       let front = 0, shown = true, parked = 0;
       const vids = [0, 1].map(() => {
         const v = el('video', 'pic-video');
         v.muted = v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.src = cfg.video;
         for (const a of ['muted', 'playsinline']) v.setAttribute(a, '');
+        v.style.transitionDuration = FADE + 's';
         world.insertBefore(v, fx);
         return v;
       });

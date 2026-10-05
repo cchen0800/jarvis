@@ -58,7 +58,8 @@ soft shade at the head and the foot so the home screen's text reads.
   from `NAME.jpg` (camera held still, the last frame like the first), and
   `tools/picture_theme.py video CLIP THEME` makes it ready for a TV. Then
   `Picture({video: ...})` plays it over the still picture, round and round.
-  74 has its clip; 73 and 75 do not yet.
+  74 and 75 have their clips; 73 does not yet. `fade` in the theme page
+  says how slowly one round fades into the next.
 - **The living room's P3 needs the copy too:** `picture.js`, `picture.css`,
   the theme page and `pictures/` (without `-source`) in `public/themes/`.
 
