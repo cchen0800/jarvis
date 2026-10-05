@@ -6,9 +6,11 @@ each one below was found by pressing the real site in the TV app's own
 browser on the laptop, and by reading his presses in the Mini's log
 (`remote:` lines in `homectl.log`).
 
-**Not pushed. Nothing here is on either TV.** A push restarts the bedroom's
-server and rebuilds the TV app (Swift changed), which closes whatever is
-open on the bedroom TV.
+**Live on the bedroom TV, and pressed there, signed in.** Chris: "push it
+and test on the bedroom tv." Three pushes on 2026-10-04: `2904ced` at 15:00
+(the first eight fixes below), `4ee36f4` at 17:48 (three faults the real TV
+showed), `448aa21` at 17:55 (a shorter wait). The living room's P3 has none
+of it yet (see "What is left").
 
 ## What was wrong, and what changed
 
@@ -57,9 +59,10 @@ open on the bedroom TV.
 - `tools/remote_real.py --phone`: the stand-in pages, with the page of tiles
   now behaving like HBO Max's fresh page (skip link, banner, rows).
   72 checks passed, with the robot tapping the phone page.
-- Unit tests: 2,410 ran, one failed, and it is the wake test that was
-  already red on main (`test_a_stream_that_throws_stops_asking`). The living
-  room's 58 node tests passed. New: `tests/test_a_feed_keeps_the_arrows.py`,
+- Unit tests: 2,421 ran on the last commit, one failed, and it is the wake
+  test that was already red on main
+  (`test_a_stream_that_throws_stops_asking`). The living room's 58 node
+  tests passed. New: `tests/test_a_feed_keeps_the_arrows.py`,
   `tests/test_youtube_full_screen_and_shorts.py`, and more cases in
   `tests/test_the_arrows_wake_the_apps_own_highlight.py`,
   `livingroom/test/media.test.mjs` and `livingroom/test/server.test.mjs`.
@@ -72,39 +75,105 @@ open on the bedroom TV.
   (`fx.test.mjs`, "Execution context was destroyed") failed 3 runs in 5 on
   this laptop and passed in the last full run. This work did not touch it.
 
-## What is not proven
+## On the real bedroom TV, signed in (2026-10-04, 15:00 to 18:00)
 
-- **Nothing was pressed on a real TV.** The bedroom TV was on the Mini with
-  Chris home, so it was left alone.
-- **HBO Max itself.** It shows nothing without a sign-in, and only the
-  bedroom TV is signed in. The skip link rule is proven on a stand-in page
-  that copies what the bedroom TV showed on 2026-10-03.
-- **TikTok and Instagram past the first clip or two.** A visitor gets a
-  first-visit sheet and then a sign-in sheet over the feed. OK as play and
-  pause ran on unit tests and pretend pages only. Instagram put a paused
-  Reel back to paused when a script played it, on a visitor's page that
-  would not play at all; whether a signed-in Reel does the same is unknown.
-- **Next on Shorts.** YouTube gave the test visitor a feed of one Short, so
-  there was no next one to go to. The real Down key did move Shorts earlier
-  the same day, before YouTube cut the visitor's feed.
-- **The living room.** Same code, tested with its own node tests. The P3
-  needs `livingroom/server.mjs`, `livingroom/browser.mjs`, `tvos/apps.json`
-  and `tvos/media.js` (into `public/`) copied, then
-  `restart-jarvis-livingroom.ps1`.
+Every press went in the way the phone sends it (`POST /tvos/api/actions` on
+the Mini), and the page was read after each one.
 
-## To ship
+**What worked as pushed (`2904ced`):**
 
-1. Push to main (Chris's word first). The hook restarts the server and
-   rebuilds the TV app.
-2. `launchctl kickstart -k gui/$(id -u)/com.chris.burse-stage` if the TV page
-   keeps the old `bridge.js`. `media.js` alone reaches the TV within a minute
-   with no restart.
-3. On the bedroom TV, signed in: HBO Max (first Down lands on the banner,
-   the next on the first row), TikTok (opens on Arrows, Down, OK pauses, OK
-   plays, a long clip keeps the arrows), YouTube (Full screen on the home
-   page says "No video on this page" and the page still scrolls; a Short's
-   Next goes to the next Short).
-4. Copy the four files to the P3 and restart it.
+- **TikTok.** 14 presses of Down moved 14 clips. 10 of those clips ran over
+  four minutes (one ran 26 minutes), and the phone kept its arrows on every
+  one. OK paused and OK again played, 4 times in 4. Up went back a clip. An
+  arrow took about 75 ms and OK about 385 ms.
+- **YouTube.** Pause and Play held, 6 presses in 6. A jump on the time bar
+  landed at the right second. Full screen filled the screen and Window took
+  it back, with both buttons. Full screen on a page of results and on a
+  Short answered in words and pinned nothing.
+- **HBO Max.** The first arrow landed on the banner, not on "Skip to Main
+  Content", and the next on the first row. Right moved tile to tile. OK
+  opened a title's page, and the arrows moved over Watch, My List and Rate
+  there. The phone got HBO Max's own page title.
+
+**Three faults the TV showed, fixed in `4ee36f4`, then pressed again:**
+
+- **HBO Max: the arrows were dead after it was closed and opened again.**
+  The room sent one Tab for a page to wake HBO Max's highlight, and knew
+  the page by its address. HBO Max opened again has the same address, so it
+  got no Tab. An arrow pressed while the page loaded did the same. Only OK
+  brought the arrows back. Now a page with nothing selected always gets
+  its Tab (`_wake_highlight`). After the fix: opened twice in a row, the
+  first arrow landed on the banner both times, and an arrow pressed during
+  the load did no harm.
+- **Full screen on a page with no video sent him back to the app's first
+  page.** It said "No video on this page" and then stretched the app's
+  frame (`h.fill()`), which sends the app's first address to the TV app
+  again, and the TV app loads it. Full screen on an HBO Max title page went
+  to HBO Max's Home. It also cut the app's three hours on screen to one
+  minute. The frame is left alone now. After the fix: he stayed on the
+  title page with the highlight on "Watch S1 E1", and the clock still read
+  three hours.
+- **YouTube Shorts: the first press of Next did nothing**, when the Short
+  was opened from a link (Continue, or a link from the phone). The first
+  Down key on such a page is lost, five times in five. A Short opened with
+  a click on its tile loses none. The room now reads the clip before the
+  key and after it, and presses once more when nothing changed
+  (`_step_key` in `server.py`). After the fix: the first Next moved the
+  Short 3 times in 3, in about 1.6 s. Every later Next moved one Short and
+  never two, 9 in 9, in 0.6 to 0.9 s (it was 1.4 s). From a click: 6 in 6,
+  0.6 to 0.7 s.
+
+**Things the TV showed that are not fixed:**
+
+- **TikTok is signed out on the bedroom TV.** It opens with a sheet, "What
+  would you like to watch on TikTok?", and TikTok puts the keyboard on its
+  "Log in" button. So the first OK opens the log-in sheet. Back closes both
+  sheets, and then the feed works as above. Chris has to sign in himself
+  (TikTok offers a QR code). Nobody else can.
+- **A Next pressed in the first second or two after a Short opens from a
+  link does nothing.** The page is not ready, and both keys are lost. The
+  next press works.
+- **The TV page went quiet for about 90 s at 15:09**, right after Netflix
+  opened: no answer to any press, then a burst. Not looked into. The Mini's
+  load was 7 at the time (see the memory note "Mini is out of memory").
+- **One test press went to Netflix.** Chris used the remote at 15:08 (Home,
+  then Netflix) between two test runs, and the next run's first OK landed
+  on Netflix's page at 15:09:47. The test scripts now stop when a film is
+  playing, and print the last press in the journal before they start. They
+  do not yet stop when the open app is not the one they opened.
+
+## How to press the real TV again
+
+Run on the Mini, in `~/apps/homectl`, with the room token read out of
+`.env` by a script (do not `source` the file: one of its lines is not
+shell). Before each run, read the last `remote:` line in `homectl.log`. A
+recent press that is not yours means Chris is using the TV.
+
+- `POST /tvos/api/actions {"actions": [...]}`: a press, as the phone sends it.
+- `POST /stage/dom {"selector": ":focus"}`: what the page has selected.
+- `POST /stage/media {"verb": "status"}`: the video, unfiltered (`paused`,
+  `length`, `found`).
+- `POST /stage/where`: the page's address and title, fresh. The address in
+  `/tvos/api/status` is old after a move inside a site (an HBO Max title
+  page, the next Short), so do not wait on it.
+- `GET /tvos/api/shot`: a picture of the TV.
+- `var/stage.json`: `held` and `expires_at`, the app's time left on screen.
+- HBO Max has loaded when the status address holds `play.hbomax.com` and
+  the page has four or more `main a[href]`. Its title comes back as the
+  app's name before that, so the title is no sign of a loaded page.
+- Put the screensaver back at the end: `{"type": "home"}`, then
+  `{"type": "ambient"}`.
+
+## What is left
+
+- **The living room.** Same code, tested with its own node tests only. The
+  P3 needs `livingroom/server.mjs`, `livingroom/browser.mjs`,
+  `tvos/apps.json` and `tvos/media.js` (into `public/`) copied, then
+  `restart-jarvis-livingroom.ps1`. That TV is shared, so ask first.
+- **Instagram Reels on a real TV.** Not pressed. On the laptop a script
+  could not make a visitor's paused Reel play. Whether a signed-in Reel
+  does the same is unknown.
+- **TikTok after Chris signs in**, for the sheet that a visitor gets.
 
 # Handoff: the intercom and the effects (2026-10-03)
 
