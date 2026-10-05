@@ -297,6 +297,7 @@
     const from=shownScreen;shownScreen=name;
     const swap=()=> {
       for(const s of $$('.screen')) s.hidden=s.dataset.screen!==name;
+      underRun();
       if(name==='lights') renderLightCards();
       focusFirst();
     };
@@ -648,7 +649,11 @@
   // The launcher rests (sinks back and dims, then holds still) while an app
   // covers it, and comes forward when the app is gone. The screensaver has
   // its own way in and out, and the wallpaper must not dim under it.
-  const rest=()=>stage?.classList.toggle('resting',panelUp);
+  const rest=()=>{stage?.classList.toggle('resting',panelUp);underRun();};
+  // A theme runs under the home screen (standby.js, `rest`). It draws only
+  // while the home screen is what shows: an app over it, or the lights or
+  // More screen, stops it.
+  const underRun=()=>saver?.pause?.(panelUp || screenNow()?.dataset.screen!=='home');
   // Photos, music, headlines and the phone's wallpaper pick, from /standby.
   // At most once a minute while the screensaver shows, unless the phone has
   // just asked for it (`fresh`), and every five minutes otherwise, for the
@@ -699,8 +704,11 @@
   function showPick(always=false) {
     const pick=extras.pick?.scene?extras.pick:{scene:'smiski'};
     const key=JSON.stringify([pick,pick.scene==='photos'?(extras.photos || []).map(p=>p.src):0]);
-    if(!standbyOn || (!always && key===pickShown)) return;
-    pickShown=key;saver.show(pick);
+    if(!always && key===pickShown) return;
+    pickShown=key;
+    // With the home screen up, a theme in the pick runs on under it.
+    if(!standbyOn) {saver.rest?.(pick);return;}
+    saver.show(pick);
     // The phone names what is up, so a pick that changed it is said at once.
     if(saver.where?.()?.scene!==saidView) sayStandby(true);
   }
@@ -844,6 +852,10 @@
       parts:$$('#tv-ampm,.mn-top .date,#tv-now'),whole:$('#screen-home')}:{};
     saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
+    },onUnder(id) {
+      // A theme under the page: the page goes see-through where the
+      // wallpaper was, so the theme shows through it.
+      document.body.classList.toggle('under',Boolean(id));underRun();
     }}) || null;
     setInterval(()=>{
       if(document.hidden) return;

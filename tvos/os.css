@@ -46,6 +46,11 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .mn-moon .disc{inset:0;background:radial-gradient(circle at 38% 34%,#fffce1,#f2e3e4 55%,#cfc6c8);box-shadow:0 0 90px rgb(255 236 200 / .45)}
 .mn-moon .c1{left:54%;top:48%;width:36px;height:36px;background:rgb(23 24 31 / .09)}
 .mn-moon .c2{left:26%;top:60%;width:22px;height:22px;background:rgb(23 24 31 / .07)}
+/* A screensaver theme runs under the page (standby.js, .jsb-under): the
+   page and the home screen go see-through, and the wallpaper steps aside. */
+body.under,body.under .stage,body.under .home{background:transparent}
+body.under .screen:not(.home){background:var(--tv)}
+body.under .mn-sky,body.under .mn-photo{display:none}
 /* Two photo layers: the new picture loads behind, then fades over the old. */
 .mn-photo{position:absolute;inset:0;background:#08080c center/cover no-repeat;opacity:0;transition:opacity .8s ease}
 .mn-photo.on{opacity:1}

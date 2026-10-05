@@ -349,5 +349,19 @@ window.THEMES = [
   "group": "Bedroom",
   "family": "Bedroom",
   "pitch": "Desert dunes at dusk that grow darker by the minute, so the screen helps you wind down for bed."
+ },
+ {
+  "id": "71-painted-sky",
+  "name": "Painted sky",
+  "group": "Alive",
+  "family": "painted print",
+  "pitch": "A sky of cloud drawn as a dithered print, lit by the real hour and the real weather, with an app rail down the left and the stories in a frosted stack on the right."
+ },
+ {
+  "id": "72-glass-desk",
+  "name": "Glass desk",
+  "group": "Alive",
+  "family": "glass desk",
+  "pitch": "A design tool made of glass: a pill toolbar holds the weather, a dark canvas holds the story in a serif, a tile strip holds the ones before, and a pale island holds the song and the lights."
  }
 ];

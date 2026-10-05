@@ -156,10 +156,18 @@
 /* ------------------------------------------------------------- themes */
 /* A designed theme (design/screensavers) is a whole page in a frame, with
    its own clock and cards, so this file's step aside while one shows. The
-   frame reaches a little past the screen, so the minute step never shows
-   an edge. Nothing in it can be clicked or take the keys. */
-.jsb-theme iframe{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);border:0;
+   frame lives in a layer under the whole page (.jsb-under), so it keeps
+   running under the home screen once the screensaver has gone, and the
+   screensaver's veil is see-through while a theme shows. The frame reaches
+   a little past the screen, so the minute step never shows an edge.
+   Nothing in it can be clicked or take the keys. */
+.jsb-under{position:fixed;inset:0;z-index:0;background:#000;overflow:hidden}
+.jsb-under[hidden]{display:none}
+.jsb-under iframe{position:absolute;inset:-12px;width:calc(100% + 24px);height:calc(100% + 24px);border:0;
   display:block;pointer-events:none;background:#000}
+.jsb.themed .jsb-veil{background:transparent}
+/* while the screensaver fully covers the page, the page's stage is hidden */
+html.jsb-covered .stage,html.jsb-covered .tv-stage{visibility:hidden}
 .jsb.themed .jsb-shade,.jsb.themed .jsb-top,.jsb.themed .jsb-cards,.jsb.themed .jsb-credit,.jsb.themed .jsb-pager{display:none}
 /* the scene's name, for a few seconds after left or right */
 .jsb-name{position:absolute;left:50%;top:72px;transform:translateX(-50%);white-space:nowrap;padding:12px 22px;border-radius:999px;background:rgb(12 13 19 / .62);

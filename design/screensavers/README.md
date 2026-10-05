@@ -12,6 +12,20 @@ so the cards stop showing the sample data. The bedroom serves this folder at
 `/tvos/themes/`; the living room at `/themes/`, and the P3 needs a copy of it
 in `public/themes/` (without `shots/`).
 
+## Living themes (51 onward)
+
+From 2026-10-05 the themes after 50 are alive: the scene itself carries the
+room's data. The news arrives inside the picture (a tower goes dark and its
+rooftop band runs the story), the real weather is drawn on the scene, the
+room's lights are things in it. `ALIVE.md` lists the twenty designs and the
+web baselines; `ALIVE-BUILD.md` is the contract for building one.
+
+A theme also keeps running under the TV's home screen once the screensaver
+goes away, for continuity (Chris, 2026-10-04). The frame sits in a layer
+under the page (`tvos/standby.js`, `.jsb-under`), the page goes see-through
+where its wallpaper was, and the theme hears `{home: true}` so it hides its
+clock and cards. An app over the home screen pauses it.
+
 ## How a theme file is made
 
 Every theme loads the same frame, so the clock and the cards are real parts
@@ -28,7 +42,8 @@ with sample data, not pictures:
 </body></html>
 ```
 
-- **`frame.js`** builds the stage, the clock, the cards and the loop. Read its top comment for the API.
+- **`frame.js`** builds the stage, the clock, the cards and the loop. Read its top comment for the API. `Frame.onData(fn)` tells a theme when the headline, weather, music or lights change; `Frame.sky(w)` turns a weather reading into `clear`, `cloud`, `rain`, `snow`, `fog` or `storm`.
+- Opened alone, a theme turns the sample stories over every 15 s. `?sky=rain` puts that weather in the sample; `?quiet` stops the turning.
 - **`frame.css`** holds the default look and lists the variables a theme may set.
 - **`shot.sh NN-name.html [seconds]`** writes `shots/NN-name.png` and prints any page error.
 - **`thumbs/NN-name.jpg`** is the 320x180 tile the phone's Settings page shows for a theme. A new theme needs one, or its tile is blank:

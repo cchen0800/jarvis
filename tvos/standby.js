@@ -45,9 +45,18 @@
 // After the five scenes, left and right walk on through the fifty designed
 // themes (design/screensavers, served beside this file at themes/). A theme
 // is a whole page with its own clock and cards, so it runs in a frame over
-// the backdrop and this file's clock and cards step aside. The frame is made
-// when its theme comes up and thrown away when it goes, so only one theme
+// the backdrop and this file's clock and cards step aside. Only one theme
 // ever draws. The automatic turn stays on the five scenes.
+//
+// A theme keeps running under the home screen (Chris, 2026-10-04: the
+// themes carry on inside the Minimal app, for continuity). Its frame sits
+// in a layer under the page, not inside the screensaver, so the screensaver
+// coming and going never restarts it. The page says when the home screen is
+// up with the phone's pick (`rest`), and when an app covers it (`pause`):
+//
+//   saver.rest({scene})   the home screen shows; run this theme under it
+//   saver.pause(true)     an app covers the home screen; stop drawing
+//   mount({onUnder(id)})  told when a theme comes under the page, or goes
 (function() {
   'use strict';
   // name -> [family, weight, style].
@@ -324,7 +333,7 @@
     let wanted=null;
     loadThemes(list=>{
       themes=list;
-      if(wanted && isTheme(wanted)) {pinnedScene=wanted;if(shown) setScene(wanted);}
+      if(wanted && isTheme(wanted)) {pinnedScene=wanted;setScene(wanted);}
       wanted=null;
     });
     // The moves now running, by the thing that moves: `own` is this file's
@@ -403,6 +412,10 @@
     const scenes={smiski:smiski.box,flow:flow.box,aurora:auroraScene(),sky:skyScene(),
       photos:el('div','jsb-scene jsb-photos',el('div','jsb-photo-none'),photoA,photoB)};
     const themeBox=el('div','jsb-scene jsb-theme');
+    // The layer under the page that holds a theme's frame. The page is
+    // see-through where a theme runs (tvos/os.css, body.under).
+    const under=el('div','jsb-under');under.hidden=true;under.setAttribute('aria-hidden','true');
+    document.body.prepend(under);
     const backdrop=el('div','jsb-backdrop',...SCENES.map(s=>scenes[s]),themeBox,el('div','jsb-shade'));
     // The veil is what dissolves over the home screen; the backdrop inside
     // it is what settles. Two boxes, so each has its own time.
@@ -569,14 +582,15 @@
       const m=data.music,h=data.headlines.length?data.headlines[story%data.headlines.length]:null,w=data.weather;
       const at=m?.duration_ms?((m.progress_ms||0)+Math.max(0,Date.now()-(m.at||Date.now()/1000)*1000))/m.duration_ms:0;
       return {room:data.room,
-        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky)}:null,
+        weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind}:null,
         music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
         lights:data.lights.slice(0,3).map(l=>({name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
         headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
     }
     function postTheme() {
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare')},location.origin);
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused},location.origin);
     }
+    let paused=false;
     function openTheme(id) {
       if(frame?.dataset.id===id) return;
       closeTheme();
@@ -584,9 +598,14 @@
       frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
       frame.addEventListener('load',postTheme);
       frame.src=BASE+id+'.html';
-      themeBox.append(frame);
+      under.append(frame);under.hidden=false;
+      try {opts.onUnder?.(id);} catch {}
     }
-    function closeTheme() {frame?.remove();frame=null;}
+    function closeTheme() {
+      if(!frame) return;
+      frame.remove();frame=null;under.hidden=true;
+      try {opts.onUnder?.(null);} catch {}
+    }
     function announce() {
       const t=themes.find(x=>x.id===scene);
       label.textContent=t?`${t.name} · ${themes.indexOf(t)+1} of ${themes.length}`:cap(scene);
@@ -610,7 +629,7 @@
       }
       for(const s of SCENES) scenes[s].classList.toggle('on',s===scene);
       themeBox.classList.toggle('on',themed);
-      if(themed && shown) openTheme(scene);else closeTheme();
+      if(themed) openTheme(scene);else closeTheme();
       if(shown && quick) announce();
       [...pager.children].forEach((p,i)=>{p.classList.toggle('on',SCENES[i]===scene);p.hidden=!available().includes(SCENES[i]);});
       root.dataset.scene=scene;
@@ -669,22 +688,26 @@
       if(shown) return;
       root.hidden=true;root.classList.remove('leaving');
       land('own');carry(null);
-      // A theme is a whole page. It is closed a moment after the home
+      // A theme is a whole page. One that is the scene stays on under the
+      // home screen; anything else is closed a moment after the home
       // screen is back, not in the same frame.
-      clearTimeout(themeDue);themeDue=setTimeout(()=>{if(!shown) closeTheme();},600);
+      clearTimeout(themeDue);
+      if(isTheme(scene)) postTheme();else themeDue=setTimeout(()=>{if(!shown) closeTheme();},600);
     }
     // Coming up, a little over two seconds. The picture dissolves over the
     // home screen, which holds still, and settles from a touch closer. The
     // clock grows out of the home screen's. Then the cards rise one after
     // another.
+    // The page's stage is hidden while the screensaver fully covers it.
+    const cover=on=>document.documentElement.classList.toggle('jsb-covered',on);
     function comeUp(fresh) {
       clearTimeout(gone);clearTimeout(cardsDue);clearTimeout(themeDue);
       root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
       if(fresh) step();
       drawCards();
-      if(!able(root)) {land('own');land('home');carry(null);tick('roll');return;}
+      if(!able(root)) {land('own');land('home');carry(null);cover(true);tick('roll');return;}
       // A screen that asks for less motion gets the plain fade.
-      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'}).finished.then(()=>{if(shown) land('own');},()=>{});tick('roll');return;}
+      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'}).finished.then(()=>{if(shown) {land('own');cover(true);}},()=>{});tick('roll');return;}
       // The digits are drawn before they are measured. A clock that grows
       // out of the home screen's already says the time; one with no clock
       // to grow out of opens from zero, as it always has.
@@ -712,8 +735,10 @@
       if(whole) fly('home',whole,GONE,false,{duration:900,easing:FADE});
       release(mine,()=>{if(fresh) cardsDue=setTimeout(()=>{cards.style.visibility='';},1280);},
         // Every part has arrived and the picture covers the home screen:
-        // all of it is let go at once.
-        ()=>{if(shown) {land('own');land('home');carry(null);}});
+        // all of it is let go at once, and the home screen is hidden (with
+        // a theme the veil is see-through, and the home screen's parts
+        // would stand back up behind it).
+        ()=>{if(shown) {cover(true);land('own');land('home');carry(null);}});
     }
     // Going away, one second. The cards drop, the picture swells past and
     // dissolves off the home screen, which is already in its place, and
@@ -721,7 +746,7 @@
     // presses from the first moment.
     function goAway() {
       clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
-      root.classList.remove('on');
+      root.classList.remove('on');cover(false);
       if(!able(root)) {land('home');return putAway();}
       root.classList.add('leaving');
       if(calm()) {land('home');carry(null);fly('own',root,GONE,false,{duration:180,easing:'linear'});gone=setTimeout(putAway,200);return;}
@@ -792,6 +817,7 @@
         // A wake still on its way is turned round, not started over.
         const fresh=root.hidden;
         setScene(pinnedScene || (wasShown || !fresh?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));
+        postTheme();
         if(wasShown) return;
         comeUp(fresh);
         timers=[setInterval(()=>{tick();turn();},1000),
@@ -802,8 +828,24 @@
         if(!shown) return;
         shown=false;flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
         settling.forEach(a=>a.cancel());settling.clear();
+        postTheme();
         goAway();
       },
+      // The home screen shows, and this is the phone's pick: a theme runs on
+      // under it; anything else means nothing runs under it.
+      rest(pick={}) {
+        if(shown) return;
+        const want=HELD[pick.scene]?'smiski':pick.scene;
+        if(isTheme(want)) {pinnedScene=want;setScene(want);}
+        else if(!themes.length && THEME_ID.test(want||'')) wanted=want;
+        else closeTheme();
+      },
+      // An app covers the home screen: the theme under it stops drawing.
+      pause(on) {
+        if(paused===Boolean(on)) return;
+        paused=Boolean(on);postTheme();
+      },
+      get under() {return frame?.dataset.id||null;},
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
       key(name) {

@@ -779,6 +779,8 @@
       direction = Math.sign(order.indexOf(mode) - order.indexOf(previous)) || 1,
       seq = ++tabSeq;
     tab = mode;
+    // A theme under Home draws only while Home is the page that shows.
+    if (tv) saver?.pause?.(mode !== "apps");
     if (previous === mode || instant)
       showPanel(mode, seq, previous, instant ? 0 : direction, false);
     else if (
@@ -1510,7 +1512,15 @@
     try {
       localStorage.setItem("jarvis-saver", JSON.stringify(kept));
     } catch {}
+    restKept();
     return true;
+  }
+  // A theme kept as the screensaver runs on under Home while the TV is
+  // awake, for continuity (Chris, 2026-10-04): tvos/standby.js keeps its
+  // frame in a layer under the page, and Home goes see-through over it.
+  function restKept() {
+    if (!tv || !saver?.rest || sleeping()) return;
+    saver.rest({ scene: kept.scene });
   }
   // Start the kept screensaver. One that cannot show now (its pictures did
   // not load) gives way to Smiski, so an idle TV never stays lit.
@@ -1646,7 +1656,11 @@
           const l = lights.find((item) => item.name === name);
           if (l) setLight({ name, on: !l.on });
         },
+        onUnder(id) {
+          document.body.classList.toggle("under", Boolean(id));
+        },
       }) || null;
+    restKept();
     $("#tv-ambient").addEventListener("click", () => sleepKept());
     const more = $(".more-tile");
     more.addEventListener("focus", () => focusService("more"));

@@ -323,9 +323,11 @@ class TheRoomsPicturesTests(unittest.TestCase):
 
     # Chris, 2026-10-03: "choose from all the different themes and wall
     # papers, including the smiski ones", on the Settings page.
+    # Since 2026-10-05 the living themes (51 onward) come after the fifty.
     def test_the_phone_lists_the_fifty_themes_the_tv_has(self) -> None:
         rows = wallpapers.themes()
-        self.assertEqual(len(rows), 50)
+        self.assertGreaterEqual(len(rows), 50)
+        self.assertEqual([r["id"] for r in rows[:50]], sorted(r["id"] for r in rows)[:50])
         self.assertEqual(rows[11], {"id": "12-moon-sea", "name": "Moon sea", "group": "Nature"})
         self.assertNotIn("00-example", [r["id"] for r in rows])
         for r in rows:

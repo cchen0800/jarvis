@@ -297,8 +297,9 @@ class TheRoomsRulesTests(unittest.TestCase):
             self.assertEqual((got["url"], got["title"]), ("https://www.disneyplus.com/browse", "Disney+"))
 
     def test_the_weather_card_reads_the_rooms_forecast(self) -> None:
-        with patch.object(server.weather, "forecast", return_value={"now": {"temp": 66, "sky": "clear"}, "days": [{"high": 81, "low": 64}]}):
-            self.assertEqual(server._tvos_weather(), {"ok": True, "temp": 66, "sky": "clear", "high": 81, "low": 64})
+        # The wind rides along since 2026-10-05: a living theme spins its windmill with it.
+        with patch.object(server.weather, "forecast", return_value={"now": {"temp": 66, "sky": "clear", "wind": 7}, "days": [{"high": 81, "low": 64}]}):
+            self.assertEqual(server._tvos_weather(), {"ok": True, "temp": 66, "sky": "clear", "wind": 7, "high": 81, "low": 64})
         with patch.object(server.weather, "forecast", return_value={"ok": False, "why": "offline", "days": []}):
             self.assertFalse(server._tvos_weather()["ok"])
 

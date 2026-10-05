@@ -6105,7 +6105,7 @@ def _tvos_weather() -> dict:
         return {"ok": False, "error": got.get("why") or "no forecast"}
     today = (got.get("days") or [{}])[0]
     return {"ok": True, "temp": got["now"].get("temp"), "sky": got["now"].get("sky"),
-            "high": today.get("high"), "low": today.get("low")}
+            "wind": got["now"].get("wind"), "high": today.get("high"), "low": today.get("low")}
 
 
 def _tvos_headlines() -> dict:

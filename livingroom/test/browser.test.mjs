@@ -135,7 +135,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await until(()=>evalPage(browser,'window.jarvisStage.status().sleeping'),Boolean);
   await evalPage(browser,'Date.now=window.realNow');
   await until(()=>evalPage(browser,'document.querySelector(".jsb").dataset.scene'),s=>s==='12-moon-sea');
-  assert.match(await evalPage(browser,'document.querySelector(".jsb-theme iframe").src'),/\/themes\/12-moon-sea\.html$/,'an idle TV starts on the picked theme');
+  assert.match(await evalPage(browser,'document.querySelector(".jsb-under iframe").src'),/\/themes\/12-moon-sea\.html$/,'an idle TV starts on the picked theme');
   await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
   // One Smiski clip, held up whatever the hour.
   await browser.standby('smiski-night');

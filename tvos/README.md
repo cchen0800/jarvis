@@ -43,6 +43,7 @@ Room TV, Phone Remote, Standby), built on the phone-v2 colours.
     - No curve starts at full speed. At 30 pictures a second a move that is off at once covers a sixth of its way in two pictures, and that reads as a jump.
     - The home clock is drawn in the screensaver's digit cells (`JarvisStandby.digits(node, text)`), and it turns over on the minute itself, so both clocks say the same minute and no digit changes at the press.
     - The home wallpaper does not change in the three seconds after the screensaver starts or goes (bedroom). A new picture waits for the end of the move.
+    - A designed theme (`design/screensavers`, 51 onward are alive: the scene carries the news and the real weather) keeps running under the home screen after a wake, for continuity. `standby.js` keeps its frame in a layer under the page (`.jsb-under`); the page goes see-through where the wallpaper was (`body.under`), and the lights and More screens stay opaque. An app over the home screen pauses it (`saver.pause`).
     - A press in the middle of either move turns it round from where it is. Nothing starts over and nothing jumps.
     - Only transform and opacity move, each move runs once, and a screen that asks for less motion gets a plain fade.
     - A theme draws its own clock, so there the picture dissolves and the home clock stays where it is.

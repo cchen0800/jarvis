@@ -15,8 +15,24 @@
     Frame.fps          set to 30 to halve the cost of a heavy scene
     Frame.gl(canvas, fragmentSource)   a full-screen WebGL shader with
                        uniforms u_time, u_res; returns {draw(t), gl, prog}
-    Frame.data         the sample weather, music, lights and headline
+    Frame.data         the weather, music, lights and headline: sample
+                       data alone, the room's real data on a TV
+    Frame.onData(fn)   runs fn(data, changed) when any of it changes;
+                       `changed` is a Set of the parts that did ('headline',
+                       'weather', 'music', 'lights', 'home'). It runs once
+                       at once, with every part in `changed`, so a theme
+                       builds and updates through the same code. A living
+                       theme does its news animation here: the old story
+                       leaves and the new one arrives inside the scene.
+    Frame.sky(w)       {kind, night, wind} from a weather reading: kind is
+                       one of clear, cloud, rain, snow, fog, storm
+    Frame.home         true while the theme runs under the TV's home screen
+                       (the clock and cards are hidden then; the scene goes
+                       on, and the news still arrives inside it)
     Frame.onMinute(fn) runs when the clock changes
+  Opened on its own (not on a TV) the frame turns the sample headlines over
+  every 15 seconds, so the news animation can be watched (a shot at
+  ?still=16 or 17 catches it). ?quiet stops that.
   Errors show in red on the page, so a broken theme is obvious.
 */
 (function () {
@@ -55,6 +71,17 @@
     headline: {source: 'The New York Times', ago: '2 hr ago',
                title: 'Area Man Unsure Whether He Is Watching TV or the TV Is Watching Him'},
   };
+  // ?sky=rain (or snow, fog, storm, cloud) puts that weather in the sample,
+  // so a theme's weather can be looked at without waiting for it.
+  if (params.get('sky')) data.weather.sky = params.get('sky');
+  // The sample stories the frame turns over on its own, for a theme opened
+  // in a browser, where no TV posts real ones.
+  const SAMPLE_HEADLINES = [
+    data.headline,
+    {source: 'Reuters', ago: '35 min ago', title: 'Scientists Confirm the Moon Is Still Up There, Doing Fine'},
+    {source: 'The Guardian', ago: '1 hr ago', title: 'City Council Votes to Make Tuesdays Slightly Longer'},
+    {source: 'Bloomberg', ago: '3 hr ago', title: 'Markets Rally After Someone Finally Says the Quiet Part Out Loud'},
+  ];
 
   // ------------------------------------------------------------ the stage
   const stage = el('div', 'fr-stage');
@@ -131,7 +158,7 @@
   const loops = [];
   let running = false, t0 = performance.now(), lastAt = 0;
   function frame(now) {
-    if (document.hidden) { running = false; return; }
+    if (document.hidden || paused) { running = false; return; }
     const minGap = 1000 / Frame.fps - 2;
     if (now - lastAt >= minGap) {
       const dt = lastAt ? Math.min(.1, (now - lastAt) / 1000) : 1 / 60;
@@ -143,7 +170,7 @@
     requestAnimationFrame(frame);
   }
   function start() {
-    if (running || document.documentElement.dataset.still) return;
+    if (running || paused || document.documentElement.dataset.still) return;
     running = true;
     lastAt = 0;
     requestAnimationFrame(frame);
@@ -199,7 +226,42 @@
   const lightsLabel = lights.querySelector('.fr-label');
   const newsSrc = news.querySelector('.fr-news-src'), newsTitle = news.querySelector('.fr-news-title');
   const shown = (card, on) => { card.style.display = on ? '' : 'none'; };
+  // ------------------------------------------------------------ changes
+  // A theme that is alive hears every change through onData. Each part is
+  // compared as text, so a post that says the same thing fires nothing.
+  const dataFns = [];
+  const PARTS = ['weather', 'music', 'lights', 'headline'];
+  const seen = Object.fromEntries(PARTS.map(k => [k, JSON.stringify(data[k] ?? null)]));
+  function fire(changed) {
+    if (!changed.size) return;
+    for (const fn of dataFns) { try { fn(data, changed); } catch (e) { showError(String(e && e.stack || e)); } }
+  }
+  function set(next) {
+    const changed = new Set();
+    for (const k of PARTS) {
+      if (!(k in next)) continue;
+      const text = JSON.stringify(next[k] ?? null);
+      if (text === seen[k]) continue;
+      seen[k] = text;
+      data[k] = next[k] ?? null;
+      changed.add(k);
+    }
+    fire(changed);
+  }
+  const SKY = [
+    [/thunder|storm/, 'storm'], [/snow|sleet|flurr|freezing/, 'snow'], [/rain|drizzle|shower/, 'rain'],
+    [/fog|mist|haze|smoke/, 'fog'], [/cloud|overcast|unsettled/, 'cloud'],
+  ];
+  function sky(w) {
+    const text = String((w && w.sky) || '').toLowerCase();
+    let kind = 'clear';
+    for (const [re, k] of SKY) if (re.test(text)) { kind = k; break; }
+    if (kind === 'clear' && /partly|mostly/.test(text)) kind = 'cloud';
+    const h = new Date().getHours();
+    return {kind, night: h < 6 || h >= 18, wind: Number(w && w.wind) || 0};
+  }
   function live(d) {
+    set(d);
     const w = d.weather;
     wx.querySelector('.fr-wx-temp').textContent = w ? Math.round(w.temp) + '°' : '--°';
     if (wxSky) wxSky.textContent = w ? w.sky : '';
@@ -235,19 +297,37 @@
       pic.style.backgroundPosition = 'center';
     }
   }
+  // {home: true} says the theme now runs under the TV's home screen, which
+  // has its own clock: the frame's clock and cards go, the scene stays.
+  // {run: false} pauses the loop while an app covers the home screen.
+  let paused = false;
   if (window.parent !== window) addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
     if (e.data.room) live(e.data.room);
     if (typeof e.data.bare === 'boolean') document.documentElement.classList.toggle('fr-bare', e.data.bare);
+    if (typeof e.data.home === 'boolean' && e.data.home !== Frame.home) {
+      Frame.home = e.data.home;
+      document.documentElement.classList.toggle('fr-home', e.data.home);
+      fire(new Set(['home']));
+    }
+    if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); }
   });
+  // Alone in a browser: the sample stories take turns, so the news
+  // animation can be watched without a TV.
+  if (window.parent === window && !params.has('quiet')) {
+    let i = 0;
+    setInterval(() => { i++; set({headline: SAMPLE_HEADLINES[i % SAMPLE_HEADLINES.length]}); }, 15000);
+  }
 
   window.Frame = {
-    stage, scene, overlay, cards, data, fps: 60, still,
+    stage, scene, overlay, cards, data, fps: 60, still, home: false,
     loop(fn) {
       loops.push(fn);
       start();
     },
     onMinute(fn) { minuteFns.push(fn); fn(new Date()); },
+    onData(fn) { dataFns.push(fn); try { fn(data, new Set(PARTS)); } catch (e) { showError(String(e && e.stack || e)); } },
+    sky,
     gl,
     el,
   };

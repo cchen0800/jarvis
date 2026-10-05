@@ -2463,6 +2463,20 @@ button,
    a TV here lag, so the backdrop holds still and the chips use a solid,
    see-through fill instead of a blur.
    --------------------------------------------------------------------- */
+/* A screensaver theme runs under the page (standby.js, .jsb-under): the
+   stage and Home go see-through, the wallpaper steps aside, and the other
+   panels stay opaque over it. */
+body.under .tv-stage,
+body.under .tv-home {
+  background: transparent;
+}
+body.under .home-backdrop,
+body.under .home-sky {
+  display: none;
+}
+body.under .tv-stage > [data-panel]:not([data-panel="apps"]) {
+  background: var(--canvas);
+}
 .tv-home {
   position: absolute;
   inset: 0;
