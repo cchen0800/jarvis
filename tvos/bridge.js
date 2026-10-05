@@ -121,7 +121,11 @@
   // its own, so a repeat request for the same address must read as new.
   // Ultra scroll rides on the panel's state (its lease, its wake, its way
   // home) with `ultra` in the payload; the app draws a grid of feeds instead.
-  let panelUp=false,ultraUp=false,lastSig='';
+  // A move is the opposite case: the same address, asked for at the same
+  // time, in a new place. The app is told to move the panel and is given no
+  // address, because the page is wherever the person took it by now, and an
+  // address would load over that (HBO Max went back to its Home, 2026-10-04).
+  let panelUp=false,ultraUp=false,lastSig='',lastAsk='';
   function syncPanel(s) {
     const p=s.payload || {};
     const ultra=s.kind==='panel' && p.ultra;
@@ -129,8 +133,10 @@
     if(s.kind!=='panel') {if(panelUp) {native({action:'panelHide'});panelUp=false;}lastSig='';return;}
     const sig=JSON.stringify(p)+'|'+s.at;if(sig===lastSig) return;lastSig=sig;
     if(ultra) {native({action:'ultra',src:p.src || '',count:ultra.count || 1});ultraUp=true;panelUp=false;return;}
-    native({action:'panel',src:p.src || p.url || '',size:p.size || 'card',at:p.at,x:p.x,y:p.y,w:p.w,h:p.h});
-    panelUp=true;
+    const src=p.src || p.url || '',ask=src+'|'+s.at;
+    const place={size:p.size || 'card',at:p.at,x:p.x,y:p.y,w:p.w,h:p.h};
+    native(panelUp && ask===lastAsk?{action:'panelMove',...place}:{action:'panel',src,...place});
+    lastAsk=ask;panelUp=true;
   }
 
   // The remote's pointer rides in the state (where it is now), not in an

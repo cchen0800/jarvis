@@ -338,6 +338,45 @@ def main() -> int:
            "captions are there and off, and it is not full screen",
            f"captions {row.get('captions')}, full screen {row.get('fullscreen')}")
 
+        # --- a move is only a move (2026-10-04: Full screen on an HBO Max
+        # title went back to HBO Max's Home, and the app closed a minute on).
+        # The film is one click past the address the app opened on, so a move
+        # that loads that address again shows the menu.
+        def left_the_film() -> bool:
+            """Asked of the TV app's page now. The room's last read of the
+            page can be from before the click."""
+            return not server._act({"do": "dom", "selector": "video#film"}).get("dom")
+
+        def still_playing(since: float) -> tuple[bool, str]:
+            gone = until(left_the_film, 4)              # a load of the menu lands inside this
+            at = (video() or {}).get("at")
+            return (gone is None and at is not None and at > since,
+                    "the menu is back" if gone else f"at {since} s, then {at} s")
+
+        def panel_width() -> int:
+            """How wide the TV app says its panel is, as it measured it."""
+            try:
+                row = json.loads((tmp / "status.json").read_text()).get("panel") or {}
+            except (OSError, ValueError):
+                return 0
+            return int((row.get("frame") or {}).get("w") or 0)
+
+        whole = until(panel_width, 4) or 0
+        seen = (video() or {}).get("at") or 0
+        server._watch_on_panel("fullscreen", "", {})        # the voice's "full screen"
+        ok(until(lambda: 0 < panel_width() < whole, 4) is not None, "the voice's full screen moves the app",
+           f"{whole} wide, then {panel_width()}")
+        good, saw = still_playing(seen)
+        ok(good, "and the film the person clicked to plays on", saw)
+        ok(hours() > 2.5, "with its hours", f"{hours():.2f} h")
+        seen = (video() or {}).get("at") or 0
+        call("/tv/show", dict(server._tvos_fill_body(), kind="move"))    # the whole screen again
+        ok(until(lambda: panel_width() == whole, 4) is not None, "a second move puts it back",
+           f"{panel_width()} wide of {whole}")
+        good, saw = still_playing(seen)
+        ok(good, "and leaves the film playing too", saw)
+        ok(hours() > 2.5, "and its hours", f"{hours():.2f} h")
+
         # --- nothing the phone does closes the app
         for _ in range(6):
             video()

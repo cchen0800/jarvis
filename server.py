@@ -5548,9 +5548,14 @@ def _stage_paint(body: dict, held: dict) -> dict:
         # somebody else's, and nothing seizes all of it. That is a fact about
         # the room, not a sentence the model has to remember.
         place["size"] = _panel_ceiling(place["size"], body)
-        now = stage.state().get("payload") or {}
-        out = stage.show("panel", dict(place, src=now.get("src", ""),
-                                       **({"ultra": now["ultra"]} if now.get("ultra") else {})))
+        # The place and nothing else. This used to show the panel again on
+        # the address it opened with, which loaded that address over the
+        # page the person was on and cut an app's hours to a minute
+        # (2026-10-04, see stage.move).
+        out = stage.move(place)
+        if out is None:
+            # It used to open an empty panel here, for a minute.
+            return {"ok": False, "why": "no browser panel is open"}
         settle()
         return out
     if kind in ("panel", "browser", "browse"):

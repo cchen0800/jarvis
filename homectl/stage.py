@@ -355,6 +355,41 @@ def show(kind: str, payload: dict | None = None,
         return _snap()
 
 
+# Where a panel sits. Everything else in its payload is what it shows.
+_PLACE = ("size", "at", "x", "y", "w", "h")
+
+
+def move(place: dict) -> dict | None:
+    """Put the open panel somewhere else, and change nothing else about it.
+
+    A move used to be a second `show` of the address the panel opened on,
+    and that was two faults (the bedroom TV, 2026-10-04: Full screen on an
+    HBO Max title page went back to HBO Max's Home, and the app closed a
+    minute later). `show` starts the panel's one-minute clock and drops
+    `held`, so an app with three hours left had sixty seconds. And `show`
+    moves `at`, which is how the page knows an address was asked for again,
+    so the app loaded the first address over the page the person had
+    clicked to.
+
+    So the address and `at` stay, because nobody asked for a page. `held`
+    stays. The lease stays too: a move is a touch, which never shortens one.
+    The new place replaces the old one whole, so a panel that filled the
+    screen by its own numbers (x, y, w, h) can go back to a named size.
+    None when no panel is open.
+    """
+    with _COND:
+        if _STATE.get("kind") != "panel":
+            return None
+        shows = {k: v for k, v in (_STATE.get("payload") or {}).items()
+                 if k not in _PLACE}
+        _STATE["payload"] = dict(shows, **{k: place[k] for k in _PLACE if k in place})
+        _STATE["version"] += 1
+        _touch()
+        _persist()
+        _COND.notify_all()
+        return _snap()
+
+
 def expired(now: float | None = None) -> bool:
     """True when the current screen has outlived its lease."""
     with _COND:
