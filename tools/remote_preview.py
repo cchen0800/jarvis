@@ -283,10 +283,25 @@ class PretendP3:
 class PretendHands:
     """The bedroom stage, holding one app at a time and answering yes."""
 
+    # The real TV page starts or ends its screensaver, and only then tells
+    # the room (tvos/os.js, sayStandby). For most of a second a read still
+    # has the old answer. This pretend TV tells late too. One that told at
+    # once hid the phone's flicker between Home and Screensaver from every
+    # check (2026-10-05).
+    SAVER_TELLS_AFTER_S = 0.8
+
     def __init__(self) -> None:
         self.state = {"open": False}
-        self.saver = {"on": False, "view": None}
+        self.saver = self.saver_was = {"on": False, "view": None}
+        self.saver_at = 0.0
         self.playing: PretendVideo | None = None
+
+    def set_saver(self, on: bool, view: str | None = None) -> None:
+        self.saver_was, self.saver, self.saver_at = self.saver, {"on": on, "view": view}, time.time()
+
+    def saver_told(self) -> dict:
+        late = time.time() - self.saver_at < self.SAVER_TELLS_AFTER_S
+        return dict(self.saver_was if late else self.saver)
 
     def hands(self) -> tvos.Hands:
         ok = lambda *a: {"ok": True}  # noqa: E731
@@ -296,7 +311,7 @@ class PretendHands:
             # opens on its menus, with nothing playing; a link to a video
             # plays at once.
             self.state = {"open": True, "src": url, "title": ""}
-            self.saver = {"on": False, "view": None}
+            self.set_saver(False)
             self.playing = pretend_video(tvos.app_for(url)) if "/watch" in url else None
             return {"ok": True}
 
@@ -340,13 +355,13 @@ class PretendHands:
         def launcher(act):
             do = act.get("do")
             if do == "tvos_standby":
-                self.saver = {"on": True, "view": RING[spot["at"]]}
+                self.set_saver(True, RING[spot["at"]])
             elif do == "tvos_key" and self.saver["on"]:
-                self.saver = {"on": False, "view": None}
+                self.set_saver(False)
             if do != "tvos_theme":
                 return {"ok": True}
             spot["at"], t = ring_step(spot["at"], 0 if not self.saver["on"] else act["step"])
-            self.saver = {"on": True, "view": t["scene"]}
+            self.set_saver(True, t["scene"])
             return {"ok": True, "theme": t}
         return tvos.Hands(show_page=show, home=home, launcher=launcher, panel=lambda: dict(self.state),
                           keys=keys, type_text=ok, click_at=pick, pointer=lambda *a: None,
@@ -358,7 +373,7 @@ class PretendHands:
                           lightsync=ok, tv_power=ok, tv_input=ok,
                           ultra=ultra, ultra_key=lambda *a: None,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},
-                          standby=lambda: dict(self.saver))
+                          standby=self.saver_told)
 
 
 def main() -> None:

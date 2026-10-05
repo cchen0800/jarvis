@@ -552,6 +552,7 @@
     try { s.status = await call(r.api + '/status', undefined, {timeout: 9000}); s.err = ''; }
     catch (e) { s.status = null; s.err = e.message; }
     finally { polling[r.key] = false; }
+    saverHeld(s);
     volHear(r, s.status && s.status.volume);
     volWarm(r);
     const x = s.status, o = s.opening;
@@ -564,6 +565,23 @@
     paintWall();
     if (panel === 'settings') paintSettings();
     if (appOpen() && !s.media && (!s.mediaAt || performance.now() - s.mediaAt > 2500)) readMediaSoon(0);
+  }
+  // The phone says the screensaver is up, or gone, at the press. The TV says
+  // so itself a moment later: its page starts the screensaver, and only
+  // then tells the room. A read made in between still has the old answer.
+  // The phone used to believe it, so the Screensaver buttons went back to
+  // Home's and then came again (Chris, 2026-10-05: "it's flickering all
+  // over in the remote app too"). Now the phone keeps its own word until
+  // the TV agrees, for six seconds at most.
+  function saverSaid(on, s = here()) {
+    s.saverSaid = {on, until: Date.now() + 6000};
+    if (s.status) s.status = {...s.status, ambient: {...(s.status.ambient || {}), sleeping: on}};
+  }
+  function saverHeld(s) {
+    const said = s.saverSaid, a = s.status && s.status.ambient;
+    if (!said) return;
+    if (!a || Date.now() > said.until || Boolean(a.sleeping) === said.on) s.saverSaid = null;
+    else s.status = {...s.status, ambient: {...a, sleeping: said.on}};
   }
   // A press changes the TV a moment later, so the phone looks again soon
   // after it, instead of at the next three-second read.
@@ -885,6 +903,8 @@
     } catch (e) {
       forget(); say(e.message, true);
       if (actions.some(a => a.type === 'launch' || a.type === 'open')) st[r.key].opening = null;
+      // A press the TV refused changed nothing: the TV's word counts again.
+      st[r.key].saverSaid = null;
       poll(r);
     }
     finally { busy = false; if (queue.length) queueMicrotask(flush); else moveOn(); }
@@ -1193,8 +1213,8 @@
   function goHome() {
     const s = here();
     if (!send({type: 'home'})) return;
-    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null,
-      ambient: s.status.ambient ? {...s.status.ambient, sleeping: false} : s.status.ambient};
+    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null};
+    if (s.status?.ambient) saverSaid(false, s);
     s.opening = null; s.media = null; shown = '';
     paintStatus();
     pollSoon(300, 1500);
@@ -2171,7 +2191,7 @@
       if (!send(room.key === 'bedroom' ? {type: 'ambient'}
         : a?.saver ? {type: 'standby', scene: a.saver, ...(a.saverWallpaper ? {wallpaper: a.saverWallpaper} : {})}
         : {type: 'standby', scene: 'auto'})) return;
-      if (s.status) s.status = {...s.status, ambient: {...(s.status.ambient || {}), sleeping: true}};
+      if (s.status) saverSaid(true, s);
       shown = ''; paintStatus(); pollSoon(500, 2000);
       return;
     }
@@ -2236,14 +2256,15 @@
       onclick: () => startSaver(id)}, name)));
   }
   function startSaver(id) {
+    const s = here();
     tvAction({type: 'standby', scene: id})
-      .then(out => { say(out.message || saverName0(id) + ' on the TV'); pollSoon(600, 1800); })
+      .then(out => { if (s.status) saverSaid(true, s); say(out.message || saverName0(id) + ' on the TV'); pollSoon(600, 1800); })
       .catch(e => say(e.message, true));
   }
   for (const b of $$('[data-theme-step]')) b.addEventListener('click', async () => {
     try {
-      const out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
-      if (out.theme) lastTheme[room.key] = out.theme;
+      const s = here(), out = await tvAction({type: 'theme', step: Number(b.dataset.themeStep)});
+      if (out.theme) { lastTheme[room.key] = out.theme; if (s.status) saverSaid(true, s); }
       paintSaver(); paintNow();
     } catch (e) { say(e.message, true); }
     pollSoon(300);
@@ -2251,7 +2272,7 @@
   onPress($('#wake'), () => {
     const s = here(), r = room;
     lastTheme[r.key] = null;
-    if (s.status?.ambient) s.status = {...s.status, ambient: {...s.status.ambient, sleeping: false}};
+    if (s.status?.ambient) saverSaid(false, s);
     paintStatus();
     if (r.key === 'living') call(r.api + '/wake', {}).catch(e => say(e.message, true)).finally(() => pollSoon(200, 1200));
     else { send({type: 'key', key: 'escape'}); pollSoon(400, 1500); }

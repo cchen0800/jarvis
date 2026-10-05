@@ -16,7 +16,7 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone] [--live] [--shots DIR] [--media FILE] [--css FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone|saver] [--live] [--shots DIR] [--media FILE] [--css FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
@@ -972,23 +972,88 @@ async function narrowHome(browser) {
   await ctx.close();
 }
 
+// The Screensaver button and Wake. The TV says its screensaver is up, or
+// gone, most of a second after the press (the pretend bedroom TV does too),
+// so a read in between has the old answer. The phone must not believe it:
+// each press changes the face once, and it stays (Chris, 2026-10-05: "it's
+// flickering all over in the remote app too").
+async function saverFaces(browser, room, url) {
+  console.log(`\n== the phone, the screensaver, ${room} (real taps on ${new URL(url).pathname})`);
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  await page.goto(url);
+  const face = () => page.evaluate(() => document.body.dataset.face);
+  const until = async (want, ms = 8000) => {
+    let f;
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(80)) { f = await face(); if (f === want) return f; }
+    return f;
+  };
+  // The pretend bedroom TV starts off, as the real one often is. A TV left
+  // on an app goes home first.
+  const start = await settledFace(async () => ({up: await face()}));
+  if (start === 'off') await page.tap('#turn-on');
+  else if (start !== 'home') await page.locator('[data-home]:visible').first().tap();
+  ok(await until('home') === 'home', 'the phone starts on Home');
+  await sleep(1200);          // the face that came up by itself takes presses now
+  // Every face the phone shows from here on, in order.
+  await page.evaluate(() => {
+    window.__faces = [];
+    new MutationObserver(() => window.__faces.push(document.body.dataset.face))
+      .observe(document.body, {attributes: true, attributeFilter: ['data-face'], attributeOldValue: true});
+  });
+  const seen = async () => {
+    const all = await page.evaluate(() => window.__faces.splice(0));
+    return all.filter((f, i) => f !== all[i - 1]);
+  };
+  await page.tap('[data-go="screensaver"]');
+  await sleep(4500);          // past the reads at 0.5, 2 and 3 seconds
+  let got = await seen();
+  ok(got.join(' ') === 'screensaver', 'Screensaver puts up the Screensaver buttons once, and they stay', got.join(' > '));
+  // Wake acts when the finger goes down, and Home's buttons are then under
+  // the finger. An iPhone drops the click of a tap whose button went away;
+  // this browser gives it to the button that came, and an app would open.
+  // So the finger goes down and the touch is called off, with no click.
+  const touch = await ctx.newCDPSession(page);
+  const b = await page.locator('#wake').boundingBox();
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: b.x + b.width / 2, y: b.y + b.height / 2}]});
+  await sleep(120);
+  await touch.send('Input.dispatchTouchEvent', {type: 'touchCancel', touchPoints: []});
+  await sleep(4500);
+  got = await seen();
+  ok(got.join(' ') === 'home', 'Wake puts Home back once, and it stays', got.join(' > '));
+  ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 async function phonePart() {
   const browser = await launch();
   const proc = await preview();
   try {
-    await phoneRoom(browser, 'bedroom', '/remote');
-    await phoneRoom(browser, 'living', '/living-room/');
-    await livingTv(browser);
-    await narrowHome(browser);
+    if (ONLY !== 'saver') {
+      await phoneRoom(browser, 'bedroom', '/remote');
+      await phoneRoom(browser, 'living', '/living-room/');
+      await livingTv(browser);
+      await narrowHome(browser);
+    }
+    await saverFaces(browser, 'bedroom', `http://127.0.0.1:${PORT}/remote`);
+    await saverFaces(browser, 'living', `http://127.0.0.1:${PORT}/living-room/`);
     if (SHOTS) await phoneRoom(browser, 'bedroom', '/remote', true);
   } finally { await browser.close(); proc.kill(); }
 }
 
 if (REAL) {
   const browser = await launch();
-  try { await phoneReal(browser, REAL); } finally { await browser.close(); }
+  try {
+    await phoneReal(browser, REAL);
+    // The real TV page tells the room about its screensaver a moment after
+    // the press: the case the pretend TV only copies.
+    await saverFaces(browser, 'bedroom, the real TV app', REAL);
+  } finally { await browser.close(); }
 } else {
-  if (ONLY !== 'phone') { await tvPart(); if (LIVE) await livePart(); }
+  if (ONLY !== 'phone' && ONLY !== 'saver') { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');
