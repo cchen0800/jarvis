@@ -1295,7 +1295,13 @@
       )
       .map((p) => p.value)
       .join("");
-    for (const el of $$("[data-clock]")) el.textContent = clock;
+    // The home clock is drawn in the screensaver's cells (tvos/standby.js),
+    // so the big clock can grow out of it and shrink back onto it.
+    const seat = window.JarvisStandby?.digits;
+    for (const el of $$("[data-clock]")) {
+      if (seat && el.closest(".home-clock")) seat(el, clock);
+      else el.textContent = clock;
+    }
     for (const el of $$("[data-ampm]"))
       el.textContent = parts.find((p) => p.type === "dayPeriod")?.value || "";
     const date = now.toLocaleDateString("en-US", {
@@ -1535,6 +1541,8 @@
     waking = false;
     activeSaver = pick;
     updateSaverData();
+    // Both clocks say the same minute before one grows out of the other.
+    tickClock();
     const scene = SCENE_VIEWS[pick] || (direct(pick) ? { scene: pick } : {});
     const photo = wallpaper
       ? (ambient.wallpapers || []).find((w) => w.id === wallpaper)?.src
@@ -1548,17 +1556,22 @@
     if (!tv || !sleeping()) return false;
     if (waking) return true;
     waking = true;
-    saver.hide();
-    // The screensaver covers the switch, so it happens at once; the screen
-    // rises in as the screensaver fades.
+    // The screensaver covers the switch to Home, so it happens at once and
+    // first: the big clock needs the home clock in place to shrink onto.
     changeTab("apps", { instant: true });
+    tickClock();
+    saver.hide();
+    // The screensaver brings Home in itself: the picture dissolves and the
+    // apps rise as it goes. An older standby.js does not, so Home rises in
+    // the old way once that one has faded.
+    const own = Boolean(window.JarvisStandby?.digits);
     wakeTimer = setTimeout(
       () => {
         waking = false;
         lastActivity = Date.now();
-        enterPanel($('[data-panel="apps"]'));
+        if (!own) enterPanel($('[data-panel="apps"]'));
       },
-      reducedMotion.matches ? 0 : 650,
+      reducedMotion.matches ? 0 : own ? 560 : 650,
     );
     return true;
   }
@@ -1612,9 +1625,24 @@
         saverWallpaper: kept.wallpaper || null,
       }),
     };
+    // What the screensaver moves on Home as it comes and goes: the clock it
+    // grows out of, the parts that fade, the apps that sink and rise one by
+    // one, and the wallpaper that settles on a wake. Nothing off Home.
+    const homeParts = () =>
+      tab === "apps"
+        ? {
+            clock: $(".home-clock [data-clock]"),
+            parts: $$(
+              ".home-clock small,.home-date,.home-chips,#quick-light-status,.focus-row,.pair-line,.app-track > .focus-ring",
+            ),
+            tiles: $$(".app-track > button"),
+            backdrop: $(".home-backdrop"),
+          }
+        : {};
     saver =
       window.JarvisStandby?.mount({
         onWake: wakeStage,
+        home: homeParts,
         onToggleLight(name) {
           const l = lights.find((item) => item.name === name);
           if (l) setLight({ name, on: !l.on });

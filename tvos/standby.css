@@ -15,15 +15,19 @@
 @font-face{font-family:"JSB Big Shoulders";src:url(fonts/big-shoulders-display-latin.woff2) format("woff2");font-weight:800;font-display:block}
 @font-face{font-family:"JSB Geist";src:url(fonts/geist-latin.woff2) format("woff2");font-weight:100 900;font-display:block}
 
-.jsb{position:fixed;inset:0;z-index:9000;background:#000;color:#fffce1;overflow:hidden;
+.jsb{position:fixed;inset:0;z-index:9000;color:#fffce1;overflow:hidden;
   font-family:"JSB Geist","Geist",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
-  opacity:0;transition:opacity .34s cubic-bezier(.2,.8,.2,1);cursor:none;user-select:none;
+  cursor:none;user-select:none;
   --clock-font:"JSB Anton",sans-serif;--clock-weight:400;--clock-style:normal;--digit:.5em;--colon:.24em;
   --glass:rgb(12 13 19 / .48);--line:rgb(255 252 225 / .13);--muted:rgb(255 252 225 / .64)}
 .jsb[hidden]{display:none}
-/* It arrives slowly, as a dissolve over the home screen, and leaves fast,
-   because a press is waiting for the screen underneath. */
-.jsb.on{opacity:1;transition-duration:.9s}
+/* It comes up slowly, as a dissolve over the home screen, and goes fast,
+   because a press is waiting for the screen underneath. standby.js runs
+   both moves. The screensaver itself has no background: the veil is the
+   part that dissolves, so the clock can stay solid while it changes size.
+   On its way out it lets every press through to the home screen. */
+.jsb.leaving{pointer-events:none}
+.jsb-veil{position:absolute;inset:0;background:#000;overflow:hidden}
 .jsb *{box-sizing:border-box}
 .jsb-muted{color:var(--muted)}
 .jsb-label{font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
@@ -72,7 +76,7 @@
 .jsb-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:50% 50%}
 .jsb-drift{position:absolute;inset:0}
 
-.jsb-top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;gap:10px;text-shadow:0 2px 30px rgb(0 0 0 / .45)}
+.jsb-top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;gap:10px;text-shadow:0 2px 30px rgb(0 0 0 / .45);transform-origin:0 0}
 .jsb-sub{font-size:30px;color:rgb(255 252 225 / .82)}
 .jsb-clock{display:inline-flex;align-items:baseline;font-size:168px;font-family:var(--clock-font);font-weight:var(--clock-weight);font-style:var(--clock-style);line-height:1}
 .jsb-digits{display:inline-flex;font-variant-numeric:tabular-nums}

@@ -545,6 +545,30 @@ def main() -> int:
            f"the list at {e['list']:.0f}, then {f['list']:.0f}")
         press({"type": "home"})
 
+        # --- the screensaver comes up and a wake puts it away (tvos/standby.js)
+        # The TV page says when its screensaver comes and goes only after the
+        # move has started without an error, and the phone reads that. So this
+        # is the TV app's own browser engine running both moves, twice over.
+        def asleep():
+            return (call("/tvos/api/status").get("ambient") or {}).get("sleeping")
+
+        ok(until(lambda: call("/tvos/api/status").get("app") is None, 6) is not None, "home again, for the screensaver")
+        got = press({"type": "ambient"})
+        ok(got.get("ok") is not False, "the phone asks for the screensaver", got.get("message") or got.get("error"))
+        ok(until(lambda: asleep() is True, 8) is not None, "the screensaver comes up on the TV app",
+           json.dumps(call("/tvos/api/status").get("ambient")))
+        time.sleep(2.0)                                   # it has finished coming up
+        press({"type": "key", "key": "escape"})           # the phone's Wake
+        ok(until(lambda: asleep() is False, 6) is not None, "Wake puts it away")
+        time.sleep(0.25)                                  # the wake is still on its way
+        got = press({"type": "theme", "step": 1})         # the phone's Next theme starts it again
+        ok(isinstance(got.get("theme"), dict), "a press in the middle of the wake brings it back",
+           got.get("message") or got.get("error"))
+        ok(until(lambda: asleep() is True, 6) is not None, "and the phone sees it up again")
+        press({"type": "key", "key": "escape"})
+        ok(until(lambda: asleep() is False, 6) is not None, "and Wake puts it away again")
+        time.sleep(0.8)
+
         # --- the intercom and the effects (homectl/fx.py, tvos/fx.js)
         def post_voice(path: str, pcm: bytes) -> dict:
             req = urllib.request.Request(base + path, data=pcm, method="POST", headers={

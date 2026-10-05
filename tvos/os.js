@@ -487,7 +487,11 @@
   function clock() {
     const n=new Date(),h=n.getHours(),m=String(n.getMinutes()).padStart(2,'0');
     const time=`${h%12 || 12}:${m}`,ampm=h<12?'AM':'PM',date=n.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
-    for(const node of $$('#tv-time,.js-time')) node.textContent=time;
+    for(const node of $$('.js-time')) node.textContent=time;
+    // The home clock is drawn in the screensaver's cells (tvos/standby.js),
+    // so the big clock can grow out of it and shrink back onto it.
+    const home=$('#tv-time');
+    if(home) {if(window.JarvisStandby?.digits) JarvisStandby.digits(home,time);else home.textContent=time;}
     for(const node of $$('#tv-ampm,.js-ampm')) node.textContent=ampm;
     for(const node of $$('#tv-date,.js-date')) node.textContent=date;
   }
@@ -603,13 +607,14 @@
   function activity() {
     lastActive=Date.now();
     if(!standbyOn) return;
-    // Waking: the screensaver lifts away fast and the home screen comes
-    // forward out of its resting place.
-    standbyOn=false;saver?.hide();rest();focusFirst();sayStandby(true);
+    // Waking: the picture dissolves, the big clock shrinks onto the home
+    // clock and the apps rise in (tvos/standby.js runs all of it). Both
+    // clocks say the same minute first, so no digit changes on the way.
+    standbyOn=false;clock();saver?.hide();focusFirst();sayStandby(true);
   }
   function startStandby(fresh=false) {
     if(standbyOn || !saver || !features.has('standby') || screenNow()?.dataset.screen!=='home') return;
-    standbyOn=true;rest();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
+    standbyOn=true;clock();feedSaver();showPick(true);loadExtras(fresh);sayStandby(true);
   }
   // The phone remote shows its screensaver buttons while this is up, and
   // only this page knows, so it says when the screensaver comes and goes,
@@ -622,8 +627,9 @@
     api('/standby/state',{on:standbyOn,...(view?{view}:{})}).catch(()=>{});
   }
   // The launcher rests (sinks back and dims, then holds still) while an app
-  // covers it or the screensaver is up, and comes forward when both are gone.
-  const rest=()=>stage?.classList.toggle('resting',panelUp || standbyOn);
+  // covers it, and comes forward when the app is gone. The screensaver has
+  // its own way in and out, and the wallpaper must not dim under it.
+  const rest=()=>stage?.classList.toggle('resting',panelUp);
   // Photos, music, headlines and the phone's wallpaper pick, from /standby.
   // At most once a minute while the screensaver shows, unless the phone has
   // just asked for it (`fresh`), and every five minutes otherwise, for the
@@ -798,7 +804,12 @@
     clock();setInterval(clock,15000);
     drawSky();renderHint();
     renderWeather();loadWeather();setInterval(loadWeather,15*60*1000);
-    saver=window.JarvisStandby?.mount({onWake:activity,onToggleLight(name) {
+    // What the screensaver moves on the home screen as it comes and goes:
+    // the clock it grows out of, the parts that fade, the apps that sink
+    // and rise one by one, and the wallpaper that settles on a wake.
+    const homeParts=()=>screenNow()?.dataset.screen==='home'?{clock:$('#tv-time'),
+      parts:$$('#tv-ampm,.mn-top .date,#tv-now,#chips,.mn-label,.mn-foot'),tiles:$$('#tv-row>.tile'),backdrop:$('#screen-home .backdrop')}:{};
+    saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
     }}) || null;
     setInterval(()=>{

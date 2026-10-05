@@ -188,8 +188,9 @@ body[data-view=tv]{background:var(--tv);overflow:hidden;width:100vw;height:100vh
 .tile.row.is-focus .face,.tile.row:focus .face,.tile.row.is-focus::before,.tile.row:focus::before{transform:scale(1.08);transition:opacity .2s var(--ease-out),transform .3s var(--ease-spring)}
 .page .key,.page .look-key,.light-card-tv .swatch,.chip{transition:transform .18s var(--ease-out)}
 .page .key.is-focus,.page .look-key.is-focus,.light-card-tv .swatch.is-focus,.chip.is-focus{transform:scale(1.06);transition:transform .3s var(--ease-spring)}
-/* Resting: an app covers the launcher, or the screensaver is up. The screen
-   sinks back and dims, then holds still. It leaves fast and comes back slow. */
+/* Resting: an app covers the launcher. The screen sinks back and dims,
+   then holds still. It leaves fast and comes back slow. The screensaver
+   does not rest it: standby.js moves the home screen's parts itself. */
 body[data-view=tv] .screen{transform-origin:50% 50%;transition:opacity .45s var(--ease-out),transform .5s var(--ease-out)}
 .stage.resting>.screen{opacity:.35;transform:scale(.965);transition-duration:.28s,.32s}
 /* Screen to screen, where the browser has view transitions: the old screen

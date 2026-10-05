@@ -24,6 +24,18 @@
 // Left and right change the scene, and it then stays. Up and down hide and
 // show the cards. Any other key is the page's to treat as "wake up".
 //
+// Coming up and going away is one move in two directions, and the clock is
+// its hinge (Chris, 2026-10-04: "a really nice, beautiful one"). Both home
+// screens keep a small clock at the top left. The big clock here is the same
+// clock: it grows out of the small one as the picture comes up over the
+// wallpaper, and shrinks back onto it on a wake. A page that wants this
+// says what is on its home screen:
+//
+//   JarvisStandby.mount({home:()=>({clock, parts, tiles, backdrop}), ...})
+//   JarvisStandby.digits(clock, '9:41')   // draw the home clock in our cells
+//
+// Without `home` the picture still dissolves and the clock rises in.
+//
 // After the five scenes, left and right walk on through the fifty designed
 // themes (design/screensavers, served beside this file at themes/). A theme
 // is a whole page with its own clock and cards, so it runs in a frame over
@@ -70,8 +82,47 @@
   // never adds a loop of its own under the glass cards. Only transform and
   // opacity move, and a reduced-motion screen gets the plain fade alone.
   const EASE='cubic-bezier(.2,.8,.2,1)';
+  // For the two moves nobody waits on, the picture coming up and the clock
+  // growing: slow to start and slow to stop.
+  const SWELL='cubic-bezier(.65,0,.35,1)';
+  // A dissolve: nearly even, soft at both ends.
+  const FADE='cubic-bezier(.37,0,.63,1)';
+  // The clock shrinking on a wake: off at once, then a glide the eye can
+  // follow all the way down (the curve of an iOS sheet).
+  const GLIDE='cubic-bezier(.32,.72,0,1)';
   const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const moves=n=>Boolean(n && n.animate && !document.hidden && !calm());
+  const able=n=>Boolean(n && n.animate && !document.hidden);
+  const moves=n=>able(n) && !calm();
+  const laidOut=n=>Boolean(n && n.getClientRects && n.getClientRects().length);
+
+  // How wide the widest digit and the colon are in a font, in ems. Every
+  // digit gets a cell that wide, so the clock never changes width.
+  function widths(style,weight,family) {
+    const ctx=document.createElement('canvas').getContext('2d');ctx.font=`${style} ${weight} 100px ${family}`;
+    let w=0;for(let d=0;d<10;d++) w=Math.max(w,ctx.measureText(String(d)).width);
+    return {digit:(w/100*1.02).toFixed(3)+'em',colon:(Math.max(ctx.measureText(':').width/100,.18)+.04).toFixed(3)+'em'};
+  }
+  // A home screen's small clock, drawn in the same cells as the big one.
+  // The big clock can then sit exactly on it, and no digit jumps when one
+  // takes over from the other. The page calls this where it set the text.
+  const seats=new WeakSet();
+  function fitSeat(node) {
+    const c=getComputedStyle(node),w=widths(c.fontStyle,c.fontWeight,c.fontFamily);
+    node.style.setProperty('--digit',w.digit);node.style.setProperty('--colon',w.colon);
+    return c;
+  }
+  function drawDigits(node,text) {
+    if(!node) return;
+    if(!seats.has(node)) {
+      seats.add(node);node.classList.add('jsb-digits');
+      const c=fitSeat(node);
+      // Measured again once the font itself is here, not its stand-in.
+      document.fonts?.load?.(`${c.fontStyle} ${c.fontWeight} 100px ${c.fontFamily}`,'0123456789:').then(()=>fitSeat(node),()=>{});
+    }
+    if(node.dataset.time===text) return;
+    node.dataset.time=text;
+    node.replaceChildren(...[...String(text)].map(ch=>el('span',ch===':'?'jsb-colon':'jsb-cell',ch)));
+  }
 
   const ago=at=>{if(!at) return '';const m=Math.max(1,Math.round((Date.now()/1000-at)/60));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} d ago`;};
   const lightValue=l=>!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
@@ -97,8 +148,11 @@
     root.append(digits,ampm);
     let shape='',cols=[];
     return {
-      root,
-      set(text,period,roll) {
+      root,digits,ampm,
+      // `how`: 'roll' opens from zero, 'snap' is there at once (the clock
+      // is growing out of the home screen's, which already says the time),
+      // and nothing slides each digit to its new place.
+      set(text,period,how) {
         ampm.textContent=period;
         const nextShape=text.replace(/\d/g,'0');
         if(nextShape!==shape) {
@@ -108,11 +162,12 @@
             const col=el('span','jsb-col');for(let d=0;d<10;d++) col.append(el('span','',String(d)));
             cols.push(col);digits.append(el('span','jsb-cell',col));
           });
-          roll=true;
+          how=how||'roll';
         }
         const nums=[...text].filter(ch=>ch!==':').map(Number);
         const place=()=>cols.forEach((col,i)=>{col.style.transitionDuration=(0.9+i*0.12)+'s';col.style.transform=`translateY(-${nums[i]}em)`;});
-        if(roll) {
+        if(how==='snap') cols.forEach((col,i)=>{col.style.transitionDuration='0s';col.style.transform=`translateY(-${nums[i]}em)`;});
+        else if(how) {
           // From zero, after a beat, the way the design opens.
           cols.forEach(col=>{col.style.transitionDuration='0s';col.style.transform='translateY(0)';});
           void digits.offsetWidth;setTimeout(place,350);
@@ -243,11 +298,31 @@
       if(wanted && isTheme(wanted)) {pinnedScene=wanted;if(shown) setScene(wanted);}
       wanted=null;
     });
-    // The arrive and leave animations now running; the next show or hide
-    // cancels them, so a fast wake and sleep never leaves a card half faded.
-    let flight=[];
-    const land=()=>{for(const a of flight) a.cancel();flight=[];};
-    const fly=(n,frames,opts)=>{if(!moves(n)) return null;const a=n.animate(frames,{easing:EASE,...opts});a.finished.catch(()=>{});flight.push(a);return a;};
+    // The moves now running, by the thing that moves: `own` is this file's
+    // clock, cards and picture, `home` is the page's home screen. Each thing
+    // goes between its own style and a `pose` away from it. One caught on
+    // its way starts from where it is now, so a wake in the middle of
+    // falling asleep (or the reverse) turns round on the spot.
+    const flights={own:new Map(),home:new Map()};
+    const land=side=>{for(const f of flights[side].values()) f.a.cancel();flights[side].clear();};
+    function fly(side,n,pose,arriving,opts) {
+      const map=flights[side],was=map.get(n);
+      // Only what the pose names is touched (and what the move it replaces
+      // touched), so a thing that only fades keeps its own place free.
+      const keys=[...new Set([...Object.keys(pose),...(was?was.keys:[])])];
+      let from=null;
+      if(was) {const c=getComputedStyle(n);from=Object.fromEntries(keys.map(k=>[k,c[k]]));was.a.cancel();}
+      // The thing's own style is never written down: the frame for it is
+      // left out, and the browser reads it as the move runs. A focused app
+      // then lands lifted, even when the focus moved while it rose.
+      const frames=arriving?[{offset:0,...(from||pose)}]:from?[{offset:0,...from},pose]:[pose];
+      const a=n.animate(frames,{easing:EASE,fill:'both',...opts});
+      const f={a,keys};map.set(n,f);
+      // Arrived: let go. One that left holds its last frame until the
+      // screensaver is put away.
+      a.finished.then(()=>{if(arriving && map.get(n)===f) {a.cancel();map.delete(n);}},()=>{});
+      return a;
+    }
 
     const root=el('div','jsb');root.hidden=true;root.setAttribute('aria-hidden','true');
 
@@ -258,6 +333,9 @@
       photos:el('div','jsb-scene jsb-photos',el('div','jsb-photo-none'),photoA,photoB)};
     const themeBox=el('div','jsb-scene jsb-theme');
     const backdrop=el('div','jsb-backdrop',...SCENES.map(s=>scenes[s]),themeBox,el('div','jsb-shade'));
+    // The veil is what dissolves over the home screen; the backdrop inside
+    // it is what settles. Two boxes, so each has its own time.
+    const veil=el('div','jsb-veil',backdrop);
 
     // the clock and the cards sit on a 1920x1080 stage, scaled to fit
     const stage=el('div','jsb-stage'),drift=el('div','jsb-drift');
@@ -286,7 +364,8 @@
     const label=el('div','jsb-name');
 
     drift.append(top,cards,credit,pager);stage.append(drift,label);
-    root.append(backdrop,stage,el('div','jsb-night-red'),el('div','jsb-night-dim'));
+    const nightLayers=[el('div','jsb-night-red'),el('div','jsb-night-dim')];
+    root.append(veil,stage,...nightLayers);
     cLights.addEventListener('click',e=>e.stopPropagation());
     root.addEventListener('click',()=>opts.onWake?.());
     document.body.append(root);
@@ -296,24 +375,23 @@
     fit();addEventListener('resize',fit);
     // A still clock on a panel for hours marks it. Step a few pixels each
     // minute; a step is free, where a running animation made the TV lag.
-    const step=()=>{const r=Math.random;drift.style.transform=themeBox.style.transform=`translate(${Math.round((r()-.5)*16)}px,${Math.round((r()-.5)*12)}px)`;};
+    let driftX=0,driftY=0;
+    const step=()=>{const r=Math.random;driftX=Math.round((r()-.5)*16);driftY=Math.round((r()-.5)*12);drift.style.transform=themeBox.style.transform=`translate(${driftX}px,${driftY}px)`;};
 
     // ---------------------------------------------------------- fonts
     async function applyFont() {
       const f=FONTS[settings.font]||FONTS['Condensed bold'];
       root.style.setProperty('--clock-font',f[0]);root.style.setProperty('--clock-weight',f[1]);root.style.setProperty('--clock-style',f[2]);
       try {await document.fonts.load(`${f[2]} ${f[1]} 100px ${f[0]}`,'0123456789:');} catch {}
-      const ctx=document.createElement('canvas').getContext('2d');ctx.font=`${f[2]} ${f[1]} 100px ${f[0]}`;
-      let w=0;for(let d=0;d<10;d++) w=Math.max(w,ctx.measureText(String(d)).width);
-      root.style.setProperty('--digit',(w/100*1.02).toFixed(3)+'em');
-      root.style.setProperty('--colon',(Math.max(ctx.measureText(':').width/100,.18)+.04).toFixed(3)+'em');
+      const w=widths(f[2],f[1],f[0]);
+      root.style.setProperty('--digit',w.digit);root.style.setProperty('--colon',w.colon);
     }
 
     // ---------------------------------------------------------- drawing
-    function tick(roll) {
+    function tick(how) {
       const now=new Date(),h=now.getHours();
       const text=(h%12||12)+':'+String(now.getMinutes()).padStart(2,'0');
-      if(text!==lastText || roll) {clock.set(text,h<12?'AM':'PM',roll);lastText=text;}
+      if(text!==lastText || how) {clock.set(text,h<12?'AM':'PM',how);lastText=text;}
       sub.textContent=now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
       drawMusicBar();
     }
@@ -471,6 +549,107 @@
       const list=available();setScene(list[(list.indexOf(scene)+1)%list.length]);
     }
 
+    // ------------------------------------------- coming up and going away
+    // Where the big clock sits when it is the home screen's small clock:
+    // the move that puts its digits exactly on the home screen's digits.
+    // Null when there is no clock to sit on: a theme draws its own clock,
+    // and the page may be on another screen or not have said.
+    function seat(small) {
+      if(!laidOut(small) || root.classList.contains('themed')) return null;
+      const s=stage.getBoundingClientRect(),unit=s.width/1920,to=small.getBoundingClientRect(),big=clock.digits.offsetHeight;
+      if(!unit || !big || !to.height) return null;
+      const k=to.height/unit/big;
+      const x=(to.left-s.left)/unit-driftX-top.offsetLeft-clock.digits.offsetLeft*k;
+      const y=(to.top-s.top)/unit-driftY-top.offsetTop-clock.digits.offsetTop*k;
+      return `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${k.toFixed(4)})`;
+    }
+    // The home clock's digits step aside while the big clock stands in for
+    // them, and only then. Under the full picture they are back, so nothing
+    // on the home screen is ever left switched off.
+    let carried=null;
+    function carry(n) {
+      if(carried && carried!==n) carried.style.visibility='';
+      carried=n||null;
+      if(n) n.style.visibility='hidden';
+    }
+    const homeNow=()=>{let h=null;try {h=opts.home?.();} catch {} return h||{};};
+    // The home screen's apps that are in view, left to right.
+    const inView=list=>[...(list||[])].filter(laidOut).map(n=>[n,n.getBoundingClientRect()])
+      .filter(([,r])=>r.right>0 && r.left<innerWidth).sort((a,b)=>a[1].left-b[1].left).map(([n])=>n);
+    const SUNK={opacity:0,transform:'translateY(30px)'},GONE={opacity:0};
+    let gone=0,cardsDue=0;
+    function putAway() {
+      if(shown) return;
+      root.hidden=true;root.classList.remove('leaving');
+      land('own');carry(null);closeTheme();
+    }
+    // Coming up, about a second and a half. The apps sink away first. Then
+    // the picture dissolves over the wallpaper and settles from a touch
+    // closer, the clock grows out of the home screen's, and the cards rise
+    // one after another.
+    function comeUp(fresh) {
+      clearTimeout(gone);clearTimeout(cardsDue);
+      root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare','leaving');
+      if(fresh) step();
+      drawCards();
+      if(!able(root)) {land('own');land('home');carry(null);tick('roll');return;}
+      // A screen that asks for less motion gets the plain fade.
+      if(calm()) {land('home');carry(null);fly('own',root,GONE,true,{duration:300,easing:'linear'});tick('roll');return;}
+      // The digits are drawn before they are measured. A clock that grows
+      // out of the home screen's already says the time; one with no clock
+      // to grow out of opens from zero, as it always has.
+      tick('snap');
+      const home=homeNow(),at=seat(home.clock);
+      if(at) carry(home.clock);else if(fresh) tick('roll');
+      const up=fly('own',veil,GONE,true,{duration:900,easing:SWELL});
+      for(const n of nightLayers) fly('own',n,GONE,true,{duration:900,easing:SWELL});
+      fly('own',backdrop,{transform:'scale(1.08)'},true,{duration:1400,easing:SWELL});
+      if(at) {
+        fly('own',top,{transform:at},true,{duration:1000,easing:SWELL});
+        for(const n of [clock.ampm,sub]) fly('own',n,GONE,true,{duration:500,delay:550});
+      } else fly('own',top,{opacity:0,transform:'translateY(18px)'},true,{duration:700,delay:250});
+      // The glass cards blur what is behind them, so they are not drawn at
+      // all until their turn.
+      if(fresh) {cards.style.visibility='hidden';cardsDue=setTimeout(()=>{cards.style.visibility='';},780);}
+      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(36px)'},true,{duration:640,delay:800+Math.min(i,4)*80}));
+      for(const n of [pager,credit]) fly('own',n,GONE,true,{duration:500,delay:1100});
+      // The home screen's half: its apps sink from the right, the rest fades.
+      const tiles=inView(home.tiles);
+      tiles.forEach((t,i)=>fly('home',t,SUNK,false,{duration:260,delay:(tiles.length-1-i)*18}));
+      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,false,{duration:220});
+      // Once the picture covers the home screen, the home screen is let go.
+      up.finished.then(()=>{if(shown) {land('home');carry(null);}},()=>{});
+    }
+    // Going away, about half a second, because a press is waiting. The
+    // cards drop, the picture swells past and dissolves, the clock shrinks
+    // onto the home screen's, and the apps rise in from the left. The home
+    // screen takes presses from the first moment.
+    function goAway() {
+      clearTimeout(gone);clearTimeout(cardsDue);cards.style.visibility='';
+      root.classList.remove('on');
+      if(!able(root)) {land('home');return putAway();}
+      root.classList.add('leaving');
+      if(calm()) {land('home');carry(null);fly('own',root,GONE,false,{duration:180,easing:'linear'});gone=setTimeout(putAway,200);return;}
+      const home=homeNow(),at=seat(home.clock),covered=!flights.own.has(veil);
+      carry(at?home.clock:null);
+      // The cards drop from the left, where the apps will rise first. Cards
+      // already put away with down stay away: no flash back to view.
+      [...cards.children].forEach((c,i)=>fly('own',c,{opacity:0,transform:'translateY(24px)'},false,{duration:170,delay:i*24}));
+      for(const n of [pager,credit]) fly('own',n,GONE,false,{duration:160});
+      if(at) {
+        fly('own',top,{transform:at},false,{duration:520,easing:GLIDE});
+        for(const n of [clock.ampm,sub]) fly('own',n,GONE,false,{duration:160});
+      } else fly('own',top,{opacity:0,transform:'translateY(-14px)'},false,{duration:240});
+      fly('own',veil,GONE,false,{duration:440,easing:FADE});
+      for(const n of nightLayers) fly('own',n,GONE,false,{duration:440,easing:FADE});
+      fly('own',backdrop,{transform:'scale(1.08)'},false,{duration:560,easing:GLIDE});
+      // The wallpaper settles only when the picture hid its start.
+      if(covered && laidOut(home.backdrop)) fly('home',home.backdrop,{transform:'scale(1.05)'},true,{duration:800});
+      inView(home.tiles).forEach((t,i)=>fly('home',t,SUNK,true,{duration:440,delay:110+Math.min(i,9)*30}));
+      for(const n of [...(home.parts||[])].filter(laidOut)) fly('home',n,GONE,true,{duration:360,delay:140});
+      gone=setTimeout(putAway,560);
+    }
+
     // ---------------------------------------------------------- the API
     const api={
       root,
@@ -495,7 +674,7 @@
         if(typeof next.night==='boolean') settings.night=next.night;
         root.classList.toggle('night',settings.night);
         save(settings);
-        return applyFont().then(()=>{if(shown) tick(true);return api.settings;});
+        return applyFont().then(()=>{if(shown) tick('roll');return api.settings;});
       },
       // With nothing passed the scenes take turns. `scene` keeps one up: a
       // scene, a theme's id, or one Smiski clip (smiski-day, smiski-night,
@@ -510,18 +689,11 @@
         wanted=!pinnedScene && !themes.length && THEME_ID.test(want||'')?want:null;
         if((pick.photo||null)!==pinnedPhoto) {pinnedPhoto=pick.photo||null;photoAt=-1;}
         const wasShown=shown;shown=true;
-        setScene(pinnedScene || (wasShown?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));
+        // A wake still on its way is turned round, not started over.
+        const fresh=root.hidden;
+        setScene(pinnedScene || (wasShown || !fresh?scene:available()[Math.floor(Date.now()/SCENE_MS)%available().length]));
         if(wasShown) return;
-        land();
-        root.hidden=false;void root.offsetWidth;root.classList.add('on');root.classList.remove('bare');
-        step();tick(true);drawCards();
-        // Arriving: the picture dissolves in, then the clock rises, then the
-        // cards one after another, then the dots. All of it ends in about
-        // a second and a half.
-        fly(top,[{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:700,delay:250,fill:'backwards'});
-        [...cards.children].forEach((c,i)=>fly(c,[{opacity:0,transform:'translateY(36px)'},{opacity:1,transform:'none'}],
-          {duration:620,delay:400+Math.min(i,4)*70,fill:'backwards'}));
-        for(const n of [pager,credit]) fly(n,[{opacity:0},{opacity:1}],{duration:500,delay:700,fill:'backwards'});
+        comeUp(fresh);
         timers=[setInterval(()=>{tick();turn();},1000),
           setInterval(turnStory,STORY_MS),
           setInterval(()=>{if(scene==='photos') drawPhoto();},15000),setInterval(step,DRIFT_MS)];
@@ -529,13 +701,8 @@
       hide() {
         if(!shown) return;
         shown=false;flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
-        // Leaving is quick: the clock lifts, the cards drop, the whole
-        // screen fades in about a third of a second.
-        land();settling.forEach(a=>a.cancel());settling.clear();
-        fly(top,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-14px)'}],{duration:240,fill:'forwards'});
-        // Cards already put away with down stay away: no flash back to view.
-        if(!root.classList.contains('bare')) fly(cards,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(22px)'}],{duration:240,fill:'forwards'});
-        root.classList.remove('on');setTimeout(()=>{if(!shown) {root.hidden=true;land();closeTheme();}},360);
+        settling.forEach(a=>a.cancel());settling.clear();
+        goAway();
       },
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
@@ -565,5 +732,5 @@
     return api;
   }
 
-  window.JarvisStandby={mount,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
+  window.JarvisStandby={mount,digits:drawDigits,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
 })();

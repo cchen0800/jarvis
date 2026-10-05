@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Screensaver over a home screen</title>
+<!-- A pretend home screen under the real screensaver (tvos/standby.js): a
+     small clock at the top left, a date, a row of apps and a wallpaper, laid
+     out as both TV pages lay theirs out. ?bare mounts the screensaver the
+     way a page that says nothing about its home screen does. -->
+<link rel="stylesheet" href="../../../tvos/standby.css">
+<style>
+  html,body{margin:0;height:100%;background:#08080c;color:#fffce1;overflow:hidden}
+  #home{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform-origin:50% 50%}
+  #wall{position:absolute;inset:0;background:linear-gradient(180deg,#0a1330,#1d1b28)}
+  #top{position:absolute;left:96px;top:72px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+  #clock{font-family:"JSB Anton",sans-serif;font-size:76px;line-height:1}
+  #ampm{font-family:sans-serif;font-size:22px;margin-left:10px}
+  #date{font-size:24px}
+  #row{position:absolute;left:96px;bottom:84px;display:flex;gap:24px}
+  #row button{width:256px;height:144px;border:0;border-radius:14px;background:#223}
+  #row button.lifted{transform:scale(1.08)}
+  #gone{display:none}
+</style>
+<div id="home">
+  <div id="wall"></div>
+  <div id="top"><div id="clock"><span id="time"></span><span id="ampm">PM</span></div><span id="date">Sunday, October 4</span></div>
+  <div id="row"><button class="lifted"></button><button></button><button></button><button></button><button id="gone"></button></div>
+</div>
+<script src="../../../tvos/standby.js"></script>
+<script>
+  const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+  const fit=()=>{$('#home').style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/1920,innerHeight/1080)})`;};
+  fit();addEventListener('resize',fit);
+  JarvisStandby.digits($('#time'),'10:41');
+  window.woke=0;
+  window.saver=JarvisStandby.mount({onWake() {window.woke++;},
+    ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),tiles:$$('#row button'),backdrop:$('#wall')})})});
+  saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});
+  // What a test reads: the boxes of the big digits and of the small ones,
+  // and whether anything is hidden or still moving.
+  const box=n=>{const b=n.getBoundingClientRect();return [b.left,b.top,b.width,b.height];};
+  window.moves=()=>document.getAnimations().filter(a=>!(a instanceof CSSAnimation) && !(a instanceof CSSTransition));
+  window.look=()=>({big:$$('.jsb-top .jsb-cell,.jsb-top .jsb-colon').map(box),small:$$('#time>span').map(box),
+    saverHidden:$('.jsb').hidden,passes:getComputedStyle($('.jsb')).pointerEvents==='none',veil:Number(getComputedStyle($('.jsb-veil')).opacity),
+    top:getComputedStyle($('.jsb-top')).transform,digits:$('#time').style.visibility || 'visible',
+    tiles:$$('#row button:not(#gone)').map(n=>Number(getComputedStyle(n).opacity)),lifted:getComputedStyle($('.lifted')).transform,
+    parts:$$('#ampm,#date').map(n=>Number(getComputedStyle(n).opacity)),moving:moves().length});
+  window.wait=ms=>new Promise(r=>setTimeout(r,ms));
+  window.ready=document.fonts.ready.then(()=>wait(50));
+</script>
