@@ -1,0 +1,79 @@
+/*
+  The look of a theme made from one picture (picture.js). The picture fills
+  the screen and stays the main thing. The clock, the song and the story sit
+  along the foot of it on glass cards: each card shows a blurred copy of the
+  picture behind it, so it reads as frosted glass with no live blur (a live
+  blur over motion made the TV lag).
+*/
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:128px;--clock-weight:300;--clock-style:normal;--clock-spacing:-.045em;
+  --ui-font:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --ink:#1b2a3d;--muted:rgb(27 42 61 / .62);--line:rgb(27 42 61 / .12);
+  --shade:none;--tone:#fff;
+}
+.pic-night{--ink:#f3eee2;--muted:rgb(243 238 226 / .64);--line:rgb(243 238 226 / .14)}
+.fr-cards,.fr-shade{display:none}
+
+/* The picture, and what belongs to it: the weather in its windows, the
+   glints on its water. A still picture breathes in and out very slowly. */
+.pic-world{position:absolute;inset:0;will-change:transform}
+.pic-img,.pic-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.pic-video{opacity:0;transition:opacity 1.2s}
+.pic-video.on{opacity:1}
+/* The hour and the weather colour the whole picture: one flat colour,
+   multiplied over it. White at midday, so the layer goes away. */
+.pic-grade{position:absolute;inset:0;background:var(--tone);mix-blend-mode:multiply;pointer-events:none}
+
+/* Under the home screen, the home screen's pale clock and labels lie on the
+   picture, and a bright picture swallows them. Two soft shades, at the head
+   and the foot where that text is, keep it readable; the middle stays clear. */
+.pic-homeshade{position:absolute;inset:0;pointer-events:none;display:none;
+  background:linear-gradient(180deg,rgb(8 16 30 / .56) 0,rgb(8 16 30 / .2) 16%,transparent 30%),
+    linear-gradient(0deg,rgb(8 16 30 / .68) 0,rgb(8 16 30 / .34) 26%,transparent 48%)}
+.fr-home .pic-homeshade{display:block}
+
+.pic-ui{position:absolute;inset:0;color:var(--ink);font-family:var(--ui-font)}
+/* Under the TV's home screen the picture stays alone: the home screen has
+   its own clock. */
+.fr-home .pic-ui{display:none}
+.pic-dock{position:absolute;left:72px;bottom:72px;display:flex;align-items:flex-end;gap:20px}
+
+.pic-glass{position:relative;border-radius:34px;overflow:hidden;border:1px solid rgb(255 255 255 / .66);
+  box-shadow:0 28px 70px rgb(24 40 66 / .26),0 2px 8px rgb(24 40 66 / .1)}
+.pic-night .pic-glass{border-color:rgb(255 255 255 / .16);box-shadow:0 28px 70px rgb(0 0 0 / .4)}
+.pic-bg,.pic-tint{position:absolute;inset:0}
+.pic-bg{background-size:1920px 1080px;background-repeat:no-repeat}
+.pic-bg::after{content:"";position:absolute;inset:0;background:var(--tone);mix-blend-mode:multiply}
+.pic-tint{background:linear-gradient(165deg,rgb(255 253 247 / .8),rgb(255 253 247 / .58))}
+.pic-night .pic-tint{background:linear-gradient(165deg,rgb(14 22 42 / .7),rgb(14 22 42 / .54))}
+.pic-body{position:relative}
+
+/* The clock card: the time light and large, the date in an italic serif. */
+.pic-clock .pic-body{padding:30px 44px 28px 40px}
+.pic-clock .fr-top{position:static}
+.pic-clock .fr-clock{line-height:.86}
+.pic-clock .fr-ampm{font-size:24px;font-weight:500;letter-spacing:.08em;color:var(--muted)}
+.pic-clock .fr-date{font-family:"Instrument Serif",serif;font-style:italic;font-size:40px;line-height:1;margin-top:14px;color:var(--ink)}
+.pic-wx{display:flex;align-items:center;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:22px;white-space:nowrap}
+.pic-wx svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pic-wx span{color:var(--muted)}
+
+/* The song: a dark pill beside the clock, there only while music plays. */
+.pic-song{display:flex;align-items:center;gap:14px;padding:10px 26px 10px 10px;border-radius:999px;background:#10151d;color:#f3eee2;
+  box-shadow:0 20px 50px rgb(10 20 40 / .3);font-size:20px;max-width:560px}
+.pic-song[hidden]{display:none}
+.pic-night .pic-song{background:#f3eee2;color:#10151d;box-shadow:0 20px 50px rgb(0 0 0 / .4)}
+.pic-night .pic-song .a{color:rgb(16 21 29 / .6)}
+.pic-song .art{width:52px;height:52px;border-radius:50%;flex:none;background:#2a313c center/cover}
+.pic-song .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pic-song .a{color:rgb(243 238 226 / .6);white-space:nowrap}
+
+/* The story: one card at the foot on the right. */
+.pic-news{position:absolute;right:72px;bottom:72px;width:520px}
+.pic-news[hidden]{display:none}
+.pic-news .pic-body{padding:26px 32px 30px}
+.pic-news .src{display:flex;align-items:center;gap:10px;font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.pic-news .src i{width:8px;height:8px;border-radius:50%;background:#2f78c4}
+.pic-news .src .ago{margin-left:auto;letter-spacing:0;text-transform:none}
+.pic-news .title{margin-top:12px;font-size:29px;line-height:1.2;font-weight:600;letter-spacing:-.012em;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}

@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Turn a picture Chris likes into a theme for the TV.
+
+Chris, 2026-10-05: he finds a picture (Pinterest), hands it over, and it
+becomes the backdrop of the TV, alive. A picture from there is the wrong
+shape (tall) and too small, so the steps are:
+
+    .venv/bin/python tools/picture_theme.py widen PICTURE seaside-kitchen
+        Sends the picture to Google's image model, which paints the same
+        scene wider, to 16:9. Writes, in design/screensavers/pictures/:
+          seaside-kitchen-source.*   the picture as it came
+          seaside-kitchen.jpg        3840x2160, the backdrop
+          seaside-kitchen-soft.jpg   small and blurred, the glass of the cards
+        --more "..." adds a sentence on what belongs at the sides.
+        Costs about 25 cents on GEMINI_API_KEY (.env). Look at the result:
+        run it again when the model changed the middle or drew something odd.
+
+    Then write design/screensavers/NN-seaside-kitchen.html by hand from
+    73-seaside-kitchen.html: measure where the picture shows the open air
+    (`outside`), water and a sunbeam. Add the theme to themes.js.
+
+    .venv/bin/python tools/picture_theme.py mask 73-seaside-kitchen
+        Reads the `outside` places from the theme page and finds the sky and
+        the sea inside them by colour, so rain and fog fall behind a plant
+        or a window frame and not over it. Writes seaside-kitchen-outside.png.
+        Free.
+
+    .venv/bin/python tools/picture_theme.py thumb 73-seaside-kitchen
+        Takes the screenshot and makes the tile the phone shows. Free.
+
+Nothing here touches a TV or the room.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+THEMES = ROOT / "design" / "screensavers"
+PICTURES = THEMES / "pictures"
+MODEL = "gemini-3-pro-image"
+WIDEN = ("Extend this picture to the left and to the right so it becomes a wide 16:9 landscape "
+         "picture of the same place. Keep everything that is in the picture now exactly as it is, "
+         "in the same style, colours, light and brushwork, and keep it in the centre as the main "
+         "subject. Continue the scene on both sides in the same style. {more} "
+         "No people, no text, no watermark, no border.")
+MASK_W, MASK_H = 960, 540      # the size picture.js draws the weather at
+
+
+def key() -> str:
+    """GEMINI_API_KEY from the environment, else from .env."""
+    if os.environ.get("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"]
+    for line in (ROOT / ".env").read_text().splitlines():
+        if line.startswith("GEMINI_API_KEY="):
+            return line.split("=", 1)[1].strip().strip("'\"")
+    sys.exit("GEMINI_API_KEY is not in the environment or in .env")
+
+
+def ffmpeg(*args: str, data: bytes | None = None) -> bytes:
+    got = subprocess.run(["ffmpeg", "-v", "error", "-y", *args], input=data, capture_output=True)
+    if got.returncode:
+        sys.exit("ffmpeg: " + got.stderr.decode()[-400:])
+    return got.stdout
+
+
+def widen(args) -> None:
+    from google import genai
+    from google.genai import types
+
+    src = Path(args.picture)
+    PICTURES.mkdir(exist_ok=True)
+    shutil.copyfile(src, PICTURES / f"{args.slug}-source{src.suffix.lower()}")
+    png = ffmpeg("-i", str(src), "-f", "image2pipe", "-vcodec", "png", "-")
+    got = genai.Client(api_key=key()).models.generate_content(
+        model=MODEL,
+        contents=[types.Part.from_bytes(data=png, mime_type="image/png"), WIDEN.format(more=args.more)],
+        config=types.GenerateContentConfig(
+            response_modalities=["IMAGE"],
+            image_config=types.ImageConfig(aspect_ratio="16:9", image_size="4K")))
+    wide = next((p.inline_data.data for p in got.candidates[0].content.parts if p.inline_data), None)
+    if not wide:
+        sys.exit(f"The model sent no picture ({got.candidates[0].finish_reason}).")
+    out = PICTURES / f"{args.slug}.jpg"
+    # The model's 16:9 is a little wider than a TV's: trim to the exact shape.
+    ffmpeg("-i", "-", "-vf", "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=3840:2160:flags=lanczos",
+           "-q:v", "3", str(out), data=wide)
+    ffmpeg("-i", str(out), "-vf", "scale=384:216,gblur=sigma=5", "-q:v", "4", str(PICTURES / f"{args.slug}-soft.jpg"))
+    print(f"wrote {out.relative_to(ROOT)} and its soft copy. Look at it before building on it.")
+
+
+def page(theme: str) -> tuple[Path, str]:
+    html = THEMES / f"{theme}.html"
+    if not html.is_file():
+        sys.exit(f"No theme page {html.relative_to(ROOT)}")
+    return html, re.sub(r"^\d\d-", "", theme)
+
+
+def mask(args) -> None:
+    import numpy as np
+
+    html, slug = page(args.theme)
+    found = re.search(r"outside:\s*(\[.*?\n\s*\]),", html.read_text(), re.S)
+    if not found:
+        sys.exit("The theme page lists no `outside` places.")
+    num = r"\s*(\d*\.?\d+)\s*"
+    places = [tuple(map(float, m)) for m in re.findall(rf"\[{num},{num},{num},{num}\]", found.group(1))]
+    raw = ffmpeg("-i", str(PICTURES / f"{slug}.jpg"), "-vf", f"scale={MASK_W}:{MASK_H}",
+                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+    a = np.frombuffer(raw, np.uint8).reshape(MASK_H, MASK_W, 3).astype(int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    # Inside a pane, what is not a thing in front of it is open air: a leaf
+    # is green, a shelf, a pot or a flower is warm and strong, a shadow is
+    # dark. Sky, sea and cloud are what is left (a cloud in the sun is a warm
+    # white, so "blue" alone loses the clouds).
+    air = ~((g > b + 14) & (g > r + 4)) & (r - b < 50) & (r + g + b > 300)
+    inside = np.zeros((MASK_H, MASK_W), bool)
+    for x0, y0, x1, y1 in places:
+        inside[round(y0 * MASK_H):round(y1 * MASK_H), round(x0 * MASK_W):round(x1 * MASK_W)] = True
+
+    def soften(m):                 # the mean of each pixel and its eight neighbours
+        p = np.pad(m.astype(np.float32), 1, mode="edge")
+        return sum(p[y:y + MASK_H, x:x + MASK_W] for y in range(3) for x in range(3)) / 9
+
+    m = soften(soften(air & inside) > .5)          # drop lone specks, then feather the edge
+    rgba = np.dstack([np.full((MASK_H, MASK_W, 3), 255, np.uint8), (m * 255).astype(np.uint8)])
+    out = PICTURES / f"{slug}-outside.png"
+    ffmpeg("-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{MASK_W}x{MASK_H}", "-i", "-", str(out), data=rgba.tobytes())
+    print(f"wrote {out.relative_to(ROOT)}: {m.mean() * 100:.0f}% of the picture is open air")
+
+
+def thumb(args) -> None:
+    page(args.theme)
+    subprocess.run(["./shot.sh", f"{args.theme}.html", "6", "&hour=12&quiet"], cwd=THEMES, check=True)
+    subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-z", "180", "320",
+                    f"shots/{args.theme}.jpg", "--out", f"thumbs/{args.theme}.jpg"],
+                   cwd=THEMES, check=True, capture_output=True)
+    print(f"wrote design/screensavers/thumbs/{args.theme}.jpg")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    w = sub.add_parser("widen", help="paint the picture wider, to 16:9 (about 25 cents)")
+    w.add_argument("picture")
+    w.add_argument("slug", help="the theme's name in the file names, e.g. seaside-kitchen")
+    w.add_argument("--more", default="", help="a sentence on what belongs at the sides")
+    w.set_defaults(run=widen)
+    m = sub.add_parser("mask", help="find the sky and the sea inside the theme's `outside` places")
+    m.add_argument("theme", help="e.g. 73-seaside-kitchen")
+    m.set_defaults(run=mask)
+    t = sub.add_parser("thumb", help="take the screenshot and make the phone's tile")
+    t.add_argument("theme")
+    t.set_defaults(run=thumb)
+    args = ap.parse_args()
+    if getattr(args, "slug", None) and not re.fullmatch(r"[a-z0-9-]{1,50}", args.slug):
+        sys.exit("A slug is lower case letters, digits and dashes.")
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

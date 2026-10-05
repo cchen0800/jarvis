@@ -5853,7 +5853,11 @@ THEME_THUMB = re.compile(r"^thumbs/\d\d-[a-z0-9-]+\.jpg$")
 # own pattern are served, and a theme page may load Google Fonts and cdnjs
 # (the README's rule) but talk to nothing.
 THEMES_DIR = config.APP_DIR / "design" / "screensavers"
-THEME_FILE = re.compile(r"^(\d\d-[a-z0-9-]+\.html|frame\.js|frame\.css|themes\.js)$")
+THEME_FILE = re.compile(r"^(\d\d-[a-z0-9-]+\.html|(frame|picture)\.(js|css)|themes\.js)$")
+# What a theme made from a picture loads (picture.js): the backdrop, its
+# blurred copy, the picture of where its sky is, and its loop of video. The
+# picture as it came (-source) is not served.
+THEME_PICTURE = re.compile(r"^pictures/(?![a-z0-9-]*-source\.)[a-z0-9-]+\.(jpg|png|mp4)$")
 THEME_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
              "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
@@ -7146,13 +7150,14 @@ class Handler(BaseHTTPRequestHandler):
         # be a shorter clip than the one on disk.
         self._send_mp4(clip, "no-store")
 
-    def _send_jpeg(self, still: Path) -> None:
-        """A small still, kept by the phone for a day."""
+    def _send_jpeg(self, still: Path, kind: str = "image/jpeg", cache: str = "max-age=86400") -> None:
+        """A small still, kept by the phone for a day. A picture theme's
+        backdrop goes out the same way, kept five minutes."""
         body = still.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "max-age=86400")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
@@ -7337,6 +7342,10 @@ class Handler(BaseHTTPRequestHandler):
             asset = THEMES_DIR / name
             if THEME_THUMB.match(name) and asset.is_file():
                 return self._send_jpeg(asset)
+            if THEME_PICTURE.match(name) and asset.is_file():
+                if name.endswith(".mp4"):
+                    return self._send_mp4(asset, "max-age=300")
+                return self._send_jpeg(asset, "image/png" if name.endswith(".png") else "image/jpeg", "max-age=300")
             if not THEME_FILE.match(name) or not asset.is_file():
                 return self._reply(404, {"ok": False, "error": "unknown theme"})
             body = asset.read_bytes()

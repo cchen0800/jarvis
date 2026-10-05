@@ -26,6 +26,34 @@ under the page (`tvos/standby.js`, `.jsb-under`), the page goes see-through
 where its wallpaper was, and the theme hears `{home: true}` so it hides its
 clock and cards. An app over the home screen pauses it.
 
+## Themes from a picture (73 onward)
+
+From 2026-10-05 a theme can be made from one picture Chris likes (he finds
+them on Pinterest). The picture fills the screen and is the theme: the real
+hour colours it (pink at dawn, plain at midday, gold in the evening, deep
+blue at night), the real weather shows outside its windows, the sea glints
+and dust drifts in the sun. The clock, the song and the story sit on glass
+cards at the foot. Under the home screen the picture stays alone, with a
+soft shade at the head and the foot so the home screen's text reads.
+
+- **`picture.js` and `picture.css`** are the part every picture theme
+  shares. A theme page is the picture's name and a few measured places
+  (`73-seaside-kitchen.html` is the one to copy). Read the top of
+  `picture.js` for what `Picture({...})` takes.
+- **`pictures/`** holds each theme's files: `NAME.jpg` (3840x2160, the
+  backdrop), `NAME-soft.jpg` (small and blurred, the glass of the cards),
+  `NAME-outside.png` (which pixels are sky and sea, so rain falls behind a
+  plant and not over it), `NAME-source.*` (the picture as it came, never
+  served), and later `NAME.mp4` (a loop of the picture moving).
+- **`tools/picture_theme.py`** makes them. `widen` sends a tall or small
+  picture to Google's image model, which paints the same scene out to 16:9
+  (about 25 cents on `GEMINI_API_KEY`). `mask` and `thumb` are free.
+- **The video is not made yet.** `Picture({video: ...})` plays a loop over
+  the still picture when the file exists. No clip has been generated: that
+  step costs money and waits for Chris's word.
+- **The living room's P3 needs the copy too:** `picture.js`, `picture.css`,
+  the theme page and `pictures/` (without `-source`) in `public/themes/`.
+
 ## How a theme file is made
 
 Every theme loads the same frame, so the clock and the cards are real parts

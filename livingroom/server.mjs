@@ -24,7 +24,10 @@ const shared=file => {
 // The fifty screensaver themes the screensaver shows in a frame, at /themes/.
 // In the repo they are design/screensavers; the P3's copy keeps them in
 // public/themes/. A theme may load Google Fonts and cdnjs, and talk to nothing.
-const THEME_FILE=/^\/themes\/(\d\d-[a-z0-9-]+\.html|frame\.js|frame\.css|themes\.js)$/;
+const THEME_FILE=/^\/themes\/(\d\d-[a-z0-9-]+\.html|(frame|picture)\.(js|css)|themes\.js)$/;
+// What a theme made from a picture loads (picture.js): the backdrop, its
+// blurred copy, the picture of where its sky is, and its loop of video.
+const THEME_PICTURE=/^\/themes\/pictures\/(?![a-z0-9-]*-source\.)[a-z0-9-]+\.(jpg|png|mp4)$/;
 const THEME_CSP="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 const theme=file => {
   const own=join(ROOT,'public','themes',file);
@@ -454,8 +457,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       // The screensaver's Smiski clips: tvos/video/ in the repo, public/video/
       // on the P3. Chrome seeks and loops a <video> by byte ranges, so a
       // Range header gets the part it asked for. Each clip is a few MB.
-      if(req.method==='GET' && /^\/video\/[a-z0-9-]+\.mp4$/.test(path)) {
-        const file=shared(path.slice(1));
+      if(req.method==='GET' && THEME_PICTURE.test(path) && !path.endsWith('.mp4')) {
+        const file=theme(path.slice('/themes/'.length));
+        if(!existsSync(file))return respond(404,{error:'No such picture.'});
+        return respond(200,readFileSync(file),{'Content-Type':path.endsWith('.png')?'image/png':'image/jpeg','Cache-Control':'max-age=300'});
+      }
+      if(req.method==='GET' && (/^\/video\/[a-z0-9-]+\.mp4$/.test(path) || THEME_PICTURE.test(path))) {
+        const file=path.startsWith('/themes/')?theme(path.slice('/themes/'.length)):shared(path.slice(1));
         if(!existsSync(file))return respond(404,{error:'No such video.'});
         const body=readFileSync(file),size=body.length,head={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'max-age=300'};
         const m=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');

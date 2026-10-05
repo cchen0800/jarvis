@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Seaside kitchen</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="picture.css">
+</head><body>
+<script src="frame.js" data-id="73-seaside-kitchen" data-name="Seaside kitchen"></script>
+<script src="picture.js"></script>
+<script>
+// A sunlit kitchen that opens on the sea, from a picture Chris found on
+// Pinterest (pictures/seaside-kitchen-source.webp, tall) and made wide for
+// the TV by tools/picture_theme.py. The door and the windows are the places
+// measured below, so the real weather shows outside them and the sun glints
+// on the sea. The clock sits on glass over the cabinets at the foot, where
+// the picture is calm; the door, the cloud and the sea stay clear.
+Picture({
+  image: 'pictures/seaside-kitchen.jpg',
+  soft: 'pictures/seaside-kitchen-soft.jpg',
+  mask: 'pictures/seaside-kitchen-outside.png',
+  focus: [.482, .58],
+  outside: [
+    [.104, .120, .171, .690], [.188, .125, .214, .640], [.214, .160, .258, .300], // the left window
+    [.435, .117, .506, .206], [.512, .117, .531, .206], [.536, .130, .604, .206], // the panes over the door
+    [.420, .248, .544, .806], [.555, .264, .629, .520],                         // the door, and the pane beside it
+    [.755, .119, .875, .202], [.728, .248, .807, .690], [.820, .257, .874, .640], // the right window
+  ],
+  water: [[.104, .585, .171, .640], [.470, .588, .544, .688], [.730, .594, .807, .662]],
+  air: [.44, .36, .66, .90],
+});
+</script>
+</body></html>

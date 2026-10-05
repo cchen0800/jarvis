@@ -30,6 +30,9 @@
                        (the clock and cards are hidden then; the scene goes
                        on, and the news still arrives inside it)
     Frame.onMinute(fn) runs when the clock changes
+    Frame.onRun(fn)    runs fn(true or false) when the theme starts or stops
+                       being shown (an app covers the home screen, the page
+                       is hidden), so a theme can pause a video with the loop
   Opened on its own (not on a TV) the frame turns the sample headlines over
   every 15 seconds, so the news animation can be watched (a shot at
   ?still=16 or 17 catches it). ?quiet stops that.
@@ -175,7 +178,9 @@
     lastAt = 0;
     requestAnimationFrame(frame);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); });
+  const runFns = [];
+  const tellRun = () => { const on = !paused && !document.hidden; for (const fn of runFns) fn(on); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); tellRun(); });
 
   // ------------------------------------------------------------ WebGL
   function gl(canvas, fragment, opts = {}) {
@@ -310,7 +315,7 @@
       document.documentElement.classList.toggle('fr-home', e.data.home);
       fire(new Set(['home']));
     }
-    if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); }
+    if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); tellRun(); }
   });
   // Alone in a browser: the sample stories take turns, so the news
   // animation can be watched without a TV.
@@ -326,6 +331,7 @@
       start();
     },
     onMinute(fn) { minuteFns.push(fn); fn(new Date()); },
+    onRun(fn) { runFns.push(fn); fn(!paused && !document.hidden); },
     onData(fn) { dataFns.push(fn); try { fn(data, new Set(PARTS)); } catch (e) { showError(String(e && e.stack || e)); } },
     sky,
     gl,

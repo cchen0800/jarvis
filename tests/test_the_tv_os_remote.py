@@ -641,6 +641,35 @@ class TheScreensAreServedTests(unittest.TestCase):
             status, _ = get(path, peer="192.168.1.77")
             self.assertEqual(status, 404, path)
 
+    def test_a_theme_made_from_a_picture_gets_its_picture(self) -> None:
+        """Chris, 2026-10-05: a picture he likes becomes the TV's backdrop.
+        A picture theme loads picture.js and picture.css, and from pictures/
+        its backdrop, its blurred copy and the picture of where its sky is.
+        The picture as it came from Pinterest is not handed out."""
+        for path in ("/tvos/themes/73-seaside-kitchen.html", "/tvos/themes/picture.js",
+                     "/tvos/themes/picture.css"):
+            status, _ = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 200, path)
+        for path, start in (("/tvos/themes/pictures/seaside-kitchen.jpg", b"\xff\xd8\xff"),
+                            ("/tvos/themes/pictures/seaside-kitchen-soft.jpg", b"\xff\xd8\xff"),
+                            ("/tvos/themes/pictures/seaside-kitchen-outside.png", b"\x89PNG")):
+            status, body = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 200, path)
+            self.assertTrue(body.startswith(start), path)
+        for path in ("/tvos/themes/pictures/seaside-kitchen-source.webp",
+                     "/tvos/themes/pictures/seaside-kitchen-source.jpg",
+                     "/tvos/themes/pictures/..%2F..%2F..%2Fserver.py",
+                     "/tvos/themes/pictures/none.jpg", "/tvos/themes/pictures/none.mp4"):
+            status, _ = get(path, peer="192.168.1.77")
+            self.assertEqual(status, 404, path)
+        # Every file the theme page names is there to be served.
+        page = (server.THEMES_DIR / "73-seaside-kitchen.html").read_text()
+        named = re.findall(r"'(pictures/[a-z0-9-]+\.[a-z0-9]+)'", page)
+        self.assertGreaterEqual(len(named), 3)
+        for name in named:
+            self.assertTrue(server.THEME_PICTURE.match(name), name)
+            self.assertTrue((server.THEMES_DIR / name).is_file(), name)
+
     def test_the_smiski_clips_are_served_in_ranges(self) -> None:
         """Chris, 2026-10-02: Smiski is the screensaver on both TVs.
         standby.js plays tvos/video/ from /tvos/video/, and WebKit plays a

@@ -363,5 +363,12 @@ window.THEMES = [
   "group": "Alive",
   "family": "glass desk",
   "pitch": "A design tool made of glass: a pill toolbar holds the weather, a dark canvas holds the story in a serif, a tile strip holds the ones before, and a pale island holds the song and the lights."
+ },
+ {
+  "id": "73-seaside-kitchen",
+  "name": "Seaside kitchen",
+  "group": "Pictures",
+  "family": "picture",
+  "pitch": "A sunlit kitchen that opens on the sea, from a picture Chris picked: the real hour colours it, the real weather shows outside its windows, and the clock sits on glass at the foot."
  }
 ];

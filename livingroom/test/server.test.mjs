@@ -152,6 +152,19 @@ test('The fifty screensaver themes are served for the screensaver frame, and not
   }
 });
 
+test('A theme made from a picture gets its picture, and not the picture as it came',async t=> {
+  const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  for(const [path,type] of [['/themes/73-seaside-kitchen.html','text/html'],['/themes/picture.js','text/javascript'],['/themes/picture.css','text/css'],
+    ['/themes/pictures/seaside-kitchen.jpg','image/jpeg'],['/themes/pictures/seaside-kitchen-soft.jpg','image/jpeg'],['/themes/pictures/seaside-kitchen-outside.png','image/png']]) {
+    const res=await fetch(base+path);assert.equal(res.status,200,path);assert.match(res.headers.get('content-type'),new RegExp('^'+type),path);await res.arrayBuffer();
+  }
+  for(const path of ['/themes/pictures/seaside-kitchen-source.webp','/themes/pictures/none.jpg','/themes/pictures/none.mp4','/themes/pictures/..%2F..%2Fserver.mjs']) {
+    const res=await fetch(base+path);assert.notEqual(res.status,200,path);await res.arrayBuffer();
+  }
+});
+
 test('The Smiski clips are served from tvos/video, in byte ranges',async t=> {
   const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   t.after(()=> {app.server.closeAllConnections();app.server.close();});
