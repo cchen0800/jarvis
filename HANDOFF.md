@@ -189,6 +189,11 @@ the fallback to build. Ask Chris before each: they move his screen.
 - Not tried, found in the TV's own list of requests: `com.amazon.tv.inputpreference.service.action.SWITCH_AMAZON_INPUT` (`.StartAmazonInputActivity`), `...action.GAME_BOARD_INPUT_SWITCH_ACTIVITY`, `...action.LAUNCH_INPUTS` (`InputTabActivity`, a full-screen list that `uiautomator` may be able to read). The PS5's own HDMI link (it switches the TV to itself when it wakes) is the other way to HDMI 3.
 - The TV was left on, on HDMI 2.
 
+**Pushed 2026-10-04 22:40 (main `532423d`; Chris: "push it, then try the other three").** The Mini's own code reads the TV: paired, on, HDMI_2, "Jarvis". Then, on the real TV:
+- **All three other requests are refused too.** `LAUNCH_INPUTS` and `SWITCH_AMAZON_INPUT` need `com.amazon.tv.inputpreference.permission.LAUNCH_INPUTS`; `GAME_BOARD_INPUT_SWITCH_ACTIVITY` needs `com.amazon.permission.SET_UPDATE_INPUT_STATE`. adb has neither. Dead end, do not retry.
+- **The blind walk of the side panel is not usable.** Three more passes, one checking `mCurrentFocus` for `com.amazon.tv.quicksettings` before and after: the result did not follow the number of Down presses, the panel sometimes stayed open into the next try, and a try took 12 to 20 s. One thing held every time: panel open, 3 Up, OK lands on HDMI 2.
+- Left on HDMI 2. Next idea, not tried: a photo of the panel from Chris so the walk is not blind, or the PS5's own HDMI link for HDMI 3.
+
 Every section below that says "the LG" describes the build for the wrong TV.
 
 # Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
