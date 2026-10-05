@@ -54,6 +54,13 @@ refuses; if this TV refuses it too, the module says "The TV did not change
 input" and the bedroom's way (walk the TV's input list with arrow keys) is
 the fallback to build. Ask Chris before each: they move his screen.
 
+**Tried on the real TV, 2026-10-04 22:10 to 22:25 (Chris: "go ahead, try it"), with the module run from /tmp on the Mini:**
+- Status reads in 0.2 to 0.3 s. Off works: 4.4 s, and the TV still answers adb while asleep (panel reads OFF). On works: 5.9 s, back on HDMI 2.
+- **The input change does NOT work yet.** The direct request is refused (`SecurityException ... requires com.amazon.tv.permission.TUNE_INPUT`), and the keys `KEYCODE_TV_INPUT_HDMI_2`/`_3` do nothing.
+- `KEYCODE_TV_INPUT` opens `com.amazon.tv.quicksettings`, a side panel whose rows `uiautomator` cannot see (only the word "INPUTS"), and `screencap` gives an empty file. A blind walk (6 up, N down, OK) landed on HDMI 1 and HDMI 3 once, then stayed on HDMI 2 three times in a row, so the rows are not where the bedroom's are and may run left to right. **Stop walking it blind: OK may have landed on a row that is not an input.**
+- Not tried, found in the TV's own list of requests: `com.amazon.tv.inputpreference.service.action.SWITCH_AMAZON_INPUT` (`.StartAmazonInputActivity`), `...action.GAME_BOARD_INPUT_SWITCH_ACTIVITY`, `...action.LAUNCH_INPUTS` (`InputTabActivity`, a full-screen list that `uiautomator` may be able to read). The PS5's own HDMI link (it switches the TV to itself when it wakes) is the other way to HDMI 3.
+- The TV was left on, on HDMI 2.
+
 Every section below that says "the LG" describes the build for the wrong TV.
 
 # Handoff: the volume slider, and Stop for effects (2026-10-04, evening)
