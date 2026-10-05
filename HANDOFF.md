@@ -9,6 +9,38 @@ screensaver". Then: "push it and test on the bedroom tv".
 new `standby.js`. The living room is not updated: the P3 still runs the old
 files.
 
+## Then: "It's also a bit jagged and doesn't work as smoothly" (23:20)
+
+Chris saw it on the bedroom TV, and said "copy it to the P3". The fix is
+`338892c`. What went wrong, and only in the bedroom's browser engine
+(WebKit, at 4K, 30 pictures a second):
+
+- **A part that waited its turn jumped.** Each app and each card waited
+  with a `delay`. WebKit hands such a part to the screen only when its wait
+  ends, a frame or two late, and the part then skips the time it lost. With
+  a curve that is fast at the start, that is a third of its way at once.
+- **The move ran before it was seen.** The first picture took the page
+  40 to 90 ms on this laptop (at a quarter of the TV's pixels), and the move
+  was already under way.
+- **The fix.** A part's wait is inside its own frames now, so every part is
+  moving from the first moment and the screen runs all of them on one
+  clock. Every part holds on its first frame until that frame is on the
+  screen. The home wallpaper no longer moves (it made the page redraw the
+  whole home screen at the start of a wake). A wake takes 0.7 s, not 0.56 s.
+- **The bigger limit is the TV link.** The Mini sends the TV 30 pictures a
+  second. Read on the Mini at 23:24: the TV also offers the same picture
+  (3840 x 2160, looks like 1920 x 1080) at 60 Hz. That one setting would
+  make every move on the bedroom TV twice as smooth. It is Chris's to change:
+  on the Mini, System Settings, Displays, Refresh rate, 60 Hertz.
+- **Proof on the laptop:** the 8 browser tests (one new: every part starts
+  together, none has a delay), the same moves run in the TV app's own
+  engine (`tools/panel_probe` on the test page: held, then all running from
+  one start, then clean), 2,619 Python tests (the one failure is the wake
+  test already red on main), 68 living room tests, and
+  `tools/remote_real.py --phone` (every screensaver check passed; one
+  volume slider check failed, TV 50 against phone 47, which this change
+  does not touch).
+
 ## What it does
 
 - **The clock is the hinge.** The home screen's small clock and the
