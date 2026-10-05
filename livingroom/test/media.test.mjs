@@ -90,6 +90,37 @@ test('The video card through the P3 API: checked, read without waking, refused i
   await assert.rejects(run({type: 'media', verb: 'skip'}), /Nothing to skip/);
 });
 
+test('Pause from the Mini: taken, never a play, never a wake, and nothing playing is fine', async t => {
+  // The Mini sends it when the TV itself goes off. It was not on the list,
+  // so the P3 answered "Unsupported video control." (found 2026-10-04).
+  assert.deepEqual(validateAction({type: 'media', verb: 'pause'}), {type: 'media', verb: 'pause'});
+  const playing = page({host: 'www.youtube.com'});
+  assert.equal(playing.call('pause', {}).ok, true); assert.equal(playing.v.paused, true);
+  const stopped = page({host: 'www.youtube.com', video: {paused: true}});
+  assert.equal(stopped.call('pause', {}).ok, true); assert.equal(stopped.v.paused, true);
+
+  let woke = 0, answer = null;
+  const calls = [];
+  const browser = {status: async () => ({connected: true, title: 'Netflix'}), wake: async () => { woke++; return true; },
+    media: async (verb, arg = {}) => { calls.push([verb, arg]); return answer(); }};
+  const app = createApp({browser});
+  app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
+  t.after(() => { app.server.closeAllConnections(); app.server.close(); });
+  const pause = () => app.run(validateAction({type: 'media', verb: 'pause'}));
+
+  answer = () => ({ok: true, app: 'netflix', title: 'Severance', at: 5, length: 3000, paused: true, say: 'Paused at 0:05 of 50:00'});
+  const got = await pause();
+  assert.equal(got.message, 'Paused at 0:05 of 50:00'); assert.equal(got.media.paused, true);
+  assert.deepEqual(calls.at(-1), ['pause', {seconds: 10}]);
+  answer = () => null;                                                  // the home page
+  assert.deepEqual(await pause(), {message: 'Nothing was playing', media: null});
+  answer = () => { throw Object.assign(new Error('Nothing is playing on this page.'), {status: 409}); };
+  assert.deepEqual(await pause(), {message: 'Nothing was playing', media: null});
+  answer = () => { throw new Error('This player did not take that. Use its on-screen control.'); };
+  await assert.rejects(pause(), /did not take that/);                  // a real fault is still said
+  assert.equal(woke, 0);
+});
+
 test('Previous and Next theme go to the screensaver without waking it', async () => {
   assert.deepEqual(validateAction({type: 'theme', step: -1}), {type: 'theme', step: -1});
   for (const step of [0, 2, '1', true]) assert.throws(() => validateAction({type: 'theme', step}));

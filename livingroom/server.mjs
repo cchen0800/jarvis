@@ -72,7 +72,7 @@ export function appFor(url) {
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
 }
 const SESSION_AGE=30*24*3600*1000;
-export const MEDIA_VERBS=['status','toggle','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle'];
+export const MEDIA_VERBS=['status','toggle','pause','seek','back','forward','next','previous','skip','captions','fullscreen','exit_fullscreen','like','shuffle'];
 // The video or the song, the way the phone reads it in both rooms
 // (homectl/tvos.py _media_row is the same shape).
 const mediaRow=got=>got?{app:got.app || null,kind:got.kind==='music'?'music':'video',title:got.title || '',artist:got.artist || '',
@@ -292,6 +292,14 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(action.type==='theme') return browser.themeStep(action.step);
     // Reading the video never wakes the screen.
     if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
+    // Pause, and never play: the Mini sends it when the TV itself goes off,
+    // so the film does not play on into a dark TV. It never wakes the
+    // screen, and a page with nothing playing is already what was asked for.
+    if(action.type==='media' && action.verb==='pause') {
+      let got=null;
+      try {got=await browser.media?.('pause',{seconds:10});} catch(error) {if(error.status!==409) throw error;}
+      return {message:got ? got.say || 'Paused' : 'Nothing was playing',media:mediaRow(got)};
+    }
     // A press that goes somewhere new (an app, a link, Home) wakes the
     // screen and goes; any other press only wakes it.
     if(['launch','open','ultra','home'].includes(action.type)) {woke=null;await browser.wake?.();}

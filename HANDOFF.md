@@ -38,14 +38,35 @@ showing TikTok. No press on a real TV has been read back from it yet.
   room against the real P3. The living room's half ran only against a
   pretend gateway.
 
-## Found on the way
+## Found on the way: the TV went off and the film played on
 
-- **Turning the living room TV off does not pause the P3.** `server.py`
-  `_living_tv_action` sends `{"type": "media", "verb": "pause"}`, and the
-  P3 takes no verb called `pause` (`MEDIA_VERBS` in
-  `livingroom/server.mjs`), so it answers "Unsupported video control."
-  Not fixed here. The record will show it as a refused living room press
-  with `via` `tv_off`.
+- **The fault.** Turning the living room TV off sends the P3 a pause
+  (`server.py` `_living_tv_action`). The P3 checks every action against its
+  own list, and `pause` was not on it, so it answered "Unsupported video
+  control." and the film played on into a dark TV.
+- **The fix, in code.** `pause` is a real control in both rooms' lists
+  (`MEDIA_VERBS` in `livingroom/server.mjs` and `homectl/tvos.py`). On the
+  P3 it never wakes the screen, it cannot start a video that was already
+  paused, and a page with nothing playing answers "Nothing was playing".
+  The record of presses names it `media:pause`.
+- **Checked.** The P3's own tests (`node --test test/*.test.mjs` in
+  `livingroom/`, 59 pass) and the Python suite (2534 tests, the one wake
+  failure). `tests/test_the_living_room_tv.py` now checks that what the
+  Mini sends is on the P3's list, which is the check that was missing.
+- **Not live.** The fix is on the P3's side, and three things stand
+  between it and the living room:
+  1. The Mini cannot reach the P3 at all (2026-10-04 20:30). The P3 is on
+     the Wi-Fi at 192.168.1.52 and the Mini's gateway still asks
+     192.168.1.148. See "The living room PC cannot be reached" below.
+  2. The P3's copy is older than main. Four files differ: `server.mjs`,
+     `browser.mjs`, `apps.json` and `public\media.js`. Copying them also
+     brings the TikTok, YouTube and HBO Max fixes of 2026-10-04 to the
+     living room. Copy all four together: the new `server.mjs` expects the
+     new `browser.mjs`.
+  3. Its server must restart (`restart-jarvis-livingroom.ps1`), with the TV
+     idle.
+  Until then the record shows a refused living room press with `via`
+  `tv_off` each time the TV is turned off.
 
 ## What it does not do
 

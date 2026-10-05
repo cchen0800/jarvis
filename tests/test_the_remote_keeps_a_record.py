@@ -94,6 +94,8 @@ class WhatAPressKeepsTests(unittest.TestCase):
         rec.press("bedroom", [{"type": "scroll", "dx": 0, "dy": 90}], "wifi").done({"ok": True})
         rec.press("bedroom", [{"type": "media", "verb": "status"}], "web").done({"ok": True, "media": None})
         self.assertEqual([r["kind"] for r in rows(path)], ["screen"])
+        # The pause the Mini sends when a TV goes off has a name of its own.
+        self.assertEqual(activity.press_names([{"type": "media", "verb": "pause"}]), ["media:pause"])
 
     def test_a_fault_in_the_record_never_reaches_the_press(self) -> None:
         rec, _clock, _path = recorder()

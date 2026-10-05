@@ -472,6 +472,24 @@ class ThePhonesPowerKey(unittest.TestCase):
             time.sleep(0.01)
         self.assertEqual(self.sent, [[{"type": "media", "verb": "pause"}]])
 
+    def test_the_pause_it_sends_is_one_the_p3_takes(self):
+        """The P3 checks every action against its own closed list, and
+        "pause" was not on it. The P3 answered "Unsupported video control."
+        and the film played on into a dark TV (found 2026-10-04)."""
+        from homectl import tvos
+        server._living_tv_action({"action": "off"})
+        for _ in range(50):
+            if self.sent:
+                break
+            time.sleep(0.01)
+        p3 = (config.APP_DIR / "livingroom" / "server.mjs").read_text()
+        takes = re.findall(r"'([a-z_]+)'", re.search(r"MEDIA_VERBS\s*=\s*\[([^\]]*)\]", p3).group(1))
+        self.assertEqual(len(self.sent), 1)
+        for action in self.sent[0]:
+            self.assertEqual(action["type"], "media")
+            self.assertIn(action["verb"], takes)
+            self.assertEqual(tvos.validate(action), action)      # one protocol, both rooms
+
     def test_on_answers_at_once_and_the_tv_follows(self):
         lgtv._FAKE["on"] = False
         out = server._living_tv_action({"action": "on"})

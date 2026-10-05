@@ -51,7 +51,9 @@ SPECIAL_KEYS = ("back", "play_pause", "rewind", "forward", "fullscreen",
 SEEK_S = 10            # one press of rewind or forward, in seconds
 # The phone's video card (tvos/media.js, the same in both rooms): a read of
 # what is playing, a jump to a time, and the site's own buttons.
-MEDIA_VERBS = ("status", "toggle", "seek", "back", "forward", "next", "previous", "skip",
+# "pause" is never on the phone's card. The Mini sends it when a TV goes off,
+# and unlike "toggle" it cannot start a video that was already paused.
+MEDIA_VERBS = ("status", "toggle", "pause", "seek", "back", "forward", "next", "previous", "skip",
                "captions", "fullscreen", "exit_fullscreen", "like", "shuffle")
 LONGEST_S = 86400      # a jump past a day is a mistake, not a film
 # The Fire TV's sockets the remote may ask for. HDMI 2 is the Mini ("mini").
