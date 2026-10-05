@@ -58,18 +58,158 @@ Chris saw it on the bedroom TV, and said "copy it to the P3". The fix is
   the restart: up in 0.18 s, Wake at once, TV left on Home. Chris has not
   judged the new version yet. The TV link is still 30 Hz (read 23:47).
 
+## Then: "the tiles, they don't stay put" and "the time ... gets smaller" (2026-10-05, 00:00 to 02:30)
+
+Chris, after he saw `338892c` on the bedroom TV: "all the stuff moves around
+a little bit before the animation starts. Like the tiles, they don't stay
+put. They kind of flicker a little bit. And I know it's flickering all over
+in the remote app too. Also, the time should stay fixed, right? But it, it
+moves, it gets smaller. The animation looks cool in itself, but it could be
+slower. Overall, it needs another audit."
+
+**Committed on this branch, not pushed. Both TVs still run `338892c`.**
+
+The audit ran the real bedroom home page in the bedroom TV's own browser
+engine on the laptop (`tools/panel_probe`, a room in the dev profile), frame
+by frame, and compared still pictures at the start and end of each move.
+Five faults, each one measured:
+
+1. **The time jumped when one clock took over from the other.** The width
+   of a digit's cell was measured from the font when the page started. On 1
+   start in 5 the measure ran before the clock's font had loaded, and gave
+   the stand-in font's width. Nothing measured again, so the two clocks had
+   cells of two widths until the page restarted: 16 px apart on a 1080p
+   picture. This is the best match for "it moves, it gets smaller". Nothing
+   can read the TV page's own numbers, so whether the bedroom page was in
+   that state is not known.
+2. **The row of apps was made again a few seconds after every Home press.**
+   Closing an app writes a new time into the list of what was watched. The
+   home page saw a changed list at its next read (every 5 s) and built all
+   ten tiles again, with every logo drawn afresh.
+3. **The apps sank and rose one by one, quickly.** A third of a second
+   each, one frame apart, before the picture had started to dissolve. At 30
+   pictures a second that reads as a flicker ahead of the move.
+4. **Each card popped in.** In WebKit a part whose last frame is left for
+   the browser to work out stops moving when its style changes on the way,
+   and jumps at the end. The row of cards is switched on just before its
+   turn, so every card stayed invisible and then appeared at once. Chrome
+   does not do this.
+5. **The phone flipped between Home's buttons and the Screensaver's.** The
+   phone draws the press at once and reads the TV half a second later. The
+   TV page tells the room about its screensaver only after it has started
+   it, so that read still had the old answer: Screensaver, Home,
+   Screensaver. Wake did the reverse.
+
+What changed:
+
+- **The home screen holds still.** Its apps, lights and wallpaper are never
+  moved or faded. The picture dissolves over them and off them. Only AM and
+  the date beside the home clock fade, because the big clock grows through
+  their place. Each page now says only `{clock, parts, whole}`.
+- **Under a see-through picture the home screen fades as one**, in its
+  place (`whole`). No picture is see-through on this branch. It is for the
+  other session's themes that run under the page (see "Open", point 3).
+- **Slower, with soft starts.** Coming up takes about 2.3 s (was 1.75), a
+  wake 1.0 s (was 0.7). No curve starts at full speed.
+- **The two clocks are one picture.** Cell widths are a written list
+  (`CELLS` in `tvos/standby.js`). The big clock's shadow is the home
+  clock's, made larger by the same amount. A home clock that still does not
+  match is not stood in for: the big clock then fades in by itself.
+- **Both ends of every part's move are written down** (`fly`).
+- **The row keeps its tiles** (`renderRow` in `tvos/os.js`): a tile that
+  stays is not touched, and a list that only has a new time changes nothing.
+- **The home clock turns over on the minute** (both pages), so no digit
+  changes at the press. The bedroom wallpaper does not change in the 3 s
+  after a move starts.
+- **The phone keeps its own word** about the screensaver until the TV
+  agrees, 6 s at most (`saverSaid` in `web/remote.js`).
+
+Proof, all on the laptop:
+
+- **Still pictures at the four seams** (home against the first frame of
+  coming up, its last frame against the screensaver at rest, and the same
+  two for a wake), in the TV's engine, three runs: 29 to 62 pixels of 2
+  million differ, by 8 of 255 at most. Before: 6,918 pixels at the clock by
+  up to 231 of 255 on the bad start, and the whole row of cards.
+- **Frame by frame in the TV's engine:** the picture, the clock and each
+  card move steadily; no move ever has hold of an app; the stand-in clock
+  was used on 8 fresh starts of 8.
+- **14 browser tests** (6 new) in
+  `tests/test_the_big_clock_grows_out_of_the_small_one.py`.
+- **`node tools/remote_rpa.mjs --only saver`:** the old phone page fails
+  (`screensaver > home > screensaver`), the new one passes, in both rooms.
+  The pretend bedroom TV now tells the room 0.8 s late, as the real page
+  does; one that told at once hid this fault.
+- **The whole phone robot** (`--only phone`): every check passed.
+- **The real chain** (`tools/remote_real.py --phone`): every screensaver
+  check passed, and the phone's new check passed against the real TV app.
+  Three scroll checks failed (see below).
+- **2,630 Python tests**, three full runs: the wake test already red on
+  main fails each time. One more test failed in two of the runs and passed
+  alone each time: the light show test while a pretend room shared this
+  folder's `var/`, and the timing test in the record of presses (line 214),
+  which fails at random on untouched code.
+- **68 living room tests** passed.
+
+Not proven:
+
+- **The look on either TV.** Nothing is pushed.
+- **Three scroll checks failed in the real chain** ("a little at a time,
+  and no jump", and two after it). They passed at 23:32. This change does
+  not touch scrolling, and the laptop's screen was locked this time, which
+  slows the TV app's frames. A control run on the code both TVs run now
+  (`8c3f90e`), with the screen still locked, failed two of the same three.
+  So the cause is the locked screen, not this change. Run the real chain
+  again with the screen on before a push.
+
+Open, and Chris's to say:
+
+1. **One clock size or two.** The big clock still grows and shrinks by
+   design. If "the time should stay fixed" means one size, the screensaver's
+   clock or the home clock must change size for good.
+2. **A push.** After it: restart the bedroom TV page with no app open, and
+   stage the three files for the P3 with one command for Chris (the safety
+   check refuses the copy into the P3's live folder).
+3. **Local `main` holds another session's unpushed commit** (`eec4787`,
+   twenty living themes). It changes `tvos/standby.js`, `tvos/os.js`,
+   `tvos/standby.css` and the living room page too. Whoever lands second
+   must rebase. The two were merged in a throwaway copy on 2026-10-05:
+   - Two conflicts. In `tvos/standby.js` (`putAway` and the comment above
+     `comeUp`): keep that commit's theme line and its `cover` helper, and
+     this branch's comment. In `tvos/README.md`: keep both lists.
+   - With the two together: 111 Python tests (the screensaver's, the TV
+     remote's, the two rooms') and 68 living room tests passed. In the TV's
+     engine, with theme 51 under the page: the home screen fades out as one
+     in 0.9 s as the screensaver comes up, and back in on a wake. Without
+     `whole` it would stay in full view for 2 s and then vanish at once,
+     because that commit makes the picture see-through for a theme.
+
+New in the tools:
+
+- `PROBE_SEEN=1` for `tools/panel_probe`: the page counts as on screen with
+  the laptop's screen locked or off. Without it the page is "hidden" and
+  the screensaver skips every move.
+- `tools/panel_probe/screensaver.json`: the screensaver's moves in the TV's
+  engine, on the test page. The command is at the top of `main.swift`.
+- `node tools/remote_rpa.mjs --only saver`.
+
 ## What it does
 
 - **The clock is the hinge.** The home screen's small clock and the
   screensaver's big clock are the same clock, at the same top left corner.
   When the screensaver comes up, the big clock grows out of the small one.
   On a wake it shrinks back onto it.
-- **Coming up takes about a second and a half.** The apps sink away, the
-  picture dissolves over the wallpaper, the clock grows, and the cards rise
-  one after another.
-- **A wake takes about half a second.** The cards drop, the picture
-  dissolves, the clock shrinks, and the apps rise from the left. The home
-  screen takes presses from the first moment.
+- **What both TVs run now (`338892c`):** coming up takes about a second and
+  a half. The apps sink away, the picture dissolves over the wallpaper, the
+  clock grows, and the cards rise one after another. A wake takes 0.7 s:
+  the cards drop, the picture dissolves, the clock shrinks, and the apps
+  rise from the left.
+- **What this branch does, not pushed:** the home screen holds still.
+  Coming up takes about 2.3 s: the picture dissolves over the home screen,
+  the clock grows, and the cards rise one after another. A wake takes one
+  second: the cards drop, the picture dissolves off the home screen, and
+  the clock shrinks.
+- **The home screen takes presses from the first moment of a wake.**
 - **A press in the middle turns it round** from where it is. Nothing starts
   over and nothing jumps.
 - How it is built, and why: `tvos/README.md`, "Coming up and going away".
@@ -118,13 +258,10 @@ Before the push, on the laptop, on the code as pushed: 2,618 Python tests
 
 ## Still open
 
-1. **Chris's own eyes.** No script can see the picture on the TV. Press Wake
-   on the phone, then the screensaver button. If it should be slower, faster
-   or different, the times are plain numbers in `comeUp` and `goAway` in
-   `tvos/standby.js`.
-2. **The P3:** copy `tvos/standby.js` and `tvos/standby.css` into `public/`,
-   and `livingroom/public/app.js`, then reload `/tv` over CDP. That TV is
-   shared, so ask first. Until then the living room fades the old way.
+See "Open, and Chris's to say" in the section for 2026-10-05 above: one
+clock size or two, the push, and the other session's unpushed commit.
+**The living room has had `338892c` since 2026-10-04 23:45.** Chris ran the
+staged script himself.
 
 ## Traps met
 
@@ -139,6 +276,15 @@ Before the push, on the laptop, on the code as pushed: 2,618 Python tests
   Neither is this change. Another session has them.
 - **`tools/remote_real.py` uses ports 18151 and 18152.** Another session's
   run can hold them. Pass `--port`.
+- **A locked laptop screen hides the page.** `tools/panel_probe` then sees
+  no frames and the screensaver skips every move: pass `PROBE_SEEN=1`. The
+  real chain's scroll checks fail with the screen locked.
+- **A film made in Chrome proves nothing about the bedroom TV.** Chrome hid
+  three faults that WebKit shows: a part with a delay, a frame left out, and
+  a font measured too early.
+- **The screensaver tests failed from 1:00 to 9:59.** The test page's home
+  clock said 10:41 always, so it had four digits when the real time had
+  three. It says the real time now.
 
 ---
 
