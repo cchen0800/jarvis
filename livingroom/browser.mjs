@@ -291,8 +291,19 @@ export class Browser {
     if(verb==='status') return got.ok && got.found ? got : null;
     if(!got.ok) throw Object.assign(new Error(got.why ? got.why[0].toUpperCase()+got.why.slice(1)+'.' : 'The video did not answer.'),{status:409});
     // The page asked for a real key: YouTube Shorts step with the arrow
-    // keys, and a script cannot press one.
-    if(got.key==='up' || got.key==='down') {await this.input({type:'key',key:got.key});await sleep(450);}
+    // keys, and a script cannot press one. The first Down after a Short
+    // opens from a link is lost (the bedroom TV, 2026-10-04), so the room
+    // looks at the clip before the key and after it, and a key that changed
+    // nothing is pressed once more. A Short changes about 0.3 s after its key.
+    if(got.key==='up' || got.key==='down') {
+      const clip=async()=>{const r=await run('status',{});return r.ok ? `${r.title}|${r.length}` : null;};
+      const was=await clip();
+      press: for(let n=0;n<2;n++) {
+        await this.input({type:'key',key:got.key});
+        for(let i=0;i<11;i++) {await sleep(80);const c=await clip();if(c!==null && c!==was) break press;}
+        if(was===null) break;
+      }
+    }
     // A beat, then look: play() and a seek settle on their own time.
     await sleep(350);
     const now=await run('status',{});

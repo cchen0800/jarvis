@@ -4209,6 +4209,36 @@ def _panel_close(body: dict) -> dict:
     return {"ok": True, "closed": True, "say": "The page is put away."}
 
 
+# A Short changes 0.28 to 0.38 s after its key (the bedroom TV, 2026-10-04).
+# The room looks this often, this many times, before it calls a key lost.
+STEP_LOOK_S, STEP_LOOKS = 0.08, 11
+
+
+def _step_key(key: str) -> dict:
+    """Press the arrow key a page asked for, and say what is on after it.
+
+    The first Down after a Short opens from a link is lost: on the bedroom TV
+    on 2026-10-04 the first press of Next did nothing, five times in five,
+    and every press after it worked. So the room looks at the clip before
+    the key and after it, and a key that changed nothing is pressed once
+    more. It used to press once and wait 0.8 s, which was both slower and
+    blind. A page that does not say what is on gets one key and no guess.
+    """
+    look = lambda: _act({"do": "media", "verb": "status", "seconds": 1.0})  # noqa: E731
+    clip = lambda row: (row.get("title"), row.get("length"))               # noqa: E731
+    was = now = look()
+    for _ in range(2):
+        _panel_key({"keys": "arrow" + key, "quick": True, "confirm": True})
+        for _ in range(STEP_LOOKS):
+            time.sleep(STEP_LOOK_S)
+            now = look()
+            if now.get("ok") and clip(now) != clip(was):
+                return now
+        if not (was.get("ok") and now.get("ok")):
+            break
+    return now
+
+
 def _panel_media(body: dict) -> dict:
     """Play, pause or seek the video in the browser panel.
 
@@ -4246,9 +4276,7 @@ def _panel_media(body: dict) -> dict:
         # The page asked for a real key: YouTube Shorts step with the arrow
         # keys, and a script cannot press one. Then a look at what is on,
         # since the page's own look came before the key.
-        _panel_key({"keys": "arrow" + got["key"], "quick": True, "confirm": True})
-        time.sleep(0.8)
-        now = _act({"do": "media", "verb": "status", "seconds": 1.0})
+        now = _step_key(got["key"])
         if now.get("ok"):
             got = {**got, **{k: v for k, v in now.items() if k not in ("id", "say", "verb", "key")}}
     if not got.get("answered", True):

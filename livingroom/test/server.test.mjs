@@ -178,13 +178,14 @@ test('an arrow that selects nothing wakes HBO Max\'s own highlight with one Tab'
   const browser={status:async()=>({connected:true,title:'Test browser',url:page.url}),
     selected:async()=>({url:page.url,tag:page.tag}),
     media:async()=>page.film ? {ok:true,found:true} : null,
+    navigate:async url=>({url}),
     input:async a=> {seen.push(a.type==='key'?a.key:a.type);if(a.key==='tab') page.tag='button';}};
   const app=createApp({browser});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   t.after(()=> {app.server.closeAllConnections();app.server.close();});
   const base='http://127.0.0.1:'+app.server.address().port;
   const post=(path,body,cookie='')=>fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json','X-Jarvis-Remote':'1',Cookie:cookie},body:JSON.stringify(body)});
   const cookie=(await post('/api/pair',{pin:app.pairing.pin})).headers.get('set-cookie').split(';')[0];
-  const press=async(...keys)=> {seen.length=0;await post('/api/actions',{actions:keys.map(k=>k==='click'?{type:'click',button:'left'}:{type:'key',key:k})},cookie);return [...seen];};
+  const press=async(...keys)=> {seen.length=0;await post('/api/actions',{actions:keys.map(k=>typeof k==='object'?k:k==='click'?{type:'click',button:'left'}:{type:'key',key:k})},cookie);return [...seen];};
   const status=await (await fetch(base+'/api/status',{headers:{Cookie:cookie}})).json();
   assert.ok(status.features.includes('arrows'),'the phone may open HBO Max on Arrows here');
 
@@ -192,12 +193,23 @@ test('an arrow that selects nothing wakes HBO Max\'s own highlight with one Tab'
   assert.deepEqual(await press('down','right'),['down','right'],'the ring is on the page: the arrows are HBO Max\'s own');
   page.url='https://play.hbomax.com/show/8c11d041';page.tag='main';
   assert.deepEqual(await press('down'),['down','tab'],'a title page has its <main> selected, which is not a thing to press');
-  page.tag='';
-  assert.deepEqual(await press('down','down'),['down','down'],'only one Tab for a page until something is seen selected');
+  page.tag='main';
+  assert.deepEqual(await press('down','down'),['down','down'],'only one Tab for a page while a thing that is no tile is selected');
   assert.deepEqual(await press('click','down'),['click','down','tab'],'a click may take the ring away, so the next arrow may wake it');
   page.tag='main';
   assert.deepEqual(await press('down'),['down'],'still one Tab for this page');
   assert.deepEqual(await press('enter','down'),['enter','down','tab'],'OK on "Skip to Main Content" selects the whole page, so the next arrow may wake it');
+  // The bedroom TV, 2026-10-04: a Tab went into HBO Max while it loaded and
+  // selected nothing, and with one Tab for a page the arrows were dead.
+  page.tag='main';await press('down');page.tag='';
+  assert.deepEqual(await press('down'),['down','tab'],'a page with nothing selected always gets its Tab');
+  page.tag='main';await press('down');
+  assert.deepEqual(await press({type:'open',url:page.url},'down'),['down','tab'],'the same page opened again is a new page');
+  // A page between two tiles: nothing at the first look, a tile at the second.
+  let looks=0;const real=browser.selected;
+  browser.selected=async()=>({url:page.url,tag:looks++ ? 'a' : ''});
+  assert.deepEqual(await press('down'),['down'],'a second look, and no Tab');
+  browser.selected=real;
   page.url='https://play.hbomax.com/video/watch/1/2';page.tag='';page.film=true;
   assert.deepEqual(await press('down'),['down'],'a playing film gets no Tab');
   page.url='https://www.netflix.com/browse';page.film=false;

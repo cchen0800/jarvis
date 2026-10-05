@@ -160,9 +160,16 @@ How it works:
 - **Phone:** an app with `arrows` opens on the Arrows pad, in a room whose status lists the `arrows` feature (`padForApp` in `web/remote.js`).
 - **TV app:** `tabFocusesLinks` in `BrowserPanel.swift`, so Tab stops on links and buttons whatever the Mac's "Keyboard navigation" setting is. The Mini has that setting on and a laptop has it off, where the waking Tab selected nothing.
 
-A limit to know: the room's question only sees the selection while the TV
-app's window has the keyboard. On the Mini it has. When it does not, the
-rule falls back to one Tab for a page, which is still right.
+A limit to know, true until 2026-10-04: the room's question only saw the
+selection while the TV app's window had the keyboard. The TV app now answers
+from the page's own record, so the question works in any window.
+
+Changed on 2026-10-04, after the bedroom TV showed dead arrows: "one Tab for
+a page" was kept by the page's address, so HBO Max closed and opened again
+got no Tab, and neither did a page whose Tab went in while it was loading.
+A page with nothing selected now always gets its Tab (after a second look
+0.12 s later, so a page between two tiles keeps its place). One Tab for a
+page holds only while a thing that is no tile is selected.
 
 Proof: `tests/test_the_arrows_wake_the_apps_own_highlight.py` (20 tests),
 `livingroom/test/server.test.mjs`, and `tools/remote_real.py --phone` (71

@@ -12,8 +12,15 @@ livingroom/server.mjs wakeHighlight):
 - the arrow goes in first, because the app often needs no help: after Back,
   HBO Max puts its ring back on the tile it was on;
 - if nothing a person can press is selected after it, one Tab goes in;
-- only one Tab for a page, until the page is seen with something selected,
-  or a second one would walk the ring along the page;
+- a page with nothing selected always gets its Tab, after a second look a
+  moment later (the page may be between two tiles). One Tab for a page was
+  the rule until 2026-10-04, kept by the page's address, and it left the
+  arrows dead on the bedroom TV: a Tab went into HBO Max while it loaded
+  and selected nothing, and HBO Max closed and opened again has the same
+  address;
+- only one Tab for a page that has a thing selected which is not a thing to
+  press (a title page's <main>), or a second one would walk the ring along
+  the page;
 - a playing film gets none: the Tab would land on the player's own buttons;
 - a Tab that lands on a "Skip to ..." link is followed by OK and one more
   Tab. On a fresh HBO Max page the first Tab stop is a small "Skip to Main
@@ -94,19 +101,69 @@ class OneTabWakesTheRingTests(unittest.TestCase):
         tv.remote().run_all([DOWN])
         self.assertEqual(tv.pressed(), ["arrowdown", "tab"])
 
-    def test_only_one_tab_for_a_page_until_something_is_seen_selected(self) -> None:
+    def test_a_tab_that_selected_nothing_is_tried_again_on_the_next_arrow(self) -> None:
+        # The bedroom TV, 2026-10-04: an arrow pressed while HBO Max was
+        # still loading. The Tab selected nothing, and with one Tab for a
+        # page the arrows were dead until OK.
         tv = Screen()
         r = tv.remote()
         r.run_all([DOWN])
         tv.selected = {}                       # the Tab found nothing to select
-        r.run_all([DOWN, DOWN])
-        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "arrowdown"],
-                         "a second Tab would walk the ring along the page")
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "tab"])
+
+    def test_the_same_app_opened_again_is_woken_again(self) -> None:
+        # The same day: HBO Max, one arrow, Home, HBO Max again. The page has
+        # the same address, and its arrows were dead.
+        for fresh in ({}, {"tag": "main"}):    # what the page opened again has selected
+            tv = Screen(selected={"tag": "main"})
+            r = tv.remote()
+            r.run_all([DOWN])
+            tv.selected = {"tag": "div"}       # the one Tab for this page is spent
+            r.run_all([DOWN])
+            self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown"])
+            tv.selected = fresh
+            r.run_all([{"type": "open", "url": HBO_HOME}, DOWN])
+            self.assertEqual(tv.pressed()[-2:], ["arrowdown", "tab"], fresh)
+
+    def test_a_ring_that_is_lost_later_is_woken_again(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+        r.run_all([DOWN])
         tv.selected = {"tag": "a"}             # the ring is seen on a tile...
         r.run_all([DOWN])
         tv.selected = {}                       # ...and later it is gone
         r.run_all([DOWN])
         self.assertEqual(tv.pressed()[-2:], ["arrowdown", "tab"])
+
+    def test_only_one_tab_while_a_thing_that_is_no_tile_is_selected(self) -> None:
+        tv = Screen(src=HBO_TITLE, selected={"tag": "main"})
+        r = tv.remote()
+        r.run_all([DOWN])
+        tv.selected = {"tag": "div"}           # the Tab landed on a thing that is no tile
+        r.run_all([DOWN, DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown", "tab", "arrowdown", "arrowdown"],
+                         "a second Tab would walk the ring along the page")
+
+    def test_a_page_between_two_tiles_gets_a_second_look_and_no_tab(self) -> None:
+        # A Tab from nothing lands on the "Skip to" link and goes on to the
+        # banner, so a page that only blinked would lose its place.
+        tv = Screen(selected={"tag": "a"})
+        r = tv.remote()
+        looks = iter([{}, {"tag": "a"}])
+        r.hands = dataclasses.replace(r.hands, selected=lambda: next(looks))
+        with patch.object(tvos.time, "sleep") as nap:
+            r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown"])
+        nap.assert_called_once_with(tvos.SETTLE_S)
+
+    def test_a_tv_that_stops_answering_at_the_second_look_gets_no_tab(self) -> None:
+        tv = Screen()
+        r = tv.remote()
+        looks = iter([{}, None])
+        r.hands = dataclasses.replace(r.hands, selected=lambda: next(looks))
+        r.run_all([DOWN])
+        self.assertEqual(tv.pressed(), ["arrowdown"])
 
     def test_a_new_page_may_be_woken_again(self) -> None:
         tv = Screen()

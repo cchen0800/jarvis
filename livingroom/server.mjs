@@ -65,6 +65,8 @@ export class Recent {
 const ARROWS=new Set(['up','down','left','right']);
 const ITEM_TAGS=new Set(['a','button','input','select','textarea','summary']);
 const SKIP_LINK=/^\s*skip to\b/i;
+// A second look at a page that says nothing is selected, this long after the first.
+const SETTLE_MS=120;
 export function appFor(url) {
   let host='';try {host=new URL(url).hostname.replace(/^www\./,'');} catch {return null;}
   return catalog.find(s=>{try {const h=new URL(s.url).hostname.replace(/^www\./,'');return host===h || host.endsWith('.'+h);} catch {return false;}})?.id || null;
@@ -292,7 +294,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     if(action.type==='media' && action.verb==='status') return {media:mediaRow(await browser.media?.('status'))};
     // A press that goes somewhere new (an app, a link, Home) wakes the
     // screen and goes; any other press only wakes it.
-    if(['launch','open','ultra','home'].includes(action.type)) await browser.wake?.();
+    if(['launch','open','ultra','home'].includes(action.type)) {woke=null;await browser.wake?.();}
     else if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='media') {
       if(!browser.media) throw new Error('This P3 has no video controls yet.');
@@ -353,16 +355,25 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   // After an arrow key in an app that moves its own highlight (`arrows` in
   // apps.json, HBO Max): if the arrow selected nothing, one Tab puts the
   // highlight on the page. The same rule as the bedroom's _wake_highlight
-  // in homectl/tvos.py: the arrow goes first, the Tab goes in once for a
-  // page until the page is seen with something selected, and a playing film
-  // gets none, because the Tab would land on the player's own buttons.
+  // in homectl/tvos.py: the arrow goes first, and a playing film gets no
+  // Tab, because it would land on the player's own buttons. A page with
+  // nothing selected always gets its Tab, after a second look 120 ms later
+  // (the page may be between two tiles). One Tab for a page, kept by the
+  // page's address, left the arrows dead on the bedroom TV on 2026-10-04:
+  // HBO Max closed and opened again has the same address. That rule now
+  // holds only while a thing that is no tile is selected (a title page's
+  // <main>), which is where a second Tab would walk the highlight.
   let woke=null;
   async function wakeHighlight() {
     if(!browser.selected) return;
     let now;try {now=await browser.selected();} catch {return;}
     if(!catalog.find(s=>s.id===appFor(now.url))?.arrows) return;
+    if(!now.tag) {
+      await new Promise(done=>setTimeout(done,SETTLE_MS));
+      try {now=await browser.selected();} catch {return;}
+    }
     if(ITEM_TAGS.has(now.tag)) {woke=null;return;}
-    if(woke===now.url) return;
+    if(now.tag && woke===now.url) return;
     if(await browser.media?.('status').catch(()=>null)) return;
     woke=now.url;
     await browser.input({type:'key',key:'tab'});

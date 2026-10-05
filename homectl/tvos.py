@@ -78,6 +78,10 @@ ITEM_TAGS = ("a", "button", "input", "select", "textarea", "summary")
 # Tab land on the banner, so the room does both and the first arrow puts the
 # highlight on the page itself.
 SKIP_LINK = re.compile(r"\s*skip to\b", re.I)
+# A second look at a page that says nothing is selected, this long after the
+# first. A page may be between two tiles for a moment, and a Tab then would
+# send the highlight back to the top.
+SETTLE_S = 0.12
 LIMIT = 2000          # the biggest single move or scroll, in phone pixels
 # Ultra scroll: one to ten short-video feeds side by side (Chris, 2026-10-02).
 # The phone names the site and the address is ours, never the phone's. The
@@ -697,8 +701,9 @@ class Remote:
         # The sleep timer: when it fires, the app closes and the TV goes off.
         self.sleep_at: float | None = None
         self._sleep_timer: threading.Timer | None = None
-        # The page a Tab went into to wake its highlight, until the page is
-        # seen with something selected (see _wake_highlight).
+        # The page a Tab went into to wake its highlight. It stops a second
+        # Tab only while that page has a thing selected that is not a thing
+        # to press (see _wake_highlight).
         self._woke: str | None = None
 
     def status(self) -> dict:
@@ -877,13 +882,24 @@ class Remote:
         arrow selected nothing, one Tab puts the highlight on the page.
 
         The arrow goes first, because the app often needs no help: after
-        Back, HBO Max puts its highlight on the tile it was on. The Tab goes
-        in once for a page. A second one would walk the highlight along the
-        page, so none follows until the page is seen with something
-        selected. A playing film gets no Tab: it would land on the player's
-        own buttons, and OK would then press one. A Tab that lands on a
-        "Skip to ..." link goes through it (SKIP_LINK): OK, then one more
-        Tab, which lands on the banner.
+        Back, HBO Max puts its highlight on the tile it was on. A playing
+        film gets no Tab: it would land on the player's own buttons, and OK
+        would then press one. A Tab that lands on a "Skip to ..." link goes
+        through it (SKIP_LINK): OK, then one more Tab, which lands on the
+        banner.
+
+        A page with nothing selected always gets its Tab. The rule used to
+        be one Tab for a page, kept by the page's address. On the bedroom TV
+        on 2026-10-04 that left the arrows dead: a Tab went into HBO Max
+        while it was still loading and selected nothing, and HBO Max closed
+        and opened again has the same address. Only OK brought them back.
+        A Tab into a page with nothing selected cannot walk a highlight
+        along it, because there is none. So one Tab for a page now holds
+        only where the page has a thing selected that is not a thing to
+        press (a title page's <main>), which is where a second Tab would
+        walk. Nothing selected is looked at twice, SETTLE_S apart, so a
+        page that is between two tiles does not send the highlight back to
+        the top.
         """
         h = self.hands
         if h.selected is None:
@@ -893,12 +909,15 @@ class Remote:
         if not BY_ID.get(app_for(url) or "", {}).get("arrows"):
             return
         now = h.selected()
+        if now is not None and not now.get("tag"):
+            time.sleep(SETTLE_S)
+            now = h.selected()
         if now is None:                      # the TV did not say
             return
         if now.get("tag") in ITEM_TAGS:
             self._woke = None
             return
-        if self._woke == url:
+        if now.get("tag") and self._woke == url:
             return
         film = h.media("status", SEEK_S, None) or {}
         if film.get("ok") is not False and film.get("found") is True:
@@ -939,16 +958,21 @@ class Remote:
         TV, so the press changed nothing (Chris, 2026-10-02: "full screen
         doesn't work sometimes"). The Video face's button did the right
         thing, and this one now does the same.
+
+        A page with no video is left alone. The frame was still stretched
+        there, and on the bedroom TV on 2026-10-04 that did two things: it
+        loaded the app's first page again (Full screen on an HBO Max title
+        page went back to HBO Max's Home), and it cut the app's three hours
+        on screen to one minute. The app covers the TV from the moment it
+        opens, so there is no frame left to stretch.
         """
         h = self.hands
         now = h.media("status", SEEK_S, None) or {}
         if now.get("ok") is False:
-            # An old TV app with no video script: its frame is all there is.
-            return self._said(h.fill(), "Full screen")
+            return {"ok": False, "error": _sentence(now.get("why") or "The TV did not answer.")}
         got = h.media("exit_fullscreen" if now.get("fullscreen") else "fullscreen",
                       SEEK_S, None) or {}
         if got.get("ok") is False:
-            h.fill()
             return {"ok": True, "message": "No video on this page"}
         return {"ok": True, "message": _sentence(got.get("say") or "Full screen"),
                 "media": _media_row(got)}
@@ -1018,6 +1042,7 @@ class Remote:
     def _leaving(self) -> None:
         """About to close or replace the app: remember the page it was on,
         so Continue can bring it back."""
+        self._woke = None                    # the next page is a new page
         p = self.hands.panel()
         if not p.get("open"):
             return

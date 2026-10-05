@@ -206,11 +206,20 @@ class FullScreenIsTheVideos(unittest.TestCase):
         got, calls = self.press({"status": {"ok": True, "found": False, "fullscreen": False},
                                  "fullscreen": {"ok": False, "why": "Nothing is playing on this page"}})
         self.assertEqual(got, {"ok": True, "message": "No video on this page"})
-        self.assertEqual(calls[-1], "fill")
 
-    def test_an_old_tv_app_still_gets_its_frame_filled(self) -> None:
-        got, calls = self.press({"status": {"ok": False, "why": "no browser panel is open"}})
-        self.assertEqual(calls, ["status", "fill"])
+    def test_with_no_video_the_page_is_left_alone(self) -> None:
+        # The bedroom TV, 2026-10-04: the app's frame was stretched here,
+        # which loaded the app's first page again (Full screen on an HBO Max
+        # title page went back to HBO Max's Home) and cut the app's three
+        # hours on screen to one minute.
+        got, calls = self.press({"status": {"ok": True, "found": False, "fullscreen": False},
+                                 "fullscreen": {"ok": False, "why": "Nothing is playing on this page"}})
+        self.assertEqual(calls, ["status", "fullscreen"])
+
+    def test_a_tv_that_does_not_answer_is_said_and_the_page_is_left_alone(self) -> None:
+        got, calls = self.press({"status": {"ok": False, "why": "the screen did not answer within 3s"}})
+        self.assertEqual(calls, ["status"])
+        self.assertEqual(got, {"ok": False, "error": "The screen did not answer within 3s"})
 
     def test_the_living_room_never_sends_chromes_own_key(self) -> None:
         # F11 took the whole window out of full screen: tabs and the Windows
