@@ -6,8 +6,10 @@ the speed between the slider and the volume button. At the same time, I also
 want the ability to pause any animation that I send to the screen and that
 everything reverts back to the original state including the lights."
 
-**Built and tested on the laptop. Not pushed, so nothing is live.** A push is
-a deploy, and the two real TVs have not been touched except for reads.
+**Live in the bedroom since 2026-10-04 21:35** (main `1d00ae0`). Chris said
+"push it and test on the bedroom tv". The TV page was restarted at 21:37 with
+no app open, so it runs the new `bridge.js` and `fx.js`. The living room is
+not updated: the P3 still runs the old files.
 
 ## What changed
 
@@ -25,40 +27,58 @@ a deploy, and the two real TVs have not been touched except for reads.
   The link itself answers in 0.07 s. The firmware is Fire OS 7.7.1.5
   (`Amazon/duckie/duckie:9/PS7715.5585N`), Android 9.
 
-## What is proven, and what is not
+## What the real bedroom TV did (2026-10-04, 21:35 to 21:42)
 
-- **Proven on the laptop:** 2,470 Python tests (one failure, the wake test
-  that is already red on main), 67 living room tests (the real Chrome effects
-  test fails some runs when all files run together, as before, and passes
-  alone), `tools/remote_rpa.mjs --only phone` (148 checks, both rooms and dark
-  mode), and `tools/remote_real.py --phone` (the real server and the real TV
-  app: every check passed). In those runs the slider was up 2 to 16 ms after
-  the finger landed, and the pretend TV was on the level within 3 ms of the
-  lift.
-- **Not proven:** anything on a real TV. `media volume --set` has never been
-  sent to the bedroom TV. `volume.ps1` has never run on Windows with its new
-  part; this Mac has no PowerShell, so not even its syntax was checked by a
-  machine. Stop has not ended a real effect on a real light.
+Every number below is a read from the TV or the lights, not what the room
+said it did. The volume started at 26 and is back at 26.
 
-## What Chris has to say yes to
+- **The slow way works.** The first `media volume --set` this TV has had
+  landed on the right level each time, 1.1 to 1.8 s after the send.
+- **The quick way is on.** `firetv.volume_calibrate()` passed (top 100,
+  bottom 0, level 26, sound unchanged) and wrote `var/tv_volume.json` on the
+  Mini. After it, one change lands in 0.22 to 0.29 s, and a read costs 0.08
+  to 0.11 s. The TV's own slow read agreed on every level: 28, 27, 26, 24, 26.
+- **A slide lands on the last level.** Ten levels sent one after the other:
+  the TV was on the last one 0.06 s after the last send.
+- **Stop at Home.** Balloons changed the Light Bars and the Bedroom bulb.
+  Stop, 2.3 s into a 5.6 s effect, answered "Stopped." in 1.8 s with
+  `screen: clear` and `lights: back`. The lights read the same as before the
+  effect, at 0.8 s and again at 5 s.
+- **Stop over an app.** Hearts drawn over YouTube (seen in `/stage/shot`).
+  Stop answered in 0.9 s, the next picture was clean, the lights read the
+  same as before, and YouTube stayed open.
+- **Stop for an echo.** Stop, 2.8 s into an eight take echo, answered in
+  2.1 s. The Light Bars and the Bedroom bulb went back.
+- **A false alarm to know about.** After the echo test the TV backlight read
+  "not reachable" for about 3 minutes, then read on, 100 percent, the same
+  colour as before. It is a cloud light, and an echo only plays on the LAN
+  lights, so the echo never touched it. Govee's cloud stopped answering for
+  it. Several light reads in a minute may be what did that (not checked).
+- **The test closed TikTok.** It had been open and idle since 20:00. The TV
+  was left on Home with the screensaver on.
 
-1. **Push** (the bedroom goes live). Then `launchctl kickstart -k
-   gui/$(id -u)/com.chris.burse-stage` on the Mini with no app open, so the TV
-   page loads the new `bridge.js` and `fx.js`. Until then Stop says "the TV
-   page did not answer" (the lights still go back).
-2. **The first slide on the bedroom TV, with him there.** It is the first
-   `--set` this TV has had. If the TV does not take a number, the room finds
-   out from the read that comes back with it and presses the key instead.
-3. **The quick way** (1 s down to about 0.1 s for each change): run
-   `firetv.volume_calibrate()` on the Mini once. Three reads, no change to
-   the sound. On the Mini: `cd ~/apps/homectl && .venv/bin/python -c "from
-   homectl import firetv; print(firetv.volume_calibrate())"`. It writes
-   `var/tv_volume.json`, and the running server takes it up on the next
-   change of the volume. No restart.
-4. **The P3:** copy `livingroom/server.mjs`, `browser.mjs`, `volume.ps1` and
+Before the push, on the laptop: 2,470 Python tests (one failure, the wake
+test that is already red on main), 67 living room tests, `tools/remote_rpa.mjs
+--only phone` (148 checks) and `tools/remote_real.py --phone` (every check
+passed).
+
+## Still open
+
+1. **The slider under Chris's own thumb.** Every test above was sent by a
+   script on the Mini. No finger has slid it on his iPhone against the real
+   TV yet.
+2. **The P3.** Copy `livingroom/server.mjs`, `browser.mjs`, `volume.ps1` and
    `tvos/fx.js` (into `public/`), then `restart-jarvis-livingroom.ps1`. The
    P3's log says "Volume: N of 100." when the new part works, or "Volume:
-   keys only." when it does not. That TV is shared, so ask first.
+   keys only." when it does not. The new part of `volume.ps1` has never run
+   on Windows. That TV is shared, so ask first. Until then the slider presses
+   the key there, and Stop says "the P3 does not have Stop yet".
+3. **A firmware update on the bedroom TV** turns the quick way off by
+   itself (the check is tied to `PS7715.5585N`). Run
+   `firetv.volume_calibrate()` on the Mini again: `cd ~/apps/homectl &&
+   .venv/bin/python -c "from homectl import firetv;
+   print(firetv.volume_calibrate())"`. Three reads, no change to the sound,
+   no restart.
 
 ## Not done: the Netflix pop-up on the Mini
 
@@ -85,6 +105,7 @@ written in `~/context/jarvis.md` ("The Netflix keychain pop-up").
 - **The preview has no TV page**, so an effect and Stop each wait 3 s there
   and say the TV page did not answer. `tools/remote_real.py` is the check
   that has one.
+
 # Handoff: the record of presses (2026-10-04, evening)
 
 Chris: "do we have an audit log of all activity so we can record everything
