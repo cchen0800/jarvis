@@ -2,13 +2,52 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="picture.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@800;900&family=DM+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+/* Marked up: heavy black news type set straight on the cream sky, and the
+   marks of someone who read it with two pens. A red pen circles the
+   temperature and underlines the end of the story, and a yellow marker lies
+   over the date. The small labels are typewriter letters. The letters are
+   always the ink, and the colour is in the marks. At night the ink goes pale
+   and the two paper slips go dark. */
+:root{--ink:#131313;--muted:#131313;--paper:#fff7ea;--red:#e4472b;--yellow:#f4b93a;--blue:#3349a3;--edge:#131313;
+  --news:"Schibsted Grotesk","Geist","Helvetica Neue",Arial,sans-serif;--type:"DM Mono",ui-monospace,Menlo,Consolas,monospace}
+.pic-night{--ink:#f6efe0;--muted:#f6efe0;--paper:#1b2036;--yellow:#d9a02c;--edge:#05060c}
+.fr-top{display:none}
+.mk>*{position:absolute}
+.mk{font-family:var(--news);color:var(--ink)}
+.mk .fr-clock{left:76px;top:36px;font-family:var(--news);font-weight:900;font-size:268px;line-height:1;letter-spacing:-15px;color:var(--ink);white-space:nowrap;
+  gap:0;font-variant-numeric:normal}  /* the font's own close numbers, not the shared clock's equal seats */
+.mk .fr-ampm{font-family:var(--type);font-weight:500;font-size:34px;letter-spacing:.08em;color:var(--ink);margin-left:26px}
+/* The marker is the date's own background, so it is as long as the date. */
+.mk-date{left:86px;top:318px;height:66px;padding:0 22px 0 18px;background:var(--yellow);border-radius:8px 30px 10px 26px;transform:rotate(-1.4deg);
+  transform-origin:0 50%;font-weight:800;font-size:52px;line-height:64px;letter-spacing:-.02em;color:#131313;white-space:nowrap}
+/* The pen's circle keeps its place and its size. The number sits in its middle. */
+.mk-deg{right:92px;top:36px;width:470px;height:280px;display:grid;place-items:center}
+.mk-deg[hidden],.mk-note[hidden],.mk-news[hidden],.mk-song[hidden]{display:none}
+.mk-deg b{font-weight:900;font-size:176px;line-height:1;letter-spacing:-8px;margin:0 0 6px 18px}
+.mk-deg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mk-note{right:104px;top:334px;font-family:var(--type);font-weight:500;font-size:30px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.mk-news{left:76px;bottom:70px;width:800px;background:var(--paper);padding:26px 34px 34px;box-shadow:10px 10px 0 var(--edge)}
+.mk-news i{display:block;font-style:normal;font-family:var(--type);font-weight:500;font-size:25px;letter-spacing:.1em;text-transform:uppercase;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk-news b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:12px;padding-bottom:10px;
+  font-weight:800;font-size:50px;line-height:1.1;letter-spacing:-.03em}
+.mk-news u{text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:8px;text-underline-offset:8px}
+.mk-song{right:96px;bottom:78px;max-width:720px;background:var(--paper);padding:12px 30px 16px;font-weight:800;font-size:38px;letter-spacing:-.02em;
+  box-shadow:8px 8px 0 var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk-song em{font-style:normal;font-family:var(--type);font-weight:500;font-size:28px;letter-spacing:.06em;text-transform:uppercase;margin-left:14px}
+</style>
 </head><body>
 <script src="frame.js" data-id="77-blue-hill-town" data-name="Blue hill town"></script>
 <script src="picture.js"></script>
 <script>
 // A town drawn in thin blue ink lines under a dark blue wooded hill, on plain cream paper. People walk and cars drive on its main street.
-// Made by tools/board.py on 2026-10-06, from a picture Chris sent. The layout is chosen for the
-// picture (picture.js, 'auto'). What should move in its loop of video:
+// Made on 2026-10-06, from a picture Chris sent. The clip is his, from his Gemini account.
+// The page sets its own words (the style above), so it has no glass cards. The foot of the
+// picture between the two paper slips stays free: the people and the cars move there.
+// What should move in its loop of video:
 // motion: The small people walk along the street and the pavements, and the cars drive slowly along the road.
 Picture({
   image: 'pictures/blue-hill-town.jpg',
@@ -20,7 +59,50 @@ Picture({
   focus: [0.5, 0.36],
   outside: [[0, 0, 1, 1]],
   veil: .6,
-  layout: 'auto',
+  cards: false,
+  pale: 580,
+});
+
+const el = Frame.el;
+const NS = 'http://www.w3.org/2000/svg';
+const ring = document.createElementNS(NS, 'svg'), stroke = document.createElementNS(NS, 'path');
+ring.setAttribute('viewBox', '0 0 470 280');
+for (const [k, v] of Object.entries({fill: 'none', stroke: '#e4472b', 'stroke-width': 9, 'stroke-linecap': 'round',
+  d: 'M52 150 C40 70 150 22 262 26 C372 30 446 78 438 150 C430 226 318 262 214 256 C120 250 44 214 60 128 C70 76 130 44 196 36'}))
+  stroke.setAttribute(k, v);
+ring.append(stroke);
+
+const date = el('div', 'mk-date'), temp = el('b'), deg = el('div', 'mk-deg', temp, ring), note = el('div', 'mk-note');
+const from = el('i'), title = el('b'), news = el('div', 'mk-news', from, title), song = el('div', 'mk-song');
+deg.hidden = note.hidden = news.hidden = song.hidden = true;
+Frame.scene.append(el('div', 'pic-ui mk', Frame.overlay.querySelector('.fr-clock'), date, deg, note, news, song));
+
+Frame.onMinute(d => { date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}); });
+Frame.onData((d, changed) => {
+  if (changed.has('weather')) {
+    const w = d.weather, known = !!w && Number.isFinite(Number(w.temp));
+    deg.hidden = !known;
+    temp.textContent = known ? Math.round(w.temp) + '°' : '';
+    const words = w ? [w.sky, Number.isFinite(Number(w.low)) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean) : [];
+    note.hidden = !words.length;
+    note.textContent = words.join(' · ');
+  }
+  if (changed.has('music')) {
+    const m = d.music;
+    song.hidden = !(m && m.track);
+    song.replaceChildren(...(song.hidden ? [] : [m.track, m.artist ? el('em', '', m.artist) : '']));
+  }
+  if (changed.has('headline')) {
+    const h = d.headline;
+    news.hidden = !(h && h.title);
+    if (news.hidden) return;
+    from.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
+    // The pen underlines the end of the story: its last third, two to four words.
+    const all = String(h.title).trim().split(/\s+/), n = Math.min(4, Math.max(2, Math.round(all.length / 3)));
+    title.replaceChildren(all.slice(0, -n).join(' ') + ' ', el('u', '', all.slice(-n).join(' ')));
+    if (news.animate && !changed.has('weather'))
+      news.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
+  }
 });
 </script>
 </body></html>
