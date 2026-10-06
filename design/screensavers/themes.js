@@ -384,5 +384,12 @@ window.THEMES = [
   "group": "Pictures",
   "family": "picture",
   "pitch": "Tall storm clouds seen from below, from a poster Chris picked, with the time, the weather and the date set straight on the cloud in the poster's own heavy type."
+ },
+ {
+  "id": "77-blue-hill-town",
+  "name": "Blue hill town",
+  "group": "Pictures",
+  "family": "picture",
+  "pitch": "A town drawn in thin blue ink lines under a dark blue wooded hill, on plain cream paper. People walk and cars drive on its main street."
  }
 ];
