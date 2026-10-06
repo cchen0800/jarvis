@@ -324,11 +324,19 @@ class TheRoomsPicturesTests(unittest.TestCase):
     # Chris, 2026-10-03: "choose from all the different themes and wall
     # papers, including the smiski ones", on the Settings page.
     # Since 2026-10-05 the living themes (51 onward) come after the fifty.
-    def test_the_phone_lists_the_fifty_themes_the_tv_has(self) -> None:
+    # Chris, 2026-10-06: "reorder the themes from Newest first". A theme's
+    # number is the order it was made in, so the highest comes first, on the
+    # phone and on the TV (tvos/standby.js sorts the same way).
+    def test_the_phone_lists_the_themes_the_tv_has_newest_first(self) -> None:
         rows = wallpapers.themes()
         self.assertGreaterEqual(len(rows), 50)
-        self.assertEqual([r["id"] for r in rows[:50]], sorted(r["id"] for r in rows)[:50])
-        self.assertEqual(rows[11], {"id": "12-moon-sea", "name": "Moon sea", "group": "Nature"})
+        ids = [r["id"] for r in rows]
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        self.assertGreaterEqual(int(ids[0][:2]), 75, "the newest theme is the first tile")
+        self.assertEqual(ids[-1], "01-molten-chrome")
+        self.assertIn({"id": "12-moon-sea", "name": "Moon sea", "group": "Nature"}, rows)
+        tv = (wallpapers.THEMES_FILE.parent.parent.parent / "tvos" / "standby.js").read_text()
+        self.assertIn("sort((a,b)=>b.id.localeCompare(a.id))", tv, "the TV steps through them in the phone's order")
         self.assertNotIn("00-example", [r["id"] for r in rows])
         for r in rows:
             self.assertTrue((wallpapers.THEMES_FILE.parent / f"{r['id']}.html").is_file(), r["id"])

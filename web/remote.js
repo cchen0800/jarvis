@@ -3279,8 +3279,10 @@
   const SMISKI = [['smiski', 'Auto'], ['smiski-day', 'Day'], ['smiski-night', 'Night'], ['smiski-dark', 'Dark']];
   const DRAWN = [['flow', 'Flow'], ['aurora', 'Aurora'], ['sky', 'Outside']];
   function saverTiles(tab) {
-    if (tab === 'themes') return [...DRAWN.map(([id, name]) => ({id, name})),
-      ...themes.map(t => ({id: t.id, name: t.name, img: '/tvos/themes/thumbs/' + t.id + '.jpg'}))];
+    // The themes come newest first (the Mini sends them so), and the three
+    // drawn scenes, the oldest of all, close the row.
+    if (tab === 'themes') return [...themes.map(t => ({id: t.id, name: t.name, img: '/tvos/themes/thumbs/' + t.id + '.jpg'})),
+      ...DRAWN.map(([id, name]) => ({id, name}))];
     // Auto wears the clip the hour would play: day from 6 AM to 6 PM.
     const h = new Date().getHours(), now = h < 6 || h >= 18 ? 'smiski-night' : 'smiski-day';
     return SMISKI.map(([id, name]) => ({id, name, img: '/tvos/video/' + (id === 'smiski' ? now : id) + '.jpg'}));

@@ -234,10 +234,13 @@ _themes: dict = {"at": None, "rows": []}
 
 
 def themes() -> list[dict]:
-    """The fifty themes as the phone lists them: [{id, name, group}].
+    """The themes as the phone lists them, newest first: [{id, name, group}].
 
     Read from the list the TV itself loads (themes.js sets window.THEMES),
-    so the phone can never offer a theme the TV does not have."""
+    so the phone can never offer a theme the TV does not have. A theme's
+    number is the order it was made in, so the highest number is the newest
+    (Chris, 2026-10-06: newest first, so a new theme is not at the far end
+    of fifty). tvos/standby.js steps through them in the same order."""
     try:
         at = THEMES_FILE.stat().st_mtime
         if _themes["at"] != at:
@@ -247,7 +250,7 @@ def themes() -> list[dict]:
                 ({"id": r["id"], "name": str(r.get("name") or r["id"])[:60],
                   "group": str(r.get("group") or "")[:40]}
                  for r in rows if isinstance(r, dict) and THEME_ID.match(str(r.get("id") or ""))
-                 and r["id"] != "00-example"), key=lambda r: r["id"]))
+                 and r["id"] != "00-example"), key=lambda r: r["id"], reverse=True))
     except (OSError, ValueError):
         return []
     return list(_themes["rows"])

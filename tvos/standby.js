@@ -166,9 +166,11 @@
   const lightValue=l=>!l.on?'Off':l.dimmable===false||l.brightness==null?'On':Math.round(l.brightness)+'%';
   // The list of themes is a script beside them (themes.js sets
   // window.THEMES), loaded once, the first time a screensaver is made.
+  // Newest first, the phone's order (homectl/wallpapers.py): a theme's
+  // number is the order it was made in.
   function loadThemes(done) {
     const ready=()=>done((window.THEMES||[]).filter(t=>t&&THEME_ID.test(t.id)&&t.id!=='00-example')
-      .map(t=>({id:t.id,name:String(t.name||t.id)})).sort((a,b)=>a.id.localeCompare(b.id)));
+      .map(t=>({id:t.id,name:String(t.name||t.id)})).sort((a,b)=>b.id.localeCompare(a.id)));
     if(window.THEMES) return ready();
     if(!BASE.includes('themes/')) return;
     const s=document.createElement('script');s.src=BASE+'themes.js';s.onload=ready;document.head.append(s);

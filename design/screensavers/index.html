@@ -72,7 +72,7 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:
 </div>
 <script src="themes.js"></script>
 <script>
-const THEMES = (window.THEMES || []).slice().sort((a, b) => a.id.localeCompare(b.id));
+const THEMES = (window.THEMES || []).slice().sort((a, b) => b.id.localeCompare(a.id));      // newest first
 const $ = id => document.getElementById(id);
 let picks = new Set(), family = 'All', at = -1, idle;
 try { picks = new Set(JSON.parse(localStorage.getItem('picks') || '[]')); } catch {}
