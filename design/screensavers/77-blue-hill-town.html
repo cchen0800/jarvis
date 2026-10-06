@@ -27,17 +27,21 @@
 .mk-deg{right:92px;top:36px;width:470px;height:280px;display:grid;place-items:center}
 .mk-deg[hidden],.mk-note[hidden],.mk-news[hidden],.mk-song[hidden]{display:none}
 .mk-deg b{font-weight:900;font-size:176px;line-height:1;letter-spacing:-8px;margin:0 0 6px 18px}
+.mk-deg.long b{font-size:136px;letter-spacing:-6px;margin-left:12px}  /* 104° or -12°: smaller, so the pen's circle still goes round it */
 .mk-deg svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .mk-note{right:104px;top:334px;font-family:var(--type);font-weight:500;font-size:30px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .mk-news{left:76px;bottom:70px;width:800px;background:var(--paper);padding:26px 34px 34px;box-shadow:10px 10px 0 var(--edge)}
 .mk-news i{display:block;font-style:normal;font-family:var(--type);font-weight:500;font-size:25px;letter-spacing:.1em;text-transform:uppercase;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mk-news b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:12px;padding-bottom:10px;
-  font-weight:800;font-size:50px;line-height:1.1;letter-spacing:-.03em}
-.mk-news u{text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:8px;text-underline-offset:8px}
-.mk-song{right:96px;bottom:78px;max-width:720px;background:var(--paper);padding:12px 30px 16px;font-weight:800;font-size:38px;letter-spacing:-.02em;
-  box-shadow:8px 8px 0 var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mk-song em{font-style:normal;font-family:var(--type);font-weight:500;font-size:28px;letter-spacing:.06em;text-transform:uppercase;margin-left:14px}
+/* Three lines of story at the most. The script cuts a longer one to fit, so
+   the pen's line is always in sight. The height is the stop behind that. */
+.mk-news b{display:block;max-height:180px;overflow:hidden;margin-top:10px;font-weight:800;font-size:50px;line-height:60px;letter-spacing:-.03em}
+.mk-news u{text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:7px;text-underline-offset:6px}
+/* The slip stays at the right, clear of the street. A long title is cut, and the artist stays. */
+.mk-song{right:96px;bottom:78px;max-width:620px;display:flex;align-items:baseline;background:var(--paper);padding:12px 30px 16px;font-weight:800;font-size:38px;
+  letter-spacing:-.02em;box-shadow:8px 8px 0 var(--blue);white-space:nowrap}
+.mk-song span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mk-song em{flex:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;font-style:normal;font-family:var(--type);font-weight:500;font-size:28px;letter-spacing:.06em;text-transform:uppercase;margin-left:14px}
 </style>
 </head><body>
 <script src="frame.js" data-id="77-blue-hill-town" data-name="Blue hill town"></script>
@@ -74,6 +78,21 @@ ring.append(stroke);
 
 const date = el('div', 'mk-date'), temp = el('b'), deg = el('div', 'mk-deg', temp, ring), note = el('div', 'mk-note');
 const from = el('i'), title = el('b'), news = el('div', 'mk-news', from, title), song = el('div', 'mk-song');
+// The pen underlines the end of the story: its last third, two to four words.
+// A story too long for three lines loses words from its end until it fits.
+let story = [];
+function setStory() {
+  const words = story.slice();
+  const put = cut => {
+    const n = Math.min(4, Math.max(2, Math.round(words.length / 3)), words.length);
+    const end = words.slice(-n).join(' ');
+    title.replaceChildren(words.slice(0, -n).join(' ') + ' ', el('u', '', cut ? end.replace(/[\s,;:.\u2013\u2014-]+$/, '') + '\u2026' : end));
+  };
+  put(false);
+  while (words.length > 3 && title.scrollHeight > 182) { words.pop(); put(true); }
+}
+// The heavy font is wider than the one that stands in before it loads.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(setStory, () => {});
 deg.hidden = note.hidden = news.hidden = song.hidden = true;
 Frame.scene.append(el('div', 'pic-ui mk', Frame.overlay.querySelector('.fr-clock'), date, deg, note, news, song));
 
@@ -83,6 +102,7 @@ Frame.onData((d, changed) => {
     const w = d.weather, known = !!w && Number.isFinite(Number(w.temp));
     deg.hidden = !known;
     temp.textContent = known ? Math.round(w.temp) + '°' : '';
+    deg.classList.toggle('long', temp.textContent.length > 3);
     const words = w ? [w.sky, Number.isFinite(Number(w.low)) ? 'Low ' + Math.round(w.low) + '°' : ''].filter(Boolean) : [];
     note.hidden = !words.length;
     note.textContent = words.join(' · ');
@@ -90,16 +110,18 @@ Frame.onData((d, changed) => {
   if (changed.has('music')) {
     const m = d.music;
     song.hidden = !(m && m.track);
-    song.replaceChildren(...(song.hidden ? [] : [m.track, m.artist ? el('em', '', m.artist) : '']));
+    song.replaceChildren(...(song.hidden ? [] : [el('span', '', m.track), m.artist ? el('em', '', m.artist) : '']));
   }
+  // Under the home screen the words have no size, so a story that arrived
+  // there is measured when the words come back.
+  if (changed.has('home') && !changed.has('headline')) setStory();
   if (changed.has('headline')) {
     const h = d.headline;
     news.hidden = !(h && h.title);
     if (news.hidden) return;
     from.textContent = [h.source, h.ago].filter(Boolean).join(' · ');
-    // The pen underlines the end of the story: its last third, two to four words.
-    const all = String(h.title).trim().split(/\s+/), n = Math.min(4, Math.max(2, Math.round(all.length / 3)));
-    title.replaceChildren(all.slice(0, -n).join(' ') + ' ', el('u', '', all.slice(-n).join(' ')));
+    story = String(h.title).trim().split(/\s+/);
+    setStory();
     if (news.animate && !changed.has('weather'))
       news.animate([{opacity: 0}, {opacity: 1}], {duration: 700, easing: 'ease-out'});
   }
