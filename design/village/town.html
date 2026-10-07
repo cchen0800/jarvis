@@ -6,28 +6,30 @@
 <!-- The Smiski town, drawn live (town.js, ink.js, smiski.js): an island in a
      blue sky, seen from above the way Clash of Clans shows a village.
 
-     How big it is. One rule: a standing Smiski is 3 inches tall on the glass
-     of a 65 inch TV. That fixes which part of the town the TV shows. A TV of
-     another size keeps the 3 inches and shows more or less town.
+     How big it is. One rule: a standing Smiski is 2 inches tall on the glass
+     of a 65 inch TV (TALL in town.js). That fixes which part of the town the
+     TV shows. A TV of another size keeps the 2 inches and shows more or less
+     town.
      On a screen that is not the TV there are two ways to look:
-       Real size   a Smiski is 3 inches on this screen too, so the window
+       Real size   a Smiski is 2 inches on this screen too, so the window
                    shows only a part of the TV's picture. Drag to move.
        Whole TV    the TV's whole picture, made small enough to fit.
      Real size needs to know how big this screen is. The page knows Chris's
      screens (SCREENS below). For another one, give ?screen= in inches.
 
        ?tv=65   the TV, in inches from corner to corner
-       ?tall=3   a standing Smiski on the TV's glass, in inches
+       ?tall=2   a standing Smiski on the TV's glass, in inches
        ?tilt=35   how far down the camera looks, in degrees
        ?view=real|whole   the way to look when the page opens
        ?screen=34   this screen, in inches from corner to corner
        ?ppi=110   or: this screen's dots in one inch
        ?ground=sand|grass   cream ground, or green grass
        ?look=soft|toy   the look to start in
+       ?cells=80   how fine each Smiski is (more is finer, and slower to open)
        ?bare=1   no switches on the page (for a picture, and for a TV)
        ?size=1920x1080   a picture of exactly this size (else the page fills the window)
 
-     The switch for the look: Drawn (Chris's pick, "B") or Soft toy ("C").
+     The switch for the look: Soft toy (Chris's pick, "C") or Drawn ("B").
      Nothing is built again for a flip: it fades in 0.6 s. A page that holds
      this one in a frame flips it with
        frame.contentWindow.postMessage({look: 'toy'}, '*')
@@ -58,8 +60,8 @@
     <button type="button" data-view="whole">Whole TV</button>
   </div>
   <div class="seg" id="look" role="group" aria-label="Look">
-    <button type="button" data-look="soft">Drawn</button>
     <button type="button" data-look="toy">Soft toy</button>
+    <button type="button" data-look="soft">Drawn</button>
   </div>
 </div>
 <script>
@@ -73,9 +75,10 @@
 <script type="module">
   import * as THREE from 'three';
   import {LOOKS, DEFAULT_LOOK, setLook, lookNow, tick, inker} from './ink.js';
-  import {PALETTES, VIEW, SIZE, DEMO, buildTown, addSmiskis} from './town.js';
-  import {tallFrom} from './smiski.js';
+  import {PALETTES, VIEW, SIZE, TALL, KINDS, buildTown, addSmiskis} from './town.js';
+  import {tallFrom, detail} from './smiski.js';
   import {grow} from './people.js';
+  import {pack, stamp} from './pack.js';
 
   const q = new URLSearchParams(location.search);
   const pal = PALETTES[q.get('ground')] || PALETTES.sand;
@@ -83,9 +86,9 @@
 
   // ---- how big the town is on the glass ----
   const TV = +q.get('tv') || 65;        // the TV, in inches from corner to corner
-  const TALL = +q.get('tall') || 3;     // a standing Smiski on that TV's glass, in inches
+  const tall = +q.get('tall') || TALL;  // a standing Smiski on that TV's glass, in inches
   const TILT = +q.get('tilt') || 35;    // how far down the camera looks, in degrees
-  const perInch = SIZE * tallFrom(TILT) / TALL;   // town units in one inch of glass
+  const perInch = SIZE * tallFrom(TILT) / tall;   // town units in one inch of glass
   // The part of the town the TV shows: [width, height] in town units.
   const picture = [16, 9].map(side => TV * side / Math.hypot(16, 9) * perInch);
   // The real size view needs this screen's dots in one inch. A page cannot
@@ -105,7 +108,10 @@
 
   const scene = new THREE.Scene();
   const town = buildTown(pal);
-  addSmiskis(town, grow(DEMO));
+  // Each shape is grown once, and the 50 Smiskis are copies of the shapes in
+  // other colours (pack.js).
+  detail(+q.get('cells') || 80);
+  addSmiskis(town, Object.fromEntries(Object.entries(grow(KINDS)).map(([name, figure]) => [name, stamp(pack(figure))])));
   scene.add(town);
   performance.mark('town-built');   // how long the town took to build, for the day it goes to a TV
 

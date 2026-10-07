@@ -4,16 +4,18 @@
 A TV theme must be one page (the TVs' servers hand out a theme's page and
 nothing beside it), and it must not make the TV wait. So this script:
 
-1. Opens bake.html in Chrome with no window. That page grows the town's
-   Smiskis (about 6 seconds) and writes them out as plain values.
+1. Opens bake.html in Chrome with no window. That page grows one Smiski for
+   each shape in the town (a pose with an outfit, KINDS in town.js) and
+   writes them out as plain values. The town's 50 Smiskis are those shapes
+   again, in other colours.
 2. Puts ink.js, town.js and pack.js into the page, each in its own scope.
 3. Writes theme.html with both inside it.
 
-    python3 design/village/build_theme.py          # 88 cells: about 1.6 MB
-    python3 design/village/build_theme.py 104      # finer Smiskis, a bigger page
+    python3 design/village/build_theme.py          # 60 cells
+    python3 design/village/build_theme.py 88       # finer Smiskis, a bigger page
 
-Run it again after a change to any of those files, to the town's list of
-Smiskis (DEMO in town.js) or to an outfit in smiski.js.
+Run it again after a change to any of those files, to the town's shapes or
+its list of Smiskis (KINDS and SPOTS in town.js) or to an outfit in smiski.js.
 """
 import json
 import pathlib
@@ -63,7 +65,7 @@ def scoped(name):
 
 
 def main():
-    cells = int(sys.argv[1]) if len(sys.argv) > 1 else 88
+    cells = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     text, baked = bake(cells)
     code = "".join(scoped(name) for name in PARTS)
     page = (HERE / "theme.html").read_text()
@@ -75,9 +77,9 @@ def main():
     if "</script" in script or "<!--" in script:
         sys.exit("The code holds text that would end the page's script early.")
     OUT.write_text(page)
-    points = sum(len(part["p"]) * 3 // 4 // 6 for figure in baked["figures"] for part in figure)
-    print(f"{OUT.relative_to(HERE.parent.parent)}: {len(page) / 1e6:.2f} MB, "
-          f"{len(baked['figures'])} Smiskis, {points} points, {cells} cells")
+    points = sum(len(part["p"]) * 3 // 4 // 6 for figure in baked["figures"].values() for part in figure)
+    print(f"{OUT.relative_to(HERE.parent.parent)}: {len(page) / 1e6:.2f} MB, {baked['count']} Smiskis "
+          f"from {len(baked['figures'])} shapes, {points} points, {cells} cells")
 
 
 if __name__ == "__main__":

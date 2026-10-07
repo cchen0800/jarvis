@@ -27,9 +27,10 @@
 </style></head><body>
 <script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
 <script type="module">
-// A small town of Smiskis on an island in a very blue sky, seen from above
-// the way Clash of Clans shows a village. Three houses, a pond, trees and
-// four Smiskis in outfits. A standing Smiski is 3 inches tall on a 65 inch TV.
+// A town of 50 Smiskis on an island in a very blue sky, seen from above the
+// way Clash of Clans shows a village. Two streets meet at a square with a
+// fountain. Around them: nine houses, a pond and a skate spot. A standing
+// Smiski is 2 inches tall on a 65 inch TV.
 //
 // What moves on its own: the island floats up and down a few dots, slowly,
 // and four clouds sway beside it. The Smiskis stand still for now.
@@ -38,9 +39,11 @@
 // What it costs: the town is drawn once, at twice the stage's size, into one
 // canvas. After that only that canvas and the clouds are moved, so a frame
 // costs almost nothing. The Smiskis were built ahead of time on the laptop
-// (BAKED below), because building one takes about 2 seconds.
+// (BAKED below), because building one takes about 2 seconds. BAKED holds one
+// built figure for each shape (a pose with an outfit). The 50 Smiskis are
+// those shapes again, in other colours.
 //
-// The look: Drawn (a pen line, Chris's pick) or Soft toy (no line). It comes
+// The look: Soft toy (no line, Chris's pick) or Drawn (a pen line). It comes
 // from ?look= or ?layout= in the address, or from a message {layout: 'toy'},
 // which is how the TV hands a theme its one saved word.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
@@ -48,14 +51,14 @@ import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/
 const BAKED = /*BAKED*/null;
 
 const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker} = ink;
-const {PALETTES, VIEW, SIZE, buildTown, addSmiskis} = town;
+const {PALETTES, VIEW, SIZE, TALL, buildTown, addSmiskis} = town;
 const q = new URLSearchParams(location.search), pal = PALETTES.sand;
 const W = 1920, H = 1080;
 
 // ---- how big the town is on the glass (the same rule as town.html) ----
 const TV = +q.get('tv') || 65;       // the TV, in inches from corner to corner
-const TALL = +q.get('tall') || 3;    // a standing Smiski on its glass, in inches
-const span = TV * 9 / Math.hypot(16, 9) * SIZE * BAKED.stands / TALL;   // town units from the top of the picture to the bottom
+const tall = +q.get('tall') || TALL;   // a standing Smiski on its glass, in inches
+const span = TV * 9 / Math.hypot(16, 9) * SIZE * BAKED.stands / tall;   // town units from the top of the picture to the bottom
 
 // ---- the sky's clouds: flat shapes that sway, behind the island ----
 // Each is [middle x, middle y, width] on the 1920 by 1080 stage. They stay
@@ -90,7 +93,7 @@ island.append(canvas);
 
 const scene = new THREE.Scene();
 const land = buildTown(pal, {clouds: false});
-addSmiskis(land, BAKED.figures.map(pack.unpack));
+addSmiskis(land, Object.fromEntries(Object.entries(BAKED.figures).map(([name, parts]) => [name, pack.stamp(parts)])));
 scene.add(land);
 
 // The camera looks from the front and from above, with no lens.
@@ -100,7 +103,7 @@ const middle = new THREE.Vector3(...VIEW.middle);
 // The island sits a little right of the middle and a little high: clear of
 // the clock, and with less of it under the cards. `shift` is how far the
 // camera moves right and up, in town units.
-const shift = (q.get('shift') || '-0.55,-0.5').split(',').map(Number);
+const shift = (q.get('shift') || '-0.8,-0.75').split(',').map(Number);
 camera.position.copy(middle).add(new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt)).multiplyScalar(80))
   .add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt)));
 camera.lookAt(middle.clone().add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt))));

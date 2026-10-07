@@ -397,6 +397,6 @@ window.THEMES = [
   "name": "Smiski town",
   "group": "Alive",
   "family": "smiski / toy town",
-  "pitch": "A small town of Smiskis on an island in a very blue sky, seen from above. Four Smiskis in outfits stand between three houses and a pond, and the island floats."
+  "pitch": "A town of 50 Smiskis on an island in a very blue sky, seen from above. They walk two streets, talk at a fountain, sit at a pond and ride boards at a skate spot, and the island floats."
  }
 ];

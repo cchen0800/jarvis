@@ -343,6 +343,7 @@ function solid(geo, material) {
 const EXTRAS = {
   chain: (P, mat, color) => {
     const t = solid(new THREE.TorusGeometry(0.13, 0.011, 10, 56), mat(color || '#e9b83a', {rough: 0.28, metal: 1}));
+    t.userData.tint = true;
     t.position.set(P.chest[0], P.chest[1] + 0.035, P.chest[2] + 0.02);
     t.rotation.x = Math.PI / 2 + 0.45;
     return t;
@@ -350,6 +351,7 @@ const EXTRAS = {
   belt: (P, mat, color) => {
     const g = new THREE.Group();
     const t = solid(new THREE.TorusGeometry(0.15, 0.019, 10, 48), mat(color || '#6b4526', {rough: 0.7}));
+    t.userData.tint = true;
     t.rotation.x = Math.PI / 2;
     const b = solid(new THREE.BoxGeometry(0.055, 0.05, 0.02), mat('#e9b83a', {rough: 0.3, metal: 1}));
     b.position.z = 0.156;
@@ -397,6 +399,7 @@ const EXTRAS = {
     const g = new THREE.Group();
     const deck = solid(new THREE.ExtrudeGeometry(s, {depth: 0.016, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.004, bevelSegments: 2}),
       mat(color || '#18b7a0', {rough: 0.6}));
+    deck.userData.tint = true;
     deck.rotation.x = -Math.PI / 2;
     deck.position.y = 0.062;
     g.add(deck);
@@ -418,19 +421,26 @@ const EXTRAS = {
 
 // `look` is [turn, tilt] of the head in degrees. `ink` is the material of the
 // eyes, nose and mouth.
+// Each piece that takes its colour from `wear` remembers its place in that
+// list (`slot`). So one built figure can be shown again in other colours
+// (pack.js) and the slow work is done once for each shape.
 export function makeSmiski({pose = 'stand', wear = [], skin, mat, ink, look = [0, 0]}) {
   const P = joints(pose);
   P.look = look;
   const g = new THREE.Group();
   const figure = new THREE.Group();
   figure.add(grow(body(P), skin), face(P, ink || new THREE.MeshBasicMaterial({color: FACE, side: THREE.DoubleSide}), look));
-  for (const [name, color, opts] of wear) {
-    if (CLOTHES[name]) figure.add(grow(CLOTHES[name](P), mat(color, opts || {rough: 0.95})));
-    else if (EXTRAS[name]) {
+  wear.forEach(([name, color, opts], slot) => {
+    if (CLOTHES[name]) {
+      const piece = grow(CLOTHES[name](P), mat(color, opts || {rough: 0.95}));
+      piece.userData.slot = slot;
+      figure.add(piece);
+    } else if (EXTRAS[name]) {
       const e = EXTRAS[name](P, mat, color);
+      e.traverse(m => { if (m.userData.tint) m.userData.slot = slot; });
       if (e.userData.lift) { figure.position.y = e.userData.lift; g.add(e); } else figure.add(e);
     }
-  }
+  });
   g.add(figure);
   return g;
 }

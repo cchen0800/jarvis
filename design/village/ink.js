@@ -24,15 +24,17 @@ THREE.ColorManagement.enabled = false;
 // the light gets. near: how dark a fold gets (under an arm, at the ground).
 // line: the outline, 1 is the width on the box and 0 is none. shine: a soft
 // bright spot, as on a vinyl toy.
-//   soft  Chris's pick on 2026-10-06 ("B"): the box, with a light and a dark side.
-//   toy   the one he wants to be able to flip to ("C"): no line, like a soft toy.
+//   toy   "C": no line, like a soft toy. Chris's pick since he saw the town on
+//         the TV the evening of 2026-10-06 ("we want shape C tho").
+//   soft  "B": the box, with a pen line and a light and a dark side. His
+//         first pick that day. It stays one flip away.
 //   box   the flattest ("A"), the closest to the box. Not offered as a choice.
 export const LOOKS = {
   soft: {name: 'Drawn', rim: 0.4, lit: 0.55, near: 0.75, line: 1.0, shine: 0},
   toy: {name: 'Soft toy', rim: 0.2, lit: 0.9, near: 0.9, line: 0, shine: 0.05},
   box: {name: 'Flat', rim: 0.55, lit: 0.0, near: 0.5, line: 1.0, shine: 0},
 };
-export const DEFAULT_LOOK = 'soft';
+export const DEFAULT_LOOK = 'toy';
 const PARTS = ['rim', 'lit', 'near', 'line', 'shine'];
 
 // The look on screen now. Every material reads these same five numbers, so a

@@ -30,7 +30,7 @@ clock and cards. An app over the home screen pauses it.
 
 `78-smiski-town.html` is a built file. `design/village/build_theme.py` writes
 it from the town's own code in `design/village/`, with the Smiskis built
-ahead of time inside the page (that is why it is 1.7 MB). Change the files
+ahead of time inside the page (that is why it is 3 MB). Change the files
 there and run the script again. Do not edit the page by hand.
 `design/VILLAGE.md` is the plan.
 

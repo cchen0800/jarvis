@@ -1,10 +1,14 @@
 // Smiskis built ahead of time.
 //
 // Growing a Smiski takes about 2 seconds, which is too long for a TV. pack()
-// turns a built figure into a short list of plain values, and unpack() turns
-// that list back into a figure in a few thousandths of a second. bake.html
+// turns a built figure into a short list of plain values, and stamp() turns
+// that list back into figures in a few thousandths of a second. bake.html
 // makes the lists on the laptop, and build_theme.py writes them into the TV
 // theme's page.
+//
+// A town of 50 does not hold 50 built figures. It holds one for each shape
+// (a pose with an outfit), and stamp() shows a shape again and again, each
+// time in other colours. The points are kept once for each shape.
 //
 // What is kept for each part of a figure: its points, which way each point
 // faces, how closed in each point is (`near`, see smiski.js), its colours,
@@ -51,6 +55,8 @@ export function pack(figure) {
       ...(u ? {c: '#' + u.uColor.value.getHexString(), s: '#' + u.uShade.value.getHexString(), rim: u.uRimK.value, shine: u.uShineK.value}
         : {c: '#' + m.material.color.getHexString(), flat: 1}),
       ...(m.layers.mask === 1 ? {} : {noLine: 1}),
+      // The place of this piece in the figure's outfit list, if it takes its colour from there.
+      ...(m.userData.slot === undefined ? {} : {slot: m.userData.slot}),
       ...(wide ? {wide: 1} : {}),
       p: text(new Uint8Array(new Int16Array(place).buffer)), n: text(new Uint8Array(new Int8Array(face).buffer)),
       ...(K ? {k: text(new Uint8Array(shut))} : {}),
@@ -60,22 +66,37 @@ export function pack(figure) {
   return parts;
 }
 
-// A figure from its parts. Parts of one colour share one material.
-export function unpack(parts) {
-  const figure = new THREE.Group(), made = {};
-  for (const q of parts) {
+// One material for each colour, shared by every figure on the page.
+const made = {};
+function material(q, color) {
+  const shade = color === q.c ? q.s : '';   // another colour gets the shade ink.js picks for it
+  const key = [color, shade, q.rim, q.shine, q.flat].join();
+  return made[key] || (made[key] = q.flat
+    ? new THREE.MeshBasicMaterial({color, side: THREE.DoubleSide})
+    : paint(color, {shade: shade || undefined, rim: q.rim, shine: q.shine}));
+}
+
+// A maker of figures from the parts of one shape. Each call gives one more
+// figure. `colours` holds a colour for each place in the shape's outfit list.
+// An empty place keeps the colour the shape was built in.
+export function stamp(parts) {
+  const shapes = parts.map(q => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(new Int16Array(bytes(q.p).buffer), x => x / FINE), 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(new Int8Array(bytes(q.n).buffer), x => x / 127), 3));
     if (q.k) geo.setAttribute('near', new THREE.BufferAttribute(Float32Array.from(bytes(q.k), x => x / 255), 1));
     geo.setIndex(new THREE.BufferAttribute(q.wide ? new Uint32Array(bytes(q.i).buffer) : new Uint16Array(bytes(q.i).buffer), 1));
-    const key = [q.c, q.s, q.rim, q.shine, q.flat].join();
-    const material = made[key] || (made[key] = q.flat
-      ? new THREE.MeshBasicMaterial({color: q.c, side: THREE.DoubleSide})
-      : paint(q.c, {shade: q.s, rim: q.rim, shine: q.shine}));
-    const m = new THREE.Mesh(geo, material);
-    if (q.noLine) m.layers.set(1);
-    figure.add(m);
-  }
-  return figure;
+    return geo;
+  });
+  return (colours = []) => {
+    const figure = new THREE.Group();
+    parts.forEach((q, i) => {
+      const m = new THREE.Mesh(shapes[i], material(q, q.slot !== undefined && colours[q.slot] || q.c));
+      if (q.noLine) m.layers.set(1);
+      figure.add(m);
+    });
+    return figure;
+  };
 }
+// One figure from its parts, in the colours it was built in.
+export const unpack = parts => stamp(parts)();

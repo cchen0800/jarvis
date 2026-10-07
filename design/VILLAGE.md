@@ -105,14 +105,17 @@ Each step ends with something Chris can look at on the laptop.
 All pictures are in `design/village/shots/`. `design/village/shot.sh` takes
 any of them again (the lines at its top say how).
 
-**Chris picked B on 2026-10-06**, and wants C one switch away. B is called
-Drawn: the box, with a light side and a dark side and a pen line. C is
-called Soft toy: no line, softer shade. A (flat) is not offered.
+**Chris picks C now.** He picked B first on 2026-10-06 and wanted C one
+switch away. That evening he saw B on the living room TV and said "we want
+shape C tho". B is called Drawn: the box, with a light side and a dark side
+and a pen line. C is called Soft toy: no line, softer shade. A (flat) is
+not offered. The town opens as C (`DEFAULT_LOOK` in `ink.js`), and B is the
+one that is a switch away.
 
 - `compare.jpg`: the box beside the same pose drawn as A, B and C.
 - `poses.jpg`: the bare Smiski in six poses, drawn as B.
-- `town.jpg`: the picture a 65 inch TV shows, drawn as B. `town-toy.jpg` is
-  the same picture as C.
+- `town.jpg`: the picture a 65 inch TV shows, as C. `town-drawn.jpg` is
+  the same picture as B.
 - `town-real.jpg`: a part of that picture at 1920 by 1080 dots, as large as
   it is on a 34 inch desk monitor in the real size view.
 - `town-grass.jpg`: the TV picture with green grass in place of the cream
@@ -138,24 +141,28 @@ side under a coral sky.
   island in the sky. The sky shows around it, because a view from above has
   no sky over the ground. The two side houses stand corner on, as buildings
   do in that game.
-- **Size:** a standing Smiski is 3 inches tall on the glass of a 65 inch
-  TV. His words: "presentable at sixty-five inch TVs with the characters
-  averaging maybe like 3 inches in height".
+- **Size:** a standing Smiski is 2 inches tall on the glass of a 65 inch
+  TV. He first said "presentable at sixty-five inch TVs with the characters
+  averaging maybe like 3 inches in height". He saw 3 inches on the living
+  room TV the same evening and said "theyre a little too big". The number
+  is `TALL` in `town.js`.
 
-What 3 inches means in numbers. A 65 inch TV is 56.7 inches wide and 31.9
-inches tall. So a Smiski is about a tenth of the picture's height: 102 dots
-on a 1080p picture. Three houses, the pond and four Smiskis fill the island,
-and the island fills the TV.
+What 2 inches means in numbers. A 65 inch TV is 56.7 inches wide and 31.9
+inches tall. So a Smiski is about one sixteenth of the picture's height: 68
+dots on a 1080p picture, 136 on a 4K one. The island with its 50 Smiskis
+fills the TV (see "A town of 50").
 
-**One rule for every screen.** The 3 inches stay the same. A larger TV shows
+**One rule for every screen.** The 2 inches stay the same. A larger TV shows
 more sky around the island and a smaller TV shows less town. The page takes
-the TV's size as `?tv=65` and the height as `?tall=3`.
+the TV's size as `?tv=65` and the height as `?tall=2`. No TV sends its size
+yet, so every TV shows the 65 inch picture, stretched to fit: a 55 inch TV
+shows a Smiski at about 1.7 inches.
 
 **Two ways to look on a screen that is not the TV.** Chris: "Keep it
 actually the same height as on this screen as it would be on a sixty five
 inch screen". `town.html` has a second switch for this:
 
-- **Real size:** a Smiski is 3 inches on this screen too. The window shows
+- **Real size:** a Smiski is 2 inches on this screen too. The window shows
   only a part of the TV's picture. Drag to move around.
 - **Whole TV:** the TV's whole picture, made small enough to fit.
 
@@ -165,20 +172,62 @@ MacBook Air. On any other screen, give `?screen=` in inches. With no size
 known, the page shows Whole TV only. That is also right on the TV itself,
 where the two views are the same.
 
-**Not settled.** My reading of the size is 3 inches on the TV. In the
-picture he sent with the request, the Smiskis were about 1.3 to 1.4 inches
-tall on his laptop. If he meant that size, change `tall` to 1.4. The ground is
-still the cream of the box.
+**Not settled.** Chris has not seen 2 inches on the TV. If it is still
+wrong, change `TALL` and build again. The ground is still the cream of the
+box (`?ground=grass` on the laptop page shows green).
 
 **Found while building it.** From above, a hat covered the eyes. A hat now
 tilts with its head (`headFrame` in `smiski.js`), and each Smiski in the
 town looks up a little.
+
+## A town of 50
+
+Chris, 2026-10-06, after he saw the first town on the living room TV:
+"theyre a little too big, i also want like a town of 50 of them" and "i
+want it to eventually look like a city". Built the same evening, on the
+laptop.
+
+- **The Smiskis are 2 inches**, down from 3.
+- **The island is one and a half times as wide and as deep.** A main
+  street runs from left to right and a cross street from back to front.
+  They meet at a square with a fountain.
+- **Nine houses.** Four face the main street, one stands at each side, and
+  three stand at the back. The back three have two floors, and the one in
+  the middle is the hall.
+- **A park and a skate spot** at the front: a pond with a bench on the
+  left, a court with a ramp and a rail on the right.
+- **50 Smiskis.** They walk the streets, talk in the square, stand at
+  doors, sit with their feet at the pond, ride boards at the skate spot.
+  About a third wear nothing, as on the box. The rest wear streetwear in
+  12 colours. Three are Link, in green, red and blue: two stand at the
+  hall's door.
+
+**Tall things stand at the back.** The camera looks from above, so a house
+hides the ground behind it for about 4 units (three Smiskis). The front of
+the town is open, and no Smiski stands close behind another.
+
+**How 50 are made from 17.** A shape is a pose with an outfit (`KINDS` in
+`town.js`). Each shape is built once. The town shows each shape several
+times, each time turned another way and in other colours (`SPOTS` says
+where, `stamp` in `pack.js` does the colours). So the TV page holds 17
+built figures, not 50, and it is 3 MB.
+
+**Towards a city.** Not built. The plan of the town is a few lists at the
+top of `town.js` (streets, houses, spots), so more streets and taller
+houses are more lines in those lists. Three things change when it grows:
+a taller house hides more behind it, an island that is larger than the TV's
+picture needs a camera that moves over it, and more Smiskis need more
+shapes or they start to look alike.
 
 ## On the living room TV
 
 **Live since 2026-10-06, 7:48 PM.** Chris: "can you put it on the living
 room tv first". The town is screensaver theme 78, Smiski town, and it is
 that TV's picked screensaver. The bedroom TV does not have it.
+
+**The TV still shows the first town**: four Smiskis at 3 inches between
+three houses, drawn as B. The town of 50, as C, is built and is not copied
+to the TV. It needs Chris's yes, then the same copy as below.
 
 What the TV's own page said after the copy (read from the page, not from
 the glass):
@@ -197,9 +246,10 @@ the glass):
 How it got there:
 
 - **One page.** `design/village/build_theme.py` writes
-  `design/screensavers/78-smiski-town.html` (1.7 MB) from `theme.html`,
-  `ink.js`, `town.js` and `pack.js`. The four Smiskis are built ahead of
-  time on the laptop (`bake.html`) and kept inside the page.
+  `design/screensavers/78-smiski-town.html` (1.7 MB then, 3 MB with the
+  town of 50) from `theme.html`, `ink.js`, `town.js` and `pack.js`. The
+  Smiskis are built ahead of time on the laptop (`bake.html`) and kept
+  inside the page.
 - **Drawn once.** The town is drawn one time into one canvas. After that
   the page only moves that canvas and the clouds, so a frame costs almost
   nothing.
@@ -280,17 +330,19 @@ Found on 2026-10-06. Each one changes how the town is built for a TV.
 - **A theme may spend 4 thousandths of a second on a frame.** The town is
   drawn once, then only moved. The cost of a frame is not measured.
   `tools/panel_probe` measures it in the bedroom TV's engine.
-- **Growing the four Smiskis takes about 9 seconds**, and the page is
-  frozen for that time. Solved for the TV: they are built ahead of time.
-  The laptop's `town.html` still grows them, so it still takes 9 seconds.
-- **A new outfit or a new Smiski needs a new build.** The TV page holds
-  the four Smiskis as they were built. Dressing a Smiski from the phone
-  needs the TV to get a newly built Smiski some other way. Not designed.
+- **Growing a Smiski takes up to 2 seconds**, and the page is frozen for
+  that time. Solved for the TV: each shape is built ahead of time. The
+  laptop's `town.html` still grows the 17 shapes, at a coarser grain
+  (`?cells=80`), so it opens in a few seconds.
+- **A new outfit or a new pose needs a new build.** The TV page holds the
+  17 shapes as they were built. A new colour needs no build. Dressing a
+  Smiski from the phone in a new piece needs the TV to get a newly built
+  shape some other way. Not designed.
 - **A TV that is not 65 inches must say so.** The page takes it as `?tv=`.
   The living room TV is 65 inches. The bedroom TV's size is not written
   down anywhere yet.
-- **A face is small on the TV.** At 3 inches a Smiski is 102 dots tall on a
-  1080p picture, so an eye is about 3 dots. The page draws at twice the
+- **A face is small on the TV.** At 2 inches a Smiski is 68 dots tall on a
+  1080p picture, so an eye is about 2 dots. The page draws at twice the
   size and makes it small, which keeps the pen line smooth. That costs
   four times the work, and it is not measured on a TV.
 

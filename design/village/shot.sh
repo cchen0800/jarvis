@@ -2,8 +2,9 @@
 # Take a 1920x1080 picture of a page in this folder: a .png and a .jpg.
 #   ./shot.sh page compare                        writes shots/compare.png from compare.html
 #   ./shot.sh page town '?bare=1&size=1920x1080' town            writes shots/town.png: what a 65 inch TV shows
-#   ./shot.sh page town '?bare=1&size=1920x1080&look=toy' town-toy    the same town in the other look
+#   ./shot.sh page town '?bare=1&size=1920x1080&look=soft' town-drawn    the same town in the other look (a pen line)
 #   ./shot.sh page town '?bare=1&size=1920x1080&view=real&ppi=109.7' town-real    a part of it, at real size on a 34 inch monitor
+# The town grows 17 Smiski shapes first. Add &cells=48 for a quick, coarse picture.
 # Prints ERROR lines when the page reported an error.
 cd "$(dirname "$0")"
 mkdir -p shots
