@@ -67,7 +67,11 @@
              api: '/living-room/api', path: '/living-room/',
              paths: ['/living-room/', '/living-room', '/living-room/remote'], tv: 'living room TV'},
   };
-  let room = ROOMS[body.dataset.room] || ROOMS.bedroom;
+  // A guest's page is fixed to one room (server.py _serve_remote). The
+  // server refuses his requests for any other room, whatever this says.
+  const LOCK = filled(body.dataset.lock) && ROOMS[body.dataset.lock] ? body.dataset.lock : '';
+  body.classList.toggle('one-room', Boolean(LOCK));
+  let room = ROOMS[LOCK || body.dataset.room] || ROOMS.bedroom;
 
   // What the page arrived with (server.py _remote_boot): the apps, as tiles
   // look (never where they go), the bedroom's status and the scenes. The
@@ -1090,7 +1094,7 @@
   // ------------------------------------------------------------ the rooms
   function setRoom(key) {
     volClose();
-    room = ROOMS[key] || ROOMS.bedroom;
+    room = ROOMS[LOCK || key] || ROOMS.bedroom;
     forget(); editing = false;
     // The other room's faces start fresh: nothing shown over them, nothing
     // picked, and every list drawn again for this room.
@@ -1124,6 +1128,7 @@
   // The menu grows out of the room button and shrinks back into it.
   let menuOpen = false;
   function toggleMenu(open = !menuOpen, instant = false) {
+    if (LOCK) return;
     menuOpen = open;
     reveal($('#menu'), open, 'menu', {instant});
     $('#room-button').setAttribute('aria-expanded', String(open));
@@ -1156,6 +1161,8 @@
     }
   }
   $('#room-button').addEventListener('click', () => toggleMenu());
+  // One room: the button is the room's name and opens nothing.
+  if (LOCK) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('#room-button').removeAttribute(a);
   for (const b of $$('[data-room-pick]')) b.addEventListener('click', () => {
     haptic();
     if (b.dataset.roomPick !== room.key) changeRoom(b.dataset.roomPick);
@@ -2908,7 +2915,8 @@
   const TALK_BURSTS = [['confetti', 'Confetti'], ['fireworks', 'Fireworks'], ['hearts', 'Hearts'], ['balloons', 'Balloons']];
   const TALK_SOUNDS = [['airhorn', 'Airhorn'], ['rimshot', 'Rimshot'], ['trombone', 'Sad trombone'], ['applause', 'Applause'], ['crickets', 'Crickets']];
   // Which TV it goes to: the room the remote is on, until he picks another.
-  let talkTo = '', talkVoice = store.get('talkVoice', 'normal');
+  let talkTo = LOCK, talkVoice = store.get('talkVoice', 'normal');
+  $('#talk-to').hidden = Boolean(LOCK);
   if (!TALK_VOICES.some(v => v[0] === talkVoice)) talkVoice = 'normal';
   const talkHold = $('#talk-hold');
   let talkLineTimer = 0;
@@ -3627,7 +3635,8 @@
       at: auto ? L.choose({map: facts.map, focus: facts.focus, seed: facts.seed, n: Number(auto[1] || 0)}) : L.parse(kept)};
   }
   function paintLayout() {
-    const t = source === 'themes' ? layTheme() : null, box = $('#layout');
+    // Both TVs share a theme's layout, so a page fixed to one room does not set it.
+    const t = !LOCK && source === 'themes' ? layTheme() : null, box = $('#layout');
     box.hidden = !t;
     if (!t) { layKey = ''; return; }
     layLoad(t).then(([L, facts]) => {

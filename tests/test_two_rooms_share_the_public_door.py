@@ -81,7 +81,9 @@ class PublicRoomGateway(unittest.TestCase):
             with response:
                 return response.code, response.read()
         try:
-            with patch.object(server, 'sso_emails', return_value=frozenset({'owner@example.com','aaronmhung@gmail.com'})), patch.object(gw.Gateway, 'from_file', return_value=Backend()):
+            # A guest with only the lights page. Aaron has the living room remote
+            # since 2026-10-06 (tests/test_aaron_has_the_living_room_remote.py).
+            with patch.object(server, 'sso_emails', return_value=frozenset({'owner@example.com','aaronmhung@gmail.com'})), patch.object(server, 'REMOTE_GUEST_EMAILS', frozenset()), patch.object(gw.Gateway, 'from_file', return_value=Backend()):
                 self.assertEqual(request('/living-room/api/status')[0], 200)
                 for who in ('', 'stranger@example.com', 'aaronmhung@gmail.com'):
                     self.assertEqual(request('/living-room/api/status', who)[0], 401)

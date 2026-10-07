@@ -416,12 +416,19 @@ class TheDoorTests(unittest.TestCase):
         server._fx_action.assert_not_called()
 
     def test_a_guest_gets_nothing(self) -> None:
+        # A guest with only the lights page. With the living room remote
+        # (Aaron, 2026-10-06) these reach the living room TV and no other:
+        # tests/test_aaron_has_the_living_room_remote.py.
         guest = dict(self.door, **{server.SSO_HEADER: AARON, "X-Jarvis-Remote": "1"})
-        for method, path, body in (("POST", "/intercom?to=living", voice(0.5)),
-                                   ("POST", "/fx", b'{"to":"living","kind":"burst","name":"confetti"}'),
-                                   ("GET", "/intercom/clip?id=abc", b"")):
-            status, _ = request(method, path, body, guest)
-            self.assertEqual(status, 401, path)
+        with patch.object(server, "REMOTE_GUEST_EMAILS", frozenset()):
+            for method, path, body in (("POST", "/intercom?to=living", voice(0.5)),
+                                       ("POST", "/fx", b'{"to":"living","kind":"burst","name":"confetti"}'),
+                                       ("GET", "/intercom/clip?id=abc", b"")):
+                status, _ = request(method, path, body, guest)
+                self.assertEqual(status, 401, path)
+        # The clip the bedroom TV plays stays shut to him with the remote too.
+        status, _ = request("GET", "/intercom/clip?id=abc", b"", guest)
+        self.assertEqual(status, 401)
 
     def test_a_stranger_on_the_wifi_gets_nothing(self) -> None:
         with patch.object(server, "TOKEN", "the-real-token"):

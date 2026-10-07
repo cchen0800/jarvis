@@ -68,8 +68,10 @@ for the last physical inch.
   the one gated door, and it is the only way it does.
   Since 2026-09-30, Chris explicitly chose both room remotes at this URL.
   The owner-only `/living-room/` routes through 18130 to the fixed LAN P3;
-  its separate gateway key stays on those two machines. Guests keep their
-  existing scope, and 18140/9225 are not public ports. Do not widen this
+  its separate gateway key stays on those two machines. Since 2026-10-06
+  Aaron has the same remote fixed to the living room, by Chris's choice
+  (`design/ROOMS.md`, "Aaron has the remote"); no guest reaches the bedroom,
+  and 18140/9225 are not public ports. Do not widen this
   beyond the approved room controls, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.

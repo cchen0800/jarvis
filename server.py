@@ -147,6 +147,7 @@ def sso_ok(email: str) -> bool:
 OWNER = "owner"
 LIVING_ROOM_GUEST = "living_room"
 LIVING_ROOM_AND_TV = "living_room_and_tv"
+LIVING_ROOM_REMOTE = "living_room_remote"
 
 # The living room and nothing else. Aaron, because that is what the page was
 # built for.
@@ -173,6 +174,19 @@ TV_GUEST_EMAILS = frozenset(
     for e in config.ENV.get("HOMECTL_TV_GUEST_EMAILS", "").split(",")
     if e.strip())
 
+# The whole living room: the phone remote (web/remote.html) with its room
+# fixed to the living room. Aaron, since 2026-10-06, by Chris's choice: every
+# panel of the remote, and nothing of the bedroom.
+#
+# He stays in GUEST_EMAILS above on purpose. HOMECTL_LIVING_REMOTE_EMAILS=
+# (empty) in .env takes the remote away again, and he then falls back to the
+# lights page. Taken off both lists he would read as an owner, because he is
+# on the gate's own list.
+REMOTE_GUEST_EMAILS = frozenset(
+    e.strip().lower()
+    for e in config.ENV.get("HOMECTL_LIVING_REMOTE_EMAILS",
+                            "aaronmhung@gmail.com").split(",") if e.strip())
+
 GUEST_PATHS = frozenset({
     "/health",
     "/livingroom",      # the page itself
@@ -196,6 +210,35 @@ TV_PATHS = frozenset({
 })
 
 
+# What the living room remote calls, for a guest who has it. Every path here
+# is either the living room's own (the P3's closed list of controls, the
+# living room TV) or is cut down to the living room on the way in
+# (_living_only, and the room and `strict` forced into every request).
+#
+# Left out on purpose: /tv, /tv/lock and /tvos/api/* (the bedroom TV), /app,
+# /cam, /settings, /device/* (the owner's Wi-Fi keys), and /wallpapers/layout
+# and /presets/reorder, which change a thing both rooms share.
+REMOTE_PATHS = frozenset({
+    "/living-room/api/status", "/living-room/api/catalog",
+    "/living-room/api/lights", "/living-room/api/ambient",
+    "/living-room/api/looks", "/living-room/api/shot",
+    "/living-room/api/volume",
+    "/living-room/api/actions", "/living-room/api/command",
+    "/living-room/api/wake", "/living-room/api/lights/set",
+    "/living-room/api/looks/apply",
+    "/living-tv",             # the living room TV: power, input, sleep
+    "/presets",               # the living room's looks, in full
+    "/presets/capture", "/presets/save", "/presets/delete",
+    "/remote/scenes", "/remote/scenes/save",
+    "/remote/scenes/delete", "/remote/scenes/run",
+    "/wallpapers", "/wallpapers/choose",
+    "/feeder", "/feeder/history",
+    "/fx", "/fx/stop", "/intercom",   # to the living room TV only
+    "/photo",                 # a wallpaper's colours; the photo hosts only
+    "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
+})
+
+
 def sso_role(email: str) -> str | None:
     """Who the gate named. None for anyone this app does not know."""
     if not email:
@@ -203,6 +246,8 @@ def sso_role(email: str) -> str | None:
     who = email.strip().lower()
     if who in TV_GUEST_EMAILS:
         return LIVING_ROOM_AND_TV
+    if who in REMOTE_GUEST_EMAILS:
+        return LIVING_ROOM_REMOTE
     if who in GUEST_EMAILS:
         return LIVING_ROOM_GUEST
     if who in sso_emails():
@@ -210,7 +255,7 @@ def sso_role(email: str) -> str | None:
     return None
 
 
-GUEST_ROLES = (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV)
+GUEST_ROLES = (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV, LIVING_ROOM_REMOTE)
 
 
 def allowed_paths(role: str | None) -> frozenset:
@@ -219,6 +264,8 @@ def allowed_paths(role: str | None) -> frozenset:
     guest until somebody decides otherwise."""
     if role == LIVING_ROOM_AND_TV:
         return GUEST_PATHS | TV_PATHS
+    if role == LIVING_ROOM_REMOTE:
+        return GUEST_PATHS | REMOTE_PATHS
     return GUEST_PATHS
 
 
@@ -235,6 +282,8 @@ def whoami(role: str | None) -> dict:
         can = ["lights", "tv", "everything"]
     elif role == LIVING_ROOM_AND_TV:
         can = ["lights", "tv"]
+    elif role == LIVING_ROOM_REMOTE:
+        can = ["lights", "remote"]
     return {"ok": True, "role": role,
             "room": guest_room(role) or config.EVERYWHERE, "can": can}
 
@@ -245,8 +294,59 @@ def guest_room(role: str | None) -> str | None:
     later is one line here and nothing else. A guest with the television is
     still confined for lights: the TV is a thing she may work, not a room she
     may reach into."""
-    return (config.LIVING_ROOM
-            if role in (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV) else None)
+    return config.LIVING_ROOM if role in GUEST_ROLES else None
+
+
+# The phone remote's own name for the room a guest is confined to
+# (web/remote.js ROOMS, homectl/remote_scenes.ROOMS, homectl/fx.ROOMS).
+REMOTE_KEY = {config.LIVING_ROOM: "living"}
+
+
+def _living_only(path: str, q: dict, b: dict) -> None:
+    """Cut one request from a confined guest down to the living room.
+
+    The room and `strict` are already forced into the request (see _handle).
+    That covers every route that takes a room by its name. The routes below
+    take a room another way, or take none and reach a thing by its name, so
+    each one is checked here. ValueError is the caller's fault: a 400."""
+    key = REMOTE_KEY[config.LIVING_ROOM]
+    if path in ("/fx", "/fx/stop"):
+        b["to"] = key
+    elif path == "/remote/scenes/save":
+        b["room"] = key
+        if b.get("id") and any(r["id"] == b["id"] and r["room"] != key
+                               for r in remote_scenes.load()):
+            raise ValueError("That scene belongs to the bedroom.")
+    elif path in ("/remote/scenes/delete", "/remote/scenes/run"):
+        if remote_scenes.find(b.get("id"))["room"] != key:
+            raise ValueError("That scene belongs to the bedroom.")
+    elif path in ("/presets/save", "/presets/delete", "/presets/capture"):
+        # Names are unique across both rooms, so a save or a delete by name
+        # could reach a bedroom look. The bedroom's TV settings are not a
+        # guest's to write either.
+        b.pop("tv", None)
+        # The name the store will file it under (presets.clean, .capture).
+        name = b.get("name") or ""
+        if path == "/presets/save":
+            name = name or b.get("label") or ""
+        elif path == "/presets/capture" and not name:
+            name = f"{config.LIVING_ROOM} {b.get('label') or ''}"
+        want = presets.slug(str(name))
+        mine = {p["name"] for p in presets.all_presets(config.LIVING_ROOM)}
+        taken = {p["name"] for p in presets.all_presets(config.DEFAULT_ROOM)}
+        if want in taken or (path == "/presets/delete" and want not in mine):
+            raise ValueError("That look belongs to the bedroom.")
+
+
+def _guest_view(path: str, out):
+    """Take the bedroom out of an answer that reports on both rooms."""
+    key = REMOTE_KEY[config.LIVING_ROOM]
+    if path.startswith("/remote/scenes") and isinstance(out, dict) and "scenes" in out:
+        out = dict(out, scenes=[r for r in out["scenes"] if r.get("room") == key])
+    if path == "/wallpapers" and isinstance(out, dict) and isinstance(out.get("rooms"), dict):
+        out = dict(out, rooms={k: v for k, v in out["rooms"].items()
+                               if k == config.LIVING_ROOM})
+    return out
 
 
 def page_allowed(ip: str, sent: str, proxied: bool = False,
@@ -6313,22 +6413,36 @@ def _remote_scene_run(body: dict) -> dict:
     return {"ok": True, "message": scene["name"] + " is on", "room": room}
 
 
-def _remote_boot() -> str:
+def _remote_boot(only: str | None = None) -> str:
     """What the remote needs before its first request, baked into the page:
     the apps (no address, only how each tile looks), the bedroom's status,
     and the scenes. It saves a round trip through the public door, which is
-    the slow part of every press (100 to 260 ms)."""
+    the slow part of every press (100 to 260 ms).
+
+    `only` is the one room a guest's page is fixed to ("living"). That page
+    gets its own room's scenes and nothing about the bedroom."""
     apps = [{k: a[k] for k in ("id", "name", "group", "color", "ink") if k in a}
             | {"search": bool(a.get("search"))}
             | ({"arrows": True} if a.get("arrows") else {})
             | ({"feed": True} if a.get("feed") else {}) for a in tvos_mod.APPS]
     boot = {"apps": apps, "groups": tvos_mod.GROUPS, "scenes": remote_scenes.load()}
-    try:
-        boot["bedroom"] = _tvos().status()
-    except Exception:
-        pass
+    if only:
+        boot["scenes"] = [r for r in boot["scenes"] if r["room"] == only]
+    else:
+        try:
+            boot["bedroom"] = _tvos().status()
+        except Exception:
+            pass
     # In a <script> block: no "</" may close it early.
     return json.dumps(boot, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def _rtc_run_living(room: str, actions: list) -> tuple[int, dict]:
+    """The Wi-Fi line of a guest confined to the living room: a press for any
+    other room is refused, whatever the page on the other end sent."""
+    if room != REMOTE_KEY[config.LIVING_ROOM]:
+        return 403, {"ok": False, "error": "This remote is the living room's."}
+    return _rtc_run(room, actions)
 
 
 def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
@@ -7060,7 +7174,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _serve_remote(self, room: str) -> None:
+    def _serve_remote(self, room: str, locked: bool = False) -> None:
         """The phone remote (web/remote.html), for both rooms.
 
         One page. The room picker at its top switches rooms without a
@@ -7068,12 +7182,17 @@ class Handler(BaseHTTPRequestHandler):
         the bedroom, /living-room/ the living room. The living room's TV is
         reached through livingroom_gateway; its lights, looks, wallpaper and
         TJ's feeder live on this machine, so they are called here directly
-        and keep working while the P3 is off."""
+        and keep working while the P3 is off.
+
+        `locked` is a guest's copy: the room is fixed to `room`, the page
+        holds no token (the gate's own header authorises his requests, as on
+        web/livingroom.html), and nothing about the other room is in it."""
         text = (config.APP_DIR / "web" / "remote.html").read_text()
         for key, value in (("__REMOTE_ROOM__", room),
+                           ("__REMOTE_LOCK__", room if locked else ""),
                            ("__REMOTE_VERSION__", _remote_version()),
-                           ("__REMOTE_BOOT__", _remote_boot()),
-                           ("__TOKEN__", self._baked_token())):
+                           ("__REMOTE_BOOT__", _remote_boot(room if locked else None)),
+                           ("__TOKEN__", "" if locked else self._baked_token())):
             text = text.replace(key, value)
         body = text.encode()
         self.send_response(200)
@@ -7387,6 +7506,19 @@ class Handler(BaseHTTPRequestHandler):
         # was sent to his own page above, before this.
         guest_at_the_door = (path == "/" and self._proxied()
                              and sso_role(self._sso()) in GUEST_ROLES)
+        # A guest with the living room remote (Aaron, 2026-10-06). Every
+        # address he may have saved lands on it, and it is served fixed to
+        # the living room, with no token in it.
+        if (method == "GET" and self._proxied()
+                and sso_role(self._sso()) == LIVING_ROOM_REMOTE):
+            if path in ("/living-room", "/living-room/remote"):
+                return self._serve_remote("living", locked=True)
+            if path in ("/", "/app", "/remote", "/livingroom"):
+                self.send_response(302)
+                self.send_header("Location", "/living-room/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if (method == "GET" and not guest_at_the_door
                 and path in ("/", "/remote", "/tvos/home", "/stage", "/tvos/lightsync",
                              "/living-room", "/living-room/remote")):
@@ -7492,8 +7624,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/rtc/"):
             return self._rtc_route(method, path)
 
-        # The public owner app reaches the P3 through this same door. Guests
-        # remain on their existing light-only page; no role gains new rights.
+        # The phone remote reaches the P3 through this same door: the owner,
+        # and a guest with the living room remote (REMOTE_PATHS). The gate
+        # above already refused everyone else.
         if path == "/living-room" or path.startswith("/living-room/"):
             from homectl import livingroom_gateway
             return livingroom_gateway.serve(self, path, method, after_actions=_living_tv_follow,
@@ -7516,6 +7649,8 @@ class Handler(BaseHTTPRequestHandler):
         if confined:
             query["room"] = confined
             query["guest"] = "1"
+            # The intercom reads its room from the address.
+            query["to"] = REMOTE_KEY[confined]
 
         # The photograph the stage takes of itself, straight through as
         # bytes. Behind the token, like every other page that can see the
@@ -7737,6 +7872,11 @@ class Handler(BaseHTTPRequestHandler):
             body["room"] = confined
             body["strict"] = True
         try:
+            if confined:
+                if not isinstance(body, dict):
+                    raise ValueError("That is not a request this remote sends.")
+                _living_only(path, query, body)
+                return self._reply(200, _guest_view(path, handler(query, body)))
             self._reply(200, handler(query, body))
         except GONE:
             # The client hung up while the handler was still working. Nothing
@@ -7798,7 +7938,10 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(sdp, str) or not sdp.startswith("v=0"):
             return self._reply(400, {"ok": False, "error": "That is not an offer."})
         try:
-            return self._reply(200, {"ok": True, "type": "answer", "sdp": rtc.answer(sdp, _rtc_run)})
+            # A confined guest's line carries his own room's presses only.
+            confined = guest_room(sso_role(self._sso()) if self._proxied() else None)
+            run = _rtc_run_living if confined else _rtc_run
+            return self._reply(200, {"ok": True, "type": "answer", "sdp": rtc.answer(sdp, run)})
         except rtc.Unavailable as e:
             return self._reply(503, {"ok": False, "error": str(e)})
         except Exception as e:

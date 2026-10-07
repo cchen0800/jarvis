@@ -28,6 +28,21 @@ CHRIS = "chris@example.com"
 TV_GUEST = "tvguest@example.com"
 
 
+# Aaron held the lights-only role until 2026-10-06, when Chris gave him the
+# living room remote (tests/test_aaron_has_the_living_room_remote.py). The
+# lights-only role is what he falls back to if the remote is taken away, and
+# what the next guest gets, so these tests take the remote away first.
+_no_remote = patch.object(server, "REMOTE_GUEST_EMAILS", frozenset())
+
+
+def setUpModule() -> None:
+    _no_remote.start()
+
+
+def tearDownModule() -> None:
+    _no_remote.stop()
+
+
 def _allowed(path: str, who: str) -> bool:
     """The rule as a request through the public door sees it."""
     return server.api_allowed(path, "127.0.0.1", "", proxied=True, sso=who)

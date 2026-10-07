@@ -122,6 +122,9 @@ body[data-open="none"] .scrim { opacity: 0; }
 .capsule { height: 44px; padding: 0 14px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; --press: .97; }
 .capsule .ic { transition: transform .26s var(--ease-out); }
 .capsule[aria-expanded="true"] .ic { transform: rotate(180deg); }
+/* A page fixed to one room (remote.js LOCK): the name, with no menu to open. */
+.one-room #room-button { pointer-events: none; }
+.one-room #room-button .ic { display: none; }
 .alive { width: 8px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .4); transition: background .3s, box-shadow .3s; }
 .alive.up { background: #7ef0a8; box-shadow: 0 0 8px rgba(126, 240, 168, .9); }
 .alive.bad { background: #ff8f7a; box-shadow: 0 0 8px rgba(255, 143, 122, .7); }

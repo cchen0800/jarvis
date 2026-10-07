@@ -600,8 +600,10 @@ class ThePhonesPowerKey(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_a_guest_cannot_reach_it(self):
+        # The living room remote has it (Aaron, 2026-10-06). The lights
+        # page and the bedroom TV guest do not.
         self.assertNotIn("/living-tv", server.GUEST_PATHS | server.TV_PATHS)
-        for role in server.GUEST_ROLES:
+        for role in (server.LIVING_ROOM_GUEST, server.LIVING_ROOM_AND_TV):
             self.assertNotIn("/living-tv", server.allowed_paths(role))
 
 

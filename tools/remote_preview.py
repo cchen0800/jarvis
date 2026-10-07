@@ -10,11 +10,13 @@ A video app opens on its menus, with nothing playing, the way a real one
 does. A click on the pad or the picture, or OK, starts a video, and Back
 leaves it. A music app has its song from the start.
 
-    .venv/bin/python tools/remote_preview.py [port] [--pool PATH]
+    .venv/bin/python tools/remote_preview.py [port] [--pool PATH] [--as EMAIL]
 
 Then open http://127.0.0.1:18147/remote (or /living-room/) in a window the
 size of a phone. --pool points at a wallpapers.json to show real pictures;
-without one the page shows its plain dark background.
+without one the page shows its plain dark background. --as shows the page a
+signed-in person gets through the public door, such as a guest's
+(--as aaronmhung@gmail.com), and applies that person's limits to every call.
 """
 from __future__ import annotations
 
@@ -34,6 +36,11 @@ POOL = None
 if "--pool" in args:
     i = args.index("--pool")
     POOL = Path(args[i + 1])
+    del args[i:i + 2]
+AS = None
+if "--as" in args:
+    i = args.index("--as")
+    AS = args[i + 1].strip().lower()
     del args[i:i + 2]
 PORT = int(args[0]) if args else 18147
 
@@ -381,6 +388,11 @@ def main() -> None:
     gw.Gateway.from_file = staticmethod(lambda: p3)
     gw.PUBLIC_ORIGIN = f"http://127.0.0.1:{PORT}"
     server.TOKEN = ""          # loopback only; nothing real is baked into the page
+    if AS:
+        # Every request reads as one that came through the public door with
+        # the gate's own header naming this person.
+        server.Handler._proxied = lambda self: True
+        server.Handler._sso = lambda self: AS
     server._TVOS["remote"] = tvos.Remote(PretendHands().hands(),
                                          tvos.Recent(Path(tempfile.mkdtemp()) / "recent.json"))
     # The bedroom's picture, while an app is open, and scenes kept apart

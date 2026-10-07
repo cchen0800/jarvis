@@ -29,6 +29,21 @@ CHRIS = "chris@example.com"
 AARON = "aaronmhung@gmail.com"
 
 
+# Aaron held the lights-only role until 2026-10-06, when Chris gave him the
+# living room remote (tests/test_aaron_has_the_living_room_remote.py). The
+# lights-only role is what he falls back to if the remote is taken away, and
+# what the next guest gets, so the guest in these tests is Aaron with the remote taken away.
+_no_remote = patch.object(server, "REMOTE_GUEST_EMAILS", frozenset())
+
+
+def setUpModule() -> None:
+    _no_remote.start()
+
+
+def tearDownModule() -> None:
+    _no_remote.stop()
+
+
 class Sink(io.BytesIO):
     def close(self) -> None:  # keep the bytes readable after the reply
         pass

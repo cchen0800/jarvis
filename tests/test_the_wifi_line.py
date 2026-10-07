@@ -120,9 +120,12 @@ class Served(unittest.TestCase):
 
 class TheDoor(Served):
     def test_only_the_owner_gets_a_line(self):
-        for who in ("aaronmhung@gmail.com", "stranger@example.com"):
-            code, _ = self.through_google("/rtc/offer", {"sdp": "v=0\r\n"}, who=who)
-            self.assertEqual(code, 401, who)
+        # A guest with only the lights page. The living room remote has a
+        # line of its own (tests/test_aaron_has_the_living_room_remote.py).
+        with patch.object(server, "REMOTE_GUEST_EMAILS", frozenset()):
+            for who in ("aaronmhung@gmail.com", "stranger@example.com"):
+                code, _ = self.through_google("/rtc/offer", {"sdp": "v=0\r\n"}, who=who)
+                self.assertEqual(code, 401, who)
 
     def test_the_offer_must_come_from_the_remote(self):
         code, _ = self.through_google("/rtc/offer", {"sdp": "v=0\r\n"}, **{"X-Jarvis-Remote": "0"})

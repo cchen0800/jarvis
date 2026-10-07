@@ -1,4 +1,7 @@
-"""Owner-only phone controls through the existing Google-gated public door.
+"""The living room TV's controls through the existing Google-gated public door.
+
+For the owner, and since 2026-10-06 for a guest with the living room remote
+(server.py REMOTE_PATHS). server.py decides who; this module decides what.
 
 A closed list of P3 API calls. No arbitrary targets, headers, cookies, URLs,
 TV display/PIN page, browser debugging or SSH access. The separate P3
@@ -130,7 +133,7 @@ class Gateway:
 
 
 def serve(handler, path: str, method: str, after_actions=None, watch=None):
-    """Called only AFTER Handler's normal owner gate has admitted the request.
+    """Called only AFTER Handler's own gate (api_allowed) has admitted the request.
 
     `after_actions` gets the body of a press the P3 took (server.py uses it
     to bring the TV itself to the Jarvis screen when an app opens).

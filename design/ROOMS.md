@@ -140,6 +140,46 @@ He cannot save, delete or reorder them, because sharing a look is not the
 same as being able to delete one Chris sleeps by. That is one line in
 `GUEST_PATHS` if he wants it opened.
 
+## Aaron has the remote
+
+Built 2026-10-06. Chris asked for Aaron to have every panel of the phone
+remote for the living room, with the room picker fixed to the living room
+and nothing of the bedroom.
+
+**What he opens.** The same address, jarvis.leveragedxlabs.com. Every
+address he may have saved (`/`, `/app`, `/remote`, `/livingroom`) sends him
+to `/living-room/`, which is `web/remote.html` with its room fixed. The room
+name at the top is a label and opens no menu. The four tabs work: the TV,
+the lights, TJ's feeder and the settings.
+
+**How the server knows him.** A third kind of guest, `living_room_remote`,
+named in `HOMECTL_LIVING_REMOTE_EMAILS` (default: Aaron). `REMOTE_PATHS` in
+`server.py` is the list of what that guest may call. It is still a list of
+what is allowed. His page holds no token, the same as his old page.
+
+**How the bedroom stays shut.** Three layers, each one enough by itself:
+
+1. The bedroom TV's routes (`/tv`, `/tv/lock`, `/tvos/api/*`), the camera,
+   the old app and the settings are not on his list.
+2. Every request of his is forced to the living room and to `strict`, as
+   before.
+3. Some routes take a room another way, so `_living_only` checks each one:
+   a scene by its id, a look by its name, the intercom's and an effect's
+   target, and a press on the Wi-Fi line. An answer that covers both rooms
+   (the scenes, the screensaver choices) has the bedroom taken out.
+
+**Two things he does not get, because both rooms share them:** where a
+picture theme's words stand (`/wallpapers/layout`), and the order of the
+looks (`/presets/reorder`).
+
+**To take the remote away again:** set `HOMECTL_LIVING_REMOTE_EMAILS=` (empty)
+in `.env` on the Mini and restart. He falls back to the lights page. Do not
+take him off `HOMECTL_LIVING_ROOM_EMAILS` as well: he is on the gate's own
+list, so a name on no guest list reads as an owner.
+
+**To see what he sees, with nothing real behind it:**
+`.venv/bin/python tools/remote_preview.py 18152 --as aaronmhung@gmail.com`
+
 ### The one step left, and it is Chris's
 
 Aaron's address has to go on the gate's own allow-list on the Mini, the file

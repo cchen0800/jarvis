@@ -281,8 +281,12 @@ class TheDoorTests(unittest.TestCase):
         server._fx_stop.assert_not_called()
 
     def test_a_guest_cannot_press_it(self) -> None:
+        # A guest with only the lights page. With the living room remote
+        # (Aaron, 2026-10-06) Stop reaches the living room TV and no other:
+        # tests/test_aaron_has_the_living_room_remote.py.
         guest = dict(self.door, **{server.SSO_HEADER: AARON, "X-Jarvis-Remote": "1"})
-        status, _ = request("POST", "/fx/stop", b'{"to":"living"}', guest)
+        with patch.object(server, "REMOTE_GUEST_EMAILS", frozenset()):
+            status, _ = request("POST", "/fx/stop", b'{"to":"living"}', guest)
         self.assertEqual(status, 401)
         server._fx_stop.assert_not_called()
 
