@@ -28,19 +28,12 @@
     mask     a picture of exactly which pixels in those places are sky and
              sea (tools/picture_theme.py mask makes it), so the weather
              falls behind a plant or a window frame, not over it
-    veil     how thick the grey of bad weather lies, 1 unless given. A
-             picture that is all sky takes less (.6), or fog hides it whole.
     water    where the sun glints on water
     air      one place indoors where dust drifts in the sunlight
     cards    false for a theme that sets its own words on the picture (a
              poster, 75-under-the-sky.html) in place of the glass cards.
              The page puts them in an element of class pic-ui, so they go
-             away under the home screen, and reads the class pic-night on
-             the page for its pale ink.
-    pale     how dim the hour and the weather make the picture before the
-             ink turns pale: the sum of the colour laid over it, 330 unless
-             given (deep night only). Words set straight on the picture
-             need more (580), or dark ink sinks into a rain sky.
+             away under the home screen.
     layout   where the words go and how they look and move (see below).
              Left out, it is the glass cards along the foot. 'auto' has
              the layout chosen for the picture.
@@ -71,10 +64,11 @@
   PictureLayout (below) is the part that chooses; it needs no TV, so the
   phone can load this file and ask it the same question.
 
-  What is alive without a video: the real hour colours the picture (pink at
-  dawn, plain at midday, gold in the evening, deep blue at night), the real
-  weather shows outside its windows, the sea glints, dust drifts in the sun.
-  ?hour=21 shows an hour; ?sky=rain shows a weather (frame.js).
+  What is alive without a video: real rain and snow fall outside its
+  windows, the sea glints, dust drifts in the sun. ?sky=rain shows a weather
+  (frame.js). No colour is ever laid over the picture: it shows as bright at
+  midnight and in a storm as at noon (Chris, 2026-10-06: the hour's colour
+  left a quarter of the brightness at night).
 */
 (function () {
   const W = 1920, H = 1080, CW = 960, CH = 540;      // the weather is drawn at half size
@@ -199,12 +193,6 @@
   if (!window.Frame) return;                         // loaded by the phone, for the part above alone
 
   const el = Frame.el;
-  const mix = (a, b, f) => a.map((c, i) => c + (b[i] - c) * f);
-  // The colour laid over the picture at each hour. White changes nothing.
-  const HOURS = [[0, [50, 64, 116]], [4.8, [50, 64, 116]], [6.3, [255, 200, 180]], [8.5, [255, 255, 255]],
-    [16.3, [255, 255, 255]], [18.2, [255, 210, 154]], [19.3, [198, 130, 140]], [20.4, [50, 64, 116]], [24, [50, 64, 116]]];
-  const WEATHER = {clear: [255, 255, 255], cloud: [216, 222, 230], rain: [170, 180, 196], storm: [130, 140, 162],
-    snow: [208, 215, 226], fog: [228, 231, 234]};
   const ICON = {
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
@@ -226,8 +214,7 @@
     world.append(still, fx);
     const focus = cfg.focus || [.5, .5];
     world.style.transformOrigin = focus[0] * 100 + '% ' + focus[1] * 100 + '%';
-    const grade = el('div', 'pic-grade');
-    Frame.scene.append(world, grade, el('div', 'pic-homeshade'));
+    Frame.scene.append(world, el('div', 'pic-homeshade'));
     // How a still picture moves, there and back in 100 seconds (k goes 0 to 1 to 0).
     const drift = {
       pan: k => 'scale(1.035) translateX(' + ((k - .5) * 2.6).toFixed(4) + '%)',
@@ -266,33 +253,18 @@
       Frame.onRun(on => { shown = on; if (on) vids[front].play().catch(() => {}); else for (const v of vids) v.pause(); });
     }
 
-    // ---------------------------------------------------------- the hour and the weather
-    let kind = 'clear', night = false, toneSum = 765;
-    function tone() {
-      const d = new Date(), q = params.get('hour');
-      const hour = q !== null ? Number(q) : d.getHours() + d.getMinutes() / 60;
-      let i = 1; while (i < HOURS.length - 1 && HOURS[i][0] <= hour) i++;
-      const [h0, c0] = HOURS[i - 1], [h1, c1] = HOURS[i];
-      const byHour = mix(c0, c1, Math.min(1, Math.max(0, (hour - h0) / (h1 - h0))));
-      kind = Frame.sky(Frame.data.weather).kind;
-      const c = byHour.map((v, k) => Math.round(v * WEATHER[kind][k] / 255));
-      toneSum = c[0] + c[1] + c[2];
-      night = toneSum < (cfg.pale || 330);
-      root.style.setProperty('--tone', 'rgb(' + c.join(' ') + ')');
-      grade.style.display = c.every(v => v > 252) ? 'none' : '';
-      root.classList.toggle('pic-night', night);
-      seed();
-    }
+    // ---------------------------------------------------------- the weather
+    let kind = 'clear';
+    function weather() { kind = Frame.sky(Frame.data.weather).kind; seed(); }
 
-    // Rain, snow and fog, outside the windows only. The sea's glints and the
-    // dust in the sunbeam, by day and under a clear sky, while the picture
-    // is still (a video brings its own).
+    // Rain and snow, outside the windows only. The sea's glints and the dust
+    // in the sunbeam, under a clear sky, while the picture is still (a video
+    // brings its own).
     const g = fx.getContext('2d');
     const box = r => [r[0] * CW, r[1] * CH, (r[2] - r[0]) * CW, (r[3] - r[1]) * CH];
     const outside = (cfg.outside || []).map(box), water = (cfg.water || []).map(box), air = cfg.air ? box(cfg.air) : null;
     let mask = null;
     if (cfg.mask) { const m = new Image(); m.onload = () => { mask = m; }; m.src = cfg.mask; }
-    const veil = cfg.veil == null ? 1 : cfg.veil;
     const glints = [];
     for (const r of water) for (let n = Math.min(70, Math.max(3, Math.round(r[2] * r[3] / 260))); n > 0; n--)
       glints.push({x: r[0] + Math.random() * r[2], y: r[1] + Math.random() * r[3], p: Math.random() * 6.3, s: .5 + Math.random() * .9});
@@ -309,18 +281,13 @@
     }
     function draw(t, dt) {
       g.clearRect(0, 0, CW, CH);
-      if (outside.length && kind !== 'clear') {
+      if (outside.length && drops.length) {
         g.save();
         g.beginPath(); for (const r of outside) g.rect(...r); g.clip();
-        // A grey veil takes the summer blue out of the sky; fog is the veil alone, thick.
-        g.fillStyle = kind === 'fog' ? 'rgb(236,240,243)' : kind === 'cloud' ? 'rgb(206,214,224)' : kind === 'snow' ? 'rgb(222,228,236)' : 'rgb(176,188,204)';
-        g.globalAlpha = veil * (kind === 'fog' ? .66 : kind === 'cloud' ? .3 : kind === 'snow' ? .42 : .44);
-        g.fillRect(0, 0, CW, CH);
-        g.globalAlpha = 1;
         if (kind === 'snow') {
           g.fillStyle = 'rgba(255,255,255,.92)';
           for (const d of drops) { d.y += d.v * dt; d.x += Math.sin(t * .6 + d.v) * 6 * dt; if (d.y > CH) { d.y = -2; d.x = Math.random() * CW; } g.fillRect(d.x, d.y, 2, 2); }
-        } else if (drops.length) {
+        } else {
           g.strokeStyle = 'rgba(240,246,252,.5)'; g.lineWidth = 1; g.beginPath();
           for (const d of drops) { d.y += d.v * dt; d.x += d.v * .12 * dt; if (d.y > CH) { d.y = -10; d.x = Math.random() * CW; } g.moveTo(d.x, d.y); g.lineTo(d.x + 1.4, d.y + 11); }
           g.stroke();
@@ -328,7 +295,7 @@
         if (mask) { g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0, CW, CH); }
         g.restore();
       }
-      if (moving || night || (kind !== 'clear' && kind !== 'cloud')) return;
+      if (moving || (kind !== 'clear' && kind !== 'cloud')) return;
       for (const s of glints) {
         const a = Math.max(0, Math.sin(t * s.s + s.p)) ** 8;
         if (a > .03) { g.fillStyle = 'rgba(255,255,255,' + (a * .9).toFixed(2) + ')'; g.fillRect(s.x, s.y, 2 + a * 3, 1); }
@@ -424,7 +391,7 @@
       if (!w || !layout) return;
       const look = layout.look, temp = Math.round(w.temp) + '°', sky = String(w.sky || ''), low = Number.isFinite(w.low) ? 'low ' + Math.round(w.low) + '°' : '';
       if (look === 'glass') {
-        const k = Frame.sky(w).kind, name = k === 'storm' ? 'rain' : k === 'clear' ? (night ? 'moon' : 'sun') : k;
+        const s = Frame.sky(w), k = s.kind, name = k === 'storm' ? 'rain' : k === 'clear' ? (s.night ? 'moon' : 'sun') : k;
         P.weather.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[name] + '</svg>';
         P.weather.append(el('b', '', temp), el('span', '', [sky, low].filter(Boolean).join(' · ')));
       } else if (look === 'poster') P.weather.textContent = sky.toLowerCase() + ', ' + temp + '.';
@@ -513,9 +480,9 @@
       for (const n of ui.querySelectorAll('.pic-unit')) {
         const r = n.getBoundingClientRect();
         if (!r.width) continue;
-        const u = map ? PictureLayout.under(map, (r.left - s.left) / k, (r.top - s.top) / k, (r.right - s.left) / k, (r.bottom - s.top) / k) : {lum: night ? 60 : 200, busy: 50};
-        const lit = u.lum * toneSum / 765, need = Math.min(1, u.busy / 110 + Math.max(0, 1 - Math.abs(lit - 150) / 50) * .7);
-        n.classList.toggle('pale', lit < 150);
+        const u = map ? PictureLayout.under(map, (r.left - s.left) / k, (r.top - s.top) / k, (r.right - s.left) / k, (r.bottom - s.top) / k) : {lum: 200, busy: 50};
+        const need = Math.min(1, u.busy / 110 + Math.max(0, 1 - Math.abs(u.lum - 150) / 50) * .7);
+        n.classList.toggle('pale', u.lum < 150);
         n.style.setProperty('--shade', (need < .25 ? 0 : Math.min(.4, need * .4)).toFixed(2));
       }
     }
@@ -534,7 +501,7 @@
 
     let first = true, shownTime = hm.textContent;
     Frame.onData((d, changed) => {
-      if (changed.has('weather')) { tone(); fillWeather(d.weather); }
+      if (changed.has('weather')) { weather(); fillWeather(d.weather); }
       if (changed.has('music')) fillSong(d.music);
       if (changed.has('headline')) {
         const h = d.headline;
@@ -546,7 +513,7 @@
       fit();
     });
     Frame.onMinute(d => {
-      tone(); fillWeather(Frame.data.weather); fillDate(d);
+      fillWeather(Frame.data.weather); fillDate(d);
       const now = hm.textContent, was = shownTime;
       shownTime = now;
       if (layout && was && was !== now && !Frame.home) { hm.textContent = was; change(P.time, () => { hm.textContent = now; }); }

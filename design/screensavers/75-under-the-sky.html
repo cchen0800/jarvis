@@ -4,9 +4,8 @@
 <link rel="stylesheet" href="picture.css">
 <style>
 /* The poster's own type: one heavy plain face in a dark sea blue, set
-   straight on the cloud with no card behind it. At night the ink goes pale. */
+   straight on the cloud with no card behind it. */
 :root{--ink:#0b3850;--muted:#0b3850}
-.pic-night{--ink:#eef2f5;--muted:#eef2f5}
 .fr-top{display:none}
 .sky{position:absolute;left:640px;top:240px;display:grid;grid-template-columns:500px 420px;
   color:var(--ink);font-family:"Geist","Helvetica Neue",Arial,sans-serif;font-size:21px;line-height:1.22;font-weight:500}
@@ -54,10 +53,8 @@ Picture({
   video: 'pictures/under-the-sky.mp4',
   fade: 3,
   cards: false,
-  pale: 580,
   focus: [.52, .56],
   outside: [[0, 0, 1, 1]],
-  veil: .6,
 });
 
 const el = Frame.el;

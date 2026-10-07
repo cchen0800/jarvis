@@ -344,7 +344,7 @@ def make(args, source: str = "") -> str:
     motion = re.sub(r"\s+", " ", str(first.get("motion") or "")).strip()[:300] or "Clouds drift slowly and light shifts gently."
     page = dict(id=theme, name=name, slug=slug, pitch=pitch, motion=motion, map=hexmap, ink=ink, fx=round(fx, 3), fy=round(fy, 3),
                 day=datetime.date.today().isoformat(), source=f", from {source}" if source else "", video="",
-                air="\n  outside: [[0, 0, 1, 1]],\n  veil: .6," if second.get("open_air") is True else "")
+                air="\n  outside: [[0, 0, 1, 1]]," if second.get("open_air") is True else "")
     (THEMES / f"{theme}.html").write_text(PAGE.format(**page))
 
     if args.video and env("FAL_KEY"):

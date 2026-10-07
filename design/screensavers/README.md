@@ -37,10 +37,11 @@ there and run the script again. Do not edit the page by hand.
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds
-them on Pinterest). The picture fills the screen and is the theme: the real
-hour colours it (pink at dawn, plain at midday, gold in the evening, deep
-blue at night), the real weather shows outside its windows, the sea glints
-and dust drifts in the sun. The clock, the song and the story sit on glass
+them on Pinterest). The picture fills the screen and is the theme: real
+rain and snow fall outside its windows, the sea glints and dust drifts in
+the sun. No colour is laid over it by the hour or the weather, so it is as
+bright at night as at noon (until 2026-10-06 a deep blue at night left a
+quarter of the brightness, and Chris asked for no tint at all). The clock, the song and the story sit on glass
 cards at the foot. Under the home screen the picture stays alone, with a
 soft shade at the head and the foot so the home screen's text reads.
 

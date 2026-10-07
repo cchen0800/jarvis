@@ -9,11 +9,9 @@
    marks of someone who read it with two pens. A red pen circles the
    temperature and underlines the end of the story, and a yellow marker lies
    over the date. The small labels are typewriter letters. The letters are
-   always the ink, and the colour is in the marks. At night the ink goes pale
-   and the two paper slips go dark. */
+   always the ink, and the colour is in the marks. */
 :root{--ink:#131313;--muted:#131313;--paper:#fff7ea;--red:#e4472b;--yellow:#f4b93a;--blue:#3349a3;--edge:#131313;
   --news:"Schibsted Grotesk","Geist","Helvetica Neue",Arial,sans-serif;--type:"DM Mono",ui-monospace,Menlo,Consolas,monospace}
-.pic-night{--ink:#f6efe0;--muted:#f6efe0;--paper:#1b2036;--yellow:#d9a02c;--edge:#05060c}
 .fr-top{display:none}
 .mk>*{position:absolute}
 .mk{font-family:var(--news);color:var(--ink)}
@@ -62,9 +60,7 @@ Picture({
   fade: 3,
   focus: [0.5, 0.36],
   outside: [[0, 0, 1, 1]],
-  veil: .6,
   cards: false,
-  pale: 580,
 });
 
 const el = Frame.el;
