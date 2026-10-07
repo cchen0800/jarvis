@@ -803,7 +803,10 @@
     addEventListener('hashchange',showScreen);
     document.addEventListener('keydown',event=> {
       const dir={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
-      if(standbyOn) {event.preventDefault();if(!(dir && saver?.key(dir))) activity();return;}
+      // OK and Back go to the screensaver too: a theme that took the remote
+      // uses them (tvos/standby.js, themeKey). Unused, they wake the TV.
+      const asleep=dir || {Enter:'enter',' ':'enter',Escape:'escape',Backspace:'back'}[event.key];
+      if(standbyOn) {event.preventDefault();if(!(asleep && saver?.key(asleep))) activity();return;}
       activity();
       const cur=$('.focusable.is-focus') || document.activeElement;
       // Select presses the highlighted thing ourselves, so it works whether

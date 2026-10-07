@@ -1740,7 +1740,10 @@
             ArrowUp: "up",
             ArrowDown: "down",
           }[e.key];
-          if (name === "keydown" && sleeping() && !waking && dir && saver.key(dir)) {
+          // OK and Back go to the screensaver too: a theme that took the
+          // remote uses them (standby.js, themeKey). Unused, they wake the TV.
+          const asleep = dir || { Enter: "enter", " ": "enter", Escape: "escape", Backspace: "back" }[e.key];
+          if (name === "keydown" && sleeping() && !waking && asleep && saver.key(asleep)) {
             e.preventDefault();
             e.stopImmediatePropagation();
             return;

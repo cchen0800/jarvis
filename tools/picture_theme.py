@@ -45,6 +45,12 @@ shape (tall) and too small, so the steps are:
         1920x1080, no sound, ready to start before it has all arrived. Then
         add `video: 'pictures/cloud-door.mp4'` to the theme page. Free.
 
+    .venv/bin/python tools/picture_theme.py scene PICTURE city-harbour --ask-file ASK.txt
+        For a new place in the world of a picture Chris likes (the living
+        cities, city.js). The image model gets the picture as the style to
+        copy and ASK.txt as what to paint, and paints a new 16:9 backdrop.
+        Writes city-harbour.jpg and its soft copy. About 25 cents.
+
     .venv/bin/python tools/picture_theme.py thumb 73-seaside-kitchen
         Takes the screenshot and makes the tile the phone shows. Free.
 
@@ -95,20 +101,21 @@ def ffmpeg(*args: str, data: bytes | None = None) -> bytes:
     return got.stdout
 
 
-def paint(args, ask: str, smooth: str = "", quality: str = "3") -> None:
+def paint(args, ask: str, smooth: str = "", quality: str = "3", keep: bool = True) -> None:
     """Send the picture and what to do with it to the image model; write the backdrop and its soft copy."""
     from google import genai
     from google.genai import types
 
     src = Path(args.picture)
     PICTURES.mkdir(exist_ok=True)
-    shutil.copyfile(src, PICTURES / f"{args.slug}-source{src.suffix.lower()}")
+    if keep:
+        shutil.copyfile(src, PICTURES / f"{args.slug}-source{src.suffix.lower()}")
     turn = ["-vf", TURN[args.turn]] if getattr(args, "turn", None) else []
     png = ffmpeg("-i", str(src), *turn, "-f", "image2pipe", "-vcodec", "png", "-")
     client = genai.Client(api_key=key())      # held in a name: a client nobody holds closes before it sends
     got = client.models.generate_content(
         model=MODEL,
-        contents=[types.Part.from_bytes(data=png, mime_type="image/png"), ask.format(more=args.more)],
+        contents=[types.Part.from_bytes(data=png, mime_type="image/png"), ask.replace("{more}", getattr(args, "more", ""))],
         config=types.GenerateContentConfig(
             response_modalities=["IMAGE"],
             image_config=types.ImageConfig(aspect_ratio="16:9", image_size="4K")))
@@ -133,6 +140,12 @@ def clean(args) -> None:
     # screen. Smooth what is nearly flat and leave the edges, then add a
     # little grain so the smooth sky does not show bands.
     paint(args, CLEAN, ",bilateral=sigmaS=14:sigmaR=0.035,noise=alls=4:allf=u", quality="2")
+
+
+def scene(args) -> None:
+    # The picture is only the style here, so it is not kept beside each
+    # backdrop: one copy of it is enough (pictures/city-source.*).
+    paint(args, Path(args.ask_file).read_text().strip(), quality="2", keep=False)
 
 
 def page(theme: str) -> tuple[Path, str]:
@@ -244,6 +257,11 @@ def main() -> None:
     c.add_argument("--turn", choices=sorted(TURN), help="turn a picture that lies on its side first")
     c.add_argument("--more", default="", help="a sentence on what to keep or leave out")
     c.set_defaults(run=clean)
+    n = sub.add_parser("scene", help="paint a new place in the style of a picture (about 25 cents)")
+    n.add_argument("picture", help="the picture whose style and world to copy")
+    n.add_argument("slug", help="the backdrop's name in the file names, e.g. city-harbour")
+    n.add_argument("--ask-file", required=True, help="a text file that says what to paint")
+    n.set_defaults(run=scene)
     m = sub.add_parser("mask", help="find the sky and the sea inside the theme's `outside` places")
     m.add_argument("theme", help="e.g. 73-seaside-kitchen")
     m.set_defaults(run=mask)

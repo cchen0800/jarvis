@@ -398,5 +398,40 @@ window.THEMES = [
   "group": "Alive",
   "family": "smiski / toy town",
   "pitch": "A town of 50 Smiskis on an island in a very blue sky, seen from above. They walk two streets, talk at a fountain, sit at a pond and ride boards at a skate spot, and the island floats."
+ },
+ {
+  "id": "79-high-window",
+  "name": "High window",
+  "group": "Cities",
+  "family": "living city",
+  "pitch": "A room high above a crowded sunlit city, from a picture Chris picked. Cars, aircraft and airships move through it for ever, a green terminal on the wall types the news, the city's own screens show the time, the weather and the story's photo, and Up on the remote looks closer at seven places."
+ },
+ {
+  "id": "80-cloud-deck",
+  "name": "Cloud deck",
+  "group": "Cities",
+  "family": "living city",
+  "pitch": "A lounge near the top of a spire, above a slow sea of cloud under a deep blue sky. Aircraft and airships cross between the tower tops, and a split-flap board on the wall flaps the time and each new story into place."
+ },
+ {
+  "id": "81-harbour-shop",
+  "name": "Harbour shop",
+  "group": "Cities",
+  "family": "living city",
+  "pitch": "A boat repair shop on the harbour on a bright morning. The sea sparkles, a ferry crosses, gulls pass, the lighthouse turns, and a teleprinter on the wall prints the time and the news on a long sheet of paper."
+ },
+ {
+  "id": "82-golden-roof",
+  "name": "Golden roof",
+  "group": "Cities",
+  "family": "living city",
+  "pitch": "A rooftop terrace in low gold evening light. Trains cross a long viaduct, cars run the avenue, and a big sign of small lamps shows the time and runs each new story in from the right. Three bulbs of the string are the room's lights."
+ },
+ {
+  "id": "83-blue-hour",
+  "name": "Blue hour",
+  "group": "Cities",
+  "family": "living city",
+  "pitch": "A noodle stall on a high terrace just after sunset, every window lit. Lit trains and cars with head lamps move below, a shop sign flickers to bring each new story, and the paper lanterns are the room's lights, in their own colours."
  }
 ];

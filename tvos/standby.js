@@ -23,6 +23,8 @@
 //
 // Left and right change the scene, and it then stays. Up and down hide and
 // show the cards. Any other key is the page's to treat as "wake up".
+// A living city (themes 79 to 83) takes Up to look closer, and then the
+// arrows, OK and Back, until Back or 40 quiet seconds give them back.
 //
 // Coming up and going away is one move in two directions, and the clock is
 // its hinge (Chris, 2026-10-04: "a really nice, beautiful one"). Both home
@@ -586,7 +588,7 @@
       return {room:data.room,
         weather:w?{temp:w.temp,low:w.low,sky:cap(w.sky),wind:w.wind}:null,
         music:m?.track?{track:m.track,artist:m.artist||'',art:m.art||'',progress:Math.min(1,at)}:null,
-        lights:data.lights.slice(0,3).map(l=>({name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
+        lights:data.lights.slice(0,3).map(l=>({key:l.key,name:l.name,on:Boolean(l.on),color:l.color,value:lightValue(l)})),
         headline:h?{source:h.source||'',ago:ago(h.at),title:h.title,photo:h.photo||''}:null};
     }
     // A theme made from a picture takes a layout (where its words stand):
@@ -595,12 +597,38 @@
     const LAYOUT=/^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$/;
     const layoutOf=id=>{const l=data.layouts?.[id];return typeof l==='string' && LAYOUT.test(l)?l:'';};
     function postTheme() {
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id)},location.origin);
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true},location.origin);
+    }
+    // A theme may take the remote (a living city, design/screensavers/city.js).
+    // It says {keys:'up'}: Up is mine while my words show. Then {keys:'all'}:
+    // every arrow, OK and Back are mine, until it says {keys:''} again. It may
+    // also ask for the next story ({story:1}) and for one of the room's lights
+    // to be switched ({light:key}), each after a press of the remote.
+    const THEME_KEYS=['up','down','left','right','enter','space','back','escape','backspace'];
+    let themeKeys='',themeKeysAt=0;
+    addEventListener('message',e=>{
+      if(!frame || e.source!==frame.contentWindow || !e.data || typeof e.data!=='object') return;
+      if(typeof e.data.keys==='string') {themeKeys=shown && ['up','all'].includes(e.data.keys)?e.data.keys:'';themeKeysAt=Date.now();}
+      if(!shown) return;
+      if(e.data.story===1 && data.headlines.length>1) turnStory();
+      if(typeof e.data.light==='string') {const l=data.lights.slice(0,3).find(x=>x.key===e.data.light);if(l) opts.onToggleLight?.(l.key);}
+    });
+    // The key goes to the theme: true when it did. A theme that holds every
+    // key and then says nothing for a minute has lost them, so a theme that
+    // broke can never keep the TV asleep.
+    function themeKey(name) {
+      if(!frame || !isTheme(scene) || !THEME_KEYS.includes(name)) return false;
+      if(themeKeys==='all' && Date.now()-themeKeysAt>60000) themeKeys='';
+      if(themeKeys!=='all' && !(themeKeys==='up' && name==='up' && !root.classList.contains('bare'))) return false;
+      themeKeysAt=Date.now();
+      frame.contentWindow?.postMessage({key:name},location.origin);
+      return true;
     }
     let paused=false;
     function openTheme(id) {
       if(frame?.dataset.id===id) return;
       closeTheme();
+      themeKeys='';
       frame=el('iframe');frame.dataset.id=id;frame.tabIndex=-1;
       frame.setAttribute('aria-hidden','true');frame.setAttribute('scrolling','no');
       frame.addEventListener('load',postTheme);
@@ -612,6 +640,7 @@
     }
     function closeTheme() {
       if(!frame) return;
+      themeKeys='';
       frame.remove();frame=null;under.hidden=true;
       try {opts.onUnder?.(null);} catch {}
     }
@@ -835,7 +864,7 @@
       },
       hide() {
         if(!shown) return;
-        shown=false;flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
+        shown=false;themeKeys='';flow.stop();smiski.stop();timers.forEach(clearInterval);timers=[];
         settling.forEach(a=>a.cancel());settling.clear();
         postTheme();
         goAway();
@@ -857,8 +886,10 @@
       get under() {return frame?.dataset.id||null;},
       // Left and right change the scene and keep it; up and down hide or
       // show the cards. Anything else is not ours: the page wakes the TV.
+      // A theme that took the remote comes first (themeKey).
       key(name) {
         if(!shown) return false;
+        if(themeKey(name)) return true;
         if(name==='left' || name==='right') {
           const list=ring(),i=list.indexOf(scene);
           pinnedScene=list[(i+(name==='right'?1:-1)+list.length)%list.length];setScene(pinnedScene,true);return true;
@@ -870,6 +901,7 @@
       // and right, answered with where it landed, so the phone can name it.
       step(dir) {
         if(!shown) return null;
+        themeKeys='';
         api.key(dir<0?'left':'right');
         return api.where();
       },

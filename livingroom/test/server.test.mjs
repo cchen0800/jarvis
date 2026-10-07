@@ -167,6 +167,18 @@ test('A theme made from a picture gets its picture, and not the picture as it ca
   }
 });
 
+test('A living city gets its script, its style and its backdrop',async t=> {
+  const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
+  t.after(()=> {app.server.closeAllConnections();app.server.close();});
+  const base='http://127.0.0.1:'+app.server.address().port;
+  for(const [path,type] of [['/themes/79-high-window.html','text/html'],['/themes/city.js','text/javascript'],['/themes/city.css','text/css'],
+    ['/themes/pictures/city-window.jpg','image/jpeg']]) {
+    const res=await fetch(base+path);assert.equal(res.status,200,path);assert.match(res.headers.get('content-type'),new RegExp('^'+type),path);await res.arrayBuffer();
+  }
+  // The picture the cities were painted from stays at home.
+  const res=await fetch(base+'/themes/pictures/city-source.webp');assert.notEqual(res.status,200);await res.arrayBuffer();
+});
+
 test('The Smiski clips are served from tvos/video, in byte ranges',async t=> {
   const app=createApp({browser:{status:async()=>({connected:true})}});app.server.listen(0,'127.0.0.1');await once(app.server,'listening');
   t.after(()=> {app.server.closeAllConnections();app.server.close();});

@@ -1,0 +1,68 @@
+/*
+  The part every living city shares (city.js). A city carries the time and
+  the news inside the picture, so the frame's own clock and cards are off.
+  A theme page sets --city-accent and may restyle the words that show while
+  the remote looks closer (.city-cap).
+*/
+:root{--city-accent:#ff4f8b;--city-ink:#fffdf4;
+  --city-display:"Big Shoulders Display","Anton",sans-serif;--city-label:"DM Mono",ui-monospace,Menlo,monospace}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.city-world{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;will-change:transform}
+.city-world img{position:absolute;left:0;top:0;width:1920px;height:1080px;display:block}
+.fr-scene canvas.city-cv{inset:auto;left:0;top:0;width:1920px;height:1080px;pointer-events:none}
+/* The board and each screen of the city: city.js bends each sheet onto its four corners and sizes this part to fit (laid). */
+.fr-scene canvas.city-board,.fr-scene canvas.city-screen{inset:auto;transition:opacity .6s}
+.fr-bare .city-board{opacity:0}
+
+/* The room's lights, as lamps in the picture (city.js, lamps). */
+.city-lamp,.city-lamp-glow{position:absolute;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .9s ease-in-out}
+.city-lamp.on{opacity:1;mix-blend-mode:color;background:radial-gradient(closest-side,var(--c) 0 58%,transparent 100%)}
+.city-lamp.off{opacity:1;mix-blend-mode:multiply;background:radial-gradient(closest-side,rgb(92 96 130) 0 56%,#fff 100%)}
+.city-lamp-glow.on{opacity:1;mix-blend-mode:screen;background:radial-gradient(closest-side,var(--c) 0,transparent 100%)}
+
+/* Under the home screen: a soft shade at the head and the foot, so the home screen's own words read. */
+.city-homeshade{position:absolute;inset:0;display:none;pointer-events:none;
+  background:linear-gradient(180deg,rgb(6 10 22 / .5) 0,transparent 26%),linear-gradient(0deg,rgb(6 10 22 / .62) 0,transparent 40%)}
+.fr-home .city-homeshade{display:block}
+
+/* Looking closer: the edges darken, a frame marks the place, the words stand at the foot. */
+.city-vig{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .9s ease-in-out;
+  background:radial-gradient(ellipse 66% 70% at 50% 44%,transparent 55%,rgb(5 9 20 / .5) 100%),
+    linear-gradient(0deg,rgb(5 9 20 / .9) 0,rgb(5 9 20 / .66) 22%,transparent 50%)}
+.city-looking .city-vig{opacity:1}
+.fr-home .city-vig{display:none}
+
+.city-ret{position:absolute;left:560px;top:190px;width:800px;height:460px;opacity:0;transform:scale(1.1);
+  transition:opacity .5s ease-in-out,transform .7s ease-in-out}
+.city-ret.on{opacity:1;transform:scale(1)}
+.city-ret i{position:absolute;width:44px;height:44px;border:3px solid var(--city-ink);filter:drop-shadow(0 1px 3px rgb(0 0 0 / .5))}
+.city-ret i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}
+.city-ret i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}
+.city-ret i:nth-child(3){right:0;bottom:0;border-left:0;border-top:0}
+.city-ret i:nth-child(4){left:0;bottom:0;border-right:0;border-top:0}
+
+.city-cap{position:absolute;left:96px;bottom:78px;width:1300px;color:var(--city-ink);opacity:0;transform:translateY(18px);
+  text-shadow:0 2px 18px rgb(4 8 20 / .8),0 0 3px rgb(4 8 20 / .5);
+  transition:opacity .5s ease-in-out,transform .6s ease-in-out}
+.city-cap.on{opacity:1;transform:none}
+.city-cap-k{font-family:var(--city-label);font-weight:500;font-size:26px;letter-spacing:.12em;color:var(--city-accent)}
+.city-cap-n{font-family:var(--city-display);font-weight:800;font-size:124px;line-height:.95;letter-spacing:-.01em;text-transform:uppercase;margin:8px 0 14px;white-space:nowrap}
+.city-cap-d small{display:block;font-family:var(--city-label);font-weight:500;font-size:24px;letter-spacing:.1em;text-transform:uppercase;opacity:.82;min-height:0}
+.city-cap-d small:empty{display:none}
+.city-cap-d span{display:block;font-family:"Geist",sans-serif;font-weight:600;font-size:40px;line-height:1.18;margin-top:6px;max-width:1240px;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.city-cap-a{display:flex;align-items:center;gap:16px;margin-top:22px;font-family:var(--city-label);font-weight:500;font-size:26px;letter-spacing:.06em;text-transform:uppercase}
+.city-cap-a:empty{display:none}
+.city-cap-a b{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:3px solid var(--city-ink);font-weight:500;font-size:22px;letter-spacing:0}
+
+.city-pips{position:absolute;right:96px;bottom:96px;display:flex;gap:14px;opacity:0;transition:opacity .5s ease-in-out}
+.city-looking .city-pips{opacity:1}
+.city-pips i{width:14px;height:14px;border-radius:50%;border:2px solid var(--city-ink);opacity:.7}
+.city-pips i.on{background:var(--city-accent);border-color:var(--city-accent);opacity:1;width:38px;border-radius:8px}
+
+.city-hint{position:absolute;left:50%;bottom:54px;transform:translate(-50%,14px);display:flex;align-items:center;gap:14px;opacity:0;
+  font-family:var(--city-label);font-weight:500;font-size:24px;letter-spacing:.14em;text-transform:uppercase;color:var(--city-ink);
+  text-shadow:0 2px 14px rgb(0 0 0 / .65);transition:opacity .8s ease-in-out,transform .8s ease-in-out}
+.city-hint.on{opacity:1;transform:translate(-50%,0)}
+.city-hint b{font-size:18px;color:var(--city-accent)}
+.fr-bare .city-hint{display:none}

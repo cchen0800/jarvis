@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Harbour shop</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="city.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@700&family=DM+Mono:wght@500&family=Dela+Gothic+One&display=block" rel="stylesheet">
+<style>
+:root{--city-accent:#ff7a59}
+</style>
+</head><body>
+<script src="frame.js" data-id="81-harbour-shop" data-name="Harbour shop"></script>
+<script src="city.js"></script>
+<script>
+// A boat repair shop on the harbour, on a bright morning. The third of the five cities made
+// from the picture Chris sent on 2026-10-06.
+// What moves on its own: the sea sparkles, a ferry crosses the bay and a small boat passes
+// far out, lorries and cars run the quay road, gulls cross low over the water, aircraft and
+// an airship cross the sky, the lighthouse turns its lamp, the kettle steams.
+// The news: the sheet of paper that hangs out of the teleprinter on the left wall. The old
+// sheet runs down and out, and the new one comes out of the machine a line at a time, with
+// the time printed at its head and the story's age stamped in red. The big screen on the
+// quay shows the story's photo, the tall narrow one beside it the weather.
+// The weather falls over the bay. The round teal light on the right wall is the room's
+// light. Up on the remote looks closer.
+City({
+  image: 'pictures/city-harbour.jpg',
+  fonts: ['700 20px "Courier Prime"', '20px "Anton"', '20px "Dela Gothic One"', '800 20px "Big Shoulders Display"'],
+  haze: '214,232,244',
+  window: [[545, 172], [1200, 196], [1840, 214], [1880, 260], [1850, 440], [1800, 600], [1735, 640], [1735, 760], [1785, 780], [1778, 822],
+    [450, 832], [440, 760], [410, 600], [396, 500], [400, 260], [470, 200]],
+  board: {kind: 'paper', quad: [[100, 372], [382, 366], [403, 872], [143, 905]]},
+  screens: [
+    {show: 'news', quad: [[1506, 468], [1680, 477], [1676, 668], [1506, 608]], haze: .06},
+    {show: 'weather', quad: [[1287, 460], [1333, 462], [1333, 550], [1287, 540]], haze: .16},
+  ],
+  roads: [{path: [[1470, 790, 26], [1330, 680, 14], [1215, 605, 6], [1160, 575, 3]], cars: 8, lanes: 1, gap: .8, low: true}],
+  rails: [
+    {path: [[420, 650, 11], [1150, 610, 8]], cars: 1, every: [30, 80], color: '#f4f1e8', stripe: '#d9583f', speed: .8},
+    {path: [[420, 512, 4], [1000, 506, 4]], cars: 1, every: [50, 120], color: '#e9eef2', stripe: '#3f8f9a', speed: .5, haze: .4},
+  ],
+  air: {x0: 400, x1: 1880, top: 190, horizon: 470, drop: 60, count: 10},
+  ships: {y: [230, 400], size: [90, 150]},
+  birds: {y: [300, 640], size: [6, 10], every: [25, 70]},
+  water: [[430, 500, 1160, 590, 8], [440, 600, 1130, 700, 12], [440, 700, 1250, 820, 14]],
+  glints: [[1230, 420, 1500, 640, 5], [1500, 300, 1800, 470, 4]],
+  beacons: [[702, 470, '#fff6d0', 4, 22], [1012, 424, '#ff4a3d', 2.6], [1093, 422, '#ff4a3d', 3.1], [1150, 425, '#ff4a3d', 2.2]],
+  steam: [{at: [1672, 866], size: .9, indoors: true}],
+  mist: [{box: [420, 440, 1300, 520], n: 4, alpha: .1, size: [260, 480], color: '225,238,248', speed: 4}],
+  dust: [470, 860, 1500, 1070, 12],
+  lamps: [{at: [1893, 463], r: 30}],
+  places: [
+    {name: 'Pier Screen', role: 'news', at: [1592, 560], zoom: 2},
+    {name: 'The Lighthouse', role: 'weather', at: [702, 520], zoom: 2.4},
+    {name: 'The Ferry', role: 'rail', at: [780, 640], zoom: 1.9, text: 'The next boat is yours', act: 'Call a boat'},
+    {name: 'Quay Road', role: 'view', at: [1330, 690], zoom: 2.2, text: 'Deliveries all day'},
+    {name: 'Far Domes', role: 'sky', at: [560, 400], zoom: 2.1, text: 'Airships leave from here'},
+    {name: 'Wall light', role: 'light', lamp: 0, at: [1860, 470], zoom: 2},
+  ],
+});
+</script>
+</body></html>

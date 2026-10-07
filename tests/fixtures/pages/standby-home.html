@@ -36,7 +36,8 @@
   const sync=()=>JarvisStandby.digits($('#time'),now());
   sync();
   window.woke=0;
-  window.saver=JarvisStandby.mount({onWake() {window.woke++;},
+  window.toggled=[];
+  window.saver=JarvisStandby.mount({onWake() {window.woke++;},onToggleLight(key) {window.toggled.push(key);},
     ...(location.search.includes('bare')?{}:{home:()=>({clock:$('#time'),parts:$$('#ampm,#date'),whole:$('#home')})})});
   for(const way of ['show','hide']) {const go=saver[way];saver[way]=(...a)=>{sync();return go(...a);};}
   saver.update({room:'Test',weather:{temp:61,sky:'clear',low:52}});

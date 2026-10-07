@@ -34,6 +34,72 @@ ahead of time inside the page (that is why it is 3 MB). Change the files
 there and run the script again. Do not edit the page by hand.
 `design/VILLAGE.md` is the plan.
 
+## Living cities (79 to 83)
+
+Chris, 2026-10-06, with a picture of a crowded sunlit city seen from a
+cluttered room: five "permanent living cities", full screen, the news at the
+side and not in the old cards, and something to do with the remote. They are
+five places in one painted city: 79 High window (his picture, made wide),
+80 Cloud deck, 81 Harbour shop, 82 Golden roof, 83 Blue hour.
+
+A city is one painted backdrop and `city.js`, which makes it live. Nothing in
+it is a loop of video, so it never repeats.
+
+- **What moves:** cars on the roads, trains on the viaduct, a ferry in the
+  harbour, aircraft at every distance, an airship or a flock of birds now and
+  then, glints on glass, steam, lights on the masts, and the camera, which
+  drifts a few pixels so no bright thing stays on the same dots.
+- **The news is on a board that belongs to the room,** at the side: a green
+  terminal types it (79), a split-flap board flaps it (80), a teleprinter
+  prints it (81), a sign of small lamps runs it in (82), a lit shop sign
+  flickers and comes back with it (83). The time, the weather and the song
+  are on the same board, or on the city's own screens.
+- **The city's screens are real:** one is the clock, one shows the story's
+  photo, one the weather, one the song's cover. Each is laid on its four
+  corners in the picture, so a screen seen from the side stays true.
+- **The weather falls over the city.** Rain, snow, fog and storm. Above the
+  clouds (80) no rain falls: the cloud thickens, and a storm flashes in it.
+- **Lamps in the picture are the room's lights:** in the light's own colour
+  when it is on, dim when it is off (the paper lanterns of 83, the bulbs of
+  82).
+- **No colour is laid over the picture by the hour.** 83 is painted just
+  after sunset, with every window lit, and stays that way.
+
+**The remote.** On the screensaver, with a city up:
+
+| Key | What it does |
+| --- | --- |
+| Up | Looks closer: the camera moves to the first place and names it |
+| Arrows | Go to the next place that way |
+| OK | Does that place's thing: the next story, another weather for a minute, an airship, a train, a light on or off |
+| Back | Goes out again (so does Down with no place below, and 40 quiet seconds) |
+
+Before Up, every key does what it always did: Left and Right change the
+theme, Down hides the board, OK wakes the TV. `tvos/standby.js` hands the keys
+over (`themeKey`), and takes them back by itself from a theme that says
+nothing for a minute. The phone's Previous and Next always change the theme.
+
+**To make another city:**
+
+1. Write what to paint in a text file and run
+   `.venv/bin/python tools/picture_theme.py scene PICTURE city-NAME --ask-file ASK.txt`
+   (about 25 cents). `PICTURE` is `pictures/city-window.jpg` made 1920 wide,
+   so the new place is painted in the same style. Ask for: an empty sky and
+   empty roads (the moving things are drawn), no words, two or three screens
+   that are switched off and face the viewer, and one large blank board at the
+   side, seen flat on. To change one thing in a backdrop, give the backdrop
+   itself as `PICTURE` and say "change only one thing".
+2. Copy a city page, name the picture, and open it with `?map`: the page
+   draws a grid with its numbers, and every road, screen and place you have
+   measured, over the picture. `./shot.sh NN-name.html 4 "&map&quiet"`.
+3. `?look=2` opens on the third place. A shot at 16 seconds catches a new
+   story arriving. `?sky=rain` shows a weather.
+4. Add the line to `themes.js` (group `Cities`) and make the tile.
+
+**The living room's P3 needs:** `city.js`, `city.css`, the five pages,
+`pictures/city-*.jpg` (not `city-source.webp`), the five tiles, `themes.js`,
+and the new `standby.js` and `app.js` (the keys).
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds

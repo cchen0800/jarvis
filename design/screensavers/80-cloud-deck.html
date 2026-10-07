@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cloud deck</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="city.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=DM+Mono:wght@500&family=Dela+Gothic+One&display=block" rel="stylesheet">
+<style>
+:root{--city-accent:#ffd34d}
+</style>
+</head><body>
+<script src="frame.js" data-id="80-cloud-deck" data-name="Cloud deck"></script>
+<script src="city.js"></script>
+<script>
+// The lounge near the top of a spire, above the clouds, at noon. The second of the five
+// cities made from the picture Chris sent on 2026-10-06.
+// What moves on its own: the cloud sea flows slowly round the towers, small aircraft cross
+// the blue at every distance, an airship passes now and then, lights blink on four masts,
+// glass glints on the towers, the kettle steams.
+// The news: the split-flap board on the right wall. Every letter that changes flaps through
+// the alphabet to its new one, so a new story rattles in over a few seconds, and the clock
+// on the board flaps once a minute. The big screen on the near tower shows the story's
+// photo, the screen on the left tower the weather.
+// No rain falls up here: bad weather thickens the cloud, and a storm flashes inside it.
+// The teal light on the left wall is the room's light. Up on the remote looks closer.
+City({
+  image: 'pictures/city-clouds.jpg',
+  fonts: ['600 20px "Barlow Condensed"', '20px "Dela Gothic One"', '800 20px "Big Shoulders Display"'],
+  haze: '214,230,246',
+  under: 'cloud',
+  window: [[60, 170], [110, 128], [240, 104], [700, 74], [1190, 44], [1290, 58], [1360, 100], [1405, 170], [1422, 300], [1420, 940], [60, 940]],
+  cover: [[[1190, 715], [1235, 712], [1370, 800], [1360, 835], [1300, 830], [1195, 750]]],
+  board: {kind: 'flap', cols: 13, quad: [[1537, 262], [1818, 208], [1822, 858], [1537, 772]]},
+  screens: [
+    {show: 'news', quad: [[952, 596], [1186, 608], [1186, 760], [955, 740]], haze: .06},
+    {show: 'weather', quad: [[178, 674], [396, 656], [396, 772], [182, 796]], haze: .08},
+  ],
+  air: {x0: 40, x1: 1425, top: 110, horizon: 560, drop: 120, count: 12, near: 15},
+  ships: {y: [210, 430], size: [120, 200]},
+  glints: [[100, 650, 420, 860, 3], [930, 600, 1300, 860, 4], [560, 480, 860, 820, 3]],
+  beacons: [[173, 530, '#ff4a3d', 2.6], [985, 432, '#ff4a3d', 3.1], [1152, 303, '#ffffff', 1.9], [603, 468, '#ff4a3d', 2.2]],
+  steam: [{at: [676, 932], size: .9, indoors: true}],
+  mist: [{box: [40, 600, 1420, 900], n: 8, alpha: .2, size: [240, 520], speed: 8, flat: .3}],
+  dust: [200, 940, 1200, 1070, 10],
+  lamps: [{at: [8, 565], r: 46}],
+  places: [
+    {name: 'Tower Nine', role: 'news', at: [1070, 680], zoom: 2.2},
+    {name: 'Weather Deck', role: 'weather', at: [288, 725], zoom: 2.3},
+    {name: 'Cloud Harbour', role: 'sky', at: [400, 380], zoom: 1.6, text: 'Airships cross here'},
+    {name: 'The Dome', role: 'view', at: [778, 700], zoom: 2.6, text: 'The cloud never stops moving'},
+    {name: 'Wall light', role: 'light', lamp: 0, at: [60, 600], zoom: 2},
+  ],
+});
+</script>
+</body></html>

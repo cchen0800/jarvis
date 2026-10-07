@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Blue hour</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="city.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=DM+Mono:wght@500&family=Dela+Gothic+One&display=block" rel="stylesheet">
+<style>
+:root{--city-accent:#ff5fa8}
+</style>
+</head><body>
+<script src="frame.js" data-id="83-blue-hour" data-name="Blue hour"></script>
+<script src="city.js"></script>
+<script>
+// A noodle stall on a high terrace, just after sunset. The fifth of the five cities made
+// from the picture Chris sent on 2026-10-06. The sky is still light, so this is not a dark
+// theme: every window and screen in the city is lit.
+// What moves on its own: lit trains cross the viaduct, cars with head lamps run the wet
+// avenue, aircraft with red and white lights cross the sky, windows wink across the city,
+// the bowls and the kettle steam, lights blink on the masts.
+// The news: the lit shop sign on the left wall. The tube flickers, and the new story is on
+// it when it comes back. The city's big screen is the clock, the screen beside it shows the
+// story's photo, the small far one the song's cover.
+// The weather falls over the city. The first three paper lanterns are the room's lights:
+// lit in the light's own colour, dim when it is off. Up on the remote looks closer.
+City({
+  image: 'pictures/city-dusk.jpg',
+  night: true,
+  fonts: ['20px "Dela Gothic One"', '500 20px "DM Mono"', '800 20px "Big Shoulders Display"'],
+  haze: '150,160,214',
+  pal: ['#ff5fa8', '#ff9a4d', '#2fd3c9', '#ffe066', '#f4efe6', '#6a7cff'],
+  window: [[352, 30], [1200, 46], [1920, 96], [1920, 860], [1560, 872], [560, 897], [540, 860], [352, 850]],
+  cover: [[505, 82], [817, 95], [1152, 105], [1474, 115], [1765, 125]].map(([x, y]) => Array.from({length: 10}, (_, i) => [x + 64 * Math.cos(i * Math.PI / 5), y + 70 * Math.sin(i * Math.PI / 5)])),
+  board: {kind: 'lightbox', clock: false, quad: [[72, 205], [338, 295], [338, 603], [80, 665]]},
+  screens: [
+    {show: 'clock', quad: [[1108, 388], [1398, 390], [1398, 546], [1108, 548]], glow: .1},
+    {show: 'news', quad: [[938, 453], [1056, 453], [1056, 520], [938, 520]], glow: .08},
+    {show: 'song', quad: [[1485, 428], [1533, 426], [1533, 470], [1485, 470]], haze: .2},
+  ],
+  roads: [{path: [[832, 842, 22], [822, 760, 13], [812, 700, 8], [806, 650, 4.5]], cars: 12, lanes: 2}],
+  rails: [{path: [[355, 492, 9], [1600, 496, 9]], cars: 7, every: [35, 90], hide: [[575, 705], [745, 1050]], color: '#cfd6ea', haze: .2}],
+  air: {x0: 350, x1: 1920, top: 60, horizon: 440, drop: 80, count: 11},
+  ships: {y: [180, 330], size: [100, 170]},
+  glints: [[360, 420, 1100, 700, 8], [1100, 560, 1900, 860, 8]],
+  beacons: [[737, 300, '#ff4a3d', 2.6], [783, 385, '#ff4a3d', 3.1], [1862, 130, '#ff4a3d', 2.1], [435, 490, '#ff4a3d', 2.9]],
+  steam: [{at: [900, 895], size: .9, indoors: true}, {at: [1358, 885], size: .8, indoors: true}, {at: [776, 852], size: .7, indoors: true, alpha: .18}],
+  mist: [{box: [350, 400, 1600, 470], n: 4, alpha: .06, size: [260, 480], color: '255,190,210', speed: 4}],
+  lamps: [{at: [505, 82], r: 62}, {at: [817, 95], r: 62}, {at: [1152, 105], r: 60}],
+  places: [
+    {name: 'Night Board', role: 'news', at: [997, 487], zoom: 2.6},
+    {name: 'Big Clock', role: 'weather', at: [1253, 468], zoom: 2.1},
+    {name: 'Overhead Line', role: 'rail', at: [640, 492], zoom: 2.4, text: 'The next train is yours'},
+    {name: 'Noodle Street', role: 'view', at: [822, 760], zoom: 2.3, text: 'Still wet from the rain'},
+    {name: 'The Needles', role: 'sky', at: [745, 360], zoom: 2.2, text: 'Airships leave from here'},
+    {name: 'First lantern', role: 'light', lamp: 0, at: [505, 120], zoom: 1.9},
+    {name: 'Second lantern', role: 'light', lamp: 1, at: [817, 130], zoom: 1.9},
+    {name: 'Third lantern', role: 'light', lamp: 2, at: [1152, 140], zoom: 1.9},
+  ],
+});
+</script>
+</body></html>

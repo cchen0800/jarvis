@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Golden roof</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="city.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=DotGothic16&family=DM+Mono:wght@500&family=Dela+Gothic+One&display=block" rel="stylesheet">
+<style>
+:root{--city-accent:#ffb62e}
+</style>
+</head><body>
+<script src="frame.js" data-id="82-golden-roof" data-name="Golden roof"></script>
+<script src="city.js"></script>
+<script>
+// A rooftop terrace in the low gold light of late afternoon. The fourth of the five cities
+// made from the picture Chris sent on 2026-10-06.
+// What moves on its own: trains cross the long viaduct, cars run the avenue both ways,
+// small aircraft and now and then an airship or a flock of birds cross the gold sky, glass
+// glints across the city, the kettle steams, dust hangs in the light.
+// The news: the big sign of small lamps on the right. The old story runs off to the left
+// and the new one runs in from the right, one lamp at a time, with the time, the date and
+// the weather in lamps above it. The big screen in the city shows the story's photo, the
+// one on the left the weather, the small far one the song's cover.
+// The weather falls over the city. Three bulbs of the string are the room's lights.
+// Up on the remote looks closer.
+City({
+  image: 'pictures/city-roof.jpg',
+  fonts: ['900 20px "Doto"', '700 20px "Doto"', '20px "DotGothic16"', '20px "Dela Gothic One"', '800 20px "Big Shoulders Display"'],
+  haze: '255,226,178',
+  pal: ['#ff5d73', '#ff8a3d', '#2fb8b0', '#ffd84a', '#f7efe0', '#7a5cd6'],
+  window: [[0, 0], [1920, 0], [1920, 208], [1298, 208], [1290, 792], [0, 796]],
+  board: {kind: 'led', quad: [[1346, 258], [1920, 258], [1920, 722], [1346, 722]], right: 30},
+  screens: [
+    {show: 'news', quad: [[922, 503], [1186, 507], [1186, 636], [922, 632]], haze: .1},
+    {show: 'weather', quad: [[470, 572], [618, 566], [620, 640], [472, 655]], haze: .12},
+    {show: 'song', quad: [[889, 421], [975, 421], [975, 465], [889, 465]], haze: .3},
+  ],
+  roads: [{path: [[800, 792, 17], [815, 700, 10], [828, 620, 5], [836, 565, 2.5]], cars: 14, lanes: 2}],
+  rails: [{path: [[-80, 590, 46], [200, 527, 33], [400, 487, 23], [600, 450, 12], [760, 424, 6]], cars: 6, every: [40, 95], haze: .25, color: '#f3ead8'}],
+  air: {x0: 0, x1: 1300, top: 20, horizon: 400, drop: 150, count: 12},
+  ships: {y: [110, 300], size: [100, 170]},
+  birds: {y: [80, 380]},
+  glints: [[0, 420, 880, 700, 9], [900, 640, 1290, 790, 4]],
+  beacons: [[524, 268, '#ff4a3d', 2.6], [223, 318, '#ff4a3d', 3.3]],
+  steam: [{at: [690, 876], size: .9, indoors: true}],
+  mist: [{box: [0, 380, 1290, 470], n: 5, alpha: .1, size: [260, 520], color: '255,226,170', speed: 4}],
+  dust: [300, 820, 1250, 1060, 16],
+  lamps: [{at: [1046, 872], r: 26}, {at: [1122, 874], r: 26}, {at: [1195, 857], r: 26}],
+  places: [
+    {name: 'Sunset Board', role: 'news', at: [1054, 570], zoom: 2.2},
+    {name: 'Weather Wall', role: 'weather', at: [545, 610], zoom: 2.6},
+    {name: 'The Viaduct', role: 'rail', at: [330, 500], zoom: 2, text: 'The next train is yours'},
+    {name: 'Long Avenue', role: 'view', at: [815, 690], zoom: 2.4, text: 'Straight to the sun'},
+    {name: 'Dome Hill', role: 'sky', at: [400, 300], zoom: 1.9, text: 'Airships leave from here'},
+    {name: 'First bulb', role: 'light', lamp: 0, at: [1046, 872], zoom: 2.3},
+    {name: 'Second bulb', role: 'light', lamp: 1, at: [1122, 874], zoom: 2.3},
+    {name: 'Third bulb', role: 'light', lamp: 2, at: [1195, 857], zoom: 2.3},
+  ],
+});
+</script>
+</body></html>

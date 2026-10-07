@@ -1,0 +1,64 @@
+<!doctype html><html><head><meta charset="utf-8"><title>High window</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="city.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=DotGothic16&family=DM+Mono:wght@500&family=Dela+Gothic+One&display=block" rel="stylesheet">
+<style>
+:root{--city-accent:#57e6c1}
+</style>
+</head><body>
+<script src="frame.js" data-id="79-high-window" data-name="High window"></script>
+<script src="city.js"></script>
+<script>
+// A room high above a crowded sunlit city, from the picture Chris sent on 2026-10-06.
+// What moves on its own: cars on the two sides of the avenue below, small aircraft over the
+// whole city, an airship now and then, a flock of birds, sun glints on the roofs, steam from
+// three roofs, two lights on the spires, and dust in the sun on the sill.
+// The news: the green terminal on the left wall. A line wipes the old story and the new one
+// is typed. The city's big roof screen is the clock, the screen on the round building shows
+// the story's photo, the tall one beside it the weather, and the pink screen far down the
+// street shows the song's cover while a song plays.
+// The weather falls over the city. The two teal lights on the walls are the room's lights.
+// Up on the remote looks closer at seven places.
+City({
+  image: 'pictures/city-window.jpg',
+  fonts: ['20px "VT323"', '20px "DotGothic16"', '20px "Dela Gothic One"', '800 20px "Big Shoulders Display"'],
+  haze: '205,224,240',
+  pal: ['#ff4f8b', '#ff8a3d', '#2fd3c9', '#ffd84a', '#f4efe6', '#3b6cf0'],
+  window: [[600, 48], [960, 62], [1360, 97], [1728, 114], [1790, 150], [1840, 190], [1866, 250], [1858, 360], [1826, 500], [1782, 660], [1770, 800],
+    [1660, 830], [1570, 850], [1560, 900], [960, 1016], [640, 1046], [470, 1080], [455, 850], [438, 650], [430, 540], [405, 470], [398, 300],
+    [410, 228], [455, 170], [500, 115], [548, 70]],
+  cover: [[[1597, 108], [1662, 108], [1662, 146], [1597, 146]]],
+  board: {kind: 'terminal', clock: false, quad: [[147, 275], [364, 281], [372, 604], [174, 650]]},
+  screens: [
+    {show: 'clock', quad: [[1478, 476], [1670, 504], [1662, 614], [1474, 574]], haze: .1},
+    {show: 'news', quad: [[935, 730], [1084, 724], [1084, 812], [935, 822]], haze: .1},
+    {show: 'weather', quad: [[828, 658], [902, 674], [902, 802], [833, 768]], haze: .12},
+    {show: 'song', idle: 'paint', quad: [[620, 555], [708, 557], [708, 608], [620, 607]], haze: .22},
+  ],
+  roads: [
+    {path: [[672, 727, 3.5], [690, 820, 7], [720, 890, 10], [780, 940, 13], [850, 972, 15]], cars: 9, lanes: 2, oneway: true},
+    {path: [[850, 935, 14], [790, 880, 11], [745, 800, 7.5], [740, 740, 5], [770, 680, 3.5]], cars: 9, lanes: 2, oneway: true},
+  ],
+  air: {x0: 400, x1: 1880, top: 70, horizon: 330, drop: 200, count: 13},
+  ships: {y: [150, 290], size: [90, 150]},
+  birds: {y: [130, 420]},
+  glints: [[620, 420, 1450, 640, 9], [900, 640, 1500, 900, 7], [480, 560, 700, 900, 4]],
+  beacons: [[850, 66, '#ff4a3d', 2.6], [893, 92, '#ff4a3d', 3.1], [1672, 172, '#ffffff', 1.9]],
+  steam: [{at: [1283, 268], size: .7}, {at: [1010, 700], size: .8}, {at: [605, 860], size: .9}],
+  mist: [{box: [420, 330, 1800, 520], n: 5, alpha: .1, size: [260, 520], color: '214,232,246', speed: 5}],
+  dust: [1100, 880, 1750, 1070, 14],
+  lamps: [{at: [1887, 997], r: 30}, {at: [407, 640], r: 44}],
+  places: [
+    {name: 'The Circus', role: 'news', at: [1010, 768], zoom: 2.4},
+    {name: 'Clock Roof', role: 'weather', at: [1570, 545], zoom: 2.3},
+    {name: 'Pink Row', role: 'song', at: [664, 582], zoom: 2.6},
+    {name: 'The Avenue', role: 'view', at: [760, 830], zoom: 2.2, text: 'Rush hour, all day'},
+    {name: 'The Spires', role: 'sky', at: [850, 230], zoom: 1.8, text: 'Airships leave from here'},
+    {name: 'Wall light', role: 'light', lamp: 0, at: [1887, 997], zoom: 2.2},
+    {name: 'Side light', role: 'light', lamp: 1, at: [407, 640], zoom: 2.2},
+  ],
+});
+</script>
+</body></html>
