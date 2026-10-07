@@ -1,0 +1,209 @@
+{
+  "week": 11,
+  "name": "Sorry",
+  "days": [
+    {
+      "day": 71,
+      "kind": "wish",
+      "with": "mochi",
+      "at": "home",
+      "fits": "kind",
+      "news": "The oven bell rang only once last night. Wasabi wrote that down too.",
+      "moment": "I want to say sorry to Mochi about the flat roll. First I want to practise on you.",
+      "pep": {
+        "kind": "Think about how Mochi felt. Start there.",
+        "brave": "Say it to me first. I am easy.",
+        "silly": "Try it on me. I promise not to go quiet."
+      },
+      "turn": {
+        "great": "{name} says sorry to you three times, each one better. The last one sounds real.",
+        "ok": "{name} says sorry to you very quietly, then a bit louder.",
+        "oops": "{name} practises so hard that it says sorry to the kettle and a spoon."
+      },
+      "evening": {
+        "great": "I said sorry to you three times. The last one felt true, so I will keep that one.",
+        "ok": "I said sorry to you quietly, then louder. The loud one is harder, but better.",
+        "oops": "I said sorry to a kettle and a spoon. Neither of them minded."
+      },
+      "answers": {
+        "comfort": "You want to make it right. That is the big part.",
+        "teach": "Say what you are sorry for, not just the word.",
+        "laugh": "That spoon has never been so well treated."
+      }
+    },
+    {
+      "day": 72,
+      "kind": "small",
+      "with": "neko",
+      "at": "home",
+      "fits": "silly",
+      "news": "Neko slept in the bread basket all night. By morning it was a cat basket.",
+      "moment": "Neko is on my doormat again. I want to practise my sorry on Neko today.",
+      "pep": {
+        "silly": "Bow when you say it. Neko likes manners.",
+        "kind": "Neko is a good listener. Speak softly.",
+        "curious": "Will Neko blink? Say it and see."
+      },
+      "turn": {
+        "great": "{name} says sorry to Neko, with a bow. Neko blinks slowly, which is a yes.",
+        "ok": "{name} says sorry to Neko. Neko yawns, which is not a no.",
+        "oops": "{name} bows to say sorry and bumps Neko's nose. Now it says sorry for that too."
+      },
+      "evening": {
+        "great": "I said sorry to Neko with a bow, and Neko blinked. That is a yes in cat.",
+        "ok": "Neko yawned at my sorry. I think that means try again tomorrow.",
+        "oops": "I bowed and bumped Neko's nose. So I had two sorries to say, and I said both."
+      },
+      "answers": {
+        "comfort": "Neko listened. Neko does not listen to everyone.",
+        "teach": "Look up when you say it. Faces help.",
+        "laugh": "Two sorries in one go. You are getting fast."
+      }
+    },
+    {
+      "day": 73,
+      "kind": "small",
+      "with": "lin",
+      "at": "hall",
+      "fits": "brave",
+      "news": "Sir Lin and Sir Ko guarded a lost sock all night. Nobody came for it.",
+      "moment": "I ran away from the guards when I was new. Today I want to say sorry to Sir Lin.",
+      "pep": {
+        "brave": "Walk right up to the hall. Salute first.",
+        "kind": "They salute you every day. Say it nicely.",
+        "silly": "Salute back, then say sorry in a guard voice."
+      },
+      "turn": {
+        "great": "Sir Lin says, \"Your sorry is accepted, formally.\" Sir Ko says, \"Indeed.\"",
+        "ok": "{name} says sorry very fast. Sir Lin asks for it again, slower, for the record.",
+        "oops": "{name} salutes, then says sorry to the sock by mistake. Sir Lin accepts it for the sock."
+      },
+      "evening": {
+        "great": "I said sorry to the guards. Sir Lin accepted it formally, and Sir Ko said indeed.",
+        "ok": "I said my sorry too fast. Sir Lin wanted it again, slower, for the record.",
+        "oops": "I said sorry to a sock by mistake. Sir Lin accepted it for the sock."
+      },
+      "answers": {
+        "comfort": "They never minded. Now they know you remember.",
+        "teach": "Slow is good. A slow sorry is easy to hear.",
+        "laugh": "That sock is very well guarded now."
+      }
+    },
+    {
+      "day": 74,
+      "kind": "small",
+      "with": "neko",
+      "at": "home",
+      "fits": "kind",
+      "news": "A strong wind blew all night, and every door on the street rattled.",
+      "moment": "I stepped on Neko's tail this morning, by accident. I want to say sorry for real.",
+      "pep": {
+        "kind": "Neko is hurt a little. Be gentle.",
+        "brave": "Say it right away. Do not wait.",
+        "silly": "Offer Neko a fish. Fish speaks cat."
+      },
+      "turn": {
+        "great": "{name} says sorry and strokes Neko's tail. Neko stays on its doormat, as always.",
+        "ok": "{name} says sorry. Neko looks away, then comes back an hour later.",
+        "oops": "{name} says sorry and steps on the tail again. It says sorry twice, faster."
+      },
+      "evening": {
+        "great": "I stepped on Neko's tail and said sorry right away. Neko stayed on my doormat.",
+        "ok": "Neko looked away after my sorry. An hour later, Neko came back.",
+        "oops": "I stepped on the tail again while saying sorry. So I said it twice, and Neko let me off twice."
+      },
+      "answers": {
+        "comfort": "A real sorry, right away. That is the hard kind.",
+        "teach": "Watch your feet around Neko. That tail is long.",
+        "laugh": "That tail gets in the way of everyone."
+      }
+    },
+    {
+      "day": 75,
+      "kind": "big",
+      "with": "mochi",
+      "at": "market",
+      "fits": "brave",
+      "news": "Mochi baked a big batch of rolls at dawn. Not one of them came out flat.",
+      "moment": "I called Mochi's roll flat. Today I try to say sorry, at her stall.",
+      "pep": {
+        "brave": "Walk up and say it. You practised all week.",
+        "kind": "Tell her you know the roll was for you.",
+        "curious": "What will Mochi say? Go and find out."
+      },
+      "turn": {
+        "great": "{name} says sorry to Mochi, and means it. Mochi hugs it and hands it a roll.",
+        "ok": "{name} says sorry very quietly. Mochi hears it and gives a big wave.",
+        "oops": "{name} says sorry so loudly that the whole market turns. Mochi laughs and hugs it."
+      },
+      "evening": {
+        "great": "I said sorry to Mochi, and she hugged me. Then she gave me a roll, a round one.",
+        "ok": "I said sorry, very quietly. Mochi waved at me, a big wave like before.",
+        "oops": "My sorry was so loud that the whole market heard. Mochi laughed and hugged me anyway."
+      },
+      "answers": {
+        "comfort": "You did it. Mochi is waving again.",
+        "teach": "Go and bake with her tomorrow. That helps too.",
+        "laugh": "The whole market knows you are sorry. Very sorry."
+      }
+    },
+    {
+      "day": 76,
+      "kind": "weekend",
+      "with": "mochi",
+      "at": "market",
+      "fits": "silly",
+      "news": "Mochi stayed up baking one big loaf. She wrote its name on a little card.",
+      "moment": "Mochi has a new loaf with a name card. I want to see what she called it.",
+      "pep": {
+        "silly": "Guess the name before you look.",
+        "kind": "Tell Mochi it looks lovely. It does.",
+        "brave": "Ask if you can try the first slice."
+      },
+      "turn": {
+        "great": "The card says \"Sorry.\" {name} tries a slice, and it is the best loaf yet.",
+        "ok": "Mochi named the loaf \"Sorry.\" {name} laughs, and Mochi laughs too.",
+        "oops": "{name} guesses the loaf's name wrong four times. The card says \"Sorry.\""
+      },
+      "evening": {
+        "great": "Mochi named her loaf after my sorry. It is the best loaf yet, and I had two slices.",
+        "ok": "Mochi named her new loaf after my sorry. We both laughed, a lot.",
+        "oops": "I guessed the loaf's name wrong four times. It was my sorry, of course."
+      },
+      "answers": {
+        "comfort": "Mochi made a loaf of it. You two are fine now.",
+        "teach": "Eat it while it is warm. Mochi would say so.",
+        "laugh": "The best loaf yet is named after you, sort of."
+      }
+    },
+    {
+      "day": 77,
+      "kind": "weekend",
+      "with": "ko",
+      "at": "market",
+      "fits": "curious",
+      "news": "Sir Ko stood by Mochi's stall all night. He said nothing, as usual.",
+      "moment": "Sir Ko keeps looking at Mochi's new loaf. I want to find out what he wants.",
+      "pep": {
+        "curious": "Watch Sir Ko's eyes. Where do they go?",
+        "kind": "Maybe Sir Ko wants a slice. Offer one.",
+        "silly": "Salute Sir Ko first. He cannot resist."
+      },
+      "turn": {
+        "great": "{name} brings Sir Ko a slice. Sir Ko eats it, nods, and says, \"Indeed.\"",
+        "ok": "{name} asks Sir Ko what he wants. Sir Ko points at the loaf and says, \"Indeed.\"",
+        "oops": "{name} salutes Sir Ko, and Sir Ko salutes back. They salute until lunch."
+      },
+      "evening": {
+        "great": "I gave Sir Ko a slice. He said indeed, and I think it meant yum.",
+        "ok": "Sir Ko pointed at the loaf and said indeed. I gave him some, and he said it again.",
+        "oops": "Sir Ko and I saluted each other until lunch. My arm is tired, but it was fun."
+      },
+      "answers": {
+        "comfort": "You made Sir Ko's day, and he only needed one word.",
+        "teach": "Sir Ko says a lot with one word. Listen to how.",
+        "laugh": "A salute contest. Sir Ko never loses."
+      }
+    }
+  ]
+}

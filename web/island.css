@@ -1,0 +1,114 @@
+/* The phone page of Smiski Island. The same type, corners and motion as the
+   remote (web/remote.css), so the two feel like one app. Light by day,
+   dark when the phone is dark. */
+
+:root {
+  --sky: #1479f2;
+  --sky-2: #8ccafc;
+  --bg: #e9f6ff;
+  --ink: #17324d;
+  --ink-2: #4a6a86;
+  --card: #fff;
+  --line: #d5e3ef;
+  --pick: #eef6ff;
+  --fill: #58b97a;
+  --bad: #c2412d;
+  --top: max(env(safe-area-inset-top, 0px), 16px);
+  --bottom: max(env(safe-area-inset-bottom, 0px), 16px);
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --stage: #b9e0fd;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sky: #4c9cff;
+    --sky-2: #12335a;
+    --bg: #0b1626;
+    --ink: #eaf3fc;
+    --ink-2: #9db4c9;
+    --card: #142338;
+    --line: #2a3f58;
+    --pick: #1b3150;
+    --fill: #6fd394;
+    --bad: #ffa594;
+    --stage: #2b5f93;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: linear-gradient(var(--sky), var(--sky-2) 260px, var(--bg) 260px) no-repeat, var(--bg);
+  color: var(--ink);
+  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+main { max-width: 480px; margin: 0 auto; padding: var(--top) 18px var(--bottom); }
+
+button {
+  font: inherit; color: inherit; border: 0; cursor: pointer;
+  transition: transform 140ms var(--ease-out), opacity 140ms;
+}
+button:active { transform: scale(.96); }
+button:disabled { opacity: .45; cursor: default; }
+button:disabled:active { transform: none; }
+
+/* The first visit */
+#first h1 { color: #fff; font-size: 28px; margin: 18px 0 6px; }
+#first h1 + label { margin-top: 150px; }
+label { display: block; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+        color: var(--ink-2); margin: 18px 0 8px; }
+input {
+  width: 100%; font: inherit; font-size: 20px; color: var(--ink); background: var(--card);
+  border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; outline: none;
+}
+input:focus { border-color: var(--sky); }
+.houses { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 8px; }
+.house {
+  background: var(--card); border: 1.5px solid var(--line); border-radius: 12px;
+  height: 44px; font-size: 16px; font-weight: 600;
+}
+.house.on { border-color: var(--sky); background: var(--pick); color: var(--sky); }
+.go {
+  display: block; width: 100%; margin-top: 24px; padding: 14px; border-radius: 16px;
+  background: var(--sky); color: #fff; font-size: 17px; font-weight: 700;
+}
+
+/* Today */
+.top { color: #fff; display: flex; justify-content: space-between; align-items: baseline; padding-top: 6px; }
+.top b { font-size: 28px; }
+.top span { font-size: 15px; opacity: .9; }
+.step { color: #fff; opacity: .9; font-size: 14px; margin-top: 2px; }
+#me { display: block; width: 100%; height: 190px; margin: 12px 0 0; border-radius: 22px; }
+.needs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0 14px;
+         font-size: 12px; color: var(--ink-2); }
+.needs i { display: block; height: 7px; border-radius: 4px; background: var(--line); margin-top: 4px; overflow: hidden; }
+.needs u { display: block; height: 100%; background: var(--fill); border-radius: 4px; }
+.card { background: var(--card); border-radius: 22px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(20, 60, 110, .12); }
+.card h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--sky); }
+.card p { margin: 0; font-size: 17px; }
+.picks { display: grid; gap: 8px; margin-top: 12px; }
+.picks:empty { display: none; }
+.pick {
+  display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px 12px;
+  border: 1.5px solid var(--line); border-radius: 14px; background: transparent; min-height: 44px;
+}
+.pick em {
+  font-style: normal; font-size: 11px; font-weight: 700; color: #fff; border-radius: 8px;
+  padding: 3px 7px; min-width: 58px; text-align: center; background: var(--sky);
+}
+.pick.brave em { background: #e4572e; }
+.pick.kind em, .pick.comfort em { background: #e58aa3; }
+.pick.curious em, .pick.teach em { background: #5fa8a0; }
+.pick.silly em, .pick.laugh em { background: #c9a520; }
+.later { text-align: center; color: var(--ink-2); margin-top: 12px; }
+.acts { display: flex; justify-content: center; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+.act {
+  background: var(--card); border-radius: 16px; padding: 10px 18px; font-size: 15px; font-weight: 600;
+  min-height: 44px; min-width: 64px;
+  box-shadow: 0 3px 10px rgba(20, 60, 110, .1);
+}
+.error { color: var(--bad); text-align: center; margin-top: 14px; }

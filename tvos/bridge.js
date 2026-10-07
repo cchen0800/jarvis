@@ -72,6 +72,11 @@
     note:a=>({action:'panelNote',text:a.text}),dom:a=>({action:'panelDom',selector:a.selector,id:a.id}),
     silence:a=>({action:'panelSilence',on:a.on,id:a.id}),hints:a=>({action:'panelHints',on:a.on,js:a.js,id:a.id}),
     ultra_key:a=>({action:'ultraKey',way:a.way,feed:a.feed}),
+    // Smiski Island's message door (T073b): the room's newest look, steer
+    // and fly, handed to the island's page the way the video controls ride
+    // in with a media act. One way: id 0, and nothing waits for it.
+    island:a=>({action:'panelMedia',verb:'status',seconds:0,id:0,
+      script:`(window.island && window.island.take(${JSON.stringify(a.msg || {})}), {ok: true})`}),
     ultra_do:a=>({action:'ultraDo',verb:a.verb,feed:a.feed,id:a.id,script:`(\n${FEED}\n)(${JSON.stringify(a.verb)})`})};
   // Ultra scroll's like, comments, save and pause (tvos/feed.js) run inside
   // each feed. The app runs whatever script rides with the act, so this page

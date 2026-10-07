@@ -63,7 +63,13 @@ export function tick(dt) {
 }
 
 const light = {value: new THREE.Vector3(0, 0, 1)};   // towards the light, as the camera sees it
-const SUN = new THREE.Vector3(0.6, 0.7, 0.55).normalize();   // from the upper right, as on the box
+// The sun stands still in the world while the camera circles: high, and from
+// the right of the front view, so every house has a sunny wall and a shady
+// one, and the shady one swaps sides when the camera is round the back.
+const SUN = new THREE.Vector3(0.75, 0.65, 0.2).normalize();
+// Where a shadow falls on flat ground, for each unit of height of the thing
+// that casts it: [x, z]. Away from the sun, so to the left and a little back.
+export const FALL = [-SUN.x / SUN.y, -SUN.z / SUN.y];
 
 const VERT = `
 attribute float near;
@@ -73,7 +79,12 @@ void main() {
   vN = normalMatrix * normal; vP = p.xyz; vNear = near;
   gl_Position = projectionMatrix * p;
 }`;
-const FRAG = `
+// How the sun tints a colour: a little warm where it shines, and a little
+// blue and green where it does not, so a shady side stays soft, not grey.
+const TINT = `
+const vec3 SUNNY = vec3(1.07, 1.04, 0.97);
+const vec3 SHADY = vec3(0.86, 0.91, 0.98);`;
+const FRAG = `${TINT}
 uniform vec3 uColor, uShade, uLight;
 uniform float uRim, uRimK, uLit, uShine, uShineK, uNear;
 varying vec3 vN; varying vec3 vP; varying float vNear;
@@ -81,9 +92,10 @@ void main() {
   vec3 n = normalize(vN);
   vec3 v = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-vP);
   float edge = 1.0 - smoothstep(0.0, 0.85, max(dot(n, v), 0.0));   // 1 at the outline of the shape
-  float dark = 1.0 - smoothstep(-0.35, 0.55, dot(n, uLight));      // 1 on the side away from the light
+  float dark = 1.0 - smoothstep(-0.9, 0.8, dot(n, uLight));        // 1 on the side away from the light
   float fold = smoothstep(0.0, 0.7, vNear);                        // 1 deep in a fold or on the ground
   vec3 c = mix(uColor, uShade, clamp(uRim * uRimK * edge * edge + uLit * dark + uNear * fold, 0.0, 1.0));
+  c *= mix(vec3(1.0), mix(SUNNY, SHADY, dark), uLit);             // a warm sunny side, a cool shady side
   c += uShine * uShineK * pow(max(dot(n, normalize(uLight + v)), 0.0), 14.0);
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -123,6 +135,128 @@ export function blob(color, w, d, alpha = 0.55) {
   m.rotation.x = -Math.PI / 2;
   m.layers.set(1);
   return m;
+}
+
+// The same soft patches for many things that move: one draw for all of them.
+// `count` patches; put each with setMatrixAt (its place, and how wide and how
+// deep it is), then set instanceMatrix.needsUpdate.
+export function blobs(color, count, alpha = 0.55) {
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const m = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: {uColor: {value: new THREE.Color(color)}, uAlpha: {value: alpha}},
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 uColor; uniform float uAlpha; varying vec2 vUv;
+      void main() { float a = smoothstep(1.0, 0.2, length(vUv - 0.5) * 2.0); gl_FragColor = vec4(uColor, a * a * uAlpha); }`,
+  }), count);
+  m.layers.set(1);
+  m.frustumCulled = false;
+  return m;
+}
+
+// ---- many still things as one mesh ----
+// A town is hundreds of small shapes. Drawn one by one, each costs the TV a
+// little work on every frame. fuse() makes one mesh of all the shapes under
+// `root` that paint() coloured: each point then carries its own colour, its
+// darker tone, and how much edge and shine it gets. The picture is the same.
+// A thing marked userData.alone (and all inside it) is left as it is: a
+// thing that moves. Things on layer 1 (no pen line) become a second mesh.
+const VERT_MANY = `
+attribute float near; attribute vec3 aColor; attribute vec3 aShade; attribute vec2 aK;
+varying vec3 vN; varying vec3 vP; varying float vNear; varying vec3 vColor; varying vec3 vShade; varying vec2 vK;
+void main() {
+  vec4 p = modelViewMatrix * vec4(position, 1.0);
+  vN = normalMatrix * normal; vP = p.xyz; vNear = near; vColor = aColor; vShade = aShade; vK = aK;
+  gl_Position = projectionMatrix * p;
+}`;
+const FRAG_MANY = FRAG
+  .replace('uniform vec3 uColor, uShade, uLight;', 'uniform vec3 uLight; varying vec3 vColor; varying vec3 vShade; varying vec2 vK;')
+  .replace('uniform float uRim, uRimK, uLit, uShine, uShineK, uNear;', 'uniform float uRim, uLit, uShine, uNear;')
+  .replace(/uColor/g, 'vColor').replace(/uShade/g, 'vShade').replace(/uRimK/g, 'vK.x').replace(/uShineK/g, 'vK.y');
+export function fuse(root) {
+  root.updateMatrixWorld(true);
+  const back = new THREE.Matrix4().copy(root.matrixWorld).invert(), sets = new Map();
+  (function walk(o) {
+    if (o.userData.alone) return;
+    const u = o.isMesh && !o.isInstancedMesh && o.material.uniforms;
+    if (u && u.uColor && u.uRimK && !o.material.transparent) {
+      if (!sets.has(o.layers.mask)) sets.set(o.layers.mask, []);
+      sets.get(o.layers.mask).push(o);
+    }
+    for (const c of o.children) walk(c);
+  })(root);
+  const made = [], v = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Matrix4(), turn = new THREE.Matrix3();
+  for (const [mask, list] of sets) {
+    let points = 0, corners = 0;
+    for (const m of list) { points += m.geometry.attributes.position.count; corners += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count; }
+    const at = new Float32Array(points * 3), face = new Float32Array(points * 3), shut = new Float32Array(points);
+    const colour = new Uint8Array(points * 3), shade = new Uint8Array(points * 3), k = new Float32Array(points * 2), order = new Uint32Array(corners);
+    let p = 0, c = 0;
+    for (const m of list) {
+      const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, K = g.attributes.near, u = m.material.uniforms;
+      place.multiplyMatrices(back, m.matrixWorld);
+      turn.getNormalMatrix(place);
+      const col = u.uColor.value, sh = u.uShade.value;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(place);
+        n.fromBufferAttribute(N, i).applyMatrix3(turn).normalize();
+        const q = p + i;
+        at[q * 3] = v.x; at[q * 3 + 1] = v.y; at[q * 3 + 2] = v.z;
+        face[q * 3] = n.x; face[q * 3 + 1] = n.y; face[q * 3 + 2] = n.z;
+        shut[q] = K ? K.getX(i) : 0;
+        colour[q * 3] = Math.round(col.r * 255); colour[q * 3 + 1] = Math.round(col.g * 255); colour[q * 3 + 2] = Math.round(col.b * 255);
+        shade[q * 3] = Math.round(sh.r * 255); shade[q * 3 + 1] = Math.round(sh.g * 255); shade[q * 3 + 2] = Math.round(sh.b * 255);
+        k[q * 2] = u.uRimK.value; k[q * 2 + 1] = u.uShineK.value;
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) order[c++] = p + g.index.getX(i);
+      else for (let i = 0; i < P.count; i++) order[c++] = p + i;
+      p += P.count;
+    }
+    for (const m of list) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(face, 3));
+    geo.setAttribute('near', new THREE.BufferAttribute(shut, 1));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colour, 3, true));
+    geo.setAttribute('aShade', new THREE.BufferAttribute(shade, 3, true));
+    geo.setAttribute('aK', new THREE.BufferAttribute(k, 2));
+    geo.setIndex(new THREE.BufferAttribute(order, 1));
+    const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      vertexShader: VERT_MANY, fragmentShader: FRAG_MANY,
+      uniforms: {uLight: light, uRim: now.rim, uLit: now.lit, uNear: now.near, uShine: now.shine},
+    }));
+    mesh.layers.mask = mask;
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    made.push(mesh);
+  }
+  return made;
+}
+
+// The paint for ground whose colours are a picture seen from above (`map`).
+// A slope that faces away from the light is darker, as with paint().
+export function paintMap(map) {
+  return new THREE.ShaderMaterial({
+    uniforms: {tMap: {value: map}, uLight: light, uLit: now.lit},
+    vertexShader: 'varying vec3 vN; varying vec2 vUv; void main() { vN = normalMatrix * normal; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `${TINT} uniform sampler2D tMap; uniform vec3 uLight; uniform float uLit; varying vec3 vN; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tMap, vUv).rgb;
+        float dark = 1.0 - smoothstep(-0.9, 0.8, dot(normalize(vN), uLight));
+        c = mix(c, c * vec3(0.64, 0.70, 0.82), clamp(uLit * dark, 0.0, 1.0));
+        gl_FragColor = vec4(c * mix(vec3(1.0), mix(SUNNY, SHADY, dark), uLit), 1.0);
+      }`,
+  });
+}
+
+// Draw a scene as it is, with no pen line: for a page whose camera moves, so
+// that nothing of the picture can be kept from one frame to the next.
+export function plain(renderer, scene, camera) {
+  camera.updateMatrixWorld();
+  camera.layers.enableAll();
+  light.value.copy(SUN).transformDirection(camera.matrixWorldInverse);
+  renderer.render(scene, camera);
 }
 
 const LINE = `
@@ -263,6 +397,81 @@ export function inker(renderer, {samples = 4} = {}) {
       if (colour) { colour.dispose(); shape.dispose(); colour = shape = null; }
       lines.dispose(); copy.dispose(); quad.geometry.dispose(); normal.dispose();
     },
+  };
+}
+
+// For a scene where most things stand still and a few move: the town and its
+// Smiskis. Drawing the whole town 30 times a second costs too much for a TV.
+//   const kept = keeper(renderer);
+//   kept.keep(scene, camera)     draws what is in the scene now, once, and
+//                                keeps the picture and how far away each dot is
+//   kept.render(scene, camera)   each frame: shows the kept picture, then
+//                                draws what is in the scene now over it
+// A page hides the things that move for keep(), and the things that stand
+// still for render(). A thing that moves behind a still one stays hidden,
+// because the kept picture knows how far away each of its dots is.
+// This is for a look with no pen line (the toy look): the line would have to
+// be drawn again for the whole picture on every frame.
+const BACK = `precision highp sampler2D;
+uniform sampler2D tColor, tDepth; varying vec2 vUv;
+void main() { gl_FragColor = texture2D(tColor, vUv); gl_FragDepth = texture2D(tDepth, vUv).x; }`;
+export function keeper(renderer, {samples = 4} = {}) {
+  const size = new THREE.Vector2();
+  let colour = null, deep = null;
+  const back = new THREE.ShaderMaterial({
+    depthFunc: THREE.AlwaysDepth, vertexShader: QUAD, fragmentShader: BACK,
+    uniforms: {tColor: {value: null}, tDepth: {value: null}},
+  });
+  const copy = new THREE.ShaderMaterial({depthTest: false, depthWrite: false, vertexShader: QUAD, fragmentShader: COPY, uniforms: {tColor: {value: null}}});
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), back);
+  quad.frustumCulled = false;
+  const flat = new THREE.Scene(), flatCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  flat.add(quad);
+  const aim = camera => {
+    camera.updateMatrixWorld();
+    camera.layers.enableAll();
+    light.value.copy(SUN).transformDirection(camera.matrixWorldInverse);
+  };
+  const drop = () => { if (colour) { colour.dispose(); deep.depthTexture.dispose(); deep.dispose(); colour = deep = null; } };
+
+  return {
+    keep(scene, camera) {
+      drop();
+      renderer.getDrawingBufferSize(size);
+      aim(camera);
+      // Colour: drawn with smooth edges into a work surface, then copied to a
+      // plain one, so the work surface (four times the size) is not kept.
+      const smooth = new THREE.WebGLRenderTarget(size.x, size.y, {samples});
+      renderer.setRenderTarget(smooth);
+      renderer.clear();
+      renderer.render(scene, camera);
+      colour = new THREE.WebGLRenderTarget(size.x, size.y, {depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter});
+      copy.uniforms.tColor.value = smooth.texture;
+      quad.material = copy;
+      renderer.setRenderTarget(colour);
+      renderer.render(flat, flatCam);
+      smooth.dispose();
+      // How far away each dot is.
+      deep = new THREE.WebGLRenderTarget(size.x, size.y, {minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter});
+      deep.depthTexture = new THREE.DepthTexture(size.x, size.y);
+      renderer.setRenderTarget(deep);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      back.uniforms.tColor.value = colour.texture; back.uniforms.tDepth.value = deep.depthTexture;
+    },
+    render(scene, camera) {
+      if (!colour) return;
+      aim(camera);
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(null);
+      quad.material = back;
+      renderer.render(flat, flatCam);   // every dot of the picture, and its distance: nothing to clear first
+      renderer.render(scene, camera);
+      renderer.autoClear = auto;
+    },
+    dispose() { drop(); back.dispose(); copy.dispose(); quad.geometry.dispose(); },
   };
 }
 

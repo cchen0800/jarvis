@@ -1,0 +1,209 @@
+{
+  "week": 5,
+  "name": "Wheels",
+  "days": [
+    {
+      "day": 29,
+      "kind": "wish",
+      "with": "rail",
+      "at": "skate",
+      "fits": "brave",
+      "news": "Someone skated in the square all night. The guards wrote down every clack.",
+      "moment": "Rail shared her sandwich, and she skates. I want to go to the skate spot and see.",
+      "pep": {
+        "brave": "Go and stand at the skate spot. Just stand.",
+        "kind": "She shared her lunch. Go say thanks.",
+        "curious": "What does a skate spot sound like up close?"
+      },
+      "turn": {
+        "great": "{name} walks right up to the skate spot. Rail nods at it, once, very cool.",
+        "ok": "{name} stops at the gate and listens to the clacks for a while.",
+        "oops": "{name} walks up just as a board shoots past, and spins around twice."
+      },
+      "evening": {
+        "great": "I went to the skate spot, and Rail nodded at me. I nodded back, but slower.",
+        "ok": "I stood at the gate. It is loud in there, but a good loud.",
+        "oops": "A board went by so fast that I spun around twice. Rail said nice spin."
+      },
+      "answers": {
+        "comfort": "You went somewhere new. That is the hard part.",
+        "teach": "Stand by the wall. Nothing rolls into a wall.",
+        "laugh": "Two spins on your first day. You are a natural."
+      }
+    },
+    {
+      "day": 30,
+      "kind": "small",
+      "with": "rail",
+      "at": "skate",
+      "fits": "curious",
+      "news": "Rail left her spare board by the ramp. By morning a snail was riding it.",
+      "moment": "Rail skates every morning. Today I want to watch her from the edge.",
+      "pep": {
+        "curious": "Watch her feet. What do they do before a jump?",
+        "brave": "Sit on the edge, not behind it.",
+        "silly": "Count how many times she says whatever."
+      },
+      "turn": {
+        "great": "{name} watches from the edge. Rail does one trick slowly, just for it.",
+        "ok": "{name} watches from behind the bench and learns that skaters bend their knees.",
+        "oops": "{name} leans in to see better, and falls off the edge into the grass."
+      },
+      "evening": {
+        "great": "Rail did a trick slowly, so I could see. She said it was not for me, but it was.",
+        "ok": "Skaters bend their knees a lot. I bent mine at home, and it felt fast.",
+        "oops": "I leaned too far and fell in the grass. The grass was soft, so I am fine."
+      },
+      "answers": {
+        "comfort": "Watching is how everyone starts.",
+        "teach": "Watch one thing at a time. Today the knees, tomorrow the feet.",
+        "laugh": "You did a trick too. It was called the grass."
+      }
+    },
+    {
+      "day": 31,
+      "kind": "small",
+      "with": "rail",
+      "at": "skate",
+      "fits": "silly",
+      "news": "The twins painted a pebble with a face. They put it at the skate spot for luck.",
+      "moment": "I want to walk across the skate spot to say hi to Rail. Just walking, no board.",
+      "pep": {
+        "silly": "Walk like a skater. Bendy knees, cool face.",
+        "brave": "Walk straight across. Then say hi.",
+        "kind": "She skates alone a lot. A hi would help."
+      },
+      "turn": {
+        "great": "{name} trips on the lucky pebble. Rail laughs, and {name} laughs with her.",
+        "ok": "{name} says hi from halfway across. Rail says hi back without looking.",
+        "oops": "{name} trips on the pebble and lands on its bottom. Rail laughs so hard she falls off."
+      },
+      "evening": {
+        "great": "I tripped on the pebble with a face, and Rail laughed. So I laughed too!",
+        "ok": "I said hi from halfway, and Rail said hi back. She did not look, but she said it.",
+        "oops": "I fell on my bottom, and Rail laughed and fell off her board. We both fell."
+      },
+      "answers": {
+        "comfort": "She laughed with you this time. That is a good laugh.",
+        "teach": "Look down when you walk at the skate spot. Pebbles hide.",
+        "laugh": "That pebble with a face looks very pleased with itself."
+      }
+    },
+    {
+      "day": 32,
+      "kind": "small",
+      "with": "nori",
+      "at": "quay",
+      "fits": "curious",
+      "news": "The ferry came in late with one box on board. It had your name on it.",
+      "moment": "Captain Nori says the ferry brought me a box. I want to go to the quay and see.",
+      "pep": {
+        "curious": "A box for you. What could fit in a box?",
+        "brave": "Walk to the quay. Ask Nori for your box.",
+        "kind": "Nori carried it all the way. Thank him."
+      },
+      "turn": {
+        "great": "{name} opens the box at the quay. Inside is a small helmet, just its size.",
+        "ok": "{name} carries the box home first, and opens it there. A helmet!",
+        "oops": "{name} hugs the box too hard. The helmet pops out and into the water."
+      },
+      "evening": {
+        "great": "A helmet came in the box! Nori said it was the safest hat on the island.",
+        "ok": "I opened it at home, so nobody watched. It was a helmet, and it fits.",
+        "oops": "My helmet went in the sea, and Nori fished it out with his hook. Now it smells of sea."
+      },
+      "answers": {
+        "comfort": "Somebody sent you a helmet. Somebody wants you on that ramp.",
+        "teach": "Click the strap. A helmet only helps when it is done up.",
+        "laugh": "Your helmet went for a swim before you even skated."
+      }
+    },
+    {
+      "day": 33,
+      "kind": "big",
+      "with": "rail",
+      "at": "skate",
+      "fits": "brave",
+      "news": "Rail swept the small ramp before dawn. Every pebble went in a neat pile.",
+      "moment": "Rail says the small ramp is for beginners. Today I try to roll down it, with my helmet.",
+      "pep": {
+        "brave": "Lean forward and go. Rail is right there.",
+        "kind": "Rail swept it for you. Use it.",
+        "curious": "What does it feel like at the bottom? Go find out."
+      },
+      "turn": {
+        "great": "{name} rolls down the small ramp, all the way, and stops at Rail's feet.",
+        "ok": "{name} rolls down slowly, sitting on the board. Rail says, \"Whatever, it counts.\"",
+        "oops": "{name} rolls down the ramp and keeps going, right into a bush."
+      },
+      "evening": {
+        "great": "I rolled down the ramp! Rail said nice helmet, and then said it was on backwards.",
+        "ok": "I went down sitting, and Rail said whatever, it counts. I think she was pleased.",
+        "oops": "I rolled down, and then I kept rolling, into a bush. The bush and I are fine."
+      },
+      "answers": {
+        "comfort": "You went down the ramp. Last month you were in a box.",
+        "teach": "Next time, bend your knees. Like you saw Rail do.",
+        "laugh": "The bush wanted to try skating too."
+      }
+    },
+    {
+      "day": 34,
+      "kind": "weekend",
+      "with": "rail",
+      "at": "skate",
+      "fits": "kind",
+      "news": "Mayor Dango hung a banner at the skate spot in the night. It has Rail's name on it.",
+      "moment": "Rail has a show tomorrow, and she keeps looking at the empty seats. I want to help her get ready.",
+      "pep": {
+        "kind": "She looks nervous. Help her with the small jobs.",
+        "brave": "Ask her what needs doing.",
+        "silly": "Be her first crowd. Clap at everything."
+      },
+      "turn": {
+        "great": "{name} helps Rail sweep and set out seats. Rail says, \"Whatever, thanks.\"",
+        "ok": "{name} sets out one row of seats while Rail practises alone.",
+        "oops": "{name} stacks the seats too high, and they fall over like a tower."
+      },
+      "evening": {
+        "great": "I helped Rail get ready. She said whatever, then thanks, and the thanks was real.",
+        "ok": "I set out one row of seats while Rail practised. She did not fall once.",
+        "oops": "I made a tower of seats, and it fell. Rail stopped looking nervous and laughed."
+      },
+      "answers": {
+        "comfort": "You helped a friend. She noticed.",
+        "teach": "Before a big day, small jobs keep the nerves busy.",
+        "laugh": "A tower of seats. Very tall crowd tomorrow."
+      }
+    },
+    {
+      "day": 35,
+      "kind": "weekend",
+      "with": "rail",
+      "at": "skate",
+      "fits": "silly",
+      "news": "The whole town came to the skate spot early. Sir Lin saluted every seat.",
+      "moment": "It is Rail's skate show, and everyone is watching. I want to sit in the front row.",
+      "pep": {
+        "silly": "Wear your helmet. Front row is a risky row.",
+        "kind": "Cheer loud for her. She wants a friend there.",
+        "brave": "The front row. Right where she can see you."
+      },
+      "turn": {
+        "great": "Rail falls on her first trick, because everyone watches. {name} cheers, and she does it again.",
+        "ok": "{name} sits in the third row and cheers when Rail lands her big jump.",
+        "oops": "Rail falls, and her board rolls into the front row and taps {name}'s toe."
+      },
+      "evening": {
+        "great": "Rail fell first, then she did it again and landed it. I cheered loud!",
+        "ok": "I sat in row three. Rail did a big jump, and I cheered from row three.",
+        "oops": "Rail fell, and her board came to visit me. I gave it back, and she said nice catch."
+      },
+      "answers": {
+        "comfort": "Rail fell, and got back on. You saw how that goes.",
+        "teach": "Everyone falls when the whole town watches. Then they go again.",
+        "laugh": "Rail only falls when people watch. So, always at shows."
+      }
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "week": 12,
+  "name": "Lantern night",
+  "days": [
+    {
+      "day": 78,
+      "kind": "wish",
+      "with": "kabu",
+      "at": "field",
+      "fits": "curious",
+      "news": "Mayor Dango pinned a note on the windmill. Lantern night is on Sunday, at the pond.",
+      "moment": "I want to make a lantern for lantern night. Kabu might know what a lantern needs.",
+      "pep": {
+        "curious": "Ask Kabu what a lantern is made of. He knows odd things.",
+        "kind": "Kabu is busy. Help him with the cart, then ask.",
+        "brave": "You have never made a lantern. Good, start today."
+      },
+      "turn": {
+        "great": "Kabu lists it: paper, string, a candle, and a calm night. {name} writes it all down.",
+        "ok": "Kabu says paper and string, then talks about the wind for an hour. {name} listens.",
+        "oops": "{name} asks about lanterns, and Kabu hears turnips. It learns a lot about turnips."
+      },
+      "evening": {
+        "great": "Kabu says a lantern needs paper, string, a candle and a calm night. I have none yet.",
+        "ok": "Kabu said paper and string, then talked about the wind. I know a lot about wind now.",
+        "oops": "I asked Kabu about lanterns, and he told me about turnips. Maybe I can grow one."
+      },
+      "answers": {
+        "comfort": "A list is a good start. One thing at a time.",
+        "teach": "Ask who has spare paper. Somebody always does.",
+        "laugh": "A turnip lantern. Kabu would be so proud."
+      }
+    },
+    {
+      "day": 79,
+      "kind": "small",
+      "with": "kabu",
+      "at": "field",
+      "fits": "kind",
+      "news": "Kabu emptied his seed bags last night. The paper bags sat in a neat pile by the windmill.",
+      "moment": "Kabu has a pile of old seed bags. I want to ask him for one, for my lantern.",
+      "pep": {
+        "kind": "Help Kabu sweep first. Then ask.",
+        "curious": "Look at the bags. Which one has the best picture?",
+        "silly": "Ask for the Drizzle bag. She would like to glow."
+      },
+      "turn": {
+        "great": "{name} helps sweep the shed. Kabu gives it the best bag, the one with a sun on it.",
+        "ok": "{name} asks, and Kabu hands it a bag. It still has three seeds in it.",
+        "oops": "{name} shakes out a bag, and seeds go all over Kabu's boots. Kabu waters his boots."
+      },
+      "evening": {
+        "great": "I helped Kabu sweep. He gave me the bag with a sun on it, and it is perfect.",
+        "ok": "Kabu gave me a seed bag, and three seeds fell out. I planted them, just in case.",
+        "oops": "I spilled seeds on Kabu's boots. He watered them and said, \"Now we wait.\""
+      },
+      "answers": {
+        "comfort": "You asked, and Kabu said yes. That gets easier.",
+        "teach": "Flatten the paper under a book tonight.",
+        "laugh": "Kabu's boots will be tall by Sunday."
+      }
+    },
+    {
+      "day": 80,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "field",
+      "fits": "silly",
+      "news": "Wasabi wrote two pages about the wind last night. Both pages blew away.",
+      "moment": "My lantern needs string, and Wasabi keeps a lot of it. I want to ask him for some.",
+      "pep": {
+        "silly": "Tell him your lantern is a complaint about the dark.",
+        "kind": "Ask Wasabi to help, not just to give.",
+        "brave": "Knock once. Wasabi likes once."
+      },
+      "turn": {
+        "great": "Wasabi says the knots are wrong, then ties every one himself. He hums a bit.",
+        "ok": "Wasabi says the string is too long. He cuts it and says it is too short.",
+        "oops": "{name} and Wasabi tie the lantern to Wasabi by mistake. He wears it home."
+      },
+      "evening": {
+        "great": "Wasabi said my knots were wrong, then tied them all himself. He was smiling, a bit.",
+        "ok": "Wasabi said the string was too long, then too short. Now it is right, and he wrote that down.",
+        "oops": "We tied my lantern to Wasabi by mistake. He walked home in it and looked very nice."
+      },
+      "answers": {
+        "comfort": "Wasabi helped. He grumbled, but that is how he helps.",
+        "teach": "Thank him tomorrow too. He will pretend not to hear.",
+        "laugh": "Wasabi in a lantern. Page thirteen, I hope."
+      }
+    },
+    {
+      "day": 81,
+      "kind": "small",
+      "with": "luna",
+      "at": "pond",
+      "fits": "curious",
+      "news": "Somebody sat by the pond all night and looked up. In the morning there was a cushion.",
+      "moment": "Someone with a cushion sits by the pond and looks at the sky. I want to ask her where a lantern goes.",
+      "pep": {
+        "curious": "Ask her which star she likes best.",
+        "kind": "Sit near her. Let her talk first.",
+        "brave": "Say hi. You are good at hi now."
+      },
+      "turn": {
+        "great": "Luna points up: \"That star is Toast, and that one is Second Toast. Aim for Toast.\"",
+        "ok": "Luna says, \"Point it at,\" and drifts off. An hour later she says, \"Toast.\"",
+        "oops": "{name} sits on Luna's cushion, and it squeaks. Luna says the next star squeaks too."
+      },
+      "evening": {
+        "great": "I met Luna at the pond. She says to point my lantern at the star called Toast.",
+        "ok": "Luna started to tell me which star, then the moon came out. An hour later she said Toast.",
+        "oops": "I sat on Luna's cushion, and it squeaked. She laughed for a long time, so that was fine."
+      },
+      "answers": {
+        "comfort": "You met someone new and stayed to talk. That is a lot.",
+        "teach": "Find Toast again tomorrow, so you know it on Sunday.",
+        "laugh": "A star called Toast. Luna must be hungry."
+      }
+    },
+    {
+      "day": 82,
+      "kind": "big",
+      "with": "mochi",
+      "at": "pond",
+      "fits": "kind",
+      "news": "The oven bell rang at dawn. Wasabi shut his window very loudly, three times.",
+      "moment": "Mochi and Wasabi are still cross about the oven bell. Today I try to bring them both to the pond.",
+      "pep": {
+        "kind": "Ask each one what they need. Then tell the other.",
+        "brave": "Walk them both to the pond. Do not wait.",
+        "curious": "Why does Mochi ring the bell? Wasabi never asked."
+      },
+      "turn": {
+        "great": "Mochi says the bell means the bread is warm. Wasabi likes warm bread, so they shake hands.",
+        "ok": "Mochi and Wasabi sit at two ends of the bench. By sunset they share one roll.",
+        "oops": "{name} rings Mochi's bell to call them both. They run to the pond to complain, and end up laughing."
+      },
+      "evening": {
+        "great": "Mochi rings the bell when the bread is warm. Wasabi likes warm bread, so now he likes the bell.",
+        "ok": "Mochi and Wasabi sat at two ends of the bench. By sunset they shared a roll in the middle.",
+        "oops": "I rang the bell to call them. They both came to complain at me, and then they laughed."
+      },
+      "answers": {
+        "comfort": "You got two cross people on one bench. That was big.",
+        "teach": "Most cross things are a bell nobody asked about.",
+        "laugh": "You rang the bell yourself. Very bold."
+      }
+    },
+    {
+      "day": 83,
+      "kind": "weekend",
+      "with": "wasabi",
+      "at": "pond",
+      "fits": "silly",
+      "news": "The bell rang once at dawn, very softly. Wasabi wrote one word in his notebook: \"Fine.\"",
+      "moment": "Wasabi wants a lantern now too. I want to help him make one for tomorrow.",
+      "pep": {
+        "silly": "Tell him to complain at the paper. It might fold itself.",
+        "kind": "Let him do the knots. He likes being good at knots.",
+        "curious": "Ask what he will write on it. He writes on everything."
+      },
+      "turn": {
+        "great": "{name} and Wasabi make his lantern. He writes \"Not bad\" on it, which is high praise.",
+        "ok": "Wasabi makes a lantern, then a second one, just in case. He says the second is for nobody.",
+        "oops": "Wasabi's lantern comes out square. He says square is better, and {name} agrees, loudly."
+      },
+      "evening": {
+        "great": "Wasabi wrote \"Not bad\" on his lantern. From Wasabi, that is a big hug.",
+        "ok": "Wasabi made two lanterns and says the second is for nobody. I think it is for Mochi.",
+        "oops": "Wasabi's lantern came out square. He says round lanterns are showing off."
+      },
+      "answers": {
+        "comfort": "Wasabi is coming tomorrow. You did that.",
+        "teach": "Keep your candle dry tonight. Pockets are good.",
+        "laugh": "A square lantern. It will roll less."
+      }
+    },
+    {
+      "day": 84,
+      "kind": "feast",
+      "with": "luna",
+      "at": "pond",
+      "fits": "brave",
+      "news": "The whole island came to the pond at dusk. The water sat a little low on the stones.",
+      "moment": "It is lantern night! I want to put my lantern on the pond and point it at Toast.",
+      "pep": {
+        "brave": "Walk to the edge and let go. It knows the way.",
+        "kind": "Light Luna's candle with yours. Let them go together.",
+        "silly": "Wave at Toast. Toast might wave back."
+      },
+      "turn": {
+        "great": "{name}'s lantern floats out, right under Toast. Mochi and Wasabi cheer from the same bench.",
+        "ok": "{name}'s lantern floats out slowly, then turns to Toast on its own. Luna claps.",
+        "oops": "{name}'s lantern bumps Wasabi's square one. They float off together, the odd pair."
+      },
+      "evening": {
+        "great": "My lantern went right under Toast. Mochi and Wasabi cheered from one bench, one bench!",
+        "ok": "My lantern went slowly, then turned to Toast by itself. Luna clapped for it.",
+        "oops": "My lantern bumped Wasabi's square one, and they floated off together. Wasabi said, \"Fine.\""
+      },
+      "answers": {
+        "comfort": "You made a lantern from a seed bag and string. And two friends made up.",
+        "teach": "Look at Toast some nights. Luna will be there.",
+        "laugh": "A round lantern and a square one. Like Mochi and Wasabi."
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sun check</title>
+<!-- One box in the island's paint (ink.js), seen from the front right and
+     from the back left, as the circling camera sees it. sun_check.mjs reads
+     how bright its two walls are in each picture: window.sun. -->
+<style>body { margin: 0; background: #7fc8f0; }</style>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js"}}</script>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import {paint, plain, FALL} from './ink.js';
+
+const S = 400;
+const renderer = new THREE.WebGLRenderer({canvas: document.getElementById('c'), antialias: false, preserveDrawingBuffer: true});
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(1);
+renderer.setSize(S, S);
+renderer.setClearColor('#7fc8f0', 1);
+const scene = new THREE.Scene();
+const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), paint('#f3e6cf'));
+scene.add(box);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const gl = renderer.getContext(), px = new Uint8Array(4), v = new THREE.Vector3();
+// How bright the wall whose middle is at `at` is: 0 is black, 1 white.
+function bright(at) {
+  v.copy(at).project(camera);
+  const x = Math.round((v.x + 1) / 2 * S), y = Math.round((v.y + 1) / 2 * S);
+  gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  return (0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2]) / 255;
+}
+// From `turn` degrees round (0 looks from the front, +z, as the island's
+// camera does), a little from above.
+function look(turn) {
+  const a = turn * Math.PI / 180;
+  camera.position.set(Math.sin(a) * 9, 4, Math.cos(a) * 9);
+  camera.lookAt(0, 0, 0);
+  plain(renderer, scene, camera);
+  // The wall on the left of the picture and the one on the right.
+  const walls = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)]
+    .filter(n => n.dot(camera.position) > 0)
+    .map(n => ({n, x: v.copy(n).project(camera).x}))
+    .sort((p, q) => p.x - q.x);
+  return {turn, left: bright(walls[0].n), right: bright(walls[1].n), top: bright(new THREE.Vector3(0, 1, 0))};
+}
+// Which side of the picture a shadow on the ground falls to: left is below 0.
+function fallSide(turn) {
+  const a = turn * Math.PI / 180;
+  return FALL[0] * Math.cos(a) - FALL[1] * Math.sin(a);
+}
+window.sun = [look(45), look(225)].map(s => ({...s, fall: fallSide(s.turn)}));
+</script>

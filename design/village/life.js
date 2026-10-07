@@ -1,0 +1,906 @@
+// The life of the Smiski town: what each of the 50 does, moment by moment.
+//
+//   const life = makeLife();   then on every frame   life.step(seconds)
+//   life.folk[i].show          how to show Smiski i now (folk.js reads it)
+//
+// Each Smiski has a home, friends and a job, and things it likes more or less
+// (company, play, its home, work). When it has nothing to do it picks
+// something, the way a person in a game town does:
+//   - walk somewhere, sit on a bench, on the rim of the fountain or at the
+//     pond, sit on the grass or on the beach, look out over the sea (from the
+//     ends of the main street, the back of the island or the pier), watch the
+//     skaters, look at a market stall, sit on the swing, go home for a while
+//     or call on a friend at home;
+//   - go and sit beside a friend who is sitting, and talk;
+//   - call a few friends to stand in a ring in the square and talk;
+//   - play tag in the park with one or two friends;
+//   - work: carry boxes from the hall to two houses with a friend, or sweep
+//     the square with the broom from the hall.
+// Two friends who pass each other stop and talk. After that they may go on
+// together (to a bench, the pond, the view, or into one of their homes) or go
+// their own ways. A house's door opens when somebody goes in or comes out,
+// and its windows are lit while somebody is in.
+// The skaters ride the court: laps, the ramp, the rail, a hop now and then, a
+// rest at the edge, and now and then a ride round the town. Those who watch
+// cheer when a skater lands a trick. Two Links guard the door of the hall and
+// take turns to march round the square. The third Link roams.
+//
+// This is plain arithmetic and no drawing, so it costs almost nothing: 50
+// short lists of steps, and a check three times a second for who is near
+// whom. It uses a list of numbers that is the same on every run, so the town
+// at a given second is the same every time.
+import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, high, dice} from './plan.js';
+
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const gap = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
+const toward = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);   // the turn that faces from a to b
+const point = ([x, z], more) => ({x, z, ...more});
+
+// ---- the walks: the shortest way between any two named points ----
+const NAMES = Object.keys(NODES), AT = Object.fromEntries(NAMES.map((n, i) => [n, i])), N = NAMES.length;
+const far = Array.from({length: N}, () => new Float64Array(N).fill(Infinity));
+const hopTo = Array.from({length: N}, () => new Int16Array(N).fill(-1));
+const ROOM = {}, NEXT_TO = Object.fromEntries(NAMES.map(n => [n, []]));
+for (const [a, b, w] of EDGES) {
+  const i = AT[a], j = AT[b];
+  far[i][j] = far[j][i] = Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][1] - NODES[b][1]);
+  hopTo[i][j] = j; hopTo[j][i] = i;
+  ROOM[a + ' ' + b] = ROOM[b + ' ' + a] = w;
+  NEXT_TO[a].push(b); NEXT_TO[b].push(a);
+}
+for (let i = 0; i < N; i++) { far[i][i] = 0; hopTo[i][i] = i; }
+for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
+  if (far[i][k] + far[k][j] < far[i][j]) { far[i][j] = far[i][k] + far[k][j]; hopTo[i][j] = hopTo[i][k]; }
+// The named points on the way from a to b (life_check.mjs checks that every
+// point can reach every other).
+export function route(a, b) {
+  const out = [a];
+  for (let i = AT[a], j = AT[b]; i !== j && hopTo[i][j] >= 0;) { i = hopTo[i][j]; out.push(NAMES[i]); }
+  return out;
+}
+export const howFar = (a, b) => far[AT[a]][AT[b]];
+export const nearestNode = (x, z, from = NAMES) => from.reduce((best, n) => Math.hypot(NODES[n][0] - x, NODES[n][1] - z) < Math.hypot(NODES[best][0] - x, NODES[best][1] - z) ? n : best, from[0]);
+// The points of a walk along named points. Each is moved `side` units to the
+// walker's own side of the way, as far as that way has room, so two who come
+// from opposite ends pass each other.
+function lanePoints(names, side) {
+  return names.map((n, k) => {
+    let nx = 0, nz = 0, room = Infinity;
+    for (const [p, q] of [[k - 1, k], [k, k + 1]]) {
+      if (p < 0 || q >= names.length) continue;
+      const dx = NODES[names[q]][0] - NODES[names[p]][0], dz = NODES[names[q]][1] - NODES[names[p]][1], l = Math.hypot(dx, dz) || 1;
+      nx -= dz / l; nz += dx / l;
+      room = Math.min(room, ROOM[names[p] + ' ' + names[q]] ?? 0.1);
+    }
+    const l = Math.hypot(nx, nz) || 1, s = room === Infinity ? 0 : clamp(side, -room, room);
+    return {x: NODES[n][0] + nx / l * s, z: NODES[n][1] + nz / l * s, node: n};
+  });
+}
+
+// ---- how a Smiski moves on foot ----
+// speed: units a second. stride: the ground one whole turn of the legs covers
+// (two steps), so the feet do not slide. frames: the four pictures of that
+// turn, each [pack, shown as a mirror picture or not].
+const STEP = [['step', false], ['stand', false], ['step', true], ['stand', false]];
+const LUG = [['lug', false], ['carry', false], ['lug', true], ['carry', false]];
+const GAITS = {
+  walk: {speed: 0.85, stride: 0.62, frames: STEP},
+  run: {speed: 1.55, stride: 0.8, frames: STEP, lean: 0.16},
+  lug: {speed: 0.7, stride: 0.55, frames: LUG},
+  sweep: {speed: 0.3, stride: 0.42, frames: LUG, sway: 0.4},
+  march: {speed: 0.8, stride: 0.6, frames: [['marchL', false], ['guard', false], ['marchR', false], ['guard', false]]},
+  ride: {speed: 1.9, stride: 99, frames: [['ride', false]]},
+};
+const HIGH = {sit: 0.95, hug: 0.98, ride: 1.3};   // how tall a pose is, for a bubble over the head
+// Where a player's Smiski waits on the pier, and the way round each house to
+// its back. A way is three points: the front corner of one side, the back
+// corner of that side, and a spot behind the house. The first side that is
+// dry, clear of every house and on one level of the ground is the way; a
+// house with none has null, and its Smiski hides at its own door.
+const PIER_END = [0, 24.15], PIER_SHORT = [0, 23.3];
+export const PIER_SPOTS = PLACES.filter(p => p.near === 'j3').map(p => p.id);   // the town's own two spots at the end
+export const HIDE_WAYS = HOUSES.map((h, i) => {
+  const k = HOUSE * h.size, f = [Math.sin(h.turn), Math.cos(h.turn)], r = [f[1], -f[0]];
+  const hw = (h.kind === 'cap' ? 1.5 : h.w) * k / 2 + 0.45, hd = (h.kind === 'cap' ? 1.5 : h.d) * k / 2 + 0.45;
+  const at = (a, b) => [h.x + f[0] * a + r[0] * b, h.z + f[1] * a + r[1] * b], start = DOORS[i].front, level = high(...start);
+  const inAny = (x, z) => HOUSES.some(o => {
+    const ok = HOUSE * o.size, w = (o.kind === 'cap' ? 1.5 : o.w) * ok / 2 + 0.2, d = (o.kind === 'cap' ? 1.5 : o.d) * ok / 2 + 0.2;
+    return Math.abs(x - o.x) < w && Math.abs(z - o.z) < d;
+  });
+  const fine = (x, z) => high(x, z) > SEA + 0.3 && Math.abs(high(x, z) - level) < 0.12 && !inAny(x, z);
+  for (const s of [1, -1]) {
+    const way = [at(hd, s * hw), at(-hd, s * hw), at(-hd, s * hw * 0.3)];
+    let ok = true;
+    [start, ...way].forEach((a, n, all) => {
+      const b = all[n + 1];
+      if (b) for (let t = 0; t <= 1; t += 0.05) ok = ok && fine(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    });
+    if (ok) return way;
+  }
+  return null;
+});
+const SOLO = ['stroll', 'bench', 'rim', 'pond', 'grass', 'beach', 'view', 'watch', 'stall', 'swing', 'home'];   // things done alone: a friend may stop it on the way
+
+export function makeLife({seed = 7} = {}) {
+  const rnd = dice(seed), pick = list => list[Math.floor(rnd() * list.length)], span = (a, b) => a + rnd() * (b - a);
+  let now = 0;
+  const events = [];   // where a trick was landed or a tag made, this moment: [x, z]
+  const chats = [], games = [];
+  const by = PLACES.map(() => null);   // who holds each place
+  const rings = RINGS.map(() => false), rests = RESTS.map(() => false);
+  let broom = null, crew = null;   // who has the broom, and who carries the boxes
+  const inUse = {ramp: false, rail: false};   // one skater at a time on each
+  // Each house: how far its door is open (0 to 1), until when it stays open,
+  // and how many are in.
+  const doors = HOUSES.map(() => ({open: 0, until: -1, inside: 0}));
+
+  // ---- the 50 ----
+  const folk = CAST.map(c => {
+    const who = {
+      id: c.id, job: c.job, home: c.home, likes: c.likes, wear: c.wear, friends: new Set(c.friends),
+      link: c.job === 'guard' || c.job === 'ranger',
+      x: c.x, z: c.z, y: 0, turn: c.turn, aim: c.turn,
+      node: nearestNode(c.x, c.z), place: null, rose: -1, in: null, plan: [], step: null, free: false, carry: null, hidden: false,
+      side: 0.12 + rnd() * 0.16, pace: 0.88 + rnd() * 0.22, quiet: 0, last: '', phase: rnd(), gait: 'walk', bob: rnd() * 9, squash: 1, push: 0, cheer: 0,
+      show: {pose: 'stand', flip: false, x: c.x, y: 0, z: c.z, turn: c.turn, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, hidden: false, high: 1.2},
+    };
+    if (who.job === 'skater') who.sk = {h: c.turn + Math.PI / 2, v: 1.2, vy: 0, air: false, rail: false, spin: 0, lean: 0, land: 0, dir: c.id % 2 ? 1 : -1, stance: 1, lap: 0.72 + rnd() * 0.3};
+    return who;
+  });
+  const friendly = (a, b) => a.friends.has(b.id);
+  // What a Smiski shows for a pose it asks for: a skater stays on its board,
+  // and a Link has two poses, on guard and on the march.
+  const packFor = (who, pose) => who.job === 'skater' ? 'ride' : who.link ? (pose === 'marchL' || pose === 'marchR' ? pose : 'guard') : pose;
+
+  // ---- places ----
+  const free = id => by[id] === null;
+  const take = (who, id) => { by[id] = who.id; who.place = id; };
+  const give = who => { if (who.place !== null && by[who.place] === who.id) by[who.place] = null; who.place = null; };
+  // Drop everything: its plan, its place, its part in a talk or a game.
+  function clear(who) {
+    give(who);
+    if (who.in !== null) { doors[who.in].inside--; who.in = null; }
+    for (const c of chats) c.members = c.members.filter(m => m !== who);
+    for (const g of games) g.players = g.players.filter(p => p !== who);
+    who.plan = []; who.step = null; who.free = false;
+    who.y = 0; who.hidden = false;
+  }
+  // May a friend stop it, or call it to join in?
+  function isOpen(who) {
+    const s = who.step;
+    return who.free && !who.hidden && !!s
+      && (s.kind === 'walk' ? !s.exact && s.gait === 'walk' && !s.with : s.kind === 'hold' && s.open && who.place === null);
+  }
+  // Those who can be asked to join: out, alone, walking or standing about.
+  // Friends first, then the nearest.
+  const askable = (who, range) => folk.filter(o => o !== who && o.job === 'folk' && isOpen(o) && gap(who, o) < range)
+    .sort((p, q) => (friendly(who, q) - friendly(who, p)) || gap(who, p) - gap(who, q));
+
+  // ---- the steps a plan is made of ----
+  // Walk from one named point to another, then on to the points in `then`.
+  // `with` is another Smiski to keep beside, `behind` how far to stay back.
+  function walk(who, from, to, then = [], o = {}) {
+    let names = route(from, to);
+    // One that is already out on a way does not go back to the point it left.
+    if (o.short && names.length > 1 && gap(who, point(NODES[names[1]])) < howFar(names[0], names[1])) names = names.slice(1);
+    const side = o.with ? -(0.16 + o.with.side) : o.side ?? who.side;   // two who walk together: one on each side of the way
+    return {kind: 'walk', pts: [...lanePoints(names, side), ...then.map(p => point(p))], i: 0, gait: o.gait || 'walk', with: o.with || null, behind: o.behind ?? 0.35};
+  }
+  const walkTo = (who, to, then, o = {}) => walk(who, who.node, to, then, {short: who.place === null && who.rose !== now, ...o});
+  const along = (pts, gait, more) => ({kind: 'walk', pts, i: 0, gait, exact: true, ...more});   // straight through these points, round nobody
+  const hold = (pose, seconds, more) => ({kind: 'hold', pose, for: seconds, open: true, look: 'idle', ...more});
+  // Get up from the place it holds. The place is free at once; a seat is
+  // left with a hop.
+  function leave(who) {
+    if (who.place === null) return [];
+    const p = PLACES[who.place];
+    give(who);
+    who.rose = now;
+    return [...(p.pose === 'perch' ? [{kind: 'hop', to: p.via}] : []), {kind: 'call', fn: w => { w.node = p.near; }}];
+  }
+  // Go to a place and stay there for a while, in its pose.
+  function goPlace(who, id, seconds, o = {}) {
+    const p = PLACES[id], seat = p.pose === 'perch';
+    const steps = [walk(who, o.from || who.node, p.near, [seat ? p.via : p.at], {short: !o.from && who.place === null && who.rose !== now, with: o.with})];
+    take(who, id);
+    steps.push(seat ? {kind: 'hop', to: p.at, turn: p.turn} : {kind: 'face', to: p.turn});
+    steps.push(hold(packPose(who, p.pose), seconds, {chat: o.chat || null, bound: !!o.chat, open: !o.chat,
+      look: p.kind === 'watch' ? 'skaters' : p.kind === 'grass' && rnd() < 0.3 ? 'nap' : 'idle'}));
+    return steps;
+  }
+  const packPose = (who, pose) => who.link ? 'stand' : pose;
+  // Through a door, a while inside, and out again. `inside` runs in there.
+  // The door is open while one walks through it.
+  function door(house, seconds, inside, gait = 'walk') {
+    const d = DOORS[house];
+    return [along([point(d.at), point(d.inside)], gait, {door: house}), {kind: 'hide', for: seconds, fn: inside, house},
+      along([point(d.at), point(d.front, {node: 'h' + house})], 'walk', {door: house})];
+  }
+
+  // ---- talking ----
+  // A talk starts when two of its members are ready (each stands or sits in
+  // its place for it), and then runs for `seconds`. One member at a time
+  // talks, and the others listen.
+  function talk(members, seconds) {
+    const c = {members: [...members], need: seconds, start: null, end: 0, speaker: null, swap: 0, wait: now + 150, over: false};
+    chats.push(c);
+    return c;
+  }
+  function tickChats() {
+    for (let i = chats.length - 1; i >= 0; i--) {
+      const c = chats[i], here = c.members.filter(m => m.step && m.step.chat === c);
+      if (c.start === null) {
+        if (here.length >= 2) { c.start = now; c.end = now + c.need; }
+        else if (now > c.wait || c.members.length < 2) c.over = true;
+      } else if (now > c.end || here.length < 2) c.over = true;
+      if (!c.over && c.start !== null && now >= c.swap) {
+        const others = here.filter(m => m !== c.speaker);
+        c.speaker = pick(others);
+        c.swap = now + span(1.6, 4.2);
+      }
+      if (c.over) chats.splice(i, 1);
+    }
+  }
+  // Start a talk with one who already sits or stands in a place.
+  function talkWith(pal, c) {
+    pal.step.chat = c; pal.step.open = false;
+    pal.step.until = Math.max(pal.step.until ?? now + pal.step.for, now + 70);
+  }
+  const alone = o => o.step && o.step.kind === 'hold' && !o.step.chat;
+  // Two who meet on the way stop, turn to each other, and talk. Then they go
+  // on together, or each goes its own way.
+  function meet(a, b) {
+    clear(a); clear(b);
+    const c = talk([a, b], span(7, 15));
+    a.quiet = b.quiet = now + span(35, 70);
+    for (const [w, o] of [[a, b], [b, a]]) w.plan = [{kind: 'face', at: o}, hold('stand', 1.5, {chat: c, bound: true, open: false, wave: w === a ? 1.2 : 0})];
+    // Or both go into the home of one of them, and come out one after the other.
+    if (rnd() < 0.2 && a.job === 'folk' && b.job === 'folk') {
+      const long = span(20, 50);
+      a.plan.push(walkTo(a, 'h' + a.home), ...door(a.home, long));
+      b.plan.push(walkTo(b, 'h' + a.home, [], {with: a, behind: 0.7}), ...door(a.home, long + span(1.5, 3)));
+      return;
+    }
+    if (rnd() < 0.5 && a.job === 'folk' && b.job === 'folk') {
+      const two = PLACES.filter(p => p.next !== undefined && p.kind !== 'grass' && free(p.id) && free(p.next));
+      if (two.length) {
+        const p = pick(two), c2 = talk([a, b], span(20, 45)), long = span(30, 60);
+        a.plan.push(...goPlace(a, p.id, long, {chat: c2}));
+        b.plan.push(...goPlace(b, p.next, long, {chat: c2, with: a}));
+        return;
+      }
+    }
+    for (const w of [a, b]) w.plan.push(hold('stand', span(0.4, 1.5), {open: false}));
+  }
+
+  // ---- what to do next ----
+  const LEISURE = [
+    ['stroll', 3], ['bench', 1.6], ['rim', 1.1], ['pond', 1.2], ['grass', 1.4], ['beach', 1.6], ['view', 1.7], ['watch', 1.3], ['stall', 0.9], ['swing', 0.5], ['home', 2.0],
+    ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5],
+  ];
+  const LIKES = {home: 'home', visit: 'talk', ring: 'talk', tag: 'play', deliver: 'work', sweep: 'work'};
+  function sitSomewhere(who, kind) {
+    const spots = PLACES.filter(p => p.kind === kind && free(p.id) && (!who.link || p.pose === 'stand'));
+    if (!spots.length) return false;
+    // Rather beside a friend who is already there.
+    const beside = spots.filter(p => p.next !== undefined && by[p.next] !== null && friendly(who, folk[by[p.next]]));
+    const p = beside.length && rnd() < 0.8 ? pick(beside) : pick(spots);
+    const seconds = kind === 'watch' ? span(20, 45) : kind === 'view' ? span(15, 35) : span(25, 70);
+    const pal = p.next !== undefined && by[p.next] !== null ? folk[by[p.next]] : null;
+    const c = pal && alone(pal) && pal.place === p.next && (friendly(who, pal) || rnd() < 0.4) ? talk([who, pal], span(15, 35)) : null;
+    if (c) talkWith(pal, c);
+    who.plan = [...leave(who), ...goPlace(who, p.id, seconds, {chat: c})];
+    if (c) who.plan[who.plan.length - 1].bound = false;   // it stays a while after the talk
+    return true;
+  }
+  const DO = {
+    stroll(who) {
+      // Not a door and not the ring round the fountain: nobody stops in the way there.
+      const end = pick(NAMES.filter(n => !n.startsWith('h') && !n.startsWith('q') && howFar(who.node, n) > 5));
+      who.plan = [...leave(who), walkTo(who, end), hold('stand', span(1.5, 5), {look: rnd() < 0.4 ? 'about' : 'idle'})];
+      return true;
+    },
+    bench: who => sitSomewhere(who, 'bench'), rim: who => sitSomewhere(who, 'rim'), pond: who => sitSomewhere(who, 'pond'),
+    grass: who => sitSomewhere(who, 'grass'), beach: who => sitSomewhere(who, 'beach'), stall: who => sitSomewhere(who, 'stall'), swing: who => sitSomewhere(who, 'swing'), view: who => sitSomewhere(who, 'view'), watch: who => sitSomewhere(who, 'watch'),
+    // Its own home, or now and then the home of a friend.
+    home(who) {
+      const pals = [...who.friends].map(id => folk[id]).filter(o => o.job === 'folk' && o.home !== who.home);
+      const house = !who.link && pals.length && rnd() < 0.25 ? pick(pals).home : who.home;
+      who.plan = [...leave(who), walkTo(who, 'h' + house), ...door(house, span(20, 60)), hold('stand', span(1, 3), {wave: rnd() < 0.3 ? 1.5 : 0})];
+      return true;
+    },
+    // Go and sit beside a friend who sits alone, and talk.
+    visit(who) {
+      if (who.link) return false;
+      const pals = folk.filter(o => friendly(who, o) && o.place !== null && PLACES[o.place].next !== undefined && free(PLACES[o.place].next) && alone(o) && o.step.pose !== 'stand');
+      if (!pals.length) return false;
+      const pal = pick(pals), c = talk([who, pal], span(20, 45));
+      talkWith(pal, c);
+      who.plan = [...leave(who), ...goPlace(who, PLACES[pal.place].next, 70, {chat: c})];
+      return true;
+    },
+    // Call friends to stand in a ring in a corner of the square, and talk.
+    ring(who) {
+      const i = rings.indexOf(false), pals = askable(who, 12).slice(0, 1 + Math.floor(rnd() * 2));
+      if (i < 0 || !pals.length) return false;
+      const team = [who, ...pals], c = talk(team, span(25, 45)), [cx, cz] = RINGS[i], node = nearestNode(cx, cz);
+      rings[i] = true;
+      team.forEach((w, k) => {
+        const a = k / team.length * Math.PI * 2 + 0.5, lead = w === who ? leave(w) : (clear(w), []);
+        w.plan = [...lead, walkTo(w, node, [[cx + Math.sin(a) * 0.62, cz + Math.cos(a) * 0.62]]), {kind: 'face', toPoint: [cx, cz]},
+          hold('stand', 2, {chat: c, bound: true, open: false}), {kind: 'call', fn: () => { rings[i] = false; }}];
+      });
+      return true;
+    },
+    // Tag in the park: one chases and the others run. A touch swaps them.
+    tag(who) {
+      if (who.link || games.length) return false;
+      const pals = askable(who, 14).filter(o => gap(o, {x: -4, z: 5}) < 11).slice(0, 1 + (rnd() < 0.5 ? 1 : 0));
+      if (!pals.length) return false;
+      const players = [who, ...pals], g = {players, it: null, caught: null, start: null, end: 0, rest: 0, wait: now + 40};
+      games.push(g);
+      for (const w of players) {
+        const lead = w === who ? leave(w) : (clear(w), []);
+        w.plan = [...lead, walkTo(w, nearestNode(w.x, w.z, PARK), [], {gait: 'run'}), {kind: 'tag', game: g}, hold('wave', 1.4, {open: false, cheer: true}), hold('stand', span(1, 3), {open: false})];
+      }
+      return true;
+    },
+    // Work with a friend: carry boxes from the hall to two houses.
+    deliver(who) {
+      if (who.link || crew) return false;
+      const mate = askable(who, 14)[0];
+      if (!mate) return false;
+      const lead = leave(who);
+      clear(mate);
+      crew = [who, mate];
+      const houses = [...HOMES].sort(() => rnd() - 0.5).slice(0, 2), c = talk(crew, span(5, 9));
+      for (const [w, o] of [[who, mate], [mate, who]]) {
+        const tail = w === mate ? {with: o, behind: 0.8} : {};   // the mate walks behind
+        const steps = [...(w === who ? lead : []), walkTo(w, 'h0', [], w === mate ? {with: o} : {})];
+        for (const h of houses) steps.push(
+          ...door(0, w === who ? 1.6 : 2.3, x => { x.carry = 'crate'; }),
+          walk(w, 'h0', 'h' + h, [], {gait: 'lug', ...tail}),
+          ...door(h, w === who ? 1.8 : 2.5, x => { x.carry = null; }, 'lug'),
+          walk(w, 'h' + h, 'h0', [], w === mate ? {with: o} : {}));
+        steps.push({kind: 'face', at: o}, hold('stand', 2, {chat: c, bound: true, open: false}), {kind: 'call', fn: () => { crew = null; }});
+        w.plan = steps;
+      }
+      return true;
+    },
+    // Take the broom from the hall, sweep once round the square, put it back.
+    sweep(who) {
+      if (who.link || broom) return false;
+      broom = who;
+      const lap = ['qn', 'qne', 'qe', 'qse', 'qs', 'qsw', 'qw', 'qnw', 'qn'];
+      who.plan = [...leave(who), walkTo(who, 'h0'), ...door(0, 1.5, w => { w.carry = 'broom'; }),
+        walk(who, 'h0', 'qn', [], {gait: 'lug', side: 0}), {kind: 'walk', pts: lanePoints(lap, -0.2), i: 0, gait: 'sweep'},
+        walk(who, 'qn', 'h0', [], {gait: 'lug', side: 0}), ...door(0, 1.5, w => { w.carry = null; broom = null; }, 'lug')];
+      return true;
+    },
+  };
+  function decide(who) {
+    if (who.order) return orderPlan(who);
+    if (who.keep && who.job === 'folk') return keepPlan(who);
+    if (who.job === 'guard') return guardPlan(who);
+    if (who.job === 'skater') return skatePlan(who);
+    const choices = (who.link ? [['stroll', 3], ['view', 1.2], ['watch', 1.4], ['beach', 0.6]] : LEISURE)
+      .map(([k, w]) => [k, w * (LIKES[k] ? who.likes[LIKES[k]] : 1) * (k === who.last ? 0.15 : 1)]);
+    const sum = choices.reduce((s, [, w]) => s + w, 0);
+    for (let tries = 0; tries < 6; tries++) {
+      let r = rnd() * sum, k = choices[0][0];
+      for (const [name, w] of choices) { if ((r -= w) <= 0) { k = name; break; } }
+      if (DO[k](who)) { who.last = k; who.free = SOLO.includes(k); return; }
+    }
+    DO.stroll(who); who.last = 'stroll'; who.free = true;
+  }
+
+  // ---- a player's Smiski: the game (game.js) says what it does ----
+  // It is one of the 50, so the count stays. It does only what it is told,
+  // and nobody stops it on the way or calls it to join in.
+  //   home      in its house
+  //   walk      to the point `to`, then it looks about there
+  //   pier      at the end of the pier, looking out to sea
+  //   hide      behind its house, peeking out
+  //   ferry     away: off the end of the pier, and gone
+  // `practise` and `out` are a walk for now (to `to`, or to its door).
+  const LONG = 1e9;   // a told Smiski stays until it is told something else
+  function orderPlan(who) {
+    const o = who.order, front = 'h' + who.home, plan = [];
+    who.free = false;
+    // Out behind its house: back round the house to the door first, never through it.
+    if (who.round) {
+      plan.push(along([...who.round].reverse().map(p => point(p)).concat([point(NODES[front], {node: front})]), 'walk'), {kind: 'call', fn: w => { w.round = null; }});
+      who.node = front;
+    }
+    if (o.state === 'ferry') {
+      if (!who.hidden) plan.push(walkTo(who, 'j3', [PIER_END]), {kind: 'face', to: 0}, hold('wave', 1.6, {open: false, wave: 1.6}));
+      plan.push({kind: 'hide', for: LONG});
+    } else if (o.state === 'home') {
+      plan.push(walkTo(who, front), ...door(who.home, LONG));
+    } else if (o.state === 'pier') {
+      // One of the two spots at the very end, if one is free; or just short of them.
+      const spot = PIER_SPOTS.find(free);
+      if (spot === undefined) plan.push(walkTo(who, 'j3', [PIER_SHORT]), {kind: 'face', to: 0}, hold('stand', LONG, {open: false}));
+      else plan.push(...goPlace(who, spot, LONG));
+    } else if (o.state === 'hide' && HIDE_WAYS[who.home]) {
+      const way = HIDE_WAYS[who.home];
+      plan.push(walkTo(who, front), along(way.map(p => point(p)), 'walk'), {kind: 'call', fn: w => { w.round = way; }},
+        {kind: 'face', to: HOUSES[who.home].turn + Math.PI}, hold('stand', LONG, {open: false, look: 'about'}));
+    } else {
+      const to = o.state !== 'hide' && NODES[o.to] ? o.to : front;
+      plan.push(walkTo(who, to), hold('stand', o.state === 'hide' ? LONG : 30, {open: false, look: 'about'}));
+    }
+    who.plan = plan;
+  }
+  // Give back what a Smiski holds before its plan is thrown away: the
+  // `call` steps left in the plan free the ramp, a rest at the court or a
+  // corner of the square; and the broom and the boxes are let go.
+  function release(who) {
+    for (const s of [...who.plan]) if (s.kind === 'call') s.fn(who);   // a copy: one call adds steps to the plan
+    if (broom === who) broom = null;
+    if (crew && crew.includes(who)) crew = null;
+  }
+  // Tell Smiski `i` what to do. A new order stops what it does now; the
+  // same order again changes nothing.
+  function drive(i, {state = 'walk', to = null, house = null, wear = null} = {}) {
+    const who = folk[i];
+    if (!who.order) {
+      // It leaves the town's own life: no job, no friends, no board.
+      release(who);
+      Object.assign(who, {job: 'folk', link: false, friends: new Set(), carry: null});
+      delete who.sk;
+    }
+    if (wear) who.wear = wear;
+    const moved = house !== null && HOMES.includes(house) && house !== who.home;
+    if (moved) who.home = house;
+    if (!moved && who.order && who.order.state === state && who.order.to === to) return;
+    const first = !who.order, inside = who.in;
+    clear(who);
+    who.order = {state, to};
+    // Away from the start: it is not on the island, and comes back by the pier.
+    if (first && state === 'ferry') { who.x = PIER_END[0]; who.z = PIER_END[1]; who.node = 'j3'; who.hidden = true; }
+    else if (inside !== null) who.node = 'h' + inside;
+    orderPlan(who);
+    // In a house: out through its door first.
+    if (inside !== null && !who.hidden) who.plan.unshift(along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}));
+  }
+
+  // ---- a named one keeps to its place ----
+  // Mochi at the market, Captain Nori at the lighthouse, and so on: it sits
+  // or stands at a spot near its point, and now and then stands at the point
+  // itself and looks about. Those near it may still sit beside it and talk.
+  // A skater stays on its court and a guard at its door, as they are.
+  function keepPlan(who) {
+    const [x, z] = NODES[who.keep];
+    const spots = PLACES.filter(p => free(p.id) && Math.hypot(p.at[0] - x, p.at[1] - z) < 2.6 && (!who.link || p.pose === 'stand'));
+    who.free = false;
+    if (spots.length && rnd() < 0.75) who.plan = [...leave(who), ...goPlace(who, pick(spots).id, span(20, 50))];
+    else {
+      // Its own spot a step from the point, so two kept at one point (Pico and Poco) do not stand in one another.
+      const a = who.id * 2.4;
+      who.plan = [...leave(who), walkTo(who, who.keep, [[x + Math.sin(a) * 0.5, z + Math.cos(a) * 0.5]]), hold('stand', span(6, 15), {look: 'about', open: false})];
+    }
+  }
+  // Keep Smiski `i` at the node `at`, or off the island when `at` is null.
+  function keep(i, at) {
+    const who = folk[i];
+    if (who.order) return;   // a player's Smiski is told, not kept
+    if (at === null) { if (!who.away) { release(who); clear(who); who.away = true; who.plan = [{kind: 'hide', for: LONG}]; } return; }
+    if (!NODES[at] || (who.keep === at && !who.away)) return;
+    if (who.away) { clear(who); who.away = false; }
+    who.keep = at;
+    if (who.job !== 'folk') return;
+    const inside = who.in;
+    release(who);
+    clear(who);
+    if (inside !== null) who.node = 'h' + inside;
+    keepPlan(who);
+    if (inside !== null) who.plan.unshift(along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}));
+  }
+
+  // ---- the two guards at the hall's door ----
+  const posts = folk.filter(w => w.job === 'guard').map((w, i) => ({x: w.x, z: w.z, turn: w.turn, who: w, turns: i}));
+  function guardPlan(who) {
+    const post = posts.find(p => p.who === who), other = posts.find(p => p.who !== who);
+    const away = other && other.who.step && other.who.step.patrol;
+    who.plan = [];
+    if (!away && post.turns++ % 2 === 0) {
+      // Down the bank, once round the square, and back up.
+      const lap = ['c0', 'c1', 'c2', 'qn', 'qne', 'qe', 'qse', 'qs', 'qsw', 'qw', 'qnw', 'qn', 'c2', 'c1', 'c0'];
+      who.plan.push({kind: 'walk', pts: lanePoints(lap, 0.2), i: 0, gait: 'march', patrol: true},
+        along([{x: post.x, z: post.z}], 'march', {patrol: true}), {kind: 'face', to: post.turn});
+    }
+    who.plan.push(hold('guard', span(25, 50), {open: false}));
+  }
+
+  // ---- the skaters ----
+  // A skater steers towards a point, slows for a sharp turn and leans into
+  // it. On the ramp the ground rises under it, and in the air it falls.
+  const U = [Math.cos(RAMP.turn), -Math.sin(RAMP.turn)], V = [Math.sin(RAMP.turn), Math.cos(RAMP.turn)];   // up the ramp, and across it
+  const UP = Math.atan2(U[0], U[1]);   // the turn that rides up the ramp
+  const rampAt = (a, b) => [RAMP.x + U[0] * a + V[0] * b, RAMP.z + U[1] * a + V[1] * b];
+  const onRamp = (x, z) => (x - RAMP.x) * U[0] + (z - RAMP.z) * U[1];   // how far up the ramp
+  function ground(x, z) {
+    const a = onRamp(x, z), b = (x - RAMP.x) * V[0] + (z - RAMP.z) * V[1];
+    return a >= 0 && a <= RAMP.long && b >= 0 && b <= RAMP.wide ? a / RAMP.long * RAMP.high : 0;
+  }
+  const LOOP = {x: SKATE.x - 0.95, z: SKATE.z - 0.35, rx: 1.4, rz: 0.85};   // the lap of the court
+  const loopPoint = (a, k = 1) => [LOOP.x + Math.cos(a) * LOOP.rx * k, LOOP.z + Math.sin(a) * LOOP.rz * k];   // k: a smaller lap
+  const MID = RAMP.wide / 2, RAIL_TOP = RAIL.y - 0.02, HOP = 0.43;   // HOP: seconds in the air on the way up to the rail
+  function skatePlan(who) {
+    const r = rnd(), rest = rests.indexOf(false);
+    if (r < 0.05) {
+      // Out of the court, to a point in the town, and back.
+      const gate = nearestNode(who.x, who.z, ['k1', 'k2', 'k9']);
+      who.plan = [{kind: 'skate', move: 'to', to: NODES[gate]}, walk(who, gate, pick(['qw', 'qs', 'l1', 'c3', 'r5']), [], {gait: 'ride', side: 0}),
+        {kind: 'call', fn: w => { w.plan.unshift(walk(w, w.node, 'k2', [], {gait: 'ride', side: 0}), {kind: 'skate', move: 'to', to: loopPoint(-1.4)}); }}];
+    } else if (r < 0.2 && rest >= 0) {
+      rests[rest] = true;
+      const [x, z, deg] = RESTS[rest];
+      who.plan = [{kind: 'skate', move: 'to', to: [x, z], stop: true}, {kind: 'face', to: deg * Math.PI / 180},
+        hold('ride', span(6, 14), {open: false, greet: true}), {kind: 'call', fn: () => { rests[rest] = false; }}];
+    } else if (r < 0.6 && !inUse[r < 0.42 ? 'ramp' : 'rail']) {
+      const move = r < 0.42 ? 'ramp' : 'rail';
+      inUse[move] = true;
+      who.plan = [{kind: 'skate', move, n: 0}, {kind: 'call', fn: () => { inUse[move] = false; }}];
+    } else {
+      // Laps of the court, with a hop on the way.
+      const a0 = Math.atan2((who.z - LOOP.z) / LOOP.rz, (who.x - LOOP.x) / LOOP.rx), n = 5 + Math.floor(rnd() * 6);
+      who.plan = [{kind: 'skate', move: 'laps', n: 0, hop: rnd() < 0.7 ? 1 + Math.floor(rnd() * (n - 2)) : -1,
+        ways: Array.from({length: n}, (_, k) => loopPoint(a0 + who.sk.dir * (k + 1) * 0.75, who.sk.lap))}];
+    }
+  }
+  // Roll on along its heading. In the air it rises and falls.
+  function roll(who, dt) {
+    const sk = who.sk;
+    who.x += Math.sin(sk.h) * sk.v * dt; who.z += Math.cos(sk.h) * sk.v * dt;
+    const g = sk.rail ? RAIL_TOP : ground(who.x, who.z);
+    if (sk.air) {
+      sk.vy -= 9 * dt; who.y += sk.vy * dt;
+      if (sk.spin) { const d = Math.min(sk.spin, 14 * dt); sk.spin -= d; sk.h += d; }
+      if (sk.vy < 0 && who.y <= g) { who.y = g; sk.air = false; sk.vy = 0; sk.spin = 0; sk.land = 0.25; events.push([who.x, who.z]); }
+    } else who.y += clamp(g - who.y, -4 * dt, 4 * dt);
+  }
+  // Turn towards a point and roll. Gives back how far the point is.
+  function steer(who, [tx, tz], dt, top = 2.1, exact = false) {
+    const sk = who.sk, dh = wrap(Math.atan2(tx - who.x, tz - who.z) - sk.h), turn = clamp(dh, -2.8 * dt, 2.8 * dt);
+    const d = Math.hypot(tx - who.x, tz - who.z);
+    sk.h += turn;
+    sk.lean += (clamp(turn / dt * 0.11, -0.32, 0.32) - sk.lean) * Math.min(1, 6 * dt);
+    let goal = top * (0.4 + 0.6 * Math.max(0, Math.cos(dh)) ** 2);
+    if (exact) goal = Math.min(goal, d * 1.8 + 0.05);
+    // Not into another skater: slower behind one, and a little to the side.
+    for (const o of folk) {
+      if (!o.sk || o === who || o.hidden) continue;
+      const ox = o.x - who.x, oz = o.z - who.z, near = Math.hypot(ox, oz), ahead = ox * Math.sin(sk.h) + oz * Math.cos(sk.h);
+      if (near > 1.1 || (ahead < 0 && near > 0.55)) continue;
+      if (ahead >= 0) goal = Math.min(goal, 0.3 + near);
+      sk.h -= Math.sign(oz * Math.sin(sk.h) - ox * Math.cos(sk.h) || 1) * 1.6 * dt * (1 - near / 1.1);
+    }
+    sk.v += clamp(goal - sk.v, -3.5 * dt, 2.2 * dt);
+    roll(who, dt);
+    return d;
+  }
+  function skate(who, s, dt) {
+    const sk = who.sk;
+    sk.land = Math.max(0, sk.land - dt);
+    if (s.move === 'to') {
+      const d = steer(who, s.to, dt, 2.1, !!s.stop);
+      if (s.stop && d < 0.08) sk.v = 0;
+      return d < (s.stop ? 0.08 : 0.4);
+    }
+    if (s.move === 'laps') {
+      if (steer(who, s.ways[s.n], dt) < 0.4) {
+        if (s.n === s.hop && !sk.air) { sk.air = true; sk.vy = 2.3; sk.spin = rnd() < 0.35 ? Math.PI * 2 : 0; }
+        s.n++;
+      }
+      return s.n >= s.ways.length;
+    }
+    if (s.move === 'ramp') {
+      if (s.n === 0) { if (steer(who, rampAt(-1.0, MID), dt) < 0.4) s.n = 1; }
+      else if (s.n === 1) { if (steer(who, rampAt(0.1, MID), dt, 2.5) < 0.3) s.n = 2; }
+      else if (s.n === 2) {
+        // Up the ramp: the slope takes the speed away.
+        sk.h += clamp(wrap(UP - sk.h), -4 * dt, 4 * dt); sk.lean *= 0.9;
+        sk.v = Math.max(0.2, sk.v - 2.4 * dt);
+        roll(who, dt);
+        if (sk.v <= 0.25 || onRamp(who.x, who.z) > RAMP.long - 0.2) { s.n = 3; s.turned = 0; sk.v = 0; }
+      } else if (s.n === 3) {
+        // A kick turn at the top: swing round on the back wheels.
+        const d = Math.min(Math.PI - s.turned, 7 * dt);
+        s.turned += d; sk.h += d;
+        if (s.turned >= Math.PI - 1e-3) { s.n = 4; events.push([who.x, who.z]); }
+      } else {
+        // Back down: the slope gives the speed back.
+        sk.h += clamp(wrap(UP + Math.PI - sk.h), -4 * dt, 4 * dt); sk.lean *= 0.9;
+        sk.v = Math.min(2.5, sk.v + 3 * dt);
+        roll(who, dt);
+        return onRamp(who.x, who.z) < -0.4;
+      }
+      return false;
+    }
+    if (s.move === 'rail') {
+      if (s.n === 0) {
+        // To the point where it leaves the ground.
+        if (steer(who, [RAIL.x0 + 0.2, RAIL.z - 0.6], dt, 1.9) < 0.3) Object.assign(s, {n: 1, t: 0, from: [who.x, who.z], h0: sk.h, to: [who.x + 0.45, RAIL.z]});
+      } else if (s.n === 1) {
+        // Up and a quarter turn, to land on the rail.
+        s.t = Math.min(1, s.t + dt / HOP);
+        who.x = s.from[0] + (s.to[0] - s.from[0]) * s.t; who.z = s.from[1] + (s.to[1] - s.from[1]) * s.t;
+        const t = s.t * HOP;
+        who.y = (RAIL_TOP / HOP + 4.5 * HOP) * t - 4.5 * t * t;
+        sk.h = s.h0 + wrap(Math.PI / 2 - s.h0) * s.t; sk.lean *= 0.8;
+        if (s.t >= 1) { s.n = 2; sk.rail = true; sk.v = 1.7; sk.h = Math.PI / 2; who.y = RAIL_TOP; events.push([who.x, who.z]); }
+      } else if (s.n === 2) {
+        // Slide along it.
+        roll(who, dt);
+        if (who.x > RAIL.x1 - 0.1) { s.n = 3; sk.rail = false; sk.air = true; sk.vy = 1.5; }
+      } else { roll(who, dt); return !sk.air; }
+      return false;
+    }
+    return true;
+  }
+
+  // ---- tag ----
+  function tag(who, s, dt) {
+    const g = s.game, end = () => { const i = games.indexOf(g); if (i >= 0) games.splice(i, 1); return true; };
+    s.moving = false;
+    if (g.players.length < 2) return end();
+    if (g.start === null) {
+      // Wait until all are in the park.
+      if (g.players.every(p => p.step && p.step.kind === 'tag') || now > g.wait) { g.start = now; g.end = now + span(30, 50); g.it = pick(g.players); g.rest = now + 1.2; }
+      return false;
+    }
+    if (now > g.end) return end();
+    if (now < g.rest) return false;   // a breath after each touch
+    s.moving = true;
+    if (who === g.it) {
+      const prey = g.players.filter(p => p !== who).sort((p, q) => gap(who, p) - gap(who, q))[0];
+      if (gap(who, prey) < 0.5) { g.it = g.caught = prey; g.rest = now + 1.1; events.push([prey.x, prey.z]); s.to = null; return false; }
+      if (gap(who, prey) < 1.6) moveTo(who, prey, 1.62 * who.pace, dt, 'run', {mate: prey});
+      else {
+        if (!s.to || gap(who, s.to) < 0.15) {
+          if (s.to) who.node = s.to.node;
+          const n = route(who.node, prey.node)[1] || prey.node;
+          s.to = point(NODES[n], {node: n});
+        }
+        moveTo(who, s.to, 1.62 * who.pace, dt, 'run');
+      }
+    } else {
+      if (!s.to || gap(who, s.to) < 0.15) {
+        if (s.to) who.node = s.to.node;
+        const it = g.it, ways = NEXT_TO[who.node].filter(n => PARK.includes(n))
+          .sort((p, q) => Math.hypot(NODES[q][0] - it.x, NODES[q][1] - it.z) - Math.hypot(NODES[p][0] - it.x, NODES[p][1] - it.z));
+        const n = ways[rnd() < 0.75 ? 0 : 1] || ways[0];
+        s.to = point(NODES[n], {node: n});
+      }
+      moveTo(who, s.to, 1.48 * who.pace, dt, 'run');
+    }
+    return false;
+  }
+
+  // ---- one move on foot ----
+  // Steps towards a point, and stays clear of others who are in the way.
+  function moveTo(who, goal, speed, dt, gait, o = {}) {
+    let dx = goal.x - who.x, dz = goal.z - who.z;
+    const d = Math.hypot(dx, dz);
+    who.gait = gait;
+    if (d < 1e-6) return;
+    dx /= d; dz /= d;
+    // Round one who stands there, and no faster than one just ahead.
+    let push = 0, slow = 1;
+    if (!o.exact && d > 0.5) for (const other of folk) {
+      if (other === who || other.hidden || other === o.mate) continue;
+      const ox = other.x - who.x, oz = other.z - who.z, dd = ox * ox + oz * oz;
+      if (dd > 0.81) continue;
+      const ahead = ox * dx + oz * dz, side = oz * dx - ox * dz;
+      if (ahead < -0.1) continue;
+      push -= (side === 0 ? (who.id < other.id ? 1 : -1) : Math.sign(side)) * (0.9 - Math.sqrt(dd)) / 0.9;
+      if (ahead > 0 && ahead < 0.55 && Math.abs(side) < 0.3) slow = 0.45;
+    }
+    who.push += (clamp(push, -1, 1) - who.push) * Math.min(1, 8 * dt);
+    let mx = dx - dz * who.push * 1.1, mz = dz + dx * who.push * 1.1;
+    const ml = Math.hypot(mx, mz), go = Math.min(d, speed * slow * dt);
+    mx /= ml; mz /= ml;
+    who.x += mx * go; who.z += mz * go;
+    who.aim = Math.atan2(mx, mz);
+    who.phase = (who.phase + go / GAITS[gait].stride) % 1;
+  }
+  // How far a walker still has to go.
+  function leftToGo(who, s) {
+    let r = gap(who, s.pts[s.i]);
+    for (let k = s.i + 1; k < s.pts.length; k++) r += gap(s.pts[k - 1], s.pts[k]);
+    return r;
+  }
+
+  // ---- one step of a plan: true when it is done ----
+  function run(who, s, dt) {
+    switch (s.kind) {
+      case 'walk': {
+        const goal = s.pts[s.i], last = s.i === s.pts.length - 1;
+        let speed = GAITS[s.gait].speed * (s.gait === 'ride' ? 1 : who.pace);
+        // Keep beside (or a little behind) the one it walks with.
+        const lead = s.with && s.with.step && s.with.step.kind === 'walk' ? s.with : null;
+        if (lead) speed *= clamp(1 + (leftToGo(who, s) - leftToGo(lead, lead.step) - s.behind) * 0.7, 0.5, 1.45);
+        moveTo(who, goal, speed, dt, s.gait, {exact: s.exact || (last && !goal.node), mate: s.with});
+        if (s.door !== undefined) doors[s.door].until = now + 0.5;
+        // Stuck behind someone for too long: let this point go.
+        const d = gap(who, goal);
+        if (s.best === undefined || d < s.best - 0.05) { s.best = d; s.since = now; }
+        if (d < (last || s.exact ? 0.02 : 0.3) || now - s.since > 5) {
+          if (goal.node) who.node = goal.node;
+          s.i++; s.best = undefined;
+          return s.i >= s.pts.length;
+        }
+        return false;
+      }
+      case 'face':
+        who.aim = s.at ? toward(who, s.at) : s.toPoint ? toward(who, point(s.toPoint)) : s.to;
+        return Math.abs(wrap(who.aim - who.turn)) < 0.06;
+      case 'hop': {   // onto a seat or down from it
+        if (s.t === undefined) Object.assign(s, {t: 0, from: [who.x, who.z]});
+        s.t = Math.min(1, s.t + dt / 0.42);
+        who.x = s.from[0] + (s.to[0] - s.from[0]) * s.t; who.z = s.from[1] + (s.to[1] - s.from[1]) * s.t;
+        who.y = 1.04 * s.t * (1 - s.t);
+        who.aim = s.turn ?? toward(point(s.from), point(s.to));
+        if (s.t < 1) return false;
+        who.y = 0; who.squash = 0.86;
+        return true;
+      }
+      case 'hide':
+        if (s.until === undefined) {
+          s.until = now + s.for; who.hidden = true;
+          if (s.house !== undefined) { who.in = s.house; doors[s.house].inside++; }
+          if (s.fn) s.fn(who);
+        }
+        if (now < s.until) return false;
+        who.hidden = false;
+        if (who.in !== null) { doors[who.in].inside--; who.in = null; }
+        return true;
+      case 'hold': {
+        if (s.until === undefined) {
+          s.until = now + s.for; who.squash = 0.9;
+          if (s.wave) s.waveEnd = now + s.wave;
+          if (s.chat && s.chat.over) { s.chat = null; s.bound = false; }   // the talk ended before it got here
+          // A skater that stops beside one who watches says hello.
+          const pal = s.greet && folk.find(o => o !== who && alone(o) && o.step.look === 'skaters' && gap(who, o) < 2.4);
+          if (pal) { s.chat = talk([who, pal], span(6, 12)); talkWith(pal, s.chat); }
+        }
+        if (s.chat && s.chat.over) { if (s.bound) return true; s.chat = null; }
+        return now >= s.until && !s.chat;
+      }
+      case 'call': s.fn(who); return true;
+      case 'tag': return tag(who, s, dt);
+      case 'skate': return skate(who, s, dt);
+    }
+    return true;
+  }
+
+  // ---- how it shows now ----
+  function show(who, dt) {
+    const s = who.step, sk = who.sk;
+    let pose = 'stand', flip = false, lean = 0, roll = 0, sway = 0, bubble = null, y = who.y;
+    who.squash += (1 - who.squash) * Math.min(1, 9 * dt);
+    who.bob += dt;
+    const hopping = 0.13 * Math.abs(Math.sin(who.bob * 9));
+    if (s && (s.kind === 'walk' || (s.kind === 'tag' && s.moving)) && who.gait !== 'ride') {
+      // On foot: the four pictures of a step, a small rise and fall, a lean.
+      const G = GAITS[who.gait], f = G.frames[Math.floor(who.phase * 4) % 4];
+      pose = f[0]; flip = f[1];
+      y += 0.03 * Math.abs(Math.sin(who.phase * Math.PI * 2));
+      lean = 0.06 + (G.lean || 0);
+      roll = 0.045 * Math.sin(who.phase * Math.PI * 2);
+      if (G.sway) sway = G.sway * Math.sin(who.bob * 5.5);   // the broom goes from side to side
+    } else if (s && s.kind === 'tag') {
+      if (s.game.start !== null && who === s.game.caught && now < s.game.rest) { pose = 'wave'; y += hopping; bubble = 'cheer'; }
+    } else if (s && s.kind === 'hold') {
+      pose = s.pose;
+      const c = s.chat, on = c && c.start !== null;
+      if (on && c.speaker === who) {
+        // The one who talks: a hand that moves, a small bounce.
+        bubble = 'talk';
+        if (pose === 'stand') { pose = Math.floor(who.bob * 3.2) % 2 ? 'chat' : 'stand'; flip = who.id % 2 === 1; y += 0.025 * Math.abs(Math.sin(who.bob * 6)); }
+        else y += 0.012 * Math.abs(Math.sin(who.bob * 5));
+      } else if (on && pose === 'stand') lean = 0.07 * Math.max(0, Math.sin(who.bob * 2.4)) ** 6;   // a nod now and then
+      if (s.waveEnd && now < s.waveEnd) { pose = 'wave'; roll = 0.12 * Math.sin(who.bob * 11); }
+      if (s.cheer) { pose = 'wave'; y += hopping; bubble = 'cheer'; }
+      if (who.cheer > now) { if (pose === 'stand') pose = 'wave'; y += hopping; if (who.loud) bubble = 'cheer'; }
+      if (!c && s.look === 'nap') bubble = 'nap';
+      if (!c && s.look === 'about') { s.from ??= who.turn; who.aim = s.from + 0.6 * Math.sin(who.bob * 0.9); }
+      if (!c && s.look === 'skaters' && who.place !== null) {
+        // Follow the nearest skater with the whole body, a little.
+        const front = PLACES[who.place].turn, near = folk.filter(o => o.sk && !o.hidden).sort((a, b) => gap(who, a) - gap(who, b))[0];
+        if (near) who.aim = front + clamp(wrap(toward(who, near) - front), -0.9, 0.9);
+      }
+    }
+    if (who.carry) pose = pose === 'step' ? 'lug' : pose === 'stand' ? 'carry' : pose;
+    if (sk) {
+      // On the board: tilt with the ramp, lean into a turn, dip on landing.
+      const riding = s && (s.kind === 'skate' || (s.kind === 'walk' && s.gait === 'ride'));
+      if (s && s.kind === 'walk') { sk.h += clamp(wrap(who.aim - sk.h), -3 * dt, 3 * dt); sk.lean += (0 - sk.lean) * Math.min(1, 4 * dt); }
+      if (riding) who.turn = sk.h - Math.PI / 2 * sk.stance;
+      else { who.turn += clamp(wrap(who.aim - who.turn), -5 * dt, 5 * dt); sk.h = who.turn + Math.PI / 2 * sk.stance; sk.lean *= 0.85; }
+      const g = ground(who.x, who.z);
+      roll = g > 0 && !sk.air ? Math.atan(RAMP.high / RAMP.long) * Math.cos(sk.h - UP) * sk.stance : 0;
+      lean = -sk.lean * sk.stance;
+      if (sk.land > 0) who.squash = Math.min(who.squash, 0.9);
+    } else who.turn += clamp(wrap(who.aim - who.turn), -7 * dt, 7 * dt);
+    who.turn = wrap(who.turn);
+    if (sk) sk.h = wrap(sk.h);
+    const pack = packFor(who, pose);
+    Object.assign(who.show, {pose: pack, flip: pack === pose && flip, x: who.x, y, z: who.z, turn: who.turn + sway, lean, roll, squash: who.squash,
+      bubble, carry: who.carry, hidden: who.hidden, high: HIGH[pack] || 1.2});
+  }
+
+  // ---- the town opens: each one goes on from its place in the still picture ----
+  for (const who of folk) {
+    const c = CAST[who.id];
+    const spot = PLACES.find(p => free(p.id) && p.pose === c.start && Math.hypot(p.at[0] - c.x, p.at[1] - c.z) < 0.5);
+    if (spot) take(who, spot.id);
+    const look = spot && spot.kind === 'watch' ? 'skaters' : 'idle';
+    if (who.job === 'skater') skatePlan(who);
+    else if (who.job === 'guard') who.plan = [hold('guard', span(4, 30), {open: false})];
+    else if (c.start === 'walk') { DO.stroll(who); who.free = true; who.last = 'stroll'; }
+    else {
+      const down = c.start === 'sit' || c.start === 'hug';
+      who.plan = [hold(down ? c.start : 'stand', down ? span(10, 45) : span(3, 10), {wave: c.start === 'wave' ? 2.5 : 0, look})];
+      who.free = !down;
+    }
+  }
+  // Two who stand close together in the still picture are in a talk.
+  for (const a of folk) for (const b of folk) {
+    if (a.id >= b.id || a.job !== 'folk' || b.job !== 'folk' || !isStanding(a) || !isStanding(b) || gap(a, b) > 1.3) continue;
+    const c = talk([a, b], span(6, 14));
+    for (const [w, o] of [[a, b], [b, a]]) { w.plan = [{kind: 'face', at: o}, hold('stand', 2, {chat: c, bound: true, open: false})]; w.free = false; }
+  }
+  function isStanding(who) { return CAST[who.id].start === 'stand' && who.plan.length === 1 && !who.plan[0].chat; }
+
+  // ---- the clock ----
+  let check = 0;
+  function step(dt) {
+    dt = Math.min(dt, 0.1);
+    now += dt;
+    events.length = 0;
+    tickChats();
+    for (const who of folk) {
+      for (let turns = 0; turns < 8; turns++) {
+        if (!who.step) {
+          if (!who.plan.length) decide(who);
+          who.step = who.plan.shift();
+          if (!who.step) break;
+        }
+        if (!run(who, who.step, dt)) break;
+        who.step = null;
+      }
+    }
+    // Those who stand or sit near a trick cheer. Those who watch the court
+    // see it from further away.
+    for (const [x, z] of events) for (const who of folk) {
+      if (who.sk || who.hidden || !who.step || who.step.kind !== 'hold' || who.step.chat) continue;
+      if (Math.hypot(who.x - x, who.z - z) < (who.step.look === 'skaters' ? 6 : 2.5)) { who.cheer = now + span(0.9, 1.5); who.loud = rnd() < 0.25; }
+    }
+    // Three times a second: do two who can be stopped pass each other?
+    if ((check -= dt) <= 0) {
+      check = 0.33;
+      const open = folk.filter(w => w.job !== 'skater' && w.job !== 'guard' && w.quiet < now && isOpen(w));
+      for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) {
+        const a = open[i], b = open[j];
+        if (gap(a, b) < 1.25 && isOpen(a) && isOpen(b) && rnd() < (friendly(a, b) ? 0.5 : 0.05)) meet(a, b);
+      }
+    }
+    for (const who of folk) show(who, dt);
+    for (const d of doors) d.open = clamp(d.open + (now < d.until ? 4 : -2.5) * dt, 0, 1);
+  }
+  step(0.001);   // every Smiski has its first step and its first picture before the first frame
+
+  return {
+    folk, step, events, ground, doors, drive, keep,
+    time: () => now,
+    // Run the town on by many seconds at once, for a picture of a later moment.
+    skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
+    // What each one does now, in a word (for a check of the town).
+    doing: () => folk.map(w => w.hidden ? 'home' : !w.step ? 'none' : w.step.kind !== 'hold' ? (w.step.kind === 'walk' ? w.step.gait : w.step.kind + (w.step.move ? ':' + w.step.move : ''))
+      : w.step.chat && w.step.chat.start !== null ? 'talk' : w.step.pose === 'ride' ? 'rest' : w.step.pose),
+  };
+}

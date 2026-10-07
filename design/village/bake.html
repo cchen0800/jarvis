@@ -1,11 +1,13 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Smiski town: build the Smiskis ahead of time</title>
-<!-- Grows the town's Smiski shapes (KINDS in town.js) and writes them out as
-     plain values, for the TV theme's page. build_theme.py opens this page
-     with no window and reads what it wrote.
+<!-- Grows the town's Smiskis, one for each pose with every piece on (PACKS in
+     plan.js), and writes them out as plain values. build_theme.py opens this
+     page with no window and reads what it wrote.
        ?cells=60   how fine each Smiski is (80 on the laptop's own page)
-       ?tilt=35   how far down the theme's camera looks, in degrees -->
+       ?tilt=26   how far down the theme's camera looks, in degrees (TILT in plan.js).
+                  The theme's camera has a lens now, so it no longer needs
+                  `stands`; the page still writes it. -->
 <pre id="err"></pre>
 <pre id="out"></pre>
 <script>addEventListener('error', e => { document.getElementById('err').textContent += 'ERROR ' + (e.message || e.target.src) + '\n'; }, true);</script>
@@ -13,18 +15,20 @@
   "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
-  import {KINDS, CROWD} from './town.js';
+  import {PACKS, CAST, TILT} from './plan.js';
   import {detail, tallFrom} from './smiski.js';
   import {grow} from './people.js';
   import {pack} from './pack.js';
   const q = new URLSearchParams(location.search);
-  const cells = +q.get('cells') || 60, tilt = +q.get('tilt') || 35;
+  const cells = +q.get('cells') || 60, tilt = +q.get('tilt') || TILT;
   try {
     detail(cells);
     // `stands` is how tall a standing Smiski looks from that camera (smiski.js).
-    // `figures` holds the parts of each shape, by the shape's name. `count` is how many Smiskis the town shows.
-    const figures = Object.fromEntries(Object.entries(grow(KINDS)).map(([name, figure]) => [name, pack(figure)]));
-    const baked = {cells, tilt, stands: +tallFrom(tilt).toFixed(5), count: CROWD.length, figures};
+    // `packs` holds the parts of each pack, by its name. `count` is how many
+    // Smiskis the town shows. `made` says which packs these are, so a page
+    // can tell that a build is out of date.
+    const packs = Object.fromEntries(Object.entries(grow(PACKS)).map(([name, figure]) => [name, pack(figure)]));
+    const baked = {cells, tilt, stands: +tallFrom(tilt).toFixed(5), count: CAST.length, made: JSON.stringify(PACKS), packs};
     document.getElementById('out').textContent = JSON.stringify(baked);
     document.title = 'baked';
   } catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }

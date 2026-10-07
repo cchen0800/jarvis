@@ -1,0 +1,50 @@
+{
+  "agentPushNotifEnabled": false,
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Read", "Glob", "Grep", "Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "Agent", "Task",
+      "Bash(git:*)", "Bash(node:*)", "Bash(npm:*)", "Bash(npx:*)",
+      "Bash(python3:*)", "Bash(python:*)", "Bash(.venv/bin/python:*)",
+      "Bash(cd:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(rg:*)",
+      "Bash(find:*)", "Bash(diff:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(sed:*)", "Bash(awk:*)", "Bash(cut:*)", "Bash(tr:*)",
+      "Bash(mkdir:*)", "Bash(cp:*)", "Bash(mv:*)", "Bash(touch:*)", "Bash(chmod:*)", "Bash(rm:*)",
+      "Bash(jq:*)", "Bash(date:*)", "Bash(echo:*)", "Bash(printf:*)", "Bash(which:*)",
+      "Bash(test:*)", "Bash(true:*)", "Bash(sleep:*)", "Bash(file:*)", "Bash(stat:*)", "Bash(du:*)",
+      "Bash(time:*)", "Bash(tee:*)", "Bash(md5:*)", "Bash(shasum:*)", "Bash(base64:*)",
+      "Bash(ffmpeg:*)", "Bash(sips:*)",
+      "Bash(curl -s http://127.0.0.1:*)", "Bash(curl -sf http://127.0.0.1:*)", "Bash(curl -si http://127.0.0.1:*)",
+      "Bash(curl http://127.0.0.1:*)", "Bash(curl -s -X POST http://127.0.0.1:*)", "Bash(curl -sf -X POST http://127.0.0.1:*)",
+      "Bash(gameloop/serve.sh:*)", "Bash(./gameloop/serve.sh:*)", "Bash(zsh gameloop/serve.sh:*)",
+      "Bash(night/shot.sh:*)", "Bash(zsh night/shot.sh:*)",
+      "Bash(design/village/shot.sh:*)", "Bash(./design/village/shot.sh:*)", "Bash(./shot.sh:*)",
+      "Bash(design/village/bench.sh:*)", "Bash(./design/village/bench.sh:*)", "Bash(./bench.sh:*)",
+      "Bash(design/screensavers/shot.sh:*)", "Bash(./design/screensavers/shot.sh:*)"
+    ],
+    "deny": [
+      "WebFetch", "WebSearch",
+      "Bash(sudo:*)", "Bash(launchctl:*)", "Bash(osascript:*)", "Bash(say:*)", "Bash(afplay:*)", "Bash(open:*)",
+      "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)", "Bash(adb:*)", "Bash(nc:*)", "Bash(wget:*)", "Bash(brew:*)", "Bash(docker:*)",
+      "Bash(kill:*)", "Bash(pkill:*)", "Bash(killall:*)", "Bash(shutdown:*)", "Bash(reboot:*)", "Bash(pmset:*)", "Bash(caffeinate:*)",
+      "Bash(rm -r:*)", "Bash(rm -rf:*)", "Bash(rm -fr:*)", "Bash(rm -Rf:*)",
+      "Bash(git push:*)", "Bash(git stash:*)", "Bash(git reset:*)", "Bash(git clean:*)", "Bash(git worktree:*)",
+      "Bash(git switch:*)", "Bash(git checkout main:*)", "Bash(git checkout -b:*)", "Bash(git checkout -B:*)",
+      "Bash(git rebase:*)", "Bash(git merge:*)", "Bash(git commit --amend:*)", "Bash(git commit -a:*)", "Bash(git commit -am:*)",
+      "Bash(git add -A:*)", "Bash(git add .:*)", "Bash(git add --all:*)", "Bash(git branch -D:*)", "Bash(git branch -d:*)",
+      "Bash(git remote:*)", "Bash(git config:*)", "Bash(git filter-branch:*)", "Bash(git update-ref:*)", "Bash(git fetch:*)", "Bash(git pull:*)",
+      "Bash(BurseStage/build.sh:*)", "Bash(./dev.sh:*)", "Bash(dev.sh:*)", "Bash(pip:*)", "Bash(pip3:*)", "Bash(.venv/bin/pip:*)",
+      "Bash(npm install:*)", "Bash(npm i:*)", "Bash(npx playwright install:*)",
+      "Read(**/.env)", "Read(**/.env.*)",
+      "Edit(/__MAIN__/**)",
+      "Edit(/__HOME__/context/**)",
+      "Edit(/__HOME__/.claude/**)",
+      "Edit(/__HOME__/Library/**)",
+      "Edit(/__STATE__/**)",
+      "Edit(/__OTHERS__/**)",
+      "Edit(/__WORK__/gameloop/**)",
+      "Edit(/__WORK__/night/**)",
+      "Edit(/__WORK__/launchd/**)",
+      "Edit(/__WORK__/design/GAME.md)"
+    ]
+  }
+}

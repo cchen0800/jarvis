@@ -6,151 +6,217 @@
      page by hand. -->
 <link rel="stylesheet" href="frame.css">
 <style>
-:root{
-  --clock-font:"Nunito",sans-serif;--clock-size:128px;--clock-weight:900;--clock-spacing:-.01em;
-  --ink:#fff;--muted:rgb(255 255 255 / .82);--accent:#ffd15c;
-  --card-bg:rgb(8 50 128 / .74);--card-line:rgb(255 255 255 / .2);--card-radius:30px;--card-blur:0px;
-  --card-shadow:0 14px 36px rgb(4 36 104 / .28);
-  --shade:none;
-}
+/* The whole picture is the island, its sea and its sky: no clock and no cards over it. */
+:root{--shade:none}
 .fr-stage{background:#1479f2}
-/* The town moves a little under the cards, so the cards do not blur what is behind them. */
-.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
-.fr-top{left:84px;top:60px}
-.fr-ampm{font-family:"Nunito";font-weight:900;color:#fff}
-.fr-date{font-weight:600}
-.fr-wx-temp{font-family:"Nunito";font-weight:900}
-.fr-news-src{color:var(--accent)}
-.sk-island{position:absolute;inset:0;will-change:transform}
-.sk-island canvas{position:absolute;left:0;top:0;transition:opacity .6s}
-.sk-cloud{position:absolute;left:0;top:0;will-change:transform}
+.fr-overlay{display:none}
+.sk-town{position:absolute;inset:0}
+.sk-town canvas{position:absolute;left:0;top:0;transition:opacity .6s}
 </style></head><body>
 <script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
 <script type="module">
-// A town of 50 Smiskis on an island in a very blue sky, seen from above the
-// way Clash of Clans shows a village. Two streets meet at a square with a
-// fountain. Around them: nine houses, a pond and a skate spot. A standing
-// Smiski is 2 inches tall on a 65 inch TV.
+// A town of 50 Smiskis on a long island in a blue sea, seen the way the game
+// Tomodachi Life shows its island (Chris's picture, 2026-10-06): from the
+// side and a little above, with the sea fading into a very blue sky. The
+// camera circles the island slowly, once in five minutes, so every side of
+// it comes to the front. The island's ground goes up and down (Chris,
+// 2026-10-07: "more variance, like a different topography", "twice the
+// size"): three beaches and a stone quay with a pier at the water; the low
+// ground with the main street and its bridge, the square, a market, a pond,
+// a playground, a skate spot, fields and a windmill on a hill; a mountain of
+// three steps with a rock peak, and a stream that falls down it and runs to
+// the sea; the heights with the lookout tower; a rock with the lighthouse;
+// and a valley with the hall, down to a beach at the back. 23 houses stand
+// on it, high and low.
 //
-// What moves on its own: the island floats up and down a few dots, slowly,
-// and four clouds sway beside it. The Smiskis stand still for now.
-// The story, the weather, the song and the lights are on the frame's cards.
+// What moves: the camera; the sea, its foam, the clouds, the boats and the
+// windmill; and the 50
+// Smiskis, who live their day (life.js). They walk, sit, go into their
+// houses, stop to talk with a friend, play tag, carry boxes and sweep; the
+// skaters ride the ramp and the rail; some sit on a beach, look at a market
+// stall, sit on the swing or stand at the end of the pier. A house's door opens when one goes in or out, and its
+// windows are lit while somebody is in. Each time the page opens, the
+// village is at another moment of its day.
 //
-// What it costs: the town is drawn once, at twice the stage's size, into one
-// canvas. After that only that canvas and the clouds are moved, so a frame
-// costs almost nothing. The Smiskis were built ahead of time on the laptop
-// (BAKED below), because building one takes about 2 seconds. BAKED holds one
-// built figure for each shape (a pose with an outfit). The 50 Smiskis are
-// those shapes again, in other colours.
+// What it costs: the camera moves, so the whole picture is drawn again on
+// every frame. To keep that cheap, all the still shapes of the island are one
+// mesh, the colours of its ground are one picture, and the Smiskis were built
+// ahead of time on the laptop (BAKED below: one built figure for each pose,
+// with every piece a Smiski could wear). If the TV cannot keep up, the page
+// draws fewer dots (see `ease` below).
 //
 // The look: Soft toy (no line, Chris's pick) or Drawn (a pen line). It comes
 // from ?look= or ?layout= in the address, or from a message {layout: 'toy'},
-// which is how the TV hands a theme its one saved word.
+// which is how the TV hands a theme its one saved word. In the Drawn look
+// the picture stands still: a pen line costs too much to draw 30 times a
+// second.
+//
+// The camera by hand: drag on the picture to go round and to look from
+// higher or lower, and roll the wheel to come closer. After 8 seconds alone
+// it goes back to its own height and turns on. A message {orbit: {turn, tilt,
+// zoom}} does the same from outside, which is the door for a phone remote.
+//
+// For a check: ?turn=90 starts a quarter of the way round, ?spin=0 stops the
+// turning, ?tilt= and ?zoom= change the view, ?skip=120 opens the town two
+// minutes into its day (and the same moment every time), ?probe measures
+// what a frame costs (window.town holds the numbers), ?px=1 draws fewer dots
+// from the start.
 import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
 /*CODE*/
 const BAKED = /*BAKED*/null;
 
-const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker} = ink;
-const {PALETTES, VIEW, SIZE, TALL, buildTown, addSmiskis} = town;
-const q = new URLSearchParams(location.search), pal = PALETTES.sand;
+const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker, plain} = ink;
+const {PALETTES, buildTown} = town;
+const q = new URLSearchParams(location.search), pal = PALETTES.isle;
+const num = name => q.has(name) && q.get(name) !== '' && Number.isFinite(+q.get(name)) ? +q.get(name) : undefined;
 const W = 1920, H = 1080;
 
-// ---- how big the town is on the glass (the same rule as town.html) ----
-const TV = +q.get('tv') || 65;       // the TV, in inches from corner to corner
-const tall = +q.get('tall') || TALL;   // a standing Smiski on its glass, in inches
-const span = TV * 9 / Math.hypot(16, 9) * SIZE * BAKED.stands / tall;   // town units from the top of the picture to the bottom
-
-// ---- the sky's clouds: flat shapes that sway, behind the island ----
-// Each is [middle x, middle y, width] on the 1920 by 1080 stage. They stay
-// clear of the clock at the top left.
-const puffs = [[0, 0, 1], [1.05, 0.17, 0.72], [-1, 0.16, 0.66], [0.45, -0.35, 0.7], [-0.45, 0.34, 0.6], [1.75, 0.31, 0.42], [-1.65, 0.3, 0.4]];
-const clouds = [[70, 470, 400], [1790, 190, 380], [1800, 950, 560], [1860, 560, 260]].map(([x, y, wide], i) => {
-  const ns = 'http://www.w3.org/2000/svg', r = wide / 4.3, w = wide + 40, h = r * 1.9 + 40;
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('class', 'sk-cloud'); svg.setAttribute('width', w); svg.setAttribute('height', h);
-  // The pale blue copy sits lower and to the left: the side away from the light.
-  for (const [fill, dx, dy] of [[pal.cloudShade, -r * 0.07, r * 0.09], [pal.cloud, 0, 0]]) for (const [px, py, s] of puffs) {
-    const e = document.createElementNS(ns, 'ellipse');
-    e.setAttribute('cx', w / 2 + (px - 0.06) * r + dx); e.setAttribute('cy', h / 2 + (py + 0.04) * r + dy);
-    e.setAttribute('rx', s * r); e.setAttribute('ry', s * r * 0.75); e.setAttribute('fill', fill);
-    svg.append(e);
-  }
-  Frame.scene.append(svg);
-  return {svg, x: x - w / 2, y: y - h / 2, reach: 26 + i * 9, pace: 0.11 - i * 0.017, turn: i * 1.9};
-});
-
-// ---- the island: drawn once into a canvas ----
-const island = document.createElement('div');
-island.className = 'sk-island';
-Frame.scene.append(island);
-const renderer = new THREE.WebGLRenderer({antialias: false, alpha: true, preserveDrawingBuffer: true});
+// ---- the island: drawn into one canvas ----
+const holder = document.createElement('div');
+holder.className = 'sk-town';
+Frame.scene.append(holder);
+// The edges are smoothed by the graphics card: the picture turns all the
+// time, and a rough edge would crawl. The picture is kept between frames only
+// when something reads it back (a shot of the page): that costs one more
+// copy of the picture a frame.
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: false, preserveDrawingBuffer: Frame.still !== null || q.has('keep')});
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-renderer.setPixelRatio(+q.get('px') || 2);
+let px = num('px') || 2;   // dots drawn for each dot of the 1920 by 1080 stage
+renderer.setPixelRatio(px);
 renderer.setSize(W, H);
-renderer.setClearColor(0x000000, 0);   // a see-through sky: the stage's blue and the clouds show behind
+renderer.setClearColor(pal.sky, 1);
 const canvas = renderer.domElement;
-island.append(canvas);
+holder.append(canvas);
 
 const scene = new THREE.Scene();
-const land = buildTown(pal, {clouds: false});
-addSmiskis(land, Object.fromEntries(Object.entries(BAKED.figures).map(([name, parts]) => [name, pack.stamp(parts)])));
+const land = buildTown(pal);
 scene.add(land);
+// The town's life, and its 50 figures. A still picture and ?skip= always
+// show the same moment; otherwise the day starts from another dice each
+// minute, a minute and a half in, so nobody stands where the plan put it.
+const fixed = Frame.still !== null || q.has('skip');
+const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000) % 9973});
+// The game: a message {island: {...}} puts each player's Smiski into the town
+// (game.js). For a check, ?island= in the address holds the same thing as JSON.
+// A look from the phone moves the camera from where it is (game.js
+// `lookFrom`); it goes back to its circle by itself (orbit.js `hold`).
+let looked = null;
+const play = game.makeGame(world, {look: l => view.set((looked ??= game.lookFrom(view.at))(l))});
+try { if (q.get('island')) play.take(JSON.parse(q.get('island'))); } catch (e) { /* a bad address is the town as it is */ }
+world.skip(num('skip') || (fixed ? 0 : 90));
+const people = folk.makeFolk(Object.fromEntries(Object.entries(BAKED.packs).map(([name, parts]) => [name, pack.stamp(parts)])), world, pal, land);
+scene.add(people.group);
 
-// The camera looks from the front and from above, with no lens.
-const tilt = BAKED.tilt * Math.PI / 180;
-const camera = new THREE.OrthographicCamera(-span * W / H / 2, span * W / H / 2, span / 2, -span / 2, 1, 170);
-const middle = new THREE.Vector3(...VIEW.middle);
-// The island sits a little right of the middle and a little high: clear of
-// the clock, and with less of it under the cards. `shift` is how far the
-// camera moves right and up, in town units.
-const shift = (q.get('shift') || '-0.8,-0.75').split(',').map(Number);
-camera.position.copy(middle).add(new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt)).multiplyScalar(80))
-  .add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt)));
-camera.lookAt(middle.clone().add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt))));
+// ---- the camera, and the sky behind the picture ----
+// A still picture does not turn, so two shots of it are the same.
+const view = orbit.makeOrbit(W / H, {turn: num('turn'), tilt: num('tilt'), zoom: num('zoom'), spin: num('spin') ?? (Frame.still !== null ? 0 : undefined)});
+// The sea fades away far behind the island, and the sky is very blue at the
+// top and paler down where the sea ends. Both follow the camera.
+function sky() {
+  land.userData.haze(...view.haze());
+  land.userData.sky(view.horizon());
+}
+sky();
 
-// The pen line keeps its share of a Smiski's height, but never goes under
-// 1.4 dots of the stage.
+// ---- two ways to draw ----
+// Soft toy: the whole picture, on every frame.
+// Drawn: the whole picture once, with its pen line, and then it stands still.
+let moving = false, clock = 0;
 function draw() {
-  const pen = inker(renderer);
-  pen.render(scene, camera, {width: Math.max(0.0085, 1.4 * span / H)});
-  pen.dispose();   // the big work surfaces are not kept: the picture is in the canvas now
+  if (moving) plain(renderer, scene, view.camera);
+  else {
+    const pen = inker(renderer);
+    pen.render(scene, view.camera, {width: 0.012});
+    pen.dispose();   // the big work surfaces are not kept: the picture is in the canvas now
+  }
 }
 // Change the look. The old picture stays on top and fades away, so the
 // change costs one drawing and no more.
 function show(name, fade) {
   if (!LOOKS[name]) name = DEFAULT_LOOK;
   if (fade) {
+    draw();   // the picture as it is now, to copy it in this same moment
     const old = document.createElement('canvas');
     old.width = canvas.width; old.height = canvas.height;
     old.style.width = W + 'px'; old.style.height = H + 'px';
     old.getContext('2d').drawImage(canvas, 0, 0);
-    island.append(old);
+    holder.append(old);
     requestAnimationFrame(() => requestAnimationFrame(() => { old.style.opacity = 0; }));
     setTimeout(() => old.remove(), 900);
   }
   setLook(name, 0);
+  moving = LOOKS[name].line < 0.01;
+  sky();
+  land.userData.tick(clock);
+  people.update(view.camera);
   draw();
 }
 show(q.get('look') || q.get('layout'), false);
 performance.mark('town-drawn');   // how long the page took to show the town, read on the TV after a copy
-// The TV sends its word again and again, so only a new one draws.
+// The TV sends its word again and again, so only a new one draws. The same
+// door takes a place for the camera: {orbit: {turn, tilt, zoom}}.
 addEventListener('message', e => {
   const d = e.data;
-  if (!d || typeof d !== 'object' || !('layout' in d || 'look' in d)) return;
+  if (!d || typeof d !== 'object') return;
+  if (d.orbit && typeof d.orbit === 'object') view.set(d.orbit);
+  if (d.island) play.take(d.island);
+  if (!('layout' in d || 'look' in d)) return;
   const name = LOOKS[d.look || d.layout] ? d.look || d.layout : DEFAULT_LOOK;
   if (name !== lookNow()) show(name, true);
 });
 // A graphics card that lost its place gives the canvas back empty.
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
-canvas.addEventListener('webglcontextrestored', draw);
+canvas.addEventListener('webglcontextrestored', () => show(lookNow(), false));
+// By hand: drag to go round and up or down, roll the wheel to come closer.
+let grip = null;
+canvas.style.touchAction = 'none';
+canvas.addEventListener('pointerdown', e => { grip = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  if (!grip) return;
+  view.push((grip[0] - e.clientX) * 0.25, (e.clientY - grip[1]) * 0.15);
+  grip = [e.clientX, e.clientY];
+});
+for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { grip = null; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); view.push(0, 0, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
 
-// Where each thing is at t seconds. It runs once now, so every cloud has its
-// place before the first move (a page that is not on show does not move).
-function place(t) {
-  island.style.transform = `translate3d(0,${(Math.sin(t * 0.62) * 5).toFixed(2)}px,0)`;
-  for (const c of clouds) c.svg.style.transform = `translate3d(${(c.x + Math.sin(t * c.pace + c.turn) * c.reach).toFixed(2)}px,${(c.y + Math.sin(t * c.pace * 1.7 + c.turn) * 5).toFixed(2)}px,0)`;
-}
-place(0);
 Frame.fps = 30;
-Frame.loop(place);
+// ---- what a frame costs, and what to do when it is too much ----
+// `work` is the page's own time for a frame, `gap` the time from one frame
+// to the next (33 at 30 frames a second). With ?probe the page waits for the
+// graphics card each frame, so `work` is the whole cost of a frame.
+const probe = q.has('probe'), gl = renderer.getContext();
+window.town = {work: 0, gap: 0, px, frames: 0, eased: 0, life: world, view};
+let before = 0, slowFor = 0;
+// A TV that cannot keep up gets a picture with fewer dots: 2 for each dot of
+// the stage, then 1.5, then 1. It happens after 6 slow seconds in a row.
+function ease(real) {
+  slowFor = real > 1.5 / Frame.fps ? slowFor + real : 0;
+  if (slowFor < 6 || px <= 1 || q.get('px')) return;
+  px = px > 1.5 ? 1.5 : 1;
+  slowFor = 0;
+  window.town.px = px; window.town.eased++;
+  renderer.setPixelRatio(px);
+}
+// One frame: the camera turns on, the town's life moves on by dt seconds,
+// and the picture is drawn.
+function tick(dt) {
+  clock += dt;
+  view.step(dt);
+  sky();
+  world.step(dt);
+  people.update(view.camera);
+  land.userData.tick(clock);
+  draw();
+  if (probe) gl.finish();
+}
+window.town.tick = tick;
+Frame.loop((t, dt) => {
+  const start = performance.now(), real = before ? (start - before) / 1000 : 0;
+  before = start;
+  if (moving) tick(dt);
+  const s = window.town, k = s.frames++ ? 0.05 : 1;
+  s.work += (performance.now() - start - s.work) * k;
+  s.gap += (real * 1000 - s.gap) * k;
+  if (moving && real < 0.5) ease(real);
+});
 </script></body></html>

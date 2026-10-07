@@ -57,6 +57,8 @@ KEEP_QUERY = frozenset(("v", "list", "q", "query", "search_query", "k", "jbv"))
 ROOMS = {"bedroom": "Bedroom", "living": "Living room"}
 # The games, by the names both rooms know them by (tvos.GAMES).
 GAMES = frozenset(tvos.GAMES)
+# What a game press may open: the games and the island (tvos.OPENS).
+OPENS = frozenset(tvos.OPENS)
 
 
 # ------------------------------------------------------------ what is kept
@@ -100,7 +102,7 @@ def screen_of(status) -> dict:
     if isinstance(ultra, dict) and ultra.get("count"):
         out["ultra"] = int(ultra["count"])
     game = status.get("game")
-    if game in GAMES or game == "menu":
+    if game in OPENS or game == "menu":
         out["game"] = game
     return out
 
@@ -152,6 +154,9 @@ def _name(a) -> str | None:
     if kind == "key":
         key = a.get("key")
         return key if key in tvos.PANEL_KEYS or key in tvos.SPECIAL_KEYS else "other"
+    if kind == "island":
+        # A drag or the stick: one name, and none of its numbers or places.
+        return "island"
     if kind == "media":
         verb = a.get("verb")
         if verb == "status":
@@ -172,7 +177,7 @@ def _name(a) -> str | None:
     if kind == "game":
         # One of the five games, or the list of them.
         game = a.get("id")
-        return "game" if game is None else "game:" + game if game in GAMES else "other"
+        return "game" if game is None else "game:" + game if game in OPENS else "other"
     if kind == "click":
         return "click:right" if a.get("button") == "right" else "click"
     if kind == "theme" and a.get("step") in (1, -1):

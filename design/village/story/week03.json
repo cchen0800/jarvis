@@ -1,0 +1,209 @@
+{
+  "week": 3,
+  "name": "Warm bread",
+  "days": [
+    {
+      "day": 15,
+      "kind": "wish",
+      "with": "mochi",
+      "at": "home",
+      "fits": "curious",
+      "news": "The smell of warm bread came back in the night. It came in under the door.",
+      "moment": "The bread smell is back. I want to find where it comes from.",
+      "pep": {
+        "curious": "Follow your nose. Where does it go first?",
+        "brave": "Out the door and after it. Your nose knows the way.",
+        "silly": "Sniff like Neko does. Very loud, very serious."
+      },
+      "turn": {
+        "great": "{name} follows the smell all the way to the market, and sniffs a stall.",
+        "ok": "{name} follows the smell to the end of the street, then turns back.",
+        "oops": "{name} follows the smell the wrong way, and finds the fish stall."
+      },
+      "evening": {
+        "great": "It comes from the market. There is a stall there that smells like morning.",
+        "ok": "The smell goes past the end of the street. Tomorrow I go further?",
+        "oops": "I followed my nose and found fish. Fish is not bread."
+      },
+      "answers": {
+        "comfort": "Your nose took you out the door. That is a good nose.",
+        "teach": "Bread smells strongest at dawn. Go early.",
+        "laugh": "A nose that gets you up for bread. A very wise nose."
+      }
+    },
+    {
+      "day": 16,
+      "kind": "small",
+      "with": "mochi",
+      "at": "market",
+      "fits": "brave",
+      "news": "The ovens at the market were warm before the sun came up.",
+      "moment": "The baker at the market makes the smell. I want to get close, behind a stall.",
+      "pep": {
+        "brave": "One stall closer. The stall will hide you.",
+        "kind": "The baker is up so early. See how hard she works.",
+        "curious": "What shape is the bread? Go and see."
+      },
+      "turn": {
+        "great": "{name} hides behind the jam stall and watches Mochi bake all morning.",
+        "ok": "{name} hides two stalls away and sniffs a lot.",
+        "oops": "{name} hides behind the flour sacks, and comes out white all over."
+      },
+      "evening": {
+        "great": "Her name is Mochi. She talks to the bread, and the bread is very round.",
+        "ok": "I was two stalls away. It smelled even better from there.",
+        "oops": "I hid in the flour. Now I am a little white loaf."
+      },
+      "answers": {
+        "comfort": "You got close to something new. That counts.",
+        "teach": "Hide where you can see. Then you learn more.",
+        "laugh": "Mochi did not see you. The bread did."
+      }
+    },
+    {
+      "day": 17,
+      "kind": "small",
+      "with": "lin",
+      "at": "hall",
+      "fits": "silly",
+      "news": "A snail crossed the steps of the hall at night. The guards watched it go.",
+      "moment": "Two guards stand at the hall, on the way to the market. I want to walk past them.",
+      "pep": {
+        "silly": "They look stiff. Maybe their hats are too tight.",
+        "brave": "Walk tall. They guard the hall, not the road.",
+        "kind": "They stand there all day. A small wave is nice."
+      },
+      "turn": {
+        "great": "Sir Lin and Sir Ko salute {name}. {name} salutes back, and walks on.",
+        "ok": "Sir Lin and Sir Ko salute {name}, and {name} runs all the way home.",
+        "oops": "Sir Lin shouts \"Halt!\" at a leaf, and {name} dives into a bush."
+      },
+      "evening": {
+        "great": "Two guards saluted me, and I saluted back. Am I a guard now?",
+        "ok": "The guards saluted me. I ran, very fast, all the way home.",
+        "oops": "They shouted at a leaf, not at me. I know that now, from the bush."
+      },
+      "answers": {
+        "comfort": "The guards salute the ones they like. They like you.",
+        "teach": "A salute back is enough. Then walk on.",
+        "laugh": "Somewhere, Sir Ko is saying \"Indeed.\""
+      }
+    },
+    {
+      "day": 18,
+      "kind": "small",
+      "with": "mochi",
+      "at": "home",
+      "fits": "kind",
+      "news": "Someone left a roll on the doormat at dawn. Neko sat by it and did not touch it.",
+      "moment": "There is a roll on my doormat from Mochi. I want to thank her, from far away.",
+      "pep": {
+        "kind": "Mochi gave you her best. Leave her something back.",
+        "brave": "Eat it at the door, where she can see you.",
+        "curious": "Does the roll have a name? It looks like it might."
+      },
+      "turn": {
+        "great": "{name} leaves a shell on Mochi's stall. Mochi finds it and beams.",
+        "ok": "{name} eats the roll on the doorstep and waves toward the market.",
+        "oops": "{name} turns to wave at the market, and Neko takes the roll."
+      },
+      "evening": {
+        "great": "I left a shell for Mochi. She held it up and smiled at everyone.",
+        "ok": "The roll was warm inside. I waved at the market from here.",
+        "oops": "Neko took my roll and looked at nobody. I had one bite, a good bite."
+      },
+      "answers": {
+        "comfort": "Mochi will bake more. She always does.",
+        "teach": "A thank you can be small. A wave works.",
+        "laugh": "That roll had a busy morning."
+      }
+    },
+    {
+      "day": 19,
+      "kind": "big",
+      "with": "mochi",
+      "at": "market",
+      "fits": "brave",
+      "news": "Mochi baked a loaf shaped like a box in the night. She put it at the front.",
+      "moment": "Mochi is at her stall right now. Today I try to say hi to her.",
+      "pep": {
+        "brave": "One word, out loud: hi. You can do one word.",
+        "kind": "She left you a roll. She would love a hi.",
+        "silly": "Say hi to the box loaf first, for practice."
+      },
+      "turn": {
+        "great": "{name} walks up to the stall and says, \"Hi.\" Mochi drops her spoon.",
+        "ok": "{name} says hi very quietly. Mochi hears it anyway, and waves.",
+        "oops": "{name} says \"Hi!\" so loud that Mochi drops a tray of rolls."
+      },
+      "evening": {
+        "great": "I said hi, and Mochi said I was too thin. I ate two rolls.",
+        "ok": "My hi was tiny, but Mochi heard it. She waved with a whole loaf.",
+        "oops": "My hi was so loud the rolls fell. Mochi laughed and picked them up."
+      },
+      "answers": {
+        "comfort": "That was your first hi. Mochi will remember it.",
+        "teach": "Next time, add her name. Hi, Mochi.",
+        "laugh": "One word, and the whole market heard about it."
+      }
+    },
+    {
+      "day": 20,
+      "kind": "weekend",
+      "with": "mochi",
+      "at": "market",
+      "fits": "silly",
+      "news": "The market set up early. Mochi baked so much bread it filled two tables.",
+      "moment": "It is market morning, and Mochi has a surprise. I want to see it.",
+      "pep": {
+        "silly": "Maybe it is a roll as big as a house.",
+        "brave": "Go to the front. She asked for you.",
+        "curious": "What is a baker's surprise? Bread, probably."
+      },
+      "turn": {
+        "great": "Mochi holds up a roll and says, \"This one is {name}.\" {name} turns pink.",
+        "ok": "{name} watches from the jam stall as Mochi names a roll after it.",
+        "oops": "Mochi names a roll {name}, and {name} hides under the table from the clapping."
+      },
+      "evening": {
+        "great": "There is a roll called {name} now. It is round and a bit shy, like me.",
+        "ok": "A roll has my name. I watched it from the jam stall, and it looked brave.",
+        "oops": "Everyone clapped for my roll, so I hid. The roll did not hide."
+      },
+      "answers": {
+        "comfort": "A whole roll with your name. Mochi likes you a lot.",
+        "teach": "When people clap, a small wave is all you need.",
+        "laugh": "Now there are two of you, and one is crusty."
+      }
+    },
+    {
+      "day": 21,
+      "kind": "weekend",
+      "with": "neko",
+      "at": "market",
+      "fits": "curious",
+      "news": "Neko slept in a bread basket at the market. Mochi let Neko stay.",
+      "moment": "Neko is asleep in Mochi's basket. I want to sit by Neko and watch the market.",
+      "pep": {
+        "curious": "Watch who buys what. Who likes the round ones?",
+        "kind": "Sit quietly. Neko is having a lovely dream.",
+        "silly": "Neko is a loaf now. Maybe you are one too."
+      },
+      "turn": {
+        "great": "{name} sits by the basket all morning and waves at three people.",
+        "ok": "{name} sits by the basket and watches the feet go by.",
+        "oops": "{name} leans on the basket, and it tips. Neko lands on the bread, still asleep."
+      },
+      "evening": {
+        "great": "I waved at three people, and Mochi counted them with me.",
+        "ok": "I saw a lot of feet. Some feet bought bread, and some just sniffed.",
+        "oops": "The basket tipped and Neko did not wake up. Neko is a very good sleeper."
+      },
+      "answers": {
+        "comfort": "A week ago the market was just a smell. Now it knows you.",
+        "teach": "Next market, say hi to one more person.",
+        "laugh": "You and Neko, napping at a bakery. A good life."
+      }
+    }
+  ]
+}

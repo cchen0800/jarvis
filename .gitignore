@@ -49,3 +49,9 @@ JarvisKeys/build/
 design/screensavers/shots/*.png
 design/village/shots/*.png
 design/screensavers/.shot-*
+
+# The Smiski town: figures built ahead of time for the laptop page.
+# design/village/build_theme.py writes it.
+design/village/baked.js
+# Short clips of the town, made to look at. Not kept.
+design/village/shots/*.mp4

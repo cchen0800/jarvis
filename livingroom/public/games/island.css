@@ -1,0 +1,10 @@
+/* BUILT FILE: design/village/build_theme.py. */
+html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}
+.fr-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden}
+.fr-scene{position:absolute;inset:0;overflow:hidden}
+/* The whole picture is the island, its sea and its sky: no clock and no cards over it. */
+:root{--shade:none}
+.fr-stage{background:#1479f2}
+.fr-overlay{display:none}
+.sk-town{position:absolute;inset:0}
+.sk-town canvas{position:absolute;left:0;top:0;transition:opacity .6s}

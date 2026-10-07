@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Smiski Island</title>
+<link rel="stylesheet" href="/island.css">
+<!-- The phone page of Smiski Island (design/village/game/HOW.md). It draws
+     what /island/state says and decides nothing. server.py fills the token. -->
+</head>
+<body data-token="__TOKEN__">
+<main id="app">
+  <section id="first" hidden>
+    <h1>Smiski Island</h1>
+    <label for="name">Name</label>
+    <input id="name" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Pip">
+    <label>House</label>
+    <div id="houses" class="houses"></div>
+    <button id="start" class="go" disabled>Start</button>
+  </section>
+
+  <section id="today" hidden>
+    <header class="top"><b id="who"></b><span id="when"></span></header>
+    <div class="step" id="step-name"></div>
+    <canvas id="me" aria-hidden="true"></canvas>
+    <div class="needs" id="needs"></div>
+    <article class="card" id="card">
+      <h2 id="card-title"></h2>
+      <p id="card-text"></p>
+      <div class="picks" id="picks"></div>
+    </article>
+    <div class="later" id="later" hidden></div>
+    <nav class="acts" id="acts"></nav>
+  </section>
+
+  <p class="error" id="error" role="alert" hidden></p>
+</main>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+  // The Smiski up close, drawn by the same figure.js as theme 78. island.js
+  // calls this after each draw; it paints again only when the pose changes.
+  import {show} from '/island-art/figure.js';
+  let last = '';
+  window.drawSmiski = (pose, wear) => {
+    const key = pose + '|' + wear.join(',');
+    if (key === last) return;
+    last = key;
+    const old = document.getElementById('me');
+    const canvas = old.cloneNode();
+    old.replaceWith(canvas);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim();
+    show(canvas, {look: 'toy', bg, figures: [{pose, wear, turn: -10, look: [0, 10]}], room: 1.2});
+  };
+  if (window.smiskiWaiting) window.drawSmiski(...window.smiskiWaiting);
+</script>
+<script src="/island.js"></script>
+</body>
+</html>

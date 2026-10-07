@@ -1,0 +1,209 @@
+{
+  "week": 10,
+  "name": "Next door",
+  "days": [
+    {
+      "day": 64,
+      "kind": "wish",
+      "with": "wasabi",
+      "at": "home",
+      "fits": "brave",
+      "news": "Wasabi's window light stayed on until very late. Someone was writing.",
+      "moment": "Wasabi lives next door, and nobody ever knocks. I want to knock on his door.",
+      "pep": {
+        "brave": "Three knocks, then wait. You can do three.",
+        "curious": "What does Wasabi do in there all day?",
+        "kind": "Nobody knocks for him. Be the first."
+      },
+      "turn": {
+        "great": "{name} knocks three times. Wasabi opens up and says it may come in, briefly.",
+        "ok": "{name} knocks once, very softly. Wasabi opens the door anyway, because he was watching.",
+        "oops": "{name} knocks, panics, and hides behind a pot. Wasabi tells the pot to come in."
+      },
+      "evening": {
+        "great": "I knocked on Wasabi's door, and he let me in. Only briefly, he said, and then he made tea.",
+        "ok": "I knocked very softly. Wasabi opened it anyway, because he saw me coming.",
+        "oops": "I hid behind a plant pot. Wasabi asked the pot in, so I went in too."
+      },
+      "answers": {
+        "comfort": "You knocked. That was the brave part.",
+        "teach": "Wasabi says no first. Wait for the second answer.",
+        "laugh": "His pot gets more visitors than he does."
+      }
+    },
+    {
+      "day": 65,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "home",
+      "fits": "curious",
+      "news": "Wasabi wrote three new pages in his notebook overnight. The twins were on all three.",
+      "moment": "Wasabi has a notebook of complaints about our street. I want to hear what is in it.",
+      "pep": {
+        "curious": "Ask him what page four says.",
+        "kind": "Listen to all of it. He wants someone to.",
+        "silly": "Ask if there is a page about you."
+      },
+      "turn": {
+        "great": "Wasabi reads {name} every page. Each complaint is really about who he saw, and how they were.",
+        "ok": "Wasabi reads {name} page four, which is all about its squeaky door.",
+        "oops": "{name} laughs at a complaint about a gull. Wasabi frowns, then laughs too, once."
+      },
+      "evening": {
+        "great": "Wasabi read me his notebook, and it is about everyone. I think he likes us.",
+        "ok": "Wasabi read me page four. It is all about my door, and it is a long page.",
+        "oops": "I laughed at the gull page, and Wasabi frowned. Then he laughed too, one time."
+      },
+      "answers": {
+        "comfort": "He shared his notebook with you. That is big for Wasabi.",
+        "teach": "Oil your door. Then page four can stop.",
+        "laugh": "Somewhere there is a page about the notebook."
+      }
+    },
+    {
+      "day": 66,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "back beach",
+      "fits": "kind",
+      "news": "The tide left a long line of shells on the back beach. Nobody went to see them.",
+      "moment": "Wasabi was not at his window today. I want to look for him, maybe at the back beach.",
+      "pep": {
+        "kind": "Maybe he wants company but will not say.",
+        "brave": "Walk the whole back beach. Find him.",
+        "curious": "Why the back beach? What is there?"
+      },
+      "turn": {
+        "great": "{name} finds Wasabi on a rock, counting waves. He lets it sit on the next rock.",
+        "ok": "{name} finds Wasabi on the sand. He says he is busy, then tells it the tide times.",
+        "oops": "{name} finds Wasabi by stepping on his blanket. He writes it down, then moves over."
+      },
+      "evening": {
+        "great": "Wasabi was on a rock, counting waves. I sat on the next rock and counted too.",
+        "ok": "Wasabi said he was busy. Then he told me all the tide times, very kindly.",
+        "oops": "I stepped on Wasabi's blanket. He wrote it down, then moved over for me."
+      },
+      "answers": {
+        "comfort": "You found him. I think he wanted to be found.",
+        "teach": "Sit quietly. Wasabi talks when it is quiet.",
+        "laugh": "You are in the notebook now. Page twelve."
+      }
+    },
+    {
+      "day": 67,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "home",
+      "fits": "kind",
+      "news": "Smoke came out of Wasabi's chimney all night. He made soup for one.",
+      "moment": "Wasabi eats alone every night. I want to bring him a roll from the market.",
+      "pep": {
+        "kind": "Pick the roll he would pick.",
+        "silly": "Knock with the roll. It is a soft knock.",
+        "brave": "Hand it right to him. Not on the step."
+      },
+      "turn": {
+        "great": "{name} brings Wasabi a warm roll. Wasabi says it is too big, and eats all of it.",
+        "ok": "{name} leaves the roll on Wasabi's step. Later, Wasabi waves from his window.",
+        "oops": "Neko steals the roll on the way. {name} gives Wasabi the bag, which is empty."
+      },
+      "evening": {
+        "great": "I gave Wasabi a roll. He said it was too big, then ate every crumb.",
+        "ok": "I left the roll on his step. Later, Wasabi waved from his window.",
+        "oops": "Neko took the roll on the way. I gave Wasabi the empty bag, and he kept it."
+      },
+      "answers": {
+        "comfort": "He ate it all. From Wasabi, that is a thank you.",
+        "teach": "A small gift says a lot. You do not need words.",
+        "laugh": "An empty bag is still a gift. Sort of."
+      }
+    },
+    {
+      "day": 68,
+      "kind": "big",
+      "with": "wasabi",
+      "at": "home",
+      "fits": "brave",
+      "news": "Mayor Dango hung lamps in the square for Saturday night. Wasabi watched from his window.",
+      "moment": "There is a lamp night in the square on Saturday. Today I try to ask Wasabi to come.",
+      "pep": {
+        "brave": "Ask him twice. The first no does not count.",
+        "kind": "Tell him you want him there. Say it plainly.",
+        "curious": "What would make Wasabi say yes?"
+      },
+      "turn": {
+        "great": "{name} asks Wasabi to come. He says no, then says yes, at the very edge.",
+        "ok": "{name} asks, and Wasabi says he will think. His light stays on all evening.",
+        "oops": "{name} asks too fast, and Wasabi shuts the door. It knocks and asks again, slowly."
+      },
+      "evening": {
+        "great": "I asked Wasabi to come out! He said no, then yes, if he can sit at the edge.",
+        "ok": "Wasabi said he will think about it. His light is still on, so he is thinking.",
+        "oops": "I asked too fast, and he shut the door. I asked again, slowly, and he said maybe."
+      },
+      "answers": {
+        "comfort": "You asked. Whatever he says, you asked.",
+        "teach": "Save him a seat at the edge. He will look for it.",
+        "laugh": "Wasabi will complain the whole time. He will love it."
+      }
+    },
+    {
+      "day": 69,
+      "kind": "weekend",
+      "with": "wasabi",
+      "at": "square",
+      "fits": "silly",
+      "news": "Someone moved a chair to the very edge of the square in the night. It faced the lamps.",
+      "moment": "Wasabi said he would come tonight. I want to sit with him at the edge.",
+      "pep": {
+        "silly": "Bring a cushion. He will say it is the wrong one.",
+        "kind": "Sit at the edge with him. The edge is fine.",
+        "brave": "Ask him to move one chair closer."
+      },
+      "turn": {
+        "great": "{name} brings Wasabi a cushion. He says it is the wrong one, and sits on it.",
+        "ok": "Wasabi sits at the edge and writes in his notebook. {name} sits next to him.",
+        "oops": "{name} saves Wasabi a seat in the middle. Wasabi carries the chair to the edge."
+      },
+      "evening": {
+        "great": "I brought Wasabi a cushion. He said it was the wrong one, then sat on it all night.",
+        "ok": "Wasabi wrote in his notebook all night. I peeked, and it said nice lamps.",
+        "oops": "I saved Wasabi a seat in the middle. He carried it to the edge, with me on it."
+      },
+      "answers": {
+        "comfort": "He came. That was the whole point.",
+        "teach": "The edge is still the square. He is in.",
+        "laugh": "Wasabi moved you with the chair. Strong neighbour."
+      }
+    },
+    {
+      "day": 70,
+      "kind": "weekend",
+      "with": "mochi",
+      "at": "square",
+      "fits": "curious",
+      "news": "Mochi's oven bell rang at midnight, at one and at two. Wasabi wrote down every ring.",
+      "moment": "Wasabi says Mochi's oven bell is too loud. I want to find out who is right.",
+      "pep": {
+        "curious": "Listen to the bell yourself. Is it loud?",
+        "kind": "Both of them are your friends. Hear them both.",
+        "silly": "Ring the bell once. Very softly."
+      },
+      "turn": {
+        "great": "{name} listens from the square. The bell is loud, but Mochi's bread is worth it.",
+        "ok": "{name} counts the rings with Wasabi. He calls it noise, and Mochi calls it breakfast.",
+        "oops": "{name} rings the bell to test it. Mochi and Wasabi both look out at once."
+      },
+      "evening": {
+        "great": "The bell is loud, but the bread is good. Wasabi and Mochi are both a bit right.",
+        "ok": "Wasabi says the bell is noise, and Mochi says it means breakfast. I think it is both.",
+        "oops": "I rang the bell to test it. Mochi and Wasabi both looked at me, together."
+      },
+      "answers": {
+        "comfort": "You do not have to pick a side.",
+        "teach": "Two friends can both be a bit right.",
+        "laugh": "Mochi and Wasabi agreed on something. It was you."
+      }
+    }
+  ]
+}

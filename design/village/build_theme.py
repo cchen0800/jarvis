@@ -5,17 +5,24 @@ A TV theme must be one page (the TVs' servers hand out a theme's page and
 nothing beside it), and it must not make the TV wait. So this script:
 
 1. Opens bake.html in Chrome with no window. That page grows one Smiski for
-   each shape in the town (a pose with an outfit, KINDS in town.js) and
-   writes them out as plain values. The town's 50 Smiskis are those shapes
-   again, in other colours.
-2. Puts ink.js, town.js and pack.js into the page, each in its own scope.
+   each pose, with every piece a Smiski could wear (a pack, PACKS in plan.js),
+   and writes them out as plain values. Each of the town's 50 Smiskis is those
+   packs again, with only its own pieces on, in its own colours.
+2. Puts ink.js, plan.js, orbit.js, town.js, pack.js, life.js and folk.js into the page,
+   each in its own scope.
 3. Writes theme.html with both inside it.
+4. Writes the same town as an app, for the Island button on the remote
+   (APP = True): livingroom/public/games/island.html, .css and .js. The app
+   fills the screen with no clock, no news cards and no screensaver moves.
+   Its page holds no inline code, so the TV serves it under ISLAND_CSP.
+5. Writes the built Smiskis to baked.js as well (not kept in git), so the
+   laptop's own page, town.html, opens at once.
 
     python3 design/village/build_theme.py          # 60 cells
     python3 design/village/build_theme.py 88       # finer Smiskis, a bigger page
 
-Run it again after a change to any of those files, to the town's shapes or
-its list of Smiskis (KINDS and SPOTS in town.js) or to an outfit in smiski.js.
+Run it again after a change to any of those files, or to a pose, an outfit
+piece or the face in smiski.js.
 """
 import json
 import pathlib
@@ -26,16 +33,18 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE.parent / "screensavers" / "78-smiski-town.html"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-PARTS = ["ink", "town", "pack"]  # in the order they need each other
+APP = True   # also write the island app (step 4)
+APP_DIR = HERE.parent.parent / "livingroom" / "public" / "games"
+PARTS = ["ink", "plan", "orbit", "town", "pack", "life", "game", "folk"]  # in the order they need each other
 
 
 def bake(cells):
     """The Smiskis, built ahead of time, as the text bake.html wrote."""
     dom = subprocess.run(
         [CHROME, "--headless=new", "--use-angle=metal", "--enable-unsafe-swiftshader",
-         "--allow-file-access-from-files", "--virtual-time-budget=20000", "--dump-dom",
+         "--allow-file-access-from-files", "--virtual-time-budget=60000", "--dump-dom",
          f"file://{HERE}/bake.html?cells={cells}"],
-        capture_output=True, text=True, timeout=240).stdout
+        capture_output=True, text=True, timeout=600).stdout
     wrong = re.search(r'<pre id="err">(.*?)</pre>', dom, re.S)
     if wrong and wrong.group(1).strip():
         sys.exit("bake.html said: " + wrong.group(1).strip()[:500])
@@ -77,9 +86,33 @@ def main():
     if "</script" in script or "<!--" in script:
         sys.exit("The code holds text that would end the page's script early.")
     OUT.write_text(page)
-    points = sum(len(part["p"]) * 3 // 4 // 6 for figure in baked["figures"].values() for part in figure)
+    if APP:
+        write_app(page, script)
+    (HERE / "baked.js").write_text("// Built by build_theme.py. Not kept in git.\nexport default " + text + ";\n")
+    points = sum(len(part["p"]) * 3 // 4 // 6 for figure in baked["packs"].values() for part in figure)
     print(f"{OUT.relative_to(HERE.parent.parent)}: {len(page) / 1e6:.2f} MB, {baked['count']} Smiskis "
-          f"from {len(baked['figures'])} shapes, {points} points, {cells} cells")
+          f"from {len(baked['packs'])} packs, {points} points, {cells} cells")
+
+
+def write_app(page, script):
+    """The island app: the theme's town and its style, with app.js for a frame."""
+    style = page.split("<style>", 1)[1].split("</style>", 1)[0]
+    stage = (".fr-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden}\n"
+             ".fr-scene{position:absolute;inset:0;overflow:hidden}\n")
+    (APP_DIR / "island.css").write_text(
+        "/* BUILT FILE: design/village/build_theme.py. */\n"
+        "html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}\n" + stage + style.lstrip())
+    (APP_DIR / "island.js").write_text(
+        "// BUILT FILE: design/village/build_theme.py writes it from app.js and theme 78.\n"
+        + (HERE / "app.js").read_text() + script)
+    (APP_DIR / "island.html").write_text(
+        '<!doctype html><html><head><meta charset="utf-8"><title>Smiski Island</title>\n'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+        "<!-- BUILT FILE. design/village/build_theme.py writes this page. -->\n"
+        '<link rel="stylesheet" href="/games/island.css">\n'
+        '</head><body class="island-app">\n'
+        '<script type="module" src="/games/island.js"></script>\n'
+        "</body></html>\n")
 
 
 if __name__ == "__main__":

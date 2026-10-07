@@ -132,6 +132,7 @@
           <div class="app-grid" id="apps" role="group" aria-label="Apps"></div>
           <div class="chips" id="home-chips" role="group" aria-label="More">
             <button type="button" class="chip-btn" data-go="games" data-needs="games"><svg class="ic s18" aria-hidden="true"><use href="#i-gamepad"/></svg>Games</button>
+            <!--island--><button type="button" class="chip-btn" id="open-island" data-only="bedroom"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Island</button><!--/island-->
             <button type="button" class="chip-btn" data-go="ultra" data-needs="ultra"><svg class="ic s18" aria-hidden="true"><use href="#i-grid"/></svg>Ultra scroll</button>
             <button type="button" class="chip-btn" data-go="screensaver" data-needs="standby"><svg class="ic s18" aria-hidden="true"><use href="#i-moon"/></svg>Screensaver</button>
             <button type="button" class="chip-btn" data-go="lightsync" data-needs="lightsync"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Light sync</button>
@@ -260,6 +261,16 @@
             <button type="button" class="glass key" data-ultra-way="prev" data-press aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
             <button type="button" class="glass key" data-ultra-way="next" data-press aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
           </div>
+        </div>
+      </div>
+
+      <!-- Smiski Island is on the TV (T072): a pad to drag on, and Today,
+           which opens the island's own page (web/island.html) over the
+           remote. The pad sends nothing yet (T073). Home is the dock's. -->
+      <div class="face face-island glass" data-face="island" hidden>
+        <div class="island-pad" id="island-pad" role="group" aria-label="Island view"></div>
+        <div class="game-ways">
+          <button type="button" class="glass key" id="island-today">Today</button>
         </div>
       </div>
 
@@ -492,5 +503,12 @@
     </div>
   </form>
 </dialog>
+<!-- Today (T072): the island's own page over the whole remote. Outside
+     #faces, so a new read of the TV does not close it, and after the bar,
+     so it covers it. -->
+<div class="island-sheet" id="island-sheet" hidden>
+  <button type="button" class="glass key" id="island-back">Back</button>
+  <iframe id="island-frame" title="Today"></iframe>
+</div>
 </body>
 </html>

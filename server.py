@@ -57,6 +57,7 @@ from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
 from homectl import fx as fx_mod
+from homectl import island as island_mod, island_store
 from homectl import fxlights
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -237,6 +238,12 @@ REMOTE_PATHS = frozenset({
     "/photo",                 # a wallpaper's colours; the photo hosts only
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
 })
+
+# Who may play Smiski Island, and as which player (design/village/game/HOW.md,
+# "The door"). The owner only, until Chris lets a guest in: then this is the
+# one line to change. No /island path is in GUEST_PATHS or REMOTE_PATHS, so a
+# guest is refused at the gate before this is read.
+ISLAND_PLAYERS = {OWNER: "owner"}
 
 
 def sso_role(email: str) -> str | None:
@@ -5967,6 +5974,14 @@ THEME_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnj
 # a hash of their bytes, so a phone can cache them until they change.
 REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
                  "/remote.css": "text/css; charset=utf-8"}
+# The island's phone page script and style. Code, no secrets, so open like
+# the remote's; the page itself (GET /island) carries the token.
+ISLAND_ASSETS = {"/island.js": "text/javascript; charset=utf-8",
+                 "/island.css": "text/css; charset=utf-8"}
+# The figure of a Smiski, the same files theme 78 is built from, so the
+# phone draws the Smiski the TV draws. A closed list: the name cannot walk.
+ISLAND_ART = {f"/island-art/{n}": config.APP_DIR / "design" / "village" / n
+              for n in ("figure.js", "ink.js", "smiski.js")}
 
 
 def _remote_version() -> str:
@@ -6005,13 +6020,17 @@ GAME_FILE = re.compile(r"/games/([a-z]+)\.(js|css)")
 GAME_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
             "form-action 'none'")
+# Smiski Island's page (T071) is built from theme 78, which loads three.js
+# from cdnjs. It still talks to nothing.
+ISLAND_CSP = GAME_CSP.replace("script-src 'self';", "script-src 'self' https://cdnjs.cloudflare.com;")
 
 
 def _game_file(path: str) -> tuple[Path, str] | None:
     """The file behind a games address, with its type, or None. /games/ is
     the list, /games/tennis is tennis, and both are one page."""
-    if tvos_mod.game_at("http://127.0.0.1" + path):
-        return GAMES_DIR / "game.html", "text/html; charset=utf-8"
+    if (game := tvos_mod.game_at("http://127.0.0.1" + path)):
+        page = "island.html" if game in tvos_mod.ISLAND else "game.html"
+        return GAMES_DIR / page, "text/html; charset=utf-8"
     m = GAME_FILE.fullmatch(path)
     if not m:
         return None
@@ -6022,7 +6041,28 @@ def _game_file(path: str) -> tuple[Path, str] | None:
 def _tvos_game(game: str | None) -> dict:
     """Put a game on the TV, or the list of games. A person pressed it, so
     it fills the screen the way an app does, and the TV may turn to the Mini."""
-    return _tvos_show(GAMES_PAGE + (game or ""))
+    got = _tvos_show(GAMES_PAGE + (game or ""))
+    if game in tvos_mod.ISLAND and got.get("ok") is not False:
+        _island_tv_push()
+    return got
+
+
+def _tvos_island(msg: dict) -> None:
+    """The island's message to its page (tvos.IslandDoor), one way. The page
+    runs it as `window.island.take(msg)` (tvos/bridge.js), and nothing waits
+    for an answer, so a drag never queues behind the TV."""
+    stage.act({"do": "island", "msg": msg})
+
+
+def _island_tv_push(isl: dict | None = None, now: datetime | None = None) -> None:
+    """The saved island's message (island.tv) to the page, while the island
+    is the app on the TV. The page asks for nothing by itself (HOW.md)."""
+    door = _tvos().door
+    if door is None:
+        return
+    now = now or datetime.now(island_store.LA)
+    isl = isl or ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    door.state(island_mod.tv(isl, now))
 
 
 def _lightsync_url(body: dict) -> str:
@@ -6530,6 +6570,7 @@ def _tvos() -> "tvos_mod.Remote":
             tv_input=lambda which: firetv.switch_input(which, asked=True),
             lightsync=lambda: _lightsync_show({}),
             game=_tvos_game if (GAMES_DIR / "game.html").is_file() else None,
+            island=_tvos_island,
             ultra=_tvos_ultra,
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
@@ -6787,6 +6828,47 @@ def _intercom_send(pcm: bytes, to, voice) -> dict:
     return _fx_send(spec, to, fx_mod.wav(pcm))
 
 
+# ------------------------------------------------------------ Smiski Island
+# The door only. Every rule is in homectl/island.py, and the saved island is
+# homectl/island_store.py's (var/island.dev.json in the dev profile).
+ISLAND_STORE = island_store.Store()
+
+
+def _island_now(q: dict) -> datetime:
+    """The clock for this request: now, or the test clock _handle let through."""
+    sent = q.get("now")
+    if not sent:
+        return datetime.now(island_store.LA)
+    try:
+        now = datetime.fromisoformat(sent)
+    except ValueError:
+        raise ValueError("The test clock is not a time.") from None
+    if now.tzinfo is None:
+        raise ValueError("The test clock needs a time zone.")
+    return now.astimezone(island_store.LA)
+
+
+def _island(q: dict, body: dict | None) -> dict:
+    """GET /island/state (body None) and POST /island/act: the view after it.
+
+    A look writes nothing. An action is done under the store's lock, and a
+    refusal (island.Refused, a ValueError) leaves the file as it was."""
+    now, player = _island_now(q), q["player"]
+    if body is None:
+        isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    else:
+        if not isinstance(body, dict):
+            raise ValueError("That is not something it can do.")
+        isl = ISLAND_STORE.update(lambda old: island_mod.act(
+            old or island_mod.new(int(now.timestamp()), now), player, body, now))
+        if _tvos()._game(_tvos_panel()) in tvos_mod.ISLAND:
+            _island_tv_push(isl, now)
+    out = island_mod.view(isl, player, now)
+    if ISLAND_STORE.broken:
+        out["broken"] = ISLAND_STORE.broken.name
+    return out
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -6889,9 +6971,11 @@ ROUTES = {
         "/recall": lambda q, b: journal.recall(q.get("q", ""),
                                                int(q.get("limit", "6"))),
         "/personal": lambda q, b: _personal_task({"action": "list"}),
+        "/island/state": lambda q, b: _island(q, None),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
+        "/island/act": lambda q, b: _island(q, b),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -7219,6 +7303,10 @@ class Handler(BaseHTTPRequestHandler):
         holds no token (the gate's own header authorises his requests, as on
         web/livingroom.html), and nothing about the other room is in it."""
         text = (config.APP_DIR / "web" / "remote.html").read_text()
+        if locked or ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER) is None:
+            # Smiski Island is the owner's (ISLAND_PLAYERS). A guest never
+            # sees its button.
+            text = re.sub(r"<!--island-->.*?<!--/island-->", "", text, flags=re.S)
         for key, value in (("__REMOTE_ROOM__", room),
                            ("__REMOTE_LOCK__", room if locked else ""),
                            ("__REMOTE_VERSION__", _remote_version()),
@@ -7485,7 +7573,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", found[1])
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", GAME_CSP)
+            self.send_header("Content-Security-Policy",
+                             ISLAND_CSP if found[0].name == "island.html" else GAME_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
@@ -7529,6 +7618,34 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", THEME_CSP)
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if method == "GET" and (path in ISLAND_ASSETS or path in ISLAND_ART):
+            art = ISLAND_ART.get(path)
+            body = (art or config.APP_DIR / "web" / path.lstrip("/")).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", ISLAND_ASSETS.get(path, "text/javascript; charset=utf-8"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # Smiski Island's phone page: the owner's, like the remote, with the
+        # token baked in. ISLAND_PLAYERS decides who plays, as on its routes.
+        if method == "GET" and path == "/island":
+            if not page_allowed(self.client_address[0], self._sent_token(query),
+                                self._proxied(), self._sso(), self._by_device()):
+                return self._page_denied(path)
+            if ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER) is None:
+                return self._reply(403, {"ok": False, "error": "The island is not open to you yet."})
+            body = (config.APP_DIR / "web" / "island.html").read_text() \
+                .replace("__TOKEN__", self._baked_token()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -7691,6 +7808,25 @@ class Handler(BaseHTTPRequestHandler):
         query.pop("role", None)
         if here:
             query["role"] = here
+        # Smiski Island: the server names the player, never the page. A test
+        # player and a test clock count only in the dev profile, from this
+        # machine, straight at the port.
+        if path.startswith("/island/"):
+            sent_as, sent_at = query.pop("as", None), query.pop("at", None)
+            query.pop("now", None)
+            player = ISLAND_PLAYERS.get(here or OWNER)
+            if player is None:
+                self._drain()
+                return self._reply(403, {"ok": False, "error": "The island is not open to you yet."})
+            if method == "POST" and self._proxied() and self.headers.get("X-Jarvis-Remote") != "1":
+                # The Google cookie rides on a post another site starts.
+                self._drain()
+                return self._reply(403, {"ok": False, "error": "Use the island page."})
+            if devmode.ACTIVE and _loopback(self.client_address[0]) and not self._proxied():
+                player = sent_as or player
+                if sent_at:
+                    query["now"] = sent_at
+            query["player"] = player
         confined = guest_room(here)
         if confined:
             query["room"] = confined

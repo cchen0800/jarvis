@@ -1069,6 +1069,79 @@ async function gamesPad(browser, width, height) {
   await page.tap('[data-home]');
   ok(await face('home', 6000) === 'home', 'Home closes the game in the bedroom');
 
+  // Smiski Island (T071, T072): its own button, its own face, Today and back.
+  await sleep(500);
+  ok(!await page.evaluate(() => document.querySelector('#open-island').hidden), 'the bedroom remote has the Island button');
+  await page.locator('#open-island').scrollIntoViewIfNeeded();
+  await page.tap('#open-island');
+  const isle = await face('island');
+  await sleep(1800);   // past the next read of the TV, which must agree
+  const isleNow = await state();
+  ok(isle === 'island' && isleNow.up === 'island' && isleNow.title === 'Island', 'a tap on Island brings up the island face, and it stays', `${isleNow.up}: ${isleNow.title}`);
+  const pad = await page.locator('#island-pad').boundingBox();
+  ok(pad && pad.height >= 160 && pad.width >= width - 80, 'the island face has a pad to drag on', pad && `${Math.round(pad.width)} by ${Math.round(pad.height)}`);
+  // A finger that moves for two seconds (T073b): no more than 10 looks a
+  // second leave the phone, the newest last, and a let go after it.
+  const isl = [];
+  const onIsland = r => {
+    if (r.method() !== 'POST') return;
+    try { for (const a of JSON.parse(r.postData() || '{}').actions || []) if (a.type === 'island') isl.push({t: Date.now(), a}); } catch {}
+  };
+  page.on('request', onIsland);
+  if (pad) {
+    const cx = pad.x + pad.width / 2, cy = pad.y + pad.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (let i = 0; i < 120; i++) { await page.mouse.move(cx + 60 * Math.sin(i / 10), cy + 30 * Math.cos(i / 14)); await sleep(16); }
+    await page.mouse.up();
+    await sleep(600);
+  }
+  page.off('request', onIsland);
+  const looks = isl.filter(x => x.a.look);
+  const span = looks.length > 1 ? (looks.at(-1).t - looks[0].t) / 1000 : 0;
+  const most = Math.max(0, ...looks.map(x => looks.filter(y => y.t >= x.t && y.t < x.t + 1000).length));
+  ok(looks.length >= 10 && most <= 10, 'a finger moving on the pad sends at most 10 looks a second', `${looks.length} looks in ${span.toFixed(1)} s, at most ${most} in one second`);
+  ok(isl.length > 1 && isl.at(-1).a.let_go === true && isl.at(-2).a.look, 'lifting the finger sends the last look, then let go', JSON.stringify(isl.slice(-2).map(x => x.a)));
+  // A look is a change since the drag began (T030b): the first one is small,
+  // so the TV's camera starts from where it is, and one drag has one number.
+  const drag1 = looks[0]?.a.look.drag;
+  ok(Number.isInteger(drag1) && looks.every(x => x.a.look.drag === drag1) && Math.abs(looks[0].a.look.tilt) <= 15 && Math.abs(looks[0].a.look.turn) <= 15,
+    'a drag sends changes from where the camera is, all with one drag number', JSON.stringify(looks[0]?.a.look));
+  // Two fingers spread from 80 px apart to 240 (T030): the view comes three
+  // times closer, and the turn does not move while they pinch.
+  isl.length = 0;
+  page.on('request', onIsland);
+  if (pad) {
+    const cx = pad.x + pad.width / 2, cy = pad.y + pad.height / 2;
+    const touch = (type, id, x) => page.evaluate(([type, id, x, y]) => document.querySelector('#island-pad').dispatchEvent(
+      new PointerEvent(type, {pointerId: id, clientX: x, clientY: y, pointerType: 'touch', bubbles: true})), [type, id, x, cy]);
+    await touch('pointerdown', 11, cx - 40); await touch('pointerdown', 12, cx + 40);
+    for (let i = 1; i <= 20; i++) { await touch('pointermove', 11, cx - 40 - 4 * i); await touch('pointermove', 12, cx + 40 + 4 * i); await sleep(30); }
+    await touch('pointerup', 11, cx - 120); await touch('pointerup', 12, cx + 120);
+    await sleep(600);
+  }
+  page.off('request', onIsland);
+  const pinch = isl.filter(x => x.a.look).map(x => x.a.look);
+  ok(pinch.length >= 2 && Math.abs(pinch.at(-1).zoom - 3) < 0.05 && pinch.every(l => l.turn === pinch[0].turn) && isl.at(-1)?.a.let_go === true,
+    'a pinch on the pad comes closer, and lifting both fingers lets go', JSON.stringify(pinch.at(-1)));
+  ok(pinch.length && Number.isInteger(pinch[0].drag) && pinch[0].drag !== drag1, 'the next touch is a new drag', `${drag1} then ${pinch[0]?.drag}`);
+  if (SHOTS) for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({colorScheme: scheme});
+    await page.screenshot({path: join(SHOTS, `${tag}-island-${scheme}.png`)});
+  }
+  await page.tap('#island-today');
+  await sleep(400);
+  const sheet = await page.evaluate(() => ({open: !document.querySelector('#island-sheet').hidden, src: document.querySelector('#island-frame').getAttribute('src')}));
+  ok(sheet.open && sheet.src === '/island', 'Today opens the island page over the remote', JSON.stringify(sheet));
+  if (SHOTS) await page.screenshot({path: join(SHOTS, `${tag}-island-today.png`)});
+  await sleep(1800);   // past the next read of the TV, which must not close it
+  ok(await page.evaluate(() => !document.querySelector('#island-sheet').hidden), 'Today stays open while the TV is read again');
+  await page.tap('#island-back');
+  await sleep(300);
+  ok(await page.evaluate(() => document.querySelector('#island-sheet').hidden) && (await state()).up === 'island', 'Back comes back to the island face');
+  await page.tap('[data-home]');
+  ok(await face('home', 6000) === 'home', 'Home closes the island');
+
   await page.goto(`http://127.0.0.1:${PORT}/living-room/`);
   await settledFace(state);
   if ((await state()).up !== 'home') await page.tap('[data-home]');
@@ -1154,7 +1227,7 @@ async function phonePart() {
   const browser = await launch();
   const proc = await preview();
   try {
-    if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 320, 568); return; }
+    if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 375, 812); await gamesPad(browser, 320, 568); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');

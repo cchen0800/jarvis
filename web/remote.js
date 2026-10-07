@@ -648,6 +648,7 @@
     if (x.ultra) return 'ultra';
     if (x.ambient && x.ambient.sleeping) return 'screensaver';
     if (s.opening) return 'browse';
+    if (x.game === 'island') return 'island';
     if (x.game) return 'game';
     if (atHome(x)) return 'home';
     if (s.media) return s.media.kind === 'music' ? 'music' : 'video';
@@ -2293,6 +2294,75 @@
   }
   for (const b of $$('[data-game]')) b.addEventListener('click', () => openGame(b.dataset.game));
   $('#game-list').addEventListener('click', () => openGame());
+  // Smiski Island opens like a game, full screen on the bedroom TV. A
+  // guest's page has no such button (server.py strips it).
+  GAME_NAMES.island = 'Island';
+  $('#open-island')?.addEventListener('click', () => openGame('island'));
+  // Today: the island's own page over the remote, and Back to the pad.
+  const islandSheet = $('#island-sheet');
+  $('#island-today').addEventListener('click', () => {
+    $('#island-frame').src = '/island';
+    islandSheet.hidden = false;
+  });
+  $('#island-back').addEventListener('click', () => { islandSheet.hidden = true; });
+  // The pad (T073b): a drag turns the island on the TV, through the
+  // island's door (HOW.md "The message door"). At most one look each
+  // ISLAND_GAP ms, and the newest is held, so the move that ends a drag
+  // always goes. Let go follows the last look. A look is the change since
+  // the drag began, with the drag's number (T030b), so the TV moves its
+  // camera from where it was circling and never jumps.
+  const ISLAND_GAP = 110;   // a hair over 100 ms, so a late timer never makes 11 in a second
+  let islandLook = {turn: 0, tilt: 0, zoom: 1}, islandDrag = 0;
+  let islandHeld = null, islandLetGo = false, islandLast = 0, islandTimer = 0, islandGrip = null;
+  // Two fingers pinch (T030): their spread, and the zoom when they landed.
+  const islandFingers = new Map();
+  let islandPinch = null;
+  const islandSpread = () => { const [a, b] = [...islandFingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
+  function islandSend() {
+    if (islandTimer) return;
+    islandTimer = setTimeout(() => {
+      islandTimer = 0;
+      islandLast = performance.now();
+      if (islandHeld) send(islandHeld);
+      if (islandLetGo) send({type: 'island', let_go: true});
+      islandHeld = null; islandLetGo = false;
+    }, Math.max(0, islandLast + ISLAND_GAP - performance.now()));
+  }
+  const islandPad = $('#island-pad');
+  islandPad.addEventListener('pointerdown', e => {
+    if (!islandFingers.size) {
+      islandLook = {turn: 0, tilt: 0, zoom: 1};
+      islandDrag = 1 + Math.floor(Math.random() * 2147483646);   // new after a reload too
+    }
+    islandFingers.set(e.pointerId, [e.clientX, e.clientY]);
+    islandGrip = [e.clientX, e.clientY];
+    if (islandFingers.size === 2) islandPinch = {spread: islandSpread(), zoom: islandLook.zoom};
+    try { islandPad.setPointerCapture(e.pointerId); } catch {}
+  });
+  islandPad.addEventListener('pointermove', e => {
+    if (!islandFingers.has(e.pointerId)) return;
+    islandFingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (islandPinch && islandFingers.size === 2) {
+      // Spread the fingers to come closer, as on a map. The door's range.
+      islandLook.zoom = Math.max(0.25, Math.min(4, islandPinch.zoom * islandSpread() / islandPinch.spread));
+    } else if (islandFingers.size === 1) {
+      islandLook.turn = ((islandLook.turn + (islandGrip[0] - e.clientX) * 0.3) % 360 + 540) % 360 - 180;
+      islandLook.tilt = Math.max(-72, Math.min(72, islandLook.tilt + (e.clientY - islandGrip[1]) * 0.2));
+      islandGrip = [e.clientX, e.clientY];
+    } else return;
+    islandHeld = {type: 'island', look: {turn: +islandLook.turn.toFixed(1), tilt: +islandLook.tilt.toFixed(1), zoom: +islandLook.zoom.toFixed(2), drag: islandDrag}};
+    islandSend();
+  });
+  for (const end of ['pointerup', 'pointercancel']) islandPad.addEventListener(end, e => {
+    if (!islandFingers.delete(e.pointerId)) return;
+    islandPinch = null;
+    // The finger that stays drags on from where it is, with no jump.
+    const left = [...islandFingers.values()][0];
+    if (left) { islandGrip = left; return; }
+    islandGrip = null;
+    islandLetGo = true;
+    islandSend();
+  });
   // Hold an arrow to keep it going (golf's aim). OK and Pause go once.
   for (const b of $$('[data-game-key]')) {
     const key = b.dataset.gameKey;

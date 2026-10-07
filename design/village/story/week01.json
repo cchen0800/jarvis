@@ -1,0 +1,209 @@
+{
+  "week": 1,
+  "name": "The box on the beach",
+  "days": [
+    {
+      "day": 1,
+      "kind": "wish",
+      "with": "nori",
+      "at": "beach",
+      "fits": "kind",
+      "news": "A box washed up on the beach in the night. Something inside it squeaks.",
+      "moment": "Captain Nori knocks on my box. I want to peek out, one eye only.",
+      "pep": {
+        "kind": "He knocked so softly. He must be nice.",
+        "brave": "One eye is a great start.",
+        "silly": "Peek like a tiny submarine."
+      },
+      "turn": {
+        "great": "{name} peeks out. Nori tips his hat and grins.",
+        "ok": "{name} peeks, squeaks, and ducks back in. Nori waits.",
+        "oops": "{name} peeks out so fast the box rolls over."
+      },
+      "evening": {
+        "great": "His hat has a fish on it. I saw it with one eye.",
+        "ok": "I saw his boots, big boots. Tomorrow maybe his face.",
+        "oops": "I rolled. The sky was where the sand was."
+      },
+      "answers": {
+        "comfort": "One eye on day one. That is plenty.",
+        "teach": "Next time, peek slowly, like a sunrise.",
+        "laugh": "Nori must think you are a box with ideas."
+      }
+    },
+    {
+      "day": 2,
+      "kind": "small",
+      "with": "neko",
+      "at": "beach",
+      "fits": "curious",
+      "news": "Small paw prints went round and round the box all night.",
+      "moment": "Something is sniffing my box. I want to see what, through the crack.",
+      "pep": {
+        "curious": "Whiskers and a cold nose? Go and find out.",
+        "kind": "It might want a friend too.",
+        "silly": "Sniff back. Two can play this game."
+      },
+      "turn": {
+        "great": "{name} looks through the crack, and Neko looks back and purrs.",
+        "ok": "{name} looks out just as Neko walks off, tail high.",
+        "oops": "{name} sneezes, and Neko jumps right onto the lid."
+      },
+      "evening": {
+        "great": "It was a cat, and it purred at me. Is purring good?",
+        "ok": "I only saw a tail. Was there more cat on it?",
+        "oops": "I sneezed and the cat went up. It is still on my lid."
+      },
+      "answers": {
+        "comfort": "That cat is Neko. Neko is a bit shy too.",
+        "teach": "Stay still and let Neko come to you.",
+        "laugh": "Neko likes your box. That is a big compliment."
+      }
+    },
+    {
+      "day": 3,
+      "kind": "small",
+      "with": "nori",
+      "at": "beach",
+      "fits": "brave",
+      "news": "The tide came in and went out. The box did not move an inch.",
+      "moment": "Nori asks if anyone is home. I want to answer him with one squeak.",
+      "pep": {
+        "brave": "One squeak. You can do one squeak.",
+        "curious": "What will he say if you squeak back?",
+        "silly": "Squeak like the box is a trumpet."
+      },
+      "turn": {
+        "great": "{name} squeaks, loud and clear. Nori says, \"Good morning to you too.\"",
+        "ok": "{name} squeaks, very small. Nori puts a hand to his ear and nods.",
+        "oops": "{name} squeaks, and a gull squeaks back louder. Nori laughs."
+      },
+      "evening": {
+        "great": "I squeaked and he heard. He said good morning to me.",
+        "ok": "It was a small squeak. He still heard it, I think.",
+        "oops": "A bird squeaked over me, a rude bird. I will squeak again."
+      },
+      "answers": {
+        "comfort": "I heard it too, from here. It was a good squeak.",
+        "teach": "Take a big breath first. Then squeak.",
+        "laugh": "One squeak today. A whole song by Friday?"
+      }
+    },
+    {
+      "day": 4,
+      "kind": "small",
+      "with": "nori",
+      "at": "home",
+      "fits": "kind",
+      "news": "Nori found an empty house up the hill. He swept it twice.",
+      "moment": "Nori wants to carry my box to a house. I want to let him.",
+      "pep": {
+        "kind": "He swept it twice, just for you.",
+        "brave": "Hold on tight and enjoy the ride.",
+        "curious": "A house of your own. What colour is the door?"
+      },
+      "turn": {
+        "great": "Nori carries the box up the hill, humming. {name} hums too, a little.",
+        "ok": "Nori carries the box up the hill. {name} holds the sides the whole way.",
+        "oops": "Nori sets the box down upside down. {name} waits on its head."
+      },
+      "evening": {
+        "great": "He hummed and I hummed. Now I live in a house.",
+        "ok": "The box went up and down, and now there is a house. Mine?",
+        "oops": "I was upside down for a bit. The house looks fine from there."
+      },
+      "answers": {
+        "comfort": "Yes, it is yours. You can stay in the box inside it.",
+        "teach": "Next time, say thank you with a squeak.",
+        "laugh": "Nori carried you like a cake. A very shy cake."
+      }
+    },
+    {
+      "day": 5,
+      "kind": "big",
+      "with": "nori",
+      "at": "home",
+      "fits": "brave",
+      "news": "Something smelled of warm bread all night. Nobody knows where from.",
+      "moment": "Nori says my doorstep is right there. I want to step out of my box.",
+      "pep": {
+        "brave": "One foot, then the other. You have two.",
+        "kind": "Nori came back just to see you do it.",
+        "silly": "Step out like the box is a very small car."
+      },
+      "turn": {
+        "great": "{name} climbs out and stands on its own doorstep. Nori claps once.",
+        "ok": "{name} gets one foot out, then the other, then sits right down.",
+        "oops": "{name} steps out, and the box tips over onto it like a big hat."
+      },
+      "evening": {
+        "great": "I stood on my doorstep. It was cold and I liked it.",
+        "ok": "I got out, then I sat. Sitting still counts?",
+        "oops": "The box sat on me. Then I got out from under it, so out."
+      },
+      "answers": {
+        "comfort": "You are out of the box. That is all of it.",
+        "teach": "Tomorrow, try standing for a whole breath.",
+        "laugh": "Your box will miss you. It can visit."
+      }
+    },
+    {
+      "day": 6,
+      "kind": "weekend",
+      "with": "nori",
+      "at": "beach",
+      "fits": "silly",
+      "news": "Nori stacked driftwood on the beach all night. The pile is taller than him.",
+      "moment": "There is a bonfire on the beach tonight. I want to watch from the window.",
+      "pep": {
+        "silly": "Count the sparks. Bet you lose count.",
+        "brave": "The window is a front row seat.",
+        "curious": "Who is that, dancing near the fire?"
+      },
+      "turn": {
+        "great": "{name} watches the whole bonfire. Nori waves at the window.",
+        "ok": "{name} watches half the bonfire, then falls asleep on the sill.",
+        "oops": "{name} leans on the glass, and its face squishes flat. Nori sees."
+      },
+      "evening": {
+        "great": "He waved at me. I waved back, through glass, but still.",
+        "ok": "The fire looked warm from here. Then I slept on the sill.",
+        "oops": "My face got stuck flat on the window. He saw it all."
+      },
+      "answers": {
+        "comfort": "A window is a fine place to start.",
+        "teach": "Next fire, open the window a crack. Smell it.",
+        "laugh": "Best seat on the island, and no sand in it."
+      }
+    },
+    {
+      "day": 7,
+      "kind": "weekend",
+      "with": "neko",
+      "at": "home",
+      "fits": "curious",
+      "news": "Neko slept on the new doormat all night and would not move.",
+      "moment": "The cat from the beach is on my doormat. I want to know why.",
+      "pep": {
+        "curious": "Maybe Neko likes the house. Or likes you.",
+        "kind": "Neko kept watch all night. Say hello.",
+        "silly": "Ask Neko for rent."
+      },
+      "turn": {
+        "great": "{name} opens the door a crack. Neko blinks slowly and stays.",
+        "ok": "{name} peeks out. Neko yawns and goes back to sleep.",
+        "oops": "{name} opens the door, and Neko walks straight in and takes the box."
+      },
+      "evening": {
+        "great": "Neko blinked at me, slow, and I blinked back. Is that hello?",
+        "ok": "Neko yawned at me with big teeth, then slept. I watched the whole time.",
+        "oops": "Neko is in my box and I am on the doormat. We swapped?"
+      },
+      "answers": {
+        "comfort": "Neko chose your doormat. That means you are safe here.",
+        "teach": "Blink slowly back. That is cat for hello.",
+        "laugh": "A week here, and you already have a lodger."
+      }
+    }
+  ]
+}

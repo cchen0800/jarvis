@@ -1,0 +1,209 @@
+{
+  "week": 2,
+  "name": "The doormat",
+  "days": [
+    {
+      "day": 8,
+      "kind": "wish",
+      "with": "neko",
+      "at": "home",
+      "fits": "brave",
+      "news": "The wind blew the door open a crack in the night. Then it shut again.",
+      "moment": "Neko waits by my door every morning. I want to open it all the way.",
+      "pep": {
+        "brave": "All the way. The door can take it.",
+        "kind": "Neko has waited a long time. Let Neko see you.",
+        "curious": "What is past the doormat? Only one way to know."
+      },
+      "turn": {
+        "great": "{name} swings the door wide open. Neko walks in a circle and sits.",
+        "ok": "{name} opens the door halfway and peeks round it at Neko.",
+        "oops": "{name} pulls too hard. The door bangs, and Neko leaves in a huff."
+      },
+      "evening": {
+        "great": "The door went all the way. There is a lot of outside out there.",
+        "ok": "Half a door today. Is half a door good?",
+        "oops": "The door was loud and Neko left. Neko will come back?"
+      },
+      "answers": {
+        "comfort": "A door that opens once can open again.",
+        "teach": "Push slowly, and the door stays quiet.",
+        "laugh": "That door has been shut for years. It forgot how."
+      }
+    },
+    {
+      "day": 9,
+      "kind": "small",
+      "with": "pico",
+      "at": "playground",
+      "fits": "curious",
+      "news": "The doormat walked off in the night. It is on the slide at the playground.",
+      "moment": "Pico has my doormat on the slide. I want it back.",
+      "pep": {
+        "curious": "Why a doormat? Ask Pico, the answer might be good.",
+        "brave": "It is your doormat. Go and get it.",
+        "silly": "Slide down and land on the mat. Very fancy."
+      },
+      "turn": {
+        "great": "{name} asks for the mat. Pico says, \"It was not us,\" and hands it over.",
+        "ok": "{name} stands by the slide until Pico gets the hint.",
+        "oops": "{name} grabs the mat, and Pico slides down with it, into the sand."
+      },
+      "evening": {
+        "great": "Pico said it was not them. It was them, and I have my mat.",
+        "ok": "I stood there for ages, and Pico gave it back. Standing works?",
+        "oops": "Pico and the mat and me, all in the sand. Pico laughed."
+      },
+      "answers": {
+        "comfort": "Your mat is home. You went all the way to the playground for it.",
+        "teach": "Next time, ask out loud. Pico likes a question.",
+        "laugh": "A doormat on a slide. The twins have big ideas."
+      }
+    },
+    {
+      "day": 10,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "home",
+      "fits": "silly",
+      "news": "A note came under the door this morning. It says one word: squeak.",
+      "moment": "Wasabi next door says my door squeaks. I want to tell him sorry.",
+      "pep": {
+        "silly": "Tell him the door is just singing.",
+        "kind": "He sounds tired. Maybe the squeak wakes him.",
+        "brave": "Knock, say it, and then you can run."
+      },
+      "turn": {
+        "great": "{name} says sorry. Wasabi says, \"Page four,\" and almost smiles.",
+        "ok": "{name} squeaks sorry. Wasabi writes something in his notebook.",
+        "oops": "{name} opens the door to say sorry, and the door squeaks very loud."
+      },
+      "evening": {
+        "great": "He has a notebook, and I am on page four. Is that good?",
+        "ok": "I said a small sorry and he wrote it down. Why does he write things?",
+        "oops": "The door squeaked at him while I said sorry. The door is not sorry."
+      },
+      "answers": {
+        "comfort": "Wasabi grumbles at everyone. It is how he says hello.",
+        "teach": "A drop of oil on the hinge, and the squeak is gone.",
+        "laugh": "Page four! You are famous on your street already."
+      }
+    },
+    {
+      "day": 11,
+      "kind": "small",
+      "with": "neko",
+      "at": "home",
+      "fits": "kind",
+      "news": "A bird sang on the roof at dawn. Same song, three times.",
+      "moment": "Neko is on the doorstep, in the sun. I want to sit there too, for one whole song.",
+      "pep": {
+        "kind": "Neko saved you the warm half.",
+        "silly": "Sit very still. Pretend you are a rock.",
+        "curious": "What does the street look like from down there?"
+      },
+      "turn": {
+        "great": "{name} sits by Neko for the whole song, and the song after.",
+        "ok": "{name} sits for half a song, then goes in for a rest.",
+        "oops": "{name} sits down on Neko's tail. Neko moves over, slowly."
+      },
+      "evening": {
+        "great": "Two songs! The bird sings the same one, and I like it now.",
+        "ok": "Half a song. The sun is very bright out there.",
+        "oops": "I sat on a tail. Neko let me off, I think."
+      },
+      "answers": {
+        "comfort": "Neko stayed with you. That says a lot.",
+        "teach": "Sit a bit further out tomorrow. The sun moves.",
+        "laugh": "You and Neko on one step, like two loaves."
+      }
+    },
+    {
+      "day": 12,
+      "kind": "big",
+      "with": "neko",
+      "at": "square",
+      "fits": "brave",
+      "news": "The fountain in the square splashed all night. Neko watched it.",
+      "moment": "Neko walks to the square every day. I want to go too and touch the fountain.",
+      "pep": {
+        "brave": "Down the street, to the water. You know the way.",
+        "kind": "Neko will wait for you at every corner.",
+        "silly": "Touch it and say tag. The fountain is it."
+      },
+      "turn": {
+        "great": "{name} walks all the way to the square and touches the fountain.",
+        "ok": "{name} gets to the edge of the square and waves at the fountain.",
+        "oops": "{name} touches the fountain, and it splashes {name} right back."
+      },
+      "evening": {
+        "great": "I touched it, and it was cold. The square is so big.",
+        "ok": "I waved at it. It waved back, sort of, the way water does.",
+        "oops": "The fountain got me and I am wet. I went all the way, though."
+      },
+      "answers": {
+        "comfort": "You walked to the square on your own feet.",
+        "teach": "Next time, stop at the bench and look around.",
+        "laugh": "The fountain likes you. It said hi with its whole face."
+      }
+    },
+    {
+      "day": 13,
+      "kind": "weekend",
+      "with": "pico",
+      "at": "square",
+      "fits": "silly",
+      "news": "Chalk lines went all over the square in the night. Pico has chalk hands.",
+      "moment": "The twins play tag in the square. I want to watch from the fountain.",
+      "pep": {
+        "silly": "If they tag you, just say you are a statue.",
+        "brave": "The fountain is your spot now. Sit right there.",
+        "curious": "Who is faster, Pico or Poco?"
+      },
+      "turn": {
+        "great": "{name} watches the whole game from the fountain. Pico waves.",
+        "ok": "{name} watches from behind the fountain, one eye out.",
+        "oops": "Pico runs past and tags {name}. Now {name} is it, and it hides."
+      },
+      "evening": {
+        "great": "Pico waved at me. I did a wave back, a tiny one.",
+        "ok": "Tag is fast. I saw a lot of feet.",
+        "oops": "Pico tagged me, so I am it. I am still it, I think."
+      },
+      "answers": {
+        "comfort": "Watching is how everyone learns tag.",
+        "teach": "Tag is easy. Run, touch, say it.",
+        "laugh": "You may be it forever. That is a long game."
+      }
+    },
+    {
+      "day": 14,
+      "kind": "weekend",
+      "with": "poco",
+      "at": "square",
+      "fits": "curious",
+      "news": "Half the chalk in the square washed off at dawn. Half stayed.",
+      "moment": "Poco sits by the fountain too. I want to know why Poco is not playing.",
+      "pep": {
+        "curious": "Ask Poco. You both like the fountain.",
+        "kind": "Poco might be shy today, like you.",
+        "silly": "Maybe Poco is it, and hiding from Pico."
+      },
+      "turn": {
+        "great": "{name} asks. Poco says, \"Pico cheats,\" and they both laugh.",
+        "ok": "{name} sits near Poco, and Poco shares a bit of chalk.",
+        "oops": "{name} leans to ask and falls into the fountain. Poco fishes it out."
+      },
+      "evening": {
+        "great": "Poco says Pico cheats, and I laughed. Out loud, in the square!",
+        "ok": "Poco gave me chalk. I drew a box, yes, my box.",
+        "oops": "I fell in the fountain and Poco pulled me out. Wet, but a friend?"
+      },
+      "answers": {
+        "comfort": "Two weeks ago you lived in a box. Look at you now.",
+        "teach": "Next weekend, ask if you can play.",
+        "laugh": "Twins, tag, chalk and a fountain. Big week."
+      }
+    }
+  ]
+}

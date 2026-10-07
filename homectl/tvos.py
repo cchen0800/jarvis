@@ -255,6 +255,11 @@ BY_ID = {app["id"]: app for app in APPS}
 # list and the address is ours. The living room keeps the same list in
 # livingroom/server.mjs.
 GAMES = {"tennis": "Tennis", "golf": "Golf", "brawl": "Brawl", "rift": "Rift", "skate": "Skate"}
+# Smiski Island opens the way a game opens, from its own button, on the
+# bedroom TV only (design/village/game/HOW.md). It is not in GAMES: the list
+# of games on the TV and the living room's list stay five.
+ISLAND = {"island": "Island"}
+OPENS = GAMES | ISLAND
 _GAME_PATH = re.compile(r"/games/?([a-z]*)")
 
 
@@ -271,7 +276,7 @@ def game_at(url: str) -> str | None:
     m = _GAME_PATH.fullmatch(u.path)
     if not m:
         return None
-    return "menu" if not m.group(1) else m.group(1) if m.group(1) in GAMES else None
+    return "menu" if not m.group(1) else m.group(1) if m.group(1) in OPENS else None
 
 
 def catalog() -> dict:
@@ -355,6 +360,121 @@ def _sentence(text: str) -> str:
 
 # ------------------------------------------------------------------ checking
 
+# The island's presses (T073, design/village/game/HOW.md "The message door").
+# A drag, a pinch and the stick are streams of these. Each number has a
+# range, and a place is a short name from plan.js, never an address.
+ISLAND_LOOK = {"turn": (-360.0, 360.0), "tilt": (-90.0, 90.0), "zoom": (0.25, 4.0)}
+ISLAND_DRAG = 2 ** 31 - 1
+_ISLAND_PLACE = re.compile(r"[a-z0-9_-]{1,24}")
+
+
+def _in_range(v, low: float, high: float) -> bool:
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and v == v and low <= v <= high)
+
+
+def validate_island(action: dict) -> dict:
+    """One island press: exactly one of look, fly, steer and let_go."""
+    given = [k for k in ("look", "fly", "steer", "let_go") if k in action]
+    if len(given) != 1:
+        raise ValueError("An island press is one of look, fly, steer or let_go.")
+    kind, v = given[0], action[given[0]]
+    if kind == "look":
+        if not isinstance(v, dict):
+            raise ValueError("A look is turn, tilt and zoom.")
+        look = {k: v[k] for k in ISLAND_LOOK if k in v}
+        if not look or not all(_in_range(look[k], *ISLAND_LOOK[k]) for k in look):
+            raise ValueError("A look is turn, tilt and zoom, each in its range.")
+        # A drag's look is a change since that drag began (T030b): `drag`
+        # names the drag, and the TV adds the change to where its camera was.
+        if "drag" in v:
+            d = v["drag"]
+            if not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= ISLAND_DRAG:
+                raise ValueError("A drag is a whole number.")
+            look["drag"] = d
+        return {"type": "island", "look": look}
+    if kind == "fly":
+        if not isinstance(v, str) or not _ISLAND_PLACE.fullmatch(v):
+            raise ValueError("Fly to a place on the island.")
+        return {"type": "island", "fly": v}
+    if kind == "steer":
+        if not isinstance(v, dict) or not all(_in_range(v.get(k), -1.0, 1.0) for k in ("x", "y")):
+            raise ValueError("Steer with x and y from -1 to 1.")
+        return {"type": "island", "steer": {"x": v["x"], "y": v["y"]}}
+    if v is not True:
+        raise ValueError("let_go is true.")
+    return {"type": "island", "let_go": True}
+
+
+class IslandDoor:
+    """The island's message door on the room's machine (T073b).
+
+    One slot each for look, steer, fly and let go, not a queue: a new press
+    takes its slot. Each slot carries a counter `n`, so the page acts on a
+    slot only when its `n` is new. The page gets at most one message each
+    GAP seconds, and the last press always goes, so the move that ends a
+    drag is never lost. `send` is one way: it waits for no answer."""
+
+    GAP = 0.1          # 10 messages a second at most
+    WHO = "owner"      # whose Smiski the stick steers: the owner plays (HOW.md)
+
+    def __init__(self, send: Callable[[dict], None], now: Callable[[], float] = time.monotonic,
+                 later: Callable[[float, Callable[[], None]], None] | None = None) -> None:
+        self.send = send
+        self.now = now
+        self.later = later or self._timer
+        self.lock = threading.Lock()
+        self.n = 0
+        self.slots: dict = {}
+        self.saved: dict | None = None
+        self.waiting = False
+        self.sent_at: list[float] = []    # the last few, for a test
+
+    @staticmethod
+    def _timer(delay: float, fn: Callable[[], None]) -> None:
+        t = threading.Timer(delay, fn)
+        t.daemon = True
+        t.start()
+
+    def put(self, press: dict) -> None:
+        """One checked island press (validate_island) into its slot."""
+        with self.lock:
+            self.n += 1
+            if "look" in press:
+                self.slots["look"] = {"n": self.n, **press["look"]}
+            elif "fly" in press:
+                self.slots["fly"] = {"n": self.n, "to": press["fly"]}
+            elif "steer" in press:
+                self.slots["steer"] = {"n": self.n, "who": self.WHO, **press["steer"]}
+            else:
+                self.slots["let_go"] = {"n": self.n}
+        self._soon()
+
+    def state(self, saved: dict) -> None:
+        """The saved island's message (island.tv), sent with the slots."""
+        with self.lock:
+            self.saved = saved
+        self._soon()
+
+    def _soon(self) -> None:
+        with self.lock:
+            if self.waiting:
+                return
+            wait = (self.sent_at[-1] + self.GAP - self.now()) if self.sent_at else 0
+            self.waiting = True
+        if wait > 0:
+            self.later(wait, self._flush)
+        else:
+            self._flush()
+
+    def _flush(self) -> None:
+        with self.lock:
+            self.waiting = False
+            msg = {"island": {**(self.saved or {}), **self.slots}}
+            self.sent_at = (self.sent_at + [self.now()])[-32:]
+        self.send(msg)
+
+
 def validate(action) -> dict:
     """One action, checked, or ValueError. The same rules as the living
     room's validateAction, so one phone page works against both rooms."""
@@ -402,11 +522,13 @@ def validate(action) -> dict:
         return {"type": "volume", "level": int(round(level))}
     if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
+    if kind == "island":
+        return validate_island(action)
     if kind == "game":
         game = action.get("id")
         if game is None:
             return {"type": "game"}
-        if not isinstance(game, str) or game not in GAMES:
+        if not isinstance(game, str) or game not in OPENS:
             raise ValueError("Unknown game.")
         return {"type": "game", "id": game}
     if kind == "theme":
@@ -733,6 +855,9 @@ class Hands:
     # A game on the TV, or the list of games with None. Optional, so a room
     # or a test without the pages leaves it out and the button never shows.
     game: Callable[[str | None], dict] | None = None
+    # The island's message to its page ({"island": {...}}), one way, through
+    # IslandDoor. Optional: a room or a test without it has no island door.
+    island: Callable[[dict], None] | None = None
     # The television itself, both optional: the Fire TV over ADB in the
     # bedroom. A person pressed the button, so the input may move.
     tv_power: Callable[[bool], dict] | None = None
@@ -780,6 +905,8 @@ class Remote:
         # Tab only while that page has a thing selected that is not a thing
         # to press (see _wake_highlight).
         self._woke: str | None = None
+        # The island's slots, newest wins (T073b).
+        self.door = IslandDoor(hands.island) if hands.island else None
 
     def status(self) -> dict:
         p = self.hands.panel()
@@ -801,7 +928,7 @@ class Remote:
                "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None,
                "game": self._game(p)}
         if out["game"] and not p.get("title"):
-            out["title"] = GAMES.get(out["game"], "Games")
+            out["title"] = OPENS.get(out["game"], "Games")
         # The screensaver sits under an open app, so it only counts with none.
         saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
         if saver is not None:
@@ -895,7 +1022,14 @@ class Remote:
                 return {"ok": False, "message": "This room has no games."}
             self._leaving()
             self.x, self.y = 0.5, 0.5
-            return self._said(h.game(action.get("id")), GAMES.get(action.get("id"), "Games"))
+            return self._said(h.game(action.get("id")), OPENS.get(action.get("id"), "Games"))
+        if kind == "island":
+            if self.door is None:
+                return {"ok": False, "error": "This room has no island."}
+            if self._game(h.panel()) != "island":
+                return {"ok": False, "error": "Open the island first."}
+            self.door.put(action)
+            return {"ok": True}
         if kind == "tv":
             return self._tv(action)
         if kind == "sleep":

@@ -1,0 +1,209 @@
+{
+  "week": 4,
+  "name": "The picnic",
+  "days": [
+    {
+      "day": 22,
+      "kind": "wish",
+      "with": "mochi",
+      "at": "beach",
+      "fits": "brave",
+      "news": "Mochi left a note on every door in the night. Picnic on the beach, Sunday.",
+      "moment": "There is a picnic on the beach on Sunday. I want to go and see the spot first.",
+      "pep": {
+        "brave": "Walk to the spot. Then Sunday is a walk you know.",
+        "kind": "Mochi wants you there. Go see where she will sit.",
+        "curious": "Where would the blanket go? Pick a spot."
+      },
+      "turn": {
+        "great": "{name} walks onto the beach and sits right where the blanket will go.",
+        "ok": "{name} looks at the beach from the dunes, then heads home.",
+        "oops": "{name} picks a spot by the water, and a wave picks it right back."
+      },
+      "evening": {
+        "great": "I found the spot, with flat sand and no crabs. I sat on it, to keep it.",
+        "ok": "I saw the beach from the dunes. It is a big beach for a picnic.",
+        "oops": "A wave came for my spot. I picked a dry one, higher up."
+      },
+      "answers": {
+        "comfort": "You went to see it first. That makes Sunday easier.",
+        "teach": "Pick a spot near the edge. You can always scoot in.",
+        "laugh": "The sea wanted a picnic spot too."
+      }
+    },
+    {
+      "day": 23,
+      "kind": "small",
+      "with": "mochi",
+      "at": "market",
+      "fits": "kind",
+      "news": "Mochi baked all night for the picnic. The baskets were too full to close.",
+      "moment": "Mochi has more baskets than hands. I want to carry one for her.",
+      "pep": {
+        "kind": "She bakes for everyone. Today you help her.",
+        "brave": "Ask if you can carry one. She will say yes.",
+        "silly": "Hold it high, like a bread crown."
+      },
+      "turn": {
+        "great": "{name} carries a basket all the way to Mochi's cart. Mochi gives it a bun.",
+        "ok": "{name} carries the smallest basket, very slowly, and drops nothing.",
+        "oops": "{name} trips, and three rolls bounce off down the street. Neko catches one."
+      },
+      "evening": {
+        "great": "I carried a whole basket. Mochi gave me a bun and called me her helper.",
+        "ok": "I had the smallest basket. It was still very heavy, for a small basket.",
+        "oops": "Three rolls ran away down the street. Neko caught one and kept it."
+      },
+      "answers": {
+        "comfort": "Mochi had help today. Help from you.",
+        "teach": "Hold the basket close. It feels lighter that way.",
+        "laugh": "Those rolls wanted to get to the picnic early."
+      }
+    },
+    {
+      "day": 24,
+      "kind": "small",
+      "with": "dango",
+      "at": "hall",
+      "fits": "silly",
+      "news": "Mayor Dango practised his picnic speech at the hall until the moon went down.",
+      "moment": "Mayor Dango is talking to the empty hall. I want to listen from the door.",
+      "pep": {
+        "silly": "Count how many times he says brief.",
+        "brave": "Stand in the doorway. A speech needs a crowd.",
+        "curious": "What does a mayor say to an empty room?"
+      },
+      "turn": {
+        "great": "Dango sees {name} and shouts, \"A crowd!\" He gives the whole speech to it.",
+        "ok": "{name} listens from the door and counts seven times he says brief.",
+        "oops": "{name} sneezes. Dango bows and says, \"Thank you, thank you.\""
+      },
+      "evening": {
+        "great": "The mayor gave his whole speech just to me. I clapped, and he bowed four times.",
+        "ok": "He said brief seven times, and it was not brief. I counted on my fingers.",
+        "oops": "I sneezed in his speech, and he thought it was clapping. I let him."
+      },
+      "answers": {
+        "comfort": "You were his whole crowd. That was kind of you.",
+        "teach": "When someone practises, one clap helps a lot.",
+        "laugh": "Seven times brief. Somebody tell him what brief means."
+      }
+    },
+    {
+      "day": 25,
+      "kind": "small",
+      "with": "pico",
+      "at": "pond",
+      "fits": "curious",
+      "news": "Pico and Poco left a leaf boat on the pond. By morning it had sunk.",
+      "moment": "The twins are playing at the pond. I want to sit a little closer than last time.",
+      "pep": {
+        "curious": "What are they building? Get close enough to see.",
+        "brave": "Three steps closer. Then three more.",
+        "silly": "Sit like a duck. Nobody minds a duck."
+      },
+      "turn": {
+        "great": "{name} sits one rock away from the twins. Pico hands it a leaf boat.",
+        "ok": "{name} scoots closer, then closer, then stops at the bench.",
+        "oops": "{name} scoots too close, and slides into the shallow end."
+      },
+      "evening": {
+        "great": "Pico gave me a leaf boat. Poco said it was a bad boat, but it floated.",
+        "ok": "I got as far as the bench, and the twins waved. I think it was at me.",
+        "oops": "My feet went in the pond. Poco said, \"That was a bit us.\""
+      },
+      "answers": {
+        "comfort": "Closer than last week. A bit more every time.",
+        "teach": "Sit where you can hear them. Then ask to join.",
+        "laugh": "Wet feet. Now you are a pond Smiski."
+      }
+    },
+    {
+      "day": 26,
+      "kind": "big",
+      "with": "mochi",
+      "at": "beach",
+      "fits": "brave",
+      "news": "Mochi tried out the picnic blanket on the beach. The wind tried it out too.",
+      "moment": "Mochi put a blanket on the beach, and the twins are on it. Today I try to sit there.",
+      "pep": {
+        "brave": "Sit down and eat. One sandwich, start to end.",
+        "kind": "Mochi saved you a corner. Go and fill it.",
+        "silly": "Sandwiches are shy too. Eat it gently."
+      },
+      "turn": {
+        "great": "{name} sits on the blanket and eats a whole sandwich. Then a second one.",
+        "ok": "{name} sits on the very edge of the blanket, and eats the whole sandwich.",
+        "oops": "{name} sits down, and the wind lifts the blanket like a sail."
+      },
+      "evening": {
+        "great": "I sat on the blanket for a whole sandwich. Mochi gave me another, so two.",
+        "ok": "I sat on the edge, but it was the blanket's edge. That counts?",
+        "oops": "The wind took the blanket for a ride. I held on to my sandwich, and I won."
+      },
+      "answers": {
+        "comfort": "A whole sandwich, with others. That is a big day.",
+        "teach": "On Sunday, sit one corner in. You know how now.",
+        "laugh": "The blanket flew, and you saved the sandwich. Good choice."
+      }
+    },
+    {
+      "day": 27,
+      "kind": "weekend",
+      "with": "dango",
+      "at": "beach",
+      "fits": "silly",
+      "news": "Lanterns went up along the beach before dawn. The guards checked each one twice.",
+      "moment": "The picnic starts with Mayor Dango's speech. I want to stay on the blanket for all of it.",
+      "pep": {
+        "silly": "Guess how long it lasts. Then guess longer.",
+        "brave": "Stay put. You know this blanket now.",
+        "curious": "Who claps first? Watch the crowd."
+      },
+      "turn": {
+        "great": "{name} stays for the whole speech and claps in all the right places.",
+        "ok": "{name} slips off the blanket halfway, then sneaks back for the end.",
+        "oops": "{name} claps too early. Dango says, \"I was not done,\" and goes on."
+      },
+      "evening": {
+        "great": "The speech went on until lunch. I clapped eleven times, and I stayed.",
+        "ok": "I left in the middle for a bit. When I came back, he was still going.",
+        "oops": "I clapped too soon, and everyone looked. Then they all clapped too."
+      },
+      "answers": {
+        "comfort": "You stayed with a whole crowd. That is new for you.",
+        "teach": "Clap when the mayor bows. He bows a lot.",
+        "laugh": "Mayor Dango is probably still talking."
+      }
+    },
+    {
+      "day": 28,
+      "kind": "feast",
+      "with": "rail",
+      "at": "beach",
+      "fits": "kind",
+      "news": "A gull watched the picnic all night from the rocks. It had a plan.",
+      "moment": "Rail, the skater, sits at the edge of the picnic. I want to eat my sandwich near her.",
+      "pep": {
+        "kind": "She sits alone. Maybe she wants company too.",
+        "brave": "Sit near her. You do not have to talk.",
+        "silly": "Bring two sandwiches. One is for the gulls."
+      },
+      "turn": {
+        "great": "A gull steals {name}'s sandwich, and Rail laughs. Then she gives {name} half of hers.",
+        "ok": "A gull takes {name}'s sandwich. Rail laughs, and {name} laughs too, a little later.",
+        "oops": "Rail laughs when a gull grabs {name}'s lunch, and {name} hides behind a basket."
+      },
+      "evening": {
+        "great": "A gull took my sandwich, and Rail laughed. Then she shared hers, with pickles.",
+        "ok": "A gull stole my sandwich, and Rail laughed. Later I laughed too, at the gull.",
+        "oops": "Rail laughed when the gull took my lunch, so I hid. Was it a bit funny?"
+      },
+      "answers": {
+        "comfort": "Rail laughed at the gull, not at you. Gulls are silly.",
+        "teach": "Next picnic, hold your lunch with both hands.",
+        "laugh": "That gull had the best picnic of anyone."
+      }
+    }
+  ]
+}

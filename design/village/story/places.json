@@ -1,0 +1,21 @@
+{
+  "home":       {"name": "home",           "node": "house", "opens": 1},
+  "beach":      {"name": "the beach",      "node": "sr2",   "opens": 1},
+  "square":     {"name": "the square",     "node": "qs",    "opens": 2},
+  "playground": {"name": "the playground", "node": "pp",    "opens": 2},
+  "market":     {"name": "the market",     "node": "c4",    "opens": 3},
+  "hall":       {"name": "the hall",       "node": "h0",    "opens": 3},
+  "pond":       {"name": "the pond",       "node": "pc",    "opens": 3},
+  "skate":      {"name": "the skate spot", "node": "k2",    "opens": 5},
+  "quay":       {"name": "the quay",       "node": "y1",    "opens": 5},
+  "pier":       {"name": "the pier",       "node": "j3",    "opens": 6},
+  "field":      {"name": "Kabu's field",   "node": "fa",    "opens": 7},
+  "windmill":   {"name": "the windmill",   "node": "wm2",   "opens": 7},
+  "back beach": {"name": "the back beach", "node": "bb1",   "opens": 10},
+  "stairs":     {"name": "the stairs",     "node": "m0",    "opens": 14},
+  "hut":        {"name": "Yuzu's hut",     "node": "h4",    "opens": 15},
+  "lake":       {"name": "the lake",       "node": "o1",    "opens": 16},
+  "peak":       {"name": "the top",        "node": "o2",    "opens": 16},
+  "tower":      {"name": "Luna's tower",   "node": "x2",    "opens": 19},
+  "lighthouse": {"name": "the lighthouse", "node": "t2",    "opens": 21}
+}

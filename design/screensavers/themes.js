@@ -397,7 +397,7 @@ window.THEMES = [
   "name": "Smiski town",
   "group": "Alive",
   "family": "smiski / toy town",
-  "pitch": "A town of 50 Smiskis on an island in a very blue sky, seen from above. They walk two streets, talk at a fountain, sit at a pond and ride boards at a skate spot, and the island floats."
+  "pitch": "A town of 50 Smiskis on a big island in a blue sea, with a mountain, waterfalls, beaches and a lighthouse. The view circles the island slowly while they walk, talk, climb the stairs and ride boards."
  },
  {
   "id": "79-high-window",

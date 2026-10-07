@@ -101,6 +101,32 @@ export const POSES = {
     hip: [0.074, 0.376, 0], kn: [0.125, 0.235, 0.02], ft: [0.16, 0.066, 0.01],
     el: [0.2, 0.54, 0.0], ha: [0.31, 0.52, 0.03],
   },
+  // One hand up a little, for a Smiski that is talking.
+  chat: {elR: [0.19, 0.5, 0.07], haR: [0.235, 0.585, 0.15]},
+  // On a seat that is 0.26 high (a bench, the rim of the fountain): the
+  // thighs lie forward, the hands rest on the knees, the feet hang free.
+  perch: {
+    pelvis: [0, 0.385, -0.02], chest: [0, 0.545, -0.03], head: [0, 0.795, -0.02],
+    sh: [0.088, 0.59, -0.03], el: [0.165, 0.47, 0.03], ha: [0.12, 0.405, 0.13],
+    hip: [0.07, 0.355, 0], kn: [0.074, 0.335, 0.14], ft: [0.078, 0.175, 0.17],
+  },
+  // Both hands forward, under a thing that is carried.
+  carry: {el: [0.165, 0.475, 0.07], ha: [0.12, 0.455, 0.2]},
+  // The same hands on the legs of `walk`.
+  lug: {
+    el: [0.165, 0.475, 0.07], ha: [0.12, 0.455, 0.2],
+    knL: [-0.07, 0.245, 0.07], ftL: [-0.072, 0.07, 0.11], knR: [0.07, 0.235, -0.035], ftR: [0.072, 0.095, -0.115],
+  },
+  // Link on the march: the arms of `hold` on the legs of `walk`. There is one
+  // for each leg, because a mirror picture would swap the sword and the shield.
+  marchL: {
+    elR: [0.175, 0.48, 0.08], haR: [0.21, 0.49, 0.2], elL: [-0.175, 0.47, 0.07], haL: [-0.19, 0.45, 0.19],
+    knL: [-0.07, 0.245, 0.07], ftL: [-0.072, 0.07, 0.11], knR: [0.07, 0.235, -0.035], ftR: [0.072, 0.095, -0.115],
+  },
+  marchR: {
+    elR: [0.175, 0.48, 0.08], haR: [0.21, 0.49, 0.2], elL: [-0.175, 0.47, 0.07], haL: [-0.19, 0.45, 0.19],
+    knR: [0.07, 0.245, 0.07], ftR: [0.072, 0.07, 0.11], knL: [-0.07, 0.235, -0.035], ftL: [-0.072, 0.095, -0.115],
+  },
 };
 // How tall a standing Smiski looks to a camera that looks down on it by
 // `tilt` degrees, in the figure's own units (1.008 from the side, less from
@@ -417,13 +443,39 @@ const EXTRAS = {
     g.userData.lift = 0.085;
     return g;
   },
+  crate: (P, mat, color) => {   // a box carried in both hands
+    const g = new THREE.Group();
+    const box = solid(new THREE.BoxGeometry(0.21, 0.15, 0.16), mat(color || '#c9925a', {rough: 0.8}));
+    box.userData.tint = true;
+    const band = solid(new THREE.BoxGeometry(0.218, 0.032, 0.168), mat('#9a6a3c', {rough: 0.8}));
+    band.position.y = 0.03;
+    g.add(box, band);
+    g.position.set((P.ha[0][0] + P.ha[1][0]) / 2, P.ha[1][1] + 0.035, P.ha[1][2] + 0.065);
+    return g;
+  },
+  broom: (P, mat, color) => {   // held in both hands, its head on the ground in front
+    const g = new THREE.Group();
+    const hands = new THREE.Vector3((P.ha[0][0] + P.ha[1][0]) / 2, P.ha[1][1] + 0.01, P.ha[1][2]);
+    const low = new THREE.Vector3(hands.x + 0.09, 0.035, hands.z + 0.27);
+    const top = hands.clone().add(hands.clone().sub(low).multiplyScalar(0.25));
+    const stick = solid(new THREE.CylinderGeometry(0.012, 0.012, top.distanceTo(low), 8), mat(color || '#a9774d', {rough: 0.7}));
+    stick.userData.tint = true;
+    stick.position.copy(top).add(low).multiplyScalar(0.5);
+    stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(low).normalize());
+    const head = solid(new THREE.BoxGeometry(0.22, 0.07, 0.06), mat('#e9c46a', {rough: 0.9}));
+    head.position.copy(low);
+    head.rotation.y = -0.3;
+    g.add(stick, head);
+    return g;
+  },
 };
 
 // `look` is [turn, tilt] of the head in degrees. `ink` is the material of the
 // eyes, nose and mouth.
-// Each piece that takes its colour from `wear` remembers its place in that
-// list (`slot`). So one built figure can be shown again in other colours
-// (pack.js) and the slow work is done once for each shape.
+// Each part remembers which piece of `wear` it belongs to (`piece`), and
+// whether it takes that piece's colour (`tint`). So one built figure can be
+// shown again with fewer pieces and in other colours (pack.js), and the slow
+// work is done once for each pose.
 export function makeSmiski({pose = 'stand', wear = [], skin, mat, ink, look = [0, 0]}) {
   const P = joints(pose);
   P.look = look;
@@ -433,11 +485,11 @@ export function makeSmiski({pose = 'stand', wear = [], skin, mat, ink, look = [0
   wear.forEach(([name, color, opts], slot) => {
     if (CLOTHES[name]) {
       const piece = grow(CLOTHES[name](P), mat(color, opts || {rough: 0.95}));
-      piece.userData.slot = slot;
+      piece.userData.slot = slot; piece.userData.piece = name; piece.userData.tint = true;
       figure.add(piece);
     } else if (EXTRAS[name]) {
       const e = EXTRAS[name](P, mat, color);
-      e.traverse(m => { if (m.userData.tint) m.userData.slot = slot; });
+      e.traverse(m => { m.userData.piece = name; if (m.userData.tint) m.userData.slot = slot; });
       if (e.userData.lift) { figure.position.y = e.userData.lift; g.add(e); } else figure.add(e);
     }
   });

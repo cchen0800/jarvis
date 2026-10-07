@@ -1,0 +1,209 @@
+{
+  "week": 7,
+  "name": "Dirt and seeds",
+  "days": [
+    {
+      "day": 43,
+      "kind": "wish",
+      "with": "kabu",
+      "at": "field",
+      "fits": "curious",
+      "news": "Rain fell on Kabu's field all night. By morning the turnips looked very pleased.",
+      "moment": "Kabu the farmer has one empty row by the windmill. I want to ask if it can be mine.",
+      "pep": {
+        "curious": "What would you grow in a row of your own?",
+        "brave": "Ask him straight. Farmers like straight.",
+        "kind": "He has a big field and two hands. Offer yours."
+      },
+      "turn": {
+        "great": "Kabu leans on his rake and says, \"Yours. Come back tomorrow, with boots.\"",
+        "ok": "{name} asks quietly. Kabu talks about the rain first, then says yes.",
+        "oops": "{name} asks, steps back, and sits down in the mud."
+      },
+      "evening": {
+        "great": "I have a row now, my own row. Kabu said to bring boots, so I found some.",
+        "ok": "Kabu talked about the rain for a long time. Then he said yes, I think.",
+        "oops": "I sat in the mud by mistake. Kabu said the mud likes me, so I can stay."
+      },
+      "answers": {
+        "comfort": "A row of your own. That is a big thing to ask for.",
+        "teach": "Listen to the weather part. It matters to Kabu.",
+        "laugh": "You tested the dirt first. Very careful farmer."
+      }
+    },
+    {
+      "day": 44,
+      "kind": "small",
+      "with": "kabu",
+      "at": "field",
+      "fits": "brave",
+      "news": "A mole dug three holes in Kabu's field overnight. Kabu filled them and said hi.",
+      "moment": "Kabu gave me a small spade. Today I want to dig my row all by myself.",
+      "pep": {
+        "brave": "Dig in. Dirt does not bite.",
+        "curious": "What lives down there? Dig and see.",
+        "silly": "Dig like a dog. A tidy dog."
+      },
+      "turn": {
+        "great": "{name} digs the whole row and finds a fat worm. It says hello to the worm.",
+        "ok": "{name} digs half the row, finds a worm, and puts it back very gently.",
+        "oops": "{name} digs up a worm, squeaks, and throws the spade over the fence."
+      },
+      "evening": {
+        "great": "I dug my whole row and met a worm. I put him back, and he went home.",
+        "ok": "I dug half. A worm came up, so I gave him his hole back.",
+        "oops": "A worm surprised me, and the spade flew over the fence. Kabu found it."
+      },
+      "answers": {
+        "comfort": "Worms mean good dirt. You picked a good row.",
+        "teach": "Dig a little, then rest. A row is long.",
+        "laugh": "The worm told his friends about you, I bet."
+      }
+    },
+    {
+      "day": 45,
+      "kind": "small",
+      "with": "kabu",
+      "at": "field",
+      "fits": "silly",
+      "news": "Kabu sorted his seeds by the lamp late into the night. He named each bag.",
+      "moment": "Kabu says every seed needs a name. I want to plant mine and pick a good one.",
+      "pep": {
+        "silly": "Pick a big name for a tiny seed.",
+        "curious": "What will it be when it grows? Name it for that.",
+        "kind": "Name it after someone you like."
+      },
+      "turn": {
+        "great": "{name} plants its seed and whispers a name to it. Kabu says that is a fine name.",
+        "ok": "{name} plants its seed and thinks all day. It picks a name at sunset.",
+        "oops": "{name} drops the seed, finds three seeds, and names them all, just in case."
+      },
+      "evening": {
+        "great": "I put my seed in and gave it a name. I will not say it, in case it gets shy.",
+        "ok": "It took all day to pick a name. I whispered it to the dirt at sunset.",
+        "oops": "I lost my seed, so I planted three. They all have the same name."
+      },
+      "answers": {
+        "comfort": "Your seed has a name and a home now.",
+        "teach": "Pat the dirt down softly. Seeds like a snug bed.",
+        "laugh": "Three seeds, one name. At least one will answer."
+      }
+    },
+    {
+      "day": 46,
+      "kind": "small",
+      "with": "kabu",
+      "at": "field",
+      "fits": "kind",
+      "news": "It rained from dusk until dawn. The windmill sat still and dripped.",
+      "moment": "It is raining, and my seed is still a seed. I want to check on it with Kabu.",
+      "pep": {
+        "kind": "Your seed is cold and wet. Go say good morning.",
+        "brave": "Rain is just water. Put on your boots and go.",
+        "curious": "What does a field do in the rain? Go see."
+      },
+      "turn": {
+        "great": "{name} sits by its row under Kabu's big umbrella. Kabu says, \"Waiting is the job.\"",
+        "ok": "{name} looks at the row from the barn door, and Kabu waits with it.",
+        "oops": "{name} digs its seed up to check, and Kabu helps put it back."
+      },
+      "evening": {
+        "great": "Nothing came up yet. Kabu says waiting is the job, so I did the job.",
+        "ok": "I watched from the barn door, and Kabu watched too. We were good at it.",
+        "oops": "I dug my seed up to see. It was fine, just very sleepy."
+      },
+      "answers": {
+        "comfort": "Your seed is busy under there. You cannot see it yet.",
+        "teach": "Let a seed be. Check the top, not the inside.",
+        "laugh": "Your seed wanted a lie-in, and you knocked."
+      }
+    },
+    {
+      "day": 47,
+      "kind": "big",
+      "with": "kabu",
+      "at": "field",
+      "fits": "curious",
+      "news": "Something green poked out of the field at dawn. A crow looked at it and left it alone.",
+      "moment": "Kabu says to look closely at my row today. Today I try to find my seed's first leaf.",
+      "pep": {
+        "curious": "Get down low. What is the first thing it does?",
+        "brave": "Look at every inch. It is there somewhere.",
+        "silly": "Say hello to the dirt. Maybe it answers."
+      },
+      "turn": {
+        "great": "{name} finds a tiny green sprout. It lies down next to it, nose to leaf.",
+        "ok": "{name} looks all morning and finds the sprout by lunch, very small.",
+        "oops": "{name} looks so close that it sneezes on the sprout. The sprout is fine."
+      },
+      "evening": {
+        "great": "My seed came up, with one leaf! I lay next to it so it would not be alone.",
+        "ok": "I found my sprout by lunch. It is very small, so I talked very quietly.",
+        "oops": "I sneezed on my sprout by mistake. It did not mind, because it is strong."
+      },
+      "answers": {
+        "comfort": "You waited, and it came up. That was you too.",
+        "teach": "Water it at the bottom, not on the leaf.",
+        "laugh": "Its first day up, and it already got sneezed on."
+      }
+    },
+    {
+      "day": 48,
+      "kind": "weekend",
+      "with": "kabu",
+      "at": "windmill",
+      "fits": "silly",
+      "news": "Kabu left a pile of new planks at the windmill. He hammered until the moon came up.",
+      "moment": "Kabu is fixing the windmill today. I want to help him get it turning again.",
+      "pep": {
+        "silly": "Blow on it. Every windmill needs a start.",
+        "kind": "Hand him the nails. That is half the job.",
+        "brave": "Hold the ladder steady for him."
+      },
+      "turn": {
+        "great": "{name} hands Kabu the nails. The windmill creaks and turns for the first time.",
+        "ok": "{name} holds the ladder. The windmill turns slowly, then a bit faster.",
+        "oops": "The windmill starts all at once, and its breeze blows {name} into a haystack."
+      },
+      "evening": {
+        "great": "I gave Kabu the nails, and the windmill turned! It squeaks like Wasabi's door.",
+        "ok": "I held the ladder all day. My arms are tired, but the windmill turns.",
+        "oops": "The windmill blew me into the hay. I came out with hay hair."
+      },
+      "answers": {
+        "comfort": "The windmill turns because you helped. Look at it go.",
+        "teach": "Keep the spare planks dry. Kabu will want them later.",
+        "laugh": "Hay hair is very fashionable on a farm."
+      }
+    },
+    {
+      "day": 49,
+      "kind": "weekend",
+      "with": "dango",
+      "at": "field",
+      "fits": "kind",
+      "news": "Mayor Dango polished a ribbon all night. Then he practised cutting it.",
+      "moment": "Mayor Dango gives a ribbon today for the best turnip. I want to cheer for Kabu's.",
+      "pep": {
+        "kind": "Kabu worked so hard. Cheer the loudest.",
+        "silly": "Give the turnip a pep talk too.",
+        "curious": "How does a mayor pick the best turnip?"
+      },
+      "turn": {
+        "great": "Kabu's turnip wins the ribbon. {name} cheers so loud that Kabu smiles, which is rare.",
+        "ok": "Kabu's turnip wins after Dango's long speech. {name} claps at the end, on time.",
+        "oops": "{name} cheers too early, and Dango gives the ribbon to {name} by mistake."
+      },
+      "evening": {
+        "great": "Kabu's turnip won! I cheered so loud that Kabu smiled, and he does not smile a lot.",
+        "ok": "The speech was long, but Kabu's turnip won. I clapped right at the end.",
+        "oops": "Dango gave me the ribbon by mistake. I gave it to the turnip, and it fits better."
+      },
+      "answers": {
+        "comfort": "You were part of Kabu's big day. He saw.",
+        "teach": "Next year, your sprout could win one. Keep watering.",
+        "laugh": "A turnip with a ribbon. It will be very proud now."
+      }
+    }
+  ]
+}

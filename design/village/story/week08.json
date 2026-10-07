@@ -1,0 +1,209 @@
+{
+  "week": 8,
+  "name": "Market day",
+  "days": [
+    {
+      "day": 50,
+      "kind": "wish",
+      "with": "mochi",
+      "at": "market",
+      "fits": "curious",
+      "news": "Mochi swept the market all night and hung up flags for Sunday.",
+      "moment": "Mochi says everyone shows a thing on market day. I want to pick a thing of my own.",
+      "pep": {
+        "curious": "What do you have that nobody else has?",
+        "brave": "Pick the thing you like best. Show that.",
+        "silly": "Bring everything. Then put most of it back."
+      },
+      "turn": {
+        "great": "{name} picks a cup of sprouts from its row. Mochi claps and says it is perfect.",
+        "ok": "{name} picks the helmet, then the board, then the sprouts. It keeps the sprouts.",
+        "oops": "{name} brings the old boot to show. Neko is inside it and will not leave."
+      },
+      "evening": {
+        "great": "I picked sprouts from my row. Mochi clapped, so I think that means yes.",
+        "ok": "I changed my mind three times. Then I picked the sprouts, and I stayed picked.",
+        "oops": "I took the boot to the market, with Neko inside. Mochi gave Neko a crumb."
+      },
+      "answers": {
+        "comfort": "Your sprouts are a good thing. You grew them yourself.",
+        "teach": "Pick one thing. One thing is easy to show.",
+        "laugh": "Neko thinks the boot is the thing. Neko may be right."
+      }
+    },
+    {
+      "day": 51,
+      "kind": "small",
+      "with": "mochi",
+      "at": "market",
+      "fits": "brave",
+      "news": "Mochi baked until the stars went out. The whole market smelled of warm bread.",
+      "moment": "Mochi lets me stand at her stall today. I want to practise saying hello to people.",
+      "pep": {
+        "brave": "Say hello first. Do not wait for them.",
+        "kind": "Smile at each one. They came for bread.",
+        "curious": "Who comes to a bakery this early, I wonder?"
+      },
+      "turn": {
+        "great": "{name} says hello to six people. Mochi hands it a roll and says, \"Sit and eat.\"",
+        "ok": "{name} says hello to two people, very quietly. Mochi says hello for the rest.",
+        "oops": "{name} says hello to a sack of flour by mistake. The sack says nothing back."
+      },
+      "evening": {
+        "great": "I said hello to six people at Mochi's stall. Then I sat and ate, as she said.",
+        "ok": "I said hello to two people. It was quiet, but they heard me.",
+        "oops": "I said hello to a flour sack, and it did not answer. Mochi says that is rude."
+      },
+      "answers": {
+        "comfort": "Every hello today was a brave one.",
+        "teach": "Look at them when you say it. Then they smile back.",
+        "laugh": "The flour sack is shy too. Give it time."
+      }
+    },
+    {
+      "day": 52,
+      "kind": "small",
+      "with": "pico",
+      "at": "market",
+      "fits": "silly",
+      "news": "The twins painted the playground slide blue in the night. Nobody asked them to.",
+      "moment": "My stall needs a sign. I want to paint one, and Pico wants to help.",
+      "pep": {
+        "silly": "Give your sprouts faces. Sprouts like faces.",
+        "curious": "What makes you stop and look at a stall?",
+        "brave": "Big letters. Let the whole market see it."
+      },
+      "turn": {
+        "great": "{name} paints a sign with a smiling sprout on it. Pico paints a smaller sprout next to it.",
+        "ok": "{name} paints the sign slowly. Pico paints {name}'s foot, for fun.",
+        "oops": "{name} paints the sign, then sits on it. Now the sign is on {name}."
+      },
+      "evening": {
+        "great": "I painted a sign with a happy sprout. Pico added a baby sprout, so now it is a family.",
+        "ok": "I painted my sign very slowly. Pico painted my foot, and now it is blue.",
+        "oops": "I sat on my wet sign, so now I am the sign. Pico says I should stand at the front."
+      },
+      "answers": {
+        "comfort": "Your sign says you are open. That is a big thing to say.",
+        "teach": "Let paint dry before you sit. Count to a hundred.",
+        "laugh": "A walking sign. Nobody else has one of those."
+      }
+    },
+    {
+      "day": 53,
+      "kind": "small",
+      "with": "poco",
+      "at": "market",
+      "fits": "kind",
+      "news": "Pico and Poco played tag between the stalls at dawn. Something went crash.",
+      "moment": "The twins knocked my sign into a puddle. I want to paint a new one, with them.",
+      "pep": {
+        "kind": "Poco feels bad. Hand Poco a brush.",
+        "brave": "Tell them it is fine, and mean it.",
+        "silly": "Make the new sign puddle proof. Paint a duck."
+      },
+      "turn": {
+        "great": "Poco says, \"It was a bit us,\" and picks up a brush. The new sign is better.",
+        "ok": "{name} and Poco paint a new sign. Pico holds the paint and spills only some.",
+        "oops": "{name} hands Poco a brush, and Poco paints {name}'s other foot blue."
+      },
+      "evening": {
+        "great": "Poco said it was a bit them. Then we painted a new sign, and it is better.",
+        "ok": "We made a new sign together. Pico spilled some paint, but only on Pico.",
+        "oops": "Poco painted my other foot. Now both my feet match, so that is good."
+      },
+      "answers": {
+        "comfort": "You were kind to Poco. Poco will remember.",
+        "teach": "Keep the new sign up high, away from tag games.",
+        "laugh": "Two blue feet. You could start a new look."
+      }
+    },
+    {
+      "day": 54,
+      "kind": "big",
+      "with": "mochi",
+      "at": "market",
+      "fits": "brave",
+      "news": "Captain Nori's ferry came in at dawn with three visitors. One had a very big hat.",
+      "moment": "Mochi has to fetch flour. Today I try to run my stall all morning, by myself.",
+      "pep": {
+        "brave": "You know your stall and your sprouts. Go.",
+        "kind": "Someone new may be shy too. Say hello first.",
+        "curious": "Who will stop first? Watch and see."
+      },
+      "turn": {
+        "great": "{name} runs the stall all morning. It tells a visitor in a big hat all about sprouts.",
+        "ok": "{name} runs the stall and says hello to a visitor. The visitor buys one sprout.",
+        "oops": "A visitor asks a question, and {name} hides under the stall. Then it comes out and answers."
+      },
+      "evening": {
+        "great": "I ran my stall all morning! A visitor in a big hat liked my sprouts best.",
+        "ok": "A visitor bought one sprout for one shell. I said thank you twice, to be sure.",
+        "oops": "I hid under the stall for a bit. Then I came out and answered, and she waited."
+      },
+      "answers": {
+        "comfort": "You ran a whole stall. Two months ago you hid in a box.",
+        "teach": "When someone asks, start with one word. The rest follows.",
+        "laugh": "Under the stall is the best seat at the market."
+      }
+    },
+    {
+      "day": 55,
+      "kind": "weekend",
+      "with": "rail",
+      "at": "market",
+      "fits": "silly",
+      "news": "Rail skated past every stall twice in the night. She did not fall, because nobody watched.",
+      "moment": "Rail is helping at the market today. I want to show her my stall and my sign.",
+      "pep": {
+        "silly": "Ask Rail to skate the sprouts round the market.",
+        "kind": "Rail helps everyone. Offer her a sprout.",
+        "brave": "Ask Rail what she thinks. She will say it straight."
+      },
+      "turn": {
+        "great": "Rail looks at the sign and says, \"Whatever, it is good.\" Then she buys a sprout.",
+        "ok": "Rail says the sign is a bit wonky. Then she fixes it with one kick.",
+        "oops": "Rail skates by to look, sees everyone watching, and falls into the sprouts."
+      },
+      "evening": {
+        "great": "Rail said whatever, then said my sign is good. She bought a sprout with a shell.",
+        "ok": "Rail said my sign was wonky and kicked it straight. Now it is very straight.",
+        "oops": "Rail fell in my sprouts because everyone was watching. The sprouts are fine, and so is Rail."
+      },
+      "answers": {
+        "comfort": "Rail came to see your stall. From Rail, that is a lot.",
+        "teach": "Put your sign where skaters cannot reach it.",
+        "laugh": "The ground came up to say hi again."
+      }
+    },
+    {
+      "day": 56,
+      "kind": "feast",
+      "with": "mochi",
+      "at": "square",
+      "fits": "kind",
+      "news": "Mochi stayed up baking a new kind of roll. She put a cloth over it so nobody could peek.",
+      "moment": "Market day is here, in the square. I want to help Mochi with her stall, then run mine.",
+      "pep": {
+        "kind": "Mochi helped you all week. Help her first.",
+        "brave": "Big day. Start with Mochi's stall and go.",
+        "silly": "Count the shells. Then count them again, slower."
+      },
+      "turn": {
+        "great": "{name} helps Mochi, then sells all its sprouts. Shells change hands all over the square.",
+        "ok": "{name} helps Mochi carry loaves, then sells half its sprouts before Dango's speech ends.",
+        "oops": "{name} carries Mochi's tray so fast that the rolls go flying. Neko catches one."
+      },
+      "evening": {
+        "great": "I sold every sprout and helped Mochi too! She says her next roll is a secret.",
+        "ok": "I sold half my sprouts. Dango's speech was long, so I sold them during it.",
+        "oops": "The rolls went flying, and Neko caught one. Mochi laughed and said Neko earned it."
+      },
+      "answers": {
+        "comfort": "You ran a stall on market day. Look at you.",
+        "teach": "Save a few shells. Kabu sells good seeds.",
+        "laugh": "Neko had the best market day of anyone."
+      }
+    }
+  ]
+}

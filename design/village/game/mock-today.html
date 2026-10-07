@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smiski Island: a mock-up of the phone</title>
+<!-- A mock-up, not the game: three moments of one day on the phone, side by
+     side, to show Chris what a day looks like before anything is built
+     (design/GAME.md). The Smiski is the real figure (figure.js). Nothing
+     here can be tapped. A shot of it: Chrome with no window, 1290 by 880. -->
+<style>
+  html, body { margin: 0; background: #0f1b2d; font: 15px -apple-system, "SF Pro Text", system-ui, sans-serif; color: #17324d; }
+  .row { display: flex; gap: 30px; padding: 30px; width: 1230px; }
+  .phone { width: 390px; height: 820px; border-radius: 44px; overflow: hidden; position: relative; background: linear-gradient(#1479f2, #8ccafc 46%, #e9f6ff 46%); box-shadow: 0 0 0 8px #000; }
+  .top { padding: 22px 22px 0; color: #fff; display: flex; justify-content: space-between; align-items: baseline; }
+  .top b { font-size: 24px; } .top span { font-size: 14px; opacity: .9; }
+  canvas { display: block; width: 390px; height: 300px; }
+  .name { text-align: center; margin-top: -8px; font-weight: 700; font-size: 19px; }
+  .step { text-align: center; font-size: 13px; color: #4a6a86; margin-top: 2px; }
+  .needs { display: flex; justify-content: center; gap: 14px; margin: 12px 0 14px; font-size: 12px; color: #4a6a86; }
+  .needs i { display: block; width: 62px; height: 7px; border-radius: 4px; background: #d5e3ef; margin-top: 4px; overflow: hidden; }
+  .needs i u { display: block; height: 100%; background: #58b97a; border-radius: 4px; }
+  .card { margin: 0 18px; background: #fff; border-radius: 22px; padding: 16px 18px; box-shadow: 0 6px 20px rgba(20, 60, 110, .12); }
+  .card h4 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #1479f2; }
+  .card p { margin: 0; font-size: 17px; line-height: 1.35; }
+  .say { margin-top: 12px; display: grid; gap: 8px; }
+  .say div { border: 1.5px solid #d5e3ef; border-radius: 14px; padding: 10px 12px; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+  .say div.on { border-color: #1479f2; background: #eef6ff; }
+  .say em { font-style: normal; font-size: 11px; font-weight: 700; color: #fff; border-radius: 8px; padding: 3px 7px; min-width: 44px; text-align: center; }
+  .acts { display: flex; justify-content: center; gap: 10px; margin-top: 14px; }
+  .acts b { background: #fff; border-radius: 16px; padding: 10px 16px; font-size: 14px; box-shadow: 0 3px 10px rgba(20, 60, 110, .1); }
+  .tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: #fff; display: flex; justify-content: space-around; align-items: center; font-size: 12px; color: #7d94a8; border-top: 1px solid #e3ecf4; }
+  .tabs b { color: #1479f2; }
+  .cap { color: #cfe3f7; text-align: center; margin-top: 12px; font-size: 14px; }
+</style>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<div class="row" id="row"></div>
+<script type="module">
+  import {show} from '../figure.js';
+  const tone = {Brave: '#e4572e', Kind: '#e58aa3', Curious: '#5fa8a0', Silly: '#ecc93e'};
+  const screens = [
+    {when: 'Morning', pose: 'hug', turn: 14, look: [-10, 14], step: 'Peeks', needs: [0.9, 0.5, 0.6, 0.3], title: 'In the night',
+      text: 'It rained. The cat slept on my doormat. I did not dare to move.', acts: ['Walk', 'Snack', 'Pat', 'Dress'], cap: '1. The news of the night'},
+    {when: 'Day 17', pose: 'stand', turn: -12, look: [8, 10], step: 'Peeks', needs: [0.9, 0.8, 0.6, 0.3], title: 'Today I want to',
+      text: 'Say hi to Mochi at the bread stall. What if she does not hear me?', say: [['Brave', 'Say it loud. You can do it.'], ['Kind', 'She would like a hello.', true], ['Silly', 'Wear the funny hat.']], cap: '2. The moment, and your pep talk'},
+    {when: 'Evening', pose: 'wave', turn: 6, look: [0, 8], step: 'Says hi', needs: [0.6, 0.7, 0.8, 0.7], title: 'How it went',
+      text: 'I said hi. It came out very small. She gave me a warm roll anyway!', say: [['Kind', 'I am proud of you.', true], ['Curious', 'What will you ask her next?'], ['Silly', 'Small hi, big roll.']], cap: '3. It tells you its day'},
+  ];
+  for (const s of screens) {
+    const col = document.createElement('div');
+    col.innerHTML = `<div class="phone"><div class="top"><b>Today</b><span>${s.when}</span></div><canvas></canvas>
+      <div class="name">Miso</div><div class="step">${s.step}</div>
+      <div class="needs">${['Rest', 'Food', 'Fun', 'Friends'].map((n, i) => `<span>${n}<i><u style="width:${s.needs[i] * 100}%"></u></i></span>`).join('')}</div>
+      <div class="card"><h4>${s.title}</h4><p>${s.text}</p>${s.say ? `<div class="say">${s.say.map(([t, line, on]) => `<div class="${on ? 'on' : ''}"><em style="background:${tone[t]}">${t}</em>${line}</div>`).join('')}</div>` : ''}</div>
+      ${s.acts ? `<div class="acts">${s.acts.map(a => `<b>${a}</b>`).join('')}</div>` : ''}
+      <div class="tabs"><b>Today</b><span>Island</span><span>Friends</span><span>Story</span><span>Closet</span></div></div><div class="cap">${s.cap}</div>`;
+    document.getElementById('row').append(col);
+    show(col.querySelector('canvas'), {look: 'toy', bg: '#8ccafc', figures: [{pose: s.pose, turn: s.turn, look: s.look}], room: 1.5});
+  }
+</script>
