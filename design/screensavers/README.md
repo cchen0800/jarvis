@@ -151,6 +151,33 @@ rules.
 `themes.js`, `pictures/high-pasture.jpg`, the four tiles in `thumbs/`, and
 the new `server.mjs` (it hands out `court.js`).
 
+## Live LA (88)
+
+`88-live-la.html` shows pictures that are minutes old, from two public
+sources. It is the one theme that loads pictures from other sites.
+
+- **The backdrop** is the GOES-West weather satellite's picture of Southern
+  California (NOAA, free, no key). A new one arrives every 5 minutes. At
+  night it shows city lights and low cloud, by day true colour.
+- **The dots** are Caltrans road cameras in LA, each at its real place on
+  the map. The card at the top right shows the next working camera every
+  20 seconds. A camera's picture is 320x260 and renews every 2 minutes.
+- **Most cameras are down at any moment** (182 of 478 worked on 2026-10-07).
+  A dead one sends a white "Temporarily Unavailable" card, and a few send
+  the same old picture for days. The page reads each picture's pixels and
+  skips both kinds. The list of 41 cameras is in the page; to change it,
+  take names from `https://cwwp2.dot.ca.gov/data/d7/cctv/cctvStatusD07.json`.
+- **No rule changed.** Both TVs' theme pages already allow https pictures
+  (`THEME_CSP` in `server.py` and `livingroom/server.mjs`). They forbid
+  outside video and any fetch, so live video would need that rule widened.
+- **The map fit** (`toSat` in the page) turns a latitude and longitude into
+  a pixel of the 2400 pixel satellite picture. It was fitted to five points
+  of the coast. If NOAA moves or resizes the picture, the dots land wrong.
+- **To check it in the bedroom TV's engine**, serve the repo with the TV's
+  page rule as a header and open the page with `tools/panel_probe`. A page
+  opened from a hidden browser pane loads nothing: the theme waits until it
+  is shown.
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds
@@ -256,5 +283,5 @@ The TVs are a Mac Mini (Safari's engine) and a small Windows PC (Edge), both at 
 - **Move only the scene.** The clock and the cards never animate every frame: a moving blur behind glass cards made the TV lag before.
 - **Draw a shader at half size** (960x540) and let the page scale it up, unless the theme needs sharp detail.
 - **Use `Frame.loop`**, never your own `requestAnimationFrame`, so a hidden page stops drawing.
-- **Load nothing from the internet** except Google Fonts and the libraries on cdnjs. No pictures from other sites.
+- **Load nothing from the internet** except Google Fonts and the libraries on cdnjs. No pictures from other sites. The one exception is Live LA (88), whose whole point is two live public pictures.
 - **Keep bright pixels moving.** A still white shape for hours marks the panel.

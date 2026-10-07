@@ -1,0 +1,286 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Live LA</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Geist",sans-serif;--clock-size:132px;--clock-weight:300;--clock-spacing:-.04em;
+  --ink:#f4f6fb;--muted:rgb(244 246 251 / .62);--accent:#ffcf70;
+  --card-bg:rgb(8 10 18 / .62);--card-line:rgb(255 255 255 / .12);
+  --shade:linear-gradient(180deg,rgb(0 0 0 / .4) 0,transparent 28%),linear-gradient(0deg,rgb(0 0 0 / .62) 0,transparent 40%);
+  --cam:#ffcf70;
+}
+.fr-stage{background:#0b0d1a}
+.fr-ampm{font-size:24px}
+/* The map layer drifts a few pixels as one piece: the picture, the dots,
+   the line and the camera card. */
+.ll-map{position:absolute;left:0;top:0;width:1920px;height:1080px;will-change:transform}
+.ll-map canvas.ll-sat{position:absolute;left:-24px;top:-24px;width:1968px;height:1128px;opacity:0;transition:opacity 3s ease}
+.ll-map canvas.ll-sat.on{opacity:1}
+.ll-dots{position:absolute;inset:0;overflow:visible}
+.ll-dot{fill:var(--cam);stroke:rgb(0 0 0 / .55);stroke-width:1.5;opacity:0;transition:opacity 1.2s}
+.ll-dot.live{opacity:.9}
+.ll-line{stroke:rgb(255 255 255 / .55);stroke-width:1.5;fill:none}
+.ll-ring{fill:none;stroke:#fff;stroke-width:2.5}
+.ll-pulse{fill:none;stroke:var(--cam);stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ll-pulse 2.6s ease-out infinite}
+@keyframes ll-pulse{from{transform:scale(1);opacity:.9}to{transform:scale(3.2);opacity:0}}
+.ll-home{fill:none;stroke:#8fe3ff;stroke-width:2.5}
+.ll-home-t{fill:#8fe3ff;font:600 18px var(--ui-font);letter-spacing:.04em;paint-order:stroke;stroke:rgb(0 0 0 / .6);stroke-width:4px}
+/* The camera card: the live picture, its road and its street. */
+.ll-card{position:absolute;left:1344px;top:72px;width:480px;border-radius:20px;overflow:hidden;
+  background:rgb(8 10 18 / .86);border:1px solid var(--card-line);box-shadow:0 24px 70px rgb(0 0 0 / .45);
+  opacity:0;transition:opacity 1s}
+.ll-card.on{opacity:1}
+.ll-pic{position:relative;width:480px;height:360px;overflow:hidden;background:#05060c}
+.ll-pic img{position:absolute;left:0;top:0;width:480px;height:390px;opacity:0;transition:opacity 1s}
+.ll-pic img.on{opacity:1}
+.ll-cap{display:flex;align-items:center;gap:14px;padding:18px 22px 6px}
+.ll-road{flex:none;min-width:58px;height:40px;padding:0 10px;border-radius:9px;background:#f4f6fb;color:#0b0d1a;
+  font:700 24px/40px var(--ui-font);text-align:center;letter-spacing:-.01em}
+.ll-place{font-size:28px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ll-src{padding:0 22px 18px;font-size:15px;color:var(--muted);letter-spacing:.02em}
+</style>
+</head><body>
+<script src="frame.js" data-id="88-live-la" data-name="Live LA"></script>
+<script>
+/*
+  Live LA. The backdrop is the real satellite picture of Southern California,
+  taken by the GOES-West weather satellite (NOAA) a few minutes ago. By day it
+  is true colour, clouds and all. At night it shows the city lights in orange
+  and the low cloud in pale blue, so the weather is the picture itself. A new
+  picture arrives every 5 minutes and fades in over the old one.
+
+  Los Angeles sits in the middle of the screen. Each Caltrans road camera
+  that is working right now is a small amber dot at its real place on the
+  map, and home (West LA) is a pale blue ring. Every 20 seconds the card at
+  the top right shows the next working camera: its live picture (Caltrans
+  renews it every 2 minutes), its freeway and its street, with a line to its
+  dot and a pulse on the dot.
+
+  Many cameras answer with a white "Temporarily Unavailable" card, and a
+  few send the same old picture for days. The page reads each picture's
+  pixels (both sites allow it) and skips a camera that is white or that has
+  not changed in 8 minutes. It checks every camera again every 10 minutes.
+
+  The map moves a few pixels as one piece, so no bright pixel stands still.
+  The clock and the weather, song, lights and news cards are the frame's own.
+  Only pictures come from outside: the TV's page allows https pictures and
+  nothing else (no video, no fetch), and that is all this needs.
+*/
+(function () {
+  const SAT = 'https://cdn.star.nesdis.noaa.gov/GOES18/ABI/SECTOR/psw/GEOCOLOR/';
+  const CAM = slug => `https://cwwp2.dot.ca.gov/data/d7/cctv/image/${slug}/${slug}.jpg`;
+  // Where a place lands on the 2400 pixel satellite picture. Fitted on
+  // 2026-10-07 to five points of the coast (Santa Monica, Palos Verdes, both
+  // ends of Catalina, the border at the sea), all within 2 pixels.
+  const toSat = (lat, lon) => [167.304 * lon - 39.535 * lat + 22614.718, 2.945 * lon - 170.988 * lat + 7932.802];
+  // The picture is drawn at twice its size, with home at (1000, 560).
+  const S = 2, HOME = [34.045, -118.445], HOME_AT = [1000, 560];
+  const [hx, hy] = toSat(...HOME);
+  const OX = hx - HOME_AT[0] / S, OY = hy - HOME_AT[1] / S;
+  const toScreen = (lat, lon) => {const [x, y] = toSat(lat, lon); return [(x - OX) * S, (y - OY) * S];};
+
+  // [lat, lon, freeway, street, Caltrans name]. LA's district 7, nearest
+  // home first; one live camera per patch of map on 2026-10-07, four with old
+  // frozen pictures left out, and three on PCH that were down that night.
+  const CAMS = [
+    [34.0246, -118.4676, '10', 'Cloverfield Blvd', 'i10105eocloverfieldblvd'],
+    [34.0115, -118.4962, '10', 'McClure Tunnel', 'i10101mcclurewest'],
+    [34.0395, -118.5457, 'PCH', 'Bay Club Dr', 'sr1245bayclubdr'],
+    [34.1144, -118.3365, '101', 'Pilgrimage Bridge', 'us101611pilgrimagebridge'],
+    [34.1005, -118.3157, '101', 'Hollywood Blvd', 'us101607hollywoodblvd'],
+    [34.1651, -118.4700, '405', '101 interchange', 'i405676northofus101'],
+    [34.1722, -118.4683, '405', 'Burbank Blvd', 'i405677northofburbankblvd'],
+    [33.9289, -118.3702, '405', 'Imperial Hwy', 'i405862soimperialhwy'],
+    [34.1709, -118.5018, '101', 'Balboa Blvd', 'us101631balboablvd'],
+    [34.0178, -118.2807, '110', 'Exposition Blvd', 'i110822soexpositionblvd'],
+    [34.1784, -118.3944, '170', 'Oxnard St', 'sr17097oxnardst'],
+    [33.9870, -118.2811, '110', 'Slauson Ave', 'i110175soslausonave'],
+    [34.0504, -118.2619, '110', '7th St', 'i1101857thst'],
+    [34.0310, -118.2599, '10', 'Maple Ave', 'i1099mapleave'],
+    [34.1533, -118.2864, '5', '134 interchange', 'i533sbroute5atroute134'],
+    [34.1772, -118.3080, '5', 'Olive Ave', 'i537olive'],
+    [33.8655, -118.3524, '107', '182nd St', 'sr107228182ndst'],
+    [34.1566, -118.2437, '134', 'Glendale Ave', 'sr134662glendaleave'],
+    [33.9281, -118.2397, '105', 'Wilmington Ave', 'i105312wilmingtonave'],
+    [34.0324, -118.1701, '710', '3rd St', 'i7102853rdst'],
+    [33.8490, -118.2853, '110', '405 interchange', 'i110341southofi405'],
+    [34.0689, -118.1510, '10', 'Fremont Ave', 'i10136fremontave'],
+    [33.9158, -118.1896, '105', 'Atlantic Ave', 'i105315atlanticave'],
+    [33.8370, -118.2608, '405', '213th St', 'i405337213thstreet'],
+    [33.7921, -118.3335, 'PCH', 'Crenshaw Blvd', 'sr1220crenshawblvd'],
+    [34.1506, -118.1345, '210', 'Hill Ave', 'i210755hillmaple'],
+    [33.9130, -118.1245, '105', 'Bellflower Blvd', 'i105319bellflowerblvd'],
+    [33.9409, -118.0961, '5', '605 interchange', 'i5575rte605'],
+    [33.8063, -118.2070, '710', 'Willow St', 'i710264willowst'],
+    [34.0411, -118.0655, '60', 'Rosemead Blvd', 'sr60149rosemeadblvd'],
+    [33.7491, -118.2897, '47', '110 interchange', 'sr47950i110'],
+    [34.3653, -118.5036, '14', 'Newhall Ave', 'sr1469newhallave'],
+    [33.7497, -118.2607, '47', 'Ferry St', 'sr47953eastofferry'],
+    [34.1594, -118.8273, '101', 'Westlake Blvd', 'us101712westlakeblvd'],
+    [34.3923, -118.4734, '14', 'Golden Valley Rd', 'sr14972goldenvalleyrd'],
+    [34.1721, -118.8464, '101', 'Conejo School Rd', 'us101713conejoschool'],
+    [34.1474, -118.0318, '210', 'Santa Anita Ave', 'i210772santaanitaave'],
+    [33.7965, -118.1069, '405', 'Palo Verde Ave', 'i405324paloverdeave'],
+    [34.2426, -118.8395, '23', 'Olsen Rd', 'sr23740olsenrd'],
+    [34.0402, -118.5794, 'PCH', 'Topanga Canyon Rd', 'sr1236topangacanyonrd'],
+    [34.0374, -118.6770, 'PCH', 'Malibu Pier', 'sr1238bwmalibupiercrosscreekway'],
+  ].map(([lat, lon, road, place, slug]) => ({lat, lon, road, place, slug, at: toScreen(lat, lon),
+                                              live: false, print: null, printAt: 0, frozen: false}));
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs) => {const n = document.createElementNS(SVG, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n;};
+  const div = (cls, ...kids) => {const n = document.createElement('div'); n.className = cls; n.append(...kids); return n;};
+
+  // ---------------------------------------------------------------- the map
+  const map = div('ll-map');
+  const sats = [0, 1].map(() => {const c = document.createElement('canvas'); c.className = 'll-sat'; c.width = 1968; c.height = 1128; return c;});
+  const dots = svg('svg', {class: 'll-dots', width: 1920, height: 1080, viewBox: '0 0 1920 1080'});
+  const line = svg('path', {class: 'll-line', d: ''});
+  dots.append(line);
+  for (const c of CAMS) {c.dot = svg('circle', {class: 'll-dot', cx: c.at[0].toFixed(1), cy: c.at[1].toFixed(1), r: 5}); dots.append(c.dot);}
+  const pulse = svg('circle', {class: 'll-pulse', r: 7, cx: -99, cy: -99});
+  const ring = svg('circle', {class: 'll-ring', r: 9, cx: -99, cy: -99});
+  const homeRing = svg('circle', {class: 'll-home', r: 11, cx: HOME_AT[0], cy: HOME_AT[1]});
+  const homeText = svg('text', {class: 'll-home-t', x: HOME_AT[0] - 18, y: HOME_AT[1] - 22, 'text-anchor': 'end'});
+  homeText.textContent = 'Home';
+  dots.append(homeRing, homeText, pulse, ring);
+
+  const pics = [0, 1].map(() => {const i = document.createElement('img'); i.alt = ''; i.crossOrigin = 'anonymous'; return i;});
+  const road = div('ll-road'), place = div('ll-place');
+  const card = div('ll-card', div('ll-pic', ...pics), div('ll-cap', road, place), div('ll-src', 'Caltrans · NOAA GOES-West'));
+  map.append(...sats, dots, card);
+  Frame.scene.append(map);
+  Frame.fps = 30;
+
+  let running = false, satAt = 0, sweptAt = 0;
+
+  // A picture from another site, with its pixels readable (both sites send
+  // Access-Control-Allow-Origin: *). Resolves to the image, or null.
+  const load = src => new Promise(done => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => done(img.naturalWidth ? img : null));
+    img.onerror = () => done(null);
+    img.src = src;
+  });
+
+  // ------------------------------------------------------- the satellite
+  let satOn = 0;
+  async function satellite() {
+    if (!running) return;
+    satAt = Date.now();
+    const bucket = Math.floor(Date.now() / 300000);
+    const img = await load(SAT + '2400x2400.jpg?t=' + bucket) || await load(SAT + '1200x1200.jpg?t=' + bucket);
+    if (!img) return;
+    const k = img.naturalWidth / 2400, next = sats[1 - satOn];
+    const g = next.getContext('2d');
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    // The picture's own pixels are blocky at twice their size, so it is drawn
+    // four times a little apart and averaged, a soft blur made once per
+    // picture (a canvas blur filter is missing in older Safari).
+    const sx = (OX - 24 / S) * k, sy = (OY - 24 / S) * k, sw = 1968 / S * k, sh = 1128 / S * k;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([dx, dy], i) => {
+      g.globalAlpha = 1 / (i + 1);
+      g.drawImage(img, sx, sy, sw, sh, dx * 1.2, dy * 1.2, 1968, 1128);
+    });
+    g.globalAlpha = 1;
+    next.classList.add('on');
+    sats[satOn].classList.remove('on');
+    satOn = 1 - satOn;
+  }
+
+  // --------------------------------------------------------- the cameras
+  // A 16x12 grey print of the picture, above Caltrans's own caption bar.
+  const probe = document.createElement('canvas');
+  probe.width = 16; probe.height = 12;
+  const pg = probe.getContext('2d', {willReadFrequently: true});
+  function look(img) {
+    pg.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight * 240 / 260, 0, 0, 16, 12);
+    const px = pg.getImageData(0, 0, 16, 12).data, print = new Float32Array(192);
+    let white = 0;
+    for (let i = 0; i < 192; i++) {
+      const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+      if (r > 235 && g > 235 && b > 235) white++;
+      print[i] = (r + g + b) / 3;
+    }
+    return {dead: white / 192 > 0.5, print};
+  }
+  const camSrc = c => CAM(c.slug) + '?t=' + Math.floor(Date.now() / 120000);
+  // Reads one camera's picture and decides if it is working: not the white
+  // card, and changed since a print at least 8 minutes old.
+  async function check(c) {
+    const img = await load(camSrc(c));
+    if (!img) {c.live = false; return null;}
+    const {dead, print} = look(img);
+    if (dead) {c.live = false; c.dot.classList.remove('live'); return null;}
+    const now = Date.now();
+    if (c.print && now - c.printAt >= 480000) {
+      let d = 0;
+      for (let i = 0; i < 192; i++) d += Math.abs(print[i] - c.print[i]);
+      c.frozen = d / 192 < 0.3;
+      c.print = print; c.printAt = now;
+    } else if (!c.print) {c.print = print; c.printAt = now;}
+    c.live = !c.frozen;
+    c.dot.classList.toggle('live', c.live);
+    return c.live ? img : null;
+  }
+  async function sweep() {
+    if (!running) return;
+    sweptAt = Date.now();
+    for (let i = 0; i < CAMS.length; i += 4) {
+      await Promise.all(CAMS.slice(i, i + 4).map(check));
+      if (!shown) next();
+    }
+  }
+
+  // The card: the next working camera every 20 seconds.
+  let shown = null, turn = 0, picOn = 0, busy = false;
+  const lineTo = {from: null, to: null, t: 1};
+  async function next() {
+    if (busy || !running) return;
+    busy = true;
+    for (let tries = 0; tries < CAMS.length; tries++) {
+      const c = CAMS[turn++ % CAMS.length];
+      if (!c.live || (c === shown && CAMS.some(x => x.live && x !== c))) continue;
+      const img = await check(c);
+      if (!img) continue;
+      const pic = pics[1 - picOn];
+      pic.src = img.src;
+      pic.classList.add('on'); pics[picOn].classList.remove('on'); picOn = 1 - picOn;
+      road.textContent = c.road; place.textContent = c.place;
+      card.classList.add('on');
+      lineTo.from = shown ? shown.at : c.at; lineTo.to = c.at; lineTo.t = shown ? 0 : 1;
+      shown = c;
+      break;
+    }
+    busy = false;
+  }
+
+  // The line runs from the dot to the card's left edge; a new camera's dot
+  // takes it over in a second and a half.
+  const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+  Frame.loop((t, dt) => {
+    map.style.transform = `translate3d(${(22 * Math.sin(t / 97)).toFixed(2)}px,${(16 * Math.sin(t / 131 + 1)).toFixed(2)}px,0)`;
+    if (!lineTo.to) return;
+    if (lineTo.t < 1) lineTo.t = Math.min(1, lineTo.t + dt / 1.5);
+    const e = ease(lineTo.t);
+    const x = lineTo.from[0] + (lineTo.to[0] - lineTo.from[0]) * e, y = lineTo.from[1] + (lineTo.to[1] - lineTo.from[1]) * e;
+    const ex = 1344, ey = 72 + 180;
+    line.setAttribute('d', `M${x.toFixed(1)} ${y.toFixed(1)} C${(x + 160).toFixed(1)} ${y.toFixed(1)} ${ex - 160} ${ey} ${ex} ${ey}`);
+    for (const n of [ring, pulse]) {n.setAttribute('cx', x.toFixed(1)); n.setAttribute('cy', y.toFixed(1));}
+  });
+
+  // Nothing loads while the theme is not shown. When it comes back, what is
+  // out of date loads at once.
+  Frame.onRun(on => {
+    running = on;
+    if (!on) return;
+    if (Date.now() - satAt > 300000) satellite();
+    if (Date.now() - sweptAt > 600000) sweep();
+  });
+  setInterval(satellite, 300000);
+  setInterval(sweep, 600000);
+  setInterval(next, 20000);
+})();
+</script>
+</body></html>

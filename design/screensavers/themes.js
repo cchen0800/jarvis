@@ -461,5 +461,12 @@ window.THEMES = [
   "group": "Pictures",
   "family": "living picture",
   "pitch": "A warm cloud of light, out of focus, over a pale hill of fine grains under a dark sky. The cloud rolls, the hill breathes, and the grains at its edge glitter."
+ },
+ {
+  "id": "88-live-la",
+  "name": "Live LA",
+  "group": "Alive",
+  "family": "live / satellite and road cameras",
+  "pitch": "The weather satellite's picture of Southern California from a few minutes ago, with LA's working road cameras as dots on it. Every 20 seconds a card shows the live picture from the next camera."
  }
 ];
