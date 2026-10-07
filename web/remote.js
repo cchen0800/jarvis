@@ -1639,6 +1639,39 @@
     onPress(b, () => { send({type: 'key', key}); if (key === 'enter') mediaAfterPress(); }, key !== 'enter');
   }
 
+  // A laptop's keyboard is a remote too: the arrows, Enter for OK, Escape
+  // or Delete for Back, and Space for play and pause. Only while the TV
+  // remote is on screen, and never while something with keys of its own
+  // has the focus: a text box, a slider, a sheet, the room menu. A button
+  // reached with Tab keeps Enter and Space; one clicked with the mouse does
+  // not. On the screensaver, left and right step the themes, and no key
+  // wakes the TV.
+  const BOARD = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    Enter: 'enter', Escape: 'back', Backspace: 'back', ' ': 'play'};
+  let boardAt = 0;
+  document.addEventListener('keydown', e => {
+    const key = BOARD[e.key], t = e.target, arrow = key && e.key.startsWith('Arrow');
+    if (!key || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if (!tvOpen() || face === 'off' || menuOpen || $('dialog[open]')) return;
+    if (t.closest?.('input, textarea, select, [role="slider"], [contenteditable]')) return;
+    if (!arrow && t.matches?.('button:focus-visible, a:focus-visible')) return;
+    e.preventDefault();
+    // A clicked button would take Space again when the key comes up.
+    if (t.matches?.('button, a')) t.blur();
+    // A held arrow repeats as fast as a held button on the phone, no faster.
+    if (e.repeat && (!arrow || e.timeStamp - boardAt < 140)) return;
+    boardAt = e.timeStamp;
+    if (face === 'screensaver') {
+      if (key === 'left' || key === 'right') $(`[data-theme-step="${key === 'left' ? -1 : 1}"]`).click();
+      else if (arrow) send({type: 'key', key});
+      return;
+    }
+    if (key === 'play') { if (here().media) mediaPress('toggle'); return; }
+    if (key === 'back') { keyPress('back'); return; }
+    send({type: 'key', key});
+    if (key === 'enter') mediaAfterPress();
+  });
+
   // The wheel: one finger up or down scrolls the TV, and the ridges follow.
   const wheel = $('#wheel'), ridges = $('#ridges');
   ridges.append(...Array.from({length: 28}, () => el('i')));
