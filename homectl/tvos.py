@@ -67,7 +67,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes", "picture", "links", "arrows", "feed")
+            "themes", "picture", "links", "arrows", "feed", "games")
 VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,
@@ -250,6 +250,28 @@ _CATALOG = _load()
 APPS: list[dict] = _CATALOG["apps"]
 GROUPS: list[dict] = _CATALOG["groups"]
 BY_ID = {app["id"]: app for app in APPS}
+# The five games (livingroom/public/games, design/GAMES.md). Each TV's own
+# machine serves the pages to its own TV: the phone names a game from this
+# list and the address is ours. The living room keeps the same list in
+# livingroom/server.mjs.
+GAMES = {"tennis": "Tennis", "golf": "Golf", "brawl": "Brawl", "rift": "Rift", "skate": "Skate"}
+_GAME_PATH = re.compile(r"/games/?([a-z]*)")
+
+
+def game_at(url: str) -> str | None:
+    """Which game a page on the TV is: its id, "menu" for the list of
+    games, or None. Only this machine's own pages count."""
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url or "")
+    except ValueError:
+        return None
+    if u.scheme != "http" or u.hostname != "127.0.0.1":
+        return None
+    m = _GAME_PATH.fullmatch(u.path)
+    if not m:
+        return None
+    return "menu" if not m.group(1) else m.group(1) if m.group(1) in GAMES else None
 
 
 def catalog() -> dict:
@@ -380,6 +402,13 @@ def validate(action) -> dict:
         return {"type": "volume", "level": int(round(level))}
     if kind in ("home", "ambient", "lightsync"):
         return {"type": kind}
+    if kind == "game":
+        game = action.get("id")
+        if game is None:
+            return {"type": "game"}
+        if not isinstance(game, str) or game not in GAMES:
+            raise ValueError("Unknown game.")
+        return {"type": "game", "id": game}
     if kind == "theme":
         if action.get("step") not in (1, -1) or isinstance(action.get("step"), bool):
             raise ValueError("Step one theme forward or back.")
@@ -701,6 +730,9 @@ class Hands:
     # Light sync (tvos/lightsync.html) on the TV. Optional, so a room or a
     # test without strips leaves it out and the button never shows.
     lightsync: Callable[[], dict] | None = None
+    # A game on the TV, or the list of games with None. Optional, so a room
+    # or a test without the pages leaves it out and the button never shows.
+    game: Callable[[str | None], dict] | None = None
     # The television itself, both optional: the Fire TV over ADB in the
     # bedroom. A person pressed the button, so the input may move.
     tv_power: Callable[[bool], dict] | None = None
@@ -760,12 +792,16 @@ class Remote:
         # "arrows" and "feed" both need a TV that says what its page has
         # selected: one to wake a highlight, one to tell OK from Enter.
         features = [f for f in FEATURES if (f not in ("arrows", "feed") or self.hands.selected)
-                    and (f != "volume_level" or self.hands.volume_set)]
+                    and (f != "volume_level" or self.hands.volume_set)
+                    and (f != "games" or self.hands.game)]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,
                "recent": list(self.recent.ids), "resume": self.recent.resume(),
-               "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None}
+               "sleep_at": self.sleep_at, "ultra": p.get("ultra") if p.get("open") else None,
+               "game": self._game(p)}
+        if out["game"] and not p.get("title"):
+            out["title"] = GAMES.get(out["game"], "Games")
         # The screensaver sits under an open app, so it only counts with none.
         saver = self.hands.standby() if self.hands.standby and not p.get("open") else None
         if saver is not None:
@@ -775,6 +811,16 @@ class Remote:
         if known:
             out["volume"] = known
         return out
+
+    @staticmethod
+    def _game(p: dict) -> str | None:
+        """The game on the panel, from the page it is on now, or from the
+        page it was opened on when the TV has not said yet. Only a panel the
+        room opened as a game has one: the last read of the page can be of
+        the game before, and the Mini's other pages share its address."""
+        if not p.get("open") or not game_at(p.get("src") or ""):
+            return None
+        return game_at(p.get("url") or "") or game_at(p.get("src") or "")
 
     def run_all(self, actions: list, via: str = "") -> dict:
         """`via` is how the press got here ("web", "wifi", "words",
@@ -844,6 +890,12 @@ class Remote:
                 return {"ok": False, "message": "This room has no light sync."}
             self.x, self.y = 0.5, 0.5
             return self._said(h.lightsync(), "Light sync")
+        if kind == "game":
+            if h.game is None:
+                return {"ok": False, "message": "This room has no games."}
+            self._leaving()
+            self.x, self.y = 0.5, 0.5
+            return self._said(h.game(action.get("id")), GAMES.get(action.get("id"), "Games"))
         if kind == "tv":
             return self._tv(action)
         if kind == "sleep":
@@ -922,6 +974,11 @@ class Remote:
             if key in ("rewind", "forward"):
                 got = h.media("back" if key == "rewind" else "forward", SEEK_S)
                 return self._said(got, (got or {}).get("say") or f"{SEEK_S} seconds")
+            if key == "back" and self._game(h.panel()):
+                # Back in a game is the game's own Back (its pause, or its
+                # way out to the list). The page's history would leave the
+                # game for whatever the panel showed before it.
+                return self._said(h.keys("escape"), "Back")
             if key == "back":
                 got = h.nav("back") or {}
                 if self._first_page(got):

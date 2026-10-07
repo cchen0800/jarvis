@@ -1028,7 +1028,7 @@ async function saverFaces(browser, room, url) {
   await ctx.close();
 }
 
-// The games on the living room TV: the Games button, the five names, and
+// The games on both TVs: the Games button, the five names, and
 // the game pad that takes the remote's place while a game is up. Real taps
 // at two phone sizes. What the phone sent is read off its own requests.
 async function gamesPad(browser, width, height) {
@@ -1048,11 +1048,26 @@ async function gamesPad(browser, width, height) {
   const face = async (want, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms && (await state()).up !== want;) await sleep(40); return (await state()).up; };
   const tag = `games-${width}`;
 
-  // The bedroom has no games, so its remote has no button for them.
+  // The bedroom has the same games: the button, a game, the pad, and Home.
   await page.goto(`http://127.0.0.1:${PORT}/remote`);
   if (await settledFace(state) === 'off') await page.tap('#turn-on');
   await face('home', 8000);
-  ok(await page.evaluate(() => document.querySelector('[data-go=games]').hidden), 'the bedroom remote has no Games button');
+  await sleep(500);
+  ok(!await page.evaluate(() => document.querySelector('[data-go=games]').hidden), 'the bedroom remote has the Games button');
+  await page.locator('[data-go=games]').scrollIntoViewIfNeeded();
+  await page.tap('[data-go=games]');
+  await sleep(900);
+  await page.tap('[data-game=tennis]');
+  const bed = await face('game');
+  await sleep(1800);   // past the next read of the TV, which must agree
+  const bedNow = await state();
+  ok(bed === 'game' && bedNow.up === 'game' && bedNow.title === 'Tennis', 'a tap on Tennis brings up the game pad in the bedroom, and it stays', `${bedNow.up}: ${bedNow.top}, ${bedNow.title}`);
+  await page.tap('[data-game-key=enter]');
+  await page.tap('[data-game-key=back]');
+  await sleep(400);
+  ok((await state()).up === 'game', 'OK and Pause keep the pad');
+  await page.tap('[data-home]');
+  ok(await face('home', 6000) === 'home', 'Home closes the game in the bedroom');
 
   await page.goto(`http://127.0.0.1:${PORT}/living-room/`);
   await settledFace(state);

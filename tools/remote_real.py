@@ -665,6 +665,43 @@ def main() -> int:
         print(f"      (the room {'can' if sees else 'cannot'} ask the page what is selected)")
         press({"type": "home"})
 
+        # --- the games (design/GAMES.md): the TV app's own browser runs them,
+        # and a key from the phone is a tap the game takes
+        def game_look() -> str:
+            """What the game's page says is up: "is-title", "is-play loud"."""
+            got = server._act({"do": "dom", "selector": "canvas#stage"})
+            return ((got.get("dom") or [{}])[0].get("cls") or "") if got.get("ok") else ""
+
+        def game_is(scene: str, seconds: float = 8.0) -> bool:
+            return until(lambda: game_look().startswith("is-" + scene), seconds) is not None
+
+        got = press({"type": "game"})
+        ok(got.get("ok") is not False and call("/tvos/api/status").get("game") == "menu",
+           "Games opens the list of games", got.get("message") or got.get("error"))
+        ok(game_is("list", 12), "the TV app drew the list", game_look() or "no word from the page")
+        tv_picture("6-games")
+        for game, name in tvos.GAMES.items():
+            press({"type": "game", "id": game})
+            ok(until(lambda: (lambda now: now.get("game") == game and now.get("title") == name)(
+                call("/tvos/api/status")), 6) is not None, f"{name} opens", call("/tvos/api/status").get("title"))
+            ok(game_is("title", 12), f"{name}: the TV app drew its title screen", game_look())
+            press({"type": "key", "key": "enter"})
+            ok(game_is("play"), f"{name}: OK starts the game", game_look())
+            ok("loud" in game_look(), f"{name}: a press lets the page play sound", game_look())
+            for key in ("left", "up", "right", "enter", "down"):
+                press({"type": "key", "key": key})
+                time.sleep(0.25)
+            time.sleep(2)
+            tv_picture("6-" + game)
+            ok(game_look().startswith(("is-play", "is-over")), f"{name}: five taps later it still plays", game_look())
+            press({"type": "key", "key": "back"})
+            ok(game_is("paused") or game_look().startswith("is-over"), f"{name}: Back is Pause", game_look())
+            ok(call("/tvos/api/status").get("game") == game, f"{name}: and Back did not leave the game",
+               call("/tvos/api/status").get("game"))
+        got = press({"type": "home"})
+        ok(until(lambda: not call("/tvos/api/status").get("game"), 6) is not None, "Home closes the game",
+           call("/tvos/api/status").get("game"))
+
         if args.phone:
             node = shutil.which("node")
             if not node:

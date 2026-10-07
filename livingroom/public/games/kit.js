@@ -541,6 +541,10 @@ export function run(game, { canvas = document.getElementById('stage'), hub = '/g
     if (watch && scene === 'play') for (const key of game.bot?.(state) || []) taps.push(key);
     tick(real);
     render();
+    // What is up, written where a check with no way into the page can read
+    // it: the screen, and whether the page may play sound.
+    const look = 'is-' + scene + (audio && audio.state === 'running' ? ' loud' : '');
+    if (canvas.className !== look) canvas.className = look;
     if (watch) {
       watch.work.push(performance.now() - t0);
       watch.gaps.push(gap);

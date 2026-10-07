@@ -126,9 +126,12 @@ shows only on his iPhone: iOS shows a Home Screen page in its own way (a
 shorter page, its own colour behind the status bar), and Safari, a Mac and
 the Browser pane do not. The steps are at the top of the script.
 
-The five games on the living room TV (`livingroom/public/games/`,
-`design/GAMES.md`) have their own checks. All of them run on the laptop
-with a hidden Chrome as the TV, and no room is real.
+The five games on both TVs (`livingroom/public/games/`, `design/GAMES.md`)
+have their own checks. All of them run on the laptop with a hidden Chrome as
+the TV, and no room is real. The bedroom's own engine (WebKit) is checked by
+`tools/remote_real.py`, which opens every game in the real TV app. Keep this
+Mac's screen awake while it runs: the screen saver stops the page drawing,
+and every game check then fails.
 
 ```
 cd livingroom && node --test test/games.test.mjs test/game-*.test.mjs   # the door, every game's rules, a real Chrome

@@ -355,6 +355,13 @@ class PretendHands:
                 self.playing = None
             return {"ok": True, "moved": True}
 
+        def game(which):
+            # A game is the TV's own page, the way server._tvos_game opens it.
+            self.state = {"open": True, "src": server.GAMES_PAGE + (which or ""), "title": ""}
+            self.set_saver(False)
+            self.playing = None
+            return {"ok": True}
+
         def ultra(url, count, service):
             self.state = {"open": True, "src": url, "title": "",
                           "ultra": {"service": service, "count": count}}
@@ -388,7 +395,7 @@ class PretendHands:
                           # through the room's own code (homectl/firetv.py).
                           volume=server._tvos_volume, volume_set=server._tvos_volume_set,
                           volume_known=firetv.volume_known,
-                          lightsync=ok, tv_power=ok, tv_input=ok,
+                          lightsync=ok, tv_power=ok, tv_input=ok, game=game,
                           ultra=ultra, ultra_key=lambda *a: None,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},
                           standby=self.saver_told)

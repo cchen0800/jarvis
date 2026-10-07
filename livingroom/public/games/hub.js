@@ -112,6 +112,7 @@ export default async function hub(ids, canvas = document.getElementById('stage')
     last = now;
     tick(real);
     render();
+    if (canvas.className !== 'is-list') canvas.className = 'is-list';
     requestAnimationFrame(frame);
   }
   window.jarvisHub = { ready: true, games: games.map(game => game.id), get at() { return games[at].id; } };

@@ -1,14 +1,15 @@
 /* The games draw on one board of 1920 by 1080. The page only fits that board
-   to the TV and loads the two fonts. */
+   to the TV and loads the two fonts. Both TVs answer /tvos/fonts/: the Mini
+   keeps its fonts there, and the P3 reads that address as its own /fonts/. */
 @font-face {
   font-family: "Geist";
-  src: url("/fonts/geist-latin.woff2") format("woff2"), url("/fonts/geist.woff2") format("woff2");
+  src: url("/tvos/fonts/geist-latin.woff2") format("woff2"), url("/tvos/fonts/geist.woff2") format("woff2");
   font-weight: 100 900;
   font-display: block;
 }
 @font-face {
   font-family: "Anton";
-  src: url("/fonts/anton-latin.woff2") format("woff2");
+  src: url("/tvos/fonts/anton-latin.woff2") format("woff2");
   font-display: block;
 }
 html,

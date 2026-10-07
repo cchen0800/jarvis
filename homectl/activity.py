@@ -55,8 +55,8 @@ JUMP_S = 20                        # a video this far from where it should be ha
 # query can be a sign-in code or a tracking id, and is dropped.
 KEEP_QUERY = frozenset(("v", "list", "q", "query", "search_query", "k", "jbv"))
 ROOMS = {"bedroom": "Bedroom", "living": "Living room"}
-# The living room's games, the same list as livingroom/server.mjs (GAMES).
-GAMES = frozenset(("tennis", "golf", "brawl", "rift", "skate"))
+# The games, by the names both rooms know them by (tvos.GAMES).
+GAMES = frozenset(tvos.GAMES)
 
 
 # ------------------------------------------------------------ what is kept
@@ -170,7 +170,7 @@ def _name(a) -> str | None:
     if kind in ("home", "ambient", "lightsync", "text", "open"):
         return kind
     if kind == "game":
-        # One of the living room's five games, or the list of them.
+        # One of the five games, or the list of them.
         game = a.get("id")
         return "game" if game is None else "game:" + game if game in GAMES else "other"
     if kind == "click":

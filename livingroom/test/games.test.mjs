@@ -45,8 +45,9 @@ test('the five names are the same list in every place that keeps one', () => {
   assert.deepEqual(JSON.parse(/GAMES = (\[[^\]]+\])/.exec(boot)[1].replaceAll("'", '"')), IDS);
   const remote = readFileSync(join(REPO, 'web', 'remote.html'), 'utf8');
   assert.deepEqual([...remote.matchAll(/data-game="([a-z]+)">([A-Za-z]+)</g)].map(m => [m[1], m[2]]), Object.entries(GAMES));
-  const record = readFileSync(join(REPO, 'homectl', 'activity.py'), 'utf8');
-  assert.deepEqual([.../GAMES = frozenset\(\(([^)]+)\)\)/.exec(record)[1].matchAll(/"([a-z]+)"/g)].map(m => m[1]), IDS);
+  // The bedroom's remote, which the record of presses reads too.
+  const bedroom = readFileSync(join(REPO, 'homectl', 'tvos.py'), 'utf8');
+  assert.deepEqual(JSON.parse(/^GAMES = (\{[^}]+\})/m.exec(bedroom)[1]), GAMES);
   for (const id of IDS) assert.ok(existsSync(join(HERE, '..', 'public', 'games', id + '.js')), id + '.js is missing');
 });
 

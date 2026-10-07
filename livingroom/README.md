@@ -218,7 +218,8 @@ for it, and then looks for it again every 5 seconds until the TV attaches.
 ## Games
 
 Five games play on this TV from the phone remote: Tennis, Golf, Brawl, Rift
-and Skate (`public/games/`, and `design/GAMES.md` for all of it). On the
+and Skate (`public/games/`, and `design/GAMES.md` for all of it). The Mini
+serves the same files to the bedroom TV. On the
 remote's Home, tap **Games**, then a game. The remote becomes a game pad.
 
 - **The phone names a game** (`{type: 'game', id: 'tennis'}`; no id opens the

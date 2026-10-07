@@ -5994,6 +5994,36 @@ def _tvos_show(url: str) -> dict:
 
 LIGHTSYNC_PAGE = f"http://127.0.0.1:{PORT}/tvos/lightsync"
 
+# The five games (design/GAMES.md). One set of files for both TVs, kept in
+# the living room's folder because its P3 serves them from there. This
+# machine serves them to its own TV only: the pages hold no token and
+# control nothing, and the public door has no use for them.
+GAMES_DIR = config.APP_DIR / "livingroom" / "public" / "games"
+GAMES_PAGE = f"http://127.0.0.1:{PORT}/games/"
+GAME_FILE = re.compile(r"/games/([a-z]+)\.(js|css)")
+# A game loads from this machine and talks to nothing.
+GAME_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+            "font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+            "form-action 'none'")
+
+
+def _game_file(path: str) -> tuple[Path, str] | None:
+    """The file behind a games address, with its type, or None. /games/ is
+    the list, /games/tennis is tennis, and both are one page."""
+    if tvos_mod.game_at("http://127.0.0.1" + path):
+        return GAMES_DIR / "game.html", "text/html; charset=utf-8"
+    m = GAME_FILE.fullmatch(path)
+    if not m:
+        return None
+    kind = "text/css; charset=utf-8" if m.group(2) == "css" else "text/javascript; charset=utf-8"
+    return GAMES_DIR / f"{m.group(1)}.{m.group(2)}", kind
+
+
+def _tvos_game(game: str | None) -> dict:
+    """Put a game on the TV, or the list of games. A person pressed it, so
+    it fills the screen the way an app does, and the TV may turn to the Mini."""
+    return _tvos_show(GAMES_PAGE + (game or ""))
+
 
 def _lightsync_url(body: dict) -> str:
     """The page's address. mode holds one effect; lead (seconds, -1.5 to
@@ -6499,6 +6529,7 @@ def _tvos() -> "tvos_mod.Remote":
             tv_power=lambda on: firetv.on() if on else firetv.power(False),
             tv_input=lambda which: firetv.switch_input(which, asked=True),
             lightsync=lambda: _lightsync_show({}),
+            game=_tvos_game if (GAMES_DIR / "game.html").is_file() else None,
             ultra=_tvos_ultra,
             ultra_key=_tvos_ultra_key,
             ultra_do=_tvos_ultra_do,
@@ -7440,6 +7471,21 @@ class Handler(BaseHTTPRequestHandler):
             # A logo does not change, and the phone shows up to 32 of them
             # (800 KB) each time its list of apps is drawn. Kept for a day.
             self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if method == "GET" and path.startswith("/games") and (found := _game_file(path)):
+            # Only the TV app on this machine gets these. Through the public
+            # door, or from the wifi, there is no such page.
+            if self._proxied() or not _loopback(self.client_address[0]) or not found[0].is_file():
+                return self._reply(404, {"ok": False, "error": "No such page."})
+            body = found[0].read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", GAME_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)

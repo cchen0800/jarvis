@@ -2217,9 +2217,9 @@
   });
 
   // ------------------------------------------------------------- the games
-  // Five games on the living room TV (livingroom/public/games). The phone
-  // names a game and the TV's own machine has the page. While one is up the
-  // face is a game pad: the arrows, OK, Pause and the list of games.
+  // Five games on either TV (livingroom/public/games, design/GAMES.md). The
+  // phone names a game and the TV's own machine has the page. While one is
+  // up the face is a game pad: the arrows, OK, Pause and the list of games.
   const GAME_NAMES = Object.fromEntries($$('[data-game]').map(b => [b.dataset.game, b.textContent]));
   async function openGame(id) {
     const s = here(), on = s.status?.game;

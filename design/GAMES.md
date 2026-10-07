@@ -1,21 +1,23 @@
-# Games on the living room TV
+# Games on the TVs
 
 Chris, 2026-10-07: "five new mini games for the Jarvis in the living room that
 players can play on their remote. Tennis, golf, something like Brawlhalla,
 something like League. Cool animations, simple, lightweight, beautiful, fun.
 Fully test them."
 
-Five games are built: **Tennis, Golf, Brawl, Rift, Skate**. Each one is a page
-the P3 (the PC behind the living room TV) serves to its own TV. The phone
-remote opens a game and becomes a game pad while it is up.
+Chris, later the same day: "put it on both tv's".
 
-**State on 2026-10-07: built and checked on the laptop only.** Nothing is on
-the P3, nothing is pushed, and no TV has shown a game. See "Putting it on the
-TV" at the end.
+Five games are built: **Tennis, Golf, Brawl, Rift, Skate**, on both TVs. Each
+one is a page the TV's own machine serves to its own TV: the P3 (the PC
+behind the living room TV) and the Mini (the bedroom). The files are the same
+ones, in `livingroom/public/games/`. The phone remote opens a game and becomes
+a game pad while it is up.
+
+See "Putting it on the TV" at the end for what is live.
 
 ## How to play
 
-1. Open the remote on the living room. On Home, tap **Games** (the first
+1. Open the remote on either room. On Home, tap **Games** (the first
    button in the row under the apps), then a game.
 2. The TV shows the game's title screen. Up and Down choose a row, Left and
    Right change it, OK plays.
@@ -74,8 +76,20 @@ So each game is made for taps:
   list (`game:golf`), and the screen row says which game is up.
 
 A game is not in `tvos/apps.json`. That list is public websites only, and a
-game is the TV's own page. The bedroom has no games: its remote never shows
-the button, because its TV does not list `games` in its features.
+game is the TV's own page.
+
+### The bedroom
+
+- `server.py` serves the same files at `/games/` to the Mini's own TV app
+  only (`_game_file`): a request from another machine, or through the public
+  door, gets 404. `_tvos_game` opens the page full screen, the way an app
+  opens.
+- `homectl/tvos.py` takes the same `{type: 'game', id}` press (`GAMES` is
+  its closed list), says `game` in the status, and lists `games` in
+  `features` when the files are there.
+- Back in a game is Escape there too. The game is read only off a panel the
+  room opened as a game: the last read of the page can be of the game
+  before, and the Mini's other pages share its address.
 
 ### Back stays inside a game
 
@@ -110,8 +124,13 @@ games with no browser. Three more things follow from it:
 
 To add a sixth game: write `<game>.js`, then add its name to `GAMES` in
 `livingroom/server.mjs`, `GAMES` in `boot.js`, the buttons in
-`web/remote.html` and `GAMES` in `homectl/activity.py`. A check fails until
-all four lists agree.
+`web/remote.html` and `GAMES` in `homectl/tvos.py` (the record of presses
+reads that one). A check fails until all four lists agree.
+
+The page writes what is up on its canvas's class (`is-title`, `is-play`,
+`is-paused`, `is-over`, `is-list`, and `loud` once it may play sound). That
+is how a check with no way into the page reads it, through the TV app's own
+`dom` read.
 
 ## How it is checked
 
@@ -132,7 +151,10 @@ node tools/games_audit.mjs --out /tmp/games-audit
   phone names a game and never an address, and the record knows a game.
 - **`remote_rpa.mjs --only games`** taps the real phone page at two phone
   sizes against a pretend TV: the button, the five names, each key of the
-  pad, a held arrow, Pause, Games, Home.
+  pad, a held arrow, Pause, Games, Home. Both rooms.
+- **`remote_real.py`** opens every game in the bedroom's real TV app (its
+  own browser engine, WebKit) through the real server: the list, each title
+  screen, OK, five taps, sound, Pause, and Home.
 - **`games_audit.mjs`** measures each game on a hidden TV: the time one frame
   takes, the time a press takes to reach the page, and whether the page wrote
   an error. It saves pictures of every screen to look at.
@@ -169,22 +191,19 @@ for a steady hand (birdie is its normal score).
 
 ## Putting it on the TV
 
-Not done. The living room TV is shared, so ask Chris first.
-
-1. **The Mini** gets the phone's half by a push (`web/remote.*`, `server.py`,
-   `homectl/activity.py`). A push is a deploy. Until the P3 has its half, the
-   Games button stays hidden, because the P3 does not list `games` yet.
+1. **The Mini** gets the phone's half and the bedroom's pages by a push
+   (`web/remote.*`, `server.py`, `homectl/`, `livingroom/public/games/`). A
+   push is a deploy. Until the P3 has its half, the living room's Games
+   button stays hidden, because the P3 does not list `games` yet.
 2. **The P3** gets its half by hand: copy `livingroom/server.mjs` and the
    folder `livingroom/public/games/` into `C:\Users\Public\JarvisLivingRoom`,
    then restart the server (`restart-jarvis-livingroom.ps1`). The games use
-   two fonts from `public/fonts`: `geist.woff2` and `anton-latin.woff2`. The
-   screensaver's clock uses the second one, so it should be there. Look
-   before the copy, because a missing font shows as plain letters, not as an
-   error. Stage the files and a `place.ps1` first, and read the TV before
-   the copy.
+   two fonts from `/tvos/fonts/`, which the P3 serves from `public/fonts`:
+   `geist-latin.woff2` (or `geist.woff2`) and `anton-latin.woff2`. A missing
+   font shows as plain letters, not as an error.
 3. **Then look at a real TV.** What the laptop cannot show: how smooth a game
-   is on the P3's own graphics, how late the TV draws a picture (its Game
-   mode cuts that), and how tennis feels with the real delay of a press.
+   is on each machine's own graphics, how late the TV draws a picture (its
+   Game mode cuts that), and how tennis feels with the real delay of a press.
 
 ## Not built
 
@@ -193,6 +212,3 @@ Not done. The living room TV is shared, so ask Chris first.
   player in Tennis or Brawl needs the press to carry who sent it.
 - **A Games tile on the TV's own home screen.** Today a game starts from the
   phone.
-- **The bedroom TV.** Its page comes from the Mini, and its browser engine is
-  a different one. The games are written to be moved (`tvos/` is the shared
-  place), but nothing there serves them.
