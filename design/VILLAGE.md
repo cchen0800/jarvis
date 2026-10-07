@@ -225,17 +225,19 @@ shapes or they start to look alike.
 room tv first". The town is screensaver theme 78, Smiski town, and it is
 that TV's picked screensaver. The bedroom TV does not have it.
 
-**The TV still shows the first town**: four Smiskis at 3 inches between
-three houses, drawn as B. The town of 50, as C, is built and is not copied
-to the TV. It needs Chris's yes, then the same copy as below.
+**The town of 50 is live there since 8:17 PM the same evening.** Chris:
+"yes put it on the living room tv". It replaced the first town (four
+Smiskis at 3 inches, drawn as B), which he had judged on the glass.
 
-What the TV's own page said after the copy (read from the page, not from
-the glass):
+What the TV's own page said after the second copy (read from the page, not
+from the glass):
 
 - **It drew.** The page is `78-smiski-town.html`, the canvas is 3840 by
   2160 (the TV's full sharpness), and the island is in it.
-- **It took 1.07 seconds** from the page's start to the finished town, on
-  the living room computer's built-in graphics (Intel UHD 770).
+- **It took half a second** (495 thousandths) from the page's start to the
+  finished town, on the living room computer's built-in graphics (Intel
+  UHD 770). The first town took 1.07 seconds: it drew a pen line, and look
+  C has none.
 - **It moves.** The island floats up and down a few dots and the four
   clouds sway. The Smiskis stand still.
 - **It shows the room's real data:** the clock, the weather, the lights
@@ -256,8 +258,10 @@ How it got there:
 - **Placed by a script.** The files went to
   `C:\Users\Public\jarvis-staging-smiski` on the living room computer,
   and `place.ps1` there copied them into the live folder. The old theme
-  list is in `JarvisLivingRoom\backup-20261006-smiski`. Before the copy
-  the TV showed the screensaver with theme 75, Under the sky.
+  list is in `JarvisLivingRoom\backup-20261006-smiski`. Before the first
+  copy the TV showed the screensaver with theme 75, Under the sky. Before
+  the second copy somebody had picked theme 73, Seaside kitchen, on the
+  phone. The script picks the town again each time it runs.
 
 What is not done:
 
@@ -270,8 +274,8 @@ What is not done:
   out of the list that Right walks through. Its page stays.
 - **The bedroom TV.** Not asked for yet. Its engine and its 30 pictures a
   second are not tested with this theme.
-- **Nobody has looked at the glass.** A page can say what it draws. It
-  cannot say whether the TV is on.
+- **Chris has not said how the town of 50 looks on the glass.** A page can
+  say what it draws. It cannot say whether the TV is on.
 
 ## The switch between Drawn and Soft toy
 
