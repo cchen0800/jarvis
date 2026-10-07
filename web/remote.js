@@ -958,12 +958,19 @@
   const BOXES = {tv: ['.panel.tv'], lights: ['#looks', '#light-list'], tj: ['#tj-meals'],
     settings: ['#talk-voices', '#talk-bursts', '#talk-sounds', '#scene-list', '#walls']};
   const boxesOf = name => (BOXES[name] || []).map(q => $(q)).filter(Boolean);
+  // A wide window (a laptop) has two columns (remote.css): the TV remote
+  // stays on the left and the open tab sits beside it. So the TV is never
+  // the open tab there, and a tab is always open: `side` is the last one.
+  const wideQ = matchMedia('(min-width: 960px)'), tvPanel = $('[data-panel="tv"]');
+  let wide = wideQ.matches, side = 'lights';
+  const tvOpen = () => wide || panel === 'tv';
   // A panel at rest: shown or hidden, never caught half way.
   function settle(p, hide) {
     halt(p); p._leaving = false; p.inert = false; p.classList.remove('leaving'); p.hidden = hide;
   }
   function segue(from, to) {
-    const all = $$('[data-panel]');
+    const all = $$('[data-panel]').filter(p => !(wide && p === tvPanel));
+    if (wide && (tvPanel.hidden || tvPanel._leaving)) settle(tvPanel, false);
     const out = from !== to ? all.find(p => p.dataset.panel === from && !p.hidden) : null;
     const inn = all.find(p => p.dataset.panel === to) || null;
     const a = TABS.indexOf(from), b = TABS.indexOf(to);
@@ -987,6 +994,11 @@
     }
   }
   function show(next) {
+    if (wide && (next === 'tv' || next === null)) {
+      if (panel === side) return;
+      next = side;
+    }
+    if (TABS.includes(next) && next !== 'tv') side = next;
     volClose();
     const prev = panel, before = barRects();
     panel = next;
@@ -1001,7 +1013,7 @@
       if (typeTo === 'tv') { box.value = ''; typed = ''; }
       box.focus();
     } else box.blur();
-    if (prev === 'tv' && next !== 'tv') endTouches();
+    if (prev === 'tv' && next !== 'tv' && !wide) endTouches();
     const boxes = boxesOf(next);
     boxes.forEach(begin);
     if (next === 'lights') {
@@ -1092,6 +1104,16 @@
   for (const b of tabs) b.addEventListener('click', () => {
     haptic();
     show(panel === b.dataset.tab ? null : b.dataset.tab);
+  });
+  // The window crossed the two-column width. Going wide, the TV remote
+  // comes back beside the open tab. Going narrow, the open tab keeps the
+  // screen and the TV remote goes back behind its own tab.
+  wideQ.addEventListener('change', () => {
+    wide = wideQ.matches;
+    if (!wide) { if (panel !== 'tv') settle(tvPanel, true); return; }
+    if (panel === 'tv' || panel === null) show(side);
+    else settle(tvPanel, false);
+    poll(); readMediaSoon(0); takeShot();
   });
 
   // ------------------------------------------------------------ the rooms
@@ -1664,7 +1686,7 @@
   const browseFace = $('.face-browse');
   let shotUrl = '', shotBusy = false, shotAgain = false, shotTimer = 0;
   async function takeShot() {
-    if (pad !== 'picture' || panel !== 'tv' || document.hidden || !features().has('picture') || browseFace.hidden) return;
+    if (pad !== 'picture' || !tvOpen() || document.hidden || !features().has('picture') || browseFace.hidden) return;
     if (shotBusy) { shotAgain = true; return; }
     shotBusy = true; shotBox.classList.add('loading');
     const r = room;
@@ -1775,7 +1797,7 @@
   }
   async function readMedia() {
     const r = room, s = here();
-    if (document.hidden || panel !== 'tv' || !features().has('media')) return;
+    if (document.hidden || !tvOpen() || !features().has('media')) return;
     if (!appOpen() || s.opening) { if (s.media && !s.opening) setMedia(null, r); return; }
     if (busy || flying || scrubbing) { if (looking(s)) readMediaSoon(400); return; }
     const ask = ++mediaAsk;
@@ -1890,7 +1912,7 @@
   // so the bar moves smoothly, and nothing at all otherwise.
   setInterval(() => {
     const m = here().media;
-    if (m && !m.paused && !scrubbing && !document.hidden && panel === 'tv' && (face === 'video' || face === 'music')) drawBar(mediaNow());
+    if (m && !m.paused && !scrubbing && !document.hidden && tvOpen() && (face === 'video' || face === 'music')) drawBar(mediaNow());
   }, 250);
 
   // The bar: slide from where it is, the whole width is the whole video.

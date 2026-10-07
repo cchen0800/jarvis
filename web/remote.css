@@ -696,8 +696,34 @@ body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 0; v
   /* The column has air on both sides here, so Home and its rows end at the
      column's edges, and still nothing inside is wider than the face. */
   .face-home { inset: 0; padding: 0 0 6px; }
-  .face-home :is(.chips, .recent-row) { margin: 0; padding-left: 0; padding-right: 0; scroll-padding: 0; }
+  .face-home :is(.chips, .recent-row), .face-off .recent-row { margin: 0; padding-left: 0; padding-right: 0; scroll-padding: 0; }
   .toast { max-width: 440px; margin: 0 auto; }
+}
+
+/* A laptop or a desktop: two columns. The TV remote keeps the phone's shape
+   on the left and never leaves. The open tab sits beside it, with the tabs
+   over it (remote.js, wide). The pair is no taller than a phone and sits in
+   the middle of the window: --air is the space over and under it. */
+@media (min-width: 960px) {
+  :root {
+    --col: 440px; --gap: 20px;
+    --air: max(16px, calc(50vh - 390px));
+    --top: var(--air); --bottom: var(--air);
+  }
+  .stage { max-width: calc(var(--col) * 2 + var(--gap)); bottom: var(--bottom); display: grid; grid-template-columns: var(--col) var(--col); grid-template-rows: minmax(0, 1fr); gap: var(--gap); }
+  .panel.tv { grid-area: 1 / 1; }
+  .panel:not(.tv) { grid-area: 1 / 2; align-self: start; }
+  .panel.leaving:not(.typing) { left: calc(var(--col) + var(--gap)); }
+  .panel.typing { position: static; max-height: 100%; }
+  .top { right: calc(var(--col) + var(--gap)); }
+  .menu { left: calc(50% - var(--col) - var(--gap) / 2); }
+  /* The tabs: over the right column, every name shown, and no TV tab. */
+  .bar { top: calc(var(--top) - 2px); bottom: auto; left: calc(50% + (var(--col) + var(--gap)) / 2); }
+  .bar [data-tab="tv"] { display: none; }
+  .bar button { padding: 0 16px; }
+  .bar button span { display: inline; }
+  body[data-open="typing"] .bar, body[data-open="typing"] .top > * { opacity: 1; visibility: visible; }
+  .sheet { margin: auto; }
 }
 
 /* The website's buzz (remote.js, arm): since iOS 26.5 only a real finger on
