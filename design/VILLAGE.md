@@ -174,6 +174,55 @@ still the cream of the box.
 tilts with its head (`headFrame` in `smiski.js`), and each Smiski in the
 town looks up a little.
 
+## On the living room TV
+
+**Live since 2026-10-06, 7:48 PM.** Chris: "can you put it on the living
+room tv first". The town is screensaver theme 78, Smiski town, and it is
+that TV's picked screensaver. The bedroom TV does not have it.
+
+What the TV's own page said after the copy (read from the page, not from
+the glass):
+
+- **It drew.** The page is `78-smiski-town.html`, the canvas is 3840 by
+  2160 (the TV's full sharpness), and the island is in it.
+- **It took 1.07 seconds** from the page's start to the finished town, on
+  the living room computer's built-in graphics (Intel UHD 770).
+- **It moves.** The island floats up and down a few dots and the four
+  clouds sway. The Smiskis stand still.
+- **It shows the room's real data:** the clock, the weather, the lights
+  and a headline, on the frame's cards.
+- **No error.** `design/village/shots/living-room-tv.jpg` is the page's
+  own picture of itself.
+
+How it got there:
+
+- **One page.** `design/village/build_theme.py` writes
+  `design/screensavers/78-smiski-town.html` (1.7 MB) from `theme.html`,
+  `ink.js`, `town.js` and `pack.js`. The four Smiskis are built ahead of
+  time on the laptop (`bake.html`) and kept inside the page.
+- **Drawn once.** The town is drawn one time into one canvas. After that
+  the page only moves that canvas and the clouds, so a frame costs almost
+  nothing.
+- **Placed by a script.** The files went to
+  `C:\Users\Public\jarvis-staging-smiski` on the living room computer,
+  and `place.ps1` there copied them into the live folder. The old theme
+  list is in `JarvisLivingRoom\backup-20261006-smiski`. Before the copy
+  the TV showed the screensaver with theme 75, Under the sky.
+
+What is not done:
+
+- **The phone does not list it.** The phone gets its theme list from the
+  Mini, and the Mini does not have theme 78 until a push. To go back to
+  another screensaver: Settings, Screensaver, pick any tile for the living
+  room. To return to the town after that, run `place.ps1` again, or push.
+- **The living room computer's theme list is ahead of main.** If another
+  session copies main's `themes.js` there before a push, the town drops
+  out of the list that Right walks through. Its page stays.
+- **The bedroom TV.** Not asked for yet. Its engine and its 30 pictures a
+  second are not tested with this theme.
+- **Nobody has looked at the glass.** A page can say what it draws. It
+  cannot say whether the TV is on.
+
 ## The switch between Drawn and Soft toy
 
 **In the code (done).** A look is five numbers in one table (`LOOKS` in
@@ -202,11 +251,12 @@ only for a theme the TVs have. It needs no new path:
 - **Who may flip it:** Chris and Megan. Aaron may not, because the word is
   shared with the bedroom. That is how picture themes work today.
 
-What to change when the town becomes theme 78 (found on 2026-10-06):
+The town is theme 78 now (see "On the living room TV"). Its page already
+reads the word: `?layout=toy` in the address, or a message with `layout`.
+What is left to change:
 
-1. `design/screensavers/78-smiski-town.html`, its line in `themes.js` (a
-   group that is not `Pictures`), and its two small pictures in `thumbs/`
-   and `shots/`.
+1. Done on 2026-10-06: `design/screensavers/78-smiski-town.html`, its line
+   in `themes.js` (group `Alive`), and its two small pictures.
 2. `homectl/wallpapers.py`: `set_layout` takes a word only for a picture
    theme today. Let the town keep `soft` or `toy`.
 3. The rule for a valid word is written out in four files and a test keeps
@@ -223,18 +273,19 @@ What to change when the town becomes theme 78 (found on 2026-10-06):
 Found on 2026-10-06. Each one changes how the town is built for a TV.
 
 - **The servers hand out only a theme's own page and a few shared files.**
-  The town's code is four files (`smiski.js`, `ink.js`, `town.js`, and the
-  page). Either both servers learn to hand them out, or they are packed
-  into the one page.
-- **A theme may load code only from cdnjs.** The 3D library is there. Two
-  small add-ons the town uses are not (they come from jsdelivr now). They
-  must be copied into the repo or written out.
+  Solved: `build_theme.py` packs the town's code into the one page.
+- **A theme may load code only from cdnjs.** Solved: the 3D library is
+  there. The round box is now written out in `town.js`. The other add-on
+  grows a Smiski, and the TV page does not grow any.
 - **A theme may spend 4 thousandths of a second on a frame.** The town is
-  not measured yet. `tools/panel_probe` measures it in the bedroom TV's
-  engine.
-- **The town takes about 9 seconds to build on the laptop**, and the page
-  is frozen for that time. Each Smiski and each piece of clothing is grown
-  from scratch. For a TV they must be grown once ahead of time and saved.
+  drawn once, then only moved. The cost of a frame is not measured.
+  `tools/panel_probe` measures it in the bedroom TV's engine.
+- **Growing the four Smiskis takes about 9 seconds**, and the page is
+  frozen for that time. Solved for the TV: they are built ahead of time.
+  The laptop's `town.html` still grows them, so it still takes 9 seconds.
+- **A new outfit or a new Smiski needs a new build.** The TV page holds
+  the four Smiskis as they were built. Dressing a Smiski from the phone
+  needs the TV to get a newly built Smiski some other way. Not designed.
 - **A TV that is not 65 inches must say so.** The page takes it as `?tv=`.
   The living room TV is 65 inches. The bedroom TV's size is not written
   down anywhere yet.
