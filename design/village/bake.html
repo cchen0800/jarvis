@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Smiski town: build the Smiskis ahead of time</title>
+<!-- Grows the town's Smiskis (DEMO in town.js) and writes them out as plain
+     values, for the TV theme's page. build_theme.py opens this page with no
+     window and reads what it wrote.
+       ?cells=104   how fine each Smiski is (144 on the laptop's own page)
+       ?tilt=35   how far down the theme's camera looks, in degrees -->
+<pre id="err"></pre>
+<pre id="out"></pre>
+<script>addEventListener('error', e => { document.getElementById('err').textContent += 'ERROR ' + (e.message || e.target.src) + '\n'; }, true);</script>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+  import {DEMO} from './town.js';
+  import {detail, tallFrom} from './smiski.js';
+  import {grow} from './people.js';
+  import {pack} from './pack.js';
+  const q = new URLSearchParams(location.search);
+  const cells = +q.get('cells') || 104, tilt = +q.get('tilt') || 35;
+  try {
+    detail(cells);
+    // `stands` is how tall a standing Smiski looks from that camera (smiski.js).
+    const baked = {cells, tilt, stands: +tallFrom(tilt).toFixed(5), figures: grow(DEMO).map(pack)};
+    document.getElementById('out').textContent = JSON.stringify(baked);
+    document.title = 'baked';
+  } catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }
+</script>

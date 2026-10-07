@@ -26,6 +26,14 @@ under the page (`tvos/standby.js`, `.jsb-under`), the page goes see-through
 where its wallpaper was, and the theme hears `{home: true}` so it hides its
 clock and cards. An app over the home screen pauses it.
 
+## The Smiski town (78)
+
+`78-smiski-town.html` is a built file. `design/village/build_theme.py` writes
+it from the town's own code in `design/village/`, with the Smiskis built
+ahead of time inside the page (that is why it is 1.7 MB). Change the files
+there and run the script again. Do not edit the page by hand.
+`design/VILLAGE.md` is the plan.
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds

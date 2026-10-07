@@ -391,5 +391,12 @@ window.THEMES = [
   "group": "Pictures",
   "family": "picture",
   "pitch": "A town drawn in thin blue ink lines under a dark blue wooded hill, on plain cream paper. People walk and cars drive on its main street."
+ },
+ {
+  "id": "78-smiski-town",
+  "name": "Smiski town",
+  "group": "Alive",
+  "family": "smiski / toy town",
+  "pitch": "A small town of Smiskis on an island in a very blue sky, seen from above. Four Smiskis in outfits stand between three houses and a pond, and the island floats."
  }
 ];

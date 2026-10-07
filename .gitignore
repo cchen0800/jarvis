@@ -47,4 +47,5 @@ livingroom/state/
 # JarvisKeys: swiftc output, rebuilt by keys.sh
 JarvisKeys/build/
 design/screensavers/shots/*.png
+design/village/shots/*.png
 design/screensavers/.shot-*

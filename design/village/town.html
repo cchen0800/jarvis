@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smiski town</title>
+<!-- The Smiski town, drawn live (town.js, ink.js, smiski.js): an island in a
+     blue sky, seen from above the way Clash of Clans shows a village.
+
+     How big it is. One rule: a standing Smiski is 3 inches tall on the glass
+     of a 65 inch TV. That fixes which part of the town the TV shows. A TV of
+     another size keeps the 3 inches and shows more or less town.
+     On a screen that is not the TV there are two ways to look:
+       Real size   a Smiski is 3 inches on this screen too, so the window
+                   shows only a part of the TV's picture. Drag to move.
+       Whole TV    the TV's whole picture, made small enough to fit.
+     Real size needs to know how big this screen is. The page knows Chris's
+     screens (SCREENS below). For another one, give ?screen= in inches.
+
+       ?tv=65   the TV, in inches from corner to corner
+       ?tall=3   a standing Smiski on the TV's glass, in inches
+       ?tilt=35   how far down the camera looks, in degrees
+       ?view=real|whole   the way to look when the page opens
+       ?screen=34   this screen, in inches from corner to corner
+       ?ppi=110   or: this screen's dots in one inch
+       ?ground=sand|grass   cream ground, or green grass
+       ?look=soft|toy   the look to start in
+       ?bare=1   no switches on the page (for a picture, and for a TV)
+       ?size=1920x1080   a picture of exactly this size (else the page fills the window)
+
+     The switch for the look: Drawn (Chris's pick, "B") or Soft toy ("C").
+     Nothing is built again for a flip: it fades in 0.6 s. A page that holds
+     this one in a frame flips it with
+       frame.contentWindow.postMessage({look: 'toy'}, '*')
+     The TVs already hand each theme one saved word as `layout` (in the
+     address when the theme opens, and in a message when it changes). This
+     page reads `layout` the same as `look`, and an empty one as the default,
+     so the phone's Settings can flip it with no new path (see VILLAGE.md).
+     `./shot.sh page town '?bare=1&size=1920x1080' town` takes a picture. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1016; }
+  canvas { display: block; position: fixed; inset: 0; margin: auto; touch-action: none; }
+  canvas.shot { margin: 0; }
+  canvas.drag { cursor: grab; }
+  canvas.drag:active { cursor: grabbing; }
+  #bar { position: fixed; z-index: 1; right: 20px; top: 20px; display: flex; gap: 10px; }
+  #bar[hidden], .seg[hidden] { display: none; }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 252, 244, .88); box-shadow: 0 1px 8px rgba(8, 30, 80, .28); }
+  .seg button { border: 0; border-radius: 999px; padding: 9px 18px; background: none; color: #4a4038; font: 600 15px/1 -apple-system, "Helvetica Neue", sans-serif; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #2d6b3a; color: #fff; }
+  .seg button:focus-visible { outline: 2px solid #2d6b3a; outline-offset: 2px; }
+  #err { position: fixed; z-index: 2; left: 12px; top: 12px; margin: 0; padding: 8px 10px; border-radius: 6px; background: #5a0d0d; color: #fff; font: 14px ui-monospace, monospace; white-space: pre-wrap; }
+  #err:empty { display: none; }
+</style>
+<pre id="err"></pre>
+<div id="bar" hidden>
+  <div class="seg" id="view" role="group" aria-label="Size">
+    <button type="button" data-view="real">Real size</button>
+    <button type="button" data-view="whole">Whole TV</button>
+  </div>
+  <div class="seg" id="look" role="group" aria-label="Look">
+    <button type="button" data-look="soft">Drawn</button>
+    <button type="button" data-look="toy">Soft toy</button>
+  </div>
+</div>
+<script>
+  const say = m => { document.getElementById('err').textContent += 'ERROR ' + m + '\n'; };
+  addEventListener('error', e => say(e.message || (e.target && e.target.src) || 'load'), true);
+  addEventListener('unhandledrejection', e => say(e.reason && e.reason.message || e.reason));
+</script>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+  import * as THREE from 'three';
+  import {LOOKS, DEFAULT_LOOK, setLook, lookNow, tick, inker} from './ink.js';
+  import {PALETTES, VIEW, SIZE, DEMO, buildTown, addSmiskis} from './town.js';
+  import {tallFrom} from './smiski.js';
+  import {grow} from './people.js';
+
+  const q = new URLSearchParams(location.search);
+  const pal = PALETTES[q.get('ground')] || PALETTES.sand;
+  const bare = q.has('bare');
+
+  // ---- how big the town is on the glass ----
+  const TV = +q.get('tv') || 65;        // the TV, in inches from corner to corner
+  const TALL = +q.get('tall') || 3;     // a standing Smiski on that TV's glass, in inches
+  const TILT = +q.get('tilt') || 35;    // how far down the camera looks, in degrees
+  const perInch = SIZE * tallFrom(TILT) / TALL;   // town units in one inch of glass
+  // The part of the town the TV shows: [width, height] in town units.
+  const picture = [16, 9].map(side => TV * side / Math.hypot(16, 9) * perInch);
+  // The real size view needs this screen's dots in one inch. A page cannot
+  // ask a screen how big it is, so the screens Chris uses are listed here by
+  // their dots: his desk monitor (34 inch) and a MacBook Air (13 or 15 inch).
+  const SCREENS = {'3440x1440': 34, '1470x956': 13.6, '1710x1112': 15.3};
+  const across = +q.get('screen') || SCREENS[screen.width + 'x' + screen.height];
+  const ppi = +q.get('ppi') || (across ? Math.hypot(screen.width, screen.height) / across : 0);
+
+  const renderer = new THREE.WebGLRenderer({antialias: false, preserveDrawingBuffer: bare});
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.setPixelRatio(+q.get('px') || 2);   // drawn at twice the size and made small, so the lines are smooth
+  renderer.setClearColor(pal.sky, 1);
+  const canvas = renderer.domElement;
+  document.body.appendChild(canvas);
+  if (bare) document.body.style.background = pal.sky;
+
+  const scene = new THREE.Scene();
+  const town = buildTown(pal);
+  addSmiskis(town, grow(DEMO));
+  scene.add(town);
+  performance.mark('town-built');   // how long the town took to build, for the day it goes to a TV
+
+  // The camera looks from the front and from above. It has no lens: a Smiski
+  // at the back is as big as one at the front, as in Clash of Clans.
+  const tilt = TILT * Math.PI / 180;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 170);
+  const middle = new THREE.Vector3(...VIEW.middle);
+  const right = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, Math.cos(tilt), -Math.sin(tilt));
+  const home = middle.clone().add(new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt)).multiplyScalar(80));
+  camera.position.copy(home);
+  camera.lookAt(middle);
+  // Where the real size view looks: right and up from the middle of the TV's
+  // picture, in town units. It starts at the Smiskis.
+  const start = new THREE.Vector3(...VIEW.near).sub(middle);
+  const pan = [start.x, start.dot(up)];
+
+  const pen = inker(renderer);
+  let dirty = true, last = performance.now(), view = 'whole', dot = 0.01, half = [1, 1];
+  const fixed = (q.get('size') || '').split('x').map(Number);   // [width, height] for a picture of one exact size
+  canvas.classList.toggle('shot', !!fixed[1]);
+
+  // Put the camera over its place. The view never leaves the TV's picture.
+  function aim() {
+    const at = [0, 1].map(i => {
+      const room = Math.max(picture[i] / 2 - half[i], 0);
+      return view === 'real' ? (pan[i] = Math.min(Math.max(pan[i], -room), room)) : 0;
+    });
+    camera.position.copy(home).addScaledVector(right, at[0]).addScaledVector(up, at[1]);
+    dirty = true;
+  }
+  function fit() {
+    let w = fixed[1] ? fixed[0] : innerWidth, h = fixed[1] || innerHeight, span;   // span: town units from top to bottom
+    if (view === 'real') span = h / ppi * perInch;
+    else {
+      if (w / h > 16 / 9) w = Math.round(h * 16 / 9); else h = Math.round(w * 9 / 16);
+      span = picture[1];
+    }
+    renderer.setSize(w, h);
+    half = [span * w / h / 2, span / 2];
+    dot = span / h;   // town units in one dot of the page
+    camera.left = -half[0]; camera.right = half[0]; camera.top = half[1]; camera.bottom = -half[1];
+    camera.updateProjectionMatrix();
+    aim();
+  }
+  if (!fixed[1]) addEventListener('resize', fit);
+
+  // ---- the two ways to look ----
+  const views = [...document.querySelectorAll('#view button')];
+  function see(name) {
+    view = name === 'real' && ppi ? 'real' : 'whole';
+    for (const b of views) b.setAttribute('aria-pressed', b.dataset.view === view);
+    canvas.classList.toggle('drag', view === 'real');
+    fit();
+  }
+  see(q.get('view') || (fixed[1] ? 'whole' : 'real'));
+  for (const b of views) b.addEventListener('click', () => see(b.dataset.view));
+  document.getElementById('view').hidden = !ppi;
+  // Drag to move around the town in the real size view.
+  let held = null;
+  canvas.addEventListener('pointerdown', e => { if (view === 'real') { held = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener('pointermove', e => {
+    if (!held) return;
+    pan[0] -= (e.clientX - held[0]) * dot; pan[1] += (e.clientY - held[1]) * dot;
+    held = [e.clientX, e.clientY];
+    aim();
+  });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { held = null; });
+
+  // ---- the look: from the address, from the switch, or from the page that
+  // holds this one in a frame ----
+  const looks = [...document.querySelectorAll('#look button')];
+  function show(name, seconds) {
+    const set = setLook(name, seconds);
+    for (const b of looks) b.setAttribute('aria-pressed', b.dataset.look === set);
+    dirty = true;
+  }
+  show(q.get('look') || q.get('layout'), 0);
+  for (const b of looks) b.addEventListener('click', () => show(b.dataset.look, 0.6));
+  // The TV sends the same word again and again, so only a new one starts a fade.
+  const asked = d => !d || typeof d !== 'object' ? null : 'look' in d ? d.look : 'layout' in d ? d.layout || DEFAULT_LOOK : null;
+  addEventListener('message', e => { const name = asked(e.data); if (LOOKS[name] && name !== lookNow()) show(name, 0.6); });
+  document.getElementById('bar').hidden = bare;
+
+  // The town does not move yet, so a frame is drawn only when something changed.
+  // The pen line keeps its share of a Smiski's height, but never goes under
+  // 1.4 dots: a thinner line breaks up when the whole TV is on a small screen.
+  function frame(t) {
+    const dt = Math.min((t - last) / 1000, 0.1);
+    last = t;
+    if (tick(dt) || dirty) { pen.render(scene, camera, {width: Math.max(0.0085, 1.4 * dot)}); dirty = false; }
+    document.title = 'Smiski town';
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</html>

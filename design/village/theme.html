@@ -1,0 +1,153 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Smiski town</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- BUILT FILE. design/village/build_theme.py writes this page from
+     design/village/theme.html, ink.js, town.js, pack.js and the Smiskis that
+     bake.html builds. Change those files and run it again. Do not edit this
+     page by hand. -->
+<link rel="stylesheet" href="frame.css">
+<style>
+:root{
+  --clock-font:"Nunito",sans-serif;--clock-size:128px;--clock-weight:900;--clock-spacing:-.01em;
+  --ink:#fff;--muted:rgb(255 255 255 / .82);--accent:#ffd15c;
+  --card-bg:rgb(8 50 128 / .74);--card-line:rgb(255 255 255 / .2);--card-radius:30px;--card-blur:0px;
+  --card-shadow:0 14px 36px rgb(4 36 104 / .28);
+  --shade:none;
+}
+.fr-stage{background:#1479f2}
+/* The town moves a little under the cards, so the cards do not blur what is behind them. */
+.fr-card{backdrop-filter:none;-webkit-backdrop-filter:none}
+.fr-top{left:84px;top:60px}
+.fr-ampm{font-family:"Nunito";font-weight:900;color:#fff}
+.fr-date{font-weight:600}
+.fr-wx-temp{font-family:"Nunito";font-weight:900}
+.fr-news-src{color:var(--accent)}
+.sk-island{position:absolute;inset:0;will-change:transform}
+.sk-island canvas{position:absolute;left:0;top:0;transition:opacity .6s}
+.sk-cloud{position:absolute;left:0;top:0;will-change:transform}
+</style></head><body>
+<script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
+<script type="module">
+// A small town of Smiskis on an island in a very blue sky, seen from above
+// the way Clash of Clans shows a village. Three houses, a pond, trees and
+// four Smiskis in outfits. A standing Smiski is 3 inches tall on a 65 inch TV.
+//
+// What moves on its own: the island floats up and down a few dots, slowly,
+// and four clouds sway beside it. The Smiskis stand still for now.
+// The story, the weather, the song and the lights are on the frame's cards.
+//
+// What it costs: the town is drawn once, at twice the stage's size, into one
+// canvas. After that only that canvas and the clouds are moved, so a frame
+// costs almost nothing. The Smiskis were built ahead of time on the laptop
+// (BAKED below), because building one takes about 2 seconds.
+//
+// The look: Drawn (a pen line, Chris's pick) or Soft toy (no line). It comes
+// from ?look= or ?layout= in the address, or from a message {layout: 'toy'},
+// which is how the TV hands a theme its one saved word.
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js';
+/*CODE*/
+const BAKED = /*BAKED*/null;
+
+const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker} = ink;
+const {PALETTES, VIEW, SIZE, buildTown, addSmiskis} = town;
+const q = new URLSearchParams(location.search), pal = PALETTES.sand;
+const W = 1920, H = 1080;
+
+// ---- how big the town is on the glass (the same rule as town.html) ----
+const TV = +q.get('tv') || 65;       // the TV, in inches from corner to corner
+const TALL = +q.get('tall') || 3;    // a standing Smiski on its glass, in inches
+const span = TV * 9 / Math.hypot(16, 9) * SIZE * BAKED.stands / TALL;   // town units from the top of the picture to the bottom
+
+// ---- the sky's clouds: flat shapes that sway, behind the island ----
+// Each is [middle x, middle y, width] on the 1920 by 1080 stage. They stay
+// clear of the clock at the top left.
+const puffs = [[0, 0, 1], [1.05, 0.17, 0.72], [-1, 0.16, 0.66], [0.45, -0.35, 0.7], [-0.45, 0.34, 0.6], [1.75, 0.31, 0.42], [-1.65, 0.3, 0.4]];
+const clouds = [[70, 470, 400], [1790, 190, 380], [1800, 950, 560], [1860, 560, 260]].map(([x, y, wide], i) => {
+  const ns = 'http://www.w3.org/2000/svg', r = wide / 4.3, w = wide + 40, h = r * 1.9 + 40;
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'sk-cloud'); svg.setAttribute('width', w); svg.setAttribute('height', h);
+  // The pale blue copy sits lower and to the left: the side away from the light.
+  for (const [fill, dx, dy] of [[pal.cloudShade, -r * 0.07, r * 0.09], [pal.cloud, 0, 0]]) for (const [px, py, s] of puffs) {
+    const e = document.createElementNS(ns, 'ellipse');
+    e.setAttribute('cx', w / 2 + (px - 0.06) * r + dx); e.setAttribute('cy', h / 2 + (py + 0.04) * r + dy);
+    e.setAttribute('rx', s * r); e.setAttribute('ry', s * r * 0.75); e.setAttribute('fill', fill);
+    svg.append(e);
+  }
+  Frame.scene.append(svg);
+  return {svg, x: x - w / 2, y: y - h / 2, reach: 26 + i * 9, pace: 0.11 - i * 0.017, turn: i * 1.9};
+});
+
+// ---- the island: drawn once into a canvas ----
+const island = document.createElement('div');
+island.className = 'sk-island';
+Frame.scene.append(island);
+const renderer = new THREE.WebGLRenderer({antialias: false, alpha: true, preserveDrawingBuffer: true});
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(+q.get('px') || 2);
+renderer.setSize(W, H);
+renderer.setClearColor(0x000000, 0);   // a see-through sky: the stage's blue and the clouds show behind
+const canvas = renderer.domElement;
+island.append(canvas);
+
+const scene = new THREE.Scene();
+const land = buildTown(pal, {clouds: false});
+addSmiskis(land, BAKED.figures.map(pack.unpack));
+scene.add(land);
+
+// The camera looks from the front and from above, with no lens.
+const tilt = BAKED.tilt * Math.PI / 180;
+const camera = new THREE.OrthographicCamera(-span * W / H / 2, span * W / H / 2, span / 2, -span / 2, 1, 170);
+const middle = new THREE.Vector3(...VIEW.middle);
+// The island sits a little right of the middle and a little high: clear of
+// the clock, and with less of it under the cards. `shift` is how far the
+// camera moves right and up, in town units.
+const shift = (q.get('shift') || '-0.55,-0.5').split(',').map(Number);
+camera.position.copy(middle).add(new THREE.Vector3(0, Math.sin(tilt), Math.cos(tilt)).multiplyScalar(80))
+  .add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt)));
+camera.lookAt(middle.clone().add(new THREE.Vector3(shift[0], shift[1] * Math.cos(tilt), -shift[1] * Math.sin(tilt))));
+
+// The pen line keeps its share of a Smiski's height, but never goes under
+// 1.4 dots of the stage.
+function draw() {
+  const pen = inker(renderer);
+  pen.render(scene, camera, {width: Math.max(0.0085, 1.4 * span / H)});
+  pen.dispose();   // the big work surfaces are not kept: the picture is in the canvas now
+}
+// Change the look. The old picture stays on top and fades away, so the
+// change costs one drawing and no more.
+function show(name, fade) {
+  if (!LOOKS[name]) name = DEFAULT_LOOK;
+  if (fade) {
+    const old = document.createElement('canvas');
+    old.width = canvas.width; old.height = canvas.height;
+    old.style.width = W + 'px'; old.style.height = H + 'px';
+    old.getContext('2d').drawImage(canvas, 0, 0);
+    island.append(old);
+    requestAnimationFrame(() => requestAnimationFrame(() => { old.style.opacity = 0; }));
+    setTimeout(() => old.remove(), 900);
+  }
+  setLook(name, 0);
+  draw();
+}
+show(q.get('look') || q.get('layout'), false);
+performance.mark('town-drawn');   // how long the page took to show the town, read on the TV after a copy
+// The TV sends its word again and again, so only a new one draws.
+addEventListener('message', e => {
+  const d = e.data;
+  if (!d || typeof d !== 'object' || !('layout' in d || 'look' in d)) return;
+  const name = LOOKS[d.look || d.layout] ? d.look || d.layout : DEFAULT_LOOK;
+  if (name !== lookNow()) show(name, true);
+});
+// A graphics card that lost its place gives the canvas back empty.
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', draw);
+
+// Where each thing is at t seconds. It runs once now, so every cloud has its
+// place before the first move (a page that is not on show does not move).
+function place(t) {
+  island.style.transform = `translate3d(0,${(Math.sin(t * 0.62) * 5).toFixed(2)}px,0)`;
+  for (const c of clouds) c.svg.style.transform = `translate3d(${(c.x + Math.sin(t * c.pace + c.turn) * c.reach).toFixed(2)}px,${(c.y + Math.sin(t * c.pace * 1.7 + c.turn) * 5).toFixed(2)}px,0)`;
+}
+place(0);
+Frame.fps = 30;
+Frame.loop(place);
+</script></body></html>

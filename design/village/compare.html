@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Smiski: the box and three ways to draw it</title>
+<!-- The drawing on the Smiski box, beside the same pose drawn live in 3D with
+     three amounts of depth. Chris picks one. `./shot.sh page compare` takes
+     the picture. -->
+<style>
+  html, body { margin: 0; background: #f3eee6; font: 600 26px/1.2 -apple-system, "Helvetica Neue", sans-serif; color: #33302b; }
+  main { display: grid; grid-template-columns: repeat(4, 440px); gap: 30px; width: 1850px; margin: 0 auto; padding-top: 120px; }
+  figure { margin: 0; }
+  canvas, img { display: block; width: 440px; height: 704px; border-radius: 22px; background: #e78467; object-fit: cover; }
+  figcaption { padding: 20px 4px 0; }
+  figcaption span { display: block; font-weight: 400; font-size: 21px; color: #6d675e; padding-top: 6px; }
+  #err { position: fixed; left: 0; top: 0; margin: 0; color: #b00; font: 14px monospace; white-space: pre-wrap; }
+</style>
+<pre id="err"></pre>
+<script>addEventListener('error', e => { document.getElementById('err').textContent += 'ERROR ' + (e.message || e.target.src) + '\n'; }, true);</script>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<main>
+  <figure><img src="ref/box-figure.png" style="object-position: 50% 50%" alt=""><figcaption>The box<span>The drawing you sent</span></figcaption></figure>
+  <figure><canvas id="box"></canvas><figcaption>A. Flat<span>Closest to the box</span></figcaption></figure>
+  <figure><canvas id="soft"></canvas><figcaption>B. A little depth<span>The box, with a light side and a dark side</span></figcaption></figure>
+  <figure><canvas id="toy"></canvas><figcaption>C. More depth<span>No lines, like a soft toy</span></figcaption></figure>
+</main>
+<script type="module">
+  import {show} from './figure.js';
+  const q = new URLSearchParams(location.search);
+  const figures = [{pose: q.get('pose') || 'hug', turn: +(q.get('turn') ?? -16), look: [+(q.get('yaw') ?? 12), +(q.get('tilt') ?? 26)]}];
+  try {
+    for (const look of ['box', 'soft', 'toy']) show(document.getElementById(look), {look, figures, room: +(q.get('room') ?? 1.2)});
+  } catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }
+  document.title = 'ready';
+</script>

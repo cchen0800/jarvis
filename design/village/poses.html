@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Smiski: one figure, six poses</title>
+<!-- The bare Smiski from the front, turned, from the side, and in three
+     moves. `?look=soft` or `?look=toy` picks how it is drawn.
+     `./shot.sh page poses` takes the picture. -->
+<style>
+  html, body { margin: 0; background: #e78467; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #err { position: fixed; left: 0; top: 0; margin: 0; color: #400; font: 14px monospace; white-space: pre-wrap; }
+</style>
+<pre id="err"></pre>
+<script>addEventListener('error', e => { document.getElementById('err').textContent += 'ERROR ' + (e.message || e.target.src) + '\n'; }, true);</script>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<canvas id="c"></canvas>
+<script type="module">
+  import {show} from './figure.js';
+  const q = new URLSearchParams(location.search);
+  const figures = [
+    {pose: 'stand'},
+    {pose: 'stand', turn: 38, look: [-14, 0]},
+    {pose: 'stand', turn: 105, look: [-64, 0]},
+    {pose: 'wave', turn: -8, look: [0, 6]},
+    {pose: 'walk', turn: -42, look: [14, 0]},
+    {pose: 'sit', turn: 24, look: [-10, 12]},
+  ];
+  try { show(document.getElementById('c'), {look: q.get('look') || 'soft', figures, gap: 0.6, room: 1.2}); }
+  catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }
+  document.title = 'ready';
+</script>
