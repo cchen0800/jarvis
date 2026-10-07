@@ -1,0 +1,198 @@
+# Games on the living room TV
+
+Chris, 2026-10-07: "five new mini games for the Jarvis in the living room that
+players can play on their remote. Tennis, golf, something like Brawlhalla,
+something like League. Cool animations, simple, lightweight, beautiful, fun.
+Fully test them."
+
+Five games are built: **Tennis, Golf, Brawl, Rift, Skate**. Each one is a page
+the P3 (the PC behind the living room TV) serves to its own TV. The phone
+remote opens a game and becomes a game pad while it is up.
+
+**State on 2026-10-07: built and checked on the laptop only.** Nothing is on
+the P3, nothing is pushed, and no TV has shown a game. See "Putting it on the
+TV" at the end.
+
+## How to play
+
+1. Open the remote on the living room. On Home, tap **Games** (the first
+   button in the row under the apps), then a game.
+2. The TV shows the game's title screen. Up and Down choose a row, Left and
+   Right change it, OK plays.
+3. The phone shows a game pad: four arrows, OK, **Pause** and **Games**.
+4. Pause (or the Back key) stops the game and offers Resume, Restart and
+   Games. Games goes back to the list of five on the TV.
+5. Home on the remote closes the game, the same as any app.
+
+| Game | What it is | Left, Right | Up | Down | OK |
+| --- | --- | --- | --- | --- | --- |
+| Tennis | You against the CPU. Your player runs to the ball by itself. A ring closes on the spot where the ball will be: tap when it closes. | A shot to that side | Lob | Drop shot | Smash |
+| Golf | Nine holes from above, 1 to 4 players taking turns on one remote. Aim, pick a club, then stop the meter. | Aim | Club up | Club down | Start the meter, then stop it |
+| Brawl | A fight on a floating island, you against 1 or 3 CPU fighters. Each hit raises a number, and a higher number flies farther. Knock them off the edge. Three lives. | Dash | Jump (twice) | Drop, or slam from the air | Attack. Up then OK is an uppercut |
+| Rift | One lane, two bases. Small soldiers march from each base. Walk forward with yours, break the two towers, then the crystal. Three heroes. | Step between Retreat, Hold and Advance | Spell 1 | Spell 2 | The big spell |
+| Skate | A skateboard run through Los Angeles at sunset. 90 seconds, or three falls. Tricks in a row multiply the score. | In the air: Kickflip, Heelflip | Ollie. In the air: 360 Flip | Manual. In the air: Pop Shove-it | Push. In the air over a rail: grind |
+
+## The one rule every game is built on: taps only
+
+A press from the phone reaches the TV page as a key that goes down and up in
+the same moment (`browser.mjs`, `input`). **Nothing can be held.** An arrow
+held on the phone arrives as a new press every 140 ms, after a 420 ms wait.
+A press takes about 20 ms on home Wi-Fi and 100 to 260 ms through the public
+door, and the TV adds its own delay.
+
+So each game is made for taps:
+
+- **Tennis** has no running to do. The tap is the shot, and its timing is the
+  skill. The best grade is a tap within 60 ms of the moment, and a tap within
+  240 ms still returns an ordinary ball.
+- **Golf** takes turns, so a late press costs nothing.
+- **Brawl** moves in dash steps, one tap for one step, and keeps a tap for a
+  moment if it comes early.
+- **Rift** is about choices: go forward, hold, go back, and when to cast.
+- **Skate** rolls by itself. One tap is one trick, and the room to clear an
+  obstacle is wide.
+
+## Where it lives
+
+- `livingroom/public/games/kit.js`: what the games share. The drawing
+  helpers, the sounds (made from tones, no sound files), and the runner: the
+  title screen, Pause, the result, the best score, and the loop.
+- `livingroom/public/games/<game>.js`: one file for each game.
+- `livingroom/public/games/hub.js`: the list of games. The game you are on
+  plays itself across the whole screen behind the five names.
+- `livingroom/public/games/game.html`, `games.css`, `boot.js`: one page for
+  the list and for every game. `/games/` is the list, `/games/tennis` is tennis.
+- `livingroom/server.mjs`: the door. `GAMES` is the closed list. The phone
+  sends `{type: 'game', id: 'tennis'}` (no id opens the list) and the address
+  is the P3's own, never the phone's. The status says which game is up
+  (`game`), and `games` is in `features` when the files are there.
+- `web/remote.html`, `remote.js`, `remote.css`: the Games button, the five
+  names, and the game pad (the face named `game`).
+- `server.py` (`LIVING_TAKES_TV`): opening a game brings the TV to the Jarvis
+  screen, the way opening an app does. A key in a game never does.
+- `homectl/activity.py`: the record of presses names a game from the closed
+  list (`game:golf`), and the screen row says which game is up.
+
+A game is not in `tvos/apps.json`. That list is public websites only, and a
+game is the TV's own page. The bedroom has no games: its remote never shows
+the button, because its TV does not list `games` in its features.
+
+### Back stays inside a game
+
+The browser's own Back would leave a game for whatever the tab showed before
+it (Netflix, say). So while a game is up, the P3 turns the remote's Back into
+Escape (`run` in `server.mjs`), and the game treats Escape as Pause.
+
+### A game talks to nothing
+
+Each page is served with rules that let it load from the P3 only and connect
+to nothing (`GAME_CSP`). There are no pictures and no sound files: everything
+on screen is drawn by code, and every sound is made from tones.
+
+## How a game is written
+
+A game is three functions and a few facts (`tennis.js` is the pattern):
+
+- `create(opts)` makes the starting state, a plain object.
+- `step(state, dt, input)` is the rules, one sixtieth of a second at a time.
+  `input.left` is true for the one step in which a tap arrived.
+- `draw(g, state, view)` paints that state on a board of 1920 by 1080.
+
+The rules never touch the page. That is what lets `node --test` play whole
+games with no browser. Three more things follow from it:
+
+- **The same seed and the same taps give the same game.** Every dice roll in
+  the rules comes from `rnd(state)`.
+- **Each game has a practice player** (`bot`). It plays behind the title
+  screen and behind the list of games, and it plays the checks.
+- **The picture is checked without a screen.** The checks run every game's
+  whole drawing code on a canvas that draws nothing, so a mistake in it throws.
+
+To add a sixth game: write `<game>.js`, then add its name to `GAMES` in
+`livingroom/server.mjs`, `GAMES` in `boot.js`, the buttons in
+`web/remote.html` and `GAMES` in `homectl/activity.py`. A check fails until
+all four lists agree.
+
+## How it is checked
+
+```
+cd livingroom && node --test test/games.test.mjs test/game-*.test.mjs
+.venv/bin/python -m unittest tests.test_the_games_on_the_living_room_tv
+node tools/remote_rpa.mjs --only games
+node tools/games_audit.mjs --out /tmp/games-audit
+```
+
+- **`games.test.mjs`** is the door and the contract. Which addresses and
+  presses the server takes. Every game played to its end by its practice
+  player, with wild presses, and with no presses. Then a real Chrome as the
+  TV, driven by the same requests the phone sends: the list, each game,
+  Pause, and the way back out.
+- **`game-<name>.test.mjs`** is each game's own rules.
+- **`test_the_games_on_the_living_room_tv.py`** is the Mini's half: the
+  phone names a game and never an address, and the record knows a game.
+- **`remote_rpa.mjs --only games`** taps the real phone page at two phone
+  sizes against a pretend TV: the button, the five names, each key of the
+  pad, a held arrow, Pause, Games, Home.
+- **`games_audit.mjs`** measures each game on a hidden TV: the time one frame
+  takes, the time a press takes to reach the page, and whether the page wrote
+  an error. It saves pictures of every screen to look at.
+- **`games_shots.mjs <game>`** takes pictures of one game at chosen moments.
+
+### What the checks found on 2026-10-07 (laptop, hidden Chrome as the TV)
+
+| Game | Work for one frame | Late frames in 10 s | A press reaches the page in | Its own checks |
+| --- | --- | --- | --- | --- |
+| Tennis | 0.3 ms | 0 of 599 | 2 ms | 11 |
+| Golf | 0.4 ms | 0 of 599 | 2 ms | 23 |
+| Brawl | 0.5 ms | 0 of 599 | 2 ms | 23 |
+| Rift | 0.7 ms | 0 of 599 | 2 ms | 23 |
+| Skate | 0.7 ms | 0 of 599 | 2 ms | 22 |
+
+- A TV shows a new picture every 16.7 ms, so a frame that takes under 1 ms
+  of work leaves the P3 a lot of room. The laptop is faster than the P3, and
+  this number does not include the time the graphics card takes to paint.
+- The 2 ms is from the P3's own door to the page. The trip from the phone to
+  the P3 comes on top: about 20 ms on home Wi-Fi.
+- 200 living room checks pass (`node --test test/*.test.mjs`), 28 of them
+  in `games.test.mjs`. The phone check passes at 390 and at 320 px wide.
+- The practice player's results set the levels. Tennis: a steady hand wins
+  on Easy and Normal, a shaky one loses on Hard. Brawl: the middle player
+  wins 24 of 24 on Easy and Normal, and 6 of 24 on Hard. Rift: about 100%,
+  55% and 25% on Easy, Normal and Hard. Golf: a steady player scores about
+  5 under for nine holes, a shaky one about 1 under. Skate: about 80,000,
+  35,000 and 9,000 points for a sure, a middling and a sloppy skater.
+
+**What no check can say.** No person has played these with the real remote
+on the real TV. The levels are set from the practice players, not from a
+thumb. The sounds are checked by name and never heard. Golf may be too easy
+for a steady hand (birdie is its normal score).
+
+## Putting it on the TV
+
+Not done. The living room TV is shared, so ask Chris first.
+
+1. **The Mini** gets the phone's half by a push (`web/remote.*`, `server.py`,
+   `homectl/activity.py`). A push is a deploy. Until the P3 has its half, the
+   Games button stays hidden, because the P3 does not list `games` yet.
+2. **The P3** gets its half by hand: copy `livingroom/server.mjs` and the
+   folder `livingroom/public/games/` into `C:\Users\Public\JarvisLivingRoom`,
+   then restart the server (`restart-jarvis-livingroom.ps1`). The games use
+   two fonts from `public/fonts`: `geist.woff2` and `anton-latin.woff2`. The
+   screensaver's clock uses the second one, so it should be there. Look
+   before the copy, because a missing font shows as plain letters, not as an
+   error. Stage the files and a `place.ps1` first, and read the TV before
+   the copy.
+3. **Then look at a real TV.** What the laptop cannot show: how smooth a game
+   is on the P3's own graphics, how late the TV draws a picture (its Game
+   mode cuts that), and how tennis feels with the real delay of a press.
+
+## Not built
+
+- **Two phones, two players.** Every phone sends the same keys, so the TV
+  cannot tell two players apart. Golf takes turns on one remote. A second
+  player in Tennis or Brawl needs the press to carry who sent it.
+- **A Games tile on the TV's own home screen.** Today a game starts from the
+  phone.
+- **The bedroom TV.** Its page comes from the Mini, and its browser engine is
+  a different one. The games are written to be moved (`tvos/` is the shared
+  place), but nothing there serves them.

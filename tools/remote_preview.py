@@ -150,13 +150,15 @@ class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture"]
+                "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "games"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
         # Windows' volume, as a number, and the keys it was pressed with.
         self.level, self.muted, self.keys = 30, False, []
         self.ultra, self.recent, self.url = None, [], None
+        # Which game is up: its id, "menu" for the list of games, or None.
+        self.game, self.game_keys = None, []
         self.ambient = {"sleeping": False, "scene": "generative", "rotating": True, "idleMinutes": 5,
                         "available": ["landscape", "futuristic", "generative", "aurora", "sky"],
                         "wallpaper": None}
@@ -170,7 +172,7 @@ class PretendP3:
             out = {"connected": True, "title": self.title, "url": None, "ambient": dict(self.ambient),
                    "room": "Living room", "device": "P3", "features": self.FEATURES,
                    "app": self.app, "url": self.url, "recent": self.recent[:6], "resume": {},
-                   "ultra": self.ultra,
+                   "ultra": self.ultra, "game": self.game,
                    "volume": {"level": self.level, "max": 100, "muted": self.muted, "age": 0}}
         elif tail == "/api/volume":
             out = {"ok": True, "level": self.level, "max": 100, "muted": self.muted}
@@ -239,7 +241,16 @@ class PretendP3:
             if self.ambient["sleeping"] and kind not in ("standby", "ambient_settings"):
                 self.ambient["sleeping"] = False
                 return {"ok": True, "woke": True, "message": "Living room is awake."}
-            if kind == "home":
+            if kind in ("home", "ultra", "launch", "open", "standby", "lightsync"):
+                self.game = None
+            if kind == "game":
+                self.game, self.app, self.ultra = a.get("id") or "menu", None, None
+                self.title = message = (a.get("id") or "games").capitalize()
+                self.video, self.url = None, None
+            elif kind == "key" and self.game:
+                self.game_keys.append(a.get("key"))
+                message = "Control sent"
+            elif kind == "home":
                 self.title, self.app, message, self.ultra = "Home", None, "Home", None
                 self.video, self.url = None, None
             elif kind == "ultra":

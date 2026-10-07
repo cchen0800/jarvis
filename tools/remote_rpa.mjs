@@ -16,7 +16,7 @@
 //          server with the real TV app behind it. tools/remote_real.py starts
 //          both and runs this; "YouTube" there is a test menu and a silent film.
 //
-//   node tools/remote_rpa.mjs [--only tv|phone|saver] [--live] [--shots DIR] [--media FILE] [--css FILE]
+//   node tools/remote_rpa.mjs [--only tv|phone|saver|games] [--live] [--shots DIR] [--media FILE] [--css FILE]
 //   node tools/remote_rpa.mjs --real URL [--shots DIR]
 //
 // --media runs the TV part on another copy of media.js, such as the last
@@ -1028,15 +1028,125 @@ async function saverFaces(browser, room, url) {
   await ctx.close();
 }
 
+// The games on the living room TV: the Games button, the five names, and
+// the game pad that takes the remote's place while a game is up. Real taps
+// at two phone sizes. What the phone sent is read off its own requests.
+async function gamesPad(browser, width, height) {
+  console.log(`\n== the games, on a phone ${width} px wide (real taps on /living-room/)`);
+  const ctx = await browser.newContext({viewport: {width, height}, deviceScaleFactor: 2, isMobile: true, hasTouch: true});
+  const page = await ctx.newPage();
+  await ctx.route('**/rtc/offer', route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true,"sdp":""}'}));
+  if (CSS) await ctx.route('**/remote.css*', route => route.fulfill({status: 200, contentType: 'text/css; charset=utf-8', body: readFileSync(CSS, 'utf8')}));
+  const sent = [];
+  page.on('request', r => {
+    if (r.method() !== 'POST' || !r.url().endsWith('/living-room/api/actions')) return;
+    try { for (const a of JSON.parse(r.postData()).actions) if (a.type !== 'media') sent.push(a.type === 'key' ? a.key : a.type === 'game' ? 'game:' + (a.id || '') : a.type); } catch {}
+  });
+  const state = () => page.evaluate(() => ({
+    up: [...document.querySelectorAll('#faces > .face')].filter(n => !n.hidden).map(n => n.dataset.face).join(','),
+    top: document.querySelector('#now-top').textContent, title: document.querySelector('#now-title').textContent}));
+  const face = async (want, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms && (await state()).up !== want;) await sleep(40); return (await state()).up; };
+  const tag = `games-${width}`;
+
+  // The bedroom has no games, so its remote has no button for them.
+  await page.goto(`http://127.0.0.1:${PORT}/remote`);
+  if (await settledFace(state) === 'off') await page.tap('#turn-on');
+  await face('home', 8000);
+  ok(await page.evaluate(() => document.querySelector('[data-go=games]').hidden), 'the bedroom remote has no Games button');
+
+  await page.goto(`http://127.0.0.1:${PORT}/living-room/`);
+  await settledFace(state);
+  if ((await state()).up !== 'home') await page.tap('[data-home]');
+  ok(await face('home', 8000) === 'home', 'the living room remote is on Home');
+  await sleep(500);
+  const chip = await page.evaluate(() => {
+    const b = document.querySelector('[data-go=games]'), r = b.getBoundingClientRect();
+    return {hidden: b.hidden, left: r.left, right: r.right, h: r.height, first: b === [...b.parentNode.children].find(n => !n.hidden)};
+  });
+  ok(!chip.hidden && chip.first && chip.left >= 0 && chip.right <= width, 'Games is the first button in its row, and all of it is on the page', `${Math.round(chip.left)} to ${Math.round(chip.right)} of ${width}`);
+  await page.locator('[data-go=games]').scrollIntoViewIfNeeded();
+  await page.tap('[data-go=games]');
+  await sleep(900);
+  const picks = await page.evaluate(() => {
+    const dock = document.querySelector('#dock').getBoundingClientRect();
+    return [...document.querySelectorAll('[data-game]')].map(b => { const r = b.getBoundingClientRect();
+      return {name: b.textContent, w: Math.round(r.width), h: Math.round(r.height), cut: b.scrollWidth > b.clientWidth, seen: r.top >= 0 && r.bottom <= dock.top && r.left >= 0 && r.right <= innerWidth}; });
+  });
+  ok(picks.length === 5 && picks.map(p => p.name).join() === 'Tennis,Golf,Brawl,Rift,Skate', 'the five games are offered by name', picks.map(p => p.name).join(', '));
+  ok(picks.every(p => p.seen && !p.cut && p.h >= 40), 'each name is whole, above the dock, and big enough to tap', picks.map(p => `${p.w}x${p.h}${p.seen ? '' : ' hidden'}${p.cut ? ' cut' : ''}`).join(' '));
+  if (SHOTS) await page.screenshot({path: join(SHOTS, tag + '-1-pick.png')});
+
+  const t0 = Date.now();
+  await page.tap('[data-game=golf]');
+  const up = await face('game'), took = Date.now() - t0;
+  ok(up === 'game' && took < 400, 'a tap on Golf brings up the game pad at once', `${up} after ${took} ms`);
+  await sleep(1800);   // past the next read of the TV, which must agree
+  const now = await state();
+  ok(now.up === 'game' && now.top === 'Games' && now.title === 'Golf', 'and it stays: the card reads Games, Golf', `${now.up}: ${now.top}, ${now.title}`);
+  ok(sent.join() === 'game:golf', 'the phone named the game and sent nothing else', sent.join(' '));
+  if (SHOTS) await page.screenshot({path: join(SHOTS, tag + '-2-pad.png')});
+
+  // The pad: five keys a thumb finds without a look, none on top of another.
+  const keys = await page.evaluate(() => {
+    const dock = document.querySelector('#dock').getBoundingClientRect();
+    return [...document.querySelectorAll('[data-game-key]'), document.querySelector('#game-list')].map(b => { const r = b.getBoundingClientRect();
+      return {key: b.dataset.gameKey || 'list', l: r.left, t: r.top, r: r.right, b: r.bottom, seen: r.top >= 0 && r.bottom <= dock.top + 1 && r.left >= 0 && r.right <= innerWidth}; });
+  });
+  const over = keys.some((a, i) => keys.some((b, j) => j > i && a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1));
+  ok(keys.length === 7 && keys.every(k => k.seen && k.r - k.l >= 48 && k.b - k.t >= 48), 'every key of the pad is on the page and at least 48 px', keys.map(k => `${k.key} ${Math.round(k.r - k.l)}x${Math.round(k.b - k.t)}`).join(', '));
+  ok(!over, 'no key lies over another');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#pad-key')).pointerEvents === 'none'), 'the pointer key is put away: a game takes taps only');
+
+  sent.length = 0;
+  for (const key of ['up', 'left', 'right', 'down', 'enter']) { await page.tap(`[data-game-key=${key}]`); await sleep(120); }
+  await sleep(400);
+  ok(sent.join() === 'up,left,right,down,enter', 'each key sends its own press, in order', sent.join(' '));
+  // A held arrow repeats (golf's aim). OK held is one press.
+  sent.length = 0;
+  const hold = async sel => { const b = await page.locator(sel).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await sleep(1100); await page.mouse.up(); await sleep(300); };
+  await hold('[data-game-key=left]');
+  const lefts = sent.filter(k => k === 'left').length;
+  ok(lefts >= 4 && lefts <= 8 && sent.length === lefts, 'an arrow held for a second repeats', `${lefts} presses`);
+  sent.length = 0;
+  await hold('[data-game-key=enter]');
+  ok(sent.join() === 'enter', 'OK held for a second is one press', sent.join(' '));
+
+  sent.length = 0;
+  await page.tap('[data-game-key=back]');
+  await sleep(400);
+  ok(sent.join() === 'back' && (await state()).up === 'game', 'Pause sends Back and the pad stays', sent.join(' '));
+  sent.length = 0;
+  await page.tap('#game-list');
+  await sleep(1800);
+  const list = await state();
+  ok(sent.join() === 'game:' && list.up === 'game' && list.title === 'Pick a game on the TV', 'Games puts the list on the TV and keeps the pad', `${sent.join(' ')}; ${list.title}`);
+  // The dock's own Back is the same Back.
+  sent.length = 0;
+  await page.tap('#dock [data-key=back]');
+  await sleep(400);
+  ok(sent.join() === 'back', 'the Back key in the dock reaches the game too', sent.join(' '));
+
+  const t1 = Date.now();
+  await page.tap('[data-home]');
+  const home = await face('home'), left = Date.now() - t1;
+  ok(home === 'home' && left < 400, 'Home leaves the game pad at once', `${home} after ${left} ms`);
+  await sleep(1800);
+  ok((await state()).up === 'home', 'and Home stays');
+  await ctx.close();
+}
+
 async function phonePart() {
   const browser = await launch();
   const proc = await preview();
   try {
+    if (ONLY === 'games') { await gamesPad(browser, 390, 844); await gamesPad(browser, 320, 568); return; }
     if (ONLY !== 'saver') {
       await phoneRoom(browser, 'bedroom', '/remote');
       await phoneRoom(browser, 'living', '/living-room/');
       await livingTv(browser);
       await narrowHome(browser);
+      await gamesPad(browser, 390, 844);
+      await gamesPad(browser, 320, 568);
     }
     await saverFaces(browser, 'bedroom', `http://127.0.0.1:${PORT}/remote`);
     await saverFaces(browser, 'living', `http://127.0.0.1:${PORT}/living-room/`);
@@ -1053,7 +1163,7 @@ if (REAL) {
     await saverFaces(browser, 'bedroom, the real TV app', REAL);
   } finally { await browser.close(); }
 } else {
-  if (ONLY !== 'phone' && ONLY !== 'saver') { await tvPart(); if (LIVE) await livePart(); }
+  if (ONLY !== 'phone' && ONLY !== 'saver' && ONLY !== 'games') { await tvPart(); if (LIVE) await livePart(); }
   if (ONLY !== 'tv') await phonePart();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nevery check passed');

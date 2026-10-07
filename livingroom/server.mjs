@@ -33,6 +33,19 @@ const theme=file => {
   const own=join(ROOT,'public','themes',file);
   return existsSync(own)?own:join(ROOT,'..','design','screensavers',file);
 };
+// The five games (public/games/, design/GAMES.md). Each is a page this
+// machine serves to its own TV: the phone names a game from this list and
+// the address is ours. Nothing in a game talks to the network.
+export const GAMES={tennis:'Tennis',golf:'Golf',brawl:'Brawl',rift:'Rift',skate:'Skate'};
+const GAME_FILE=/^\/games\/[a-z]+\.(js|css)$/;
+const GAME_CSP="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+// Which game an address is: its id, "menu" for the list of games, or null.
+export function gameAt(url,port) {
+  let u;try {u=new URL(url);} catch {return null;}
+  if(u.protocol!=='http:' || u.hostname!=='127.0.0.1' || Number(u.port)!==port) return null;
+  const m=/^\/games\/?([a-z]*)$/.exec(u.pathname);
+  return !m?null:!m[1]?'menu':Object.hasOwn(GAMES,m[1])?m[1]:null;
+}
 // Remembers the last few apps opened, newest first, with the page each one
 // was left on, for the Continue row. Resume opens that page, not the app's
 // front door. The page is the browser's own record (place), never a URL a
@@ -236,6 +249,10 @@ export function validateAction(action) {
     if (feed!=='all' && !(Number.isInteger(feed) && feed>=1 && feed<=10)) throw new Error('Pick a feed from 1 to 10, or all of them.');
     return {type:'ultra_do',do:action.do,feed};
   }
+  if (action.type==='game') {
+    if(action.id!==undefined && !Object.hasOwn(GAMES,action.id)) throw new Error('Unknown game.');
+    return {type:'game',...(action.id?{id:action.id}:{})};
+  }
   if (action.type==='launch') {
     const service=catalog.find(s=>s.id===action.service); if (!service) throw new Error('Unknown streaming service.');
     if (action.query!==undefined) {
@@ -316,7 +333,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     }
     // A press that goes somewhere new (an app, a link, Home) wakes the
     // screen and goes; any other press only wakes it.
-    if(['launch','open','ultra','home'].includes(action.type)) {woke=null;await browser.wake?.();}
+    if(['launch','open','ultra','home','game'].includes(action.type)) {woke=null;await browser.wake?.();}
     else if(await browser.wake?.())return {woke:true,message:'Living room is awake.'};
     if(action.type==='media') {
       if(!browser.media) throw new Error('This P3 has no video controls yet.');
@@ -330,6 +347,18 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
       return got ? {message:got.say || 'Full screen',media:mediaRow(got)} : {message:'No video on this page'};
     }
     if(action.type==='home') {await leaving();return browser.homePage();}
+    // A game, or the list of games with no id. It opens like an app, so
+    // Home ends it.
+    if(action.type==='game') {
+      await leaving();
+      return {...await browser.navigate(gamesUrl()+(action.id || '')),message:action.id?GAMES[action.id]:'Games'};
+    }
+    // Back in a game is the game's own Back (its pause, or its way out to
+    // the list). The browser's Back would leave for the page before it.
+    if(action.type==='key' && action.key==='back' && await gameNow()) {
+      await browser.input({type:'key',key:'escape'});
+      return {message:'Control sent'};
+    }
     if(action.type==='ultra') {
       if(!browser.ultra) throw new Error('This TV has no ultra scroll.');
       if(!browser.ultraState()) await leaving();
@@ -385,6 +414,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
   // HBO Max closed and opened again has the same address. That rule now
   // holds only while a thing that is no tile is selected (a title page's
   // <main>), which is where a second Tab would walk the highlight.
+  const gamesUrl=()=>'http://127.0.0.1:'+server.address().port+'/games/';
+  async function gameNow() {
+    try {return gameAt((await browser.status()).url,server.address().port);} catch {return null;}
+  }
   let woke=null;
   async function wakeHighlight() {
     if(!browser.selected) return;
@@ -484,6 +517,13 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         return respond(200,readFileSync(shared(file),'utf8'),{'Content-Type':type+'; charset=utf-8',
           'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
+      // The games: one page for the list and for each game, and its scripts.
+      if(req.method==='GET' && (gameAt('http://127.0.0.1:'+server.address().port+path,server.address().port) || GAME_FILE.test(path))) {
+        const name=GAME_FILE.test(path)?path.slice('/games/'.length):'game.html',file=join(ROOT,'public','games',name);
+        if(!existsSync(file)) return respond(404,{error:'No such game.'});
+        const type=name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html';
+        return respond(200,readFileSync(file,'utf8'),{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':GAME_CSP});
+      }
       if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog,groups});
       if(req.method==='GET' && path==='/api/display') {
         if(!loopback(req.socket.remoteAddress)) return respond(403,{error:'Pairing codes are only shown on the P3 screen.'});
@@ -519,11 +559,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
+        const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
         const volume=browser.volumeKnown?.();
-        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null,...(volume?{volume}:{})});
+        return respond(200,{...state,...(atHome?{title:'Home'}:{}),room:'Living room',device:'P3',features,app,recent:recent.ids,resume:recent.resume(),ultra:browser.ultraState?.() || null,game,...(volume?{volume}:{})});
       }
       // The volume asked of Windows now, for the moment the slider opens.
       if(req.method==='GET' && path==='/api/volume') {

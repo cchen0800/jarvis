@@ -124,5 +124,7 @@ Ideas not built, in the order they would matter:
   own display to sleep (`SC_MONITORPOWER`); the TV itself is IR only.
 - **Jarvis's own apps as tiles:** 2048, the weather page, the camera for
   the living room TV. All exist as pages already.
+  (Since 2026-10-07 the living room has five games of its own, opened
+  from the phone and not from a tile: `design/GAMES.md`.)
 - **A quick menu on the TV** on a long press of Home, once the panel can
   show the launcher's overlay above an app.

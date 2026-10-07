@@ -1577,7 +1577,7 @@ def _living_sleep_now() -> None:
 # Presses that put something new on the living room TV. The bedroom turns
 # its TV to the Mini for these (`asked=True`); the living room turns its TV
 # to the Jarvis PC, and wakes it when it is off.
-LIVING_TAKES_TV = frozenset({"launch", "open", "lightsync", "ultra"})
+LIVING_TAKES_TV = frozenset({"launch", "open", "lightsync", "ultra", "game"})
 
 
 def _living_tv_follow(actions) -> bool:

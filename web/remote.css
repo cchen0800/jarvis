@@ -355,6 +355,23 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .act.offer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Ultra scroll: the TV in small, the feed buttons, the swipe area. */
+/* The game pad: the ring of arrows from the Arrows pad, as large as the
+   face allows, because a game is played without looking down. */
+.face-game { border-radius: 30px; padding: 12px; gap: 10px; }
+.gamepad { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; --dp: min(360px, 96cqmin); }
+.gamepad::before { content: ""; grid-area: 1 / 1; width: var(--dp); height: var(--dp); border-radius: 50%; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2); }
+.gamepad > button { grid-area: 1 / 1; position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }
+.gamepad .dir { width: max(56px, calc(var(--dp) * .3)); height: max(56px, calc(var(--dp) * .3)); border-radius: 50%; color: var(--ink); --press: .88; transition: transform var(--t-press) var(--ease-out), background-color .16s ease; }
+.gamepad .dir:active, .gamepad .dir.is-pressed { background: rgba(255, 255, 255, .16); }
+.gamepad .up { translate: 0 calc(var(--dp) * -.34); }
+.gamepad .down { translate: 0 calc(var(--dp) * .34); }
+.gamepad .left { translate: calc(var(--dp) * -.34) 0; }
+.gamepad .right { translate: calc(var(--dp) * .34) 0; }
+.gamepad .ok { width: calc(var(--dp) * .36); height: calc(var(--dp) * .36); border-radius: 50%; background: var(--white); color: var(--dark); font-size: 18px; font-weight: 700; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); --press: .9; }
+.game-ways { display: flex; gap: 10px; }
+.game-ways .key { flex: 1; height: 52px; border-radius: 26px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; color: var(--ink); background: var(--fill); border: .5px solid rgba(255, 255, 255, .16); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; --press: .92; }
+.game-picks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.game-picks .pill.big { padding: 0; font-size: 13px; }
 .face-ultra { border-radius: 30px; padding: 12px; container-type: size; }
 .ultra { position: absolute; inset: 12px; display: flex; flex-direction: column; gap: 10px; }
 .ultra-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -417,7 +434,7 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 
 /* Faces: each kind of thing on the TV keeps only the buttons that work on
    it. Ultra scroll moves with swipes, so the Pointer key steps aside. */
-body[data-face="ultra"] #pad-key, body[data-face="off"] #pad-key, body[data-face="screensaver"] #pad-key { opacity: .35; pointer-events: none; }
+body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-face="off"] #pad-key, body[data-face="screensaver"] #pad-key { opacity: .35; pointer-events: none; }
 
 /* ---------------------------------------------------------------- Lights */
 .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

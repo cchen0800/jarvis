@@ -1,0 +1,29 @@
+/* The games draw on one board of 1920 by 1080. The page only fits that board
+   to the TV and loads the two fonts. */
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-latin.woff2") format("woff2"), url("/fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Anton";
+  src: url("/fonts/anton-latin.woff2") format("woff2");
+  font-display: block;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #06080f;
+  overflow: hidden;
+  cursor: none;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(100vw, 177.78vh);
+  height: min(100vh, 56.25vw);
+  display: block;
+}

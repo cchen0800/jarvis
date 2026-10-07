@@ -55,6 +55,8 @@ JUMP_S = 20                        # a video this far from where it should be ha
 # query can be a sign-in code or a tracking id, and is dropped.
 KEEP_QUERY = frozenset(("v", "list", "q", "query", "search_query", "k", "jbv"))
 ROOMS = {"bedroom": "Bedroom", "living": "Living room"}
+# The living room's games, the same list as livingroom/server.mjs (GAMES).
+GAMES = frozenset(("tennis", "golf", "brawl", "rift", "skate"))
 
 
 # ------------------------------------------------------------ what is kept
@@ -97,6 +99,9 @@ def screen_of(status) -> dict:
     ultra = status.get("ultra")
     if isinstance(ultra, dict) and ultra.get("count"):
         out["ultra"] = int(ultra["count"])
+    game = status.get("game")
+    if game in GAMES or game == "menu":
+        out["game"] = game
     return out
 
 
@@ -164,6 +169,10 @@ def _name(a) -> str | None:
                 + ("+resume" if a.get("resume") is True else ""))
     if kind in ("home", "ambient", "lightsync", "text", "open"):
         return kind
+    if kind == "game":
+        # One of the living room's five games, or the list of them.
+        game = a.get("id")
+        return "game" if game is None else "game:" + game if game in GAMES else "other"
     if kind == "click":
         return "click:right" if a.get("button") == "right" else "click"
     if kind == "theme" and a.get("step") in (1, -1):

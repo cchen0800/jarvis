@@ -215,6 +215,23 @@ desktop, or `C:\Users\Public\restart-jarvis-livingroom.ps1` over ssh. One
 run is enough. The server opens the browser one time, waits up to 60 seconds
 for it, and then looks for it again every 5 seconds until the TV attaches.
 
+## Games
+
+Five games play on this TV from the phone remote: Tennis, Golf, Brawl, Rift
+and Skate (`public/games/`, and `design/GAMES.md` for all of it). On the
+remote's Home, tap **Games**, then a game. The remote becomes a game pad.
+
+- **The phone names a game** (`{type: 'game', id: 'tennis'}`; no id opens the
+  list) and the page is this machine's own: `/games/` and `/games/tennis`.
+  `GAMES` in `server.mjs` is the closed list.
+- **Taps only.** A press reaches a page as a key that goes down and up at
+  once, so nothing can be held. Every game is made for that.
+- **Back is the game's Pause.** While a game is up the server sends Escape
+  for the remote's Back. The browser's own Back would leave the game.
+- **The P3 copy needs** `server.mjs` (restart) and the whole `public/games/`
+  folder. Until it has them it does not list `games` in its features, and the
+  remote shows no Games button.
+
 ## Light sync
 
 An animation on the TV that carries on into the Govee strip behind it. The

@@ -72,6 +72,7 @@
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
     <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10.5" rx="5.25"/><path d="M7.5 10.2v4M5.5 12.2h4"/><path d="M15.4 13.6h.01M18 11h.01"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5"/><path d="M19.4 10A8 8 0 1 0 20 14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -130,6 +131,7 @@
           <div class="row-head"><h3>Apps</h3><button type="button" class="pill" id="all-apps" aria-expanded="false">All</button></div>
           <div class="app-grid" id="apps" role="group" aria-label="Apps"></div>
           <div class="chips" id="home-chips" role="group" aria-label="More">
+            <button type="button" class="chip-btn" data-go="games" data-needs="games"><svg class="ic s18" aria-hidden="true"><use href="#i-gamepad"/></svg>Games</button>
             <button type="button" class="chip-btn" data-go="ultra" data-needs="ultra"><svg class="ic s18" aria-hidden="true"><use href="#i-grid"/></svg>Ultra scroll</button>
             <button type="button" class="chip-btn" data-go="screensaver" data-needs="standby"><svg class="ic s18" aria-hidden="true"><use href="#i-moon"/></svg>Screensaver</button>
             <button type="button" class="chip-btn" data-go="lightsync" data-needs="lightsync"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Light sync</button>
@@ -139,6 +141,16 @@
             <div class="two-buttons">
               <button type="button" class="pill big white" data-ultra-site="tiktok">TikTok</button>
               <button type="button" class="pill big white" data-ultra-site="reels">Reels</button>
+            </div>
+          </div>
+          <!-- The five games on the living room TV (livingroom/public/games). -->
+          <div class="ultra-start" id="games-start" hidden>
+            <div class="game-picks" role="group" aria-label="Games">
+              <button type="button" class="pill big white" data-game="tennis">Tennis</button>
+              <button type="button" class="pill big white" data-game="golf">Golf</button>
+              <button type="button" class="pill big white" data-game="brawl">Brawl</button>
+              <button type="button" class="pill big white" data-game="rift">Rift</button>
+              <button type="button" class="pill big white" data-game="skate">Skate</button>
             </div>
           </div>
         </div>
@@ -248,6 +260,22 @@
             <button type="button" class="glass key" data-ultra-way="prev" data-press aria-label="Previous video"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
             <button type="button" class="glass key" data-ultra-way="next" data-press aria-label="Next video"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
           </div>
+        </div>
+      </div>
+
+      <!-- A game is on the TV: the arrows and OK, large, and two keys under
+           them. A game takes taps only, so there is no pointer here. -->
+      <div class="face face-game glass" data-face="game" hidden>
+        <div class="gamepad" id="gamepad" role="group" aria-label="Game keys">
+          <button type="button" class="dir up" data-game-key="up" aria-label="Up"><svg class="ic s26" aria-hidden="true"><use href="#i-up"/></svg></button>
+          <button type="button" class="dir left" data-game-key="left" aria-label="Left"><svg class="ic s26" aria-hidden="true"><use href="#i-left"/></svg></button>
+          <button type="button" class="ok" data-game-key="enter">OK</button>
+          <button type="button" class="dir right" data-game-key="right" aria-label="Right"><svg class="ic s26" aria-hidden="true"><use href="#i-right"/></svg></button>
+          <button type="button" class="dir down" data-game-key="down" aria-label="Down"><svg class="ic s26" aria-hidden="true"><use href="#i-down"/></svg></button>
+        </div>
+        <div class="game-ways">
+          <button type="button" class="glass key" data-game-key="back">Pause</button>
+          <button type="button" class="glass key" id="game-list">Games</button>
         </div>
       </div>
 

@@ -126,6 +126,21 @@ shows only on his iPhone: iOS shows a Home Screen page in its own way (a
 shorter page, its own colour behind the status bar), and Safari, a Mac and
 the Browser pane do not. The steps are at the top of the script.
 
+The five games on the living room TV (`livingroom/public/games/`,
+`design/GAMES.md`) have their own checks. All of them run on the laptop
+with a hidden Chrome as the TV, and no room is real.
+
+```
+cd livingroom && node --test test/games.test.mjs test/game-*.test.mjs   # the door, every game's rules, a real Chrome
+node tools/remote_rpa.mjs --only games    # real taps on the phone's Games button and game pad
+node tools/games_audit.mjs                # frame time, press delay and pictures of every screen
+node tools/games_shots.mjs skate          # pictures of one game at chosen moments
+```
+
+A game takes taps only: a press reaches the TV page as a key that goes down
+and up at once, so nothing can be held. Look at the pictures after any change
+to how a game draws. A check cannot tell you that it looks wrong.
+
 `tools/panel_probe/` opens a real site (YouTube, Netflix) in the TV app's
 browser engine on the laptop, with the TV app's full screen script and
 `tvos/media.js`. Use it when a fault shows only on a real site. The build

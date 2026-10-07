@@ -639,7 +639,7 @@
   const atHome = x => !x.app && (!x.title || x.title === 'Home');
   function appOpen() {
     const s = here(), x = s.status;
-    return Boolean(x && x.connected && !x.ultra && !(x.ambient && x.ambient.sleeping) && (s.opening || !atHome(x)));
+    return Boolean(x && x.connected && !x.ultra && !x.game && !(x.ambient && x.ambient.sleeping) && (s.opening || !atHome(x)));
   }
   function faceNow() {
     const s = here(), x = s.status;
@@ -648,6 +648,7 @@
     if (x.ultra) return 'ultra';
     if (x.ambient && x.ambient.sleeping) return 'screensaver';
     if (s.opening) return 'browse';
+    if (x.game) return 'game';
     if (atHome(x)) return 'home';
     if (s.media) return s.media.kind === 'music' ? 'music' : 'video';
     return 'browse';
@@ -816,6 +817,8 @@
       top = 'Ultra scroll';
       title = x.ultra.count + ' ' + (ULTRA_NAMES[x.ultra.service] || '') + (x.ultra.count === 1 ? ' feed' : ' feeds');
       sub = sleep;
+    } else if (face === 'game') {
+      ic = 'gamepad'; top = 'Games'; title = GAME_NAMES[x.game] || 'Pick a game on the TV'; sub = sleep;
     } else if (face === 'screensaver') {
       ic = 'moon'; title = 'Screensaver'; sub = saverName();
     } else if (face === 'home') {
@@ -1220,7 +1223,7 @@
   function goHome() {
     const s = here();
     if (!send({type: 'home'})) return;
-    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null};
+    if (s.status) s.status = {...s.status, app: null, title: 'Home', url: null, ultra: null, game: null};
     if (s.status?.ambient) saverSaid(false, s);
     s.opening = null; s.media = null; shown = '';
     paintStatus();
@@ -2185,10 +2188,15 @@
   // The rest of Home: ultra scroll, the screensaver and light sync.
   for (const b of $$('[data-go]')) b.addEventListener('click', () => {
     const what = b.dataset.go, s = here();
-    if (what === 'ultra') {
-      const box = $('#ultra-start');
+    if (what === 'ultra' || what === 'games') {
+      const box = $(what === 'ultra' ? '#ultra-start' : '#games-start');
+      $(what === 'ultra' ? '#games-start' : '#ultra-start').hidden = true;
       box.hidden = !box.hidden;
-      if (!box.hidden) play(box, [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+      if (!box.hidden) {
+        play(box, [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+        // The box opens under the last row, which on a small phone is off the page.
+        box.scrollIntoView({block: 'center', behavior: 'smooth'});
+      }
       return;
     }
     if (what === 'screensaver') {
@@ -2207,6 +2215,34 @@
       if (send({type: 'lightsync'}, true)) { shown = ''; pollSoon(500, 2000); }
     }
   });
+
+  // ------------------------------------------------------------- the games
+  // Five games on the living room TV (livingroom/public/games). The phone
+  // names a game and the TV's own machine has the page. While one is up the
+  // face is a game pad: the arrows, OK, Pause and the list of games.
+  const GAME_NAMES = Object.fromEntries($$('[data-game]').map(b => [b.dataset.game, b.textContent]));
+  async function openGame(id) {
+    const s = here(), on = s.status?.game;
+    if (room.key === 'living' && !on && !mayTakeTv('Games')) return;
+    const r = room;
+    // Drawn at once: the game pad comes up before the TV has the page.
+    if (s.status) s.status = {...s.status, game: id || 'menu', app: null, ultra: null, title: GAME_NAMES[id] || 'Games'};
+    if (s.status?.ambient) saverSaid(false, s);
+    s.opening = null; s.media = null; shown = '';
+    $('#games-start').hidden = true;
+    paintStatus();
+    try {
+      await tvAction(id ? {type: 'game', id} : {type: 'game'});
+    } catch (e) { say(e.message, true); }
+    if (r === room) pollSoon(400, 1500);
+  }
+  for (const b of $$('[data-game]')) b.addEventListener('click', () => openGame(b.dataset.game));
+  $('#game-list').addEventListener('click', () => openGame());
+  // Hold an arrow to keep it going (golf's aim). OK and Pause go once.
+  for (const b of $$('[data-game-key]')) {
+    const key = b.dataset.gameKey;
+    onPress(b, () => send({type: 'key', key}), key !== 'enter' && key !== 'back');
+  }
 
   // ------------------------------------------------------------- Off face
   // The TV is dark, or the living room's P3 does not answer. One big

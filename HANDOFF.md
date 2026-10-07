@@ -1,3 +1,42 @@
+# Handoff: five games on the living room TV (2026-10-07, night)
+
+Chris: "five new mini games for the Jarvis in the living room that players
+can play on their remote. Tennis, golf, something like Brawlhalla, something
+like League. Cool animations, simple, lightweight, beautiful, fun. Fully test
+them out."
+
+**Built and checked on the laptop only. Nothing is on the P3, nothing is
+pushed, and no TV has shown a game.** `design/GAMES.md` has all of it: how to
+play, where the code is, how it is checked, and how to put it on the TV.
+
+- **The games:** Tennis, Golf, Brawl (a fight on a floating island), Rift
+  (one lane, two bases, three heroes) and Skate (Los Angeles at sunset, real
+  trick names). Each is one file in `livingroom/public/games/`, drawn by
+  code, with no pictures and no sound files.
+- **How one starts:** Games on the remote's Home (living room only), then a
+  game. The phone sends `{type: 'game', id}` and the P3 opens its own page.
+  The remote becomes a game pad: four arrows, OK, Pause, Games.
+- **The rule under all five:** a press reaches the TV page as a key that
+  goes down and up at once. Nothing can be held. Each game is made for taps.
+- **Checked:** 200 living room checks pass (130 of them new), plus 13 Python
+  checks for the Mini's half, real taps on the phone page at two sizes, and
+  an audit on a hidden TV: no late frame in 10 seconds of any game, and a
+  press reaches the page in 2 ms.
+- **Not known:** how they feel with the real remote on the real TV. The
+  levels come from practice players, not from a person. No sound was heard.
+
+## What is next, in order
+
+1. **Ask Chris, then put it on the TV.** The Mini's half is a push
+   (`web/remote.*`, `server.py`, `homectl/activity.py`). The P3's half is by
+   hand: `livingroom/server.mjs` and the folder `livingroom/public/games/`,
+   then a restart. Until the P3 has it, the Games button stays hidden.
+2. **Play each one for five minutes** and write down what feels wrong. The
+   first things to look at: tennis's timing with the TV's own delay (turn on
+   the TV's Game mode), Brawl on Normal, and whether Golf is too easy.
+3. **Two players** needs the press to say who sent it. Today every phone
+   sends the same keys.
+
 # Handoff: the screensaver comes up and goes away with one animation (2026-10-04, night)
 
 Chris: "Can we add an animation, like a really nice, beautiful one when I hit
