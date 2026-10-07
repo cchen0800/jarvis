@@ -255,42 +255,71 @@ setup() {
 # merge_in <name> <sha>: merge another lane's last good commit. The island's
 # quick checks run on the result; if the merge clashes or they fail, the
 # branch goes back and that commit is not tried again.
-merge_in() {
-  local name="$1" sha="$2" refused="$STATE/refused-$1.sha"
-  [[ -z "$sha" ]] && return 0
-  git -C "$WORK" merge-base --is-ancestor "$sha" HEAD 2>/dev/null && return 0
-  [[ "$(cat "$refused" 2>/dev/null)" == "$sha" ]] && return 0
+# The files the TV page's build writes. A clash in one of them is no clash:
+# the build writes them again after the merge.
+BUILT=(design/screensavers/78-smiski-town.html livingroom/public/games/island.html
+  livingroom/public/games/island.css livingroom/public/games/island.js)
+take_lock() {
   until mkdir "$ISLAND_LOCK" 2>/dev/null; do
     local owner; owner=$(cat "$ISLAND_LOCK/pid" 2>/dev/null)
     [[ -n "$owner" ]] && ! kill -0 "$owner" 2>/dev/null && rm -rf "$ISLAND_LOCK"
     sleep 5
   done
   print -r -- $$ > "$ISLAND_LOCK/pid"
+}
+# settle <lane> <file...>: two lanes changed the same lines. Left alone, each
+# lane leaves the other's work out from then on, so a short session settles
+# the clash and keeps both sides. It may change only those files (and the
+# built ones), and it leaves the merge for the runner to finish.
+settle() {
+  local name="$1"; shift
+  local src=("$@") f out="$LOGDIR/merge-$name-settle.txt"
+  log "the $name lane's work clashes with this lane in: ${src[*]}; a short session settles it"
+  local prompt="A git merge is under way in this folder: the $name lane's work joins the $LANE lane.
+These files hold clash markers: ${src[*]}.
+Settle each clash so that the work of both sides stays. First read what each side meant: git log --merge -p -- <file>.
+Rules: change only those files. Do not commit. Do not run git merge --abort, git reset, git checkout, git stash or git restore. Leave no <<<<<<< or >>>>>>> lines.
+Then run these, and if one fails because of how you settled a clash, fix it in the same files:
+python3 design/village/build_theme.py && node design/village/map_check.mjs && node design/village/life_check.mjs 120
+End with one line: what you kept from each side."
+  ( cd "$WORK" || exit 1; export PGID_FILE="$LOGDIR/pgid"
+    with_timeout 1200 "$CLAUDE" -p "$prompt" --settings "$FENCE/settings.json" --permission-mode acceptEdits \
+      --strict-mcp-config --mcp-config "$FENCE/mcp-none.json" --max-turns 80 ${MODEL:+--model "$MODEL"} > "$out" 2>&1 )
+  sweep
+  [[ "$(fence_sum)" == "$FENCE_SUM" ]] || die "the frozen fence changed while a clash was settled; stopping"
+  git -C "$WORK" rev-parse -q --verify MERGE_HEAD >/dev/null || return 1
+  for f in $src; do
+    [[ -f "$WORK/$f" ]] || return 1
+    grep -q -E '^(<<<<<<<|>>>>>>>)( |$)' "$WORK/$f" && return 1
+  done
+  local changed; changed=(${(f)"$(git -C "$WORK" diff --name-only)"})
+  for f in $changed; do (( ${src[(Ie)$f]} || ${BUILT[(Ie)$f]} )) || return 1; done
+  git -C "$WORK" add -- $src
+}
+merge_in() {
+  local name="$1" sha="$2" refused="$STATE/refused-$1.sha"
+  [[ -z "$sha" ]] && return 0
+  git -C "$WORK" merge-base --is-ancestor "$sha" HEAD 2>/dev/null && return 0
+  [[ "$(cat "$refused" 2>/dev/null)" == "$sha" ]] && return 0
   if ! git -C "$WORK" merge -q --no-edit -m "The $name lane's work joins the $LANE lane" "$sha" >>"$LOGDIR/runner.log" 2>&1; then
-    # A clash only in files the TV page's build writes is no clash: build them again.
     local clash; clash=(${(f)"$(git -C "$WORK" diff --name-only --diff-filter=U)"})
-    local fixed=0
-    if (( $#clash )) && [[ -f "$WORK/design/village/build_theme.py" ]]; then
-      git -C "$WORK" checkout -q --ours -- $clash 2>/dev/null
-      if (cd "$WORK" && python3 design/village/build_theme.py >>"$LOGDIR/merge-$name.log" 2>&1); then
-        fixed=1
-        local f; for f in $clash; do
-          grep -q '^<<<<<<<' "$WORK/$f" 2>/dev/null && fixed=0
-          # The build left it as ours: it is not a file the build writes.
-          git -C "$WORK" diff --quiet "$GOOD" -- "$f" 2>/dev/null && fixed=0
-        done
-      fi
-    fi
-    if (( fixed )); then
-      git -C "$WORK" add -- $clash && git -C "$WORK" commit -q --no-edit >>"$LOGDIR/runner.log" 2>&1 || fixed=0
+    local built=() src=() f fixed=0
+    for f in $clash; do if (( ${BUILT[(Ie)$f]} )); then built+=("$f"); else src+=("$f"); fi; done
+    if (( $#clash )); then
+      fixed=1
+      (( $#built )) && { git -C "$WORK" checkout -q --ours -- $built && git -C "$WORK" add -- $built || fixed=0; }
+      (( fixed && $#src )) && { settle "$name" $src || fixed=0; }
+      (( fixed )) && { git -C "$WORK" commit -q --no-edit >>"$LOGDIR/runner.log" 2>&1 || fixed=0; }
     fi
     if (( ! fixed )); then
-      git -C "$WORK" merge --abort 2>/dev/null; git -C "$WORK" reset -q --hard "$GOOD"; rm -rf "$ISLAND_LOCK"
+      git -C "$WORK" merge --abort 2>/dev/null; git -C "$WORK" reset -q --hard "$GOOD"
       print -r -- "$sha" > "$refused"; log "the $name lane's ${sha[1,7]} clashes with this lane in: ${clash[*]}; left out"
       return 0
     fi
-    log "the $name lane's ${sha[1,7]} clashed only in built files; built them again"
+    if (( $#src )); then log "the $name lane's ${sha[1,7]} clash in ${src[*]} was settled"
+    else log "the $name lane's ${sha[1,7]} clashed only in built files; built them again"; fi
   fi
+  take_lock
   local bad=""
   # Two lanes' changes to the TV page's parts make a page neither built: build it again.
   if [[ -f "$WORK/design/village/build_theme.py" ]]; then
@@ -302,6 +331,8 @@ merge_in() {
       bad="the TV page's build"
     fi
   fi
+  [[ -z "$bad" && -f "$WORK/design/village/map_check.mjs" ]] && { (cd "$WORK" && node design/village/map_check.mjs >>"$LOGDIR/merge-$name.log" 2>&1) || bad="the map check"; }
+  [[ -z "$bad" && -f "$WORK/design/village/life_check.mjs" ]] && { (cd "$WORK" && node design/village/life_check.mjs 600 >>"$LOGDIR/merge-$name.log" 2>&1) || bad="the walking check"; }
   [[ -z "$bad" ]] && { (cd "$WORK" && .venv/bin/python -m unittest discover -s tests -p 'test_island*.py' -t . >>"$LOGDIR/merge-$name.log" 2>&1) || bad="the island's tests"; }
   [[ -z "$bad" && -f "$WORK/tools/island_story_check.py" ]] && { (cd "$WORK" && .venv/bin/python tools/island_story_check.py >>"$LOGDIR/merge-$name.log" 2>&1) || bad="the story check"; }
   [[ -z "$bad" && -f "$WORK/tools/island_sim.py" ]] && { (cd "$WORK" && .venv/bin/python tools/island_sim.py --gate >>"$LOGDIR/merge-$name.log" 2>&1) || bad="the test player"; }

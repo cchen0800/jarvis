@@ -492,3 +492,82 @@ Proof: the report lists 6 landed items, each hash checked against the list. No p
 Files: design/village/game/reports/2026-10-07-0940.md, design/village/game/JOURNAL.md
 Commit: this one
 For the next session: T029 (the view that flies to a place) is next. Read the last BUILD block for how `orbit.js` aims and fits.
+
+## BUILD T029 (the TV's part), 2026-10-07 11:45
+Outcome: A `fly` message with a place's node now flies the TV's view there in 1.8 seconds, keeps it there 20 seconds, and flies back to the slow circle. A second tap while it flies sets off from where the camera is, so the view never jumps back. The phone's map to send it is T029b.
+Proof:
+- `tests.test_island_fly`: 4 new tests. A node becomes a spot on the ground and a bad name does nothing; six places (square, pier end, tower, mountain top, lighthouse, pond) are reached within 1.8 s, looked at dead on, with the camera never under the ground or in a house and no frame over 6 units; a second tap halfway moves the camera under 1 unit on its first frame. The old code has no `flyTo` or `PLACE`, so all four fail without the change.
+- A film on the built page in Playwright (scratch script, 7 flights, 30 frames a second): looked at. Each place fills the picture; the mid-flight tap to the mill went on with no jump. No page error. Kept as `shots/tv-map-fly.jpg`. The big moves the film counted all came on the frame after a screenshot, when the page's own clock had run on; the node test measures the flight itself.
+- `map_check`: all clear. `life_check 600`: nothing wrong (Find still uses `CLOSE`). `bench.sh 200 2`: draw 4.5 ms, 95% under 6.4 ms (bar 8; the machine is busy with two other lanes, and a fly adds no work when none is on).
+- Whole suite: 2946 ran, 3 failures, all known: the wake test, the token test with no `.env`, the clock file's timing test.
+Files: design/village/close.js (PLACE, makeClose's `o` and `from`), design/village/orbit.js (fly), design/village/game.js (flyTo), design/village/theme.html, tests/test_island_fly.py, design/village/game/HOW.md
+Commit: 363dfc5, and this one (the mark, F005 and the journal)
+For the next session:
+- T029b, the phone's map, is next for the main lane. It sends `{"type": "island", "fly": "<node>"}`; the door already checks a node name. Pick the places from `PLACES` or a short list of nodes (the square `qs`, the pier `j3`, the tower `x2`, the mountain `o2`, the lighthouse `t2`, the pond `pc`, the mill `wm2`, the skate spot `k6`).
+- A drag during a flight does nothing for about 24 seconds. I added F005 (P2) right after T029 so it comes before T029b.
+- `PLACE` sits beside `CLOSE` in `close.js`, so the tv lane can tune the flight's numbers in one place (T074).
+
+## BUILD F005, 2026-10-07 11:42
+Outcome: After a tap on the map (or a Find), a drag on the phone turns the TV's view round that place instead of doing nothing for 24 seconds. Eight seconds after the last drag the view flies back to the slow circle, from where it is, with no jump.
+Proof:
+- `tests.test_island_fly`: 2 new tests. Fly to the square, drag 30 degrees: the camera turns 30.00 degrees round the square, never in the ground or a house, no frame's move over 3 times the one before, and the flight back ends on the circle. `round` and `makeBack` did not exist before, so the test fails without the change. One line of my own T029 test changed to the new wiring (`fly(to) { start(...) }`); it checks the same thing.
+- The built page in Playwright (scratch script): after the fly, 10 looks of one drag turned the camera 0 to 30 degrees round the square at the same 28.2 units; it held, then flew back (busy false, the circle at turn 30). The same with a Find: it turned round Pip. No page error. Pictures looked at; kept as `shots/tv-map-drag.jpg`.
+- `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: draw 4.3 ms, 95% under 5.4 ms (bar 8).
+- Whole suite: 2948 ran, 3 failures, all known (wake, the token test with no `.env`, the clock timing test).
+Files: design/village/close.js (round, makeBack), design/village/orbit.js (start, grab, focus, rest), tests/test_island_fly.py, design/village/game/HOW.md
+Commit: 63ce71e, and this one (the mark and the journal)
+For the next session:
+- T029b (the phone's map) is next. Nothing on the phone changes for F005: a drag after a tap already sends looks with a new `drag`.
+- A drag during a Find turns round the spot the Smiski stood on, and the line under it goes at once (no fade). If the Smiski walks away, it walks out of the picture. Fine for now; the tv lane may want to follow it.
+- `tools/remote_rpa.mjs` was not run: no phone file changed.
+
+## BUILD none, 2026-10-07 11:45
+Outcome: Nothing new a player sees. I stopped before T029b (the phone's map): with 25 minutes left, the map, the phone check at three widths and a 5 minute suite did not fit.
+Proof: none needed.
+Files: design/village/game/JOURNAL.md
+Commit: this one
+For the next session (T029b):
+- The phone can load `plan.js` the way it loads the Smiski's figure: `ISLAND_ART` in `server.py` (about line 5983) is a closed list of files of `design/village/` served at `/island-art/<name>`. `plan.js` imports nothing, so adding it there lets the map read `NODES`, `HOUSES` and the shore (`shore`, `LAND`) from the one place, with no copied numbers.
+- `web/remote.js` is a classic script (`defer`), not a module, so the map needs a dynamic `import('/island-art/plan.js')` or a small module of its own.
+- The face is `data-face="island"` in `web/remote.html` (about line 270), with `#island-pad` and `#island-today`. The rpa's island part is in `tools/remote_rpa.mjs` from about line 1074; it already collects every `island` press in `isl`.
+- The TV side takes `{"type": "island", "fly": "<node>"}` today, and a drag after it turns round the place (F005).
+
+## BUILD T029b, 2026-10-07 12:44
+Outcome: The island face of the phone remote now shows the island from above, with eight places (Peak, Tower, Square, Pond, Skate, Mill, Light, Pier). A tap on a place flies the TV's view there, and its dot turns yellow. A drag anywhere still turns the view.
+Proof:
+- `tests.test_island_map`: 4 new tests. The file in git is what the maker writes, each place is a real point of the walks, the shore rings the places, and each place's `fly` passes the door. All fail before the change (no file, no maker).
+- `node tools/remote_rpa.mjs --only games`: every check passed at 390, 375 and 320 wide; five real taps sent `qs j3 x2 o2 t2`; the drag and pinch checks still pass.
+- Pictures at 375 and 320 looked at. The first try put the map above the pad and squeezed the pad to 17 px at 320 wide, so the map now lies on the pad. The Pier name was cut and Square sat on Pond; both fixed in the maker (more room under the dots, Square's name above).
+- Whole suite: 2952 ran, 2 failures, both known: the wake test, and the token test with no `.env` (an empty token makes it look for a zero byte in a font).
+Files: design/village/phone_map.mjs, web/island-map.js, web/remote.js, web/remote.html, web/remote.css, server.py (REMOTE_ASSETS), tools/remote_rpa.mjs, tests/test_island_map.py, design/village/game/HOW.md
+Commit: 92ac47a, and this one (the mark and the journal)
+For the next session:
+- `tests/test_island_door.py` says `/island-art/plan.js` must not be served, so the map reads a file made from `plan.js` instead. Run `node design/village/phone_map.mjs` after any change to `plan.js`; the test catches a stale file.
+- The places' taps are done by the pad (`islandFly` in `remote.js`), not by the SVG, so a drag that starts on a place still turns the view. A tap that flies sends no `let_go`.
+- Your Smiski's dot is split out as T029c, right after T029b.
+- The pictures after the label fix were not taken again: the session ran out of time. The next session should look at `--shots` at 375 once.
+
+## BUILD T029c, 2026-10-07 12:36
+Outcome: The map on the phone's island face now shows your Smiski as a green dot with its name, at the place the island says it is. The phone reads it again every 10 seconds while the island face is up, so the dot moves when the Smiski walks off.
+Proof:
+- `tests.test_island_map`: 2 new tests. Every house (`h1` to `h22`) and every place of the story has a point on the map, at its place in `plan.js`; the remote reads `/island/state` and looks the point up. Both failed before the change (no `nodes` in the map file, no read in `remote.js`).
+- `node tools/remote_rpa.mjs --only games`: every check passed at 390, 375 and 320 wide. A pretend `/island/state` says the Square, and the dot sits on the Square's dot; it then says the Pier, and the dot moves there within one read; the dot has the name.
+- Picture at 375, dark, looked at: the green dot on the Pier, "Pip" over it, readable. Kept as `shots/phone-map-dot.jpg`.
+- Whole suite: 2954 ran, 3 failures, all known (the wake test, the empty token font case with no `.env`, the clock timing test).
+Files: design/village/phone_map.mjs, web/island-map.js, web/remote.js, web/remote.css, tests/test_island_map.py, tools/remote_rpa.mjs, design/village/game/HOW.md
+Commit: 2c67071, and this one (the mark and the journal)
+For the next session:
+- The dot shows `where`, which is where the Smiski is going, not each step. A walk that takes a minute shows the dot at the end at once. Fine for a map; T031 (steering) may want the real spot, which only the TV knows.
+- `paintFace` calls `islandOnFace`, set by the island code further down, so the read starts and stops with the face. Nothing is read while another face is up.
+- The "This room has no island." note in the picture is the pretend TV's answer to the earlier fly taps in the check, not a fault of the map.
+- On the Pier, the name "Pip" sits on top of the pier's strip. Readable, but a P3 polish could move a name off a busy spot.
+
+## BUILD none, 2026-10-07 12:40
+Outcome: Nothing new a player sees. T031 (steer your Smiski) is four pieces of work: the walk on the TV, the stick on the phone, the button, and the camera. With 35 minutes left, I split it in the list so each part fits one session, and stopped.
+Proof: none needed; the list only.
+Files: design/village/game/BACKLOG.md, design/village/game/JOURNAL.md
+Commit: this one
+For the next session (T031, the TV's part):
+- The door already takes `steer` and keeps one slot for it (`homectl/tvos.py` about line 400 and 447). Nothing on the TV page acts on it yet: `theme.html` passes `look` and `fly` on, not `steer`.
+- A driven body walks between nodes (`life.drive` in `life.js`, about line 448). A steered one walks off the nodes, so it needs its own step, checked against the same ground test `map_check.mjs` uses.
+- `press` is in HOW.md's table of actions but not in the door's closed list. T031c adds it.

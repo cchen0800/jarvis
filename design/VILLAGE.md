@@ -134,6 +134,25 @@ more. `sun_check.mjs` also checks that a shadow falls on the shady side.
 `game/shots/look-shadows-back.jpg` and `look-shadows-close.jpg` show
 before (left) and after (right).
 
+**The sea looks like water** (since 2026-10-07). Small light crests drift
+on it, in short pieces, and fade out far away so they do not shimmer. The
+sea turns a deeper blue (`pal.sea[3]`) as it goes away from the camera, and
+it ends in a clean line at the pale sky, at the middle of `haze`. On the
+side of the sun the water is a little brighter, with a few small sparkles.
+It is all in the one sea shader in `town.js`, so a frame costs about the
+same. `node design/village/sea_check.mjs` checks it from the front: light
+crests, no dark blobs, a far sea darker than the near sea, a sharp line at
+the sky, and crests that move in one second. `game/shots/look-sea-before.jpg`
+and `look-sea-front.jpg` show before and after.
+
+**Street lamps look like toys** (since 2026-10-07). The 28 lamps stand
+where `plan.js` puts them, but each is a thin post in soft sage green with
+a cream globe (`pal.lamp` in `town.js`), not a dark pole.
+`node design/village/lamp_check.mjs` checks from the front that no post is
+darker than the house doors (it reads each post at two heights, so a Smiski
+with a dark hat in front of one does not count). `game/shots/look-lamps-couch.jpg`
+is the town at couch size.
+
 - `compare.jpg`: the box beside the same pose drawn as A, B and C.
 - `poses.jpg`: the bare Smiski in six poses, drawn as B.
 - `town.jpg`: the picture a 65 inch TV shows, as C. `town-drawn.jpg` is

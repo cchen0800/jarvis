@@ -35,7 +35,7 @@ OUT = HERE.parent / "screensavers" / "78-smiski-town.html"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 APP = True   # also write the island app (step 4)
 APP_DIR = HERE.parent.parent / "livingroom" / "public" / "games"
-PARTS = ["ink", "plan", "orbit", "town", "pack", "life", "game", "folk"]  # in the order they need each other
+PARTS = ["ink", "plan", "close", "orbit", "town", "pack", "cat", "life", "game", "folk"]  # in the order they need each other
 
 
 def bake(cells):

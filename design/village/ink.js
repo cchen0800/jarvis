@@ -66,7 +66,7 @@ const light = {value: new THREE.Vector3(0, 0, 1)};   // towards the light, as th
 // The sun stands still in the world while the camera circles: high, and from
 // the right of the front view, so every house has a sunny wall and a shady
 // one, and the shady one swaps sides when the camera is round the back.
-const SUN = new THREE.Vector3(0.75, 0.65, 0.2).normalize();
+export const SUN = new THREE.Vector3(0.75, 0.65, 0.2).normalize();
 // Where a shadow falls on flat ground, for each unit of height of the thing
 // that casts it: [x, z]. Away from the sun, so to the left and a little back.
 export const FALL = [-SUN.x / SUN.y, -SUN.z / SUN.y];

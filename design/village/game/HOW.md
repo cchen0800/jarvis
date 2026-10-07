@@ -27,7 +27,8 @@ yet: build it to the shape given here, then remove the mark.
 | `tools/island_rpa.mjs` | The phone check (bar part 3). | T015 |
 | `server.py` | The routes `/island`, `/island/state`, `/island/act`, `/island/tv`. | T012b, T013 built; T026 |
 | `web/island.html`, `web/island.js`, `web/island.css` | The phone page. | T013, T013b built; T014 on |
-| `design/village/game.js` | The TV side: the player's Smiski in the town, scenes, names. A new part in `build_theme.py`. | T021, T022 built; T022b on |
+| `design/village/game.js` | The TV side: the player's Smiski in the town, scenes, names. A new part in `build_theme.py`. | T021, T022, T023 built; T022b on |
+| `design/village/close.js` | The close camera's flight and Find. No `three`, so `life_check.mjs` runs it. | T024, T024b built |
 | `tvos/standby.js` | Hands `/island/tv` to theme 78, and only to theme 78. | T026 |
 | `tests/test_island_*.py` | One test file per part: `rules`, `care`, `night`, `store`, `story`, `door`, `sim`, `tv`. | each item |
 
@@ -63,7 +64,7 @@ What this changes:
 - **A map tap flies the view.** In the plan, a tap on the map was a walk.
   Now it moves the TV's camera there. A walk by tap waits for later.
 
-## The island app on the TV (T071 to T073b built; T074 to T077 planned)
+## The island app on the TV (T071 to T073b, T074 and T075 built; T076 and T077 planned)
 
 The island opens the way a game opens (`design/GAMES.md`). Read that file
 first. The parts below follow it, and say where the island differs.
@@ -189,9 +190,64 @@ of one new type, in the closed list of `homectl/tvos.py`:
   on)` acts on `look`, `fly`, `steer` or `let_go` only when its `n` is
   larger than the last one it acted on, so a late message never undoes a
   newer one, and the same slot sent again does nothing. `theme.html` gives
-  it `look` (to `view.set`). `fly` (T029), `steer` (T031) and `let_go`
-  (T030) have no hand in the page yet. After a look, `orbit.js` holds the
-  view 8 seconds, then the camera circles again.
+  it `look` (to `view.set`) and `fly` (T029, below). `steer` (T031) and
+  `let_go` (T030) have no hand in the page yet. After a look, `orbit.js`
+  holds the view 8 seconds, then the camera circles again.
+- **A fly (built, T029, the TV's part).** `{"fly": {"n": 12, "to": "c4"}}`
+  flies the TV's camera to the node `c4` of `NODES` in `plan.js`.
+  `game.flyTo(to)` makes the node a spot on the ground (`[x, high, z]`), or
+  null for a name the island does not have, which does nothing. The page
+  calls `view.fly(spot)` in `orbit.js`, which runs the close camera's
+  flight (`close.js`) with the numbers `PLACE` instead of `CLOSE`: 34
+  units off and 34 degrees down. It takes 1.8 seconds to get there, stays
+  20 seconds, and takes 1.8 seconds back to the circle. So it keeps out of the ground and the houses
+  the same way Find does. A new fly or Find while one flies sets off from
+  where the camera is (`makeClose(spot, o, from)`), so a second tap never
+  jumps the view back to the circle. Checked by
+  `tests.test_island_fly`; a film of five flights is
+  `shots/tv-map-fly.jpg` (the circle, the square, the pier end, the tower,
+  the mountain top, the lighthouse). The phone's map is T029b.
+- **A drag after a fly (built, F005).** A look or a push while a flight
+  flies or stays turns the camera round the point it was looking at, at
+  the distance it had (`close.js` `round(at, focus)`; zoom divides the
+  distance). Where that would put it in the ground or a house, it goes up
+  over it. Eight seconds after the last look it flies back to the circle
+  in 1.8 seconds (`makeBack`), from where it is, and the circle carries on
+  at the turn the hand left. While a flight is on, `view.at` says where the
+  flight has the camera (zoom 1), so `lookFrom` starts a drag there, and
+  the circle's own place waits in `rest`; the sea's haze and the sky keep
+  the circle's numbers, as before. A drag during a Find turns round the
+  spot the Smiski stood on when the hand came, and its line goes. Checked
+  by `tests.test_island_fly` (30 degrees round the square, no frame's
+  move over 3 times the one before, never in the ground or a house, and
+  back on the circle); `shots/tv-map-drag.jpg` is the square, the square
+  turned 30 degrees, and the circle again.
+- **The phone's map (built, T029b).** The island face of the remote draws
+  the island from above on its pad: the shore, the pier, and eight places
+  (Peak `o2`, Tower `x2`, Square `qs`, Pond `pc`, Skate `k6`, Mill `wm2`,
+  Light `t2`, Pier `j3`). The numbers come from `plan.js` through
+  `design/village/phone_map.mjs`, which writes `web/island-map.js`
+  (`window.ISLAND_MAP = {box, shore, pier, places, nodes}`; x left to right, z
+  from the back to the pier). Run it after a change to `plan.js` or to its
+  list of places; `tests.test_island_map` fails when the file in git is
+  not what it writes. The server serves it as a remote asset
+  (`REMOTE_ASSETS`), not under `/island-art/`. The pad takes every touch:
+  a finger that lands and lifts within 10 px, 28 px or nearer to a place's
+  dot, sends `{"type": "island", "fly": "<node>"}` and no `let_go`; the dot
+  turns yellow. Anything else is a drag, as before. Checked at 390, 375 and
+  320 wide by `node tools/remote_rpa.mjs --only games` (five real taps,
+  five flies with the right nodes).
+- **Your Smiski's dot (built, T029c).** While the island face is up, the
+  remote reads `GET /island/state` at once and then every 10 seconds
+  (`ISLAND_READ` in `web/remote.js`), and never while another face is up.
+  It draws a green dot with the Smiski's name at `ISLAND_MAP.nodes[smiski.where]`.
+  `nodes` holds every point of the walks (`NODES` in `plan.js`, `h1` to
+  `h22` among them), so any `where` the rules give has a place on the map;
+  `tests.test_island_map` checks each house and each place of the story.
+  On the ferry, or with no Smiski, there is no dot. The dot shows where the
+  Smiski is going (`where`), not each step of its walk. A read that fails
+  leaves the dot where it was. `remote_rpa.mjs --only games` answers
+  `/island/state` itself: the Square, then the Pier, and the dot follows.
 - **The saved island (built, T073b).** `island.tv(isl, now)` in
   `homectl/island.py` makes `{"v": 1, "smiskis": [...]}`: each player's
   `id`, `name`, `body`, `house`, `wear`, `state` and `to` (its `where`).
@@ -228,10 +284,51 @@ built `web/island.html`.
 
 | What | The number to meet | Item |
 |---|---|---|
-| The camera eases and never jumps | In a film of frames, no frame's camera move is more than 3 times the one before it; a fly takes 0.8 to 2 s, and starts and ends slow | T074 |
-| A walk looks smooth | No Smiski moves more than 0.4 in one frame while it is in sight; a walker's speed is within 15% of the speed its steps show | T075 |
+| The camera eases and never jumps | In a film of frames, no frame's camera move is more than 3 times the one before it; a fly takes 0.8 to 2 s, and starts and ends slow | T074 built (the fly's time: T074b) |
+| A walk looks smooth | No Smiski moves more than 0.4 in one frame while it is in sight; a walker's speed is within 15% of the speed its steps show | T075 built (the stride against the drawn legs: FT003) |
 | The frame rate holds | Frame work 8 ms at most (`bench.sh`), and 95% of frames 20 ms apart or less, with 50 walking and the camera moving | T076 |
 | A touch reaches the TV fast | From a tap on the phone page to the TV page's answer, on this laptop: half under 60 ms, 95% under 120 ms | T077 |
+
+**The camera eases (built, T074).** A look, a pinch or a hand on the
+laptop never moves the TV's camera itself. `view.set` and `view.push` in
+`orbit.js` move `view.goal`; each frame the camera (`view.at`) follows the
+goal with `follow()`, which speeds up and slows down by at most `EASE.turn`
+(45) degrees a second each second round and down, and `EASE.zoom` (0.6) for
+closeness. The slow circle turns the goal too, so a drag that starts while
+the camera circles slows the circle down and turns it the other way with no
+jump. `lookFrom` starts a drag from `view.at`, where the camera is.
+`view.set({..., now: true})` puts the camera there at once, for a picture.
+The find's flight (`closeK` in `close.js`) eases with a curve that has no
+speed and no push at both ends, so it leaves the circle and comes back to
+it softly.
+- **The check.** `node design/village/camera_check.mjs [page]` opens the
+  built theme 78 in a hidden Chrome and films the camera at 30 frames a
+  second: a circle, a drag from the phone (10 looks a second), a pinch, a
+  let go (the 8 second hold, then back to the circle), and a find. No
+  frame may move more than 3 times the one before it; from still, the
+  frame before counts as the circle's own move (0.069 a frame). Each leg of
+  the find must start and end under a tenth of its top speed. Today: worst
+  2.7 times (the start of the drag), find in and out 2.5 s each, first and
+  last frames 0.2% and 1% of the top speed. On the page before T074 it said
+  52 times at each look of the drag; a copy with the ease turned off says
+  10 and 25 times; a copy with a find that does not ease says 17 times.
+- **Not yet.** `fly` (T029) has no hand in the page, so the 0.8 to 2 s
+  flight is not measured. T074b adds it to this check once T029 lands.
+
+**A walk looks smooth (built, T075).** A walker's legs turn by the ground it
+moved divided by its gait's `stride` (`GAITS`, exported from `life.js`), in
+the same step that moves it, so the feet do not slide. `watchWalks(town,
+who, fps)` in `life_check.mjs` watches every Smiski each step: one in sight
+that moves more than 0.4 in one step is a pop, and a walker whose legs and
+ground differ by more than 15% over a second is a slide. It watches the
+town at 30 steps a second for the whole run, and a player's town (the
+orders to walk, go to the pier, hide and go home) at 15, twice the move of
+a TV frame. Today, over 600 s: the biggest move in one frame 0.17 in the
+town and 0.32 in the player's town; legs and ground at most 6.8% and 14.3%
+apart. The 14% cases are a walker whose legs run a little ahead for a
+second at the coarse 15 steps. A copy whose legs turn 25% slow fails it; a
+copy that moves a sitter by 1 now and then fails it. It cannot tell if a
+`stride` is wrong for the drawn legs (FT003).
 
 ## Time, days and the seed
 
@@ -978,7 +1075,8 @@ today. The page asks for nothing by itself.
       {"id": "owner", "name": "Pip", "body": 17, "house": 7,
        "wear": ["tee", "beanie"], "state": "walk", "to": "c4"}
     ],
-    "named": {"mochi": {"body": 42, "at": "c4"}, "tofu": {"body": 47, "at": null}},
+    "named": {"mochi": {"body": 42, "at": "c4", "name": "Mochi"},
+              "tofu": {"body": 47, "at": null, "name": "Tofu"}},
     "scene": {"n": 12, "who": "owner", "with": "mochi", "at": "c4",
               "turn": "great", "line": "Pip said hi to Mochi!"},
     "find": {"n": 3, "who": "owner"},
@@ -999,6 +1097,9 @@ today. The page asks for nothing by itself.
   the node of its place (`places.json`), or `null` while it is not on the
   island (Tofu before week 17). The server decides `at`, so the TV page
   holds no story data. Neko has no body and is not in it.
+- `name` on a Smiski and on a named one is the word over its head
+  (T023). The page cuts it to 12 letters. A named one's `name` is its
+  `name` in `cast.json`; T026 puts it in the message.
 - The name is the only text a player typed. Nothing else a player typed is
   in the message.
 - `look`, `fly`, `steer` and `let_go` take the faster path, the island's
@@ -1007,7 +1108,7 @@ today. The page asks for nothing by itself.
 ## Theme 78, the parts the game joins
 
 - **The build.** `design/village/build_theme.py` inlines
-  `PARTS = ["ink", "plan", "orbit", "town", "pack", "life", "game", "folk"]`
+  `PARTS = ["ink", "plan", "close", "orbit", "town", "pack", "cat", "life", "game", "folk"]`
   into `theme.html` and writes `design/screensavers/78-smiski-town.html`.
   Commit the built page with every change.
 - **The town's Smiskis.** `CAST` in `plan.js` makes 50, by index 0 to 49,
@@ -1062,6 +1163,95 @@ today. The page asks for nothing by itself.
   stand in one spot. It also drives one body through every state from
   each of the 22 homes, with a skater's, a Link's and two folks' bodies,
   and fails if it ends up in the wrong place, in the sea, or in a house.
+- **Names over heads (T023).** `labels(where)` in `game.js` gives the
+  names to show now, each `{key, text, x, y}` in stage dots, and
+  `makeTags(holder)` draws them as small boxes (`.sk-name` in
+  `theme.html`) moved each frame. `where(x, y, z)` in `theme.html` turns a
+  point of the town into a stage dot with the camera. A player's Smiski
+  always has its name; a named one only when its figure is at least
+  `NAMES.close` (60) stage dots tall, so only when the camera is near.
+  The size is the larger of the figure's height on the screen and the
+  same length laid flat on the ground, so a camera that looks straight
+  down (the close camera over roofs) still gives a name (FT002,
+  `shots/tv-luna-tower.jpg`);
+  nobody hidden has one. The player's name goes first, then the nearest,
+  and a name that would cover one already placed is left out. `NAMES.font`
+  (30 stage dots) is the one size: capitals measure 44 dots on a 3840 by
+  2160 picture, the bar asks for 28. With no message there is no name and
+  no work. To measure: open the page at 3840 by 2160 with `?island=`,
+  send `{orbit: {zoom: 3.5, tilt: 22, hold: 999, now: true}}` through `view.set`,
+  and count the green rows inside each `.sk-name` box
+  (`shots/tv-names.jpg`). `life_check.mjs` checks the rules with a plain
+  camera.
+- **Neko the cat (T022b).** `cat.js` has `makeCat(seed)`, which gives
+  `{show, step, time, where}`. It needs no `three`. `makeLife` makes the
+  cat and steps it with the town, so `life.cat` is always there and
+  `skip` moves it too. The cat has its own dice (from the same seed), so
+  the 50 live the same day with or without it. Neko walks a ring round the
+  fountain (`CAT.walk`, 1.38 from its middle), sits, washes a paw, naps,
+  and hops up on the back of the rim (`CAT.back`, 125 to 235 degrees,
+  where no seat is). It stops only at the back (`CAT.rest`, 100 to 260
+  degrees), because at the front the Smiskis cross its ring on the way
+  to the rim's seats. `show` is `{x, y, z, turn, pose, step, tail}`, with
+  a pose of `walk`, `sit`, `wash` or `nap`. `makeNeko` in `folk.js` draws
+  it as 12 small round shapes in ginger (`CAT_POSES` holds each pose), about
+  half as tall as a Smiski, with its own soft patch on the ground. With it a
+  frame costs 2.6 ms on this laptop (`bench.sh 200 2`; bar: 8). The town decides nothing about Neko from the
+  message: the cat's lines in the story are words only, and Neko in a
+  scene (sitting on a head, T025) is not built (`shots/tv-neko.jpg`).
+### Find and the close camera (built, T024)
+
+- **What a player sees.** A new `find` counter flies the TV's camera down
+  to that player's Smiski in 2.5 seconds. It stays 15 seconds about 14
+  units away, so the Smiski is a fifth of the picture's height, and
+  follows it as it walks. Then it flies back up in 2.5 seconds to the
+  circle, which waited where it was (`shots/tv-find-in.jpg`,
+  `tv-find-stay.jpg`, `tv-find-out.jpg`).
+- **`close.js`** holds all of it and needs no `three`. `CLOSE` holds the
+  numbers (`far`, `tilt`, `up`, `fly`, `stay`). A pose is `{turn, tilt,
+  far, aim}`, the way `orbit.js` puts its camera. `makeClose(spot)` gives
+  `step(dt, circle)`, which returns the pose to use, or null when the
+  flight is over. `BLOCKS` is each house and the tower, lighthouse and
+  mill as an upright round box; `inside(point, pad)` and `clear(pose,
+  pad)` test a point and a line of sight against them and the ground.
+- **How it stays out of houses.** It starts at the turn nearest the
+  circle's from which the Smiski is clear (`closeAt`). When a house comes
+  near the line, it rises (at most 40 degrees a second) and comes down
+  again; it turns only from 66 degrees up, above every roof. On the way
+  in and out it keeps the circle's tilt until near, and goes up over
+  anything it would cross. Houses count a unit wider and taller when it
+  decides, so it rises early.
+- **`orbit.js`:** `view.find(spot)` starts a flight (`view.fly(at)` the
+  same to a place, with `PLACE`), `view.busy()` is
+  true while it runs. While busy the camera's near limit drops from 20 to
+  a quarter of its distance; without that the ground under the close
+  camera is cut away (the first stay picture was half white).
+- **`game.js`:** `take` keeps the last `find.n`; a new one sets the body,
+  and `game.find()` hands it out once. `game.spot(body)` is where its feet
+  are. A `find` for a Smiski that is not in `smiskis` does nothing.
+  `theme.html` calls `seek()` after each message and once at load.
+- **The line (built, T024b).** A `find`'s `line` (and a `scene`'s, once
+  T025 is built) shows at the bottom while the camera is close: the names'
+  cream and green (`.sk-name.sk-line`), `LINE.font` 36 stage dots (small
+  letters 36 TV dots, capitals about 54; the bar asks for 28), cut to
+  `LINE.most` (70) letters. It fades in over the last 15% of the way in
+  and out over the first 15% of the way out (`view.closeness()`), so it
+  never hangs half seen over a moving picture. `game.find()` returns
+  `{body, line}`; a find with no `line` shows no box (`shots/tv-find-line.jpg`).
+- **The drawn look** stands still, so the page draws each frame only while
+  `view.busy()`. With no message nothing of this runs.
+- **The check.** `life_check.mjs` finds each of the 50 Smiskis from six
+  places round the circle while the town lives on: the camera must never
+  be under the ground or in a house, must stay 15 seconds at 14 units
+  following the feet, and a house may hide an out-of-doors Smiski for at
+  most 30% of one stay and 3% of all (it is 0.7%). A Smiski in its own
+  doorway is under its roof, which is why it is not 0. It also checks that
+  `find` acts once per counter and never with no message.
+- **To photograph it:** open the built page with `?skip=150&spin=0&keep&
+  island=<JSON with find>` in Playwright (Chrome, `--use-angle=metal`,
+  1920 by 1080 at 2 dots), then step `window.town.tick(0.1)` to the moment
+  you want. The page's own clock also runs while busy, so a 4K picture
+  lands a second or so later than asked.
 - **Places and ground.** `NODES` holds 147 node ids (`h0` to `h22` are the
   doors). `wrongAt(x, z)` in `map_check.mjs` says if a Smiski can stand at
   a spot. Steering (T031) uses the same test.

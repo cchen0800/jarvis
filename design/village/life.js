@@ -30,6 +30,7 @@
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
 import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, high, dice} from './plan.js';
+import {makeCat} from './cat.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -84,7 +85,7 @@ function lanePoints(names, side) {
 // turn, each [pack, shown as a mirror picture or not].
 const STEP = [['step', false], ['stand', false], ['step', true], ['stand', false]];
 const LUG = [['lug', false], ['carry', false], ['lug', true], ['carry', false]];
-const GAITS = {
+export const GAITS = {
   walk: {speed: 0.85, stride: 0.62, frames: STEP},
   run: {speed: 1.55, stride: 0.8, frames: STEP, lean: 0.16},
   lug: {speed: 0.7, stride: 0.55, frames: LUG},
@@ -134,6 +135,7 @@ export function makeLife({seed = 7} = {}) {
   // Each house: how far its door is open (0 to 1), until when it stays open,
   // and how many are in.
   const doors = HOUSES.map(() => ({open: 0, until: -1, inside: 0}));
+  const cat = makeCat(seed);   // Neko, in the square (cat.js): its own dice, so the 50 live the same day
 
   // ---- the 50 ----
   const folk = CAST.map(c => {
@@ -890,12 +892,13 @@ export function makeLife({seed = 7} = {}) {
       }
     }
     for (const who of folk) show(who, dt);
+    cat.step(dt);
     for (const d of doors) d.open = clamp(d.open + (now < d.until ? 4 : -2.5) * dt, 0, 1);
   }
   step(0.001);   // every Smiski has its first step and its first picture before the first frame
 
   return {
-    folk, step, events, ground, doors, drive, keep,
+    folk, cat, step, events, ground, doors, drive, keep,
     time: () => now,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },

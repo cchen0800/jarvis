@@ -5973,7 +5973,9 @@ THEME_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnj
 # nothing secret, so they are open like the icons. The page asks for them by
 # a hash of their bytes, so a phone can cache them until they change.
 REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
-                 "/remote.css": "text/css; charset=utf-8"}
+                 "/remote.css": "text/css; charset=utf-8",
+                 # the island's small map, made from its plan (T029b)
+                 "/island-map.js": "text/javascript; charset=utf-8"}
 # The island's phone page script and style. Code, no secrets, so open like
 # the remote's; the page itself (GET /island) carries the token.
 ISLAND_ASSETS = {"/island.js": "text/javascript; charset=utf-8",

@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png?v=2">
 <title>Remote</title>
 <link rel="stylesheet" href="/remote.css?v=__REMOTE_VERSION__">
+<script src="/island-map.js?v=__REMOTE_VERSION__" defer></script>
 <script src="/remote.js?v=__REMOTE_VERSION__" defer></script>
 </head>
 <!--
@@ -266,9 +267,13 @@
 
       <!-- Smiski Island is on the TV (T072): a pad to drag on, and Today,
            which opens the island's own page (web/island.html) over the
-           remote. The pad sends nothing yet (T073). Home is the dock's. -->
+           remote. The map on the pad (T029b): a tap on a place flies the
+           TV's view there, a drag anywhere else turns it. Home is the dock's. -->
       <div class="face face-island glass" data-face="island" hidden>
-        <div class="island-pad" id="island-pad" role="group" aria-label="Island view"></div>
+        <div class="island-view">
+          <div class="island-pad" id="island-pad" role="group" aria-label="Island view"></div>
+          <svg class="island-map" id="island-map" role="group" aria-label="Island map"></svg>
+        </div>
         <div class="game-ways">
           <button type="button" class="glass key" id="island-today">Today</button>
         </div>

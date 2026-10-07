@@ -304,7 +304,7 @@ until T078 is done.
   the camera moves by no more than the drag; the time from a drag to the
   TV page's answer is written in the journal.
 
-- [ ] T029 BUILD The map: tap a place and the view flies there
+- [x] T029 BUILD The map: tap a place and the view flies there 363dfc5
   Changed by Chris's note: a tap flies the TV's camera, it is not a walk.
   A small map of the island on the controller, made from
   `design/village/plan.js`, with the places and your Smiski's dot. A tap
@@ -318,13 +318,30 @@ until T078 is done.
   from plan.js), so a `fly` message flies the view there; a film of five
   flights, looked at. The phone's map is T029b.
 
-- [ ] T029b BUILD The map on the phone
+- [x] F005 BUILD A drag after a map tap turns round the place, P2 63ce71e
+  After a tap on the map the flight owns the TV's camera for about 24
+  seconds, so a drag on the pad does nothing until it ends (`orbit.js`
+  `step` returns before `at` is used). Chris taps a place and then wants to
+  look round it. A look during a flight should end the stay and turn the
+  camera round the flown place from where it is, with no jump, and let go
+  should fly back to the circle after the usual 8 seconds.
+  Done when: a test flies to `c4`, sends a drag of 30 degrees, and the
+  camera turns 30 degrees round `c4` with no frame's move over 3 times the
+  one before; the camera still never goes under the ground or into a house.
+
+- [x] T029b BUILD The map on the phone 92ac47a
   A small map of the island on the controller, made from
   `design/village/plan.js`, with the places and your Smiski's dot. A tap
   sends `{"type": "island", "fly": <node>}` through the remote's `send`.
   Done when: `tools/remote_rpa.mjs --only games` taps five places and sees
   five `fly` presses with the right nodes, at 390, 375 and 320 wide; a
   picture of the map at 375 was looked at.
+
+- [x] T029c BUILD Your Smiski's dot on the phone's map 2c67071
+  Split from T029b. The map on the island face shows where your Smiski is
+  now, from what `island.tv` already sends, and moves when it walks off.
+  Done when: a test puts the Smiski at two places and the dot is at each;
+  a picture at 375 was looked at.
 
 - [ ] T031 BUILD Steer your Smiski on the TV
   A stick and one button on the controller. Your Smiski (T021) walks where
@@ -335,21 +352,64 @@ until T078 is done.
   Done when: a test walks it into the sea, a house and a wall and it stops
   at each; pictures of steering were looked at; the time from a push to a
   step is measured and written down.
+  Split 2026-10-07 into four parts, each one session. T031 is now the TV's
+  part only: a `steer` message (the door and its slot already pass it,
+  `homectl/tvos.py`) walks your Smiski on the TV page, out of `life.drive`,
+  and it stops at the sea, a house and a wall by the ground test of
+  `map_check.mjs`. A steered walk goes through `watchWalks` in
+  `life_check.mjs` (see T075's note). Done when: a node test walks it into
+  the sea, a house and a wall and it stops at each, and the 50 keep walking.
 
-- [ ] T074 BUILD The camera eases and never jumps
+- [ ] T031b BUILD The stick on the phone
+  A stick on the island face that sends `{"type": "island", "steer": {x, y}}`
+  at most once each `ISLAND_GAP`, and `let_go` when the thumb lifts. It must
+  not break the drag, the pinch or the map's taps (`web/remote.js`).
+  Done when: `tools/remote_rpa.mjs --only games` pushes the stick four ways
+  at 390, 375 and 320 wide and sees the right `steer` presses; a picture at
+  375 was looked at.
+
+- [ ] T031c BUILD The button does what fits the place
+  One button beside the stick. Add `press` to the door's closed list
+  (`validate_island` in `homectl/tvos.py`) with its slot. On the TV, your
+  Smiski says hi to the nearest one, sits on a free seat, kicks the ball,
+  or pats the cat, whichever is nearest and fits.
+  Done when: a test puts it by a seat, the ball and Neko, and the press
+  does the right thing at each; pictures were looked at.
+
+- [ ] T031d BUILD The camera follows the steered one
+  While you steer, the TV's camera follows your Smiski as Find does
+  (`close.js`), and flies back to its circle 8 seconds after the last push.
+  Done when: a node test steers it across the square and it stays in the
+  middle third of the picture with no frame's move over 3 times the one
+  before; the time from a push to a step is measured on the built page and
+  written in HOW.md; pictures of steering were looked at.
+
+- [x] T074 BUILD The camera eases and never jumps f02da59
   Measured on the app page in a hidden Chrome, from the camera's place in
   each frame, during a drag, a let go, a pinch and a fly.
   Done when: a check fails a page whose camera jumps (made on purpose in a
   scratch copy) and passes the real one: no frame's move is more than 3
   times the one before it, and a fly takes 0.8 to 2 s and starts and ends
   slow.
+  Split 2026-10-07: `fly` has no hand in the page until T029, so T074 is
+  the drag, pinch, let go and find (`camera_check.mjs`). T074b is the fly.
 
-- [ ] T075 BUILD A walk looks smooth, with no slide and no pop
+- [ ] T074b BUILD A fly takes 0.8 to 2 seconds and starts and ends slow
+  Needs T029 (the `fly` hand in `theme.html`). Add a fly to the film in
+  `design/village/camera_check.mjs`, after the find.
+  Done when: the check films a fly to five places, each takes 0.8 to 2 s,
+  each starts and ends under a tenth of its top speed, and no frame moves
+  more than 3 times the one before; a scratch copy whose fly jumps fails.
+
+- [x] T075 BUILD A walk looks smooth, with no slide and no pop 863b92b
   Measured in `life_check.mjs` over 600 s, for the 50 and your steered
   Smiski.
   Done when: no Smiski in sight moves more than 0.4 in one frame, and a
   walker's speed is within 15% of the speed its steps show; the check
   fails a scratch copy that slides or pops.
+  Built for the 50 and for a player's Smiski that the game drives. A
+  steered Smiski (T031) is not built; T031 must walk it through
+  `watchWalks` in `life_check.mjs` too.
 
 - [ ] T076 BUILD The frame rate holds while you steer and look
   `bench.sh` on the app page, with 50 walking, your Smiski steered and the
@@ -423,24 +483,37 @@ game says, and gets a close scene for its moment.
   Split 2026-10-07: T022 is the eleven with a body (and Tofu's body kept
   off the island while the message says so); Neko is T022b.
 
-- [ ] T022b BUILD Neko the cat walks the square
+- [x] T022b BUILD Neko the cat walks the square 68f3090
   A new small shape in `design/village/` (not one of the 50, so it adds a
   little to a frame), at the square, as `cast.json` says (`body: null`).
   Done when: Neko can be found in a picture at the square, and
   `life_check`, `map_check` and the frame cost pass.
 
-- [ ] T023 BUILD Names over heads
+- [x] T023 BUILD Names over heads 04d0ceb
   A small name over each player's Smiski. A named one shows its name when
   the camera is close.
   Done when: the name's letters meet the size in part 4 of the bar, in a
   picture that was looked at.
 
-- [ ] T024 BUILD The close camera, and Find
+- [x] T024 BUILD The close camera, and Find d73ee22
   In `design/village/orbit.js`. The camera flies to one Smiski, stays about
   15 seconds with one line of text, and goes back to its circle.
   Done when: pictures of the way in, the stay and the way out were looked
   at; the camera never goes under the ground or through a house; with no
   message the view circles as it does today.
+  Split 2026-10-07: T024 is the flight in, the stay that follows the
+  Smiski, and the way back, started by `find` (its `n` new). T024b is the
+  line of text. Node has no `three`, so `orbit.js` cannot be imported by a
+  `.mjs` check: put the close pose's math (Smiski spot -> camera spot and
+  aim) where a check can reach it without `three`, or prove the path in
+  Chrome over many Smiskis and turns.
+
+- [x] T024b BUILD The line under the close camera 267cc4f
+  One line of text (the `scene` or `find` message's `line`) at the bottom
+  while the close camera stays, in the names' cream and green
+  (`.sk-name`), gone when the camera leaves.
+  Done when: a 3840 by 2160 picture of the stay was looked at, and its
+  letters are at least 28 dots high.
 
 - [ ] T025 BUILD Scenes: the TV plays the day's moment
   The TV page takes a message with the island's state. Two Smiskis meet at
@@ -464,7 +537,7 @@ game says, and gets a close scene for its moment.
   Done when: a picture of each was looked at, and the frame cost passes
   with each one on.
 
-- [ ] FT001 BUILD P3 Old Yuzu and Luna in a picture at their places
+- [x] FT001 BUILD P3 Old Yuzu and Luna in a picture at their places 1a721c7
   T022 left them proven by `life_check` (597 and 600 of 600 s near their
   points) but not by a picture: the hut and the tower sit high at the edge
   of the island, and the circling camera puts them off the frame or behind
@@ -475,12 +548,30 @@ game says, and gets a close scene for its moment.
   Done when: each fault is an item, and the journal has a verdict in one
   line on the question "does it read on the TV?".
 
+- [x] FT002 BUILD P3 A named one keeps its name when the camera looks down 1a0bc10
+  Seen 2026-10-07 in `shots/tv-luna-tower.jpg`: the close camera rose
+  over the roofs near Luna's tower and looked almost straight down. Luna
+  sat asleep, so the figure was short on the screen, under `NAMES.close`
+  (60 stage dots), and Luna had no name. Old Yuzu, standing, kept it.
+  Done when: a close picture of Luna asleep at the tower shows the name,
+  and `life_check` holds a case of a named one seen from above.
+
 ## Step 4. Steer and look around
 
 T029, T030 and T031 moved to Step 1b by Chris's note N001.
 
 - [ ] T032 PLAY Steer and look, as three people
   Done when: each fault is an item, with a verdict in one line.
+
+- [ ] FT003 BUILD P3 A step's length matches the drawn legs
+  T075's check holds the body and the legs to one another: the legs turn
+  by the ground moved divided by `stride` (`GAITS` in `life.js`). It
+  cannot see if `stride` itself is wrong for the drawn figure: a copy with
+  the walk's stride cut from 0.62 to 0.45 passed it. Measure how far a
+  foot reaches in the `step` pose (the packs in `baked.js`) and hold each
+  gait's stride to it.
+  Done when: `life_check.mjs` fails a copy whose walk stride is 30% off
+  the drawn step, and passes the real one.
 
 ## Step 5. Friends, work, boxes and shells
 
@@ -648,7 +739,7 @@ drawn, not where it stands.
   has a visible soft shadow on the ground beside it; the frame cost from
   `bench.sh 200 2` stays under the bar.
 
-- [ ] L004 BUILD The sea looks like water: gentle waves, a glint of sun, deeper blue far out (P2)
+- [x] L004 BUILD The sea looks like water: gentle waves, a glint of sun, deeper blue far out (P2) 973fb7e
   Today the sea is one flat blue with darker blobs that read as stains, the
   bottom third of the screen is empty blue, and the sea and the sky are the
   same blue, met by a blurred band. Keep it soft and cheap: small light
@@ -659,7 +750,7 @@ drawn, not where it stands.
   dark blobs, the far sea is darker than the near sea, and the horizon is a
   line, not a blur; two frames one second apart show the crests moving.
 
-- [ ] L005 BUILD Lamp posts that do not crowd the town (P2)
+- [x] L005 BUILD Lamp posts that do not crowd the town (P2) af1af43
   28 black lamp posts stand along every street, and at couch size they read
   as dark sticks all over the town, the darkest thing in the picture. Keep
   where they stand (`plan.js` is not this lane's), but draw them thinner,
@@ -703,6 +794,24 @@ drawn, not where it stands.
   water round them.
   Done when: in a crop at couch size each boat has a darker patch under it
   and a light ring round it, and the ring moves in a film of two frames.
+
+- [ ] FL001 BUILD The sun glints on the sea where Chris can see it (P3)
+  L004 gave the sea a sheen and sparkles toward the sun, but from the front
+  the reflection of a high sun lands far out, so the sparkles are hard to
+  see (`shots/look-sea-front.jpg`). Bring the glint nearer: a path of small
+  sparkles on the sea on the sun's side, in the shader of `town.js`.
+  Done when: in the front picture at 1920 by 1080 the right half of the
+  near sea shows at least 20 small sparkles that the left half does not,
+  and two frames one second apart show them change.
+
+- [ ] FL002 BUILD The small posts on the stone walk are not black (P3)
+  After L005 the lamps are soft green, and the darkest things left in the
+  front of the town are the short black posts along the stone walk by the
+  pier, and the rails and swing posts (`pal.post`, '#3d4a44', in
+  `town.js`). They read as black dots at couch size
+  (`shots/look-lamps-couch.jpg`, bottom).
+  Done when: in the front picture no post on the stone walk is darker than
+  the house doors, and the swing and rails keep a clear outline.
 
 ## For Chris: not the loop's to do
 

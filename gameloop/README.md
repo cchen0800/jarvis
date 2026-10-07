@@ -39,8 +39,13 @@ Before each session a lane merges the main lane's last good commit, and the
 main lane merges each lane's. The list of work merges item by item
 (`merge_list.py`), so two lanes that mark items near each other do not
 clash. The TV page is built again after every merge, so a clash in the
-built page is no clash. A merge that clashes anywhere else, or that fails
-the island's quick checks, is left out and logged.
+built page is no clash. When two lanes change the same lines of a file a
+person writes, a short session (20 minutes at most) settles the clash and
+keeps both sides; it may change only the clashing files. Without it, each
+lane would leave the other's work out from then on. A merge that the
+session cannot settle, or that fails the island's quick checks (the map,
+the walking, the island tests, the story check, the test player), is left
+out and logged.
 
 Each lane spends the Claude account's limit as fast as the main lane does.
 When the limit runs out, every lane waits.

@@ -8,3 +8,8 @@ html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}
 .fr-overlay{display:none}
 .sk-town{position:absolute;inset:0}
 .sk-town canvas{position:absolute;left:0;top:0;transition:opacity .6s}
+/* A name over a Smiski (game.js): the Smiski box's green on cream, like a bubble. */
+.sk-name{position:absolute;left:0;top:0;padding:1px 14px 3px;border-radius:999px;background:#fffdf6;color:#2d6b3a;
+  border:3px solid #2d6b3a;font-weight:900;line-height:1.15;font-family:"Nunito","Arial Rounded MT Bold","Helvetica Neue",sans-serif;white-space:nowrap;pointer-events:none}
+.sk-name[hidden]{display:none}
+.sk-line{left:50%;top:auto;bottom:5.5%;transform:translateX(-50%);padding:6px 30px 9px;border-width:4px}

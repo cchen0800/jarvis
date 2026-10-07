@@ -712,6 +712,7 @@
   // must not click the TV. The pad still takes a slide at once; only its
   // taps wait. A face his own press opened is live at once.
   let byHand = false;
+  let islandOnFace = () => {};   // the island face reads where your Smiski is (T029c, below)
   for (const t of ['pointerdown', 'click', 'keydown', 'submit']) window.addEventListener(t, () => {
     byHand = true; setTimeout(() => { byHand = false; }, 0);
   }, true);
@@ -745,6 +746,7 @@
     else if (want === 'video' || want === 'music') paintMedia();
     else if (want === 'ultra') paintUltra();
     else if (want === 'screensaver') paintSaver();
+    islandOnFace(want === 'island');
   }
 
   // ------------------------------------------------------------- the Now card
@@ -2305,6 +2307,71 @@
     islandSheet.hidden = false;
   });
   $('#island-back').addEventListener('click', () => { islandSheet.hidden = true; });
+  // The map (T029b): the island from above, drawn from web/island-map.js
+  // (made from plan.js), on the pad. The pad takes every touch: a tap near a
+  // place flies the TV's view there (islandFly), and a drag turns it.
+  const islandMap = $('#island-map'), MAP = window.ISLAND_MAP;
+  const ISLAND_REACH = 28;   // px from a place's dot that a tap still counts
+  function islandFly(x, y) {
+    let best = null, near = ISLAND_REACH;
+    for (const g of islandMap.querySelectorAll('.spot')) {
+      const r = g.querySelector('.dot').getBoundingClientRect(), d = Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y);
+      if (d < near) { near = d; best = g; }
+    }
+    if (!best) return false;
+    send({type: 'island', fly: best.dataset.fly});
+    for (const g of islandMap.querySelectorAll('.spot')) g.classList.toggle('flown', g === best);
+    return true;
+  }
+  if (MAP) {
+    const NS = 'http://www.w3.org/2000/svg', el = (tag, at) => {
+      const n = document.createElementNS(NS, tag);
+      for (const k in at) n.setAttribute(k, at[k]);
+      return n;
+    };
+    islandMap.setAttribute('viewBox', MAP.box.join(' '));
+    islandMap.append(el('polygon', {class: 'land', points: MAP.shore.map(p => p.join(',')).join(' ')}));
+    const [px, pz, pw, pd] = MAP.pier;
+    islandMap.append(el('rect', {class: 'land', x: px, y: pz, width: pw, height: pd}));
+    for (const p of MAP.places) {
+      const g = el('g', {class: 'spot', 'data-fly': p.node, role: 'button', 'aria-label': p.name});
+      g.append(el('circle', {class: 'dot', cx: p.x, cy: p.z, r: 1.1}));
+      const label = el('text', {x: p.x, y: p.up ? p.z - 2.2 : p.z + 4.6});
+      label.textContent = p.name;
+      g.append(label);
+      islandMap.append(g);
+    }
+  }
+  // Your Smiski's dot (T029c): where /island/state says it is, read again
+  // each ISLAND_READ ms while the island face is up, and never when it is
+  // not. Out of sight on the ferry, as on the TV.
+  const ISLAND_READ = 10000;
+  let islandMe = null, islandReading = 0;
+  async function islandWhere() {
+    clearTimeout(islandReading);
+    islandReading = setTimeout(islandWhere, ISLAND_READ);
+    let v;
+    try { v = await call('/island/state'); } catch { return; }
+    if (!MAP || faceNow() !== 'island') return;
+    const s = v && v.smiski, at = s && s.state !== 'ferry' && MAP.nodes[s.where];
+    if (!at) { islandMe?.remove(); islandMe = null; return; }
+    if (!islandMe) {
+      const NS = 'http://www.w3.org/2000/svg';
+      islandMe = document.createElementNS(NS, 'g');
+      islandMe.setAttribute('class', 'me');
+      islandMe.append(document.createElementNS(NS, 'circle'), document.createElementNS(NS, 'text'));
+      islandMe.firstChild.setAttribute('r', '1.6');
+      islandMe.lastChild.setAttribute('y', '-2.6');
+      islandMap.append(islandMe);
+    }
+    islandMe.dataset.where = s.where;
+    islandMe.setAttribute('transform', `translate(${at[0]} ${at[1]})`);
+    islandMe.lastChild.textContent = s.name || '';
+  }
+  islandOnFace = on => {
+    if (on && !islandReading) islandWhere();
+    else if (!on && islandReading) { clearTimeout(islandReading); islandReading = 0; }
+  };
   // The pad (T073b): a drag turns the island on the TV, through the
   // island's door (HOW.md "The message door"). At most one look each
   // ISLAND_GAP ms, and the newest is held, so the move that ends a drag
@@ -2316,7 +2383,7 @@
   let islandHeld = null, islandLetGo = false, islandLast = 0, islandTimer = 0, islandGrip = null;
   // Two fingers pinch (T030): their spread, and the zoom when they landed.
   const islandFingers = new Map();
-  let islandPinch = null;
+  let islandPinch = null, islandTap = null;   // where one finger landed, while it has not moved
   const islandSpread = () => { const [a, b] = [...islandFingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
   function islandSend() {
     if (islandTimer) return;
@@ -2333,7 +2400,8 @@
     if (!islandFingers.size) {
       islandLook = {turn: 0, tilt: 0, zoom: 1};
       islandDrag = 1 + Math.floor(Math.random() * 2147483646);   // new after a reload too
-    }
+      islandTap = [e.clientX, e.clientY];
+    } else islandTap = null;
     islandFingers.set(e.pointerId, [e.clientX, e.clientY]);
     islandGrip = [e.clientX, e.clientY];
     if (islandFingers.size === 2) islandPinch = {spread: islandSpread(), zoom: islandLook.zoom};
@@ -2342,6 +2410,7 @@
   islandPad.addEventListener('pointermove', e => {
     if (!islandFingers.has(e.pointerId)) return;
     islandFingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (islandTap && Math.hypot(e.clientX - islandTap[0], e.clientY - islandTap[1]) > 10) islandTap = null;
     if (islandPinch && islandFingers.size === 2) {
       // Spread the fingers to come closer, as on a map. The door's range.
       islandLook.zoom = Math.max(0.25, Math.min(4, islandPinch.zoom * islandSpread() / islandPinch.spread));
@@ -2360,6 +2429,9 @@
     const left = [...islandFingers.values()][0];
     if (left) { islandGrip = left; return; }
     islandGrip = null;
+    // A tap on a place flies there, and no let go follows to undo it.
+    if (e.type === 'pointerup' && islandTap && !islandHeld && islandFly(e.clientX, e.clientY)) { islandTap = null; return; }
+    islandTap = null;
     islandLetGo = true;
     islandSend();
   });

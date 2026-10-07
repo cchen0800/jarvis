@@ -12,6 +12,11 @@
 .fr-overlay{display:none}
 .sk-town{position:absolute;inset:0}
 .sk-town canvas{position:absolute;left:0;top:0;transition:opacity .6s}
+/* A name over a Smiski (game.js): the Smiski box's green on cream, like a bubble. */
+.sk-name{position:absolute;left:0;top:0;padding:1px 14px 3px;border-radius:999px;background:#fffdf6;color:#2d6b3a;
+  border:3px solid #2d6b3a;font-weight:900;line-height:1.15;font-family:"Nunito","Arial Rounded MT Bold","Helvetica Neue",sans-serif;white-space:nowrap;pointer-events:none}
+.sk-name[hidden]{display:none}
+.sk-line{left:50%;top:auto;bottom:5.5%;transform:translateX(-50%);padding:6px 30px 9px;border-width:4px}
 </style></head><body>
 <script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
 <script type="module">
@@ -100,9 +105,16 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 // (game.js). For a check, ?island= in the address holds the same thing as JSON.
 // A look from the phone moves the camera from where it is (game.js
 // `lookFrom`); it goes back to its circle by itself (orbit.js `hold`).
+// A tap on the phone's map flies the camera to that place, and it comes
+// back to the circle by itself (orbit.js `fly`, close.js `PLACE`).
 let looked = null;
-const play = game.makeGame(world, {look: l => view.set((looked ??= game.lookFrom(view.at))(l))});
+const play = game.makeGame(world, {
+  look: l => view.set((looked ??= game.lookFrom(view.at))(l)),
+  fly: f => { const at = game.flyTo(f.to); if (at) { said.textContent = ''; view.fly(at); } },
+});
 try { if (q.get('island')) play.take(JSON.parse(q.get('island'))); } catch (e) { /* a bad address is the town as it is */ }
+// The names over the heads (game.js), placed where the camera sees them.
+const tags = game.makeTags(holder), dot = new THREE.Vector3();
 world.skip(num('skip') || (fixed ? 0 : 90));
 const people = folk.makeFolk(Object.fromEntries(Object.entries(BAKED.packs).map(([name, parts]) => [name, pack.stamp(parts)])), world, pal, land);
 scene.add(people.group);
@@ -117,6 +129,31 @@ function sky() {
   land.userData.sky(view.horizon());
 }
 sky();
+// The stage dot of a point of the town, or null off the picture.
+function where(x, y, z) {
+  dot.set(x, y, z).project(view.camera);
+  if (dot.z > 1 || Math.abs(dot.x) > 1.05 || Math.abs(dot.y) > 1.05) return null;
+  return {x: (dot.x + 1) / 2 * W, y: (1 - dot.y) / 2 * H};
+}
+const label = () => tags.show(play.labels(where));
+// Find: the camera flies close to the Smiski the message asks for (close.js).
+// The drawn look stands still, so it draws each frame only while it flies.
+// Its line sits at the bottom while the camera is close. It fades in over
+// the last part of the way in and out over the first part of the way out,
+// so it never hangs half seen over a picture that is still moving.
+const said = document.createElement('div');
+said.className = 'sk-name sk-line'; said.style.fontSize = game.LINE.font + 'px'; said.hidden = true;
+holder.append(said);
+function seek() {
+  const f = play.find();
+  if (f) { view.find(() => play.spot(f.body)); said.textContent = f.line; }
+}
+function sayLine() {
+  const k = Math.max(0, (view.closeness() - 0.85) / 0.15), show = k > 0 && !!said.textContent;
+  if (said.hidden === show) said.hidden = !show;
+  if (show) said.style.opacity = k.toFixed(2);
+}
+seek();
 
 // ---- two ways to draw ----
 // Soft toy: the whole picture, on every frame.
@@ -149,6 +186,7 @@ function show(name, fade) {
   sky();
   land.userData.tick(clock);
   people.update(view.camera);
+  label();
   draw();
 }
 show(q.get('look') || q.get('layout'), false);
@@ -159,7 +197,7 @@ addEventListener('message', e => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.orbit && typeof d.orbit === 'object') view.set(d.orbit);
-  if (d.island) play.take(d.island);
+  if (d.island) { play.take(d.island); seek(); }
   if (!('layout' in d || 'look' in d)) return;
   const name = LOOKS[d.look || d.layout] ? d.look || d.layout : DEFAULT_LOOK;
   if (name !== lookNow()) show(name, true);
@@ -206,6 +244,8 @@ function tick(dt) {
   world.step(dt);
   people.update(view.camera);
   land.userData.tick(clock);
+  label();
+  sayLine();
   draw();
   if (probe) gl.finish();
 }
@@ -213,7 +253,7 @@ window.town.tick = tick;
 Frame.loop((t, dt) => {
   const start = performance.now(), real = before ? (start - before) / 1000 : 0;
   before = start;
-  if (moving) tick(dt);
+  if (moving || view.busy()) tick(dt);
   const s = window.town, k = s.frames++ ? 0.05 : 1;
   s.work += (performance.now() - start - s.work) * k;
   s.gap += (real * 1000 - s.gap) * k;

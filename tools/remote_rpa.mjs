@@ -1073,6 +1073,11 @@ async function gamesPad(browser, width, height) {
   await sleep(500);
   ok(!await page.evaluate(() => document.querySelector('#open-island').hidden), 'the bedroom remote has the Island button');
   await page.locator('#open-island').scrollIntoViewIfNeeded();
+  // Your Smiski's dot (T029c): the island's state says where it is. A
+  // pretend answer puts it at the Square first, and later at the Pier.
+  let isleAt = 'qs';
+  await ctx.route('**/island/state*', r => r.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(
+    {ok: true, player: 'owner', smiski: {name: 'Pip', state: 'out', where: isleAt}, step: 'out', can: []})}));
   await page.tap('#open-island');
   const isle = await face('island');
   await sleep(1800);   // past the next read of the TV, which must agree
@@ -1125,6 +1130,36 @@ async function gamesPad(browser, width, height) {
   ok(pinch.length >= 2 && Math.abs(pinch.at(-1).zoom - 3) < 0.05 && pinch.every(l => l.turn === pinch[0].turn) && isl.at(-1)?.a.let_go === true,
     'a pinch on the pad comes closer, and lifting both fingers lets go', JSON.stringify(pinch.at(-1)));
   ok(pinch.length && Number.isInteger(pinch[0].drag) && pinch[0].drag !== drag1, 'the next touch is a new drag', `${drag1} then ${pinch[0]?.drag}`);
+  // The map (T029b): a tap on five places sends five flies, each with its
+  // place's node. The map lies on the pad, which stays big enough to drag on.
+  isl.length = 0;
+  page.on('request', onIsland);
+  const flyTo = ['qs', 'j3', 'x2', 'o2', 't2'];
+  for (const node of flyTo) {   // a real tap on the place's dot, which the pad under it takes
+    const dot = await page.locator(`#island-map [data-fly="${node}"] .dot`).boundingBox();
+    if (dot) await page.touchscreen.tap(dot.x + dot.width / 2, dot.y + dot.height / 2);
+    await sleep(250);
+  }
+  await sleep(500);
+  page.off('request', onIsland);
+  const flies = isl.filter(x => x.a.fly).map(x => x.a.fly);
+  ok(flies.join() === flyTo.join(), 'a tap on five places of the map flies the view to each', flies.join(' '));
+  // The dot sits on the place the state names, and moves when it changes.
+  const meOn = async (node, ms) => {
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(100)) {
+      const me = await page.locator('#island-map .me circle').boundingBox().catch(() => null);
+      const spot = await page.locator(`#island-map [data-fly="${node}"] .dot`).boundingBox();
+      if (me && spot && Math.hypot(me.x + me.width / 2 - spot.x - spot.width / 2, me.y + me.height / 2 - spot.y - spot.height / 2) < 1.5) return true;
+    }
+    return false;
+  };
+  ok(await meOn('qs', 3000), "your Smiski's dot is on the Square when the island says it is there");
+  isleAt = 'j3';
+  ok(await meOn('j3', 12000), "your Smiski's dot moves to the Pier when it walks there");
+  ok(await page.evaluate(() => document.querySelector('#island-map .me text').textContent) === 'Pip', "your Smiski's dot has its name");
+  const mapBox = await page.locator('#island-map').boundingBox(), pad2 = await page.locator('#island-pad').boundingBox();
+  ok(mapBox && mapBox.width >= 150 && pad2 && pad2.height >= 160 && mapBox.y >= pad2.y && mapBox.y + mapBox.height <= pad2.y + pad2.height,
+    'the map lies on the pad, and the pad is still big', mapBox && `map ${Math.round(mapBox.width)} by ${Math.round(mapBox.height)}, pad ${Math.round(pad2.height)} high`);
   if (SHOTS) for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({colorScheme: scheme});
     await page.screenshot({path: join(SHOTS, `${tag}-island-${scheme}.png`)});

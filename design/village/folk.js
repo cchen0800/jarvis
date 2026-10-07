@@ -17,8 +17,9 @@
 // houses (town.js makes them): a door swings open while one walks through
 // it, and the windows are lit while somebody is in.
 import * as THREE from 'three';
-import {blobs, FALL} from './ink.js';
+import {blob, blobs, paint, FALL} from './ink.js';
 import {SIZE, high} from './plan.js';
+import {CAT} from './cat.js';
 
 // A bubble: a small drawing on a see-through square.
 const INK = '#2d6b3a';   // the green of the Smiski box's pen line
@@ -102,6 +103,74 @@ export function makeFolk(stamps, life, pal, town = null) {
       for (const m of d.lit) m.visible = s.inside > 0;
     });
   }
-  update();
+  const neko = life.cat ? makeNeko(life.cat, pal) : null;
+  if (neko) group.add(neko.group);
+  const all = camera => { update(camera); if (neko) neko.update(); };
+  all();
+  return {group, update: all};
+}
+
+// Neko, the island's cat (cat.js says where it is and what it does): a small
+// ginger cat of a few round shapes, about half as tall as a Smiski. It is not a
+// built figure, so it costs a few more draws a frame: 12 small shapes.
+const CAT_POSES = {
+  //       body: high, tilt, back;  head: high, ahead, down;  legs: front ahead, back fold;  tail lift
+  walk:  {by: 0.17, bt: 0,     bz: 0,     hy: 0.27, hz: 0.19, hd: 0,    fz: 0.11,  fold: 0,   tail: 0.9},
+  sit:   {by: 0.15, bt: -0.65, bz: -0.05, hy: 0.33, hz: 0.09, hd: -0.1, fz: 0.07,  fold: 1.3, tail: 0.45},
+  wash:  {by: 0.15, bt: -0.65, bz: -0.05, hy: 0.31, hz: 0.1,  hd: 0.45, fz: 0.07,  fold: 1.3, tail: 0.45},
+  nap:   {by: 0.08, bt: 0,     bz: 0,     hy: 0.1,  hz: 0.18, hd: 0.15, fz: 0.15,  fold: 1.5, tail: 0.05},
+};
+function makeNeko(cat, pal) {
+  const fur = paint('#f2a65a', {shade: '#d07a34'}), pale = paint('#fff3df'), dark = new THREE.MeshBasicMaterial({color: '#2d2a26'});
+  const ball = new THREE.SphereGeometry(1, 16, 12), leg = new THREE.CylinderGeometry(0.026, 0.022, 0.15, 8);
+  leg.translate(0, -0.075, 0);   // it turns at its top
+  const part = (geo, mat, [x, y, z], [sx, sy, sz] = [1, 1, 1]) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
+  const group = new THREE.Group(), root = new THREE.Group();
+  group.add(root);
+  root.scale.setScalar(CAT.size / 0.42);
+  const body = new THREE.Group();
+  body.add(part(ball, fur, [0, 0, 0], [0.11, 0.1, 0.19]), part(ball, pale, [0, -0.03, 0.06], [0.08, 0.07, 0.1]));
+  const head = new THREE.Group();
+  head.add(part(ball, fur, [0, 0, 0], [0.1, 0.088, 0.09]), part(ball, pale, [0, -0.025, 0.06], [0.05, 0.035, 0.04]));
+  for (const s of [-1, 1]) {
+    const ear = part(new THREE.ConeGeometry(0.035, 0.075, 4), fur, [s * 0.055, 0.08, -0.005]);
+    ear.rotation.z = -s * 0.25;
+    head.add(ear, part(ball, dark, [s * 0.038, 0.012, 0.079], [0.013, 0.017, 0.01]));
+  }
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(leg, fur));
+    g.userData = {sx, sz};
+    return g;
+  });
+  const tail = new THREE.Group();
+  const stem = part(new THREE.CylinderGeometry(0.022, 0.03, 0.22, 8), fur, [0, 0.11, 0]);
+  tail.add(stem, part(ball, pale, [0, 0.22, 0], [0.026, 0.026, 0.026]));
+  root.add(body, head, tail, ...legs);
+  const shade = blob(pal.shadow, 0.3, 0.42, 0.45);
+  group.add(shade);
+
+  function update() {
+    const s = cat.show, p = CAT_POSES[s.pose] || CAT_POSES.sit, land = high(s.x, s.z), y = land + s.y;
+    root.position.set(s.x, y, s.z);
+    root.rotation.y = s.turn;
+    const bob = s.step ? Math.abs(Math.sin(s.step)) * 0.012 : s.pose === 'nap' ? Math.sin(cat.time() * 1.6) * 0.004 : 0;
+    body.position.set(0, p.by + bob, p.bz);
+    body.rotation.x = p.bt;
+    head.position.set(0, p.hy + bob, p.hz);
+    head.rotation.x = p.hd + (s.pose === 'wash' ? Math.sin(cat.time() * 5) * 0.12 : 0);
+    for (const g of legs) {
+      const {sx, sz} = g.userData, front = sz > 0;
+      g.position.set(sx * 0.055, front ? 0.15 : p.by - 0.01, front ? p.fz : -0.12);
+      g.rotation.set(front ? Math.sin(s.step + (sx > 0 ? Math.PI : 0)) * 0.5 : p.fold + Math.sin(s.step + (sx > 0 ? 0 : Math.PI)) * 0.5, 0, 0);
+      g.visible = s.pose !== 'nap';   // asleep it lies as a loaf, its legs tucked in
+    }
+    // Washing: the left front paw comes up to the face.
+    if (s.pose === 'wash') { legs[0].rotation.x = -2.5 + Math.sin(cat.time() * 5) * 0.2; legs[0].position.y = 0.22; }
+    tail.position.set(0, p.by + 0.03, p.bz - 0.17);
+    tail.rotation.set(p.tail - 1.4, s.tail, 0);   // 0 lies flat behind it, 1.4 stands straight up
+    shade.position.set(s.x, land + 0.021, s.z);
+    shade.visible = s.y < 0.05;
+  }
   return {group, update};
 }

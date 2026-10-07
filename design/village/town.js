@@ -34,7 +34,7 @@
 // the colours of the ground (grass, sand, stone, water, streets, paths, soft
 // shadows) are one picture seen from above. So the whole island is a few draws.
 import * as THREE from 'three';
-import {paint, paintMap, fuse, FALL} from './ink.js';
+import {paint, paintMap, fuse, FALL, SUN} from './ink.js';
 import {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
@@ -49,14 +49,14 @@ export const PALETTES = {
     // Chris, 2026-10-06: "blue. Very blue." The sky is that blue at the top
     // and paler where it meets the sea.
     sky: '#1479f2', skyLow: '#8ccafc', cloud: '#ffffff', cloudShade: '#a6d0fc',
-    sea: ['#9aeae0', '#2f9fea', '#1674e4'], foam: '#ffffff',   // at the shore, further out, far out
+    sea: ['#9aeae0', '#2f9fea', '#1674e4', '#0b4fb8'], foam: '#ffffff',   // at the shore, further out, far out, far from the camera
     ground: '#93cd72', ground2: '#84c365', bank: '#76b65b', sand: '#f6e3b6', wet: '#e7d09d', earth: '#c98f60', earth2: '#ad7a52', rock: '#b9a892', rock2: '#a08f7c',
     quay: '#d9d2c2', quay2: '#bdb5a4', play: '#efdcae', bed: '#b98a5e', bed2: '#a67a50', crops: ['#ecc93e', '#6db57a', '#f08a3c'],
     // The grass of each step of the high ground: a little other green each time, paler at the top.
     tiers: {M1: ['#8fca6e', 0.55], M2: ['#82bd74', 0.9], M3: ['#a9c99a', 1], P1: ['#9bd27a', 0.6], P2: ['#a6d884', 0.9], L1: ['#a9c79a', 0.9]},
     shadow: '#3d6658', street: '#f1dfb6', kerb: '#d9bf8e', court: '#e6dfd0', path: '#e6d3a2', wood: '#b98656', wood2: '#a9774d',
     walls: WALLS, roofs: ROOFS, awnings: AWNINGS, door: '#8f5f40', dark: '#4d3b33', trim: '#fffaf0', pane: '#cfe3ea', glass: '#f6dc7c',
-    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44',
+    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44', lamp: ['#86a892', '#fff4d6'],   // a street lamp's post and its globe
   },
 };
 
@@ -256,9 +256,10 @@ function groundMap(pal, patches, wide) {
 // ---- the sea ----
 // One flat sheet. Its colour comes from how far a point is from the shore:
 // white foam at the shore that comes and goes, pale water over the shallows,
-// deep blue further out. Far from the camera it fades away, so the sky shows
-// and the sea has a soft far edge, as in the picture. The shader works out
-// the shore the same way plan.js does, from the same numbers.
+// blue further out, and deeper blue far from the camera. Small light crests
+// drift on it, and on the side of the sun (ink.js) a few of them glint. It
+// ends in a clean line at the sky, where `haze` puts the far edge. The shader
+// works out the shore the same way plan.js does, from the same numbers.
 function makeSea(pal) {
   const f = v => v.toFixed(5), wave = LAND.waves.map(([n, c, p]) => ` + ${f(c)} * sin(${n.toFixed(1)} * a + ${f(p)})`).join('');
   const bump = LAND.bumps.map(([at, wide, by]) => ` + ${f(by)} * bump(a, ${f(at * DEG)}, ${f(wide * DEG)})`).join('');
@@ -266,12 +267,12 @@ function makeSea(pal) {
   const isles = ISLETS.map(([x, z, r]) => `d = min(d, length(vAt - vec2(${f(x)}, ${f(z)})) - ${f(r * 0.92)});`).join(' ');
   const sea = new THREE.Mesh(new THREE.CircleGeometry(900, 72), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)},
-      uNear: {value: new THREE.Color(pal.sea[0])}, uMid: {value: new THREE.Color(pal.sea[1])}, uFar: {value: new THREE.Color(pal.sea[2])}, uFoam: {value: new THREE.Color(pal.foam)}},
-    vertexShader: `varying vec2 vAt; varying float vDeep;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xz; vec4 p = viewMatrix * w; vDeep = -p.z; gl_Position = projectionMatrix * p; }`,
-    fragmentShader: `uniform float uTime; uniform vec2 uFade; uniform vec3 uNear, uMid, uFar, uFoam;
-      varying vec2 vAt; varying float vDeep;
+    uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)}, uSun: {value: SUN},
+      uNear: {value: new THREE.Color(pal.sea[0])}, uMid: {value: new THREE.Color(pal.sea[1])}, uFar: {value: new THREE.Color(pal.sea[2])}, uDeep: {value: new THREE.Color(pal.sea[3])}, uFoam: {value: new THREE.Color(pal.foam)}},
+    vertexShader: `varying vec2 vAt; varying vec3 vTo; varying float vDeep;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xz; vTo = w.xyz - cameraPosition; vec4 p = viewMatrix * w; vDeep = -p.z; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform float uTime; uniform vec2 uFade; uniform vec3 uSun, uNear, uMid, uFar, uDeep, uFoam;
+      varying vec2 vAt; varying vec3 vTo; varying float vDeep;
       float bump(float a, float at, float wide) { float off = atan(sin(a - at), cos(a - at)) / wide; return exp(-off * off); }
       void main() {
         vec2 q = vAt / vec2(${f(LAND.w)}, ${f(LAND.d)});
@@ -281,18 +282,33 @@ function makeSea(pal) {
         float k = length(q) / wob, edge = ${f(WATER.cliff)} + ${f(WATER.beach - WATER.cliff)} * b + ${f(WATER.quay - WATER.cliff)} * quay;
         float d = (k - edge) / max(k, 0.001) * length(vAt);   // how far out from the shore
         ${isles}
+        float edgeAt = 0.5 * (uFade.x + uFade.y), far = vDeep / edgeAt;   // where the sea meets the sky, and how far to it
         vec3 c = mix(uNear, uMid, smoothstep(0.0, 3.4 + 3.0 * b, d));
         c = mix(c, uFar, smoothstep(4.0, 16.0, d));
-        // Soft lighter shapes that drift: the tops of low waves.
-        float w = sin(vAt.x * 0.52 + uTime * 0.30 + sin(vAt.y * 0.37) * 1.4) * sin(vAt.y * 0.66 - uTime * 0.24 + sin(vAt.x * 0.29) * 1.2);
-        c += 0.06 * smoothstep(0.5, 0.95, w) * smoothstep(1.5, 5.0, d);
+        c = mix(c, uDeep, smoothstep(0.5, 1.0, far) * smoothstep(3.0, 12.0, d));
+        // Small light crests: thin lines across the view, broken into short
+        // pieces that drift. They fade out far away, where they would shimmer.
+        vec2 p = vAt;
+        float line = sin(p.y * 1.7 + p.x * 0.35 + sin(p.x * 0.45 + uTime * 0.35) * 1.6 - uTime * 0.9);
+        float cut = sin(p.x * 0.9 - p.y * 0.5 + uTime * 0.5) * sin(p.x * 0.31 + p.y * 0.23 - uTime * 0.2);
+        float crest = smoothstep(0.84, 0.97, line) * smoothstep(0.2, 0.6, cut) * smoothstep(1.2, 3.0, d) * (1.0 - smoothstep(0.6, 0.85, far));
+        // The sun: a soft sheen where the water would show it, and in the
+        // sheen, small sparkles that come and go.
+        vec3 r = reflect(normalize(vTo), vec3(0.0, 1.0, 0.0));
+        float sheen = pow(max(dot(r, uSun), 0.0), 2.0) * smoothstep(2.0, 5.0, d);
+        float spark = sin(p.x * 6.3 + uTime * 1.9) * sin(p.y * 8.1 - uTime * 1.3) * sin((p.x - p.y) * 4.7 + uTime * 0.7);
+        spark = smoothstep(0.45, 0.8, spark) * smoothstep(0.15, 0.5, sheen) * (1.0 - smoothstep(0.6, 0.8, far));
+        c += 0.07 * sheen;
+        c = mix(c, uFoam, clamp(0.4 * crest + 0.85 * spark, 0.0, 0.9));
         // Foam: a white edge at the shore, and a thin line that moves out and fades.
         float tide = 0.5 + 0.5 * sin(uTime * 0.7 + a * 5.0);
         float foam = 1.0 - smoothstep(0.1, 0.3 + 0.22 * tide, d);
         float out1 = fract(uTime * 0.085 + a * 0.32);
         foam = max(foam, (1.0 - smoothstep(0.0, 0.11, abs(d - 0.5 - out1 * 1.6))) * (1.0 - out1) * 0.75);
         c = mix(c, uFoam, clamp(foam, 0.0, 1.0));
-        gl_FragColor = vec4(c, 1.0 - smoothstep(uFade.x, uFade.y, vDeep));
+        // A clean edge at the sky, one dot soft so it does not shimmer.
+        float px = max(fwidth(vDeep), 0.0001);
+        gl_FragColor = vec4(c, 1.0 - smoothstep(edgeAt - px, edgeAt + px, vDeep));
       }`,
   }));
   sea.rotation.x = -Math.PI / 2;
@@ -1001,12 +1017,15 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   patch(mid, RAIL.z, 2.0, 0.5);
 
   // ---- street lamps ----
+  // Thin, a little shorter than a door is tall twice over, and a soft sage
+  // green with a cream globe, so they read as toys and not as dark poles.
   for (const [x, z] of LAMPS) {
-    const y = high(x, z);
-    town.add(solid(new THREE.CylinderGeometry(0.045, 0.07, 1.9, 12), M(pal.post), x, y + 0.95, z));
-    town.add(solid(new THREE.CylinderGeometry(0.2, 0.12, 0.1, 16), M(pal.post), x, y + 2.14, z));
-    town.add(solid(new THREE.SphereGeometry(0.15, 20, 14), M('#f7f1e4'), x, y + 1.98, z));
-    patch(x, z, 0.7, 0.6);
+    const y = high(x, z), post = M(pal.lamp[0]);
+    town.add(solid(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 12), post, x, y + 0.04, z));
+    town.add(solid(new THREE.CylinderGeometry(0.035, 0.05, 1.55, 10), post, x, y + 0.78, z));
+    town.add(solid(new THREE.CylinderGeometry(0.15, 0.09, 0.08, 16), post, x, y + 1.76, z));
+    town.add(solid(new THREE.SphereGeometry(0.13, 20, 14), M(pal.lamp[1]), x, y + 1.63, z));
+    patch(x, z, 0.6, 0.5);
   }
 
   // ---- benches ----

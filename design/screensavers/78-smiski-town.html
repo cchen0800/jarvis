@@ -12,6 +12,11 @@
 .fr-overlay{display:none}
 .sk-town{position:absolute;inset:0}
 .sk-town canvas{position:absolute;left:0;top:0;transition:opacity .6s}
+/* A name over a Smiski (game.js): the Smiski box's green on cream, like a bubble. */
+.sk-name{position:absolute;left:0;top:0;padding:1px 14px 3px;border-radius:999px;background:#fffdf6;color:#2d6b3a;
+  border:3px solid #2d6b3a;font-weight:900;line-height:1.15;font-family:"Nunito","Arial Rounded MT Bold","Helvetica Neue",sans-serif;white-space:nowrap;pointer-events:none}
+.sk-name[hidden]{display:none}
+.sk-line{left:50%;top:auto;bottom:5.5%;transform:translateX(-50%);padding:6px 30px 9px;border-width:4px}
 </style></head><body>
 <script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
 <script type="module">
@@ -547,7 +552,7 @@ function draw(renderer, scene, camera, lookName, opts) {
   pen.dispose();
 }
 
-return {LOOKS, DEFAULT_LOOK, setLook, lookNow, tick, FALL, shadeOf, paint, blob, blobs, fuse, paintMap, plain, inker, keeper, draw};
+return {LOOKS, DEFAULT_LOOK, setLook, lookNow, tick, SUN, FALL, shadeOf, paint, blob, blobs, fuse, paintMap, plain, inker, keeper, draw};
 })();
 const plan = (() => {
 // The plan of the Smiski village, as plain values: where each thing stands,
@@ -1171,6 +1176,188 @@ const CAST = (() => {
 
 return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, coast, KNOLLS, STEPS, PIER, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, STREETS, PARK, PLACES, SANDS, LAWNS, RINGS, RESTS, PACKS, STARTS, dice, CAST};
 })();
+const close = (() => {
+// The close camera. "Find" on the phone, and later a moment of the day, flies
+// the TV's camera down to one Smiski. It stays about 15 seconds and follows
+// the Smiski as it walks, then flies back up to the slow circle. GAME.md, "On
+// the TV": "This is how a 1 inch Smiski gets its big scene."
+//
+// A place of the camera is a pose: {turn, tilt, far, aim}. `aim` is the point
+// it looks at, and the camera is `far` away from it, `turn` degrees round and
+// `tilt` degrees down, the way orbit.js puts it. This file needs no `three`,
+// so a check in Node runs the same flight the TV does.
+//
+//   const close = makeClose(() => [x, y, z]);   the spot of the Smiski's feet
+//   close.step(dt, circle)   each frame: the pose to use now, where `circle`
+//                            is the slow circle's own pose; null when it is over
+//   makeClose(spot, PLACE, from)   a flight to a place on the map (T029):
+//                            PLACE's numbers, and it sets off from the pose
+//                            `from` (where an earlier flight had the camera)
+//   round(at, focus)         the pose of a camera turned by hand round a place
+//                            it flew to (F005); `at` is {turn, tilt, zoom}
+//   makeBack(from)           a flight from the pose `from` back to the circle
+const {HOUSES, HOUSE, TOWER, LIGHT, MILL, high} = plan;
+
+const DEG = Math.PI / 180;
+
+// How near the camera comes, how far down it looks, how high above the feet
+// it aims, and how many seconds it flies, stays and flies back.
+const CLOSE = {far: 14, tilt: 24, up: 0.7, fly: 2.5, stay: 15};
+
+// The same for a place tapped on the phone's map: further off, so the place
+// and what is round it fill the picture, and a quicker flight (the bar asks
+// for 0.8 to 2 seconds). It stays 20 seconds, then goes back to the circle.
+const PLACE = {far: 34, tilt: 34, up: 0, fly: 1.8, stay: 20};
+
+// What the camera must not go through: each house, and the three tall things,
+// as an upright round box {x, z, r, top}. The tall things are as wide as
+// the ground the town keeps clear round them (`stands` in town.js). A house is 1.7 by 1.5 of its own
+// units at HOUSE times a Smiski, so it fits in a circle 1.15 times HOUSE across the middle; one floor reaches about 3 above its ground.
+const BLOCKS = [
+  ...HOUSES.map(h => ({x: h.x, z: h.z, r: 1.15 * HOUSE * h.size, top: high(h.x, h.z) + (1.6 + 1.5 * h.floors) * h.size})),
+  {x: TOWER[0], z: TOWER[1], r: 1.1, top: high(...TOWER) + 7.5},
+  {x: LIGHT[0], z: LIGHT[1], r: 1.1, top: high(...LIGHT) + 6.0},
+  {x: MILL[0], z: MILL[1], r: 1.1, top: high(...MILL) + 6.5},
+];
+
+// Where the camera is for a pose.
+function eye({turn, tilt, far, aim}) {
+  const a = turn * DEG, t = tilt * DEG;
+  return [aim[0] + Math.sin(a) * Math.cos(t) * far, aim[1] + Math.sin(t) * far, aim[2] + Math.cos(a) * Math.cos(t) * far];
+}
+
+// What is wrong with a point the camera or its line of sight passes: under
+// the ground, or inside a house. '' when it is clear. `pad` makes every
+// house that much wider and taller.
+function inside([x, y, z], pad = 0) {
+  if (y < high(x, z) + 0.4) return 'under the ground';
+  for (const b of BLOCKS) if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2) return 'in a house';
+  return '';
+}
+
+// Is the camera clear, and the line from it to the Smiski? The last 2 units
+// before the Smiski are not looked at: it may stand in its own doorway.
+function clear(pose, pad = 0) {
+  const from = eye(pose), n = 24, keep = 1 - 2 / pose.far;
+  for (let i = 0; i <= n; i++) {
+    const k = i / n * keep;
+    if (inside(from.map((v, j) => v + (pose.aim[j] - v) * k), pad)) return false;
+  }
+  return true;
+}
+
+// The close pose for a Smiski whose feet are at `spot`: the turn nearest to
+// `turn` from which the camera sees it clear, steeper when nothing is
+// clear, and from above at `turn` as the last way. `pad` as in `inside`.
+function closeAt(spot, turn, pad = 0, o = CLOSE) {
+  const aim = [spot[0], spot[1] + o.up, spot[2]];
+  for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
+    if (tilt > 80) continue;
+    for (let d = 0; d <= 180; d += 15) {
+      for (const s of d ? [d, -d] : [0]) {
+        const pose = {turn: turn + s, tilt, far: o.far, aim};
+        if (clear(pose, pad)) return pose;
+      }
+    }
+  }
+  return {turn, tilt: 80, far: o.far, aim};
+}
+
+// A pose part way from `a` (k = 0) to `b` (k = 1). The turn goes the short
+// way round, and the distance shrinks evenly in the eye, not in units, so
+// the flight does not rush at the end.
+function blend(a, b, k) {
+  const dt = ((b.turn - a.turn) % 360 + 540) % 360 - 180;
+  return {
+    turn: a.turn + dt * k,
+    tilt: a.tilt + (b.tilt - a.tilt) * k,
+    far: a.far * (b.far / a.far) ** k,
+    aim: a.aim.map((v, i) => v + (b.aim[i] - v) * k),
+  };
+}
+
+// How far in the camera is, `t` seconds after the find: 0 is the circle, 1
+// is close. null when the flight is over.
+// The ease starts and ends with no speed and no push, so the flight leaves
+// the circle and comes back to it softly (camera_check.mjs films it).
+function closeK(t, {fly, stay} = CLOSE) {
+  const ease = x => x * x * x * (x * (6 * x - 15) + 10);
+  if (t < 0 || t >= fly * 2 + stay) return null;
+  if (t < fly) return ease(t / fly);
+  if (t < fly + stay) return 1;
+  return ease(1 - (t - fly - stay) / fly);
+}
+
+// A drag after a flight turns the camera round the place it flew to:
+// `focus` is {aim, far}, the point it looked at and how far off it was, and
+// `at` is the turn, tilt and zoom the hand gives it. Where that would put
+// the camera in the ground or a house, it goes up over it.
+function round(at, focus) {
+  const p = {turn: at.turn, tilt: at.tilt, far: focus.far / at.zoom, aim: focus.aim};
+  while (p.tilt < 85 && inside(eye(p))) p.tilt += 3;
+  return p;
+}
+
+// From a pose back to the slow circle, eased, in PLACE's time, over anything
+// in the way.
+function makeBack(from, o = PLACE) {
+  let t = 0;
+  return {
+    step(dt, circle) {
+      t += dt;
+      if (t >= o.fly) return null;
+      const x = t / o.fly, k = x * x * (3 - 2 * x), p = blend(from, circle, k);
+      while (p.tilt < 85 && inside(eye(p))) p.tilt += 3;
+      p.k = 0;
+      return p;
+    },
+  };
+}
+
+function makeClose(spot, o = CLOSE, from = null) {
+  let t = 0, near = null, low = o.tilt;
+  return {
+    step(dt, circle) {
+      t += dt;
+      const k = closeK(t, o);
+      if (k === null) return null;
+      // The Smiski walks, so the close pose moves with it, at the same turn.
+      // When a house comes near the line to it, the camera rises over it, at
+      // most 40 degrees a second, and comes down again when the way is
+      // clear. It looks with each house a unit wider and taller than it is,
+      // so it rises before the house is in the way. Going up never takes it
+      // into a house, where turning round could.
+      const at = spot(), aim = [at[0], at[1] + o.up, at[2]];
+      if (!near) { near = closeAt(at, (from || circle).turn, 1, o); low = near.tilt; }
+      let goal = near.tilt;
+      const sees = tilt => clear({...near, tilt, aim}, 1);
+      if (!sees(near.tilt)) { goal = 80; for (let tilt = near.tilt + 4; tilt < 80; tilt += 4) if (sees(tilt)) { goal = tilt; break; } }
+      else if (near.tilt > low && sees(Math.max(low, near.tilt - 4))) goal = low;
+      const most = 40 * dt;
+      near = {...near, aim, tilt: near.tilt + Math.max(-most, Math.min(most, goal - near.tilt))};
+      // Right against a tall wall even the top view is blocked. Up there the
+      // camera is above every roof, so it may turn round to a clear side.
+      if (near.tilt >= 66 && !sees(near.tilt)) {
+        const to = closeAt(at, near.turn, 1, o), d = ((to.turn - near.turn) % 360 + 540) % 360 - 180;
+        near.turn += Math.max(-most, Math.min(most, d));
+      }
+      // On the way in and out the camera keeps its height until it is near,
+      // and if the way still crosses a roof or a hill it goes up over it. A
+      // flight that sets off `from` an earlier one starts there, so a second
+      // tap never jumps the camera back to the circle; the way out ends on
+      // the circle.
+      const base = from && t < o.fly ? from : circle;
+      const p = blend(base, near, k);
+      p.tilt = base.tilt + (near.tilt - base.tilt) * k ** 3;
+      while (p.tilt < 85 && inside(eye(p))) p.tilt += 3;
+      p.k = k;   // how far in it is, for the line under it
+      return p;
+    },
+  };
+}
+
+return {CLOSE, PLACE, BLOCKS, eye, inside, clear, closeAt, blend, closeK, round, makeBack, makeClose};
+})();
 const orbit = (() => {
 // The camera of the Smiski island. It circles the island, slowly, and looks
 // down on it. Chris, 2026-10-06: "the view is always slowly rotating around
@@ -1190,20 +1377,52 @@ const orbit = (() => {
 //                          height and distance and turns on from where it is.
 //   view.push(turn, tilt, zoom)   move it by hand: degrees round, degrees
 //                          down, and times closer (1 leaves it)
-//   view.set({turn, tilt, zoom})  put it somewhere (what a phone would send)
+//   view.set({turn, tilt, zoom})  send it somewhere (what a phone would send);
+//                          with `now: true` it is there at once (for a picture)
+//   view.at                where the camera is now; view.goal where it is going
+// A hand or a phone never moves the camera itself. It moves the goal, and
+// the camera follows the goal each frame, speeding up and slowing down
+// gently (EASE), so a look from the phone 10 times a second never shows
+// as a jump. camera_check.mjs films it to prove that.
 //   view.haze()            [from, to]: how far from the camera the sea starts
 //                          to fade into the sky, and where it is gone
 //   view.horizon()         how far down the picture that far edge of the sea
 //                          is: 0 is the top, 1 the bottom
+//   view.find(spot)        fly close to a Smiski, stay, and fly back (close.js);
+//                          `spot()` gives its feet each frame
+//   view.fly([x, y, z])    fly to a place on the map, stay, and fly back
+//                          (T029); from where the camera is, even mid-flight
+//                          A look or a push while it flies or stays turns
+//                          the camera round that place instead (F005); 8
+//                          seconds after the last, it flies back
+//   view.busy()            true while the close camera flies or stays
+//   view.closeness()       how far in it is: 0 on the circle, 1 close
 const {ORBIT, SEA, MIDDLE, extent} = plan;
+const {makeClose, makeBack, round, eye, PLACE} = close;
 
 const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// How the camera follows its goal: it would close the gap at `rate` times
+// the gap a second, and its speed changes by at most `turn` degrees a
+// second each second round and down, and `zoom` (times closer, counted as a
+// power of e) a second each second. Lower is softer and slower.
+const EASE = {rate: 6, turn: 45, zoom: 0.6};
+// One step of one number toward its goal: [new value, new speed].
+function follow(value, speed, goal, most, dt) {
+  const gap = goal - value, want = Math.sign(gap) * Math.min(EASE.rate * Math.abs(gap), Math.sqrt(2 * most * Math.abs(gap)));
+  speed += clamp(want - speed, -most * dt, most * dt);
+  return [value + speed * dt, speed];
+}
+
 function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.turn} = {}) {
   const camera = new THREE.PerspectiveCamera(ORBIT.lens, aspect, 20, 2000);
-  const at = {turn, tilt, zoom}, aim = new THREE.Vector3(), v = new THREE.Vector3();
+  const at = {turn, tilt, zoom}, goal = {turn, tilt, zoom}, speed = {turn: 0, tilt: 0, zoom: 0}, aim = new THREE.Vector3(), v = new THREE.Vector3();
   const points = extent().map(p => new THREE.Vector3(...p)), lens = Math.tan(ORBIT.lens * DEG / 2);
-  let held = 0;
+  let held = 0, flight = null, closeness = 0, pose = null;   // pose: the flight's last place
+  // While a flight is on, `at` says where the flight has the camera (so a
+  // drag starts there, game.js `lookFrom`), and `rest` is the circle's own
+  // place, which waits. `focus` is the place a hand turns the camera round.
+  let rest = null, focus = null;
   function put(turnDeg, tiltDeg, far, high) {
     const t = tiltDeg * DEG, a = turnDeg * DEG;
     aim.set(MIDDLE[0], high, MIDDLE[1]);   // the camera circles the middle of the island
@@ -1257,41 +1476,101 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   }
   // The way the camera looks, flat on the map, and how far the island reaches
   // that way behind its middle.
+  const sky = () => rest || at;
   const behind = () => {
-    const a = at.turn * DEG, x = -Math.sin(a), z = -Math.cos(a);
+    const a = sky().turn * DEG, x = -Math.sin(a), z = -Math.cos(a);
     return points.reduce((far, p) => p.y === SEA ? Math.max(far, (p.x - MIDDLE[0]) * x + (p.z - MIDDLE[1]) * z) : far, 0);
   };
   // A point of the sea g units behind the middle of the island is this far
   // from the camera, measured along the way the camera looks.
-  const deep = g => now[0] + g * Math.cos(at.tilt * DEG) + (now[1] - SEA) * Math.sin(at.tilt * DEG);
+  const deep = g => now[0] + g * Math.cos(sky().tilt * DEG) + (now[1] - SEA) * Math.sin(sky().tilt * DEG);
+  // Put the camera at a pose of the close camera.
+  function show(p) {
+    const near = Math.max(1, Math.min(20, p.far / 4));
+    if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+    camera.position.set(...eye(p)); aim.set(...p.aim); camera.lookAt(aim); camera.updateMatrixWorld();
+  }
+  // A new flight sets off from where the camera is.
+  function start(make) {
+    const from = flight || focus ? pose : null;
+    // The circle's goal waits where the flight back ends.
+    if (focus) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
+    else if (!flight) rest = {turn: at.turn, tilt: at.tilt, zoom: at.zoom};
+    focus = null;
+    flight = make(from);
+  }
+  // A hand while the close camera is on: turn round the place it is at.
+  function grab() {
+    if (flight && !pose) { flight = null; Object.assign(at, rest); rest = null; return; }
+    if (flight) { focus = {aim: pose.aim, far: pose.far}; flight = null; closeness = 0; }
+  }
+  const turned = () => { pose = round(at, focus); show(pose); };
   place();
   return {
-    camera, at,
+    camera, at, goal,
     step(dt) {
+      // While the close camera is on, the circle waits where it is.
+      if (focus) {
+        if (held > 0) { held -= dt; turned(); return; }
+        start(from => makeBack(from));
+      }
+      if (flight) {
+        Object.assign(at, rest);
+        speed.turn = speed.tilt = speed.zoom = 0;
+        place();
+        const p = flight.step(dt, {turn: at.turn, tilt: at.tilt, far: now[0], aim: [MIDDLE[0], now[1], MIDDLE[1]]});
+        closeness = p ? p.k : 0;
+        pose = p;
+        // Close up, the camera sees things nearer than its usual 20.
+        if (p) { show(p); Object.assign(at, {turn: p.turn, tilt: p.tilt, zoom: 1}); return; }
+        if (camera.near !== 20) { camera.near = 20; camera.updateProjectionMatrix(); }
+        flight = null; rest = null;
+      }
       if (held > 0) held -= dt;
       else {
-        at.turn = (at.turn + spin * dt) % 360;
+        goal.turn += spin * dt;
         const k = Math.min(1, dt * 0.8);
-        at.tilt += (tilt - at.tilt) * k; at.zoom += (zoom - at.zoom) * k;
-        if (Math.abs(at.tilt - tilt) < 0.02) at.tilt = tilt;
+        goal.tilt += (tilt - goal.tilt) * k; goal.zoom += (zoom - goal.zoom) * k;
+        if (Math.abs(goal.tilt - tilt) < 0.02) goal.tilt = tilt;
       }
+      // Round the short way; the goal and the camera stay within a turn.
+      const ahead = ((goal.turn - at.turn) % 360 + 540) % 360 - 180;
+      let z;
+      [at.turn, speed.turn] = follow(at.turn, speed.turn, at.turn + ahead, EASE.turn, dt);
+      [at.tilt, speed.tilt] = follow(at.tilt, speed.tilt, goal.tilt, EASE.turn, dt);
+      [z, speed.zoom] = follow(Math.log(at.zoom), speed.zoom, Math.log(goal.zoom), EASE.zoom, dt);
+      at.zoom = Math.exp(z);
+      if (Math.abs(at.tilt - tilt) < 0.02 && goal.tilt === tilt && Math.abs(speed.tilt) < 0.01) at.tilt = tilt;
+      if (at.turn > 360 || at.turn < 0) { const w = Math.floor(at.turn / 360) * 360; at.turn -= w; goal.turn -= w; }
       place();
     },
     push(dTurn, dTilt = 0, times = 1) {
-      at.turn += dTurn; at.tilt = clamp(at.tilt + dTilt, 8, 80); at.zoom = clamp(at.zoom * times, 0.7, 3.5);
+      grab();
+      // Round a place it flew to, the hand turns the camera itself; on the
+      // circle it moves the goal, and the camera glides after it.
+      const to = focus ? at : goal;
+      to.turn += dTurn; to.tilt = clamp(to.tilt + dTilt, 8, 80); to.zoom = clamp(to.zoom * times, 0.7, 3.5);
       held = 8;
-      place();
+      if (focus) turned();
     },
     set(o) {
-      if (Number.isFinite(o.turn)) at.turn = o.turn;
-      if (Number.isFinite(o.tilt)) at.tilt = clamp(o.tilt, 8, 80);
-      if (Number.isFinite(o.zoom)) at.zoom = clamp(o.zoom, 0.7, 3.5);
+      grab();
+      const to = focus ? at : goal;
+      if (Number.isFinite(o.turn)) to.turn = o.turn;
+      if (Number.isFinite(o.tilt)) to.tilt = clamp(o.tilt, 8, 80);
+      if (Number.isFinite(o.zoom)) to.zoom = clamp(o.zoom, 0.7, 3.5);
       held = o.hold ?? 8;
-      place();
+      if (focus) turned();
+      // `now` puts the camera there at once, for a picture or a check.
+      else if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; place(); }
     },
+    find(spot) { start(from => makeClose(spot, undefined, from)); },
+    fly(to) { start(from => makeClose(() => to, PLACE, from)); },
+    busy: () => !!(flight || focus),
+    closeness: () => closeness,
     haze() { const g = behind(); return [deep(g + ORBIT.haze[0]), deep(g + ORBIT.haze[1])]; },
     horizon() {
-      const a = at.turn * DEG, g = behind() + (ORBIT.haze[0] + ORBIT.haze[1]) / 2;
+      const a = sky().turn * DEG, g = behind() + (ORBIT.haze[0] + ORBIT.haze[1]) / 2;
       return (1 - v.set(MIDDLE[0] - Math.sin(a) * g, SEA, MIDDLE[1] - Math.cos(a) * g).project(camera).y) / 2;
     },
     // How big a Smiski that stands in the square is in the picture now, as a
@@ -1300,7 +1579,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   };
 }
 
-return {makeOrbit};
+return {EASE, follow, makeOrbit};
 })();
 const town = (() => {
 // The Smiski island's shapes: a long island in a blue sea, made to be seen
@@ -1338,7 +1617,7 @@ const town = (() => {
 // What it costs: every still shape is put into one mesh (fuse in ink.js), and
 // the colours of the ground (grass, sand, stone, water, streets, paths, soft
 // shadows) are one picture seen from above. So the whole island is a few draws.
-const {paint, paintMap, fuse, FALL} = ink;
+const {paint, paintMap, fuse, FALL, SUN} = ink;
 const {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
@@ -1353,14 +1632,14 @@ const PALETTES = {
     // Chris, 2026-10-06: "blue. Very blue." The sky is that blue at the top
     // and paler where it meets the sea.
     sky: '#1479f2', skyLow: '#8ccafc', cloud: '#ffffff', cloudShade: '#a6d0fc',
-    sea: ['#9aeae0', '#2f9fea', '#1674e4'], foam: '#ffffff',   // at the shore, further out, far out
+    sea: ['#9aeae0', '#2f9fea', '#1674e4', '#0b4fb8'], foam: '#ffffff',   // at the shore, further out, far out, far from the camera
     ground: '#93cd72', ground2: '#84c365', bank: '#76b65b', sand: '#f6e3b6', wet: '#e7d09d', earth: '#c98f60', earth2: '#ad7a52', rock: '#b9a892', rock2: '#a08f7c',
     quay: '#d9d2c2', quay2: '#bdb5a4', play: '#efdcae', bed: '#b98a5e', bed2: '#a67a50', crops: ['#ecc93e', '#6db57a', '#f08a3c'],
     // The grass of each step of the high ground: a little other green each time, paler at the top.
     tiers: {M1: ['#8fca6e', 0.55], M2: ['#82bd74', 0.9], M3: ['#a9c99a', 1], P1: ['#9bd27a', 0.6], P2: ['#a6d884', 0.9], L1: ['#a9c79a', 0.9]},
     shadow: '#3d6658', street: '#f1dfb6', kerb: '#d9bf8e', court: '#e6dfd0', path: '#e6d3a2', wood: '#b98656', wood2: '#a9774d',
     walls: WALLS, roofs: ROOFS, awnings: AWNINGS, door: '#8f5f40', dark: '#4d3b33', trim: '#fffaf0', pane: '#cfe3ea', glass: '#f6dc7c',
-    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44',
+    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44', lamp: ['#86a892', '#fff4d6'],   // a street lamp's post and its globe
   },
 };
 
@@ -1560,9 +1839,10 @@ function groundMap(pal, patches, wide) {
 // ---- the sea ----
 // One flat sheet. Its colour comes from how far a point is from the shore:
 // white foam at the shore that comes and goes, pale water over the shallows,
-// deep blue further out. Far from the camera it fades away, so the sky shows
-// and the sea has a soft far edge, as in the picture. The shader works out
-// the shore the same way plan.js does, from the same numbers.
+// blue further out, and deeper blue far from the camera. Small light crests
+// drift on it, and on the side of the sun (ink.js) a few of them glint. It
+// ends in a clean line at the sky, where `haze` puts the far edge. The shader
+// works out the shore the same way plan.js does, from the same numbers.
 function makeSea(pal) {
   const f = v => v.toFixed(5), wave = LAND.waves.map(([n, c, p]) => ` + ${f(c)} * sin(${n.toFixed(1)} * a + ${f(p)})`).join('');
   const bump = LAND.bumps.map(([at, wide, by]) => ` + ${f(by)} * bump(a, ${f(at * DEG)}, ${f(wide * DEG)})`).join('');
@@ -1570,12 +1850,12 @@ function makeSea(pal) {
   const isles = ISLETS.map(([x, z, r]) => `d = min(d, length(vAt - vec2(${f(x)}, ${f(z)})) - ${f(r * 0.92)});`).join(' ');
   const sea = new THREE.Mesh(new THREE.CircleGeometry(900, 72), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)},
-      uNear: {value: new THREE.Color(pal.sea[0])}, uMid: {value: new THREE.Color(pal.sea[1])}, uFar: {value: new THREE.Color(pal.sea[2])}, uFoam: {value: new THREE.Color(pal.foam)}},
-    vertexShader: `varying vec2 vAt; varying float vDeep;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xz; vec4 p = viewMatrix * w; vDeep = -p.z; gl_Position = projectionMatrix * p; }`,
-    fragmentShader: `uniform float uTime; uniform vec2 uFade; uniform vec3 uNear, uMid, uFar, uFoam;
-      varying vec2 vAt; varying float vDeep;
+    uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)}, uSun: {value: SUN},
+      uNear: {value: new THREE.Color(pal.sea[0])}, uMid: {value: new THREE.Color(pal.sea[1])}, uFar: {value: new THREE.Color(pal.sea[2])}, uDeep: {value: new THREE.Color(pal.sea[3])}, uFoam: {value: new THREE.Color(pal.foam)}},
+    vertexShader: `varying vec2 vAt; varying vec3 vTo; varying float vDeep;
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vAt = w.xz; vTo = w.xyz - cameraPosition; vec4 p = viewMatrix * w; vDeep = -p.z; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform float uTime; uniform vec2 uFade; uniform vec3 uSun, uNear, uMid, uFar, uDeep, uFoam;
+      varying vec2 vAt; varying vec3 vTo; varying float vDeep;
       float bump(float a, float at, float wide) { float off = atan(sin(a - at), cos(a - at)) / wide; return exp(-off * off); }
       void main() {
         vec2 q = vAt / vec2(${f(LAND.w)}, ${f(LAND.d)});
@@ -1585,18 +1865,33 @@ function makeSea(pal) {
         float k = length(q) / wob, edge = ${f(WATER.cliff)} + ${f(WATER.beach - WATER.cliff)} * b + ${f(WATER.quay - WATER.cliff)} * quay;
         float d = (k - edge) / max(k, 0.001) * length(vAt);   // how far out from the shore
         ${isles}
+        float edgeAt = 0.5 * (uFade.x + uFade.y), far = vDeep / edgeAt;   // where the sea meets the sky, and how far to it
         vec3 c = mix(uNear, uMid, smoothstep(0.0, 3.4 + 3.0 * b, d));
         c = mix(c, uFar, smoothstep(4.0, 16.0, d));
-        // Soft lighter shapes that drift: the tops of low waves.
-        float w = sin(vAt.x * 0.52 + uTime * 0.30 + sin(vAt.y * 0.37) * 1.4) * sin(vAt.y * 0.66 - uTime * 0.24 + sin(vAt.x * 0.29) * 1.2);
-        c += 0.06 * smoothstep(0.5, 0.95, w) * smoothstep(1.5, 5.0, d);
+        c = mix(c, uDeep, smoothstep(0.5, 1.0, far) * smoothstep(3.0, 12.0, d));
+        // Small light crests: thin lines across the view, broken into short
+        // pieces that drift. They fade out far away, where they would shimmer.
+        vec2 p = vAt;
+        float line = sin(p.y * 1.7 + p.x * 0.35 + sin(p.x * 0.45 + uTime * 0.35) * 1.6 - uTime * 0.9);
+        float cut = sin(p.x * 0.9 - p.y * 0.5 + uTime * 0.5) * sin(p.x * 0.31 + p.y * 0.23 - uTime * 0.2);
+        float crest = smoothstep(0.84, 0.97, line) * smoothstep(0.2, 0.6, cut) * smoothstep(1.2, 3.0, d) * (1.0 - smoothstep(0.6, 0.85, far));
+        // The sun: a soft sheen where the water would show it, and in the
+        // sheen, small sparkles that come and go.
+        vec3 r = reflect(normalize(vTo), vec3(0.0, 1.0, 0.0));
+        float sheen = pow(max(dot(r, uSun), 0.0), 2.0) * smoothstep(2.0, 5.0, d);
+        float spark = sin(p.x * 6.3 + uTime * 1.9) * sin(p.y * 8.1 - uTime * 1.3) * sin((p.x - p.y) * 4.7 + uTime * 0.7);
+        spark = smoothstep(0.45, 0.8, spark) * smoothstep(0.15, 0.5, sheen) * (1.0 - smoothstep(0.6, 0.8, far));
+        c += 0.07 * sheen;
+        c = mix(c, uFoam, clamp(0.4 * crest + 0.85 * spark, 0.0, 0.9));
         // Foam: a white edge at the shore, and a thin line that moves out and fades.
         float tide = 0.5 + 0.5 * sin(uTime * 0.7 + a * 5.0);
         float foam = 1.0 - smoothstep(0.1, 0.3 + 0.22 * tide, d);
         float out1 = fract(uTime * 0.085 + a * 0.32);
         foam = max(foam, (1.0 - smoothstep(0.0, 0.11, abs(d - 0.5 - out1 * 1.6))) * (1.0 - out1) * 0.75);
         c = mix(c, uFoam, clamp(foam, 0.0, 1.0));
-        gl_FragColor = vec4(c, 1.0 - smoothstep(uFade.x, uFade.y, vDeep));
+        // A clean edge at the sky, one dot soft so it does not shimmer.
+        float px = max(fwidth(vDeep), 0.0001);
+        gl_FragColor = vec4(c, 1.0 - smoothstep(edgeAt - px, edgeAt + px, vDeep));
       }`,
   }));
   sea.rotation.x = -Math.PI / 2;
@@ -2305,12 +2600,15 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   patch(mid, RAIL.z, 2.0, 0.5);
 
   // ---- street lamps ----
+  // Thin, a little shorter than a door is tall twice over, and a soft sage
+  // green with a cream globe, so they read as toys and not as dark poles.
   for (const [x, z] of LAMPS) {
-    const y = high(x, z);
-    town.add(solid(new THREE.CylinderGeometry(0.045, 0.07, 1.9, 12), M(pal.post), x, y + 0.95, z));
-    town.add(solid(new THREE.CylinderGeometry(0.2, 0.12, 0.1, 16), M(pal.post), x, y + 2.14, z));
-    town.add(solid(new THREE.SphereGeometry(0.15, 20, 14), M('#f7f1e4'), x, y + 1.98, z));
-    patch(x, z, 0.7, 0.6);
+    const y = high(x, z), post = M(pal.lamp[0]);
+    town.add(solid(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 12), post, x, y + 0.04, z));
+    town.add(solid(new THREE.CylinderGeometry(0.035, 0.05, 1.55, 10), post, x, y + 0.78, z));
+    town.add(solid(new THREE.CylinderGeometry(0.15, 0.09, 0.08, 16), post, x, y + 1.76, z));
+    town.add(solid(new THREE.SphereGeometry(0.13, 20, 14), M(pal.lamp[1]), x, y + 1.63, z));
+    patch(x, z, 0.6, 0.5);
   }
 
   // ---- benches ----
@@ -2611,6 +2909,92 @@ function stamp(parts) {
 
 return {pack, stamp};
 })();
+const cat = (() => {
+// Neko, the island's cat: where it is in the square and what it does.
+//
+//   const cat = makeCat(seed);   then on every frame   cat.step(seconds)
+//   cat.show                     how to show it now (folk.js draws it)
+//
+// Neko is not one of the 50. It lives in the square (cast.json: home
+// "square", no body). It walks round the fountain, sits, washes a paw, lies
+// down for a nap, and now and then hops up on the back of the fountain's
+// rim and sits there. The four seats of the rim face the front, so the back
+// is the cat's own.
+//
+// It walks on a ring round the fountain, so it never walks through the
+// fountain and never leaves the square. It has its own dice, so the 50 live
+// the same day with or without it.
+const {SQUARE, SEAT, dice} = plan;
+
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
+// The ring it walks on: outside the fountain's wall (1.14), inside the
+// Smiskis' own way round the square (about 1.7 and out).
+const CAT = {walk: 1.38, rim: 0.98, speed: 0.5, size: 0.56,
+  back: [125, 235],    // the part of the rim it sits on, in degrees round the fountain (0 is the front)
+  rest: [100, 260]};   // the part of the ring where it stops to sit, wash or nap
+const spot = (a, r) => ({x: SQUARE.x + Math.sin(a) * r, z: SQUARE.z + Math.cos(a) * r});
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+function makeCat(seed = 7) {
+  const rnd = dice(seed * 31 + 11), span = (a, b) => a + rnd() * (b - a);
+  let a = span(0, TAU), r = CAT.walk, y = 0, turn = 0, now = 0, phase = 0;
+  let doing = null;   // {kind, until | to, ...}
+  const show = {x: 0, y: 0, z: 0, turn: 0, pose: 'sit', step: 0, tail: 0};
+
+  function next() {
+    const roll = rnd(), onRim = r < (CAT.walk + CAT.rim) / 2;
+    if (onRim) return doing = rnd() < 0.5 ? {kind: 'sit', until: now + span(4, 9)} : {kind: 'hop', from: CAT.rim, to: CAT.walk, t: 0};
+    // At the front the Smiskis cross its ring on the way to the rim's seats,
+    // so it only walks there, and stops at the back.
+    const deg = (wrap(a) / DEG + 360) % 360;
+    if (deg < CAT.rest[0] || deg > CAT.rest[1]) return doing = {kind: 'walk', to: a + wrap(span(...CAT.rest) * DEG - a)};
+    if (roll < 0.45) {
+      // Walk a part of the way round, one way or the other.
+      const go = span(0.6, 2.4) * (rnd() < 0.5 ? -1 : 1);
+      return doing = {kind: 'walk', to: a + go};
+    }
+    if (roll < 0.62) return doing = {kind: 'sit', until: now + span(4, 10)};
+    if (roll < 0.76) return doing = {kind: 'wash', until: now + span(3, 6)};
+    if (roll < 0.86) return doing = {kind: 'nap', until: now + span(10, 22)};
+    // Up on the back of the rim: first round to it, then the hop.
+    const [lo, hi] = CAT.back, goal = span(lo, hi) * DEG;
+    return doing = {kind: 'walk', to: a + wrap(goal - a), then: 'up'};
+  }
+
+  function step(dt) {
+    dt = Math.min(dt, 0.1);
+    now += dt;
+    if (!doing) next();
+    let pose = doing.kind, moving = false;
+    if (doing.kind === 'walk') {
+      const left = doing.to - a, go = Math.sign(left) * Math.min(Math.abs(left), CAT.speed * dt / r);
+      a += go; moving = true;
+      // Its nose points along the ring, the way it walks.
+      turn = a + (go >= 0 ? Math.PI / 2 : -Math.PI / 2);
+      if (Math.abs(doing.to - a) < 1e-6) doing = doing.then === 'up' ? {kind: 'hop', from: CAT.walk, to: CAT.rim, t: 0} : null;
+    } else if (doing.kind === 'hop') {
+      // Half a second: in (or out) to the rim, in an arc over the wall.
+      doing.t = Math.min(1, doing.t + dt / 0.5);
+      const k = doing.t, up = doing.to < doing.from;
+      r = doing.from + (doing.to - doing.from) * k;
+      y = (up ? k : 1 - k) * SEAT + Math.sin(Math.PI * k) * 0.22;
+      turn = a + (up ? Math.PI : 0);   // it faces the way it hops
+      pose = 'walk'; moving = true;
+      if (k >= 1) { r = doing.to; y = up ? SEAT : 0; turn = a; doing = up ? {kind: 'sit', until: now + span(6, 14)} : null; }
+    } else if (now >= doing.until) doing = null;
+    if (moving) phase += dt * 6;
+    if (doing && doing.kind === 'sit' && r < CAT.walk) turn = a;   // on the rim it looks out, away from the water
+    const p = spot(a, r);
+    show.x = p.x; show.z = p.z; show.y = y; show.turn = turn; show.pose = pose;
+    show.step = moving ? phase : 0;
+    show.tail = Math.sin(now * (pose === 'nap' ? 0.8 : 2.2)) * (pose === 'nap' ? 0.1 : 0.35);
+  }
+  step(0.001);
+  return {show, step, time: () => now, where: () => ({a: wrap(a), r, y})};
+}
+
+return {CAT, makeCat};
+})();
 const life = (() => {
 // The life of the Smiski town: what each of the 50 does, moment by moment.
 //
@@ -2644,6 +3028,7 @@ const life = (() => {
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
 const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, high, dice} = plan;
+const {makeCat} = cat;
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2748,6 +3133,7 @@ function makeLife({seed = 7} = {}) {
   // Each house: how far its door is open (0 to 1), until when it stays open,
   // and how many are in.
   const doors = HOUSES.map(() => ({open: 0, until: -1, inside: 0}));
+  const cat = makeCat(seed);   // Neko, in the square (cat.js): its own dice, so the 50 live the same day
 
   // ---- the 50 ----
   const folk = CAST.map(c => {
@@ -3504,12 +3890,13 @@ function makeLife({seed = 7} = {}) {
       }
     }
     for (const who of folk) show(who, dt);
+    cat.step(dt);
     for (const d of doors) d.open = clamp(d.open + (now < d.until ? 4 : -2.5) * dt, 0, 1);
   }
   step(0.001);   // every Smiski has its first step and its first picture before the first frame
 
   return {
-    folk, step, events, ground, doors, drive, keep,
+    folk, cat, step, events, ground, doors, drive, keep,
     time: () => now,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
@@ -3519,7 +3906,7 @@ function makeLife({seed = 7} = {}) {
   };
 }
 
-return {route, howFar, nearestNode, PIER_SPOTS, HIDE_WAYS, makeLife};
+return {route, howFar, nearestNode, GAITS, PIER_SPOTS, HIDE_WAYS, makeLife};
 })();
 const game = (() => {
 // The game on the TV: what the island's message says, put into the town.
@@ -3531,6 +3918,8 @@ const game = (() => {
 // draws what the message says. A player's Smiski is the town's Smiski at
 // `body`: it gets the player's house and outfit, and does what `state` says
 // (life.js, `drive`). With no message the town lives as it always has.
+
+const {high, NODES} = plan;
 
 // The states the TV knows. Any other word is a walk.
 const STATES = ['home', 'walk', 'pier', 'hide', 'ferry', 'practise', 'out'];
@@ -3558,9 +3947,30 @@ function lookFrom(at) {
   };
 }
 
+// Where a `fly` from the phone's map goes (T029): the ground at that node of
+// plan.js, as [x, y, z], or null for a name the island does not have.
+const flyTo = to => typeof to === 'string' && Object.hasOwn(NODES, to) ? [NODES[to][0], high(...NODES[to]), NODES[to][1]] : null;
+
+// A name over a head. `font` is in dots of the 1920 by 1080 stage, which is
+// half a dot of a 3840 by 2160 TV: at 30 the small letters are 30 TV dots
+// high and the capitals 44, so a name reads from the couch (the bar
+// asks for 28). A named one shows its name only when its figure is at least
+// `close` stage dots tall, which is when the camera has come near it.
+const NAMES = {font: 30, close: 60};
+
+// The line under the close camera (a scene's or a find's `line`): one line
+// at the bottom, in the names' cream and green. At 36 stage dots its small
+// letters are 36 TV dots high (the bar asks for 28), and it holds 70 letters.
+const LINE = {font: 36, most: 70};
+
+// A name as the page shows it: a string, 12 letters at most, or ''.
+const named = n => typeof n === 'string' ? n.trim().slice(0, 12) : '';
+
 function makeGame(life, on = {}) {
-  const mine = new Map();   // player id -> the body it drives, and the outfit it has on
+  const mine = new Map();   // player id -> the body it drives, the outfit it has on, its name
   const last = {};          // move -> the newest n acted on
+  const kept = new Map();   // named id -> its body and its name
+  let findN = null, found = null;   // the last `find` counter, and {body, line} it asks for
   const body = b => Number.isInteger(b) && b >= 0 && b < life.folk.length;
   function take(island) {
     if (!island || typeof island !== 'object') return;
@@ -3576,12 +3986,21 @@ function makeGame(life, on = {}) {
       for (const n of Object.values(island.named)) {
         if (n && body(n.body)) life.keep(n.body, typeof n.at === 'string' ? n.at : null);
       }
+      for (const [id, n] of Object.entries(island.named)) if (n && body(n.body)) kept.set(id, {body: n.body, name: named(n.name)});
     }
     if (!Array.isArray(island.smiskis)) return;
+    // Find: a new counter asks the camera to fly to that player's Smiski.
+    // The same counter again is the same press, read again.
+    const f = island.find;
+    if (f && typeof f === 'object' && f.n !== findN) {
+      findN = f.n;
+      const s = island.smiskis.find(s => s && s.id === f.who && body(s.body));
+      if (s) found = {body: s.body, line: typeof f.line === 'string' ? f.line.trim().slice(0, LINE.most) : ''};
+    }
     for (const s of island.smiskis) {
       if (!s || !body(s.body)) continue;
       const had = mine.get(s.id), wear = JSON.stringify(s.wear || []);
-      mine.set(s.id, {body: s.body, wear});
+      mine.set(s.id, {body: s.body, wear, name: named(s.name)});
       life.drive(s.body, {
         state: STATES.includes(s.state) ? s.state : 'walk',
         to: typeof s.to === 'string' ? s.to : null,
@@ -3590,10 +4009,73 @@ function makeGame(life, on = {}) {
       });
     }
   }
-  return {take, mine, last};
+  // The names to show now, each {key, text, x, y}: x and y are the stage dot
+  // the bottom of the name sits on. `where(x, y, z)` gives the stage dot of a
+  // point of the town, or null when it is behind the camera or off the picture.
+  // A player's Smiski always has its name; a named one only when it is close.
+  // Nobody hidden (in a house, on the ferry) has one.
+  function labels(where) {
+    const out = [];
+    const add = (key, b, text, always) => {
+      const s = life.folk[b].show;
+      if (!text || s.hidden) return;
+      const feet = high(s.x, s.z) + s.y, head = where(s.x, feet + s.high, s.z);
+      if (!head) return;
+      // How big the figure looks: its height on the screen, or, for a camera
+      // that looks down from high up, the same length laid flat on the ground.
+      const foot = where(s.x, feet, s.z), size = !foot ? 0 : Math.max(foot.y - head.y,
+        ...[[s.high, 0], [0, s.high]].map(([dx, dz]) => { const p = where(s.x + dx, feet, s.z + dz); return p ? Math.hypot(p.x - foot.x, p.y - foot.y) : 0; }));
+      if (!always && size < NAMES.close) return;
+      const top = where(s.x, feet + s.high + (s.bubble ? 0.8 : 0.12), s.z) || head;
+      out.push({key, text, x: top.x, y: top.y, near: size, mine: always});
+    };
+    for (const [id, m] of mine) add('p:' + id, m.body, m.name, true);
+    for (const [id, n] of kept) add('n:' + id, n.body, n.name, false);
+    // Two names never lie on one another: a player's comes first, then the
+    // nearest, and a name that would cover one already placed is left out.
+    out.sort((a, b) => b.mine - a.mine || b.near - a.near);
+    const placed = [];
+    for (const l of out) {
+      const w = l.text.length * NAMES.font * 0.62 + 40, h = NAMES.font * 1.6;
+      const box = [l.x - w / 2, l.y - h, l.x + w / 2, l.y];
+      if (!l.mine && placed.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) continue;
+      placed.push(Object.assign(box, {l}));
+    }
+    return placed.map(b => ({key: b.l.key, text: b.l.text, x: b.l.x, y: b.l.y}));
+  }
+  // What a new Find asks for, once: {body, line}, or null.
+  const find = () => { const b = found; found = null; return b; };
+  // Where a Smiski's feet are now, for the close camera.
+  const spot = b => { const s = life.folk[b].show; return [s.x, high(s.x, s.z) + s.y, s.z]; };
+  return {take, mine, last, labels, find, spot};
 }
 
-return {STATES, outfit, MOVES, lookFrom, makeGame};
+// The names, drawn as words over the picture: a few small boxes, moved on
+// each frame. With no name to show it adds nothing to the page.
+function makeTags(holder) {
+  const tags = new Map();
+  function show(list) {
+    const now = new Set();
+    for (const l of list) {
+      let t = tags.get(l.key);
+      if (!t) {
+        t = document.createElement('div');
+        t.className = 'sk-name';
+        t.style.fontSize = NAMES.font + 'px';
+        holder.append(t);
+        tags.set(l.key, t);
+      }
+      if (t.textContent !== l.text) t.textContent = l.text;
+      t.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translate(-50%, -100%)`;
+      t.hidden = false;
+      now.add(l.key);
+    }
+    for (const [k, t] of tags) if (!now.has(k)) t.hidden = true;
+  }
+  return {show, tags};
+}
+
+return {STATES, outfit, MOVES, lookFrom, flyTo, NAMES, LINE, makeGame, makeTags};
 })();
 const folk = (() => {
 // The Smiskis of the town, shown. life.js says where each one is and what it
@@ -3614,8 +4096,9 @@ const folk = (() => {
 // the head of one who talks, cheers or sleeps, and the moving parts of the
 // houses (town.js makes them): a door swings open while one walks through
 // it, and the windows are lit while somebody is in.
-const {blobs, FALL} = ink;
+const {blob, blobs, paint, FALL} = ink;
 const {SIZE, high} = plan;
+const {CAT} = cat;
 
 // A bubble: a small drawing on a see-through square.
 const INK = '#2d6b3a';   // the green of the Smiski box's pen line
@@ -3699,7 +4182,75 @@ function makeFolk(stamps, life, pal, town = null) {
       for (const m of d.lit) m.visible = s.inside > 0;
     });
   }
-  update();
+  const neko = life.cat ? makeNeko(life.cat, pal) : null;
+  if (neko) group.add(neko.group);
+  const all = camera => { update(camera); if (neko) neko.update(); };
+  all();
+  return {group, update: all};
+}
+
+// Neko, the island's cat (cat.js says where it is and what it does): a small
+// ginger cat of a few round shapes, about half as tall as a Smiski. It is not a
+// built figure, so it costs a few more draws a frame: 12 small shapes.
+const CAT_POSES = {
+  //       body: high, tilt, back;  head: high, ahead, down;  legs: front ahead, back fold;  tail lift
+  walk:  {by: 0.17, bt: 0,     bz: 0,     hy: 0.27, hz: 0.19, hd: 0,    fz: 0.11,  fold: 0,   tail: 0.9},
+  sit:   {by: 0.15, bt: -0.65, bz: -0.05, hy: 0.33, hz: 0.09, hd: -0.1, fz: 0.07,  fold: 1.3, tail: 0.45},
+  wash:  {by: 0.15, bt: -0.65, bz: -0.05, hy: 0.31, hz: 0.1,  hd: 0.45, fz: 0.07,  fold: 1.3, tail: 0.45},
+  nap:   {by: 0.08, bt: 0,     bz: 0,     hy: 0.1,  hz: 0.18, hd: 0.15, fz: 0.15,  fold: 1.5, tail: 0.05},
+};
+function makeNeko(cat, pal) {
+  const fur = paint('#f2a65a', {shade: '#d07a34'}), pale = paint('#fff3df'), dark = new THREE.MeshBasicMaterial({color: '#2d2a26'});
+  const ball = new THREE.SphereGeometry(1, 16, 12), leg = new THREE.CylinderGeometry(0.026, 0.022, 0.15, 8);
+  leg.translate(0, -0.075, 0);   // it turns at its top
+  const part = (geo, mat, [x, y, z], [sx, sy, sz] = [1, 1, 1]) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; };
+  const group = new THREE.Group(), root = new THREE.Group();
+  group.add(root);
+  root.scale.setScalar(CAT.size / 0.42);
+  const body = new THREE.Group();
+  body.add(part(ball, fur, [0, 0, 0], [0.11, 0.1, 0.19]), part(ball, pale, [0, -0.03, 0.06], [0.08, 0.07, 0.1]));
+  const head = new THREE.Group();
+  head.add(part(ball, fur, [0, 0, 0], [0.1, 0.088, 0.09]), part(ball, pale, [0, -0.025, 0.06], [0.05, 0.035, 0.04]));
+  for (const s of [-1, 1]) {
+    const ear = part(new THREE.ConeGeometry(0.035, 0.075, 4), fur, [s * 0.055, 0.08, -0.005]);
+    ear.rotation.z = -s * 0.25;
+    head.add(ear, part(ball, dark, [s * 0.038, 0.012, 0.079], [0.013, 0.017, 0.01]));
+  }
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(leg, fur));
+    g.userData = {sx, sz};
+    return g;
+  });
+  const tail = new THREE.Group();
+  const stem = part(new THREE.CylinderGeometry(0.022, 0.03, 0.22, 8), fur, [0, 0.11, 0]);
+  tail.add(stem, part(ball, pale, [0, 0.22, 0], [0.026, 0.026, 0.026]));
+  root.add(body, head, tail, ...legs);
+  const shade = blob(pal.shadow, 0.3, 0.42, 0.45);
+  group.add(shade);
+
+  function update() {
+    const s = cat.show, p = CAT_POSES[s.pose] || CAT_POSES.sit, land = high(s.x, s.z), y = land + s.y;
+    root.position.set(s.x, y, s.z);
+    root.rotation.y = s.turn;
+    const bob = s.step ? Math.abs(Math.sin(s.step)) * 0.012 : s.pose === 'nap' ? Math.sin(cat.time() * 1.6) * 0.004 : 0;
+    body.position.set(0, p.by + bob, p.bz);
+    body.rotation.x = p.bt;
+    head.position.set(0, p.hy + bob, p.hz);
+    head.rotation.x = p.hd + (s.pose === 'wash' ? Math.sin(cat.time() * 5) * 0.12 : 0);
+    for (const g of legs) {
+      const {sx, sz} = g.userData, front = sz > 0;
+      g.position.set(sx * 0.055, front ? 0.15 : p.by - 0.01, front ? p.fz : -0.12);
+      g.rotation.set(front ? Math.sin(s.step + (sx > 0 ? Math.PI : 0)) * 0.5 : p.fold + Math.sin(s.step + (sx > 0 ? 0 : Math.PI)) * 0.5, 0, 0);
+      g.visible = s.pose !== 'nap';   // asleep it lies as a loaf, its legs tucked in
+    }
+    // Washing: the left front paw comes up to the face.
+    if (s.pose === 'wash') { legs[0].rotation.x = -2.5 + Math.sin(cat.time() * 5) * 0.2; legs[0].position.y = 0.22; }
+    tail.position.set(0, p.by + 0.03, p.bz - 0.17);
+    tail.rotation.set(p.tail - 1.4, s.tail, 0);   // 0 lies flat behind it, 1.4 stands straight up
+    shade.position.set(s.x, land + 0.021, s.z);
+    shade.visible = s.y < 0.05;
+  }
   return {group, update};
 }
 
@@ -3743,9 +4294,16 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 // (game.js). For a check, ?island= in the address holds the same thing as JSON.
 // A look from the phone moves the camera from where it is (game.js
 // `lookFrom`); it goes back to its circle by itself (orbit.js `hold`).
+// A tap on the phone's map flies the camera to that place, and it comes
+// back to the circle by itself (orbit.js `fly`, close.js `PLACE`).
 let looked = null;
-const play = game.makeGame(world, {look: l => view.set((looked ??= game.lookFrom(view.at))(l))});
+const play = game.makeGame(world, {
+  look: l => view.set((looked ??= game.lookFrom(view.at))(l)),
+  fly: f => { const at = game.flyTo(f.to); if (at) { said.textContent = ''; view.fly(at); } },
+});
 try { if (q.get('island')) play.take(JSON.parse(q.get('island'))); } catch (e) { /* a bad address is the town as it is */ }
+// The names over the heads (game.js), placed where the camera sees them.
+const tags = game.makeTags(holder), dot = new THREE.Vector3();
 world.skip(num('skip') || (fixed ? 0 : 90));
 const people = folk.makeFolk(Object.fromEntries(Object.entries(BAKED.packs).map(([name, parts]) => [name, pack.stamp(parts)])), world, pal, land);
 scene.add(people.group);
@@ -3760,6 +4318,31 @@ function sky() {
   land.userData.sky(view.horizon());
 }
 sky();
+// The stage dot of a point of the town, or null off the picture.
+function where(x, y, z) {
+  dot.set(x, y, z).project(view.camera);
+  if (dot.z > 1 || Math.abs(dot.x) > 1.05 || Math.abs(dot.y) > 1.05) return null;
+  return {x: (dot.x + 1) / 2 * W, y: (1 - dot.y) / 2 * H};
+}
+const label = () => tags.show(play.labels(where));
+// Find: the camera flies close to the Smiski the message asks for (close.js).
+// The drawn look stands still, so it draws each frame only while it flies.
+// Its line sits at the bottom while the camera is close. It fades in over
+// the last part of the way in and out over the first part of the way out,
+// so it never hangs half seen over a picture that is still moving.
+const said = document.createElement('div');
+said.className = 'sk-name sk-line'; said.style.fontSize = game.LINE.font + 'px'; said.hidden = true;
+holder.append(said);
+function seek() {
+  const f = play.find();
+  if (f) { view.find(() => play.spot(f.body)); said.textContent = f.line; }
+}
+function sayLine() {
+  const k = Math.max(0, (view.closeness() - 0.85) / 0.15), show = k > 0 && !!said.textContent;
+  if (said.hidden === show) said.hidden = !show;
+  if (show) said.style.opacity = k.toFixed(2);
+}
+seek();
 
 // ---- two ways to draw ----
 // Soft toy: the whole picture, on every frame.
@@ -3792,6 +4375,7 @@ function show(name, fade) {
   sky();
   land.userData.tick(clock);
   people.update(view.camera);
+  label();
   draw();
 }
 show(q.get('look') || q.get('layout'), false);
@@ -3802,7 +4386,7 @@ addEventListener('message', e => {
   const d = e.data;
   if (!d || typeof d !== 'object') return;
   if (d.orbit && typeof d.orbit === 'object') view.set(d.orbit);
-  if (d.island) play.take(d.island);
+  if (d.island) { play.take(d.island); seek(); }
   if (!('layout' in d || 'look' in d)) return;
   const name = LOOKS[d.look || d.layout] ? d.look || d.layout : DEFAULT_LOOK;
   if (name !== lookNow()) show(name, true);
@@ -3849,6 +4433,8 @@ function tick(dt) {
   world.step(dt);
   people.update(view.camera);
   land.userData.tick(clock);
+  label();
+  sayLine();
   draw();
   if (probe) gl.finish();
 }
@@ -3856,7 +4442,7 @@ window.town.tick = tick;
 Frame.loop((t, dt) => {
   const start = performance.now(), real = before ? (start - before) / 1000 : 0;
   before = start;
-  if (moving) tick(dt);
+  if (moving || view.busy()) tick(dt);
   const s = window.town, k = s.frames++ ? 0.05 : 1;
   s.work += (performance.now() - start - s.work) * k;
   s.gap += (real * 1000 - s.gap) * k;
