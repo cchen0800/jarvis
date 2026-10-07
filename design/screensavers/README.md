@@ -100,6 +100,57 @@ nothing for a minute. The phone's Previous and Next always change the theme.
 `pictures/city-*.jpg` (not `city-source.webp`), the five tiles, `themes.js`,
 and the new `standby.js` and `app.js` (the keys).
 
+## Four pictures that live (84 to 87)
+
+Chris, 2026-10-07, with four pictures: "Design a bunch for these photos. For
+the tennis one, I want you to actually create some type of basic logic that
+can simulate random tennis game." Each is one page with its script inside.
+Nothing in them is a loop of video. They use the TV's own fonts only.
+
+- **84 Blue court.** A tennis court seen from straight above. The match is
+  real and is in its own file, `court.js`, with no drawing in it: a ball
+  under gravity, a net, two players with a top speed, shots aimed at a spot
+  and missed by chance, serves, faults, and the true score (games, deuce, a
+  tiebreak, best of three sets). The players change ends, and two new ones
+  walk on after each match. The page draws each player from one set of
+  joints with heights: seen from above it is the body, and pushed along the
+  sun's line it is the long shadow. The words are in a building's shade at
+  the left.
+- **85 High pasture.** The meadow painted wide with its animals taken out
+  (`tools/picture_theme.py widen`). A flock of seven sheep is drawn on it
+  and lives: they graze, look up, walk and stay together. Wind crosses the
+  grass, and a hawk turns over the peak.
+- **86 Warm and cool.** Two wheels of stacked paper that turn against each
+  other like gears, drawn with plain shapes. The white part is where the
+  two cross.
+- **87 Soft dune.** One shader (`Frame.gl`). A machine with no graphics chip
+  gets the same picture, still.
+
+**The remote.** `frame.js` now has `Frame.remote(fn)` and `Frame.take(mode)`
+for any theme (the cities keep their own code). Each of these four asks for
+Up alone. After Up it holds every key and shows what each does in a small
+strip. Down or Back gives the keys back, and so do 40 seconds with no press.
+
+| Theme | Left and Right | OK | Up again |
+| --- | --- | --- | --- |
+| Blue court | watch one player, or the ball | slow motion | closer |
+| High pasture | send the flock that way | a gust of wind | |
+| Warm and cool | change the colours | a wave | |
+| Soft dune | change the colours | a wave | |
+
+The colours a person picks stay (the page keeps them in the browser's own
+store, one per TV).
+
+**To look at the match:** `84-blue-court.html?seed=7` plays the same match
+each time, `&skip=40` starts 40 seconds in, `&speed=3` plays it fast,
+`&look=2` opens it close. `tests/test_four_pictures_come_alive.py` plays
+twelve whole matches without a screen and checks the score against the
+rules.
+
+**What the living room PC needs:** the four pages, `court.js`, `frame.js`,
+`themes.js`, `pictures/high-pasture.jpg`, the four tiles in `thumbs/`, and
+the new `server.mjs` (it hands out `court.js`).
+
 ## Themes from a picture (73 onward)
 
 From 2026-10-05 a theme can be made from one picture Chris likes (he finds

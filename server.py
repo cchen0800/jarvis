@@ -5953,7 +5953,7 @@ THEME_THUMB = re.compile(r"^thumbs/\d\d-[a-z0-9-]+\.jpg$")
 # own pattern are served, and a theme page may load Google Fonts and cdnjs
 # (the README's rule) but talk to nothing.
 THEMES_DIR = config.APP_DIR / "design" / "screensavers"
-THEME_FILE = re.compile(r"^(\d\d-[a-z0-9-]+\.html|(frame|picture|city)\.(js|css)|themes\.js)$")
+THEME_FILE = re.compile(r"^(\d\d-[a-z0-9-]+\.html|(frame|picture|city)\.(js|css)|(themes|court)\.js)$")
 # What a theme made from a picture loads (picture.js): the backdrop, its
 # blurred copy, the picture of where its sky is, and its loop of video. The
 # picture as it came (-source) is not served.

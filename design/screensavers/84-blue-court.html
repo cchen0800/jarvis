@@ -1,0 +1,527 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Blue court</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+/*
+  Blue court. From a picture Chris picked: a blue tennis court on pale green
+  ground, seen from straight above in low sun, every shadow long. Here the
+  court lies on its side to fill a TV, and the match on it is real
+  (court.js): two players, a ball that flies and bounces, and the true
+  score. Nothing is a film, so no two points are the same.
+
+  The words are in the shade of a building at the left: the time, the
+  score as the umpire calls it, and the news.
+
+  The remote: Up looks closer. Then Left and Right choose who to watch, OK
+  slows the match down, Up goes closer again, Down or Back goes out.
+
+  To look at it: ?seed=7 plays the same match each time, ?skip=40 starts 40
+  seconds in, ?speed=2 plays it faster, ?look=1 or 2 opens it close.
+*/
+:root{--ball:#e8f24a;--ink:#f6fbf8;--muted:rgb(246 251 248 / .72);--shade:none}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:#97d9bd}
+.tc-world{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;will-change:transform}
+.tc-world canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tc-shadow{opacity:.6}
+
+.tc-col{position:absolute;left:84px;top:0;bottom:0;width:340px;color:var(--ink)}
+.tc-time{position:absolute;left:-4px;top:58px;font:800 164px/.86 "Big Shoulders Display",sans-serif;letter-spacing:-.01em;
+  display:flex;align-items:baseline;gap:12px;font-variant-numeric:tabular-nums}
+.tc-ap{font:800 30px/1 "Big Shoulders Display",sans-serif;letter-spacing:.08em;color:var(--ball)}
+.tc-date{position:absolute;left:0;top:214px;font:500 23px/1.3 "Geist",sans-serif;color:var(--muted);width:330px}
+.tc-date b{font-weight:600;color:var(--ink)}
+
+.tc-board{position:absolute;left:0;top:424px;width:330px}
+.tc-set{font:800 20px/1 "Big Shoulders Display",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ball)}
+.tc-rows{margin-top:14px;border-top:2px solid rgb(246 251 248 / .5)}
+.tc-row{display:flex;align-items:center;height:56px;border-bottom:2px solid rgb(246 251 248 / .5);
+  font:800 38px/1 "Big Shoulders Display",sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.tc-row i{width:11px;height:11px;border-radius:50%;margin-right:11px;flex:none;background:var(--ball);opacity:0;transition:opacity .4s}
+.tc-row.serves i{opacity:1}
+.tc-row b{flex:1;font-weight:800;white-space:nowrap;overflow:hidden}
+.tc-row span{width:30px;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums}
+.tc-row span.now{color:var(--ink)}
+.tc-row em{width:58px;text-align:right;font-style:normal;color:var(--ball);font-variant-numeric:tabular-nums}
+.tc-call{margin-top:16px;font:600 25px/1.2 "Geist",sans-serif;min-height:30px;transition:opacity .25s}
+.tc-note{margin-top:6px;font:800 19px/1 "Big Shoulders Display",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ball);min-height:20px}
+
+.tc-news{position:absolute;left:0;bottom:66px;width:292px;transition:opacity .45s,transform .45s}
+.tc-news.out{opacity:0;transform:translateY(14px)}
+.tc-src{font:800 18px/1.25 "Big Shoulders Display",sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--ball)}
+.tc-title{margin-top:10px;font:600 26px/1.22 "Geist",sans-serif;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.tc-song{margin-top:14px;font:500 19px/1.3 "Geist",sans-serif;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-home .tc-time,.fr-home .tc-date,.fr-home .tc-news{display:none}
+.fr-home .tc-board{top:300px}
+.fr-bare .tc-news{opacity:0}
+
+/* looking closer */
+.tc-hud{position:absolute;left:0;right:0;bottom:44px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:600 20px/1 "Geist",sans-serif;color:#0d3340}
+.tc-hud.on{opacity:1}
+.tc-hud span{background:rgb(246 251 248 / .86);border-radius:99px;padding:11px 18px}
+.tc-hud span.sel{background:var(--ball)}
+.tc-mini{position:absolute;left:60px;top:48px;opacity:0;transition:opacity .4s;font:800 30px/1 "Big Shoulders Display",sans-serif;
+  letter-spacing:.04em;text-transform:uppercase;color:#0d3340;background:rgb(246 251 248 / .86);border-radius:14px;padding:12px 18px}
+.tc-mini.on{opacity:1}
+.tc-mini em{font-style:normal;color:#17788a;margin-left:10px}
+.tc-hint{position:absolute;right:60px;bottom:48px;font:600 19px/1 "Geist",sans-serif;color:#0d3340;background:rgb(246 251 248 / .8);
+  border-radius:99px;padding:10px 16px;opacity:0;transition:opacity .8s}
+.tc-hint.on{opacity:1}
+.fr-home .tc-hud,.fr-home .tc-mini,.fr-home .tc-hint,.fr-bare .tc-hint{display:none}
+</style></head><body>
+<script src="frame.js" data-id="84-blue-court" data-name="Blue court"></script>
+<script src="court.js"></script>
+<script>
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u, ease = u => u * u * (3 - 2 * u);
+  const {HALF, SING, DBL, SVC, POST} = Court;
+
+  // The court in the picture: a metre is S pixels, the net is at CX.
+  const CX = 1150, CY = 540, S = 46;
+  const SUN = [.7, 1.1];                     // where one metre of height puts its shadow, in metres
+  const SHADE = [[0, 0], [530, 0], [392, 1080], [0, 1080]];
+  const SH = 'rgb(5,92,108)';                // a shadow, before the layer's own .6
+  const LAMPS = [[770, 338], [1150, 338], [1530, 338]];
+  const W = (x, y) => [CX + x * S, CY + y * S];
+  const top = p => [CX + p[0] * S, CY + p[1] * S];
+  const low = p => [CX + (p[0] + p[2] * SUN[0]) * S, CY + (p[1] + p[2] * SUN[1]) * S];
+
+  // ---------------------------------------------------------- the layers
+  const world = el('div', 'tc-world');
+  const gcv = el('canvas'), scv = el('canvas', 'tc-shadow'), acv = el('canvas');
+  const hm = el('span', 'tc-hm'), ap = el('span', 'tc-ap'), date = el('div', 'tc-date');
+  const setLine = el('div', 'tc-set'), rows = el('div', 'tc-rows'), call = el('div', 'tc-call'), note = el('div', 'tc-note');
+  const src = el('div', 'tc-src'), title = el('div', 'tc-title'), song = el('div', 'tc-song');
+  const news = el('div', 'tc-news', src, title, song);
+  const col = el('div', 'tc-col', el('div', 'tc-time', hm, ap), date, el('div', 'tc-board', setLine, rows, call, note), news);
+  world.append(gcv, col, scv, acv);
+  Frame.scene.append(world);
+  const hud = el('div', 'tc-hud'), mini = el('div', 'tc-mini'), hint = el('div', 'tc-hint', '▲  Look closer');
+  Frame.overlay.append(mini, hud, hint);
+  const g = gcv.getContext('2d'), s = scv.getContext('2d'), a = acv.getContext('2d');
+
+  let k = 0, lower = 1;
+  function size() {
+    const want = clamp(Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), 1, 2) * lower;
+    if (Math.abs(want - k) < .01) return;
+    k = want;
+    for (const c of [gcv, scv, acv]) { c.width = Math.round(1920 * k); c.height = Math.round(1080 * k); }
+    ground();
+  }
+  const poly = (c, pts) => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); };
+  const line = (c, p, r, w) => { c.lineWidth = w; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(r[0], r[1]); c.stroke(); };
+
+  // The shadows that never move: the lamps' and the net's. Drawn once into
+  // the ground, and cut out of the moving shadows so two never add up.
+  function fixed(c) {
+    c.lineCap = 'butt';
+    const n = Math.hypot(SUN[0], SUN[1]), ux = SUN[0] / n, uy = SUN[1] / n;
+    for (const [x, y] of LAMPS) {
+      const far = y / uy + 40;
+      for (const off of [-5, 5]) line(c, [x - ux * far - uy * off, y - uy * far + ux * off], [x - uy * off, y + ux * off], 3.2);
+      c.save(); c.translate(x + ux * 12, y + uy * 12); c.rotate(Math.atan2(uy, ux));
+      c.beginPath(); c.roundRect(-30, -14, 60, 28, 5); c.fill(); c.restore();
+    }
+    line(c, low([0, -POST, .98]), low([0, POST, .98]), 3.4);                         // the net's top
+    for (const y of [-POST, POST]) line(c, W(0, y), low([0, y, 1.07]), 4.5);         // its posts
+  }
+  function ground() {
+    g.setTransform(k, 0, 0, k, 0, 0);
+    const grd = g.createLinearGradient(0, 0, 1920, 1080);
+    grd.addColorStop(0, '#9edec2'); grd.addColorStop(1, '#8fd4b7');
+    g.fillStyle = grd; g.fillRect(0, 0, 1920, 1080);
+    // The ground is not one flat colour: large soft patches, like a court a year after its paint.
+    let seed = 11;
+    const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 26; i++) {
+      const x = r() * 1920, y = r() * 1080, rad = 160 + r() * 380, lightish = r() < .5;
+      const rg = g.createRadialGradient(x, y, 0, x, y, rad);
+      rg.addColorStop(0, lightish ? 'rgba(210,246,226,.11)' : 'rgba(36,128,118,.07)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    const [x0, y0] = W(-HALF, -DBL), [x1, y1] = W(HALF, DBL);
+    const cg = g.createLinearGradient(x0, y0, x1, y1);
+    cg.addColorStop(0, '#929df0'); cg.addColorStop(1, '#8590e4');
+    g.fillStyle = cg; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    for (let i = 0; i < 14; i++) {
+      const x = lerp(x0, x1, r()), y = lerp(y0, y1, r()), rad = 90 + r() * 240;
+      const rg = g.createRadialGradient(x, y, 0, x, y, rad);
+      rg.addColorStop(0, r() < .5 ? 'rgba(200,208,255,.1)' : 'rgba(60,70,170,.07)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip(); g.fillStyle = rg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); g.restore();
+    }
+    g.strokeStyle = '#f7f9fd'; g.lineCap = 'butt';
+    g.lineWidth = 3.2; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    for (const sx of [-1, 1]) line(g, W(sx * HALF, -DBL - .03), W(sx * HALF, DBL + .03), 5);        // the baselines are wider
+    for (const sy of [-1, 1]) line(g, W(-HALF, sy * SING), W(HALF, sy * SING), 3.2);
+    for (const sx of [-1, 1]) { line(g, W(sx * SVC, -SING), W(sx * SVC, SING), 3.2); line(g, W(sx * HALF, 0), W(sx * (HALF - .28), 0), 3.2); }
+    line(g, W(-SVC, 0), W(SVC, 0), 3.2);
+
+    // the net's cloth lets half the light through
+    g.fillStyle = 'rgba(5,92,108,.2)';
+    poly(g, [W(0, -POST), W(0, POST), low([0, POST, .98]), low([0, -POST, .98])]); g.fill();
+    const tmp = document.createElement('canvas');
+    tmp.width = gcv.width; tmp.height = gcv.height;
+    const c = tmp.getContext('2d');
+    c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = c.strokeStyle = SH;
+    fixed(c);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = .6; g.drawImage(tmp, 0, 0); g.restore();
+
+    // the net and its posts, from above
+    g.strokeStyle = 'rgba(30,44,78,.85)'; line(g, W(0, -POST), W(0, POST), 3.4);
+    g.strokeStyle = '#f7f9fd'; line(g, W(0, -POST), W(0, POST), 1.5);
+    g.fillStyle = '#26324f';
+    for (const y of [-POST, POST]) { g.beginPath(); g.arc(...W(0, y), 4.2, 0, 7); g.fill(); }
+
+    // the building's shade, where the words are
+    g.fillStyle = 'rgba(6,72,94,.75)'; poly(g, SHADE); g.fill();
+    g.save(); poly(g, SHADE); g.clip();
+    g.strokeStyle = 'rgba(190,240,226,.05)';                      // a fence somewhere above lets thin lines of light through
+    for (let i = -20; i < 40; i++) line(g, [i * 46, 0], [i * 46 + 1080 * SUN[0] / SUN[1], 1080], 1.4);
+    g.restore();
+
+    // the lamps along the near fence, seen from above
+    for (const x of [640, 1000, 1360, 1720]) {
+      g.fillStyle = 'rgba(5,92,108,.3)'; g.beginPath(); g.roundRect(x - 21, 1028, 58, 30, 5); g.fill();
+      g.fillStyle = '#7fb9a7'; g.fillRect(x - 3.5, 1040, 7, 60);
+      g.fillStyle = '#eef6f1'; g.beginPath(); g.roundRect(x - 28, 1014, 56, 30, 5); g.fill();
+      g.fillStyle = '#cfe2da'; g.beginPath(); g.roundRect(x - 28, 1036, 56, 8, [0, 0, 5, 5]); g.fill();
+    }
+    // grain, so nothing looks printed
+    const nz = document.createElement('canvas'); nz.width = nz.height = 160;
+    const nc = nz.getContext('2d'), im = nc.createImageData(160, 160);
+    for (let i = 0; i < im.data.length; i += 4) { const v = r() < .5 ? 0 : 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = r() * 16; }
+    nc.putImageData(im, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = g.createPattern(nz, 'repeat'); g.fillRect(0, 0, gcv.width, gcv.height); g.restore();
+  }
+
+  // ---------------------------------------------------------- a player's body
+  // One set of joints in metres, with heights. Seen from above it is the
+  // player; pushed along the sun's line by its height it is the shadow.
+  const KITS = [
+    {shirt: '#fbfbf6', shorts: '#1f2b4d', cap: '#fbfbf6', frame: '#e5484d'},
+    {shirt: '#1f2b4d', shorts: '#f4f4ee', cap: null, frame: '#f2d34b'},
+    {shirt: '#f2685a', shorts: '#fbfbf6', cap: null, frame: '#1f2b4d'},
+    {shirt: '#f4d64e', shorts: '#20242e', cap: '#fbfbf6', frame: '#20242e'},
+    {shirt: '#fbfbf6', shorts: '#fbfbf6', cap: null, frame: '#20242e'},
+    {shirt: '#f6a9c6', shorts: '#1f2b4d', cap: '#1f2b4d', frame: '#fbfbf6'},
+  ];
+  const SKIN = ['#f1cba8', '#dfa97f', '#b9824f', '#84573a'], HAIR = ['#2a2019', '#4a3323', '#d9b46c', '#17161a'];
+  const B = 1.3;                             // people are drawn a little large, so they read from the sofa
+  const D = Math.PI / 180;
+  const FH = [[-.5, {f: 150, r: .52, hz: .95, ps: 175, el: .25, tw: 70}], [0, {f: 38, r: .6, hz: 1, ps: 82, el: .1, tw: 8}], [.45, {f: -55, r: .42, hz: 1.45, ps: -115, el: .55, tw: -45}]];
+  const BH = [[-.5, {f: -150, r: .4, hz: .95, ps: -170, el: .25, tw: -80}], [0, {f: -35, r: .5, hz: .95, ps: -80, el: .1, tw: -10}], [.45, {f: 60, r: .5, hz: 1.4, ps: 95, el: .5, tw: 40}]];
+  const SV = [[-.75, {f: 20, r: .4, hz: 1, ps: 10, el: .2, tw: 20}], [-.42, {f: 140, r: .32, hz: 1.5, ps: 170, el: .6, tw: 60}], [-.16, {f: 150, r: .25, hz: 1.55, ps: 175, el: -1.1, tw: 45}],
+    [0, {f: 25, r: .2, hz: 1.86, ps: 25, el: 1.35, tw: -10}], [.4, {f: -45, r: .45, hz: .95, ps: -130, el: -.5, tw: -55}]];
+  const mix = (p, r, u) => { const o = {}; for (const f in p) o[f] = lerp(p[f], r[f], u); return o; };
+  function arm(keys, u, base) {
+    const first = keys[0], last = keys[keys.length - 1];
+    if (u <= first[0]) return mix(base, first[1], ease(clamp((u + 1) / (first[0] + 1), 0, 1)));
+    if (u >= last[0]) return mix(last[1], base, ease(clamp((u - last[0]) / (1 - last[0]), 0, 1)));
+    for (let i = 1; i < keys.length; i++) if (u <= keys[i][0]) return mix(keys[i - 1][1], keys[i][1], ease((u - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0])));
+  }
+  function pose(p, t) {
+    const ca = Math.cos(p.face), sa = Math.sin(p.face), h = p.hand;
+    const sp = Math.hypot(p.vx, p.vy), run = clamp(sp / 4.5, 0, 1), c = p.crouch;
+    const mx = sp > .3 ? p.vx / sp : ca, my = sp > .3 ? p.vy / sp : sa;
+    // a point f metres ahead, r to the right and z up from o
+    const at = (o, f, r, z) => [o[0] + (ca * f - sa * r) * B, o[1] + (sa * f + ca * r) * B, z * B];
+    const O = [p.x, p.y];
+    const w = clamp(c / .45, 0, 1), pump = Math.sin(p.ph) * run;
+    const base = {f: lerp(35, 5, w) + pump * 28, r: lerp(.3, .42, w), hz: lerp(.82, 1, w) + run * .12, ps: lerp(20, -25, w), el: lerp(-1, .35, w) + run * .6, tw: pump * 14};
+    let A = base, serving = 0, two = 0;
+    const sw = p.swing;
+    if (sw && t >= sw.t0 && t < sw.t1) {
+      const u = t < sw.tc ? (t - sw.t0) / (sw.tc - sw.t0) - 1 : (t - sw.tc) / (sw.t1 - sw.tc);
+      A = arm(sw.kind === 'serve' ? SV : sw.kind === 'bh' ? BH : FH, u, base);
+      if (sw.kind === 'serve') serving = clamp(1 - Math.abs(u + .5) / .32, 0, 1);
+      if (sw.kind === 'bh') two = clamp(1 - Math.abs(u) / .7, 0, 1);
+    }
+    const hipZ = .92 - .13 * c, shZ = 1.42 - .17 * c;
+    const lean = [mx * run * .14 + ca * c * .1, my * run * .14 + sa * c * .1];
+    const hip = [O[0], O[1], hipZ * B], sc = [O[0] + lean[0] * B, O[1] + lean[1] * B];
+    const tw = A.tw * D, ax = -sa * Math.cos(tw) - ca * h * Math.sin(tw), ay = ca * Math.cos(tw) - sa * h * Math.sin(tw);     // the line of the shoulders
+    const shR = [sc[0] + ax * h * .2 * B, sc[1] + ay * h * .2 * B, shZ * B], shO = [sc[0] - ax * h * .2 * B, sc[1] - ay * h * .2 * B, shZ * B];
+    const dir = deg => [ca * Math.cos(deg * D) - sa * h * Math.sin(deg * D), sa * Math.cos(deg * D) + ca * h * Math.sin(deg * D)];
+    const df = dir(A.f), dp = dir(A.ps), ce = Math.cos(A.el), se = Math.sin(A.el);
+    const hand = [shR[0] + df[0] * A.r * B, shR[1] + df[1] * A.r * B, A.hz * B];
+    const elbow = [(shR[0] + hand[0]) / 2 - sa * h * .06, (shR[1] + hand[1]) / 2 + ca * h * .06, (shR[2] + hand[2]) / 2 - (A.hz < shZ ? .09 : -.04)];
+    const head = [hand[0] + dp[0] * ce * .5 * B, hand[1] + dp[1] * ce * .5 * B, (A.hz + se * .5) * B];
+    const throat = [hand[0] + dp[0] * ce * .3 * B, hand[1] + dp[1] * ce * .3 * B, (A.hz + se * .3) * B];
+    // the other arm: out for balance, up for the toss, on the racket in a backhand or while waiting
+    let o2 = at(shO, .24 - pump * .22, -h * .1, 1.02 - shZ + run * .1); o2[2] = (1.0 + run * .1) * B;
+    const up = [shO[0] + ca * .26 * B, shO[1] + sa * .26 * B, 2.02 * B];
+    const hold = Math.max(two, w * (1 - run) * (sw && t >= sw.t0 && t < sw.t1 ? 0 : 1));
+    o2 = o2.map((v, i) => lerp(lerp(v, throat[i], hold), up[i], serving));
+    const elb2 = [(shO[0] + o2[0]) / 2 + sa * h * .05, (shO[1] + o2[1]) / 2 - ca * h * .05, (shO[2] + o2[2]) / 2 - (o2[2] < shO[2] ? .08 : -.03)];
+    const legs = [-1, 1].map(side => {
+      const ph = p.ph + (side > 0 ? 0 : Math.PI), stride = Math.min(.44, sp * .1), lift = Math.max(0, Math.cos(ph)) * .17 * run;
+      const hipj = at(O, 0, side * .1, 0); hipj[2] = hipZ * B;
+      const foot = at(O, 0, side * (.13 + .1 * c), 0);
+      foot[0] += mx * stride * Math.sin(ph) * B; foot[1] += my * stride * Math.sin(ph) * B; foot[2] = lift * B;
+      const knee = [(hipj[0] + foot[0]) / 2 + ca * (.09 + .13 * c) * B, (hipj[1] + foot[1]) / 2 + sa * (.09 + .13 * c) * B, (hipZ / 2 + lift * .5) * B];
+      return {hip: hipj, knee, foot};
+    });
+    const skull = [sc[0] + ca * .05 * B, sc[1] + sa * .05 * B, (1.63 - .17 * c) * B];
+    return {p, O, hip, sc: [sc[0], sc[1], shZ * B], shR, shO, hand, elbow, head, throat, o2, elb2, legs, skull, ax, ay, dp, ce, face: [ca, sa]};
+  }
+  const hash = name => [...name].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+  function castShadow(c, J) {
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    const seg = (p, r, w) => line(c, low(p), low(r), w * S * B);
+    for (const l of J.legs) { seg(l.hip, l.knee, .13); seg(l.knee, l.foot, .11); }
+    seg(J.hip, J.sc, .3);
+    seg(J.shR, J.shO, .15);
+    seg(J.shR, J.elbow, .085); seg(J.elbow, J.hand, .08);
+    seg(J.shO, J.elb2, .085); seg(J.elb2, J.o2, .08);
+    const sk = low(J.skull); c.beginPath(); c.arc(sk[0], sk[1], .118 * S * B, 0, 7); c.fill();
+    seg(J.hand, J.throat, .035);
+    // the racket's hoop: a ring, with strings that stop a little of the light
+    const hc = low(J.head), tip = low([J.head[0] + J.dp[0] * J.ce * .16 * B, J.head[1] + J.dp[1] * J.ce * .16 * B, J.head[2] + (J.head[2] - J.hand[2]) * .32]);
+    const len = Math.max(3, Math.hypot(tip[0] - hc[0], tip[1] - hc[1])), ang = Math.atan2(tip[1] - hc[1], tip[0] - hc[0]);
+    c.beginPath(); c.ellipse(hc[0], hc[1], len, .125 * S * B, ang, 0, 7); c.lineWidth = 2.2; c.stroke();
+    c.globalAlpha = .4; c.fill(); c.globalAlpha = 1;
+  }
+  function drawBody(c, J) {
+    const p = J.p, kit = KITS[p.kit % KITS.length], n = hash(p.name), skin = SKIN[n % 4], hair = HAIR[(n >> 3) % 4];
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    const seg = (pt, r, w, colour) => { c.strokeStyle = colour; line(c, top(pt), top(r), w * S * B); };
+    const ang = Math.atan2(J.face[1], J.face[0]);
+    for (const l of J.legs) {
+      const f = top(l.foot);
+      c.fillStyle = '#fdfdf8'; c.beginPath(); c.ellipse(f[0] + J.face[0] * 2.5, f[1] + J.face[1] * 2.5, .15 * S * B, .065 * S * B, ang, 0, 7); c.fill();
+      seg(l.knee, l.foot, .1, skin); seg(l.hip, l.knee, .13, kit.shorts);
+    }
+    const h = top(J.hip);
+    c.fillStyle = kit.shorts; c.beginPath(); c.ellipse(h[0], h[1], .12 * S * B, .19 * S * B, ang, 0, 7); c.fill();
+    const racket = () => {
+      seg(J.hand, J.throat, .035, '#26262b');
+      const hc = top(J.head), tip = top([J.head[0] + J.dp[0] * J.ce * .16 * B, J.head[1] + J.dp[1] * J.ce * .16 * B]);
+      const len = Math.max(2.5, Math.hypot(tip[0] - hc[0], tip[1] - hc[1])), ra = Math.atan2(tip[1] - hc[1], tip[0] - hc[0]);
+      c.beginPath(); c.ellipse(hc[0], hc[1], len, .125 * S * B, ra, 0, 7);
+      c.fillStyle = 'rgba(255,255,255,.3)'; c.fill(); c.strokeStyle = kit.frame; c.lineWidth = 2; c.stroke();
+    };
+    const arms = () => {
+      seg(J.shO, J.elb2, .085, skin); seg(J.elb2, J.o2, .075, skin);
+      seg(J.shR, J.elbow, .085, skin); seg(J.elbow, J.hand, .075, skin);
+    };
+    const high = J.hand[2] > J.sc[2] + .1;
+    if (!high) { racket(); arms(); }
+    const sc = top(J.sc);
+    c.fillStyle = kit.shirt; c.beginPath(); c.ellipse(sc[0], sc[1], .245 * S * B, .135 * S * B, Math.atan2(J.ay, J.ax), 0, 7); c.fill();
+    c.strokeStyle = 'rgba(20,40,70,.18)'; c.lineWidth = 1; c.stroke();
+    if (high) { arms(); racket(); }
+    const sk = top(J.skull);
+    c.fillStyle = kit.cap || hair; c.beginPath(); c.arc(sk[0], sk[1], .112 * S * B, 0, 7); c.fill();
+    if (kit.cap) { c.beginPath(); c.ellipse(sk[0] + J.face[0] * .1 * S * B, sk[1] + J.face[1] * .1 * S * B, .075 * S * B, .1 * S * B, ang, 0, 7); c.fill(); }
+    else { c.fillStyle = skin; c.beginPath(); c.arc(sk[0] + J.face[0] * .07 * S * B, sk[1] + J.face[1] * .07 * S * B, .05 * S * B, 0, 7); c.fill(); }
+  }
+
+  // ---------------------------------------------------------- what else moves
+  // A palm outside the fence: only its shadow is in the picture.
+  function palm(c, t, gust) {
+    const crown = [1772, 176], n = Math.hypot(SUN[0], SUN[1]), ux = SUN[0] / n, uy = SUN[1] / n;
+    const sway = Math.sin(t * .5) * 6 + Math.sin(t * 1.3 + 1) * 3 * gust;
+    const cx = crown[0] + sway, cy = crown[1] + sway * .3;
+    c.lineCap = 'round';
+    c.beginPath(); c.moveTo(cx - ux * 420, cy - uy * 420); c.quadraticCurveTo(cx - ux * 200 - sway * .6, cy - uy * 200, cx, cy);
+    c.lineWidth = 13; c.stroke();
+    for (let i = 0; i < 11; i++) {
+      const a0 = i / 11 * Math.PI * 2 + .3, wob = Math.sin(t * (.7 + i * .07) + i * 2) * .1 * gust;
+      const lenf = 118 + (i * 37 % 50), a1 = a0 + wob;
+      const ex = cx + Math.cos(a1) * lenf, ey = cy + Math.sin(a1) * lenf * .82 + 26;
+      const mx = cx + Math.cos(a1) * lenf * .5, my = cy + Math.sin(a1) * lenf * .45 - 14;
+      const nx = -Math.sin(a1) * 17, ny = Math.cos(a1) * 17;
+      c.beginPath(); c.moveTo(cx, cy);
+      c.quadraticCurveTo(mx + nx, my + ny, ex, ey);
+      c.quadraticCurveTo(mx - nx, my - ny, cx, cy);
+      c.fill();
+    }
+    c.beginPath(); c.arc(cx, cy, 15, 0, 7); c.fill();
+  }
+  // Now and then a bird crosses, high up. Only its shadow comes across the court.
+  const bird = {t0: 18, dur: 0, from: [0, 0], to: [0, 0]};
+  function flyBird(c, t) {
+    if (t > bird.t0 + bird.dur) {
+      const down = Math.random() < .5, y = 150 + Math.random() * 800;
+      bird.t0 = t + 30 + Math.random() * 70; bird.dur = 7 + Math.random() * 4;
+      bird.from = down ? [560 + Math.random() * 900, -60] : [-60, y];
+      bird.to = down ? [700 + Math.random() * 1100, 1140] : [1980, y + (Math.random() - .5) * 500];
+    }
+    const u = (t - bird.t0) / bird.dur;
+    if (u < 0 || u > 1) return;
+    const x = lerp(bird.from[0], bird.to[0], u), y = lerp(bird.from[1], bird.to[1], u) + Math.sin(u * 9) * 8;
+    const ang = Math.atan2(bird.to[1] - bird.from[1], bird.to[0] - bird.from[0]), flap = Math.sin(t * 9) * .5 + .5;
+    c.save(); c.translate(x, y); c.rotate(ang);
+    c.beginPath(); c.ellipse(0, 0, 9, 3.4, 0, 0, 7); c.fill();
+    for (const side of [-1, 1]) { c.beginPath(); c.moveTo(3, 0); c.quadraticCurveTo(0, side * (8 + flap * 6), -6 - flap * 4, side * (15 + flap * 4)); c.quadraticCurveTo(-3, side * 6, -4, 0); c.fill(); }
+    c.restore();
+  }
+
+  // ---------------------------------------------------------- the match
+  const m = Court.Match({seed: q.has('seed') ? Number(q.get('seed')) : undefined});
+  for (let left = Number(q.get('skip') || 0); left > 0; left -= 1 / 120) m.step(1 / 120);
+  m.events.length = 0;
+  const pace = Number(q.get('speed') || .92);
+  let slow = false, rate = pace;
+  const rings = [], marks = [], trail = [];
+
+  // ---------------------------------------------------------- the words
+  let boardWas = '', wx = null, gust = 1, clockNow = 0, slowFor = 0;
+  function board() {
+    const sc = m.score, names = m.players.map(p => p.name);
+    const sig = JSON.stringify([sc.games, sc.pts, sc.server, sc.tb, names, m.call, m.note, m.phase === 'over' || m.phase === 'leave']);
+    if (sig === boardWas) return;
+    boardWas = sig;
+    const done = sc.over, nset = sc.games.length;
+    setLine.textContent = done ? 'Final' : sc.tb ? 'Tiebreak' : ['First set', 'Second set', 'Third set'][nset - 1];
+    rows.replaceChildren(...[0, 1].map(i => {
+      const row = el('div', 'tc-row' + (sc.server === i && !done ? ' serves' : ''), el('i'), el('b', '', names[i]));
+      sc.games.forEach((gm, n) => row.append(el('span', n === nset - 1 && !done ? 'now' : '', String(gm[i]))));
+      row.append(el('em', '', done ? '' : m.points(i)));
+      return row;
+    }));
+    call.textContent = m.call;
+    note.textContent = m.note;
+    mini.replaceChildren(names[0] + ' ' + sc.games.map(gm => gm[0]).join(' '), el('em', '', done ? '' : m.points(0)), '  ·  ' + names[1] + ' ' + sc.games.map(gm => gm[1]).join(' '), el('em', '', done ? '' : m.points(1)));
+  }
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    words();
+  });
+  function words() {
+    const d = new Date();
+    date.replaceChildren(el('b', '', d.toLocaleDateString('en-US', {weekday: 'long'})), ' ' + d.toLocaleDateString('en-US', {month: 'long', day: 'numeric'}),
+      el('br'), wx ? Math.round(wx.temp) + '° ' + (wx.sky || '') : '');
+  }
+  let story = '', swap = 0;
+  Frame.onData((data, changed) => {
+    if (changed.has('weather')) { wx = data.weather; gust = 1 + clamp(Frame.sky(wx).wind / 12, 0, 2); words(); }
+    if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
+    if (changed.has('headline')) {
+      const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';
+      if (key === story) return;
+      const put = () => { src.textContent = hl ? [hl.source, hl.ago].filter(Boolean).join(' · ') : ''; title.textContent = hl ? hl.title : ''; news.classList.remove('out'); };
+      clearTimeout(swap);
+      if (!story) put(); else { news.classList.add('out'); swap = setTimeout(put, 480); }
+      story = key;
+    }
+  });
+
+  // ---------------------------------------------------------- the remote
+  let look = Number(q.get('look') || 0), who = 'ball', lookAt = 0, hinted = false;
+  const cam = {x: 960, y: 540, z: 1};
+  let camSet = false;
+  function legend() {
+    hud.replaceChildren(...[['◀ ▶', who === 'ball' ? 'The ball' : m.players[who] ? m.players[who].name : ''], ['OK', slow ? 'Slow' : 'Slow motion', slow], ['▲', look < 2 ? 'Closer' : ''], ['▼', 'Back']]
+      .filter(x => x[1]).map(([key, text, sel]) => el('span', sel ? 'sel' : '', key + '  ' + text)));
+    hud.classList.toggle('on', look > 0);
+    mini.classList.toggle('on', look > 0);
+    Frame.take(look > 0 ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    lookAt = clockNow;
+    if (look === 0) { if (name === 'up') look = 1; }
+    else if (name === 'up') look = Math.min(2, look + 1);
+    else if (name === 'down') look--;
+    else if (name === 'back' || name === 'escape' || name === 'backspace') look = 0;
+    else if (name === 'enter' || name === 'space') slow = !slow;
+    else if (name === 'left' || name === 'right') {
+      const order = ['ball', ...[0, 1].sort((i, j) => m.players[i].side - m.players[j].side)];
+      const at = order.indexOf(who), want = name === 'left' ? (who === 'ball' ? 1 : at === 1 ? 1 : 0) : (who === 'ball' ? 2 : at === 2 ? 2 : 0);
+      who = order[want];
+    }
+    if (look === 0) { slow = false; who = 'ball'; }
+    hint.classList.remove('on');
+    legend();
+  });
+  legend();
+
+  // ---------------------------------------------------------- every frame
+  addEventListener('resize', size);
+  size();
+  Frame.loop((t, dt) => {
+    clockNow = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (look > 0 && t - lookAt > 45) { look = 0; slow = false; who = 'ball'; legend(); }
+    rate += ((slow ? .3 : 1) * pace - rate) * Math.min(1, dt * 6);
+    const adv = dt * rate, steps = Math.max(1, Math.ceil(adv * 120));
+    for (let i = 0; i < steps; i++) m.step(adv / steps);
+    for (const e of m.events.splice(0)) {
+      if (e.type === 'bounce') { rings.push({x: e.x, y: e.y, t0: m.t, n: e.n}); if (e.play && e.n === 1) marks.push({x: e.x, y: e.y, t0: m.t, bad: false}); }
+      if (e.type === 'call' && (e.why === 'out' || e.why === 'fault' || e.why === 'double') && marks.length) marks[marks.length - 1].bad = true;
+      if (e.type === 'hit') rings.push({x: e.x, y: e.y, t0: m.t, n: 0});
+      if (e.type === 'match') { marks.length = 0; if (who !== 'ball') who = 'ball'; legend(); }
+    }
+    board();
+
+    const b = m.ball, J = m.players.map(p => pose(p, m.t));
+    // the moving shadows
+    s.setTransform(k, 0, 0, k, 0, 0);
+    s.clearRect(0, 0, 1920, 1080);
+    s.fillStyle = s.strokeStyle = SH;
+    palm(s, t, gust);
+    flyBird(s, t);
+    for (const j of J) castShadow(s, j);
+    if (b.live) { const bs = low([b.x, b.y, b.z]); s.beginPath(); s.ellipse(bs[0], bs[1], 4.6, 3.6, .9, 0, 7); s.fill(); }
+    s.globalCompositeOperation = 'destination-out';
+    poly(s, SHADE); s.fill(); fixed(s);
+    s.globalCompositeOperation = 'source-over';
+
+    // the players and the ball
+    a.setTransform(k, 0, 0, k, 0, 0);
+    a.clearRect(0, 0, 1920, 1080);
+    for (let i = marks.length - 1; i >= 0; i--) {
+      const mk = marks[i], age = m.t - mk.t0;
+      if (age > 7) { marks.splice(i, 1); continue; }
+      const [x, y] = W(mk.x, mk.y);
+      a.globalAlpha = clamp(1 - age / 7, 0, 1) * .75;
+      a.fillStyle = mk.bad ? '#f2685a' : '#f7f9fd';
+      a.beginPath(); a.ellipse(x, y, 5.5, 4, 0, 0, 7); a.fill();
+    }
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i], u = (m.t - r.t0) / (r.n ? .45 : .22);
+      if (u > 1) { rings.splice(i, 1); continue; }
+      const [x, y] = W(r.x, r.y);
+      a.globalAlpha = (1 - u) * (r.n ? .8 : .55);
+      a.strokeStyle = '#ffffff'; a.lineWidth = 2.2 * (1 - u) + .6;
+      a.beginPath(); a.arc(x, y, (r.n ? 6 + u * 20 : 4 + u * 13), 0, 7); a.stroke();
+    }
+    a.globalAlpha = 1;
+    for (const j of [...J].sort((p, r) => p.O[1] - r.O[1])) drawBody(a, j);
+    if (b.live) {
+      const [x, y] = W(b.x, b.y), rad = 4.1 + Math.min(b.z, 4) * .55;
+      trail.push([x, y, rad]); if (trail.length > 7) trail.shift();
+      if (b.held == null && !b.roll) trail.forEach((p, i) => { a.globalAlpha = (i + 1) / trail.length * .16; a.fillStyle = '#f4fa9a'; a.beginPath(); a.arc(p[0], p[1], p[2] * .9, 0, 7); a.fill(); });
+      a.globalAlpha = 1;
+      a.fillStyle = '#e9f43f'; a.beginPath(); a.arc(x, y, rad, 0, 7); a.fill();
+      a.strokeStyle = 'rgba(70,90,20,.45)'; a.lineWidth = 1; a.stroke();
+      a.fillStyle = 'rgba(255,255,255,.55)'; a.beginPath(); a.arc(x - rad * .3, y - rad * .3, rad * .38, 0, 7); a.fill();
+    } else trail.length = 0;
+    a.globalCompositeOperation = 'source-atop';              // whoever stands in the shade is in the shade
+    a.fillStyle = 'rgba(6,72,94,.5)'; poly(a, SHADE); a.fill();
+    a.globalCompositeOperation = 'source-over';
+
+    // the camera
+    const z = [1, 1.75, 2.6][look];
+    let fx = 960, fy = 540;
+    if (look) {
+      const f = who === 'ball' ? (b.live ? W(b.x * .8, b.y * .8) : [CX, CY]) : W(m.players[who].x, m.players[who].y);
+      fx = f[0]; fy = f[1];
+    }
+    const kk = camSet ? Math.min(1, dt * (look ? 2.2 : 3)) : 1;
+    camSet = true;
+    cam.z += (z - cam.z) * kk; cam.x += (fx - cam.x) * kk; cam.y += (fy - cam.y) * kk;
+    const tx = clamp(960 - cam.x * cam.z, 1920 * (1 - cam.z), 0), ty = clamp(540 - cam.y * cam.z, 1080 * (1 - cam.z), 0);
+    world.style.transform = cam.z < 1.002 ? '' : `translate(${tx.toFixed(2)}px,${ty.toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
+
+    // a slow machine gets a smaller picture, not a slow match
+    if (dt > 1 / 24) { if ((slowFor += dt) > 6 && lower > .5) { lower -= .25; slowFor = 0; size(); } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>

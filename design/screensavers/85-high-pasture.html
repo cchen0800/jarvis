@@ -1,0 +1,268 @@
+<!doctype html><html><head><meta charset="utf-8"><title>High pasture</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+/*
+  High pasture. From a picture Chris picked: a wide green meadow under one
+  grey peak and a clear blue sky, with three small animals far off.
+
+  The picture was painted wide for a TV with the animals taken out
+  (tools/picture_theme.py widen, 25 cents). Here they are back, and alive:
+  a small flock of sheep that graze, look up and walk, and stay together.
+  Wind crosses the grass in slow waves, grass at the foot of the picture
+  bends with it, and a hawk turns over the peak. Nothing is a film.
+
+  The time is in the dark sky at the left. The news is in the pale sky at
+  the right, in dark ink, set straight on the picture.
+
+  The remote: Up takes hold. Then Left and Right send the flock that way,
+  OK sends a gust of wind, Down or Back lets go.
+*/
+:root{--ink:#fff;--navy:#102a56}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:#5d8fd6}
+.hp-pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.hp-wind{mix-blend-mode:soft-light}
+.fr-scene canvas.hp-fg{top:auto;bottom:0;height:170px;filter:blur(1.1px)}
+.hp-time{position:absolute;left:92px;top:46px;color:#fff;text-shadow:0 2px 30px rgb(10 40 110 / .35)}
+.hp-hm{font:italic 400 184px/.95 "Instrument Serif",serif;letter-spacing:-.02em}
+.hp-ap{font:600 24px/1 "Geist",sans-serif;letter-spacing:.14em;margin-left:14px;opacity:.85}
+.hp-date{margin-top:6px;font:500 25px/1.3 "Geist",sans-serif;opacity:.92}
+.hp-news{position:absolute;right:92px;top:74px;width:560px;text-align:right;color:var(--navy);transition:opacity .6s,transform .6s}
+.hp-news.out{opacity:0;transform:translateY(-12px)}
+.hp-src{font:700 16px/1.2 "Geist",sans-serif;letter-spacing:.16em;text-transform:uppercase;opacity:.72}
+.hp-title{margin-top:12px;font:italic 400 44px/1.1 "Instrument Serif",serif;letter-spacing:-.005em;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.hp-song{margin-top:14px;font:500 19px/1.3 "Geist",sans-serif;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-home .hp-time,.fr-home .hp-news{display:none}
+.fr-bare .hp-news{opacity:0}
+.hp-hud{position:absolute;left:0;right:0;bottom:44px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:600 20px/1 "Geist",sans-serif;color:#1d3608}
+.hp-hud.on{opacity:1}
+.hp-hud span{background:rgb(255 255 255 / .88);border-radius:99px;padding:11px 18px}
+.hp-hint{position:absolute;right:60px;bottom:48px;font:600 19px/1 "Geist",sans-serif;color:#1d3608;background:rgb(255 255 255 / .85);
+  border-radius:99px;padding:10px 16px;opacity:0;transition:opacity .8s}
+.hp-hint.on{opacity:1}
+.fr-home .hp-hud,.fr-home .hp-hint,.fr-bare .hp-hint{display:none}
+</style></head><body>
+<script src="frame.js" data-id="85-high-pasture" data-name="High pasture"></script>
+<script>
+(() => {
+  const el = Frame.el;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+  const rnd = (a, b) => a + (b - a) * Math.random();
+
+  const pic = el('img', 'hp-pic');
+  pic.src = 'pictures/high-pasture.jpg';
+  const wind = el('canvas', 'hp-wind'), cv = el('canvas'), fg = el('canvas', 'hp-fg');
+  wind.width = 640; wind.height = 360;
+  const hm = el('span', 'hp-hm'), ap = el('span', 'hp-ap'), date = el('div', 'hp-date');
+  const src = el('div', 'hp-src'), title = el('div', 'hp-title'), song = el('div', 'hp-song');
+  const news = el('div', 'hp-news', src, title, song);
+  Frame.scene.append(pic, wind, cv, fg, el('div', 'hp-time', el('div', '', hm, ap), date), news);
+  const hud = el('div', 'hp-hud'), hint = el('div', 'hp-hint', '▲  Move the flock');
+  Frame.overlay.append(hud, hint);
+  const w = wind.getContext('2d'), c = cv.getContext('2d'), f = fg.getContext('2d');
+
+  let k = 0, lower = 1;
+  function size() {
+    const want = clamp(Math.min(innerWidth / 1920, innerHeight / 1080) * (devicePixelRatio || 1), 1, 2) * lower;
+    if (Math.abs(want - k) < .01) return;
+    k = want;
+    cv.width = Math.round(1920 * k); cv.height = Math.round(1080 * k);
+    fg.width = Math.round(1920 * k); fg.height = Math.round(170 * k);
+  }
+
+  // The meadow is flat ground seen from a person's height. A place on it is
+  // metres to the side (x) and metres away (z).
+  const HORIZON = 598, NEAR = 3200, WIDE = 2000;
+  const seen = (x, z) => [960 + x / z * WIDE, HORIZON + NEAR / z, WIDE / z];      // on the screen: x, y, pixels per metre
+
+  // ---------------------------------------------------------- the wind
+  let breeze = 1, gustAt = Number(new URLSearchParams(location.search).get('gust') || -99), gustDir = 1;      // ?gust=3: a gust at 3 seconds
+  const bands = Array.from({length: 9}, (_, i) => ({x: Math.random() * 2600 - 300, row: i / 8, sp: rnd(.7, 1.3), len: rnd(.7, 1.3), ph: Math.random() * 6}));
+  function blow(t, dt) {
+    const gust = Math.exp(-Math.max(0, t - gustAt) / 3.5) * (t >= gustAt ? 1 : 0);
+    w.clearRect(0, 0, 640, 360);
+    for (const b of bands) {
+      // far rows are thin and slow, near rows are wide and fast
+      const y = lerp(205, 372, b.row * b.row), far = lerp(.25, 1.5, b.row * b.row);
+      b.x += dt * (60 + 150 * far) * b.sp * (breeze * .5 + .5 + gust * 2.2) * gustDir;
+      if (b.x > 2500) b.x = -500; if (b.x < -500) b.x = 2500;
+      const cx = b.x / 3, rx = 150 * far * b.len + 40, ry = 5 + 26 * far;
+      const a = (.2 + .1 * Math.sin(t * .3 + b.ph)) * (1 + gust);
+      for (const [dx, colour] of [[0, `rgba(255,255,215,${a})`], [-rx * 1.1 * gustDir, `rgba(30,60,0,${a * .8})`]]) {
+        w.save(); w.translate(cx + dx, y); w.scale(1, ry / rx);
+        const g = w.createRadialGradient(0, 0, 0, 0, 0, rx);
+        g.addColorStop(0, colour); g.addColorStop(1, colour.replace(/[\d.]+\)$/, '0)'));
+        w.fillStyle = g; w.beginPath(); w.arc(0, 0, rx, 0, 7); w.fill(); w.restore();
+      }
+    }
+    return gust;
+  }
+
+  // ---------------------------------------------------------- the flock
+  const herd = {x: -6, z: 118, tx: -6, tz: 118, due: 20, sent: 0};
+  const WOOL = ['#c9b06a', '#b39a58', '#d6c184', '#a88c4c', '#c2a760'];
+  const sheep = Array.from({length: 7}, (_, i) => {
+    const x = herd.x + rnd(-13, 13), z = herd.z + rnd(-16, 16);
+    return {x, z, tx: x, tz: z, dir: Math.random() < .5 ? -1 : 1, state: 'graze', until: rnd(1, 9), ph: Math.random() * 6, head: 1, wool: WOOL[i % WOOL.length], big: rnd(.82, 1.12), step: 0};
+  });
+  function tend(t, dt) {
+    // The flock as a whole wanders to a new place every minute or so.
+    if (t > herd.due) { herd.tx = rnd(-34, 34); herd.tz = rnd(86, 150); herd.due = t + rnd(45, 100); herd.sent = 0; }
+    const hx = herd.tx - herd.x, hz = herd.tz - herd.z, hd = Math.hypot(hx, hz), hv = herd.sent ? 1.1 : .32;
+    if (hd > .5) { herd.x += hx / hd * hv * dt; herd.z += hz / hd * hv * dt; }
+    for (const s of sheep) {
+      const far = Math.hypot(herd.x - s.x, herd.z - s.z);
+      if (s.state !== 'walk' && (t > s.until || far > 22)) {
+        const r = Math.random();
+        if (far > 13 || r < .45) { s.state = 'walk'; s.tx = herd.x + rnd(-12, 12); s.tz = herd.z + rnd(-15, 15); }
+        else if (r < .8) { s.state = 'graze'; s.until = t + rnd(3, 11); }
+        else { s.state = 'look'; s.until = t + rnd(1.5, 4); }
+      }
+      if (s.state === 'walk') {
+        const dx = s.tx - s.x, dz = s.tz - s.z, d = Math.hypot(dx, dz), v = (far > 20 || herd.sent ? 1.25 : .6) * s.big;
+        if (d < .4) { s.state = Math.random() < .7 ? 'graze' : 'look'; s.until = t + rnd(3, 10); }
+        else { s.x += dx / d * v * dt; s.z += dz / d * v * dt; s.ph += v * dt * 5.2; if (Math.abs(dx) > .2) s.dir = dx > 0 ? 1 : -1; }
+      } else if (s.state === 'graze' && Math.sin(t * .4 + s.ph) > .96) { s.x += s.dir * dt * .25; s.ph += dt * 1.3; }   // one small step while it eats
+      s.head += ((s.state === 'graze' ? 1 : 0) - s.head) * Math.min(1, dt * 3);
+    }
+  }
+  function drawSheep(s, t) {
+    const [x, y, m] = seen(s.x, s.z), L = 1.15 * s.big * m, d = s.dir, walk = s.state === 'walk' ? 1 : 0;
+    const bob = walk * Math.sin(s.ph * 2) * L * .012;
+    // its shadow: the sun is low at the left
+    c.fillStyle = 'rgba(38,56,6,.42)';
+    c.beginPath(); c.ellipse(x + L * .3, y + L * .02, L * .62, L * .085, 0, 0, 7); c.fill();
+    // legs
+    c.strokeStyle = '#2f2616'; c.lineCap = 'round'; c.lineWidth = Math.max(1, L * .07);
+    for (const [at, off] of [[-.3, 0], [-.2, Math.PI], [.22, Math.PI], [.32, 0]]) {
+      const sw = walk * Math.sin(s.ph + off) * L * .13;
+      c.beginPath(); c.moveTo(x + at * L * d, y - L * .3); c.lineTo(x + at * L * d + sw * d, y - Math.max(0, walk * Math.cos(s.ph + off)) * L * .04); c.stroke();
+    }
+    // body: wool with the light on its back
+    const by = y - L * .46 + bob;
+    const g = c.createLinearGradient(x - L * .3, by - L * .28, x + L * .25, by + L * .28);
+    g.addColorStop(0, '#f1e3ae'); g.addColorStop(.35, s.wool); g.addColorStop(1, '#5d4a22');
+    c.fillStyle = g;
+    c.beginPath(); c.ellipse(x, by, L * .5, L * .29, 0, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(x - d * L * .3, by - L * .04, L * .26, L * .26, 0, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(x + d * L * .28, by - L * .02, L * .27, L * .27, 0, 0, 7); c.fill();
+    // head: down in the grass, or up
+    const hx = x + d * L * lerp(.58, .5, s.head), hy = lerp(by - L * .2, y - L * .13, s.head) + (s.state === 'graze' ? Math.sin(t * 3 + s.ph) * L * .012 : 0);
+    c.strokeStyle = s.wool; c.lineWidth = L * .2;
+    c.beginPath(); c.moveTo(x + d * L * .4, by - L * .04); c.lineTo(hx, hy); c.stroke();
+    c.fillStyle = '#30261a';
+    c.beginPath(); c.ellipse(hx + d * L * .04, hy, L * .13, L * .095, d * lerp(.2, 1.1, s.head), 0, 7); c.fill();
+    c.beginPath(); c.ellipse(hx - d * L * .06, hy - L * .09, L * .05, L * .03, -d * .5, 0, 7); c.fill();           // an ear
+  }
+
+  // ---------------------------------------------------------- the grass at the foot
+  const blades = Array.from({length: 700}, () => {
+    const near = Math.random();
+    return {x: rnd(-20, 1940), h: lerp(26, 118, near * near) * rnd(.7, 1.2), lean: rnd(-.25, .25), wide: lerp(1.1, 3.2, near), near,
+      colour: ['#3c5108', '#4b640e', '#5c7713', '#6f8a1a', '#34470a', '#86a024'][Math.floor(Math.random() * 6)], ph: Math.random() * 6};
+  }).sort((p, r) => p.near - r.near);
+  function grass(t, gust) {
+    f.setTransform(k, 0, 0, k, 0, -910 * k);
+    f.clearRect(0, 910, 1920, 170);
+    f.lineCap = 'round';
+    for (const b of blades) {
+      // the gust is a wave that runs across the screen
+      const run = gust * Math.max(0, Math.sin((b.x * gustDir - (t - gustAt) * 900) * .004)) * 1.1;
+      const sway = (Math.sin(t * 1.1 + b.x * .006 + b.ph) * .1 + Math.sin(t * 2.3 + b.ph * 2) * .04) * (.6 + breeze * .4) + (run + gust * .25) * gustDir * .5 + b.lean;
+      const tipx = b.x + Math.sin(sway) * b.h, tipy = 1088 - Math.cos(sway) * b.h;
+      f.strokeStyle = b.colour; f.lineWidth = b.wide;
+      f.beginPath(); f.moveTo(b.x, 1090); f.quadraticCurveTo(b.x + Math.sin(sway * .3) * b.h * .5, 1090 - b.h * .55, tipx, tipy); f.stroke();
+    }
+  }
+
+  // ---------------------------------------------------------- the hawk
+  const hawk = {t0: 12, dur: 150, cx: 0, to: 0};
+  function fly(t) {
+    if (t > hawk.t0 + hawk.dur) { hawk.t0 = t + rnd(60, 200); hawk.dur = rnd(110, 200); }
+    const u = (t - hawk.t0) / hawk.dur;
+    if (u < 0 || u > 1) return;
+    const a = t * .12, cx = lerp(620, 1280, u), cy = 250 - Math.sin(u * Math.PI) * 70;
+    const x = cx + Math.cos(a) * 190, y = cy + Math.sin(a) * 44, sz = 15 + Math.sin(a) * 4;
+    const bank = Math.cos(a) * .5, head = -Math.sin(a);                 // it turns, so its wings tilt
+    c.save(); c.translate(x, y); c.rotate(bank * .5);
+    c.globalAlpha = Math.min(1, u * 12, (1 - u) * 12) * .82;
+    c.fillStyle = '#1a2436';
+    c.beginPath();
+    c.moveTo(-sz * 1.5, -sz * .12 * (1 + bank)); c.quadraticCurveTo(-sz * .6, -sz * .34, 0, -sz * .06);
+    c.quadraticCurveTo(sz * .6, -sz * .34, sz * 1.5, -sz * .12 * (1 - bank));
+    c.quadraticCurveTo(sz * .5, sz * .06, 0, sz * .2); c.quadraticCurveTo(-sz * .5, sz * .06, -sz * 1.5, -sz * .12 * (1 + bank));
+    c.fill();
+    c.beginPath(); c.ellipse(head * sz * .1, sz * .05, sz * .12, sz * .3, 0, 0, 7); c.fill();
+    c.restore(); c.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------- the words
+  let wx = null;
+  function words() {
+    const d = new Date();
+    date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}) + (wx ? '  ·  ' + Math.round(wx.temp) + '° ' + (wx.sky || '') : '');
+  }
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    words();
+  });
+  let story = null, swap = 0, now = 0;
+  Frame.onData((data, changed) => {
+    if (changed.has('weather')) { wx = data.weather; breeze = 1 + clamp(Frame.sky(wx).wind / 10, 0, 2); words(); }
+    if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
+    if (changed.has('headline')) {
+      const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';
+      if (key === story) return;
+      const put = () => { src.textContent = hl ? [hl.source, hl.ago].filter(Boolean).join(' · ') : ''; title.textContent = hl ? hl.title : ''; news.classList.remove('out'); };
+      clearTimeout(swap);
+      if (story === null) put(); else { news.classList.add('out'); swap = setTimeout(put, 620); gustAt = now; }       // a story comes in on the wind
+      story = key;
+    }
+  });
+
+  // ---------------------------------------------------------- the remote
+  let held = false, heldAt = 0, hinted = false;
+  function legend() {
+    hud.replaceChildren(el('span', '', '◀ ▶  Send the flock'), el('span', '', 'OK  Wind'), el('span', '', '▼  Back'));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'left' || name === 'right') {
+      const way = name === 'left' ? -1 : 1;
+      herd.tx = clamp(herd.x + way * 22, -40, 40); herd.tz = clamp(herd.z + rnd(-10, 10), 86, 150); herd.due = now + 70; herd.sent = 1;
+      for (const s of sheep) { s.state = 'walk'; s.tx = herd.tx + rnd(-12, 12); s.tz = herd.tz + rnd(-15, 15); }
+    }
+    else if (name === 'enter' || name === 'space') { gustAt = now; gustDir = Math.random() < .5 ? -1 : 1; }
+    else if (name === 'down' || name === 'back' || name === 'escape' || name === 'backspace') held = false;
+    legend();
+  });
+  legend();
+
+  let slowFor = 0;
+  addEventListener('resize', size);
+  size();
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    const gust = blow(t, dt);
+    tend(t, dt);
+    c.setTransform(k, 0, 0, k, 0, 0);
+    c.clearRect(0, 0, 1920, 1080);
+    fly(t);
+    for (const s of [...sheep].sort((p, r) => r.z - p.z)) drawSheep(s, t);
+    grass(t, gust);
+    if (dt > 1 / 24) { if ((slowFor += dt) > 6 && lower > .5) { lower -= .25; slowFor = 0; size(); } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>

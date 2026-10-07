@@ -24,7 +24,7 @@ const shared=file => {
 // The fifty screensaver themes the screensaver shows in a frame, at /themes/.
 // In the repo they are design/screensavers; the P3's copy keeps them in
 // public/themes/. A theme may load Google Fonts and cdnjs, and talk to nothing.
-const THEME_FILE=/^\/themes\/(\d\d-[a-z0-9-]+\.html|(frame|picture|city)\.(js|css)|themes\.js)$/;
+const THEME_FILE=/^\/themes\/(\d\d-[a-z0-9-]+\.html|(frame|picture|city)\.(js|css)|(themes|court)\.js)$/;
 // What a theme made from a picture loads (picture.js): the backdrop, its
 // blurred copy, the picture of where its sky is, and its loop of video.
 const THEME_PICTURE=/^\/themes\/pictures\/(?![a-z0-9-]*-source\.)[a-z0-9-]+\.(jpg|png|mp4)$/;

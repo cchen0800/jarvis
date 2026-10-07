@@ -30,6 +30,12 @@
                        (the clock and cards are hidden then; the scene goes
                        on, and the news still arrives inside it)
     Frame.onMinute(fn) runs when the clock changes
+    Frame.remote(fn)   the theme answers the TV remote: fn(name) gets up, down,
+                       left, right, enter, back or escape. Frame.take(mode)
+                       says which keys it wants: 'up' (Up alone, the rest
+                       stay the screensaver's), 'all', or '' (none). Opened
+                       alone in a browser, the keyboard does the same.
+    Frame.nextStory()  asks the TV to turn to the next story
     Frame.onRun(fn)    runs fn(true or false) when the theme starts or stops
                        being shown (an app covers the home screen, the page
                        is hidden), so a theme can pause a video with the loop
@@ -218,10 +224,29 @@
   }
 
   // Inside the picker, the arrow keys still reach the picker.
-  if (window.parent !== window) {
+  const framed = window.parent !== window;
+  if (framed) {
     addEventListener('keydown', e => window.parent.postMessage({frameKey: e.key}, '*'));
     addEventListener('pointermove', () => window.parent.postMessage({frameKey: 'move'}, '*'));
   }
+
+  // ------------------------------------------------------------ the remote
+  // The screensaver (tvos/standby.js) gives a theme the keys it asks for and
+  // takes them back when the theme is silent for a minute, so a theme that
+  // holds every key says so again with each press.
+  let keyFn = null, keyMode = '';
+  const post = msg => { if (framed) try { window.parent.postMessage(msg, location.origin === 'null' ? '*' : location.origin); } catch {} };
+  const tellKeys = () => { if (keyFn) post({keys: Frame.home ? '' : keyMode}); };
+  function pressed(name) {
+    if (!keyFn || Frame.home || !(keyMode === 'all' || keyMode === 'up' && name === 'up')) return false;
+    try { keyFn(name); } catch (e) { showError(String(e && e.stack || e)); }
+    tellKeys();
+    return true;
+  }
+  if (!framed) addEventListener('keydown', e => {
+    const name = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'enter', ' ': 'enter', Escape: 'escape', Backspace: 'back'}[e.key];
+    if (name && pressed(name)) e.preventDefault();
+  });
 
   // On a TV, the screensaver (tvos/standby.js) shows a theme in a frame and
   // posts the room's real weather, music, lights and headline here, so the
@@ -309,20 +334,22 @@
   if (window.parent !== window) addEventListener('message', e => {
     if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
     if (e.data.room) live(e.data.room);
+    if (e.data.keys === true) tellKeys();
+    if (typeof e.data.key === 'string') pressed(e.data.key);
     if (typeof e.data.bare === 'boolean') document.documentElement.classList.toggle('fr-bare', e.data.bare);
     if (typeof e.data.home === 'boolean' && e.data.home !== Frame.home) {
       Frame.home = e.data.home;
       document.documentElement.classList.toggle('fr-home', e.data.home);
       fire(new Set(['home']));
+      tellKeys();
     }
     if (typeof e.data.run === 'boolean') { paused = !e.data.run; if (!paused) start(); tellRun(); }
   });
   // Alone in a browser: the sample stories take turns, so the news
   // animation can be watched without a TV.
-  if (window.parent === window && !params.has('quiet')) {
-    let i = 0;
-    setInterval(() => { i++; set({headline: SAMPLE_HEADLINES[i % SAMPLE_HEADLINES.length]}); }, 15000);
-  }
+  let sample = 0;
+  const turn = () => { sample++; set({headline: SAMPLE_HEADLINES[sample % SAMPLE_HEADLINES.length]}); };
+  if (!framed && !params.has('quiet')) setInterval(turn, 15000);
 
   window.Frame = {
     stage, scene, overlay, cards, data, fps: 60, still, home: false,
@@ -333,6 +360,9 @@
     onMinute(fn) { minuteFns.push(fn); fn(new Date()); },
     onRun(fn) { runFns.push(fn); fn(!paused && !document.hidden); },
     onData(fn) { dataFns.push(fn); try { fn(data, new Set(PARTS)); } catch (e) { showError(String(e && e.stack || e)); } },
+    remote(fn) { keyFn = fn; tellKeys(); },
+    take(mode) { if (mode !== keyMode) { keyMode = mode; tellKeys(); } },
+    nextStory() { if (framed) post({story: 1}); else turn(); },
     sky,
     gl,
     el,

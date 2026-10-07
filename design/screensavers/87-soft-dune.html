@@ -1,0 +1,227 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Soft dune</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="frame.css">
+<style>
+/*
+  Soft dune. From a wallpaper Chris picked: a warm cloud of light, out of
+  focus, over a pale blue hill of fine grains, under a dark blue-green sky.
+
+  Here it is drawn fresh every frame by the graphics chip. The cloud rolls
+  and changes shape slowly, the hill rises and falls like slow breath, and
+  the grains at its edge glitter as the edge moves through them. Nothing
+  is a film, and it never comes back to the same picture.
+
+  The time is in the dark sky at the left and the news is in the dark sky
+  at the right, set straight on the picture.
+
+  The remote: Up takes hold. Then Left and Right change the colours (the
+  TV remembers), OK sends a slow wave through it, Down or Back lets go.
+
+  To look at it: ?colours=1 opens it in the second set of colours.
+*/
+:root{--ink:#fbf6ee;--muted:rgb(251 246 238 / .68);--hot:#f8cfa4}
+.fr-top,.fr-cards,.fr-shade{display:none}
+.fr-stage{background:#1c3a4f}
+.sd-time{position:absolute;left:92px;top:58px;color:var(--ink)}
+.sd-hm{font:200 168px/.95 "Geist",sans-serif;letter-spacing:-.055em;font-variant-numeric:tabular-nums}
+.sd-ap{font:500 24px/1 "Geist",sans-serif;letter-spacing:.16em;margin-left:16px;color:var(--hot)}
+.sd-date{margin-top:10px;font:400 25px/1.3 "Geist",sans-serif;color:var(--muted)}
+.sd-news{position:absolute;right:92px;top:78px;width:540px;text-align:right;color:var(--ink);transition:opacity .7s,filter .7s}
+.sd-news.out{opacity:0;filter:blur(8px)}
+.sd-src{font:600 15px/1.2 "Geist",sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--hot)}
+.sd-title{margin-top:12px;font:300 34px/1.2 "Geist",sans-serif;letter-spacing:-.012em;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sd-song{margin-top:14px;font:400 19px/1.3 "Geist",sans-serif;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-home .sd-time,.fr-home .sd-news{display:none}
+.fr-bare .sd-news{opacity:0}
+.sd-hud{position:absolute;left:0;right:0;bottom:44px;display:flex;justify-content:center;gap:10px;opacity:0;transition:opacity .4s;
+  font:600 20px/1 "Geist",sans-serif;color:#1c3a4f}
+.sd-hud.on{opacity:1}
+.sd-hud span{background:rgb(255 255 255 / .88);border-radius:99px;padding:11px 18px}
+.sd-hint{position:absolute;right:60px;bottom:48px;font:600 19px/1 "Geist",sans-serif;color:#1c3a4f;background:rgb(255 255 255 / .85);
+  border-radius:99px;padding:10px 16px;opacity:0;transition:opacity .8s}
+.sd-hint.on{opacity:1}
+.fr-home .sd-hud,.fr-home .sd-hint,.fr-bare .sd-hint{display:none}
+</style></head><body>
+<script src="frame.js" data-id="87-soft-dune" data-name="Soft dune"></script>
+<script>
+(() => {
+  const el = Frame.el, q = new URLSearchParams(location.search);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, u) => a + (b - a) * u;
+
+  // Each set of colours: the sky at the top and lower down, the cloud's
+  // heart, body and edge, the hill in light and in shade, the glitter, and
+  // the colour of the small words.
+  const COLOURS = [
+    {name: 'Dusk', sky: ['#16303f', '#2c4d68'], cloud: ['#fbe3a6', '#f6c3a2', '#e7a3c8'], hill: ['#dfe9f6', '#9dbde6'], spark: '#f1b6d6', hot: '#f8cfa4'},
+    {name: 'Dawn', sky: ['#2a2350', '#5a4a86'], cloud: ['#fff0c2', '#ffc0a0', '#ff96b0'], hill: ['#ffe9dc', '#f3aebc'], spark: '#fff2b8', hot: '#ffd3ae'},
+    {name: 'Sea glass', sky: ['#0c2b33', '#145058'], cloud: ['#e6fbd8', '#9fe6c8', '#58c4c8'], hill: ['#e2f6f2', '#8fd0d8'], spark: '#f4f7b0', hot: '#b8f0d8'},
+    {name: 'Ember', sky: ['#1a1016', '#3c1c28'], cloud: ['#ffe2a0', '#ff9d5c', '#e8506a'], hill: ['#f6d8c8', '#c8788c'], spark: '#ffd27a', hot: '#ffc08a'},
+    {name: 'Moon', sky: ['#0b1020', '#1b2740'], cloud: ['#f4f6ff', '#b9c6ea', '#7f8fd0'], hill: ['#eef1fa', '#98a6cc'], spark: '#ffffff', hot: '#cdd6f4'},
+  ];
+  let pick = 0;
+  try { pick = Number(localStorage.getItem('sd-colours')) || 0; } catch {}
+  if (q.has('colours')) pick = Number(q.get('colours'));
+  pick = clamp(pick | 0, 0, COLOURS.length - 1);
+
+  const cv = el('canvas');
+  cv.width = 1920; cv.height = 1080;
+  const hm = el('span', 'sd-hm'), ap = el('span', 'sd-ap'), date = el('div', 'sd-date');
+  const src = el('div', 'sd-src'), title = el('div', 'sd-title'), song = el('div', 'sd-song');
+  const news = el('div', 'sd-news', src, title, song);
+  Frame.scene.append(cv, el('div', 'sd-time', el('div', '', hm, ap), date), news);
+  const hud = el('div', 'sd-hud'), hint = el('div', 'sd-hint', '▲  Change the colours');
+  Frame.overlay.append(hud, hint);
+
+  const SHADER = `
+    uniform vec3 u_sky0, u_sky1, u_c0, u_c1, u_c2, u_h0, u_h1, u_spark;
+    uniform float u_wave, u_cell;
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= .5; } return v; }
+    void main() {
+      vec2 uv = gl_FragCoord.xy / u_res;
+      vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y);
+      float t = u_time;
+      // the sky: darkest at the top
+      vec3 col = mix(u_sky1, u_sky0, smoothstep(.25, 1., uv.y + fbm(p * 1.3 + t * .01) * .12));
+
+      // the cloud: a soft mass of light, left of the middle, that rolls
+      vec2 w = p + vec2(fbm(p * .9 + vec2(t * .021, -t * .013)), fbm(p * .9 + vec2(-t * .017, t * .019) + 5.)) * .55;
+      float body = fbm(w * 1.35 + vec2(-t * .012, 0.));
+      float place = exp(-pow((p.x - .64 - sin(t * .031) * .09) / .68, 2.) - pow((uv.y - .47 - cos(t * .027) * .03) / .19, 2.));
+      float cloud = smoothstep(.16, .62, place * (.16 + 1.9 * body) + u_wave * .12 * place);
+      float warm = fbm(w * .9 + vec2(3.1, t * .016));                         // which parts are peach and which are pink
+      float heart = smoothstep(.42, 1., place * (.3 + 1.6 * fbm(w * 1.1 + vec2(t * .01, 9.))));
+      vec3 cc = mix(u_c2, u_c1, smoothstep(.34, .62, warm + (p.x < .9 ? .08 : -.06)));
+      cc = mix(cc, u_c0, heart);
+      col = mix(col, cc, cloud * .96);
+
+      // the hill: it rises to the right, and its edge is never still
+      float line = .2 + .27 * smoothstep(.15, 1.25, p.x) + .05 * sin(p.x * 2.1 + t * .11 + u_wave * 2.) + .035 * sin(p.x * 4.7 - t * .07)
+                 + (fbm(vec2(p.x * 1.6 + t * .02, t * .015)) - .5) * .11 + u_wave * .03;
+      float lowleft = .16 + .1 * sin(p.x * 1.3 + 1. + t * .05);
+      float d = max(line, lowleft) - uv.y;                                    // more than 0: inside the hill
+      // grains: each small square of the screen is hill or sky, and near the edge that is by chance
+      vec2 cell = floor(gl_FragCoord.xy / u_cell);
+      float r = hash(cell), r2 = hash(cell + 91.7);
+      float soft = smoothstep(-.13, .07, d + (fbm(p * 3. + t * .03) - .5) * .06);
+      float grain = step(.002 + r * .996, pow(soft, 1.6));
+      vec3 hc = mix(u_h1, u_h0, smoothstep(-.05, .32, d + fbm(p * 2. - t * .02) * .15));
+      hc = mix(hc, u_c2, smoothstep(.5, 0., p.x) * .35);                       // the low left takes the cloud's colour
+      // glitter: a few grains near the edge catch the light, and change slowly
+      float near = smoothstep(.16, 0., abs(d + .02));
+      float tw = step(.9, fract(r2 + t * (.04 + r * .05))) * near;
+      hc = mix(hc, u_spark, tw * .9);
+      col = mix(col, hc, grain);
+      col = mix(col, u_spark, (1. - grain) * step(.975, fract(r2 * 1.7 + t * .03)) * smoothstep(-.2, -.02, d) * .8);   // loose grains above the edge
+
+      col += (hash(gl_FragCoord.xy + fract(t) * 61.) - .5) * .035;             // fine film grain
+      gl_FragColor = vec4(col, 1.);
+    }`;
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const flat = p => [p.sky[0], p.sky[1], ...p.cloud, p.hill[0], p.hill[1], p.spark].map(hex);
+  // A machine with no graphics chip to draw on gets the same picture, still.
+  let shader = null, gl = null, NAMES = [], uWave = null, uCell = null;
+  try {
+    shader = Frame.gl(cv, SHADER); gl = shader.gl;
+    const U = n => gl.getUniformLocation(shader.prog, n);
+    NAMES = ['u_sky0', 'u_sky1', 'u_c0', 'u_c1', 'u_c2', 'u_h0', 'u_h1', 'u_spark'].map(U);
+    uWave = U('u_wave'); uCell = U('u_cell');
+  } catch (e) { shader = null; }
+  function still(cols) {
+    const c = cv.getContext('2d');
+    if (!c) return;
+    const css = v => 'rgb(' + v.map(x => Math.round(x * 255)).join(',') + ')', clear = v => 'rgba(' + v.map(x => Math.round(x * 255)).join(',') + ',0)';
+    const g = c.createLinearGradient(0, 0, 0, 1080);
+    g.addColorStop(0, css(cols[0])); g.addColorStop(.8, css(cols[1]));
+    c.fillStyle = g; c.fillRect(0, 0, 1920, 1080);
+    for (const [x, y, r, col] of [[1250, 560, 620, cols[4]], [700, 590, 640, cols[3]], [1000, 560, 430, cols[2]]]) {
+      c.save(); c.translate(x, y); c.scale(1, .42);
+      const rg = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      rg.addColorStop(0, css(col)); rg.addColorStop(.45, css(col)); rg.addColorStop(1, clear(col));
+      c.fillStyle = rg; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.restore();
+    }
+    const hg = c.createLinearGradient(0, 520, 0, 1080);
+    hg.addColorStop(0, css(cols[6])); hg.addColorStop(.5, css(cols[5]));
+    c.fillStyle = hg; c.filter = 'blur(14px)';
+    c.beginPath(); c.moveTo(-40, 930); c.bezierCurveTo(500, 900, 900, 560, 1960, 560); c.lineTo(1960, 1120); c.lineTo(-40, 1120); c.fill();
+    c.filter = 'none';
+  }
+  // Colours change by a slow blend, never a cut.
+  let cur = flat(COLOURS[pick]), goal = cur;
+  function setColours(i) {
+    pick = (i + COLOURS.length) % COLOURS.length; goal = flat(COLOURS[pick]);
+    try { localStorage.setItem('sd-colours', String(pick)); } catch {}
+    document.documentElement.style.setProperty('--hot', COLOURS[pick].hot);
+  }
+  document.documentElement.style.setProperty('--hot', COLOURS[pick].hot);
+
+  // ---------------------------------------------------------- the words
+  let wx = null;
+  function words() {
+    const d = new Date();
+    date.textContent = d.toLocaleDateString('en-US', {weekday: 'long', month: 'long', day: 'numeric'}) + (wx ? '  ·  ' + Math.round(wx.temp) + '° ' + (wx.sky || '') : '');
+  }
+  Frame.onMinute(d => {
+    const h = d.getHours();
+    hm.textContent = (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+    ap.textContent = h < 12 ? 'AM' : 'PM';
+    words();
+  });
+  let story = null, swap = 0, now = 0, waveAt = -99;
+  Frame.onData((data, changed) => {
+    if (changed.has('weather')) { wx = data.weather; words(); }
+    if (changed.has('music')) song.textContent = data.music && data.music.track ? '♪  ' + data.music.track + (data.music.artist ? ' · ' + data.music.artist : '') : '';
+    if (changed.has('headline')) {
+      const hl = data.headline && data.headline.title ? data.headline : null, key = hl ? hl.title : '';
+      if (key === story) return;
+      const put = () => { src.textContent = hl ? [hl.source, hl.ago].filter(Boolean).join(' · ') : ''; title.textContent = hl ? hl.title : ''; news.classList.remove('out'); };
+      clearTimeout(swap);
+      if (story === null) put(); else { news.classList.add('out'); swap = setTimeout(put, 720); waveAt = now; }
+      story = key;
+    }
+  });
+
+  // ---------------------------------------------------------- the remote
+  let held = false, heldAt = 0, hinted = false;
+  function legend() {
+    hud.replaceChildren(el('span', '', '◀ ▶  ' + COLOURS[pick].name), el('span', '', 'OK  Wave'), el('span', '', '▼  Back'));
+    hud.classList.toggle('on', held);
+    Frame.take(held ? 'all' : 'up');
+  }
+  Frame.remote(name => {
+    heldAt = now;
+    hint.classList.remove('on');
+    if (!held) { if (name === 'up') held = true; }
+    else if (name === 'left') setColours(pick - 1);
+    else if (name === 'right') setColours(pick + 1);
+    else if (name === 'enter' || name === 'space') waveAt = now;
+    else if (name === 'down' || name === 'back' || name === 'escape' || name === 'backspace') held = false;
+    legend();
+  });
+  legend();
+
+  Frame.fps = 30;                        // it moves slowly: 30 pictures a second is enough, and half the work
+  let slowFor = 0, small = false, stillWas = '';
+  Frame.loop((t, dt) => {
+    now = t;
+    if (!hinted && t > 6 && !Frame.home && Frame.still === null) { hinted = true; hint.classList.add('on'); setTimeout(() => hint.classList.remove('on'), 9000); }
+    if (held && t - heldAt > 40) { held = false; legend(); }
+    const u = Math.min(1, dt / 1.4);
+    cur = cur.map((c3, i) => c3.map((v, j) => lerp(v, goal[i][j], u * 2.2)));
+    if (!shader) { const sig = JSON.stringify(goal); if (sig !== stillWas) { stillWas = sig; still(goal); } return; }
+    NAMES.forEach((loc, i) => gl.uniform3fv(loc, cur[i]));
+    const age = t - waveAt;
+    gl.uniform1f(uWave, age >= 0 ? Math.sin(Math.min(age, 9) / 9 * Math.PI) * Math.exp(-age * .12) : 0);
+    gl.uniform1f(uCell, cv.width / 960);       // a grain is the same size on the screen whatever the canvas
+    shader.draw(t + 40);
+    // a slow machine gets a smaller picture
+    if (dt > 1 / 18) { if ((slowFor += dt) > 6 && !small) { small = true; cv.width = 1280; cv.height = 720; } } else slowFor = Math.max(0, slowFor - dt * .5);
+  });
+})();
+</script>
+</body></html>
