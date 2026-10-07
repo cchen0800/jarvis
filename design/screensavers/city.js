@@ -539,7 +539,7 @@
     }
     const dust = [];
     if (cfg.dust) for (let i = 0; i < cfg.dust[4]; i++) dust.push({x: rnd(cfg.dust[0], cfg.dust[2]), y: rnd(cfg.dust[1], cfg.dust[3]), ph: rnd(0, TAU), v: rnd(2, 7), r: rnd(.8, 1.8)});
-    const drops = Array.from({length: 220}, () => ({x: R() * (W + 300) - 150, y: R() * H, v: rnd(.8, 1.2), ph: rnd(0, TAU)}));
+    const drops = Array.from({length: 280}, () => ({x: R() * (W + 300) - 150, y: R() * H, v: rnd(.8, 1.2), ph: rnd(0, TAU)}));
     let flash = 0, flashDue = 6;
     const rings = [];
 
@@ -1285,9 +1285,9 @@
       if (ship) drawShip(t);
       if (flock) drawFlock(t);
       if (cfg.under !== 'cloud' && (kind === 'rain' || kind === 'storm')) {
-        const n = kind === 'storm' ? 220 : 130, slope = .12 + wind * .5;
+        const n = kind === 'storm' ? 280 : 190, slope = .12 + wind * .5;
         // Pale rain is lost on a pale sky: by day it is the grey blue of wet air.
-        g.strokeStyle = night ? 'rgba(190,210,255,.42)' : `rgba(${cfg.rain || '58,84,120'},.4)`; g.lineWidth = 1.5; g.globalAlpha = 1;
+        g.strokeStyle = night ? 'rgba(190,210,255,.42)' : `rgba(${cfg.rain || '58,84,120'},.4)`; g.lineWidth = 1.2; g.globalAlpha = 1;
         g.beginPath();
         for (let i = 0; i < n; i++) {
           const d = drops[i], len = 26 * d.v;
