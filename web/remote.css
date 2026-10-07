@@ -176,6 +176,7 @@ body[data-open="none"] .scrim { opacity: 0; }
 .seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border-radius: 24px; background: rgba(0, 0, 0, .24); }
 .seg button { position: relative; height: 40px; padding: 0 12px; border-radius: 20px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .82); transition: transform var(--t-press) var(--ease-out), background-color .2s ease, color .24s ease; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--white); color: var(--dark); }
+.seg button.busy { opacity: .55; }
 /* The thumb: one white pill, clipped to the picked button, that slides
    when the pick changes. remote.js places it; the button then goes clear. */
 .thumb { position: absolute; inset: 0; background: var(--white); pointer-events: none; opacity: 0; transition: clip-path .32s var(--ease-move), -webkit-clip-path .32s var(--ease-move), opacity .2s ease; }

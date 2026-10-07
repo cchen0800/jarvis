@@ -3555,7 +3555,7 @@
   // Fire TV). The living room's go to its LG (/living-tv), which this
   // machine has to be introduced to once: Connect makes the TV ask to allow Jarvis.
   const tvSheet = $('#tv-sheet');
-  let pairing = false, inputsKey = '';
+  let pairing = false, inputsKey = '', switching = '';
   function paintTvSheet() {
     const s = here(), tv = s.tv, living = room.key === 'living';
     const awake = s.pending ? s.pending.on : tvIsOn(tv);
@@ -3591,7 +3591,10 @@
         for (const b of [...box.querySelectorAll('button')]) b.remove();
         for (const i of shownInputs) box.append(el('button', {type: 'button', 'data-tv-input': i.id, 'data-name': i.name || i.label || i.id, 'aria-pressed': 'false'}, i.name || i.label || i.id));
       }
-      for (const b of box.querySelectorAll('[data-tv-input]')) b.setAttribute('aria-pressed', String(awake && b.dataset.tvInput === tv.input));
+      for (const b of box.querySelectorAll('[data-tv-input]')) {
+        b.setAttribute('aria-pressed', String(awake && b.dataset.tvInput === tv.input));
+        b.classList.toggle('busy', b.dataset.tvInput === switching);
+      }
       glideSeg(box, true);
     } else {
       const showingInput = String(tv?.showing || '');
@@ -3642,17 +3645,25 @@
     pairing = false; paintStatus();
     if (tvSheet.open) paintTvSheet();
   });
+  // The living room TV changes input through its own on-screen list, which
+  // takes 15 to 40 seconds. The pressed button dims until the TV answers,
+  // and the lit button stays the input the TV last said it shows.
   $('#living-inputs').addEventListener('click', async e => {
     const b = e.target.closest('[data-tv-input]');
-    if (!b) return;
+    if (!b || switching) return;
+    switching = b.dataset.tvInput;
+    paintTvSheet();
+    say('Turning the TV to ' + b.dataset.name);
     try {
-      const out = await call('/living-tv', {action: 'input', value: b.dataset.tvInput}, {timeout: 30000});
+      const out = await call('/living-tv', {action: 'input', value: b.dataset.tvInput}, {timeout: 60000});
       if (out.ok === false) throw new Error(failed(out, 'The TV did not switch.'));
       // The answer is the TV read again after the switch.
       st.living.tv = out;
       say('TV on ' + b.dataset.name);
-      paintStatus();
     } catch (err) { say(err.message, true); readTv(ROOMS.living); }
+    switching = '';
+    paintStatus();
+    if (tvSheet.open) paintTvSheet();
   });
   for (const b of $$('[data-input]')) b.addEventListener('click', async () => {
     try {

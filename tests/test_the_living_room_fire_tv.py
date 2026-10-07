@@ -1,7 +1,8 @@
 """The living room TV is a Fire TV, worked over adb (homectl/livingtv.py).
 
-A pretend TV stands in for adb here: it keeps a panel, a live input and a
-list of the keys it got, and answers the three reads the module makes.
+A pretend TV stands in for adb here: it keeps a panel, a live input, its
+input panel and a list of the keys it got, and answers the reads the module
+makes.
 """
 import tempfile
 import unittest
@@ -13,9 +14,52 @@ from homectl import livingtv
 
 
 class PretendFireTv:
+    ROWS = [("HDMI2", "HW3"), ("HDMI3", "HW4"), ("HDMI1", "HW2"), ("Cable/Antenna", None)]
+
     def __init__(self, on=True, hw="HW3", state="device", app=False):
         self.on, self.hw, self.state, self.app = on, hw, state, app
-        self.keys, self.intents, self.silent = [], [], False
+        self.keys, self.silent = [], False
+        # The input panel: closed, and it opens with focus on its top row.
+        self.panel, self.focus = False, 0
+        # Faults a real TV has shown: reads that come back empty while the
+        # panel slides in, keys it drops, and a panel that will not open.
+        self.empty_reads, self.drops, self.no_panel = 0, 0, False
+        # The panel closes by itself: on this count of "is it open" reads.
+        self.closes_on_check, self.checks = None, 0
+
+    def key(self, name):
+        self.keys.append(name)
+        if name == "KEYCODE_SLEEP":
+            self.on = False
+        elif name == "KEYCODE_WAKEUP":
+            self.on = True
+        elif name == "KEYCODE_TV_INPUT":
+            self.panel, self.focus = not self.no_panel, 0
+        elif name == "KEYCODE_BACK":
+            self.panel = False
+        elif self.panel and name in ("KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_UP"):
+            if self.drops:
+                self.drops -= 1
+            else:
+                step = 1 if name.endswith("DOWN") else -1
+                self.focus = min(len(self.ROWS) - 1, max(0, self.focus + step))
+        elif self.panel and name == "KEYCODE_DPAD_CENTER":
+            hw = self.ROWS[self.focus][1]
+            self.panel = False
+            if hw:
+                self.hw, self.app = hw, False
+
+    def dump(self):
+        if not self.panel:
+            return '<hierarchy><node text="" package="com.amazon.tv.inputpreference.service" /></hierarchy>'
+        if self.empty_reads:
+            self.empty_reads -= 1
+            return ""
+        rows = "".join(f'<node index="{i}" text="{name}" focused="{str(i == self.focus).lower()}" />'
+                       for i, (name, _) in enumerate(self.ROWS))
+        return ('<hierarchy><node text="" resource-id="com.amazon.tv.quicksettings:id/root_view">'
+                '<node text="INPUTS" focused="false" />'
+                f'<node resource-id="com.amazon.tv.quicksettings:id/list_container">{rows}</node></node></hierarchy>')
 
     def run(self, *args, timeout=8):
         if args[0] == "devices":
@@ -26,16 +70,16 @@ class PretendFireTv:
             return 1, "error: device offline"
         cmd = " ".join(args[2:])
         if "keyevent" in cmd:
-            self.keys.append(args[-1])
-            if args[-1] == "KEYCODE_SLEEP":
-                self.on = False
-            if args[-1] == "KEYCODE_WAKEUP":
-                self.on = True
+            for name in args[args.index("keyevent") + 1:]:
+                self.key(name)
             return 0, ""
-        if "am start" in cmd:
-            self.intents.append(cmd)
-            self.hw, self.app = cmd.split("%2F")[-1].split()[0], False
-            return 0, "Starting"
+        if "uiautomator dump" in cmd:
+            return 0, self.dump()
+        if "mCurrentFocus" in cmd:
+            self.checks += 1
+            if self.checks == self.closes_on_check:
+                self.panel = False
+            return 0, f"  mCurrentFocus=Window{{1 u0 {livingtv.PANEL if self.panel else livingtv.PLAYER}}}\n"
         top = "com.netflix.ninja/.MainActivity" if self.app else livingtv.PLAYER
         return 0, (f"  mScreenState={'ON' if self.on else 'OFF'}\n"
                    f"    mResumedActivity: ActivityRecord{{1 u0 {top} t1}}\n"
@@ -53,6 +97,7 @@ class Base(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         livingtv._allowed.update(at=0.0, ok=False)
+        livingtv._seen.clear()
         livingtv._wake.update(at=0.0, ok=None)
         self.addCleanup(self.dir.cleanup)
 
@@ -69,8 +114,12 @@ class WhatTheTvSays(Base):
             names = {i["id"]: i["name"] for i in livingtv.status()["inputs"]}
         self.assertEqual(names, {"HDMI_1": "HDMI 1", "HDMI_2": "Jarvis", "HDMI_3": "PS5"})
 
-    def test_the_phone_is_offered_no_input_the_tv_will_not_take(self):
-        got = livingtv.status()
+    def test_the_phone_is_offered_the_three_hdmi_inputs(self):
+        self.assertEqual([i["id"] for i in livingtv.status()["inputs"]], ["HDMI_1", "HDMI_2", "HDMI_3"])
+
+    def test_a_tv_that_takes_no_input_offers_none(self):
+        with patch.object(livingtv, "CAN_SWITCH", False):
+            got = livingtv.status()
         self.assertEqual(got["inputs"], [])
         self.assertEqual(got["showing"], "Jarvis")
 
@@ -91,13 +140,21 @@ class WhatTheTvSays(Base):
         self.assertIs(got["reachable"], False)
         self.assertIsNone(got["on"])
 
+    def test_a_read_during_an_input_change_gets_the_last_answer(self):
+        livingtv.status()
+        self.tv.hw = "HW4"
+        with livingtv._lock, patch.object(livingtv, "BUSY_WAIT", 0.01):
+            got = livingtv.status()
+        self.assertEqual(got["input"], "HDMI_2")
+        self.assertEqual(livingtv.status()["input"], "HDMI_3")
+
     def test_a_tv_that_has_not_allowed_us_gets_no_command(self):
         self.tv.state = "unauthorized"
         self.assertIs(livingtv.status()["paired"], False)
         livingtv.off()
         livingtv.on()
         livingtv.switch("ps5")
-        self.assertEqual(self.tv.keys + self.tv.intents, [])
+        self.assertEqual(self.tv.keys, [])
 
 
 class Presses(Base):
@@ -119,13 +176,13 @@ class Presses(Base):
     def test_on_wakes_it_and_turns_it_to_jarvis(self):
         self.tv.on, self.tv.hw = False, "HW4"
         got = livingtv.on()
-        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP"])
+        self.assertEqual(self.tv.keys, ["KEYCODE_WAKEUP", "KEYCODE_TV_INPUT", "KEYCODE_DPAD_CENTER"])
         self.assertEqual(got["input"], "HDMI_2")
         self.assertEqual(livingtv.wake_state(), "woke")
 
     def test_on_already_on_jarvis_sends_nothing(self):
         livingtv.on()
-        self.assertEqual(self.tv.keys + self.tv.intents, [])
+        self.assertEqual(self.tv.keys, [])
 
     def test_a_tv_that_never_answers_fails_the_wake(self):
         livingtv.status()
@@ -134,21 +191,81 @@ class Presses(Base):
         self.assertIs(got["ok"], False)
         self.assertEqual(livingtv.wake_state(), "failed")
 
-    def test_switch_reads_back_what_the_tv_shows(self):
+    def test_switch_walks_the_panel_to_the_row_and_presses_ok(self):
         got = livingtv.switch("ps5")
         self.assertEqual(got["input"], "HDMI_3")
-        self.assertIn("HW4", self.tv.intents[0])
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
 
-    def test_a_tv_that_refuses_the_switch_says_so(self):
-        self.tv.run_real = self.tv.run
-        def run(*a, **k):
-            if "am" in a and "start" in a:
-                return 0, "SecurityException"
-            return self.tv.run_real(*a, **k)
-        with patch.object(livingtv, "_run", run):
-            got = livingtv.switch("ps5")
+    def test_switch_to_the_top_row_needs_no_move(self):
+        self.tv.hw = "HW4"
+        got = livingtv.switch("pc")
+        self.assertEqual(got["input"], "HDMI_2")
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_CENTER"])
+
+    def test_switch_moves_two_rows_for_hdmi_1(self):
+        self.assertEqual(livingtv.switch("HDMI_1")["input"], "HDMI_1")
+        self.assertEqual(self.tv.keys.count("KEYCODE_DPAD_DOWN"), 2)
+
+    def test_switch_on_the_input_it_shows_sends_nothing(self):
+        self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
+        self.assertEqual(self.tv.keys, [])
+
+    def test_switch_leaves_an_app_of_the_tv_for_the_input(self):
+        self.tv.app = True
+        self.assertEqual(livingtv.switch("pc")["input"], "HDMI_2")
+
+    def test_a_panel_that_reads_empty_at_first_is_read_again(self):
+        self.tv.empty_reads = 2
+        self.assertEqual(livingtv.switch("ps5")["input"], "HDMI_3")
+
+    def test_a_dropped_key_costs_a_read_and_not_a_wrong_press(self):
+        self.tv.drops = 1
+        got = livingtv.switch("HDMI_1")
+        self.assertEqual(got["input"], "HDMI_1")
+        self.assertEqual(self.tv.keys.count("KEYCODE_DPAD_CENTER"), 1)
+
+    def test_a_panel_already_open_is_not_opened_again(self):
+        self.tv.panel, self.tv.focus = True, 2
+        self.assertEqual(livingtv.switch("ps5")["input"], "HDMI_3")
+        self.assertEqual(self.tv.keys, ["KEYCODE_DPAD_UP", "KEYCODE_DPAD_CENTER"])
+
+    def test_a_tv_that_drops_every_key_gets_no_ok_and_its_panel_closed(self):
+        self.tv.drops = 99
+        got = livingtv.switch("ps5")
         self.assertIs(got["ok"], False)
         self.assertEqual(got["input"], "HDMI_2")
+        self.assertNotIn("KEYCODE_DPAD_CENTER", self.tv.keys)
+        self.assertEqual(self.tv.keys[-1], "KEYCODE_BACK")
+
+    def test_a_panel_that_never_opens_says_so(self):
+        self.tv.no_panel = True
+        got = livingtv.switch("ps5")
+        self.assertIs(got["ok"], False)
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT"] * 3)
+
+    def test_a_dropped_input_key_is_sent_again_at_once(self):
+        real = self.tv.key
+        def key(name):
+            if name == "KEYCODE_TV_INPUT" and name not in self.tv.keys:
+                return self.tv.keys.append(name)
+            real(name)
+        with patch.object(self.tv, "key", key):
+            got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.keys.count("KEYCODE_TV_INPUT"), 2)
+
+    def test_a_panel_that_closed_by_itself_gets_no_ok_and_a_second_try(self):
+        self.tv.closes_on_check = 2
+        got = livingtv.switch("ps5")
+        self.assertEqual(got["input"], "HDMI_3")
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN",
+                                        "KEYCODE_TV_INPUT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"])
+
+    def test_an_input_the_panel_does_not_list_gets_no_ok(self):
+        with patch.object(self.tv, "ROWS", [("HDMI2", "HW3"), ("PlayStation 5", "HW4")]):
+            got = livingtv.switch("ps5")
+        self.assertIs(got["ok"], False)
+        self.assertEqual(self.tv.keys, ["KEYCODE_TV_INPUT", "KEYCODE_BACK"])
 
     def test_an_unknown_input_is_refused(self):
         self.assertIs(livingtv.switch("HDMI_9")["ok"], False)

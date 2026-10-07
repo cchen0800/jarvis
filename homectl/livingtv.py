@@ -14,11 +14,20 @@ Fire OS names an HDMI socket by a hardware id, and the ids here are not the
 bedroom's: HW2, HW3 and HW4 are HDMI 1, 2 and 3. The phone sees HDMI_1 to
 HDMI_3.
 
+The input changes through the TV's own input panel, the one its remote
+opens. The TV refuses every direct request adb can make, and the panel's
+rows are not where a blind walk expects them. So `_switch` reads the panel
+(`uiautomator dump` names each row and says which one has focus), moves one
+read at a time, and presses OK only on a row it has just read. On the
+real TV, 2026-10-06 and 07: 15 changes out of 15, 12 to 37 seconds each. The
+TV is the slow part: a key takes 2 to 5 seconds and a read about 4.
+
 Nothing here runs on a timer. Every call follows a press on the phone.
 """
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 import time
@@ -32,7 +41,6 @@ STORE = Path.home() / ".config" / "jarvis-livingroom" / "firetv.json"
 SERVICE = "com.mediatek.tis/.HdmiInputService/"
 PLAYER = ("com.amazon.tv.inputpreference.service/"
           "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")
-PASSTHROUGH = "content://android.media.tv/passthrough/" + "com.mediatek.tis%2F.HdmiInputService%2F{hw}"
 HW = {"HDMI_1": "HW2", "HDMI_2": "HW3", "HDMI_3": "HW4"}
 ID = {hw: name for name, hw in HW.items()}
 ROLES = {"pc": "HDMI_2", "ps5": "HDMI_3"}
@@ -40,10 +48,19 @@ TIMEOUT = 8
 WAKE_WAIT = 30
 OFF_SETTLE = 20
 PAIR_WAIT = 60
-# This TV refuses every input request adb can make (tried 2026-10-04), so the
-# phone is given no inputs to offer. `on()` still asks for the Jarvis PC and
-# reads back where the TV landed.
-CAN_SWITCH = False
+# False gives the phone no inputs to offer. It was False from 2026-10-04 to
+# 2026-10-06, while no input change worked on this TV.
+CAN_SWITCH = True
+PANEL = "com.amazon.tv.quicksettings"
+# One read of the panel takes about 4 seconds on the TV.
+PANEL_SETTLE = 1.5
+PANEL_WAIT = 18
+# A change took 16 to 37 seconds on 2026-10-07. The phone waits 60.
+SWITCH_WAIT = 45
+BUSY_WAIT = 3
+NOT_LISTED = "The TV did not show that input."
+NOT_OPEN = "The TV did not open its inputs."
+DUMP = "uiautomator dump /sdcard/jarvis-panel.xml >/dev/null 2>&1; cat /sdcard/jarvis-panel.xml"
 
 # One shell call reads the panel, the app in front and the live input.
 _READ = ('dumpsys display | grep -m1 mScreenState; '
@@ -55,6 +72,7 @@ _waking = threading.Lock()
 _wake = {"at": 0.0, "ok": None}
 _pairing = {"on": False}
 _allowed = {"at": 0.0, "ok": False}
+_seen: dict = {}
 
 
 class Unreachable(Exception):
@@ -163,10 +181,13 @@ def _read_tv() -> dict:
     if lit and off_at and time.time() - off_at > OFF_SETTLE:
         _write({"off_at": None})
     showing = next((i["name"] for i in inputs if i["id"] == current), "an app on the TV")
-    return {"ok": True, "reachable": True, "paired": True, "on": lit,
-            "input": current if lit else None, "showing": showing if lit else "",
-            "pc_input": roles["pc"], "ps5_input": roles["ps5"], "can_wake": True,
-            "inputs": inputs if CAN_SWITCH else []}
+    got = {"ok": True, "reachable": True, "paired": True, "on": lit,
+           "input": current if lit else None, "showing": showing if lit else "",
+           "pc_input": roles["pc"], "ps5_input": roles["ps5"], "can_wake": True,
+           "inputs": inputs if CAN_SWITCH else []}
+    _seen.clear()
+    _seen.update(got)
+    return got
 
 
 def _failed(e: Exception) -> dict:
@@ -201,11 +222,16 @@ def status() -> dict:
         return {"ok": False, "reachable": True, "paired": False, "on": None,
                 "error": "The TV has not allowed this machine yet.",
                 "said": "The living room TV needs one OK press first."}
-    with _lock:
-        try:
-            return _read_tv()
-        except Exception as e:
-            return _failed(e)
+    # An input change holds the TV for up to half a minute. A read that
+    # arrives meanwhile gets the last answer, not a wait that runs out.
+    if not _lock.acquire(timeout=BUSY_WAIT):
+        return dict(_seen) if _seen else _failed(Unreachable("busy"))
+    try:
+        return _read_tv()
+    except Exception as e:
+        return _failed(e)
+    finally:
+        _lock.release()
 
 
 # ------------------------------------------------------------------- presses
@@ -216,21 +242,108 @@ def _want(to: str) -> str | None:
     return roles.get(key) or (to if to in HW else None)
 
 
+def _panel() -> tuple[list[str], int | None]:
+    """The rows of the TV's input panel, top to bottom, and the index of the
+    row that has focus. No rows when the panel is not up yet."""
+    try:
+        code, out = _run("-s", ADDR, "shell", DUMP, timeout=12)
+    except subprocess.TimeoutExpired:
+        return [], None
+    if _down(code, out):
+        raise Unreachable(out.strip()[:160] or "no answer")
+    if PANEL not in out or "list_container" not in out:
+        return [], None
+    rows, focus = [], None
+    for node in re.findall(r"<node ([^>]*)>", out.split("list_container", 1)[1]):
+        text = re.search(r'\btext="([^"]*)"', node)
+        if not text or not text.group(1):
+            continue
+        if 'focused="true"' in node:
+            focus = len(rows)
+        rows.append(text.group(1))
+    return rows, focus
+
+
+def _row(rows: list[str], want: str) -> int | None:
+    """Where `want` (HDMI_3) sits in the panel, which writes it HDMI3."""
+    flat = [re.sub(r"[^A-Z0-9]", "", r.upper()) for r in rows]
+    key = want.replace("_", "")
+    return flat.index(key) if key in flat else None
+
+
+def _panel_open() -> bool:
+    return PANEL in _adb("shell", "dumpsys window | grep -m1 mCurrentFocus")
+
+
+def _stayed(got: dict, why: str) -> dict:
+    # A panel left open would sit over the picture until it timed out.
+    try:
+        if _panel_open():
+            _key("KEYCODE_BACK")
+    except Exception:
+        pass
+    return {**got, "ok": False, "error": why, "said": "The living room TV stayed where it was."}
+
+
+def _walk(want: str) -> str:
+    """Open the panel, bring focus to the row for `want` and press OK.
+    Answers "" when OK was pressed, or why it was not."""
+    if not _panel_open():
+        _key("KEYCODE_TV_INPUT")
+        time.sleep(PANEL_SETTLE)
+    # The panel shows its title first and its rows up to 15 seconds later.
+    deadline = time.time() + PANEL_WAIT
+    rows, focus = _panel()
+    while not rows and time.time() < deadline:
+        # A key the TV dropped opened no panel: ask again, do not wait.
+        if not _panel_open():
+            return NOT_OPEN
+        time.sleep(0.4)
+        rows, focus = _panel()
+    target = _row(rows, want)
+    if target is None:
+        return NOT_LISTED if rows else NOT_OPEN
+    # OK is pressed only on a row that a read has just named. A key the TV
+    # drops costs one more read, never a press on the wrong row.
+    for _ in range(6):
+        if focus == target:
+            break
+        step = 1 if focus is None else abs(target - focus)
+        down = focus is None or target > focus
+        _adb("shell", "input", "keyevent", *(["KEYCODE_DPAD_DOWN" if down else "KEYCODE_DPAD_UP"] * step))
+        rows, focus = _panel()
+        if _row(rows, want) != target:
+            return "The TV closed its inputs."
+    else:
+        return "The TV did not reach that input."
+    # The panel closes by itself after some seconds with no key. An OK sent
+    # after that would go to the picture under it: the PS5 or the PC.
+    if not _panel_open():
+        return "The TV closed its inputs."
+    _key("KEYCODE_DPAD_CENTER")
+    return ""
+
+
 def _switch(want: str) -> dict:
-    """Ask the TV for one input and read back what it shows. The TV is the
-    only one that says where it landed."""
+    """Turn the TV to one input through its own input panel, and read back
+    what it shows. The TV is the only one that says where it landed."""
     got = _read_tv()
     if got["on"] and got["input"] == want:
         return got
-    _adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
-         "-d", PASSTHROUGH.format(hw=HW[want]), "-n", PLAYER, "-f", "0x10000000")
-    for _ in range(12):
-        time.sleep(0.5)
-        got = _read_tv()
-        if got["input"] == want:
-            return got
-    return {**got, "ok": False, "error": "The TV did not change input.",
-            "said": "The living room TV stayed where it was."}
+    why, deadline = "", time.time() + SWITCH_WAIT
+    for _ in range(3):
+        if why == NOT_LISTED or (why and time.time() > deadline):
+            break
+        why = _walk(want)
+        if why:
+            continue
+        for _ in range(14):
+            time.sleep(0.5)
+            got = _read_tv()
+            if got["input"] == want:
+                return got
+        why = "The TV did not change input."
+    return _stayed(got, why)
 
 
 def switch(to: str) -> dict:
