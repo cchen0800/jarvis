@@ -7235,6 +7235,9 @@ class QuietHTTPServer(ThreadingHTTPServer):
     disconnects. Without this, every locked phone screen wrote a two-deep
     stack trace into homectl.log and buried the real errors."""
 
+    # The default, 5, resets some of the 12 logos the phone asks for at once.
+    request_queue_size = 64
+
     def handle_error(self, request, client_address) -> None:
         if issubclass(sys.exc_info()[0] or Exception, GONE):
             return

@@ -87,6 +87,12 @@ class TheRemoteWearsTheLogosTests(unittest.TestCase):
         self.assertIn(" 200 ", head.split("\r\n")[0])
         self.assertIn("Cache-Control: public, max-age=86400", head)
 
+    def test_the_server_lets_a_page_of_logos_wait_in_line(self) -> None:
+        # The phone asks for 12 logos at once, 32 with "All". socketserver
+        # lets 5 connections wait, and a busy Mac reset the rest: on
+        # 2026-10-08 prime.svg and apple.svg failed with ERR_CONNECTION_RESET.
+        self.assertGreaterEqual(server.QuietHTTPServer.request_queue_size, 32)
+
 
 if __name__ == "__main__":
     unittest.main()
