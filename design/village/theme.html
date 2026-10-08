@@ -91,7 +91,8 @@ const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker, plain} = ink;
 const {PALETTES, buildTown} = town;
 const q = new URLSearchParams(location.search), pal = PALETTES.isle;
 const num = name => q.has(name) && q.get(name) !== '' && Number.isFinite(+q.get(name)) ? +q.get(name) : undefined;
-const W = 1920, H = 1080;
+// The stage: 1920 by 1080, or the window's own shape on the web (app.js).
+const W = Frame.W || 1920, H = Frame.H || 1080;
 
 // ---- the island: drawn into one canvas ----
 const holder = document.createElement('div');
@@ -103,7 +104,7 @@ Frame.scene.append(holder);
 // copy of the picture a frame.
 const renderer = new THREE.WebGLRenderer({antialias: true, alpha: false, preserveDrawingBuffer: Frame.still !== null || q.has('keep')});
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-let px = num('px') || 2;   // dots drawn for each dot of the 1920 by 1080 stage
+let px = num('px') || Frame.px || 2;   // dots drawn for each dot of the stage
 renderer.setPixelRatio(px);
 renderer.setSize(W, H);
 renderer.setClearColor(pal.sky, 1);

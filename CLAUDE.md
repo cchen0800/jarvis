@@ -75,6 +75,13 @@ for the last physical inch.
   beyond the approved room controls, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.
+  Since 2026-10-08 a second address, `island.leveragedxlabs.com`, opens
+  Smiski Island's phone app, by Chris's choice ("i also want to access the
+  smiski at island.leveragedxlabs.com"). It has the same Google login and
+  the same port, and Caddy passes only `/` (sent to `/island`) and paths
+  that start with `/island` or `/games/island`; anything else there is a
+  404. So a file the island's phone app loads needs a path that starts with
+  `/island`. `ISLAND_PLAYERS` in `server.py` says who may play.
   Jarvis's own `public_url` permission stays `deny`, which is a different
   question and did not change.
 

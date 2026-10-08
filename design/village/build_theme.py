@@ -98,13 +98,15 @@ def main():
 
 
 def write_app(page, script):
-    """The island app: the theme's town and its style, with app.js for a frame."""
+    """The island app: the theme's town and its style, with app.js for a frame
+    and app.css for the web page's hands."""
     style = page.split("<style>", 1)[1].split("</style>", 1)[0]
     stage = (".fr-stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;overflow:hidden}\n"
              ".fr-scene{position:absolute;inset:0;overflow:hidden}\n")
     (APP_DIR / "island.css").write_text(
         "/* BUILT FILE: design/village/build_theme.py. */\n"
-        "html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}\n" + stage + style.lstrip())
+        "html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}\n" + stage + style.lstrip()
+        + (HERE / "app.css").read_text())
     (APP_DIR / "island.js").write_text(
         "// BUILT FILE: design/village/build_theme.py writes it from app.js and theme 78.\n"
         + (HERE / "app.js").read_text() + script)

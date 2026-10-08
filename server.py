@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import html
 import io
 import json
 import os
@@ -6025,6 +6026,12 @@ GAME_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 # Smiski Island's page (T071) is built from theme 78, which loads three.js
 # from cdnjs. It still talks to nothing.
 ISLAND_CSP = GAME_CSP.replace("script-src 'self';", "script-src 'self' https://cdnjs.cloudflare.com;")
+# The same page on a phone or a computer, away from the TV (/island/play,
+# Chris 2026-10-08: "an app that we can use to visit the islands when we are
+# away from the tv"). It reads the saved island itself (GET /island/tv), so
+# it may ask this server, and nothing else.
+ISLAND_WEB_CSP = ISLAND_CSP.replace("connect-src 'none';", "connect-src 'self';")
+ISLAND_WEB_FILES = ("/games/island.js", "/games/island.css")
 
 
 def _game_file(path: str) -> tuple[Path, str] | None:
@@ -6947,6 +6954,16 @@ def _island_story(q: dict) -> dict:
     return island_mod.path(isl, q["player"], now)
 
 
+def _island_tv(q: dict) -> dict:
+    """GET /island/tv: what theme 78 draws (HOW.md "The message the TV page takes").
+
+    The bedroom TV's home page reads it every few seconds while theme 78 is
+    on the screen (tvos/standby.js). A look writes nothing."""
+    now = _island_now(q)
+    isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    return island_mod.tv(isl, now)
+
+
 ROUTES = {
     "GET": {
         "/health":   lambda q, b: {"ok": True, "service": "homectl",
@@ -7051,6 +7068,7 @@ ROUTES = {
         "/personal": lambda q, b: _personal_task({"action": "list"}),
         "/island/state": lambda q, b: _island(q, None),
         "/island/story": lambda q, b: _island_story(q),
+        "/island/tv": lambda q, b: _island_tv(q),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
@@ -7572,6 +7590,14 @@ class Handler(BaseHTTPRequestHandler):
     def _by_device(self) -> bool:
         return self._device() is not None
 
+    def _island_player(self) -> str | None:
+        """The island player this caller is (ISLAND_PLAYERS), or None: a
+        person the page rules let in and the island names."""
+        if not page_allowed(self.client_address[0], self._sent_token(getattr(self, "_query", {})),
+                            self._proxied(), self._sso(), self._by_device()):
+            return None
+        return ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER)
+
     def _baked_token(self) -> str:
         """The token a page carries. A page fetched with a device key carries
         none: its requests send the key's cookie instead, so forgetting the
@@ -7647,8 +7673,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path.startswith("/games") and (found := _game_file(path)):
             # Only the TV app on this machine gets these. Through the public
-            # door, or from the wifi, there is no such page.
-            if self._proxied() or not _loopback(self.client_address[0]) or not found[0].is_file():
+            # door, or from the wifi, there is no such page. The island's
+            # script and style are the exception: /island/play loads them
+            # too, for a player.
+            web = path in ISLAND_WEB_FILES and self._island_player() is not None
+            if (not web and (self._proxied() or not _loopback(self.client_address[0]))) or not found[0].is_file():
                 return self._reply(404, {"ok": False, "error": "No such page."})
             body = found[0].read_bytes()
             self.send_response(200)
@@ -7728,6 +7757,39 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # Smiski Island itself on a phone or a computer, away from the TV
+        # (Chris, 2026-10-08): the TV's island page, for a player. It carries
+        # the token and the player's id, reads the saved island itself, and
+        # takes its own stick, Do and keys (design/village/app.js, web mode).
+        if method == "GET" and path == "/island/play":
+            who = self._island_player()
+            if who is None:
+                if not page_allowed(self.client_address[0], self._sent_token(query),
+                                    self._proxied(), self._sso(), self._by_device()):
+                    return self._page_denied(path)
+                return self._reply(403, {"ok": False, "error": "The island is not open to you yet."})
+            page = GAMES_DIR / "island.html"
+            if not page.is_file():
+                return self._reply(404, {"ok": False, "error": "No such page."})
+            meta = (f'<meta name="island-token" content="{html.escape(self._baked_token())}">\n'
+                    f'<meta name="island-who" content="{html.escape(who)}">\n'
+                    # A pinch is the island's, not the page's, and the hands
+                    # keep clear of the iPhone's rounded corners.
+                    '<meta name="viewport" content="width=device-width,initial-scale=1,'
+                    'maximum-scale=1,user-scalable=no,viewport-fit=cover">\n'
+                    '<meta name="apple-mobile-web-app-capable" content="yes">\n'
+                    '<meta name="theme-color" content="#1479f2">\n</head>')
+            body = page.read_text().replace("</head>", meta, 1).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", ISLAND_WEB_CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
             return
