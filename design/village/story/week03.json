@@ -13,7 +13,7 @@
       "pep": {
         "curious": "Follow your nose. Where does it go first?",
         "brave": "Out the door and after it. Your nose knows the way.",
-        "silly": "Sniff like Neko does. Very loud, very serious."
+        "silly": "Sniff like TJ does. Very loud, very serious."
       },
       "turn": {
         "great": "{name} follows the smell all the way to the market, and sniffs a stall.",
@@ -74,19 +74,19 @@
         "kind": "They stand there all day. A small wave is nice."
       },
       "turn": {
-        "great": "Sir Lin and Sir Ko salute {name}. {name} salutes back, and walks on.",
-        "ok": "Sir Lin and Sir Ko salute {name}, and {name} runs all the way home.",
-        "oops": "Sir Lin shouts \"Halt!\" at a leaf, and {name} dives into a bush."
+        "great": "Sir Gorran and Sir Tibb salute {name}. {name} salutes back, and walks on.",
+        "ok": "Sir Gorran and Sir Tibb salute {name}, and {name} runs all the way home.",
+        "oops": "Sir Gorran shouts \"Halt!\" at a leaf, and {name} dives into a bush."
       },
       "evening": {
         "great": "Two guards saluted me, and I saluted back. Am I a guard now?",
         "ok": "The guards saluted me. I ran, very fast, all the way home.",
-        "oops": "They shouted at a leaf, not at me. I know that now, from the bush."
+        "oops": "They shouted at a leaf, not at me. I found that out from inside a bush."
       },
       "answers": {
         "comfort": "The guards salute the ones they like. They like you.",
         "teach": "A salute back is enough. Then walk on.",
-        "laugh": "Somewhere, Sir Ko is saying \"Indeed.\""
+        "laugh": "Somewhere, Sir Tibb is saying \"Indeed.\""
       }
     },
     {
@@ -95,7 +95,7 @@
       "with": "mochi",
       "at": "home",
       "fits": "kind",
-      "news": "Someone left a roll on the doormat at dawn. Neko sat by it and did not touch it.",
+      "news": "Someone left a roll on the doormat at dawn. TJ sat by it and did not touch it.",
       "moment": "There is a roll on my doormat from Mochi. I want to thank her, from far away.",
       "pep": {
         "kind": "Mochi gave you her best. Leave her something back.",
@@ -105,12 +105,12 @@
       "turn": {
         "great": "{name} leaves a shell on Mochi's stall. Mochi finds it and beams.",
         "ok": "{name} eats the roll on the doorstep and waves toward the market.",
-        "oops": "{name} turns to wave at the market, and Neko takes the roll."
+        "oops": "{name} turns to wave at the market, and TJ takes the roll."
       },
       "evening": {
         "great": "I left a shell for Mochi. She held it up and smiled at everyone.",
         "ok": "The roll was warm inside. I waved at the market from here.",
-        "oops": "Neko took my roll and looked at nobody. I had one bite, a good bite."
+        "oops": "TJ took my roll and looked at nobody. I had one bite, a good bite."
       },
       "answers": {
         "comfort": "Mochi will bake more. She always does.",
@@ -182,27 +182,27 @@
       "with": "neko",
       "at": "market",
       "fits": "curious",
-      "news": "Neko slept in a bread basket at the market. Mochi let Neko stay.",
-      "moment": "Neko is asleep in Mochi's basket. I want to sit by Neko and watch the market.",
+      "news": "TJ slept in a bread basket at the market. Mochi let TJ stay.",
+      "moment": "TJ is asleep in Mochi's basket. I want to sit by TJ and watch the market.",
       "pep": {
         "curious": "Watch who buys what. Who likes the round ones?",
-        "kind": "Sit quietly. Neko is having a lovely dream.",
-        "silly": "Neko is a loaf now. Maybe you are one too."
+        "kind": "Sit quietly. TJ is having a lovely dream.",
+        "silly": "TJ is a loaf now. Maybe you are one too."
       },
       "turn": {
         "great": "{name} sits by the basket all morning and waves at three people.",
         "ok": "{name} sits by the basket and watches the feet go by.",
-        "oops": "{name} leans on the basket, and it tips. Neko lands on the bread, still asleep."
+        "oops": "{name} leans on the basket, and it tips. TJ lands on the bread, still asleep."
       },
       "evening": {
         "great": "I waved at three people, and Mochi counted them with me.",
         "ok": "I saw a lot of feet. Some feet bought bread, and some just sniffed.",
-        "oops": "The basket tipped and Neko did not wake up. Neko is a very good sleeper."
+        "oops": "The basket tipped and TJ did not wake up. TJ is a very good sleeper."
       },
       "answers": {
         "comfort": "A week ago the market was just a smell. Now it knows you.",
         "teach": "Next market, say hi to one more person.",
-        "laugh": "You and Neko, napping at a bakery. A good life."
+        "laugh": "You and TJ, napping at a bakery. A good life."
       }
     }
   ]

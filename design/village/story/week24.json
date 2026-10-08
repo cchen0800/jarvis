@@ -1,0 +1,209 @@
+{
+  "week": 24,
+  "name": "The cat",
+  "days": [
+    {
+      "day": 162,
+      "kind": "wish",
+      "with": "neko",
+      "at": "home",
+      "fits": "curious",
+      "news": "TJ did not come to the doormat last night. Out at sea, the far hill was gone too.",
+      "moment": "TJ has been gone a whole day, and he never misses my doormat. I want to find him.",
+      "pep": {
+        "curious": "Think like TJ. Where is warm, and where is quiet?",
+        "kind": "Ask everyone. The whole island knows TJ.",
+        "brave": "Start now. Look everywhere, even up high."
+      },
+      "turn": {
+        "great": "{name} makes a list of every warm spot on the island. It starts at the top.",
+        "ok": "{name} looks around the street and asks Wasabi. TJ was not on his page today.",
+        "oops": "{name} looks under the doormat for TJ. TJ is not there, but a very old roll is."
+      },
+      "evening": {
+        "great": "I made a list of TJ's warm spots. It is long, because TJ is very good at warm.",
+        "ok": "Wasabi says TJ was not on his page today. That has never happened, so this is serious.",
+        "oops": "I looked under my doormat, which was silly. I found a very old roll, and no cat."
+      },
+      "answers": {
+        "comfort": "TJ always comes back to you. Keep looking.",
+        "teach": "Look where TJ likes to be, not where you would hide.",
+        "laugh": "Maybe TJ went to the hideaway for a night."
+      }
+    },
+    {
+      "day": 163,
+      "kind": "small",
+      "with": "luna",
+      "at": "pier",
+      "fits": "kind",
+      "news": "Luna walked the pier all night with a lamp, calling for TJ. Only the gulls answered.",
+      "moment": "Luna is looking for TJ on the pier. I want to help her look, and keep her company.",
+      "pep": {
+        "kind": "She was up all night. Look with her, and let her rest.",
+        "curious": "Ask Luna what she saw at sea last night.",
+        "brave": "Look under the pier, where it is dark."
+      },
+      "turn": {
+        "great": "{name} and Luna search the whole pier. Luna looks at the empty sea and says, \"He took the hill.\"",
+        "ok": "{name} walks the pier with Luna. They find the old boot from fishing day, but no TJ.",
+        "oops": "{name} leans over to look under the pier and drops its hat in. Luna fishes it out with her lamp."
+      },
+      "evening": {
+        "great": "We looked all along the pier. Luna looked at the empty sea and said he took the hill with him.",
+        "ok": "We found the boot TJ used to sit in, but not TJ. Luna says he will be somewhere warm.",
+        "oops": "My hat fell in the sea, and Luna fished it out. Then we kept looking for TJ."
+      },
+      "answers": {
+        "comfort": "Looking together is better than looking alone.",
+        "teach": "Ask the ones who watch the sea. They see the most.",
+        "laugh": "No cat, one boot. The pier keeps its secrets."
+      }
+    },
+    {
+      "day": 164,
+      "kind": "small",
+      "with": "luna",
+      "at": "tower",
+      "fits": "curious",
+      "news": "Nobody sat on the tower rail last night. Luna left a cushion out, just in case.",
+      "moment": "TJ likes the tower rail. I want to look up there with Luna, and look at the sea too.",
+      "pep": {
+        "curious": "Look out at sea first. Then look for TJ.",
+        "kind": "Hold Luna's hand on the stairs. She is worried.",
+        "silly": "Call TJ the way Mochi calls her bread. By name."
+      },
+      "turn": {
+        "great": "From the top, {name} looks at the sea with no hill in it. It looks very big and very flat.",
+        "ok": "{name} and Luna call for TJ from the rail. Only an owl calls back.",
+        "oops": "{name} calls so loud from the rail that every gull takes off. None of them is TJ."
+      },
+      "evening": {
+        "great": "The sea has no hill in it today. It looks too flat, like a bed with nobody in it.",
+        "ok": "We called TJ from the tower, and an owl answered. Luna said thank you to the owl.",
+        "oops": "I called TJ so loud that every gull flew up. None of them was a cat, sadly."
+      },
+      "answers": {
+        "comfort": "You saw that the hill was gone. Not many would.",
+        "teach": "When two things go missing at once, they may be together.",
+        "laugh": "An owl answered for TJ. Polite owl."
+      }
+    },
+    {
+      "day": 165,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "back beach",
+      "fits": "brave",
+      "news": "Wasabi sat on the back beach all night with his notebook. He wrote down every paw print.",
+      "moment": "Wasabi says he saw paw prints on the back beach. I want to follow them, all the way.",
+      "pep": {
+        "brave": "Follow them even where the rocks get big.",
+        "kind": "Let Wasabi lead. He found them.",
+        "curious": "Where do the prints start? Go back to the start."
+      },
+      "turn": {
+        "great": "{name} and Wasabi follow the paw prints up the beach. They lead to the street, right to {name}'s door.",
+        "ok": "{name} follows the prints until the tide takes them. Wasabi points up the hill, toward its house.",
+        "oops": "{name} follows paw prints for an hour. They are its own footprints, going round in a circle."
+      },
+      "evening": {
+        "great": "The paw prints went all the way up the beach to my door. Wasabi wrote it down and ran.",
+        "ok": "The tide ate the paw prints, but Wasabi saw where they went. Up the hill, toward my house.",
+        "oops": "I followed prints for an hour, and they were mine, in a circle. Wasabi wrote that down too."
+      },
+      "answers": {
+        "comfort": "Wasabi grafted all night for TJ. He cares more than he says.",
+        "teach": "Follow a trail back to where it began. Look there.",
+        "laugh": "You tracked yourself for an hour. Great tracker, wrong animal."
+      }
+    },
+    {
+      "day": 166,
+      "kind": "big",
+      "with": "neko",
+      "at": "home",
+      "fits": "kind",
+      "news": "Something purred inside the old box behind your house all night. It was a very big purr.",
+      "moment": "There is a purr in my old box. Today I try to wake TJ gently, if it is TJ.",
+      "pep": {
+        "kind": "Go slowly. Let him wake up on his own.",
+        "curious": "Lift the lid one inch. Peek, like you used to.",
+        "brave": "Open the box. You know that box better than anyone."
+      },
+      "turn": {
+        "great": "{name} opens the box. TJ wakes, climbs out, and sits on {name}'s head for the very first time.",
+        "ok": "{name} sits by the box until TJ wakes up. TJ stretches, steps out, and hops up onto its head.",
+        "oops": "{name} opens the box too fast, and TJ jumps straight up. He lands on {name}'s head and stays."
+      },
+      "evening": {
+        "great": "TJ was asleep in my old box. Then he climbed up and sat on my head, for the first time ever!",
+        "ok": "I waited by my box until TJ woke up. Then he hopped onto my head and stayed there.",
+        "oops": "I opened my box too fast, and TJ jumped. He landed on my head, and he liked it there."
+      },
+      "answers": {
+        "comfort": "TJ came home to your box. He chose you.",
+        "teach": "Be very still now. A cat on your head is a big honour.",
+        "laugh": "You found TJ by finding your old box. That box is a cat magnet."
+      }
+    },
+    {
+      "day": 167,
+      "kind": "weekend",
+      "with": "pico",
+      "at": "square",
+      "fits": "silly",
+      "news": "At dawn the far hill was back out at sea. It looked like it never left.",
+      "moment": "TJ is home, and the twins are throwing a snack party. I want to bring TJ, on my head.",
+      "pep": {
+        "silly": "Walk very carefully. You are wearing a cat.",
+        "kind": "Thank everyone who looked. Start with the twins.",
+        "curious": "Ask Nav Nav where TJ was hiding. They know everything."
+      },
+      "turn": {
+        "great": "{name} walks into the square with TJ on its head. Nav Nav cheers, and McGov gives TJ the first snack.",
+        "ok": "{name} walks to the square very slowly, to keep TJ on. It gets there as the snacks run out.",
+        "oops": "{name} bows to Nav Nav, and TJ slides off into the snack bowl. He eats his way out."
+      },
+      "evening": {
+        "great": "I wore TJ to the snack party, and the twins cheered. McGov gave TJ the first snack, and he took it.",
+        "ok": "I walked so slowly to keep TJ on that I was late. The snacks were gone, but it was worth it.",
+        "oops": "I bowed, and TJ slid into the snack bowl. He ate his way out, and nobody minded."
+      },
+      "answers": {
+        "comfort": "You found TJ, and the whole island came to say thanks.",
+        "teach": "Keep your head still and your steps slow. TJ will stay.",
+        "laugh": "Best hat on the island. It purrs."
+      }
+    },
+    {
+      "day": 168,
+      "kind": "weekend",
+      "with": "poco",
+      "at": "square",
+      "fits": "kind",
+      "news": "McGov stayed up making a snack for every helper. There were a lot of helpers.",
+      "moment": "McGov made snacks for everyone who looked for TJ. I want to help hand them out.",
+      "pep": {
+        "kind": "Make sure Wasabi gets one. He looked all night.",
+        "silly": "Hand them out with TJ on your head. Twice as cute.",
+        "curious": "Count the helpers. It might be the whole island."
+      },
+      "turn": {
+        "great": "{name} and McGov hand a snack to every helper. Wasabi gets two, and says one is too many.",
+        "ok": "{name} hands out snacks while McGov counts. They run out one short, so {name} gives away its own.",
+        "oops": "{name} hands out snacks, and TJ eats every third one from its head."
+      },
+      "evening": {
+        "great": "We gave everyone a snack. Wasabi got two, said that was too many, and ate both.",
+        "ok": "We ran out one short, so I gave mine away. McGov saw, and gave me half of theirs.",
+        "oops": "TJ ate every third snack from on top of my head. McGov made more, and said it was a bit TJ."
+      },
+      "answers": {
+        "comfort": "You thanked everyone who helped. That is what a keeper does.",
+        "teach": "Give the first snack to the one who looked hardest.",
+        "laugh": "TJ ate the thank you snacks. He did help, sort of."
+      }
+    }
+  ]
+}

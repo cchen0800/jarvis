@@ -25,7 +25,7 @@ export function show(canvas, {look = 'soft', figures, bg = CORAL, gap = 0.62, ro
   const shadow = new THREE.Color(bg).multiply(new THREE.Color('#b98a80'));
   let top = 0;
   figures.forEach((f, i) => {
-    const s = makeSmiski({pose: f.pose, wear: f.wear || [], skin, mat: paint, ink, look: f.look || [0, 0]});
+    const s = makeSmiski({pose: f.pose, wear: f.wear || [], skin, mat: paint, ink, look: f.look || [0, 0], shut: f.shut});
     const x = (i - (figures.length - 1) / 2) * gap;
     s.position.x = x;
     s.rotation.y = (f.turn || 0) * Math.PI / 180;

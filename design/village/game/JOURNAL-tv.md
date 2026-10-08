@@ -11,6 +11,7 @@ built to.
 - Your Smiski can be any of the town's 50, a skater or a Link too, and it
   leaves that life for good. Built to: yes, any body the named ones do not
   use (`_pick_body` in `homectl/island.py`).
+- The island on the TV draws 30 pictures a second, not 60, to keep the TV's work low. Built to: 30, and the plan's "20 ms apart" is checked as "1.2 beats apart" (40 ms).
 
 
 ## BUILD T021, 2026-10-07 08:20
@@ -168,3 +169,80 @@ For the next session:
 - T031 (steering) must run its steered Smiski through `watchWalks` too. The item says so now.
 - The 14% cases in the player's town are a walker whose legs run ahead of the ground for about a second. Look at one in a film before you call it a fault: it is inside the bar.
 - T076 is next in this lane: the frame rate while you steer and look. Steering is not built, so it can measure the camera moving and the 50 walking, and leave the steer part with T031.
+
+## BUILD T076, 2026-10-07 12:41
+Outcome: The island app on the TV keeps its beat of 30 pictures a second while the phone drags, pinches, lets go and finds, with the 50 walking. A new check times every frame in real time and fails if a frame works too long or comes late.
+Proof:
+- `node design/village/frame_check.mjs` on the built app page, 3840 by 2160, hidden Chrome, 31 s, about 930 frames: work 1.7 to 2.7 ms in the middle frame (bar: 8), 4.6 to 4.8 at the 95th; 98.2 to 100% of frames within 40 ms of the one before (bar: 95%). The drag moves the camera 161.
+- Scratch copies: 12 ms added to each frame fails ("a frame works 14.2 ms"); a 60 ms stall on one frame in ten fails ("91.8% of frames come within 40 ms"). A 30 ms stall on 12% of frames still passes, because it does not miss the beat.
+- `bench.sh 200 2`: 2.5 ms a frame, 3.6 at the 95th (bar: 8). `map_check`: all clear. `camera_check`: all clear.
+- Whole suite: 2948 ran, 3 failed: the known two, and `test_the_script_and_style_are_served`, which fails in any worktree with no `.env` (an empty token makes it look for a zero byte in a font). My commit touches no served file.
+Files: design/village/frame_check.mjs (new), design/village/game/HOW.md ("The frame rate holds"), design/village/game/BACKLOG.md (T031 note)
+Commit: 9ded4d9
+For the next session:
+- The plan says "95% of frames 20 ms apart". The island draws 30 a second on purpose (`Frame.fps = 30` in theme.html), so 20 ms can never hold. The check uses the same rule in beats: 1.2 beats, 40 ms. The question is under "For Chris".
+- The check serves `livingroom/public` itself through Playwright's `page.route`, so it needs no pretend room. Pass a scratch `island.js` as the argument to test a broken copy.
+- T031 must send `steer` through `frame_check.mjs` too; the item says so now.
+
+## BUILD FT003, 2026-10-07 15:45
+Outcome: The island's check now fails a walk, a lug or a march whose step is longer or shorter than the drawn legs reach, so a Smiski cannot glide or shuffle against its own feet.
+Proof:
+- `life_check.mjs 60`: nothing wrong; stride over the drawn legs: walk 1.06, lug 0.94, march 1.03 (bar: within 0.15).
+- Scratch copies: walk stride 0.45 fails ("a walk turn covers 0.45 but the drawn legs reach 0.59"); walk stride 0.81 fails the same way.
+- The 600 s run, `map_check` and the whole suite were still running at the hard stop. This commit changes only the check and the docs, no page and no rule.
+Files: design/village/life_check.mjs (`feetApart`, `drawn`), design/village/game/HOW.md ("A walk looks smooth"), design/village/game/BACKLOG.md (FT003 split, FT003b new)
+Commit: see the list's FT003 line
+For the next session:
+- The three earlier tries most likely died on `baked.js`: it is one 3.5 MB line, and a grep that matches it fills the session. Exclude it from every grep.
+- FT003b: run (0.8, 1.37 of the drawn reach) and sweep (0.42, 0.72) are outside 15% today. Look at a film of each before picking a band.
+- After the commit: `life_check.mjs 600` nothing wrong (walk 1.06, lug 0.94, march 1.03); `map_check` all clear; whole suite 2954 ran, 3 failed, the same three as T076 (the known two, and the served-script test that fails with no `.env`).
+
+## BUILD T031b, 2026-10-07 16:40
+Outcome: The phone's island face has a round stick left of Today. Push it and the phone sends `steer` with the way you push, at most ten a second, and a let go when the thumb lifts. The TV does nothing with it yet: that is T031.
+Proof:
+- `node tools/remote_rpa.mjs --only games --port 18163`: all 156 checks passed at 390, 375 and 320 wide. Each of four pushes (right, left, up, down) ends on a steer within 0.02 of that way, sends at most 10 a second, ends with a let go, and sends no look or fly. The drag, pinch and map checks still pass with the stick there.
+- Without the stick the new checks fail (no `#island-stick` to find). The first try made the pad 134 px high at 320 by 568, under the bar of 160; a 72 px stick on a phone under 640 px high gives 166.
+- Pictures at 375 (thumb held up and right) and 320 looked at: the knob follows the thumb, nothing overlaps. Saved as `shots/phone-stick-375.jpg`.
+- Whole suite: 2954 ran, 4 failed. The known three, and `test_a_wake_in_the_middle_of_coming_up_turns_round_on_the_spot` and `test_it_sees_a_change_nobody_pressed...`, which both pass when run alone (54 tests, OK). They are timing tests and touch none of my files.
+Files: web/remote.js (`stickAt`, `stickHeld` in `islandSend`), web/remote.html, web/remote.css (`.island-stick`), tools/remote_rpa.mjs, design/village/game/HOW.md ("The stick")
+Commit: ea7ee5d
+For the next session:
+- The pretend room answers each island press with "This room has no island." in a toast (seen in the 375 picture). It is the dev room, not the stick; the drag shows it too.
+- Steer and look share one timer, and one let go ends both. If T031 needs the stick's let go apart from the camera's, the door needs a new key.
+- The rpa run needs `--port` away from 18149 if another lane runs it at the same time.
+
+## BUILD T074b, 2026-10-07 22:08
+Outcome: The camera check now films a fly to five places on the phone's map, and the way back to the circle. A fly that is too quick, too slow, or that sets off or stops hard now fails the check. The real fly passes: 1.8 s each way, soft at both ends.
+Proof:
+- `node design/village/camera_check.mjs`: all clear, 2742 frames. To c4, j3, x2, o2, t2: 1.8 s each, first and last frames at most 0.3% of the top speed; back from t2: 1.8 s, last frame 2%. Worst frame 2.7 times the one before (the drag, as before).
+- Scratch copies of the built page (`var/tmp/break_fly.py`): a 0.3 s fly fails ("takes 0.30 s", 21 times the frame before); a 3 s fly fails ("takes 3.03 s"), and passed the check before this change; a fly with no ease fails ("sets off fast", "stops hard").
+- No page changed, so no new picture; the fly itself is in `shots/tv-map-fly.jpg` from T029.
+- Whole suite: 2955 ran, 2 failed, the known two (the wake test and the served-script test with no `.env`).
+Files: design/village/camera_check.mjs, design/village/game/HOW.md ("The fly")
+Commit: 6d2ce06
+For the next session:
+- Four of the five flies set off from a place, not the circle (each is sent 3 s after the one before arrived), so the check covers a second tap mid-visit too.
+- `find` and `fly` share `closeK`'s ease in `close.js`; the way back after a hand uses `makeBack`'s own smoothstep, which this check does not film (a drag after a fly is `tests.test_island_fly`).
+- T077 is next in this lane: it needs the TV page to note the time it took each message. Not started.
+
+## BUILD T077, 2026-10-07 22:40
+Outcome: A tap on the phone's island map or a drag on its pad reaches the TV page in about 6 to 12 ms in the middle. A new tool runs the whole chain, phone page to server to TV page, and fails when touches get slow.
+Proof:
+- `node tools/island_touch.mjs --port 18162`, 30 taps and 30 drags, two runs. First: middle 12.4 ms, 95% 74.7 ms, worst 125.6 ms. Second: middle 5.8 ms, 95% 36.7 ms, worst 191.4 ms. Bar: 60 and 120. Both all clear.
+- Scratch copies of the TV page: each message taken 100 ms late fails ("half the touches take 107.0 ms", exit 1). With the new note taken out (the change undone), every touch fails ("never reached the TV", exit 1).
+- `map_check` all clear; `frame_check` all clear (work 2.8 ms, 100% on the beat); `camera_check` all clear. `bench.sh 200 2`: first run 23.8 ms at the 95th, the second 6.3 (bar 8). Theme 78's page did not change, so the first run was the laptop.
+- Whole suite: 2955 ran, 3 failed. The known two, and the clock test in `test_the_big_clock_grows_out_of_the_small_one`, which times `tvos/standby.js` (not touched) and failed the same way in T031b.
+- No picture: nothing a person sees changed.
+Files: design/village/app.js (`window.island.took`), livingroom/public/games/island.js (built), tools/island_touch.mjs (new), design/village/game/HOW.md ("A touch is timed")
+Commit: fbbb19f
+For the next session:
+- The tool plays the part of BurseStage with a Playwright `evaluate`. The real app's `evaluateJavaScript` and the network to the Mini are not in the number.
+- The tail is uneven (worst 126 and 191 ms in two runs, each one touch). The 95th sits well under the bar. If it creeps up, look first at the TV page's frame holding up `take`, then at `IslandDoor.GAP`.
+- The phone in the pretend room opens on the "off" face, and the stage keeps the island up between runs. The tool handles both.
+
+## WRAP none, 2026-10-07 22:45
+Outcome: The report for Chris on this run's TV lane is written: the phone's stick, the fly check and the touch check.
+Proof: The report lists the lane's three commits of this run (ea7ee5d, 6d2ce06, fbbb19f), each checked against its journal block and the list. No code changed.
+Files: design/village/game/reports/2026-10-07-1621-tv.md
+Commit: this one
+For the next session: The lane has no item left. T025 and T026 are the next TV items, and both are main lane items until the runner gives them to this lane.

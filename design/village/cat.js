@@ -1,17 +1,17 @@
-// Neko, the island's cat: where it is in the square and what it does.
+// TJ, the island's cat: where he is in the square and what he does.
 //
 //   const cat = makeCat(seed);   then on every frame   cat.step(seconds)
 //   cat.show                     how to show it now (folk.js draws it)
 //
-// Neko is not one of the 50. It lives in the square (cast.json: home
-// "square", no body). It walks round the fountain, sits, washes a paw, lies
+// TJ is not one of the 50. He lives in the square (cast.json: home
+// "square", no body). He walks round the fountain, sits, washes a paw, lies
 // down for a nap, and now and then hops up on the back of the fountain's
 // rim and sits there. The four seats of the rim face the front, so the back
 // is the cat's own.
 //
-// It walks on a ring round the fountain, so it never walks through the
-// fountain and never leaves the square. It has its own dice, so the 50 live
-// the same day with or without it.
+// He walks on a ring round the fountain, so he never walks through the
+// fountain and never leaves the square. He has his own dice, so the 50 live
+// the same day with or without him.
 import {SQUARE, SEAT, dice} from './plan.js';
 
 const TAU = Math.PI * 2, DEG = Math.PI / 180;

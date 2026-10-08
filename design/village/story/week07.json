@@ -55,7 +55,7 @@
         "oops": "A worm surprised me, and the spade flew over the fence. Kabu found it."
       },
       "answers": {
-        "comfort": "Worms mean good dirt. You picked a good row.",
+        "comfort": "Good grafting today. Worms mean you picked a good row.",
         "teach": "Dig a little, then rest. A row is long.",
         "laugh": "The worm told his friends about you, I bet."
       }
@@ -182,8 +182,8 @@
       "with": "dango",
       "at": "field",
       "fits": "kind",
-      "news": "Mayor Dango polished a ribbon all night. Then he practised cutting it.",
-      "moment": "Mayor Dango gives a ribbon today for the best turnip. I want to cheer for Kabu's.",
+      "news": "Mayor Dorbo polished a ribbon all night. Then he practised cutting it.",
+      "moment": "Mayor Dorbo gives a ribbon today for the best turnip. I want to cheer for Kabu's.",
       "pep": {
         "kind": "Kabu worked so hard. Cheer the loudest.",
         "silly": "Give the turnip a pep talk too.",
@@ -191,13 +191,13 @@
       },
       "turn": {
         "great": "Kabu's turnip wins the ribbon. {name} cheers so loud that Kabu smiles, which is rare.",
-        "ok": "Kabu's turnip wins after Dango's long speech. {name} claps at the end, on time.",
-        "oops": "{name} cheers too early, and Dango gives the ribbon to {name} by mistake."
+        "ok": "Kabu's turnip wins after Dorbo's long speech. {name} claps at the end, on time.",
+        "oops": "{name} cheers too early, and Dorbo gives the ribbon to {name} by mistake."
       },
       "evening": {
         "great": "Kabu's turnip won! I cheered so loud that Kabu smiled, and he does not smile a lot.",
         "ok": "The speech was long, but Kabu's turnip won. I clapped right at the end.",
-        "oops": "Dango gave me the ribbon by mistake. I gave it to the turnip, and it fits better."
+        "oops": "Dorbo gave me the ribbon by mistake. I gave it to the turnip, and it fits better."
       },
       "answers": {
         "comfort": "You were part of Kabu's big day. He saw.",

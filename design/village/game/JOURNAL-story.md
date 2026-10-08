@@ -5,8 +5,16 @@ journal is `JOURNAL.md`, and the blocks for weeks 1 and 2 are there.
 
 ## For Chris
 
-Questions only Chris can answer, one line each, with the answer the loop
-built to. (None from the story lane yet.)
+Questions only Chris can answer, one line each, with the answer the story
+was built to. Chris's words win over the bible (`design/village/story/BIBLE.md`).
+
+- 2026-10-07. The names. Mochi, Captain Nori, Rail, Wasabi, Old Yuzu, Kabu, Luna and Tofu stay. For the twins, the guards and the mayor Chris said "make the names kinda like zelda names", then picked: the twins are Nav Nav and McGov (his own names, were Pico and Poco), the guards are Sir Gorran and Sir Tibb (were Sir Lin and Sir Ko), the mayor is Mayor Dorbo (was Dango).
+- 2026-10-07. The cat. Chris: "island cat is gonna be TJ like my actual cat (i want him to be a big cat in the distance and also like a turtle spirit kinda in avatar". Asked how, he chose "Small cat and giant spirit": TJ is the everyday cat up close, and on big nights a giant TJ shows far off, old and calm. Your Smiski slowly works out they are the same cat. TJ is "he".
+- 2026-10-07. Love Island. Chris: "can we incorporate themes of love island here", "or references to love island". He chose "Winks all through": one nod every few days, turned cute, and the plot stays. The crush on Luna stays small and is never said.
+- 2026-10-07. How the work goes. The story hand keeps writing while Chris reads the digest, and hands each week that passes its checks to the builders itself.
+- 2026-10-07. The bible. Asked whether to update it, Chris said: "yes update it". `BIBLE.md` now has the new names, TJ in two sizes, and the Love Island rule.
+- 2026-10-07. What comes next. Chris picked "Draw the giant TJ" first. FS002 was already the next open item.
+- 2026-10-07. How TJ looks. Chris sent four photos of his cat and said "this is what tj looks like, make him look like this". TJ is white and fluffy, with a black cap on his head, one black patch on his back, a bushy black tail and a calm stare. The photos are in `design/village/story/tj/` (made smaller, with no data from the phone). FS003 asks the builders to draw the small TJ that way; FS002 gives the far hill the same marks.
 
 
 ## STORY T016, 2026-10-07 06:58
@@ -192,3 +200,129 @@ For the next session:
 - Sir Ko pointed at your Smiski on day 91 great: the island now half expects it to go up. Week 14 starts with one flight of stairs.
 - Your teach answer on day 91 says "The mountain starts with the stairs." Week 14 can open on that.
 - The fountain is dry from day 86 until week 16, where it splashes the guards.
+
+## STORY T053, 2026-10-07 08:02
+Outcome: Week 14 has its words. Your Smiski climbs one flight of the mountain stairs with Neko, looks down from the top past a gull, does two flights behind Neko's tail, and waves at someone high up who waves back (Kabu says it is Old Yuzu). On Friday it sees the whole town from the top of the first stairs. At the weekend the town passes forty buckets to Kabu's field, and your Smiski starts a bucket song.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 14 pass (98 days)". The first draft had 6 faults: two news lines over 14 words, one evening of 3 sentences, "trust" as a hard word, and two short lines ("Tougher than Sir Lin.", "Feet first") that the check reads as names because a capital word starts a sentence with no verb before it.
+- `tools/island_sim.py --gate`: all clear, 1000 players in 5.8 s.
+- Whole suite: 2854 ran, 2 failed, both known (the wake stream test and the remote's served script).
+- Read every line again out of order. "the small one far above" became "someone far above".
+Files: design/village/story/week14.json
+Commit: 3d03c4e, and this one (the mark and the journal)
+For the next session:
+- One line I am proud of: "Your house is a dot. You live in a dot." (day 96, laugh answer).
+- Your Smiski has not met Old Yuzu yet. It saw a light, steam and a wave from her hut (day 95). Week 15 is the first time they speak, so her first words can be "Tea. Hot. Wait."
+- The teach answer on day 96 says "Look up from there. The hut is next." Week 15 can open on that.
+- Drizzle stood up straight after the buckets (day 98 news), but there is still no rain. Week 15's weekend (the rain dance) keeps it dry.
+- A gull owns the first flight of stairs (day 93). A later climb can meet it again.
+
+## STORY T054, 2026-10-07 08:10
+Outcome: Week 15 has its words. Your Smiski climbs to the hut and meets Old Yuzu, who says "Come in." It waits out her hot tea, follows the dry stream up toward the lake, and hears a slow drip with its ear on a stone. On Friday it finds the one big rock that blocks the lake. At the weekend the twins' rain dance brings no rain, and it cheers Poco up.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 15 pass (105 days)", on the first draft.
+- `tools/island_sim.py --gate`: all clear, 1000 players in 4.2 s.
+- Whole suite: 2854 ran, 3 failed: the two known ones, and the slow clock test in test_the_remote_keeps_a_record, which passes alone (40 tests OK). It is a timing flake in a full run and has nothing to do with story files.
+- Read every line again out of order. Day 105's wish and teach answer were rewritten: the teach answer named the twins for next week, but week 16 has Rail and Wasabi, not the twins.
+Files: design/village/story/week15.json
+Commit: d94ceb1, and this one (the mark and the journal; it also fixes the time on the T053 block)
+For the next session:
+- One line I am proud of: "I sat on a rock to rest, and it was the rock. I found it by sitting on it." (day 103, oops).
+- Yuzu speaks one or two words per quote, because each quoted word with a full stop counts as a sentence. "Tea. Hot. Wait." whole breaks the 2-sentence limit.
+- Yuzu said "Twins." about a sock in the dry stream (day 101). The twins never owned up. A later week can have them say "It was a bit us."
+- The rock sits where the stream leaves the lake. Week 16's big moment pushes it with Yuzu.
+- Still no rain at the end of week 15. The fountain stays dry until week 16's water feast.
+
+## STORY T055, 2026-10-07 08:15
+Outcome: Week 16 has its words. Your Smiski climbs the whole mountain with a small walking stick, leads Rail up three flights, and gets Wasabi to a view he calls fine. At the lake it finds a flat spot on the rock, and on Friday it pushes the rock over with Old Yuzu, the water runs, and its flag goes on the top. At the water feast the fountain splashes the guards.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 16 pass (112 days)". The first draft had 2 faults: Rail's line with "Whatever." in quotes made 3 sentences, and one news line was 93 letters.
+- `tools/island_sim.py --gate`: all clear, 1000 players in 3.4 s.
+- Whole suite: 2854 ran, 3 failed: the two known ones, and a clock test in test_the_big_clock_grows_out_of_the_small_one that passes alone. It reads no story file. It is a timing flake in a full run, like the slow clock test in week 15's run.
+- Read every line again out of order. Rail's oops evening now makes sense: she falls when watched, so it offers to look away.
+Files: design/village/story/week16.json
+Commit: 57baebe, and this one (the mark and the journal)
+For the next session:
+- One line I am proud of: "Your legs must be noodles. Happy noodles." (day 110, laugh answer; the bible's step 7 line).
+- The flag is on the top from day 110. The pond is full again from day 111, and the fountain works.
+- Wasabi's notebook page two says your Smiski is brave (day 108 oops). He went red. A later week can bring it back.
+- A small walking stick appeared at the stairs on day 106. Nobody said who left it. It was Yuzu; week 25, when she comes down, can say so.
+- Mochi named every loaf of the water feast after a raindrop (day 112).
+- Week 17 is Tofu's box. The bible says it pays off week 1 nearly line for line, so read week01.json first.
+
+## STORY T056, 2026-10-07 08:20
+Outcome: Week 17 has its words. A box that squeaks comes in on the ferry, and Tofu says sorry from inside it. Your Smiski sits by the box, brings its own old box, and on Friday talks to Tofu the way you talked to it, until one eye peeks out. After Nori's bonfire, Tofu waves back, and Neko sits on Tofu's lid.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 17 pass (119 days)". The first draft had 5 faults: two sentences over 14 words, two lines of 3 sentences, and "Boxes" read as a name because it started a sentence with no verb.
+- `tools/island_sim.py --gate`: all clear, 1000 players in 4.9 s.
+- Whole suite: 2854 ran, 3 failed: the two known ones and the same clock flake as week 16's run, which passes alone.
+- Read every line again out of order, and held it against week01.json: one eye, the cat sniffing, a squeak, Nori, the bonfire watched from inside, the slow blink that means hello.
+Files: design/village/story/week17.json
+Commit: 709a60b, and this one (the mark and the journal)
+For the next session:
+- One line I am proud of: "I sat on Tofu's box by mistake, and Tofu said sorry three times. I was the one sitting!" (day 115, oops).
+- Tofu is "they". Tofu has not come out of the box in daylight yet. A tiny footprint by the box on day 119 says Tofu came out once at night.
+- Neko sat on Tofu's lid on day 119. Neko still has not sat on your Smiski's head (that waits for week 24).
+- Someone left a roll on Tofu's box on day 116. It was Mochi; week 18 (Tofu hides in a teacup at Mochi's) can say so.
+- Nori's fish is as big as the island now (day 118). Week 21's tale has to top that.
+- Three timing tests flake in a full run on this laptop (the slow clock in test_the_remote_keeps_a_record, the wake test in test_the_big_clock_grows_out_of_the_small_one). Both pass alone and touch no story file.
+
+## STORY FS001, 2026-10-07 22:40
+Outcome: The story hand (an agent Chris talks to) took over the story on branch `island/story-hand`. Chris picked new names, and weeks 1 to 17 now say them: the twins are Nav Nav and McGov, the guards Sir Gorran and Sir Tibb, the mayor is Dorbo, and the cat is TJ.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 17 pass (119 days)" after the change. No line went over a limit.
+- `tests.test_island_story`: 52 ran, all pass.
+- Read all 17 weeks with the new names. One line said "They" near TJ (day 63 oops); it means the two of them, so it stays.
+Files: design/village/story/week01.json to week17.json, cast.json, things.json, design/village/game/BACKLOG.md
+Commit: this one
+For the next session:
+- Why `cast.json` still says Neko: `tests/test_island_story.py` writes "Neko" in its own lines and checks them against the real cast, and the story hand may not change a test. So `things.json` holds `"TJ": 1`, and item FS001 asks a builder to change the cast and the test together. The ids (`neko`, `pico`, `poco`, `lin`, `ko`, `dango`) do not change.
+- Why `things.json` changed: only for the bridge above.
+- TJ is "he". The written weeks mostly say "TJ" and no pronoun, so they read fine.
+- "Nav Nav" is two words. It counts as two in the 14 words of a sentence.
+- Chris's note on the giant TJ is item FS002 for a PLAN session. The story's part of it is the next commit.
+- The draft of week 18 from the stopped story lane is not in this commit. It waits outside the repo until week 18 is written.
+
+## STORY none, 2026-10-07 23:20
+Outcome: Weeks 1 to 17 now hint at the giant TJ and carry Chris's Love Island nods, and Chris has a five-minute digest of the story (`STORY-SO-FAR.md`). Weeks 14 to 17 were read again as a tired player and fixed.
+Proof:
+- `tools/island_story_check.py`: "weeks 1 to 17 pass (119 days)".
+- The test player and the island's tests run once for the whole story, after week 26 (see the last block).
+Files: design/village/story/week01.json to week17.json, design/village/game/STORY-SO-FAR.md
+Commit: this one
+For the next session:
+- The far hill (the giant TJ) so far, all in the morning news so every player sees it: it slept (day 7), it purred in the fog (day 37), it sneezed (day 74), it rolled over (day 110). It is "the far hill" or "a hill shaped like a cat"; never a name with a capital.
+- The Love Island nods so far: day 2 "his type on cardboard", day 6 the fire pit, day 14 "Pull McGov for a chat", day 22 "I got a note!", day 23 "All your rolls in one basket", day 28 the gull "dumped from the island", day 34 "crack on", day 36 "Pull Nori for a chat", day 44 "Good grafting", day 50 "Stick, do not twist", day 67 "mugged off by a cat", day 83 "the ick", day 84 two lanterns "couple up", day 88 "loyal", day 113 "a bombshell on the beach", day 118 the fire pit. The show is never named: the check reads any capital word that is not a character as a fault.
+- Fixed in weeks 14 to 17: day 95 a pep talk that needed a second read; day 114 "says its name is Tofu" read as your Smiski's name; day 114 evening now shows its step 7 voice ("I said boxes are allowed"); day 119 comfort now pays off Nori's wave at the window (day 6).
+
+## STORY T057 to T065, 2026-10-07 22:49
+Outcome: Weeks 18 to 26 have their words, so all 180 days are written. Tofu comes out and says hi to Mochi, your Smiski walks Luna home in the rain, couples up with Tofu for the boat race, keeps Nori's light, is voted keeper, writes a speech from your words, finds TJ in its old box, and on day 180 lights the lighthouse while the giant TJ blinks at the island.
+Proof:
+- `tools/island_story_check.py` before each week's commit: "weeks 1 to 26 pass (180 days)" at the end. The first drafts had 21 faults together, almost all sentences of 15 to 17 words; also "Practise" and "Hang" at the start of a line, which the word list does not hold.
+- `tools/island_sim.py --gate` on all 26 weeks (be2a69e), inside the heavy-check lock: all clear, 1000 players in 6.2 s. `unittest` of `test_island*.py`: 230 ran, OK.
+- Read months 5 and 6 straight through, in order. One line repeated its own moment (day 171 comfort) and was rewritten.
+Files: design/village/story/week18.json to week26.json, design/village/story/plan.json (week 22's event said "Dango plans the feast"; it says Dorbo now, because Chris renamed the mayor), design/village/game/STORY-SO-FAR.md
+Commit: 6fa856e (18), 34e0ff7 (19), 52e4af8 (20), d4b5153 (21), 10fbbee (22), 1e6a9bf (23), f6e08c7 (24), 11f8bc5 (25), be2a69e (26), and this one (the marks, the journal, the digest)
+For the next session:
+- Lines I am proud of: "Your feet stick out now. You grew." (day 148, laugh) and "The sea has no hill in it today. It looks too flat, like a bed with nobody in it." (day 164, great).
+- Week 18 started from the stopped story lane's draft of 2026-10-07 08:20 and was polished; that draft in `jarvis-island-story` was left as it was.
+- The giant TJ in months 5 and 6: it lifts an ear and blinks at your Smiski from Luna's tower (day 131), yawns with TJ (day 133), looks up at the lamp (day 144), breathes in time with TJ (day 147), is gone with TJ (days 162 to 166) and back the next dawn (day 167), blinks at the practice (day 173), and on day 180 lifts its head when the light finds it. Nori knows about it: his fish is "so big that only the far hill could eat it" (day 139). Nobody says the two are one cat.
+- TJ sits on your Smiski's head first on day 166, in all three turns, as the bible wants. Before that, day 147 oops has him on its back, "close!".
+- Paid off: Nori sent the helmet (day 139, he hums), Kabu's dry planks (day 135), Rail's "lean forward, bend your knees" (day 136), Rail sits alone at a feast (day 140, as at the picnic), Wasabi's lantern "for nobody" was for Mochi (day 161), Yuzu's walking stick (day 171), Nori's fish hat first seen with one eye (day 172), page four and the squeaky door (day 175), the doormat (day 177).
+- Love Island nods in weeks 18 to 26: "type on paper" (124), "Pull Nav Nav for a chat" (123), "Is that a date?" (127), "head got turned" (128), "early days" (130), "couple up" (134), "it is what it is" (143, 177), "pull me for a chat" (146), "the votes are in", "the public has voted" (149), "the tables have turned" (151), "Wasabi has a type" (161), "the hideaway" (162), "grafted" (165), "not to make friends" (170).
+- The speech (weeks 23 and 26) says "the things you said" in words that are the same for every player. Quoting a player's own answers is the rules' work, as the bible says.
+- Tofu speaks in whole short sentences from week 20 on, and no baby talk.
+
+## STORY none, 2026-10-07 22:50
+Outcome: The story bible matches what Chris chose: the new names and pronouns (TJ is "he"), a section on TJ and the far hill, a rule for the Love Island nods, and the outlines of weeks 19, 20, 24 and 26 name the far hill and the coupling up.
+Proof: `tools/island_story_check.py`: "weeks 1 to 26 pass (180 days)". No code or test reads BIBLE.md (grep of homectl, tools and tests).
+Files: design/village/story/BIBLE.md, design/village/game/STORY-SO-FAR.md
+Commit: this one
+For the next session: the bible is the guide again. Chris's dated choices stay at the top of this journal.
+
+## STORY none, 2026-10-07 23:35
+Outcome: The builders know what TJ looks like. Chris's four photos of his cat are in `design/village/story/tj/`. FS003 (new) asks for the small cat in the square to be white with his black cap, back patch and black tail; it is drawn ginger today. FS002 now says the far hill has the same marks. The bible's TJ section says how he looks.
+Proof: `tools/island_story_check.py`: "weeks 1 to 26 pass (180 days)". The photos were saved again without their phone data, at 768 by 1024 at most.
+Files: design/village/story/tj/face.jpg, loaf-on-doormat.jpg, side.jpg, sitting.jpg (new, so the builders can look at him), design/village/story/BIBLE.md, design/village/game/BACKLOG.md (FS002 and the new FS003)
+Commit: this one
+For the next session: no story line names TJ's colours yet. A line can, now that he has them: the black cap, the black tail.

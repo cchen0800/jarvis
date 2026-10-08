@@ -13,3 +13,20 @@ html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}
   border:3px solid #2d6b3a;font-weight:900;line-height:1.15;font-family:"Nunito","Arial Rounded MT Bold","Helvetica Neue",sans-serif;white-space:nowrap;pointer-events:none}
 .sk-name[hidden]{display:none}
 .sk-line{left:50%;top:auto;bottom:5.5%;transform:translateX(-50%);padding:6px 30px 9px;border-width:4px}
+/* A foggy day (T027): a soft white over the picture, thicker far off at the top, under the names. */
+.sk-fog{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 4s;
+  background:linear-gradient(to bottom,rgba(238,243,246,.85),rgba(238,243,246,.6) 40%,rgba(238,243,246,.32))}
+/* The month's feast (T066): two strings of warm lanterns across the top, still, under the names. */
+.sk-feast{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 3s}
+.sk-feast svg{position:absolute;left:0;top:0;width:100%;height:24%}
+.sk-lantern{position:absolute;width:2.1vw;height:2.6vw;margin:-.4vw 0 0 -1.05vw;border-radius:45%;
+  box-shadow:0 0 1.6vw .4vw rgba(255,190,90,.55),inset 0 -.5vw .6vw rgba(120,30,0,.35)}
+/* Day 180's fireworks: bursts of dots in the sky. Only the last feast shows them; otherwise they are not drawn at all. */
+.sk-fire{position:absolute;inset:0 0 55% 0;pointer-events:none;display:none}
+.sk-feast.last .sk-fire{display:block}
+.sk-burst{position:absolute;width:0;height:0}
+.sk-burst i{position:absolute;left:-.35vw;top:-.35vw;width:.7vw;height:.7vw;border-radius:50%;opacity:0;
+  animation:sk-pop 3.2s ease-out infinite;animation-delay:inherit;box-shadow:0 0 .8vw .2vw currentColor;background:currentColor}
+@keyframes sk-pop{0%{opacity:0;transform:rotate(var(--a)) translateY(0) scale(.4)}
+  8%{opacity:1}60%{opacity:.9}100%{opacity:0;transform:rotate(var(--a)) translateY(-7vw) scale(.8)}}
+.sk-lantern::before{content:"";position:absolute;left:30%;right:30%;top:-.35vw;height:.4vw;border-radius:.1vw;background:#4a3326}

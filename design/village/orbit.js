@@ -27,18 +27,23 @@
 //                          to fade into the sky, and where it is gone
 //   view.horizon()         how far down the picture that far edge of the sea
 //                          is: 0 is the top, 1 the bottom
-//   view.find(spot)        fly close to a Smiski, stay, and fly back (close.js);
+//   view.find(spot, wait)  fly close to a Smiski, stay (on while `wait()` is
+//                          true), and fly back (close.js);
 //                          `spot()` gives its feet each frame
 //   view.fly([x, y, z])    fly to a place on the map, stay, and fly back
 //                          (T029); from where the camera is, even mid-flight
 //                          A look or a push while it flies or stays turns
 //                          the camera round that place instead (F005); 8
 //                          seconds after the last, it flies back
+//   view.follow(spot, wait)  follow the Smiski the stick walks (T031d):
+//                          close.js FOLLOW, while `wait()` is true and 8
+//                          seconds after; a new push keeps the same flight
 //   view.busy()            true while the close camera flies or stays
 //   view.closeness()       how far in it is: 0 on the circle, 1 close
+//   view.closePose()       the close camera's pose, or null on the circle
 import * as THREE from 'three';
-import {ORBIT, SEA, MIDDLE, extent} from './plan.js';
-import {makeClose, makeBack, round, eye, PLACE} from './close.js';
+import {ORBIT, SEA, MIDDLE, extent, high} from './plan.js';
+import {makeClose, makeBack, round, eye, inside, PLACE, FOLLOW} from './close.js';
 
 const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -63,10 +68,12 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   // drag starts there, game.js `lookFrom`), and `rest` is the circle's own
   // place, which waits. `focus` is the place a hand turns the camera round.
   let rest = null, focus = null;
+  // Where the camera is on the circle, as close.js `eye` with the aim over
+  // the middle of the island at `high`.
+  const spot = (turnDeg, tiltDeg, far, high) => eye({turn: turnDeg, tilt: tiltDeg, far, aim: [MIDDLE[0], high, MIDDLE[1]]});
   function put(turnDeg, tiltDeg, far, high) {
-    const t = tiltDeg * DEG, a = turnDeg * DEG;
     aim.set(MIDDLE[0], high, MIDDLE[1]);   // the camera circles the middle of the island
-    camera.position.set(MIDDLE[0] + Math.sin(a) * Math.cos(t) * far, high + Math.sin(t) * far, MIDDLE[1] + Math.cos(a) * Math.cos(t) * far);
+    camera.position.set(...spot(turnDeg, tiltDeg, far, high));
     camera.lookAt(aim);
     camera.updateMatrixWorld();
   }
@@ -106,13 +113,32 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   };
   let now = [100, 0];   // how far the camera is, and how high it aims
+  // A deep pinch, or a pinch and a tilt down, would take the camera into the
+  // ground or a house (F010). It goes up over them instead: `lift` degrees
+  // more tilt, eased toward what clears them by LIFT.pad, and never less than
+  // what keeps it LIFT.low over the ground and out of every house. The near
+  // clip shrinks with the camera's height over the ground, or it cuts a
+  // white hole in the bottom of the picture.
+  const LIFT = {low: 3, pad: 2};
+  let lift = 0;
+  const clears = (k, pad) => {
+    const e = spot(at.turn, at.tilt + k, now[0], now[1]);
+    return !inside(e, pad) && e[1] > high(e[0], e[2]) + LIFT.low + pad;
+  };
   function place() {
     // At its own tilt the camera follows the smooth table. When a hand has
     // tilted it, the fit is worked out for where it is.
     const own = fromTable(at.turn), off = clamp(Math.abs(at.tilt - tilt) / 2, 0, 1);
     const live = off > 0 ? fit(at.turn, at.tilt) : own;
     now = [(own[0] + (live[0] - own[0]) * off) * 1.01 / at.zoom, own[1] + (live[1] - own[1]) * off];
-    put(at.turn, at.tilt, now[0], now[1]);
+    const most = 85 - at.tilt;
+    let want = 0;
+    while (want < most && !clears(want, LIFT.pad)) want++;
+    lift = Math.min(lift + (want - lift) * 0.2, most);
+    while (lift < most && !clears(lift, 0)) lift = Math.min(lift + 1, most);
+    put(at.turn, at.tilt + lift, now[0], now[1]);
+    const p = camera.position, near = clamp(Math.floor((p.y - high(p.x, p.z)) / 2), 1, 20);
+    if (!flight && !focus && camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   }
   // The way the camera looks, flat on the map, and how far the island reaches
   // that way behind its middle.
@@ -140,9 +166,23 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
     flight = make(from);
   }
   // A hand while the close camera is on: turn round the place it is at.
+  // The goal starts where the camera is, so the hand glides it from there.
   function grab() {
-    if (flight && !pose) { flight = null; Object.assign(at, rest); rest = null; return; }
-    if (flight) { focus = {aim: pose.aim, far: pose.far}; flight = null; closeness = 0; }
+    if (flight && !pose) { flight = null; Object.assign(at, rest); rest = null; }
+    else if (flight) { focus = {aim: pose.aim, far: pose.far}; flight = null; closeness = 0; }
+    else return;
+    Object.assign(goal, at); speed.turn = speed.tilt = speed.zoom = 0;
+  }
+  // The camera follows its goal one frame, speeding up and slowing down
+  // gently. Round the short way; the goal and the camera stay within a turn.
+  function glide(dt) {
+    const ahead = ((goal.turn - at.turn) % 360 + 540) % 360 - 180;
+    let z;
+    [at.turn, speed.turn] = follow(at.turn, speed.turn, at.turn + ahead, EASE.turn, dt);
+    [at.tilt, speed.tilt] = follow(at.tilt, speed.tilt, goal.tilt, EASE.turn, dt);
+    [z, speed.zoom] = follow(Math.log(at.zoom), speed.zoom, Math.log(goal.zoom), EASE.zoom, dt);
+    at.zoom = Math.exp(z);
+    if (at.turn > 360 || at.turn < 0) { const w = Math.floor(at.turn / 360) * 360; at.turn -= w; goal.turn -= w; }
   }
   const turned = () => { pose = round(at, focus); show(pose); };
   place();
@@ -151,7 +191,7 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
     step(dt) {
       // While the close camera is on, the circle waits where it is.
       if (focus) {
-        if (held > 0) { held -= dt; turned(); return; }
+        if (held > 0) { held -= dt; glide(dt); turned(); return; }
         start(from => makeBack(from));
       }
       if (flight) {
@@ -165,6 +205,7 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
         if (p) { show(p); Object.assign(at, {turn: p.turn, tilt: p.tilt, zoom: 1}); return; }
         if (camera.near !== 20) { camera.near = 20; camera.updateProjectionMatrix(); }
         flight = null; rest = null;
+        Object.assign(goal, at);
       }
       if (held > 0) held -= dt;
       else {
@@ -173,40 +214,36 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
         goal.tilt += (tilt - goal.tilt) * k; goal.zoom += (zoom - goal.zoom) * k;
         if (Math.abs(goal.tilt - tilt) < 0.02) goal.tilt = tilt;
       }
-      // Round the short way; the goal and the camera stay within a turn.
-      const ahead = ((goal.turn - at.turn) % 360 + 540) % 360 - 180;
-      let z;
-      [at.turn, speed.turn] = follow(at.turn, speed.turn, at.turn + ahead, EASE.turn, dt);
-      [at.tilt, speed.tilt] = follow(at.tilt, speed.tilt, goal.tilt, EASE.turn, dt);
-      [z, speed.zoom] = follow(Math.log(at.zoom), speed.zoom, Math.log(goal.zoom), EASE.zoom, dt);
-      at.zoom = Math.exp(z);
+      glide(dt);
       if (Math.abs(at.tilt - tilt) < 0.02 && goal.tilt === tilt && Math.abs(speed.tilt) < 0.01) at.tilt = tilt;
-      if (at.turn > 360 || at.turn < 0) { const w = Math.floor(at.turn / 360) * 360; at.turn -= w; goal.turn -= w; }
       place();
     },
     push(dTurn, dTilt = 0, times = 1) {
       grab();
-      // Round a place it flew to, the hand turns the camera itself; on the
-      // circle it moves the goal, and the camera glides after it.
-      const to = focus ? at : goal;
-      to.turn += dTurn; to.tilt = clamp(to.tilt + dTilt, 8, 80); to.zoom = clamp(to.zoom * times, 0.7, 3.5);
+      // The hand moves the goal, and the camera glides after it, on the
+      // circle and round a place it flew to alike.
+      goal.turn += dTurn; goal.tilt = clamp(goal.tilt + dTilt, 8, 80); goal.zoom = clamp(goal.zoom * times, 0.7, 3.5);
       held = 8;
       if (focus) turned();
     },
     set(o) {
       grab();
-      const to = focus ? at : goal;
-      if (Number.isFinite(o.turn)) to.turn = o.turn;
-      if (Number.isFinite(o.tilt)) to.tilt = clamp(o.tilt, 8, 80);
-      if (Number.isFinite(o.zoom)) to.zoom = clamp(o.zoom, 0.7, 3.5);
+      if (Number.isFinite(o.turn)) goal.turn = o.turn;
+      if (Number.isFinite(o.tilt)) goal.tilt = clamp(o.tilt, 8, 80);
+      if (Number.isFinite(o.zoom)) goal.zoom = clamp(o.zoom, 0.7, 3.5);
       held = o.hold ?? 8;
-      if (focus) turned();
       // `now` puts the camera there at once, for a picture or a check.
-      else if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; place(); }
+      if (o.now) { Object.assign(at, goal); speed.turn = speed.tilt = speed.zoom = 0; focus ? turned() : place(); }
     },
-    find(spot) { start(from => makeClose(spot, undefined, from)); },
+    find(spot, wait) { start(from => makeClose(spot, undefined, from, wait)); },
     fly(to) { start(from => makeClose(() => to, PLACE, from)); },
+    follow(spot, wait) {
+      if (flight?.follow && !flight.out()) return;
+      start(from => Object.assign(makeClose(spot, FOLLOW, from, wait), {follow: true}));
+    },
     busy: () => !!(flight || focus),
+    // The close camera's pose ({turn, tilt, far, aim}), or null on the circle.
+    closePose: () => (flight || focus) && closeness > 0 ? pose : null,
     closeness: () => closeness,
     haze() { const g = behind(); return [deep(g + ORBIT.haze[0]), deep(g + ORBIT.haze[1])]; },
     horizon() {

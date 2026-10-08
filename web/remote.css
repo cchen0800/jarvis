@@ -269,6 +269,18 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .recent-row .app { flex: none; width: 144px; height: 81px; scroll-snap-align: start; }
 .recent-row .app .resume { position: absolute; top: 6px; left: 6px; height: 20px; padding: 0 8px; border-radius: 10px; display: flex; align-items: center; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, .62); color: #fff; }
 .app.busy { opacity: .6; }
+/* This TV's own apps (Games, Island, Ultra scroll): a drawn picture fills the
+   tile, and the name sits on it over a shade so it reads on any picture. */
+.app.own { isolation: isolate; background: #0c0d12; color: #fff; }
+.app.own .art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; pointer-events: none; }
+.app.own::after { content: ""; position: absolute; inset: 42% 0 0; z-index: -1; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .66)); pointer-events: none; }
+.app.own .name { text-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+/* A section's name that folds the section: the arrow turns to the side when
+   it is shut. 44 px to press, in a row as tall as a plain name. */
+.row-head h3:has(> .fold) { display: flex; }
+.fold { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -13px 0; padding-right: 12px; letter-spacing: inherit; font-weight: inherit; --press: .97; }
+.fold .ic { transition: transform .2s var(--ease-out); }
+.fold[aria-expanded="false"] .ic { transform: rotate(-90deg); }
 .app.group-head { grid-column: 1 / -1; height: auto; padding: 8px 2px 0; background: none; box-shadow: none; color: var(--ink-2); font-size: 13px; font-weight: 600; pointer-events: none; }
 .ultra-start { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 20px; background: rgba(0, 0, 0, .22); }
 
@@ -380,6 +392,11 @@ body[data-shown="apps"] .now-go { background: var(--white); color: var(--dark); 
 .island-map .spot.flown .dot { fill: #ffd76a; }
 .island-map .me circle { fill: #b8f28c; stroke: #1d3a12; stroke-width: .5; }
 .island-map .me text { fill: #b8f28c; font: 700 3.4px -apple-system, system-ui, sans-serif; text-anchor: middle; }
+.island-ways { align-items: center; }
+.island-stick { flex: none; width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); border: .5px solid rgba(255, 255, 255, .18); touch-action: none; }
+.island-stick .knob { width: 44px; height: 44px; border-radius: 50%; background: var(--white, #fff); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); pointer-events: none; transition: translate .16s var(--ease-out, ease-out); }
+.island-stick.held .knob { transition: none; }
+@media (max-height: 640px) { .island-stick { width: 72px; height: 72px; } .island-stick .knob { width: 32px; height: 32px; } }
 .island-sheet { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; gap: 8px; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); background: var(--dark); }
 .island-sheet[hidden] { display: none; }
 .island-sheet .key { align-self: flex-start; height: 44px; min-width: 88px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 600; color: var(--ink); }

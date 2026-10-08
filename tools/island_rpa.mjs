@@ -5,12 +5,17 @@
 //   - one whole day by taps (news, pep talk, snack, pat, evening, sleep, the
 //     next morning), at 320, 375, 430 and 768 wide, light and dark
 //   - on every screen: nothing wider than the screen, nothing on top of
-//     another thing, every button at least 44 by 44, short button words
+//     another thing, every button and every week's row (a summary) at
+//     least 44 by 44, short button words
 //   - no console error and no failed request
 //   - a reload in the middle of a day comes back to the same step
 //   - two fast taps on one button send one action
 //   - a second person sees their own Smiski and cannot act for the first
 //   - the first screen shows in under 1 second
+//   - the Story tab: the 26 weeks, and a played day's own lines
+//   - a pat sends up a heart, a snack shows, a new card slides in (T018)
+//   - it blinks; Loading, a failed first view with Try again, Offline, a
+//     Story with no days, and no breath or blink with less motion (T018b)
 //   - a picture of every screen in var/island-shots/
 //
 //   node tools/island_rpa.mjs --gate [--shots DIR]
@@ -131,11 +136,11 @@ const layout = page => page.evaluate(() => {
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
   };
   const name = el => el.id ? '#' + el.id : `${el.tagName.toLowerCase()}.${el.className || ''} "${(el.textContent || '').trim().slice(0, 20)}"`;
-  const things = [...document.querySelectorAll('#app button, #app input, #app h1, #app h2, #app p, #app canvas, #app label, #who, #when, #step-name, #later, .needs > span')].filter(shown);
+  const things = [...document.querySelectorAll('#app button, #app summary, #app input, #app h1, #app h2, #app p, #app canvas, #app label, #who, #when, #step-name, #later, .needs > span')].filter(shown);
   for (const el of things) {
     const r = el.getBoundingClientRect();
     if (r.right > W + 1 || r.left < -1) faults.push(`${name(el)} runs off the screen`);
-    if (el.tagName === 'BUTTON' && (r.width < 44 || r.height < 44)) faults.push(`${name(el)} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
+    if (['BUTTON', 'SUMMARY'].includes(el.tagName) && (r.width < 44 || r.height < 44)) faults.push(`${name(el)} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
     if (el.tagName === 'BUTTON' && el.scrollWidth > el.clientWidth + 1) faults.push(`${name(el)} cuts its words`);
   }
   for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) {
@@ -178,10 +183,17 @@ const open = async (width, scheme) => {
 
 // Waits for the page to draw a view, after a goto or a tap.
 const settle = async page => {
-  await page.waitForFunction(() => !document.getElementById('first').hidden || !document.getElementById('today').hidden);
+  await page.waitForFunction(() => ['first', 'today', 'story'].some(id => !document.getElementById(id).hidden));
   await page.waitForLoadState('networkidle').catch(() => {});
   await sleep(250);
 };
+
+// A pressed button shrinks for 140 ms and a new card slides in. The layout
+// is measured at rest: this waits for every motion that ends (not the breath,
+// and not a heart or a snack, which go once played and are checked after).
+const still = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime) && !a.effect?.target?.closest?.('.fx'))
+  .map(a => a.finished.catch(() => {}))));
 
 // ------------------------------------------------------------------ one whole day
 async function wholeDay(width, scheme) {
@@ -193,6 +205,7 @@ async function wholeDay(width, scheme) {
     await settle(page);
     const file = join(SHOTS, `${tag}-${String(++n).padStart(2, '0')}-${label}.png`);
     await page.screenshot({path: file, fullPage: true});
+    await still(page);
     const faults = await layout(page);
     ok(faults.length === 0, `${tag} ${label}: layout and words`, faults.slice(0, 3).join('; '));
     return seen(page);
@@ -217,6 +230,7 @@ async function wholeDay(width, scheme) {
 
     await page.locator('#picks .pick').first().tap();
     s = await screen('out');
+    ok(await page.evaluate(() => document.getElementById('card').classList.contains('new')), `${tag} the new card slides in (T018)`);
     ok(s.title === 'Out' && s.acts.includes('Snack') && s.acts.includes('Pat'), `${tag} a pep talk sends it out, with Snack and Pat`, s.acts.join(','));
 
     const food = (await state(who, AT.morning)).smiski.needs.food;
@@ -224,10 +238,14 @@ async function wholeDay(width, scheme) {
     s = await screen('snack');
     const food2 = (await state(who, AT.morning)).smiski.needs.food;
     ok(food2 > food && !s.error, `${tag} a snack fills food`, `${food} to ${food2}`);
+    ok(await page.locator('#me-box .fx.snack').count() === 1, `${tag} the snack shows by your Smiski (T018)`);
 
     await page.locator('#acts .act', {hasText: 'Pat'}).tap();
     s = await screen('pat');
     ok(!s.error, `${tag} a pat`, s.error);
+    ok(await page.locator('#me-box .fx.heart').count() === 1, `${tag} a pat sends up a heart (T018)`);
+    await page.waitForTimeout(1400);
+    ok(await page.locator('#me-box .fx').count() === 0, `${tag} the heart and the snack go once played (T018)`);
 
     await page.goto(page_url(who, AT.evening));
     s = await screen('evening');
@@ -242,6 +260,29 @@ async function wholeDay(width, scheme) {
     await page.goto(page_url(who, AT.next));
     s = await screen('next-morning');
     ok(/Day 2/.test(s.when) && s.title === 'In the night', `${tag} the night runs and day 2 starts with the news`, s.when);
+
+    // The Story tab: the 26 weeks as a path, and day 1's own lines in week 1.
+    const path = (await (await fetch(`${BASE}/island/story?as=${who}&at=${encodeURIComponent(AT.next)}`)).json());
+    const day1 = path.weeks[0].days[0];
+    await page.locator('.tab', {hasText: 'Story'}).tap();
+    await page.waitForSelector('#path .week');
+    await screen('story');
+    const st = await page.evaluate(() => ({
+      today: !document.getElementById('today').hidden,
+      weeks: [...document.querySelectorAll('#path > .week')].map(w => ({
+        cls: w.className, name: w.querySelector('.wk b').textContent,
+        days: [...w.querySelectorAll('.day')].map(d => d.innerText)})),
+    }));
+    ok(st.weeks.length === 26 && !st.today, `${tag} Story shows the 26 weeks in place of Today`, String(st.weeks.length));
+    ok(st.weeks[0].cls.includes('done') === false && st.weeks[0].days.length === 1 && /Day 1/i.test(st.weeks[0].days[0] || '')
+       && ['pep', 'turn', 'evening', 'answer'].every(k => (st.weeks[0].days[0] || '').includes(day1[k])),
+       `${tag} week 1 keeps day 1's own lines`, (st.weeks[0].days[0] || '').slice(0, 60));
+    ok(st.weeks.slice(1).every(w => w.cls.includes('later') && w.days.length === 0 && w.name)
+       && st.weeks[1].name === path.weeks[1].name,
+       `${tag} a week not reached shows its name only`, st.weeks[1]?.name);
+    await page.locator('.tab', {hasText: 'Today'}).tap();
+    s = await screen('today-again');
+    ok(s.today && s.title === 'In the night', `${tag} Today comes back from Story`, s.title);
   } catch (e) {
     ok(false, `${tag} the day stopped`, String(e.message).split('\n')[0]);
   }
@@ -314,6 +355,82 @@ for (const width of [320, 375, 430, 768]) for (const scheme of ['light', 'dark']
      'and nothing they do moves the first Smiski');
   ok(!(mine.houses || []).includes(before.smiski.house) || mine.smiski.house !== before.smiski.house,
      'and they cannot take the first one\'s house');
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ the blink and the page's states (T018b)
+{
+  const anim = (page, id, part = null) => page.evaluate(([i, p]) => getComputedStyle(document.getElementById(i), p).animationName, [id, part]);
+  const shutSeen = page => page.evaluate(() => /^url\("?data:image\/png/.test(getComputedStyle(document.getElementById('me-box'), '::after').backgroundImage));
+  const {ctx, page} = await open(375, 'light');
+  // Loading: the first view held back for a moment.
+  await page.route('**/island/state*', async r => { await sleep(700); await r.continue(); });
+  await page.goto(page_url('states', AT.morning));
+  await page.waitForSelector('#status');
+  const loading = await page.evaluate(() => !document.getElementById('status').hidden && document.getElementById('status-text').textContent);
+  await page.screenshot({path: join(SHOTS, 'state-loading.png'), fullPage: true});
+  ok(loading === 'Loading', 'a slow first view says Loading (T018b)', String(loading));
+  await settle(page);
+  ok(await page.evaluate(() => document.getElementById('status').hidden && !document.getElementById('first').hidden),
+     'and Loading goes once the view is drawn (T018b)');
+  await page.unroute('**/island/state*');
+
+  // Failed: the server says no, the page says why, and Try again works.
+  await page.route('**/island/state*', r => r.fulfill({status: 500, contentType: 'application/json',
+                                                       body: JSON.stringify({ok: false, error: 'The island is asleep. Try again.'})}));
+  await page.reload();
+  await page.waitForSelector('#retry:not([hidden])');
+  const failedText = await page.textContent('#status-text');
+  await page.screenshot({path: join(SHOTS, 'state-failed.png'), fullPage: true});
+  ok(failedText === 'The island is asleep. Try again.', 'a failed first view says why, with Try again (T018b)', failedText);
+  await page.unroute('**/island/state*');
+  await page.locator('#retry').tap();
+  await settle(page);
+  ok(await page.evaluate(() => document.getElementById('status').hidden && !document.getElementById('first').hidden),
+     'and Try again draws the view (T018b)');
+
+  // Offline: a pill at the top, gone when the network comes back.
+  await ctx.setOffline(true);
+  await page.waitForSelector('#offline:not([hidden])', {timeout: 2000}).catch(() => {});
+  const off = await page.evaluate(() => !document.getElementById('offline').hidden);
+  await page.screenshot({path: join(SHOTS, 'state-offline.png'), fullPage: true});
+  ok(off, 'no network shows Offline (T018b)');
+  await ctx.setOffline(false);
+  await page.waitForSelector('#offline', {state: 'hidden', timeout: 2000}).catch(() => {});
+  ok(await page.evaluate(() => document.getElementById('offline').hidden), 'and Offline goes when the network is back (T018b)');
+
+  // Nothing yet: Story before the first evening has no days.
+  await page.fill('#name', 'Pip');
+  await page.locator('#houses .house').first().tap();
+  await page.locator('#start').tap();
+  await settle(page);
+  await page.waitForTimeout(300);
+  const blink = await anim(page, 'me-box', '::after');
+  ok(/blink/.test(blink) && await shutSeen(page), 'your Smiski blinks: eyes shut painted, and shown now and then (T018b)', blink);
+  await page.locator('.tab', {hasText: 'Story'}).tap();
+  await page.waitForSelector('#path .week');
+  await page.screenshot({path: join(SHOTS, 'state-empty.png'), fullPage: true});
+  ok(await page.evaluate(() => !document.getElementById('story-empty').hidden), 'a Story with no days says No days yet (T018b)');
+  await ctx.close();
+
+  // Less motion: no breath and no blink.
+  const calm = await browser.newContext({viewport: {width: 375, height: 760}, reducedMotion: 'reduce', deviceScaleFactor: 2});
+  const p2 = await calm.newPage();
+  await p2.goto(page_url('states', AT.morning));
+  await settle(p2);
+  ok(await anim(p2, 'me-box', '::after') === 'none' && await anim(p2, 'me') === 'none',
+     'a phone set to less motion gets no breath and no blink (T018b)');
+  await calm.close();
+}
+
+// The eyes shut, held still for a picture: the blink's other half.
+{
+  const {ctx, page} = await open(375, 'light');
+  await page.goto(page_url('states', AT.morning));
+  await settle(page);
+  await page.addStyleTag({content: '.me::after { animation: none !important; opacity: 1 !important; }'});
+  await sleep(300);
+  await page.locator('#me-box').screenshot({path: join(SHOTS, 'state-blink.png')});
   await ctx.close();
 }
 

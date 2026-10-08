@@ -1,0 +1,209 @@
+{
+  "week": 20,
+  "name": "The boat race",
+  "days": [
+    {
+      "day": 134,
+      "kind": "wish",
+      "with": "tofu",
+      "at": "quay",
+      "fits": "brave",
+      "news": "Mayor Dorbo pinned a sign at the quay last night. Boat race on Sunday, in pairs.",
+      "moment": "There is a boat race, in pairs. I want to ask Tofu to couple up with me for it.",
+      "pep": {
+        "brave": "Ask Tofu first, before you think too long.",
+        "kind": "Tell Tofu they only have to sit. You paddle.",
+        "silly": "Tell Tofu a boat is just a box that floats."
+      },
+      "turn": {
+        "great": "{name} asks Tofu, and Tofu says yes twice, with a sorry in the middle.",
+        "ok": "{name} asks. Tofu looks at the sea for a long time, then nods once.",
+        "oops": "{name} asks so fast that Tofu hides in a coil of rope. A small hand comes out and waves yes."
+      },
+      "evening": {
+        "great": "I asked Tofu to couple up for the race. Tofu said yes, then sorry, then yes again.",
+        "ok": "Tofu looked at the sea for a long time, then nodded. I think the sea is the hard part.",
+        "oops": "I asked too fast, and Tofu hid in a rope. A hand came out and waved yes, so we are in."
+      },
+      "answers": {
+        "comfort": "You picked Tofu. Tofu will know what that means.",
+        "teach": "Ask once, then wait. Tofu needs the wait.",
+        "laugh": "You two coupled up. The whole quay is talking."
+      }
+    },
+    {
+      "day": 135,
+      "kind": "small",
+      "with": "kabu",
+      "at": "field",
+      "fits": "curious",
+      "news": "Kabu found the planks from the windmill in his barn last night. Every one was still dry.",
+      "moment": "A boat needs wood, and Kabu has the planks from the windmill. I want to build our boat with him.",
+      "pep": {
+        "curious": "Ask Kabu how a boat stays up. He knows odd things.",
+        "kind": "Let Tofu hold the nails. A small job helps.",
+        "silly": "Build it box shaped. Tofu likes boxes."
+      },
+      "turn": {
+        "great": "{name} and Kabu build a small boat from the dry planks. Tofu paints a name on it, very small.",
+        "ok": "Kabu talks about the weather for an hour. Then he shows {name} how the planks fit.",
+        "oops": "{name} nails a plank on upside down. Kabu says boats do not mind, and it floats anyway."
+      },
+      "evening": {
+        "great": "Kabu and I built a boat from the windmill planks. Tofu painted its name on, too small to read.",
+        "ok": "Kabu told me about rain first, then about boats. Boats are planks that keep the sea out.",
+        "oops": "I put one plank on upside down. Kabu says boats do not mind, and he is right."
+      },
+      "answers": {
+        "comfort": "You kept those planks dry all this time. Now they are a boat.",
+        "teach": "Check each nail twice. The sea finds the loose ones.",
+        "laugh": "A boat shaped like a box. Tofu will feel at home."
+      }
+    },
+    {
+      "day": 136,
+      "kind": "small",
+      "with": "rail",
+      "at": "pier",
+      "fits": "silly",
+      "news": "Rail paddled round the pier all night to practise. Nobody watched, so she never fell in.",
+      "moment": "Rail can paddle too, and she says she will teach us. I want to learn it before Sunday.",
+      "pep": {
+        "silly": "Ask Rail to show you, then watch her not fall in.",
+        "curious": "Watch her arms. Where does the paddle go in?",
+        "brave": "Get in the boat first. Rail is right there."
+      },
+      "turn": {
+        "great": "Rail tells {name} to lean forward and bend its knees. {name} remembers the ramp, and the boat goes straight.",
+        "ok": "Rail shows {name} the stroke three times. The boat goes in a circle, then a smaller circle.",
+        "oops": "Everyone on the pier turns to watch Rail show {name} the stroke. So Rail falls in."
+      },
+      "evening": {
+        "great": "Rail said lean forward and bend your knees, like on the ramp. I remembered, and we went straight!",
+        "ok": "We went in circles for a while. Rail said whatever, circles count, and then she fixed my paddle.",
+        "oops": "Everyone watched Rail show me, so she fell in. She came up and said the sea wanted a hug."
+      },
+      "answers": {
+        "comfort": "Rail taught you, and you listened. Both of those are good.",
+        "teach": "Lean forward, bend your knees. It works on a boat too.",
+        "laugh": "Rail fell in. Somebody must have been watching."
+      }
+    },
+    {
+      "day": 137,
+      "kind": "small",
+      "with": "tofu",
+      "at": "pier",
+      "fits": "kind",
+      "news": "Waves slapped the pier all night. Tofu slept in the bow of the boat, under a sack.",
+      "moment": "Tofu is scared of the water and hides in the bow of our boat. I want to help Tofu feel safe.",
+      "pep": {
+        "kind": "Sit near the bow. Talk about the boat, not the sea.",
+        "curious": "Ask Tofu which part of the water is the scary part.",
+        "silly": "Tell Tofu the bow is the best seat. Captains sit there."
+      },
+      "turn": {
+        "great": "{name} sits by the bow and calls the sea a big puddle. Tofu peeks out and holds the rail.",
+        "ok": "{name} talks to Tofu through the sack all afternoon. Tofu stays in, but stops shaking.",
+        "oops": "{name} splashes the water to show it is fine. The splash lands on Tofu, who squeaks."
+      },
+      "evening": {
+        "great": "I told Tofu the sea is a big puddle with fish in it. Tofu held the rail and looked, for a whole minute.",
+        "ok": "Tofu stayed under the sack, but stopped shaking. I talked about Mochi's bread, which always helps.",
+        "oops": "I splashed to show the water was fine, and I got Tofu wet. Tofu said sorry to me, which was wrong."
+      },
+      "answers": {
+        "comfort": "You did not push Tofu. You stayed, and that works.",
+        "teach": "A scary thing gets smaller when you name its parts.",
+        "laugh": "Tofu said sorry for being splashed. Classic Tofu."
+      }
+    },
+    {
+      "day": 138,
+      "kind": "big",
+      "with": "tofu",
+      "at": "quay",
+      "fits": "brave",
+      "news": "The sea was flat as a plate all night. Even the far hill kept still for the race.",
+      "moment": "Today is the race round the island, with Tofu in my boat. We are going all the way round.",
+      "pep": {
+        "brave": "All the way round. Tofu is watching how you do it.",
+        "kind": "Tell Tofu when a wave is coming. No surprises.",
+        "curious": "What does the island look like from the back?"
+      },
+      "turn": {
+        "great": "{name} paddles all the way round the island. Tofu sits up in the bow and calls out the waves.",
+        "ok": "{name} and Tofu come in last, but they come in. The whole quay claps for them.",
+        "oops": "{name} paddles round the island the wrong way. It comes in first, from the wrong side."
+      },
+      "evening": {
+        "great": "We went all the way round, and Tofu called out every wave. Tofu has a big voice for waves!",
+        "ok": "We came in last, and everyone clapped. Tofu waved from the bow, and Tofu never waves.",
+        "oops": "We went round the wrong way and came in first, backwards. Dorbo gave us a ribbon for it."
+      },
+      "answers": {
+        "comfort": "You took Tofu all the way round. That was the real race.",
+        "teach": "Next time, start slow and finish fast. Rail does that.",
+        "laugh": "The wrong way round, and still home. Very you."
+      }
+    },
+    {
+      "day": 139,
+      "kind": "weekend",
+      "with": "nori",
+      "at": "quay",
+      "fits": "silly",
+      "news": "Captain Nori rang the ferry bell at midnight, for the boats. He told the fish story twice.",
+      "moment": "Nori looks at every boat at the quay today. I want to show him ours, and ask about his fish.",
+      "pep": {
+        "silly": "Ask if the fish could beat your boat in a race.",
+        "curious": "Ask Nori which boat he would take to sea.",
+        "kind": "Thank Nori for your helmet. He never said it was him."
+      },
+      "turn": {
+        "great": "Nori says the boat is ready for the sea. Then the fish in his story eats a whole boat.",
+        "ok": "Nori tells the fish story, and the fish is too big for the sea. Only the far hill could eat it, he says.",
+        "oops": "{name} asks if Nori sent its helmet, long ago. Nori looks at the sea and hums."
+      },
+      "evening": {
+        "great": "Nori said our boat is ready for the sea. His fish ate a boat in the story, but not ours.",
+        "ok": "Nori's fish is so big now that only the far hill could eat it. Nori knows about the hill!",
+        "oops": "I asked Nori about my helmet, and he hummed at the sea. That is a yes, from Nori."
+      },
+      "answers": {
+        "comfort": "Nori looked after you from the start. Now you look after Tofu.",
+        "teach": "Thank people for old things too. It still counts.",
+        "laugh": "A fish only a hill could eat. Nori has outdone himself."
+      }
+    },
+    {
+      "day": 140,
+      "kind": "feast",
+      "with": "rail",
+      "at": "quay",
+      "fits": "kind",
+      "news": "Rail fished her boat out of the sea all night. It tipped over at the very end of the race.",
+      "moment": "It is the race feast at the quay. Rail's boat tipped over, and I want to sit with her.",
+      "pep": {
+        "kind": "Sit with Rail. She sat alone at the picnic too.",
+        "silly": "Tell Rail she won the prize for best splash.",
+        "brave": "Ask Rail to race with you next year. Mean it."
+      },
+      "turn": {
+        "great": "{name} shares Mochi's boat loaf with Rail. She says that next year the two of them race together.",
+        "ok": "{name} sits by Rail at the edge of the feast. Tofu comes and sits on her other side.",
+        "oops": "{name} cheers for Rail so loud that everyone looks at her. She falls off the quay, into the sea."
+      },
+      "evening": {
+        "great": "I shared the boat loaf with Rail. She said whatever, next year we race together.",
+        "ok": "I sat with Rail at the edge, and Tofu came too. The edge was full, for once.",
+        "oops": "I cheered for Rail too loud, and everyone looked. She fell off the quay, but she was laughing."
+      },
+      "answers": {
+        "comfort": "You saw who was alone at the feast. Rail saw you once, too.",
+        "teach": "A friend who loses still wants company. Maybe more.",
+        "laugh": "Rail fell in at a feast. That is a tradition now."
+      }
+    }
+  ]
+}

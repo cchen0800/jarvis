@@ -132,7 +132,9 @@ class TheBedroom(unittest.TestCase):
 
 class TheSavedIslandsMessage(unittest.TestCase):
     def test_no_smiski_yet_is_an_empty_town(self) -> None:
-        self.assertEqual(island.tv(island.new(7), at(9)), {"v": 1, "smiskis": []})
+        self.assertEqual(island.tv(island.new(7), at(9)),
+                         {"v": 1, "smiskis": [], "hill": {"day": 0, "here": True, "does": None},
+                          "feast": None})
 
     def test_it_holds_the_smiski_and_no_typed_text_but_the_name(self) -> None:
         isl = play_to(started(), "moment")
@@ -144,6 +146,25 @@ class TheSavedIslandsMessage(unittest.TestCase):
         text = json.dumps(tv)
         for word in ("needs", "mood", "shells", "today", "news", "moment"):
             self.assertNotIn(f'"{word}"', text)
+
+    def hill_on(self, day: int) -> dict:
+        isl = started()
+        isl["players"]["owner"]["day"] = day
+        return island.tv(isl, at(9))["hill"]
+
+    def test_the_far_hill_does_what_the_owners_day_says(self) -> None:
+        self.assertEqual(self.hill_on(131), {"day": 131, "here": True, "does": "eye"})
+        self.assertEqual(self.hill_on(180), {"day": 180, "here": True, "does": "head"})
+
+    def test_the_far_hill_is_gone_while_tj_is_lost(self) -> None:
+        self.assertEqual(self.hill_on(164), {"day": 164, "here": False, "does": None})
+
+    def test_the_far_hill_is_back_and_still(self) -> None:
+        self.assertEqual(self.hill_on(167), {"day": 167, "here": True, "does": None})
+        self.assertEqual(self.hill_on(12), {"day": 12, "here": True, "does": None})
+
+    def test_the_far_hill_is_still_after_day_180(self) -> None:
+        self.assertEqual(self.hill_on(190), {"day": 190, "here": True, "does": None})
 
     def test_it_changes_nothing(self) -> None:
         isl = started()
@@ -279,6 +300,29 @@ class TheDragNumber(unittest.TestCase):
         d.put(tvos.validate_island({"type": "island", "look": {"turn": 2, "drag": 9}}))
         clock.go(1)
         self.assertEqual(sent[-1]["island"]["look"]["drag"], 9)
+
+
+
+class TheButton(unittest.TestCase):
+    """T031c: the button beside the stick is one more press through the door."""
+
+    def test_a_press_is_true_and_alone(self) -> None:
+        self.assertEqual(tvos.validate_island({"type": "island", "press": True}), {"type": "island", "press": True})
+        for bad in ({"press": 1}, {"press": "pat"}, {"press": None}, {"press": True, "fly": "qs"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                tvos.validate_island({"type": "island", **bad})
+
+    def test_the_door_gives_the_press_its_own_slot(self) -> None:
+        d, sent, clock = door()
+        d.put(tvos.validate_island({"type": "island", "steer": {"x": 1, "y": 0}}))
+        d.put(tvos.validate_island({"type": "island", "press": True}))
+        clock.go(1)
+        last = sent[-1]["island"]
+        self.assertEqual(last["press"], {"n": last["steer"]["n"] + 1, "who": "owner"})
+        self.assertEqual(last["steer"]["x"], 1)
+
+    def test_the_page_counts_a_press(self) -> None:
+        self.assertIn("'press'", (ROOT / "design" / "village" / "game.js").read_text().split("export const MOVES")[1].split("\n")[0])
 
 
 if __name__ == "__main__":

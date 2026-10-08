@@ -139,11 +139,28 @@ on it, in short pieces, and fade out far away so they do not shimmer. The
 sea turns a deeper blue (`pal.sea[3]`) as it goes away from the camera, and
 it ends in a clean line at the pale sky, at the middle of `haze`. On the
 side of the sun the water is a little brighter, with a few small sparkles.
-It is all in the one sea shader in `town.js`, so a frame costs about the
+Each small square of sea (0.8 wide) holds one sparkle at a random place
+that blinks on its own clock, so the sparkles never stand in even rows
+(they did until 2026-10-07, like a screen door, seen from the back and the
+left). `node design/village/dots_check.mjs` photographs all four sides and
+says WRONG where white dots on the sea share one step. A high sun's
+reflection lands far out, so on the sun's side (where the flat way from the
+camera to the water points toward the sun, `path`) the near sea has a glint
+path of its own: the sparkles there are a little larger, lit longer and full
+white. `node design/village/glint_check.mjs` says WRONG if, from the front,
+the right half of the near sea does not show 20 more sparkles than the
+left, or if they do not change in one second. It is all in the one sea shader in `town.js`, so a frame costs about the
 same. `node design/village/sea_check.mjs` checks it from the front: light
 crests, no dark blobs, a far sea darker than the near sea, a sharp line at
 the sky, and crests that move in one second. `game/shots/look-sea-before.jpg`
 and `look-sea-front.jpg` show before and after.
+
+**The four short posts on the stone walk** by the pier are a warm grey
+stone (`pal.bollard`), not black, since 2026-10-08: from the couch a dark
+post read as a hole. `node design/village/bollard_check.mjs` says WRONG if
+one is darker than the house doors from the front. The swing, the rails and
+the windmill's axle keep the dark `pal.post`, so they keep a clear outline.
+Their places are `BOLLARDS` in `plan.js`, read by both the town and the check.
 
 **Street lamps look like toys** (since 2026-10-07). The 28 lamps stand
 where `plan.js` puts them, but each is a thin post in soft sage green with
@@ -152,6 +169,82 @@ a cream globe (`pal.lamp` in `town.js`), not a dark pole.
 darker than the house doors (it reads each post at two heights, so a Smiski
 with a dark hat in front of one does not count). `game/shots/look-lamps-couch.jpg`
 is the town at couch size.
+
+**The stone walk ends cleanly** (since 2026-10-07). At each end of the quay
+the ground is all stone or all earth, never a see-through mix, and the
+earth starts right at the grass, so no sand shows between them. The switch
+is where the shore is half quay (`stone` in `groundMap`, `town.js`), and the
+grass's soft edge stops at the stone. `node design/village/quay_check.mjs`
+checks both ends from the front: under 4 dots in 100 may be a mix.
+`game/shots/look-quay-ends.jpg` shows the walk and its two ends.
+
+**The grass meets the walk in one smooth line** (since 2026-10-08). Near the
+shore the ground's rings of points bend with it: at every angle one ring
+lies on the grass's edge and one on the water's (`bend` in `town.js`). So
+where the grass edge moves in at each end of the quay, the drop to the stone
+runs along the rings, not across them in teeth. The cliff's colours follow
+the same edge on both sides of each slice. `node
+design/village/slope_check.mjs` follows the grass's lower edge at each end
+from the front and says WRONG if over 6 columns in 100 sit off the smooth
+line (the page before had 9 and 17). `game/shots/look-quay-end-left.jpg` and
+`look-quay-end-right.jpg` are the two ends at 3840 by 2160.
+
+**The cliffs are soft bands** (since 2026-10-07). From the grass down to the
+sea: a lip of grass, then three bands of earth, each a third of the cliff's
+height and darker towards the sea, with a soft step between two (`CLIFF` and
+`pal.earth`, `earth1`, `earth3` in `town.js`). Each slice of the ground's
+picture is solid, so two slices that overlap draw no darker stripe. The old
+see-through slices drew a soft stripe every 11 dots, and it shimmered as the
+view turned. `node design/village/cliff_check.mjs` reads the cliff along the
+shore at three heights, checks the bands get darker in two steps, and checks
+20 pictures while the view turns. `game/shots/look-cliff-bands.jpg` shows it.
+
+**The lawns have soft patches** (since 2026-10-07). Under the 340 small
+spots, 60 large faint patches of a lighter and a darker green
+(`pal.grass1`, `pal.grass3` in `town.js`) are painted once into the ground's
+picture, so a frame costs nothing more. `node design/village/grass_check.mjs`
+reads that picture itself (a canvas the page never shows), keeps the open
+lawn in the sun, and evens it out over 5 squares of 24 dots, the way a couch
+sees it. It asks for a spread of at least 14 between the light and the dark
+lawn (it was 10.8 before, now 17.6) and no step over 7 between two squares
+side by side. `game/shots/look-grass-patches.jpg` shows it.
+
+**The grass is darker round each tree** (since 2026-10-07). `town.js` keeps
+each tree's place and size, and the ground's picture paints a soft spot of
+`pal.grass3` round each one, wider than its shadow. In the forest the spots
+meet, so the floor there is the dark green itself. The picture keeps the trees
+it drew (`trees` and `box` on the canvas), so `grass_check.mjs` compares the
+grass just past each tree's shadow with open grass clear of every tree. It
+asks for at least 6 darker at the middle tree (it was -1.9 before, now 9.6).
+`game/shots/look-grass-trees.jpg` shows it.
+
+**The rocks in the sea stand in groups** (since 2026-10-07). `ROCKS` in
+`plan.js` puts 17 rocks in six small groups under the cliffs, each a big rock
+with two or three smaller ones. Each rock has a thin flat ring of white foam
+where it meets the water, fused with the rest, so a frame costs nothing more.
+`node design/village/rock_check.mjs` reads the plan and fails a rock that
+stands alone, more than eight groups, or a group of one size (before: 19
+rocks in 19 groups). `game/shots/look-rock-groups.jpg` shows a group.
+
+**The boats float** (since 2026-10-08). `BOATS` and `HULL` in `plan.js` hold
+the five boats. Under each, still while the boat rocks, lies a soft dark patch
+of water (its shadow), and two thin white rings grow out from its edge to half
+again its size every 3 seconds and fade, half a cycle apart. The patch and the
+rings are see-through, so they are not fused: three small meshes per boat, 15
+in all, and `tick` sets each ring's size and how clear it is.
+`node design/village/boat_check.mjs` reads the sea round each boat in open
+water from the front, in six pictures half a second apart. It asks the water
+just past the hull to be 12 darker than plain sea, a ring 16 lighter, and the
+light to move from one distance to another by 15 (before: at most 2.9, 11.1
+and 6.4; now 34 to 50, 23 to 26, and 28 to 36). From the front the blue and
+the yellow boat count; the red one by the pier has the pier in its plain sea.
+`game/shots/look-boats-float.jpg` shows two boats, 1.5 seconds apart.
+
+**One command runs every look check:** `node design/village/look_check.mjs`
+runs the nine checks above (sun, sea, lamps, stone walk, cliffs, grass,
+rocks, sparkles in rows, boats) and ends
+with "all clear". The gate runs none of them, so run it after any change to
+theme 78, and add each new look check to its list.
 
 - `compare.jpg`: the box beside the same pose drawn as A, B and C.
 - `poses.jpg`: the bare Smiski in six poses, drawn as B.

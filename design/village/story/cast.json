@@ -5,12 +5,12 @@
   "wasabi": {"name": "Wasabi",       "home": "square",     "body": 11, "arrives": 1},
   "yuzu":   {"name": "Old Yuzu",     "home": "hut",        "body": 21, "arrives": 1},
   "kabu":   {"name": "Kabu",         "home": "field",      "body": 49, "arrives": 1},
-  "pico":   {"name": "Pico",         "home": "playground", "body": 33, "arrives": 1},
-  "poco":   {"name": "Poco",         "home": "playground", "body": 32, "arrives": 1},
-  "lin":    {"name": "Sir Lin",      "home": "hall",       "body": 14, "arrives": 1},
-  "ko":     {"name": "Sir Ko",       "home": "hall",       "body": 15, "arrives": 1},
-  "dango":  {"name": "Mayor Dango",  "home": "hall",       "body": 13, "arrives": 1},
+  "pico":   {"name": "Nav Nav",      "home": "playground", "body": 33, "arrives": 1},
+  "poco":   {"name": "McGov",        "home": "playground", "body": 32, "arrives": 1},
+  "lin":    {"name": "Sir Gorran",   "home": "hall",       "body": 14, "arrives": 1},
+  "ko":     {"name": "Sir Tibb",     "home": "hall",       "body": 15, "arrives": 1},
+  "dango":  {"name": "Mayor Dorbo",  "home": "hall",       "body": 13, "arrives": 1},
   "luna":   {"name": "Luna",         "home": "tower",      "body": 26, "arrives": 1},
   "tofu":   {"name": "Tofu",         "home": "beach",      "body": 47, "arrives": 17},
-  "neko":   {"name": "Neko",         "home": "square",     "body": null, "arrives": 1}
+  "neko":   {"name": "TJ",           "home": "square",     "body": null, "arrives": 1}
 }

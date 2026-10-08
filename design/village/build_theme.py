@@ -9,7 +9,7 @@ nothing beside it), and it must not make the TV wait. So this script:
    and writes them out as plain values. Each of the town's 50 Smiskis is those
    packs again, with only its own pieces on, in its own colours.
 2. Puts ink.js, plan.js, orbit.js, town.js, pack.js, life.js and folk.js into the page,
-   each in its own scope.
+   each in its own scope. The app alone also gets cycle.js, day and night.
 3. Writes theme.html with both inside it.
 4. Writes the same town as an app, for the Island button on the remote
    (APP = True): livingroom/public/games/island.html, .css and .js. The app
@@ -36,6 +36,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 APP = True   # also write the island app (step 4)
 APP_DIR = HERE.parent.parent / "livingroom" / "public" / "games"
 PARTS = ["ink", "plan", "close", "orbit", "town", "pack", "cat", "life", "game", "folk"]  # in the order they need each other
+APP_PARTS = PARTS + ["cycle"]   # the app alone has day and night (cycle.js); theme 78 keeps the day
 
 
 def bake(cells):
@@ -87,7 +88,9 @@ def main():
         sys.exit("The code holds text that would end the page's script early.")
     OUT.write_text(page)
     if APP:
-        write_app(page, script)
+        app = (HERE / "theme.html").read_text().replace("/*CODE*/", "".join(scoped(name) for name in APP_PARTS))
+        app = app.replace("/*BAKED*/null", text)
+        write_app(app, app.split('<script type="module">', 1)[1].rsplit("</script>", 1)[0])
     (HERE / "baked.js").write_text("// Built by build_theme.py. Not kept in git.\nexport default " + text + ";\n")
     points = sum(len(part["p"]) * 3 // 4 // 6 for figure in baked["packs"].values() for part in figure)
     print(f"{OUT.relative_to(HERE.parent.parent)}: {len(page) / 1e6:.2f} MB, {baked['count']} Smiskis "

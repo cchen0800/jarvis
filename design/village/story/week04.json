@@ -9,7 +9,7 @@
       "at": "beach",
       "fits": "brave",
       "news": "Mochi left a note on every door in the night. Picnic on the beach, Sunday.",
-      "moment": "There is a picnic on the beach on Sunday. I want to go and see the spot first.",
+      "moment": "I got a note! A picnic on the beach, and I want to see the spot first.",
       "pep": {
         "brave": "Walk to the spot. Then Sunday is a walk you know.",
         "kind": "Mochi wants you there. Go see where she will sit.",
@@ -47,16 +47,16 @@
       "turn": {
         "great": "{name} carries a basket all the way to Mochi's cart. Mochi gives it a bun.",
         "ok": "{name} carries the smallest basket, very slowly, and drops nothing.",
-        "oops": "{name} trips, and three rolls bounce off down the street. Neko catches one."
+        "oops": "{name} trips, and three rolls bounce off down the street. TJ catches one."
       },
       "evening": {
         "great": "I carried a whole basket. Mochi gave me a bun and called me her helper.",
         "ok": "I had the smallest basket. It was still very heavy, for a small basket.",
-        "oops": "Three rolls ran away down the street. Neko caught one and kept it."
+        "oops": "Three rolls ran away down the street. TJ caught one and kept it."
       },
       "answers": {
         "comfort": "Mochi had help today. Help from you.",
-        "teach": "Hold the basket close. It feels lighter that way.",
+        "teach": "All your rolls in one basket. Hold it close.",
         "laugh": "Those rolls wanted to get to the picnic early."
       }
     },
@@ -66,17 +66,17 @@
       "with": "dango",
       "at": "hall",
       "fits": "silly",
-      "news": "Mayor Dango practised his picnic speech at the hall until the moon went down.",
-      "moment": "Mayor Dango is talking to the empty hall. I want to listen from the door.",
+      "news": "Mayor Dorbo practised his picnic speech at the hall until the moon went down.",
+      "moment": "Mayor Dorbo is talking to the empty hall. I want to listen from the door.",
       "pep": {
         "silly": "Count how many times he says brief.",
         "brave": "Stand in the doorway. A speech needs a crowd.",
         "curious": "What does a mayor say to an empty room?"
       },
       "turn": {
-        "great": "Dango sees {name} and shouts, \"A crowd!\" He gives the whole speech to it.",
+        "great": "Dorbo sees {name} and shouts, \"A crowd!\" He gives the whole speech to it.",
         "ok": "{name} listens from the door and counts seven times he says brief.",
-        "oops": "{name} sneezes. Dango bows and says, \"Thank you, thank you.\""
+        "oops": "{name} sneezes. Dorbo bows and says, \"Thank you, thank you.\""
       },
       "evening": {
         "great": "The mayor gave his whole speech just to me. I clapped, and he bowed four times.",
@@ -95,7 +95,7 @@
       "with": "pico",
       "at": "pond",
       "fits": "curious",
-      "news": "Pico and Poco left a leaf boat on the pond. By morning it had sunk.",
+      "news": "Nav Nav and McGov left a leaf boat on the pond. By morning it had sunk.",
       "moment": "The twins are playing at the pond. I want to sit a little closer than last time.",
       "pep": {
         "curious": "What are they building? Get close enough to see.",
@@ -103,14 +103,14 @@
         "silly": "Sit like a duck. Nobody minds a duck."
       },
       "turn": {
-        "great": "{name} sits one rock away from the twins. Pico hands it a leaf boat.",
+        "great": "{name} sits one rock away from the twins. Nav Nav hands it a leaf boat.",
         "ok": "{name} scoots closer, then closer, then stops at the bench.",
         "oops": "{name} scoots too close, and slides into the shallow end."
       },
       "evening": {
-        "great": "Pico gave me a leaf boat. Poco said it was a bad boat, but it floated.",
+        "great": "Nav Nav gave me a leaf boat. McGov said it was a bad boat, but it floated.",
         "ok": "I got as far as the bench, and the twins waved. I think it was at me.",
-        "oops": "My feet went in the pond. Poco said, \"That was a bit us.\""
+        "oops": "My feet went in the pond. McGov said, \"That was a bit us.\""
       },
       "answers": {
         "comfort": "Closer than last week. A bit more every time.",
@@ -154,7 +154,7 @@
       "at": "beach",
       "fits": "silly",
       "news": "Lanterns went up along the beach before dawn. The guards checked each one twice.",
-      "moment": "The picnic starts with Mayor Dango's speech. I want to stay on the blanket for all of it.",
+      "moment": "The picnic starts with Mayor Dorbo's speech. I want to stay on the blanket for all of it.",
       "pep": {
         "silly": "Guess how long it lasts. Then guess longer.",
         "brave": "Stay put. You know this blanket now.",
@@ -163,7 +163,7 @@
       "turn": {
         "great": "{name} stays for the whole speech and claps in all the right places.",
         "ok": "{name} slips off the blanket halfway, then sneaks back for the end.",
-        "oops": "{name} claps too early. Dango says, \"I was not done,\" and goes on."
+        "oops": "{name} claps too early. Dorbo says, \"I was not done,\" and goes on."
       },
       "evening": {
         "great": "The speech went on until lunch. I clapped eleven times, and I stayed.",
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "You stayed with a whole crowd. That is new for you.",
         "teach": "Clap when the mayor bows. He bows a lot.",
-        "laugh": "Mayor Dango is probably still talking."
+        "laugh": "Mayor Dorbo is probably still talking."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "Rail laughed at the gull, not at you. Gulls are silly.",
         "teach": "Next picnic, hold your lunch with both hands.",
-        "laugh": "That gull had the best picnic of anyone."
+        "laugh": "That gull should be dumped from the island tonight."
       }
     }
   ]

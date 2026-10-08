@@ -110,6 +110,14 @@ export const POSES = {
     sh: [0.088, 0.59, -0.03], el: [0.165, 0.47, 0.03], ha: [0.12, 0.405, 0.13],
     hip: [0.07, 0.355, 0], kn: [0.074, 0.335, 0.14], ft: [0.078, 0.175, 0.17],
   },
+  // Down on its heels by TJ: knees bent, the back leant over him, one hand
+  // low and forward on his back, the other on its knee.
+  pat: {
+    pelvis: [0, 0.27, -0.07], chest: [0, 0.42, 0.01], head: [0, 0.66, 0.08],
+    sh: [0.088, 0.465, 0.01], hip: [0.07, 0.245, -0.06], kn: [0.076, 0.215, 0.1], ft: [0.074, 0.066, 0],
+    elR: [0.15, 0.35, 0.16], haR: [0.11, 0.25, 0.29],
+    elL: [-0.165, 0.33, 0.06], haL: [-0.115, 0.235, 0.12],
+  },
   // Both hands forward, under a thing that is carried.
   carry: {el: [0.165, 0.475, 0.07], ha: [0.12, 0.455, 0.2]},
   // The same hands on the legs of `walk`.
@@ -338,7 +346,8 @@ function face(P, ink, look) {
     m.layers.set(1);   // layer 1: drawn, but gets no outline of its own
     g.add(m);
   };
-  for (const u of [-0.36, 0.36]) put(new THREE.Shape().absellipse(u, 0.14, 0.064, 0.066, 0, Math.PI * 2));
+  // Shut eyes (P.shut, the phone's blink) are a thin line where the dots were.
+  for (const u of [-0.36, 0.36]) put(new THREE.Shape().absellipse(u, 0.14, 0.064, P.shut ? 0.014 : 0.066, 0, Math.PI * 2));
   // The mouth: flat under, arched over.
   const w = 0.14, h = 0.07, my = -0.245;
   const mouth = new THREE.Shape();
@@ -476,9 +485,10 @@ const EXTRAS = {
 // whether it takes that piece's colour (`tint`). So one built figure can be
 // shown again with fewer pieces and in other colours (pack.js), and the slow
 // work is done once for each pose.
-export function makeSmiski({pose = 'stand', wear = [], skin, mat, ink, look = [0, 0]}) {
+export function makeSmiski({pose = 'stand', wear = [], skin, mat, ink, look = [0, 0], shut = false}) {
   const P = joints(pose);
   P.look = look;
+  P.shut = shut;
   const g = new THREE.Group();
   const figure = new THREE.Group();
   figure.add(grow(body(P), skin), face(P, ink || new THREE.MeshBasicMaterial({color: FACE, side: THREE.DoubleSide}), look));

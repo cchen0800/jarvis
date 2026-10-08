@@ -1,0 +1,209 @@
+{
+  "week": 16,
+  "name": "The top",
+  "days": [
+    {
+      "day": 106,
+      "kind": "wish",
+      "with": "yuzu",
+      "at": "stairs",
+      "fits": "brave",
+      "news": "Someone left a walking stick at the bottom of the stairs last night. It is very small.",
+      "moment": "I am climbing the whole mountain, to the very top. I packed two snacks, to be safe.",
+      "pep": {
+        "brave": "The top is yours. Go and get it.",
+        "kind": "Pack one more snack for Yuzu. She is at the rock.",
+        "curious": "Ask Yuzu what the top looks like."
+      },
+      "turn": {
+        "great": "{name} takes the small stick and climbs past the hut before lunch. Yuzu waves it on.",
+        "ok": "{name} climbs to the hut and stops for tea. The top can wait one more day.",
+        "oops": "{name} eats both snacks on the first flight. It goes back down for a third."
+      },
+      "evening": {
+        "great": "I got past the hut before lunch! Yuzu waved me on, and I waved back with my stick.",
+        "ok": "I made it to the hut and had tea. The top is not going anywhere.",
+        "oops": "I ate both snacks on the first flight. Snacks are heavy, so it was a smart plan, really."
+      },
+      "answers": {
+        "comfort": "You started the biggest climb on the island.",
+        "teach": "Climb in the morning. Rest when the sun is high.",
+        "laugh": "Two snacks, one flight. A fair trade."
+      }
+    },
+    {
+      "day": 107,
+      "kind": "small",
+      "with": "rail",
+      "at": "stairs",
+      "fits": "silly",
+      "news": "Rail skated down the stairs last night. She says she did not fall, but TJ saw her fall.",
+      "moment": "Rail wants to come up the stairs with me. I want to show her the way, for once.",
+      "pep": {
+        "silly": "Bet Rail she cannot skate up stairs.",
+        "kind": "Offer to carry her board for a flight.",
+        "brave": "Lead the way. You know these stairs now."
+      },
+      "turn": {
+        "great": "{name} leads Rail up three flights. Rail shrugs and says it is good at this.",
+        "ok": "Rail tries to skate up the stairs and gives up on step two. {name} carries the board.",
+        "oops": "{name} watches Rail, so Rail falls. She says the stairs came up to say hi."
+      },
+      "evening": {
+        "great": "I led Rail up three flights, and she said I was good at this. She said whatever first, but still.",
+        "ok": "Rail tried to skate up stairs and quit on step two. I carried her board, and I was nice about it.",
+        "oops": "Rail fell because I was watching. I said I would look away next time, to help."
+      },
+      "answers": {
+        "comfort": "You showed Rail something. That is new.",
+        "teach": "Lead from one step ahead, not ten.",
+        "laugh": "Rail against the stairs. The stairs won."
+      }
+    },
+    {
+      "day": 108,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "stairs",
+      "fits": "kind",
+      "news": "Wasabi wrote three pages about the stairs last night. Page one says they are too steep.",
+      "moment": "Wasabi is coming up the mountain, only to complain about it. I want him to come anyway.",
+      "pep": {
+        "kind": "Let him complain. Walk next to him anyway.",
+        "silly": "Bet he fills a page before the hut.",
+        "curious": "Ask Wasabi what page two says."
+      },
+      "turn": {
+        "great": "Wasabi climbs two flights and complains the whole way. At the top he says the view is fine.",
+        "ok": "Wasabi stops after one flight and sits. {name} sits with him, and he writes.",
+        "oops": "{name} reads Wasabi's notebook out loud by mistake. Page two is about how brave it is."
+      },
+      "evening": {
+        "great": "Wasabi complained for two whole flights. At the top he said the view was fine.",
+        "ok": "Wasabi sat after one flight, so I sat too. He wrote, and I looked at the town.",
+        "oops": "I read page two out loud by mistake, and it said I was brave. Wasabi went very red."
+      },
+      "answers": {
+        "comfort": "You got Wasabi up a mountain. Nobody else could.",
+        "teach": "Some people say yes by complaining. Listen for it.",
+        "laugh": "Page two is your fan letter."
+      }
+    },
+    {
+      "day": 109,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "lake",
+      "fits": "curious",
+      "news": "The lake sat flat and still all night. Not one drop got past the big rock.",
+      "moment": "I reached the lake! I want to rest by it and look at the rock before we push.",
+      "pep": {
+        "curious": "Walk round the rock. Find where to push.",
+        "kind": "Rest with Yuzu. She climbed too.",
+        "silly": "Tell the rock it has to go. Politely."
+      },
+      "turn": {
+        "great": "{name} walks all round the rock and finds a flat spot. Yuzu says, \"Push here.\"",
+        "ok": "{name} sits by the lake with Yuzu. They share a snack and look at the rock.",
+        "oops": "{name} leans on the rock to rest. The rock stays, and {name} slides into the lake."
+      },
+      "evening": {
+        "great": "I found a flat spot on the rock. Yuzu says that is where we push.",
+        "ok": "Yuzu and I shared my snack by the lake. The rock looked very big, and very sure of itself.",
+        "oops": "I leaned on the rock and slid into the lake. The rock did not even notice."
+      },
+      "answers": {
+        "comfort": "Resting is part of climbing. You did both.",
+        "teach": "Push low, with your legs, not your arms.",
+        "laugh": "The rock won this time. Next time is yours."
+      }
+    },
+    {
+      "day": 110,
+      "kind": "big",
+      "with": "yuzu",
+      "at": "peak",
+      "fits": "brave",
+      "news": "The wind on the top blew all night. Out at sea, the hill shaped like a cat rolled over.",
+      "moment": "Today Yuzu and I push the rock. Then I go to the very top and plant my flag.",
+      "pep": {
+        "brave": "Push with everything. Then climb the last bit.",
+        "kind": "Push together with Yuzu, on three.",
+        "silly": "Shout at the rock first. Rocks hate shouting."
+      },
+      "turn": {
+        "great": "{name} and Yuzu push, and the rock tips over. Water runs, and {name} plants its flag on top.",
+        "ok": "{name} and Yuzu push three times before the rock moves. On top, the flag goes in a bit crooked.",
+        "oops": "{name} pushes on the wrong side first. On the right side, the rock tips and water runs."
+      },
+      "evening": {
+        "great": "We pushed the rock, and the water came back! My flag is on the very top now.",
+        "ok": "It took three pushes. My flag is a bit crooked, but it is on the top.",
+        "oops": "I pushed the wrong side first, and Yuzu waited. Then we did it right, and the water ran."
+      },
+      "answers": {
+        "comfort": "You went all the way up. The whole town can see your flag.",
+        "teach": "At the top, look back down. See how far you came.",
+        "laugh": "Your legs must be noodles. Happy noodles."
+      }
+    },
+    {
+      "day": 111,
+      "kind": "weekend",
+      "with": "lin",
+      "at": "square",
+      "fits": "silly",
+      "news": "Water ran down the mountain all night. By morning the pond was full again.",
+      "moment": "The water is back, and Sir Gorran is guarding the fountain. I want to tell him he can rest.",
+      "pep": {
+        "silly": "Salute Sir Gorran first. He likes that.",
+        "kind": "Tell Sir Gorran he kept the last puddle well.",
+        "curious": "Ask Sir Gorran what he guards now."
+      },
+      "turn": {
+        "great": "{name} salutes Sir Gorran. Sir Gorran salutes back and says, \"The puddle is now a pond.\"",
+        "ok": "Sir Gorran says the fountain is too quiet, so he is watching it. {name} watches too.",
+        "oops": "{name} leans over the fountain, and it gurgles in its face. Sir Gorran calls it an attack."
+      },
+      "evening": {
+        "great": "Sir Gorran saluted me and said the puddle is now a pond. He is very proud of that puddle.",
+        "ok": "The fountain was too quiet for Sir Gorran, so we watched it together. Nothing happened, and he liked that.",
+        "oops": "The fountain gurgled in my face. Sir Gorran wrote it down as an attack, again."
+      },
+      "answers": {
+        "comfort": "The guards waited a long time. You brought the water back to them.",
+        "teach": "Thank the ones who waited.",
+        "laugh": "The fountain fights back now. Sir Gorran is ready."
+      }
+    },
+    {
+      "day": 112,
+      "kind": "feast",
+      "with": "ko",
+      "at": "square",
+      "fits": "kind",
+      "news": "Mochi baked all night for the water feast. She named every loaf after a raindrop.",
+      "moment": "Today is the water feast in the square. I want to bring Sir Tibb a cup from the fountain.",
+      "pep": {
+        "kind": "Give Sir Tibb the first cup. He kept the door.",
+        "silly": "Stand well back from the fountain. Just in case.",
+        "brave": "Say a few words at the feast. You can."
+      },
+      "turn": {
+        "great": "The fountain splashes both guards. Sir Tibb drinks the cup {name} brings and says, \"Indeed.\"",
+        "ok": "{name} brings Sir Tibb a cup. Then the fountain splashes him anyway, from behind.",
+        "oops": "{name} fills the cup, and the fountain splashes {name}, the guards and Dorbo."
+      },
+      "evening": {
+        "great": "The fountain splashed both guards! Sir Tibb drank my cup and said, \"Indeed.\"",
+        "ok": "I gave Sir Tibb a cup. Then the fountain splashed him from behind, and he saluted it.",
+        "oops": "The fountain got me, the guards and Dorbo, all at once. Dorbo cut a ribbon for it."
+      },
+      "answers": {
+        "comfort": "You climbed a mountain, and now the whole island has water.",
+        "teach": "At a feast, serve the quiet ones first.",
+        "laugh": "Wet guards. Very safe, very wet."
+      }
+    }
+  ]
+}

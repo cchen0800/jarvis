@@ -11,24 +11,56 @@
 //   const close = makeClose(() => [x, y, z]);   the spot of the Smiski's feet
 //   close.step(dt, circle)   each frame: the pose to use now, where `circle`
 //                            is the slow circle's own pose; null when it is over
+//   makeClose(spot, CLOSE, from, wait)   the same, and the stay does not end
+//                            while `wait()` is true (the day's moment, FD001)
 //   makeClose(spot, PLACE, from)   a flight to a place on the map (T029):
 //                            PLACE's numbers, and it sets off from the pose
 //                            `from` (where an earlier flight had the camera)
 //   round(at, focus)         the pose of a camera turned by hand round a place
 //                            it flew to (F005); `at` is {turn, tilt, zoom}
 //   makeBack(from)           a flight from the pose `from` back to the circle
-import {HOUSES, HOUSE, TOWER, LIGHT, MILL, high} from './plan.js';
+//   makeClose(spot, FOLLOW, from, wait)   the camera follows the Smiski the
+//                            stick walks (T031d): it stays while `wait()` is
+//                            true, and flies back FOLLOW.stay seconds after
+//                            the last push; `out()` is true once it flies back
+import {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high} from './plan.js';
 
 const DEG = Math.PI / 180;
 
 // How near the camera comes, how far down it looks, how high above the feet
-// it aims, and how many seconds it flies, stays and flies back.
-export const CLOSE = {far: 14, tilt: 24, up: 0.7, fly: 2.5, stay: 15};
+// it aims, and how many seconds it flies, stays and flies back. For the
+// day's moment the stay waits while the Smiski walks to it and plays it
+// (`wait`), then stays `after` seconds more, and never waits past `most`
+// seconds of stay in all, so a walk that never ends lets the camera go.
+export const CLOSE = {far: 14, tilt: 24, up: 0.7, fly: 2.5, stay: 15, after: 3, most: 60};
 
 // The same for a place tapped on the phone's map: further off, so the place
 // and what is round it fill the picture, and a quicker flight (the bar asks
 // for 0.8 to 2 seconds). It stays 20 seconds, then goes back to the circle.
 export const PLACE = {far: 34, tilt: 34, up: 0, fly: 1.8, stay: 20};
+
+// The same for the Smiski the phone's stick walks (T031d): as near as Find,
+// a quicker flight down, and it stays while the stick pushes. A new push
+// while it stays starts the 8 seconds again (`renew`), and none waits past
+// `most`, so it never stays for good.
+// A steered Smiski starts and stops at once, so the camera does not hold it
+// fast: its aim and its tilt glide after it (`glide`), and their speed
+// changes by at most `smooth.aim` units and `smooth.tilt` degrees a second
+// each second. No frame's move is then over 3 times the one before.
+// It looks down at most `steep` degrees (F011): straight down from close, a
+// Smiski is a green dot under a roof. When a house is in the way at that
+// tilt, the camera turns round to a side that is clear instead.
+export const FOLLOW = {far: 14, tilt: 24, up: 0.7, fly: 1.5, stay: 8, after: 8, most: Infinity, renew: true,
+  smooth: {aim: 20, tilt: 150, rate: 10}, steep: 60};
+
+// One step of a number that glides to `goal`: it would close the gap at
+// `rate` times the gap a second, and its speed changes by at most `most` a second
+// each second (orbit.js `follow`, which needs `three` to load). [value, speed].
+export function glide(value, speed, goal, most, dt, rate = 6) {
+  const gap = goal - value, want = Math.sign(gap) * Math.min(rate * Math.abs(gap), Math.sqrt(2 * most * Math.abs(gap)));
+  speed += Math.max(-most * dt, Math.min(most * dt, want - speed));
+  return [value + speed * dt, speed];
+}
 
 // What the camera must not go through: each house, and the three tall things,
 // as an upright round box {x, z, r, top}. The tall things are as wide as
@@ -50,21 +82,45 @@ export function eye({turn, tilt, far, aim}) {
 // What is wrong with a point the camera or its line of sight passes: under
 // the ground, or inside a house. '' when it is clear. `pad` makes every
 // house that much wider and taller.
-export function inside([x, y, z], pad = 0) {
-  if (y < high(x, z) + 0.4) return 'under the ground';
-  for (const b of BLOCKS) if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2) return 'in a house';
+// No ground is higher than this: the top step, all the hills on one spot,
+// the pier or the bridge. A point above it is never under the ground, so it
+// needs no `high`, which is most of the cost of a close flight.
+export const ROOF = Math.max(...TIERS.map(t => t.y), KNOLLS.reduce((y, k) => y + k[3], 0), PIER.y, BRIDGE.up);
+
+// `skip` is a list of BLOCKS indexes to leave out (a house that has faded).
+export function inside([x, y, z], pad = 0, skip = null) {
+  if (y < ROOF + 0.4 && y < high(x, z) + 0.4) return 'under the ground';
+  for (let i = 0; i < BLOCKS.length; i++) {
+    const b = BLOCKS[i];
+    if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2 && !(skip && skip.includes(i))) return 'in a house';
+  }
   return '';
 }
 
-// Is the camera clear, and the line from it to the Smiski? The last 2 units
-// before the Smiski are not looked at: it may stand in its own doorway.
-export function clear(pose, pad = 0) {
+// The points the camera looks along, from its eye to 2 units before the
+// Smiski: it may stand in its own doorway.
+function sight(pose) {
   const from = eye(pose), n = 24, keep = 1 - 2 / pose.far;
-  for (let i = 0; i <= n; i++) {
-    const k = i / n * keep;
-    if (inside(from.map((v, j) => v + (pose.aim[j] - v) * k), pad)) return false;
+  return Array.from({length: n + 1}, (_, i) => from.map((v, j) => v + (pose.aim[j] - v) * i / n * keep));
+}
+
+// Is the camera clear, and the line from it to the Smiski? `skip` as in `inside`.
+export function clear(pose, pad = 0, skip = null) {
+  return sight(pose).every(pt => !inside(pt, pad, skip));
+}
+
+// The houses (indexes into HOUSES) that stand on the line from the camera
+// to the Smiski (F015). In a lane between houses no calm turn of the camera
+// sees the Smiski, so the page fades these instead.
+export function inTheWay(pose, pad = 0) {
+  const way = new Set();
+  for (const [x, y, z] of sight(pose)) {
+    for (let i = 0; i < HOUSES.length; i++) {
+      const b = BLOCKS[i];
+      if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2) way.add(i);
+    }
   }
-  return true;
+  return [...way].sort((a, b) => a - b);
 }
 
 // The close pose for a Smiski whose feet are at `spot`: the turn nearest to
@@ -72,8 +128,9 @@ export function clear(pose, pad = 0) {
 // clear, and from above at `turn` as the last way. `pad` as in `inside`.
 export function closeAt(spot, turn, pad = 0, o = CLOSE) {
   const aim = [spot[0], spot[1] + o.up, spot[2]];
+  const top = o.steep ?? 80;
   for (const tilt of [o.tilt, o.tilt + 14, o.tilt + 28, 66, 80]) {
-    if (tilt > 80) continue;
+    if (tilt > top) continue;
     for (let d = 0; d <= 180; d += 15) {
       for (const s of d ? [d, -d] : [0]) {
         const pose = {turn: turn + s, tilt, far: o.far, aim};
@@ -81,7 +138,7 @@ export function closeAt(spot, turn, pad = 0, o = CLOSE) {
       }
     }
   }
-  return {turn, tilt: 80, far: o.far, aim};
+  return {turn, tilt: top, far: o.far, aim};
 }
 
 // A pose part way from `a` (k = 0) to `b` (k = 1). The turn goes the short
@@ -135,11 +192,17 @@ export function makeBack(from, o = PLACE) {
   };
 }
 
-export function makeClose(spot, o = CLOSE, from = null) {
-  let t = 0, near = null, low = o.tilt;
+export function makeClose(spot, o = CLOSE, from = null, wait = null) {
+  let t = 0, near = null, low = o.tilt, waited = 0;
+  let held = null, go = [0, 0, 0], lift = 0;   // with `smooth`: the aim that glides, its speed, and the tilt's
   return {
     step(dt, circle) {
-      t += dt;
+      // The clock stops `after` seconds before the end of the stay while the
+      // moment is still to come or still playing.
+      const hold = o.fly + o.stay - (o.after ?? 0);
+      if (o.renew && wait && t > hold && t < o.fly + o.stay && wait()) t = hold;
+      if (wait && t >= hold && t < o.fly + o.stay && waited < (o.most ?? o.stay) - o.stay && wait()) waited += dt;
+      else t += dt;
       const k = closeK(t, o);
       if (k === null) return null;
       // The Smiski walks, so the close pose moves with it, at the same turn.
@@ -148,17 +211,25 @@ export function makeClose(spot, o = CLOSE, from = null) {
       // clear. It looks with each house a unit wider and taller than it is,
       // so it rises before the house is in the way. Going up never takes it
       // into a house, where turning round could.
-      const at = spot(), aim = [at[0], at[1] + o.up, at[2]];
+      const at = spot();
+      let aim = [at[0], at[1] + o.up, at[2]];
+      if (o.smooth) {
+        if (!held) held = aim;
+        else for (let j = 0; j < 3; j++) [held[j], go[j]] = glide(held[j], go[j], aim[j], o.smooth.aim, dt, o.smooth.rate);
+        aim = held.slice();
+      }
       if (!near) { near = closeAt(at, (from || circle).turn, 1, o); low = near.tilt; }
       let goal = near.tilt;
-      const sees = tilt => clear({...near, tilt, aim}, 1);
-      if (!sees(near.tilt)) { goal = 80; for (let tilt = near.tilt + 4; tilt < 80; tilt += 4) if (sees(tilt)) { goal = tilt; break; } }
+      const top = o.steep ?? 80, sees = tilt => clear({...near, tilt, aim}, 1);
+      if (!sees(near.tilt)) { goal = top; for (let tilt = near.tilt + 4; tilt < top; tilt += 4) if (sees(tilt)) { goal = tilt; break; } }
       else if (near.tilt > low && sees(Math.max(low, near.tilt - 4))) goal = low;
       const most = 40 * dt;
-      near = {...near, aim, tilt: near.tilt + Math.max(-most, Math.min(most, goal - near.tilt))};
+      let tilt = near.tilt + Math.max(-most, Math.min(most, goal - near.tilt));
+      if (o.smooth) [tilt, lift] = glide(near.tilt, lift, goal, o.smooth.tilt, dt, o.smooth.rate);
+      near = {...near, aim, tilt};
       // Right against a tall wall even the top view is blocked. Up there the
       // camera is above every roof, so it may turn round to a clear side.
-      if (near.tilt >= 66 && !sees(near.tilt)) {
+      if (near.tilt >= Math.min(66, top) - 1 && !sees(near.tilt)) {
         const to = closeAt(at, near.turn, 1, o), d = ((to.turn - near.turn) % 360 + 540) % 360 - 180;
         near.turn += Math.max(-most, Math.min(most, d));
       }
@@ -174,5 +245,6 @@ export function makeClose(spot, o = CLOSE, from = null) {
       p.k = k;   // how far in it is, for the line under it
       return p;
     },
+    out: () => t >= o.fly + o.stay,
   };
 }

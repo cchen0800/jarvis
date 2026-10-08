@@ -5,6 +5,11 @@ plan is `design/GAME.md`. The file formats are in
 `design/village/game/HOW.md`, under "The story files". The limits on a line
 are in part 2 of `gameloop/BAR.md`.
 
+Changed by Chris on 2026-10-07 (his words are in the "For Chris" part of
+`design/village/game/JOURNAL-story.md`): the twins, the guards and the mayor
+have new names, the cat is TJ and comes in two sizes, and the story nods to
+Love Island about once a week. This file says it that way now.
+
 ## What the story is
 
 A shy Smiski washes up in a box. You are its mentor. Over 180 days it says
@@ -23,9 +28,9 @@ and nobody says the lesson out loud.
 - **Your Smiski is "it",** and its name is always `{name}`, filled in by the
   rules. Never write a name for it.
 - **The others have names and pronouns.** Mochi, Rail, Luna and Old Yuzu are
-  "she". Captain Nori, Kabu, Mayor Dango, Wasabi, Sir Lin and Sir Ko are
-  "he". Pico, Poco, Tofu and Neko are "they" (the twins as a pair, Tofu and
-  Neko one each).
+  "she". Captain Nori, Kabu, Mayor Dorbo, Wasabi, Sir Gorran, Sir Tibb and
+  TJ are "he". Nav Nav, McGov and Tofu are "they" (the twins as a pair,
+  Tofu one).
 - **The news is about the night.** It says what happened while you slept,
   in the past tense. "The wind took the washing line to the playground."
 - **The moment is your Smiski's wish, in its own words.** "I want to ..."
@@ -41,6 +46,13 @@ and nobody says the lesson out loud.
   tip, `laugh` finds the funny side. Never a lecture.
 - **Oops is funny, never sad.** It falls in the pond, the roll goes flying,
   the hat lands on a guard. It is fine by the evening.
+- **A Love Island nod, about once a week.** Turn the show's lines island
+  sized: "I got a note!", "Can I pull you for a chat?", "my type on paper",
+  a bombshell off the ferry, the fire pit on the beach, pairs who couple up,
+  the votes are in, a head that got turned, the ick, grafting, it is what it
+  is. Never name the show (the check reads a capital word that is not a
+  character as a fault). Nobody is dumped but a gull or a rock, and the
+  crush on Luna stays small and never said.
 
 ## Your Smiski's voice
 
@@ -154,30 +166,30 @@ parts hold fourteen names. Their ids, homes and bodies are in `cast.json`.
   - "This turnip is called Drizzle. She is doing well."
   - "You came back. That is half of farming."
 
-### Pico and Poco, the twins at the playground
+### Nav Nav and McGov, the twins at the playground
 
-- **How they talk:** fast, one after the other. Pico starts a line, Poco
+- **How they talk:** fast, one after the other. Nav Nav starts a line, McGov
   ends it. They blame each other.
 - **What they want:** a third player for their games.
 - **Running joke:** night mischief. They move things, then help look for them.
 - **Lines:**
-  - Pico: "It was not us." Poco: "It was a bit us."
+  - Nav Nav: "It was not us." McGov: "It was a bit us."
   - "Tag! You are it. You were it before you came."
   - "We hid your hat. We forgot where. Help us look?"
 
-### Sir Lin and Sir Ko, the guards at the hall
+### Sir Gorran and Sir Tibb, the guards at the hall
 
-- **How they talk:** Sir Lin speaks for both, very serious, like an order.
-  Sir Ko says one word: "Indeed."
+- **How they talk:** Sir Gorran speaks for both, very serious, like an order.
+  Sir Tibb says one word: "Indeed."
 - **What they want:** to keep the hall safe. Nothing ever threatens it.
 - **Running joke:** they treat a leaf, a snail or a lost sock as a grave
   danger, and salute your Smiski every single time.
 - **Lines:**
-  - Sir Lin: "Halt! State your name. Oh. We know you. Proceed."
-  - Sir Lin: "A leaf has entered the square. We are watching it." Sir Ko: "Indeed."
+  - Sir Gorran: "Halt! State your name. Oh. We know you. Proceed."
+  - Sir Gorran: "A leaf has entered the square. We are watching it." Sir Tibb: "Indeed."
   - "The hall is safe. It is always safe. Nobody ever tries."
 
-### Mayor Dango, at the hall
+### Mayor Dorbo, at the hall
 
 - **How he talks:** big and round. Every speech starts "Friends! Neighbours!
   Fish in the sea!" He promises to be brief.
@@ -211,17 +223,38 @@ parts hold fourteen names. Their ids, homes and bodies are in `cast.json`.
   - "I am in the teacup. Please do not pour."
   - "You hid too? In a box? I am in a box too!"
 
-### Neko, the island's cat
+### TJ, the island's cat, and the far hill
 
-- **How they talk:** never. Lines about Neko say what Neko does.
-- **What they want:** a warm spot, a stolen roll, a head to sit on.
-- **Running joke:** Neko sits on the head of a Smiski they trust. Neko does
-  not sit on your Smiski's head until week 24. Before that, Neko sits on its
-  doormat, its bag, its box, but never its head.
+TJ is named after Chris's own cat. He is two sizes, and nobody in the story
+ever says so.
+
+- **Up close:** the small cat of the island. He never talks; lines about
+  him say what he does.
+- **Far off:** a hill shaped like a sleeping cat lies far out at sea, past
+  the lighthouse, with a shell like a turtle's on its back and trees on the
+  shell (Chris: "a big cat in the distance and also like a turtle spirit
+  kinda in avatar"). The town calls it the far hill and seldom looks.
+- **How he looks:** like Chris's cat (photos in `tj/`). White and very
+  fluffy, with a black cap on his head, one black patch on his back, a
+  bushy black tail and a calm, flat stare. He loafs on doormats and sits up
+  high. The far hill has the same marks.
+- **What he wants:** a warm spot, a stolen roll, a head to sit on.
+- **Running joke:** TJ sits on the head of a Smiski he trusts. He does not
+  sit on your Smiski's head until week 24 (day 166). Before that, he sits
+  on its doormat, its bag, its box, its back, but never its head.
+- **The far hill does what TJ does.** It sleeps when he sleeps, yawns when
+  he yawns, and is gone from the sea on the day TJ is missing. Months 1 to
+  4 only hint at it, in the morning news (it slept, purred, sneezed, rolled
+  over). From week 19 your Smiski sees it clearly, and Luna is the only
+  grown-up who looks too. Nori knows it: his fish is "so big that only the
+  far hill could eat it". On day 180 the lighthouse's light finds it, and
+  it lifts its head and blinks at the island.
 - **Lines:**
-  - "Neko sat on your doormat all night and would not move."
-  - "Neko took one of Mochi's rolls and looked at nobody."
-  - "Neko sat on Sir Lin's head. Sir Lin did not move. Sir Ko saluted."
+  - "TJ slept on the new doormat all night. Far out at sea, a hill shaped
+    like a cat slept too."
+  - "TJ took one of Mochi's rolls and looked at nobody."
+  - "I yawned, TJ yawned, and the hill out at sea yawned. All three of us,
+    at once."
 
 ## The 26 weeks
 
@@ -238,12 +271,12 @@ not the bible's. A month's last weekend is its feast.
 
 **Week 1. The box on the beach** (days 1 to 7). Step 1.
 - **Wish:** peek out of the box at Captain Nori. One eye only.
-- **Small:** Neko sniffs the box. It answers your voice with one squeak.
+- **Small:** TJ sniffs the box. It answers your voice with one squeak.
   Nori carries the box to its new house.
 - **Big:** it steps out of the box, onto its own doorstep.
 - **Weekend:** a bonfire on the beach. It watches from the window.
-- **Who / where:** Nori, Neko, Mochi (only a smell of bread). beach, home.
-- **Sets up:** the smell of bread (week 3). Neko on the doormat. The box,
+- **Who / where:** Nori, TJ, Mochi (only a smell of bread). beach, home.
+- **Sets up:** the smell of bread (week 3). TJ on the doormat. The box,
   which it keeps (week 26).
 
 **Week 2. The doormat** (days 8 to 14). Step 1 to 2.
@@ -254,30 +287,30 @@ not the bible's. A month's last weekend is its feast.
 - **Big:** it walks to the square and touches the fountain.
 - **Weekend:** the twins play tag in the square. It watches from the
   fountain.
-- **Who / where:** Pico, Poco, Wasabi, Neko. home, playground, square.
+- **Who / where:** Nav Nav, McGov, Wasabi, TJ. home, playground, square.
 - **Sets up:** Wasabi and the squeak (week 10). The twins' mischief.
-- **Pays off:** Neko on the doormat (week 1).
+- **Pays off:** TJ on the doormat (week 1).
 
 **Week 3. Warm bread** (days 15 to 21). Step 2.
 - **Wish:** find where the smell of bread comes from.
-- **Small:** it follows the smell and hides behind a stall. Sir Lin and Sir
-  Ko salute it at the hall, and it runs. Mochi leaves a roll on its doormat.
+- **Small:** it follows the smell and hides behind a stall. Sir Gorran and Sir
+  Tibb salute it at the hall, and it runs. Mochi leaves a roll on its doormat.
 - **Big:** its first hi, to Mochi.
 - **Weekend:** a market morning. Mochi names a roll after it.
-- **Who / where:** Mochi, Sir Lin, Sir Ko, Neko. market, hall, home.
+- **Who / where:** Mochi, Sir Gorran, Sir Tibb, TJ. market, hall, home.
 - **Sets up:** the roll with its name (week 9). The guards' salute.
 - **Pays off:** the smell of bread (week 1).
 
 **Week 4. The picnic** (days 22 to 28). Step 2.
 - **Wish:** go to the welcome picnic on the beach.
-- **Small:** it carries a basket for Mochi. Mayor Dango practises his
+- **Small:** it carries a basket for Mochi. Mayor Dorbo practises his
   welcome speech at the hall. It sits near the pond with others, a little
   closer each time.
 - **Big:** it sits on the blanket with the others for one whole sandwich.
-- **Weekend:** the welcome picnic, the feast of month 1. Dango's speech is
+- **Weekend:** the welcome picnic, the feast of month 1. Dorbo's speech is
   not brief. Rail laughs when a gull takes its sandwich.
-- **Who / where:** Mochi, Dango, Rail, the twins. market, hall, pond, beach.
-- **Sets up:** Rail's laugh (week 5). Dango's speeches.
+- **Who / where:** Mochi, Dorbo, Rail, the twins. market, hall, pond, beach.
+- **Sets up:** Rail's laugh (week 5). Dorbo's speeches.
 
 ### Month 2, Its own thing
 
@@ -297,7 +330,7 @@ not the bible's. A month's last weekend is its feast.
   It catches a boot.
 - **Big:** it catches a tiny fish, and lets it go.
 - **Weekend:** a fishing contest. Nori's fish gets bigger in the telling.
-- **Who / where:** Nori, Neko. pier, quay.
+- **Who / where:** Nori, TJ. pier, quay.
 - **Sets up:** Nori is tired and yawns at the light (week 21).
 
 **Week 7. Dirt and seeds** (days 43 to 49). Step 3 to 4.
@@ -306,8 +339,8 @@ not the bible's. A month's last weekend is its feast.
   Kabu says that waiting is the job.
 - **Big:** its first sprout comes up.
 - **Weekend:** the windmill turns again after Kabu fixes it. A turnip named
-  Drizzle wins a ribbon from Dango.
-- **Who / where:** Kabu, Dango. field, windmill.
+  Drizzle wins a ribbon from Dorbo.
+- **Who / where:** Kabu, Dorbo. field, windmill.
 - **Sets up:** its garden, which stays on the TV. Kabu's planks (week 20).
 
 **Week 8. Market day** (days 50 to 56). Step 4.
@@ -317,7 +350,7 @@ not the bible's. A month's last weekend is its feast.
 - **Big:** it runs a small stall for a whole morning and talks to one
   stranger.
 - **Weekend:** market day, the feast of month 2. Shells change hands.
-- **Who / where:** Mochi, Pico, Poco, Rail. market, square.
+- **Who / where:** Mochi, Nav Nav, McGov, Rail. market, square.
 - **Sets up:** Mochi's new roll (week 9).
 - **Pays off:** the sprout, the board, the fish: it has a thing now.
 
@@ -326,10 +359,10 @@ not the bible's. A month's last weekend is its feast.
 **Week 9. The wrong word** (days 57 to 63). Step 4.
 - **Wish:** help Mochi bake at dawn.
 - **Small:** it says Mochi's new roll looks a bit flat, and Mochi goes
-  quiet. Mochi does not wave the next day. It asks Neko what is wrong.
+  quiet. Mochi does not wave the next day. It asks TJ what is wrong.
 - **Big:** it asks Mochi what happened. The flat roll had its name.
 - **Weekend:** film night in the square. Mochi sits at the other end.
-- **Who / where:** Mochi, Neko. market, square.
+- **Who / where:** Mochi, TJ. market, square.
 - **Sets up:** sorry (week 11).
 - **Pays off:** the roll with its name (week 3).
 
@@ -347,11 +380,11 @@ not the bible's. A month's last weekend is its feast.
 **Week 11. Sorry** (days 71 to 77). Step 5.
 - **Wish:** practise the word "sorry".
 - **Small:** it says sorry to you, for practice. It says sorry to the guards,
-  who accept it formally. It says sorry to Neko for stepping on a tail.
+  who accept it formally. It says sorry to TJ for stepping on a tail.
 - **Big:** it says sorry to Mochi.
 - **Weekend:** Mochi bakes a loaf and names it Sorry. It is the best loaf
   yet.
-- **Who / where:** Mochi, Sir Lin, Sir Ko, Neko. home, hall, market.
+- **Who / where:** Mochi, Sir Gorran, Sir Tibb, TJ. home, hall, market.
 - **Pays off:** the wrong word (week 9).
 
 **Week 12. Lantern night** (days 78 to 84). Step 5.
@@ -368,21 +401,21 @@ not the bible's. A month's last weekend is its feast.
 
 **Week 13. Dry stones** (days 85 to 91). Step 5 to 6.
 - **Wish:** find out why the pond is low.
-- **Small:** the fountain coughs and stops. Kabu's field is thirsty. Sir Lin
-  and Sir Ko guard the last puddle.
+- **Small:** the fountain coughs and stops. Kabu's field is thirsty. Sir Gorran
+  and Sir Tibb guard the last puddle.
 - **Big:** at the town meeting it says out loud that someone must go up.
-- **Weekend:** the town meeting at the hall. Dango's longest speech yet.
-- **Who / where:** Kabu, Sir Lin, Sir Ko, Dango. pond, square, field, hall.
+- **Weekend:** the town meeting at the hall. Dorbo's longest speech yet.
+- **Who / where:** Kabu, Sir Gorran, Sir Tibb, Dorbo. pond, square, field, hall.
 - **Sets up:** the mountain.
 - **Pays off:** lantern night on the pond (week 12).
 
 **Week 14. Stairs** (days 92 to 98). Step 6.
 - **Wish:** climb one flight of stairs.
-- **Small:** one flight, a look down, and back down. Two flights, with Neko.
+- **Small:** one flight, a look down, and back down. Two flights, with TJ.
   Old Yuzu waves from far above.
 - **Big:** it reaches the top of the first stairs and sees the whole town.
 - **Weekend:** the town passes buckets to Kabu's field in a long line.
-- **Who / where:** Neko, Yuzu, Kabu. stairs, field.
+- **Who / where:** TJ, Yuzu, Kabu. stairs, field.
 - **Sets up:** Yuzu (week 15).
 
 **Week 15. The hut** (days 99 to 105). Step 6 to 7.
@@ -391,7 +424,7 @@ not the bible's. A month's last weekend is its feast.
   the stones with her.
 - **Big:** it finds what blocks the lake: one big rock.
 - **Weekend:** no rain. The twins do a rain dance in the square. Nothing.
-- **Who / where:** Yuzu, Pico, Poco. hut, stairs, square.
+- **Who / where:** Yuzu, Nav Nav, McGov. hut, stairs, square.
 - **Sets up:** the rock (week 16).
 
 **Week 16. The top** (days 106 to 112). Step 7.
@@ -402,7 +435,7 @@ not the bible's. A month's last weekend is its feast.
   flag on the top.
 - **Weekend:** the water feast, the feast of month 4. The fountain splashes
   the guards.
-- **Who / where:** Yuzu, Rail, Wasabi, Sir Lin, Sir Ko. stairs, lake, peak,
+- **Who / where:** Yuzu, Rail, Wasabi, Sir Gorran, Sir Tibb. stairs, lake, peak,
   square.
 - **Pays off:** the dry pond (week 13). The flag stays on the TV.
 
@@ -425,21 +458,23 @@ not the bible's. A month's last weekend is its feast.
   The twins scare Tofu, and it asks them to stop, kindly.
 - **Big:** it gives Tofu a pep talk. Tofu says hi to Mochi.
 - **Weekend:** playground day. Tofu goes on the swing once.
-- **Who / where:** Tofu, Mochi, Pico, Poco. home, market, playground.
+- **Who / where:** Tofu, Mochi, Nav Nav, McGov. home, market, playground.
 - **Pays off:** its own first hi to Mochi (week 3). The pep talk is in the
   tone you used most (the rules pick it).
 
-**Week 19. The umbrella** (days 127 to 133). Step 8.
+**Week 19. The umbrella** (days 127 to 133). Step 8. From Luna's tower, the
+far hill opens one eye and blinks (day 131).
 - **Wish:** walk Luna home in the rain.
 - **Small:** they share one small umbrella. Luna names a star after it. It
   goes pink and says nothing.
 - **Big:** it climbs the tower with Luna to see the stars after the rain.
 - **Weekend:** star night at the tower. Everyone looks up.
-- **Who / where:** Luna, Neko. square, tower.
+- **Who / where:** Luna, TJ. square, tower.
 - **Sets up:** Luna's star (week 26). The crush is small and never said.
 - **Pays off:** the star for the lantern (week 12).
 
-**Week 20. The boat race** (days 134 to 140). Step 8.
+**Week 20. The boat race** (days 134 to 140). Step 8. The race is in pairs,
+and it asks Tofu to couple up.
 - **Wish:** enter the boat race, with Tofu.
 - **Small:** they build a boat from Kabu's planks. Rail teaches paddling.
   Tofu is afraid of the water and hides in the bow.
@@ -456,7 +491,7 @@ not the bible's. A month's last weekend is its feast.
   Nori shows it the big switch.
 - **Big:** it helps Nori light the lamp for one night.
 - **Weekend:** Nori says he wants to rest. The light needs a new keeper.
-- **Who / where:** Nori, Neko. lighthouse, quay.
+- **Who / where:** Nori, TJ. lighthouse, quay.
 - **Sets up:** the keeper (week 22).
 - **Pays off:** Nori's yawns (week 6).
 
@@ -465,32 +500,33 @@ not the bible's. A month's last weekend is its feast.
 - **Small:** the town meets at the hall and says its name. Wasabi says
   "Obviously you." Tofu says "You helped me."
 - **Big:** it says yes, at the hall.
-- **Weekend:** Dango plans the feast of lights. It has many ribbons.
-- **Who / where:** Dango, Wasabi, Tofu, Sir Lin, Sir Ko. home, hall.
+- **Weekend:** Dorbo plans the feast of lights. It has many ribbons.
+- **Who / where:** Dorbo, Wasabi, Tofu, Sir Gorran, Sir Tibb. home, hall.
 - **Pays off:** the box and the hiding (week 1). This time it hides for
   only one day.
 
 **Week 23. The speech** (days 155 to 161). Step 9.
 - **Wish:** write a speech for the feast.
 - **Small:** it writes down the things you said to it. It practises for
-  Neko, who leaves. It practises for the guards, who salute.
+  TJ, who leaves. It practises for the guards, who salute.
 - **Big:** it reads the speech to Mochi, Rail and Wasabi in the square.
 - **Weekend:** the town makes lanterns for the feast.
-- **Who / where:** Neko, Sir Lin, Sir Ko, Mochi, Rail, Wasabi. home, hall,
+- **Who / where:** TJ, Sir Gorran, Sir Tibb, Mochi, Rail, Wasabi. home, hall,
   square.
 - **Sets up:** the speech (week 26). The rules keep your answers, so the
   speech can quote them.
 
-**Week 24. The cat** (days 162 to 168). Step 9.
-- **Wish:** find Neko. Neko has been gone a whole day.
+**Week 24. The cat** (days 162 to 168). Step 9. The far hill is gone from the
+sea while TJ is gone, and back the next dawn.
+- **Wish:** find TJ. TJ has been gone a whole day.
 - **Small:** it looks on the pier, at the tower, and on the back beach.
   Everyone helps look.
-- **Big:** it finds Neko asleep in its old box. Neko sits on its head for
+- **Big:** it finds TJ asleep in its old box. TJ sits on its head for
   the first time.
 - **Weekend:** the search ends in a snack party in the square.
-- **Who / where:** Neko, Luna, the twins, Wasabi. pier, tower, back beach,
+- **Who / where:** TJ, Luna, the twins, Wasabi. pier, tower, back beach,
   home, square.
-- **Pays off:** Neko and the head (week 1 on). The box (week 1).
+- **Pays off:** TJ and the head (week 1 on). The box (week 1).
 
 **Week 25. The eve** (days 169 to 175). Step 9 to 10.
 - **Wish:** hang the last lantern.
@@ -502,7 +538,8 @@ not the bible's. A month's last weekend is its feast.
   lighthouse.
 - **Pays off:** a line from each friend's own week.
 
-**Week 26. The feast of lights** (days 176 to 180). Step 10.
+**Week 26. The feast of lights** (days 176 to 180). Step 10. The light finds
+the far hill, and the giant TJ lifts his head.
 - **Wish:** to be ready. It says it is not, and is.
 - **Small:** the twins promise no mischief, and do a tiny one. Tofu gives it
   a pep talk back. Luna points at its star.
@@ -526,7 +563,7 @@ The story check holds the hard words (T003). This list is for the writer.
 - **No fancy words:** suddenly, delighted, embark, vibrant, nestled, whimsical,
   realm, wondrous, glimmer, cherish.
 - **No money but shells,** no brand but Smiski, no real person, no real place.
-- **No pile of exclamation marks.** One per line at most. Dango may have two.
+- **No pile of exclamation marks.** One per line at most. Dorbo may have two.
 - **No two days that start the same way,** and no "Oh," or "Well," to start a
   line.
 - **No mean line that is not taken back the same day.** Wasabi and Rail

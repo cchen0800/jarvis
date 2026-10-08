@@ -67,7 +67,7 @@ SLEEP_MINUTES = (0, 15, 30, 45, 60, 90, 120)
 # Jarvis app.
 FEATURES = ("volume", "volume_level", "ambient", "fullscreen", "standby", "lights", "looks",
             "tv_power", "tv_input", "sleep", "search", "lightsync", "ultra", "media",
-            "themes", "picture", "links", "arrows", "feed", "games")
+            "themes", "picture", "links", "arrows", "feed", "games", "island")
 VOLUME_TOP = 100       # the slider's range: 0 to this
 # An app with `arrows` in apps.json moves its own highlight with the arrow
 # keys (HBO Max). It does so only once something on its page is selected,
@@ -374,10 +374,10 @@ def _in_range(v, low: float, high: float) -> bool:
 
 
 def validate_island(action: dict) -> dict:
-    """One island press: exactly one of look, fly, steer and let_go."""
-    given = [k for k in ("look", "fly", "steer", "let_go") if k in action]
+    """One island press: exactly one of look, fly, steer, press and let_go."""
+    given = [k for k in ("look", "fly", "steer", "press", "let_go") if k in action]
     if len(given) != 1:
-        raise ValueError("An island press is one of look, fly, steer or let_go.")
+        raise ValueError("An island press is one of look, fly, steer, press or let_go.")
     kind, v = given[0], action[given[0]]
     if kind == "look":
         if not isinstance(v, dict):
@@ -401,6 +401,11 @@ def validate_island(action: dict) -> dict:
         if not isinstance(v, dict) or not all(_in_range(v.get(k), -1.0, 1.0) for k in ("x", "y")):
             raise ValueError("Steer with x and y from -1 to 1.")
         return {"type": "island", "steer": {"x": v["x"], "y": v["y"]}}
+    # The button beside the stick (T031c): your Smiski does what fits the place.
+    if kind == "press":
+        if v is not True:
+            raise ValueError("press is true.")
+        return {"type": "island", "press": True}
     if v is not True:
         raise ValueError("let_go is true.")
     return {"type": "island", "let_go": True}
@@ -409,7 +414,7 @@ def validate_island(action: dict) -> dict:
 class IslandDoor:
     """The island's message door on the room's machine (T073b).
 
-    One slot each for look, steer, fly and let go, not a queue: a new press
+    One slot each for look, steer, fly, press and let go, not a queue: a new press
     takes its slot. Each slot carries a counter `n`, so the page acts on a
     slot only when its `n` is new. The page gets at most one message each
     GAP seconds, and the last press always goes, so the move that ends a
@@ -446,6 +451,8 @@ class IslandDoor:
                 self.slots["fly"] = {"n": self.n, "to": press["fly"]}
             elif "steer" in press:
                 self.slots["steer"] = {"n": self.n, "who": self.WHO, **press["steer"]}
+            elif "press" in press:
+                self.slots["press"] = {"n": self.n, "who": self.WHO}
             else:
                 self.slots["let_go"] = {"n": self.n}
         self._soon()
@@ -920,7 +927,8 @@ class Remote:
         # selected: one to wake a highlight, one to tell OK from Enter.
         features = [f for f in FEATURES if (f not in ("arrows", "feed") or self.hands.selected)
                     and (f != "volume_level" or self.hands.volume_set)
-                    and (f != "games" or self.hands.game)]
+                    and (f != "games" or self.hands.game)
+                    and (f != "island" or (self.hands.game and self.hands.island))]
         out = {"ok": True, "connected": True, "room": "Bedroom", "device": "Mini",
                "features": features, "app": app, "title": title,
                "url": (p.get("url") or src or None) if p.get("open") else None,

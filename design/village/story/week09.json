@@ -45,12 +45,12 @@
         "brave": "Say what you really think, out loud."
       },
       "turn": {
-        "great": "{name} says the roll tastes lovely and looks a bit flat. Mochi goes very quiet.",
+        "great": "{name} says the roll tastes lovely and looks a bit flat. Mochi goes quiet, then writes it down.",
         "ok": "{name} says the roll looks a bit flat. Mochi says, \"Hmm,\" and wipes the counter.",
         "oops": "{name} pokes the roll, and it goes flatter. It says so, and Mochi goes quiet."
       },
       "evening": {
-        "great": "I said Mochi's roll tasted lovely, and also a bit flat. Then she went quiet.",
+        "great": "I told Mochi her roll tasted lovely, just a bit flat. She went quiet, but she wrote it down.",
         "ok": "I said the new roll looked a bit flat. Mochi wiped the same spot for a long time.",
         "oops": "I poked the roll, and it went flatter. I told her, and she went quiet."
       },
@@ -95,27 +95,27 @@
       "with": "neko",
       "at": "square",
       "fits": "curious",
-      "news": "Neko slept on the fountain's edge all night. Neko did not fall in once.",
-      "moment": "Neko sees everything on the island. I want to ask Neko what is wrong with Mochi.",
+      "news": "TJ slept on the fountain's edge all night. TJ did not fall in once.",
+      "moment": "TJ sees everything on the island. I want to ask TJ what is wrong with Mochi.",
       "pep": {
-        "curious": "Watch where Neko goes. Neko always knows.",
-        "kind": "Pet Neko first. Then ask nicely.",
-        "silly": "Ask slowly. Neko is very busy napping."
+        "curious": "Watch where TJ goes. TJ always knows.",
+        "kind": "Pet TJ first. Then ask nicely.",
+        "silly": "Ask slowly. TJ is very busy napping."
       },
       "turn": {
-        "great": "Neko listens, yawns, and walks to Mochi's stall. Neko sits by the flat rolls.",
-        "ok": "Neko listens to the whole question, then washes one paw.",
-        "oops": "{name} asks Neko about Mochi, and Neko takes its snack and runs off."
+        "great": "TJ listens, yawns, and walks to Mochi's stall. TJ sits by the flat rolls.",
+        "ok": "TJ listens to the whole question, then washes one paw.",
+        "oops": "{name} asks TJ about Mochi, and TJ takes its snack and runs off."
       },
       "evening": {
-        "great": "I asked Neko about Mochi. Neko walked to her stall and sat by the flat rolls.",
-        "ok": "I asked Neko a long question. Neko washed a paw, so I think that means wait.",
-        "oops": "I asked Neko about Mochi, and Neko took my snack. That was not an answer."
+        "great": "I asked TJ about Mochi. TJ walked to her stall and sat by the flat rolls.",
+        "ok": "I asked TJ a long question. TJ washed a paw, so I think that means wait.",
+        "oops": "I asked TJ about Mochi, and TJ took my snack. That was not an answer."
       },
       "answers": {
         "comfort": "You care about Mochi. That is why you asked.",
-        "teach": "Neko pointed somewhere. Go and look there.",
-        "laugh": "Neko charges one snack per question."
+        "teach": "TJ pointed somewhere. Go and look there.",
+        "laugh": "TJ charges one snack per question."
       }
     },
     {
@@ -153,7 +153,7 @@
       "with": "mochi",
       "at": "square",
       "fits": "silly",
-      "news": "Mayor Dango hung a big white sheet in the square for film night. It flapped until dawn.",
+      "news": "Mayor Dorbo hung a big white sheet in the square for film night. It flapped until dawn.",
       "moment": "It is film night in the square. I want to sit near Mochi, even if she sits far away.",
       "pep": {
         "silly": "Bring a snack to share. Snacks fix a lot.",
@@ -182,27 +182,27 @@
       "with": "neko",
       "at": "square",
       "fits": "curious",
-      "news": "In the night, Neko carried a crust from Mochi's stall to your doormat.",
-      "moment": "Neko left a crust of the flat roll on my doormat. I want to find out what Neko means.",
+      "news": "In the night, TJ carried a crust from Mochi's stall to your doormat.",
+      "moment": "TJ left a crust of the flat roll on my doormat. I want to find out what TJ means.",
       "pep": {
-        "curious": "Why that crust? Follow Neko and see.",
-        "kind": "Neko is trying to help. Thank Neko.",
+        "curious": "Why that crust? Follow TJ and see.",
+        "kind": "TJ is trying to help. Thank TJ.",
         "silly": "Eat the crust. Maybe it is a message."
       },
       "turn": {
-        "great": "{name} follows Neko across the square to the market. Mochi gives it a small wave.",
+        "great": "{name} follows TJ across the square to the market. Mochi gives it a small wave.",
         "ok": "{name} sits by the fountain with the crust and thinks about a word.",
-        "oops": "{name} follows Neko all over the square. They end up back at its own door."
+        "oops": "{name} follows TJ all over the square. They end up back at its own door."
       },
       "evening": {
-        "great": "Neko took me to the market, and Mochi gave me a small wave. I think I know what to say.",
+        "great": "TJ took me to the market, and Mochi gave me a small wave. I think I know what to say.",
         "ok": "I held the crust and thought all morning. I think there is a word for this.",
-        "oops": "Neko walked me in a big circle, and I am home again. I thought a lot, though."
+        "oops": "TJ walked me in a big circle, and I am home again. I thought a lot, though."
       },
       "answers": {
         "comfort": "You keep thinking about Mochi. That is kind.",
         "teach": "The word is short. You know it already.",
-        "laugh": "Neko gives the strangest tours."
+        "laugh": "TJ gives the strangest tours."
       }
     }
   ]

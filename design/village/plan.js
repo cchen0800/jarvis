@@ -70,6 +70,19 @@ export const COAST = {right: [22, 30, 58, 66], quay: [70, 76, 104, 110], left: [
 // Where the grass ends and where the water starts, as "how far out".
 export const GRASS = {cliff: 1, right: 0.82, quay: 0.86, left: 0.80, back: 0.80};
 export const WATER = {cliff: 1.05, beach: 1.09, quay: 1.02};
+// The four short stone posts on the walk by the pier: degrees round the
+// shore, each at 0.985 of the way out.
+export const BOLLARDS = [78, 84, 96, 102];
+// The rocks in the shallows under the cliffs, in six small groups of a big
+// rock and two or three smaller ones: [degrees round, how far past the
+// water's edge, size].
+export const ROCKS = [
+  [2, 0.07, 0.75], [3.6, 0.09, 0.4], [0.8, 0.1, 0.28],
+  [-31, 0.06, 0.85], [-29, 0.08, 0.5], [-32.8, 0.09, 0.34], [-30, 0.11, 0.24],
+  [-60, 0.08, 0.6], [-61.8, 0.1, 0.3],
+  [-118, 0.07, 0.8], [-116, 0.09, 0.45], [-119.8, 0.1, 0.3],
+  [168, 0.08, 0.7], [170, 0.1, 0.4], [166.4, 0.1, 0.28],
+  [-165, 0.07, 0.55], [-166.8, 0.09, 0.3]];
 export function coast(a) {
   const deg = a / DEG, on = ([a0, a1, b0, b1]) => smooth(a0, a1, deg) * (1 - smooth(b0, b1, deg));
   const r = on(COAST.right), q = on(COAST.quay), l = on(COAST.left), b = on(COAST.back);
@@ -89,6 +102,13 @@ const knollAt = (x, z) => KNOLLS.reduce((y, [kx, kz, r, h]) => { const q = ((x -
 // that goes on from the quay over the water.
 export const STEPS = {x: 0, wide: 1.8, z0: 14.5, z1: 16.4};
 export const PIER = {x: 0, wide: 1.5, z0: 18.3, z1: 24.6, y: QUAY};
+// The little boats on the water: [x, z, turn, colour, size]. One lies by the
+// pier, one off the quay, three off the beaches. Each sits in a dark patch of
+// water (its shadow) with a light ring that grows out from it and fades.
+export const BOATS = [[PIER.x + PIER.wide / 2 + 0.95, PIER.z1 - 2.3, 0.12, '#e4572e', 1], [-4.9, 20.6, 1.35, '#4f8fd6', 0.8], [...sand(47, 1.24), -0.9, '#f2c53d', 0.7],
+  [...sand(-88, 1.2), 0.5, '#fbf1dc', 0.7], [...sand(137, 1.21), 2.2, '#ef8fb0', 0.75]];
+// The boat's hull from above, half its width and half its length at size 1.
+export const HULL = [0.6, 1.22];
 // The ground with nothing built on it: the low ground, its soft hills, and
 // the way down to the sea. No mountain, no heights, no stairs, no pier.
 export function soil(x, z) {
@@ -226,6 +246,23 @@ export const PEAK = [-20.6, -13.0];     // the rock peak on top of the mountain
 export const MILL = [22.6, 6.6];        // the windmill, on its hill
 // Small islands off the shore: [x, z, how far each reaches].
 export const ISLETS = [[-24.6, 15.8, 1.7], [30.6, -9.4, 1.2]];
+// The far hill: the giant TJ asleep out at sea, on the line from the island
+// through the lighthouse, past the islets (HOW.md, "TJ in two sizes"). It is
+// not in `extent()`, so the camera's fit and a Smiski's size never change for
+// it. `size` is how many town units one unit of folk.js `makeHill` is, and
+// `turn` lays its long side across that line, head to the front.
+export const HILL = {x: 46, z: -3.5, size: 2.3, turn: -Math.PI / 2};
+// On a day whose `hill.does` is `ear`, `eye`, `tail` or `head`, the far hill
+// does that one slow thing once every `every` seconds, for `for` seconds,
+// starting `at` seconds into the round (FS002d).
+export const HILL_MOVE = {every: 120, for: 5, at: 60, does: ['ear', 'eye', 'tail', 'head']};
+// How far into its move the far hill is at `s` seconds of the page's clock:
+// 0 at rest, up to 1 in the middle of the move, and back to 0 at its end.
+export function hillMove(does, s) {
+  if (!HILL_MOVE.does.includes(does) || !Number.isFinite(s)) return 0;
+  const t = ((s - HILL_MOVE.at) % HILL_MOVE.every + HILL_MOVE.every) % HILL_MOVE.every;
+  return t < HILL_MOVE.for ? Math.sin(Math.PI * t / HILL_MOVE.for) ** 2 : 0;
+}
 
 // ---- the camera ----
 // It circles the island and looks down on it, through a long lens, so a
@@ -509,6 +546,7 @@ export const PACKS = {
   sit: {pose: 'sit', head: [0, 20], wear: STREET},
   perch: {pose: 'perch', head: [0, 18], wear: STREET},
   hug: {pose: 'hug', head: [-10, 22], wear: STREET},      // the pose on the box
+  pat: {pose: 'pat', head: [0, 6], wear: STREET},       // bent low over TJ, a hand on his back
   carry: {pose: 'carry', head: [0, 18], wear: [...STREET, ['crate'], ['broom']]},
   lug: {pose: 'lug', head: [0, 16], wear: [...STREET, ['crate'], ['broom']]},
   ride: {pose: 'ride', head: [-12, 20], wear: [...STREET, ['helmet', '#20222a'], ['board', '#18b7a0']]},
@@ -616,3 +654,49 @@ export const CAST = (() => {
   for (const who of cast) who.likes = {talk: 0.5 + pals(), play: 0.5 + pals(), home: 0.5 + pals(), work: 0.5 + pals()};
   return cast;
 })();
+
+// ---- where a Smiski can stand ----
+// One test for the map's check (map_check.mjs) and for a Smiski steered from
+// the phone (life.js `steer`): the sea, the stream, a house, a thing that
+// stands (a lamp, a stall, the tower...), a field, and a wall (the ground may
+// not jump more than one stair step along a way).
+const inHouseAt = (x, z, m = 0) => HOUSES.findIndex(h => {
+  const k = HOUSE * h.size, w = (h.kind === 'cap' ? 1.5 : h.w) * k / 2 + m, d = (h.kind === 'cap' ? 1.5 : h.d) * k / 2 + m;
+  return Math.abs(x - h.x) < w && Math.abs(z - h.z) < d;
+});
+const SOLIDS = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEAK, 1.5, 'peak'], [...MILL, 0.8, 'windmill'], [SQUARE.x, SQUARE.z, 1.14, 'fountain'],
+  ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
+  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
+const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r);
+const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1;
+const dryAt = (x, z) => high(x, z) > SEA + 0.3;
+const spotName = (x, z) => `${x.toFixed(1)}, ${z.toFixed(1)}`;
+export const STAIR = 0.26;   // the most the ground may rise or fall in one 0.04 step along a way
+// What is wrong with standing here, in words, or null.
+export function wrongAt(x, z, skip) {
+  if (!dryAt(x, z)) return `in the sea (${high(x, z).toFixed(2)}, out ${howFarOut(x, z).toFixed(3)})`;
+  const h = inHouseAt(x, z);
+  if (h >= 0) return `inside house ${h}`;
+  const s = solidAt(x, z, skip);
+  if (s) return `in the ${s[3]}`;
+  if (waterAt(x, z) < 0.05 && !onBridge(x, z)) return 'in the stream';
+  return inField(x, z) ? 'in a field' : null;
+}
+// What is wrong with walking straight from a to b, in words, or null:
+// a house (but those in `skipHouses`), a thing, the sea, a field or a wall.
+export function wayWrong(ax, az, bx, bz, skipHouses = [], skipSolid) {
+  const len = Math.hypot(bx - ax, bz - az);
+  let last = high(ax, az);
+  for (let t = 0; t <= 1; t += 0.04 / Math.max(len, 0.04)) {
+    const x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = high(x, z), h = inHouseAt(x, z, 0.05);
+    if (!dryAt(x, z)) return `goes into the sea at ${spotName(x, z)}`;
+    if (h >= 0 && !skipHouses.includes(h)) return `goes through house ${h} at ${spotName(x, z)}`;
+    const s = solidAt(x, z, skipSolid);
+    if (s) return `hits the ${s[3]} at ${spotName(x, z)}`;
+    if (inField(x, z)) return `crosses a field at ${spotName(x, z)}`;
+    if (Math.abs(y - last) > STAIR) return `has a jump of ${(y - last).toFixed(2)} at ${spotName(x, z)}`;
+    last = y;
+  }
+  return null;
+}

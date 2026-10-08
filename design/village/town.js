@@ -25,6 +25,10 @@
 //                           away from the camera
 //   town.userData.sky(row)  where the sky meets the sea in the picture: 0 is
 //                           the top of the picture and 1 the bottom
+//   town.userData.fade(way, dt)   fade the houses that stand in the close
+//                           camera's way; true while one is still changing
+//   town.userData.lights(k, t)   the night's glows: 0 off by day, 1 full at
+//                           night; t turns the lighthouse's beam
 //
 // Where each thing stands, and how high the ground is, is in plan.js. The
 // Smiskis are not in this file: life.js says what each one does, and folk.js
@@ -34,11 +38,11 @@
 // the colours of the ground (grass, sand, stone, water, streets, paths, soft
 // shadows) are one picture seen from above. So the whole island is a few draws.
 import * as THREE from 'three';
-import {paint, paintMap, fuse, FALL, SUN} from './ink.js';
-import {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BRIDGE,
+import {paint, paintMap, fuse, FALL, SUN, GLOW} from './ink.js';
+import {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
-  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS} from './plan.js';
+  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS} from './plan.js';
 
 // Soft colours, so a whole picture of houses stays easy on the eyes.
 const WALLS = ['#fbf1dc', '#f8dfc6', '#e3ecdf', '#c8523f', '#dfe8f2', '#f6dde0', '#ece3f3', '#fbefc4'];   // cream, peach, mint, barn red, pale blue, pink, lilac, butter
@@ -50,13 +54,13 @@ export const PALETTES = {
     // and paler where it meets the sea.
     sky: '#1479f2', skyLow: '#8ccafc', cloud: '#ffffff', cloudShade: '#a6d0fc',
     sea: ['#9aeae0', '#2f9fea', '#1674e4', '#0b4fb8'], foam: '#ffffff',   // at the shore, further out, far out, far from the camera
-    ground: '#93cd72', ground2: '#84c365', bank: '#76b65b', sand: '#f6e3b6', wet: '#e7d09d', earth: '#c98f60', earth2: '#ad7a52', rock: '#b9a892', rock2: '#a08f7c',
+    ground: '#93cd72', ground2: '#84c365', grass1: '#b4e596', grass3: '#6fa852', bank: '#76b65b', sand: '#f6e3b6', wet: '#e7d09d', earth: '#c98f60', earth1: '#ba8257', earth2: '#ad7a52', earth3: '#a27049', rock: '#b9a892', rock2: '#a08f7c',
     quay: '#d9d2c2', quay2: '#bdb5a4', play: '#efdcae', bed: '#b98a5e', bed2: '#a67a50', crops: ['#ecc93e', '#6db57a', '#f08a3c'],
     // The grass of each step of the high ground: a little other green each time, paler at the top.
     tiers: {M1: ['#8fca6e', 0.55], M2: ['#82bd74', 0.9], M3: ['#a9c99a', 1], P1: ['#9bd27a', 0.6], P2: ['#a6d884', 0.9], L1: ['#a9c79a', 0.9]},
     shadow: '#3d6658', street: '#f1dfb6', kerb: '#d9bf8e', court: '#e6dfd0', path: '#e6d3a2', wood: '#b98656', wood2: '#a9774d',
     walls: WALLS, roofs: ROOFS, awnings: AWNINGS, door: '#8f5f40', dark: '#4d3b33', trim: '#fffaf0', pane: '#cfe3ea', glass: '#f6dc7c',
-    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44', lamp: ['#86a892', '#fff4d6'],   // a street lamp's post and its globe
+    stone: '#ece0c0', leaf: ['#4f9a62', '#6db57a'], palm: '#58a85e', trunk: '#9a6a48', water: '#8fd8ec', water2: '#c4eff7', fall: '#e4f8fc', post: '#3d4a44', bollard: '#a99b86', lamp: ['#86a892', '#fff4d6'],   // a street lamp's post and its globe
   },
 };
 
@@ -87,11 +91,19 @@ function solid(geo, material, x = 0, y = 0, z = 0) {
   return m;
 }
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
+// How far a house in the way of the close camera fades: a ghost stays, so the
+// lane still reads as a lane (F015b).
+export const GONE = 0.85;
 // The picture of the ground shows the island from MAP.x0 to MAP.x1 on x, and
 // from MAP.z0 to MAP.z1 on z.
 const MAP = {x0: -31.5, x1: 35, z0: -21.5, z1: 22};
 const mapAt = (x, z) => [(x - MAP.x0) / (MAP.x1 - MAP.x0), 1 - (z - MAP.z0) / (MAP.z1 - MAP.z0)];
 const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+// The cliff from the top down, as [how far down, colour]: 0 is the edge of
+// the grass and 1 the water. A lip of grass, then three bands of earth, each a
+// third of the cliff's height (the cliff falls in a curve, so a third of the
+// height is not a third of the way out), with a soft step between two.
+const CLIFF = [[0, 'bank'], [0.14, 'bank'], [0.2, 'earth'], [0.33, 'earth'], [0.4, 'earth1'], [0.6, 'earth1'], [0.67, 'earth3'], [1, 'earth3']];
 const byHeight = [...TIERS].sort((a, b) => a.y - b.y);   // the steps of the high ground, lowest first
 
 // ---- the colours of the ground: one picture, seen from above ----
@@ -100,9 +112,12 @@ const byHeight = [...TIERS].sort((a, b) => a.y - b.y);   // the steps of the hig
 // grass the water, the worn paths, the streets, the square and the court.
 // Last, the soft shadow under each thing that stands
 // (`patches`: [x, z, wide, deep]). `wide` is how many dots wide the picture is.
-function groundMap(pal, patches, wide) {
+// `trees` ([x, z, size]) get darker grass round them. The picture keeps the
+// trees and its own box, so grass_check.mjs can find them.
+function groundMap(pal, patches, wide, trees = []) {
   const c = document.createElement('canvas'), mw = MAP.x1 - MAP.x0, md = MAP.z1 - MAP.z0;
   c.width = wide; c.height = Math.round(wide * md / mw);
+  c.trees = trees; c.box = MAP;
   const g = c.getContext('2d'), rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(3);
   g.setTransform(c.width / mw, 0, 0, c.height / md, -MAP.x0 * c.width / mw, -MAP.z0 * c.height / md);   // from here a point is [x, z] in the town's own units
   g.lineCap = g.lineJoin = 'round';
@@ -149,12 +164,46 @@ function groundMap(pal, patches, wide) {
   // Sand, darker where the sea wets it.
   g.fillStyle = pal.sand; g.fillRect(MAP.x0, MAP.z0, mw, md);
   ring(c => c.water - 0.03); g.lineWidth = 1.6; g.strokeStyle = pal.wet; g.stroke();
-  // The cliffs: earth from the edge of the grass down into the water, darker lower down.
-  band(0.975, 1.3, pal.earth, c => 1 - c.beach - c.quay);
-  band(1.02, 1.3, pal.earth2, c => (1 - c.beach - c.quay) * 0.7);
+  // The quay ends in a clean edge: where the shore is more quay than cliff it
+  // is all stone, and the rest is all earth. A mix of the two would show the
+  // earth through the stone, and sand between the grass and the cliff.
+  const stone = c => c.quay >= 0.5 ? 1 : 0, cliff = c => c.quay > 0 ? 1 - stone(c) : 1 - c.beach;
+  // The cliffs, from the edge of the grass down into the water: a lip of
+  // grass, then three soft bands of earth, darker towards the sea. Each slice
+  // is one solid shape with its bands in it, already mixed with the sand where
+  // a beach starts. Slices overlap a little so no seam shows, and a solid
+  // slice over its neighbour changes nothing; a see-through one would be
+  // darker there, which drew a thin stripe at every slice.
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const tone = (h, s) => `rgb(${hex(h).map((v, i) => Math.round(hex(pal.sand)[i] + (v - hex(pal.sand)[i]) * s))})`;
+  for (let i = 0; i < N; i++) {
+    const mid = (i + 0.5) / N * TAU - Math.PI, c = coast(mid), s = Math.min(1, cliff(c));
+    if (s <= 0) continue;
+    const a0 = (i - 0.2) / N * TAU - Math.PI, a1 = (i + 1.2) / N * TAU - Math.PI;
+    // Each strip follows the shore, so a colour is drawn as strips, not as a
+    // gradient across the slice (that cuts across the shore's curve, in teeth).
+    // A soft step between two colours is four strips of the mix.
+    // `out`: how far down the cliff (0 at the grass, 1 at the water) to how far out.
+    // Each side of the slice takes the grass and the water of its own angle,
+    // so where the grass edge moves (at the ends of the quay) the slices join
+    // in one slope, not in steps.
+    const c0 = coast(a0), c1 = coast(a1);
+    const out = (t, c) => t <= 0 ? c.grass - 0.03 : t >= 1 ? 1.3 : c.grass + (c.water - c.grass) * t;
+    const strip = (t0, t1, colour) => {
+      g.fillStyle = colour;
+      g.beginPath(); g.lineTo(...shore(a0, out(t0, c0))); g.lineTo(...shore(a1, out(t0, c1))); g.lineTo(...shore(a1, out(t1, c1))); g.lineTo(...shore(a0, out(t1, c0))); g.fill();
+    };
+    for (let j = 0; j < CLIFF.length - 1; j++) {
+      const [t0, c0] = CLIFF[j], [t1, c1] = CLIFF[j + 1], k = c0 === c1 ? 1 : 4;
+      for (let m = 0; m < k; m++) {
+        const mixed = hex(pal[c0]).map((v, n) => v + (hex(pal[c1])[n] - v) * (m + 0.5) / k);
+        strip(t0 + (t1 - t0) * m / k, t0 + (t1 - t0) * (m + 1) / k, tone('#' + mixed.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''), s));
+      }
+    }
+  }
   // The quay: pale stone, with the joints between its blocks, and a darker wall.
-  band(0.82, 1.01, pal.quay, c => c.quay);
-  band(1.0, 1.1, pal.quay2, c => c.quay);
+  band(0.82, 1.01, pal.quay, stone);
+  band(1.0, 1.1, pal.quay2, stone);
   for (let i = 0; i < N; i++) {
     const a = i / N * TAU - Math.PI, much = coast(a).quay;
     if (much > 0.5 && i % 3 === 0) line([shore(a, 0.885), shore(a, 0.995)], 0.035, pal.quay2, 0.55);
@@ -162,12 +211,20 @@ function groundMap(pal, patches, wide) {
   for (const k of [0.925, 0.96, 0.995]) { g.globalAlpha = 0.55; g.lineWidth = 0.035; g.strokeStyle = pal.quay2; g.beginPath(); for (let i = 0; i < N; i++) { const a = i / N * TAU - Math.PI; if (coast(a).quay > 0.5) g.lineTo(...shore(a, k)); } g.stroke(); g.globalAlpha = 1; }
   // The grass, with a soft edge, and lighter and darker places on it.
   const lawn = c => c.grass;
-  ring(lawn); g.lineWidth = 0.5; g.strokeStyle = pal.ground; g.globalAlpha = 0.5; g.stroke();
-  g.globalAlpha = 1; g.fillStyle = pal.ground; g.fill();
+  // No soft edge on the stone: there it would be a green film over the quay.
+  g.lineWidth = 0.5; g.strokeStyle = pal.ground; g.globalAlpha = 0.5; g.beginPath();
+  for (let i = 0; i <= N; i++) { const a = i / N * TAU - Math.PI, c = coast(a); if (stone(c)) g.moveTo(...shore(a, c.grass)); else g.lineTo(...shore(a, c.grass)); }
+  g.stroke();
+  ring(lawn); g.globalAlpha = 1; g.fillStyle = pal.ground; g.fill();
   g.save(); ring(lawn); g.clip();
   for (let i = 0; i < 340; i++) {
     const [x, z] = shore(rnd() * TAU, Math.sqrt(rnd())), r = 1.4 + rnd() * 3.4;
     spot(x, z, r, r * (0.6 + rnd() * 0.4), i % 3 ? pal.ground2 : '#a3d982', 0.5);
+  }
+  // Large faint patches of a lighter and a darker green, so a lawn is not one flat sheet from the couch.
+  for (let i = 0; i < 60; i++) {
+    const [x, z] = shore(rnd() * TAU, Math.sqrt(rnd()) * 0.9), r = 7 + rnd() * 9;
+    spot(x, z, r, r * (0.55 + rnd() * 0.35), i % 2 ? pal.grass1 : pal.grass3, 0.8);
   }
   // The soft hills: lighter on top.
   for (const [x, z, r] of KNOLLS) spot(x - r * 0.08, z - r * 0.08, r * 1.5, r * 1.5, '#a9dd8b', 0.6);
@@ -189,6 +246,10 @@ function groundMap(pal, patches, wide) {
   // Soft worn places, so the ground is not one flat sheet.
   for (const [x, z, w, d] of [[-6.4, 4.8, 8, 5], [7.4, 5.2, 8, 5], [0, 7.6, 6, 7], [-18, 1.2, 9, 3], [15, 1.4, 12, 3], [0, -9.6, 7, 7], [9.5, -8.4, 9, 4], [-17.5, -4.6, 11, 2.4], [2, 13.6, 16, 3]])
     spot(x, z, w, d, pal.shadow, 0.1);
+  // Darker grass under and round each tree, wider than its shadow. In the
+  // forest the spots meet, so the floor there is the dark green itself.
+  const UNDER = [[0, 1], [0.5, 1], [0.75, 0.5], [1, 0]];
+  for (const [x, z, s] of trees) spot(x, z, 5.6 * s, 4.8 * s, pal.grass3, 0.6, UNDER);
   // The playground stands on a bed of pale sand.
   const [bx0, bz0, bx1, bz1] = PLAY.bed;
   rrect(bx0, bz0, bx1, bz1, 0.7); g.fillStyle = pal.kerb; g.fill();
@@ -274,6 +335,7 @@ function makeSea(pal) {
     fragmentShader: `uniform float uTime; uniform vec2 uFade; uniform vec3 uSun, uNear, uMid, uFar, uDeep, uFoam;
       varying vec2 vAt; varying vec3 vTo; varying float vDeep;
       float bump(float a, float at, float wide) { float off = atan(sin(a - at), cos(a - at)) / wide; return exp(-off * off); }
+      float hash(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
         vec2 q = vAt / vec2(${f(LAND.w)}, ${f(LAND.d)});
         float a = atan(q.y, q.x), deg = degrees(a);
@@ -296,10 +358,19 @@ function makeSea(pal) {
         // sheen, small sparkles that come and go.
         vec3 r = reflect(normalize(vTo), vec3(0.0, 1.0, 0.0));
         float sheen = pow(max(dot(r, uSun), 0.0), 2.0) * smoothstep(2.0, 5.0, d);
-        float spark = sin(p.x * 6.3 + uTime * 1.9) * sin(p.y * 8.1 - uTime * 1.3) * sin((p.x - p.y) * 4.7 + uTime * 0.7);
-        spark = smoothstep(0.45, 0.8, spark) * smoothstep(0.15, 0.5, sheen) * (1.0 - smoothstep(0.6, 0.8, far));
+        // Each small square of sea has one sparkle at its own place, on its
+        // own clock, so they never stand in even rows.
+        vec2 cell = floor(p / 0.8), inCell = p / 0.8 - cell;
+        float h1 = hash(cell), h2 = hash(cell + 17.3), h3 = hash(cell + 41.9);
+        float blink = 0.5 + 0.5 * sin(uTime * (1.2 + 1.6 * h3) + 6.283 * h1);
+        // The glint path: on the near sea on the sun's side, the sparkles are
+        // larger and lit longer, so a high sun still glints close to the couch.
+        float path = smoothstep(-0.2, 0.05, dot(normalize(vTo.xz), normalize(uSun.xz))) * smoothstep(2.0, 4.0, d);
+        float big = 1.0 + 0.5 * path;
+        float spark = (1.0 - smoothstep(0.07 * big, 0.13 * big, length(inCell - 0.15 - 0.7 * vec2(h1, h2)))) * smoothstep(mix(0.55, 0.3, path), mix(0.95, 0.8, path), blink);
+        spark *= max(smoothstep(0.15, 0.5, sheen), path) * (1.0 - smoothstep(0.6, 0.8, far));
         c += 0.07 * sheen;
-        c = mix(c, uFoam, clamp(0.4 * crest + 0.85 * spark, 0.0, 0.9));
+        c = mix(c, uFoam, clamp(0.4 * crest + mix(0.85, 1.0, path) * spark, 0.0, mix(0.9, 1.0, path)));
         // Foam: a white edge at the shore, and a thin line that moves out and fades.
         float tide = 0.5 + 0.5 * sin(uTime * 0.7 + a * 5.0);
         float foam = 1.0 - smoothstep(0.1, 0.3 + 0.22 * tide, d);
@@ -344,6 +415,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   // A soft dark patch on the ground under a thing: painted into the picture
   // of the ground, at the end.
   const patches = [], patch = (x, z, w, d) => { patches.push([x, z, w, d]); };
+  const trees = [];   // [x, z, size] of each tree, for the darker grass round it
   // Is this place on a street, in the water, under a house, on a way a
   // Smiski walks or in a place it stops, at a wall, or off the grass? `m` is
   // how far to stay clear. The small things that are spread over the ground
@@ -388,6 +460,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   // Those two are moving parts: they go into `moving`, in the same place as
   // the house. The camera goes round the island, so a house has windows on
   // all four sides.
+  const parts = [];   // each house's door and lit windows, which hide while it fades
   function building(b, i) {
     const {x, z, turn, kind, floors, w, d, size} = b;
     const g = new THREE.Group(), part = new THREE.Group(), k = HOUSE * size;
@@ -456,7 +529,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
           const pane = solid(new THREE.CylinderGeometry(radius, radius, thick, 24), M(colour), wx, wy, out);
           pane.rotation.x = Math.PI / 2;
           to.add(pane);
-          if (to === glow) lit.push(pane);
+          if (to === glow) { lit.push(pane); pane.layers.set(GLOW); }   // bright over the night's tint
         }
         if (!round) face.add(solid(new THREE.TorusGeometry(radius + 0.01, 0.035, 8, 28), M(pal.trim), wx, wy, out + 0.02));
       }
@@ -481,8 +554,10 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     }
     const gy = high(x, z);
     for (const grp of [g, part]) { grp.position.set(x, gy, z); grp.rotation.y = turn; grp.scale.setScalar(k); }
+    g.userData.house = i;   // so fuse() lets this house fade alone (F015b)
     town.add(g);
     moving.add(part);
+    parts[i] = part;
     patch(x, z, (w + 1.7) * k, (d + 1.5) * k);
   }
   HOUSES.forEach(building);
@@ -645,7 +720,9 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     town.add(solid(new THREE.CylinderGeometry(0.72, 0.8, 0.4, 28), M(pal.stone), x, y + 0.2, z));
     for (let i = 0; i < 4; i++) town.add(solid(new THREE.CylinderGeometry(0.6 - (i + 1) * 0.05, 0.6 - i * 0.05, 0.95, 28), i % 2 ? white : red, x, y + 0.4 + (i + 0.5) * 0.95, z));
     town.add(solid(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 28), M(pal.post), x, y + 4.25, z));
-    town.add(solid(new THREE.CylinderGeometry(0.34, 0.34, 0.5, 20), M(pal.glass), x, y + 4.55, z));
+    const lantern = solid(new THREE.CylinderGeometry(0.34, 0.34, 0.5, 20), M(pal.glass), x, y + 4.55, z);
+    lantern.layers.set(GLOW);
+    town.add(lantern);
     town.add(solid(new THREE.ConeGeometry(0.5, 0.45, 24), red, x, y + 5.02, z));
     town.add(solid(new THREE.SphereGeometry(0.07, 10, 8), M(pal.post), x, y + 5.3, z));
     patch(x, z, 2.2, 1.7);
@@ -820,6 +897,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     g.position.set(x, high(x, z) - 0.04, z); g.scale.setScalar(s);
     town.add(g);
     patch(x, z, 1.9 * s, 1.5 * s);
+    trees.push([x, z, s]);
   }
   // A palm: a trunk that leans and bends, seven long leaves, two coconuts.
   function palm(x, z, s, spin, y = high(x, z)) {
@@ -1017,14 +1095,16 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   patch(mid, RAIL.z, 2.0, 0.5);
 
   // ---- street lamps ----
-  // Thin, a little shorter than a door is tall twice over, and a soft sage
-  // green with a cream globe, so they read as toys and not as dark poles.
+  // Thin and short (1.8 high), in a soft sage green with a cream globe, so
+  // they read as toys and not as dark poles.
   for (const [x, z] of LAMPS) {
     const y = high(x, z), post = M(pal.lamp[0]);
     town.add(solid(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 12), post, x, y + 0.04, z));
     town.add(solid(new THREE.CylinderGeometry(0.035, 0.05, 1.55, 10), post, x, y + 0.78, z));
     town.add(solid(new THREE.CylinderGeometry(0.15, 0.09, 0.08, 16), post, x, y + 1.76, z));
-    town.add(solid(new THREE.SphereGeometry(0.13, 20, 14), M(pal.lamp[1]), x, y + 1.63, z));
+    const globe = solid(new THREE.SphereGeometry(0.13, 20, 14), M(pal.lamp[1]), x, y + 1.63, z);
+    globe.layers.set(GLOW);   // bright over the night's tint
+    town.add(globe);
     patch(x, z, 0.6, 0.5);
   }
 
@@ -1069,10 +1149,11 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   }
 
   // ---- the quay: bollards, crates and barrels, and the pier ----
-  for (const deg of [78, 84, 96, 102]) {
+  for (const deg of BOLLARDS) {
     const [x, z] = shore(deg * DEG, 0.985);
-    town.add(solid(new THREE.CylinderGeometry(0.1, 0.13, 0.3, 12), M(pal.post), x, QUAY + 0.15, z));
-    town.add(solid(new THREE.SphereGeometry(0.13, 12, 8), M(pal.post), x, QUAY + 0.32, z));
+    // A warm grey stone, not black: from the couch a dark post reads as a hole.
+    town.add(solid(new THREE.CylinderGeometry(0.1, 0.13, 0.3, 12), M(pal.bollard), x, QUAY + 0.15, z));
+    town.add(solid(new THREE.SphereGeometry(0.13, 12, 8), M(pal.bollard), x, QUAY + 0.32, z));
   }
   for (const [x, z, s, y] of [[5.7, 17.3, 0.5, 0], [6.25, 17.1, 0.44, 0], [5.9, 17.25, 0.4, 0.5]]) {
     const crate = solid(roundBox(s, s, s, 1, 0.03), M(y ? '#c4935f' : pal.wood), x, QUAY + y + s / 2, z);
@@ -1092,11 +1173,21 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     if (end) town.add(solid(new THREE.SphereGeometry(0.13, 12, 8), M(pal.trim), PIER.x + side * (PIER.wide / 2 - 0.02), top, z));
   }
   // The boats rock on the water, so each stays a thing of its own (one mesh each).
-  const boats = [[PIER.x + PIER.wide / 2 + 0.95, PIER.z1 - 2.3, 0.12, '#e4572e', 1], [-4.9, 20.6, 1.35, '#4f8fd6', 0.8], [...sand(47, 1.24), -0.9, '#f2c53d', 0.7],
-    [...sand(-88, 1.2), 0.5, '#fbf1dc', 0.7], [...sand(137, 1.21), 2.2, '#ef8fb0', 0.75]].map(([x, z, spin, colour, s], n) => {
+  // The boats' water: a shadow that fades out at its edge, and a white ring.
+  const afloat = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d'), fade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fade.addColorStop(0, 'rgba(255,255,255,1)'); fade.addColorStop(0.6, 'rgba(255,255,255,0.8)'); fade.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = fade; g.fillRect(0, 0, 64, 64);
+    const flat = {transparent: true, depthWrite: false, fog: false};
+    return {shadow: new THREE.MeshBasicMaterial({...flat, color: '#062a66', opacity: 0.42, alphaMap: new THREE.CanvasTexture(c)}),
+      ring: new THREE.MeshBasicMaterial({...flat, color: '#ffffff', opacity: 0})};
+  })();
+  const boats = BOATS.map(([x, z, spin, colour, s], n) => {
     const boat = new THREE.Group();
     const hull = solid(new THREE.SphereGeometry(1, 28, 12, 0, TAU, Math.PI / 2, Math.PI / 2), M(colour));
-    hull.scale.set(0.6, 0.5, 1.22);
+    hull.scale.set(HULL[0], 0.5, HULL[1]);
     // Seen from above a boat is its rim and its floor: a thick rim in the
     // boat's colour, a wooden floor, and two benches.
     const edge = solid(new THREE.TorusGeometry(1, 0.13, 10, 40), M(colour));
@@ -1108,15 +1199,34 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     boat.position.set(x, SEA + 0.3 * s, z); boat.rotation.y = spin; boat.scale.setScalar(s);
     boat.userData = {alone: true, y: SEA + 0.3 * s, n};
     town.add(boat);
+    // On the water under it, still while the boat rocks: a soft dark patch
+    // (its shadow) and two light rings that grow out from it and fade.
+    const water = new THREE.Group();
+    const shadow = solid(new THREE.CircleGeometry(1, 40), afloat.shadow);
+    shadow.scale.set(HULL[0] * 1.32, HULL[1] * 1.28, 1);
+    water.add(shadow);
+    boat.userData.rings = [0, 0.5].map(at => {
+      const ring = solid(new THREE.RingGeometry(1, 1.1, 48), afloat.ring.clone(), 0, 0, 0.002);
+      ring.userData.at = at;
+      water.add(ring);
+      return ring;
+    });
+    water.rotation.set(-Math.PI / 2, 0, spin);
+    water.position.set(x, SEA + 0.02, z); water.scale.setScalar(s);
+    for (const m of water.children) m.renderOrder = 2;
+    water.userData.alone = true;
+    town.add(water);
     return boat;
   });
-  // Rocks in the shallows under the cliffs, and three tall ones that stand in the sea.
-  for (const [deg, out, s] of [[4, 0.07, 0.6], [15, 0.11, 0.4], [-12, 0.08, 0.5], [165, 0.08, 0.5], [178, 0.1, 0.7], [-160, 0.06, 0.45], [-128, 0.1, 0.6], [-112, 0.07, 0.75], [-70, 0.11, 0.4],
-    [-30, 0.06, 0.55], [-48, 0.09, 0.8], [-20, 0.1, 0.45], [171, 0.12, 0.4], [9, 0.13, 0.5], [-150, 0.1, 0.55], [110, 0.07, 0.45], [68, 0.07, 0.5], [-60, 0.12, 0.5], [156, 0.09, 0.6]]) {
+  // Rocks in the shallows under the cliffs, in small groups, and three tall ones that stand in the sea.
+  for (const [deg, out, s] of ROCKS) {
     const [x, z] = shore(deg * DEG, WATER.cliff + out);
     const rock = solid(new THREE.IcosahedronGeometry(s, 1), M(pal.rock), x, SEA - 0.05, z);
     rock.scale.y = 0.65; rock.rotation.y = deg;
-    town.add(rock);
+    // A thin ring of white foam where it meets the water.
+    const foam = solid(new THREE.RingGeometry(s * 0.9, s * 1.12, 24), M(pal.foam), x, SEA + 0.02, z);
+    foam.rotation.x = -Math.PI / 2;
+    town.add(rock, foam);
   }
   for (const [deg, k, s, tall] of [[-139, 1.17, 0.95, 2.5], [-147, 1.2, 0.6, 1.9], [13, 1.15, 0.6, 1.8]]) {
     const [x, z] = shore(deg * DEG, k);
@@ -1139,9 +1249,17 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   const ks = [];
   for (let k = 0; k < 0.6; k += 0.0125) ks.push(k);
   for (let k = 0.6; k < 1.27; k += 0.008) ks.push(k);
+  // Near the edge the rings bend with the shore: one ring lies on the grass's
+  // edge and one on the water's at every angle, and the rest share out the
+  // room between. So the drop to the sea always runs along the rings, and
+  // where the quay meets the cliff its top edge is one smooth line, not a row
+  // of teeth across the mesh.
+  const G = 0.856, W = 1.048, FAR = ks[ks.length - 1];
+  const bend = (k, c) => k <= 0.6 ? k : k <= G ? 0.6 + (k - 0.6) * (c.grass - 0.6) / (G - 0.6)
+    : k <= W ? c.grass + (k - G) * (c.water - c.grass) / (W - G) : c.water + (k - W) * (FAR - c.water) / (FAR - W);
   const N = 560, at = [], uv = [], faces = [];
   for (const k of ks) for (let i = 0; i < N; i++) {
-    const [x, z] = shore(i / N * TAU, k);
+    const a = i / N * TAU, [x, z] = shore(a, bend(k, coast(a > Math.PI ? a - TAU : a)));
     at.push(x, soil(x, z), z);
     uv.push(...mapAt(x, z));
   }
@@ -1163,7 +1281,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   land.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   land.setIndex(faces);
   land.computeVertexNormals();
-  const ground = new THREE.Mesh(land, paintMap(groundMap(pal, patches, map)));
+  const ground = new THREE.Mesh(land, paintMap(groundMap(pal, patches, map, trees)));
   ground.frustumCulled = false;
   town.add(ground);
 
@@ -1193,6 +1311,73 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   }
   town.add(sky);
 
+  // ---- the lights of the night (D002b) ----
+  // A soft glow round each lamp and the lighthouse's lantern, and the beam:
+  // two long pale fans that turn round the lantern. All of them are on the
+  // GLOW layer (ink.js), so they are drawn over the night's tint, and all are
+  // hidden by day, so they cost nothing then.
+  const night = new THREE.Group();
+  night.visible = false;
+  {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,236,170,0.9)'); r.addColorStop(0.35, 'rgba(255,214,130,0.35)'); r.addColorStop(1, 'rgba(255,200,110,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    const halo = new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true});
+    const glow = (x, y, z, s) => { const h = new THREE.Sprite(halo); h.position.set(x, y, z); h.scale.setScalar(s); h.layers.set(GLOW); night.add(h); };
+    for (const [x, z] of LAMPS) glow(x, high(x, z) + 1.63, z, 1.1);
+    const [lx, lz] = LIGHT, ly = high(lx, lz) + 4.55;
+    glow(lx, ly, lz, 2.6);
+    const beam = new THREE.Group();
+    beam.position.set(lx, ly, lz);
+    const fan = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: {uK: {value: 0}},
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // Bright at the lantern, gone at the far end, soft at the sides.
+      fragmentShader: 'uniform float uK; varying vec2 vUv; void main() { float a = (1.0 - vUv.x) * (1.0 - abs(vUv.y * 2.0 - 1.0)); gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * a * a * 0.85 * uK, 1.0); }',
+    });
+    // A flat fan, 26 long and 6 wide at its far end. Each way has two, one
+    // level and one standing, so the beam reads from the side and from above.
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute([0.3, 0, -0.15, 26, 0, -3, 26, 0, 3, 0.3, 0, 0.15], 3));
+    shape.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    shape.setIndex([0, 1, 2, 0, 2, 3]);
+    for (const turn of [0, Math.PI]) for (const stand of [0, Math.PI / 2]) {
+      const m = new THREE.Mesh(shape, fan);
+      m.rotation.set(stand, turn, 0, 'YXZ'); m.layers.set(GLOW); m.frustumCulled = false;
+      beam.add(m);
+    }
+    night.add(beam);
+    night.userData = {beam, fan};
+  }
+  town.add(night);
+  // How lit the night is, 0 by day and 1 at night, and the time in seconds
+  // (the beam turns once in 8 seconds).
+  town.userData.lights = (k, t) => {
+    night.visible = k > 0.02;
+    if (!night.visible) return;
+    night.userData.fan.uniforms.uK.value = k;
+    night.userData.beam.rotation.y = -t * Math.PI / 4;
+  };
+  // A house in the way of the close camera fades (F015b): `way` lists the
+  // houses (indexes into HOUSES, close.js `inTheWay`) to fade now, and each
+  // house eases to GONE or back to solid over about a third of a second.
+  // Its door and windows hide while it is more than half gone.
+  const gone = town.userData.gone;
+  town.userData.fade = (way, dt) => {
+    let busy = false;
+    for (let i = 0; i < HOUSES.length; i++) {
+      const goal = way.includes(i) ? GONE : 0, was = gone[i + 1];
+      if (was === goal) continue;
+      const now = Math.abs(goal - was) < 0.01 ? goal : was + (goal - was) * Math.min(1, dt * 10);
+      gone[i + 1] = now;
+      parts[i].visible = now <= 0.5;
+      busy = true;
+    }
+    return busy;
+  };
   town.userData.haze = (from, to) => { sea.material.uniforms.uFade.value.set(from, to); };
   town.userData.sky = row => { heaven.material.uniforms.uRow.value = row; };
   town.userData.tick = t => {
@@ -1204,6 +1389,12 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
       boat.position.y = y + 0.035 * Math.sin(t * 1.3 + n * 2);
       boat.rotation.z = 0.045 * Math.sin(t * 0.9 + n);
       boat.rotation.x = 0.03 * Math.sin(t * 1.1 + 1 + n * 3);
+      // Each ring grows from the hull's edge to half again its size in 3 seconds, and fades.
+      for (const ring of boat.userData.rings) {
+        const k = (t / 3 + ring.userData.at + n * 0.29) % 1;
+        ring.scale.set(HULL[0] * (1.25 + 0.6 * k), HULL[1] * (1.2 + 0.55 * k), 1);
+        ring.material.opacity = 0.75 * Math.min(1, k * 6) * (1 - k);
+      }
     }
   };
   return town;

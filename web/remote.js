@@ -679,6 +679,10 @@
     const f = features(), known = Boolean(here().status);
     for (const n of $$('[data-needs]')) n.hidden = known && !f.has(n.dataset.needs);
     for (const n of $$('[data-only]')) n.hidden = n.dataset.only !== room.key;
+    // A TV with none of its own apps (Games, Island, Ultra scroll) gets no
+    // empty section for them.
+    const own = $$('#own-apps > button').some(b => !b.hidden);
+    $('#own-head').hidden = !own; $('#own-apps').hidden = !own;
     $('#pad-hint2').textContent = f.has('right_click') ? 'Hold for right click · two fingers to scroll' : 'Two fingers to scroll';
     if (pad === 'picture' && known && !f.has('picture')) setPad('pointer');
     tellApp();
@@ -2160,10 +2164,13 @@
     setTimeout(() => readMediaSoon(0), 2500);
     tvFollows();
   }
-  let homeKey = '', allApps = false;
+  // The TV's apps fold shut under their name (Chris, 2026-10-08: "make the
+  // TV apps collapsible"), so this TV's own apps sit right under Recent.
+  // The phone keeps the choice, for both rooms.
+  let homeKey = '', allApps = false, appsShut = store.get('appsShut', false) === true;
   function paintHome() {
     const x = here().status || {}, recent = recentIds(), resume = x.resume || {};
-    const key = JSON.stringify([room.key, recent, resume, allApps, APPS.length]);
+    const key = JSON.stringify([room.key, recent, resume, allApps, APPS.length, appsShut]);
     paintSceneChips();
     if (key === homeKey) return;
     homeKey = key;
@@ -2179,10 +2186,18 @@
       for (const a of list) grid.push(appTile(a, () => openApp(a.id)));
     }
     $('#apps').replaceChildren(...grid);
+    $('#apps').hidden = appsShut; $('#all-apps').hidden = appsShut;
+    $('#apps-fold').setAttribute('aria-expanded', String(!appsShut));
     $('#all-apps').textContent = allApps ? 'Fewer' : 'All ' + APPS.length;
     $('#all-apps').setAttribute('aria-expanded', String(allApps));
   }
   $('#all-apps').addEventListener('click', () => { allApps = !allApps; homeKey = ''; paintHome(); });
+  $('#apps-fold').addEventListener('click', () => {
+    haptic();
+    appsShut = !appsShut; store.set('appsShut', appsShut);
+    homeKey = ''; paintHome();
+    if (!appsShut) play($('#apps'), [{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 220});
+  });
 
   // One box searches inside an app (its own search page, no box to pick on
   // the TV) or opens a pasted link.
@@ -2381,6 +2396,7 @@
   const ISLAND_GAP = 110;   // a hair over 100 ms, so a late timer never makes 11 in a second
   let islandLook = {turn: 0, tilt: 0, zoom: 1}, islandDrag = 0;
   let islandHeld = null, islandLetGo = false, islandLast = 0, islandTimer = 0, islandGrip = null;
+  let stickHeld = null;   // the newest push of the stick (T031b), sent with the next look's turn
   // Two fingers pinch (T030): their spread, and the zoom when they landed.
   const islandFingers = new Map();
   let islandPinch = null, islandTap = null;   // where one finger landed, while it has not moved
@@ -2391,8 +2407,9 @@
       islandTimer = 0;
       islandLast = performance.now();
       if (islandHeld) send(islandHeld);
+      if (stickHeld) send(stickHeld);
       if (islandLetGo) send({type: 'island', let_go: true});
-      islandHeld = null; islandLetGo = false;
+      islandHeld = stickHeld = null; islandLetGo = false;
     }, Math.max(0, islandLast + ISLAND_GAP - performance.now()));
   }
   const islandPad = $('#island-pad');
@@ -2435,6 +2452,40 @@
     islandLetGo = true;
     islandSend();
   });
+  // The stick (T031b): the thumb's place from the middle, -1 to 1 each way,
+  // with y up as -1 (the door's `steer`). It shares the pad's beat, so a
+  // drag and a push together still make at most one of each per gap. The
+  // thumb that lifts sends let go, and the knob goes home.
+  const stick = $('#island-stick'), knob = stick.querySelector('.knob');
+  let stickFinger = null;
+  function stickAt(e) {
+    const r = stick.getBoundingClientRect(), reach = r.width / 2;
+    let x = (e.clientX - r.left - reach) / reach, y = (e.clientY - r.top - reach) / reach;
+    const far = Math.hypot(x, y);
+    if (far > 1) { x /= far; y /= far; }
+    knob.style.translate = `${(x * reach * .55).toFixed(1)}px ${(y * reach * .55).toFixed(1)}px`;
+    stickHeld = {type: 'island', steer: {x: +x.toFixed(2), y: +y.toFixed(2)}};
+    islandSend();
+  }
+  stick.addEventListener('pointerdown', e => {
+    if (stickFinger !== null) return;
+    stickFinger = e.pointerId;
+    stick.classList.add('held');
+    try { stick.setPointerCapture(e.pointerId); } catch {}
+    stickAt(e);
+  });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === stickFinger) stickAt(e); });
+  for (const end of ['pointerup', 'pointercancel']) stick.addEventListener(end, e => {
+    if (e.pointerId !== stickFinger) return;
+    stickFinger = null;
+    stick.classList.remove('held');
+    knob.style.translate = '';
+    islandLetGo = true;
+    islandSend();
+  });
+  // Do (T031c3): one press a tap. The TV picks what fits the place (life.js
+  // `press`), so the phone sends no more than that it was pressed.
+  onPress($('#island-do'), () => send({type: 'island', press: true}), false);
   // Hold an arrow to keep it going (golf's aim). OK and Pause go once.
   for (const b of $$('[data-game-key]')) {
     const key = b.dataset.gameKey;

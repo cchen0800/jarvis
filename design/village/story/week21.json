@@ -1,0 +1,209 @@
+{
+  "week": 21,
+  "name": "The light goes out",
+  "days": [
+    {
+      "day": 141,
+      "kind": "wish",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "curious",
+      "news": "The lighthouse blinked off twice in the night, then on again. Nori was up fixing it.",
+      "moment": "I have never been inside the lighthouse. I want to visit Nori there and see how it works.",
+      "pep": {
+        "curious": "Ask Nori what the light is for. All of it.",
+        "kind": "Bring Nori a roll. He was up all night.",
+        "brave": "Climb all the stairs to the top. You know stairs."
+      },
+      "turn": {
+        "great": "Nori shows {name} round the lighthouse, floor by floor. At the top, the lamp is taller than both of them.",
+        "ok": "Nori shows {name} the bottom floor, then stops for tea. The tea comes with a story.",
+        "oops": "{name} counts the stairs out loud and loses count at ninety. Nori says nobody knows the real number."
+      },
+      "evening": {
+        "great": "I went all the way up the lighthouse with Nori. The lamp is taller than us, and it hums.",
+        "ok": "Nori showed me one floor, then we had tea. I will see the rest tomorrow, with more tea.",
+        "oops": "I lost count of the stairs at ninety. Nori says nobody knows the number, not even him."
+      },
+      "answers": {
+        "comfort": "You walked into a place you had only seen from far away.",
+        "teach": "Ask what each part does. Nori loves to be asked.",
+        "laugh": "Ninety stairs and counting. Good thing your legs know the mountain."
+      }
+    },
+    {
+      "day": 142,
+      "kind": "small",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "silly",
+      "news": "Nori fell asleep in his chair with his hat on. The gull on the hat stayed up instead.",
+      "moment": "Nori says he will tell me the fish story, the whole thing. I want to hear how big it got.",
+      "pep": {
+        "silly": "Guess the size first. Bet it beats the far hill.",
+        "kind": "Let him tell it slowly. It is his best story.",
+        "curious": "Ask Nori where the fish is now."
+      },
+      "turn": {
+        "great": "Nori's fish grows past the island and past the far hill. Then he yawns twice and loses the end.",
+        "ok": "Nori starts the fish story and yawns at the big part. He yawns again where the fish jumps.",
+        "oops": "{name} yawns first, and Nori catches it. They both yawn until the gull yawns too."
+      },
+      "evening": {
+        "great": "The fish got bigger than the far hill, and then Nori yawned twice. He forgot the end, again.",
+        "ok": "Nori yawned at the big part, then again at the jump. I think the fish is tiring him out.",
+        "oops": "I yawned, and Nori yawned, and then the gull did. Nobody finished the story."
+      },
+      "answers": {
+        "comfort": "Nori is tired. You listened anyway, and that helps.",
+        "teach": "When someone yawns a lot, ask how they sleep.",
+        "laugh": "A fish bigger than the far hill. Where does it even swim?"
+      }
+    },
+    {
+      "day": 143,
+      "kind": "small",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "curious",
+      "news": "The light flickered on and off all night. It looked like it was winking at the boats.",
+      "moment": "The lighthouse light keeps going off. I want to find out why, with Nori.",
+      "pep": {
+        "curious": "Look at the lamp up close. What is different?",
+        "kind": "Ask Nori how long it has done this. He looks tired.",
+        "silly": "Wink back at it. Maybe it is only being friendly."
+      },
+      "turn": {
+        "great": "{name} finds a loose wire behind the lamp. Nori fixes it, and says he never saw it there.",
+        "ok": "{name} and Nori watch the lamp blink all evening. Nori says it is old, like him.",
+        "oops": "{name} winks back at the lamp. The lamp goes out, and {name} thinks it did that."
+      },
+      "evening": {
+        "great": "I found a loose wire behind the big lamp. Nori said his eyes are not what they were.",
+        "ok": "We watched the lamp blink all evening. Nori says it is old, like him, and it is what it is.",
+        "oops": "I winked at the lamp, and it went out. Nori says that was not me, but I am not sure."
+      },
+      "answers": {
+        "comfort": "You saw a problem and went to look. That is what keepers do.",
+        "teach": "Old things need checking more, not less.",
+        "laugh": "The lamp winked at you first. Rude lamp."
+      }
+    },
+    {
+      "day": 144,
+      "kind": "small",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "brave",
+      "news": "A fog horn sounded from the quay at dawn. Nori had to light the lamp by hand.",
+      "moment": "Nori wants to show me the big switch that lights the lamp. I want to pull it myself.",
+      "pep": {
+        "brave": "Both hands, one pull. The lamp is waiting.",
+        "curious": "Ask Nori what happens if nobody pulls it.",
+        "kind": "Let Nori pull it with you the first time."
+      },
+      "turn": {
+        "great": "{name} pulls the big switch with both hands. The lamp hums, then lights the whole sea.",
+        "ok": "{name} pulls the switch halfway, and the lamp glows a little. Nori puts his hand on top, and they pull together.",
+        "oops": "{name} pulls the wrong lever, and the fog horn goes off. Every gull on the island leaves at once."
+      },
+      "evening": {
+        "great": "I pulled the big switch, and the lamp lit the whole sea. Even the far hill looked up.",
+        "ok": "I pulled it halfway, then Nori helped. The lamp came on slowly, like waking up.",
+        "oops": "I pulled the fog horn by mistake. Every gull on the island left, and Nori laughed until he coughed."
+      },
+      "answers": {
+        "comfort": "That switch is big. You pulled it anyway.",
+        "teach": "Big switch, slow pull. Lamps like to wake gently.",
+        "laugh": "Every gull left at once. Wasabi will want that on a page."
+      }
+    },
+    {
+      "day": 145,
+      "kind": "big",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "kind",
+      "news": "Nori dozed off at the top of the lighthouse at dusk. The lamp stayed dark at sunset.",
+      "moment": "Nori fell asleep at sunset, and the lamp is not lit. Tonight I keep the light for him.",
+      "pep": {
+        "kind": "Let Nori sleep. You can do the light.",
+        "brave": "Pull the switch, then stay up all night with it.",
+        "curious": "What does the sea look like from up there at night?"
+      },
+      "turn": {
+        "great": "{name} lights the lamp and keeps it turning all night. Nori wakes at dawn and says, \"Good.\"",
+        "ok": "{name} lights the lamp, nods off at midnight, and wakes to keep it going. The light never stops.",
+        "oops": "{name} lights the lamp and points it the wrong way, at the town. Every house is lit all night."
+      },
+      "evening": {
+        "great": "I kept the light all night, and Nori slept. At dawn he said good, the way Yuzu does.",
+        "ok": "I nodded off at midnight, but I woke up and kept it turning. The light never stopped.",
+        "oops": "I lit up the whole town by mistake, not the sea. Wasabi says he read three pages by it."
+      },
+      "answers": {
+        "comfort": "You kept the light for Nori. Now he knows it can be kept.",
+        "teach": "A long night goes faster if you count the boats.",
+        "laugh": "A lighthouse for the town. Wasabi got free reading light."
+      }
+    },
+    {
+      "day": 146,
+      "kind": "weekend",
+      "with": "nori",
+      "at": "quay",
+      "fits": "kind",
+      "news": "Nori sat on the quay all night with his hat on his knee. He was thinking.",
+      "moment": "Nori wants to pull me for a chat on the quay. I want to listen to all of it.",
+      "pep": {
+        "kind": "Sit close. Let him say it at his speed.",
+        "curious": "Ask Nori what he would do with a whole day off.",
+        "silly": "Ask if the chat is about the fish."
+      },
+      "turn": {
+        "great": "Nori says he is tired, and the light needs a new keeper. He looks at {name} for a long time.",
+        "ok": "Nori says he wants to rest one day. Then he talks about the fish until the sun goes down.",
+        "oops": "{name} thinks the chat is about the fish and starts with a guess. Nori laughs, then tells it the real news."
+      },
+      "evening": {
+        "great": "Nori wants to rest, and the light needs a new keeper. He looked at me a long time, and I looked at my feet.",
+        "ok": "Nori says he wants to rest. He wants to fish off the quay, with no lamp to watch.",
+        "oops": "I thought the chat was about the fish. It was about Nori resting, and that is bigger."
+      },
+      "answers": {
+        "comfort": "Nori has kept the light a long time. He is allowed to rest.",
+        "teach": "When a friend tells you news, ask how they feel first.",
+        "laugh": "Not the fish chat. The big chat."
+      }
+    },
+    {
+      "day": 147,
+      "kind": "weekend",
+      "with": "neko",
+      "at": "lighthouse",
+      "fits": "silly",
+      "news": "TJ climbed the lighthouse and slept by the lamp. The far hill slept facing him.",
+      "moment": "TJ is asleep by the big lamp and will not move. I want to see why he likes it up there.",
+      "pep": {
+        "silly": "Lie down by TJ. Be a second cat.",
+        "curious": "Look where TJ faces. What is out there?",
+        "kind": "TJ is warm by the lamp. Let him stay."
+      },
+      "turn": {
+        "great": "{name} lies down by TJ. Through the glass, TJ and the far hill breathe slowly, in time.",
+        "ok": "{name} sits by TJ. TJ purrs, and the lamp hums, and they sound the same.",
+        "oops": "{name} lies down by TJ and falls asleep. It wakes up with TJ on its back, not its head."
+      },
+      "evening": {
+        "great": "TJ and the far hill breathe at the same time. In, out, and I did it too, so we are three.",
+        "ok": "TJ purrs the way the lamp hums. Or the lamp hums the way TJ purrs, I am not sure.",
+        "oops": "I fell asleep by the lamp, and TJ slept on my back. Not my head, my back, but close!"
+      },
+      "answers": {
+        "comfort": "You and TJ, keeping the lamp warm. A good team.",
+        "teach": "Watch what TJ watches. TJ knows things.",
+        "laugh": "Two cats and a lamp. One of them is you."
+      }
+    }
+  ]
+}

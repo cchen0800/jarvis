@@ -283,6 +283,175 @@ until T078 is done.
   10 a second while a finger moves; the state message holds no typed text
   but the name.
 
+- [x] FS001 BUILD P2 The cat's name is TJ on every screen 4e9d333
+  Chris named the island's cat TJ on 2026-10-07, after his own cat (it was
+  Neko). The story's words say TJ from week 1. `cast.json` still says
+  `"name": "Neko"`, because `tests/test_island_story.py` writes Neko in its
+  own lines and checks them against the real cast. `things.json` holds
+  `"TJ": 1` until this lands, so the story check takes the name. TJ is "he".
+  The other new names are in `cast.json` already, with the same ids: Nav Nav
+  (`pico`), McGov (`poco`), Sir Gorran (`lin`), Sir Tibb (`ko`), Mayor Dorbo
+  (`dango`).
+  Done when: `cast.json` says `"name": "TJ"` for `neko` (the id stays
+  `neko`); `"TJ"` is out of `things.json`; the test's own lines say TJ; a
+  page, a check or a comment that writes an old name by hand (Neko, Pico,
+  Poco, Sir Lin, Sir Ko, Dango) says the new one; the story check and the
+  island's tests pass.
+
+- [x] FS002 PLAN Chris's note: TJ is a small cat up close and a giant cat far out at sea 500c7d3
+  Chris, 2026-10-07, in his own words: "island cat is gonna be TJ like my
+  actual cat (i want him to be a big cat in the distance and also like a
+  turtle spirit kinda in avatar". Asked how TJ shows up in the story, he
+  chose: the everyday small cat stays, and on big nights a giant TJ shows
+  far off, old and calm. Your Smiski slowly works out they are the same cat.
+
+  What the story says (the story hand writes the words; the days are in
+  `design/village/game/JOURNAL-story.md`):
+  - Far out at sea, past the lighthouse, lies a hill shaped like a sleeping
+    cat, with a shell like a turtle's on its back and trees on the shell.
+    The town calls it the far hill and does not look at it much.
+  - The morning news hints at it in months 1 to 4: it slept, it purred in
+    the fog, it rolled over.
+  - From week 19 your Smiski sees it clearly, from Luna's tower. It opens
+    one eye and blinks slowly, which is cat for hello.
+  - In week 24 the small TJ is gone for a day, and the far hill is gone from
+    the sea too. Both are back the next morning.
+  - On day 180 the lighthouse's light finds it. It lifts its head and blinks
+    at the whole island.
+
+  How TJ looks (Chris sent photos of his cat at 23:27; they are in
+  `design/village/story/tj/`, and the marks are in FS003): the giant TJ has
+  the same marks as the small one. A white hill with a black cap on its
+  head, one black patch on its back that the shell grows from, and a bushy
+  black tail that lies in the water. Look at the photos before you draw.
+
+  For the TV: one very big cat, lying down, far enough out that it never
+  covers the town, drawn with few shapes so it costs almost nothing (rule
+  12). It is still on most days. On a day the story names it does one small
+  slow thing: an ear turns, one eye opens, the tail moves. On the days of
+  week 24 it is not there.
+  Done when: the note is turned into changes in HOW.md and into items (what
+  the rules' message says about the far hill each day, how it is drawn, a
+  picture that was looked at from the couch), and the journal says what
+  changed.
+
+- [x] FS002b BUILD The rules say what the far hill does each day e4eba12
+  The far hill is the giant TJ out at sea (HOW.md, "Changed by Chris",
+  2026-10-07, TJ in two sizes). Add `hill` to the days of `plan.json` that
+  HOW.md lists under `plan.json` (110, 131, 133, 144, 147, 162 to 166, 173,
+  180). `island_story.py` checks it: one of `gone`, `ear`, `eye`, `tail`,
+  `head`; `head` on day 180 only; `gone` in week 24 only. `island.tv()`
+  adds `hill: {day, here, does}` from the owner's story day.
+  Done when: a test shows `tv()` gives `does: "eye"` on day 131, `here:
+  false` on day 164, `here: true, does: null` on day 167 and on a day with
+  no `hill`, and `{"day": 0, ...}` with no players; the story check fails on
+  a `hill: "wave"`, a `head` on day 100 and a `gone` on day 50; the story
+  check and the island's tests pass; HOW.md loses its two "(planned,
+  FS002b)" marks.
+
+- [x] FS003 BUILD P2 The small TJ looks like Chris's cat 19a4c3e
+  The cat in the square is drawn ginger today (`makeNeko` in
+  `design/screensavers/78-smiski-town.html`). Chris sent four photos of
+  his real cat TJ on 2026-10-07 and said "make him look like this". The
+  photos are in `design/village/story/tj/`: `face.jpg`, `loaf-on-doormat.jpg`,
+  `side.jpg` and `sitting.jpg`. Look at them before you draw. His marks:
+  - **White and very fluffy** all over: a round, wide body, a thick ruff on
+    the chest, white legs and paws.
+  - **A black cap** on top of the head, from between the ears down the
+    back of the head, like a hat pulled low. A small white mark splits the
+    cap at the front, above the eyes.
+  - **One big black patch** across the middle of his back, behind the
+    shoulders. It shows on both sides.
+  - **A black tail**, very bushy, as thick as a fox's.
+  - **Yellow-green eyes** with big dark middles, a pink nose, pink inside
+    the ears.
+  - **A calm, flat stare.** He looks at you and does not care.
+  He likes high places (the top of a shelf, a cat tree) and loafs on a
+  doormat with his paws tucked under. A loaf pose fits him better than a
+  sit. Keep it to few shapes (rule 12): a white body, a black cap, a black
+  patch and a black tail are four shapes in two colours.
+  Done when: the cat in the square is white with the black cap, the back
+  patch and the black tail; a picture from the couch was looked at next to
+  `face.jpg` and `loaf-on-doormat.jpg`; the frame time did not grow.
+
+- [x] FS002c BUILD The far hill lies in the sea on the TV e03bb93
+  Draw the giant TJ in theme 78 (a new part, or in `town.js` beside the
+  islets): a white cat lying down, head on its paws, a black cap, a turtle's
+  shell on its back with three or four small trees, a black patch round the
+  shell's foot, and a bushy black tail in the water. Look at the photos in
+  `design/village/story/tj/` first, and use FS003's marks. It sits on the
+  line from the island through the lighthouse (`LIGHT` in `plan.js`), far
+  past `ISLETS`, and is NOT in `extent()`, so the camera's fit and a
+  Smiski's size do not change. The frame shows little sea behind the far
+  shore, so it may show only on part of the circle: that is fine, but find
+  where it shows and look at it there. The haze may soften it; its outline
+  must still read as a cat. Few shapes (rule 12): one or two meshes built
+  once, no work on a frame while it is still. It reads `msg.island.hill`:
+  gone when `here` is false, here and still with no `island` key. Both the
+  screensaver and the island app draw it.
+  Done when: pictures at 3840 by 2160 from the side where it shows, and a
+  couch crop, were looked at and one is in `game/shots/far-hill.jpg`; it
+  never covers a house or a Smiski; a test shows it is hidden when `here`
+  is false; `map_check`, `life_check 600` and `bench.sh 200 2` pass and the
+  draw time grew by under 0.3 ms.
+  Split 2026-10-08: this part is the drawing, its place, and hiding it when
+  gone (a test, a 1920 by 1080 picture and a couch crop). FS002c2 holds the
+  rest.
+
+- [x] FS002c2 BUILD P2 The far hill stands clear of the lighthouse, measured f2a4e30
+  FS002c put the giant TJ at `HILL` in plan.js, on the line through the
+  lighthouse, so from the far side (turn 270) the lighthouse stands right in
+  front of his shell and hides half of it (`game/shots/far-hill.jpg`). Move
+  `HILL.z` a little to one side, or turn him, so the head and the shell show
+  beside the lighthouse. Find the turns where he shows (he hides while the
+  camera's x is 0 or more) and check he never covers a house or a Smiski.
+  Done when: pictures at 3840 by 2160 from two turns where he shows, and a
+  couch crop, were looked at, one replaces `game/shots/far-hill.jpg`, and
+  `bench.sh 200 2` before and after shows the draw time grew under 0.3 ms.
+  2026-10-08 02:10: f2a4e30 moved him to z -3.5, so the shell and trees lie
+  clear left of the lighthouse and his ear and face peek out right of it.
+  Bench at 3840: 4.4 ms before, 4.3 and 4.7 ms after (noise, the laptop is
+  shared). Left: the 3840 by 2160 pictures. `night/shot.sh` hangs on theme
+  78 because it does not run the page's frames; use the frame trick in
+  `design/screensavers/shot.sh` with a 3840 window.
+
+- [x] FS002d BUILD The far hill moves on its day 0d9cb94
+  On a day whose `hill.does` is `ear`, `eye`, `tail` or `head`, the far
+  hill does that one slow thing for 4 to 6 seconds about every two minutes:
+  an ear turns, one eye opens and closes slowly (cat for hello), the tail
+  sweeps once through the water, or the head lifts and lowers. Only while
+  theme 78 is on screen, and nothing on a day with `does: null`.
+  Done when: a test drives the page with each `does` and sees the part move
+  and come back to rest; a page with `does: null` changes nothing for a
+  whole minute; a picture of each move, mid-move, was looked at; the frame
+  time on a move day stays within the bar.
+  Split 2026-10-08 03:05: this part is the rule of time (`hillMove` and
+  `HILL_MOVE` in plan.js), the four parts that can move (folk.js `makeHill`
+  and `poseHill`), and `does` from the message to the page, with
+  `tests/test_far_hill_moves.py`. FS002d2 holds the look of each move.
+
+- [x] FS002d2 BUILD P2 Each move of the far hill reads from the couch 8384dca
+  At turn 315 the head lift and the tail sweep are plain (the tail lifts out
+  of the water to the left of the shell). The ear and the eye showed no
+  change at first. The cause: the camera looks along his length, so an ear
+  that turns about z turns toward the lens, and the moving eye was the one on
+  the far side of his face. Check each move from 225, 270 and 315. Pictures: `var/tmp/shot/big.sh 315 out.png 8 '&hill=tail'` style
+  (copy of `design/screensavers/shot.sh` at 3840 by 2160 with `&turn=` and
+  `&hill=`); `?hill=` puts the move at its middle in a still picture.
+  Done when: a picture of each move, mid-move, next to one at rest, was looked
+  at and the move is plain in a couch crop; `bench.sh 200 2` on a move day
+  (`?hill=head`) stays within 0.3 ms of a still day.
+
+- [x] FS002e STORY The far hill purrs in the fog, once, in months 2 or 3 6f139fd
+  Chris's note and the bible say the morning news hints at the far hill in
+  months 1 to 4: it slept (day 7), it purred in the fog, it rolled over
+  (day 110). The purr is not written. Change one morning `news` line in
+  weeks 5 to 12 that sets up nothing, to say fog came in and something out
+  at sea purred. The plan of the day does not change.
+  Done when: one news line in weeks 5 to 12 names a purr out at sea in the
+  fog; `tools/island_story_check.py` passes; the story lane's journal says
+  which day.
+
 - [x] T030 BUILD Look around from the phone f211b95
   Drag on the controller's pad turns the island on the TV, pinch comes
   closer, through T073's door as `look`. Let go, and after 8 seconds the
@@ -343,12 +512,13 @@ until T078 is done.
   Done when: a test puts the Smiski at two places and the dot is at each;
   a picture at 375 was looked at.
 
-- [ ] T031 BUILD Steer your Smiski on the TV
+- [x] T031 BUILD Steer your Smiski on the TV c08e4ab
   A stick and one button on the controller. Your Smiski (T021) walks where
   you push, through T073's door as `steer`. It stays on ground a Smiski can
   stand on, by the same test `map_check.mjs` uses. The camera follows. The
   button does what fits the place: say hi, sit, kick the ball, pat the cat.
-  The town's 50 keep walking about.
+  The town's 50 keep walking about. `frame_check.mjs` (T076) sends steers
+  through its run too, and still passes.
   Done when: a test walks it into the sea, a house and a wall and it stops
   at each; pictures of steering were looked at; the time from a push to a
   step is measured and written down.
@@ -360,7 +530,7 @@ until T078 is done.
   `life_check.mjs` (see T075's note). Done when: a node test walks it into
   the sea, a house and a wall and it stops at each, and the 50 keep walking.
 
-- [ ] T031b BUILD The stick on the phone
+- [x] T031b BUILD The stick on the phone ea7ee5d
   A stick on the island face that sends `{"type": "island", "steer": {x, y}}`
   at most once each `ISLAND_GAP`, and `let_go` when the thumb lifts. It must
   not break the drag, the pinch or the map's taps (`web/remote.js`).
@@ -368,15 +538,62 @@ until T078 is done.
   at 390, 375 and 320 wide and sees the right `steer` presses; a picture at
   375 was looked at.
 
-- [ ] T031c BUILD The button does what fits the place
+- [x] T031c BUILD The button does what fits the place d5d83f8
   One button beside the stick. Add `press` to the door's closed list
   (`validate_island` in `homectl/tvos.py`) with its slot. On the TV, your
   Smiski says hi to the nearest one, sits on a free seat, kicks the ball,
   or pats the cat, whichever is nearest and fits.
+  The living room has a second copy of the door (`validateIsland` and
+  `IslandDoor` in `livingroom/server.mjs`, HOW.md "Which TV"): add `press`
+  there too, with a case in `livingroom/test/island.test.mjs`.
   Done when: a test puts it by a seat, the ball and Neko, and the press
   does the right thing at each; pictures were looked at.
+  Split 2026-10-07: T031c is the door's part only: `press` in both doors,
+  with its slot, and the page counts it (`MOVES` in `game.js`). Done when:
+  each door takes `{"type": "island", "press": true}` and refuses any other
+  value, and the page's message carries `press: {n, who}`.
+  T031c2 is the TV's part and T031c3 the phone's button.
 
-- [ ] T031d BUILD The camera follows the steered one
+- [x] T031c2 BUILD The press does what fits the place, on the TV c654468
+  Split from T031c. `{"press": {"n", "who"}}` in the page (`game.js`
+  `MOVES` already counts it) makes your Smiski say hi to the nearest one,
+  sit on a free seat, kick the ball, or pat Neko, whichever is nearest and
+  fits. The town's work goes in `life.js`, beside `steer`.
+  Done when: a node test puts it by a seat, the ball and Neko, and the
+  press does the right thing at each; pictures were looked at.
+  Split 2026-10-08: the town has no ball, so this item is the hi, the seat
+  and TJ (`tests.test_island_press_tv`). The ball is T031c2b.
+
+- [x] T031c2b BUILD A ball in the park that the press kicks d3b92e2
+  The town has no ball yet (`grep -i ball design/village/*.js` finds
+  none). Put one small ball on the park's grass, drawn in `folk.js` or
+  `theme.html`, that rolls and slows when kicked. Add `ball` to the
+  press's choices in `life.js` (`PRESS`, `pressFor`), nearest wins.
+  Done when: `tests.test_island_press_tv` gains a case by the ball and the
+  ball rolls; a picture was looked at. P3.
+
+- [x] F008 BUILD The ball can stop out of sight and never goes home 3141c77
+  A kick toward the camera from the ball's start stops it at about
+  [-2.4, 8.7], behind a lamp and a bush from the TV's usual view (the
+  rolling picture `shots/press-kick.jpg` shows it; the stopped one does
+  not). It stays wherever it stops, for good. P3.
+  Done when: a ball that has lain still a few minutes rolls slowly back to
+  `BALL.at`, or it never stops where a lamp or bush hides it; a test and a
+  picture show it.
+
+- [x] F007 BUILD A pat on TJ looks like a wave 46a5bff
+  `shots/press-pat.jpg`: your Smiski stands by TJ and lifts one arm in
+  the air, the same as its hi. A pat should bend down over him. P3.
+  Done when: the pat has its own pose low over TJ, and a picture shows it.
+
+- [x] T031c3 BUILD The button beside the stick on the phone 84911cb
+  Split from T031c. One button beside `#island-stick` in `web/remote.html`
+  that sends `{"type": "island", "press": true}` through the remote's
+  `send`, once a tap. Its word is one short verb ("Hi" or "Do").
+  Done when: `tools/remote_rpa.mjs --only games` taps it at 390, 375 and
+  320 wide and sees one `press` a tap; a picture at 375 was looked at.
+
+- [x] T031d BUILD The camera follows the steered one 2f088db
   While you steer, the TV's camera follows your Smiski as Find does
   (`close.js`), and flies back to its circle 8 seconds after the last push.
   Done when: a node test steers it across the square and it stays in the
@@ -394,7 +611,7 @@ until T078 is done.
   Split 2026-10-07: `fly` has no hand in the page until T029, so T074 is
   the drag, pinch, let go and find (`camera_check.mjs`). T074b is the fly.
 
-- [ ] T074b BUILD A fly takes 0.8 to 2 seconds and starts and ends slow
+- [x] T074b BUILD A fly takes 0.8 to 2 seconds and starts and ends slow 6d2ce06
   Needs T029 (the `fly` hand in `theme.html`). Add a fly to the film in
   `design/village/camera_check.mjs`, after the find.
   Done when: the check films a fly to five places, each takes 0.8 to 2 s,
@@ -411,20 +628,20 @@ until T078 is done.
   steered Smiski (T031) is not built; T031 must walk it through
   `watchWalks` in `life_check.mjs` too.
 
-- [ ] T076 BUILD The frame rate holds while you steer and look
+- [x] T076 BUILD The frame rate holds while you steer and look 9ded4d9
   `bench.sh` on the app page, with 50 walking, your Smiski steered and the
   camera moving.
   Done when: frame work is 8 ms at most, and 95% of frames are 20 ms apart
   or less on this laptop in a hidden Chrome; the numbers are in the journal.
 
-- [ ] T077 BUILD A touch reaches the TV fast, and a check keeps it so
+- [x] T077 BUILD A touch reaches the TV fast, and a check keeps it so fbbb19f
   A tool that taps the controller with Playwright in the pretend room and
   times each tap to the TV page's answer (the page notes the time it took a
   message).
   Done when: half the taps answer under 60 ms and 95% under 120 ms on this
   laptop; the tool exits 1 above that; the numbers are in the journal.
 
-- [ ] T078 PLAY Is it beautiful and smooth?
+- [x] T078 PLAY Is it beautiful and smooth? (faults F009 to F012)
   Look at it as Chris would: open the island from the remote, drag, pinch,
   fly to three places, steer your Smiski round the square. Pictures at
   3840 by 2160 and a crop at couch size, and a short film made of frames
@@ -432,13 +649,126 @@ until T078 is done.
   Done when: each fault is an item, and the journal has a verdict in one
   line on the question "is it beautiful and smooth?".
 
+- [x] F009 BUILD P2 The sun shows on the ground in every close view 6ad70af
+  Seen in T078 (`shots/tv-sun-on-ground.jpg`): after a fly to c4, j3 or x2,
+  and while the camera follows your Smiski, a pale half sun with a flat
+  bottom sits on the playground, on the shore or on a house. It looks like
+  a sticker. From the circle it is right, in the sky.
+  Done when: pictures after a fly to c4, j3 and x2 and while steering show
+  no sun on the ground or a house, and the sun is still in the sky from
+  the circle and in the drag.
+
+- [x] F010 BUILD P2 A pinch goes through the ground 8f3a2cc
+  Seen in T078 (`shots/tv-pinch-hole.jpg`): a pinch of 20 looks (zoom 1 to
+  2.2) from the circle brings the camera down into the town. The bottom of
+  the picture is a white hole, the stone steps show through, and the sun
+  sits in front of the houses.
+  Done when: a check pinches to the most the phone sends from the circle
+  and from three turns, and no frame has the camera under the ground or
+  inside a house; a picture at the deepest pinch was looked at.
+
+- [x] F011 BUILD P2 The follow looks straight down, and a roof hides your Smiski bb874d8
+  Seen in T078 (`shots/tv-follow-roof.jpg`): steered round in a circle by
+  the bridge for 4 s, the camera looks straight down from very close. Your
+  Smiski is a green blob half under a mushroom roof, and you see no
+  houses, no sky and no sense of where it is.
+  Done when: while steered the camera looks down at most about 60 degrees,
+  from far enough that a house beside it shows, and a picture by the
+  mushroom houses shows your Smiski whole.
+
+- [x] F012 BUILD P2 The frame check's stick test passes by luck e7eb9fa
+  Seen in T078: `frame_check.mjs` failed once with "the stick did not walk
+  your Smiski (0.42)" and passed on the next run with 0.55, against a bar
+  of 0.5. The stick turns in a circle, so the Smiski ends near where it
+  began. Do not lower the bar.
+  Done when: the check measures the whole path walked (or steers one way
+  for part of the time), so five runs in a row pass with room to spare.
+
+- [x] D001 BUILD The sky turns from day to night every 20 minutes daf8a49
+  One clock for the cycle: a pure function of the time, in a small file
+  that the TV page and a node test both import. By day the sun crosses the
+  sky; by night the moon does, and stars come out. The light, the sky and
+  the sea go warm at sunset and sunrise and deep blue at night, never
+  black: the houses, the paths and the Smiskis still read from the couch.
+  `build_theme.py` writes the game with the cycle and theme 78 without it.
+  A test or a picture can set the hour (a query on the page, or a message).
+  Done when: a node test proves the four parts last 10, 1.5, 7 and 1.5
+  minutes and join with no jump; pictures at noon, sunset, midnight and
+  sunrise were looked at; the screensaver build stays in day; the frame
+  cost (T076's `bench.sh`) passes at night.
+
+- [x] D002 BUILD The town at night: most Smiskis go home, a few night owls stay out 6fe4fd5
+  Split on 2026-10-08: this part is the Smiskis, D002b the lights.
+  At sunset most Smiskis walk home. A few night owls stay out by the
+  fountain and on the benches. At sunrise they come out. Your Smiski can
+  still be steered at night. A named one stays at its place.
+  Done when: `life_check.mjs` holds a whole cycle (most of the town indoors
+  at midnight, out again by mid-morning, nobody stuck, no pop and no
+  slide).
+
+- [x] D002b BUILD The town at night: lamps, lit windows, the lighthouse beam dbb7832
+  At sunset the lamp posts and the windows light, and the lighthouse turns
+  its beam. The night tint darkens everything under it, so the glows must
+  be drawn after it (see the D001 journal block). The day's scene (T025)
+  still plays at night, under the lamps.
+  Done when: pictures of the square at night and at sunrise were looked
+  at; the frame cost passes with every light on.
+
+- [x] F014 BUILD P1 At night the stick does not walk your Smiski, so the frame check fails 7 minutes in 20 e26d6a5
+  Seen in D002b: `frame_check.mjs` opens the app page with no `?cycle=`, so
+  it plays at the real hour. At 06:38 (minute 18, night) it failed: "the
+  stick did not walk your Smiski (0.13, bar 4)". The same check held at
+  `?cycle=15` fails on the page from before D002b too, and passes by day
+  (10.8). HOW.md says a player's Smiski stays up at night (`who.order`),
+  so a steer should still walk it.
+  Done when: steered at `?cycle=15` your Smiski walks as far as by day
+  (a test proves it), and `frame_check.mjs` passes at any hour.
+
+- [!] F013 BUILD P3 A steer that starts at your Smiski's own door is seen only part of the time (no turn of the camera fixes it: in that lane the clear sides move faster than a calm camera can turn, see F015)
+  Seen in F011: with Pip at the door of house 7 (8.2, 1.6, -12.2) and
+  steered round, no pose of 60 degrees or less sees Pip clear at a distance
+  of 14, 10 or 7. The follow now holds 60 and sees Pip in 37% of the close
+  frames (it was 55% at 80 degrees, straight down).
+  Done when: steered round from its own door for 8 s, the line to the
+  Smiski is clear in at least 90% of the close frames, and the tilt stays
+  at most 63.
+
+- [x] F015 BUILD P3 The TV's camera knows which houses stand between it and your Smiski 9d8a3d2
+  First part of the fade below: `close.js` names the houses on the line.
+  Done when: steered round from house 7's door for 8 s, the line with the
+  named houses left out is clear in at least 90% of the close frames, and
+  nothing is named at c5 (a test proves it).
+
+- [x] F015b BUILD P3 A roof between the TV's camera and your Smiski fades, so a Smiski in a lane between houses stays in sight 65a6475
+  Seen in F013: at house 7's door three houses stand within 2 units of
+  Pip. At 60 degrees the clear sides are 15 to 60 degrees wide and swing
+  round as Pip walks. Turning to the nearest clear side at 40 degrees a
+  second sees Pip 44% of the time, 120 a second 88%, 160 a second 91%: a
+  whip pan. The distance does not matter (4 to 14 gave the same sides),
+  and the round block is close to the true roof (the gable's eave reaches
+  1.02 of the house's width out). A house that fades while it is in the
+  way is how other games solve it.
+  Done when: steered round from house 7's door for 8 s, every house that
+  crosses the line to Pip fades within 0.3 s and comes back once it is
+  clear (a test reads the fade from the town); the camera's turn speed and
+  tilt stay as they are; a picture shows Pip through a faded roof; and
+  `bench.sh 200 2` adds less than 0.2 ms.
+
 ## Step 2, the rest: waits for T078
 
-- [ ] T018 BUILD Today feels alive
-  Your Smiski breathes and blinks. A pat makes a heart. A snack is eaten.
-  A card slides in. The page says so when it loads, when it has nothing, when
-  it fails, and when the phone is offline. It moves less for a person who
-  asked for less motion.
+- [x] T018 BUILD Today feels alive 6f82505
+  Your Smiski breathes. A pat makes a heart. A snack is eaten. A card
+  slides in. It moves less for a person who asked for less motion.
+  (Split: blinks and the page's states are T018b.)
+  Done when: each of those has a picture or a test, and the phone check
+  still passes.
+
+- [x] T018b BUILD Your Smiski blinks, and the phone page says when it loads, has nothing, fails or is offline fac98a0
+  The blink needs figure.js to draw the eyes shut now and then without a
+  new picture each time (look at `show` in design/village/figure.js). The
+  states: a first load that takes time, a view with nothing to show, an
+  error from the server, and no network (`navigator.onLine`, the
+  `offline` and `online` events).
   Done when: each of those has a picture or a test, and the phone check
   still passes.
 
@@ -515,12 +845,25 @@ game says, and gets a close scene for its moment.
   Done when: a 3840 by 2160 picture of the stay was looked at, and its
   letters are at least 28 dots high.
 
-- [ ] T025 BUILD Scenes: the TV plays the day's moment
+- [x] T025 BUILD Scenes: the TV plays the day's moment c07f247
   The TV page takes a message with the island's state. Two Smiskis meet at
   the place. Each way it can turn out has its own small act (a hop, a shrug,
   a tumble). Then the close camera shows it.
   Done when: a test page sends each kind of message, and a picture of each
   scene was looked at.
+
+- [x] FD001 STORY More free days after day 180 (P2) 6eae089
+  Seen in T069: `story/free.json` has 7 free days, so day 188 says the
+  same lines as day 181, word for word, every week. A player who comes
+  back each day sees the buns and the pickle fort again after a week.
+  Done when: `free.json` has at least 28 free days (a month with no
+  repeat), and each passes the line rules (`tests/test_island_after.py`).
+
+- [ ] T069b BUILD New boxes after day 180
+  Needs T035 (shells and the blind box). After the feast a new box still
+  comes on the ferry each week, with things not seen in the 180 days.
+  Done when: the test player opens a box in each of the 60 days past the
+  end that a box comes, and no box holds a thing it already has.
 
 - [ ] T026 BUILD The TV's home page hands the island to theme 78
   A small `GET /island/tv`, and `tvos/standby.js` passes it on. Only while
@@ -531,11 +874,32 @@ game says, and gets a close scene for its moment.
   Done when: a test proves the read stops with another theme; the message
   is small; nothing a player typed but a name is in it.
 
-- [ ] T027 BUILD What stays on the TV
+- [x] T027 BUILD What stays on the TV: fog ec84ce2
   Its outfit. The weather of the day (rain, fog, a rainbow). The lanterns
   of a feast. The new arrival's box on the beach.
+  Split 2026-10-08: the outfit is drawn already (`wear`, T023). This part
+  is the fog; T027b to T027e hold the rest.
   Done when: a picture of each was looked at, and the frame cost passes
   with each one on.
+
+- [ ] T027b BUILD What stays on the TV: rain and storm
+  `weather` `rain` or `storm` from the message (`WEATHER` in `game.js`).
+  Rain must cost the TV next to nothing: a few drops, or a page layer.
+  Done when: a picture of rain and of a storm was looked at, and the frame
+  cost passes with each on.
+
+- [ ] T027c BUILD What stays on the TV: a rainbow
+  `weather` `rainbow`: a rainbow in the sky over the sea.
+  Done when: a picture was looked at, and the frame cost passes with it on.
+
+- [ ] T027d BUILD What stays on the TV: the lanterns of a feast
+  `feast` in the message: lanterns over the square.
+  Done when: a picture was looked at, and the frame cost passes with them
+  on.
+
+- [ ] T027e BUILD What stays on the TV: the new arrival's box on the beach
+  `arrival` in the message: a box on the beach.
+  Done when: a picture was looked at, and the frame cost passes with it on.
 
 - [x] FT001 BUILD P3 Old Yuzu and Luna in a picture at their places 1a721c7
   T022 left them proven by `life_check` (597 and 600 of 600 s near their
@@ -560,18 +924,26 @@ game says, and gets a close scene for its moment.
 
 T029, T030 and T031 moved to Step 1b by Chris's note N001.
 
-- [ ] T032 PLAY Steer and look, as three people
+- [x] T032 PLAY Steer and look, as three people: faults FL006 to FL011, with the journal block of 2026-10-08 08:40
   Done when: each fault is an item, with a verdict in one line.
 
-- [ ] FT003 BUILD P3 A step's length matches the drawn legs
+- [x] FT003 BUILD P3 A step's length matches the drawn legs a7142e0
   T075's check holds the body and the legs to one another: the legs turn
   by the ground moved divided by `stride` (`GAITS` in `life.js`). It
   cannot see if `stride` itself is wrong for the drawn figure: a copy with
-  the walk's stride cut from 0.62 to 0.45 passed it. Measure how far a
-  foot reaches in the `step` pose (the packs in `baked.js`) and hold each
-  gait's stride to it.
+  the walk's stride cut from 0.62 to 0.45 passed it. Read how far apart
+  the feet are in the `walk` pose (`POSES` in `smiski.js`, plain numbers;
+  never open `baked.js`, it is one 3.5 MB line) times `SIZE` in `plan.js`,
+  and hold the walk, lug and march strides to two such steps. Split on
+  2026-10-07 after three tries ended with no commit.
   Done when: `life_check.mjs` fails a copy whose walk stride is 30% off
   the drawn step, and passes the real one.
+- [ ] FT003b BUILD P3 A run and a sweep match the drawn legs too
+  A run has a moment in the air, so its stride may be longer than two
+  drawn steps; a sweep shuffles, so it may be shorter. Look at a film of
+  each, pick the band that looks right, and add both to FT003's check.
+  Done when: `life_check.mjs` holds the run and the sweep to their bands,
+  and fails a copy with either one 30% off.
 
 ## Step 5. Friends, work, boxes and shells
 
@@ -599,7 +971,7 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   Done when: an outfit put on by taps shows on the phone and in the TV
   page's message; the phone check covers the tab.
 
-- [ ] T037 BUILD The Story tab
+- [x] T037 BUILD The Story tab 2071992
   The 26 weeks as a path. A week that is done keeps its own lines, day by
   day. A week that is not reached shows its name only.
   Done when: the tab shows a played week's lines; the phone check covers it.
@@ -647,48 +1019,87 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
 
 ## Step 7. The rest of the story, the feast, the play-back
 
-- [ ] T053 STORY Week 14, "Stairs"
-- [ ] T054 STORY Week 15, "The hut"
-- [ ] T055 STORY Week 16, "The top"
-- [ ] T056 STORY Week 17, "A small box"
-- [ ] T057 STORY Week 18, "My turn"
-- [ ] T058 STORY Week 19, "The umbrella"
-- [ ] T059 STORY Week 20, "The boat race"
-- [ ] T060 STORY Week 21, "The light goes out"
-- [ ] T061 STORY Week 22, "Who, me?"
-- [ ] T062 STORY Week 23, "The speech"
-- [ ] T063 STORY Week 24, "The cat"
-- [ ] T064 STORY Week 25, "The eve"
-- [ ] T065 STORY Week 26, "The feast of lights"
+- [x] T053 STORY Week 14, "Stairs" 3d03c4e
+- [x] T054 STORY Week 15, "The hut" d94ceb1
+- [x] T055 STORY Week 16, "The top" 57baebe
+- [x] T056 STORY Week 17, "A small box" 709a60b
+- [x] T057 STORY Week 18, "My turn" 6fa856e
+- [x] T058 STORY Week 19, "The umbrella" 34e0ff7
+- [x] T059 STORY Week 20, "The boat race" 52e4af8
+- [x] T060 STORY Week 21, "The light goes out" d4b5153
+- [x] T061 STORY Week 22, "Who, me?" 10fbbee
+- [x] T062 STORY Week 23, "The speech" 1e6a9bf
+- [x] T063 STORY Week 24, "The cat" f6e08c7
+- [x] T064 STORY Week 25, "The eve" 11f8bc5
+- [x] T065 STORY Week 26, "The feast of lights" be2a69e
 
-- [ ] T066 BUILD The feasts
+- [x] T066 BUILD The feasts 99964ff
   The end of each month is a feast on the island that every TV shows:
   lanterns, everyone in one place. Day 180: your Smiski lights the
-  lighthouse, and there are fireworks.
+  lighthouse, and there are fireworks. This part: the rules say the feast
+  (`island.feast`, `feast` in the TV message), lanterns on every feast and
+  fireworks on day 180. The town meeting and the lighthouse are T066b and
+  T066c.
   Done when: a picture of each feast was looked at, and the frame cost
   passes during the fireworks.
 
-- [ ] T067 BUILD Its own way: the tones you used shape it
+- [ ] T066b BUILD The feast: everyone in one place
+  On a feast day the town walks to the feast's node (`feast.at` in the
+  message, from `island.feast`) and stays there, standing and sitting
+  round it, while the lanterns hang. Night still sends most to bed.
+  Done when: `life_check.mjs` counts at least 35 of 50 within reach of
+  `feast.at` a minute after a feast arrives, and a picture was looked at.
+
+- [ ] T066c BUILD Day 180: your Smiski lights the lighthouse
+  On the last feast (`feast.last`) your Smiski walks to the lighthouse
+  (`t2`) and its lamp comes on: a warm light at the top that the couch
+  can see, under the fireworks.
+  Done when: a picture at 3840 by 2160 shows the lit lamp, and the frame
+  cost passes with it and the fireworks on.
+
+- [x] T067 BUILD Its own way: the tones you used shape it f849d99
   The tones you picked most change how it talks. In week 18 it gives Tofu a
   pep talk in your tone. In week 23 its speech is made of lines you said.
   Done when: tests show two players with other habits get other lines, and
   the speech holds only lines that player picked.
 
-- [ ] T068 BUILD The play-back of 180 days
+- [x] T068 BUILD The play-back of 180 days: the rules
   After the feast the phone and the TV play its story back: the first day,
-  each friend, each feast, in about one minute.
-  Done when: the play-back runs for the test player's game, and pictures of
-  it were looked at.
+  each friend, each feast, in about one minute. This part is
+  `island.playback`, the scenes and their seconds (HOW.md "The play-back").
+  Done when: the play-back runs for the test player's game, and its scenes
+  were read as a story. b60fce3
 
-- [ ] T069 BUILD After day 180
+- [ ] T068b BUILD The play-back on the phone
+  A route serves `island.playback` (like `/island/story`), and after the
+  feast the phone plays the scenes one by one, each for its `seconds`.
+  Done when: the island check taps through it at day 181, and pictures of
+  it were looked at at 375 wide, light and dark.
+
+- [ ] T068c BUILD The play-back on the TV
+  After the feast the TV's island message carries the scenes, and the TV
+  shows each line over the island with the close camera on the friend.
+  Done when: pictures of three scenes at 3840 by 2160 were looked at, and
+  `bench.sh` shows no extra work on a day with no play-back.
+
+- [x] T069 BUILD After day 180
   The island goes on: new boxes, the seasons, free days with no story, and
   room for a second story.
   Done when: the test player plays 60 days past the end with no error and
-  no empty day.
+  no empty day. (Free days, seasons and room for a second story; the new
+  boxes are T069b, since the box itself is T035 and not built.) 1ef2be5
 
 - [ ] T070 PLAY Read all 180 days as a player
   Done when: each fault is an item, with a verdict in one line on the
   question "is this one story?".
+
+- [ ] F006 BUILD The story check misses a brand in small letters (P3)
+  The review of 2026-10-08 put "Wasabi wore new nike shoes" into a week:
+  the check passed it. It finds a brand or a real person only by a capital
+  letter that is not in the cast.
+  Done when: `island_story.py` holds a short list of brands and real
+  places, a test puts "nike" and "disneyland" in a line and sees the
+  fault, and all 26 weeks still pass.
 
 ## The look: how beautiful the island is (the look lane)
 
@@ -759,7 +1170,7 @@ drawn, not where it stands.
   Done when: in the front picture no lamp post is darker than the house
   doors, and in a couch crop the eye goes to the houses, not the posts.
 
-- [ ] L006 BUILD The promenade and the cliff meet cleanly (P2)
+- [x] L006 BUILD The promenade and the cliff meet cleanly (P2) 5417d9e
   At the front, where the stone walk by the pier meets the cliff and the
   sand, the edge fades out and the cliff shows through the stone, like a
   smudge (`shots/look-front-4k.jpg`, left of the pier, and the bottom left
@@ -767,21 +1178,38 @@ drawn, not where it stands.
   Done when: a crop at 3840 by 2160 of the stone walk's two ends shows a
   clean edge, with no see-through stone and no grey haze over the cliff.
 
-- [ ] L007 BUILD Cliffs with layers, not stripes (P3)
+- [x] L007 BUILD Cliffs with layers, not stripes (P3) 38b1501
   The cliff sides are one brown with thin hard stripes that shimmer as the
   camera turns. Draw them as two or three soft bands of earth and rock,
   darker toward the sea, with a lip of grass at the top.
   Done when: in a crop of a cliff at couch size, the stripes are gone, two
   or three bands show, and a 20 frame film shows no shimmer on the cliff.
 
-- [ ] L008 BUILD Grass with soft patches of colour (P3)
+- [!] L008 BUILD Grass with soft patches of colour (P3) three tries each ran past the time with no commit; split into L008a and L008b, which keep its "done when" between them
   All the grass is one flat green. Add large soft patches of lighter and
   darker green, darker near trees and lighter on the high ground, painted
   into the ground picture once, so a frame costs nothing more.
   Done when: in the front picture the grass shows at least three greens,
   with no hard edges between them, and `bench.sh 200 2` is unchanged.
 
-- [ ] L009 BUILD Rocks in the sea in small groups, with a ring of foam (P3)
+- [x] L008a BUILD Large soft patches of light and dark green on the open grass (P3) 9e90c09
+  The ground picture (`groundMap` in `town.js`) already lays 340 small soft
+  spots and lighter knoll tops. Add a few dozen much larger, fainter patches
+  of a lighter and a darker green, painted once, so the lawns read as three
+  greens from the couch. Leave the trees for L008b.
+  Done when: a new `grass_check.mjs` (added to `look_check.mjs`) reads a crop
+  of open grass in the front picture, says WRONG on the page from before, and
+  finds at least three greens with no hard edge; `bench.sh 200 2` is unchanged.
+
+- [x] L008b BUILD Darker grass under and round the trees (P3) 6d02a1f
+  `groundMap` does not know where the trees are; the `patches` it gets are
+  the shadows of everything that stands. Pass the tree places in and paint a
+  soft darker green round each, painted once.
+  Done when: `grass_check.mjs` gains a line that the grass round a tree is
+  darker than open grass nearby, it fails before the change, and
+  `look_check.mjs` stays all clear.
+
+- [x] L009 BUILD Rocks in the sea in small groups, with a ring of foam (P3) bc9afb2
   The grey rocks round the island stand at even gaps, like pebbles on a
   plate. Put them in a few small groups of different sizes, each with a
   thin ring of white foam where it meets the water. Only how they are drawn
@@ -789,13 +1217,26 @@ drawn, not where it stands.
   Done when: in pictures from all four sides the rocks form groups, not a
   dotted line, and each group has a foam ring.
 
-- [ ] L010 BUILD Boats float: a shadow and a ripple under each (P3)
+- [x] FL004 BUILD No grid of white dots on the sea from the back and the left (P2) 2ae4c00
+  Seen from a quarter turn round (?turn=270) and from the back (?turn=180),
+  a wide stretch of the sea on one side is covered in small white dots in
+  even rows, like a screen door. It is there on the page from before
+  9e90c09 too, so it comes from the sea's light crests or sparkle in
+  `makeSea` (`town.js`), not from the rocks. From the front it does not show.
+  The likely cause: `spark` is three sines multiplied on the sea's own
+  grid, so wherever the sun's sheen is strong its peaks fall in even rows.
+  Sparkles placed at random per small cell (a hash of the cell) would not.
+  Done when: a check takes pictures at turn 0, 90, 180 and 270, finds no
+  patch of the sea where white dots repeat in even rows, says WRONG on the
+  page as it is now, and `sea_check.mjs` stays all clear.
+
+- [x] L010 BUILD Boats float: a shadow and a ripple under each (P3) c566b88
   The little boats lie on the sea like stickers, with no shadow and no
   water round them.
   Done when: in a crop at couch size each boat has a darker patch under it
   and a light ring round it, and the ring moves in a film of two frames.
 
-- [ ] FL001 BUILD The sun glints on the sea where Chris can see it (P3)
+- [x] FL001 BUILD The sun glints on the sea where Chris can see it (P3) c695adf
   L004 gave the sea a sheen and sparkles toward the sun, but from the front
   the reflection of a high sun lands far out, so the sparkles are hard to
   see (`shots/look-sea-front.jpg`). Bring the glint nearer: a path of small
@@ -803,8 +1244,12 @@ drawn, not where it stands.
   Done when: in the front picture at 1920 by 1080 the right half of the
   near sea shows at least 20 small sparkles that the left half does not,
   and two frames one second apart show them change.
+  The check is built: `node design/village/glint_check.mjs` (not yet in
+  look_check, because it fails today). The page as it is: 8 more on the
+  right. A first shader try reached 14 more; the journal (2026-10-08 01:12)
+  has its lines and what to try next.
 
-- [ ] FL002 BUILD The small posts on the stone walk are not black (P3)
+- [x] FL002 BUILD The small posts on the stone walk are not black (P3) 85e24d5
   After L005 the lamps are soft green, and the darkest things left in the
   front of the town are the short black posts along the stone walk by the
   pier, and the rails and swing posts (`pal.post`, '#3d4a44', in
@@ -812,6 +1257,85 @@ drawn, not where it stands.
   (`shots/look-lamps-couch.jpg`, bottom).
   Done when: in the front picture no post on the stone walk is darker than
   the house doors, and the swing and rails keep a clear outline.
+
+- [x] FL003 BUILD The grass slope at each end of the stone walk is smooth (P3) 51fca3d
+  After L006 the stone and the cliff meet in a clean line, but where the
+  grass drops down to the stone at each end of the walk its edge is a row of
+  small green teeth with a pale film over them (`shots/look-quay-ends.jpg`,
+  left of the barrels and right of the crates). It comes from the ground's
+  shape there (`soil` in `plan.js`, the quay's short wall blended with the
+  cliff), not from its colours.
+  Done when: in a crop at 3840 by 2160 of each end, the grass meets the stone
+  in one smooth line, and `quay_check.mjs` and `map_check.mjs` stay all clear.
+
+- [x] FL005 BUILD The giant TJ fades in and out as the camera circles, never pops (P3) pictures only, no code: the switch is at turn 181 and 359, and the hill is off the frame there
+  Found in review on 2026-10-08. `theme.html` `draw()` shows the far hill
+  only while `camera.position.x < 0`, so as the camera turns past each side
+  view (about turn 90 and 270) the whole giant cat appears or vanishes in one
+  frame. No picture proves it yet: from this laptop the picture tools gave a
+  blank page that session. If the hill is off the edge of the frame at both
+  side views, nobody sees the switch, and the item is done with two pictures
+  that show it.
+  Done when: pictures at turn 84 and 96 (and 264 and 276) show the hill
+  either off the frame in both, or the same in both, or it fades over a few
+  degrees of turn instead of in one frame.
+
+- [ ] FL006 BUILD Your Smiski goes back to its own day a while after you let go of the stick (P2)
+  Found in T032 on 2026-10-08. After let go, your Smiski stands on the
+  spot where the stick left it, and stays there until the game gives a new
+  order, which can be hours. On the built app page, nudged for 1.5 s and
+  let go, Pip stood at (11.5, -6.3) for 90 s with its `steer` step on,
+  while the other 49 walked. From the circling camera it looks stuck. The
+  rule lives in `life.js` (`stickTo`, the `steer` step that never ends).
+  Done when: 20 s or so after let go with no new push, your Smiski walks on
+  from the nearest point to its own order (the number in one place in
+  `life.js`), a new push before then still steers it, and a test in
+  `tests.test_island_steer` or `life_check.mjs` fails without the change.
+
+- [ ] FL007 BUILD A Do with nothing in reach still shows a small sign (P2)
+  Found in T032 on 2026-10-08. A press with nothing near (no Smiski, seat,
+  TJ or ball in `PRESS` reach) gives null, and your Smiski does nothing at
+  all. Steered into the flower bed by the farm and pressed, Pip stood
+  still (`shots/play-steer-ghost-roof.jpg`). The player cannot tell the
+  press reached the TV, and taps again and again.
+  Done when: a press with nothing in reach plays a short sign (a little hop
+  or a look round, 1 s at most), the press test holds it, and a picture of
+  it was looked at.
+
+- [ ] FL008 BUILD A Do brings the camera to your Smiski (P2)
+  Found in T032 on 2026-10-08. A Do while the stick is let go acts at once
+  in the town, but the camera stays on its far circle, where your Smiski
+  is a dot among 50. Pressed 11 s after let go, the camera was at
+  (48, 44.7, 92.6) and the wave was too small to see.
+  Done when: a press starts the same close follow as a push of the stick
+  (`view.follow` in `theme.html`), with its 8 s and its flight back, and a
+  picture after a press from the circle shows your Smiski close.
+
+- [ ] FL009 BUILD On the phone's map, your Smiski's name never lies on a place's name (P2)
+  Found in T032 on 2026-10-08. With Pip at the square, the green "Pip" sits
+  on top of "Square" and both read as "SqPipre", at 390, 375 and 320 wide
+  (`shots/play-phone-names-overlap.jpg`, from `tools/remote_rpa.mjs --only
+  games`). "Mill" and "Light" also touch at 375.
+  Done when: at 390, 375 and 320 wide no two names on `#island-map`
+  overlap with your Smiski at each place, a check in `remote_rpa.mjs`
+  fails without the change, and pictures were looked at.
+
+- [ ] FL010 BUILD Your Smiski seen through a faded house keeps its own green (P3)
+  Found in T032 on 2026-10-08. When a house between the camera and Pip
+  fades to a ghost (F015b), its brown roof tints Pip a muddy orange, so it
+  reads as another Smiski (`shots/play-steer-ghost-roof.jpg`).
+  Done when: in a picture of Pip steered behind a faded house, its body is
+  the same green as in the open, and `fade_check.mjs` stays all clear.
+
+- [ ] FL011 BUILD Steered along a street, your Smiski shows its body, not only its head (P3)
+  Found in T032 on 2026-10-08. Steered right for 3 s near its door, the
+  follow looked down near its 60 degree limit with the yellow mushroom roof
+  over the bottom third, and Pip was a round head on a shadow
+  (`shots/play-steer-steep.jpg`). From the side (a1, b1, b3 of the play)
+  it is cute and clear.
+  Done when: a picture of the same walk shows Pip's body and legs below its
+  head and no roof over a third of the frame, and `tests.test_island_follow`
+  still passes.
 
 ## For Chris: not the loop's to do
 

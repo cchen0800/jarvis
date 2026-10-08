@@ -50,6 +50,10 @@ out and logged.
 Each lane spends the Claude account's limit as fast as the main lane does.
 When the limit runs out, every lane waits.
 
+A closed lid stops the laptop, and every lane with it. The runners keep the
+laptop awake while the lid is open. A session the laptop slept through is
+not counted as a failed try of its item.
+
 ## Notes from Chris
 
 A file put in `~/dev/by-domain/personal/jarvis-island.loop/inbox/` (any

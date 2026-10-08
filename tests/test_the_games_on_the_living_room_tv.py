@@ -55,9 +55,11 @@ class ThePhoneHasTheGames(unittest.TestCase):
     def test_games_show_only_where_the_tv_has_them(self) -> None:
         html = page("remote.html")
         self.assertIn('data-go="games" data-needs="games"', html)
-        # First in its row: on a phone the row is wider than the screen.
-        chips = html[html.index('id="home-chips"'):]
-        self.assertLess(chips.index('data-go="games"'), chips.index('data-go="ultra"'))
+        # First of the TV's own apps. Since 2026-10-08 it is a tile under
+        # Play, with Island and Ultra scroll; before, a small button in the
+        # row under the apps, which on a phone was wider than the screen.
+        own = html[html.index('id="own-apps"'):html.index('id="home-chips"')]
+        self.assertLess(own.index('data-go="games"'), own.index('data-go="ultra"'))
 
     def test_the_phone_names_a_game_and_never_an_address(self) -> None:
         js = page("remote.js")

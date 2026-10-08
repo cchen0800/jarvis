@@ -115,6 +115,12 @@ with_timeout() {
     alarm $t; waitpid($pid, 0); exit(($? >> 8) || ($? & 127 ? 128 + ($? & 127) : 0));
   ' "$@"
 }
+# slept_since <epoch>: did the Mac sleep after that time? A closed lid stops
+# a session through no fault of its item, so that try must not count.
+slept_since() {
+  local s; s=$(sysctl -n kern.sleeptime 2>/dev/null | sed -n -E 's/^\{ sec = ([0-9]+),.*/\1/p')
+  [[ "$s" == <-> ]] && (( s >= $1 ))
+}
 # Whatever a session left running (a server, a browser) goes with it.
 sweep() {
   local g; g=$(cat "$LOGDIR/pgid" 2>/dev/null)
@@ -453,7 +459,7 @@ session() {
   } > "$pfile"
 
   log "session $n $role${id:+ $id} starts (cap $(( cap / 60 )) min)"
-  local start=$SECONDS
+  local start=$SECONDS began; began=$(date +%s)
   (
     cd "$WORK" || exit 1
     export PGID_FILE="$LOGDIR/pgid"
@@ -478,8 +484,11 @@ session() {
   log "last good: $(git -C "$WORK" log -1 --format='%h %s' "$GOOD")"
 
   # An item that is still open was not done: count the try, and keep the
-  # reason and the patches for the session that tries next.
-  if [[ -n "$id" ]] && (( SESSION_SECS >= 90 )); then
+  # reason and the patches for the session that tries next. A session the
+  # Mac slept through (a closed lid) is no try: the item did nothing wrong.
+  if [[ -n "$id" ]] && (( SESSION_SECS >= 90 )) && slept_since "$began" && grep -q -E "^- \[ \] $id " "$BACKLOG"; then
+    log "the Mac slept during session $n (a closed lid, most likely): this try of $id does not count"
+  elif [[ -n "$id" ]] && (( SESSION_SECS >= 90 )); then
     if grep -q -E "^- \[ \] $id " "$BACKLOG"; then
       local tries; tries=$(( $(cat "$STATE/tries/$id" 2>/dev/null || echo 0) + 1 ))
       print -r -- "$tries" > "$STATE/tries/$id"

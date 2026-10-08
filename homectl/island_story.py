@@ -43,6 +43,11 @@ ANSWERS = ("comfort", "teach", "laugh")
 # The kind of day at each place in a week: 0 is Monday, 6 is Sunday.
 SHAPE = ("wish", "small", "small", "small", "big", "weekend", "weekend")
 FEAST_WEEKS = (4, 8, 12, 16, 20, 26)   # a month's last week: its weekend is a feast
+# What the far hill (the giant TJ out at sea) does on a day the words name it.
+# A day with no `hill` is still. HOW.md, "Changed by Chris", TJ in two sizes.
+HILL = ("gone", "ear", "eye", "tail", "head")
+HILL_GONE_WEEK = 24                    # gone from the sea only while the small TJ is lost
+HILL_HEAD_DAY = 180                    # it lifts its head on the last day only
 DAY_KEYS = ("day", "kind", "with", "at", "fits", "news", "moment", "pep", "turn", "evening", "answers")
 
 NEWS_MAX = 90
@@ -136,6 +141,7 @@ def load(story: Path = STORY) -> dict:
         "places": _read(story / "places.json"),
         "plan": _read(plan_file) if plan_file.exists() else None,
         "things": _read(things_file) if things_file.exists() else {},
+        "free": _read(story / "free.json") if (story / "free.json").exists() else {"days": [], "seasons": {}},
         "weeks": {n: _read(p) for n, p in week_files(story).items()},
     }
 
@@ -152,7 +158,7 @@ def day_words(story: dict, day: int) -> dict | None:
 # ------------------------------------------------------------ one line
 
 def _sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?])['\"]?\s+", text.strip())
+    parts = re.split(r"(?<=[.!?…])['\"]?\s+", text.strip())
     return [p for p in parts if p.strip()]
 
 
@@ -298,6 +304,15 @@ def _plan_faults(plan: dict, plan_weeks: dict, cast: dict, places: dict) -> list
             out.append(f"{at}: fits '{d.get('fits')}' is not a tone")
         if not isinstance(d.get("level"), int):
             out.append(f"{at}: level '{d.get('level')}' is not a whole number")
+        hill = d.get("hill")
+        if hill is None:
+            pass
+        elif hill not in HILL:
+            out.append(f"{at}: hill '{hill}' is not one of {', '.join(HILL)}")
+        elif hill == "head" and dn != HILL_HEAD_DAY:
+            out.append(f"{at}: hill 'head' is day {HILL_HEAD_DAY}'s alone")
+        elif hill == "gone" and wn != HILL_GONE_WEEK:
+            out.append(f"{at}: hill 'gone' is for week {HILL_GONE_WEEK} only")
     return out
 
 
@@ -437,4 +452,38 @@ def check(story_dir: Path = STORY, game_md: Path = GAME_MD, nodes: set[str] | No
                 if last_start and last_start[0] == dn - 1 and last_start[1] == start:
                     faults.append(f"{at} news: starts with '{start}', as day {dn - 1} does")
                 last_start = (dn, start)
+
+    # The free days after day 180 (free.json): the same rules for every line,
+    # every name from the cast, and no line that the story has already.
+    free = story.get("free") or {}
+    for i, day in enumerate(free.get("days") or []):
+        at = f"free day {i + 1}"
+        if day.get("with") not in cast:
+            faults.append(f"{at}: '{day.get('with')}' is not in the cast")
+        if day.get("at") not in places:
+            faults.append(f"{at}: '{day.get('at')}' is not a place")
+        pep = day.get("pep") or {}
+        if len(pep) != 3 or not set(pep) <= set(TONES) or day.get("fits") not in pep:
+            faults.append(f"{at}: pep wants three tones with the one that fits, has {sorted(pep)}")
+        for group, keys in (("turn", TURNS), ("evening", TURNS), ("answers", ANSWERS)):
+            if sorted(day.get(group) or {}) != sorted(keys):
+                faults.append(f"{at}: {group} wants {', '.join(keys)}, has {sorted(day.get(group) or {})}")
+        lines = _day_lines(day)
+        if i == 0:
+            lines += [(f"season.{k}", t, NEWS_MAX) for k, t in (free.get("seasons") or {}).items()]
+        for where_in, text, limit in lines:
+            if where_in == "news" and text is None:
+                continue                    # a free day's news is the season's, once a week
+            for f in line_faults(text, limit):
+                faults.append(f"{at} {where_in}: {f}")
+            if not isinstance(text, str):
+                continue
+            for nm in _names_in(text) + _starts_in(text):
+                if nm not in name_words and nm not in NOT_NAMES and nm not in thing_words:
+                    faults.append(f"{at} {where_in}: '{nm}' is not a name in the cast")
+            key = re.sub(r"\s+", " ", text.strip().lower())
+            if key in seen:
+                faults.append(f"{at} {where_in}: the same line is at {seen[key]}")
+            else:
+                seen[key] = f"{at} {where_in}"
     return {"faults": faults, "weeks": sorted(story["weeks"]), "days": count}

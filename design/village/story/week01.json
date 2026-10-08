@@ -45,9 +45,9 @@
         "silly": "Sniff back. Two can play this game."
       },
       "turn": {
-        "great": "{name} looks through the crack, and Neko looks back and purrs.",
-        "ok": "{name} looks out just as Neko walks off, tail high.",
-        "oops": "{name} sneezes, and Neko jumps right onto the lid."
+        "great": "{name} looks through the crack, and TJ looks back and purrs.",
+        "ok": "{name} looks out just as TJ walks off, tail high.",
+        "oops": "{name} sneezes, and TJ jumps right onto the lid."
       },
       "evening": {
         "great": "It was a cat, and it purred at me. Is purring good?",
@@ -55,9 +55,9 @@
         "oops": "I sneezed and the cat went up. It is still on my lid."
       },
       "answers": {
-        "comfort": "That cat is Neko. Neko is a bit shy too.",
-        "teach": "Stay still and let Neko come to you.",
-        "laugh": "Neko likes your box. That is a big compliment."
+        "comfort": "That cat is TJ. TJ is a bit shy too.",
+        "teach": "Stay still and let TJ come to you.",
+        "laugh": "TJ likes your box. You are his type on cardboard."
       }
     },
     {
@@ -154,7 +154,7 @@
       "at": "beach",
       "fits": "silly",
       "news": "Nori stacked driftwood on the beach all night. The pile is taller than him.",
-      "moment": "There is a bonfire on the beach tonight. I want to watch from the window.",
+      "moment": "Everyone is at the fire pit on the beach tonight. I want to watch from the window.",
       "pep": {
         "silly": "Count the sparks. Bet you lose count.",
         "brave": "The window is a front row seat.",
@@ -182,25 +182,25 @@
       "with": "neko",
       "at": "home",
       "fits": "curious",
-      "news": "Neko slept on the new doormat all night and would not move.",
+      "news": "TJ slept on the new doormat all night. Far out at sea, a hill shaped like a cat slept too.",
       "moment": "The cat from the beach is on my doormat. I want to know why.",
       "pep": {
-        "curious": "Maybe Neko likes the house. Or likes you.",
-        "kind": "Neko kept watch all night. Say hello.",
-        "silly": "Ask Neko for rent."
+        "curious": "Maybe TJ likes the house. Or likes you.",
+        "kind": "TJ kept watch all night. Say hello.",
+        "silly": "Ask TJ for rent."
       },
       "turn": {
-        "great": "{name} opens the door a crack. Neko blinks slowly and stays.",
-        "ok": "{name} peeks out. Neko yawns and goes back to sleep.",
-        "oops": "{name} opens the door, and Neko walks straight in and takes the box."
+        "great": "{name} opens the door a crack. TJ blinks slowly and stays.",
+        "ok": "{name} peeks out. TJ yawns and goes back to sleep.",
+        "oops": "{name} opens the door, and TJ walks straight in and takes the box."
       },
       "evening": {
-        "great": "Neko blinked at me, slow, and I blinked back. Is that hello?",
-        "ok": "Neko yawned at me with big teeth, then slept. I watched the whole time.",
-        "oops": "Neko is in my box and I am on the doormat. We swapped?"
+        "great": "TJ blinked at me, slow, and I blinked back. Is that hello?",
+        "ok": "TJ yawned at me with big teeth, then slept. I watched the whole time.",
+        "oops": "TJ is in my box and I am on the doormat. We swapped?"
       },
       "answers": {
-        "comfort": "Neko chose your doormat. That means you are safe here.",
+        "comfort": "TJ chose your doormat. That means you are safe here.",
         "teach": "Blink slowly back. That is cat for hello.",
         "laugh": "A week here, and you already have a lodger."
       }

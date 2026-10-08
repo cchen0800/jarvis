@@ -1,0 +1,824 @@
+{
+ "about": "The free days after day 180 (T069). They come round once a week, one each day, until a second story is written. The first free day of each week has the season's news.",
+ "week_name": "Island days",
+ "seasons": {
+  "spring": "Spring is here. Kabu says the field woke up before he did.",
+  "summer": "Summer is here. The sea is warm, and Captain Nori naps on the pier.",
+  "autumn": "Autumn is here. The leaves go red, and Wasabi sweeps them one by one.",
+  "winter": "Winter is here. Mochi sells hot buns, and everyone stands close."
+ },
+ "days": [
+  {
+   "kind": "free",
+   "with": "mochi",
+   "at": "market",
+   "level": 6,
+   "fits": "kind",
+   "news": "Mochi made too many buns last night. The market smells of them.",
+   "moment": "Mochi made too many buns. I want to help, and I am a little hungry.",
+   "pep": {
+    "kind": "Ask Mochi who needs a bun most.",
+    "silly": "Eat one. That is a kind of help.",
+    "brave": "Shout the buns for her. You have a big voice now."
+   },
+   "turn": {
+    "great": "{name} carries buns to every door. Mochi saves the last one for it.",
+    "ok": "{name} helps sell half the buns, and eats one of the rest.",
+    "oops": "{name} trips on the steps. Six buns roll to the pond, and the ducks cheer."
+   },
+   "evening": {
+    "great": "I took a bun to every door. Mochi kept the last one for me.",
+    "ok": "We sold half the buns, and I ate one. Mochi says that counts.",
+    "oops": "I tripped and fed the ducks six buns. They looked very grateful."
+   },
+   "answers": {
+    "comfort": "The ducks had a great day because of you.",
+    "teach": "Carry fewer at once. Two trips beat one tumble.",
+    "laugh": "Six buns to the ducks. They will tell their friends."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "pico",
+   "at": "playground",
+   "level": 6,
+   "fits": "silly",
+   "news": "Nav Nav and McGov built a fort on the slide. It has a password.",
+   "moment": "The twins built a fort with a password. I do not know it.",
+   "pep": {
+    "silly": "Guess silly words until one works.",
+    "curious": "Watch who goes in, and listen.",
+    "kind": "Ask nicely. They like to be asked."
+   },
+   "turn": {
+    "great": "{name} says 'pickle' and the door opens. It was 'pickle'.",
+    "ok": "{name} guesses forty words. McGov lets it in for trying.",
+    "oops": "{name} gets in by the back. The whole fort falls over, and everyone laughs."
+   },
+   "evening": {
+    "great": "The password was pickle, and I got it first try. They made me a guard.",
+    "ok": "I guessed forty words. McGov let me in for trying so hard.",
+    "oops": "I went in the back way, and the fort fell down. We built a better one."
+   },
+   "answers": {
+    "comfort": "A fort that falls just gets built again.",
+    "teach": "Next time, knock. Then say pickle.",
+    "laugh": "Guard of the pickle fort. What a job."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "kabu",
+   "at": "field",
+   "level": 6,
+   "fits": "curious",
+   "news": "Something odd grew in Kabu's field overnight. It is round and purple.",
+   "moment": "A round purple thing grew in Kabu's field. Nobody knows what it is.",
+   "pep": {
+    "curious": "Look under its leaves. Plants hide their names there.",
+    "brave": "Give it a poke. It is only a plant.",
+    "silly": "Say hello. Maybe it is shy too."
+   },
+   "turn": {
+    "great": "{name} finds a tag under a leaf. It is a turnip, and Kabu is proud.",
+    "ok": "{name} and Kabu look it over all morning. They name it Gus.",
+    "oops": "{name} pokes it, and it rolls down the hill. Kabu runs after it."
+   },
+   "evening": {
+    "great": "It was a turnip! I found its tag, and Kabu was so proud.",
+    "ok": "We do not know what it is. We named it Gus anyway.",
+    "oops": "I poked it, and it rolled down the hill. Kabu caught it at the bottom."
+   },
+   "answers": {
+    "comfort": "Kabu got a run, and Gus got a trip. Fine day.",
+    "teach": "Look first, poke later. Plants roll.",
+    "laugh": "A purple thing named Gus. Best crop yet."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "luna",
+   "at": "tower",
+   "level": 6,
+   "fits": "curious",
+   "news": "Luna saw a new star last night. She wants a name for it.",
+   "moment": "Luna found a new star. She asked me to name it.",
+   "pep": {
+    "curious": "Look at it first. A name should fit.",
+    "kind": "Name it for a friend.",
+    "silly": "Call it Steve. Stars never get named Steve."
+   },
+   "turn": {
+    "great": "{name} looks a long time and names it Little Lamp. Luna writes it down.",
+    "ok": "{name} cannot pick. Luna says a star can wait a day for its name.",
+    "oops": "{name} names it Steve. Luna laughs so hard she drops her pen."
+   },
+   "evening": {
+    "great": "I named the star Little Lamp. Luna wrote it in her big book.",
+    "ok": "I could not pick a name. Luna says the star does not mind.",
+    "oops": "I called it Steve. Luna laughed, and then she wrote it down."
+   },
+   "answers": {
+    "comfort": "The star will be there tomorrow. So will a name.",
+    "teach": "Pick the name that makes you smile.",
+    "laugh": "Steve the star. He seems nice."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "tofu",
+   "at": "beach",
+   "level": 6,
+   "fits": "brave",
+   "news": "Tofu wants to swim out to the big rock today. Tofu has never done that.",
+   "moment": "Tofu wants to swim to the big rock. I said I would go too.",
+   "pep": {
+    "brave": "Swim next to Tofu. Brave is easier with two.",
+    "kind": "Tell Tofu you will turn back the second it wants to.",
+    "curious": "Count the strokes. Then you know how far it is."
+   },
+   "turn": {
+    "great": "{name} and Tofu reach the big rock. They sit on top and wave to the town.",
+    "ok": "{name} and Tofu get halfway, then float on their backs a while.",
+    "oops": "{name} gets a nose full of sea. Tofu tows it home and is very proud."
+   },
+   "evening": {
+    "great": "We made it to the big rock! We waved, and the whole beach waved back.",
+    "ok": "We swam halfway and floated. Tofu says halfway is a long way.",
+    "oops": "I got a nose full of sea, and Tofu pulled me back. Tofu is strong now."
+   },
+   "answers": {
+    "comfort": "You were there for Tofu, and Tofu was there for you.",
+    "teach": "Breathe out in the water, in when your face is up.",
+    "laugh": "Tofu saved you. Tofu will never stop telling it."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "wasabi",
+   "at": "square",
+   "level": 6,
+   "fits": "kind",
+   "news": "Wasabi is grumpy today. Nobody knows why, and nobody wants to ask.",
+   "moment": "Wasabi is grumpy. I want to cheer him up, but carefully.",
+   "pep": {
+    "kind": "Sit with him. You do not have to talk.",
+    "brave": "Ask him what is wrong. Just ask.",
+    "silly": "Do your best grumpy face next to his."
+   },
+   "turn": {
+    "great": "{name} sits by Wasabi, and he says his hat blew away. They find it together.",
+    "ok": "{name} sits by Wasabi all morning. He grunts twice, which is a good sign.",
+    "oops": "{name} makes a grumpy face, and Wasabi makes a worse one. Then they both laugh."
+   },
+   "evening": {
+    "great": "Wasabi lost his hat, and we found it on the windmill. He smiled, a bit.",
+    "ok": "I sat with Wasabi all morning, and he grunted twice. I think that is good.",
+    "oops": "We had a grumpy face contest. He won, and then he laughed."
+   },
+   "answers": {
+    "comfort": "Sitting with someone is a real gift.",
+    "teach": "A grump has a reason. Today it was a hat.",
+    "laugh": "You lost to Wasabi at grumpy. Nobody beats Wasabi."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "neko",
+   "at": "home",
+   "level": 6,
+   "fits": "silly",
+   "news": "TJ slept on the doormat all night. He will not move.",
+   "moment": "TJ is on my doormat and will not move. I want to go out.",
+   "pep": {
+    "silly": "Climb out the window. TJ wins today.",
+    "kind": "Give TJ a pat. Ask very nicely.",
+    "curious": "Find out what TJ wants. It is always a snack."
+   },
+   "turn": {
+    "great": "{name} goes out the window. TJ opens one eye and looks impressed.",
+    "ok": "{name} pats TJ for an hour, and TJ moves one paw. That is something.",
+    "oops": "{name} steps over TJ, and TJ steps on {name}. They both go back to bed."
+   },
+   "evening": {
+    "great": "I went out the window, and TJ looked so surprised. He is still on the mat.",
+    "ok": "I patted TJ for an hour, and he moved one paw. Staying home was nice.",
+    "oops": "I tried to step over TJ, and he stepped on me. Then we had a nap."
+   },
+   "answers": {
+    "comfort": "A nap with TJ is a good day too.",
+    "teach": "With cats, you wait. Then you wait more.",
+    "laugh": "The doormat belongs to TJ now. You live there too."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "nori",
+   "at": "pier",
+   "level": 6,
+   "fits": "brave",
+   "news": "Captain Nori says the fish he lost is back. It is bigger now, he says.",
+   "moment": "Captain Nori asked me to help him catch the big fish. I said yes before I thought.",
+   "pep": {
+    "brave": "Hold the rod with him. Do not let go.",
+    "curious": "Ask how big it really is.",
+    "silly": "Wave at the fish. Maybe it comes over."
+   },
+   "turn": {
+    "great": "{name} and Captain Nori pull for an hour. A boot comes up, and Nori says it is a start.",
+    "ok": "{name} holds the rod all morning. Nothing bites, but Nori tells three fish tales.",
+    "oops": "{name} pulls so hard it sits down in the bait bucket. Nori laughs until he coughs."
+   },
+   "evening": {
+    "great": "We caught a boot! Nori says the fish was wearing it.",
+    "ok": "Nothing bit all morning. Nori told the fish story three times, and it grew each time.",
+    "oops": "I sat in the bait bucket. I still smell like the sea, and I do not mind."
+   },
+   "answers": {
+    "comfort": "Holding on for an hour is the hard part. You did it.",
+    "teach": "Pull slowly. A fish gets tired before you do.",
+    "laugh": "A boot! Next time, the other boot."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "rail",
+   "at": "skate",
+   "level": 6,
+   "fits": "curious",
+   "news": "Someone painted a new line on the skate ramp. Rail says it was not her.",
+   "moment": "Rail wants to know who painted the ramp. She asked me to look with her.",
+   "pep": {
+    "curious": "Look for paint on someone's shoes.",
+    "brave": "Ask the twins. Ask them straight.",
+    "kind": "Tell Rail the line looks good."
+   },
+   "turn": {
+    "great": "{name} spots blue paint on Rail's own board. Rail goes red and says whatever.",
+    "ok": "{name} and Rail look all morning and find no one. They skate the new line instead.",
+    "oops": "{name} steps in the wet paint and leaves blue feet all over the square."
+   },
+   "evening": {
+    "great": "It was Rail! The paint was on her board, and she said whatever with a smile.",
+    "ok": "We never found out who did it. We skated the line until lunch.",
+    "oops": "I stepped in the paint. Now there are blue feet from the ramp to my door."
+   },
+   "answers": {
+    "comfort": "Rail was glad you looked with her, even if she will not say so.",
+    "teach": "The answer is often closer than you think.",
+    "laugh": "Blue feet all over town. Now everyone knows where you live."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "yuzu",
+   "at": "hut",
+   "level": 6,
+   "fits": "kind",
+   "news": "Old Yuzu's kettle broke last night. The hut is very quiet without its whistle.",
+   "moment": "Old Yuzu has no kettle today, so no tea for anyone. I want to fix that.",
+   "pep": {
+    "kind": "Bring her your own cup. Sit with her.",
+    "curious": "Look inside the kettle first.",
+    "brave": "Carry it down to the market for help."
+   },
+   "turn": {
+    "great": "{name} finds a pebble stuck in the spout. The kettle whistles again, and Yuzu pours two cups.",
+    "ok": "{name} brings water from the stream, and they share it cold. Yuzu says 'Fine.'",
+    "oops": "{name} shakes the kettle, and the lid flies off into the lake."
+   },
+   "evening": {
+    "great": "There was a pebble in the spout. Yuzu poured me tea, too hot as always.",
+    "ok": "We had cold water from the stream. Yuzu said fine, which is a lot for her.",
+    "oops": "The lid went in the lake. Now we use a plate for a lid."
+   },
+   "answers": {
+    "comfort": "You went up the mountain for a friend. That is the whole thing.",
+    "teach": "Look before you shake. Kettles are like that.",
+    "laugh": "A kettle with a plate for a lid. Very Yuzu."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "dango",
+   "at": "hall",
+   "level": 6,
+   "fits": "silly",
+   "news": "Mayor Dorbo will cut a ribbon today. Nobody knows what for.",
+   "moment": "Mayor Dorbo asked me to hold the ribbon. I still do not know what it is for.",
+   "pep": {
+    "silly": "Clap first. Ask later.",
+    "curious": "Look behind the ribbon.",
+    "brave": "Ask the mayor what it is for."
+   },
+   "turn": {
+    "great": "{name} looks behind the ribbon. It is a new bin, and Mayor Dorbo gives a long speech about it.",
+    "ok": "{name} holds the ribbon very still. The speech goes on so long that it sits down.",
+    "oops": "{name} sneezes, and the ribbon snaps early. Mayor Dorbo cuts the air anyway."
+   },
+   "evening": {
+    "great": "It was for a new bin. The mayor spoke for an hour, and it is a fine bin.",
+    "ok": "I held the ribbon so long my arms went to sleep. The speech did not.",
+    "oops": "I sneezed and the ribbon broke. The mayor cut the air, and everyone clapped."
+   },
+   "answers": {
+    "comfort": "A crowd clapped, and you were part of it. Good day.",
+    "teach": "Breathe through your nose near ribbons.",
+    "laugh": "The bin has a ribbon now. Nobody else's bin does."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "poco",
+   "at": "playground",
+   "level": 6,
+   "fits": "brave",
+   "news": "McGov dug a very deep hole in the sand pit. Now McGov wants a bridge over it.",
+   "moment": "McGov wants a bridge over the hole. McGov says I should walk on it first.",
+   "pep": {
+    "brave": "Walk it. Slowly, with your arms out.",
+    "curious": "Test it with a stone first.",
+    "kind": "Help McGov make it wider."
+   },
+   "turn": {
+    "great": "{name} walks the plank bridge, arms out. McGov cheers, and Nav Nav cheers louder.",
+    "ok": "{name} and McGov make the bridge wider, then wider again. It is a road now.",
+    "oops": "{name} steps on, and the plank tips. It lands in the hole, and it is soft down there."
+   },
+   "evening": {
+    "great": "I walked the bridge with my arms out. The twins cheered, and I bowed.",
+    "ok": "We made the bridge so wide it is a road. McGov wants a road sign now.",
+    "oops": "I fell in the hole, but it was soft. McGov came down too, so I was not alone."
+   },
+   "answers": {
+    "comfort": "A soft hole is a fine place to fall.",
+    "teach": "Feel the board with one foot before you stand on it.",
+    "laugh": "Bridge walker and hole tester. Busy day."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "lin",
+   "at": "square",
+   "level": 6,
+   "fits": "curious",
+   "news": "A snail crossed the square in the night. Sir Gorran watched it the whole way.",
+   "moment": "Sir Gorran says the snail is a danger. I want to see it for myself.",
+   "pep": {
+    "curious": "Ask the snail where it is going.",
+    "kind": "Help the snail across the road.",
+    "silly": "Salute the snail. Be polite."
+   },
+   "turn": {
+    "great": "{name} follows the snail to the pond. Sir Gorran calls it a fine patrol.",
+    "ok": "{name} watches the snail with Sir Gorran. It takes all morning to go one step.",
+    "oops": "{name} salutes the snail, and Sir Gorran salutes {name}. Sir Tibb salutes everybody."
+   },
+   "evening": {
+    "great": "The snail was going to the pond. Sir Gorran said we kept the square safe.",
+    "ok": "We watched the snail all morning, and it went one step. Sir Gorran took notes.",
+    "oops": "We saluted so much my arm is tired. The snail did not salute back."
+   },
+   "answers": {
+    "comfort": "The square was safe today, and you helped.",
+    "teach": "A guard's best tool is waiting. You are good at it.",
+    "laugh": "Saluted by a knight and ignored by a snail. Fair day."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "luna",
+   "at": "tower",
+   "level": 6,
+   "fits": "kind",
+   "news": "Luna stayed up all night at her window. She says the moon looked lonely.",
+   "moment": "Luna thinks the moon is lonely. I want to keep it company with her tonight.",
+   "pep": {
+    "kind": "Wave at the moon. It might feel better.",
+    "curious": "Ask Luna why it looks lonely.",
+    "silly": "Sing to it, loudly."
+   },
+   "turn": {
+    "great": "{name} and Luna wave at the moon, and a cloud moves away. Luna says it waved back.",
+    "ok": "{name} sits with Luna and the moon. Luna falls asleep in the middle of a sentence.",
+    "oops": "{name} sings to the moon. Every dog on the island sings too."
+   },
+   "evening": {
+    "great": "We waved at the moon, and a cloud moved. Luna says that was a wave back.",
+    "ok": "Luna fell asleep halfway through a word. I put her blanket on.",
+    "oops": "I sang to the moon, and all the dogs joined in. The moon did not mind."
+   },
+   "answers": {
+    "comfort": "Nobody is lonely with you around. Not even the moon.",
+    "teach": "Sometimes keeping company means sitting very still.",
+    "laugh": "A moon choir. The island will talk about it for days."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "mochi",
+   "at": "market",
+   "level": 6,
+   "fits": "brave",
+   "news": "Mochi has a new oven. She is scared to light it.",
+   "moment": "Mochi is scared of her new oven. I said I would light it with her.",
+   "pep": {
+    "brave": "Light it together. Count to three.",
+    "kind": "Hold her hand while she counts.",
+    "silly": "Tell the oven a joke first."
+   },
+   "turn": {
+    "great": "{name} and Mochi light the oven on three. The first loaf comes out golden, and she names it Sunny.",
+    "ok": "{name} and Mochi count to three nine times. On the tenth try, it lights.",
+    "oops": "The oven goes whoomp. {name} jumps into a flour sack and comes out white."
+   },
+   "evening": {
+    "great": "We lit it on three! The first loaf came out gold, and Mochi named it Sunny.",
+    "ok": "We counted to three nine times, and the tenth time it lit. Mochi hugged the oven.",
+    "oops": "The oven went whoomp, and I fell in the flour. I look like a happy ghost."
+   },
+   "answers": {
+    "comfort": "Mochi was brave because you were there. That is how it works.",
+    "teach": "Counting together makes a scary thing smaller.",
+    "laugh": "Flour ghost. The scariest thing in the market."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "kabu",
+   "at": "windmill",
+   "level": 6,
+   "fits": "curious",
+   "news": "The windmill stopped in the night. Kabu says the wind is having a day off.",
+   "moment": "The windmill will not turn. Kabu and I want to find out why.",
+   "pep": {
+    "curious": "Climb up and look at the top.",
+    "kind": "Bring Kabu a snack while he thinks.",
+    "brave": "Give the blades a push."
+   },
+   "turn": {
+    "great": "{name} climbs up and finds a nest in the gears. They move it to a safe tree.",
+    "ok": "{name} and Kabu wait all morning. At lunch the wind comes back on its own.",
+    "oops": "{name} pushes a blade, and the windmill turns once with {name} on it."
+   },
+   "evening": {
+    "great": "A bird had a nest in the gears. We moved it to a tree, and the windmill turns again.",
+    "ok": "We waited all morning, and the wind came back at lunch. Kabu said 'Told you.'",
+    "oops": "I pushed the blade and went round with it, once. The view was good."
+   },
+   "answers": {
+    "comfort": "The birds have a new home because of you.",
+    "teach": "When a thing stops, look for what is stuck.",
+    "laugh": "Round once on a windmill. Most Smiskis never get to."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "tofu",
+   "at": "pond",
+   "level": 6,
+   "fits": "silly",
+   "news": "Tofu hid in a teacup at the pond. A duck tried to sit on it.",
+   "moment": "Tofu says the duck wants the teacup now. I want to help Tofu keep it.",
+   "pep": {
+    "silly": "Find the duck its own cup.",
+    "kind": "Tell Tofu you will guard it.",
+    "brave": "Ask the duck to move. Nicely, but firm."
+   },
+   "turn": {
+    "great": "{name} finds the duck a bucket. The duck likes it better, and Tofu keeps the cup.",
+    "ok": "{name} guards the teacup all morning. The duck naps nearby.",
+    "oops": "{name} asks the duck to move. The duck sits on {name} instead."
+   },
+   "evening": {
+    "great": "I gave the duck a bucket, and the duck liked it more. Tofu kept the teacup.",
+    "ok": "I guarded Tofu's cup all morning. The duck had a nap next to me.",
+    "oops": "The duck sat on me. Tofu laughed so much the cup rocked."
+   },
+   "answers": {
+    "comfort": "Tofu has a friend who stands guard. That is you.",
+    "teach": "Give someone what they want, and they stop wanting yours.",
+    "laugh": "Sat on by a duck. Very few Smiskis can say that."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "nori",
+   "at": "lighthouse",
+   "level": 6,
+   "fits": "kind",
+   "news": "Captain Nori's lamp needs a clean. He says his arms are tired today.",
+   "moment": "Captain Nori is tired. I want to clean the big lamp for him.",
+   "pep": {
+    "kind": "Let him sit. You do the polishing.",
+    "curious": "Ask him how the light works.",
+    "brave": "Climb all the stairs on your own."
+   },
+   "turn": {
+    "great": "{name} polishes the lamp until it shines. Nori naps in his chair and smiles in his sleep.",
+    "ok": "{name} cleans half the glass. Nori says half a shine is still a shine.",
+    "oops": "{name} polishes so hard it slips and slides round the lamp twice."
+   },
+   "evening": {
+    "great": "I cleaned the whole lamp. Nori slept in his chair and smiled in his sleep.",
+    "ok": "I cleaned half of it. Nori says half a shine still reaches the boats.",
+    "oops": "I slipped and went round the lamp twice. The floor is very clean now."
+   },
+   "answers": {
+    "comfort": "Nori got to rest today. You gave him that.",
+    "teach": "Small circles and a soft cloth. Glass likes it gentle.",
+    "laugh": "Twice round the lamp. Nori wants to see it again tomorrow."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "wasabi",
+   "at": "home",
+   "level": 6,
+   "fits": "curious",
+   "news": "Wasabi left a note on your door last night. It just says come by.",
+   "moment": "Wasabi wants me to come by. He never asks, so I want to know why.",
+   "pep": {
+    "curious": "Go and see. Ask what he needs.",
+    "kind": "Bring him a bun from Mochi.",
+    "silly": "Leave a note back that says 'Came by.'"
+   },
+   "turn": {
+    "great": "{name} goes over, and Wasabi shows it his notebook. It is full of nice things about the street.",
+    "ok": "{name} goes over, and they sit and say nothing. Wasabi says it was a good visit.",
+    "oops": "{name} leaves a note back. Wasabi leaves another, and by lunch the door is full of notes."
+   },
+   "evening": {
+    "great": "Wasabi showed me his notebook. It is all nice things, so do not tell anyone.",
+    "ok": "We sat and said nothing for an hour. Wasabi said it was a good visit, and it was.",
+    "oops": "We wrote notes back and forth all morning. My door is covered, and he writes very neat."
+   },
+   "answers": {
+    "comfort": "Wasabi asked, and you came. That means a lot to him.",
+    "teach": "When someone finally asks, just go.",
+    "laugh": "A whole door of notes. That is a long talk for Wasabi."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "rail",
+   "at": "quay",
+   "level": 6,
+   "fits": "silly",
+   "news": "Rail says she can skate down the quay with her eyes shut. Nobody believes her.",
+   "moment": "Rail wants to skate the quay with her eyes shut. She wants me to watch.",
+   "pep": {
+    "silly": "Shut your eyes too. Make it a race.",
+    "kind": "Stand at the end so she knows where to stop.",
+    "curious": "Count how far she gets."
+   },
+   "turn": {
+    "great": "{name} stands at the end, and Rail skates right to it. She opens her eyes and says whatever.",
+    "ok": "Rail gets halfway, then peeks. {name} says it saw nothing.",
+    "oops": "{name} shuts its eyes too. They both roll into a pile of nets."
+   },
+   "evening": {
+    "great": "Rail skated the whole quay with her eyes shut. I caught her at the end.",
+    "ok": "Rail peeked halfway, and I said I did not see. Friends do that.",
+    "oops": "We both shut our eyes and rolled into the nets. Nori had to untangle us."
+   },
+   "answers": {
+    "comfort": "Rail trusted you to be at the end. That is a big thing for her.",
+    "teach": "Eyes open is usually the better way.",
+    "laugh": "Two Smiskis in a net. The best catch of the week."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "yuzu",
+   "at": "lake",
+   "level": 6,
+   "fits": "brave",
+   "news": "Old Yuzu wants to swim in the lake today. She has not swum in years.",
+   "moment": "Old Yuzu wants a swim. She asked me to go in first.",
+   "pep": {
+    "brave": "Jump in, and say the water is fine.",
+    "kind": "Walk in slowly with her.",
+    "silly": "Do a big splash so she laughs."
+   },
+   "turn": {
+    "great": "{name} jumps in first and says it is fine. Yuzu swims out and floats, and says 'Good.'",
+    "ok": "{name} and Yuzu walk in up to their knees. Yuzu says 'Enough,' and it was.",
+    "oops": "{name} does a huge splash, and Yuzu gets soaked on the shore. She laughs out loud."
+   },
+   "evening": {
+    "great": "I jumped in first. Yuzu swam out and floated a long time, then said 'Good.'",
+    "ok": "We went in up to our knees, and Yuzu said 'Enough.' I think knees count.",
+    "oops": "I splashed Yuzu, and she laughed out loud. I have never heard it before."
+   },
+   "answers": {
+    "comfort": "You made Yuzu feel young today. That is a lovely thing.",
+    "teach": "Going first makes it easier for everyone else.",
+    "laugh": "You made Old Yuzu laugh. Nobody else can say that."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "dango",
+   "at": "square",
+   "level": 6,
+   "fits": "brave",
+   "news": "Mayor Dorbo lost his speech in the wind. He gives it this afternoon.",
+   "moment": "Mayor Dorbo lost his speech. He asked me to help him make a new one.",
+   "pep": {
+    "brave": "Tell him to just talk. He is good at it.",
+    "curious": "Look where the wind blows things.",
+    "kind": "Help him write a short one."
+   },
+   "turn": {
+    "great": "{name} tells the mayor to just talk. He does, for an hour, and it is his best speech yet.",
+    "ok": "{name} helps him write a short speech. He reads it, then keeps going for an hour.",
+    "oops": "{name} finds the speech in a tree. It is very long, and it is wet."
+   },
+   "evening": {
+    "great": "I told the mayor to just talk. He talked for an hour, and everyone clapped.",
+    "ok": "We wrote a short speech. He read it, then kept going, because short is hard for him.",
+    "oops": "I found the speech in a tree. It was wet, so he read it fast, and it still took an hour."
+   },
+   "answers": {
+    "comfort": "You helped the mayor have his big day. He will thank you, at length.",
+    "teach": "When you lose your notes, say what you know.",
+    "laugh": "The mayor gave a speech about losing his speech. Very Dorbo."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "ko",
+   "at": "hall",
+   "level": 6,
+   "fits": "kind",
+   "news": "Sir Tibb said a whole sentence last night. Nobody heard what it was.",
+   "moment": "Sir Tibb said a sentence, and nobody listened. I want to hear it.",
+   "pep": {
+    "kind": "Sit with Sir Tibb and wait.",
+    "curious": "Ask him what he said.",
+    "silly": "Say indeed first. See what happens."
+   },
+   "turn": {
+    "great": "{name} sits with Sir Tibb. He says it again, very softly: 'I like it here, indeed.'",
+    "ok": "{name} waits all morning. Sir Tibb says indeed seven times, each one a little different.",
+    "oops": "{name} says indeed first, and Sir Tibb says indeed back. This goes on until lunch."
+   },
+   "evening": {
+    "great": "Sir Tibb told me. He said 'I like it here,' and then he said indeed.",
+    "ok": "He said indeed seven times. I think each one meant something new.",
+    "oops": "We said indeed to each other all morning. It was a good chat."
+   },
+   "answers": {
+    "comfort": "You listened when nobody else did. That is a gift.",
+    "teach": "Quiet people talk when you sit still long enough.",
+    "laugh": "A whole morning of indeed. Very deep talk."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "neko",
+   "at": "back beach",
+   "level": 6,
+   "fits": "curious",
+   "news": "TJ walked to the back beach last night. He sat there and looked at the sea.",
+   "moment": "TJ keeps looking at the sea from the back beach. I want to see what he sees.",
+   "pep": {
+    "curious": "Sit by him and look where he looks.",
+    "kind": "Bring him a fish.",
+    "silly": "Look at TJ the way he looks at the sea."
+   },
+   "turn": {
+    "great": "{name} sits by TJ and looks out. Far off, the big hill seems to look back, just for a second.",
+    "ok": "{name} sits by TJ all morning. They see three boats and one crab.",
+    "oops": "{name} stares at TJ, and TJ stares back. TJ wins."
+   },
+   "evening": {
+    "great": "I sat with TJ and looked at the sea. I think the far hill looked back, just once.",
+    "ok": "We saw three boats and a crab. TJ liked the crab best.",
+    "oops": "I had a staring contest with TJ, and I lost. I always lose."
+   },
+   "answers": {
+    "comfort": "TJ chose you to sit with. Cats do not do that lightly.",
+    "teach": "Sometimes the best thing to do is look.",
+    "laugh": "Nobody beats TJ at staring. Nobody ever will."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "pico",
+   "at": "pond",
+   "level": 6,
+   "fits": "silly",
+   "news": "Nav Nav says a frog king lives in the pond. Nav Nav made a crown for him.",
+   "moment": "Nav Nav wants to give the frog king a crown. I want to see a frog king.",
+   "pep": {
+    "silly": "Bow to every frog. One of them is king.",
+    "curious": "Look for the biggest frog.",
+    "kind": "Make a crown for the queen too."
+   },
+   "turn": {
+    "great": "{name} finds the biggest frog, and it sits still for the crown. Nav Nav cries with joy.",
+    "ok": "{name} and Nav Nav bow to frogs all morning. None of them will wear the crown.",
+    "oops": "{name} bows too low and falls in. A frog sits on its head instead of the crown."
+   },
+   "evening": {
+    "great": "We found the frog king! He wore the crown for a whole minute, and Nav Nav cried.",
+    "ok": "We bowed to every frog, and none of them wanted the crown. Kings are picky.",
+    "oops": "I bowed too low and fell in the pond. A frog sat on my head, so I think I am king now."
+   },
+   "answers": {
+    "comfort": "Nav Nav had the best day ever, and you were there for it.",
+    "teach": "Ask the frog before you crown it.",
+    "laugh": "King of the pond. We bow to you."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "luna",
+   "at": "peak",
+   "level": 6,
+   "fits": "curious",
+   "news": "Luna wants to see the sunrise from the very top. She has never been up there.",
+   "moment": "Luna wants to see the sun come up from the top. I know the way now.",
+   "pep": {
+    "curious": "Show her the island on the way up.",
+    "brave": "Lead the way in the dark.",
+    "kind": "Carry her blanket for her."
+   },
+   "turn": {
+    "great": "{name} leads Luna up in the dark. The sun comes up, and Luna names it Big Toast.",
+    "ok": "{name} and Luna get to the top just after sunrise. Luna says the sun waited a bit.",
+    "oops": "{name} takes the long way, and they reach the top at lunch. Luna names the sun anyway."
+   },
+   "evening": {
+    "great": "I led Luna to the top. The sun came up, and she named it Big Toast.",
+    "ok": "We got there a little late. Luna said the sun waited for us, because it is kind like that.",
+    "oops": "I took the long way, and we got there at lunch. My tummy rumbled the whole way up."
+   },
+   "answers": {
+    "comfort": "You knew the way, and you shared it.",
+    "teach": "Leave early when the sun is the plan.",
+    "laugh": "A sunrise at lunch. Your tummy was right on time."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "tofu",
+   "at": "beach",
+   "level": 6,
+   "fits": "kind",
+   "news": "Tofu found a shell that talks. It only says whoosh.",
+   "moment": "Tofu found a shell that says whoosh. Tofu wants to give it to me.",
+   "pep": {
+    "kind": "Thank Tofu. Say you will keep it safe.",
+    "curious": "Put it to your ear and listen.",
+    "silly": "Say whoosh back to it."
+   },
+   "turn": {
+    "great": "{name} thanks Tofu and keeps the shell by its bed. Tofu squeaks very loudly, which is happy.",
+    "ok": "{name} listens to the shell, and it says whoosh. Tofu says that means hello.",
+    "oops": "{name} says whoosh back. Tofu says whoosh, and then the whole beach says whoosh."
+   },
+   "evening": {
+    "great": "Tofu gave me the shell, and it is by my bed now. Tofu squeaked so loud.",
+    "ok": "I listened, and it says whoosh. Tofu says that is hello in shell.",
+    "oops": "We all said whoosh to each other, the whole beach. It caught on."
+   },
+   "answers": {
+    "comfort": "A gift from Tofu. Tofu does not give many.",
+    "teach": "When a friend gives you something, keep it close.",
+    "laugh": "Whoosh. That is all there is to say."
+   }
+  },
+  {
+   "kind": "free",
+   "with": "kabu",
+   "at": "field",
+   "level": 6,
+   "fits": "brave",
+   "news": "Kabu grew a turnip so big it will not come out of the ground.",
+   "moment": "Kabu's biggest turnip is stuck. He asked me to pull with him.",
+   "pep": {
+    "brave": "Pull with all you have.",
+    "kind": "Get the twins to help.",
+    "curious": "Dig round it first."
+   },
+   "turn": {
+    "great": "{name} and Kabu pull, and the turnip pops out. Kabu names it after last night's rain.",
+    "ok": "{name} and Kabu dig round it all day. It is half out, and Kabu says that is enough for now.",
+    "oops": "{name} pulls so hard it falls back into the hay. The turnip stays put."
+   },
+   "evening": {
+    "great": "We pulled, and it came out! It is as big as me, and Kabu named it after the rain.",
+    "ok": "We dug round it all day, and it is half out. Tomorrow we finish.",
+    "oops": "I pulled and fell in the hay. The turnip did not move, and it looks very proud."
+   },
+   "answers": {
+    "comfort": "You and Kabu make a strong team.",
+    "teach": "Dig first, then pull. Roots hold tight.",
+    "laugh": "Beaten by a turnip. It happens to the best of us."
+   }
+  }
+ ]
+}

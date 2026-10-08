@@ -8,44 +8,16 @@
 //     (the ground may not jump more than one stair step along a way);
 //   a house that does not stand on flat, dry ground.
 // Run it after any change to plan.js, and before life_check.mjs.
-import {NODES, EDGES, PLACES, STARTS, HOUSES, HOUSE, LAMPS, TOWER, LIGHT, PEAK, MILL, SEA, STALLS, PLAY, BENCHES, SQUARE, FIELDS,
-  high, howFarOut, waterAt, BRIDGE} from './plan.js';
+// The test of a spot and of a way is in plan.js (`wrongAt`, `wayWrong`), so a
+// Smiski steered from the phone stops by the same test (life.js `steer`).
+import {NODES, EDGES, PLACES, STARTS, HOUSES, HOUSE, high, howFarOut, waterAt, wrongAt, wayWrong} from './plan.js';
 
 let bad = 0;
 const say = t => { bad++; console.log('WRONG', t); };
 const at = (x, z) => `${x.toFixed(1)}, ${z.toFixed(1)}`;
-const inHouse = (x, z, m = 0) => HOUSES.findIndex(h => {
-  const k = HOUSE * h.size, w = (h.kind === 'cap' ? 1.5 : h.w) * k / 2 + m, d = (h.kind === 'cap' ? 1.5 : h.d) * k / 2 + m;
-  return Math.abs(x - h.x) < w && Math.abs(z - h.z) < d;
-});
-const solids = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEAK, 1.5, 'peak'], [...MILL, 0.8, 'windmill'], [SQUARE.x, SQUARE.z, 1.14, 'fountain'],
-  ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
-  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
-const hit = (x, z, skip) => solids.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r);
-const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
-const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1;
-const dry = (x, z) => high(x, z) > SEA + 0.3;
-// What is wrong with standing here, or nothing.
-const wrongAt = (x, z, skip) => !dry(x, z) ? `in the sea (${high(x, z).toFixed(2)}, out ${howFarOut(x, z).toFixed(3)})`
-  : inHouse(x, z) >= 0 ? `inside house ${inHouse(x, z)}` : hit(x, z, skip) ? `in the ${hit(x, z, skip)[3]}`
-    : waterAt(x, z) < 0.05 && !onBridge(x, z) ? 'in the stream' : inField(x, z) ? 'in a field' : null;
+const walk = wayWrong;
 
 for (const [n, [x, z]] of Object.entries(NODES)) { const w = wrongAt(x, z); if (w) say(`point ${n} (${at(x, z)}) is ${w}`); }
-// Along a line: a house, a thing, the sea, or a jump of the ground.
-function walk(ax, az, bx, bz, skipHouses, skipSolid) {
-  const len = Math.hypot(bx - ax, bz - az);
-  let last = high(ax, az);
-  for (let t = 0; t <= 1; t += 0.04 / Math.max(len, 0.04)) {
-    const x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = high(x, z), h = inHouse(x, z, 0.05);
-    if (!dry(x, z)) return `goes into the sea at ${at(x, z)}`;
-    if (h >= 0 && !skipHouses.includes(h)) return `goes through house ${h} at ${at(x, z)}`;
-    if (hit(x, z, skipSolid)) return `hits the ${hit(x, z, skipSolid)[3]} at ${at(x, z)}`;
-    if (inField(x, z)) return `crosses a field at ${at(x, z)}`;
-    if (Math.abs(y - last) > 0.26) return `has a jump of ${(y - last).toFixed(2)} at ${at(x, z)}`;
-    last = y;
-  }
-  return null;
-}
 const doorOf = n => /^h\d+$/.test(n) ? [+n.slice(1)] : [];
 for (const [a, b] of EDGES) {
   if (!NODES[a] || !NODES[b]) { say(`way ${a}-${b} names a point that is not there`); continue; }

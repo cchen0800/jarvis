@@ -94,6 +94,25 @@ class Judging(unittest.TestCase):
         g = self.game(["great"] * 180, missed={10: 1}, states={10: "pier"})
         self.assertTrue(self.line([g], "A missed day costs what the plan says"))
 
+    def test_the_missed_days_come_from_the_bar_not_the_game(self):
+        # The bar says 1 day waits at the pier, 3 hide, 7 leave on the ferry.
+        # A game that moves its own numbers must not move the check with them.
+        hid = self.game(["great"] * 180, missed={10: 3}, states={10: "pier"})
+        sailed = self.game(["great"] * 180, missed={10: 7}, states={10: "hide"})
+        sailed["days"][10]["care"] = True
+        with patch.object(sim.island, "AWAY_HIDE", 5), patch.object(sim.island, "AWAY_FERRY", 9):
+            self.assertFalse(self.line([hid], "A missed day costs what the plan says"))
+            self.assertFalse(self.line([sailed], "A missed day costs what the plan says"))
+
+    def test_every_length_of_time_away_is_tried(self):
+        # The players miss only 1, 2 or 7 days. A ferry after 5 must still fail.
+        self.assertEqual(sim.away_probe(), [])
+        with patch.object(sim.island, "AWAY_FERRY", 5):
+            bad = sim.away_probe()
+        self.assertTrue(any(b.startswith("probe: 5 away is ferry") for b in bad), bad)
+        with patch.object(sim.island, "AWAY_HIDE", 4):
+            self.assertTrue(any(b.startswith("probe: 3 away is pier") for b in sim.away_probe()))
+
     def test_an_error_is_stuck(self):
         g = self.game(["great"] * 180)
         g["error"] = "Refused: no"

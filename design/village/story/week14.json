@@ -1,0 +1,209 @@
+{
+  "week": 14,
+  "name": "Stairs",
+  "days": [
+    {
+      "day": 92,
+      "kind": "wish",
+      "with": "neko",
+      "at": "stairs",
+      "fits": "brave",
+      "news": "TJ slept on the bottom step of the mountain stairs. In the morning TJ was still there.",
+      "moment": "The mountain starts with the stairs. Today I try one flight, just one.",
+      "pep": {
+        "brave": "One flight. Go up it before you start to think.",
+        "kind": "TJ is on the step. Ask TJ to come along.",
+        "curious": "Count the steps. See how many make one flight."
+      },
+      "turn": {
+        "great": "{name} climbs one whole flight. TJ walks up beside it, then sits at the top.",
+        "ok": "{name} climbs half a flight and sits. Then it climbs the rest.",
+        "oops": "{name} trips over TJ on the first step. It goes up the rest on hands and feet."
+      },
+      "evening": {
+        "great": "I climbed one whole flight. TJ came too, and sat at the top like it was the plan.",
+        "ok": "I sat down halfway. Then I did the other half, so it still counts.",
+        "oops": "I tripped on TJ on step one. TJ did not say sorry, and I did not expect it."
+      },
+      "answers": {
+        "comfort": "One flight is more than yesterday.",
+        "teach": "Look at the next step, not the top.",
+        "laugh": "TJ guards the stairs now. Sir Gorran should take notes."
+      }
+    },
+    {
+      "day": 93,
+      "kind": "small",
+      "with": "neko",
+      "at": "stairs",
+      "fits": "silly",
+      "news": "A gull sat on the first flight all night. It acted like it owned the stairs.",
+      "moment": "I want to go up one flight and look down. Just a look, and then back.",
+      "pep": {
+        "silly": "Wave at the town from up there. See if it waves back.",
+        "kind": "TJ waits at the bottom. Come back and tell TJ.",
+        "brave": "Look down with both eyes open."
+      },
+      "turn": {
+        "great": "{name} climbs up, looks down, and waves at the town. The gull flaps back at it.",
+        "ok": "{name} looks down with one eye, then the other. Then it walks back down.",
+        "oops": "{name} looks down, gets dizzy, and sits in the gull's spot. The gull is not pleased."
+      },
+      "evening": {
+        "great": "I looked down and waved at the town. The gull flapped at me, and I count that.",
+        "ok": "I looked down with one eye, then two. The town is very small from up there.",
+        "oops": "I got dizzy and sat in the gull's spot. The gull told me off for a long time."
+      },
+      "answers": {
+        "comfort": "Looking down is the hard part. You did it.",
+        "teach": "Watch your feet going down, not the town.",
+        "laugh": "You took a gull's seat. Bold."
+      }
+    },
+    {
+      "day": 94,
+      "kind": "small",
+      "with": "neko",
+      "at": "stairs",
+      "fits": "brave",
+      "news": "TJ walked up two flights last night. TJ came back down for breakfast.",
+      "moment": "TJ does two flights like it is nothing. Today I go up two flights with TJ.",
+      "pep": {
+        "brave": "Two flights. Follow TJ's tail and keep going.",
+        "silly": "Race TJ up. Let TJ win, TJ likes that.",
+        "kind": "Go slow at the turn. TJ waits for friends."
+      },
+      "turn": {
+        "great": "{name} follows TJ's tail up two flights. TJ stops at the top and waits for it.",
+        "ok": "{name} climbs two flights. TJ is asleep at the top by the time it gets there.",
+        "oops": "TJ stops on a step to wash. {name} waits a long time behind TJ's tail."
+      },
+      "evening": {
+        "great": "Two flights! I followed TJ's tail the whole way, and TJ waited for me.",
+        "ok": "I did two flights. TJ fell asleep at the top, so I think I was slow.",
+        "oops": "TJ stopped on a step to wash. I waited behind TJ for ten whole minutes."
+      },
+      "answers": {
+        "comfort": "Slow is still up.",
+        "teach": "Rest at each turn. Then go again.",
+        "laugh": "Stuck in a line behind a cat. Very serious."
+      }
+    },
+    {
+      "day": 95,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "stairs",
+      "fits": "curious",
+      "news": "A small light was on high up the mountain all night. Someone lives up there.",
+      "moment": "Someone waved at me from high up the mountain. I want to know who it is.",
+      "pep": {
+        "curious": "Wave back. See if the wave comes again.",
+        "kind": "Wave back big. They may not get many waves up there.",
+        "silly": "Wave with both arms. Make it a very big wave."
+      },
+      "turn": {
+        "great": "{name} waves, and someone far above waves back. Then a kettle whistles up there.",
+        "ok": "{name} waves for a long time. Far above, a little steam rises from a hut.",
+        "oops": "{name} waves so hard it sits down on the step. Far above, someone laughs."
+      },
+      "evening": {
+        "great": "Someone waved back from way up high. Kabu says it must be Old Yuzu, in her hut.",
+        "ok": "I waved a lot and saw steam up high. Somebody up there makes tea.",
+        "oops": "I waved so hard I sat down. Somebody up the mountain laughed at me!"
+      },
+      "answers": {
+        "comfort": "You waved first. That is new for you.",
+        "teach": "A light at night means a home. Remember where.",
+        "laugh": "A wave from a mountain. Very long distance."
+      }
+    },
+    {
+      "day": 96,
+      "kind": "big",
+      "with": "neko",
+      "at": "stairs",
+      "fits": "brave",
+      "news": "Fog sat on the stairs all night and was gone by morning. Every step is clear now.",
+      "moment": "Today I climb all the first stairs, to the very top. TJ is coming with me.",
+      "pep": {
+        "brave": "All the way. Do not stop until the top.",
+        "silly": "Bet TJ a snack you get there first.",
+        "kind": "At the top, look for Kabu's field. Wave at it."
+      },
+      "turn": {
+        "great": "{name} reaches the top of the first stairs. The whole town is below, small and bright.",
+        "ok": "{name} stops three times, but it gets to the top. TJ is there first, yawning.",
+        "oops": "{name} gets to the top and sits on TJ by mistake. TJ moves over, a little."
+      },
+      "evening": {
+        "great": "I saw the whole town from the top, even the pond and my house. My house is tiny!",
+        "ok": "I stopped three times. TJ got there first and yawned at me, but I got there.",
+        "oops": "I sat on TJ at the top. TJ moved over a little, so we shared the view."
+      },
+      "answers": {
+        "comfort": "You went higher than you ever went.",
+        "teach": "Look up from there. The hut is next.",
+        "laugh": "Your house is a dot. You live in a dot."
+      }
+    },
+    {
+      "day": 97,
+      "kind": "weekend",
+      "with": "kabu",
+      "at": "field",
+      "fits": "kind",
+      "news": "Kabu put out every bucket on the island last night. There are forty, in one long row.",
+      "moment": "The whole town is passing buckets to Kabu's field today. I want a spot in the line.",
+      "pep": {
+        "kind": "Stand next to Kabu. He has had a hard week.",
+        "silly": "Name your bucket. Mochi would.",
+        "brave": "Take the spot at the start of the line."
+      },
+      "turn": {
+        "great": "{name} stands next to Kabu and passes every bucket. Kabu hums the whole time.",
+        "ok": "{name} passes buckets until its arms shake. Most of the water gets to the field.",
+        "oops": "{name} passes a bucket the wrong way. It goes all the way back down the line."
+      },
+      "evening": {
+        "great": "I stood next to Kabu all day. He hummed, and I did not know Kabu could hum.",
+        "ok": "I passed buckets until my arms shook. Most of the water got there.",
+        "oops": "I passed a bucket the wrong way. It went all the way back, then all the way here."
+      },
+      "answers": {
+        "comfort": "A long line needs every spot. Yours too.",
+        "teach": "Pass with two hands. You spill less.",
+        "laugh": "That bucket got a tour of the island."
+      }
+    },
+    {
+      "day": 98,
+      "kind": "weekend",
+      "with": "kabu",
+      "at": "field",
+      "fits": "silly",
+      "news": "Drizzle stood up straight in the night. Kabu checked on her twice with a lamp.",
+      "moment": "The bucket line is back today. I want to make it go faster with a song.",
+      "pep": {
+        "silly": "Start a bucket song. Make up the words as you go.",
+        "kind": "Ask Kabu which row needs water most.",
+        "curious": "Ask Kabu how many buckets one turnip drinks."
+      },
+      "turn": {
+        "great": "{name} starts a bucket song, and the whole line sings it. Kabu sings the low part.",
+        "ok": "{name} starts a song, and only the twins join in. The buckets go faster anyway.",
+        "oops": "{name} sings so loud it forgets to pass. Six buckets wait behind it."
+      },
+      "evening": {
+        "great": "I made up a bucket song, and the whole line sang it. Kabu sang the low part!",
+        "ok": "I started a song. Only the twins sang, but they sang very loud.",
+        "oops": "I sang so loud I forgot to pass. Six buckets piled up behind me."
+      },
+      "answers": {
+        "comfort": "You got the whole line moving. That was you.",
+        "teach": "A song makes a long job go faster.",
+        "laugh": "Six buckets waited for your song. A real crowd."
+      }
+    }
+  ]
+}

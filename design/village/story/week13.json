@@ -37,27 +37,27 @@
       "with": "dango",
       "at": "square",
       "fits": "silly",
-      "news": "The fountain coughed twice at midnight and stopped. Sir Lin wrote it down as an attack.",
-      "moment": "The fountain stopped, and Mayor Dango is making a speech at it. I want to ask him why.",
+      "news": "The fountain coughed twice at midnight and stopped. Sir Gorran wrote it down as an attack.",
+      "moment": "The fountain stopped, and Mayor Dorbo is making a speech at it. I want to ask him why.",
       "pep": {
         "silly": "Clap for the fountain. Maybe it will bow.",
-        "kind": "Stand by Dango. Speeches are lonely.",
-        "curious": "Ask Dango what is inside a fountain."
+        "kind": "Stand by Dorbo. Speeches are lonely.",
+        "curious": "Ask Dorbo what is inside a fountain."
       },
       "turn": {
-        "great": "{name} claps, and the fountain coughs once, like a bow. Dango cuts a ribbon for it.",
-        "ok": "Dango says, \"I will be brief,\" and talks to the fountain until lunch. {name} stays.",
-        "oops": "{name} looks into the fountain, and it coughs. Mud lands on Dango's hat."
+        "great": "{name} claps, and the fountain coughs once, like a bow. Dorbo cuts a ribbon for it.",
+        "ok": "Dorbo says, \"I will be brief,\" and talks to the fountain until lunch. {name} stays.",
+        "oops": "{name} looks into the fountain, and it coughs. Mud lands on Dorbo's hat."
       },
       "evening": {
-        "great": "I clapped, and the fountain coughed, like a bow. Dango cut a ribbon for the cough.",
-        "ok": "Dango gave the fountain a speech until lunch. It did not answer, and I do not blame it.",
-        "oops": "The fountain coughed mud on Dango's hat. He called it a gift from the ground."
+        "great": "I clapped, and the fountain coughed, like a bow. Dorbo cut a ribbon for the cough.",
+        "ok": "Dorbo gave the fountain a speech until lunch. It did not answer, and I do not blame it.",
+        "oops": "The fountain coughed mud on Dorbo's hat. He called it a gift from the ground."
       },
       "answers": {
         "comfort": "You asked the mayor a real question. That is new for you.",
         "teach": "A fountain needs water from somewhere. Remember that.",
-        "laugh": "A ribbon for a cough. Dango never misses a chance."
+        "laugh": "A ribbon for a cough. Dorbo never misses a chance."
       }
     },
     {
@@ -95,27 +95,27 @@
       "with": "lin",
       "at": "pond",
       "fits": "curious",
-      "news": "Sir Lin and Sir Ko stood by the last puddle all night. Nothing tried to drink it.",
+      "news": "Sir Gorran and Sir Tibb stood by the last puddle all night. Nothing tried to drink it.",
       "moment": "The guards are guarding the last puddle in the pond. I want to know why.",
       "pep": {
-        "curious": "Ask Sir Lin what danger a puddle is in.",
+        "curious": "Ask Sir Gorran what danger a puddle is in.",
         "kind": "Bring the guards a roll. Guarding is hungry work.",
         "silly": "Salute the puddle first. Then ask."
       },
       "turn": {
-        "great": "Sir Lin says it is the last water, so they keep it safe. Sir Ko says, \"Indeed.\"",
-        "ok": "Sir Lin salutes {name}, then the puddle, then {name} again. Sir Ko does the same.",
-        "oops": "{name} steps in the last puddle by mistake. Sir Lin calls it a test, and says {name} passed."
+        "great": "Sir Gorran says it is the last water, so they keep it safe. Sir Tibb says, \"Indeed.\"",
+        "ok": "Sir Gorran salutes {name}, then the puddle, then {name} again. Sir Tibb does the same.",
+        "oops": "{name} steps in the last puddle by mistake. Sir Gorran calls it a test, and says {name} passed."
       },
       "evening": {
-        "great": "The guards keep the last water safe. Sir Lin says it is their most important job yet.",
-        "ok": "Sir Lin saluted me, then the puddle, then me again. Sir Ko did it too.",
-        "oops": "I stepped in the last puddle. Sir Lin said it was a test, and I passed."
+        "great": "The guards keep the last water safe. Sir Gorran says it is their most important job yet.",
+        "ok": "Sir Gorran saluted me, then the puddle, then me again. Sir Tibb did it too.",
+        "oops": "I stepped in the last puddle. Sir Gorran said it was a test, and I passed."
       },
       "answers": {
         "comfort": "You asked the guards a question. They liked that.",
         "teach": "Ask who saw the pond full last. Clues help.",
-        "laugh": "A puddle with two guards. The safest water on the island."
+        "laugh": "Two guards and one puddle. Now that is loyal."
       }
     },
     {
@@ -124,7 +124,7 @@
       "with": "dango",
       "at": "hall",
       "fits": "brave",
-      "news": "Mayor Dango rang the hall bell at dawn. A town meeting, he said, about the water.",
+      "news": "Mayor Dorbo rang the hall bell at dawn. A town meeting, he said, about the water.",
       "moment": "Today is the town meeting. I want to stand up and say what I think.",
       "pep": {
         "brave": "Stand up and say it. Someone must go up the mountain.",
@@ -153,27 +153,27 @@
       "with": "dango",
       "at": "hall",
       "fits": "silly",
-      "news": "Dango wrote his speech all night. In the morning it was nine pages long.",
-      "moment": "The meeting goes on today, and Dango has a speech. I want to stay awake for all of it.",
+      "news": "Dorbo wrote his speech all night. In the morning it was nine pages long.",
+      "moment": "The meeting goes on today, and Dorbo has a speech. I want to stay awake for all of it.",
       "pep": {
-        "silly": "Count the briefs. Bet he says it ten times.",
+        "silly": "Count every \"I will be brief.\" I bet ten.",
         "kind": "Sit by Kabu. He did not sleep.",
         "curious": "Count the pages. Guess the end."
       },
       "turn": {
-        "great": "Dango says \"I will be brief\" eleven times. {name} counts every one, and claps at the end.",
-        "ok": "Dango talks until lunch, then after lunch. {name} hears most of it.",
-        "oops": "{name} falls asleep on page four and wakes on page nine. Dango does not notice."
+        "great": "Dorbo says \"I will be brief\" eleven times. {name} counts every one, and claps at the end.",
+        "ok": "Dorbo talks until lunch, then after lunch. {name} hears most of it.",
+        "oops": "{name} falls asleep on page four and wakes on page nine. Dorbo does not notice."
       },
       "evening": {
-        "great": "Dango said \"I will be brief\" eleven times. I counted, and it was not brief.",
-        "ok": "Dango's speech had nine pages, and I heard seven. That is a lot of pages.",
-        "oops": "I slept from page four to page nine. Dango says it was his best speech."
+        "great": "Dorbo said \"I will be brief\" eleven times. I counted, and it was not brief.",
+        "ok": "Dorbo's speech had nine pages, and I heard seven. That is a lot of pages.",
+        "oops": "I slept from page four to page nine. Dorbo says it was his best speech."
       },
       "answers": {
         "comfort": "Sitting through a long speech is a kind of help too.",
-        "teach": "When Dango stops, ask him the plan.",
-        "laugh": "Eleven briefs. A new record."
+        "teach": "When Dorbo stops, ask him the plan.",
+        "laugh": "Eleven times \"brief\". A new record."
       }
     },
     {
@@ -182,22 +182,22 @@
       "with": "ko",
       "at": "hall",
       "fits": "kind",
-      "news": "The meeting ended at midnight. Sir Ko kept the hall door until morning.",
-      "moment": "Sir Ko kept the door all night. I want to bring him a roll and ask who goes up.",
+      "news": "The meeting ended at midnight. Sir Tibb kept the hall door until morning.",
+      "moment": "Sir Tibb kept the door all night. I want to bring him a roll and ask who goes up.",
       "pep": {
-        "kind": "Let Sir Ko eat first. Then ask.",
-        "curious": "Ask Sir Ko if he has seen the top.",
-        "brave": "Tell Sir Ko you might go up yourself."
+        "kind": "Let Sir Tibb eat first. Then ask.",
+        "curious": "Ask Sir Tibb if he has seen the top.",
+        "brave": "Tell Sir Tibb you might go up yourself."
       },
       "turn": {
-        "great": "Sir Ko eats the roll and points at the mountain, then at {name}. \"Indeed,\" he says.",
-        "ok": "Sir Ko takes the roll and salutes with it. Crumbs go everywhere.",
-        "oops": "Neko steals the roll on the way. Sir Ko salutes Neko anyway."
+        "great": "Sir Tibb eats the roll and points at the mountain, then at {name}. \"Indeed,\" he says.",
+        "ok": "Sir Tibb takes the roll and salutes with it. Crumbs go everywhere.",
+        "oops": "TJ steals the roll on the way. Sir Tibb salutes TJ anyway."
       },
       "evening": {
-        "great": "Sir Ko pointed at the mountain, then at me, and said, \"Indeed.\" I think he means me.",
-        "ok": "Sir Ko saluted with the roll, and crumbs got in his hat. He said, \"Indeed,\" anyway.",
-        "oops": "Neko took Sir Ko's roll on the way. Sir Ko saluted Neko anyway."
+        "great": "Sir Tibb pointed at the mountain, then at me, and said, \"Indeed.\" I think he means me.",
+        "ok": "Sir Tibb saluted with the roll, and crumbs got in his hat. He said, \"Indeed,\" anyway.",
+        "oops": "TJ took Sir Tibb's roll on the way. Sir Tibb saluted TJ anyway."
       },
       "answers": {
         "comfort": "You looked after the one who looks after everyone.",

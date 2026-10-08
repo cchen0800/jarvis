@@ -153,11 +153,11 @@
       "with": "rail",
       "at": "skate",
       "fits": "kind",
-      "news": "Mayor Dango hung a banner at the skate spot in the night. It has Rail's name on it.",
+      "news": "Mayor Dorbo hung a banner at the skate spot in the night. It has Rail's name on it.",
       "moment": "Rail has a show tomorrow, and she keeps looking at the empty seats. I want to help her get ready.",
       "pep": {
         "kind": "She looks nervous. Help her with the small jobs.",
-        "brave": "Ask her what needs doing.",
+        "brave": "Ask what needs doing. Then crack on.",
         "silly": "Be her first crowd. Clap at everything."
       },
       "turn": {
@@ -182,7 +182,7 @@
       "with": "rail",
       "at": "skate",
       "fits": "silly",
-      "news": "The whole town came to the skate spot early. Sir Lin saluted every seat.",
+      "news": "The whole town came to the skate spot early. Sir Gorran saluted every seat.",
       "moment": "It is Rail's skate show, and everyone is watching. I want to sit in the front row.",
       "pep": {
         "silly": "Wear your helmet. Front row is a risky row.",

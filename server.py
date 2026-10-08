@@ -6067,6 +6067,67 @@ def _island_tv_push(isl: dict | None = None, now: datetime | None = None) -> Non
     door.state(island_mod.tv(isl, now))
 
 
+# The living room's island (Chris, 2026-10-07: "Deploy again for both"). The
+# P3 serves the same page and keeps the same door (IslandDoor in
+# livingroom/server.mjs). The saved island lives here, so this machine sends
+# it there as one more island press, {"type": "island", "state": ...}.
+
+
+def _island_refused(actions, player: bool) -> str | None:
+    """Why the living room's door turns a list of presses away, or None.
+    The saved island's state comes from this machine, never from a phone. The
+    island is for the people ISLAND_PLAYERS names: a guest's remote has no
+    Island button, and a press sent by hand does not open it either."""
+    if isinstance(actions, (bytes, str)):
+        try:
+            actions = json.loads(actions).get("actions")
+        except (ValueError, AttributeError):
+            return None          # the P3 refuses what it cannot read
+    for a in actions if isinstance(actions, list) else []:
+        if not isinstance(a, dict):
+            continue
+        if a.get("type") == "island" and "state" in a:
+            return "The island's state comes from the Mini."
+        if not player and (a.get("type") == "island"
+                           or (a.get("type") == "game" and a.get("id") in tvos_mod.ISLAND)):
+            return "The island is not open to you yet."
+    return None
+
+
+def _living_island_push(isl: dict | None = None, now: datetime | None = None) -> None:
+    """The saved island's message (island.tv) to the living room's island.
+    One way, on a thread: the P3 may be off, and a press never waits for it.
+    A P3 without the island open keeps it for when the island opens.
+    A dev run sends nothing: its island is island.dev.json, not the room's."""
+    if devmode.faking("tv"):
+        return
+    def go() -> None:
+        from homectl import livingroom_gateway as gw
+        gate = gw.Gateway.from_file()
+        if gate is None:
+            return
+        at = now or datetime.now(island_store.LA)
+        here = isl or ISLAND_STORE.load() or island_mod.new(int(at.timestamp()), at)
+        body = json.dumps({"actions": [{"type": "island", "state": island_mod.tv(here, at)}]}).encode()
+        gate.request(gw.PREFIX + "/api/actions", "POST", body)
+    threading.Thread(target=go, daemon=True).start()
+
+
+def _living_after(actions) -> None:
+    """After the P3 took a press: the TV itself (_living_tv_follow), and the
+    saved island when the press opened the island."""
+    _living_tv_follow(actions)
+    if isinstance(actions, (bytes, str)):
+        try:
+            actions = json.loads(actions).get("actions")
+        except (ValueError, AttributeError):
+            return
+    if any(isinstance(a, dict) and a.get("type") == "game" and a.get("id") in tvos_mod.ISLAND
+           for a in actions if isinstance(actions, list)):
+        _living_island_push()
+
+
+
 def _lightsync_url(body: dict) -> str:
     """The page's address. mode holds one effect; lead (seconds, -1.5 to
     0.5) says how far the strips trail the screen, for tuning by eye."""
@@ -6514,6 +6575,11 @@ def _rtc_run_living(room: str, actions: list) -> tuple[int, dict]:
     other room is refused, whatever the page on the other end sent."""
     if room != REMOTE_KEY[config.LIVING_ROOM]:
         return 403, {"ok": False, "error": "This remote is the living room's."}
+    # Only a guest's line is confined, so the island is open on it only if
+    # ISLAND_PLAYERS names a guest's role.
+    why = _island_refused(actions, any(r in ISLAND_PLAYERS for r in GUEST_ROLES))
+    if why:
+        return 403, {"ok": False, "error": why}
     return _rtc_run(room, actions)
 
 
@@ -6524,6 +6590,8 @@ def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
         if room == "bedroom":
             return 200, _tvos().run_all(actions, via="wifi")
         from homectl import livingroom_gateway as gw
+        if (why := _island_refused(actions, True)):
+            return 403, {"ok": False, "error": why}
         gateway = gw.Gateway.from_file()
         if gateway is None:
             return 503, {"ok": False, "error": "Living-room connection is not configured."}
@@ -6537,7 +6605,7 @@ def _rtc_run(room: str, actions: list) -> tuple[int, dict]:
         except ValueError:
             out = None
         if code == 200:
-            _living_tv_follow(actions)
+            _living_after(actions)
         return code, out if isinstance(out, dict) else {"ok": code < 400}
     except KeyError as e:
         return 400, {"ok": False, "error": f"missing field {e}"}
@@ -6865,10 +6933,18 @@ def _island(q: dict, body: dict | None) -> dict:
             old or island_mod.new(int(now.timestamp()), now), player, body, now))
         if _tvos()._game(_tvos_panel()) in tvos_mod.ISLAND:
             _island_tv_push(isl, now)
+        _living_island_push(isl, now)
     out = island_mod.view(isl, player, now)
     if ISLAND_STORE.broken:
         out["broken"] = ISLAND_STORE.broken.name
     return out
+
+
+def _island_story(q: dict) -> dict:
+    """GET /island/story: the Story tab, the 26 weeks and the lines of each day played."""
+    now = _island_now(q)
+    isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    return island_mod.path(isl, q["player"], now)
 
 
 ROUTES = {
@@ -6974,6 +7050,7 @@ ROUTES = {
                                                int(q.get("limit", "6"))),
         "/personal": lambda q, b: _personal_task({"action": "list"}),
         "/island/state": lambda q, b: _island(q, None),
+        "/island/story": lambda q, b: _island_story(q),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
@@ -7794,8 +7871,10 @@ class Handler(BaseHTTPRequestHandler):
         # above already refused everyone else.
         if path == "/living-room" or path.startswith("/living-room/"):
             from homectl import livingroom_gateway
-            return livingroom_gateway.serve(self, path, method, after_actions=_living_tv_follow,
-                                            watch=_living_watch)
+            player = ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER) is not None
+            return livingroom_gateway.serve(self, path, method, after_actions=_living_after,
+                                            watch=_living_watch,
+                                            refuse=lambda body: _island_refused(body, player))
 
         # A guest is confined to one room. Two things get forced into his
         # request: the room, so "all" cannot mean the apartment, and strict,

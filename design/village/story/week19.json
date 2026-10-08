@@ -1,0 +1,209 @@
+{
+  "week": 19,
+  "name": "The umbrella",
+  "days": [
+    {
+      "day": 127,
+      "kind": "wish",
+      "with": "luna",
+      "at": "square",
+      "fits": "kind",
+      "news": "Rain came in at dusk and stayed all night. Luna watched it from the square, getting wet.",
+      "moment": "It is raining, and Luna has no umbrella. I want to walk her home under mine.",
+      "pep": {
+        "kind": "She is getting wet. Go and hold it over her.",
+        "brave": "Ask her straight. Can I walk you home?",
+        "silly": "Tell her your umbrella has room for one star fan."
+      },
+      "turn": {
+        "great": "{name} holds its umbrella over Luna. She says the rain is just the sky being shy.",
+        "ok": "{name} asks, and Luna starts to answer, then watches a puddle. They set off an hour later.",
+        "oops": "{name} opens its umbrella, and it flips inside out. Luna says it is a bowl for stars now."
+      },
+      "evening": {
+        "great": "Luna says rain is the sky being shy, like I was. I said was, and she smiled.",
+        "ok": "Luna answered me an hour later, after a puddle. I walked her home anyway, and I was glad to.",
+        "oops": "My umbrella flipped inside out, and Luna called it a star bowl. We walked home under the bowl."
+      },
+      "answers": {
+        "comfort": "You saw she was wet, and you went over. That is all it takes.",
+        "teach": "Hold it a bit higher next time. Luna is taller than you.",
+        "laugh": "Walking someone home in the rain. Is that a date?"
+      }
+    },
+    {
+      "day": 128,
+      "kind": "small",
+      "with": "luna",
+      "at": "square",
+      "fits": "silly",
+      "news": "It rained again all night. Every puddle in the square had a moon in it.",
+      "moment": "My umbrella is very small, and Luna and I both have to fit. I want to make it work.",
+      "pep": {
+        "silly": "Walk like one Smiski with four legs.",
+        "kind": "Give her the dry half. You dry faster.",
+        "curious": "How close is too close? Find out by an inch."
+      },
+      "turn": {
+        "great": "{name} and Luna walk in step under the small umbrella. Neither of them gets wet.",
+        "ok": "{name} keeps Luna dry and gets one wet shoulder. It does not mind at all.",
+        "oops": "{name} and Luna step two ways at once. The umbrella stays in the middle, with nobody under it."
+      },
+      "evening": {
+        "great": "We both fit if we walk in step. Left, right, left, and I counted for us.",
+        "ok": "Luna stayed dry, and I got one wet shoulder. It is my best shoulder now.",
+        "oops": "We went two ways, and the umbrella stayed in the middle. It was the only dry one."
+      },
+      "answers": {
+        "comfort": "You gave her the dry half. She noticed.",
+        "teach": "Match her steps, not yours. Then two can fit.",
+        "laugh": "A best shoulder now. Somebody's head got turned."
+      }
+    },
+    {
+      "day": 129,
+      "kind": "small",
+      "with": "luna",
+      "at": "tower",
+      "fits": "curious",
+      "news": "The clouds broke for one minute at midnight. Luna counted eleven stars before they shut.",
+      "moment": "Luna has a new star and wants to show me, up at her tower. I want to see which one.",
+      "pep": {
+        "curious": "Ask what she called it. Then guess the snack.",
+        "kind": "Let her find it first. She may drift off twice.",
+        "brave": "Stand right at the rail. Look where she looks."
+      },
+      "turn": {
+        "great": "Luna points past Toast and says, \"That one is {name}.\" {name} goes pink and says nothing.",
+        "ok": "Luna starts to say the star's name, then sees an owl. An hour later she says it is {name}.",
+        "oops": "{name} guesses every snack it knows. Luna waits, then says the star is called {name}."
+      },
+      "evening": {
+        "great": "Luna named a star after me. It is next to Toast, and I did not say one word.",
+        "ok": "Luna took an hour to tell me the star's name. It was my name, so I waited fine.",
+        "oops": "I guessed forty snacks, and the star has my name. I am not a snack, I checked."
+      },
+      "answers": {
+        "comfort": "A star with your name. She thought about that for a while.",
+        "teach": "When the words will not come, a smile does the job.",
+        "laugh": "You went pink. They can see that from the star."
+      }
+    },
+    {
+      "day": 130,
+      "kind": "small",
+      "with": "luna",
+      "at": "square",
+      "fits": "kind",
+      "news": "The rain stopped at dawn. Luna was still in the square, looking up, and her tea was cold.",
+      "moment": "Luna forgets to eat when the sky is busy. I want to bring her toast, for the star called Toast.",
+      "pep": {
+        "kind": "Bring it warm. She was up all night.",
+        "silly": "Tell her it is Second Toast. The first one is busy.",
+        "curious": "Ask what she saw up there while you slept."
+      },
+      "turn": {
+        "great": "{name} brings Luna warm toast from Mochi. Luna eats it and says it tastes like the star.",
+        "ok": "{name} brings the toast, and Luna holds it and watches a cloud. {name} sits and waits.",
+        "oops": "TJ takes the toast on the way. {name} gives Luna the plate, and she says it is the moon."
+      },
+      "evening": {
+        "great": "I brought Luna toast, and she said it tastes like the star. I do not know how she knows.",
+        "ok": "Luna held the toast and forgot it, because of a cloud. I waited, and that was nice too.",
+        "oops": "TJ took Luna's toast, so I gave her the plate. She says the plate is the moon now."
+      },
+      "answers": {
+        "comfort": "You thought about what she needs. That is the kind part.",
+        "teach": "It is early days. Small and warm is plenty.",
+        "laugh": "Toast for Toast. Mochi will want to name that."
+      }
+    },
+    {
+      "day": 131,
+      "kind": "big",
+      "with": "luna",
+      "at": "tower",
+      "fits": "brave",
+      "news": "The sky cleared in the night. All the stars came out, and the far hill lifted an ear.",
+      "moment": "The rain is gone, and Luna asked me up her tower. It is very high, and I am going.",
+      "pep": {
+        "brave": "You climbed a whole mountain. This tower is smaller.",
+        "kind": "She asked you. Nobody else gets asked up there.",
+        "curious": "What can she see from the top? Go and find out."
+      },
+      "turn": {
+        "great": "{name} climbs to the top with Luna. Far out at sea, the hill opens one eye and blinks, slowly.",
+        "ok": "{name} climbs the tower one floor at a time. At the top, Luna points at the sea and says, \"Him.\"",
+        "oops": "{name} looks down from the top and sits flat on the floor. From there it sees only stars, and likes it."
+      },
+      "evening": {
+        "great": "From the tower, I saw the hill at sea open one eye. It blinked slowly, and I blinked back.",
+        "ok": "Luna pointed at the hill out at sea and said, \"Him.\" It has ears, and I think a shell.",
+        "oops": "I looked down and sat on the floor, fast. Luna lay down too, and we looked up instead."
+      },
+      "answers": {
+        "comfort": "You went up high for someone. That is two brave things.",
+        "teach": "Up high, look far, not down. Far is where the good things are.",
+        "laugh": "A tower, a star and a hill with ears. Big night."
+      }
+    },
+    {
+      "day": 132,
+      "kind": "weekend",
+      "with": "luna",
+      "at": "tower",
+      "fits": "curious",
+      "news": "Mayor Dorbo carried forty cushions up the tower last night. He cut a ribbon on the stairs.",
+      "moment": "It is star night, and the whole town is coming up the tower. I want to help Luna show them.",
+      "pep": {
+        "curious": "Ask each one which star they would name.",
+        "kind": "Stand by Luna. Crowds make her drift.",
+        "silly": "Tell Dorbo the stars asked him to be brief."
+      },
+      "turn": {
+        "great": "{name} points out Toast for the town. Mochi names six stars after loaves before Luna can stop her.",
+        "ok": "The town looks up, and Luna drifts off in the middle of a sentence. {name} finishes it for her.",
+        "oops": "{name} shows the town a star, and it is the lamp on Wasabi's roof."
+      },
+      "evening": {
+        "great": "I showed everyone Toast. Mochi named six stars after bread, and Luna let her keep two.",
+        "ok": "Luna stopped in the middle of a sentence, so I finished it. I knew the end, which was Toast.",
+        "oops": "I showed the town a star, and it was Wasabi's lamp. He says his lamp is better anyway."
+      },
+      "answers": {
+        "comfort": "You helped Luna share her sky. She will remember that.",
+        "teach": "When a friend loses the words, hand them back gently.",
+        "laugh": "Forty cushions and a ribbon. Dorbo calls that brief."
+      }
+    },
+    {
+      "day": 133,
+      "kind": "weekend",
+      "with": "neko",
+      "at": "tower",
+      "fits": "silly",
+      "news": "TJ sat on the tower rail all night, facing the sea. The far hill faced him back.",
+      "moment": "TJ is on the tower rail, staring at the hill out at sea. I want to know what he sees.",
+      "pep": {
+        "silly": "Yawn at TJ. See who yawns back.",
+        "curious": "Look at TJ, then at the hill. Then at TJ.",
+        "kind": "Sit by him. He looks like he misses someone."
+      },
+      "turn": {
+        "great": "{name} yawns. TJ yawns, and far out at sea the hill yawns at the same time.",
+        "ok": "{name} looks from TJ to the hill and back. They have the same ears, one small and one huge.",
+        "oops": "{name} waves at the hill and leans too far over the rail. TJ sits on its foot until it stops."
+      },
+      "evening": {
+        "great": "I yawned, TJ yawned, and the hill out at sea yawned. All three of us, at once.",
+        "ok": "TJ and the hill have the same ears. I told Luna, and she said, \"Now you see.\"",
+        "oops": "I waved at the hill and nearly fell off the tower. TJ sat on my foot until I stopped."
+      },
+      "answers": {
+        "comfort": "You looked where nobody else looks. Luna does that too.",
+        "teach": "Some things you just keep watching. No need to say them.",
+        "laugh": "A cat and a hill with the same yawn. Odd island."
+      }
+    }
+  ]
+}

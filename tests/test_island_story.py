@@ -18,7 +18,7 @@ from homectl import island_story
 STORY = island_story.STORY
 NODES = {"sr2", "qs", "pp", "c4", "h0", "pc", "k2", "y1", "j3", "fa", "wm2",
          "bb1", "m0", "h4", "o1", "o2", "x2", "t2"}
-OPENERS = ("A box", "The wind", "Neko", "Two gulls", "Nori", "Smoke", "Rain")
+OPENERS = ("A box", "The wind", "TJ", "Two gulls", "Nori", "Smoke", "Rain")
 WHO = ("nori", "neko", "neko", "nori", "nori", "mochi", "neko")
 AT = ("beach", "beach", "beach", "home", "home", "beach", "home")
 FITS = ("kind", "curious", "brave", "silly", "brave", "silly", "kind")
@@ -171,7 +171,7 @@ class StoryCheck(unittest.TestCase):
         self.assertFault(self.broken(change), "'Gerald' is not a name")
 
     def test_a_name_that_starts_a_sentence_not_in_the_cast(self):
-        for line in ("Gerald waves at the sea.", "I wave. Gerald waves back.", 'Neko says "Gerald is here."'):
+        for line in ("Gerald waves at the sea.", "I wave. Gerald waves back.", 'TJ says "Gerald is here."'):
             def change(w, line=line):
                 w["days"][1]["moment"] = line
             self.assertFault(self.broken(change), "'Gerald' is not a name")
@@ -205,7 +205,7 @@ class StoryCheck(unittest.TestCase):
         self.assertFault(faults, "thing Gerald: week soon")
 
     def test_words_and_sounds_may_start_a_sentence(self):
-        for line in ("Oops, gulls rolled by.", "Don't peek. Neko's hat flew.", 'Clouds rolled by. "Okay!"'):
+        for line in ("Oops, gulls rolled by.", "Don't peek. TJ's hat flew.", 'Clouds rolled by. "Okay!"'):
             def change(w, line=line):
                 w["days"][1]["moment"] = line
             self.assertEqual(self.run_check(self.changed(change)), [], line)
@@ -263,6 +263,12 @@ class StoryCheck(unittest.TestCase):
     def test_three_sentences(self):
         def change(w):
             w["days"][0]["moment"] = "I see him. I see his hat. I see his boots."
+        self.assertFault(self.broken(change), "3 sentences")
+
+    def test_three_sentences_joined_by_dots(self):
+        # "…" is one letter, and three sentences hid behind it.
+        def change(w):
+            w["days"][0]["moment"] = "I see him… I see his hat… I see his boots."
         self.assertFault(self.broken(change), "3 sentences")
 
     # ------------------------------------------------ words are plain
@@ -381,6 +387,56 @@ class PlanCheck(unittest.TestCase):
             p["days"][9]["week"] = 1
         self.assertFault(self.faults(change), "plan day 10: week 1")
 
+    def test_the_far_hill_moves_on_the_days_the_words_name(self):
+        hill = {d["day"]: d["hill"] for d in self.plan["days"] if "hill" in d}
+        self.assertEqual(hill, {110: "tail", 131: "eye", 133: "ear", 144: "eye", 147: "tail",
+                                162: "gone", 163: "gone", 164: "gone", 165: "gone", 166: "gone",
+                                173: "eye", 180: "head"})
+
+    def test_a_far_hill_move_that_is_not_one(self):
+        def change(p):
+            p["days"][130]["hill"] = "wave"
+        self.assertFault(self.faults(change), "plan day 131: hill 'wave'")
+
+    def test_the_far_hill_lifts_its_head_on_day_180_only(self):
+        def change(p):
+            p["days"][99]["hill"] = "head"
+        self.assertFault(self.faults(change), "plan day 100: hill 'head'")
+
+    def test_the_far_hill_is_gone_in_week_24_only(self):
+        def change(p):
+            p["days"][49]["hill"] = "gone"
+        self.assertFault(self.faults(change), "plan day 50: hill 'gone'")
+
+
+class TheNames(unittest.TestCase):
+    """Chris named the cat TJ, and gave five others new names, on 2026-10-07 (FS001)."""
+    OLD = ("Neko", "Pico", "Poco", "Sir Lin", "Sir Ko", "Dango")
+
+    def test_the_cat_is_tj_in_the_cast(self):
+        cast = json.loads((STORY / "cast.json").read_text())
+        self.assertEqual(cast["neko"]["name"], "TJ")
+        names = {c["name"] for c in cast.values()}
+        for old in self.OLD:
+            self.assertNotIn(old, names)
+
+    def test_tj_is_a_name_not_a_thing(self):
+        things = json.loads((STORY / "things.json").read_text())
+        self.assertNotIn("TJ", things)
+
+    def test_no_page_or_check_writes_an_old_name(self):
+        import re
+        root = island_story.ROOT
+        files = [*(root / "design/village").glob("*.js"), *(root / "design/village").glob("*.mjs"),
+                 root / "livingroom/public/games/island.js", root / "design/screensavers/78-smiski-town.html",
+                 Path(__file__)]
+        old = re.compile(r"\b(" + "|".join(self.OLD) + r")\b")
+        for f in files:
+            text = f.read_text()
+            if f == Path(__file__):  # its own list of the old names is the one place they may stand
+                text = "\n".join(s for s in text.splitlines() if not s.strip().startswith("OLD = ("))
+            self.assertIsNone(old.search(text), f"{f.relative_to(root)}: {old.search(text) and old.search(text).group(0)}")
+
 
 class StoryCheckTool(unittest.TestCase):
     def test_the_tool_passes_and_says_what_it_checked(self):
@@ -390,6 +446,44 @@ class StoryCheckTool(unittest.TestCase):
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("story check:", out.stdout)
+
+
+class FreeDayCheck(unittest.TestCase):
+    """The free days after day 180 (free.json) pass the same line rules."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        shutil.copytree(STORY, self.dir, dirs_exist_ok=True)
+        self.free = json.loads((STORY / "free.json").read_text())
+
+    def faults_with(self, change) -> list[str]:
+        change(self.free)
+        (self.dir / "free.json").write_text(json.dumps(self.free))
+        return [f for f in island_story.check(self.dir)["faults"] if f.startswith("free day")]
+
+    def test_the_real_free_days_pass(self):
+        self.assertEqual(self.faults_with(lambda f: None), [])
+
+    def test_a_name_not_in_the_cast(self):
+        def change(f):
+            f["days"][0]["turn"]["ok"] = "{name} and Bartholomew sell half the buns."
+        self.assertTrue(any("'Bartholomew' is not a name" in x for x in self.faults_with(change)))
+
+    def test_a_line_the_story_has_already(self):
+        week1 = json.loads((STORY / "week01.json").read_text())
+        line = week1["days"][0]["turn"]["great"]
+        def change(f):
+            f["days"][0]["turn"]["great"] = line
+        self.assertTrue(any("the same line is at week 01" in x for x in self.faults_with(change)))
+
+    def test_a_long_season_line(self):
+        def change(f):
+            f["seasons"]["spring"] = "Spring is here. " + "Kabu sings to every seed in the whole wide field. " * 3
+        self.assertTrue(any("season.spring" in x for x in self.faults_with(change)))
+
+    def test_a_missing_answer(self):
+        self.assertTrue(self.faults_with(lambda f: f["days"][2]["answers"].pop("laugh")))
 
 
 if __name__ == "__main__":

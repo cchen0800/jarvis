@@ -132,7 +132,7 @@ class Gateway:
             return 503, b'{"error":"the P3 is off or not answering"}'
 
 
-def serve(handler, path: str, method: str, after_actions=None, watch=None):
+def serve(handler, path: str, method: str, after_actions=None, watch=None, refuse=None):
     """Called only AFTER Handler's own gate (api_allowed) has admitted the request.
 
     `after_actions` gets the body of a press the P3 took (server.py uses it
@@ -140,7 +140,10 @@ def serve(handler, path: str, method: str, after_actions=None, watch=None):
 
     `watch` is the record of presses (server.py _living_watch): it sees the
     request before it goes and the P3's answer after. It never changes
-    either, and a fault in it never reaches the phone."""
+    either, and a fault in it never reaches the phone.
+
+    `refuse` reads the body of a press before it goes, and answers why this
+    person may not send it, or None (server.py _island_refused)."""
     if not remote_path(path, method):
         return handler._reply(404, {"ok": False, "error": "No such living-room control."})
     body = None
@@ -164,6 +167,10 @@ def serve(handler, path: str, method: str, after_actions=None, watch=None):
         body = handler.rfile.read(size)
         if len(body) != size:
             return handler._reply(400, {"ok": False, "error": "Incomplete request."})
+    if refuse and body is not None and path == PREFIX + "/api/actions":
+        why = refuse(body)
+        if why:
+            return handler._reply(403, {"ok": False, "error": why})
     gateway = Gateway.from_file()
     if gateway is None:
         return handler._reply(503, {"ok": False, "error": "Living-room connection is not configured."})

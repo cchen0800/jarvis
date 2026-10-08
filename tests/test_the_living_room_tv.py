@@ -588,8 +588,11 @@ class ThePhonesPowerKey(unittest.TestCase):
     def test_the_door_the_wifi_line_and_a_scene_all_follow(self):
         import inspect
         from homectl import livingroom_gateway as gw
-        self.assertIn("after_actions=_living_tv_follow", inspect.getsource(server.Handler))
-        self.assertIn("_living_tv_follow(actions)", inspect.getsource(server._rtc_run))
+        # Since 2026-10-07 the door and the Wi-Fi line follow through
+        # _living_after, which also sends the P3 the saved island.
+        self.assertIn("after_actions=_living_after", inspect.getsource(server.Handler))
+        self.assertIn("_living_after(actions)", inspect.getsource(server._rtc_run))
+        self.assertIn("_living_tv_follow(actions)", inspect.getsource(server._living_after))
         self.assertIn("_living_tv_follow(actions)", self.real_living_actions)
         self.assertIn("after_actions(body)", inspect.getsource(gw.serve))
 

@@ -1,0 +1,209 @@
+{
+  "week": 15,
+  "name": "The hut",
+  "days": [
+    {
+      "day": 99,
+      "kind": "wish",
+      "with": "yuzu",
+      "at": "hut",
+      "fits": "curious",
+      "news": "The kettle in the hut on the mountain whistled at midnight. The whole town heard it.",
+      "moment": "I want to climb up to the hut and meet Old Yuzu. She waved first, so it is my turn.",
+      "pep": {
+        "curious": "Knock, and see what she says first.",
+        "kind": "Take her something. She lives far from the market.",
+        "brave": "Go past the first stairs. The hut is not far after."
+      },
+      "turn": {
+        "great": "Old Yuzu opens the door before {name} knocks. She says, \"Come in.\"",
+        "ok": "{name} knocks three times. Old Yuzu opens on the fourth and nods it inside.",
+        "oops": "{name} knocks, and the door swings open on its own. {name} falls in onto the mat."
+      },
+      "evening": {
+        "great": "Old Yuzu opened the door before I knocked. She said, \"Come in,\" and that was all.",
+        "ok": "I knocked three times, and Yuzu nodded me in. I think a nod is a lot, for her.",
+        "oops": "The door opened on its own and I fell in. Yuzu stepped over me and put the kettle on."
+      },
+      "answers": {
+        "comfort": "You went all the way up on your own. That is far.",
+        "teach": "Short words still mean a lot. Listen to hers.",
+        "laugh": "Your best entrance yet. Face first."
+      }
+    },
+    {
+      "day": 100,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "hut",
+      "fits": "silly",
+      "news": "Old Yuzu made tea at dawn. The steam went out the window and over the whole town.",
+      "moment": "Yuzu poured me tea, and it is very, very hot. I want to drink it anyway, to be polite.",
+      "pep": {
+        "silly": "Blow on it. Make a small wind.",
+        "kind": "Wait with her. She waits for hers too.",
+        "curious": "Ask Yuzu why her tea is always so hot."
+      },
+      "turn": {
+        "great": "{name} blows on the tea until it cools. Yuzu nods and says, \"Good.\"",
+        "ok": "{name} waits a long time for the tea. Yuzu waits too, and nobody talks.",
+        "oops": "{name} sips too soon and hops all round the hut. Yuzu does not look up."
+      },
+      "evening": {
+        "great": "I blew on my tea until it was cool, and Yuzu said, \"Good.\" I am keeping that one.",
+        "ok": "We waited for the tea, and nobody talked. It was nice, which I did not expect.",
+        "oops": "I sipped too soon and hopped all round the hut. Yuzu kept drinking hers."
+      },
+      "answers": {
+        "comfort": "Waiting together is a way of talking.",
+        "teach": "With hot tea, sip at the edge first.",
+        "laugh": "You hopped, and Yuzu did not. She has seen it all."
+      }
+    },
+    {
+      "day": 101,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "hut",
+      "fits": "curious",
+      "news": "No water ran past the hut last night. The stream was just stones and a lost sock.",
+      "moment": "Yuzu says the ditch by her hut was a stream. I want to know where the water went.",
+      "pep": {
+        "curious": "Walk up the dry stream. See where it stops.",
+        "kind": "Ask Yuzu what the stream was like when it ran.",
+        "silly": "Walk right in the stream. Nobody can stop you now."
+      },
+      "turn": {
+        "great": "{name} follows the dry stream up. Yuzu points higher and says, \"Lake.\"",
+        "ok": "Yuzu shows {name} where the water used to run. She draws the stream in the dirt.",
+        "oops": "{name} walks in the dry stream and finds the sock. Yuzu says, \"Twins.\""
+      },
+      "evening": {
+        "great": "The stream comes down from the lake, higher up. Yuzu just pointed and said, \"Lake.\"",
+        "ok": "Yuzu drew the stream in the dirt with a stick. It was a very good stream, once.",
+        "oops": "I found a sock in the dry stream, and Yuzu said, \"Twins.\" How did it get up there?"
+      },
+      "answers": {
+        "comfort": "You asked the right one. She knows this hill.",
+        "teach": "Where water stops, look just above it.",
+        "laugh": "Twin mischief got up the mountain. Nowhere is safe."
+      }
+    },
+    {
+      "day": 102,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "stairs",
+      "fits": "kind",
+      "news": "Old Yuzu came down to the stairs at dawn and sat on a step. She stayed there until noon.",
+      "moment": "Yuzu sits on the stairs with her ear on a stone. I want to sit with her and listen.",
+      "pep": {
+        "kind": "Sit by her quietly. Let her listen first.",
+        "curious": "Put your ear down too. What do you hear?",
+        "silly": "Ask the stones how their day is going."
+      },
+      "turn": {
+        "great": "{name} sits by Yuzu with an ear on the stone. Far under, it hears a slow drip.",
+        "ok": "{name} hears nothing for a long time. Yuzu says, \"Again tomorrow.\"",
+        "oops": "{name} falls asleep with its ear on the stone. Yuzu lets it, and listens alone."
+      },
+      "evening": {
+        "great": "I put my ear on a stone and heard a slow drip, deep down. Yuzu nodded at me.",
+        "ok": "I heard nothing at all. Yuzu said, \"Again tomorrow,\" so I go again tomorrow.",
+        "oops": "I fell asleep on a stone. Yuzu did the listening for both of us."
+      },
+      "answers": {
+        "comfort": "Sitting with someone counts, even with no words.",
+        "teach": "Quiet places tell you things. Stay a while.",
+        "laugh": "A stone pillow. Yuzu has seen worse."
+      }
+    },
+    {
+      "day": 103,
+      "kind": "big",
+      "with": "yuzu",
+      "at": "hut",
+      "fits": "curious",
+      "news": "A loud crack came down the mountain at dawn. Yuzu went out to look and came back frowning.",
+      "moment": "Yuzu says the drip comes from the lake. Today I go with her to find what stops it.",
+      "pep": {
+        "curious": "Look where the stream starts. Something is there.",
+        "brave": "Climb past the hut. Yuzu is right behind you.",
+        "kind": "Give Yuzu a hand on the rough bits."
+      },
+      "turn": {
+        "great": "{name} finds it: one big rock, right where the stream should leave the lake.",
+        "ok": "{name} and Yuzu look all morning. At lunch, {name} sees one big rock where the stream starts.",
+        "oops": "{name} sits down on a big rock to rest. It is the rock that blocks the lake."
+      },
+      "evening": {
+        "great": "I found it! One big rock sits right where the stream should leave the lake.",
+        "ok": "We looked all morning. Then I saw it, one big rock, right where the stream starts.",
+        "oops": "I sat on a rock to rest, and it was the rock. I found it by sitting on it."
+      },
+      "answers": {
+        "comfort": "You found what the whole town wanted to know.",
+        "teach": "A big rock moves with more hands. Count yours.",
+        "laugh": "Found it by sitting on it. A new way to search."
+      }
+    },
+    {
+      "day": 104,
+      "kind": "weekend",
+      "with": "pico",
+      "at": "square",
+      "fits": "silly",
+      "news": "Not one drop of rain fell last night. Nav Nav and McGov painted clouds on the fountain.",
+      "moment": "The twins are doing a rain dance in the square. I want to dance in it too.",
+      "pep": {
+        "silly": "Dance the silliest part. Rain likes silly.",
+        "brave": "Dance in the middle, not at the edge.",
+        "kind": "Ask the twins to teach you the steps."
+      },
+      "turn": {
+        "great": "{name} dances with Nav Nav and McGov until they all fall over. The sky stays blue.",
+        "ok": "Nav Nav starts the dance, McGov ends it, and {name} does the middle. No rain comes.",
+        "oops": "{name} spins too fast and lands in the dry fountain. Nav Nav says it was a fine ending."
+      },
+      "evening": {
+        "great": "I danced with the twins until we fell over. No rain came, but we tried very hard.",
+        "ok": "Nav Nav did the start, McGov did the end, and I did the middle. The sky did nothing.",
+        "oops": "I spun right into the dry fountain. Nav Nav said it was the best part of the dance."
+      },
+      "answers": {
+        "comfort": "No rain, but the square smiled. That is something.",
+        "teach": "Rain does not come for a dance. The rock is a better plan.",
+        "laugh": "The sky watched and did nothing. Rude sky."
+      }
+    },
+    {
+      "day": 105,
+      "kind": "weekend",
+      "with": "poco",
+      "at": "square",
+      "fits": "kind",
+      "news": "The twins danced again at sunrise. TJ watched from a roof and did not join in.",
+      "moment": "McGov says the rain dance is broken and looks glum. I want to cheer McGov up.",
+      "pep": {
+        "kind": "Tell McGov it was a good dance. It was.",
+        "silly": "Do the dance backwards. Maybe that is the trick.",
+        "curious": "Ask McGov where the dance came from."
+      },
+      "turn": {
+        "great": "{name} tells McGov about the rock on the mountain. McGov says the dance was fine, then.",
+        "ok": "{name} and McGov do the dance once more, slower. No rain, but McGov laughs.",
+        "oops": "{name} does the dance backwards and bumps into Nav Nav. Nav Nav blames McGov, as usual."
+      },
+      "evening": {
+        "great": "I told McGov about the rock. McGov said the dance was fine, and the mountain was not.",
+        "ok": "We did the dance once more, slowly. No rain, but McGov laughed, and that was the point.",
+        "oops": "I danced backwards into Nav Nav, and Nav Nav blamed McGov. McGov blamed the sky."
+      },
+      "answers": {
+        "comfort": "You saw McGov was down, and you went over.",
+        "teach": "A rock needs hands, not a dance. Ask around.",
+        "laugh": "Blame the sky. It cannot argue back."
+      }
+    }
+  ]
+}

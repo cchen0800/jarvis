@@ -129,14 +129,19 @@
           <div class="chips scenes" id="scene-chips" role="group" aria-label="Scenes"></div>
           <div class="row-head" id="recent-head"><h3>Recent</h3></div>
           <div class="recent-row" id="recent" role="group" aria-label="Recent apps"></div>
-          <div class="row-head"><h3>Apps</h3><button type="button" class="pill" id="all-apps" aria-expanded="false">All</button></div>
-          <div class="app-grid" id="apps" role="group" aria-label="Apps"></div>
-          <div class="chips" id="home-chips" role="group" aria-label="More">
-            <button type="button" class="chip-btn" data-go="games" data-needs="games"><svg class="ic s18" aria-hidden="true"><use href="#i-gamepad"/></svg>Games</button>
-            <!--island--><button type="button" class="chip-btn" id="open-island" data-only="bedroom"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Island</button><!--/island-->
-            <button type="button" class="chip-btn" data-go="ultra" data-needs="ultra"><svg class="ic s18" aria-hidden="true"><use href="#i-grid"/></svg>Ultra scroll</button>
-            <button type="button" class="chip-btn" data-go="screensaver" data-needs="standby"><svg class="ic s18" aria-hidden="true"><use href="#i-moon"/></svg>Screensaver</button>
-            <button type="button" class="chip-btn" data-go="lightsync" data-needs="lightsync"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Light sync</button>
+          <!-- The TV's apps fold shut under their name (Chris, 2026-10-08), and
+               the phone keeps the choice. -->
+          <div class="row-head" id="apps-head"><h3><button type="button" class="fold" id="apps-fold" aria-expanded="true" aria-controls="apps">TV apps<svg class="ic s16 bold" aria-hidden="true"><use href="#i-down"/></svg></button></h3><button type="button" class="pill" id="all-apps" aria-expanded="false">All</button></div>
+          <div class="app-grid" id="apps" role="group" aria-label="TV apps"></div>
+          <!-- This TV's own apps, each a tile with a drawn picture, like the
+               apps over them (Chris, 2026-10-08: "their own app section with
+               full icons"). Games and Ultra scroll open their picks under the
+               row; Island opens on the TV at once. -->
+          <div class="row-head" id="own-head"><h3>Play</h3></div>
+          <div class="app-grid" id="own-apps" role="group" aria-label="Play">
+            <button type="button" class="app own" data-go="games" data-needs="games"><svg class="art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="art-games" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d4bff"/><stop offset="1" stop-color="#2a1a78"/></linearGradient></defs><rect width="160" height="90" fill="url(#art-games)"/><g transform="translate(80 36)"><path d="M-30-14h60a14 14 0 0 1 14 14v6a12 12 0 0 1-22 7l-4-5h-36l-4 5a12 12 0 0 1-22-7v-6a14 14 0 0 1 14-14z" fill="#fff"/><path d="M-27-4.5h5v-5h5v5h5v5h-5v5h-5v-5h-5z" fill="#3b2aa8"/><circle cx="15" cy="-6" r="3.4" fill="#ff5d73"/><circle cx="24" cy="1" r="3.4" fill="#2fc7a2"/></g></svg><span class="name">Games</span></button>
+            <!--island--><button type="button" class="app own" id="open-island" data-needs="island"><svg class="art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="art-isle" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fbfff"/><stop offset="1" stop-color="#d6efff"/></linearGradient></defs><rect width="160" height="90" fill="url(#art-isle)"/><circle cx="132" cy="17" r="8" fill="#fff4bf"/><rect y="54" width="160" height="36" fill="#2f86cf"/><path d="M20 58h120c-3 5-24 8-60 8s-57-3-60-8z" fill="#f1dfae"/><path d="M27 58c7-15 24-23 47-23 28 0 50 8 60 23z" fill="#78c56a"/><path d="M56 42l15-21 13 21z" fill="#8b9c92"/><path d="M66.7 27l4.3-6 3.800 6-4 2.500z" fill="#fff"/><rect x="113" y="31" width="6" height="22" fill="#fff"/><rect x="113" y="38" width="6" height="5" fill="#e5484d"/><path d="M111 31h10l-5-6z" fill="#e5484d"/><rect x="88" y="44" width="13" height="10" fill="#fff3d6"/><path d="M86 44l8.5-7 8.5 7z" fill="#e58a4a"/><g fill="#e9facf"><circle cx="43" cy="40" r="8"/><rect x="36.5" y="45" width="13" height="13" rx="6"/></g><circle cx="40.3" cy="40" r="1.1" fill="#2e3d2a"/><circle cx="45.7" cy="40" r="1.1" fill="#2e3d2a"/></svg><span class="name">Island</span></button><!--/island-->
+            <button type="button" class="app own" data-go="ultra" data-needs="ultra"><svg class="art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="160" height="90" fill="#0f1016"/><rect x="17" y="-10" width="27" height="66" rx="5" fill="#ff3b5c"/><rect x="50" y="8" width="27" height="66" rx="5" fill="#22cfcf"/><rect x="83" y="-16" width="27" height="66" rx="5" fill="#a259ff"/><rect x="116" y="2" width="27" height="66" rx="5" fill="#ffb02e"/></svg><span class="name">Ultra scroll</span></button>
           </div>
           <div class="ultra-start" id="ultra-start" hidden>
             <span class="sub">Ultra scroll: one to ten feeds side by side</span>
@@ -154,6 +159,10 @@
               <button type="button" class="pill big white" data-game="rift">Rift</button>
               <button type="button" class="pill big white" data-game="skate">Skate</button>
             </div>
+          </div>
+          <div class="chips" id="home-chips" role="group" aria-label="More">
+            <button type="button" class="chip-btn" data-go="screensaver" data-needs="standby"><svg class="ic s18" aria-hidden="true"><use href="#i-moon"/></svg>Screensaver</button>
+            <button type="button" class="chip-btn" data-go="lightsync" data-needs="lightsync"><svg class="ic s18" aria-hidden="true"><use href="#i-sparkle"/></svg>Light sync</button>
           </div>
         </div>
       </div>
@@ -274,7 +283,11 @@
           <div class="island-pad" id="island-pad" role="group" aria-label="Island view"></div>
           <svg class="island-map" id="island-map" role="group" aria-label="Island map"></svg>
         </div>
-        <div class="game-ways">
+        <!-- The stick (T031b): push to walk your Smiski on the TV. Do
+             (T031c3): it says hi, sits, pats TJ or kicks the ball. -->
+        <div class="game-ways island-ways">
+          <div class="island-stick" id="island-stick" role="group" aria-label="Walk"><span class="knob"></span></div>
+          <button type="button" class="glass key" id="island-do">Do</button>
           <button type="button" class="glass key" id="island-today">Today</button>
         </div>
       </div>

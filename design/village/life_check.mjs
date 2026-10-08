@@ -5,9 +5,10 @@ import {readFileSync} from 'node:fs';
 import {NODES, HOUSES, HOUSE, HOMES, POND, DOORS, PLACES, CAST, TOWER, LIGHT, PEAK, MILL, SEA, high} from './plan.js';
 import {makeLife, route, howFar, HIDE_WAYS, PIER_SPOTS, GAITS} from './life.js';
 import {makeGame, NAMES, LINE} from './game.js';
-import {makeClose, closeK, eye, inside, clear, CLOSE} from './close.js';
-import {ORBIT, MIDDLE, SQUARE, SEAT} from './plan.js';
+import {makeClose, closeK, eye, inside, clear, CLOSE, ROOF} from './close.js';
+import {ORBIT, MIDDLE, SQUARE, SEAT, SIZE, PACKS} from './plan.js';
 import {CAT} from './cat.js';
+import {phase} from './cycle.js';
 
 const names = Object.keys(NODES);
 let bad = 0;
@@ -19,23 +20,23 @@ const inLand = (x, z) => high(x, z) > SEA + 0.3;
 for (const n of names) if (!inLand(...NODES[n])) fail(`point ${n} is in the sea`);
 for (const p of PLACES) if (!inLand(...p.at)) fail(`place ${p.id} (${p.kind}) is in the sea`);
 
-// Neko, the cat (cat.js): in the square, round the fountain and never in its
+// TJ, the cat (cat.js): in the square, round the fountain and never in its
 // water, up on the rim only at the back (the front has the four seats), and
 // it does each of its things in a long run.
 const neko = {did: {}, rim: 0, walked: 0, last: null};
 function nekoSee(cat, t) {
   if (!cat) return fail('the town has no cat');
   const s = cat.show, r = Math.hypot(s.x - SQUARE.x, s.z - SQUARE.z), deg = (Math.atan2(s.x - SQUARE.x, s.z - SQUARE.z) / Math.PI * 180 + 360) % 360;
-  if (![s.x, s.y, s.z, s.turn, s.tail].every(Number.isFinite)) return fail(`Neko has a place that is not a number, t=${t.toFixed(0)}`);
-  if (r > SQUARE.r - 0.4) fail(`Neko left the square: ${r.toFixed(2)} from the fountain, t=${t.toFixed(0)}`);
-  if (s.pose !== 'walk' && r < 1.2 && r > 1.02) fail(`Neko stops in the fountain's wall, t=${t.toFixed(0)}`);
-  if (r < 0.92) fail(`Neko is in the fountain's water, t=${t.toFixed(0)}`);
+  if (![s.x, s.y, s.z, s.turn, s.tail].every(Number.isFinite)) return fail(`TJ has a place that is not a number, t=${t.toFixed(0)}`);
+  if (r > SQUARE.r - 0.4) fail(`TJ left the square: ${r.toFixed(2)} from the fountain, t=${t.toFixed(0)}`);
+  if (s.pose !== 'walk' && r < 1.2 && r > 1.02) fail(`TJ stops in the fountain's wall, t=${t.toFixed(0)}`);
+  if (r < 0.92) fail(`TJ is in the fountain's water, t=${t.toFixed(0)}`);
   const onRim = r < 1.05 && Math.abs(s.y - SEAT) < 0.01;
-  if (r < 1.05 && s.pose !== 'walk' && !onRim) fail(`Neko floats over the rim at ${s.y.toFixed(2)}, t=${t.toFixed(0)}`);
-  if (onRim) { neko.rim++; if (deg < CAT.back[0] - 1 || deg > CAT.back[1] + 1) fail(`Neko sits on a front seat of the rim (${deg.toFixed(0)} degrees), t=${t.toFixed(0)}`); }
+  if (r < 1.05 && s.pose !== 'walk' && !onRim) fail(`TJ floats over the rim at ${s.y.toFixed(2)}, t=${t.toFixed(0)}`);
+  if (onRim) { neko.rim++; if (deg < CAT.back[0] - 1 || deg > CAT.back[1] + 1) fail(`TJ sits on a front seat of the rim (${deg.toFixed(0)} degrees), t=${t.toFixed(0)}`); }
   // At the front the Smiskis cross its ring on the way to the rim's seats: it stops only at the back.
-  if (!onRim && s.pose !== 'walk' && (deg < CAT.rest[0] - 1 || deg > CAT.rest[1] + 1)) fail(`Neko stops at the front of the fountain (${deg.toFixed(0)} degrees), t=${t.toFixed(0)}`);
-  if (r > 1.4 && Math.abs(s.y) > 0.01) fail(`Neko is in the air away from the rim, t=${t.toFixed(0)}`);
+  if (!onRim && s.pose !== 'walk' && (deg < CAT.rest[0] - 1 || deg > CAT.rest[1] + 1)) fail(`TJ stops at the front of the fountain (${deg.toFixed(0)} degrees), t=${t.toFixed(0)}`);
+  if (r > 1.4 && Math.abs(s.y) > 0.01) fail(`TJ is in the air away from the rim, t=${t.toFixed(0)}`);
   neko.did[s.pose] = (neko.did[s.pose] || 0) + 1;
   if (neko.last) neko.walked += Math.hypot(s.x - neko.last.x, s.z - neko.last.z);
   neko.last = {x: s.x, z: s.z};
@@ -58,7 +59,8 @@ function watchWalks(town, who, fps) {
         sum.worst = Math.max(sum.worst, m);
         if (m > 0.4) fail(`${who} ${i} pops ${m.toFixed(2)} in one frame (${w.step?.kind}, ${s.pose}), t=${t.toFixed(1)}`);
         const g = GAITS[w.gait];
-        if (w.step?.kind === 'walk' && w.gait !== 'ride' && g) {
+        const walking = w.step?.kind === 'walk' || (w.step?.kind === 'steer' && w.step.moving);   // a steered walk too (T031)
+        if (walking && w.gait !== 'ride' && g) {
           leg.feet += ((w.phase - p.phase) % 1 + 1) % 1 * g.stride;
           leg.ground += Math.hypot(s.x - p.x, s.z - p.z);
           if (++leg.n >= fps) {
@@ -74,6 +76,26 @@ function watchWalks(town, who, fps) {
       Object.assign(p, {x: s.x, y: s.y, z: s.z, hidden: s.hidden, phase: w.phase});
     });
   }};
+}
+
+// A step is as long as the drawn legs (FT003): in the first picture of a
+// gait the feet are this far apart, front to back, in the pose's numbers
+// (POSES in smiski.js) times SIZE. One whole turn of the legs is two steps,
+// so `stride` is two such gaps, within 15%. smiski.js loads the three.js
+// library, which node here does not have, so the check reads its text. Run and sweep wait for FT003b.
+const POSE_TEXT = readFileSync(new URL('./smiski.js', import.meta.url), 'utf8');
+function feetApart(pose) {
+  const body = POSE_TEXT.match(new RegExp(`\\n  ${pose}: \\{([^}]*)\\}`))?.[1] || '';
+  const z = side => +(body.match(new RegExp(`ft${side}: \\[[^,]+,[^,]+, *(-?[\\d.]+)\\]`))?.[1]);
+  return Math.abs(z('L') - z('R')) * SIZE;
+}
+const drawn = {};
+for (const gait of ['walk', 'lug', 'march']) {
+  const pose = PACKS[GAITS[gait].frames[0][0]]?.pose, gap = feetApart(pose);
+  if (!(gap > 0.05)) { fail(`the ${gait} pose (${pose}) has no feet apart to measure`); continue; }
+  const r = GAITS[gait].stride / (2 * gap);
+  drawn[gait] = r;
+  if (Math.abs(r - 1) > 0.15) fail(`a ${gait} turn covers ${GAITS[gait].stride} but the drawn legs reach ${(2 * gap).toFixed(2)}`);
 }
 
 const seconds = +process.argv[2] || 1200, life = makeLife();
@@ -142,6 +164,23 @@ HOMES.forEach((house, n) => {
     tried++; if (ok) reached++; else fail(`player ${i} told ${state}${to ? ' ' + to : ''} from home ${house} is at ${w.x.toFixed(2)}, ${w.z.toFixed(2)} (${told.doing()[i]})`);
   }
 });
+// Steered from the phone's stick (T031): out from the square eight ways,
+// six seconds each, through the same watch for pops and slides, and never in
+// the sea or a house. A push straight at something stops it there.
+{
+  const i = 11;
+  told.drive(i, {state: 'walk', to: 'qs', house: 7});
+  run(90, i);
+  let moving = 0;
+  for (let a = 0; a < 8; a++) {
+    told.steer(i, [Math.sin(a * Math.PI / 4), Math.cos(a * Math.PI / 4)]);
+    for (let f = 0; f < 90; f++) { run(1 / 15, i); if (told.folk[i].step?.kind === 'steer' && told.folk[i].step.moving) moving++; }
+  }
+  told.steer(i, null);
+  run(2, i);
+  if (moving / 15 < 20) fail(`a steered walk: only ${(moving / 15).toFixed(1)} of 48 seconds walked`);
+  console.log(`a steered Smiski: walked ${(moving / 15).toFixed(1)} of 48 seconds, ends at ${told.folk[i].x.toFixed(2)}, ${told.folk[i].z.toFixed(2)}`);
+}
 const ways = HOMES.filter(h => HIDE_WAYS[h]).length;
 console.log(`a player's Smiski: ${reached} of ${tried} orders reached; a way behind ${ways} of ${HOMES.length} homes`);
 for (const [who, w] of [['the town', walks.sum], ["a player's town", toldWalks.sum]]) {
@@ -261,6 +300,8 @@ console.log('the named ones, seconds of 600 near their place:', named.filter(([i
       if (f.fly.step(0.1, circle) !== null) fail(`finding ${f.b} never ended`);
     }
   }
+  // `inside` skips the ground over ROOF, so no ground may be higher.
+  for (let x = -40; x <= 40; x += 0.2) for (let z = -30; z <= 30; z += 0.2) if (high(x, z) > ROOF) { fail(`the ground at ${x.toFixed(1)}, ${z.toFixed(1)} is over the close camera's roof ${ROOF}`); break; }
   if (blind > stayed * 0.03) fail(`a house hid the found Smiski for ${(blind / stayed * 100).toFixed(1)}% of the stay, over 3%`);
   if (nearest < CLOSE.far - 0.01 || worst > CLOSE.far + 0.01) fail(`the close camera was ${nearest.toFixed(1)} to ${worst.toFixed(1)} from the Smiski, not ${CLOSE.far}`);
   // Find acts once for each new counter, and not at all with no message.
@@ -285,21 +326,39 @@ console.log('the named ones, seconds of 600 near their place:', named.filter(([i
 
 {
   const all = Object.values(neko.did).reduce((a, b) => a + b, 0) || 1;
-  console.log(`Neko: walked ${neko.walked.toFixed(0)} units, on the rim ${(neko.rim / all * 100).toFixed(0)}% of the time, ` +
+  console.log(`TJ: walked ${neko.walked.toFixed(0)} units, on the rim ${(neko.rim / all * 100).toFixed(0)}% of the time, ` +
     Object.entries(neko.did).map(([k, n]) => `${k} ${(n / all * 100).toFixed(0)}%`).join(', '));
   if (seconds >= 600) {
-    for (const k of ['walk', 'sit', 'wash', 'nap']) if (!neko.did[k]) fail(`Neko never did "${k}" in ${seconds} s`);
-    if (!neko.rim) fail(`Neko never sat on the rim in ${seconds} s`);
-    if (neko.walked < seconds * 0.05) fail(`Neko hardly moved: ${neko.walked.toFixed(0)} units in ${seconds} s`);
+    for (const k of ['walk', 'sit', 'wash', 'nap']) if (!neko.did[k]) fail(`TJ never did "${k}" in ${seconds} s`);
+    if (!neko.rim) fail(`TJ never sat on the rim in ${seconds} s`);
+    if (neko.walked < seconds * 0.05) fail(`TJ hardly moved: ${neko.walked.toFixed(0)} units in ${seconds} s`);
   }
   // Its own dice: the same seed gives the same cat.
   const a = makeLife({seed: 9}), b = makeLife({seed: 9});
   a.skip(30); b.skip(30);
-  if (a.cat.show.x !== b.cat.show.x || a.cat.show.z !== b.cat.show.z) fail('two towns of one seed have Neko in two places');
+  if (a.cat.show.x !== b.cat.show.x || a.cat.show.z !== b.cat.show.z) fail('two towns of one seed have TJ in two places');
+}
+// The town at night (D002): a whole turn of the sky (cycle.js), from minute 5
+// of the day to minute 5 of the next. Most of the town is indoors at
+// midnight (minute 15), all but a few are out again by mid-morning, and the
+// walks home and out again neither pop nor slide.
+{
+  const town = makeLife({seed: 13}), nightWalks = watchWalks(town, 'at night', 15), outAt = {};
+  for (let f = 0; f <= 18000; f++) {
+    const m = (5 + f / 900) % 20;
+    town.night(phase(m * 60000).dark);
+    town.step(1 / 15);
+    nightWalks.see(f / 15);
+    if (f % 900 === 0) outAt[Math.round(m) % 20] = town.folk.filter(w => !w.hidden).length;
+  }
+  if (outAt[15] > CAST.length * 0.3) fail(`${outAt[15]} of ${CAST.length} are out of doors at midnight`);
+  if (outAt[5] < CAST.length * 0.85) fail(`only ${outAt[5]} of ${CAST.length} are out again by mid-morning`);
+  console.log(`out of doors over a turn of the sky (minute:count): ${Object.entries(outAt).map(([m, n]) => m + ':' + n).join(' ')}`);
 }
 const total = Object.values(seen).reduce((a, b) => a + b, 0);
 console.log(`${seconds} s of the town, ${(cost / frames).toFixed(3)} ms a step`);
 console.log('share of time:', Object.entries(seen).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${(n / total * 100).toFixed(1)}%`).join(', '));
 console.log(`${talks.size} of ${CAST.length} talked at least once; out of doors each minute: ${out.join(' ')}`);
+console.log('stride over the drawn legs:', Object.entries(drawn).map(([g, r]) => `${g} ${r.toFixed(2)}`).join(', '));
 console.log(bad ? `${bad} things wrong` : 'nothing wrong');
 process.exit(bad ? 1 : 0);

@@ -39,12 +39,99 @@ const theme=file => {
 export const GAMES={tennis:'Tennis',golf:'Golf',brawl:'Brawl',rift:'Rift',skate:'Skate'};
 const GAME_FILE=/^\/games\/[a-z]+\.(js|css)$/;
 const GAME_CSP="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+// Smiski Island opens the way a game opens, from its own button, but it is
+// not a sixth game: GAMES and the games' own lists stay five. The bedroom
+// keeps the same two lists (ISLAND and OPENS in homectl/tvos.py).
+export const ISLAND={island:'Island'};
+const OPENS={...GAMES,...ISLAND};
+// The island's page is built from theme 78, which loads three.js from cdnjs.
+// It still talks to nothing.
+const ISLAND_CSP=GAME_CSP.replace("script-src 'self';","script-src 'self' https://cdnjs.cloudflare.com;");
 // Which game an address is: its id, "menu" for the list of games, or null.
 export function gameAt(url,port) {
   let u;try {u=new URL(url);} catch {return null;}
   if(u.protocol!=='http:' || u.hostname!=='127.0.0.1' || Number(u.port)!==port) return null;
   const m=/^\/games\/?([a-z]*)$/.exec(u.pathname);
-  return !m?null:!m[1]?'menu':Object.hasOwn(GAMES,m[1])?m[1]:null;
+  return !m?null:!m[1]?'menu':Object.hasOwn(OPENS,m[1])?m[1]:null;
+}
+// The island's presses (design/village/game/HOW.md, "The message door"):
+// the same rules as the bedroom's validate_island in homectl/tvos.py, so one
+// phone page works against both rooms. One more kind, `state`, is the saved
+// island, which lives on the Mini; the Mini sends it, and refuses it from a
+// phone (server.py).
+const ISLAND_LOOK={turn:[-360,360],tilt:[-90,90],zoom:[0.25,4]};
+const ISLAND_DRAG=2**31-1,ISLAND_PLACE=/^[a-z0-9_-]{1,24}$/,ISLAND_STATE_MAX=32768;
+const inRange=(v,lo,hi)=>typeof v==='number' && Number.isFinite(v) && v>=lo && v<=hi;
+const plain=v=>Boolean(v) && typeof v==='object' && !Array.isArray(v);
+export function validateIsland(action) {
+  const given=['look','fly','steer','press','let_go','state'].filter(k=>Object.hasOwn(action,k));
+  if(given.length!==1) throw new Error('An island press is one of look, fly, steer, press or let_go.');
+  const kind=given[0],v=action[kind];
+  if(kind==='look') {
+    if(!plain(v)) throw new Error('A look is turn, tilt and zoom.');
+    const look={};
+    for(const k of Object.keys(ISLAND_LOOK)) if(Object.hasOwn(v,k)) look[k]=v[k];
+    if(!Object.keys(look).length || !Object.entries(look).every(([k,x])=>inRange(x,...ISLAND_LOOK[k]))) throw new Error('A look is turn, tilt and zoom, each in its range.');
+    // A drag's look is a change since that drag began: `drag` names the drag.
+    if(Object.hasOwn(v,'drag')) {
+      if(!Number.isInteger(v.drag) || v.drag<1 || v.drag>ISLAND_DRAG) throw new Error('A drag is a whole number.');
+      look.drag=v.drag;
+    }
+    return {type:'island',look};
+  }
+  if(kind==='fly') {
+    if(typeof v!=='string' || !ISLAND_PLACE.test(v)) throw new Error('Fly to a place on the island.');
+    return {type:'island',fly:v};
+  }
+  if(kind==='steer') {
+    if(!plain(v) || !inRange(v.x,-1,1) || !inRange(v.y,-1,1)) throw new Error('Steer with x and y from -1 to 1.');
+    return {type:'island',steer:{x:v.x,y:v.y}};
+  }
+  // The button beside the stick (T031c): your Smiski does what fits the place.
+  if(kind==='press') {
+    if(v!==true) throw new Error('press is true.');
+    return {type:'island',press:true};
+  }
+  if(kind==='state') {
+    if(!plain(v) || JSON.stringify(v).length>ISLAND_STATE_MAX) throw new Error('The island state is one small object.');
+    return {type:'island',state:v};
+  }
+  if(v!==true) throw new Error('let_go is true.');
+  return {type:'island',let_go:true};
+}
+// The island's message door (the bedroom's IslandDoor in homectl/tvos.py).
+// One slot each for look, steer, fly, press and let go, not a queue: a new press
+// takes its slot. Each slot carries a counter `n`, so the page acts on a
+// slot only when its `n` is new. The page gets at most one message each
+// `gap` ms, and the last press always goes, so the move that ends a drag is
+// never lost. `send` is one way: nothing waits for the page.
+export class IslandDoor {
+  constructor(send,{gap=100,now=Date.now,later=(fn,ms)=>setTimeout(fn,ms)}={}) {
+    Object.assign(this,{send,gap,now,later,n:0,slots:{},saved:null,waiting:false,sentAt:null});
+  }
+  put(press) {
+    if(press.state) {this.saved=press.state;return this.soon();}
+    this.n++;
+    if(press.look) this.slots.look={n:this.n,...press.look};
+    else if(press.fly) this.slots.fly={n:this.n,to:press.fly};
+    else if(press.steer) this.slots.steer={n:this.n,who:'owner',...press.steer};
+    else if(press.press) this.slots.press={n:this.n,who:'owner'};
+    else this.slots.let_go={n:this.n};
+    this.soon();
+  }
+  // The island opens fresh: no look or fly of the last time is acted on again.
+  opened() {this.slots={};this.soon();}
+  soon() {
+    if(this.waiting) return;
+    const wait=this.sentAt===null?0:this.sentAt+this.gap-this.now();
+    this.waiting=true;
+    if(wait>0) this.later(()=>this.flush(),wait); else this.flush();
+  }
+  flush() {
+    this.waiting=false;this.sentAt=this.now();
+    const msg={island:{...(this.saved || {}),...this.slots}};
+    Promise.resolve().then(()=>this.send(msg)).catch(()=>{});
+  }
 }
 // Remembers the last few apps opened, newest first, with the page each one
 // was left on, for the Continue row. Resume opens that page, not the app's
@@ -249,8 +336,9 @@ export function validateAction(action) {
     if (feed!=='all' && !(Number.isInteger(feed) && feed>=1 && feed<=10)) throw new Error('Pick a feed from 1 to 10, or all of them.');
     return {type:'ultra_do',do:action.do,feed};
   }
+  if (action.type==='island') return validateIsland(action);
   if (action.type==='game') {
-    if(action.id!==undefined && !Object.hasOwn(GAMES,action.id)) throw new Error('Unknown game.');
+    if(action.id!==undefined && !Object.hasOwn(OPENS,action.id)) throw new Error('Unknown game.');
     return {type:'game',...(action.id?{id:action.id}:{})};
   }
   if (action.type==='launch') {
@@ -304,7 +392,22 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     queued++;
     const next=tail.then(work);tail=next.catch(()=>{}).finally(()=>{queued--;});return next;
   }
+  // The island's door: its presses skip the queue of the browser's work, so
+  // a drag never waits behind a page that is loading (as the volume does).
+  const island=new IslandDoor(msg=>browser.island?.(msg));
+  let islandSeen={at:0,up:false};
+  async function islandUp() {
+    if(Date.now()-islandSeen.at>1500) islandSeen={at:Date.now(),up:await gameNow()==='island'};
+    return islandSeen.up;
+  }
+  async function islandPress(actions) {
+    if(!browser.island) throw new Error('This P3 has no island yet.');
+    if(actions.some(a=>!a.state) && !await islandUp()) throw Object.assign(new Error('Open the island first.'),{status:409});
+    for(const a of actions) island.put(a);
+    return {message:'Control sent'};
+  }
   async function run(action) {
+    if(action.type==='island') return islandPress([action]);
     if(action.type==='ambient_settings')return action.saver?browser.keepSaver(action.saver,action.wallpaper):browser.ambientSettings(action.idleMinutes);
     if(action.type==='standby') {ambient.stale?.();return browser.standby(action.scene,action.wallpaper);}
     // Light sync (lightsync.mjs): the page opens like an app, so Home ends it.
@@ -351,7 +454,10 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
     // Home ends it.
     if(action.type==='game') {
       await leaving();
-      return {...await browser.navigate(gamesUrl()+(action.id || '')),message:action.id?GAMES[action.id]:'Games'};
+      const got=await browser.navigate(gamesUrl()+(action.id || ''));
+      if(Object.hasOwn(ISLAND,action.id)) {islandSeen={at:Date.now(),up:true};island.opened();}
+      else islandSeen={at:0,up:false};
+      return {...got,message:action.id?OPENS[action.id]:'Games'};
     }
     // Back in a game is the game's own Back (its pause, or its way out to
     // the list). The browser's Back would leave for the page before it.
@@ -518,11 +624,12 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://www.bing.com https://w.wallhaven.cc https://th.wallhaven.cc https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       }
       // The games: one page for the list and for each game, and its scripts.
-      if(req.method==='GET' && (gameAt('http://127.0.0.1:'+server.address().port+path,server.address().port) || GAME_FILE.test(path))) {
-        const name=GAME_FILE.test(path)?path.slice('/games/'.length):'game.html',file=join(ROOT,'public','games',name);
+      const gameHere=req.method==='GET' && gameAt('http://127.0.0.1:'+server.address().port+path,server.address().port);
+      if(req.method==='GET' && (gameHere || GAME_FILE.test(path))) {
+        const name=GAME_FILE.test(path)?path.slice('/games/'.length):Object.hasOwn(ISLAND,gameHere)?'island.html':'game.html',file=join(ROOT,'public','games',name);
         if(!existsSync(file)) return respond(404,{error:'No such game.'});
         const type=name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html';
-        return respond(200,readFileSync(file,'utf8'),{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':GAME_CSP});
+        return respond(200,readFileSync(file,'utf8'),{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':name==='island.html'?ISLAND_CSP:GAME_CSP});
       }
       if(req.method==='GET' && path==='/api/catalog') return respond(200,{services:catalog,groups});
       if(req.method==='GET' && path==='/api/display') {
@@ -559,7 +666,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
         if(!authorised) return respond(401,{error:'Pair your phone with the TV.'});
         const state=await enqueue(()=>browser.status());
         // What this room can do, so the shared remote shows only real controls.
-        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[])];
+        const features=['pairing','lights','looks','fullscreen','right_click','standby','search','media','themes','links',...(browser.shot?['picture']:[]),...(process.platform==='win32'?['volume']:[]),...(browser.volumeHasLevel?['volume_level']:[]),...(lightsync?['lightsync']:[]),...(browser.ultra?['ultra']:[]),...(browser.selected?['arrows']:[]),...(browser.selected && browser.media?['feed']:[]),...(existsSync(join(ROOT,'public','games','game.html'))?['games']:[]),...(browser.island && existsSync(join(ROOT,'public','games','island.html'))?['island']:[])];
         const app=state.connected && state.url && !state.url.startsWith(browser.home || '\0')?appFor(state.url):null;
         const game=state.connected && state.url?gameAt(state.url,server.address().port):null;
         const atHome=state.connected && browser.home && state.url===browser.home;
@@ -599,7 +706,7 @@ export function createApp({browser,lights=new Lights(),ambient=new Ambient({brid
           const actions=body.actions.map(validateAction); // Validate ALL before any side effect.
           const all=async()=> {let last;for(const action of actions) {last=await run(action);if(last?.woke)break;}return last;};
           // The slider's levels need no page, so they never wait behind a press that does.
-          const result=actions.every(a=>a.type==='volume')?await all():await enqueue(all);
+          const result=actions.every(a=>a.type==='volume')?await all():actions.every(a=>a.type==='island')?await islandPress(actions):await enqueue(all);
           return respond(200,{ok:true,...result});
         }
         if(path==='/api/fx') {

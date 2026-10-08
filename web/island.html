@@ -11,6 +11,12 @@
 </head>
 <body data-token="__TOKEN__">
 <main id="app">
+  <p class="offline" id="offline" role="status" hidden>Offline</p>
+  <section class="status" id="status" role="status">
+    <p id="status-text">Loading</p>
+    <button class="act" id="retry" hidden>Try again</button>
+  </section>
+
   <section id="first" hidden>
     <h1>Smiski Island</h1>
     <label for="name">Name</label>
@@ -20,18 +26,30 @@
     <button id="start" class="go" disabled>Start</button>
   </section>
 
+  <nav class="tabs" id="tabs" hidden>
+    <button class="tab on" data-tab="today">Today</button>
+    <button class="tab" data-tab="story">Story</button>
+  </nav>
+
   <section id="today" hidden>
     <header class="top"><b id="who"></b><span id="when"></span></header>
     <div class="step" id="step-name"></div>
-    <canvas id="me" aria-hidden="true"></canvas>
+    <div class="me" id="me-box"><canvas id="me" aria-hidden="true"></canvas></div>
     <div class="needs" id="needs"></div>
     <article class="card" id="card">
       <h2 id="card-title"></h2>
       <p id="card-text"></p>
+      <ul class="own" id="card-own" hidden></ul>
       <div class="picks" id="picks"></div>
     </article>
     <div class="later" id="later" hidden></div>
     <nav class="acts" id="acts"></nav>
+  </section>
+
+  <section id="story" hidden>
+    <header class="top"><b>Story</b><span id="story-week"></span></header>
+    <p class="empty" id="story-empty" hidden>No days yet.</p>
+    <ol class="path" id="path"></ol>
   </section>
 
   <p class="error" id="error" role="alert" hidden></p>
@@ -42,17 +60,28 @@
 <script type="module">
   // The Smiski up close, drawn by the same figure.js as theme 78. island.js
   // calls this after each draw; it paints again only when the pose changes.
+  // It paints twice: eyes open on #me, and eyes shut once into a picture,
+  // which CSS lays over it for a blink now and then (--shut on #me-box).
   import {show} from '/island-art/figure.js';
   let last = '';
   window.drawSmiski = (pose, wear) => {
     const key = pose + '|' + wear.join(',');
     if (key === last) return;
     last = key;
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim();
+    const paint = (canvas, shut) =>
+      show(canvas, {look: 'toy', bg, figures: [{pose, wear, turn: -10, look: [0, 10], shut}], room: 1.2});
     const old = document.getElementById('me');
     const canvas = old.cloneNode();
     old.replaceWith(canvas);
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim();
-    show(canvas, {look: 'toy', bg, figures: [{pose, wear, turn: -10, look: [0, 10]}], room: 1.2});
+    paint(canvas, false);
+    const box = document.getElementById('me-box');
+    const shut = Object.assign(old.cloneNode(), {id: '', className: 'shut-paint'});
+    box.append(shut);
+    paint(shut, true);
+    box.style.setProperty('--shut', `url(${shut.toDataURL()})`);
+    shut.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    shut.remove();
   };
   if (window.smiskiWaiting) window.drawSmiski(...window.smiskiWaiting);
 </script>

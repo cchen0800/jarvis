@@ -46,4 +46,14 @@ window.Frame = (() => {
 // The island's message door (T073b): the room's machine calls
 // window.island.take(msg) in this page (tvos/bridge.js). It reaches the
 // theme's own message listener, so the app and the screensaver read one shape.
-window.island = {take(msg) { if (msg && typeof msg === 'object') dispatchEvent(new MessageEvent('message', {data: msg})); }};
+// It notes when it took each message, as the clock's time in ms, with the
+// counters of the slots in it (`took`, the last 100), so
+// tools/island_touch.mjs can time a tap on the phone to the TV.
+window.island = {took: [], take(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  const m = msg.island || {}, n = {};
+  for (const k of ['look', 'fly', 'steer', 'let_go']) if (m[k]) n[k] = m[k].n;
+  this.took.push({at: performance.timeOrigin + performance.now(), n, to: m.fly && m.fly.to});
+  if (this.took.length > 100) this.took.shift();
+  dispatchEvent(new MessageEvent('message', {data: msg}));
+}};

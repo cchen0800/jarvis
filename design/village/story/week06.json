@@ -12,7 +12,7 @@
       "moment": "Captain Nori fishes on the pier every day. I want to ask if I can come.",
       "pep": {
         "curious": "What does he do out there all day? Ask him.",
-        "brave": "Walk up and ask. He always says yes.",
+        "brave": "Pull Nori for a chat. He always says yes.",
         "kind": "He fishes alone. Maybe he wants company."
       },
       "turn": {
@@ -37,7 +37,7 @@
       "with": "nori",
       "at": "pier",
       "fits": "brave",
-      "news": "Fog sat on the sea all night. In the morning the pier looked twice as long.",
+      "news": "Fog sat on the sea all night. Far out in it, something very big purred until dawn.",
       "moment": "The best fish are at the very end of the pier, Nori says. I want to walk all the way out.",
       "pep": {
         "brave": "One plank at a time, to the very last one.",
@@ -95,25 +95,25 @@
       "with": "neko",
       "at": "pier",
       "fits": "kind",
-      "news": "Neko walked the length of the pier at midnight. Every gull moved over.",
-      "moment": "Neko watches me fish from the pier and stares at my bucket. I want to share a catch.",
+      "news": "TJ walked the length of the pier at midnight. Every gull moved over.",
+      "moment": "TJ watches me fish from the pier and stares at my bucket. I want to share a catch.",
       "pep": {
-        "kind": "Neko is hungry. Catch one for the cat.",
-        "brave": "Cast all the way out. Neko is counting on you.",
+        "kind": "TJ is hungry. Catch one for the cat.",
+        "brave": "Cast all the way out. TJ is counting on you.",
         "silly": "Fish for two. One for you, one for the boss."
       },
       "turn": {
-        "great": "{name} pulls up a boot full of seaweed. Neko climbs into the boot and stays.",
-        "ok": "{name} catches a boot. Neko sniffs it and walks away, not impressed.",
-        "oops": "{name} reels in a boot, and Neko knocks it back into the sea."
+        "great": "{name} pulls up a boot full of seaweed. TJ climbs into the boot and stays.",
+        "ok": "{name} catches a boot. TJ sniffs it and walks away, not impressed.",
+        "oops": "{name} reels in a boot, and TJ knocks it back into the sea."
       },
       "evening": {
-        "great": "I caught a boot, and Neko sat in it. Now Neko has a boot house.",
-        "ok": "I caught a boot. Neko looked at it, then at me, and was not impressed.",
-        "oops": "I caught a boot, and Neko pushed it back in the water. I think that was a no."
+        "great": "I caught a boot, and TJ sat in it. Now TJ has a boot house.",
+        "ok": "I caught a boot. TJ looked at it, then at me, and was not impressed.",
+        "oops": "I caught a boot, and TJ pushed it back in the water. I think that was a no."
       },
       "answers": {
-        "comfort": "A boot is still a catch. Neko got something out of it.",
+        "comfort": "A boot is still a catch. TJ got something out of it.",
         "teach": "Fish where the water is still. Boots like the busy parts.",
         "laugh": "Somewhere a fish is walking around with one boot."
       }
@@ -153,7 +153,7 @@
       "with": "nori",
       "at": "quay",
       "fits": "silly",
-      "news": "Mayor Dango pinned a sign at the quay in the night. Fishing contest, tomorrow, prizes!",
+      "news": "Mayor Dorbo pinned a sign at the quay in the night. Fishing contest, tomorrow, prizes!",
       "moment": "There is a fishing contest tomorrow. I want to sign up at the quay with Nori.",
       "pep": {
         "silly": "Sign your name big. Fish like big names.",

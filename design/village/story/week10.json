@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "He shared his notebook with you. That is big for Wasabi.",
         "teach": "Oil your door. Then page four can stop.",
-        "laugh": "Somewhere there is a page about the notebook."
+        "laugh": "One day the twins will need a notebook of their own."
       }
     },
     {
@@ -105,17 +105,17 @@
       "turn": {
         "great": "{name} brings Wasabi a warm roll. Wasabi says it is too big, and eats all of it.",
         "ok": "{name} leaves the roll on Wasabi's step. Later, Wasabi waves from his window.",
-        "oops": "Neko steals the roll on the way. {name} gives Wasabi the bag, which is empty."
+        "oops": "TJ steals the roll on the way. {name} gives Wasabi the bag, which is empty."
       },
       "evening": {
         "great": "I gave Wasabi a roll. He said it was too big, then ate every crumb.",
         "ok": "I left the roll on his step. Later, Wasabi waved from his window.",
-        "oops": "Neko took the roll on the way. I gave Wasabi the empty bag, and he kept it."
+        "oops": "TJ took the roll on the way. I gave Wasabi the empty bag, and he kept it."
       },
       "answers": {
         "comfort": "He ate it all. From Wasabi, that is a thank you.",
         "teach": "A small gift says a lot. You do not need words.",
-        "laugh": "An empty bag is still a gift. Sort of."
+        "laugh": "You got mugged off by a cat. The bag still counts."
       }
     },
     {
@@ -124,7 +124,7 @@
       "with": "wasabi",
       "at": "home",
       "fits": "brave",
-      "news": "Mayor Dango hung lamps in the square for Saturday night. Wasabi watched from his window.",
+      "news": "Mayor Dorbo hung lamps in the square for Saturday night. Wasabi watched from his window.",
       "moment": "There is a lamp night in the square on Saturday. Today I try to ask Wasabi to come.",
       "pep": {
         "brave": "Ask him twice. The first no does not count.",

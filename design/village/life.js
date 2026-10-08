@@ -29,7 +29,7 @@
 // short lists of steps, and a check three times a second for who is near
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
-import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, high, dice} from './plan.js';
+import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong} from './plan.js';
 import {makeCat} from './cat.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -121,11 +121,40 @@ export const HIDE_WAYS = HOUSES.map((h, i) => {
   }
   return null;
 });
+// A player's Smiski steered from the phone's stick (T031): a push under
+// `dead` stands still; a full push goes at `speed`, 2.5 times the walk's
+// speed (Chris, 2026-10-07: "they need to walk 2.5x faster"), and runs. It
+// looks `reach` ahead of its feet, so it stops with its body clear of a
+// wall, not half in it. A push with no news for `most` seconds is let go
+// (a lost let go).
+export const STEER = {dead: 0.15, reach: 0.3, most: 30, speed: GAITS.walk.speed * 2.5};
+// The press (T031c2): how near each thing must be for the press to pick it,
+// how long the wave lasts, and how long it sits.
+export const PRESS = {hi: 1.6, sit: 3, pat: 3, kick: 3, wave: 1.6, seconds: 20};
+// The ball in the park (T031c2b): where it lies at first, how far from there
+// it may roll, how big it is, how fast a kick sends it, and how quickly it
+// slows (its speed falls by this share of itself each second). After `wait`
+// seconds lying still away from home it rolls back there at `back` a second
+// (F008), so it never lies out of sight for good.
+export const BALL = {at: [-2.4, 6.2], room: 2.6, r: 0.15, kick: 3.2, slow: 1.3, wait: 120, back: 0.5};
+// The town at night (D002): when the sky is darker than BED (cycle.js `dark`,
+// 0 by day and 1 at night) most of the town goes home to sleep, and at
+// sunrise they come out, one by one over a minute. A few night owls stay out
+// near the lamps: the skaters on their court, the two guards at the hall, and
+// the folk whose number is in OWLS. A player's Smiski and a named one do what
+// they are told, as by day.
+export const BED = 0.4;
+export const OWLS = new Set([9, 13, 22, 31, 40]);
+// The day's moment on the TV (T025): the ways a moment turns out
+// (homectl/island.py), each with its own act, and how long the act lasts.
+export const ACTS = ['great', 'ok', 'oops'];
+export const ACT = 4;
+const OWL_DOES = [['rim', 2], ['bench', 2], ['stroll', 1]];   // under the lamps of the square and the street
 const SOLO = ['stroll', 'bench', 'rim', 'pond', 'grass', 'beach', 'view', 'watch', 'stall', 'swing', 'home'];   // things done alone: a friend may stop it on the way
 
 export function makeLife({seed = 7} = {}) {
   const rnd = dice(seed), pick = list => list[Math.floor(rnd() * list.length)], span = (a, b) => a + rnd() * (b - a);
-  let now = 0;
+  let now = 0, bed = false;
   const events = [];   // where a trick was landed or a tag made, this moment: [x, z]
   const chats = [], games = [];
   const by = PLACES.map(() => null);   // who holds each place
@@ -135,7 +164,38 @@ export function makeLife({seed = 7} = {}) {
   // Each house: how far its door is open (0 to 1), until when it stays open,
   // and how many are in.
   const doors = HOUSES.map(() => ({open: 0, until: -1, inside: 0}));
-  const cat = makeCat(seed);   // Neko, in the square (cat.js): its own dice, so the 50 live the same day
+  const cat = makeCat(seed);   // TJ, in the square (cat.js): its own dice, so the 50 live the same day
+  // The ball (BALL): where it is, how fast it rolls, and how far it has turned.
+  const ball = {x: BALL.at[0], z: BALL.at[1], vx: 0, vz: 0, spin: 0, ax: 1, az: 0, still: 0, home: false};
+  function rollBall(dt) {
+    if (ball.home) {
+      // On its way home: slow and steady, straight there, no bounce.
+      const hx = BALL.at[0] - ball.x, hz = BALL.at[1] - ball.z, d = Math.hypot(hx, hz), go = Math.min(d, BALL.back * dt);
+      if (d < 1e-3) { ball.home = false; ball.still = 0; return; }
+      ball.x += hx / d * go; ball.z += hz / d * go;
+      ball.spin += go / BALL.r; ball.ax = hx / d; ball.az = hz / d;
+      return;
+    }
+    const v = Math.hypot(ball.vx, ball.vz);
+    if (v < 0.04) {
+      ball.vx = ball.vz = 0;
+      ball.still += dt;
+      // Asked once each `wait`: a ball with a wall in the way stays put.
+      if (ball.still > BALL.wait) { ball.still = 0; ball.home = Math.hypot(ball.x - BALL.at[0], ball.z - BALL.at[1]) > 0.05 && !wayWrong(ball.x, ball.z, ...BALL.at); }
+      return;
+    }
+    ball.still = 0;
+    const x = ball.x + ball.vx * dt, z = ball.z + ball.vz * dt;
+    // It bounces back, half as fast, off anything nobody can stand in and
+    // off the edge of its lawn.
+    if (wrongAt(x, z) || Math.hypot(x - BALL.at[0], z - BALL.at[1]) > BALL.room) { ball.vx *= -0.5; ball.vz *= -0.5; }
+    else {
+      ball.x = x; ball.z = z;
+      ball.spin += v * dt / BALL.r; ball.ax = ball.vx / v; ball.az = ball.vz / v;
+    }
+    const k = Math.exp(-BALL.slow * dt);
+    ball.vx *= k; ball.vz *= k;
+  }
 
   // ---- the 50 ----
   const folk = CAST.map(c => {
@@ -220,6 +280,14 @@ export function makeLife({seed = 7} = {}) {
       along([point(d.at), point(d.front, {node: 'h' + house})], 'walk', {door: house})];
   }
 
+  // Through its own door to sleep: it stays in while the town sleeps, and
+  // comes out at sunrise, each one at its own time in the first minute.
+  function sleep(house) {
+    const d = DOORS[house];
+    return [along([point(d.at), point(d.inside)], 'walk', {door: house}), {kind: 'hide', night: true, house},
+      along([point(d.at), point(d.front, {node: 'h' + house})], 'walk', {door: house})];
+  }
+
   // ---- talking ----
   // A talk starts when two of its members are ready (each stands or sits in
   // its place for it), and then runs for `seconds`. One member at a time
@@ -249,7 +317,11 @@ export function makeLife({seed = 7} = {}) {
     pal.step.chat = c; pal.step.open = false;
     pal.step.until = Math.max(pal.step.until ?? now + pal.step.for, now + 70);
   }
-  const alone = o => o.step && o.step.kind === 'hold' && !o.step.chat;
+  // Free to be asked to talk: it holds still, talks with nobody, and it is not
+  // on its way to bed.
+  const alone = o => o.step && o.step.kind === 'hold' && !o.step.chat && (!bed || up(o));
+  // Who stays up at night: the owls, the skaters, the guards, a player's Smiski.
+  const up = o => OWLS.has(o.id) || o.job === 'guard' || o.job === 'skater' || !!o.order;
   // Two who meet on the way stop, turn to each other, and talk. Then they go
   // on together, or each goes its own way.
   function meet(a, b) {
@@ -386,7 +458,8 @@ export function makeLife({seed = 7} = {}) {
     if (who.keep && who.job === 'folk') return keepPlan(who);
     if (who.job === 'guard') return guardPlan(who);
     if (who.job === 'skater') return skatePlan(who);
-    const choices = (who.link ? [['stroll', 3], ['view', 1.2], ['watch', 1.4], ['beach', 0.6]] : LEISURE)
+    if (bed && !up(who)) { who.plan = [...leave(who), walkTo(who, 'h' + who.home), ...sleep(who.home)]; who.last = 'home'; who.free = false; return; }
+    const choices = (bed && OWLS.has(who.id) ? OWL_DOES : who.link ? [['stroll', 3], ['view', 1.2], ['watch', 1.4], ['beach', 0.6]] : LEISURE)
       .map(([k, w]) => [k, w * (LIKES[k] ? who.likes[LIKES[k]] : 1) * (k === who.last ? 0.15 : 1)]);
     const sum = choices.reduce((s, [, w]) => s + w, 0);
     for (let tries = 0; tries < 6; tries++) {
@@ -458,6 +531,7 @@ export function makeLife({seed = 7} = {}) {
     if (moved) who.home = house;
     if (!moved && who.order && who.order.state === state && who.order.to === to) return;
     const first = !who.order, inside = who.in;
+    if (who.step && who.step.kind === 'steer') { who.node = nearestNode(who.x, who.z); who.stick = null; }
     clear(who);
     who.order = {state, to};
     // Away from the start: it is not on the island, and comes back by the pier.
@@ -466,6 +540,143 @@ export function makeLife({seed = 7} = {}) {
     orderPlan(who);
     // In a house: out through its door first.
     if (inside !== null && !who.hidden) who.plan.unshift(along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}));
+  }
+
+  // Steer Smiski `i` (T031, given out as `steer`): `way` is [x, z] on the ground, of length 0 to 1,
+  // or null to let go. Only a player's Smiski that is out can be steered. It
+  // leaves what it was doing and walks the way it is pushed, and where the
+  // way is the sea, a house or a wall it stops (plan.js `wayWrong`, the test
+  // map_check.mjs uses). After let go it stands where it is until the game
+  // gives it a new order.
+  function stickTo(i, way) {
+    const who = folk[i];
+    if (!who || !who.order || who.hidden) return;
+    if (!way) { who.stick = null; return; }
+    const k = Math.min(1, Math.hypot(way[0], way[1]));
+    if (!(who.step && who.step.kind === 'steer') && !who.plan.some(s => s.kind === 'steer')) {
+      // On its way out of a door (an order woke it at night, F014), it
+      // finishes the step out first: steered from inside the walls, every
+      // way is a house and it would not move.
+      const out = who.step && who.step.kind === 'walk' && who.step.door !== undefined ? [who.step] : [];
+      const off = leave(who);
+      release(who); clear(who); who.round = null;
+      who.plan = [...out, ...off, {kind: 'steer'}];
+    }
+    who.stick = k < STEER.dead ? null : {x: way[0] / Math.hypot(way[0], way[1]), z: way[1] / Math.hypot(way[0], way[1]), k, at: now};
+  }
+  // The press (T031c2, given out as `press`): Smiski `i` does what fits the
+  // nearest thing in reach (PRESS): says hi to a Smiski, sits on a free
+  // seat, or pats TJ. One it says hi to stops, turns and waves back, unless
+  // it skates, guards or is a player's. A steered Smiski stands still after,
+  // waiting for the stick; one with an order goes back to it. Gives what it
+  // did ('hi', 'sit' or 'pat'), or null when nothing is in reach.
+  function pressFor(i) {
+    const who = folk[i];
+    if (!who || !who.order || who.hidden) return null;
+    const steered = (who.step && who.step.kind === 'steer') || who.plan.some(s => s.kind === 'steer');
+    const near = [];
+    for (const o of folk) if (o !== who && !o.hidden && !o.sk && o.y < 0.3) near.push({kind: 'hi', d: gap(who, o), o});
+    for (const p of PLACES) if ((p.pose === 'perch' || p.pose === 'sit') && free(p.id)) near.push({kind: 'sit', d: Math.hypot(p.at[0] - who.x, p.at[1] - who.z), id: p.id});
+    if (cat) near.push({kind: 'pat', d: Math.hypot(cat.show.x - who.x, cat.show.z - who.z)});
+    near.push({kind: 'kick', d: Math.hypot(ball.x - who.x, ball.z - who.z)});
+    const best = near.filter(n => n.d <= PRESS[n.kind]).sort((a, b) => a.d - b.d)[0];
+    if (!best) return null;
+    if (who.step && who.step.kind === 'steer') { who.node = nearestNode(who.x, who.z); who.stick = null; }
+    const off = leave(who);
+    release(who); clear(who); who.round = null;
+    const greet = hold('stand', PRESS.wave, {wave: PRESS.wave, open: false});
+    if (best.kind === 'hi') {
+      const pal = best.o;
+      who.plan = [...off, {kind: 'face', at: pal}, greet];
+      if (!pal.order && pal.job === 'folk') {
+        const away = leave(pal);
+        release(pal); clear(pal);
+        pal.plan = [...away, {kind: 'face', at: who}, hold('stand', PRESS.wave + 1, {wave: PRESS.wave, open: false})];
+      }
+    } else if (best.kind === 'sit') who.plan = [...off, ...goPlace(who, best.id, PRESS.seconds)];
+    else if (best.kind === 'kick') {
+      // A step behind the ball, on the side it stands, then a kick away
+      // from where it came: the ball rolls on the way it walked.
+      const d = Math.max(best.d, 1e-3), ux = (ball.x - who.x) / d, uz = (ball.z - who.z) / d;
+      const spot = [ball.x - ux * 0.3, ball.z - uz * 0.3];
+      const kick = {kind: 'call', fn: w => {
+        // A plan thrown away runs its calls (release): that is no kick.
+        if (w.plan.includes(kick) || Math.hypot(ball.x - w.x, ball.z - w.z) > 0.6) return;
+        const a = Math.atan2(ball.x - w.x, ball.z - w.z);
+        ball.vx = Math.sin(a) * BALL.kick; ball.vz = Math.cos(a) * BALL.kick; ball.home = false;
+      }};
+      // Straight there on the lawn when the way is clear, by the paths if not.
+      const go = !off.length && !wayWrong(who.x, who.z, ...spot) ? along([point(spot)], 'walk') : walkTo(who, nearestNode(...spot), [spot]);
+      who.plan = [...off, go, {kind: 'face', at: ball}, kick, hold('stand', 1, {open: false})];
+    } else {
+      // A step out from TJ, on his side of the fountain, then a pat.
+      const a = Math.atan2(cat.show.x - SQUARE.x, cat.show.z - SQUARE.z), spot = [SQUARE.x + Math.sin(a) * 1.9, SQUARE.z + Math.cos(a) * 1.9];
+      // It bends low and strokes him (F007), then stands and waves bye.
+      who.plan = [...off, walkTo(who, nearestNode(...spot), [spot]), {kind: 'face', at: cat.show}, hold('pat', PRESS.pat, {open: false, stroke: true}), greet];
+    }
+    if (steered) who.plan.push({kind: 'steer'});
+    who.free = false;
+    return best.kind;
+  }
+  // One step of a steered walk: the full way, or else only its part along x
+  // or z, so it slides along a wall it meets at a slant.
+  function steerStep(who, s, dt) {
+    const st = who.stick;
+    s.moving = false;
+    if (!st) return false;
+    if (now - st.at > STEER.most) { who.stick = null; return false; }
+    who.aim = Math.atan2(st.x, st.z);
+    const go = STEER.speed * who.pace * st.k * dt;
+    const gait = st.k > 0.6 ? 'run' : 'walk';   // a soft push still walks
+    // Somewhere it should not stand (a seat on the fountain's rim, the end
+    // of the pier): any way that takes it nearer its nearest point is fine.
+    const lost = wrongAt(who.x, who.z) !== null, home = lost ? NODES[nearestNode(who.x, who.z)] : null;
+    for (const [mx, mz] of [[st.x, st.z], [st.x, 0], [0, st.z]]) {
+      const l = Math.hypot(mx, mz);
+      if (l < 0.35) continue;
+      const ux = mx / l, uz = mz / l, step = go * l;
+      const ok = lost ? (home[0] - who.x) * ux + (home[1] - who.z) * uz > 0
+        : !wayWrong(who.x, who.z, who.x + ux * (step + STEER.reach), who.z + uz * (step + STEER.reach));
+      if (!ok) continue;
+      who.x += ux * step; who.z += uz * step;
+      who.gait = gait; s.moving = true;
+      who.phase = (who.phase + step / GAITS[gait].stride) % 1;
+      return false;
+    }
+    return false;
+  }
+
+  // ---- the day's moment (T025) ----
+  // Smiski `i` walks to the point `at`, meets Smiski `j` there (or nobody),
+  // and the two play how the moment turned out, for `ACT` seconds: `great`
+  // a hop for joy, `ok` a shrug from side to side, `oops` a tumble onto its
+  // side and up again. Then each goes back to what it was doing. A skater
+  // on its board and one out of sight do not join in. Gives true when the
+  // moment plays.
+  function act(i, j, at, turn) {
+    const who = folk[i], pal = Number.isInteger(j) && j !== i ? folk[j] : null;
+    if (!who || !who.order || who.hidden || !NODES[at] || !ACTS.includes(turn)) return false;
+    const inside = who.in;
+    if (who.step && who.step.kind === 'steer') { who.node = nearestNode(who.x, who.z); who.stick = null; }
+    const off = leave(who);
+    release(who); clear(who); who.round = null;
+    if (inside !== null) who.node = 'h' + inside;
+    const meet = pal && !pal.sk && !pal.hidden ? pal : null;
+    // Stand a step from the other one, on its side of the point.
+    let then = [];
+    if (meet) {
+      const [nx, nz] = NODES[at], d = Math.hypot(nx - meet.x, nz - meet.z), k = d > 0.05 ? 0.75 / d : 0;
+      then = [[meet.x + (k ? (nx - meet.x) * k : 0.75), meet.z + (nz - meet.z) * k]];
+    }
+    const play = () => hold('stand', ACT, {act: turn, open: false});
+    who.plan = [...off, walkTo(who, at, then), ...(meet ? [{kind: 'face', at: meet}, {kind: 'call', fn: () => {
+      const away = leave(meet);
+      release(meet); clear(meet);
+      meet.plan = [...away, {kind: 'face', at: who}, play()];
+    }}] : []), play()];
+    if (inside !== null) who.plan.unshift(along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}));
+    who.free = false;
+    return true;
   }
 
   // ---- a named one keeps to its place ----
@@ -479,7 +690,7 @@ export function makeLife({seed = 7} = {}) {
     who.free = false;
     if (spots.length && rnd() < 0.75) who.plan = [...leave(who), ...goPlace(who, pick(spots).id, span(20, 50))];
     else {
-      // Its own spot a step from the point, so two kept at one point (Pico and Poco) do not stand in one another.
+      // Its own spot a step from the point, so two kept at one point (Nav Nav and McGov) do not stand in one another.
       const a = who.id * 2.4;
       who.plan = [...leave(who), walkTo(who, who.keep, [[x + Math.sin(a) * 0.5, z + Math.cos(a) * 0.5]]), hold('stand', span(6, 15), {look: 'about', open: false})];
     }
@@ -752,11 +963,17 @@ export function makeLife({seed = 7} = {}) {
       }
       case 'hide':
         if (s.until === undefined) {
-          s.until = now + s.for; who.hidden = true;
+          s.until = now + (s.night ? 0 : s.for); who.hidden = true;
           if (s.house !== undefined) { who.in = s.house; doors[s.house].inside++; }
           if (s.fn) s.fn(who);
         }
-        if (now < s.until) return false;
+        // Night came while it was in its own home: it stays in and sleeps.
+        if (bed && s.house === who.home && !up(who)) s.night = true;
+        if (s.night) {
+          if (bed) { s.wake = undefined; return false; }
+          s.wake ??= now + (who.id * 0.618 % 1) * 60;
+          if (now < s.wake) return false;
+        } else if (now < s.until) return false;
         who.hidden = false;
         if (who.in !== null) { doors[who.in].inside--; who.in = null; }
         return true;
@@ -774,6 +991,7 @@ export function makeLife({seed = 7} = {}) {
       }
       case 'call': s.fn(who); return true;
       case 'tag': return tag(who, s, dt);
+      case 'steer': return steerStep(who, s, dt);
       case 'skate': return skate(who, s, dt);
     }
     return true;
@@ -786,7 +1004,7 @@ export function makeLife({seed = 7} = {}) {
     who.squash += (1 - who.squash) * Math.min(1, 9 * dt);
     who.bob += dt;
     const hopping = 0.13 * Math.abs(Math.sin(who.bob * 9));
-    if (s && (s.kind === 'walk' || (s.kind === 'tag' && s.moving)) && who.gait !== 'ride') {
+    if (s && (s.kind === 'walk' || ((s.kind === 'tag' || s.kind === 'steer') && s.moving)) && who.gait !== 'ride') {
       // On foot: the four pictures of a step, a small rise and fall, a lean.
       const G = GAITS[who.gait], f = G.frames[Math.floor(who.phase * 4) % 4];
       pose = f[0]; flip = f[1];
@@ -806,8 +1024,16 @@ export function makeLife({seed = 7} = {}) {
         else y += 0.012 * Math.abs(Math.sin(who.bob * 5));
       } else if (on && pose === 'stand') lean = 0.07 * Math.max(0, Math.sin(who.bob * 2.4)) ** 6;   // a nod now and then
       if (s.waveEnd && now < s.waveEnd) { pose = 'wave'; roll = 0.12 * Math.sin(who.bob * 11); }
+      if (s.stroke) { lean = 0.05 * Math.sin(who.bob * 4); y -= 0.01 * Math.abs(Math.sin(who.bob * 4)); }   // the hand goes down his back and back
       if (s.cheer) { pose = 'wave'; y += hopping; bubble = 'cheer'; }
       if (who.cheer > now) { if (pose === 'stand') pose = 'wave'; y += hopping; if (who.loud) bubble = 'cheer'; }
+      if (s.act && s.until !== undefined) {
+        // The day's moment (T025): k runs from 0 to 1 over the act.
+        const k = clamp(1 - (s.until - now) / s.for, 0, 1);
+        if (s.act === 'great') { pose = 'wave'; y += 2 * hopping; bubble = 'cheer'; }
+        else if (s.act === 'ok') { roll = 0.22 * Math.sin(k * Math.PI * 4); y += 0.05 * Math.abs(Math.sin(k * Math.PI * 4)); }
+        else { const f = k < 0.12 ? k / 0.12 : k < 0.65 ? 1 : Math.max(0, (1 - k) / 0.35); roll = 1.35 * f * f * (3 - 2 * f); y -= 0.12 * f; }
+      }
       if (!c && s.look === 'nap') bubble = 'nap';
       if (!c && s.look === 'about') { s.from ??= who.turn; who.aim = s.from + 0.6 * Math.sin(who.bob * 0.9); }
       if (!c && s.look === 'skaters' && who.place !== null) {
@@ -893,12 +1119,17 @@ export function makeLife({seed = 7} = {}) {
     }
     for (const who of folk) show(who, dt);
     cat.step(dt);
+    rollBall(dt);
     for (const d of doors) d.open = clamp(d.open + (now < d.until ? 4 : -2.5) * dt, 0, 1);
   }
   step(0.001);   // every Smiski has its first step and its first picture before the first frame
 
   return {
-    folk, cat, step, events, ground, doors, drive, keep,
+    folk, cat, ball, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
+    // Is Smiski `i` on its way to the day's moment, or playing it now?
+    acting: i => !!folk[i] && [folk[i].step, ...folk[i].plan].some(s => s && s.act),
+    // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
+    night(dark) { bed = dark > BED; },
     time: () => now,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },

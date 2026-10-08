@@ -8,7 +8,7 @@
       "with": "kabu",
       "at": "field",
       "fits": "curious",
-      "news": "Mayor Dango pinned a note on the windmill. Lantern night is on Sunday, at the pond.",
+      "news": "Mayor Dorbo pinned a note on the windmill. Lantern night is on Sunday, at the pond.",
       "moment": "I want to make a lantern for lantern night. Kabu might know what a lantern needs.",
       "pep": {
         "curious": "Ask Kabu what a lantern is made of. He knows odd things.",
@@ -142,8 +142,8 @@
         "oops": "I rang the bell to call them. They both came to complain at me, and then they laughed."
       },
       "answers": {
-        "comfort": "You got two cross people on one bench. That was big.",
-        "teach": "Most cross things are a bell nobody asked about.",
+        "comfort": "You brought two grumpy friends together. That was big.",
+        "teach": "Ask why first. Most fights end at the answer.",
         "laugh": "You rang the bell yourself. Very bold."
       }
     },
@@ -168,7 +168,7 @@
       "evening": {
         "great": "Wasabi wrote \"Not bad\" on his lantern. From Wasabi, that is a big hug.",
         "ok": "Wasabi made two lanterns and says the second is for nobody. I think it is for Mochi.",
-        "oops": "Wasabi's lantern came out square. He says round lanterns are showing off."
+        "oops": "Wasabi's lantern came out square. He says round lanterns give him the ick."
       },
       "answers": {
         "comfort": "Wasabi is coming tomorrow. You did that.",
@@ -192,7 +192,7 @@
       "turn": {
         "great": "{name}'s lantern floats out, right under Toast. Mochi and Wasabi cheer from the same bench.",
         "ok": "{name}'s lantern floats out slowly, then turns to Toast on its own. Luna claps.",
-        "oops": "{name}'s lantern bumps Wasabi's square one. They float off together, the odd pair."
+        "oops": "{name}'s lantern bumps Wasabi's square one. They couple up and float off, the odd pair."
       },
       "evening": {
         "great": "My lantern went right under Toast. Mochi and Wasabi cheered from one bench, one bench!",

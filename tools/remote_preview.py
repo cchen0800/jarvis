@@ -150,7 +150,8 @@ class PretendP3:
     """The living room TV, answering the way livingroom/server.mjs does."""
 
     FEATURES = ["pairing", "lights", "looks", "fullscreen", "right_click", "standby", "search",
-                "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "games"]
+                "volume", "volume_level", "lightsync", "ultra", "media", "themes", "links", "picture", "island",
+                "games"]
 
     def __init__(self) -> None:
         self.title, self.app = "Home", None
@@ -159,6 +160,8 @@ class PretendP3:
         self.ultra, self.recent, self.url = None, [], None
         # Which game is up: its id, "menu" for the list of games, or None.
         self.game, self.game_keys = None, []
+        # The island's presses as the P3 took them, and the Mini's saved island.
+        self.island, self.island_state = [], None
         self.ambient = {"sleeping": False, "scene": "generative", "rotating": True, "idleMinutes": 5,
                         "available": ["landscape", "futuristic", "generative", "aurora", "sky"],
                         "wallpaper": None}
@@ -237,6 +240,15 @@ class PretendP3:
                 self.level = max(0, min(100, self.level + {"volume_up": 2, "volume_down": -2}.get(a["key"], 0)))
                 self.muted = self.muted != (a["key"] == "mute")
                 message = "Control sent"
+                continue
+            # The island's door (livingroom/server.mjs): no queue, no wake.
+            if kind == "island":
+                if "state" in a:
+                    self.island_state = a["state"]
+                elif self.game != "island":
+                    return {"ok": False, "error": "Open the island first."}
+                else:
+                    self.island.append(a)
                 continue
             if self.ambient["sleeping"] and kind not in ("standby", "ambient_settings"):
                 self.ambient["sleeping"] = False
@@ -396,7 +408,7 @@ class PretendHands:
                           volume=server._tvos_volume, volume_set=server._tvos_volume_set,
                           volume_known=firetv.volume_known,
                           lightsync=ok, tv_power=ok, tv_input=ok, game=game,
-                          ultra=ultra, ultra_key=lambda *a: None,
+                          ultra=ultra, ultra_key=lambda *a: None, island=lambda msg: None,
                           ultra_do=lambda verb, feed: {"ok": True, "say": PRETEND_SAYS[verb]},
                           standby=self.saver_told)
 

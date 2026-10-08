@@ -1,0 +1,209 @@
+{
+  "week": 25,
+  "name": "The eve",
+  "days": [
+    {
+      "day": 169,
+      "kind": "wish",
+      "with": "mochi",
+      "at": "square",
+      "fits": "kind",
+      "news": "Every lantern on the island went up in the night but one. The last hook was left empty.",
+      "moment": "One hook in the square is still empty. I want to hang the last lantern, and Mochi wants to help.",
+      "pep": {
+        "kind": "Let Mochi hold the ladder. She wants to be part of it.",
+        "brave": "Climb up and hang it yourself. It is your feast.",
+        "silly": "A roll on the hook instead? Mochi would love it."
+      },
+      "turn": {
+        "great": "{name} hangs the last lantern. Mochi says, \"I knew it the day you said hi.\"",
+        "ok": "{name} hangs the lantern a bit crooked. Mochi says crooked is how she likes her bread too.",
+        "oops": "{name} hangs the lantern, and Mochi hangs a roll next to it, for luck."
+      },
+      "evening": {
+        "great": "I hung the last lantern, and Mochi held the ladder. She said she knew it, the day I said hi.",
+        "ok": "My lantern is a bit crooked. Mochi says her best loaves are crooked too, so it is fine.",
+        "oops": "Mochi hung a roll next to my lantern. Now the square smells of bread, and so do I."
+      },
+      "answers": {
+        "comfort": "Mochi was there for your first hi. Now she is here for this.",
+        "teach": "Say thank you to Mochi. Say it twice.",
+        "laugh": "A lantern and a roll on one hook. Very Mochi."
+      }
+    },
+    {
+      "day": 170,
+      "kind": "small",
+      "with": "rail",
+      "at": "square",
+      "fits": "silly",
+      "news": "Rail skated under the lanterns all night. She fell once, when an owl looked.",
+      "moment": "Rail wants to say something to me, but she keeps skating away. I want to catch her.",
+      "pep": {
+        "silly": "Stand in her way. She will have to stop, or fall.",
+        "kind": "Wait at the bench. She will come when she is ready.",
+        "curious": "Ask what she wants to say. Straight out."
+      },
+      "turn": {
+        "great": "Rail stops in front of {name} and says it never showed off, not once. Then she skates away, fast.",
+        "ok": "Rail skates past three times and says one word each time. Together they say: you were good.",
+        "oops": "{name} stands in Rail's way, and Rail stops so fast she falls. From the ground, she says thanks."
+      },
+      "evening": {
+        "great": "Rail said I never showed off, not once. That is the nicest thing Rail has ever said.",
+        "ok": "Rail said one word each time she skated past. All of it together said you were good.",
+        "oops": "I stood in Rail's way, and she fell. From the ground, she said thanks for everything."
+      },
+      "answers": {
+        "comfort": "Rail does not say much. When she does, it counts.",
+        "teach": "Some friends say it fast and leave. Let them.",
+        "laugh": "Rail came to skate, not to make friends. She made one anyway."
+      }
+    },
+    {
+      "day": 171,
+      "kind": "small",
+      "with": "yuzu",
+      "at": "stairs",
+      "fits": "curious",
+      "news": "A lamp came slowly down the mountain stairs all night. By dawn it was at the bottom.",
+      "moment": "Old Yuzu came down the mountain for the feast, and she never comes down. I want to know why.",
+      "pep": {
+        "curious": "Ask Yuzu. She will answer in one word.",
+        "kind": "Bring her a cup of tea. Not too hot.",
+        "silly": "Bring your walking stick. See if she knows it."
+      },
+      "turn": {
+        "great": "{name} shows Yuzu its small walking stick. Yuzu taps it and says, \"Mine.\"",
+        "ok": "{name} asks why she came down. After a long time, Yuzu says one word: \"You.\"",
+        "oops": "{name} brings Yuzu tea, and it is too hot for her. She laughs out loud, once."
+      },
+      "evening": {
+        "great": "I showed Yuzu my walking stick, and she said, \"Mine.\" She left it at the stairs for me, back then.",
+        "ok": "I asked Yuzu why she came down. She thought a long time and said, \"You.\"",
+        "oops": "I made Yuzu tea, and it was too hot for her. She laughed, once, and said, \"Good.\""
+      },
+      "answers": {
+        "comfort": "Yuzu came all the way down the mountain. For you.",
+        "teach": "Some people say it in one word. Listen for that word.",
+        "laugh": "Too hot for Yuzu. A first, for the whole island."
+      }
+    },
+    {
+      "day": 172,
+      "kind": "small",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "kind",
+      "news": "Captain Nori polished his hat all night, the one with the fish on it.",
+      "moment": "Nori asked me to come to the lighthouse before the feast. I want to see what he has for me.",
+      "pep": {
+        "kind": "Thank him first, before he gives you anything.",
+        "curious": "Ask Nori how long he has kept the light.",
+        "silly": "Ask if it is the fish. It has to be the fish."
+      },
+      "turn": {
+        "great": "Nori takes off his fish hat and puts it on {name}. It is far too big.",
+        "ok": "Nori puts his hat on {name}, and it covers its eyes. Nori tips it back, and grins.",
+        "oops": "Nori gives {name} his hat, and the gull that lives on it comes too."
+      },
+      "evening": {
+        "great": "Nori gave me his hat, the one with the fish. I first saw it with one eye, from my box.",
+        "ok": "Nori's hat covers my eyes, it is so big. He tipped it back and grinned, like on my first day.",
+        "oops": "Nori gave me his hat, and the gull came with it. I have a hat and a gull now."
+      },
+      "answers": {
+        "comfort": "Nori chose you for the light, and now for the hat.",
+        "teach": "Wear it a bit back. Then you can see the sea.",
+        "laugh": "A hat, a fish and a gull. Everything a keeper needs."
+      }
+    },
+    {
+      "day": 173,
+      "kind": "big",
+      "with": "nori",
+      "at": "lighthouse",
+      "fits": "brave",
+      "news": "The lighthouse stayed dark all night, to rest for the feast. The far hill waited.",
+      "moment": "Nori says tonight I practise alone. I want to climb up at dusk, say my speech, and light the lamp.",
+      "pep": {
+        "brave": "Alone is fine. You kept this light alone before.",
+        "kind": "Say the speech to the far hill. It always listens.",
+        "curious": "What does the island sound like from up there?"
+      },
+      "turn": {
+        "great": "{name} gives the whole speech at the top, alone. Then it lights the lamp, and far out the hill blinks.",
+        "ok": "{name} forgets one line at the top. It says the rest, lights the lamp, and remembers the line on the stairs.",
+        "oops": "{name} practises so loud that the whole quay hears. They clap from below, and it bows to them."
+      },
+      "evening": {
+        "great": "I said the whole speech to the sea, alone. Then I lit the lamp, and the far hill blinked at me.",
+        "ok": "I forgot one line, then remembered it on the stairs going down. The lamp did not mind.",
+        "oops": "I practised alone, but too loud. The whole quay heard and clapped, so I bowed."
+      },
+      "answers": {
+        "comfort": "You did it alone. Tomorrow you will not be alone.",
+        "teach": "Tomorrow, take a breath at the top before you start.",
+        "laugh": "Alone, except for the whole quay. Close enough."
+      }
+    },
+    {
+      "day": 174,
+      "kind": "weekend",
+      "with": "mochi",
+      "at": "square",
+      "fits": "silly",
+      "news": "Mochi baked one roll for every lantern on the island. There were a lot of lanterns.",
+      "moment": "It is the eve of the feast, and the town is in the square. I want to help Mochi feed everyone.",
+      "pep": {
+        "silly": "Introduce every roll by name. Mochi does.",
+        "kind": "Make sure the guards eat. They never sit down.",
+        "brave": "Stand up front and hand them out yourself."
+      },
+      "turn": {
+        "great": "{name} hands out rolls and gives each one a name. Mochi says it is better at names than she is.",
+        "ok": "{name} helps Mochi carry rolls round the square. The guards eat standing up and salute with their bread.",
+        "oops": "{name} trips with a tray, and the rolls go everywhere. TJ catches one, of course."
+      },
+      "evening": {
+        "great": "I named every roll I gave out. Mochi says I am better at names than her, but I am not.",
+        "ok": "The guards ate standing up and saluted with their rolls. Crumbs went everywhere, very formally.",
+        "oops": "I dropped a whole tray, and the rolls rolled off. TJ caught one, of course."
+      },
+      "answers": {
+        "comfort": "The whole island ate tonight because of you two.",
+        "teach": "On a big eve, eat something yourself too.",
+        "laugh": "Rolls everywhere and one round cat. A good eve."
+      }
+    },
+    {
+      "day": 175,
+      "kind": "weekend",
+      "with": "wasabi",
+      "at": "square",
+      "fits": "kind",
+      "news": "Wasabi sat at his window all night and did not write. His notebook stayed shut.",
+      "moment": "Wasabi has not written in his notebook all day. I want to ask him what is wrong.",
+      "pep": {
+        "kind": "Sit with him first. Then ask.",
+        "curious": "Ask what the last page says.",
+        "silly": "Bring him a pencil. Maybe he lost his."
+      },
+      "turn": {
+        "great": "Wasabi opens the notebook to the last page. It says: tomorrow, my neighbour lights the light.",
+        "ok": "Wasabi says nothing is wrong. Then he says he is proud, and that this is a complaint.",
+        "oops": "{name} asks to see the notebook and drops it. It falls open at page four, about the squeaky door."
+      },
+      "evening": {
+        "great": "Wasabi's last page says my neighbour lights the light tomorrow. He is saving the rest for after.",
+        "ok": "Wasabi said nothing was wrong. Then he said he is proud, and called it a complaint.",
+        "oops": "I dropped Wasabi's notebook, and it opened at page four. My squeaky door, from the very start."
+      },
+      "answers": {
+        "comfort": "Wasabi is proud of you. He cannot say it, so he did not write.",
+        "teach": "Some people go quiet when they are happy. Wasabi is one.",
+        "laugh": "Page four, the squeaky door. Wasabi kept everything."
+      }
+    }
+  ]
+}

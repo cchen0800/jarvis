@@ -108,9 +108,15 @@ class ThePage(unittest.TestCase):
 
 class TheButton(unittest.TestCase):
     def test_the_owner_has_it_next_to_games(self) -> None:
+        # Since 2026-10-08 both are app tiles in a section of their own, with
+        # Ultra scroll, and no longer small buttons under the apps.
         page = remote_page()
-        self.assertRegex(page, r'Games</button>\s*<!--island--><button[^>]*id="open-island"[^>]*data-only="bedroom"')
-        self.assertIn(">Island</button>", page)
+        self.assertRegex(page, r'Games</span></button>\s*<!--island--><button[^>]*class="app own"[^>]*id="open-island"[^>]*data-needs="island"')
+        self.assertIn(">Island</span></button>", page)
+        own = page[page.index('id="own-apps"'):page.index('id="home-chips"')]
+        for mark in ('data-go="games"', 'id="open-island"', 'data-go="ultra"'):
+            self.assertIn(mark, own)
+        self.assertEqual(own.count('class="app own"'), 3)
 
     def test_a_guest_has_none(self) -> None:
         self.assertNotIn("open-island", remote_page("living", locked=True))

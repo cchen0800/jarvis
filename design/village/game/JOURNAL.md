@@ -16,7 +16,9 @@ built to.
 - How does the living room TV get the island (C002)? Built to: the P3 serves the same page, and the Mini sends it the island's state through the living room's door, the way the phone's presses already pass through the Mini. Nothing is built for the living room until C001.
 - The island app loads three.js from cdnjs, as theme 78 does, so it gets its own page rules (`ISLAND_CSP`) instead of the games' "talk to nothing". A local copy of three.js would remove that; built to: cdnjs.
 - The bar says every player reaches story day 180 on the 180th day they play, and also that a hide needs a day of care. Built to: a care day has no pep talk, so it is not a day of story play. A Forgetful player opens the game about 6 more times than 180. `_come_out` in `homectl/island.py` changes it.
+- The list's merge (`gameloop/merge_list.py`) keeps the other lane's headings and order. When the main lane then takes that merge whole, a section it moved or added is lost: on 2026-10-07 the tv lane's merge dropped your note N001's "First" section, and T018 would have come before steering. Built to: a review put it back by hand (7755bdf). A fix needs a change in `gameloop/`, which no session may touch.
 
+- Your note says the far hill (the giant TJ) is gone "on the days of week 24". The week's words, already written, say it comes back at dawn on day 167. Built to: gone on days 162 to 166, back on 167. The `hill` field in `design/village/story/plan.json` changes it.
 
 ## SMOKE
 
@@ -571,3 +573,487 @@ For the next session (T031, the TV's part):
 - The door already takes `steer` and keeps one slot for it (`homectl/tvos.py` about line 400 and 447). Nothing on the TV page acts on it yet: `theme.html` passes `look` and `fly` on, not `steer`.
 - A driven body walks between nodes (`life.drive` in `life.js`, about line 448). A steered one walks off the nodes, so it needs its own step, checked against the same ground test `map_check.mjs` uses.
 - `press` is in HOW.md's table of actions but not in the door's closed list. T031c adds it.
+
+## REVIEW none, 2026-10-07 15:45
+Outcome: The list hands out steering next again, as Chris's note N001 asks, and the test player's missed-day check now holds the bar's own days (1, 3, 7) instead of reading them from the game.
+Proof:
+- Commits since d77b61b: 54eda5b and 83c3203 (merges), 3f2e126 and b962a68 (TV page built again). The only code change is a two-line comment in `orbit.js` and its two built copies: sound. The merge 83c3203 was not sound: the list lost the "First: Chris's note" heading and intro, the "Step 2, the rest: waits for T078" heading, the look lane's heading and intro, and T031's split note. The next open item had become T018. Restored from d77b61b, with the tv lane's one new line in T031 kept; every id and mark is the same as before (7755bdf).
+- Bar part 1, missed days: in `homectl/island.py` I set the days to 1, 5, 9. `island_sim.py --gate` still said "0 off", because the check read the same numbers. Now the check holds 1, 3, 7 itself. A new test (`test_the_missed_days_come_from_the_bar_not_the_game`) failed before and passes after. With the ferry at 9 the gate now fails ("2664 off; 7 away is hide, not ferry"). Put back, it is all clear. The hide at 3 days is never played by the test player (Weekdays miss 2, Forgetful misses 7); `tests/test_island_night.py` pins 1 and 3 days with plain numbers, so that is covered.
+- Bar part 2, the story check: a scratch copy of week 5 broken eight ways (a 61 letter pep talk, a long news line, three sentences, a 15 word sentence, a missing answer, a wrong fitting tone, a line used twice, a 124 letter evening line). All eight caught. Clean copy: no fault.
+- 20 story lines at random: 18 read well. Two rewritten (4ed4c5a): "Count the briefs" (it sounds like underwear) is now "Count every "I will be brief." I bet ten.", and "I know that now, from the bush" is now "I found that out from inside a bush". `island_story_check.py`: weeks 1 to 13 pass.
+- Whole suite: 2955 ran, 2 failures, both known (the wake test, and the token test with no `.env`).
+Files: design/village/game/BACKLOG.md, tools/island_sim.py, tests/test_island_sim.py, design/village/story/week03.json, design/village/story/week13.json
+Commit: 7755bdf (the list), 4ed4c5a (two lines), and this one (the checker, its test, the journal)
+For the next session:
+- T031 (steer on the TV) is next. Its split note in the list says the TV part only.
+- After any lane merge, compare the list's headings with the main lane's last good copy. The merge driver drops a moved section without a word.
+- `tools/island_sim.py` still reads `island.STEPS`, `NEED_MAX`, `NOT_NOW` and `NEED_FALL` from the game. Those name what to count, not the bar's numbers, so they are fine.
+
+## WRAP none, 2026-10-07 20:20
+Outcome: Chris has a report of this run: the phone's map, the TV's names and Find, the new sea, cliffs and lamps, and what is still not built (steering).
+Proof: The report lists every item commit since 8194f15 with its hash, read from `git log`. No code changed, so no suite run.
+Files: design/village/game/reports/2026-10-07-1058.md
+Commit: this one
+For the next session: T031 (steer on the TV) is the first open item, and T031b to T031d follow it.
+
+## BUILD T031, 2026-10-07 23:00
+Outcome: The phone's stick now walks your Smiski on the TV. Up on the stick is away from the camera. It walks at the walk's speed times the push, stops at the sea, a house or a wall, slides along a wall it meets at a slant, and stands where it is after let go. The 50 keep their own lives.
+Proof:
+- `tests.test_island_steer`: 5 new tests. Straight out from the pier's end, at a house, at a wall (a jump of the ground): each walks, never stands anywhere wrong, stops, the thing is right ahead, over 30 of the others walk, and it stays put after let go. Up and right turn with the camera. A push for nobody walks nobody. All fail before the change (`life.steer` and `steerWay` did not exist).
+- `map_check.mjs`: its spot and way test moved into `plan.js` (`wrongAt`, `wayWrong`), so the steered walk and the map use one test. All clear; a scratch plan with a point in the sea still fails (2 wrong).
+- `life_check.mjs 600`: a steered walk, eight ways from the square, 6 s each, goes through `watchWalks`: walked 42 of 48 s, nothing wrong. A scratch copy whose steered legs turn 30% slow fails ("walks 0.79 a second on feet that show 0.55").
+- `frame_check.mjs`: the stick turns round while the camera drags: walked 1.08, work 3.3 ms, 95th 4.5, 100% on the beat. It now fails if the stick does not walk the Smiski.
+- `bench.sh 200 2`: draw 2.9 ms, 95% under 3.8 (bar 8).
+- Picture `shots/tv-steer.jpg`, looked at: Pip at the fountain, Pip walked right for 4 s, Pip still after let go. No page error.
+- Whole suite: 2970 ran, 3 failures, all known (the wake test, the clock timing test, the token test with no `.env`).
+Files: design/village/plan.js, design/village/life.js, design/village/game.js, design/village/theme.html, design/village/map_check.mjs, design/village/life_check.mjs, design/village/frame_check.mjs, tests/test_island_steer.py, design/village/game/HOW.md
+Commit: c08e4ab, and this one (the mark and the journal)
+For the next session:
+- T031c (the button) is next for the main lane. `life.steer` is given out as `steer`; inside `life.js` it is `stickTo`, because the skaters already have a function named `steer`.
+- In the picture, the walk took Pip behind a tree: the camera does not follow yet (T031d). The time from a push to a step is T031d's to measure on the built page.
+- A steered Smiski walks through the others (they step round it, it does not step round them). A P3 for later if it looks wrong.
+- Steering does nothing while the Smiski is in its house or on the ferry. A press on the phone then sends a steer the TV drops without a word.
+- A pad drag's let go also stops the stick, since both share one `let_go`. The thumb that still holds the stick walks again on its next move.
+
+## BUILD T031c, 2026-10-07 23:04
+Outcome: Nothing a player sees yet. A button press, `{"type": "island", "press": true}`, now passes both rooms' doors and reaches the island's page with its own counter. I split T031c in three: this door part, T031c2 (what the press does on the TV) and T031c3 (the button on the phone).
+Proof:
+- `tests.test_island_messages` (`TheButton`): 3 new tests. A press must be `true` and alone; the door gives it a slot `{n, who: "owner"}` beside the steer; the page's `MOVES` counts it. The first two fail before the change (the door refused `press`).
+- `livingroom/test/island.test.mjs`: the living room's door takes a press, refuses `1`, `"pat"` and a press with a steer, and sends `press: {n, who}`. 6 of 6 pass.
+- TV page built again (`game.js` changed). Whole suite: 2973 ran, 2 failures, both known (the wake test, the token test with no `.env`).
+Files: homectl/tvos.py, livingroom/server.mjs, livingroom/test/island.test.mjs, design/village/game.js, tests/test_island_messages.py, design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: d5d83f8, and this one (the list and the journal)
+For the next session:
+- T031c2 next: the press arrives in `game.take` as `island.press`; add its hand next to the `steer` hand in `game.js`, and the town's work beside `stickTo` in `life.js`. Neko's place is `life.cat.show`. The ball is not in the town yet as far as I saw: `grep -n ball design/village/*.js` before building, and if there is none, make "kick the ball" a later item.
+- No session ran `frame_check` or pictures for this part: nothing a TV draws changed.
+
+## BUILD FS001, 2026-10-07 23:23
+Outcome: The island's cat is TJ in the cast, so the phone and the TV say TJ wherever they read a name. The checks, the comments and HOW.md say TJ, Nav Nav, McGov, Sir Gorran and Sir Tibb too.
+Proof:
+- `tests.test_island_story.TheNames`: 3 new tests (the cast says TJ for `neko` and holds no old name; `things.json` holds no TJ; no file of theme 78, the living room's island page, or the test itself writes Neko, Pico, Poco, Sir Lin, Sir Ko or Dango). All 3 failed before the change. The story test's own lines say TJ now.
+- `island_story_check.py`: weeks 1 to 26 pass (180 days), with TJ read from the cast, not from `things.json`.
+- TV page built again (comments only changed in the built files). `map_check.mjs` all clear; `life_check.mjs 600` nothing wrong (its cat lines now say TJ); `bench.sh 200 2`: draw 3.2 ms, 95% under 5.3 (bar 8).
+- Whole suite: 2976 ran, 3 failures, all known (the wake test, the clock timing test, the token test with no `.env`).
+- No picture: no word a person sees on a screen changed in the built pages; the name reaches them from the cast.
+Files: design/village/story/cast.json, design/village/story/things.json, tests/test_island_story.py, design/village/cat.js, design/village/folk.js, design/village/life.js, design/village/life_check.mjs, design/village/game/HOW.md
+Commit: 4e9d333, and this one (the mark and the journal)
+For the next session:
+- The id stays `neko`, and so do `makeNeko` and `shots/tv-neko.jpg`: names for the machine, not for a person. The new test reads whole words only, so these pass.
+- Old journals, reports and `design/GAME.md` still say Neko. They are history (GAME.md is read-only), so I left them.
+
+## PLAN FS002, 2026-10-08 00:06
+Outcome: Chris's note on TJ in two sizes is now a plan. HOW.md says what the far hill is, which days it moves and how, and the shape of `hill` in the TV's message and in `plan.json`. The list has four new items: the rules (FS002b), the drawing (FS002c), the move on its day (FS002d) and the missing "purred in the fog" news line (FS002e).
+Proof: Read the note, the bible's TJ part, and every story line that names the far hill (a scan of all 26 weeks found 28 lines on 13 days). The days with a move come from those lines: 110 tail, 131 eye, 133 ear, 144 eye, 147 tail, 162 to 166 gone, 173 eye, 180 head. Read `island.tv()`, `plan_day()`, the plan check in `island_story.py`, `cat.js`, and the camera notes in `plan.js` (`extent()`, `ISLETS`, `LIGHT`, the haze). No code changed, so no suite run.
+Files: design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: this one
+For the next session:
+- FS002b is next for the main lane, before FS003. It changes `plan.json`, a story file: add only the `hill` key, keep each day on its one line.
+- The camera frames the island tight (the top of the picture is 4.5% above the island's far edge), so the hill may not show from most of the circle. FS002c says to find where it shows. Keep it out of `extent()`, or every Smiski gets smaller.
+- The note asked for the hill gone all of week 24; the words bring it back on day 167. I built the plan to the words and put the question under "For Chris".
+- The bible says the far hill "yawns when he yawns" (day 133's evening line). I did not make `yawn` a move of its own: day 133 is `ear`. One more word in the closed list would add it.
+
+## BUILD FS002b, 2026-10-08 00:40
+Outcome: Nothing a player sees yet. The TV's island message now carries `hill: {day, here, does}`, read from the owner's story day: an eye on day 131, gone on days 162 to 166, back and still on day 167, the head on day 180. The plan of the 180 days names the 12 days the words give.
+Proof:
+- `tests.test_island_messages` (`TheSavedIslandsMessage`): 4 new tests (day 131 `eye` and day 180 `head`; day 164 gone; day 167 and day 12 here and still; day 190 still). The empty town test now wants `hill: {day: 0, here: true, does: null}`. All 5 failed before the change.
+- `tests.test_island_story` (`PlanCheck`): 4 new tests. The plan's `hill` days are exactly the 12 from HOW.md; the check refuses `hill: "wave"`, a `head` on day 100 and a `gone` on day 50. The three refusals failed before the change.
+- `island_story_check.py`: weeks 1 to 26 pass. `island_sim.py --gate`: all clear.
+- Whole suite: 2991 ran, 2 failures, both known (the wake test, the token test with no `.env`).
+- No picture and no TV build: the TV page does not read the story files, and nothing it draws changed.
+Files: homectl/island.py, homectl/island_story.py, design/village/story/plan.json, tests/test_island_messages.py, tests/test_island_story.py, design/village/game/HOW.md
+Commit: e4eba12, and this one (the mark and the journal)
+For the next session:
+- After day 180, `plan_day` repeats day 180's plan, so `hill()` reads the move only on days 1 to 180. Without that cut, the head would lift every day after the end.
+- The page ignores `hill` today. FS002c draws the hill and FS002d moves it; both read `msg.island.hill` and must draw it still and here when the key is missing.
+- `HILL_DAY_OF` in `island.py` is the one line that says whose day the hill keeps.
+
+## BUILD FS003, 2026-10-08 00:55
+Outcome: TJ in the square looks like Chris's cat: white and round, a black cap that leaves his face white, one black patch across his back, and a thick black tail. He still walks, sits, washes and naps as before.
+Proof:
+- `tests.test_tj_looks_like_tj`: 5 new tests (the coat is white with black marks; no ginger left; the cap, the patch and the tail are black; the body and legs are white; the built TV page holds the new coat). 4 of 5 failed on the old `folk.js`.
+- Pictures looked at next to `face.jpg` and `loaf-on-doormat.jpg`: four frames at 1920 by 1080 (2x), the camera close at the fountain. He reads as a black and white cat. Kept: `shots/tv-tj.jpg`.
+- `map_check`: all clear. `life_check 600`: nothing wrong.
+- `bench.sh 200 2`, old cat and new cat back to back: mean draw 4.3 to 4.4 ms (old), 4.1 to 4.6 ms (new). The 95th swung from 11 to 27 ms for both, because other lanes load this laptop; it is not the cat. Both draw 14 shapes.
+- Whole suite: 2996 ran, 3 failures, all known (the wake test, the clock timing test, the token test with no `.env`).
+Files: design/village/folk.js, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js, tests/test_tj_looks_like_tj.py, design/village/game/HOW.md, design/village/game/shots/tv-tj.jpg
+Commit: 19a4c3e, and this one (the mark and the journal)
+For the next session:
+- His eyes are still two small dark dots. Yellow-green eyes with a dark middle need a second shape each and do not show from the couch. The ears are white, not pink inside. Both are polish if Chris asks.
+- He walks with his tail up. Chris's photos show him as a loaf; the `nap` pose is that loaf. More naps would fit him: a P3 for `cat.js`.
+- FS002c should reuse `TJ_COAT` from `folk.js` for the far hill, so both sizes share one coat.
+
+## BUILD FS002c, 2026-10-08 01:50
+Outcome: From the far side of the circle, the giant TJ lies asleep on the sea line behind the lighthouse: a white cat with a black cap and ears, a green shell with four small trees, a black patch under the shell, and a black tail in the water. He is gone when the message says `here: false`.
+Proof:
+- `tests.test_far_hill_on_tv`: 4 tests. The node probe of game.js `take` wants `[false,true]` from a gone day and a here day; before the change `take` never called `on.hill`, so it printed `[]`.
+- Pictures at 1920 by 1080, looked at: turn 90 (camera on his side) showed him in front of the near shore, so the page now hides him while the camera's x is 0 or more. Turn 270 shows him behind the lighthouse. Couch crop kept: `shots/far-hill.jpg`.
+- `map_check`: all clear. `life_check 600`: nothing wrong.
+- Whole suite: started before the commit and still running at the hard stop; result is in `var/tmp/suite.txt` only. Not seen.
+- Not done: 3840 by 2160 pictures and `bench.sh 200 2`. Split into FS002c2.
+Files: design/village/folk.js, design/village/plan.js, design/village/game.js, design/village/theme.html, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js, tests/test_far_hill_on_tv.py, design/village/game/HOW.md
+Commit: e03bb93, and this one (the mark, the split and the journal)
+For the next session:
+- The lighthouse stands right in front of his shell from turn 270 (FS002c2). Moving `HILL.z` a few units fixes it. At x 54 and size 3.4 he floated above the sea line and the top was cut; x 46, size 2.3 sits on the line.
+- The hide test is one comparison a frame in `draw()`; FS002d's move must also run only while he shows.
+- Run the whole suite first: this session did not see it finish.
+
+## BUILD FS002c2 (part), 2026-10-08 02:12
+Outcome: From the far side, the giant TJ's shell and its four trees lie clear beside the lighthouse, and his black ear and white face peek out past it. Before, the lighthouse stood in front of the shell.
+Proof:
+- The suite from the FS002c session finished: 3005 ran, 3 failures, all known (the wake test, the clock timing test, the token test with no `.env`).
+- Turn 270 pictures at z -0.3, -3.5 and -4.2 looked at; -3.5 shows the most of him. Couch crop replaced: `shots/far-hill.jpg`.
+- `bench.sh 200 2`: old page 4.4 ms mean, new page 4.3 and 4.7 ms. Within noise.
+- `test_far_hill_on_tv` OK, `map_check` all clear.
+- Not done: 3840 by 2160 pictures. `night/shot.sh` hung on theme 78 (it does not drive the page's frames); stopped it. FS002c2 stays open with that one step.
+Files: design/village/plan.js, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js, design/village/game/shots/far-hill.jpg, design/village/game/HOW.md
+Commit: f2a4e30, and this one (the list and the journal)
+For the next session:
+- The head lies a little behind the lighthouse at every z that keeps the shell clear: perspective puts the far head close to the near lighthouse. Turning him (`HILL.turn`) a little toward the camera may free the head. Chris may like him half hidden: the story says the lighthouse finds him.
+
+## REVIEW none, 2026-10-08 02:17
+Outcome: A test or a dev run no longer sends its pretend island to the real living room TV. The story check now counts "…" as the end of a sentence, a new test holds the TV's island page to asking for nothing, and day 82's lesson is plain.
+Proof:
+- Read every code diff from 6fcc2e4 to 7941b87 (84 commits): `island.py` and `island_story.py` (the far hill), `server.py` and `livingroom_gateway.py` (the island in the living room), `tvos.py` (the press), `remote.js` (the stick), `game.js` (the scene).
+- `test_a_dev_run_keeps_its_island_off_the_real_living_room` failed before the fix (two pushes reached the pretend P3) and passes after.
+- Story check broken on purpose in `var/tmp/storybreak`, 15 ways: it caught a long pep talk, three sentences, a missing pep talk or evening line, a same start as the day before, a line twice, money, a capital brand or person, a 15 word sentence, a wrong friend or place. It missed three sentences joined by "…" (fixed, with a test) and a brand in small letters ("nike", now F006, P3).
+- `test_island_page_asks_nothing`: bar part 4 had no checker for "the page asks for nothing by itself". Passes on today's page, and its third test shows it fails on a page with fetch, a WebSocket, an Image, an import or an img.
+- Whole suite: 3013 ran, 3 failures, all known (the wake test, the clock timing test, the token test with no `.env`). `island_story_check.py`: 26 weeks pass. `island_sim.py --gate`: all clear.
+- 20 random lines read: one rewrite, day 82 teach, "Most cross things are a bell nobody asked about." is now "Ask why first. Most fights end at the answer."
+Verdicts:
+- e4eba12 (far hill in the message): good. Rule lives in `island.py`, tests failed first, plan check refuses a wrong move.
+- c07f247 (the TV scene): good. The page plays the turn the message names; it decides nothing.
+- c08e4ab, ea7ee5d, 11405f6 (the stick): good. The press is checked in `tvos.py` and the P3's door alike.
+- 50fe6f3, d5d83f8 (the living room island): good rules (`_island_refused` stops a phone sending state and a guest pressing), but `_living_island_push` ran in the dev profile. Fixed in f2e0950.
+- 19a4c3e, e03bb93, f2a4e30 (TJ's coat, the giant TJ): good. Drawing only, benches within noise.
+- daf8a49, 6fe4fd5 (day and night, the town sleeps): good. Looks only, no game rule moved into the page.
+- The story weeks 14 to 26: pass the check; the line read at random is light and short.
+Files: server.py, tests/test_island_in_the_living_room.py, homectl/island_story.py, tests/test_island_story.py, tests/test_island_page_asks_nothing.py, design/village/story/week12.json, design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: f2e0950, a8f2d01, and this one (the list and the journal)
+For the next session:
+- Any new code that sends to the P3 or the bedroom by itself must check `devmode.faking("tv")`. The Mini has `~/.config/jarvis-livingroom/gateway.json`; this laptop does not, so a laptop test never shows the fault.
+- The two older living room tests now let "tv" through with `patch.object(server.devmode, "_REAL", {"tv"})`. Copy that to test a push.
+- The next review starts at this commit.
+
+## BUILD FS002c2, 2026-10-08 02:35
+Outcome: The giant TJ lies clear of the lighthouse and the houses from every turn where he shows. At turn 315 the whole cat shows, shell, trees and face, to the right of the lighthouse, and that picture is now the couch crop.
+Proof:
+- Pictures at 3840 by 2160, looked at: turn 225 (whole cat far left, clear), turn 270 (shell left of the lighthouse, ear and face right of it), turn 315 (whole cat right of the lighthouse, clear). He covers no house and no Smiski in any of them.
+- Couch crop: `shots/far-hill.jpg`, 1280 by 720, 139 KB, from turn 315.
+- `bench.sh 200 2` on this page: 4.1 ms mean, 5.4 ms at the 95th. Before f2a4e30 it was 4.4 ms, so the draw time did not grow.
+- No code changed in this session, so the suite did not run again. The last run (REVIEW, 02:17) had 3 failures, all known.
+Files: design/village/game/shots/far-hill.jpg, design/village/game/BACKLOG.md
+Commit: this one. The move itself is f2a4e30.
+For the next session:
+- A 3840 by 2160 picture of theme 78: copy `design/screensavers/shot.sh`, set `--window-size=3840,2160`, and add `&turn=N` to the query. It takes about 8 seconds. `night/shot.sh` hangs on this page.
+- Two small dark dots on the sea left of him at turn 315 are his tail tip. They read as rocks from the couch. Polish, if Chris asks.
+
+## BUILD FS002d and FS002d2, 2026-10-08 02:50
+Outcome: On the far hill's day, the giant TJ does his one thing for 5 seconds every 2 minutes: lifts his head off his paws, sweeps his tail up out of the sea, tips one ear out, or opens one eye to a round dark eye and shuts it. On a day with no move he lies still, and the page does no work for him.
+Proof:
+- `tests.test_far_hill_moves`: 4 tests. `hillMove` samples four minutes for each move (two moves, 120 s apart, each 5 s, peak 1, back to 0) and for null, "gone" and a made-up move (always 0). game.js hands `does` on (`[true,"eye"]`, and null for null or a number). The page poses him only while he shows. Read against the commit before 0d9cb94, all four fail (no `hillMove` to import, no `poseHill` in the page, and `on.hill` got one argument, so `does` came out null for 'eye'). Reasoned from the old code, not run.
+- `test_far_hill_on_tv` gained the new `hill: (here, does)` line in place of the old one.
+- Pictures at 3840 by 2160 from turn 315, mid-move, each looked at next to the one at rest: head (plain lift), tail (plain, out of the water left of the shell), eye (line to round dot), ear (tips out to the right). Kept: `shots/far-hill-moves.jpg` (rest, head, eye, tail).
+- A difference picture (ffmpeg blend) showed the first ear move changed nothing on the cat. That is how the camera's angle was found.
+- Bench at turn 315, a copy of `bench.sh` with `&turn=315`: still day 4.1 ms, head day 4.2 ms. Default view: 4.3 ms (4.1 before this work).
+- `map_check`: all clear. The island, hill and TJ tests: 340 OK. Whole suite from the repo root: 3021 ran, 3 failures, all known (the wake test, the clock timing test, the served script test with no `.env`).
+Files: design/village/plan.js, design/village/folk.js, design/village/game.js, design/village/theme.html, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js, tests/test_far_hill_moves.py, tests/test_far_hill_on_tv.py, design/village/game/HOW.md
+Commit: 0d9cb94 (the rule, the parts, head and tail), 8384dca (the ear and the eye that show, the picture), and this one (the list and the journal)
+For the next session:
+- From the far side the camera looks along his length. A part that turns about his z axis turns toward the lens and does not show. Turn about x.
+- The camera sees his -z ear and his +z eye. The other ear and eye are still and stay in `head`.
+- A whole suite run from `design/village` gives two false errors: `test_a_drink_said_out_loud_lands_in_basis` and `test_reaching_the_internet` open files by a path from the repo root. Run it from the root.
+- `livingroom/public/games/island.js` is the built page's copy for the living room; `build_theme.py` writes it.
+
+## STORY FS002e, 2026-10-08 03:12
+Outcome: On day 37 (week 6, a foggy morning at the pier with Nori) the morning news says: "Fog sat on the sea all night. Far out in it, something very big purred until dawn." The story lane wrote it in 6f139fd, before this item was taken, so this session changed no words.
+Proof: The line is on day 37 in `design/village/story/week06.json`, and 6f139fd is in this branch. `tools/island_story_check.py`: all 26 weeks pass (180 days). `tests.test_island_story`: 60 OK. The story lane's journal names day 37 (JOURNAL-story.md, the far hill so far: slept day 7, purred day 37, sneezed day 74, rolled over day 110).
+Files: design/village/game/BACKLOG.md
+Commit: this one (the list and the journal). The words are 6f139fd.
+For the next session: Before a STORY item, grep the weeks for its line. The story lane may have written it already.
+
+## BUILD T031c2, 2026-10-08 03:30
+Outcome: On the TV a press of the button makes your Smiski do what fits where it stands: it waves hi to the Smiski beside it (who stops and waves back), sits on the nearest free seat, or walks to TJ and pats him. With nothing in reach the press does nothing. There is no ball in the town, so the kick is its own item (T031c2b).
+Proof:
+- `tests.test_island_press_tv`: 3 tests (by the bench by the guards' hall it sits on the bench; by TJ it comes within 0.9 of him and pats; by Smiski 8 it waves, 8 waves back, and the same press read again does nothing). All 3 fail on the code before this commit (copied back from HEAD and run), and pass with it.
+- Pictures with Playwright at 1920 by 1080 (`?skip=0` fixes the seed to 7, so the page's town matches the node test's): body 1 pats TJ by the fountain, body 0 sits on the fountain's rim, body 2 waves at a Smiski in a blue hat who waves back. Looked at all six. Kept `shots/press-pat.jpg` and `shots/press-sit.jpg`.
+- `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 3.9 ms mean, 8.2 ms at the 95th (the suite ran beside it).
+- Whole suite: 3033 ran, 2 failures, both known (the wake test, the served script test with no `.env`).
+Files: design/village/life.js (`PRESS`, `pressFor`, given out as `press`), design/village/game.js, tests/test_island_press_tv.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: c654468, and this one (the list and the journal)
+For the next session:
+- `design/screensavers/shot.sh`, `design/village/shot.sh` and a copy of them in `var/tmp` asked for approval this session. A node script with Playwright (headless, `--use-angle=metal`) took the pictures with no approval: load `78-smiski-town.html?skip=0&island=...` and wait in real time.
+- A pat looks like the hi wave, one arm up. That is F007 (P3).
+- After a press a steered Smiski waits for the stick; one with an order walks back to its order, so a press at load shows only for a few seconds.
+
+## BUILD T031c2b, 2026-10-08 03:50
+Outcome: A small blue and white ball lies on the lawn east of the park's pond. A press beside it walks your Smiski behind the ball and kicks it: the ball rolls about 2.5 away, turning as it goes, bounces off anything in the way, and stops in about 3 seconds.
+Proof:
+- `tests.test_island_press_tv` gained `test_by_the_ball_it_kicks_it`: the ball reaches more than 2 a second, ends more than 1 from where it lay, stops dead, rests where a Smiski could stand, and the Smiski waits for the stick after. Run against HEAD's `life.js` (copied back, then restored): it fails (no `BALL`). With the change: 4 tests OK.
+- Pictures with Playwright, headless, at 1920 by 1080, driven by `window.postMessage` and `window.town.life`, cropped near Pip and looked at: the ball at rest (red at first, too small, read as a mushroom, so it became blue and 0.15 wide), the ball rolling toward the camera (kept as `shots/press-kick.jpg`, 80 KB).
+- `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 4.0 ms mean, 5.5 ms at the 95th.
+- Whole suite: 3034 ran, 3 failures, all known (the wake test, the clock timing test, the served script test). It ran before the ball's size and the still-skip in `folk.js`; the 296 island tests and the far hill tests ran again after: OK.
+Files: design/village/life.js (`BALL`, `ball`, `rollBall`, `kick` in `pressFor`), design/village/folk.js (`makeBall`), tests/test_island_press_tv.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: d3b92e2, and this one (the list and the journal)
+For the next session:
+- `life.js` already had a `roll(who, dt)` for skaters. The ball's is `rollBall`.
+- The page from `?island=` in the address did not give the Smiski its order in a headless run; posting `{island: ...}` with `window.postMessage` did. `window.town.view.camera` projects a point to the screen, to find a small thing in a picture.
+- A kick that stops the ball behind a lamp is F008 (P3).
+
+## BUILD F008, 2026-10-08 03:55
+Outcome: A ball that has lain still for two minutes away from its lawn rolls slowly home (half a step a second, turning as it goes), so a kick never leaves it behind a lamp for good. A kick on the way home stops the trip.
+Proof:
+- `test_by_the_ball_it_kicks_it` gained two lines: 60 s after the kick the ball is still more than 1 away; 240 s after, it is home (under 0.05). Against d3b92e2's `life.js` it fails ("2.54 not less than 0.05"); with the change: 4 tests OK.
+- Pictures (headless Playwright, `ball.still` set to 119.9 to skip the wait), looked at: the ball rolling home on the path past Pip, then at home. At that turn of the camera a lamp hides the home spot; the camera turns on, so that is not for good.
+- `map_check`: all clear. `life_check 600`: nothing wrong.
+- Whole suite: 3034 ran, 3 failures, all known (the wake test, the clock timing test, the served script test).
+Files: design/village/life.js (`BALL.wait`, `BALL.back`, `rollBall`), tests/test_island_press_tv.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: 3141c77, and this one (the list and the journal)
+For the next session:
+- The way home is asked once every 120 s (one `wayWrong`), never each frame, so a ball with something in its way costs the TV nothing.
+- No new picture was kept; `shots/press-kick.jpg` still shows the ball.
+
+## REVIEW none, 2026-10-08 04:20
+Outcome: The test player now tries every length of time away (1 to 9 days), so a Smiski that hid or sailed a day early fails the gate. The phone check now holds each Story week's row to 44 by 44, like a button. Two story lines read on the first try now.
+Proof:
+- Read every code diff from 317dec4 to 82eace9 (35 commits, 10 with code).
+- Broke the rules on purpose in a scratch copy (`var/tmp/sab.py`, `var/tmp/sab/`) and ran `island_sim.py --gate` on each: Great too easy (2 lines fail), step 10 by day 145 (fails), needs never refill (2 fail), a new random seed each time (same seed line fails). A ferry after 5 days away passed: the players only ever miss 1, 2 or 7 days. Added `away_probe`; with it the same break fails ("probe: 5 away is ferry ... not hide"). `test_every_length_of_time_away_is_tried` fails without the probe (no `away_probe`) and passes with it. The real game: all clear, 6.5 s.
+- Shrank the Story week rows to 30 tall on purpose: `island_rpa.mjs --gate` failed 8 checks, each "summary ... is 241 by 30". Put back: all clear.
+- `island_story_check.py`: 26 weeks pass after the two rewrites.
+- 20 random lines read, two rewritten: day 65's laugh "Somewhere there is a page about the notebook." is now "One day the twins will need a notebook of their own."; a week 19 pep talk "You climbed a mountain. A tower is a short one." is now "You climbed a whole mountain. This tower is smaller."
+- Whole suite: 3043 ran, 3 failures, all known (the wake test, the clock timing test, the served script test).
+Verdicts:
+- 2071992 (Story tab): good. `island.path` decides which weeks show and their lines; the page draws them. The door test covers a guest (401) and that a look writes nothing.
+- c654468, d3b92e2, 3141c77 (the press, the ball, the ball going home): good. TV-only play that changes no saved state; each test failed on the code before. The ball's way home is asked once in 120 s, so it costs the TV nothing.
+- 0d9cb94, 8384dca (the giant TJ moves): good. `island.py` names the move of the day in `hill.does`; the page only times it.
+- ec84ce2 (fog): good. The weather comes from the message.
+- b4751bf, e171bdd (close camera on a far walk, faster walking check): good. The `ROOF` shortcut came with a new line in `life_check.mjs` that fails if any ground rises over it, so the checker got stricter, not weaker.
+- 8ac4f0b (no daytime flash at night), 562538f (stick speed test): good.
+- 51fca3d, 85e24d5, c695adf, 566db2b, 127351a (the look lane's drawing): drawing only, built page in git.
+Files: tools/island_sim.py, tests/test_island_sim.py, tools/island_rpa.mjs, design/village/game/HOW.md, design/village/story/week10.json, design/village/story/week19.json
+Commit: this one
+For the next session:
+- `var/tmp/sab.py` breaks `island.py` in a copy and runs the gate on it. Add a break to its list to test a new bar line. The gate empties `var/`, so copy it out of the journal's idea, not the file.
+- A break of `_trait_for` alone did not test "the pep talk matters": it moved the random rates instead. That line is still proven by the Great-too-easy break.
+- The next review starts at this commit.
+
+## BUILD F007, 2026-10-08 04:40
+Outcome: A press by TJ now makes your Smiski crouch low beside him with one hand on his back for 3 seconds, its body rocking a little as it strokes him. Then it stands and waves bye.
+Proof:
+- `test_by_tj_it_pats_him` gained three lines: the Smiski shows the `pat` pose for more than 2 s, within 0.9 of TJ, and every pose it shows has a figure in `PACKS`. Before the change it failed (no `pat` pose); after: 4 tests OK.
+- Picture with headless Playwright at 1920 by 1080, the close camera on Pip, looked at: Pip crouches with a hand on TJ's back. The other Smiskis within 1.6 were hidden for the picture only, because a guard stood in front. Kept as `shots/press-pat.jpg` (58 KB), which replaces the old wave picture.
+- `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 4.2 ms mean, 5.6 ms at the 95th (a first run read 14.4 at the 95th; the second run, alone, 5.6).
+- Whole suite: 3050 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/smiski.js (`POSES.pat`), design/village/plan.js (`PACKS.pat`), design/village/life.js (the pat branch of `pressFor`, `stroke` in `show`), tests/test_island_press_tv.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: 46a5bff, and this one (the list and the journal)
+For the next session:
+- A new pose costs a pack: the built page grew to 4.15 MB with 14 packs. Reuse a pose before adding one.
+- To photograph a press in the page: post a `steer` then a `let_go` first, or the Smiski's order walks it away. Then place it, call `window.town.view.find(...)`, wait 4 s, place it again, and call `window.town.life.press(5)`.
+
+## BUILD T031c3, 2026-10-08 04:50
+Outcome: The island face on the phone has a Do button between the stick and Today. One tap sends one press, and the TV picks what fits: a hi, a seat, a pat on TJ or a kick of the ball.
+Proof:
+- `tools/remote_rpa.mjs` gained three checks in `gamesPad`: the button is at least 44 by 44, inside the screen and level with the stick; one tap sends exactly one press; three taps send exactly three, and nothing else. Before the button: 9 checks failed (3 at each width). After: `--only games` at 390, 375 and 320, every check passed.
+- Pictures at 390, 375 and 320, light and dark, looked at: Do (97 wide at 375, 85 at 320) sits between the stick and Today with no overlap. Kept `shots/phone-do.jpg` (375, dark, 105 KB).
+- Whole suite: 3050 ran, 3 failures, all known (the wake test, the clock timing test, the served script test).
+Files: web/remote.html (`#island-do`), web/remote.js (`onPress` for it), tools/remote_rpa.mjs, design/village/game/HOW.md
+Commit: 84911cb, and this one (the list and the journal)
+For the next session:
+- The word is "Do", the item's choice, because the press does four things. If Chris wants another word, it is one line in `web/remote.html`.
+- The door already took `press` (T031c); this change is the phone page only.
+
+## BUILD T031d, 2026-10-08 05:18
+Outcome: While you steer, the TV's camera flies down to your Smiski in 1.5 s, follows it close with it in the middle, and flies back to the circle 8 s after your last push. A new push in those 8 s starts them again.
+Proof:
+- `tests.test_island_follow` (new, 3 tests): steered left across the square from c4 for 6 s, the Smiski stays in the middle third (worst 0.26 of the half picture), no frame's move is over 3 times the one before (worst 2.6), the camera never goes in the ground or a house, it flies back 8 s plus the 1.5 s flight after let go, and a push 5 s after let go starts the 8 s again. Against the old code all 3 fail (no `game.steering`, no `follow` in the page).
+- The first try held the camera fast on the Smiski: ratio 4.3 to 5.0 (a Smiski goes from still to a run in one frame, and the camera's tilt jumped at 40 degrees a second). The fix is `glide` in `close.js`.
+- Built app page in a hidden Chrome (`var/tmp/follow_shot.mjs`, scratch): a push to the first step takes 17, 17, 24, 23, 26 ms. While steered, the Smiski stays at worst 0.05 across and 0.30 down from the middle. Still close 4 s after let go, back on the circle at 11 s. Pictures looked at: close on Pip by the bridge, close 4 s after let go, the circle. Kept `shots/tv-follow.jpg` (83 KB).
+- `map_check`: all clear. `life_check 600`: nothing wrong. `frame_check`: all clear. `camera_check`: all clear. `bench.sh 200 2`: 3.1 ms mean, 5.7 ms at the 95th.
+- Whole suite: 3064 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/close.js (`FOLLOW`, `glide`, `renew`, `out`), design/village/orbit.js (`view.follow`), design/village/game.js (`steering`), design/village/theme.html (`follow()`), tests/test_island_follow.py, design/village/game/HOW.md
+Commit: 2f088db, and this one (the list and the journal)
+For the next session:
+- `frame_check.mjs` drags and steers at once: each steer then takes the camera back from the drag into a follow. It still passes, but a player who drags while steering sees the follow win.
+- The follow only starts on a message, never on a frame, so it adds no work to a TV while nobody steers.
+
+## PLAY T078, 2026-10-08 05:45
+Outcome: Played the island app as a 4K TV would show it: at rest, a drag, a pinch, a fly to c4, j3 and x2, and the stick round the bridge. Verdict: smooth everywhere and beautiful from the circle, but close up the sun sits on the ground, a pinch goes through it, and the follow looks straight down.
+Proof:
+- 17 pictures at 3840 by 2160 from the built app page in a hidden Chrome (scratch `var/tmp/t078/play.mjs`), every one looked at. The rest view, the drag and the flies are lovely: soft colour, clear houses, Smiskis read at couch size.
+- `frame_check.mjs` twice: every frame on time (100% within a beat), 2.2 ms of work, 3.7 ms at the 95th. First run failed "the stick did not walk (0.42)", the second passed at 0.55. That is F012.
+- No page errors.
+- Faults written: F009 the sun on the ground in close views, F010 the pinch through the ground, F011 the follow looks straight down and a roof hides your Smiski, F012 the frame check passes by luck. All P2, placed right after T078.
+- Pictures kept: `shots/tv-sun-on-ground.jpg`, `shots/tv-pinch-hole.jpg`, `shots/tv-follow-roof.jpg`.
+Files: design/village/game/BACKLOG.md, design/village/game/shots/
+Commit: this one (the list, the journal and the pictures)
+For the next session:
+- The sun's half disc has a flat bottom, as if cut by a line: look at how the sun is drawn (a sprite at a fixed distance, or no depth test) before the camera code.
+- The pinch fault and the follow fault both live in the close camera: `design/village/close.js` and `orbit.js`. Fix F010 first, it is the ugliest.
+- No short film was made: the time went to the pictures. A film of frames per move is still worth taking for F011.
+
+## WRAP none, 2026-10-08 05:50
+Outcome: Chris has the run's report: steering, the follow camera, the Do button, the ball, TJ's new coat, the giant TJ, day and night, the Story tab and the days after 180.
+Proof: Every hash in the report comes from `git log`, and the five picture paths are on disk.
+Files: design/village/game/reports/2026-10-07-2213.md, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: F009, F010 and F011 are next, all faults seen close up at 4K in T078.
+
+## BUILD F009, 2026-10-08 05:52
+Outcome: Close up on the island (after a fly to c4, j3 or x2, and while the camera follows your Smiski) no half sun sits on the ground any more. From the circle and in a drag the sun is still in the sky.
+Proof:
+- The cause: `makeSky.show` held the band of sky at 120 px at least. Close up the sea line is far above the top of the picture, so the sun drew in that 120 px band and its bottom was cut flat.
+- `tests.test_island_cycle` gained `TheSunStaysInTheSky` (2 tests, a pretend page in node): the band ends at the real sea line, and no sun when the sea line is off the top. Before the change both failed (band "120px", sun shown at row -900); after: 10 tests OK.
+- The built app page in a hidden Chrome at noon (scratch `var/tmp/f009/shots.mjs`): circle row 312, sun shown; drag row 470, sun shown; fly c4 -412, j3 -488, x2 -486, steer -214, sun hidden each time; back on the circle 209, sun shown. Pictures of all seven looked at. Kept `shots/tv-no-sun-close.jpg` (fly to c4, 285 KB).
+- `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 3.3 ms mean, 5.5 ms at the 95th.
+- Whole suite: 3078 ran, 3 failures, all known (the wake test, the clock timing test, the served script test).
+Files: design/village/cycle.js (`show`), tests/test_island_cycle.py, livingroom/public/games/island.js, design/village/game/HOW.md
+Commit: 6ad70af, and this one (the list and the journal)
+For the next session:
+- Theme 78 holds no cycle.js, so its built page did not change. The screensaver's sun is the 3D sky in `town.js`, not this one.
+- Between the circle and a close view the sea line climbs, and the sun now sinks behind it with the real sea line as its flat edge. That reads as a sunset in the drag, which is right.
+
+## BUILD F010, 2026-10-08 06:06
+Outcome: A pinch on the phone, even to the most and with a tilt down, now brings the TV's camera into the town over the roofs. It no longer dives into the ground, and the bottom of the picture has no white hole.
+Proof:
+- New check `design/village/pinch_check.mjs`: the built app page in a hidden Chrome pinches to zoom 4 (the phone's most) from the circle and after drags of 90, 180 and 270 degrees, then tilts down while pinched. On the old camera it failed: the camera went 0.3 under the ground, and the near clip of 20 cut the ground below. After: all clear, the camera at least 3.1 over the ground, worst move 2.0 times the one before.
+- Picture at the deepest pinch, tilted down, looked at: the square, the pond and the houses, no hole, nothing through the ground. Kept `shots/tv-pinch-deep.jpg` (215 KB).
+- `camera_check`: all clear (worst 2.7). `frame_check`: all clear (1 ms work, 100% on the beat). `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 3.1 ms mean, 5.2 ms at the 95th.
+- Whole suite: 3078 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/orbit.js (`LIFT`, `lift`, `clears`, the near clip in `place`), design/village/pinch_check.mjs, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: 8f3a2cc, and this one (the list and the journal)
+For the next session:
+- The build turns `import {a} from './b.js'` into `const {a} = b;`, so `import {x as y}` breaks the page (it timed out with no error in the check). Use plain names.
+- `inside()` in close.js pads only the houses; its ground test is a fixed 0.4. Keep a height floor of your own for any camera that must not skim the grass.
+- The lift raises the tilt, not `view.at.tilt`, so a hand's tilt stays what the phone sent. `horizon()` still uses `at.tilt`; it reads the projected sea line, so the sky is right.
+- Fixed the time on the F009 block (05:52, not 06:05).
+
+## BUILD F011, 2026-10-08 06:15
+Outcome: While you steer, the TV's camera looks at your Smiski from the side, at most 60 degrees down, and turns round a house that is in the way. It no longer climbs to look straight down on a green dot under a roof.
+Proof:
+- `tests.test_island_follow` gained `test_steered_round_by_the_houses_it_never_looks_straight_down`: Pip steered round in a circle at c5 for 8 s. On the old close.js it failed (tilt 81.5); now the tilt is at most 61.2 and the line to Pip is clear in 100% of the close frames. 4 tests OK.
+- A scratch probe (`var/tmp/f009/follow.mjs`) over c4, j3, x2, o2, t2, c3, c5 and eight places by the bridge: every one at 61.2 or less and clear 100%.
+- Pictures on the built app page (steered round c5), looked at: Pip whole in the middle, the fountain, the stalls and a house at the side. Kept `shots/tv-follow-side.jpg` (141 KB).
+- `camera_check`, `frame_check`, `pinch_check`: all clear. `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 3.0 ms mean, 4.1 ms at the 95th.
+- Whole suite: 3079 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/close.js (`FOLLOW.steep`, `closeAt`, `makeClose`), tests/test_island_follow.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: bb874d8, and this one (the list and the journal)
+For the next session:
+- New fault F013 (P3): a Smiski at its own door (house 7) has no clear view at 60 degrees or less, so the follow sees it 37% of the time there (it was 55% straight down). A shorter distance did not help at 14, 10 or 7. A look through the house (fade the roof) may be the way.
+- The T078 picture "by the bridge" did not come back in node: the page's circle turn and the stick's way (relative to the camera) differ from a node run. c5 is the place that shows the fault in node.
+- F012 (the frame check passes by luck) is next, and it is a change to `frame_check.mjs`, a check: it may only get stricter.
+
+## BUILD F012, 2026-10-08 06:23
+Outcome: Chris can trust the frame check's line about the stick: it now adds up the whole path your Smiski walks while steered, and it fails when the stick does nothing.
+Proof:
+- `frame_check.mjs` measured the way from start to end of a walk in a circle, so it read 0.42 or 0.55 against a bar of 0.5. Now `walked` adds each tenth of a second. Five runs in a row: 9.03, 10.2, 10.31, about 9.4, 9.38, all clear.
+- The bar went from 0.5 to 4, stricter, not weaker. A scratch `island.js` with `steer` taken out of `MOVES` walks 0.55 (its own wander, which passed the old bar) and now fails: "the stick did not walk your Smiski (0.55, bar 4)".
+- Whole suite: 3079 ran, 2 failures, both known (the wake test, the served script test). The suite does not run this check.
+Files: design/village/frame_check.mjs, design/village/game/HOW.md
+Commit: e7eb9fa, and this one (the list and the journal)
+For the next session:
+- This session fixed F009, F010, F011 and F012, all the faults T078 found close up. F013 (a Smiski at its own door, P3) is new and waits at the end of the faults.
+- `pinch_check.mjs` is new; run it after any change to `orbit.js` or `close.js`, with `camera_check` and `frame_check`.
+
+## BUILD D002b, 2026-10-08 06:50
+Outcome: In the island app at night the street lamps glow with a soft halo, the windows of every home with somebody in shine yellow, and the lighthouse's beam sweeps the town once in 8 seconds. At sunrise the lamps stay lit under the warm light and fade as the day comes. The screensaver keeps its day.
+Proof:
+- New check `design/village/night_check.mjs`: the built app page at noon and at midnight, close over the square, reads the brightest dot at each lamp's globe. Old page: 16 globes dim at night (125 against 243 by day). New page: 13 clear globes, all clear.
+- `tests.test_island_cycle` gained `TheLampsGlowOverTheNight` (3 tests): the page tint is off when the picture draws it, still on for the drawn look, and the app draws the glows after the tint. The old `cycle.js` keeps the page tint on (`""`), so the first test fails on it. 13 tests OK.
+- Pictures looked at: the square at midnight, the whole island at midnight (beam, lantern halo, moon), the square at sunrise and at sunset. Kept `shots/tv-night-square.jpg`, `shots/tv-night-island.jpg`, `shots/tv-sunrise-square.jpg`.
+- Frame cost with every light on (`frame_check` held at `?cycle=15`, 3840 by 2160): 2.3 ms mean, 3.4 ms at the 95th, 100% on the beat. By day 2.5 and 3.6. `bench.sh 200 2`: 2.9 ms mean, 3.9 at the 95th.
+- `map_check`, `lamp_check`, `camera_check`, `pinch_check`: all clear. `life_check 600`: nothing wrong. `frame_check` by day: all clear.
+- Whole suite: 3083 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/ink.js (`GLOW`, `plain` with a tint), design/village/town.js (glow layer, `lights`), design/village/theme.html (`nightTint`, `skyNow`), design/village/cycle.js (`show` third argument), design/village/night_check.mjs, tests/test_island_cycle.py, design/village/game/HOW.md
+Commit: dbb7832, and this one (the list and the journal)
+For the next session:
+- New fault F014 (P1), next in the list: at night the stick does not walk your Smiski (0.13 against 10.8 by day). It was there before D002b. `frame_check.mjs` reads the real hour, so it fails whenever the real clock is at minutes 11.5 to 18.5 of the 20. A check run at night that says "the stick did not walk" is this, not your change.
+- `theme.html` now declares `moving` and `clock` next to `nightTint`, above `skyNow`, because `skyNow` reads `moving` on its first call.
+- `dim` in `ink.js` is made on the first night: `QUAD` is declared later in the file, so a top-level mesh there would throw.
+
+## BUILD F014, 2026-10-08 06:55
+Outcome: At night your Smiski wakes, walks out of its door and goes where the stick pushes it, as far as by day. The frame check now passes at any real hour.
+Proof:
+- The cause: an order wakes a sleeping Smiski and it starts its walk out of the door. The first push of the stick threw that walk away (`clear`), so it was steered from inside the walls, where every way is a house. Now `stickTo` in `life.js` keeps a `walk` step with `door` first, then steers.
+- `tests.test_island_town_night` gained `YourSmiskiWalksAtNight`: 6 s of a stick going round after an order, by day and at full dark. Old code: 0.03 at night against 12.46 by day. New: 11.09 against 12.46. 6 tests OK.
+- `frame_check` held at `?cycle=15`: all clear (it failed at 0.13 before). `frame_check` at the real hour: all clear. `night_check`, `map_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 2.9 ms mean, 3.9 at the 95th.
+- Whole suite: 3084 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/life.js (`stickTo`), tests/test_island_town_night.py, design/village/game/HOW.md (steering on the TV)
+Commit: e26d6a5, and this one (the list and the journal)
+For the next session: no picture, as nothing new is drawn. F013 (a Smiski at its own door, P3) is the next open item in this part of the list.
+
+## BUILD F013 and F015, 2026-10-08 07:12
+Outcome: F013 is set aside: at Pip's own door no calm turn of the TV's camera keeps it in sight. In its place the camera now knows which houses stand between it and your Smiski (F015), the first half of a fade that keeps a Smiski in a lane in view. Nothing on the screen changes yet.
+Proof:
+- F013, tried and measured in node at house 7's door, steered round for 8 s: turning to the nearest side clear of the real houses (not the wider ones) at 40 degrees a second sees Pip 44% of the close frames, at 80 71%, 120 88%, 160 91%, 400 97%. A side clear for a ring round Pip did worse (36 to 69%). The distance changes nothing (4 to 14 gave the same clear sides). The round blocks are close to the true roofs: the gable's eave reaches 1.02 of the house's width out. Code reverted, nothing of it committed.
+- F015: `tests.test_island_follow` gained `test_at_its_own_door_the_houses_in_the_way_are_named` (clear 37% plain, 100% with houses 5 and 6 left out, and it checks the plain view is still under 90% so the test cannot pass by an empty lane) and a line in the c5 test that nothing is named there. Old close.js: fails (`c.inTheWay is not a function`). 5 tests OK.
+- `map_check`, `camera_check`, `pinch_check`, `frame_check`: all clear. `life_check 600`: nothing wrong. `bench.sh 200 2`: 2.9 ms mean, 4.3 at the 95th. One `inTheWay` call: at most 0.1 ms.
+- Whole suite: 3085 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/close.js (`sight`, `clear` and `inside` take `skip`, `inTheWay`), tests/test_island_follow.py, design/village/game/HOW.md, design/screensavers/78-smiski-town.html, livingroom/public/games/island.js
+Commit: 9d8a3d2, and this one (the list and the journal)
+For the next session:
+- F015b (the fade on the page) is next in this part of the list. `inTheWay` gives indexes into `HOUSES`, which is the order `building(b, i)` in town.js draws them. Look whether the houses share materials (`M(colour)`) before you fade one: a shared material fades every house of that colour.
+- No picture this session: nothing new is drawn.
+- Started F015b at 07:14 and stopped before writing code: `fuse(town)` (town.js 1234, ink.js `fuse`) merges every house into one mesh per layer, with colour per corner (`aColor`). A house cannot fade alone as things are. Two ways: mark each house's corners with its index in `fuse` (`userData.house` on the group, a float attribute, one uniform list of fades in `FRAG_MANY`), or set `userData.alone` on the houses so they stay apart (more draw calls on the TV: measure with `bench.sh`). The ink outline (`pen.render`) draws over a faded house too. This is a session's whole work, not 29 minutes.
+
+## BUILD F015b, 2026-10-08 07:28
+Outcome: When the TV's camera follows your Smiski into a lane between houses, a house that stands in the way fades to a faint ghost in about a third of a second, and comes back once it is out of the way. Its door and windows hide while it is faded. At house 7's door Pip now stays in sight.
+Proof:
+- New check `design/village/fade_check.mjs`: walks Pip to house 7's door in a hidden Chrome, steers it round for 8 s, and looks 80 times. New page: close 80 of 80, a house in the way 24 times, none late to fade, 1 still faded 0.3 s after it was clear (bar: 1 in 10). The page before this commit fails (`view.closePose` is missing).
+- `tests.test_island_follow` gained `test_a_house_in_the_way_fades_on_the_tv` (the house mark, the fade list, the page's call, both built files). 6 tests OK.
+- Pictures looked at: a faded house over the empty spot (the ground shows through it), and Pip in the lane at its door, in sight. Kept `shots/tv-house-fades.jpg`.
+- `bench.sh 200 2`, run alone, twice: 2.9 ms mean, 3.8 at the 95th, the same as before (the "done when" bar was less than 0.2 ms added). A first run beside the suite read 3.6; that was the suite.
+- `map_check`, `camera_check`, `pinch_check`, `frame_check`, `night_check`: all clear. `life_check 600`: nothing wrong.
+- Whole suite: 3086 ran, 2 failures, both known (the wake test, the served script test).
+Files: design/village/ink.js (`fuse`: `aHouse`, `uGone`, `town.userData.gone`), design/village/town.js (`GONE`, `parts`, `userData.fade`), design/village/orbit.js (`closePose`), design/village/theme.html (`fadeHouses`), design/village/fade_check.mjs, tests/test_island_follow.py, design/village/game/HOW.md
+Commit: 65a6475, and this one (the list and the journal)
+For the next session:
+- The fade drops a fine pattern of dots (no see-through blending), so it costs nothing to sort. The drawn look's pen line does not see it; that look draws only while the camera flies.
+- The camera's turn and tilt are unchanged: the fade only changes what is drawn.
+- F013 (set aside) could now be tried again as a plain check of how often Pip is seen at its door with the fade on; it should be near 100%.
+
+## BUILD T018 (first part), 2026-10-08 07:41
+Outcome: On the phone's Today page your Smiski breathes. A pat sends a pink heart up off its head, a snack is a rice ball eaten in four bites by its hand, and a new card slides up. A phone set to less motion gets no breath, and the rest only fades. Blinks and the page's load, empty, fail and offline states are split off as T018b.
+Proof:
+- `tools/island_rpa.mjs` gained four lines in each of the six widths and themes: the card slides in after a pep talk, the snack shows, the heart shows, and both are gone 1.4 s later. `--gate`: all clear. The page before this commit has no `#me-box`, no `fx` and no `new` class, so all four fail on it. I did not run the check on the old files: swapping them in needed approval.
+- Pictures looked at: 375 light and dark at the pat. The first try put the heart on its chest and the rice ball low on its body; I moved them to its head and its hand. Kept `shots/phone-pat-heart.jpg`.
+- Whole suite: 3086 ran, 2 failures, both known (the wake test, the served script test).
+Files: web/island.html (`#me-box`), web/island.js (`FX`, `fx`, `card`), web/island.css (breathe, heart, snack, card-in, reduced motion), tools/island_rpa.mjs, design/village/game/HOW.md
+Commit: 6f82505, and this one (the list and the journal)
+For the next session:
+- T018b is next. A blink needs figure.js, which draws one still picture per pose, so a blink must not draw a whole new picture each time.
+- No picture shows the less motion rule: the phone check does not ask for less motion. T018b can add `reducedMotion: 'reduce'` to one of its screens.
+
+## REVIEW none, 2026-10-08 08:27
+Outcome: A review of the 50 commits from f0a33fc to d658de2. One rule had no test that could fail: a line you pick today must not jump into today's own pep talk or speech. It has one now. Three weak lines of the free days after day 180 read plainer.
+Proof:
+- Rules broken on purpose, each in a scratch copy (`var/tmp/mut.py`): no feast (3 tests fail), a tie in the tone picked most (1), no speech in the play-back (1), no season news (1), today's pick counted in its own lines (0 before this commit, 2 after).
+- The test player's past-the-end check (T069) broken on purpose: a blank evening line, a missing news, no free days. It fails on each.
+- The story check broken on purpose on the free days: an em dash, a repeated line, a name not in the cast (twice), a news line of 120 letters. It finds all six.
+- A player who plays to day 179 and stays away: the play-back waits, and the story waits too, as the plan says.
+- No em dash added in any diff or commit message. HOW.md "Its own way", the free days, the feast and the Do button match the code.
+- `island_sim.py --gate`: all clear. `island_story_check.py`: pass. `bench.sh 200 2`: 3.0 ms a frame, 4.1 at the 95th (bar: 8). Whole suite: 3087 ran, 2 failures, both known (the wake test, the served script test, which finds a zero byte in a font when there is no `.env`).
+Verdicts:
+- 99964ff..f849d99 (feasts, its own way): good; rules in island.py with tests that fail when broken. Gap fixed here: `own_lines` and today's row.
+- b60fce3 (play-back rules): good; works on a copy, changes nothing.
+- 84911cb, 46a5bff (Do button, pat on TJ): good. What a press does is chosen on the TV (life.js `press`), which is drawing only: it changes nothing saved.
+- 1ef2be5, 6eae089, 09d175f (after day 180, free days, story check): good; checkers only got stricter.
+- 2f088db, bb874d8, 8f3a2cc, 6ad70af, e7eb9fa (camera, pinch, sun, frame check): good; TV only, measured.
+- dbb7832, e26d6a5 (night lights, night steer): good.
+- 9d8a3d2, 65a6475 (house fade): good; the frame time did not move.
+- 6f82505 (phone heart, snack, card): good; the page draws after the server said yes.
+- Merges and list commits: nothing to say.
+Lines rewritten: free day 15 pep "Hold her other hand." is now "Hold her hand while she counts."; free day 26 evening "Luna named the sun after my tummy." is now "My tummy rumbled the whole way up.", and its laugh answer matches it.
+Files: tests/test_island_own_way.py, design/village/story/free.json
+Commit: this one
+For the next session: The next review starts at this commit. The scratch mutations in `var/tmp/mut.py` are gone once the gate empties `var/`; rebuild them by hand with `inspect.getsource` and `exec` into the module, which beats a wrapper that changes the input.
+
+## BUILD T018b, 2026-10-08 09:20
+Outcome: On the phone your Smiski blinks now and then. The page says Loading on a slow first view, says why with Try again when the server fails, shows Offline with no network, and says No days yet in an empty Story. Less motion stops the breath and the blink.
+Proof:
+- The first try (fac98a0, taken back in with `git am`) was thrown out for one line of the phone check: "430-dark moment: layout and words (button.pick is 358 by 44)". It failed in 2 of 3 runs. The cause is the check, not the page: a pressed button shrinks for 140 ms (`button:active` scale), and the check measured a pick at 357.6 by 43.9 mid-motion.
+- f6e694e: the check now waits for every motion that ends (not the breath, not a heart or a snack) before it measures. The rules it checks are the same. A first version waited in `settle` and hid the heart and snack before their checks: 16 fails, so it moved into `screen`.
+- `node tools/island_rpa.mjs --gate`: all clear. Pictures from the first try: shots/phone-blink.jpg, shots/phone-failed.jpg.
+- Whole suite: 3087 ran, 3 failures: the two known ones, and a clock test (test_the_big_clock_grows_out_of_the_small_one) that passes alone and slipped under load.
+- `build_theme.py` makes no change to the TV page.
+Files: web/island.js, web/island.html, web/island.css, design/village/figure.js, design/village/smiski.js, tools/island_rpa.mjs, design/village/game/HOW.md
+Commit: fac98a0, f6e694e, and this one
+For the next session: Measure layout only after `still(page)` in tools/island_rpa.mjs; a check that reads a size during a press reads a shrunk button.

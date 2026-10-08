@@ -1,0 +1,209 @@
+{
+  "week": 18,
+  "name": "My turn",
+  "days": [
+    {
+      "day": 120,
+      "kind": "wish",
+      "with": "tofu",
+      "at": "home",
+      "fits": "kind",
+      "news": "Nori carried Tofu's box up from the beach last night. It sits by your door now.",
+      "moment": "Tofu's box is next to my door. I want to help Tofu come out, a little at a time.",
+      "pep": {
+        "kind": "Sit by the box and say good morning. That is all.",
+        "silly": "Knock twice and hide. See if Tofu peeks.",
+        "brave": "Open your own door wide. Show Tofu how."
+      },
+      "turn": {
+        "great": "{name} says good morning to the box. A tiny voice says it back, and a foot comes out.",
+        "ok": "{name} sits by the box all morning. The lid lifts once, then shuts.",
+        "oops": "{name} opens its own door too fast. The squeak makes Tofu squeak, and they both jump."
+      },
+      "evening": {
+        "great": "I said good morning, and Tofu said it back. One foot came out, a very small foot.",
+        "ok": "The lid lifted once today. I did not say anything about it, and I think that helped.",
+        "oops": "My door squeaked, Tofu squeaked, and we both jumped. Wasabi will write that down."
+      },
+      "answers": {
+        "comfort": "A little at a time is the right speed.",
+        "teach": "Say the same hello each day. It gets easier.",
+        "laugh": "Two squeaks at once. Wasabi has a new page."
+      }
+    },
+    {
+      "day": 121,
+      "kind": "small",
+      "with": "tofu",
+      "at": "home",
+      "fits": "silly",
+      "news": "TJ slept on your doormat again last night. Tofu's box was right next to TJ.",
+      "moment": "I want to show Tofu my doormat. It is a very good doormat, and TJ agrees.",
+      "pep": {
+        "silly": "Tell Tofu the doormat is the best seat on the island.",
+        "kind": "Let Tofu sit on it first. You can stand.",
+        "curious": "Ask Tofu which corner looks best."
+      },
+      "turn": {
+        "great": "{name} sits on the doormat and pats it. Tofu climbs out and sits on one corner.",
+        "ok": "{name} shows Tofu the doormat. Tofu looks at it from the box for a long time.",
+        "oops": "{name} pats the doormat, and TJ gets there first. Tofu squeaks at TJ, then says sorry."
+      },
+      "evening": {
+        "great": "Tofu sat on one corner of my doormat! A small corner, but it is a start.",
+        "ok": "Tofu looked at my doormat for a long time. I did that with my door once.",
+        "oops": "TJ took the doormat first. Tofu squeaked at TJ and said sorry to a cat."
+      },
+      "answers": {
+        "comfort": "You shared your best spot. That is a lot.",
+        "teach": "Leave room for Tofu. Do not fill the space.",
+        "laugh": "TJ wins every doormat. It is the rule."
+      }
+    },
+    {
+      "day": 122,
+      "kind": "small",
+      "with": "tofu",
+      "at": "market",
+      "fits": "curious",
+      "news": "Mochi left a roll on Tofu's box every night this week. She says it was not her.",
+      "moment": "Tofu came with me to the market and hid. I want to find where Tofu went.",
+      "pep": {
+        "curious": "Look somewhere small. Tofu likes small.",
+        "kind": "Ask Mochi to help look. She sees everything.",
+        "silly": "Call out the name of a roll. Tofu might answer."
+      },
+      "turn": {
+        "great": "{name} finds Tofu in a teacup on Mochi's stall. Mochi puts the teapot far away.",
+        "ok": "{name} looks for an hour. Then a teacup on Mochi's stall says, \"Sorry.\"",
+        "oops": "{name} picks up a teacup, and it squeaks. {name} nearly drops Tofu in the sugar."
+      },
+      "evening": {
+        "great": "Tofu hid in one of Mochi's teacups. Mochi moved the teapot far away, to be safe.",
+        "ok": "I looked for an hour. Then a teacup said sorry, and it was Tofu.",
+        "oops": "I picked up a teacup, and Tofu was in it. I nearly dropped Tofu in the sugar."
+      },
+      "answers": {
+        "comfort": "You found Tofu without a fuss.",
+        "teach": "Hiding places tell you a lot. Tofu picked a warm one.",
+        "laugh": "Tofu with sugar. Mochi would give it a name."
+      }
+    },
+    {
+      "day": 123,
+      "kind": "small",
+      "with": "pico",
+      "at": "playground",
+      "fits": "brave",
+      "news": "Nav Nav and McGov hid behind the slide all night. They want to make the new one jump.",
+      "moment": "The twins keep jumping out at Tofu. I want to ask them to stop, nicely.",
+      "pep": {
+        "brave": "Stand in front of Tofu. Ask Nav Nav to stop.",
+        "kind": "Ask the twins to play with Tofu, not at Tofu.",
+        "curious": "Pull Nav Nav for a chat. Ask why they jump."
+      },
+      "turn": {
+        "great": "{name} asks Nav Nav to stop, and Nav Nav says sorry. McGov says sorry too, a bit louder.",
+        "ok": "{name} asks the twins to stop, and Nav Nav stops. McGov jumps out once more, then stops.",
+        "oops": "{name} steps up to talk, and the twins jump out at it instead. Tofu laughs, very small."
+      },
+      "evening": {
+        "great": "I asked Nav Nav to stop, and the twins said sorry. I was not loud, and it still worked.",
+        "ok": "The twins stopped, mostly. McGov did one more jump, but it was a small one.",
+        "oops": "The twins made me jump instead of Tofu. Tofu laughed, so it was fine, really."
+      },
+      "answers": {
+        "comfort": "You stood up for Tofu. Tofu saw it.",
+        "teach": "Asking nicely works more often than you think.",
+        "laugh": "They got you instead. You make a good jump."
+      }
+    },
+    {
+      "day": 124,
+      "kind": "big",
+      "with": "tofu",
+      "at": "market",
+      "fits": "brave",
+      "news": "Mochi baked a very small roll last night. She says it is for a very small hello.",
+      "moment": "Today Tofu says hi to Mochi. I want to give Tofu a pep talk first, like you do.",
+      "pep": {
+        "brave": "Tell Tofu one hi is enough. Then stand close.",
+        "kind": "Tell Tofu that Mochi's type on paper is small and shy.",
+        "silly": "Tell Tofu the worst that happens is a free roll."
+      },
+      "turn": {
+        "great": "{name} talks to Tofu, and Tofu walks up to Mochi and says, \"Hi.\" Mochi cries a little.",
+        "ok": "Tofu says hi from behind {name}. Mochi hears it anyway and waves.",
+        "oops": "Tofu says hi to the wrong stall. {name} turns Tofu round, and Tofu says it again."
+      },
+      "evening": {
+        "great": "I gave Tofu a pep talk, and Tofu said hi to Mochi! Mochi cried a little, the happy kind.",
+        "ok": "Tofu said hi from behind me. It counts, I said hi from behind a stall once.",
+        "oops": "Tofu said hi to the fish stall first. Then I turned Tofu round, and it worked."
+      },
+      "answers": {
+        "comfort": "You gave someone a pep talk. That is my job, and you did it well.",
+        "teach": "After a big hi, a small rest. Let Tofu sit.",
+        "laugh": "The fish stall got a hi too. Lucky fish."
+      }
+    },
+    {
+      "day": 125,
+      "kind": "weekend",
+      "with": "tofu",
+      "at": "playground",
+      "fits": "silly",
+      "news": "The twins oiled the swing last night, so it does not squeak. They say it was for Tofu.",
+      "moment": "It is playground day. I want Tofu to try the swing, just once.",
+      "pep": {
+        "silly": "Swing first and make a funny face at the top.",
+        "kind": "Hold the swing still while Tofu gets on.",
+        "brave": "Tell Tofu you will push, but only a little."
+      },
+      "turn": {
+        "great": "Tofu sits on the swing, and {name} gives one tiny push. Tofu squeaks, the good kind.",
+        "ok": "Tofu sits on the swing and does not move. {name} says that counts, and Tofu agrees.",
+        "oops": "{name} shows the swing and swings so high its hat flies off. Tofu catches it."
+      },
+      "evening": {
+        "great": "Tofu went on the swing! One tiny push, and a squeak of the good kind.",
+        "ok": "Tofu sat on the swing and did not swing. I said that counts, and it does.",
+        "oops": "My hat flew off on the swing, and Tofu caught it. Tofu was very proud."
+      },
+      "answers": {
+        "comfort": "You let Tofu go at Tofu's speed.",
+        "teach": "Go first, then let Tofu try. It shows it is safe.",
+        "laugh": "Tofu caught your hat. You have a fan."
+      }
+    },
+    {
+      "day": 126,
+      "kind": "weekend",
+      "with": "poco",
+      "at": "playground",
+      "fits": "kind",
+      "news": "McGov made a sign for the playground last night. It says the swing is for Tofu, mostly.",
+      "moment": "McGov made Tofu a sign, to say sorry for the jumps. I want to help McGov give it.",
+      "pep": {
+        "kind": "Stand with McGov while McGov gives the sign.",
+        "silly": "Ask McGov to read the sign in a big voice.",
+        "curious": "Ask McGov what mostly means on the sign."
+      },
+      "turn": {
+        "great": "McGov gives Tofu the sign, and Tofu hugs the sign. Nav Nav says it was a Nav Nav idea.",
+        "ok": "McGov holds up the sign, and Tofu reads it from the box. Tofu nods, slowly.",
+        "oops": "{name} holds the sign upside down. McGov says that is how Tofu reads anyway."
+      },
+      "evening": {
+        "great": "Tofu hugged McGov's sign. Nav Nav called it a Nav Nav idea, and McGov said only a bit.",
+        "ok": "Tofu read the sign from the box and nodded. That is a big nod, for Tofu.",
+        "oops": "I held the sign upside down. McGov said Tofu reads that way, so we kept it."
+      },
+      "answers": {
+        "comfort": "You helped McGov say sorry. That is a kind job.",
+        "teach": "Help someone make up, then step back.",
+        "laugh": "Upside down is a style. McGov says so."
+      }
+    }
+  ]
+}

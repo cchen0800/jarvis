@@ -1130,6 +1130,56 @@ async function gamesPad(browser, width, height) {
   ok(pinch.length >= 2 && Math.abs(pinch.at(-1).zoom - 3) < 0.05 && pinch.every(l => l.turn === pinch[0].turn) && isl.at(-1)?.a.let_go === true,
     'a pinch on the pad comes closer, and lifting both fingers lets go', JSON.stringify(pinch.at(-1)));
   ok(pinch.length && Number.isInteger(pinch[0].drag) && pinch[0].drag !== drag1, 'the next touch is a new drag', `${drag1} then ${pinch[0]?.drag}`);
+  // The stick (T031b): a thumb pushed right, left, up and down sends steers
+  // that point that way, no more than 10 a second, and let go when it lifts.
+  // The pad under the map sends no look while the stick is pushed.
+  const stickBox = await page.locator('#island-stick').boundingBox();
+  ok(stickBox && stickBox.width >= 72 && stickBox.x >= 0 && stickBox.x + stickBox.width <= width, 'the island face has a stick for the thumb', stickBox && `${Math.round(stickBox.width)} wide at ${Math.round(stickBox.x)}`);
+  const ways = {right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1]};
+  for (const [way, [dx, dy]] of Object.entries(ways)) {
+    isl.length = 0;
+    page.on('request', onIsland);
+    if (stickBox) {
+      const cx = stickBox.x + stickBox.width / 2, cy = stickBox.y + stickBox.height / 2, r = stickBox.width / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 60; i++) {   // out to the rim, then a wobble there for a second
+        const k = Math.min(1, i / 10) * 1.3, w = i > 10 ? Math.sin(i) * 0.08 : 0;
+        await page.mouse.move(cx + r * (dx * k + dy * w), cy + r * (dy * k + dx * w));
+        await sleep(16);
+      }
+      await page.mouse.up();
+      await sleep(400);
+    }
+    page.off('request', onIsland);
+    const steers = isl.filter(x => x.a.steer), last = steers.at(-1)?.a.steer;
+    const most = Math.max(0, ...steers.map(x => steers.filter(y => y.t >= x.t && y.t < x.t + 1000).length));
+    ok(last && Math.abs(last.x - dx) < 0.15 && Math.abs(last.y - dy) < 0.15 && steers.every(s => Math.hypot(s.a.steer.x, s.a.steer.y) <= 1.01),
+      `pushing the stick ${way} steers ${way}`, JSON.stringify(last));
+    ok(steers.length >= 3 && most <= 10, `the ${way} push sends at most 10 steers a second`, `${steers.length} steers, at most ${most} in one second`);
+    ok(isl.at(-1)?.a.let_go === true && isl.at(-2)?.a.steer && !isl.some(x => x.a.look || x.a.fly), `lifting the thumb after ${way} lets go, and the pad sends nothing`, JSON.stringify(isl.slice(-2).map(x => x.a)));
+  }
+  // The button beside the stick (T031c3): one real tap sends one press, and
+  // three taps send three. It sits beside the stick, inside the screen, and
+  // is big enough for a thumb.
+  const doBox = await page.locator('#island-do').boundingBox().catch(() => null);
+  ok(doBox && doBox.width >= 44 && doBox.height >= 44 && doBox.x >= 0 && doBox.x + doBox.width <= width && stickBox && Math.abs((doBox.y + doBox.height / 2) - (stickBox.y + stickBox.height / 2)) < stickBox.height / 2,
+    'the island face has a button beside the stick', doBox && `${Math.round(doBox.width)} by ${Math.round(doBox.height)} at ${Math.round(doBox.x)}, ${Math.round(doBox.y)}`);
+  for (const taps of [1, 3]) {
+    isl.length = 0;
+    page.on('request', onIsland);
+    for (let i = 0; i < taps && doBox; i++) { await page.touchscreen.tap(doBox.x + doBox.width / 2, doBox.y + doBox.height / 2); await sleep(250); }
+    await sleep(400);
+    page.off('request', onIsland);
+    const presses = isl.filter(x => x.a.press === true);
+    ok(presses.length === taps && isl.length === taps, `${taps} tap${taps > 1 ? 's' : ''} on the button send${taps > 1 ? '' : 's'} ${taps} press${taps > 1 ? 'es' : ''} and nothing else`, JSON.stringify(isl.map(x => x.a)));
+  }
+  if (SHOTS && stickBox) {   // the thumb held up and to the right, for the picture
+    const cx = stickBox.x + stickBox.width / 2, cy = stickBox.y + stickBox.height / 2;
+    await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + 30, cy - 30);
+    await page.screenshot({path: join(SHOTS, `${tag}-island-stick.png`)});
+    await page.mouse.up(); await sleep(300);
+  }
   // The map (T029b): a tap on five places sends five flies, each with its
   // place's node. The map lies on the pad, which stays big enough to drag on.
   isl.length = 0;
@@ -1181,6 +1231,23 @@ async function gamesPad(browser, width, height) {
   await settledFace(state);
   if ((await state()).up !== 'home') await page.tap('[data-home]');
   ok(await face('home', 8000) === 'home', 'the living room remote is on Home');
+  await sleep(500);
+  // The island in the living room too (Chris, 2026-10-07: "Deploy again for
+  // both"): the same button and face, and its presses go to the P3.
+  ok(!await page.evaluate(() => document.querySelector('#open-island').hidden), 'the living room remote has the Island button');
+  await page.locator('#open-island').scrollIntoViewIfNeeded();
+  await page.tap('#open-island');
+  const lisle = await face('island');
+  await sleep(1800);   // past the next read of the TV, which must agree
+  const lisleNow = await state();
+  ok(lisle === 'island' && lisleNow.up === 'island' && lisleNow.title === 'Island', 'a tap on Island brings up the island face in the living room, and it stays', `${lisleNow.up}: ${lisleNow.title}`);
+  const square = await page.locator('#island-map [data-fly="qs"] .dot').boundingBox();
+  if (square) await page.touchscreen.tap(square.x + square.width / 2, square.y + square.height / 2);
+  await sleep(500);
+  ok(sent.join() === 'game:island,island', 'the living room phone opened the island and a tap on the map flew its view', sent.join(' '));
+  await page.tap('[data-home]');
+  ok(await face('home', 6000) === 'home', 'Home closes the island in the living room');
+  sent.length = 0;
   await sleep(500);
   const chip = await page.evaluate(() => {
     const b = document.querySelector('[data-go=games]'), r = b.getBoundingClientRect();

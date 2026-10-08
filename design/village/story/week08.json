@@ -18,17 +18,17 @@
       "turn": {
         "great": "{name} picks a cup of sprouts from its row. Mochi claps and says it is perfect.",
         "ok": "{name} picks the helmet, then the board, then the sprouts. It keeps the sprouts.",
-        "oops": "{name} brings the old boot to show. Neko is inside it and will not leave."
+        "oops": "{name} brings the old boot to show. TJ is inside it and will not leave."
       },
       "evening": {
         "great": "I picked sprouts from my row. Mochi clapped, so I think that means yes.",
         "ok": "I changed my mind three times. Then I picked the sprouts, and I stayed picked.",
-        "oops": "I took the boot to the market, with Neko inside. Mochi gave Neko a crumb."
+        "oops": "I took the boot to the market, with TJ inside. Mochi gave TJ a crumb."
       },
       "answers": {
         "comfort": "Your sprouts are a good thing. You grew them yourself.",
-        "teach": "Pick one thing. One thing is easy to show.",
-        "laugh": "Neko thinks the boot is the thing. Neko may be right."
+        "teach": "Stick, do not twist. One thing is easy to show.",
+        "laugh": "TJ thinks the boot is the thing. TJ may be right."
       }
     },
     {
@@ -67,21 +67,21 @@
       "at": "market",
       "fits": "silly",
       "news": "The twins painted the playground slide blue in the night. Nobody asked them to.",
-      "moment": "My stall needs a sign. I want to paint one, and Pico wants to help.",
+      "moment": "My stall needs a sign. I want to paint one, and Nav Nav wants to help.",
       "pep": {
         "silly": "Give your sprouts faces. Sprouts like faces.",
         "curious": "What makes you stop and look at a stall?",
         "brave": "Big letters. Let the whole market see it."
       },
       "turn": {
-        "great": "{name} paints a sign with a smiling sprout on it. Pico paints a smaller sprout next to it.",
-        "ok": "{name} paints the sign slowly. Pico paints {name}'s foot, for fun.",
+        "great": "{name} paints a sign with a smiling sprout on it. Nav Nav paints a smaller sprout next to it.",
+        "ok": "{name} paints the sign slowly. Nav Nav paints {name}'s foot, for fun.",
         "oops": "{name} paints the sign, then sits on it. Now the sign is on {name}."
       },
       "evening": {
-        "great": "I painted a sign with a happy sprout. Pico added a baby sprout, so now it is a family.",
-        "ok": "I painted my sign very slowly. Pico painted my foot, and now it is blue.",
-        "oops": "I sat on my wet sign, so now I am the sign. Pico says I should stand at the front."
+        "great": "I painted a sign with a happy sprout. Nav Nav added a baby sprout, so now it is a family.",
+        "ok": "I painted my sign very slowly. Nav Nav painted my foot, and now it is blue.",
+        "oops": "I sat on my wet sign, so now I am the sign. Nav Nav says I should stand at the front."
       },
       "answers": {
         "comfort": "Your sign says you are open. That is a big thing to say.",
@@ -95,25 +95,25 @@
       "with": "poco",
       "at": "market",
       "fits": "kind",
-      "news": "Pico and Poco played tag between the stalls at dawn. Something went crash.",
+      "news": "Nav Nav and McGov played tag between the stalls at dawn. Something went crash.",
       "moment": "The twins knocked my sign into a puddle. I want to paint a new one, with them.",
       "pep": {
-        "kind": "Poco feels bad. Hand Poco a brush.",
+        "kind": "McGov feels bad. Hand McGov a brush.",
         "brave": "Tell them it is fine, and mean it.",
         "silly": "Make the new sign puddle proof. Paint a duck."
       },
       "turn": {
-        "great": "Poco says, \"It was a bit us,\" and picks up a brush. The new sign is better.",
-        "ok": "{name} and Poco paint a new sign. Pico holds the paint and spills only some.",
-        "oops": "{name} hands Poco a brush, and Poco paints {name}'s other foot blue."
+        "great": "McGov says, \"It was a bit us,\" and picks up a brush. The new sign is better.",
+        "ok": "{name} and McGov paint a new sign. Nav Nav holds the paint and spills only some.",
+        "oops": "{name} hands McGov a brush, and McGov paints {name}'s other foot blue."
       },
       "evening": {
-        "great": "Poco said it was a bit them. Then we painted a new sign, and it is better.",
-        "ok": "We made a new sign together. Pico spilled some paint, but only on Pico.",
-        "oops": "Poco painted my other foot. Now both my feet match, so that is good."
+        "great": "McGov said it was a bit them. Then we painted a new sign, and it is better.",
+        "ok": "We made a new sign together. Nav Nav spilled some paint, but only on Nav Nav.",
+        "oops": "McGov painted my other foot. Now both my feet match, so that is good."
       },
       "answers": {
-        "comfort": "You were kind to Poco. Poco will remember.",
+        "comfort": "You were kind to McGov. McGov will remember.",
         "teach": "Keep the new sign up high, away from tag games.",
         "laugh": "Two blue feet. You could start a new look."
       }
@@ -191,18 +191,18 @@
       },
       "turn": {
         "great": "{name} helps Mochi, then sells all its sprouts. Shells change hands all over the square.",
-        "ok": "{name} helps Mochi carry loaves, then sells half its sprouts before Dango's speech ends.",
-        "oops": "{name} carries Mochi's tray so fast that the rolls go flying. Neko catches one."
+        "ok": "{name} helps Mochi carry loaves, then sells half its sprouts before Dorbo's speech ends.",
+        "oops": "{name} carries Mochi's tray so fast that the rolls go flying. TJ catches one."
       },
       "evening": {
         "great": "I sold every sprout and helped Mochi too! She says her next roll is a secret.",
-        "ok": "I sold half my sprouts. Dango's speech was long, so I sold them during it.",
-        "oops": "The rolls went flying, and Neko caught one. Mochi laughed and said Neko earned it."
+        "ok": "I sold half my sprouts. Dorbo's speech was long, so I sold them during it.",
+        "oops": "The rolls went flying, and TJ caught one. Mochi laughed and said TJ earned it."
       },
       "answers": {
         "comfort": "You ran a stall on market day. Look at you.",
         "teach": "Save a few shells. Kabu sells good seeds.",
-        "laugh": "Neko had the best market day of anyone."
+        "laugh": "TJ had the best market day of anyone."
       }
     }
   ]

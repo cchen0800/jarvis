@@ -46,7 +46,9 @@ OOPS_TRIPLES_MAX = 2
 FRIDAY_FAILS_MAX = 2
 ZERO_DAYS_MAX = 2
 BACK_WITHIN = 2
+AWAY_PIER, AWAY_HIDE, AWAY_FERRY = 1, 3, 7   # the bar's own days away, never the game's
 SECONDS_MAX = 60
+PAST_END = 60                           # days played past day 180 (T069)
 
 
 # ------------------------------------------------------------ counting
@@ -171,6 +173,66 @@ def play(seed: int, kind: str, picker: str) -> dict:
     return {"seed": seed, "kind": kind, "picker": picker, "peps": peps, "error": error, "days": days}
 
 
+def away_probe(most: int = AWAY_FERRY + 2) -> list[str]:
+    """Play day 1, stay away 1 to `most` days, come back: each place it waits, wrong ones listed.
+
+    The 1,000 players only ever miss 1, 2 or 7 days, so a Smiski that hid
+    after 4 or sailed after 5 would pass them. This tries every length.
+    """
+    bad = []
+    for k in range(1, most + 1):
+        isl = island.new(k)
+        island.act_in_place(isl, "me", {"action": "start", "name": "Pip", "house": 7}, at(0, 8))
+        island.catch_up(isl, at(0, 9))
+        island.act_in_place(isl, "me", {"action": "read"}, at(0, 9))
+        tone = island.plan_day(1)["fits"]
+        island.act_in_place(isl, "me", {"action": "pep", "tone": tone}, at(0, 9))
+        island.act_in_place(isl, "me", {"action": "answer", "pick": island.ANSWERS[0]}, at(0, 18))
+        island.act_in_place(isl, "me", {"action": "sleep"}, at(0, 18))
+        island.catch_up(isl, at(k + 1, 9))
+        p = isl["players"]["me"]
+        want = "ferry" if k >= AWAY_FERRY else "hide" if k >= AWAY_HIDE else "pier"
+        if p["state"] != want or p["trust"] < 0:
+            bad.append(f"probe: {k} away is {p['state']} with trust {p['trust']}, not {want}")
+        if (p["step"] == "coax") != (k >= AWAY_HIDE):
+            bad.append(f"probe: {k} away starts at {p['step']}")
+    return bad
+
+
+def past_end_probe(extra: int = PAST_END, seed: int = 7) -> list[str]:
+    """Play every day to 180 and `extra` days past it, reading every card: errors and empty lines listed.
+
+    The 1,000 players stop at the feast. This one goes on, as a player does,
+    and each day past the end must have news, a moment, three pep talks, how
+    it went, an evening and three answers, every one a line with words.
+    """
+    isl, bad = island.new(seed), []
+    try:
+        island.act_in_place(isl, "me", {"action": "start", "name": "Pip", "house": 7}, at(0, 8))
+        for n in range(DAYS + extra):
+            cards = []
+            v = island.view(isl, "me", at(n, 9))
+            cards.append(v["card"].get("text"))
+            island.act_in_place(isl, "me", {"action": "read"}, at(n, 9))
+            v = island.view(isl, "me", at(n, 9))
+            cards += [v["card"].get("text")] + [c["text"] for c in v["picks"]]
+            tone = island.plan_day(v["day"])["fits"]
+            island.act_in_place(isl, "me", {"action": "pep", "tone": tone}, at(n, 9))
+            cards.append(island.view(isl, "me", at(n, 12))["card"].get("text"))
+            v = island.view(isl, "me", at(n, 18))
+            cards += [v["card"].get("text")] + [c["text"] for c in v["picks"]]
+            island.act_in_place(isl, "me", {"action": "answer", "pick": island.ANSWERS[n % 3]}, at(n, 18))
+            island.act_in_place(isl, "me", {"action": "sleep"}, at(n, 18))
+            if v["day"] > DAYS and (len(cards) != 10 or not all(isinstance(c, str) and c.strip() for c in cards)):
+                bad.append(f"day {v['day']} has an empty line")
+        island.catch_up(isl, at(DAYS + extra, 9))
+        if isl["players"]["me"]["day"] != DAYS + extra + 1:
+            bad.append(f"after {DAYS + extra} days it is on day {isl['players']['me']['day']}")
+    except (island.Refused, KeyError, TypeError, ValueError, IndexError, ZeroDivisionError) as e:
+        bad.append(f"past the end: {type(e).__name__}: {e}")
+    return bad
+
+
 def player(i: int) -> tuple[int, str, str]:
     return 1000 + i, KINDS[i % 3], PICKERS[(i // 3) % 3]
 
@@ -245,17 +307,22 @@ def judge(games: list[dict]) -> list[tuple[str, bool, str]]:
                 bad.append(f"seed {g['seed']}: trust {d['trust']}")
             if not k or i == 0:
                 continue
-            want = ("ferry" if k >= island.AWAY_FERRY else "hide" if k >= island.AWAY_HIDE else "pier")
+            want = ("ferry" if k >= AWAY_FERRY else "hide" if k >= AWAY_HIDE else "pier")
             if d["state"] != want:
                 bad.append(f"seed {g['seed']} cal {d['n']}: {k} away is {d['state']}, not {want}")
             if d.get("after") == "ferry":
                 bad.append(f"seed {g['seed']} cal {d['n']}: still on the ferry")
-            if k >= island.AWAY_HIDE and not d.get("care"):
+            if k >= AWAY_HIDE and not d.get("care"):
                 bad.append(f"seed {g['seed']} cal {d['n']}: no day of care after {k} away")
             nxt = days[i:i + BACK_WITHIN]
             if d["story"] <= DAYS and not any("turn" in x for x in nxt):
                 bad.append(f"seed {g['seed']} cal {d['n']}: no story within {BACK_WITHIN} days")
+    bad += away_probe()
     out.append(("A missed day costs what the plan says", not bad, f"{len(bad)} off" + (f"; {bad[0]}" if bad else "")))
+
+    bad = past_end_probe()
+    out.append(("It goes on after day 180", not bad, f"{PAST_END} days past the end, {len(bad)} off"
+                + (f"; {bad[0]}" if bad else "")))
 
     out.append(("Shells make sense", True, "waits: shells are not built yet (T035)"))
     return out

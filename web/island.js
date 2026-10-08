@@ -26,7 +26,7 @@
     else window.smiskiWaiting = args;     // the module loads after this script
   }
 
-  let house = null;
+  let house = null, card = null;
 
   async function call(path, body) {
     const headers = {};
@@ -57,8 +57,23 @@
     if (busy) return;
     busy = true;
     oops(null);
-    try { draw(await call('/island/act', body)); } catch (e) { oops(e); }
+    try {
+      draw(await call('/island/act', body));
+      if (FX[body.action]) fx(FX[body.action]);
+    } catch (e) { oops(e); }
     busy = false;
+  }
+
+  // What a tap shows once the server took it (T018): a heart for a pat, a
+  // snack that is eaten. Drawing only: the server already said yes.
+  const FX = {pat: ['heart', '♥'], snack: ['snack', '🍙']};
+  function fx([kind, mark]) {
+    const box = $('me-box'), el = document.createElement('span');
+    el.className = 'fx ' + kind;
+    el.textContent = mark;
+    el.setAttribute('aria-hidden', 'true');
+    el.addEventListener('animationend', () => el.remove());
+    box.append(el);
   }
 
   function button(text, cls, onClick) {
@@ -102,9 +117,24 @@
       n.innerHTML = `${label}<i><u style="width:${Math.max(0, Math.min(100, s.needs[k]))}%"></u></i>`;
       return n;
     }));
+    // A new card slides in; the same card drawn again stays still.
+    const said = v.card.kind + '|' + (v.card.text || '');
+    if (card !== null && said !== card) {
+      $('card').classList.remove('new');
+      void $('card').offsetWidth;   // so the slide starts again
+      $('card').classList.add('new');
+    }
+    card = said;
     $('card-title').textContent = TITLES[v.card.kind] || '';
     $('card-text').textContent = v.card.text || '';
     $('card-text').hidden = !v.card.text;
+    // Its own way: lines you picked, said back in its pep talk or its speech.
+    $('card-own').replaceChildren(...(v.card.own || []).map(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }));
+    $('card-own').hidden = !(v.card.own || []).length;
     $('picks').replaceChildren(...v.picks.map(p => {
       const key = p.tone || p.pick;
       const b = button('', 'pick ' + key, () => act(p.tone ? {action: 'pep', tone: p.tone} : {action: 'answer', pick: p.pick}));
@@ -119,12 +149,103 @@
     figure(v);
   }
 
+  // The Story tab: the weeks as a path, from GET /island/story. A week that
+  // is done or under way lists its days; a later week is its name only.
+  const LINES = [['pep', 'You'], ['turn', ''], ['evening', ''], ['answer', 'You']];
+
+  function drawDay(d) {
+    const li = document.createElement('li');
+    li.className = 'day';
+    const head = document.createElement('h4');
+    head.textContent = 'Day ' + d.day;
+    li.append(head, ...LINES.filter(([k]) => d[k]).map(([k, who]) => {
+      const p = document.createElement('p');
+      p.className = k;
+      if (who) {
+        const b = document.createElement('b');
+        b.textContent = who;
+        p.append(b, ' ');
+      }
+      p.append(k === 'evening' ? `“${d[k]}”` : d[k]);
+      return p;
+    }));
+    return li;
+  }
+
+  function drawStory(v) {
+    $('story-week').textContent = 'Week ' + v.week;
+    $('story-empty').hidden = v.weeks.some(w => w.days.length);
+    $('path').replaceChildren(...v.weeks.map(w => {
+      const li = document.createElement('li');
+      li.className = 'week ' + w.state;
+      const title = document.createElement('div');
+      title.className = 'wk';
+      title.innerHTML = '<i></i><b></b>';
+      title.querySelector('i').textContent = w.week;
+      title.querySelector('b').textContent = w.name;
+      if (!w.days.length) {
+        li.append(title);
+        return li;
+      }
+      const box = document.createElement('details');
+      box.open = w.state === 'now';
+      const sum = document.createElement('summary');
+      sum.append(title);
+      const days = document.createElement('ol');
+      days.className = 'days';
+      days.replaceChildren(...w.days.map(drawDay));
+      box.append(sum, days);
+      li.append(box);
+      return li;
+    }));
+  }
+
+  let tab = 'today';
+  async function show(name) {
+    tab = name;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
+    $('today').hidden = name !== 'today';
+    $('story').hidden = name !== 'story';
+    oops(null);
+    if (name === 'story') {
+      try { drawStory(await call('/island/story')); } catch (e) { oops(e); }
+    }
+  }
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => show(t.dataset.tab)));
+
   function draw(v) {
+    $('status').hidden = true;
+    $('tabs').hidden = !v.smiski;
     if (v.smiski) drawToday(v); else drawFirst(v);
+    if (v.smiski && tab !== 'today') $('today').hidden = true;
   }
 
   $('name').addEventListener('input', ready);
   $('start').addEventListener('click', () => act({action: 'start', name: $('name').value.trim(), house}));
 
-  call('/island/state').then(draw, oops);
+  // The page's states (T018b). "Loading" shows until the first view. If that
+  // fails, the reason shows with Try again. No network shows "Offline" at
+  // the top, and the view comes back fresh once the network does.
+  function load() {
+    $('status').classList.remove('bad');
+    $('status-text').textContent = 'Loading';
+    $('retry').hidden = true;
+    return call('/island/state').then(draw, e => {
+      if ($('status').hidden) return oops(e);
+      $('status').classList.add('bad');
+      $('status-text').textContent = e.message;
+      $('retry').hidden = false;
+    });
+  }
+  $('retry').addEventListener('click', load);
+  const online = () => { $('offline').hidden = navigator.onLine; };
+  addEventListener('offline', online);
+  addEventListener('online', () => {
+    online();
+    oops(null);
+    if ($('status').hidden && tab === 'story') show('story');
+    else load();
+  });
+  online();
+  load();
 })();

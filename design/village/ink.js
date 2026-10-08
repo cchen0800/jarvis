@@ -162,36 +162,61 @@ export function blobs(color, count, alpha = 0.55) {
 // darker tone, and how much edge and shine it gets. The picture is the same.
 // A thing marked userData.alone (and all inside it) is left as it is: a
 // thing that moves. Things on layer 1 (no pen line) become a second mesh.
+// A shape inside a group marked userData.house = i carries i + 1 in aHouse
+// (0 for the rest), and uGone[i + 1] says how far that house has faded: 0
+// solid, 1 gone. A faded house drops every other dot in a fine pattern, so
+// it stays solid to the graphics card and needs no sorting (F015b).
 const VERT_MANY = `
 attribute float near; attribute vec3 aColor; attribute vec3 aShade; attribute vec2 aK;
 varying vec3 vN; varying vec3 vP; varying float vNear; varying vec3 vColor; varying vec3 vShade; varying vec2 vK;
+#ifdef HOUSES
+attribute float aHouse; uniform float uGone[HOUSES]; varying float vGone;
+#endif
 void main() {
   vec4 p = modelViewMatrix * vec4(position, 1.0);
   vN = normalMatrix * normal; vP = p.xyz; vNear = near; vColor = aColor; vShade = aShade; vK = aK;
+#ifdef HOUSES
+  vGone = uGone[int(aHouse + 0.5)];
+#endif
   gl_Position = projectionMatrix * p;
 }`;
 const FRAG_MANY = FRAG
   .replace('uniform vec3 uColor, uShade, uLight;', 'uniform vec3 uLight; varying vec3 vColor; varying vec3 vShade; varying vec2 vK;')
   .replace('uniform float uRim, uRimK, uLit, uShine, uShineK, uNear;', 'uniform float uRim, uLit, uShine, uNear;')
-  .replace(/uColor/g, 'vColor').replace(/uShade/g, 'vShade').replace(/uRimK/g, 'vK.x').replace(/uShineK/g, 'vK.y');
+  .replace(/uColor/g, 'vColor').replace(/uShade/g, 'vShade').replace(/uRimK/g, 'vK.x').replace(/uShineK/g, 'vK.y')
+  .replace('void main() {', `#ifdef HOUSES
+varying float vGone;
+#endif
+void main() {
+#ifdef HOUSES
+  if (vGone > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < vGone) discard;
+#endif`);
 export function fuse(root) {
   root.updateMatrixWorld(true);
   const back = new THREE.Matrix4().copy(root.matrixWorld).invert(), sets = new Map();
-  (function walk(o) {
+  const houseOf = new Map();
+  (function walk(o, house) {
     if (o.userData.alone) return;
+    if (Number.isInteger(o.userData.house)) house = o.userData.house + 1;
     const u = o.isMesh && !o.isInstancedMesh && o.material.uniforms;
     if (u && u.uColor && u.uRimK && !o.material.transparent) {
       if (!sets.has(o.layers.mask)) sets.set(o.layers.mask, []);
       sets.get(o.layers.mask).push(o);
+      houseOf.set(o, house);
     }
-    for (const c of o.children) walk(c);
-  })(root);
+    for (const c of o.children) walk(c, house);
+  })(root, 0);
+  // One list of fades for all the meshes made here: root.userData.gone.
+  const most = Math.max(0, ...houseOf.values());
+  const gone = most ? {value: new Float32Array(most + 1)} : null;
+  if (gone) root.userData.gone = gone.value;
   const made = [], v = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Matrix4(), turn = new THREE.Matrix3();
   for (const [mask, list] of sets) {
     let points = 0, corners = 0;
     for (const m of list) { points += m.geometry.attributes.position.count; corners += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count; }
     const at = new Float32Array(points * 3), face = new Float32Array(points * 3), shut = new Float32Array(points);
     const colour = new Uint8Array(points * 3), shade = new Uint8Array(points * 3), k = new Float32Array(points * 2), order = new Uint32Array(corners);
+    const whose = new Float32Array(points), some = list.some(m => houseOf.get(m));
     let p = 0, c = 0;
     for (const m of list) {
       const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, K = g.attributes.near, u = m.material.uniforms;
@@ -208,6 +233,7 @@ export function fuse(root) {
         colour[q * 3] = Math.round(col.r * 255); colour[q * 3 + 1] = Math.round(col.g * 255); colour[q * 3 + 2] = Math.round(col.b * 255);
         shade[q * 3] = Math.round(sh.r * 255); shade[q * 3 + 1] = Math.round(sh.g * 255); shade[q * 3 + 2] = Math.round(sh.b * 255);
         k[q * 2] = u.uRimK.value; k[q * 2 + 1] = u.uShineK.value;
+        whose[q] = houseOf.get(m);
       }
       if (g.index) for (let i = 0; i < g.index.count; i++) order[c++] = p + g.index.getX(i);
       else for (let i = 0; i < P.count; i++) order[c++] = p + i;
@@ -222,9 +248,11 @@ export function fuse(root) {
     geo.setAttribute('aShade', new THREE.BufferAttribute(shade, 3, true));
     geo.setAttribute('aK', new THREE.BufferAttribute(k, 2));
     geo.setIndex(new THREE.BufferAttribute(order, 1));
+    if (some) geo.setAttribute('aHouse', new THREE.BufferAttribute(whose, 1));
     const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
       vertexShader: VERT_MANY, fragmentShader: FRAG_MANY,
-      uniforms: {uLight: light, uRim: now.rim, uLit: now.lit, uNear: now.near, uShine: now.shine},
+      uniforms: {uLight: light, uRim: now.rim, uLit: now.lit, uNear: now.near, uShine: now.shine, ...(some ? {uGone: gone} : {})},
+      defines: some ? {HOUSES: most + 1} : {},
     }));
     mesh.layers.mask = mask;
     mesh.frustumCulled = false;
@@ -252,11 +280,39 @@ export function paintMap(map) {
 
 // Draw a scene as it is, with no pen line: for a page whose camera moves, so
 // that nothing of the picture can be kept from one frame to the next.
-export function plain(renderer, scene, camera) {
+// `night` is the tint of the hour as [r, g, b] 0 to 255 (cycle.js `tint`),
+// or null by day. At night the town is drawn without the things on the GLOW
+// layer, the tint is multiplied over it, and then the glows are drawn on
+// top: so a lamp, a lit window and the lighthouse's beam stay bright (D002b).
+export const GLOW = 2;
+let dim = null, dimScene = null, dimCam = null;   // made on the first night
+function makeDim() {
+  dim = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, vertexShader: QUAD,
+    fragmentShader: 'uniform vec3 uTint; void main() { gl_FragColor = vec4(uTint, 1.0); }',
+    uniforms: {uTint: {value: new THREE.Vector3(1, 1, 1)}},
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
+  }));
+  dim.frustumCulled = false;
+  dimScene = new THREE.Scene(); dimCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  dimScene.add(dim);
+}
+export function plain(renderer, scene, camera, night = null) {
   camera.updateMatrixWorld();
   camera.layers.enableAll();
   light.value.copy(SUN).transformDirection(camera.matrixWorldInverse);
+  if (!night) { renderer.render(scene, camera); return; }
+  camera.layers.disable(GLOW);
   renderer.render(scene, camera);
+  const auto = renderer.autoClear;
+  renderer.autoClear = false;
+  if (!dim) makeDim();
+  dim.material.uniforms.uTint.value.set(night[0] / 255, night[1] / 255, night[2] / 255);
+  renderer.render(dimScene, dimCam);
+  camera.layers.set(GLOW);
+  renderer.render(scene, camera);
+  renderer.autoClear = auto;
+  camera.layers.enableAll();
 }
 
 const LINE = `
@@ -367,6 +423,7 @@ export function inker(renderer, {samples = 4} = {}) {
       const line = now.line.value;
       if (line > 0.01) {
         camera.layers.set(0);
+        camera.layers.enable(GLOW);   // a lamp and a window keep their pen line
         scene.overrideMaterial = normal;
         renderer.setRenderTarget(shape);
         renderer.setClearColor(0x8080ff, 1);

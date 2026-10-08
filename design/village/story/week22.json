@@ -1,0 +1,209 @@
+{
+  "week": 22,
+  "name": "Who, me?",
+  "days": [
+    {
+      "day": 148,
+      "kind": "wish",
+      "with": "neko",
+      "at": "home",
+      "fits": "kind",
+      "news": "Word went round the island in the night. The town wants a new keeper, and says one name.",
+      "moment": "Everyone is saying my name about the lighthouse. Today I want to stay in my box, all day.",
+      "pep": {
+        "kind": "Stay in. TJ will keep the door for you today.",
+        "brave": "One day in the box. Tomorrow, the door.",
+        "silly": "Tell the box it has a guest again. It missed you."
+      },
+      "turn": {
+        "great": "{name} spends the day in its old box. TJ lies on the doormat and lets nobody knock.",
+        "ok": "{name} stays in the box until lunch, then peeks out. TJ is there, blinking slowly.",
+        "oops": "{name} climbs into the old box, and it is smaller than it was. Its feet stick out all day."
+      },
+      "evening": {
+        "great": "I stayed in my box all day. TJ kept the door, and it was quiet, and I needed that.",
+        "ok": "I peeked at lunch, and TJ blinked at me, slowly. I blinked back and went in again.",
+        "oops": "My box is too small now. My feet stuck out all day, so I was only half hiding."
+      },
+      "answers": {
+        "comfort": "One day in the box is allowed. You know the way out.",
+        "teach": "Hide if you need to. Then come and tell me why.",
+        "laugh": "Your feet stick out now. You grew."
+      }
+    },
+    {
+      "day": 149,
+      "kind": "small",
+      "with": "dango",
+      "at": "hall",
+      "fits": "curious",
+      "news": "Mayor Dorbo counted the votes for keeper all night. He counted them twice, out loud.",
+      "moment": "Dorbo says the votes are in, and he wants me at the hall. I want to know what they said.",
+      "pep": {
+        "curious": "Go and hear it. Then decide.",
+        "kind": "Dorbo stayed up counting. Go for him, at least.",
+        "silly": "Ask Dorbo to read the votes briefly. Watch him try."
+      },
+      "turn": {
+        "great": "Dorbo reads the votes. Every one says {name}, and one says it twice, in Wasabi's writing.",
+        "ok": "Dorbo starts with a speech and gets to the votes after lunch. They all say {name}.",
+        "oops": "{name} hides behind Sir Gorran at the back. Dorbo reads its name, and Sir Gorran steps aside."
+      },
+      "evening": {
+        "great": "Every vote said my name. One said it twice, and the writing looked a lot like Wasabi's.",
+        "ok": "Dorbo talked until lunch, then read the votes. They all said me, and I sat down on the floor.",
+        "oops": "I hid behind Sir Gorran, and they read my name. He stepped aside, so everyone saw me."
+      },
+      "answers": {
+        "comfort": "The whole island picked you. They know you.",
+        "teach": "You do not have to answer today. Hear it first.",
+        "laugh": "The public has voted, and Dorbo already has a ribbon."
+      }
+    },
+    {
+      "day": 150,
+      "kind": "small",
+      "with": "wasabi",
+      "at": "hall",
+      "fits": "silly",
+      "news": "Wasabi wrote one page about the keeper last night. It says only one word: obviously.",
+      "moment": "Wasabi wants to talk to me at the hall. I want to ask him why he voted twice.",
+      "pep": {
+        "silly": "Ask Wasabi which page the vote is on.",
+        "curious": "Ask Wasabi what he saw from his window.",
+        "brave": "Tell Wasabi you are scared. He will not laugh."
+      },
+      "turn": {
+        "great": "Wasabi says, \"Obviously you.\" Then he says it was a complaint, and goes red.",
+        "ok": "Wasabi shows {name} his notebook. It is on every page, doing something brave.",
+        "oops": "{name} asks why Wasabi voted twice. Wasabi says he voted once, and then once more."
+      },
+      "evening": {
+        "great": "Wasabi said obviously me, and then called it a complaint. He went red, so it was not.",
+        "ok": "Wasabi showed me his notebook, and I am on every page. Mostly brave things, and some funny ones.",
+        "oops": "I asked Wasabi why he voted twice. He said he voted once, then once more, for luck."
+      },
+      "answers": {
+        "comfort": "Wasabi has watched you all this time. He means it.",
+        "teach": "When Wasabi says obviously, he is not joking.",
+        "laugh": "Two votes from Wasabi. Against the rules, and very sweet."
+      }
+    },
+    {
+      "day": 151,
+      "kind": "small",
+      "with": "tofu",
+      "at": "hall",
+      "fits": "kind",
+      "news": "Tofu came out to the steps of the hall last night and sat there. Just sat.",
+      "moment": "Tofu is on the steps of the hall. I want to sit with Tofu and say I am scared.",
+      "pep": {
+        "kind": "Tell Tofu the truth. Tofu will get it.",
+        "curious": "Ask Tofu what you should do.",
+        "silly": "Ask Tofu for a pep talk. It is Tofu's turn."
+      },
+      "turn": {
+        "great": "Tofu says, \"You helped me.\" Then Tofu holds {name}'s hand and does not let go.",
+        "ok": "Tofu listens and says one word: \"You.\" {name} sits with that for a long while.",
+        "oops": "{name} and Tofu both say they are scared at the same time. They laugh, and Tofu goes first."
+      },
+      "evening": {
+        "great": "Tofu said I helped. Then Tofu held my hand on the steps, and Tofu never holds hands.",
+        "ok": "Tofu only said one word, and it was you. I sat with that word a long time.",
+        "oops": "Tofu and I said scared at the same time. Then we laughed, and Tofu said I helped."
+      },
+      "answers": {
+        "comfort": "Tofu sees you the way you saw Tofu. That is a lot.",
+        "teach": "Say you are scared out loud. It gets smaller.",
+        "laugh": "The small one gave the pep talk. The tables have turned."
+      }
+    },
+    {
+      "day": 152,
+      "kind": "big",
+      "with": "dango",
+      "at": "hall",
+      "fits": "brave",
+      "news": "Mayor Dorbo hung a ribbon across the hall door all night. Sir Gorran guarded it.",
+      "moment": "Everyone is at the hall to hear me. Today I try to say yes, out loud.",
+      "pep": {
+        "brave": "One word, like your first hi. Yes.",
+        "kind": "Look at Nori. Say it to him.",
+        "curious": "What will the island look like from the light?"
+      },
+      "turn": {
+        "great": "{name} stands in the hall and says, \"Yes.\" Nori takes off his hat, and the hall claps.",
+        "ok": "{name} says yes very quietly. Nori hears it and says it again for everyone, louder.",
+        "oops": "{name} says yes so loud it echoes. Dorbo cuts his ribbon too early and falls through the door."
+      },
+      "evening": {
+        "great": "I said yes in front of everyone. Nori took off his hat, and the guards saluted for a long time.",
+        "ok": "My yes was small, but Nori heard. He said it again, louder, and everyone clapped for it.",
+        "oops": "My yes echoed, and Dorbo cut his ribbon early. He fell through the door, but he was happy."
+      },
+      "answers": {
+        "comfort": "You said yes. You did it the way you did your first hi.",
+        "teach": "A big yes needs a small rest after. Go home and sleep.",
+        "laugh": "Your first hi made Mochi drop a spoon. This yes knocked over a mayor."
+      }
+    },
+    {
+      "day": 153,
+      "kind": "weekend",
+      "with": "dango",
+      "at": "hall",
+      "fits": "silly",
+      "news": "Dorbo planned the feast of lights all night. He used forty ribbons and one pencil.",
+      "moment": "Dorbo is planning the feast of lights, and he asked me to help. I want to keep it short.",
+      "pep": {
+        "silly": "Count his ribbons. Then hide half.",
+        "kind": "Let him have his ribbons. They make him happy.",
+        "curious": "Ask Dorbo how he wants the feast to feel."
+      },
+      "turn": {
+        "great": "{name} helps Dorbo plan, and cuts the plan from nine pages to four. Dorbo calls it brief.",
+        "ok": "{name} helps Dorbo, and the plan stays at nine pages. Six of them are about ribbons.",
+        "oops": "{name} hides half the ribbons in a drawer. Dorbo finds them and makes a speech to the drawer."
+      },
+      "evening": {
+        "great": "I cut Dorbo's plan to four pages. He called it brief, which is a first.",
+        "ok": "Dorbo's plan is nine pages, and six are ribbons. I left them in, because he was so happy.",
+        "oops": "I hid Dorbo's spare ribbons in a drawer. He found them and gave the drawer a speech."
+      },
+      "answers": {
+        "comfort": "You made Dorbo's day, ribbons and all.",
+        "teach": "When someone loves a plan, add to it. Do not cut it all.",
+        "laugh": "Forty ribbons, one feast. Dorbo is ready."
+      }
+    },
+    {
+      "day": 154,
+      "kind": "weekend",
+      "with": "lin",
+      "at": "hall",
+      "fits": "curious",
+      "news": "Sir Gorran and Sir Tibb practised a new salute all night. It has three parts.",
+      "moment": "The guards have a new salute, just for the keeper. I want to find out what it is.",
+      "pep": {
+        "curious": "Ask Sir Gorran to show you all three parts.",
+        "kind": "Salute back properly. They practised all night.",
+        "brave": "Ask to learn it. A keeper should know."
+      },
+      "turn": {
+        "great": "Sir Gorran shows {name} the salute: a hand up, a bow, a wave. Sir Tibb says, \"Indeed.\"",
+        "ok": "Sir Gorran does the new salute, and his hat falls off at part two. Sir Tibb catches it.",
+        "oops": "{name} tries the salute and bows too low. It ends up sitting on the steps, saluting the sky."
+      },
+      "evening": {
+        "great": "The new salute is a hand up, a bow and a wave. Sir Tibb said indeed after each part.",
+        "ok": "The new salute has three parts. At part two, Sir Gorran's hat fell off, and Sir Tibb caught it.",
+        "oops": "I tried the new salute and bowed too low. I ended up on the steps, saluting the sky."
+      },
+      "answers": {
+        "comfort": "They made a salute for you. That is how guards say they are proud.",
+        "teach": "Learn their salute. It will mean a lot to them.",
+        "laugh": "Three parts, one hat on the floor. Sir Gorran will practise again."
+      }
+    }
+  ]
+}

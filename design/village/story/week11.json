@@ -37,25 +37,25 @@
       "with": "neko",
       "at": "home",
       "fits": "silly",
-      "news": "Neko slept in the bread basket all night. By morning it was a cat basket.",
-      "moment": "Neko is on my doormat again. I want to practise my sorry on Neko today.",
+      "news": "TJ slept in the bread basket all night. By morning it was a cat basket.",
+      "moment": "TJ is on my doormat again. I want to practise my sorry on TJ today.",
       "pep": {
-        "silly": "Bow when you say it. Neko likes manners.",
-        "kind": "Neko is a good listener. Speak softly.",
-        "curious": "Will Neko blink? Say it and see."
+        "silly": "Bow when you say it. TJ likes manners.",
+        "kind": "TJ is a good listener. Speak softly.",
+        "curious": "Will TJ blink? Say it and see."
       },
       "turn": {
-        "great": "{name} says sorry to Neko, with a bow. Neko blinks slowly, which is a yes.",
-        "ok": "{name} says sorry to Neko. Neko yawns, which is not a no.",
-        "oops": "{name} bows to say sorry and bumps Neko's nose. Now it says sorry for that too."
+        "great": "{name} says sorry to TJ, with a bow. TJ blinks slowly, which is a yes.",
+        "ok": "{name} says sorry to TJ. TJ yawns, which is not a no.",
+        "oops": "{name} bows to say sorry and bumps TJ's nose. Now it says sorry for that too."
       },
       "evening": {
-        "great": "I said sorry to Neko with a bow, and Neko blinked. That is a yes in cat.",
-        "ok": "Neko yawned at my sorry. I think that means try again tomorrow.",
-        "oops": "I bowed and bumped Neko's nose. So I had two sorries to say, and I said both."
+        "great": "I said sorry to TJ with a bow, and TJ blinked. That is a yes in cat.",
+        "ok": "TJ yawned at my sorry. I think that means try again tomorrow.",
+        "oops": "I bowed and bumped TJ's nose. So I had two sorries to say, and I said both."
       },
       "answers": {
-        "comfort": "Neko listened. Neko does not listen to everyone.",
+        "comfort": "TJ listened. TJ does not listen to everyone.",
         "teach": "Look up when you say it. Faces help.",
         "laugh": "Two sorries in one go. You are getting fast."
       }
@@ -66,22 +66,22 @@
       "with": "lin",
       "at": "hall",
       "fits": "brave",
-      "news": "Sir Lin and Sir Ko guarded a lost sock all night. Nobody came for it.",
-      "moment": "I ran away from the guards when I was new. Today I want to say sorry to Sir Lin.",
+      "news": "Sir Gorran and Sir Tibb guarded a lost sock all night. Nobody came for it.",
+      "moment": "I ran away from the guards when I was new. Today I want to say sorry to Sir Gorran.",
       "pep": {
         "brave": "Walk right up to the hall. Salute first.",
         "kind": "They salute you every day. Say it nicely.",
         "silly": "Salute back, then say sorry in a guard voice."
       },
       "turn": {
-        "great": "Sir Lin says, \"Your sorry is accepted, formally.\" Sir Ko says, \"Indeed.\"",
-        "ok": "{name} says sorry very fast. Sir Lin asks for it again, slower, for the record.",
-        "oops": "{name} salutes, then says sorry to the sock by mistake. Sir Lin accepts it for the sock."
+        "great": "Sir Gorran says, \"Your sorry is accepted, formally.\" Sir Tibb says, \"Indeed.\"",
+        "ok": "{name} says sorry very fast. Sir Gorran asks for it again, slower, for the record.",
+        "oops": "{name} salutes, then says sorry to the sock by mistake. Sir Gorran accepts it for the sock."
       },
       "evening": {
-        "great": "I said sorry to the guards. Sir Lin accepted it formally, and Sir Ko said indeed.",
-        "ok": "I said my sorry too fast. Sir Lin wanted it again, slower, for the record.",
-        "oops": "I said sorry to a sock by mistake. Sir Lin accepted it for the sock."
+        "great": "I said sorry to the guards. Sir Gorran accepted it formally, and Sir Tibb said indeed.",
+        "ok": "I said my sorry too fast. Sir Gorran wanted it again, slower, for the record.",
+        "oops": "I said sorry to a sock by mistake. Sir Gorran accepted it for the sock."
       },
       "answers": {
         "comfort": "They never minded. Now they know you remember.",
@@ -95,26 +95,26 @@
       "with": "neko",
       "at": "home",
       "fits": "kind",
-      "news": "A strong wind blew all night, and every door on the street rattled.",
-      "moment": "I stepped on Neko's tail this morning, by accident. I want to say sorry for real.",
+      "news": "A strong wind blew all night. Doors rattled, and far out at sea a hill sneezed.",
+      "moment": "I stepped on TJ's tail this morning, by accident. I want to say sorry for real.",
       "pep": {
-        "kind": "Neko is hurt a little. Be gentle.",
+        "kind": "TJ is hurt a little. Be gentle.",
         "brave": "Say it right away. Do not wait.",
-        "silly": "Offer Neko a fish. Fish speaks cat."
+        "silly": "Offer TJ a fish. Fish speaks cat."
       },
       "turn": {
-        "great": "{name} says sorry and strokes Neko's tail. Neko stays on its doormat, as always.",
-        "ok": "{name} says sorry. Neko looks away, then comes back an hour later.",
+        "great": "{name} says sorry and strokes TJ's tail. TJ stays on its doormat, as always.",
+        "ok": "{name} says sorry. TJ looks away, then comes back an hour later.",
         "oops": "{name} says sorry and steps on the tail again. It says sorry twice, faster."
       },
       "evening": {
-        "great": "I stepped on Neko's tail and said sorry right away. Neko stayed on my doormat.",
-        "ok": "Neko looked away after my sorry. An hour later, Neko came back.",
-        "oops": "I stepped on the tail again while saying sorry. So I said it twice, and Neko let me off twice."
+        "great": "I stepped on TJ's tail and said sorry right away. TJ stayed on my doormat.",
+        "ok": "TJ looked away after my sorry. An hour later, TJ came back.",
+        "oops": "I stepped on the tail again while saying sorry. So I said it twice, and TJ let me off twice."
       },
       "answers": {
         "comfort": "A real sorry, right away. That is the hard kind.",
-        "teach": "Watch your feet around Neko. That tail is long.",
+        "teach": "Watch your feet around TJ. That tail is long.",
         "laugh": "That tail gets in the way of everyone."
       }
     },
@@ -182,27 +182,27 @@
       "with": "ko",
       "at": "market",
       "fits": "curious",
-      "news": "Sir Ko stood by Mochi's stall all night. He said nothing, as usual.",
-      "moment": "Sir Ko keeps looking at Mochi's new loaf. I want to find out what he wants.",
+      "news": "Sir Tibb stood by Mochi's stall all night. He said nothing, as usual.",
+      "moment": "Sir Tibb keeps looking at Mochi's new loaf. I want to find out what he wants.",
       "pep": {
-        "curious": "Watch Sir Ko's eyes. Where do they go?",
-        "kind": "Maybe Sir Ko wants a slice. Offer one.",
-        "silly": "Salute Sir Ko first. He cannot resist."
+        "curious": "Watch Sir Tibb's eyes. Where do they go?",
+        "kind": "Maybe Sir Tibb wants a slice. Offer one.",
+        "silly": "Salute Sir Tibb first. He cannot resist."
       },
       "turn": {
-        "great": "{name} brings Sir Ko a slice. Sir Ko eats it, nods, and says, \"Indeed.\"",
-        "ok": "{name} asks Sir Ko what he wants. Sir Ko points at the loaf and says, \"Indeed.\"",
-        "oops": "{name} salutes Sir Ko, and Sir Ko salutes back. They salute until lunch."
+        "great": "{name} brings Sir Tibb a slice. Sir Tibb eats it, nods, and says, \"Indeed.\"",
+        "ok": "{name} asks Sir Tibb what he wants. Sir Tibb points at the loaf and says, \"Indeed.\"",
+        "oops": "{name} salutes Sir Tibb, and Sir Tibb salutes back. They salute until lunch."
       },
       "evening": {
-        "great": "I gave Sir Ko a slice. He said indeed, and I think it meant yum.",
-        "ok": "Sir Ko pointed at the loaf and said indeed. I gave him some, and he said it again.",
-        "oops": "Sir Ko and I saluted each other until lunch. My arm is tired, but it was fun."
+        "great": "I gave Sir Tibb a slice. He said indeed, and I think it meant yum.",
+        "ok": "Sir Tibb pointed at the loaf and said indeed. I gave him some, and he said it again.",
+        "oops": "Sir Tibb and I saluted each other until lunch. My arm is tired, but it was fun."
       },
       "answers": {
-        "comfort": "You made Sir Ko's day, and he only needed one word.",
-        "teach": "Sir Ko says a lot with one word. Listen to how.",
-        "laugh": "A salute contest. Sir Ko never loses."
+        "comfort": "You made Sir Tibb's day, and he only needed one word.",
+        "teach": "Sir Tibb says a lot with one word. Listen to how.",
+        "laugh": "A salute contest. Sir Tibb never loses."
       }
     }
   ]

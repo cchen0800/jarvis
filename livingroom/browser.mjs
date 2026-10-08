@@ -277,6 +277,16 @@ export class Browser {
     }
     catch {return {connected:false,title:'Start Jarvis on the P3 desktop',url:null};}
   }
+  // Smiski Island's message door (IslandDoor in server.mjs): the newest
+  // look, steer and fly, run in the open page as window.island.take(msg).
+  // One way: nothing waits for the page, and a page that is not the island
+  // has no window.island, so it does nothing.
+  async island(msg) {
+    const {page,session}=await this.active();
+    if(page.id===this.homeId) return false;
+    await session.send('Runtime.evaluate',{expression:`(window.island && window.island.take(${JSON.stringify(msg)}), true)`,returnByValue:true});
+    return true;
+  }
   // The video card: run tvos/media.js in the playing tab. Null on the home
   // page, whose screensaver clips are videos too and not what is on.
   async media(verb,arg={}) {

@@ -1,0 +1,209 @@
+{
+  "week": 23,
+  "name": "The speech",
+  "days": [
+    {
+      "day": 155,
+      "kind": "wish",
+      "with": "neko",
+      "at": "home",
+      "fits": "curious",
+      "news": "A lamp burned in a window up the hill all night. Somebody was writing, and TJ watched.",
+      "moment": "The keeper gives a speech at the feast. I want to find out what goes in a speech.",
+      "pep": {
+        "curious": "Ask around. Everyone has had to give one.",
+        "kind": "Think who will be there. Speak to them.",
+        "brave": "Write the first line today. Any line."
+      },
+      "turn": {
+        "great": "{name} asks around. Mochi says say thank you, Rail says be quick, and Dorbo says forty pages.",
+        "ok": "{name} sits at its table with a pencil all day. TJ sits on the paper.",
+        "oops": "{name} writes a first line, then a better one, then nine more first lines."
+      },
+      "evening": {
+        "great": "Mochi said say thank you, and Rail said be quick. Dorbo said forty pages, so I will not ask him again.",
+        "ok": "I sat with a pencil all day, and TJ sat on the paper. So far the speech is a paw print.",
+        "oops": "I wrote eleven first lines and no second line. A speech needs a middle too, I think."
+      },
+      "answers": {
+        "comfort": "You started. Every speech starts as a blank page.",
+        "teach": "Write it the way you talk to me. That is your best voice.",
+        "laugh": "A speech by TJ: one paw print. Very brief."
+      }
+    },
+    {
+      "day": 156,
+      "kind": "small",
+      "with": "neko",
+      "at": "home",
+      "fits": "kind",
+      "news": "TJ slept on a pile of paper all night. Every page had a line on it in big letters.",
+      "moment": "I want to write down the things you said to me. They are the best part of my speech.",
+      "pep": {
+        "kind": "Write the one that helped the most first.",
+        "curious": "Which line do you still say to yourself?",
+        "silly": "Write the funny ones too. A speech needs a laugh."
+      },
+      "turn": {
+        "great": "{name} writes your words in a list, one per line. The list is long, and TJ lies on it.",
+        "ok": "{name} writes a few of your lines, then stops to read them again. It smiles at each one.",
+        "oops": "{name} writes your lines and runs out of paper. It writes the rest on its wall."
+      },
+      "evening": {
+        "great": "I wrote down the things you said to me. The list is long, and I remember every one.",
+        "ok": "I wrote three of your lines, then read them again and again. I did not get far, and I did not mind.",
+        "oops": "I ran out of paper, so the rest is on my wall. Now my house is a speech."
+      },
+      "answers": {
+        "comfort": "Those words were for you. Now they help the whole island.",
+        "teach": "Pick the best three. A feast night is short.",
+        "laugh": "Your house is a speech now. Wasabi will want a copy."
+      }
+    },
+    {
+      "day": 157,
+      "kind": "small",
+      "with": "neko",
+      "at": "home",
+      "fits": "silly",
+      "news": "TJ knocked a cup off the shelf at midnight. Then he looked at it and left.",
+      "moment": "I want to practise my speech on TJ. He is a hard crowd, but an honest one.",
+      "pep": {
+        "silly": "Start with a joke. TJ likes fish jokes.",
+        "kind": "Speak softly. He listens, even when he looks away.",
+        "brave": "Stand on a chair and do it properly."
+      },
+      "turn": {
+        "great": "{name} reads the speech to TJ. TJ listens to the end, then washes, which is a clap.",
+        "ok": "{name} reads two lines, and TJ walks out. {name} reads the rest to the doorway.",
+        "oops": "{name} stands on a chair to practise. TJ takes the chair the moment it gets off."
+      },
+      "evening": {
+        "great": "I read my speech to TJ, and he listened to the end. Then he washed his paw, and that is a clap.",
+        "ok": "TJ left after two lines. I read the rest to the doorway, and the doorway was very kind.",
+        "oops": "I stood on a chair to practise, and TJ took it. He wants to give the speech."
+      },
+      "answers": {
+        "comfort": "TJ stayed for some of it. From a cat, that is a lot.",
+        "teach": "Try it on a crowd that leaves. Then a crowd that stays feels easy.",
+        "laugh": "TJ walked out on you. Every star has one bad night."
+      }
+    },
+    {
+      "day": 158,
+      "kind": "small",
+      "with": "lin",
+      "at": "hall",
+      "fits": "brave",
+      "news": "Sir Gorran and Sir Tibb set out two chairs in the hall last night. Then they sat in them.",
+      "moment": "The guards want to hear my speech, and they set out chairs. I want to read it to them, all the way through.",
+      "pep": {
+        "brave": "All the way through, out loud. They will not move.",
+        "kind": "Read it to them like they are the whole island.",
+        "curious": "Watch their faces. Which part makes them salute?"
+      },
+      "turn": {
+        "great": "{name} reads the whole speech. Sir Gorran salutes at every line, and Sir Tibb says, \"Indeed.\"",
+        "ok": "{name} reads the speech and stops twice to breathe. The guards wait, very still, until it goes on.",
+        "oops": "At the end, Sir Gorran salutes so hard that Sir Tibb's hat falls off."
+      },
+      "evening": {
+        "great": "I read the whole speech to the guards. Sir Gorran saluted every line, and Sir Tibb said indeed at the end.",
+        "ok": "I stopped twice to breathe, and the guards waited, very still. Waiting is their best thing.",
+        "oops": "Sir Gorran saluted so hard that he knocked off Sir Tibb's hat. Sir Tibb said indeed, from the floor."
+      },
+      "answers": {
+        "comfort": "You read it all to a real crowd. A small one, but real.",
+        "teach": "Breathe at the end of each line. The crowd breathes with you.",
+        "laugh": "Two chairs, two guards, and they stood up to clap. Big night."
+      }
+    },
+    {
+      "day": 159,
+      "kind": "big",
+      "with": "mochi",
+      "at": "square",
+      "fits": "brave",
+      "news": "Mochi baked a loaf shaped like a lighthouse last night. She called it \"Practice.\"",
+      "moment": "Mochi, Rail and Wasabi are in the square. Today I read them my speech, the whole thing.",
+      "pep": {
+        "brave": "Stand up and read it. They are your friends.",
+        "kind": "Look at each one when you read their line.",
+        "curious": "Watch which line makes Wasabi go red."
+      },
+      "turn": {
+        "great": "{name} reads the whole speech. Mochi cries, Rail wipes her eye, and Wasabi writes it all down.",
+        "ok": "{name} reads it, loses its place once, and finds it again. Mochi claps before the end.",
+        "oops": "{name} drops the pages, and the wind takes them round the square. Rail skates after every page."
+      },
+      "evening": {
+        "great": "I read my speech to my friends. Mochi cried, Rail got dust in her eye, and Wasabi wrote it down.",
+        "ok": "I lost my place once, and found it again. Mochi clapped too early, like I did at the picnic.",
+        "oops": "The wind took my speech, and Rail skated after every page. She got them all, and fell only once."
+      },
+      "answers": {
+        "comfort": "You read it to the ones who know you best. That is the hardest crowd.",
+        "teach": "On the night, look at Mochi. Her face will help.",
+        "laugh": "Dust in Rail's eye. Sure, Rail."
+      }
+    },
+    {
+      "day": 160,
+      "kind": "weekend",
+      "with": "rail",
+      "at": "square",
+      "fits": "silly",
+      "news": "The town folded paper in the square all night. Lanterns hung from every tree by dawn.",
+      "moment": "Everyone is making lanterns for the feast. I want to make one with Rail.",
+      "pep": {
+        "silly": "Make a lantern shaped like a board.",
+        "kind": "Rail is bad at folding. Help her, quietly.",
+        "curious": "Ask Rail what she wants her lantern to light up."
+      },
+      "turn": {
+        "great": "{name} and Rail make a lantern shaped like a skateboard. It even has wheels.",
+        "ok": "Rail folds hers wrong four times. {name} folds the fifth one with her, slowly.",
+        "oops": "{name} and Rail make a lantern, and it rolls off the table. Rail jumps on it like a board."
+      },
+      "evening": {
+        "great": "Rail and I made a skateboard lantern, with wheels. Rail says it is the best one, whatever.",
+        "ok": "Rail folded hers wrong four times, so I helped with the fifth. She said thanks and meant it.",
+        "oops": "Our lantern rolled away, and Rail jumped on it like a board. It is flat now, but it glows."
+      },
+      "answers": {
+        "comfort": "You and Rail made something together. She does not do that much.",
+        "teach": "Fold slowly. Paper forgives, but only a little.",
+        "laugh": "A lantern on wheels. It can skate to the feast."
+      }
+    },
+    {
+      "day": 161,
+      "kind": "weekend",
+      "with": "wasabi",
+      "at": "square",
+      "fits": "kind",
+      "news": "Wasabi made one lantern all night. It was square, and it had a name on it.",
+      "moment": "Wasabi made a square lantern with a name on it. I want to know whose name it is.",
+      "pep": {
+        "kind": "Ask gently. It may be a secret.",
+        "curious": "Look closely at the name. Then ask.",
+        "silly": "Guess it is yours. Watch him go red."
+      },
+      "turn": {
+        "great": "Wasabi turns the lantern round. It says Mochi, and he asks {name} to give it to her.",
+        "ok": "Wasabi says the name is nobody's business. Then he says it is Mochi's, quietly.",
+        "oops": "{name} guesses its own name, and Wasabi laughs out loud. It was for Mochi, like the last one."
+      },
+      "evening": {
+        "great": "Wasabi's lantern says Mochi on it. I gave it to her, and he watched from his window.",
+        "ok": "Wasabi said it was nobody's business. Then he said Mochi, very quietly, and went red.",
+        "oops": "I guessed my own name, and Wasabi laughed. It says Mochi, like the one he made for nobody."
+      },
+      "answers": {
+        "comfort": "Wasabi let you in on it. He does not do that much.",
+        "teach": "A secret someone gives you is yours to keep.",
+        "laugh": "Square lanterns for Mochi, every time. Wasabi has a type."
+      }
+    }
+  ]
+}

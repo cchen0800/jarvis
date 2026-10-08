@@ -75,6 +75,18 @@ WEATHERS = ("sun", "rain", "fog", "storm", "rainbow")
 MISCHIEF = ("hat", "doormat", "scarf", "bucket")
 TOWN = ("stall", "arrival", "lanterns")
 STALLS_MAX = 8
+# The seasons after day 180 (T069), by the month of the play date.
+SEASONS = {m: s for s, months in (("winter", (12, 1, 2)), ("spring", (3, 4, 5)),
+                                  ("summer", (6, 7, 8)), ("autumn", (9, 10, 11))) for m in months}
+HILL_DAY_OF = "owner"          # the far hill keeps this player's story day: the owner plays
+# Its own way (T067): on these days the out and evening cards quote lines the
+# player picked. Day 124 it gives Tofu a pep talk in your tone; on the speech
+# days its speech is made of your lines, your most used tone first.
+OWN_PEP_DAYS = (124,)
+SPEECH_DAYS = (156, 159, 180)
+SPEECH_LINES = 5
+# The tone of each evening answer, so an answer can join the speech in your tone.
+ANSWER_TONE = {"comfort": "kind", "teach": "curious", "laugh": "silly"}
 
 
 class Refused(ValueError):
@@ -112,15 +124,45 @@ def story() -> dict:
     return _STORY
 
 
-def plan_day(day: int) -> dict:
-    """The plan of a story day. After day 180 the last week's plan repeats (T069)."""
+def free_day(day: int) -> dict | None:
+    """The free day after the story, or None while the story still runs (T069).
+
+    Past the plan's last day the free days of story/free.json come round in
+    order, one a day, each with its own plan and words. A second story only
+    has to add plan days and week files: a day it covers is no longer free.
+    """
     days = story()["plan"]["days"]
-    return days[min(day, len(days)) - 1]
+    if day <= len(days):
+        return None
+    free = story()["free"]["days"]
+    return dict(free[(day - len(days) - 1) % len(free)], day=day, week_name=story()["free"].get("week_name"))
+
+
+def plan_day(day: int) -> dict:
+    """The plan of a day: the story's, or after the story a free day's."""
+    return free_day(day) or story()["plan"]["days"][day - 1]
+
+
+def day_words(day: int) -> dict | None:
+    """The words of a day: the story's, or a free day's, or None when its week is not written."""
+    return island_story.day_words(story(), day) or free_day(day)
+
+
+def season_of(date: str) -> str:
+    return SEASONS[dt.date.fromisoformat(date).month]
+
+
+def news_of(p: dict, day: int) -> str | None:
+    """The morning's news. The first free day of each week tells the season of the play date."""
+    words = day_words(day) or {}
+    if words.get("kind") == "free" and (day - len(story()["plan"]["days"]) - 1) % 7 == 0:
+        return story()["free"]["seasons"][season_of(p["date"])]
+    return words.get("news")
 
 
 def day_tones(isl: dict, player: str, day: int) -> list[str]:
     """The three pep talks offered on a day: always the one that fits."""
-    words = island_story.day_words(story(), day)
+    words = day_words(day)
     if words:
         return [t for t in TONES if t in words["pep"]]
     fits = plan_day(day)["fits"]
@@ -445,6 +487,80 @@ def _fill_name(text, name: str):
     return text.replace("{name}", name) if isinstance(text, str) else text
 
 
+def way_of(p: dict) -> str | None:
+    """The tone the player picked most, or None before the first pep talk. A tie goes to the first in TONES."""
+    tones = p.get("tones") or {}
+    best = max(TONES, key=lambda t: (tones.get(t, 0), -TONES.index(t)))
+    return best if tones.get(best, 0) else None
+
+
+def own_lines(p: dict, day: int) -> list[str] | None:
+    """The lines it says in its own way on `day`, each one a line the player picked, or None on any other day.
+
+    Day 124: one pep talk you gave in your most used tone, the latest that went
+    great if one did. A speech day: up to SPEECH_LINES of your pep talks and
+    answers, your tone first, then the ones that went great, in day order.
+    """
+    if day not in OWN_PEP_DAYS and day not in SPEECH_DAYS:
+        return None
+    way = way_of(p)
+    said = []                  # (part, tone, turn, day, text) of each line the player picked
+    for row in p.get("log") or []:
+        if row["day"] >= day:
+            continue           # today's own pick is not a line it learned yet
+        words = day_words(row["day"]) or {}
+        for part, key, tone in (("pep", row.get("pep"), row.get("pep")),
+                                ("answers", row.get("answer"), ANSWER_TONE.get(row.get("answer")))):
+            text = (words.get(part) or {}).get(key) if key else None
+            if text:
+                said.append((part, tone, row.get("turn"), row["day"], _fill_name(text, p["name"])))
+    if day in OWN_PEP_DAYS:
+        peps = sorted((s for s in said if s[0] == "pep" and s[1] == way), key=lambda s: (s[2] == "great", s[3]))
+        return [peps[-1][4]] if peps else []
+    picked = sorted(said, key=lambda s: (s[1] != way, s[2] != "great", s[3]))[:SPEECH_LINES]
+    return [s[4] for s in sorted(picked, key=lambda s: s[3])]
+
+
+PLAYBACK_SECONDS = 60          # the play-back after the feast lasts about this long
+
+
+def playback(isl: dict, player: str, now: dt.datetime) -> dict:
+    """The play-back after the feast (T068): the first day, each friend, each feast, the speech, the light.
+
+    `ready` once day 180 has a log row. Each scene has its `day`, the turn
+    line the player lived that day (the speech has `lines`), and `seconds`,
+    an even share of PLAYBACK_SECONDS. A friend shows on the first day they
+    gained a heart. It works on a copy, so it changes nothing.
+    """
+    isl = json.loads(json.dumps(isl))
+    catch_up(isl, now)
+    p = isl["players"].get(player)
+    if p is None or not any(r["day"] == island_story.LAST_DAY for r in p["log"]):
+        return {"ok": True, "player": player, "ready": False, "scenes": []}
+    rows = {r["day"]: r for r in p["log"] if r["day"] <= island_story.LAST_DAY}
+
+    def scene(kind: str, day: int, **more) -> dict:
+        words = day_words(day) or {}
+        text = _fill_name((words.get("turn") or {}).get(rows[day]["turn"]), p["name"])
+        return dict({"kind": kind, "day": day, "text": text}, **more)
+
+    scenes, met = [scene("first", min(rows))], set()
+    for day in sorted(rows):
+        plan, great = plan_day(day), rows[day]["turn"] == "great"
+        if plan["kind"] == "feast":
+            scenes.append(scene("feast", day))
+        elif great and plan["with"] not in met and day > min(rows):
+            scenes.append(scene("friend", day, **{"with": plan["with"]}))
+        if great:
+            met.add(plan["with"])      # a friend won on the first day or at a feast is not shown twice
+    # The speech comes just before the feast of lights: "it speaks, then lights the lamp".
+    scenes.insert(len(scenes) - 1, {"kind": "speech", "day": island_story.LAST_DAY,
+                                    "lines": own_lines(p, island_story.LAST_DAY)})
+    for s in scenes:
+        s["seconds"] = round(PLAYBACK_SECONDS / len(scenes), 1)
+    return {"ok": True, "player": player, "ready": True, "scenes": scenes}
+
+
 def view(isl: dict, player: str, now: dt.datetime) -> dict:
     """What the phone draws at `now`: the card of the step, its choices, and what fits now.
 
@@ -459,13 +575,13 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
     _tick(p, now)
     _back(p)
     day, step = p["day"], p["step"]
-    words = island_story.day_words(story(), day) or {}
+    words = day_words(day) or {}
     plan = plan_day(day)
     say = lambda text: _fill_name(text, p["name"])     # noqa: E731
     card, picks = {"kind": step}, []
     turn = (p["today"] or {}).get("turn")
     if step == "news":
-        card["text"] = say(words.get("news"))
+        card["text"] = say(news_of(p, day))
     elif step == "moment":
         card.update(text=say(words.get("moment")), **{"with": plan["with"]}, at=_node(p, plan["at"]))
         picks = [{"tone": t, "text": say((words.get("pep") or {}).get(t))} for t in day_tones(isl, player, day)]
@@ -475,6 +591,9 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
         card["text"] = say((words.get("evening") or {}).get(turn))
         if not p["today"].get("answer"):
             picks = [{"pick": a, "text": say((words.get("answers") or {}).get(a))} for a in ANSWERS]
+    own = own_lines(p, day) if step in ("out", "evening") else None
+    if own:
+        card["own"] = own
     fed = p.get("fed") or {}
     full = fed.get("date") == play_date(now) and fed.get("n", 0) >= SNACKS_A_DAY
     can = [a for a in CAN_ORDER if step in ALLOWED[a] and not (a == "snack" and full)
@@ -485,8 +604,41 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
     keep = ("name", "house", "wear", "state", "where", "mood", "needs", "confidence", "trust", "shells")
     return {"ok": True, "player": player,
             "smiski": dict({k: p[k] for k in keep}, step_name=step_name(p)),
-            "day": day, "week": week, "week_name": names.get(min(week, len(names) or 1)),
+            "day": day, "week": week, "week_name": plan.get("week_name") or names.get(min(week, len(names) or 1)),
             "step": step, "card": card, "picks": picks, "can": can, "later": LATER.get(step)}
+
+
+def path(isl: dict, player: str, now: dt.datetime) -> dict:
+    """The Story tab at `now`: the 26 weeks in order, and the lines of each day played.
+
+    A week is `done`, `now` or `later`. A done week and this week keep their
+    played days, each with the lines of that day: what you said, how it went,
+    what it said in the evening, and your answer. A later week has its name
+    only. Every text is filled with the name; a word not written is None.
+    """
+    isl = json.loads(json.dumps(isl))
+    catch_up(isl, now)
+    p = isl["players"].get(player)
+    if p is None:
+        return {"ok": True, "player": player, "smiski": None, "weeks": []}
+    _tick(p, now)
+    say = lambda text: _fill_name(text, p["name"])     # noqa: E731
+    names = [w["name"] for w in story()["plan"]["weeks"]]
+    last = len(names)
+    here = week_of(p["day"]) if p["day"] <= island_story.LAST_DAY else last + 1
+    played: dict[int, list] = {}
+    for row in p["log"]:
+        words = day_words(row["day"]) or {}
+        line = lambda part, key: say((words.get(part) or {}).get(key)) if key else None     # noqa: E731
+        played.setdefault(week_of(row["day"]), []).append({
+            "day": row["day"], "pep": line("pep", row["pep"]), "turn": line("turn", row["turn"]),
+            "evening": line("evening", row["turn"]), "answer": line("answers", row["answer"])})
+    weeks = []
+    for n, name in enumerate(names, 1):
+        state = "done" if n < here else "now" if n == here else "later"
+        weeks.append({"week": n, "name": name, "state": state,
+                      "days": played.get(n, []) if state != "later" else []})
+    return {"ok": True, "player": player, "week": min(here, last), "weeks": weeks}
 
 
 def tv(isl: dict, now: dt.datetime) -> dict:
@@ -503,7 +655,34 @@ def tv(isl: dict, now: dt.datetime) -> dict:
         _back(p)
         smiskis.append({"id": player, "name": p["name"], "body": p["body"], "house": p["house"],
                         "wear": list(p["wear"]), "state": p["state"], "to": p["where"]})
-    return {"v": VERSION, "smiskis": smiskis}
+    return {"v": VERSION, "smiskis": smiskis, "hill": hill(isl), "feast": feast(isl)}
+
+
+def feast(isl: dict) -> dict | None:
+    """The month's feast, on the owner's story day that the plan names a feast, or None.
+
+    `at` is the node where the town meets. `last` is day 180's feast of lights.
+    """
+    owner = isl["players"].get(HILL_DAY_OF)
+    day = owner["day"] if owner else 0
+    if not 1 <= day <= island_story.LAST_DAY:
+        return None
+    plan = plan_day(day)
+    if plan.get("kind") != "feast":
+        return None
+    return {"day": day, "at": story()["places"][plan["at"]]["node"], "last": day == island_story.LAST_DAY}
+
+
+def hill(isl: dict) -> dict:
+    """What the far hill, the giant TJ out at sea, does today: still, gone, or one slow move.
+
+    It keeps the owner's story day. With no owner yet it is day 0, here and still.
+    After day 180 it is still: day 180's move is that day's alone.
+    """
+    owner = isl["players"].get(HILL_DAY_OF)
+    day = owner["day"] if owner else 0
+    does = plan_day(day).get("hill") if 1 <= day <= island_story.LAST_DAY else None
+    return {"day": day, "here": does != "gone", "does": None if does == "gone" else does}
 
 
 def act(isl: dict, player: str, body: dict, now: dt.datetime) -> dict:

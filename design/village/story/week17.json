@@ -1,0 +1,209 @@
+{
+  "week": 17,
+  "name": "A small box",
+  "days": [
+    {
+      "day": 113,
+      "kind": "wish",
+      "with": "nori",
+      "at": "quay",
+      "fits": "curious",
+      "news": "The ferry came in late last night. Captain Nori set one small box down on the beach.",
+      "moment": "Nori says the ferry brought a box that squeaks. I want to see what came in.",
+      "pep": {
+        "curious": "Go and look. Ask Nori where it came from.",
+        "kind": "Go gently. A box that squeaks may be scared.",
+        "silly": "A bombshell on the beach! A very small one."
+      },
+      "turn": {
+        "great": "Nori walks {name} to the beach and points at a small box. It squeaks once.",
+        "ok": "Nori tells {name} about the box. Then he tells the fish tale, and the fish beats the ferry.",
+        "oops": "{name} runs down the quay too fast and trips on a rope. Nori helps it up and points at the beach."
+      },
+      "evening": {
+        "great": "A small box came in on the ferry, and it squeaked at me. I know that squeak.",
+        "ok": "Nori told me about a box, then about the fish. The fish is bigger than the ferry now.",
+        "oops": "I tripped on a rope on the quay. Nori picked me up and pointed at a box on the beach."
+      },
+      "answers": {
+        "comfort": "You went to see. Not everyone would.",
+        "teach": "Go slow near something new.",
+        "laugh": "A fish bigger than the ferry. It must be very tired."
+      }
+    },
+    {
+      "day": 114,
+      "kind": "small",
+      "with": "tofu",
+      "at": "beach",
+      "fits": "curious",
+      "news": "TJ sniffed the new box on the beach all night. The box squeaked twice, then stopped.",
+      "moment": "The new box squeaks when TJ sniffs it. I want to know who is inside.",
+      "pep": {
+        "curious": "Ask who is in there. Then wait.",
+        "kind": "Sit near the box, but not too near.",
+        "silly": "Knock the way Nori knocked on yours."
+      },
+      "turn": {
+        "great": "{name} asks who is in there. A tiny voice says it is Tofu, and sorry.",
+        "ok": "{name} waits a long time. The box squeaks once, very small.",
+        "oops": "{name} knocks, and the box hops away an inch. {name} says sorry to a box."
+      },
+      "evening": {
+        "great": "Tofu is in the box, and said sorry for being there. I said boxes are allowed.",
+        "ok": "The box squeaked once at me, very small. I know a start when I hear one.",
+        "oops": "I knocked, and the box hopped away. I said sorry to a box today."
+      },
+      "answers": {
+        "comfort": "You were gentle. Tofu heard that.",
+        "teach": "Let Tofu talk first. You know how it feels.",
+        "laugh": "A box that hops. You were never that fast."
+      }
+    },
+    {
+      "day": 115,
+      "kind": "small",
+      "with": "tofu",
+      "at": "beach",
+      "fits": "kind",
+      "news": "The tide came right up to Tofu's box last night. Nori moved it up the sand, box and all.",
+      "moment": "Tofu still will not come out of the box. I want to sit with them anyway.",
+      "pep": {
+        "kind": "Sit by the box. Do not ask them out.",
+        "curious": "Tell Tofu one thing about the island.",
+        "brave": "Tell Tofu you had a box once. Say it out loud."
+      },
+      "turn": {
+        "great": "{name} sits by the box all morning. Tofu squeaks, and {name} squeaks back.",
+        "ok": "{name} sits by the box and tells it about Mochi's bread. The box is quiet, listening.",
+        "oops": "{name} sits on the box by mistake. From inside, a tiny voice says sorry, three times."
+      },
+      "evening": {
+        "great": "I sat by Tofu's box and squeaked. Tofu squeaked back, and we had a whole talk!",
+        "ok": "I told the box about Mochi's bread. It did not answer, but I think it listened.",
+        "oops": "I sat on Tofu's box by mistake, and Tofu said sorry three times. I was the one sitting!"
+      },
+      "answers": {
+        "comfort": "You stayed. That is the whole trick.",
+        "teach": "Talk about small things. Bread is a good start.",
+        "laugh": "Tofu said sorry for being sat on. Very polite."
+      }
+    },
+    {
+      "day": 116,
+      "kind": "small",
+      "with": "tofu",
+      "at": "beach",
+      "fits": "silly",
+      "news": "Someone left a roll on top of Tofu's box last night. In the morning it was gone.",
+      "moment": "Tofu's box looks just like mine did. I want to show Tofu my old box.",
+      "pep": {
+        "silly": "Wear your old box like a hat. Tofu will peek.",
+        "kind": "Set your box down next to Tofu's.",
+        "curious": "Ask Tofu if their box is comfy."
+      },
+      "turn": {
+        "great": "{name} sets its old box next to Tofu's and sits in it. Tofu's box squeaks, like a laugh.",
+        "ok": "{name} brings its old box. Tofu's box goes quiet, then shuffles a bit closer.",
+        "oops": "{name} wears its old box as a hat and walks into Tofu's box. Both boxes say sorry."
+      },
+      "evening": {
+        "great": "I sat in my old box next to Tofu's. Tofu squeaked, and I think it was a laugh.",
+        "ok": "I brought my old box, and Tofu's box shuffled closer. I think it liked mine.",
+        "oops": "I wore my box as a hat and walked into Tofu's. We both said sorry, from our boxes."
+      },
+      "answers": {
+        "comfort": "You remembered how it felt. That helps Tofu.",
+        "teach": "Show Tofu, do not tell. You did.",
+        "laugh": "Two boxes, both sorry. A very polite beach."
+      }
+    },
+    {
+      "day": 117,
+      "kind": "big",
+      "with": "tofu",
+      "at": "beach",
+      "fits": "kind",
+      "news": "The beach was very quiet last night. Even the gulls let Tofu's box sleep.",
+      "moment": "Today I talk to Tofu the way you talked to me. Maybe Tofu peeks.",
+      "pep": {
+        "kind": "Say what I said to you. You remember.",
+        "curious": "Ask Tofu what they can see from in there.",
+        "brave": "Tell Tofu the sky is big, and that is fine."
+      },
+      "turn": {
+        "great": "{name} talks softly by the box. The lid lifts, and one eye peeks out at it.",
+        "ok": "{name} talks all afternoon. At sunset, the lid lifts a crack and drops again.",
+        "oops": "{name} talks so long it falls asleep. It wakes up, and one eye is watching it."
+      },
+      "evening": {
+        "great": "Tofu peeked at me, with one eye! I said the sky is big, and it is fine.",
+        "ok": "The lid lifted a crack at sunset. That is how it starts, and I would know.",
+        "oops": "I fell asleep talking. When I woke up, one eye was watching me from the box."
+      },
+      "answers": {
+        "comfort": "You did for Tofu what I did for you.",
+        "teach": "One eye is a lot. Do not rush the second.",
+        "laugh": "You talked yourself to sleep. Tofu stayed up for it."
+      }
+    },
+    {
+      "day": 118,
+      "kind": "weekend",
+      "with": "nori",
+      "at": "beach",
+      "fits": "silly",
+      "news": "Nori stacked driftwood on the beach all night. Tonight there is a bonfire, for Tofu.",
+      "moment": "Tonight the fire pit is for Tofu. I want to sit by the box so Tofu can see it.",
+      "pep": {
+        "silly": "Ask Nori for the fish tale. Tofu might laugh.",
+        "kind": "Turn the box to face the fire.",
+        "curious": "Ask Nori about the bonfire he lit for you."
+      },
+      "turn": {
+        "great": "By the fire, the fish in Nori's tale grows as big as the island. Tofu's box squeaks twice.",
+        "ok": "{name} turns Tofu's box to face the fire. The box stays shut, but it stays warm.",
+        "oops": "A spark lands near the box, and Tofu squeaks very loud. Nori moves the fire, not the box."
+      },
+      "evening": {
+        "great": "Nori said the fish is as big as the island now. Tofu's box squeaked twice, so Tofu laughed.",
+        "ok": "I turned Tofu's box to face the fire. I watched my first bonfire from a window, too.",
+        "oops": "A spark scared Tofu, so Nori moved the whole fire. He is good like that."
+      },
+      "answers": {
+        "comfort": "You made sure Tofu could see. That was thoughtful.",
+        "teach": "A fire is better with a story. Ask for one.",
+        "laugh": "The fish is the island now. Nori needs a bigger tale."
+      }
+    },
+    {
+      "day": 119,
+      "kind": "weekend",
+      "with": "tofu",
+      "at": "beach",
+      "fits": "brave",
+      "news": "The fire burned low all night. By morning there was a tiny footprint by Tofu's box.",
+      "moment": "Tofu came out in the night, just once. I want to wave when Tofu peeks today.",
+      "pep": {
+        "brave": "Wave first, and wave big. Tofu needs to see one.",
+        "kind": "Wave small. A big wave may be too much.",
+        "silly": "Wave with your old box on your head."
+      },
+      "turn": {
+        "great": "{name} waves, and a tiny hand waves back from the box. TJ sits on the lid.",
+        "ok": "Tofu peeks with one eye. {name} waves, and the eye blinks at it, slow.",
+        "oops": "{name} waves so hard it falls over. From the box comes a tiny squeak, like a laugh."
+      },
+      "evening": {
+        "great": "I waved, and Tofu waved back! Then TJ sat on Tofu's lid, like TJ did on my doormat.",
+        "ok": "Tofu blinked at me, slow, and I blinked back. I know that one, it means hello.",
+        "oops": "I waved so hard I fell over, and Tofu laughed. My first laugh was tiny too."
+      },
+      "answers": {
+        "comfort": "You waved first, the way Nori waved at your window.",
+        "teach": "Wave every day. A hello grows.",
+        "laugh": "TJ picked a new box to sit on. Lucky Tofu."
+      }
+    }
+  ]
+}

@@ -122,6 +122,24 @@ class Acting(Door):
         self.assertIsNone(self.saved())
 
 
+class TheStory(Door):
+    def test_the_story_has_the_played_days_and_writes_nothing(self):
+        here(f"/island/act?at={MORNING}", {"action": "start", "name": "Pip", "house": 7})
+        here(f"/island/act?at={MORNING}", {"action": "read"})
+        _, v = here(f"/island/state?at={MORNING}")
+        here(f"/island/act?at={MORNING}", {"action": "pep", "tone": v["picks"][0]["tone"]})
+        before = self.file.read_text()
+        status, v = here("/island/story?at=2026-10-10T09:00:00-07:00")
+        self.assertEqual((status, v["ok"], v["player"], len(v["weeks"])), (200, True, "owner", 26))
+        self.assertEqual([d["day"] for d in v["weeks"][0]["days"]], [1])
+        self.assertEqual(self.file.read_text(), before, "a look writes nothing")
+
+    def test_a_guest_gets_no_story(self):
+        status, v = door("/island/story", AARON)
+        self.assertEqual(status, 401)
+        self.assertFalse(v["ok"])
+
+
 class TestPlayerAndClock(Door):
     def test_as_names_a_second_player_on_this_machine(self):
         here(f"/island/act?at={MORNING}", {"action": "start", "name": "Pip", "house": 7})

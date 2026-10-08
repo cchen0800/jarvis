@@ -1,0 +1,151 @@
+{
+  "week": 26,
+  "name": "The feast of lights",
+  "days": [
+    {
+      "day": 176,
+      "kind": "wish",
+      "with": "dango",
+      "at": "square",
+      "fits": "brave",
+      "news": "Mayor Dorbo cut forty ribbons in the square last night. He saved the biggest for Friday.",
+      "moment": "Dorbo asked if I am ready for Friday. I want to be, and I think I am not.",
+      "pep": {
+        "brave": "You are more ready than you feel. You always are.",
+        "kind": "Tell Dorbo the truth. He was nervous once too.",
+        "silly": "Tell Dorbo you will be brief. Watch his face."
+      },
+      "turn": {
+        "great": "{name} tells Dorbo it is not ready. Dorbo says nobody ever is, and cuts a ribbon to cheer it up.",
+        "ok": "{name} says it is nearly ready. Dorbo says nearly is his favourite word, after brief.",
+        "oops": "{name} says it will be brief. Dorbo laughs so hard he drops all forty ribbons."
+      },
+      "evening": {
+        "great": "I told Dorbo I was not ready, and he said nobody is. Then he cut a ribbon, for me.",
+        "ok": "I said nearly ready, and Dorbo liked that. He says nearly is his best word, after brief.",
+        "oops": "I told Dorbo I would be brief, and he dropped his ribbons laughing. He says that is his line."
+      },
+      "answers": {
+        "comfort": "Your knees can shake. You go anyway now.",
+        "teach": "Do one small thing for Friday today. Then one more tomorrow.",
+        "laugh": "You promised to be brief. Dorbo has never been so jealous."
+      }
+    },
+    {
+      "day": 177,
+      "kind": "small",
+      "with": "pico",
+      "at": "square",
+      "fits": "silly",
+      "news": "Nav Nav and McGov promised no mischief before the feast. A doormat moved one inch anyway.",
+      "moment": "The twins promised no mischief this week. I want to find the tiny one they did anyway.",
+      "pep": {
+        "silly": "Check the doormat. It is always the doormat.",
+        "curious": "Ask Nav Nav where they were at midnight.",
+        "kind": "Let them have one. It is what it is."
+      },
+      "turn": {
+        "great": "{name} finds its doormat one inch to the left. Nav Nav says it was not them, and McGov says a bit.",
+        "ok": "{name} looks all morning. The only change is one lantern, turned to face its house.",
+        "oops": "{name} walks right into the mischief: a bucket of chalk over its door."
+      },
+      "evening": {
+        "great": "My doormat moved one inch. Nav Nav said not them, and McGov said a bit them.",
+        "ok": "The twins turned one lantern to face my house. That was their mischief, and I liked it.",
+        "oops": "A bucket of chalk got me at my door. The twins said sorry, then laughed, and so did I."
+      },
+      "answers": {
+        "comfort": "One inch of mischief. They were being careful, for you.",
+        "teach": "Thank them. One inch was very good of them.",
+        "laugh": "One inch. The smallest mischief on record."
+      }
+    },
+    {
+      "day": 178,
+      "kind": "small",
+      "with": "tofu",
+      "at": "square",
+      "fits": "kind",
+      "news": "Tofu practised something in the square all night, very quietly. Nobody heard what.",
+      "moment": "Tofu has something to tell me before the feast. I want to listen to all of it.",
+      "pep": {
+        "kind": "Sit down at Tofu's height. Let Tofu go first.",
+        "curious": "Ask Tofu what they practised all night.",
+        "silly": "Tell Tofu you are ready for a pep talk. Very ready."
+      },
+      "turn": {
+        "great": "Tofu gives {name} a pep talk, the same one {name} once gave Tofu. It is very good.",
+        "ok": "Tofu starts the pep talk and forgets the middle. Tofu says the end twice instead.",
+        "oops": "Tofu gives the pep talk from inside a teacup. It echoes, and it is perfect."
+      },
+      "evening": {
+        "great": "Tofu gave me a pep talk, the same one I gave to Tofu. It was better the second time.",
+        "ok": "Tofu forgot the middle and said the end twice. The end is the best part anyway.",
+        "oops": "Tofu gave me a pep talk from a teacup. It echoed, and it still worked on me."
+      },
+      "answers": {
+        "comfort": "You helped Tofu, and now Tofu helps you. It goes round.",
+        "teach": "Take the pep talk. You earned it.",
+        "laugh": "A pep talk from a teacup. Only on this island."
+      }
+    },
+    {
+      "day": 179,
+      "kind": "small",
+      "with": "luna",
+      "at": "tower",
+      "fits": "curious",
+      "news": "The sky was very clear last night. Every star the island ever named came out.",
+      "moment": "Luna wants to show me my star once more, the night before. I want to see it from her tower.",
+      "pep": {
+        "curious": "Ask Luna what she sees when she looks at it.",
+        "kind": "Thank Luna for the star. You never did.",
+        "brave": "Tell her one true thing, up there."
+      },
+      "turn": {
+        "great": "Luna points at the star called {name}. It is next to Toast, and brighter than it was.",
+        "ok": "Luna points at the star, then drifts off. When she comes back she says, \"Tomorrow.\"",
+        "oops": "{name} points at its star, and it is Wasabi's lamp again. Luna laughs and points the right way."
+      },
+      "evening": {
+        "great": "Luna showed me my star again. She says it got brighter this month, and she would know.",
+        "ok": "Luna pointed at my star and drifted off. When she came back, she only said tomorrow, and smiled.",
+        "oops": "I pointed at my star, and it was Wasabi's lamp, again. Luna laughed and turned my hand."
+      },
+      "answers": {
+        "comfort": "Luna named a star for you. That does not happen to everyone.",
+        "teach": "Look at your star tomorrow before you start. It helps.",
+        "laugh": "Wasabi's lamp, again. He will want a star of his own."
+      }
+    },
+    {
+      "day": 180,
+      "kind": "feast",
+      "with": "dango",
+      "at": "lighthouse",
+      "fits": "brave",
+      "news": "The whole island came to the lighthouse at dusk. Out at sea, the far hill was awake.",
+      "moment": "It is the feast of lights, and I have Nori's hat on. Today I give my speech, and then I light the lighthouse.",
+      "pep": {
+        "brave": "Your knees can shake. Go anyway, like always.",
+        "kind": "Look for Tofu in the crowd. Speak to Tofu.",
+        "curious": "What will the far hill do when the light finds it?"
+      },
+      "turn": {
+        "great": "{name} speaks, then lights the lamp, and the light finds the far hill. It lifts its huge head as the fireworks go up.",
+        "ok": "{name}'s voice shakes, and it keeps going. The lamp lights, and far out at sea the hill blinks once.",
+        "oops": "{name} lights the lamp too early, and the fireworks go off first. It gives its speech under them."
+      },
+      "evening": {
+        "great": "I gave my speech, and I lit the light. The far hill blinked at all of us, and TJ was on my head.",
+        "ok": "My voice shook the whole speech, and I kept going. Then the light came on, and the hill blinked.",
+        "oops": "The fireworks went off before my speech, so I gave it under them. Everyone heard the best part."
+      },
+      "answers": {
+        "comfort": "Remember the box? Look where you are now.",
+        "teach": "Light it every night. The far hill sleeps better.",
+        "laugh": "Dorbo says it was the best speech he ever heard. He has heard all of his own."
+      }
+    }
+  ]
+}
