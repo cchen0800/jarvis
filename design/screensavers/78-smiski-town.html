@@ -1696,8 +1696,12 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   // That, for every 5 degrees round at the camera's own tilt, made smooth so
   // the camera glides in and out.
   const STEP = 5, N = 360 / STEP;
-  let table = Array.from({length: N}, (_, i) => fit(i * STEP, tilt));
-  for (let pass = 0; pass < 3; pass++) table = table.map((_, i) => [0, 1].map(k => [-2, -1, 0, 1, 2].reduce((sum, o, j) => sum + table[(i + o + N) % N][k] * [1, 2, 3, 2, 1][j], 0) / 9));
+  const makeTable = () => {
+    let t = Array.from({length: N}, (_, i) => fit(i * STEP, tilt));
+    for (let pass = 0; pass < 3; pass++) t = t.map((_, i) => [0, 1].map(k => [-2, -1, 0, 1, 2].reduce((sum, o, j) => sum + t[(i + o + N) % N][k] * [1, 2, 3, 2, 1][j], 0) / 9));
+    return t;
+  };
+  let table = makeTable();
   const fromTable = turnDeg => {
     const f = ((turnDeg % 360) + 360) % 360 / STEP, i = Math.floor(f) % N, t = f - Math.floor(f), a = table[i], b = table[(i + 1) % N];
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -1778,6 +1782,16 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   place();
   return {
     camera, at, goal,
+    // The picture changed shape (the web page, turned on its side, app.js):
+    // the circle fits the island to the new shape. The camera stays where it
+    // is until its next step.
+    shape(aspect) {
+      if (!(aspect > 0) || Math.abs(aspect - camera.aspect) < 1e-3) return;
+      const from = camera.position.clone(), facing = camera.quaternion.clone();
+      camera.aspect = aspect; camera.updateProjectionMatrix();
+      table = makeTable();
+      camera.position.copy(from); camera.quaternion.copy(facing); camera.updateMatrixWorld();
+    },
     step(dt) {
       // While the close camera is on, the circle waits where it is.
       if (focus) {
@@ -4020,6 +4034,36 @@ function makeLife({seed = 7} = {}) {
     }
     who.stick = k < STEER.dead ? null : {x: way[0] / Math.hypot(way[0], way[1]), z: way[1] / Math.hypot(way[0], way[1]), k, at: now};
   }
+  // Stand Smiski `i` at [x, z], facing `aim` (or as it faces now), where
+  // another screen shows it: the web island keeps one Smiski on every
+  // screen (app.js, GET /island/live). It comes out of its house or off its
+  // seat at once, and then stands as a steered one does, until the stick or
+  // a new order moves it. Gives false for one the game has not placed.
+  function putAt(i, x, z, aim) {
+    const who = folk[i];
+    if (!who || !who.order || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    if (!(who.step && who.step.kind === 'steer')) {
+      release(who); clear(who); who.round = null;
+      who.plan = [{kind: 'steer'}];
+    }
+    who.x = x; who.z = z; who.y = 0; who.stick = null;
+    who.node = nearestNode(x, z);
+    if (Number.isFinite(aim)) who.aim = who.turn = aim;
+    return true;
+  }
+  // Smiski `i` comes out of the house it is in, through the door, and stands
+  // in front of it ready for the stick: the web page's stick calls it out
+  // (app.js). On the TV a Smiski that is in stays in (T031). Gives false for
+  // one that is not in a house, as one away on the ferry is not.
+  function comeOut(i) {
+    const who = folk[i];
+    if (!who || !who.order || !who.hidden || who.in === null) return false;
+    const inside = who.in;
+    release(who); clear(who); who.round = null;
+    who.node = 'h' + inside;
+    who.plan = [along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}), {kind: 'steer'}];
+    return true;
+  }
   // The press (T031c2, given out as `press`): Smiski `i` does what fits the
   // nearest thing in reach (PRESS): says hi to a Smiski, sits on a free
   // seat, or pats TJ. One it says hi to stops, turns and waves back, unless
@@ -4587,6 +4631,7 @@ function makeLife({seed = 7} = {}) {
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
     night(dark) { bed = dark > BED; },
     time: () => now,
+    put: putAt, out: comeOut,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
     // What each one does now, in a word (for a check of the town).
@@ -5143,8 +5188,9 @@ const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker, plain} = ink;
 const {PALETTES, buildTown} = town;
 const q = new URLSearchParams(location.search), pal = PALETTES.isle;
 const num = name => q.has(name) && q.get(name) !== '' && Number.isFinite(+q.get(name)) ? +q.get(name) : undefined;
-// The stage: 1920 by 1080, or the window's own shape on the web (app.js).
-const W = Frame.W || 1920, H = Frame.H || 1080;
+// The stage: 1920 by 1080, or the window's own shape on the web (app.js),
+// which changes when the phone is turned (Frame.onShape, below).
+let W = Frame.W || 1920, H = Frame.H || 1080;
 
 // ---- the island: drawn into one canvas ----
 const holder = document.createElement('div');
@@ -5386,7 +5432,16 @@ canvas.addEventListener('pointermove', e => {
 for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { grip = null; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); view.push(0, 0, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
 
-Frame.fps = 30;
+// 30 frames a second on a TV (its link runs at 30), 60 on a phone or a
+// computer, where a hand on the stick feels each frame.
+Frame.fps = Frame.web ? 60 : 30;
+// The web page turned on its side: the picture takes the new shape at once.
+Frame.onShape = (w, h) => {
+  W = w; H = h;
+  renderer.setSize(W, H);
+  view.shape(W / H);
+  if (!moving) draw();
+};
 // ---- what a frame costs, and what to do when it is too much ----
 // `work` is the page's own time for a frame, `gap` the time from one frame
 // to the next (33 at 30 frames a second). With ?probe the page waits for the
@@ -5399,7 +5454,7 @@ let before = 0, slowFor = 0;
 function ease(real) {
   slowFor = real > 1.5 / Frame.fps ? slowFor + real : 0;
   if (slowFor < 6 || px <= 1 || q.get('px')) return;
-  px = px > 1.5 ? 1.5 : 1;
+  px = px > 1.5 ? 1.5 : Frame.web && px > 1.2 ? 1.2 : 1;   // the web page has one more step
   slowFor = 0;
   window.town.px = px; window.town.eased++;
   renderer.setPixelRatio(px);

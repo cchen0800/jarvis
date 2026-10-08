@@ -33,7 +33,9 @@ html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}
 /* The island app's own style, after the stage's: the web page's hands
    (/island/play, app.js). The TV page has none of these, and hides the
    pointer; the web page shows it. */
-html.web, html.web body { cursor: auto; }
+html.web, html.web body { cursor: auto; overflow: hidden; overscroll-behavior: none; }
+/* A drag on the picture turns the camera; it never scrolls or zooms the page. */
+html.web .fr-stage { touch-action: none; }
 .iw { position: fixed; inset: 0; z-index: 10; pointer-events: none; color: #fff;
   font: 600 16px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -54,3 +56,10 @@ html.web, html.web body { cursor: auto; }
 .iw-note { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 20px; border-radius: 16px; line-height: 1.4; white-space: nowrap; }
 .iw-note[hidden] { display: none; }
 .iw-note a { color: #fff; }
+/* A phone on its side in Safari leaves about 310 dots of height: smaller hands, nearer the edges. */
+@media (max-height: 430px) {
+  .iw-today { top: max(10px, env(safe-area-inset-top)); height: 38px; padding: 0 14px; border-radius: 19px; }
+  .iw-stick { width: 112px; height: 112px; bottom: max(14px, env(safe-area-inset-bottom)); }
+  .iw-stick span { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
+  .iw-do { width: 76px; height: 76px; font-size: 17px; bottom: max(26px, calc(env(safe-area-inset-bottom) + 12px)); }
+}

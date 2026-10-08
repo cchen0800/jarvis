@@ -564,6 +564,36 @@ export function makeLife({seed = 7} = {}) {
     }
     who.stick = k < STEER.dead ? null : {x: way[0] / Math.hypot(way[0], way[1]), z: way[1] / Math.hypot(way[0], way[1]), k, at: now};
   }
+  // Stand Smiski `i` at [x, z], facing `aim` (or as it faces now), where
+  // another screen shows it: the web island keeps one Smiski on every
+  // screen (app.js, GET /island/live). It comes out of its house or off its
+  // seat at once, and then stands as a steered one does, until the stick or
+  // a new order moves it. Gives false for one the game has not placed.
+  function putAt(i, x, z, aim) {
+    const who = folk[i];
+    if (!who || !who.order || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    if (!(who.step && who.step.kind === 'steer')) {
+      release(who); clear(who); who.round = null;
+      who.plan = [{kind: 'steer'}];
+    }
+    who.x = x; who.z = z; who.y = 0; who.stick = null;
+    who.node = nearestNode(x, z);
+    if (Number.isFinite(aim)) who.aim = who.turn = aim;
+    return true;
+  }
+  // Smiski `i` comes out of the house it is in, through the door, and stands
+  // in front of it ready for the stick: the web page's stick calls it out
+  // (app.js). On the TV a Smiski that is in stays in (T031). Gives false for
+  // one that is not in a house, as one away on the ferry is not.
+  function comeOut(i) {
+    const who = folk[i];
+    if (!who || !who.order || !who.hidden || who.in === null) return false;
+    const inside = who.in;
+    release(who); clear(who); who.round = null;
+    who.node = 'h' + inside;
+    who.plan = [along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}), {kind: 'steer'}];
+    return true;
+  }
   // The press (T031c2, given out as `press`): Smiski `i` does what fits the
   // nearest thing in reach (PRESS): says hi to a Smiski, sits on a free
   // seat, or pats TJ. One it says hi to stops, turns and waves back, unless
@@ -1131,6 +1161,7 @@ export function makeLife({seed = 7} = {}) {
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
     night(dark) { bed = dark > BED; },
     time: () => now,
+    put: putAt, out: comeOut,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
     // What each one does now, in a word (for a check of the town).

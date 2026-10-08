@@ -91,8 +91,9 @@ const {LOOKS, DEFAULT_LOOK, setLook, lookNow, inker, plain} = ink;
 const {PALETTES, buildTown} = town;
 const q = new URLSearchParams(location.search), pal = PALETTES.isle;
 const num = name => q.has(name) && q.get(name) !== '' && Number.isFinite(+q.get(name)) ? +q.get(name) : undefined;
-// The stage: 1920 by 1080, or the window's own shape on the web (app.js).
-const W = Frame.W || 1920, H = Frame.H || 1080;
+// The stage: 1920 by 1080, or the window's own shape on the web (app.js),
+// which changes when the phone is turned (Frame.onShape, below).
+let W = Frame.W || 1920, H = Frame.H || 1080;
 
 // ---- the island: drawn into one canvas ----
 const holder = document.createElement('div');
@@ -334,7 +335,16 @@ canvas.addEventListener('pointermove', e => {
 for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { grip = null; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); view.push(0, 0, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
 
-Frame.fps = 30;
+// 30 frames a second on a TV (its link runs at 30), 60 on a phone or a
+// computer, where a hand on the stick feels each frame.
+Frame.fps = Frame.web ? 60 : 30;
+// The web page turned on its side: the picture takes the new shape at once.
+Frame.onShape = (w, h) => {
+  W = w; H = h;
+  renderer.setSize(W, H);
+  view.shape(W / H);
+  if (!moving) draw();
+};
 // ---- what a frame costs, and what to do when it is too much ----
 // `work` is the page's own time for a frame, `gap` the time from one frame
 // to the next (33 at 30 frames a second). With ?probe the page waits for the
@@ -347,7 +357,7 @@ let before = 0, slowFor = 0;
 function ease(real) {
   slowFor = real > 1.5 / Frame.fps ? slowFor + real : 0;
   if (slowFor < 6 || px <= 1 || q.get('px')) return;
-  px = px > 1.5 ? 1.5 : 1;
+  px = px > 1.5 ? 1.5 : Frame.web && px > 1.2 ? 1.2 : 1;   // the web page has one more step
   slowFor = 0;
   window.town.px = px; window.town.eased++;
   renderer.setPixelRatio(px);

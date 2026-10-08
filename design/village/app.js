@@ -10,16 +10,15 @@
 // the window's shape, its long side 1920 dots, so the island fills the
 // screen with no bands, and the picture is drawn at the screen's own
 // sharpness (`px`, 0.75 to 1.5 dots for each stage dot). Turned from tall to
-// wide, the page starts again in the new shape.
+// wide, the stage takes the new shape a moment later (Frame.onShape).
 window.Frame = (() => {
   const params = new URLSearchParams(location.search);
   const still = params.has('still') ? Number(params.get('still') || 8) : null;
   const web = location.pathname === '/island/play' || params.has('web');
-  const tall = () => innerHeight > innerWidth;
+  const shapeOf = () => { const a = innerWidth / innerHeight; return a >= 1 ? [1920, Math.round(1920 / a)] : [Math.round(1920 * a), 1920]; };
   let W = 1920, H = 1080, px;
   if (web) {
-    const a = innerWidth / innerHeight;
-    [W, H] = a >= 1 ? [1920, Math.round(1920 / a)] : [Math.round(1920 * a), 1920];
+    [W, H] = shapeOf();
     px = Math.max(0.75, Math.min(1.5, innerWidth / W * (devicePixelRatio || 1)));
     document.documentElement.classList.add('web');
   }
@@ -32,17 +31,33 @@ window.Frame = (() => {
   scene.className = 'fr-scene';
   stage.append(scene);
   document.body.append(stage);
+  // On the web the stage covers the window (a moment of a new shape crops a
+  // little, never shows a band); on a TV it fits inside the screen.
   const fit = () => {
-    const s = Math.min(innerWidth / W, innerHeight / H);
+    const s = (web ? Math.max : Math.min)(innerWidth / W, innerHeight / H);
     stage.style.transform = `translate(-50%,-50%) scale(${s})`;
   };
   fit();
   addEventListener('resize', fit);
-  let turned = 0;
+  // The phone turned on its side, its bars came and went, or the window was
+  // made wider: once the window holds still, the stage takes its new shape
+  // and the picture is drawn to it (theme.html), with no new page.
+  let shaping = 0;
   if (web) addEventListener('resize', () => {
-    clearTimeout(turned);
-    turned = setTimeout(() => { if (tall() !== (H > W)) location.reload(); }, 400);
+    clearTimeout(shaping);
+    shaping = setTimeout(() => {
+      const [w, h] = shapeOf();
+      if (Math.abs(w - W) < 8 && Math.abs(h - H) < 8) return;
+      W = w; H = h;
+      Object.assign(window.Frame, {W, H});
+      Object.assign(stage.style, {width: W + 'px', height: H + 'px'});
+      window.Frame.onShape?.(W, H);
+      fit();
+    }, 150);
   });
+  // A pinch on the page would zoom the whole page in Safari, the stick with
+  // it; the picture takes the hands itself (theme.html).
+  if (web) document.addEventListener('gesturestart', e => e.preventDefault());
 
   const loops = [];
   let running = false, t0 = performance.now(), lastAt = 0;
@@ -91,6 +106,7 @@ if (Frame.web) (() => {
   const meta = name => document.querySelector(`meta[name="${name}"]`)?.content || '';
   const token = meta('island-token'), who = meta('island-who') || 'owner';
   let n = Date.now(), mine = false;
+  const town = () => window.town?.life;   // the town's life (life.js), once the page has built it
   const move = (k, m = {}) => { if (mine) window.island.take({island: {[k]: {n: ++n, who, ...m}}}); };
   const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls, textContent: text || ''});
   const hands = el('div', 'iw');
@@ -101,9 +117,8 @@ if (Frame.web) (() => {
   const press = el('button', 'iw-do', 'Do');
   press.type = 'button';
   // A line when the stick has nothing to walk: no Smiski yet, or yours is
-  // inside its house or off on the ferry. The town says which: the stick
-  // moves any Smiski it draws, and none that is out of sight (life.js
-  // stickTo). The saved state alone says "home" while it still walks there.
+  // off on the ferry. One in its house comes out when the stick is pushed
+  // (life.js comeOut), so that needs no line.
   const note = el('div', 'iw-note'), noteText = el('span'), noteGo = Object.assign(el('a'), {href: '/island'});
   note.append(noteText, ' ', noteGo);
   note.hidden = true;
@@ -111,7 +126,7 @@ if (Frame.web) (() => {
   function say() {
     const w = me && window.town?.life?.folk?.[me.body];
     const [text, go] = me === null ? ['No Smiski yet.', 'Start one']
-      : w && w.hidden ? [`${me.name || 'Your Smiski'} ${me.state === 'ferry' ? 'is away.' : 'is home.'}`, 'Open Today'] : ['', ''];
+      : w && w.hidden && w.in === null ? [`${me.name || 'Your Smiski'} is away.`, 'Open Today'] : ['', ''];
     if (noteText.textContent !== text) { noteText.textContent = text; noteGo.textContent = go; }
     note.hidden = !text;
   }
@@ -119,14 +134,18 @@ if (Frame.web) (() => {
   hands.append(today, stick, press, note);
   document.body.append(hands);
 
+  const auth = token ? {Authorization: 'Bearer ' + token} : {};
+  let bodies = {};   // each player's Smiski: id -> {body, state, to}, from the last read
   async function read() {
     try {
-      const r = await fetch('/island/tv', {cache: 'no-store', headers: token ? {Authorization: 'Bearer ' + token} : {}});
+      const r = await fetch('/island/tv', {cache: 'no-store', headers: auth});
       if (!r.ok) return;
       const msg = await r.json();
-      const s = Array.isArray(msg.smiskis) ? msg.smiskis.find(s => s && s.id === who) : null;
+      const all = Array.isArray(msg.smiskis) ? msg.smiskis.filter(s => s && typeof s.id === 'string') : [];
+      const s = all.find(s => s.id === who);
       mine = Boolean(s);
       me = s || null;
+      bodies = Object.fromEntries(all.map(s => [s.id, {body: s.body, state: s.state ?? null, to: s.to ?? null}]));
       say();
       window.island.take({island: msg});
     } catch { /* the next read tries again */ }
@@ -138,9 +157,11 @@ if (Frame.web) (() => {
   // The stick: x right and y down, each -1 to 1, as the phone remote sends
   // them. A push is sent when it changes, and again each 2 seconds while it
   // is held, since the town lets go of a push with no news (life.js STEER).
-  let held = null, sent = null, sentAt = 0, keep = 0;
+  let held = null, sent = null, sentAt = 0, keep = 0, pushedAt = -1e9;
   function push(x, y) {
     const now = performance.now();
+    pushedAt = now;
+    if (me && town()?.folk?.[me.body]?.hidden) town().out?.(me.body);   // in its house: out it comes
     if (sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
     sent = [x, y]; sentAt = now;
     move('steer', {x: +x.toFixed(2), y: +y.toFixed(2)});
@@ -167,7 +188,13 @@ if (Frame.web) (() => {
     if (e.pointerId !== held) return;
     held = null; stick.classList.remove('held'); knob.style.transform = ''; letGo();
   });
-  press.addEventListener('click', () => move('press'));
+  let presses = 0;   // how many times Do was pressed here, for the other screens
+  function doIt() {
+    if (!mine) return;
+    move('press');
+    presses++; pushedAt = performance.now();
+  }
+  press.addEventListener('click', doIt);
 
   // The keys on a computer: the arrows or W A S D walk, Space or E is Do.
   const KEYS = {ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
@@ -184,8 +211,71 @@ if (Frame.web) (() => {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (KEYS[e.code]) { e.preventDefault(); if (!down.has(e.code)) { down.add(e.code); keys(); } }
-    else if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat) { e.preventDefault(); move('press'); }
+    else if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat) { e.preventDefault(); doIt(); }
   });
   addEventListener('keyup', e => { if (down.delete(e.code)) keys(); });
   addEventListener('blur', () => { down.clear(); letGo(); });
+
+  // ---- one Smiski on every screen (homectl/island_live.py) ----
+  // Each page runs its own town, so two pages drew two towns (Chris,
+  // 2026-10-08: "They need to be the same state"). The page whose stick
+  // walks your Smiski sends where it stands, up to 8 times a second while it
+  // moves and once when it stops. Every page waits for news of each
+  // player's Smiski and walks it to the same spot in its own town; one far
+  // off or out of sight is put there at once, and a Do pressed there is
+  // done here too. A report counts only under the order it was made under:
+  // a new order from the game hands that Smiski back to the town's own plan.
+  // The rest of the town is each page's own.
+  const page = Math.random().toString(36).slice(2, 10);
+  const walkingHere = () => held !== null || down.size > 0 || performance.now() - pushedAt < 1500;
+  let last = null, flying = false, before = null;
+  setInterval(async () => {
+    const w = me && town()?.folk?.[me.body];
+    if (!w || w.hidden || flying || (!walkingHere() && !(last && last.go))) return;
+    const t = performance.now(), go = walkingHere() && !!(w.step && w.step.kind === 'steer' && w.step.moving);
+    const dt = before && t - before.t < 500 ? (t - before.t) / 1000 : 0;
+    const r = {x: +w.x.toFixed(3), z: +w.z.toFixed(3), aim: +(w.aim ?? w.turn ?? 0).toFixed(3),
+      vx: go && dt ? +((w.x - before.x) / dt).toFixed(2) : 0, vz: go && dt ? +((w.z - before.z) / dt).toFixed(2) : 0,
+      go, c: page, state: me.state ?? null, to: me.to ?? null, p: presses};
+    before = {t, x: w.x, z: w.z};
+    if (last && !go && !last.go && r.p === last.p && Math.abs(r.x - last.x) < 0.01 && Math.abs(r.z - last.z) < 0.01) return;
+    last = r; flying = true;
+    try {
+      await fetch('/island/at', {method: 'POST', cache: 'no-store', body: JSON.stringify(r),
+        headers: {...auth, 'Content-Type': 'application/json', 'X-Jarvis-Remote': '1'}});
+    } catch { last = null; }   // sent again on the next turn
+    flying = false;
+  }, 120);
+
+  let news = {}, heard = 0, after = 0;
+  const placed = {}, pressed = {};   // player id -> the report put in place, and the Do count seen
+  (async function listen() {
+    for (;;) {
+      if (document.hidden) { await new Promise(go => document.addEventListener('visibilitychange', go, {once: true})); continue; }
+      try {
+        const r = await fetch(`/island/live?after=${after}&wait=25`, {cache: 'no-store', headers: auth});
+        if (!r.ok) throw new Error(r.status);
+        const m = await r.json();
+        after = m.seq; news = m.at || {}; heard = performance.now();
+      } catch { await new Promise(go => setTimeout(go, 3000)); }
+    }
+  })();
+  setInterval(() => {
+    const life = town();
+    if (!life) return;
+    const t = performance.now();
+    for (const [id, a] of Object.entries(news)) {
+      const s = bodies[id], w = s && life.folk[s.body];
+      if (!w || !w.order || a.c === page || (id === who && walkingHere())) continue;
+      if (a.state !== s.state || a.to !== s.to) continue;   // made under an order that is over
+      if (a.p > (pressed[id] ?? a.p)) life.press?.(s.body);
+      pressed[id] = a.p;
+      // Where it is now: a moving one has gone on since the report.
+      const late = Math.min(0.6, a.age + (t - heard) / 1000);
+      const dx = a.x + (a.go ? a.vx * late : 0) - w.x, dz = a.z + (a.go ? a.vz * late : 0) - w.z, d = Math.hypot(dx, dz);
+      if (w.hidden || d > 6) { life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
+      else if (d > 0.12 && (a.go || t - heard < 2000)) life.steer(s.body, [dx / d * Math.min(1, Math.max(0.2, d / 0.9)), dz / d * Math.min(1, Math.max(0.2, d / 0.9))]);
+      else if (!a.go && placed[id] !== a.seq) { life.steer(s.body, null); life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
+    }
+  }, 50);
 })();

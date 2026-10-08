@@ -10,7 +10,10 @@ stay the TV's.
 """
 from __future__ import annotations
 
+import gzip
 import json
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,6 +22,7 @@ from tests import support  # noqa: F401  dev profile before actuator imports
 from tests.test_aaron_has_the_living_room_remote import AARON, CHRIS, ask
 from tests.test_the_games_on_the_living_room_tv import get
 import server
+from homectl import island_live
 
 ROOT = Path(server.config.APP_DIR)
 STRANGER = "someone@example.org"
@@ -91,11 +95,88 @@ class WhatItReads(Door):
             self.assertIn(ask("/island/tv", who)[0], (401, 403), who)
 
 
+class OneSmiskiOnEveryScreen(Door):
+    """Chris, 2026-10-08: "When I load it up on my computer and my phone and I
+    move [on] my phone, it's two different states. They need to be the same
+    state." The page that walks a Smiski sends where it stands; every page
+    hears it (homectl/island_live.py)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        island_live.forget()
+        self.addCleanup(island_live.forget)
+
+    def report(self, **more) -> dict:
+        return {"x": 3.5, "z": -2.25, "aim": 1.2, "vx": 1.5, "vz": 0, "go": True, "p": 0,
+                "c": "phone1", "state": "out", "to": "j3", **more}
+
+    def test_a_report_from_one_page_reaches_every_page(self) -> None:
+        status, _, body = ask("/island/at", CHRIS, self.report())
+        self.assertEqual(status, 200, body)
+        seq = json.loads(body)["seq"]
+        status, _, body = ask(f"/island/live?after={seq - 1}", CHRIS)
+        self.assertEqual(status, 200)
+        got = json.loads(body)
+        self.assertEqual(got["seq"], seq)
+        me = got["at"]["owner"]
+        self.assertEqual((me["x"], me["z"], me["go"], me["c"], me["state"], me["to"]), (3.5, -2.25, True, "phone1", "out", "j3"))
+        self.assertGreaterEqual(me["age"], 0)
+
+    def test_the_server_names_the_player_and_a_guest_or_a_stranger_sends_nothing(self) -> None:
+        self.assertEqual(ask("/island/at", CHRIS, self.report(player="someone"))[0], 200)
+        self.assertEqual(list(json.loads(ask("/island/live", CHRIS)[2])["at"]), ["owner"])
+        for who in (AARON, STRANGER):
+            self.assertIn(ask("/island/at", who, self.report())[0], (401, 403), who)
+            self.assertIn(ask("/island/live", who)[0], (401, 403), who)
+        # Another site's page cannot post with the Google cookie.
+        self.assertEqual(ask("/island/at", CHRIS, self.report(), headers={"X-Jarvis-Remote": "0"})[0], 403)
+
+    def test_a_place_off_the_island_or_not_a_number_is_refused(self) -> None:
+        for bad in ({"x": "3"}, {"x": float("nan")}, {"z": 1e6}, {"vx": 500}, {"c": "a b"}, {"p": -1}, {"state": 5}):
+            self.assertEqual(ask("/island/at", CHRIS, self.report(**bad))[0], 400, bad)
+        self.assertEqual(json.loads(ask("/island/live", CHRIS)[2])["at"], {})
+
+    def test_a_page_waits_for_news_and_hears_it_at_once(self) -> None:
+        seq = json.loads(ask("/island/live", CHRIS)[2])["seq"]
+        t = time.monotonic()
+        self.assertEqual(json.loads(ask(f"/island/live?after={seq}&wait=0.3", CHRIS)[2])["seq"], seq)
+        self.assertGreaterEqual(time.monotonic() - t, 0.25)   # nothing new: it waited
+        got = {}
+        waiter = threading.Thread(target=lambda: got.update(json.loads(ask(f"/island/live?after={seq}&wait=10", CHRIS)[2])))
+        waiter.start()
+        time.sleep(0.1)
+        t = time.monotonic()
+        ask("/island/at", CHRIS, self.report(x=7))
+        waiter.join(5)
+        self.assertLess(time.monotonic() - t, 1.0)   # the news woke it
+        self.assertEqual(got["at"]["owner"]["x"], 7)
+        # A count from before a restart answers at once.
+        t = time.monotonic()
+        ask(f"/island/live?after={seq + 999}&wait=10", CHRIS)
+        self.assertLess(time.monotonic() - t, 1.0)
+
+
+class TheScriptLoadsOnce(Door):
+    def test_a_second_visit_gets_not_changed_and_the_first_gets_it_gzipped(self) -> None:
+        status, head, body = ask("/games/island.js", CHRIS, headers={"Accept-Encoding": "gzip, br"})
+        self.assertEqual(status, 200)
+        self.assertEqual(head["content-encoding"], "gzip")
+        file = ROOT / "livingroom" / "public" / "games" / "island.js"
+        self.assertEqual(gzip.decompress(body), file.read_bytes())
+        self.assertIn("no-cache", head["cache-control"])
+        tag = head["etag"]
+        for sent in (tag, "W/" + tag, '"old", ' + tag):
+            status, head, body = ask("/games/island.js", CHRIS, headers={"If-None-Match": sent})
+            self.assertEqual((status, body), (304, b""), sent)
+        self.assertEqual(ask("/games/island.js", CHRIS, headers={"If-None-Match": '"old"'})[0], 200)
+
+
 class TheHands(unittest.TestCase):
     def test_the_web_page_has_its_own_stick_do_keys_and_today(self) -> None:
         app = (ROOT / "design" / "village" / "app.js").read_text()
         self.assertIn("location.pathname === '/island/play'", app)
-        for part in ("iw-stick", "iw-do", "iw-today", "fetch('/island/tv'", "'steer'", "'let_go'", "'press'", "ArrowUp"):
+        for part in ("iw-stick", "iw-do", "iw-today", "fetch('/island/tv'", "'steer'", "'let_go'", "'press'", "ArrowUp",
+                     "fetch('/island/at'", "/island/live?after=", "'X-Jarvis-Remote': '1'", "life.put(", "Frame.onShape"):
             self.assertIn(part, app)
         built = (ROOT / "livingroom" / "public" / "games" / "island.js").read_text()
         self.assertIn(app, built)

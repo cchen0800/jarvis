@@ -106,8 +106,12 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   // That, for every 5 degrees round at the camera's own tilt, made smooth so
   // the camera glides in and out.
   const STEP = 5, N = 360 / STEP;
-  let table = Array.from({length: N}, (_, i) => fit(i * STEP, tilt));
-  for (let pass = 0; pass < 3; pass++) table = table.map((_, i) => [0, 1].map(k => [-2, -1, 0, 1, 2].reduce((sum, o, j) => sum + table[(i + o + N) % N][k] * [1, 2, 3, 2, 1][j], 0) / 9));
+  const makeTable = () => {
+    let t = Array.from({length: N}, (_, i) => fit(i * STEP, tilt));
+    for (let pass = 0; pass < 3; pass++) t = t.map((_, i) => [0, 1].map(k => [-2, -1, 0, 1, 2].reduce((sum, o, j) => sum + t[(i + o + N) % N][k] * [1, 2, 3, 2, 1][j], 0) / 9));
+    return t;
+  };
+  let table = makeTable();
   const fromTable = turnDeg => {
     const f = ((turnDeg % 360) + 360) % 360 / STEP, i = Math.floor(f) % N, t = f - Math.floor(f), a = table[i], b = table[(i + 1) % N];
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -188,6 +192,16 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   place();
   return {
     camera, at, goal,
+    // The picture changed shape (the web page, turned on its side, app.js):
+    // the circle fits the island to the new shape. The camera stays where it
+    // is until its next step.
+    shape(aspect) {
+      if (!(aspect > 0) || Math.abs(aspect - camera.aspect) < 1e-3) return;
+      const from = camera.position.clone(), facing = camera.quaternion.clone();
+      camera.aspect = aspect; camera.updateProjectionMatrix();
+      table = makeTable();
+      camera.position.copy(from); camera.quaternion.copy(facing); camera.updateMatrixWorld();
+    },
     step(dt) {
       // While the close camera is on, the circle waits where it is.
       if (focus) {

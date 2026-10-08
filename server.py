@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import gzip
 import html
 import io
 import json
@@ -58,7 +59,7 @@ from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
 from homectl import fx as fx_mod
-from homectl import island as island_mod, island_store
+from homectl import island as island_mod, island_store, island_live
 from homectl import fxlights
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -6032,6 +6033,22 @@ ISLAND_CSP = GAME_CSP.replace("script-src 'self';", "script-src 'self' https://c
 # it may ask this server, and nothing else.
 ISLAND_WEB_CSP = ISLAND_CSP.replace("connect-src 'none';", "connect-src 'self';")
 ISLAND_WEB_FILES = ("/games/island.js", "/games/island.css")
+# The island's script is 4 MB. Through the public door it goes gzipped (2 MB),
+# made once for each version of the file, and a second visit with the
+# same version gets "not changed" and no body (Chris, 2026-10-08: "laggy").
+_ISLAND_GZ: dict[str, tuple[str, bytes]] = {}
+
+
+def _island_web_tag(file: Path) -> str:
+    st = file.stat()
+    return f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+
+
+def _island_gzipped(file: Path, tag: str) -> bytes:
+    kept = _ISLAND_GZ.get(file.name)
+    if not kept or kept[0] != tag:
+        kept = _ISLAND_GZ[file.name] = (tag, gzip.compress(file.read_bytes(), 6))
+    return kept[1]
 
 
 def _game_file(path: str) -> tuple[Path, str] | None:
@@ -7069,10 +7086,13 @@ ROUTES = {
         "/island/state": lambda q, b: _island(q, None),
         "/island/story": lambda q, b: _island_story(q),
         "/island/tv": lambda q, b: _island_tv(q),
+        # One Smiski on every screen: news of where each one stands (island_live.py).
+        "/island/live": lambda q, b: island_live.wait(int(q.get("after") or 0), float(q.get("wait") or 0)),
     },
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
         "/island/act": lambda q, b: _island(q, b),
+        "/island/at": lambda q, b: island_live.put(q["player"], b),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -7265,7 +7285,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/island/live", "/island/at")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging
@@ -7590,6 +7610,35 @@ class Handler(BaseHTTPRequestHandler):
     def _by_device(self) -> bool:
         return self._device() is not None
 
+    def _island_web_file(self, file: Path, kind: str) -> None:
+        """The island's script or style through the public door (/island/play).
+
+        Tagged with its version: a browser that has it asks with the tag and
+        gets 304 and no body. Cloudflare marks a tag it compresses as weak
+        (W/), so the tag is matched without that mark."""
+        tag = _island_web_tag(file)
+        sent = [t.strip().removeprefix("W/") for t in (self.headers.get("If-None-Match") or "").split(",")]
+        if tag in sent:
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", "private, no-cache")
+            self.end_headers()
+            return
+        zipped = "gzip" in (self.headers.get("Accept-Encoding") or "")
+        body = _island_gzipped(file, tag) if zipped else file.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("Content-Security-Policy", GAME_CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _island_player(self) -> str | None:
         """The island player this caller is (ISLAND_PLAYERS), or None: a
         person the page rules let in and the island names."""
@@ -7679,6 +7728,8 @@ class Handler(BaseHTTPRequestHandler):
             web = path in ISLAND_WEB_FILES and self._island_player() is not None
             if (not web and (self._proxied() or not _loopback(self.client_address[0]))) or not found[0].is_file():
                 return self._reply(404, {"ok": False, "error": "No such page."})
+            if web and self._proxied():
+                return self._island_web_file(*found)
             body = found[0].read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", found[1])

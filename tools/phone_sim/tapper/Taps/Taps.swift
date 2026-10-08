@@ -54,6 +54,16 @@ final class Taps: XCTestCase {
                 sleep(1)
             }
             XCTFail("no \(name) icon on the Home Screen")
+        case "hold":
+            // AT is "x,y,dx,dy,seconds": press at x,y, drag by dx,dy, and hold
+            // there for that long before letting go (a held stick).
+            XCTAssertEqual(numbers.count, 5, "hold needs AT x,y,dx,dy,seconds")
+            point(numbers[0], numbers[1]).press(forDuration: 0.05, thenDragTo: point(numbers[0] + numbers[2], numbers[1] + numbers[3]),
+                                                withVelocity: .default, thenHoldForDuration: numbers[4])
+        case "turn":
+            // NAME "wide" turns the phone on its side (landscape), anything else upright.
+            XCUIDevice.shared.orientation = value("NAME") == "wide" ? .landscapeLeft : .portrait
+            sleep(2)
         case "home":
             XCUIDevice.shared.press(.home)
         default:
