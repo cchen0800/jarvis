@@ -1,5 +1,5 @@
 {
-  "_note": "Where each strip segment sits around its TV, read by homectl/strip.py and livingroom/lightsync.mjs. The screen is 0..1 across and 0..1 down; a strip behind the TV sits just outside that box. Each run is a straight line holding n segments, in the order the strip numbers them. Read from photos of tools/strip_calibrate.py on 2026-10-01: both strips start low on the right side and run up the right, right to left along the top, down the left, then left to right along the bottom. lead_s is how far the strips trail the screen, in seconds: the TV spends that long on its picture before showing it, and a strip shows its colour almost at once. Only the strips behind the TVs: Chris chose on 2026-10-01 to leave the light bars out of the TV effects.",
+  "_note": "Where each strip segment sits around its TV, read by homectl/strip.py and livingroom/lightsync.mjs. The screen is 0..1 across and 0..1 down; a strip behind the TV sits just outside that box. Each run is a straight line holding n segments, in the order the strip numbers them. Read from photos of tools/strip_calibrate.py on 2026-10-01 (a strip with calibrated false has not had its photo): both strips start low on the right side and run up the right, right to left along the top, down the left, then left to right along the bottom. lead_s is how far the strips trail the screen, in seconds: the TV spends that long on its picture before showing it, and a strip shows its colour almost at once. Only the strips behind the TVs: Chris chose on 2026-10-01 to leave the light bars out of the TV effects.",
   "strips": {
     "RGBIC TV Backlight": {
       "room": "bedroom",
@@ -15,16 +15,17 @@
       ]
     },
     "living room TV light": {
+      "_note": "The H6168 that replaced the first strip on 2026-10-07: 15 segments (Govee's own count), four pieces of 0.7 m, 1.2 m, 0.7 m and 1.2 m. Not read from a photo yet. The runs are a guess: the old strip's start and direction, with the 15 segments shared out by the length of each piece.",
       "room": "living room",
-      "device": "19:08:EF:4C:C3:46:1A:31",
-      "segments": 12,
-      "calibrated": true,
+      "device": "2B:BA:CC:AC:81:C6:53:40",
+      "segments": 15,
+      "calibrated": false,
       "lead_s": -0.4,
       "runs": [
-        {"n": 2, "from": [1.02, 1.0], "to": [1.02, 0.0]},
-        {"n": 4, "from": [1.0, -0.03], "to": [0.0, -0.03]},
+        {"n": 3, "from": [1.02, 1.0], "to": [1.02, 0.0]},
+        {"n": 5, "from": [1.0, -0.03], "to": [0.0, -0.03]},
         {"n": 2, "from": [-0.02, 0.0], "to": [-0.02, 1.0]},
-        {"n": 4, "from": [0.0, 1.03], "to": [1.0, 1.03]}
+        {"n": 5, "from": [0.0, 1.03], "to": [1.0, 1.03]}
       ]
     }
   }

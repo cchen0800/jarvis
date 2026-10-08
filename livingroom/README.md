@@ -250,7 +250,7 @@ folders as this repo (`livingroom\`, `tvos\`, `data\`), plus
 `lightsync.json` holding the strip's address. By hand:
 
 ```
-node lightsync.mjs --ip 192.168.1.98
+node lightsync.mjs --ip 192.168.1.195
 node lightsync.mjs --open --mode pulse
 ```
 

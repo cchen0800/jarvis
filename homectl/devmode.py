@@ -48,9 +48,10 @@ SEED = [
     {"name": "RGBIC TV Backlight",  "model": "H6167", "kind": "strip"},
     {"name": "Bedroom bulb",        "model": "H6008", "kind": "bulb"},
     {"name": "Living room lamp",    "model": "H6008", "kind": "bulb"},
-    {"name": "living room TV light", "model": "H6167", "kind": "strip"},
+    {"name": "living room TV light", "model": "H6168", "kind": "strip"},
 ]
-KINDS = {"H6056": "bars", "H6167": "strip", "H6008": "bulb", "EP10": "plug"}
+KINDS = {"H6056": "bars", "H6167": "strip", "H6168": "strip", "H6008": "bulb",
+         "EP10": "plug"}
 
 # Not a Govee device, so it is never in the account cache and has to be added
 # on its own. It switches and nothing else, which is the point of simulating
@@ -88,7 +89,7 @@ def _seed() -> None:
             rows = rows.get("data", [])
         found = [{"name": r["deviceName"], "model": r.get("model", ""),
                   "kind": KINDS.get(r.get("model", ""), "bulb")}
-                 for r in (rows or []) if r.get("deviceName")]
+                 for r in config.own_devices(rows or []) if r.get("deviceName")]
         if found:
             items = found
     except Exception:

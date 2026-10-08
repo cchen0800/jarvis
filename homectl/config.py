@@ -45,6 +45,38 @@ ROOMS = {
     "Living room ikea lamp": LIVING_ROOM,
 }
 
+# A light whose Govee name cannot be trusted is known by its device id.
+#
+# On 2026-10-07 Chris replaced the strip behind the living room TV with a
+# bigger one (H6168, 15 segments). The Govee app gave it the name the bedroom
+# strip already has, "RGBIC TV Backlight". Two lights with one name is the
+# accident rooms exist to prevent: the new strip counted as a bedroom light,
+# and the bedroom's Light sync sent its picture to the living room. A name
+# given here wins over the Govee name, so the room, the looks and the remote
+# keep the name they already use.
+DEVICE_NAMES = {
+    "2B:BA:CC:AC:81:C6:53:40": "living room TV light",
+}
+# A light Chris took down that is still on the Govee account. It answers to
+# nothing, and it must not hold a name its replacement now has.
+RETIRED_DEVICES = frozenset({
+    "19:08:EF:4C:C3:46:1A:31",      # the first living room strip, H6167
+})
+
+
+def own_devices(rows: list[dict]) -> list[dict]:
+    """The Govee account's list as Jarvis reads it: no retired light, and
+    each light under the name given to its device id above."""
+    out = []
+    for row in rows or []:
+        device = str(row.get("device", "")).upper()
+        if device in RETIRED_DEVICES:
+            continue
+        if device in DEVICE_NAMES:
+            row = dict(row, deviceName=DEVICE_NAMES[device])
+        out.append(row)
+    return out
+
 # An extra hide on top of the rooms, for taking one light out of service
 # without editing the table above. Set LIGHTS_EXCLUDE in .env; names are
 # matched loosely, the way spoken names are.

@@ -23,8 +23,8 @@ test('the bytes are the ones LedFx and the bedroom send', () => {
 test('the living room page gets only the living room strip, and it trails the screen', () => {
   const got = roomLayout(LAYOUT, '192.168.1.98');
   assert.deepEqual(got.strips.map(s => s.name), [STRIP]);
-  assert.equal(got.strips[0].points.length, 12);
-  assert.deepEqual(got.strips[0].points[0], [1.02, 0.75], 'segment 0 sits low on the right');
+  assert.equal(got.strips[0].points.length, 15);
+  assert.deepEqual(got.strips[0].points[0], [1.02, 0.8333], 'segment 0 sits low on the right');
   assert.ok(got.lead_s < 0);
   assert.equal(roomLayout(LAYOUT, undefined).strips[0].live, false);
 });
@@ -63,7 +63,7 @@ test('the server streams to the strip and refuses strangers', async () => {
     const layout = await (await fetch(base + '/api/strip/layout')).json();
     assert.equal(layout.strips[0].name, STRIP);
     const post = (body, headers = {}) => fetch(base + '/api/strip/frame', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...headers } });
-    assert.equal((await post({ strips: { [STRIP]: 'ff0000'.repeat(12) } })).status, 200);
+    assert.equal((await post({ strips: { [STRIP]: 'ff0000'.repeat(15) } })).status, 200);
     assert.equal((await post({ strips: { other: 'ff0000' } })).status, 400);
     assert.equal((await post({ strips: { [STRIP]: 'ff' } })).status, 400);
     assert.equal((await post({}, { Origin: 'https://evil.example' })).status, 403);
@@ -73,7 +73,7 @@ test('the server streams to the strip and refuses strangers', async () => {
     const status = await new Promise(ok => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: 'evil.example' } }, r => { r.resume(); ok(r.statusCode); }));
     assert.equal(status, 403);
     await new Promise(r => setTimeout(r, 100));
-    assert.ok(got.some(h => h.startsWith('bb00fab0000c')), 'a 12 colour frame reached the strip');
+    assert.ok(got.some(h => h.startsWith('bb00fab0000f')), 'a 15 colour frame reached the strip');
     assert.equal((await (await fetch(base + '/api/strip/stop', { method: 'POST', body: '{}' })).json()).was_running, true);
   } finally { await new Promise(r => app.server.close(r)); await new Promise(r => setTimeout(r, 50)); fake.close(); }
 });

@@ -63,13 +63,14 @@ def call(path: str, method: str = "GET", body: dict | None = None) -> dict:
 
 
 def devices(refresh: bool = False) -> list[dict]:
-    """Device inventory, cached for an hour."""
+    """Device inventory, cached for an hour. The cache holds what Govee said;
+    what comes back is Jarvis's reading of it (config.own_devices)."""
     cache = config.CACHE_FILE
     if not refresh and cache.exists():
         try:
             blob = json.loads(cache.read_text())
             if time.time() - blob.get("fetched", 0) < 3600:
-                return blob["devices"]
+                return config.own_devices(blob["devices"])
         except (ValueError, KeyError):
             pass
     res = call("/devices")
@@ -77,7 +78,7 @@ def devices(refresh: bool = False) -> list[dict]:
     if found:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"fetched": time.time(), "devices": found}))
-    return found
+    return config.own_devices(found)
 
 
 def state(device: str, model: str) -> dict:

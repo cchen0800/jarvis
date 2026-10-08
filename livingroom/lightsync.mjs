@@ -13,7 +13,7 @@
 // It only ever sends. Nothing here listens on the network, so Windows has no
 // reason to put a firewall question on the TV.
 //
-//   node lightsync.mjs --ip 192.168.1.98          serve on 127.0.0.1:18142
+//   node lightsync.mjs --ip 192.168.1.195          serve on 127.0.0.1:18142
 //   node lightsync.mjs                             the address from ../lightsync.json
 //   node lightsync.mjs --open                      put the page on the TV
 //   node lightsync.mjs --open --mode pulse --lead -0.5
