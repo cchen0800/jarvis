@@ -71,11 +71,15 @@ for the last physical inch.
   its separate gateway key stays on those two machines. Since 2026-10-06
   Aaron has the same remote fixed to the living room, by Chris's choice
   (`design/ROOMS.md`, "Aaron has the remote"); no guest reaches the bedroom,
-  and 18140/9225 are not public ports. Since 2026-10-09 two friends play
-  Smiski Island as Chris, by his choice (`ISLAND_GUEST_EMAILS` in
-  `server.py`): the island's pages and routes, with no token in the page,
-  and nothing of either room. A new friend goes in that list BEFORE the
-  gate's list, or the server reads him as an owner. Do not widen this
+  and 18140/9225 are not public ports. Since 2026-10-09 friends play
+  Smiski Island, by his choice, each with a Smiski of their own: the
+  island's pages and routes, with no token in the page, and nothing of
+  either room. Chris adds a friend's address in the remote's Settings
+  ("Island friends", `POST /island-friends`, the owner's only);
+  `homectl/island_friends.py` keeps the list beside the gate's list and
+  writes the gate's list too. A friend goes on the friends' list BEFORE
+  the gate's list, or the server reads him as an owner. Never add one to
+  the gate's file by hand. Do not widen this
   beyond the approved room controls, and do not remove the
   `forward_auth` block from the Caddy route: `server.py` will refuse the
   request, but a route without it is a bug you would not see until it mattered.

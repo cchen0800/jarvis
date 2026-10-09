@@ -159,6 +159,8 @@ input:focus { border-color: var(--sky); }
 .tab { flex: 1; min-height: 48px; border-radius: 12px; background: transparent; color: #fff;
        font-size: 15px; font-weight: 600; }
 .tab.on { background: var(--card); color: var(--sky); }
+a.tab { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+a.tab[hidden] { display: none; }
 
 /* Story: the weeks as a path */
 .path { list-style: none; margin: 14px 0 0; padding: 0 0 0 18px; border-left: 3px dotted var(--line);

@@ -618,6 +618,12 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .lines.across { flex-direction: row; justify-content: space-between; }
 input[type="range"]#speed { width: 100%; margin: 0; accent-color: var(--accent); }
 .scene-list { display: flex; flex-direction: column; }
+/* Island friends: an address, Add, and who is in. */
+.friend-add input { flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 12px; border-radius: 12px; border: .5px solid rgba(255, 255, 255, .18); background: var(--fill); color: var(--ink); font-size: 16px; -webkit-user-select: text; user-select: text; }
+.friend-add input::placeholder { color: var(--ink-2); }
+.friend-list { display: flex; flex-direction: column; }
+.friend-list:empty { display: none; }
+.friend-list .row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-list:empty { display: none; }
 .scene-row { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: .5px solid rgba(255, 255, 255, .14); text-align: left; }
 .scene-row .lines { min-width: 0; }

@@ -4,6 +4,9 @@
 (() => {
   const $ = id => document.getElementById(id);
   const TOKEN = document.body.dataset.token || '';
+  // The island itself, at its own address only: there the login opens it. In
+  // the house the page that carries the token is the way in.
+  if (location.hostname.startsWith('island.')) document.getElementById('to-island').hidden = false;
   // The phone check plays as a test player on a test clock. The server drops
   // both anywhere but the dev profile on this machine.
   const here = new URLSearchParams(location.search);

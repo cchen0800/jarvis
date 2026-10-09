@@ -422,6 +422,10 @@
       <div class="seg" id="lay-motion" role="group" aria-label="Motion"><button type="button" data-motion="rise" aria-pressed="false">Rise</button><button type="button" data-motion="fade" aria-pressed="false">Fade</button><button type="button" data-motion="wipe" aria-pressed="false">Wipe</button><button type="button" data-motion="zoom" aria-pressed="false">Zoom</button><button type="button" data-motion="type" aria-pressed="false">Type</button></div>
     </div>
 
+    <!--island--><div class="row-head"><h2>Island friends</h2><span class="sub" id="friend-count"></span></div>
+    <form class="row friend-add" id="friend-form"><input type="email" id="friend-email" placeholder="Email" aria-label="Email" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" required><button type="submit" class="pill" id="friend-go">Add</button></form>
+    <div id="friend-list" class="friend-list"></div><!--/island-->
+
     <h2>TV</h2>
     <div class="row" data-only="living" hidden><span>Screensaver starts when idle</span><button type="button" class="pill" id="idle">5 min</button></div>
     <label class="row" data-only="bedroom" hidden><span class="lines"><span>Hands off the TV</span><span class="note">Jarvis cannot take the screen</span></span><input type="checkbox" switch class="switch" id="hands-off"></label>

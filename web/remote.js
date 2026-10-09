@@ -1031,7 +1031,7 @@
       if (!here().looks.length) loadLooks();
     }
     if (next === 'tj') { paintTj(); loadTj(true); }
-    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); }
+    if (next === 'settings') { paintSettings(); paintTalk(); loadScenes(); readTv(); loadFriends(); }
     if (prev === 'settings' && next !== 'settings') talkLeave();
     if (next === 'tv') { poll(); readMediaSoon(0); takeShot(); }
     paintCredit();
@@ -2317,6 +2317,37 @@
   // guest's page has no such button (server.py strips it).
   GAME_NAMES.island = 'Island';
   $('#open-island')?.addEventListener('click', () => openGame('island'));
+
+  // ------------------------------------------------------------ island friends
+  // Who may play Smiski Island (Settings). An address added here goes on the
+  // login's list, and that person can sign in and start a Smiski. A guest's
+  // copy of this page has no such part (server.py takes it out).
+  function paintFriends(got) {
+    const list = $('#friend-list');
+    if (!list) return;
+    const friends = got.friends || [];
+    $('#friend-count').textContent = friends.length ? String(friends.length) : '';
+    list.replaceChildren(...friends.map(f => el('div', {class: 'row'}, el('span', {}, f.email),
+      f.fixed ? null : el('button', {type: 'button', class: 'pill', 'aria-label': 'Remove ' + f.email,
+        onclick: () => friendChange({email: f.email, remove: true}, 'Removed')}, 'Remove'))));
+  }
+  async function loadFriends() {
+    if (!$('#friend-form')) return;
+    try { paintFriends(await call('/island-friends')); } catch { /* the list stays as it was */ }
+  }
+  async function friendChange(body, done) {
+    const go = $('#friend-go');
+    go.disabled = true;
+    try { paintFriends(await call('/island-friends', body)); say(done); return true; }
+    catch (e) { say(e.message || 'That did not work.', true); return false; }
+    finally { go.disabled = false; }
+  }
+  $('#friend-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const box = $('#friend-email'), email = box.value.trim().toLowerCase();
+    if (!email) return;
+    if (await friendChange({email}, 'Added')) box.value = '';
+  });
   // Today: the island's own page over the remote, and Back to the pad.
   const islandSheet = $('#island-sheet');
   $('#island-today').addEventListener('click', () => {

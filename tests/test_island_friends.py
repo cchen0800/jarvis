@@ -1,10 +1,11 @@
 """Friends play Smiski Island and reach nothing else.
 
-Chris, 2026-10-09: "let them play as me for now". A friend is on the Google
+Chris, 2026-10-09: "i want everyone in my network to have a smiski, they can
+join the story and become part of the village". A friend is on the Google
 gate's own list, so the server must know him as an island friend before it
 asks whether he is an owner. He gets the island's pages with no token in
-them, plays as the owner, and every other page and route of the house
-refuses him.
+them, has a Smiski of his own in the same town, and every other page and
+route of the house refuses him.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import server
 from homectl import island_store
 
 FRIEND = "avivbrook@gmail.com"
+OTHER = "kianaecourtney@gmail.com"
 TOKEN = "t" * 32
 
 # A sample of the house: pages that carry the token, both rooms, the camera,
@@ -36,7 +38,7 @@ class Friends(unittest.TestCase):
     def setUp(self) -> None:
         self.files = tempfile.TemporaryDirectory()
         self.addCleanup(self.files.cleanup)
-        for p in (patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON, FRIEND})),
+        for p in (patch.object(server, "sso_emails", return_value=frozenset({CHRIS, AARON, FRIEND, OTHER})),
                   patch.object(server, "TOKEN", TOKEN),
                   patch.object(server, "ISLAND_STORE", island_store.Store(Path(self.files.name) / "island.json"))):
             p.start()
@@ -47,12 +49,39 @@ class Friends(unittest.TestCase):
             self.assertEqual(server.sso_role(who), server.ISLAND_GUEST, who)
         self.assertEqual(server.sso_role(CHRIS), server.OWNER)
 
-    def test_a_friend_plays_as_the_owner(self):
-        status, _, out = ask("/island/state", FRIEND)
+    def test_each_friend_has_a_smiski_of_their_own(self):
+        def look(who):
+            status, _, out = ask("/island/state", who)
+            self.assertEqual(status, 200, who)
+            return json.loads(out)
+        ids = {who: look(who)["player"] for who in (CHRIS, FRIEND, OTHER)}
+        self.assertEqual(ids[CHRIS], "owner")
+        self.assertEqual(len(set(ids.values())), 3, ids)
+        for who in (FRIEND, OTHER):
+            # Every page is told every player's id: it must not give the address away.
+            self.assertRegex(ids[who], r"^f[0-9a-f]{12}$")
+            self.assertNotIn(who.split("@")[0], ids[who])
+        self.assertEqual(look(FRIEND)["player"], ids[FRIEND], "the same person is not the same player twice")
+        for who, name, house in ((CHRIS, "Burse", 7), (FRIEND, "Bo", 3), (OTHER, "Kiki", 5)):
+            status, _, out = ask("/island/act", who, {"action": "start", "name": name, "house": house})
+            self.assertEqual(status, 200, out[:200])
+        self.assertEqual([look(w)["smiski"]["name"] for w in (CHRIS, FRIEND, OTHER)], ["Burse", "Bo", "Kiki"])
+        # One town: all three walk in it, and a friend cannot take a house that is taken.
+        status, _, out = ask("/island/tv", FRIEND)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(out)["player"], "owner")
-        status, _, out = ask("/island/act", FRIEND, {"action": "start", "name": "Bo", "house": 3})
-        self.assertEqual(status, 200, out[:200])
+        self.assertEqual(sorted(s["name"] for s in json.loads(out)["smiskis"]), ["Bo", "Burse", "Kiki"])
+        self.assertNotIn(b"@", out)
+        self.assertNotIn(7, look(FRIEND).get("houses") or [])
+
+    def test_the_island_page_names_the_friends_own_player(self):
+        _, _, state = ask("/island/state", FRIEND)
+        _, _, out = ask("/island/play", FRIEND)
+        self.assertIn(f'<meta name="island-who" content="{json.loads(state)["player"]}">'.encode(), out)
+
+    def test_a_friend_off_the_list_is_no_player(self):
+        self.assertIsNone(server.island_player(server.ISLAND_GUEST, "someone@example.org"))
+        self.assertIsNone(server.island_player(server.LIVING_ROOM_GUEST, AARON))
+        self.assertEqual(server.island_player(server.OWNER, CHRIS), "owner")
 
     def test_the_island_pages_open_with_no_token_in_them(self):
         for path in ("/island/play", "/island"):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import csv
 import gzip
+import hashlib
 import html
 import io
 import json
@@ -59,7 +60,7 @@ from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
 from homectl import fx as fx_mod
-from homectl import island as island_mod, island_store, island_live, island_town
+from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
 from homectl import fxlights
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -242,23 +243,57 @@ REMOTE_PATHS = frozenset({
 })
 
 # Friends who may play Smiski Island and reach nothing else (Chris,
-# 2026-10-09: "let them play as me for now"). They are on the gate's own
+# 2026-10-09). At first they played as him ("let them play as me for now");
+# the same day he gave each one a Smiski of their own ("i want everyone in
+# my network to have a smiski, they can join the story and become part of
+# the village"). They are on the gate's own
 # list, as Aaron is, so they are checked before owners in sso_role: taken
 # off this list while still on the gate's they would read as owners.
 # HOMECTL_ISLAND_EMAILS= (empty) in .env shuts them out, and then take
 # them off the gate's list too.
+#
+# The first two are written here. The rest Chris adds on his phone (the
+# remote's Settings, POST /island-friends), and homectl/island_friends.py
+# keeps them in a file beside the gate's list and puts them on the gate's
+# list too. `island_friends()` is all of them, or None when that file cannot
+# be read: then nobody is an owner through the public door until it is
+# mended, because a friend read as "not a friend" is read as an owner.
 ISLAND_GUEST = "island_guest"
 ISLAND_GUEST_EMAILS = frozenset(
     e.strip().lower()
     for e in config.ENV.get("HOMECTL_ISLAND_EMAILS",
                             "avivbrook@gmail.com,kianaecourtney@gmail.com").split(",") if e.strip())
+ISLAND_FRIENDS = island_friends_mod.Friends(
+    island_friends_mod.default_file(SSO_EMAILS_FILE),
+    gate=Path(SSO_EMAILS_FILE) if SSO_EMAILS_FILE and not devmode.ACTIVE else None,
+    first=ISLAND_GUEST_EMAILS)
 
-# Who may play Smiski Island, and as which player (design/village/game/HOW.md,
-# "The door"). The owner, and the island's friends, who play as the owner
-# until a second player is built. No /island path is in GUEST_PATHS or
-# REMOTE_PATHS, so a living room guest is refused at the gate before this is
-# read.
-ISLAND_PLAYERS = {OWNER: "owner", ISLAND_GUEST: "owner"}
+
+def island_friends() -> frozenset | None:
+    return ISLAND_FRIENDS.emails()
+
+# Who may play Smiski Island (design/village/game/HOW.md, "The door"): the
+# owner, and the island's friends. `island_player` says as which player. No
+# /island path is in GUEST_PATHS or REMOTE_PATHS, so a living room guest is
+# refused at the gate before this is read.
+ISLAND_PLAYERS = {OWNER: "owner", ISLAND_GUEST: "friend"}
+
+
+def island_player(role: str | None, email: str = "") -> str | None:
+    """The island's player this person is, or None for one who may not play.
+
+    The owner is "owner". Each friend is a player of their own, named from
+    their address by a hash: every page of the island is told every
+    player's id (the Smiskis in the town carry it), so the id must not be
+    the address or give it away."""
+    if ISLAND_PLAYERS.get(role) is None:
+        return None
+    if role != ISLAND_GUEST:
+        return ISLAND_PLAYERS[role]
+    who = (email or "").strip().lower()
+    if who not in (island_friends() or ()):
+        return None
+    return "f" + hashlib.sha256(("smiski-island:" + who).encode()).hexdigest()[:12]
 
 
 def island_guest_path(path: str) -> bool:
@@ -272,7 +307,8 @@ def sso_role(email: str) -> str | None:
     if not email:
         return None
     who = email.strip().lower()
-    if who in ISLAND_GUEST_EMAILS:
+    friends = island_friends()
+    if friends and who in friends:
         return ISLAND_GUEST
     if who in TV_GUEST_EMAILS:
         return LIVING_ROOM_AND_TV
@@ -280,9 +316,27 @@ def sso_role(email: str) -> str | None:
         return LIVING_ROOM_REMOTE
     if who in GUEST_EMAILS:
         return LIVING_ROOM_GUEST
+    if friends is None:
+        # The friends' list cannot be read, so a friend cannot be told from
+        # an owner. Nobody is an owner by this door until it is mended.
+        return None
     if who in sso_emails():
         return OWNER
     return None
+
+
+def _island_friends(body: dict | None) -> dict:
+    """GET and POST /island-friends, the owner's: the island's friends, and
+    one added ({"email": ...}) or removed ({"email": ..., "remove": true})."""
+    if body is not None:
+        if not isinstance(body, dict):
+            raise ValueError("That is not an email address.")
+        if body.get("remove"):
+            ISLAND_FRIENDS.remove(body.get("email"))
+        else:
+            ISLAND_FRIENDS.add(body.get("email"),
+                               sso_emails() | GUEST_EMAILS | TV_GUEST_EMAILS | REMOTE_GUEST_EMAILS)
+    return {"ok": True, "friends": ISLAND_FRIENDS.listing(), "most": island_friends_mod.MOST}
 
 
 GUEST_ROLES = (LIVING_ROOM_GUEST, LIVING_ROOM_AND_TV, LIVING_ROOM_REMOTE)
@@ -7143,6 +7197,7 @@ ROUTES = {
         "/island/story": lambda q, b: _island_story(q),
         "/island/playback": lambda q, b: _island_playback(q),
         "/island/tv": lambda q, b: _island_tv(q),
+        "/island-friends": lambda q, b: _island_friends(None),
         # One Smiski on every screen: news of where each one stands (island_live.py).
         "/island/live": lambda q, b: island_live.wait(int(q.get("after") or 0), float(q.get("wait") or 0)),
     },
@@ -7150,6 +7205,7 @@ ROUTES = {
         "/dev/reset": lambda q, b: devmode.reset(),
         "/island/act": lambda q, b: _island(q, b),
         "/island/at": lambda q, b: _island_at(q, b),
+        "/island-friends": lambda q, b: _island_friends(b),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -7725,7 +7781,7 @@ class Handler(BaseHTTPRequestHandler):
         person the page rules let in and the island names. An island
         friend is let in by name: no page of the house is his."""
         if self._island_guest():
-            return ISLAND_PLAYERS.get(ISLAND_GUEST)
+            return island_player(ISLAND_GUEST, self._sso())
         if not page_allowed(self.client_address[0], self._sent_token(getattr(self, "_query", {})),
                             self._proxied(), self._sso(), self._by_device()):
             return None
@@ -8106,7 +8162,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/island/"):
             sent_as, sent_at = query.pop("as", None), query.pop("at", None)
             query.pop("now", None)
-            player = ISLAND_PLAYERS.get(here or OWNER)
+            player = island_player(here or OWNER, self._sso() if here else "")
             if player is None:
                 self._drain()
                 return self._reply(403, {"ok": False, "error": "The island is not open to you yet."})
@@ -8247,7 +8303,7 @@ class Handler(BaseHTTPRequestHandler):
         # while the button was down, the same raw 16 kHz PCM hold-to-talk
         # sends, with the room and the voice in the address. The bedroom's TV
         # page fetches its clip back by id; nothing is written to disk.
-        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop") and self._proxied() \
+        if method == "POST" and path in ("/intercom", "/fx", "/fx/stop", "/island-friends") and self._proxied() \
                 and self.headers.get("X-Jarvis-Remote") != "1":
             # Through the public door the Google cookie signs the request, so
             # only the remote page may ask: another site cannot add this header.
