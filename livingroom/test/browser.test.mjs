@@ -82,7 +82,9 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await browser.input({type:'key',key:'escape'});
   await until(()=>evalPage(browser,'window.jarvisStage.status().sleeping'),Boolean);
   assert.equal(await browser.wake(),true,'Back on Home starts the screensaver');
-  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  // Since 2026-10-09 the screensaver's scene stays under Home after a wake
+  // (rested): only its clock and cards go.
+  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   await evalPage(browser,`document.querySelector('[data-mode=more]').click();document.querySelector('[data-panel=more] [data-mode=apps]').click();document.querySelector('[data-mode=livingroom]').click();document.querySelector('[data-panel=livingroom] [data-mode=apps]').click()`);
   await sleep(650);
   assert.equal(await evalPage(browser,'document.querySelectorAll("[data-panel]:not([hidden])").length'),1,'rapid transitions leave exactly one interactive panel');
@@ -97,7 +99,9 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await sleep(1300);
   await capture(homeSession,'standby-aurora');
   assert.equal(await browser.wake(),true);
-  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  // Since 2026-10-09 the screensaver's scene stays under Home after a wake
+  // (rested): only its clock and cards go.
+  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   assert.equal(await evalPage(browser,'document.querySelector("[data-panel=apps]").hidden'),false);
   await until(()=>evalPage(browser,'window.jarvisStage.status().available.includes("landscape")'),Boolean);
   const unavailable=await browser.standby('landscape','ffffffffffffffff');
@@ -119,7 +123,7 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
     await capture(homeSession,name);
   }
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
-  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   assert.equal(await evalPage(browser,'window.jarvisStage.sleep("music")'),false,'missing playback cannot show a fake music scene');
   await browser.ambientSettings(2);
   // The phone's Settings page picks the screensaver: a theme, kept across a
@@ -136,12 +140,12 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await evalPage(browser,'Date.now=window.realNow');
   await until(()=>evalPage(browser,'document.querySelector(".jsb").dataset.scene'),s=>s==='12-moon-sea');
   assert.match(await evalPage(browser,'document.querySelector(".jsb-under iframe").src'),/\/themes\/12-moon-sea\.html$/,'an idle TV starts on the picked theme');
-  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   // One Smiski clip, held up whatever the hour.
   await browser.standby('smiski-night');
   await until(()=>evalPage(browser,`[...document.querySelectorAll('.jsb-smiski video')].map(v=>v.getAttribute('src')||'').join()`),src=>src.includes('smiski-night.mp4'));
   assert.equal(await evalPage(browser,'document.querySelector(".jsb").dataset.scene'),'smiski');
-  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  await browser.wake();await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   await assert.rejects(browser.keepSaver('music'),/not on the living room TV/);
   await browser.keepSaver('landscape','2222222222222222');
   assert.deepEqual([(await browser.status()).ambient.saver,(await browser.status()).ambient.saverWallpaper],['landscape','2222222222222222']);
@@ -150,7 +154,9 @@ test('real browser: launcher, pairing, phone controls, trusted clicks, Unicode, 
   await evalPage(browser,'window.jarvisStage.sleep("generative")');
   await sleep(1000);await capture(homeSession,'standby-generative');
   await browser.input({type:'key',key:'enter'});
-  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden'),Boolean);
+  // Since 2026-10-09 the screensaver's scene stays under Home after a wake
+  // (rested): only its clock and cards go.
+  await until(()=>evalPage(browser,'document.querySelector(".jsb").hidden || document.querySelector(".jsb").classList.contains("rested")'),Boolean);
   assert.equal((await browser.pages()).length,1,'wake key is consumed, so it cannot launch a service');
   await homeSession.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   await browser.navigate('http://127.0.0.1:'+fixture.address().port+'/');

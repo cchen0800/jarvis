@@ -60,7 +60,11 @@ class EachThemeIsWholeTests(unittest.TestCase):
             page = (THEMES / f"{theme}.html").read_text()
             self.assertIn(f'data-id="{theme}"', page)
             self.assertTrue((THEMES / "thumbs" / f"{theme}.jpg").is_file(), theme)
-            self.assertEqual(listed[theme]["group"], "Pictures")
+            # Not "Pictures": that group is for picture.js themes, whose words
+            # the phone's Layout block moves, and these set their own
+            # (2026-10-09: the block showed and saved, and nothing moved).
+            self.assertEqual(listed[theme]["group"], "Alive")
+            self.assertNotIn("picture.js", page, theme)
             self.assertIn("Frame.remote(", page, theme)
             self.assertNotIn("<video", page, theme)
 

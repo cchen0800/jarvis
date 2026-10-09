@@ -437,28 +437,28 @@ window.THEMES = [
  {
   "id": "84-blue-court",
   "name": "Blue court",
-  "group": "Pictures",
+  "group": "Alive",
   "family": "living picture",
   "pitch": "A blue tennis court seen from straight above in low sun. Two players play a real match that never repeats: the ball flies and bounces, the shadows are long, and the true score, the time and the news are in the shade at the left."
  },
  {
   "id": "85-high-pasture",
   "name": "High pasture",
-  "group": "Pictures",
+  "group": "Alive",
   "family": "living picture",
   "pitch": "A wide green meadow under one grey peak and a clear blue sky. A small flock of sheep grazes and walks far off, wind crosses the grass in slow waves, and a hawk turns over the peak."
  },
  {
   "id": "86-warm-and-cool",
   "name": "Warm and cool",
-  "group": "Pictures",
+  "group": "Alive",
   "family": "living picture",
   "pitch": "Two soft wheels of paper with wavy edges on deep blue, one sky blue and one orange that turns purple. They turn against each other like gears, and the white shape where they cross never stops changing."
  },
  {
   "id": "87-soft-dune",
   "name": "Soft dune",
-  "group": "Pictures",
+  "group": "Alive",
   "family": "living picture",
   "pitch": "A warm cloud of light, out of focus, over a pale hill of fine grains under a dark sky. The cloud rolls, the hill breathes, and the grains at its edge glitter."
  },

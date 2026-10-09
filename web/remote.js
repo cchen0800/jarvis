@@ -2562,6 +2562,16 @@
     } catch (e) { say(e.message, true); }
     pollSoon(300);
   });
+  // Wake acts the moment the finger goes down, and Home with its apps
+  // comes up under the finger at once. The click of that same tap must not
+  // open whatever app is now under it (2026-10-09: it opened one in 4 of 4
+  // tries), so the next click within a moment is eaten.
+  let eatClickUntil = 0;
+  window.addEventListener('click', e => {
+    if (performance.now() > eatClickUntil || e.target.closest?.('#wake')) return;
+    eatClickUntil = 0; e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  $('#wake').addEventListener('pointerdown', e => { if (e.button === 0) eatClickUntil = performance.now() + 900; }, true);
   onPress($('#wake'), () => {
     const s = here(), r = room;
     lastTheme[r.key] = null;
@@ -3999,7 +4009,9 @@
       if (key === layKey) return;
       layKey = key;
       const screen = $('#lay-screen');
-      screen.style.backgroundImage = 'url("/tvos/themes/thumbs/' + t.id + '.jpg")';
+      // The poster: the picture alone, with no words of its own on it, so
+      // the only words on the small TV are the ones being placed.
+      screen.style.backgroundImage = 'url("/tvos/themes/posters/' + t.id + '-tile.jpg"), url("/tvos/themes/thumbs/' + t.id + '.jpg")';
       refill(screen, L.SPOTS.map(at => el('button', {type: 'button', 'data-at': at, 'aria-pressed': String(now.at[layPart] === at),
         'aria-label': LAY_PLACE[at], onclick: () => layPut(t, {[layPart]: at})},
       ...LAY_PARTS.filter(([k]) => now.at[k] === at).map(([k, name]) => el('i', {class: k === layPart ? 'on' : ''}, name)))));

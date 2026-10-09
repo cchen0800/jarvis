@@ -597,6 +597,8 @@ body[data-face="ultra"] #pad-key, body[data-face="game"] #pad-key, body[data-fac
 .lay-screen i { position: relative; font-style: normal; font-size: 10px; font-weight: 700; line-height: 1; padding: 4px 6px; border-radius: 7px; background: rgba(8, 12, 20, .62); color: rgba(255, 255, 255, .86); white-space: nowrap; }
 .lay-screen i.on { background: var(--white); color: var(--dark); }
 #lay-parts button.off { opacity: .5; text-decoration: line-through; }
+/* Six parts and Hide do not fit one phone width: they wrap, so none hides off the edge. */
+#lay-parts { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
 .layout .seg button { padding: 0 4px; }
 .walls.wide .wall-pick { width: 132px; }
 .walls.wide .wall-pick img, .wall-pick .drawn { display: block; width: 132px; height: 74px; object-fit: cover; border-radius: 14px; background: rgba(255, 255, 255, .08); }

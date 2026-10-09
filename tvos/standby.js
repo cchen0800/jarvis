@@ -102,6 +102,8 @@
   };
   const firstFamily=family=>String(family).split(',')[0].trim().replace(/^["']|["']$/g,'');
   const SCENES=['smiski','flow','aurora','sky','photos'];
+  // Their names, as the phone's Settings page and Themes page say them.
+  const SCENE_NAMES={smiski:'Smiski',flow:'Flow',aurora:'Aurora',sky:'Outside',photos:'Photos'};
   const SCENE_MS=3*60000,PHOTO_MS=3*60000,STORY_MS=20000,DRIFT_MS=60000;
   const KEY='jarvis-standby';
   // Where the themes are: beside this file, so /tvos/standby.js finds
@@ -787,7 +789,7 @@
     }
     function announce() {
       const t=themes.find(x=>x.id===scene),list=ring();
-      label.textContent=(t?t.name:cap(scene))+(list.includes(scene)?` · ${list.indexOf(scene)+1} of ${list.length}`:'');
+      label.textContent=(t?t.name:SCENE_NAMES[scene]||cap(scene))+(list.includes(scene)?` · ${list.indexOf(scene)+1} of ${list.length}`:'');
       label.classList.add('on');clearTimeout(nameTimer);
       nameTimer=setTimeout(()=>label.classList.remove('on'),4000);
     }
@@ -1078,7 +1080,7 @@
       },
       where() {
         const list=ring(),t=themes.find(x=>x.id===scene);
-        return {scene,name:t?t.name:cap(scene),n:list.indexOf(scene)+1,of:list.length};
+        return {scene,name:t?t.name:SCENE_NAMES[scene]||cap(scene),n:list.indexOf(scene)+1,of:list.length};
       },
     };
     root.classList.toggle('night',settings.night);

@@ -1024,6 +1024,21 @@ async function saverFaces(browser, room, url) {
   await sleep(4500);
   got = await seen();
   ok(got.join(' ') === 'home', 'Wake puts Home back once, and it stays', got.join(' > '));
+  // Now a whole tap, finger down and up, the way a hurried thumb does it.
+  // This browser gives the click to whatever came up under the finger, and
+  // on 2026-10-09 that opened an app 4 times in 4. The phone eats that click.
+  const sent = [];
+  page.on('request', r => { if (r.method() === 'POST' && /\/(actions|tv)$/.test(new URL(r.url()).pathname)) sent.push(r.postData() || ''); });
+  await page.tap('[data-go="screensaver"]');
+  await sleep(4500);
+  await seen();
+  sent.length = 0;
+  const w = await page.locator('#wake').boundingBox();
+  await page.touchscreen.tap(w.x + w.width / 2, w.y + w.height / 2);
+  await sleep(3000);
+  got = await seen();
+  const opens = sent.filter(d => /"type":\s*"(open|app|launch)"|"app":/.test(d));
+  ok(got.join(' ') === 'home' && opens.length === 0, 'a whole tap on Wake opens no app', (got.join(' > ') || 'no change') + (opens.length ? ' | sent ' + opens.join(' ').slice(0, 120) : ''));
   ok(errors.length === 0, 'no page errors', errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
