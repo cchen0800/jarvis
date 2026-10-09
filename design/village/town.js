@@ -1413,7 +1413,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     return best < 4.5 ? side : 0;
   };
   // A station's board: its colour, and how far along its deck it stands.
-  const BOARDS = {townWalk: ['#e4572e', 0.93], keyPlat: ['#2a6bd6', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
+  const BOARDS = {townPlat: ['#e4572e', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
   for (const d of DECKS) {
     const ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long, head = Math.atan2(ux, uz), line = lineSide(d);
     const top = t => d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
@@ -1432,7 +1432,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     // into the sea. A platform is open on the side of the train, and where
     // the walk from the land meets it.
     const plat = /Plat$/.test(d.name);
-    const spans = d.name === 'townWalk' ? [[-line, 0.03, 0.985], [line, 0.03, 0.64]] : plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
+    const spans = plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
     for (const [side, t0, t1] of spans) {
       const count = Math.max(1, Math.round((t1 - t0) * d.long / 1.5));
       let last = null;
@@ -1453,7 +1453,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     // A platform: a yellow line along the edge at the train, and the
     // station's board on two posts at its back.
     if (line && BOARDS[d.name]) {
-      const [colour, where] = BOARDS[d.name], t0 = d.name === 'townWalk' ? 0.66 : 0.02, t1 = 0.98;
+      const [colour, where] = BOARDS[d.name], t0 = 0.02, t1 = 0.98;
       const [ex, ez] = at((t0 + t1) / 2, line, 0.13);
       const edge = solid(new THREE.BoxGeometry(0.1, 0.02, (t1 - t0) * d.long), M('#f6d86b'), ex, PLATFORM + 0.008, ez);
       edge.rotation.y = head;
@@ -1650,7 +1650,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   FAR_HOUSES.forEach((b, i) => {
     building(b, HOUSES.length + i, true);
     const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
-    for (let z = b.z + way * (front + 0.45); Math.abs(z + 43) > 0.75; z += way * 0.62)
+    for (let z = b.z + way * (front + 0.45), n = 0; Math.abs(z - NODES.fv3[1]) > 0.75 && n < 12; z += way * 0.62, n++)
       town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
   });
 

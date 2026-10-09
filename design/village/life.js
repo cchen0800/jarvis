@@ -30,7 +30,7 @@
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
 import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
-  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt} from './plan.js';
+  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt, DECKS, deckAt, isleAt, HAUNTS, HAUNT_STARTS} from './plan.js';
 import {makeCat} from './cat.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -41,6 +41,16 @@ const point = ([x, z], more) => ({x, z, ...more});
 
 // ---- the walks: the shortest way between any two named points ----
 const NAMES = Object.keys(NODES), AT = Object.fromEntries(NAMES.map((n, i) => [n, i])), N = NAMES.length;
+// Where each spends its day (plan.js HAUNTS): the town's island, or the one
+// it goes to. A stroll ends on that island, and it sits only at places
+// there. A ride on the train (`trip`) may still take anybody anywhere, and
+// then the next thing it does brings it back. `spotIsle` is the island a
+// spot is on, and none for a spot on a bridge or a platform.
+const HAUNT_OF = {};
+for (const [isle, ids] of Object.entries(HAUNTS)) for (const id of ids) HAUNT_OF[id] = isle;
+const spotIsle = (x, z) => DECKS.some(d => deckAt(d, x, z) !== null) ? null : isleAt(x, z)?.name || 'town';
+const NODE_ISLE = Object.fromEntries(NAMES.map(n => [n, spotIsle(...NODES[n])]));
+const PLACE_ISLE = PLACES.map(p => spotIsle(p.at[0], p.at[1])), RING_ISLE = RINGS.map(([x, z]) => spotIsle(x, z));
 const far = Array.from({length: N}, () => new Float64Array(N).fill(Infinity));
 const hopTo = Array.from({length: N}, () => new Int16Array(N).fill(-1));
 const ROOM = {}, NEXT_TO = Object.fromEntries(NAMES.map(n => [n, []]));
@@ -283,9 +293,11 @@ export function makeLife({seed = 7} = {}) {
 
   // ---- the 50 ----
   const folk = CAST.map(c => {
+    const from = HAUNT_STARTS[c.id];
+    if (from) c = {...c, x: from[0], z: from[1], turn: from[2] * Math.PI / 180};
     const who = {
       id: c.id, job: c.job, home: c.home, likes: c.likes, wear: c.wear, friends: new Set(c.friends),
-      link: c.job === 'guard' || c.job === 'ranger',
+      link: c.job === 'guard' || c.job === 'ranger', haunt: HAUNT_OF[c.id] || 'town',
       x: c.x, z: c.z, y: 0, turn: c.turn, aim: c.turn,
       node: nearestNode(c.x, c.z), place: null, rose: -1, in: null, plan: [], step: null, free: false, carry: null, hidden: false,
       side: 0.12 + rnd() * 0.16, pace: 0.88 + rnd() * 0.22, quiet: 0, last: '', phase: rnd(), gait: 'walk', bob: rnd() * 9, squash: 1, push: 0, cheer: 0,
@@ -466,10 +478,10 @@ export function makeLife({seed = 7} = {}) {
     ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5], ['trip', 1.5],
   ];
   // Where a ride on the train ends: a few points near each platform.
-  const TRIP_ENDS = {town: ['wa0', 'vl', 'l9', 'l8'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
+  const TRIP_ENDS = {town: ['bb0', 'r6', 'vr', 'l9'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
   const LIKES = {home: 'home', visit: 'talk', ring: 'talk', tag: 'play', deliver: 'work', sweep: 'work'};
   function sitSomewhere(who, kind) {
-    const spots = PLACES.filter(p => p.kind === kind && free(p.id) && (!who.link || p.pose === 'stand'));
+    const spots = PLACES.filter(p => p.kind === kind && free(p.id) && PLACE_ISLE[p.id] === who.haunt && (!who.link || p.pose === 'stand'));
     if (!spots.length) return false;
     // Rather beside a friend who is already there.
     const beside = spots.filter(p => p.next !== undefined && by[p.next] !== null && friendly(who, folk[by[p.next]]));
@@ -485,7 +497,8 @@ export function makeLife({seed = 7} = {}) {
   const DO = {
     stroll(who) {
       // Not a door and not the ring round the fountain: nobody stops in the way there.
-      const end = pick(NAMES.filter(n => !n.startsWith('h') && !n.startsWith('q') && howFar(who.node, n) > 5));
+      const ends = NAMES.filter(n => !n.startsWith('h') && !n.startsWith('q') && NODE_ISLE[n] === who.haunt);
+      const end = pick(ends.filter(n => howFar(who.node, n) > 5).length ? ends.filter(n => howFar(who.node, n) > 5) : ends);
       who.plan = [...leave(who), walkTo(who, end), hold('stand', span(1.5, 5), {look: rnd() < 0.4 ? 'about' : 'idle'})];
       return true;
     },
@@ -503,6 +516,7 @@ export function makeLife({seed = 7} = {}) {
     },
     // Its own home, or now and then the home of a friend.
     home(who) {
+      if (who.haunt !== 'town' && rnd() < 0.85) return false;   // one that spends its day on another island seldom goes home before bed
       const pals = [...who.friends].map(id => folk[id]).filter(o => o.job === 'folk' && o.home !== who.home);
       const house = !who.link && pals.length && rnd() < 0.25 ? pick(pals).home : who.home;
       who.plan = [...leave(who), walkTo(who, 'h' + house), ...door(house, span(20, 60)), hold('stand', span(1, 3), {wave: rnd() < 0.3 ? 1.5 : 0})];
@@ -511,7 +525,7 @@ export function makeLife({seed = 7} = {}) {
     // Go and sit beside a friend who sits alone, and talk.
     visit(who) {
       if (who.link) return false;
-      const pals = folk.filter(o => friendly(who, o) && o.place !== null && PLACES[o.place].next !== undefined && free(PLACES[o.place].next) && alone(o) && o.step.pose !== 'stand');
+      const pals = folk.filter(o => friendly(who, o) && o.place !== null && PLACE_ISLE[o.place] === who.haunt && PLACES[o.place].next !== undefined && free(PLACES[o.place].next) && alone(o) && o.step.pose !== 'stand');
       if (!pals.length) return false;
       const pal = pick(pals), c = talk([who, pal], span(20, 45));
       talkWith(pal, c);
@@ -520,7 +534,7 @@ export function makeLife({seed = 7} = {}) {
     },
     // Call friends to stand in a ring in a corner of the square, and talk.
     ring(who) {
-      const i = rings.indexOf(false), pals = askable(who, 12).slice(0, 1 + Math.floor(rnd() * 2));
+      const i = rings.findIndex((taken, k) => !taken && RING_ISLE[k] === who.haunt), pals = askable(who, 12).slice(0, 1 + Math.floor(rnd() * 2));
       if (i < 0 || !pals.length) return false;
       const team = [who, ...pals], c = talk(team, span(25, 45)), [cx, cz] = RINGS[i], node = nearestNode(cx, cz);
       rings[i] = true;
@@ -533,7 +547,7 @@ export function makeLife({seed = 7} = {}) {
     },
     // Tag in the park: one chases and the others run. A touch swaps them.
     tag(who) {
-      if (who.link || games.length) return false;
+      if (who.link || games.length || who.haunt !== 'town') return false;
       const pals = askable(who, 14).filter(o => gap(o, {x: -4, z: 5}) < 11).slice(0, 1 + (rnd() < 0.5 ? 1 : 0));
       if (!pals.length) return false;
       const players = [who, ...pals], g = {players, it: null, caught: null, start: null, end: 0, rest: 0, wait: now + 40};
@@ -546,7 +560,7 @@ export function makeLife({seed = 7} = {}) {
     },
     // Work with a friend: carry boxes from the hall to two houses.
     deliver(who) {
-      if (who.link || crew) return false;
+      if (who.link || crew || who.haunt !== 'town') return false;
       const mate = askable(who, 14)[0];
       if (!mate) return false;
       const lead = leave(who);
@@ -568,7 +582,7 @@ export function makeLife({seed = 7} = {}) {
     },
     // Take the broom from the hall, sweep once round the square, put it back.
     sweep(who) {
-      if (who.link || broom) return false;
+      if (who.link || broom || who.haunt !== 'town') return false;
       broom = who;
       const lap = ['qn', 'qne', 'qe', 'qse', 'qs', 'qsw', 'qw', 'qnw', 'qn'];
       who.plan = [...leave(who), walkTo(who, 'h0'), ...door(0, 1.5, w => { w.carry = 'broom'; }),

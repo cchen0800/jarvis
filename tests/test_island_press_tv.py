@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
 
 # The player's Smiski (body 5) is steered, let go, and set down at SPOT
-# (a function of the town, so it can stand by TJ wherever he is). Then the
-# button is pressed, and the town runs 12 seconds.
+# (a function of the town, so it can stand by TJ wherever he is; it may
+# name the Smiski to watch as a third number). Then the button is pressed,
+# and the town runs 12 seconds.
 PRESS = """
   const life = l.makeLife({seed: 7}), game = g.makeGame(life);
   const me = (n, more) => game.take({smiskis: [{id: 'owner', name: 'Pip', body: 5, house: 7, wear: [], state: 'walk', to: 'qn'}], ...more});
@@ -30,7 +31,7 @@ PRESS = """
   const who = life.folk[5], spot = (SPOT)(life);
   who.x = spot[0]; who.z = spot[1];
   const wrong = p.wrongAt(who.x, who.z);
-  const pal = PAL === null ? null : life.folk[PAL];
+  const pal = PAL === null ? null : life.folk[PAL === 'spot' ? spot[2] : PAL];
   me(4, {press: {n: 4, who: 'owner'}});
   const ball0 = life.ball ? [life.ball.x, life.ball.z] : null;
   const saw = {waved: false, patted: 0, patLow: 9, palWaved: false, nearCat: 9, place: null, steerAfter: false, ballFast: 0};
@@ -117,8 +118,18 @@ class Press(unittest.TestCase):
         self.assertLess(out["awayAt240"], 0.05, "the ball never rolled home")
 
     def test_by_a_smiski_it_says_hi(self):
-        # Smiski 8 stands still on the road east of the square.
-        out = self.run_node("life => [life.folk[8].x, life.folk[8].z + 0.8]", pal=8)
+        # A step from a Smiski that walks or stands, can wave back, and has
+        # nobody else and no seat, cat or ball as near to that spot. (Who
+        # that is after a minute depends on everything else the town does:
+        # on 2026-10-09 Smiski 8, who stood on the road east of the square,
+        # moved to the city and walked there beside another.)
+        out = self.run_node("life => { const doing = life.doing(), far = (x, z, at) => Math.hypot(at[0] - x, at[1] - z) > 1.2;"
+                            " const i = life.folk.findIndex((o, k) => k !== 5 && !o.hidden && !o.sk && !o.order && o.job === 'folk' && o.y < 0.3"
+                            " && ['walk', 'stand'].includes(doing[k]) && !p.wrongAt(o.x, o.z + 0.8)"
+                            " && life.folk.every((w, j) => j === k || j === 5 || w.hidden || far(o.x, o.z + 0.8, [w.x, w.z]))"
+                            " && p.PLACES.every(q => far(o.x, o.z + 0.8, q.at))"
+                            " && far(o.x, o.z + 0.8, [life.cat.show.x, life.cat.show.z]) && far(o.x, o.z + 0.8, [life.ball.x, life.ball.z]));"
+                            " const o = life.folk[i]; return [o.x, o.z + 0.8, i]; }", pal="spot")
         self.assertIsNone(out["place"], "it sat down instead")
         self.assertTrue(out["waved"], "it never waved")
         self.assertTrue(out["palWaved"], "the other one never waved back")

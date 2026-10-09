@@ -10,7 +10,7 @@
 // Run it after any change to plan.js, and before life_check.mjs.
 // The test of a spot and of a way is in plan.js (`wrongAt`, `wayWrong`), so a
 // Smiski steered from the phone stops by the same test (life.js `steer`).
-import {NODES, EDGES, PLACES, STARTS, HOUSES, HOUSE, high, howFarOut, waterAt, wrongAt, wayWrong} from './plan.js';
+import {NODES, EDGES, PLACES, STARTS, HAUNT_STARTS, HOUSES, HOUSE, high, howFarOut, waterAt, wrongAt, wayWrong} from './plan.js';
 
 let bad = 0;
 const say = t => { bad++; console.log('WRONG', t); };
@@ -33,6 +33,7 @@ for (const p of PLACES) {
   const to = p.via || p.at, way = walk(...NODES[p.near], ...to, [], skip);
   if (way) say(`the walk to place ${p.id} ${p.kind} from ${p.near} ${way}`);
 }
+for (const [i, [x, z]] of Object.entries(HAUNT_STARTS)) { const w = wrongAt(x, z); if (w) say(`the start of ${i} on its island (${at(x, z)}) is ${w}`); }
 STARTS.forEach(([x, z, , what], i) => { const w = wrongAt(x, z); if (w && !(what === 'sit' && w === 'in the stream')) say(`start ${i} ${what} (${at(x, z)}) is ${w}`); });
 HOUSES.forEach((h, i) => {
   const k = HOUSE * h.size, w = (h.kind === 'cap' ? 1.5 : h.w) * k / 2 + 0.1, d = (h.kind === 'cap' ? 1.5 : h.d) * k / 2 + 0.1;

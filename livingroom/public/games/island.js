@@ -1190,6 +1190,18 @@ function stairAt(x, z) {
 const BRIDGE = {x0: -8.0, x1: -5.3, z: 1.2, wide: 1.9, up: 0.42};
 
 // ---- more islands, the bridges to them, and the railway ----
+// Chris, 2026-10-09: "there is too much railroad the islands should be
+// forming a triangle with the railway between them". The town's island is
+// at the front left and the city at the front right. Palm Key and the far
+// village lie side by side at the back, a short bridge between them. The
+// railway is a small ring with three sides in the water between the three,
+// and stops once at each.
+// A place on Palm Key or the far village is written where it was first
+// drawn (Palm Key off the town's left end, the village behind the back
+// beach) and moved with `onKey` or `onFar`, so each island moves as one piece.
+const KEY_MOVE = [66, -53], FAR_MOVE = [52, -6.2];
+const onKey = ([x, z, ...more]) => [x + KEY_MOVE[0], z + KEY_MOVE[1], ...more];
+const onFar = ([x, z, ...more]) => [x + FAR_MOVE[0], z + FAR_MOVE[1], ...more];
 // The banded house on top of Palm Key's hill, as in Chris's picture: a cube
 // in blue and white bands (seven blue, seven white, blue at the foot), with
 // a tall tan arch over a dark glass door on one face and a grey stone frame
@@ -1199,24 +1211,25 @@ const BRIDGE = {x0: -8.0, x1: -5.3, z: 1.2, wide: 1.9, up: 0.42};
 // terrace off the arch, tan tiles before the window, steps down to a floor
 // in a red and white pattern lower on the hill, a white lounge round a fire
 // pit, two white benches on blue feet, a pile of rocks, and tall palms.
-const BANDED = {x: -57.9, z: 6.9, turn: Math.PI / 4, wide: 3.4, tall: 3.8, bands: 14,
+const BANDED = {x: -57.9 + KEY_MOVE[0], z: 6.9 + KEY_MOVE[1], turn: Math.PI / 4, wide: 3.4, tall: 3.8, bands: 14,
   terrace: [-4.8, -2.1, -1.7, 3.4], tiles: [-1.7, 1.7, 2.4, 3.4],   // each [x0, z0, x1, z1]
   steps: [-5.8, -0.7, -4.8, 1.3], floor: [-8.0, -1.8, -5.8, 1.8], floorY: 1.1, lounge: [-4.0, 2.6],
-  rocks: [-57.6, 13.3],
+  rocks: onKey([-57.6, 13.3]),
   // The white benches: [x, z, turn, the two points their seats are reached from].
-  benches: [[-54.9, 9.9, Math.PI / 4, 'pk3', 'pk2'], [-53.1, 8.0, Math.PI / 4, 'pk2', 'pk2']],
+  benches: [[-54.9, 9.9, Math.PI / 4, 'pk3', 'pk2'], [-53.1, 8.0, Math.PI / 4, 'pk2', 'pk2']].map(onKey),
   // The palms round it: [x, z, how tall, the way it leans].
-  palms: [[-61.9, 6.4, 4.6, 0.4], [-60.6, 4.2, 5.4, 0.2], [-59.6, 12.6, 4.4, 0.5], [-56.9, 10.9, 5.6, 0.3], [-54.3, 5.2, 5.8, 0.2], [-53.2, 6.5, 5.0, 0.5], [-52.0, 9.6, 5.4, 0.3], [-51.4, 7.4, 4.6, 0.6]]};
+  palms: [[-61.9, 6.4, 4.6, 0.4], [-60.6, 4.2, 5.4, 0.2], [-59.6, 12.6, 4.4, 0.5], [-56.9, 10.9, 5.6, 0.3], [-54.3, 5.2, 5.8, 0.2], [-53.2, 6.5, 5.0, 0.5], [-52.0, 9.6, 5.4, 0.3], [-51.4, 7.4, 4.6, 0.6]].map(onKey)};
 // A place in the banded house's own frame, on the map.
 const bandedAt = (lx, lz) => [BANDED.x + lx * Math.cos(BANDED.turn) + lz * Math.sin(BANDED.turn), BANDED.z - lx * Math.sin(BANDED.turn) + lz * Math.cos(BANDED.turn)];
 // Chris, 2026-10-08: "make multiple islands with bridges in between and a
 // train that takes everyone places", "not too much forest", and a picture of
 // a house in blue and white bands on a hill of dry grass among palms ("make
 // the house look exactly like that").
-// Two more islands lie off the town's island: Palm Key off its left end, a
-// low hill with the banded house on top, and the far village behind the back
-// beach. A foot bridge joins each to the town's island. A railway on posts
-// runs in one ring over the water, and stops at a platform off each island.
+// Two small islands lie behind the town's island: Palm Key, a low hill with
+// the banded house on top, and the far village beside it. A foot bridge
+// joins Palm Key to the town's back beach and another joins the two. A
+// railway on posts runs in one ring over the water, and stops at a platform
+// off the town's island, the city and the far village.
 //
 // Each island: its middle, half its size each way, the wobble of its shore
 // (as LAND.waves), where its grass ends as "how far out" (sand lies beyond,
@@ -1225,8 +1238,8 @@ const bandedAt = (lx, lz) => [BANDED.x + lx * Math.cos(BANDED.turn) + lz * Math.
 // turn, half its size each way, its height, how wide the bank round it is].
 const padOf = ([x0, z0, x1, z1], y, soft) => [...bandedAt((x0 + x1) / 2, (z0 + z1) / 2), BANDED.turn, (x1 - x0) / 2, (z1 - z0) / 2, y, soft];
 const ISLES = [
-  {name: 'key', x: -56, z: 7, rx: 14, rz: 11, grass: 0.8, waves: [[2, 0.03, 0.4], [3, 0.03, 2.0], [5, 0.012, 1.1]], hills: [[-57.5, 7.5, 8.6, 2.0, 4.4]], pads: [padOf(BANDED.floor, BANDED.floorY, 1.0)]},
-  {name: 'far', x: -2, z: -43, rx: 14.5, rz: 9.5, grass: 0.84, waves: [[2, 0.025, 1.3], [3, 0.03, 0.2], [4, 0.012, 2.6]], hills: [[7.2, -45.0, 4.2, 1.1, 1.2]]},
+  {name: 'key', x: -56 + KEY_MOVE[0], z: 7 + KEY_MOVE[1], rx: 14, rz: 11, grass: 0.8, waves: [[2, 0.03, 0.4], [3, 0.03, 2.0], [5, 0.012, 1.1]], hills: [onKey([-57.5, 7.5, 8.6, 2.0, 4.4])], pads: [padOf(BANDED.floor, BANDED.floorY, 1.0)]},
+  {name: 'far', x: -2 + FAR_MOVE[0], z: -43 + FAR_MOVE[1], rx: 14.5, rz: 9.5, grass: 0.84, waves: [[2, 0.025, 1.3], [3, 0.03, 0.2], [4, 0.012, 2.6]], hills: [onFar([7.2, -45.0, 4.2, 1.1, 1.2])]},
   // Chris, 2026-10-09: "another big island the same size as the main one with
   // different urban features". The city: as big as the town's island, flat,
   // paved where the town has grass (CITY says what stands on it).
@@ -1272,23 +1285,42 @@ function landAt(x, z) {
   for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
   return y;
 }
-// The wooden decks over the water: the two foot bridges, and at each station
-// a walk from the grass out to the platform. A deck runs straight from `a`
+// The railway's ring: three straight sides and a curve at each corner. Its
+// tip points to the front, into the water between the town's island and the
+// city; its top side runs along the far village. `side` is how long a side
+// is from corner to corner, `curve` how wide each curve is.
+const RING = {tip: [40.1, 0.94], side: 40, curve: 5};
+const RING_UP = RING.side * Math.sqrt(3) / 2;
+const RING_CORNERS = [RING.tip, [RING.tip[0] + RING.side / 2, RING.tip[1] - RING_UP], [RING.tip[0] - RING.side / 2, RING.tip[1] - RING_UP]];
+// A stop on one of the ring's two slanting sides: its platform lies along
+// the line, 1.25 from it on the island's side, and a walk runs to it from
+// the land. `far` is how far from the tip the stop is, `out` the way from
+// the line to the island, `walk` how long the walk is.
+const stop = (corner, far, out, walk) => {
+  const k = far / RING.side, on = [RING.tip[0] + (corner[0] - RING.tip[0]) * k, RING.tip[1] + (corner[1] - RING.tip[1]) * k];
+  const mid = [on[0] + out[0] * 1.25, on[1] + out[1] * 1.25], along = [-out[1], out[0]];
+  return {mid, plat: [-2.2, 2.2].map(d => [mid[0] + along[0] * d, mid[1] + along[1] * d]), walk: [0.55 + walk, 0.55].map(d => [mid[0] + out[0] * d, mid[1] + out[1] * d])};
+};
+const TOWN_STOP = stop(RING_CORNERS[2], 21.5, [-Math.sqrt(3) / 2, 0.5], 6.1), CITY_STOP = stop(RING_CORNERS[1], 16, [Math.sqrt(3) / 2, 0.5], 6.1);
+// The wooden decks over the water: the foot bridges, and at each station a
+// walk from the land out to the platform. A deck runs straight from `a`
 // to `b`, `wide` across, from the height `ya` to `yb`, and rises `arch` more
 // in its middle. An end on land is at the height of the ground there.
 const PLATFORM = 0.05;   // how high a platform is: level with the low ground
 const deck = (name, a, b, wide, arch = 0, more = {}) => ({name, a, b, wide, arch, long: Math.hypot(b[0] - a[0], b[1] - a[1]), ya: landAt(...a), yb: landAt(...b), ...more});
 const DECKS = [
-  deck('west', [-27.5, 0.2], [-45.2, 6.0], 2.0, 1.0),                                     // the bridge to Palm Key
-  deck('north', sand(-80.5, 0.93), [2.3, -35.8], 2.0, 2.3),                               // the bridge to the far village: high, so the train runs under it
-  deck('townWalk', [-27.5, -1.55], [-38.5, -1.55], 1.6, 0, {yb: PLATFORM}),               // the town's station, off the left end
-  deck('keyWalk', [-56.0, -1.2], [-56.0, -4.2], 1.5, 0, {yb: PLATFORM}),                  // Palm Key's
-  deck('keyPlat', [-58.2, -4.75], [-53.8, -4.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
-  deck('farWalk', [-12.0, -39.0], [-12.0, -29.4], 1.5, 0, {yb: PLATFORM}),                // the far village's, on its side towards the town
-  deck('farPlat', [-14.2, -28.75], [-9.8, -28.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('north', sand(-80.5, 0.93), onKey([-56.0, 16.7]), 2.0, 1.0),                        // the bridge from the back beach to Palm Key
+  deck('mid', onKey([-45.2, 6.0]), onFar([-15.4, -43.0]), 2.0, 0.8),                       // the bridge from Palm Key to the far village
+  // The town's station stands off the shore under the heights, where the
+  // beach is a thin strip, so its walk is a boardwalk along that shore from
+  // the wide end of the back beach.
+  deck('townWalk', [14.5, -17.3], TOWN_STOP.walk[1], 1.6, 0, {yb: PLATFORM}),
+  deck('townPlat', ...TOWN_STOP.plat, 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('farWalk', onFar([-12.0, -39.0]), onFar([-12.0, -29.4]), 1.5, 0, {yb: PLATFORM}),   // the far village's, on its side towards the town
+  deck('farPlat', onFar([-14.2, -28.75]), onFar([-9.8, -28.75]), 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
   deck('east', sand(22, 0.95), [47.2, 5.0], 2.0, 1.0),                                     // the bridge to the city
-  deck('cityWalk', [72.0, -12.3], [72.0, -19.1], 1.6, 0, {yb: PLATFORM}),                  // the city's station, off its back
-  deck('cityPlat', [69.6, -19.75], [74.4, -19.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('cityWalk', ...CITY_STOP.walk, 1.6, 0, {yb: PLATFORM}),                             // the city's station, off its back left shore
+  deck('cityPlat', ...CITY_STOP.plat, 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
 ];
 const deckOf = name => DECKS.find(d => d.name === name);
 // The height of a deck at a place, or null off it.
@@ -1297,16 +1329,13 @@ function deckAt(d, x, z) {
   if (t < 0 || t > 1 || Math.abs((x - d.a[0]) * dz - (z - d.a[1]) * dx) / d.long > d.wide / 2) return null;
   return d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
 }
-// The railway: one ring, on posts over the water. It is given as corners,
+// The railway: the ring, on posts over the water. It is given as corners,
 // each [x, z, how wide the curve there is], in the order the train runs:
-// past the town's platform, along Palm Key's back shore, out round the open
-// sea, east behind the far village to beyond the city, back west past the
-// city's platform, under the north bridge, past the far village's platform,
-// and back along the mountain's shore.
+// from the town's platform round the tip, up past the city's platform,
+// along the far village's, and back down to the town's.
 // `y` is the top of its deck: the floor of a car is level with a platform.
 const RAILWAY = {y: PLATFORM - 0.3, speed: 8, push: 3.5, stop: 9,
-  corners: [[-31.6, -2.9, 4], [-41.5, -2.9, 8], [-49.5, -6.0, 8], [-66.0, -6.0, 6], [-62.0, -30.0, 10], [-40.0, -57.5, 10], [90.0, -57.5, 14], [90.0, -21.0, 8],
-    [40.0, -21.0, 10], [12.0, -27.5, 10], [-19.1, -27.5, 8], [-31.6, -16.0, 8]]};
+  corners: RING_CORNERS.map(([x, z]) => [x, z, RING.curve])};
 // The line itself: a point every `step` units along it, straight between the
 // corners and round at each one.
 const TRACK = (() => {
@@ -1361,7 +1390,7 @@ const station = (name, node, at) => {
   TRACK.pts.forEach(([x, z], i) => { const d = Math.hypot(x - at[0], z - at[1]); if (d < best) { best = d; s = i * TRACK.step; } });
   return {name, node, at, s: (s + TRAIN.gap * 1.5) % TRACK.long};
 };
-const STATIONS = [station('town', 'st1', [-36.5, -1.55]), station('key', 'st2', [-56.0, -4.75]), station('city', 'st4', [72.0, -19.75]), station('far', 'st3', [-12.0, -28.75])];
+const STATIONS = [station('town', 'st1', TOWN_STOP.mid), station('city', 'st4', CITY_STOP.mid), station('far', 'st3', onFar([-12.0, -28.75]))];
 const stationOf = name => STATIONS.find(st => st.name === name);
 // Where seat `n` is when the engine is `s` along the line: [x, y, z, the turn
 // a rider faces]. Seats 0 to 3 are in the first car, 4 to 7 in the second.
@@ -1371,13 +1400,16 @@ function seatAt(s, n) {
   return [x + fz * side, RAILWAY.y + TRAIN.floor, z - fx * side, turn];
 }
 
+// Off the middle of the town's island: only there are there decks, the line
+// of the train and other islands, so only there are they looked for.
+const outThere = (x, z) => x < -24 || z < -13 || x > 21;
 // What a Smiski stands on: the ground, a step of the high ground, a stair,
 // the bridge, the deck of the pier, another island, or a deck over the water.
 function high(x, z) {
   let y = Math.max(soil(x, z), tierAt(x, z), stairAt(x, z));
   if (Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1) y = Math.max(y, BRIDGE.up * Math.sin(Math.PI * (x - BRIDGE.x0) / (BRIDGE.x1 - BRIDGE.x0)));
   if (Math.abs(x - PIER.x) < PIER.wide / 2 && z > PIER.z0 && z < PIER.z1) y = Math.max(y, PIER.y);
-  if (x < -24 || z < -14 || x > 24) {   // only out there are there more islands and decks
+  if (outThere(x, z)) {   // only out there are there more islands and decks
     for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
     for (const d of DECKS) { const h = deckAt(d, x, z); if (h !== null) y = Math.max(y, h); }
     // The line itself counts as level with a platform, so a rider's height
@@ -1424,12 +1456,13 @@ const PEAK = [-20.6, -13.0];     // the rock peak on top of the mountain
 const MILL = [22.6, 6.6];        // the windmill, on its hill
 // Small islands off the shore: [x, z, how far each reaches].
 const ISLETS = [[-24.6, 15.8, 1.7], [30.6, -9.4, 1.2]];
-// The far hill: the giant TJ asleep out at sea, on the line from the island
-// through the lighthouse, past the islets (HOW.md, "TJ in two sizes"). It is
+// The far hill: the giant TJ asleep out at sea, behind the city and to the
+// right of the far village (HOW.md, "TJ in two sizes"; it lay off the
+// lighthouse until the city and the railway took that water). It is
 // not in `extent()`, so the camera's fit and a Smiski's size never change for
 // it. `size` is how many town units one unit of folk.js `makeHill` is, and
-// `turn` lays its long side across that line, head to the front.
-const HILL = {x: 46, z: -3.5, size: 2.3, turn: -Math.PI / 2};
+// `turn` lays its long side across the picture, head to the right.
+const HILL = {x: 86, z: -40, size: 2.3, turn: 0};
 // On a day whose `hill.does` is `ear`, `eye`, `tail` or `head`, the far hill
 // does that one slow thing once every `every` seconds, for `for` seconds,
 // starting `at` seconds into the round (FS002d).
@@ -1538,8 +1571,8 @@ const LAMPS = [
   [-7.8, 14.9], [-1.6, 14.9], [1.6, 14.9], [4.8, 14.9], [10.2, 14.9],                                                                   // the harbour walk
   [7.8, -6.7], [11.4, -6.7], [-15.9, -3.95], [-19.7, -3.95], [-5.4, -13.4],                                                              // the heights and the mountain
   [-6.0, 17.2], [6.0, 17.2],                                                                                                            // the quay
-  [-26.6, -2.6], [-48.6, 6.6], [-55.3, 12.9], [-56.9, 0.4],                                                                             // the town's station, and Palm Key
-  [-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0],                                              // the far village
+  ...[[-48.6, 6.6], [-55.3, 12.9], [-56.9, 0.4]].map(onKey),                                                                            // Palm Key
+  ...[[-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0]].map(onFar),                              // the far village
   ...[[-14.5, 9.3], [-6, 9.3], [6.6, 9.3], [-19.0, -1.3], [-11.85, -1.3], [-7.0, -1.3], [1.4, -6.4], [7.0, -1.3], [-1.4, -11.6], [1.4, -11.6], [-22.5, -1.4], [-22.5, 1.6], [4.0, 6.2]].map(([x, z]) => [72 + x, 4 + z]),   // the city
 ];
 // The far village's houses. They are closed: nobody lives in them yet, so
@@ -1551,9 +1584,9 @@ const FAR_HOUSES = [
   {x: -8.4, z: -39.9, turn: Math.PI, kind: 'gable', floors: 1, wall: 0, roof: 1, w: 1.7, d: 1.5, size: 1},
   {x: -3.9, z: -39.7, turn: Math.PI, kind: 'flat', floors: 2, wall: 3, roof: 5, w: 1.7, d: 1.5, size: 1},
   {x: 5.6, z: -40.4, turn: Math.PI, kind: 'cap', floors: 1, wall: 6, roof: 0, w: 1.4, d: 1.5, size: 1},
-];
+].map(h => ({...h, x: h.x + FAR_MOVE[0], z: h.z + FAR_MOVE[1]}));
 // The far village's own benches, as BENCHES.
-const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']];
+const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']].map(onFar);
 // ---- the city (Chris, 2026-10-09: "another big island the same size as
 // the main one with different urban features") ----
 // Everything here is in the city's own frame: x from its middle to the
@@ -1692,18 +1725,19 @@ const EDGES = [
 // The other islands' points, and the ways to them and on them.
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 Object.assign(NODES, {
-  // from the left end of the main street: the bridge to Palm Key, and the walk out to the town's platform
-  wa0: [-25.6, -0.4], wa1: deckOf('west').a, wa2: mid(deckOf('west').a, deckOf('west').b), wa3: deckOf('west').b,
-  ws0: deckOf('townWalk').a, ws1: [-33.0, -1.55], st1: STATIONS[0].at,
-  // Palm Key: up the hill to the banded house, its terrace and its red floor; from its platform; down to its beach
-  pk1: [-49.4, 8.2], pk2: [-52.6, 10.4], pk3: [-56.4, 11.7], pk4: [-60.0, 9.6], pk5: [-62.4, 11.6],
-  ks0: deckOf('keyWalk').a, st2: STATIONS[1].at, ks1: [-53.4, 2.2], ks2: [-51.6, 6.4],
-  kb0: [-56.0, 15.6], kb1: isleSand('key', 70, 0.9), kb2: isleSand('key', 105, 0.9),
-  // from the back beach: the bridge to the far village
+  // from the back beach: the bridge to Palm Key, and the boardwalk to the town's platform
   nb0: deckOf('north').a, nb1: mid(deckOf('north').a, deckOf('north').b), nb2: deckOf('north').b,
+  tb0: [9.2, -17.0], ts0: deckOf('townWalk').a, st1: stationOf('town').at,
+  // Palm Key: up the hill to the banded house, its terrace and its red floor; round its back; down to its beach
+  ...Object.fromEntries(Object.entries({pk1: [-49.4, 8.2], pk2: [-52.6, 10.4], pk3: [-56.4, 11.7], pk4: [-60.0, 9.6], pk5: [-62.4, 11.6],
+    ks1: [-53.4, 2.2], ks2: [-51.6, 6.4], kb0: [-56.0, 15.6]}).map(([name, at]) => [name, onKey(at)])),
+  kb1: isleSand('key', 70, 0.9), kb2: isleSand('key', 105, 0.9),
+  // the bridge from Palm Key to the far village
+  wa1: deckOf('mid').a, wa2: mid(deckOf('mid').a, deckOf('mid').b), wa3: deckOf('mid').b,
   // the far village: its lane, its small square, its platform, its hill and its beach
-  fv1: [2.2, -38.4], fv2: [2.0, -43.0], fv3: [-2.0, -43.0], fv4: [-6.5, -43.0], fv5: [-10.5, -43.0], fs0: deckOf('farWalk').a, st3: stationOf('far').at,
-  fv6: [5.4, -43.3], fv7: [6.3, -44.5], fb0: [-2.0, -47.6], fb1: isleSand('far', -100, 0.9), fb2: isleSand('far', -72, 0.9),
+  ...Object.fromEntries(Object.entries({fv1: [2.2, -38.4], fv2: [2.0, -43.0], fv3: [-2.0, -43.0], fv4: [-6.5, -43.0], fv5: [-10.5, -43.0],
+    fv6: [5.4, -43.3], fv7: [6.3, -44.5], fb0: [-2.0, -47.6]}).map(([name, at]) => [name, onFar(at)])),
+  fs0: deckOf('farWalk').a, st3: stationOf('far').at, fb1: isleSand('far', -100, 0.9), fb2: isleSand('far', -72, 0.9),
 });
 // The city: a point where each two streets cross (c, then which street
 // across, then which along), the bridge over from the town's right beach,
@@ -1715,23 +1749,23 @@ Object.assign(NODES, {
   CITY.across.forEach((x, i) => { N[`cp${i}`] = cityAt(x, CITY.prom[0]); });
   Object.assign(NODES, N, {
     eb0: deckOf('east').a, eb1: mid(deckOf('east').a, deckOf('east').b), eb2: deckOf('east').b, cw0: cityAt(-20.5, 0),
-    cn0: cityAt(0, -10.2), ct0: deckOf('cityWalk').a, st4: stationOf('city').at, cp4: cityAt(CITY.prom[2], CITY.prom[0]),
+    cn0: cityAt(0, -10.2), cn1: cityAt(-16.9, -10.6), ct0: deckOf('cityWalk').a, st4: stationOf('city').at, cp4: cityAt(CITY.prom[2], CITY.prom[0]),
     cg0: cityAt(9.7, 0), ch0: cityAt(12.2, -8.6), ck0: cityAt(4, 3.5), cb1: cityAt(-6, 16.9), cb2: cityAt(4, 16.9),
   });
   for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) EDGES.push([`c${i}${j}`, `c${i + 1}${j}`, WAY]);
   for (let i = 0; i < 4; i++) EDGES.push([`c${i}0`, `c${i}1`, WAY], [`c${i}1`, `c${i}2`, WAY], [`c${i}2`, `cp${i}`, WAY]);
   EDGES.push(['cp0', 'cp1', WAY], ['cp1', 'cp2', WAY], ['cp2', 'cp3', WAY], ['cp3', 'cp4', WAY],
     ['r7', 'eb0', PATH], ['sr3', 'eb0', WAY], ['eb0', 'eb1', 0.25], ['eb1', 'eb2', 0.25], ['eb2', 'cw0', PATH], ['cw0', 'c01', WAY],
-    ['c20', 'cn0', WAY], ['cn0', 'ct0', PATH], ['ct0', 'st4', 0.2],
+    ['c20', 'cn0', WAY], ['c00', 'cn1', PATH], ['cn1', 'ct0', PATH], ['ct0', 'st4', 0.2],
     ['c31', 'cg0', WAY], ['c30', 'ch0', PATH], ['c21', 'ck0', PATH], ['ck0', 'c32', PATH], ['cp1', 'cb1', PATH], ['cp2', 'cb2', PATH], ['cb1', 'cb2', WAY]);
 }
 EDGES.push(
-  ['vl', 'wa0', PATH], ['wa0', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa0', 'ws0', PATH], ['ws0', 'ws1', 0.2], ['ws1', 'st1', 0.2],
-  ['wa3', 'pk1', PATH], ['pk1', 'pk2', PATH], ['pk2', 'pk3', PATH], ['pk3', 'pk4', PATH], ['pk4', 'pk5', PATH],
-  ['ks0', 'st2', 0.2], ['ks0', 'ks1', PATH], ['ks1', 'ks2', PATH], ['ks2', 'pk1', PATH],
-  ['pk3', 'kb0', PATH], ['kb0', 'kb1', WAY], ['kb0', 'kb2', WAY], ['kb1', 'kb2', WAY],
-  ['bb2', 'nb0', PATH], ['nb0', 'nb1', 0.25], ['nb1', 'nb2', 0.25],
-  ['nb2', 'fv1', PATH], ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
+  ['bb2', 'nb0', PATH], ['nb0', 'nb1', 0.25], ['nb1', 'nb2', 0.25], ['nb2', 'kb0', PATH],
+  ['bb2', 'tb0', PATH], ['tb0', 'ts0', PATH], ['ts0', 'st1', 0.2],
+  ['pk1', 'pk2', PATH], ['pk2', 'pk3', PATH], ['pk3', 'pk4', PATH], ['pk4', 'pk5', PATH], ['ks1', 'ks2', PATH], ['ks2', 'pk1', PATH],
+  ['pk3', 'kb0', PATH], ['kb0', 'kb1', WAY], ['kb0', 'kb2', WAY],
+  ['pk1', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa3', 'fv5', PATH],
+  ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
   ['fv2', 'fv6', PATH], ['fv6', 'fv7', PATH], ['fv3', 'fb0', PATH], ['fb0', 'fb1', WAY], ['fb0', 'fb2', WAY], ['fb1', 'fb2', WAY],
 );
 // The railway as ways: from each platform to the next one, the way the train
@@ -1825,7 +1859,7 @@ for (const [x, z, deg, near] of LAWNS) place({kind: 'grass', pose: 'hug', at: [x
 BANDED.benches.forEach(benchSeats);
 FAR_BENCHES.forEach(benchSeats);
 look(bandedAt(-4.35, -0.5), bandedAt(-4.35, -1.5), -45, 'pk4');   // at the edge of the terrace, over the red floor to the sea
-look([8.6, -46.6], [9.1, -45.5], 90, 'fv7');
+look(onFar([8.6, -46.6]), onFar([9.1, -45.5]), 90, 'fv7');
 // The city's: benches on the walk by the sea and in the park, and views of
 // the harbour, into the stadium, of the big wheel and of the tower.
 const CITY_BENCHES = [[...cityAt(-14.6, 11.9), 0, 'cp0', 'cp0'], [...cityAt(-4, 11.9), 0, 'cp1', 'cp2'], [...cityAt(4, 11.9), 0, 'cp2', 'cp3'], [...cityAt(10.2, 11.9), 0, 'cp3', 'cp4'],
@@ -1846,7 +1880,7 @@ const ISLE_SANDS = [['key', 72, 0.95, 'sit', 'kb1'], ['key', 65, 0.94, 'hug', 'k
   });
   for (let i = 0; i < ids.length; i += 2) pair(ids[i], ids[i + 1]);
 }
-const ISLE_LAWNS = [[-50.4, 4.4, 40, 'ks2'], [-58.4, 14.0, -20, 'kb0'], [-48.6, 10.4, 60, 'pk1'], [-11.6, -44.7, 100, 'fv5'], [4.2, -41.5, -30, 'fv2'], [-5.9, -41.6, 20, 'fv4'],
+const ISLE_LAWNS = [...[[-50.4, 4.4, 40, 'ks2'], [-58.4, 14.0, -20, 'kb0'], [-48.6, 10.4, 60, 'pk1']].map(onKey), ...[[-11.6, -44.7, 100, 'fv5'], [4.2, -41.5, -30, 'fv2'], [-5.9, -41.6, 20, 'fv4']].map(onFar),
   [...cityAt(6.0, 5.6), 200, 'ck0'], [...cityAt(1.6, 3.8), 60, 'ck0']];
 for (const [x, z, deg, near] of ISLE_LAWNS) place({kind: 'grass', pose: 'hug', at: [x, z], turn: deg * DEG, near});
 // Where a few stand in a ring and talk: the corners of the square, and two
@@ -1936,6 +1970,21 @@ const darker = (color, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(color.
 // A list of numbers that is the same on every run.
 const dice = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
+// Chris, 2026-10-09: "the smiskis should be populated everywhere". Each of
+// the 50 still has its house in the town and sleeps there. By day these
+// ones walk or ride to another island and stay about there (life.js):
+// eleven in the city, five on Palm Key, five in the far village. `HAUNTS`
+// says who. `HAUNT_STARTS` is where each of them stands when the town
+// starts, [x, z, turn in degrees], so no island is empty in the first
+// picture. Its place in STARTS stays, since its house and its clothes come
+// from there.
+const HAUNTS = {city: [1, 2, 8, 9, 10, 26, 27, 38, 41, 47, 48], key: [39, 40, 43, 44, 45], far: [16, 17, 20, 23, 25]};
+const HAUNT_STARTS = {
+  1: [...cityAt(-12.0, 10.9), 170], 2: [...cityAt(-10.9, 10.9), -160], 8: [...cityAt(-8.0, 0.5), 90], 9: [...cityAt(0.3, -6.4), 30], 10: [...cityAt(2.9, -5.2), -120],
+  26: [...cityAt(4.4, 3.9), 200], 27: [...cityAt(3.4, 4.3), 20], 38: [...cityAt(9.4, 0.4), 90], 41: [...cityAt(-16.2, 6.6), 0], 47: [...cityAt(-6.0, 16.9), 0], 48: [...cityAt(4.2, 16.6), 10],
+  39: onKey([-56.0, 12.2, 150]), 40: onKey([-52.2, 10.8, -30]), 43: onKey([-49.0, 8.6, 90]), 44: onKey([-55.2, 15.9, 0]), 45: onKey([-60.3, 10.1, 60]),
+  16: onFar([-2.6, -42.6, 100]), 17: onFar([-6.2, -43.4, -80]), 20: onFar([-2.4, -47.9, 180]), 23: onFar([5.0, -42.9, 40]), 25: onFar([2.4, -38.9, 0]),
+};
 // The 50. Each has: where it starts, what it wears ({piece: colour}; `true`
 // keeps the colour the piece was built in), its job (`folk`, `skater`,
 // `guard` at the hall's door, or `ranger`, a Link who roams), the house it
@@ -2001,7 +2050,7 @@ const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && 
 const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1;
 const dryAt = (x, z) => high(x, z) > SEA + 0.3;
 // On the railway, past the edge of every platform: nobody walks there.
-const onLine = (x, z) => (x < -24 || z < -14) && onRail(x, z, 0.56) && !DECKS.some(d => deckAt(d, x, z) !== null);
+const onLine = (x, z) => outThere(x, z) && onRail(x, z, 0.56) && !DECKS.some(d => deckAt(d, x, z) !== null);
 const spotName = (x, z) => `${x.toFixed(1)}, ${z.toFixed(1)}`;
 const STAIR = 0.26;   // the most the ground may rise or fall in one 0.04 step along a way
 // What is wrong with standing here, in words, or null.
@@ -2034,7 +2083,7 @@ function wayWrong(ax, az, bx, bz, skipHouses = [], skipSolid) {
   return null;
 }
 
-return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, BANDED, bandedAt, ISLES, isleOf, ISLE_WATER, isleShore, isleSand, isleOut, isleAt, isleSoil, landAt, PLATFORM, DECKS, deckOf, deckAt, RAILWAY, TRACK, railAt, TRAIN, onRail, STATIONS, stationOf, seatAt, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, FAR_HOUSES, FAR_BENCHES, cityAt, CITY, CITY_BLOCKS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, RAILS, STREETS, PARK, PLACES, SANDS, LAWNS, CITY_BENCHES, ISLE_SANDS, ISLE_LAWNS, RINGS, RESTS, PACKS, STARTS, dice, CAST, STAIR, wrongAt, wayWrong};
+return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, BANDED, bandedAt, ISLES, isleOf, ISLE_WATER, isleShore, isleSand, isleOut, isleAt, isleSoil, landAt, RING, PLATFORM, DECKS, deckOf, deckAt, RAILWAY, TRACK, railAt, TRAIN, onRail, STATIONS, stationOf, seatAt, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, FAR_HOUSES, FAR_BENCHES, cityAt, CITY, CITY_BLOCKS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, RAILS, STREETS, PARK, PLACES, SANDS, LAWNS, CITY_BENCHES, ISLE_SANDS, ISLE_LAWNS, RINGS, RESTS, PACKS, STARTS, dice, HAUNTS, HAUNT_STARTS, CAST, STAIR, wrongAt, wayWrong};
 })();
 const close = (() => {
 // The close camera. "Find" on the phone, and later a moment of the day, flies
@@ -4134,7 +4183,7 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     return best < 4.5 ? side : 0;
   };
   // A station's board: its colour, and how far along its deck it stands.
-  const BOARDS = {townWalk: ['#e4572e', 0.93], keyPlat: ['#2a6bd6', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
+  const BOARDS = {townPlat: ['#e4572e', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
   for (const d of DECKS) {
     const ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long, head = Math.atan2(ux, uz), line = lineSide(d);
     const top = t => d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
@@ -4153,7 +4202,7 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     // into the sea. A platform is open on the side of the train, and where
     // the walk from the land meets it.
     const plat = /Plat$/.test(d.name);
-    const spans = d.name === 'townWalk' ? [[-line, 0.03, 0.985], [line, 0.03, 0.64]] : plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
+    const spans = plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
     for (const [side, t0, t1] of spans) {
       const count = Math.max(1, Math.round((t1 - t0) * d.long / 1.5));
       let last = null;
@@ -4174,7 +4223,7 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     // A platform: a yellow line along the edge at the train, and the
     // station's board on two posts at its back.
     if (line && BOARDS[d.name]) {
-      const [colour, where] = BOARDS[d.name], t0 = d.name === 'townWalk' ? 0.66 : 0.02, t1 = 0.98;
+      const [colour, where] = BOARDS[d.name], t0 = 0.02, t1 = 0.98;
       const [ex, ez] = at((t0 + t1) / 2, line, 0.13);
       const edge = solid(new THREE.BoxGeometry(0.1, 0.02, (t1 - t0) * d.long), M('#f6d86b'), ex, PLATFORM + 0.008, ez);
       edge.rotation.y = head;
@@ -4371,7 +4420,7 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   FAR_HOUSES.forEach((b, i) => {
     building(b, HOUSES.length + i, true);
     const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
-    for (let z = b.z + way * (front + 0.45); Math.abs(z + 43) > 0.75; z += way * 0.62)
+    for (let z = b.z + way * (front + 0.45), n = 0; Math.abs(z - NODES.fv3[1]) > 0.75 && n < 12; z += way * 0.62, n++)
       town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
   });
 
@@ -5206,7 +5255,7 @@ const life = (() => {
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
 const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
-  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt} = plan;
+  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt, DECKS, deckAt, isleAt, HAUNTS, HAUNT_STARTS} = plan;
 const {makeCat} = cat;
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -5217,6 +5266,16 @@ const point = ([x, z], more) => ({x, z, ...more});
 
 // ---- the walks: the shortest way between any two named points ----
 const NAMES = Object.keys(NODES), AT = Object.fromEntries(NAMES.map((n, i) => [n, i])), N = NAMES.length;
+// Where each spends its day (plan.js HAUNTS): the town's island, or the one
+// it goes to. A stroll ends on that island, and it sits only at places
+// there. A ride on the train (`trip`) may still take anybody anywhere, and
+// then the next thing it does brings it back. `spotIsle` is the island a
+// spot is on, and none for a spot on a bridge or a platform.
+const HAUNT_OF = {};
+for (const [isle, ids] of Object.entries(HAUNTS)) for (const id of ids) HAUNT_OF[id] = isle;
+const spotIsle = (x, z) => DECKS.some(d => deckAt(d, x, z) !== null) ? null : isleAt(x, z)?.name || 'town';
+const NODE_ISLE = Object.fromEntries(NAMES.map(n => [n, spotIsle(...NODES[n])]));
+const PLACE_ISLE = PLACES.map(p => spotIsle(p.at[0], p.at[1])), RING_ISLE = RINGS.map(([x, z]) => spotIsle(x, z));
 const far = Array.from({length: N}, () => new Float64Array(N).fill(Infinity));
 const hopTo = Array.from({length: N}, () => new Int16Array(N).fill(-1));
 const ROOM = {}, NEXT_TO = Object.fromEntries(NAMES.map(n => [n, []]));
@@ -5459,9 +5518,11 @@ function makeLife({seed = 7} = {}) {
 
   // ---- the 50 ----
   const folk = CAST.map(c => {
+    const from = HAUNT_STARTS[c.id];
+    if (from) c = {...c, x: from[0], z: from[1], turn: from[2] * Math.PI / 180};
     const who = {
       id: c.id, job: c.job, home: c.home, likes: c.likes, wear: c.wear, friends: new Set(c.friends),
-      link: c.job === 'guard' || c.job === 'ranger',
+      link: c.job === 'guard' || c.job === 'ranger', haunt: HAUNT_OF[c.id] || 'town',
       x: c.x, z: c.z, y: 0, turn: c.turn, aim: c.turn,
       node: nearestNode(c.x, c.z), place: null, rose: -1, in: null, plan: [], step: null, free: false, carry: null, hidden: false,
       side: 0.12 + rnd() * 0.16, pace: 0.88 + rnd() * 0.22, quiet: 0, last: '', phase: rnd(), gait: 'walk', bob: rnd() * 9, squash: 1, push: 0, cheer: 0,
@@ -5642,10 +5703,10 @@ function makeLife({seed = 7} = {}) {
     ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5], ['trip', 1.5],
   ];
   // Where a ride on the train ends: a few points near each platform.
-  const TRIP_ENDS = {town: ['wa0', 'vl', 'l9', 'l8'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
+  const TRIP_ENDS = {town: ['bb0', 'r6', 'vr', 'l9'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
   const LIKES = {home: 'home', visit: 'talk', ring: 'talk', tag: 'play', deliver: 'work', sweep: 'work'};
   function sitSomewhere(who, kind) {
-    const spots = PLACES.filter(p => p.kind === kind && free(p.id) && (!who.link || p.pose === 'stand'));
+    const spots = PLACES.filter(p => p.kind === kind && free(p.id) && PLACE_ISLE[p.id] === who.haunt && (!who.link || p.pose === 'stand'));
     if (!spots.length) return false;
     // Rather beside a friend who is already there.
     const beside = spots.filter(p => p.next !== undefined && by[p.next] !== null && friendly(who, folk[by[p.next]]));
@@ -5661,7 +5722,8 @@ function makeLife({seed = 7} = {}) {
   const DO = {
     stroll(who) {
       // Not a door and not the ring round the fountain: nobody stops in the way there.
-      const end = pick(NAMES.filter(n => !n.startsWith('h') && !n.startsWith('q') && howFar(who.node, n) > 5));
+      const ends = NAMES.filter(n => !n.startsWith('h') && !n.startsWith('q') && NODE_ISLE[n] === who.haunt);
+      const end = pick(ends.filter(n => howFar(who.node, n) > 5).length ? ends.filter(n => howFar(who.node, n) > 5) : ends);
       who.plan = [...leave(who), walkTo(who, end), hold('stand', span(1.5, 5), {look: rnd() < 0.4 ? 'about' : 'idle'})];
       return true;
     },
@@ -5679,6 +5741,7 @@ function makeLife({seed = 7} = {}) {
     },
     // Its own home, or now and then the home of a friend.
     home(who) {
+      if (who.haunt !== 'town' && rnd() < 0.85) return false;   // one that spends its day on another island seldom goes home before bed
       const pals = [...who.friends].map(id => folk[id]).filter(o => o.job === 'folk' && o.home !== who.home);
       const house = !who.link && pals.length && rnd() < 0.25 ? pick(pals).home : who.home;
       who.plan = [...leave(who), walkTo(who, 'h' + house), ...door(house, span(20, 60)), hold('stand', span(1, 3), {wave: rnd() < 0.3 ? 1.5 : 0})];
@@ -5687,7 +5750,7 @@ function makeLife({seed = 7} = {}) {
     // Go and sit beside a friend who sits alone, and talk.
     visit(who) {
       if (who.link) return false;
-      const pals = folk.filter(o => friendly(who, o) && o.place !== null && PLACES[o.place].next !== undefined && free(PLACES[o.place].next) && alone(o) && o.step.pose !== 'stand');
+      const pals = folk.filter(o => friendly(who, o) && o.place !== null && PLACE_ISLE[o.place] === who.haunt && PLACES[o.place].next !== undefined && free(PLACES[o.place].next) && alone(o) && o.step.pose !== 'stand');
       if (!pals.length) return false;
       const pal = pick(pals), c = talk([who, pal], span(20, 45));
       talkWith(pal, c);
@@ -5696,7 +5759,7 @@ function makeLife({seed = 7} = {}) {
     },
     // Call friends to stand in a ring in a corner of the square, and talk.
     ring(who) {
-      const i = rings.indexOf(false), pals = askable(who, 12).slice(0, 1 + Math.floor(rnd() * 2));
+      const i = rings.findIndex((taken, k) => !taken && RING_ISLE[k] === who.haunt), pals = askable(who, 12).slice(0, 1 + Math.floor(rnd() * 2));
       if (i < 0 || !pals.length) return false;
       const team = [who, ...pals], c = talk(team, span(25, 45)), [cx, cz] = RINGS[i], node = nearestNode(cx, cz);
       rings[i] = true;
@@ -5709,7 +5772,7 @@ function makeLife({seed = 7} = {}) {
     },
     // Tag in the park: one chases and the others run. A touch swaps them.
     tag(who) {
-      if (who.link || games.length) return false;
+      if (who.link || games.length || who.haunt !== 'town') return false;
       const pals = askable(who, 14).filter(o => gap(o, {x: -4, z: 5}) < 11).slice(0, 1 + (rnd() < 0.5 ? 1 : 0));
       if (!pals.length) return false;
       const players = [who, ...pals], g = {players, it: null, caught: null, start: null, end: 0, rest: 0, wait: now + 40};
@@ -5722,7 +5785,7 @@ function makeLife({seed = 7} = {}) {
     },
     // Work with a friend: carry boxes from the hall to two houses.
     deliver(who) {
-      if (who.link || crew) return false;
+      if (who.link || crew || who.haunt !== 'town') return false;
       const mate = askable(who, 14)[0];
       if (!mate) return false;
       const lead = leave(who);
@@ -5744,7 +5807,7 @@ function makeLife({seed = 7} = {}) {
     },
     // Take the broom from the hall, sweep once round the square, put it back.
     sweep(who) {
-      if (who.link || broom) return false;
+      if (who.link || broom || who.haunt !== 'town') return false;
       broom = who;
       const lap = ['qn', 'qne', 'qe', 'qse', 'qs', 'qsw', 'qw', 'qnw', 'qn'];
       who.plan = [...leave(who), walkTo(who, 'h0'), ...door(0, 1.5, w => { w.carry = 'broom'; }),
