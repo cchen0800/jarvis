@@ -133,7 +133,13 @@ if (Frame.web) (() => {
     note.hidden = !text;
   }
   setInterval(say, 1000);
-  hands.append(today, stick, press, note);
+  // Under the buttons, the whole screen takes the hands, as in a phone game
+  // (Chris, 2026-10-08: "react instantly to my swipe ... PUBG mobile level of
+  // control"): a thumb that lands on the lower left is the stick, there where
+  // it lands; any other finger, or the mouse, turns the view as far as it
+  // moves, in the same frame; two fingers on the view pinch it closer.
+  const pad = el('div', 'iw-pad');
+  hands.append(pad, today, stick, press, note);
   document.body.append(hands);
 
   const auth = token ? {Authorization: 'Bearer ' + token} : {};
@@ -159,7 +165,13 @@ if (Frame.web) (() => {
   // The stick: x right and y down, each -1 to 1, as the phone remote sends
   // them. A push is sent when it changes, and again each 2 seconds while it
   // is held, since the town lets go of a push with no news (life.js STEER).
-  let held = null, sent = null, sentAt = 0, keep = 0, pushedAt = -1e9;
+  // Up walks the way the camera looks (game.js steerWay), so a held push is
+  // sent again as soon as the view turns under it.
+  let held = null, sent = null, sentAt = 0, sentTurn = null, keep = 0, pushedAt = -1e9;
+  // The way the camera faces as last drawn, in degrees round (orbit.js
+  // `turn`): its back points at (sin, cos) of it. The stick's way is worked
+  // out from the drawn camera (game.js steerWay), so this is what it saw.
+  const turnNow = () => { const e = window.town?.view?.camera.matrixWorld.elements; return e ? Math.atan2(e[8], e[10]) * 180 / Math.PI : 0; };
   // Does the page draw the Mini's town now (mirror.js)? Then this page's own
   // town stands still, and only the Smiski it walks moves in it.
   const glass = () => { const g = window.town?.mirror; return g && g.fresh(performance.now() / 1000) ? g : null; };
@@ -178,7 +190,7 @@ if (Frame.web) (() => {
     } else if (w.hidden && !life.out(me.body)) return false;
     return true;
   }
-  function push(x, y) {
+  function push(x, y, again = false) {
     const now = performance.now();
     if (!driving) {
       if (!takeOver()) return;
@@ -186,32 +198,79 @@ if (Frame.web) (() => {
       window.town.drive = me.body;
     }
     pushedAt = now;
-    if (sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
-    sent = [x, y]; sentAt = now;
+    if (!again && sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
+    sent = [x, y]; sentAt = now; sentTurn = turnNow();
     move('steer', {x: +x.toFixed(2), y: +y.toFixed(2)});
   }
+  Frame.loop(() => { if (sent && driving && Math.abs(turnNow() - sentTurn) > 1) push(...sent, true); });
   function letGo() {
     clearInterval(keep);
     if (sent) move('let_go');
     sent = null;
   }
+  // `base` is where the stick's middle is while a thumb holds it, in the
+  // window's dots. A thumb on the stick holds it where it stands; a thumb
+  // on the lower left (`float`) brings the stick to it.
+  let base = null;
   function at(e) {
-    const r = stick.getBoundingClientRect(), half = r.width / 2;
-    let x = (e.clientX - r.left - half) / half, y = (e.clientY - r.top - half) / half;
+    const half = stick.offsetWidth / 2;
+    let x = (e.clientX - base[0]) / half, y = (e.clientY - base[1]) / half;
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     knob.style.transform = `translate(${x * half * 0.55}px, ${y * half * 0.55}px)`;
     push(x, y);
   }
+  function grab(e, float) {
+    const half = stick.offsetWidth / 2, mid = [stick.offsetLeft + half, stick.offsetTop + half];
+    held = e.pointerId;
+    base = float ? [e.clientX, e.clientY] : mid;
+    stick.style.transform = float ? `translate(${base[0] - mid[0]}px, ${base[1] - mid[1]}px)` : '';
+    stick.classList.add('held');
+    at(e);
+    clearInterval(keep); keep = setInterval(() => sent && push(...sent, true), 2000);
+  }
+  function drop() {
+    held = null; base = null;
+    stick.classList.remove('held'); stick.style.transform = ''; knob.style.transform = '';
+    letGo();
+  }
   stick.addEventListener('pointerdown', e => {
-    held = e.pointerId; stick.setPointerCapture(e.pointerId); stick.classList.add('held'); at(e);
-    clearInterval(keep); keep = setInterval(() => sent && push(...sent.map(v => v + 0.001)), 2000);
+    if (held !== null) return;
+    stick.setPointerCapture(e.pointerId);
+    grab(e, false);
   });
-  stick.addEventListener('pointermove', e => { if (e.pointerId === held) at(e); });
-  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(end, e => {
-    if (e.pointerId !== held) return;
-    held = null; stick.classList.remove('held'); knob.style.transform = ''; letGo();
+  const looks = new Map();   // each finger on the view: pointerId -> [x, y]
+  pad.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pad.setPointerCapture(e.pointerId);
+    if (e.pointerType !== 'mouse' && held === null && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.35) return grab(e, true);
+    looks.set(e.pointerId, [e.clientX, e.clientY]);
   });
+  function moved(e) {
+    if (e.pointerId === held) return at(e);
+    const was = looks.get(e.pointerId), view = window.town?.view;
+    if (!was || !view) return;
+    if (looks.size > 1) {
+      // Two fingers: the gap between them, wider or narrower, brings the
+      // view closer or takes it back.
+      const other = [...looks].find(([id]) => id !== e.pointerId)[1];
+      const before = Math.hypot(was[0] - other[0], was[1] - other[1]), after = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+      if (before > 10) view.zoom(after / before);
+    } else {
+      // One: the view turns as far as the finger moves, 300 degrees across
+      // the long side of the screen, and looks down as it is drawn down.
+      const k = 300 / Math.max(innerWidth, innerHeight);
+      view.look((was[0] - e.clientX) * k, (e.clientY - was[1]) * k * 0.6);
+    }
+    looks.set(e.pointerId, [e.clientX, e.clientY]);
+  }
+  pad.addEventListener('pointermove', moved);
+  stick.addEventListener('pointermove', moved);
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) for (const on of [pad, stick]) on.addEventListener(end, e => {
+    if (e.pointerId === held) drop();
+    looks.delete(e.pointerId);
+  });
+  pad.addEventListener('wheel', e => { e.preventDefault(); window.town?.view?.zoom(Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
   // Do. With the Mini's town on the screen, the Mini's town does it (the
   // count goes out with where your Smiski stands), and this page stops
   // walking it a moment later, so the screen shows what the town did. A
@@ -235,7 +294,7 @@ if (Frame.web) (() => {
     const l = Math.hypot(x, y);
     if (!l) return letGo();
     push(x / l, y / l);
-    clearInterval(keep); keep = setInterval(() => sent && push(...sent.map(v => v + 0.001)), 2000);
+    clearInterval(keep); keep = setInterval(() => sent && push(...sent, true), 2000);
   }
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1930,8 +1989,17 @@ const orbit = (() => {
 //   view.busy()            true while the close camera flies or stays
 //   view.closeness()       how far in it is: 0 on the circle, 1 close
 //   view.closePose()       the close camera's pose, or null on the circle
+// The web page's hands (app.js) move it at once, with no glide, as a game
+// does (Chris, 2026-10-08: "react instantly to my swipe ... PUBG mobile
+// level of control"):
+//   view.look(turn, tilt)  degrees round and down, there in this same frame
+//   view.zoom(times)       come closer (over 1) or go back (under 1), at once
+//   view.ride(spot)        the game camera: it rides behind the Smiski your
+//                          stick walks, at the turn and tilt only your hand
+//                          gives it, and moves with it; RIDE.idle seconds
+//                          after the last push or look it flies back up
 const {ORBIT, SEA, MIDDLE, extent, high} = plan;
-const {makeClose, makeBack, round, eye, inside, PLACE, FOLLOW} = close;
+const {makeClose, makeBack, round, eye, inside, blend, PLACE, FOLLOW} = close;
 
 const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -1940,6 +2008,14 @@ const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // second each second round and down, and `zoom` (times closer, counted as a
 // power of e) a second each second. Lower is softer and slower.
 const EASE = {rate: 6, turn: 45, zoom: 0.6};
+// The game camera (`ride`): how far behind the Smiski it starts, in units on
+// a wide screen (a tall phone sees a narrower slice, so it stands further
+// back), how high over the feet it looks, its tilt to start with and the
+// least and most a hand may give it (under `low` the picture would show the
+// sky, where the sea's far edge is made for the circle), how near and far a
+// pinch may take it, how many seconds the flight down takes, and how long
+// with no push and no look before it flies back up to the circle.
+const RIDE = {far: 16, up: 0.7, tilt: 26, low: 12, high: 78, near: 6, farthest: 48, fly: 0.45, idle: 30};
 // One step of one number toward its goal: [new value, new speed].
 function follow(value, speed, goal, most, dt) {
   const gap = goal - value, want = Math.sign(gap) * Math.min(EASE.rate * Math.abs(gap), Math.sqrt(2 * most * Math.abs(gap)));
@@ -1956,6 +2032,11 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   // drag starts there, game.js `lookFrom`), and `rest` is the circle's own
   // place, which waits. `focus` is the place a hand turns the camera round.
   let rest = null, focus = null;
+  // The game camera while it is on: {spot, aim (the point it looks at, a
+  // hair behind the feet, so a small jump does not shake the picture), far,
+  // from (the pose it flew down from), t (seconds since), idle (seconds since
+  // the last push or look)}. Its turn and tilt are `at`'s.
+  let riding = null;
   // Where the camera is on the circle, as close.js `eye` with the aim over
   // the middle of the island at `high`.
   const spot = (turnDeg, tiltDeg, far, high) => eye({turn: turnDeg, tilt: tiltDeg, far, aim: [MIDDLE[0], high, MIDDLE[1]]});
@@ -2034,7 +2115,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   }
   // The way the camera looks, flat on the map, and how far the island reaches
   // that way behind its middle.
-  const sky = () => rest || at;
+  const sky = () => riding ? at : rest || at;   // the game camera turns freely: its own way
   const behind = () => {
     const a = sky().turn * DEG, x = -Math.sin(a), z = -Math.cos(a);
     return points.reduce((far, p) => p.y === SEA ? Math.max(far, (p.x - MIDDLE[0]) * x + (p.z - MIDDLE[1]) * z) : far, 0);
@@ -2050,12 +2131,29 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   }
   // A new flight sets off from where the camera is.
   function start(make) {
-    const from = flight || focus ? pose : null;
+    const from = flight || focus || riding ? pose : null;
     // The circle's goal waits where the flight back ends.
-    if (focus) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
+    if (focus || riding) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
     else if (!flight) rest = {turn: at.turn, tilt: at.tilt, zoom: at.zoom};
-    focus = null;
+    focus = null; riding = null;
     flight = make(from);
+  }
+  // The circle's pose now, as close.js writes a pose.
+  const circlePose = () => ({turn: at.turn, tilt: at.tilt + lift, far: now[0], aim: [MIDDLE[0], now[1], MIDDLE[1]]});
+  // One frame of the game camera. It stands behind the Smiski at the hand's
+  // turn and tilt; over the ground and out of a house, it goes up a little
+  // (a house between it and the Smiski fades, theme.html). A tall picture
+  // sees a narrow slice, so the camera stands further back there.
+  function rideStep(dt) {
+    const r = riding, s = r.spot(), want = [s[0], s[1] + RIDE.up, s[2]], k = 1 - Math.exp(-30 * dt);
+    r.aim = r.aim ? r.aim.map((v, j) => v + (want[j] - v) * k) : want;
+    r.idle += dt; r.t += dt;
+    let p = {turn: at.turn, tilt: at.tilt, far: r.far * Math.max(1, Math.sqrt(16 / 9 / camera.aspect)), aim: r.aim};
+    while (p.tilt < 85 && inside(eye(p))) p.tilt += 1;
+    if (r.t < RIDE.fly) { const x = r.t / RIDE.fly; p = blend(r.from, p, x * x * (3 - 2 * x)); }
+    closeness = Math.min(1, r.t / RIDE.fly);
+    pose = p;
+    show(p);
   }
   // A hand while the close camera is on: turn round the place it is at.
   // The goal starts where the camera is, so the hand glides it from there.
@@ -2091,6 +2189,10 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       camera.position.copy(from); camera.quaternion.copy(facing); camera.updateMatrixWorld();
     },
     step(dt) {
+      if (riding) {
+        if (riding.idle < RIDE.idle) return rideStep(dt);
+        start(from => makeBack(from));
+      }
       // While the close camera is on, the circle waits where it is.
       if (focus) {
         if (held > 0) { held -= dt; glide(dt); turned(); return; }
@@ -2121,6 +2223,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       place();
     },
     push(dTurn, dTilt = 0, times = 1) {
+      if (riding) { this.look(dTurn, dTilt); this.zoom(times); return; }
       grab();
       // The hand moves the goal, and the camera glides after it, on the
       // circle and round a place it flew to alike.
@@ -2128,7 +2231,47 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       held = 8;
       if (focus) turned();
     },
+    // A hand on the web page: the camera is there in this same frame. On the
+    // game camera it turns round the Smiski; else as `push` does.
+    look(dTurn, dTilt = 0) {
+      if (riding) {
+        at.turn = ((at.turn + dTurn) % 360 + 360) % 360;
+        at.tilt = clamp(at.tilt + dTilt, RIDE.low, RIDE.high);
+        riding.idle = 0;
+        return;
+      }
+      grab();
+      goal.turn += dTurn; goal.tilt = clamp(goal.tilt + dTilt, 8, 80);
+      at.turn = goal.turn; at.tilt = goal.tilt; speed.turn = speed.tilt = 0;
+      held = 8;
+      focus ? turned() : place();
+    },
+    zoom(times) {
+      if (!(times > 0) || times === 1) return;
+      if (riding) { riding.far = clamp(riding.far / times, RIDE.near, RIDE.farthest); riding.idle = 0; return; }
+      grab();
+      goal.zoom = clamp(goal.zoom * times, 0.7, 3.5); at.zoom = goal.zoom; speed.zoom = 0;
+      held = 8;
+      focus ? turned() : place();
+    },
+    // The game camera on the Smiski at `spot()`. Called again with each push:
+    // it keeps its place and stays on.
+    ride(spot) {
+      if (riding) { riding.spot = spot; riding.idle = 0; return; }
+      const from = flight || focus ? pose : circlePose();
+      if (!flight && !focus) rest = {turn: at.turn, tilt, zoom};
+      flight = null; focus = null;
+      at.tilt = RIDE.tilt; at.zoom = 1;
+      speed.turn = speed.tilt = speed.zoom = 0;
+      riding = {spot, aim: null, far: RIDE.far, from, t: 0, idle: 0};
+    },
+    riding: () => !!riding,
     set(o) {
+      if (riding) {
+        if (Number.isFinite(o.turn)) at.turn = o.turn;
+        if (Number.isFinite(o.tilt)) at.tilt = clamp(o.tilt, RIDE.low, RIDE.high);
+        return;
+      }
       grab();
       if (Number.isFinite(o.turn)) goal.turn = o.turn;
       if (Number.isFinite(o.tilt)) goal.tilt = clamp(o.tilt, 8, 80);
@@ -2143,9 +2286,9 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
       if (flight?.follow && !flight.out()) return;
       start(from => Object.assign(makeClose(spot, FOLLOW, from, wait), {follow: true}));
     },
-    busy: () => !!(flight || focus),
+    busy: () => !!(flight || focus || riding),
     // The close camera's pose ({turn, tilt, far, aim}), or null on the circle.
-    closePose: () => (flight || focus) && closeness > 0 ? pose : null,
+    closePose: () => (flight || focus || riding) && closeness > 0 ? pose : null,
     closeness: () => closeness,
     haze() { const g = behind(); return [deep(g + ORBIT.haze[0]), deep(g + ORBIT.haze[1])]; },
     horizon() {
@@ -2158,7 +2301,7 @@ function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin = ORBIT.
   };
 }
 
-return {EASE, follow, makeOrbit};
+return {EASE, RIDE, follow, makeOrbit};
 })();
 const town = (() => {
 // The Smiski island's shapes: a long island in a blue sea, made to be seen
@@ -5557,7 +5700,9 @@ const cycle = (() => {
 //                    sun and the moon are. No clock is read here.
 //   makeSky(canvas)  the sun, the moon, the stars and the tint, as plain page
 //                    parts right over the canvas (under the names):
-//                    {show(phase, row, inPicture)}
+//                    {show(phase, row, inPicture, {w, h, discs})}
+//   makeBodies(THREE, layer)   the sun and the moon in the 3D picture (the
+//                    web page): {group, show(phase or null, row, w, h)}
 
 const PARTS = [['day', 10], ['sunset', 1.5], ['night', 7], ['sunrise', 1.5]];   // minutes each
 const CYCLE = PARTS.reduce((s, [, m]) => s + m, 0);   // 20 minutes
@@ -5596,6 +5741,13 @@ function tint(p) {
   });
 }
 
+// Where a body (the sun or the moon) is on its arc, `k` 0 to 1 across: left
+// to right on a stage `w` wide and `h` high, up from the sea line `row` and
+// down again. [x, y] in the stage's dots.
+function arc(k, row, w = 1920, h = 1080) {
+  return [Math.round((0.08 + 0.84 * k) * w), Math.round(row - Math.sin(Math.PI * k) * Math.min(row - 60, 420 * h / 1080) + 40)];
+}
+
 // The sky's own parts, over the canvas: the tint, then the stars, the sun and
 // the moon in the band of sky above the sea. They are page parts, not part of
 // the 3D picture, so they cost the TV almost nothing: one style change each a
@@ -5606,43 +5758,108 @@ function makeSky(canvas) {
   const shade = make('position:absolute;inset:0;mix-blend-mode:multiply;pointer-events:none');
   const band = make('position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none');
   const stars = document.createElement('div');
-  // 70 stars at fixed places (the same on every TV), one dot each.
-  let seed = 9, dots = [];
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * 1920)}px ${Math.round(rnd() * 520)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
-  stars.style.cssText = `position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;box-shadow:${dots.join(',')};opacity:0`;
+  // 70 stars at fixed places (the same on every TV), one dot each, over the
+  // top of a stage `w` wide and `h` high (a phone held tall has more sky).
+  let sown = '';
+  const sow = (w, h) => {
+    if (sown === `${w}x${h}`) return;
+    sown = `${w}x${h}`;
+    let seed = 9;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = [], tall = 520 * h / 1080;
+    for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * w)}px ${Math.round(rnd() * tall)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
+    stars.style.boxShadow = dots.join(',');
+  };
+  stars.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;opacity:0';
+  sow(1920, 1080);
   const disc = (css) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;border-radius:50%;' + css; band.append(d); return d; };
   band.append(stars);
   const sun = disc('width:150px;height:150px;margin:-75px;background:radial-gradient(circle,#fffbe6 0 52%,#ffe08a 62%,rgba(255,214,120,0) 72%)');
   const moon = disc('width:110px;height:110px;margin:-55px;background:#f4f1e2;box-shadow:inset -22px -10px 0 #d9d4bd,0 0 40px 8px rgba(244,241,226,.35)');
   let last = {};
   const set = (el, key, v) => { if (last[key] !== v) { last[key] = v; el.style[key.split(':')[1]] = v; } };
-  // Where a body is on its arc: left to right, up from the sea and down again.
-  const arc = (k, row) => `translate(${Math.round((0.08 + 0.84 * k) * 1920)}px,${Math.round(row - Math.sin(Math.PI * k) * Math.min(row - 60, 420) + 40)}px)`;
+  const place = (k, row, w, h) => { const [x, y] = arc(k, row, w, h); return `translate(${x}px,${y}px)`; };
   return {
-    // `row` is how far down the 1080 high stage the sea meets the sky. Close
-    // up it is above the top of the picture: then there is no sky, and the
-    // sun and moon are not drawn (F009: a band held at 120 px put a half sun
-    // on the ground). Between, the sea line cuts them as they sink.
+    // `row` is how far down the stage the sea meets the sky. Close up it is
+    // above the top of the picture: then there is no sky, and the sun and
+    // moon are not drawn (F009: a band held at 120 px put a half sun on the
+    // ground). Between, the sea line cuts them as they sink.
     // `inPicture` is true when the 3D picture draws the tint itself (ink.js
     // `plain`, D002b): then this layer stays off, or the town is dark twice.
-    show(p, row, inPicture = false) {
+    // `w` and `h` are the stage's size (1920 by 1080 on a TV). `discs: false`
+    // leaves the sun and moon to the 3D picture (makeBodies).
+    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true} = {}) {
       row = Math.max(0, Math.round(row));
+      sow(w, h);
       const [r, g, b] = tint(p);
       set(shade, 'shade:background', `rgb(${r},${g},${b})`);
       set(shade, 'shade:display', (p.dark || p.warm) && !inPicture ? '' : 'none');
       set(band, 'band:height', row + 'px');
       set(stars, 'stars:opacity', (p.dark * p.dark).toFixed(2));
-      const up = row > 0;
+      const up = row > 0 && discs;
       set(sun, 'sun:display', p.sun === null || !up ? 'none' : '');
-      if (p.sun !== null && up) set(sun, 'sun:transform', arc(p.sun, row));
+      if (p.sun !== null && up) set(sun, 'sun:transform', place(p.sun, row, w, h));
       set(moon, 'moon:display', p.moon === null || !up ? 'none' : '');
-      if (p.moon !== null && up) set(moon, 'moon:transform', arc(p.moon, row));
+      if (p.moon !== null && up) set(moon, 'moon:transform', place(p.moon, row, w, h));
     },
   };
 }
 
-return {PARTS, CYCLE, phase, tint, makeSky};
+// The sun and the moon in the 3D picture, for the web page (Chris,
+// 2026-10-08: "there is a sun glitch"). As page parts they lay over the
+// picture, so the moon covered the clouds and a rising sun covered the
+// hills. Here each is a flat square drawn at the far end of the picture's
+// depth: a cloud, a hill or the lighthouse in front covers it. It is cut at
+// the line where the sea meets the sky, as the page parts were, and it sits
+// on the GLOW layer (ink.js `plain`), so the night's tint does not darken
+// it. Low in the sky the sun is warmer. `THREE` comes from the page, so this
+// file still loads in Node (town_sim.mjs reads `phase`).
+function makeBodies(THREE, layer) {
+  const QUAD = `uniform vec2 uAt, uHalf; varying vec2 vUv; varying float vY;
+    void main() { vUv = position.xy; vec2 p = uAt + position.xy * uHalf; vY = p.y; gl_Position = vec4(p, 0.99999, 1.0); }`;
+  const body = paint => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: {uAt: {value: new THREE.Vector2()}, uHalf: {value: new THREE.Vector2()}, uCut: {value: 0}, uWarm: {value: 0}},
+      vertexShader: QUAD,
+      fragmentShader: `uniform float uCut, uWarm; varying vec2 vUv; varying float vY;
+        void main() { if (vY < uCut) discard; ${paint} }`,
+    }));
+    m.frustumCulled = false; m.renderOrder = -5; m.visible = false;
+    m.layers.set(layer);
+    return m;
+  };
+  // The page's sun: a 150 dot disc, white to gold, its edge fading out.
+  const sun = body(`float d = length(vUv);
+    vec3 core = vec3(1.0, 0.984, 0.902), mid = vec3(1.0, 0.878, 0.541), rim = vec3(1.0, 0.839, 0.471);
+    vec3 c = d < 0.733 ? core : d < 0.875 ? mix(core, mid, (d - 0.733) / 0.142) : mix(mid, rim, min(1.0, (d - 0.875) / 0.141));
+    gl_FragColor = vec4(mix(c, vec3(1.0, 0.66, 0.4), uWarm * 0.55), 1.0 - smoothstep(0.875, 1.0, d));`);
+  // The page's moon: a 110 dot disc, shaded on its right, with a soft halo.
+  const moon = body(`vec2 p = vUv * 2.0; float r = length(p);
+    vec3 lit = vec3(0.957, 0.945, 0.886), dim = vec3(0.851, 0.831, 0.741);
+    vec3 c = r < 1.0 && length(p - vec2(-0.4, 0.18)) > 1.0 ? dim : lit;
+    gl_FragColor = vec4(c, max(1.0 - smoothstep(0.97, 1.0, r), 0.35 * (1.0 - smoothstep(0.78, 1.51, r))));`);
+  const group = new THREE.Group();
+  group.add(sun, moon);
+  return {
+    group,
+    // `p` is the sky now (`phase`), or null to draw neither; the rest as
+    // makeSky's `show`.
+    show(p, row, w, h) {
+      row = Math.max(0, Math.round(row));
+      for (const [m, k, half] of [[sun, p && p.sun, 75], [moon, p && p.moon, 110]]) {
+        m.visible = row > 0 && typeof k === 'number';
+        if (!m.visible) continue;
+        const [x, y] = arc(k, row, w, h), u = m.material.uniforms;
+        u.uAt.value.set(x / w * 2 - 1, 1 - y / h * 2);
+        u.uHalf.value.set(half / w * 2, half / h * 2);
+        u.uCut.value = 1 - row / h * 2;
+      }
+      sun.material.uniforms.uWarm.value = p && typeof p.sun === 'number' ? Math.max(0, 1 - Math.sin(Math.PI * p.sun) * 3) : 0;
+    },
+  };
+}
+
+return {PARTS, CYCLE, phase, tint, arc, makeSky, makeBodies};
 })();
 const mirror = (() => {
 // One town for every screen (Chris, 2026-10-08: "make the whole town the same
@@ -5928,9 +6145,14 @@ function seek() {
 }
 // While the stick walks your Smiski, the camera follows it as Find does, and
 // flies back to its circle 8 seconds after the last push (close.js FOLLOW).
+// On the web page the game camera rides behind it instead, and only your
+// hand turns it (orbit.js `ride`).
 function follow() {
   const b = play.steering();
-  if (b !== null) { said.textContent = ''; view.follow(() => play.spot(b), () => play.steering() === b); }
+  if (b === null) return;
+  said.textContent = '';
+  if (Frame.web) view.ride(() => play.spot(b));
+  else view.follow(() => play.spot(b), () => play.steering() === b);
 }
 function sayLine() {
   const k = Math.max(0, (view.closeness() - 0.85) / 0.15), show = k > 0 && !!said.textContent;
@@ -5946,6 +6168,10 @@ follow();
 // {cycle: 12} holds it at minute 12 of the 20 (for a check or a picture);
 // {cycle: null} lets it turn again.
 const turns = typeof cycle === 'undefined' ? null : cycle.makeSky(canvas);
+// On the web page the sun and the moon are in the 3D picture, behind the
+// clouds and the hills (cycle.js makeBodies), while the picture moves.
+const bodies = turns && Frame.web ? cycle.makeBodies(THREE, ink.GLOW) : null;
+if (bodies) scene.add(bodies.group);
 let heldAt = num('cycle');
 // The town goes to bed in the dark and gets up at sunrise (life.js `night`).
 // In the soft toy look the night's tint is drawn in the 3D picture (ink.js
@@ -5956,7 +6182,9 @@ const skyNow = () => {
   if (!turns) return;
   const p = cycle.phase(heldAt === undefined ? Date.now() : heldAt * 60000);
   nightTint = moving && (p.dark || p.warm) ? cycle.tint(p) : null;
-  turns.show(p, view.horizon() * H, !!nightTint);
+  const row = view.horizon() * H;
+  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving)});
+  if (bodies) bodies.show(moving ? p : null, row, W, H);
   world.night(p.dark);
   land.userData.lights(moving ? p.dark : 0, clock);
 };
@@ -6032,9 +6260,10 @@ canvas.addEventListener('pointermove', e => {
 for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { grip = null; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); view.push(0, 0, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
 
-// 30 frames a second on a TV (its link runs at 30), 60 on a phone or a
-// computer, where a hand on the stick feels each frame.
-Frame.fps = Frame.web ? 60 : 30;
+// 30 frames a second on a TV (its link runs at 30). On a phone or a
+// computer, where a hand feels each frame, as many as the screen shows (120
+// on a fast one).
+Frame.fps = Frame.web ? 120 : 30;
 // The web page turned on its side: the picture takes the new shape at once.
 Frame.onShape = (w, h) => {
   W = w; H = h;
@@ -6057,7 +6286,7 @@ let before = 0, slowFor = 0;
 // A TV that cannot keep up gets a picture with fewer dots: 2 for each dot of
 // the stage, then 1.5, then 1. It happens after 6 slow seconds in a row.
 function ease(real) {
-  slowFor = real > 1.5 / Frame.fps ? slowFor + real : 0;
+  slowFor = real > 1.5 / Math.min(Frame.fps, 60) ? slowFor + real : 0;   // slow is under 40 frames a second
   if (slowFor < 6 || px <= 1 || q.get('px')) return;
   px = px > 1.5 ? 1.5 : Frame.web && px > 1.2 ? 1.2 : 1;   // the web page has one more step
   slowFor = 0;

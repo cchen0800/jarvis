@@ -41,9 +41,18 @@
 //   view.busy()            true while the close camera flies or stays
 //   view.closeness()       how far in it is: 0 on the circle, 1 close
 //   view.closePose()       the close camera's pose, or null on the circle
+// The web page's hands (app.js) move it at once, with no glide, as a game
+// does (Chris, 2026-10-08: "react instantly to my swipe ... PUBG mobile
+// level of control"):
+//   view.look(turn, tilt)  degrees round and down, there in this same frame
+//   view.zoom(times)       come closer (over 1) or go back (under 1), at once
+//   view.ride(spot)        the game camera: it rides behind the Smiski your
+//                          stick walks, at the turn and tilt only your hand
+//                          gives it, and moves with it; RIDE.idle seconds
+//                          after the last push or look it flies back up
 import * as THREE from 'three';
 import {ORBIT, SEA, MIDDLE, extent, high} from './plan.js';
-import {makeClose, makeBack, round, eye, inside, PLACE, FOLLOW} from './close.js';
+import {makeClose, makeBack, round, eye, inside, blend, PLACE, FOLLOW} from './close.js';
 
 const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -52,6 +61,14 @@ const DEG = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // second each second round and down, and `zoom` (times closer, counted as a
 // power of e) a second each second. Lower is softer and slower.
 export const EASE = {rate: 6, turn: 45, zoom: 0.6};
+// The game camera (`ride`): how far behind the Smiski it starts, in units on
+// a wide screen (a tall phone sees a narrower slice, so it stands further
+// back), how high over the feet it looks, its tilt to start with and the
+// least and most a hand may give it (under `low` the picture would show the
+// sky, where the sea's far edge is made for the circle), how near and far a
+// pinch may take it, how many seconds the flight down takes, and how long
+// with no push and no look before it flies back up to the circle.
+export const RIDE = {far: 16, up: 0.7, tilt: 26, low: 12, high: 78, near: 6, farthest: 48, fly: 0.45, idle: 30};
 // One step of one number toward its goal: [new value, new speed].
 export function follow(value, speed, goal, most, dt) {
   const gap = goal - value, want = Math.sign(gap) * Math.min(EASE.rate * Math.abs(gap), Math.sqrt(2 * most * Math.abs(gap)));
@@ -68,6 +85,11 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   // drag starts there, game.js `lookFrom`), and `rest` is the circle's own
   // place, which waits. `focus` is the place a hand turns the camera round.
   let rest = null, focus = null;
+  // The game camera while it is on: {spot, aim (the point it looks at, a
+  // hair behind the feet, so a small jump does not shake the picture), far,
+  // from (the pose it flew down from), t (seconds since), idle (seconds since
+  // the last push or look)}. Its turn and tilt are `at`'s.
+  let riding = null;
   // Where the camera is on the circle, as close.js `eye` with the aim over
   // the middle of the island at `high`.
   const spot = (turnDeg, tiltDeg, far, high) => eye({turn: turnDeg, tilt: tiltDeg, far, aim: [MIDDLE[0], high, MIDDLE[1]]});
@@ -146,7 +168,7 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   }
   // The way the camera looks, flat on the map, and how far the island reaches
   // that way behind its middle.
-  const sky = () => rest || at;
+  const sky = () => riding ? at : rest || at;   // the game camera turns freely: its own way
   const behind = () => {
     const a = sky().turn * DEG, x = -Math.sin(a), z = -Math.cos(a);
     return points.reduce((far, p) => p.y === SEA ? Math.max(far, (p.x - MIDDLE[0]) * x + (p.z - MIDDLE[1]) * z) : far, 0);
@@ -162,12 +184,29 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
   }
   // A new flight sets off from where the camera is.
   function start(make) {
-    const from = flight || focus ? pose : null;
+    const from = flight || focus || riding ? pose : null;
     // The circle's goal waits where the flight back ends.
-    if (focus) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
+    if (focus || riding) { rest = {turn: at.turn, tilt, zoom}; Object.assign(goal, rest); }
     else if (!flight) rest = {turn: at.turn, tilt: at.tilt, zoom: at.zoom};
-    focus = null;
+    focus = null; riding = null;
     flight = make(from);
+  }
+  // The circle's pose now, as close.js writes a pose.
+  const circlePose = () => ({turn: at.turn, tilt: at.tilt + lift, far: now[0], aim: [MIDDLE[0], now[1], MIDDLE[1]]});
+  // One frame of the game camera. It stands behind the Smiski at the hand's
+  // turn and tilt; over the ground and out of a house, it goes up a little
+  // (a house between it and the Smiski fades, theme.html). A tall picture
+  // sees a narrow slice, so the camera stands further back there.
+  function rideStep(dt) {
+    const r = riding, s = r.spot(), want = [s[0], s[1] + RIDE.up, s[2]], k = 1 - Math.exp(-30 * dt);
+    r.aim = r.aim ? r.aim.map((v, j) => v + (want[j] - v) * k) : want;
+    r.idle += dt; r.t += dt;
+    let p = {turn: at.turn, tilt: at.tilt, far: r.far * Math.max(1, Math.sqrt(16 / 9 / camera.aspect)), aim: r.aim};
+    while (p.tilt < 85 && inside(eye(p))) p.tilt += 1;
+    if (r.t < RIDE.fly) { const x = r.t / RIDE.fly; p = blend(r.from, p, x * x * (3 - 2 * x)); }
+    closeness = Math.min(1, r.t / RIDE.fly);
+    pose = p;
+    show(p);
   }
   // A hand while the close camera is on: turn round the place it is at.
   // The goal starts where the camera is, so the hand glides it from there.
@@ -203,6 +242,10 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
       camera.position.copy(from); camera.quaternion.copy(facing); camera.updateMatrixWorld();
     },
     step(dt) {
+      if (riding) {
+        if (riding.idle < RIDE.idle) return rideStep(dt);
+        start(from => makeBack(from));
+      }
       // While the close camera is on, the circle waits where it is.
       if (focus) {
         if (held > 0) { held -= dt; glide(dt); turned(); return; }
@@ -233,6 +276,7 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
       place();
     },
     push(dTurn, dTilt = 0, times = 1) {
+      if (riding) { this.look(dTurn, dTilt); this.zoom(times); return; }
       grab();
       // The hand moves the goal, and the camera glides after it, on the
       // circle and round a place it flew to alike.
@@ -240,7 +284,47 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
       held = 8;
       if (focus) turned();
     },
+    // A hand on the web page: the camera is there in this same frame. On the
+    // game camera it turns round the Smiski; else as `push` does.
+    look(dTurn, dTilt = 0) {
+      if (riding) {
+        at.turn = ((at.turn + dTurn) % 360 + 360) % 360;
+        at.tilt = clamp(at.tilt + dTilt, RIDE.low, RIDE.high);
+        riding.idle = 0;
+        return;
+      }
+      grab();
+      goal.turn += dTurn; goal.tilt = clamp(goal.tilt + dTilt, 8, 80);
+      at.turn = goal.turn; at.tilt = goal.tilt; speed.turn = speed.tilt = 0;
+      held = 8;
+      focus ? turned() : place();
+    },
+    zoom(times) {
+      if (!(times > 0) || times === 1) return;
+      if (riding) { riding.far = clamp(riding.far / times, RIDE.near, RIDE.farthest); riding.idle = 0; return; }
+      grab();
+      goal.zoom = clamp(goal.zoom * times, 0.7, 3.5); at.zoom = goal.zoom; speed.zoom = 0;
+      held = 8;
+      focus ? turned() : place();
+    },
+    // The game camera on the Smiski at `spot()`. Called again with each push:
+    // it keeps its place and stays on.
+    ride(spot) {
+      if (riding) { riding.spot = spot; riding.idle = 0; return; }
+      const from = flight || focus ? pose : circlePose();
+      if (!flight && !focus) rest = {turn: at.turn, tilt, zoom};
+      flight = null; focus = null;
+      at.tilt = RIDE.tilt; at.zoom = 1;
+      speed.turn = speed.tilt = speed.zoom = 0;
+      riding = {spot, aim: null, far: RIDE.far, from, t: 0, idle: 0};
+    },
+    riding: () => !!riding,
     set(o) {
+      if (riding) {
+        if (Number.isFinite(o.turn)) at.turn = o.turn;
+        if (Number.isFinite(o.tilt)) at.tilt = clamp(o.tilt, RIDE.low, RIDE.high);
+        return;
+      }
       grab();
       if (Number.isFinite(o.turn)) goal.turn = o.turn;
       if (Number.isFinite(o.tilt)) goal.tilt = clamp(o.tilt, 8, 80);
@@ -255,9 +339,9 @@ export function makeOrbit(aspect, {turn = 0, tilt = ORBIT.tilt, zoom = 1, spin =
       if (flight?.follow && !flight.out()) return;
       start(from => Object.assign(makeClose(spot, FOLLOW, from, wait), {follow: true}));
     },
-    busy: () => !!(flight || focus),
+    busy: () => !!(flight || focus || riding),
     // The close camera's pose ({turn, tilt, far, aim}), or null on the circle.
-    closePose: () => (flight || focus) && closeness > 0 ? pose : null,
+    closePose: () => (flight || focus || riding) && closeness > 0 ? pose : null,
     closeness: () => closeness,
     haze() { const g = behind(); return [deep(g + ORBIT.haze[0]), deep(g + ORBIT.haze[1])]; },
     horizon() {

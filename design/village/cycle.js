@@ -15,7 +15,9 @@
 //                    sun and the moon are. No clock is read here.
 //   makeSky(canvas)  the sun, the moon, the stars and the tint, as plain page
 //                    parts right over the canvas (under the names):
-//                    {show(phase, row, inPicture)}
+//                    {show(phase, row, inPicture, {w, h, discs})}
+//   makeBodies(THREE, layer)   the sun and the moon in the 3D picture (the
+//                    web page): {group, show(phase or null, row, w, h)}
 
 export const PARTS = [['day', 10], ['sunset', 1.5], ['night', 7], ['sunrise', 1.5]];   // minutes each
 export const CYCLE = PARTS.reduce((s, [, m]) => s + m, 0);   // 20 minutes
@@ -54,6 +56,13 @@ export function tint(p) {
   });
 }
 
+// Where a body (the sun or the moon) is on its arc, `k` 0 to 1 across: left
+// to right on a stage `w` wide and `h` high, up from the sea line `row` and
+// down again. [x, y] in the stage's dots.
+export function arc(k, row, w = 1920, h = 1080) {
+  return [Math.round((0.08 + 0.84 * k) * w), Math.round(row - Math.sin(Math.PI * k) * Math.min(row - 60, 420 * h / 1080) + 40)];
+}
+
 // The sky's own parts, over the canvas: the tint, then the stars, the sun and
 // the moon in the band of sky above the sea. They are page parts, not part of
 // the 3D picture, so they cost the TV almost nothing: one style change each a
@@ -64,38 +73,103 @@ export function makeSky(canvas) {
   const shade = make('position:absolute;inset:0;mix-blend-mode:multiply;pointer-events:none');
   const band = make('position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none');
   const stars = document.createElement('div');
-  // 70 stars at fixed places (the same on every TV), one dot each.
-  let seed = 9, dots = [];
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * 1920)}px ${Math.round(rnd() * 520)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
-  stars.style.cssText = `position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;box-shadow:${dots.join(',')};opacity:0`;
+  // 70 stars at fixed places (the same on every TV), one dot each, over the
+  // top of a stage `w` wide and `h` high (a phone held tall has more sky).
+  let sown = '';
+  const sow = (w, h) => {
+    if (sown === `${w}x${h}`) return;
+    sown = `${w}x${h}`;
+    let seed = 9;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, dots = [], tall = 520 * h / 1080;
+    for (let i = 0; i < 70; i++) dots.push(`${Math.round(rnd() * w)}px ${Math.round(rnd() * tall)}px 0 ${rnd() < 0.2 ? 2 : 1}px #fff`);
+    stars.style.boxShadow = dots.join(',');
+  };
+  stars.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%;opacity:0';
+  sow(1920, 1080);
   const disc = (css) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;border-radius:50%;' + css; band.append(d); return d; };
   band.append(stars);
   const sun = disc('width:150px;height:150px;margin:-75px;background:radial-gradient(circle,#fffbe6 0 52%,#ffe08a 62%,rgba(255,214,120,0) 72%)');
   const moon = disc('width:110px;height:110px;margin:-55px;background:#f4f1e2;box-shadow:inset -22px -10px 0 #d9d4bd,0 0 40px 8px rgba(244,241,226,.35)');
   let last = {};
   const set = (el, key, v) => { if (last[key] !== v) { last[key] = v; el.style[key.split(':')[1]] = v; } };
-  // Where a body is on its arc: left to right, up from the sea and down again.
-  const arc = (k, row) => `translate(${Math.round((0.08 + 0.84 * k) * 1920)}px,${Math.round(row - Math.sin(Math.PI * k) * Math.min(row - 60, 420) + 40)}px)`;
+  const place = (k, row, w, h) => { const [x, y] = arc(k, row, w, h); return `translate(${x}px,${y}px)`; };
   return {
-    // `row` is how far down the 1080 high stage the sea meets the sky. Close
-    // up it is above the top of the picture: then there is no sky, and the
-    // sun and moon are not drawn (F009: a band held at 120 px put a half sun
-    // on the ground). Between, the sea line cuts them as they sink.
+    // `row` is how far down the stage the sea meets the sky. Close up it is
+    // above the top of the picture: then there is no sky, and the sun and
+    // moon are not drawn (F009: a band held at 120 px put a half sun on the
+    // ground). Between, the sea line cuts them as they sink.
     // `inPicture` is true when the 3D picture draws the tint itself (ink.js
     // `plain`, D002b): then this layer stays off, or the town is dark twice.
-    show(p, row, inPicture = false) {
+    // `w` and `h` are the stage's size (1920 by 1080 on a TV). `discs: false`
+    // leaves the sun and moon to the 3D picture (makeBodies).
+    show(p, row, inPicture = false, {w = 1920, h = 1080, discs = true} = {}) {
       row = Math.max(0, Math.round(row));
+      sow(w, h);
       const [r, g, b] = tint(p);
       set(shade, 'shade:background', `rgb(${r},${g},${b})`);
       set(shade, 'shade:display', (p.dark || p.warm) && !inPicture ? '' : 'none');
       set(band, 'band:height', row + 'px');
       set(stars, 'stars:opacity', (p.dark * p.dark).toFixed(2));
-      const up = row > 0;
+      const up = row > 0 && discs;
       set(sun, 'sun:display', p.sun === null || !up ? 'none' : '');
-      if (p.sun !== null && up) set(sun, 'sun:transform', arc(p.sun, row));
+      if (p.sun !== null && up) set(sun, 'sun:transform', place(p.sun, row, w, h));
       set(moon, 'moon:display', p.moon === null || !up ? 'none' : '');
-      if (p.moon !== null && up) set(moon, 'moon:transform', arc(p.moon, row));
+      if (p.moon !== null && up) set(moon, 'moon:transform', place(p.moon, row, w, h));
+    },
+  };
+}
+
+// The sun and the moon in the 3D picture, for the web page (Chris,
+// 2026-10-08: "there is a sun glitch"). As page parts they lay over the
+// picture, so the moon covered the clouds and a rising sun covered the
+// hills. Here each is a flat square drawn at the far end of the picture's
+// depth: a cloud, a hill or the lighthouse in front covers it. It is cut at
+// the line where the sea meets the sky, as the page parts were, and it sits
+// on the GLOW layer (ink.js `plain`), so the night's tint does not darken
+// it. Low in the sky the sun is warmer. `THREE` comes from the page, so this
+// file still loads in Node (town_sim.mjs reads `phase`).
+export function makeBodies(THREE, layer) {
+  const QUAD = `uniform vec2 uAt, uHalf; varying vec2 vUv; varying float vY;
+    void main() { vUv = position.xy; vec2 p = uAt + position.xy * uHalf; vY = p.y; gl_Position = vec4(p, 0.99999, 1.0); }`;
+  const body = paint => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: {uAt: {value: new THREE.Vector2()}, uHalf: {value: new THREE.Vector2()}, uCut: {value: 0}, uWarm: {value: 0}},
+      vertexShader: QUAD,
+      fragmentShader: `uniform float uCut, uWarm; varying vec2 vUv; varying float vY;
+        void main() { if (vY < uCut) discard; ${paint} }`,
+    }));
+    m.frustumCulled = false; m.renderOrder = -5; m.visible = false;
+    m.layers.set(layer);
+    return m;
+  };
+  // The page's sun: a 150 dot disc, white to gold, its edge fading out.
+  const sun = body(`float d = length(vUv);
+    vec3 core = vec3(1.0, 0.984, 0.902), mid = vec3(1.0, 0.878, 0.541), rim = vec3(1.0, 0.839, 0.471);
+    vec3 c = d < 0.733 ? core : d < 0.875 ? mix(core, mid, (d - 0.733) / 0.142) : mix(mid, rim, min(1.0, (d - 0.875) / 0.141));
+    gl_FragColor = vec4(mix(c, vec3(1.0, 0.66, 0.4), uWarm * 0.55), 1.0 - smoothstep(0.875, 1.0, d));`);
+  // The page's moon: a 110 dot disc, shaded on its right, with a soft halo.
+  const moon = body(`vec2 p = vUv * 2.0; float r = length(p);
+    vec3 lit = vec3(0.957, 0.945, 0.886), dim = vec3(0.851, 0.831, 0.741);
+    vec3 c = r < 1.0 && length(p - vec2(-0.4, 0.18)) > 1.0 ? dim : lit;
+    gl_FragColor = vec4(c, max(1.0 - smoothstep(0.97, 1.0, r), 0.35 * (1.0 - smoothstep(0.78, 1.51, r))));`);
+  const group = new THREE.Group();
+  group.add(sun, moon);
+  return {
+    group,
+    // `p` is the sky now (`phase`), or null to draw neither; the rest as
+    // makeSky's `show`.
+    show(p, row, w, h) {
+      row = Math.max(0, Math.round(row));
+      for (const [m, k, half] of [[sun, p && p.sun, 75], [moon, p && p.moon, 110]]) {
+        m.visible = row > 0 && typeof k === 'number';
+        if (!m.visible) continue;
+        const [x, y] = arc(k, row, w, h), u = m.material.uniforms;
+        u.uAt.value.set(x / w * 2 - 1, 1 - y / h * 2);
+        u.uHalf.value.set(half / w * 2, half / h * 2);
+        u.uCut.value = 1 - row / h * 2;
+      }
+      sun.material.uniforms.uWarm.value = p && typeof p.sun === 'number' ? Math.max(0, 1 - Math.sin(Math.PI * p.sun) * 3) : 0;
     },
   };
 }

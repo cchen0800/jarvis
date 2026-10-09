@@ -231,9 +231,14 @@ function seek() {
 }
 // While the stick walks your Smiski, the camera follows it as Find does, and
 // flies back to its circle 8 seconds after the last push (close.js FOLLOW).
+// On the web page the game camera rides behind it instead, and only your
+// hand turns it (orbit.js `ride`).
 function follow() {
   const b = play.steering();
-  if (b !== null) { said.textContent = ''; view.follow(() => play.spot(b), () => play.steering() === b); }
+  if (b === null) return;
+  said.textContent = '';
+  if (Frame.web) view.ride(() => play.spot(b));
+  else view.follow(() => play.spot(b), () => play.steering() === b);
 }
 function sayLine() {
   const k = Math.max(0, (view.closeness() - 0.85) / 0.15), show = k > 0 && !!said.textContent;
@@ -249,6 +254,10 @@ follow();
 // {cycle: 12} holds it at minute 12 of the 20 (for a check or a picture);
 // {cycle: null} lets it turn again.
 const turns = typeof cycle === 'undefined' ? null : cycle.makeSky(canvas);
+// On the web page the sun and the moon are in the 3D picture, behind the
+// clouds and the hills (cycle.js makeBodies), while the picture moves.
+const bodies = turns && Frame.web ? cycle.makeBodies(THREE, ink.GLOW) : null;
+if (bodies) scene.add(bodies.group);
 let heldAt = num('cycle');
 // The town goes to bed in the dark and gets up at sunrise (life.js `night`).
 // In the soft toy look the night's tint is drawn in the 3D picture (ink.js
@@ -259,7 +268,9 @@ const skyNow = () => {
   if (!turns) return;
   const p = cycle.phase(heldAt === undefined ? Date.now() : heldAt * 60000);
   nightTint = moving && (p.dark || p.warm) ? cycle.tint(p) : null;
-  turns.show(p, view.horizon() * H, !!nightTint);
+  const row = view.horizon() * H;
+  turns.show(p, row, !!nightTint, {w: W, h: H, discs: !(bodies && moving)});
+  if (bodies) bodies.show(moving ? p : null, row, W, H);
   world.night(p.dark);
   land.userData.lights(moving ? p.dark : 0, clock);
 };
@@ -335,9 +346,10 @@ canvas.addEventListener('pointermove', e => {
 for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { grip = null; });
 canvas.addEventListener('wheel', e => { e.preventDefault(); view.push(0, 0, Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
 
-// 30 frames a second on a TV (its link runs at 30), 60 on a phone or a
-// computer, where a hand on the stick feels each frame.
-Frame.fps = Frame.web ? 60 : 30;
+// 30 frames a second on a TV (its link runs at 30). On a phone or a
+// computer, where a hand feels each frame, as many as the screen shows (120
+// on a fast one).
+Frame.fps = Frame.web ? 120 : 30;
 // The web page turned on its side: the picture takes the new shape at once.
 Frame.onShape = (w, h) => {
   W = w; H = h;
@@ -360,7 +372,7 @@ let before = 0, slowFor = 0;
 // A TV that cannot keep up gets a picture with fewer dots: 2 for each dot of
 // the stage, then 1.5, then 1. It happens after 6 slow seconds in a row.
 function ease(real) {
-  slowFor = real > 1.5 / Frame.fps ? slowFor + real : 0;
+  slowFor = real > 1.5 / Math.min(Frame.fps, 60) ? slowFor + real : 0;   // slow is under 40 frames a second
   if (slowFor < 6 || px <= 1 || q.get('px')) return;
   px = px > 1.5 ? 1.5 : Frame.web && px > 1.2 ? 1.2 : 1;   // the web page has one more step
   slowFor = 0;

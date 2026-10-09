@@ -132,7 +132,13 @@ if (Frame.web) (() => {
     note.hidden = !text;
   }
   setInterval(say, 1000);
-  hands.append(today, stick, press, note);
+  // Under the buttons, the whole screen takes the hands, as in a phone game
+  // (Chris, 2026-10-08: "react instantly to my swipe ... PUBG mobile level of
+  // control"): a thumb that lands on the lower left is the stick, there where
+  // it lands; any other finger, or the mouse, turns the view as far as it
+  // moves, in the same frame; two fingers on the view pinch it closer.
+  const pad = el('div', 'iw-pad');
+  hands.append(pad, today, stick, press, note);
   document.body.append(hands);
 
   const auth = token ? {Authorization: 'Bearer ' + token} : {};
@@ -158,7 +164,13 @@ if (Frame.web) (() => {
   // The stick: x right and y down, each -1 to 1, as the phone remote sends
   // them. A push is sent when it changes, and again each 2 seconds while it
   // is held, since the town lets go of a push with no news (life.js STEER).
-  let held = null, sent = null, sentAt = 0, keep = 0, pushedAt = -1e9;
+  // Up walks the way the camera looks (game.js steerWay), so a held push is
+  // sent again as soon as the view turns under it.
+  let held = null, sent = null, sentAt = 0, sentTurn = null, keep = 0, pushedAt = -1e9;
+  // The way the camera faces as last drawn, in degrees round (orbit.js
+  // `turn`): its back points at (sin, cos) of it. The stick's way is worked
+  // out from the drawn camera (game.js steerWay), so this is what it saw.
+  const turnNow = () => { const e = window.town?.view?.camera.matrixWorld.elements; return e ? Math.atan2(e[8], e[10]) * 180 / Math.PI : 0; };
   // Does the page draw the Mini's town now (mirror.js)? Then this page's own
   // town stands still, and only the Smiski it walks moves in it.
   const glass = () => { const g = window.town?.mirror; return g && g.fresh(performance.now() / 1000) ? g : null; };
@@ -177,7 +189,7 @@ if (Frame.web) (() => {
     } else if (w.hidden && !life.out(me.body)) return false;
     return true;
   }
-  function push(x, y) {
+  function push(x, y, again = false) {
     const now = performance.now();
     if (!driving) {
       if (!takeOver()) return;
@@ -185,32 +197,79 @@ if (Frame.web) (() => {
       window.town.drive = me.body;
     }
     pushedAt = now;
-    if (sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
-    sent = [x, y]; sentAt = now;
+    if (!again && sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
+    sent = [x, y]; sentAt = now; sentTurn = turnNow();
     move('steer', {x: +x.toFixed(2), y: +y.toFixed(2)});
   }
+  Frame.loop(() => { if (sent && driving && Math.abs(turnNow() - sentTurn) > 1) push(...sent, true); });
   function letGo() {
     clearInterval(keep);
     if (sent) move('let_go');
     sent = null;
   }
+  // `base` is where the stick's middle is while a thumb holds it, in the
+  // window's dots. A thumb on the stick holds it where it stands; a thumb
+  // on the lower left (`float`) brings the stick to it.
+  let base = null;
   function at(e) {
-    const r = stick.getBoundingClientRect(), half = r.width / 2;
-    let x = (e.clientX - r.left - half) / half, y = (e.clientY - r.top - half) / half;
+    const half = stick.offsetWidth / 2;
+    let x = (e.clientX - base[0]) / half, y = (e.clientY - base[1]) / half;
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     knob.style.transform = `translate(${x * half * 0.55}px, ${y * half * 0.55}px)`;
     push(x, y);
   }
+  function grab(e, float) {
+    const half = stick.offsetWidth / 2, mid = [stick.offsetLeft + half, stick.offsetTop + half];
+    held = e.pointerId;
+    base = float ? [e.clientX, e.clientY] : mid;
+    stick.style.transform = float ? `translate(${base[0] - mid[0]}px, ${base[1] - mid[1]}px)` : '';
+    stick.classList.add('held');
+    at(e);
+    clearInterval(keep); keep = setInterval(() => sent && push(...sent, true), 2000);
+  }
+  function drop() {
+    held = null; base = null;
+    stick.classList.remove('held'); stick.style.transform = ''; knob.style.transform = '';
+    letGo();
+  }
   stick.addEventListener('pointerdown', e => {
-    held = e.pointerId; stick.setPointerCapture(e.pointerId); stick.classList.add('held'); at(e);
-    clearInterval(keep); keep = setInterval(() => sent && push(...sent.map(v => v + 0.001)), 2000);
+    if (held !== null) return;
+    stick.setPointerCapture(e.pointerId);
+    grab(e, false);
   });
-  stick.addEventListener('pointermove', e => { if (e.pointerId === held) at(e); });
-  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(end, e => {
-    if (e.pointerId !== held) return;
-    held = null; stick.classList.remove('held'); knob.style.transform = ''; letGo();
+  const looks = new Map();   // each finger on the view: pointerId -> [x, y]
+  pad.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pad.setPointerCapture(e.pointerId);
+    if (e.pointerType !== 'mouse' && held === null && e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.35) return grab(e, true);
+    looks.set(e.pointerId, [e.clientX, e.clientY]);
   });
+  function moved(e) {
+    if (e.pointerId === held) return at(e);
+    const was = looks.get(e.pointerId), view = window.town?.view;
+    if (!was || !view) return;
+    if (looks.size > 1) {
+      // Two fingers: the gap between them, wider or narrower, brings the
+      // view closer or takes it back.
+      const other = [...looks].find(([id]) => id !== e.pointerId)[1];
+      const before = Math.hypot(was[0] - other[0], was[1] - other[1]), after = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+      if (before > 10) view.zoom(after / before);
+    } else {
+      // One: the view turns as far as the finger moves, 300 degrees across
+      // the long side of the screen, and looks down as it is drawn down.
+      const k = 300 / Math.max(innerWidth, innerHeight);
+      view.look((was[0] - e.clientX) * k, (e.clientY - was[1]) * k * 0.6);
+    }
+    looks.set(e.pointerId, [e.clientX, e.clientY]);
+  }
+  pad.addEventListener('pointermove', moved);
+  stick.addEventListener('pointermove', moved);
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) for (const on of [pad, stick]) on.addEventListener(end, e => {
+    if (e.pointerId === held) drop();
+    looks.delete(e.pointerId);
+  });
+  pad.addEventListener('wheel', e => { e.preventDefault(); window.town?.view?.zoom(Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
   // Do. With the Mini's town on the screen, the Mini's town does it (the
   // count goes out with where your Smiski stands), and this page stops
   // walking it a moment later, so the screen shows what the town did. A
@@ -234,7 +293,7 @@ if (Frame.web) (() => {
     const l = Math.hypot(x, y);
     if (!l) return letGo();
     push(x / l, y / l);
-    clearInterval(keep); keep = setInterval(() => sent && push(...sent.map(v => v + 0.001)), 2000);
+    clearInterval(keep); keep = setInterval(() => sent && push(...sent, true), 2000);
   }
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;

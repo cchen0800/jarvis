@@ -304,6 +304,23 @@ class TheHands(unittest.TestCase):
         self.assertIn(app, built)
         self.assertIn(".iw-stick", (ROOT / "livingroom" / "public" / "games" / "island.css").read_text())
 
+    def test_the_hands_move_the_camera_at_once_as_in_a_phone_game(self) -> None:
+        # Chris, 2026-10-08: "react instantly to my swipe ... PUBG mobile level
+        # of control". The whole screen takes the hands: a thumb on the lower
+        # left is the stick where it lands, other fingers turn the view in the
+        # same frame (orbit.js look, not the gliding push), two pinch, and the
+        # camera rides behind the Smiski the stick walks.
+        app = (ROOT / "design" / "village" / "app.js").read_text()
+        for part in ("iw-pad", "grab(e, true)", "view.look(", "view.zoom(", "push(...sent, true)"):
+            self.assertIn(part, app)
+        self.assertNotIn("view.push(", app)
+        theme = (ROOT / "design" / "village" / "theme.html").read_text()
+        self.assertIn("if (Frame.web) view.ride(", theme)
+        built = (ROOT / "livingroom" / "public" / "games" / "island.js").read_text()
+        for part in ("look(dTurn, dTilt = 0)", "ride(spot)", "function makeBodies(THREE, layer)", "cycle.makeBodies(THREE, ink.GLOW)"):
+            self.assertIn(part, built)
+        self.assertIn(".iw-pad", (ROOT / "livingroom" / "public" / "games" / "island.css").read_text())
+
     def test_every_path_the_page_asks_for_starts_with_island(self) -> None:
         # island.leveragedxlabs.com passes only "/", /island* and /games/island*.
         app = (ROOT / "design" / "village" / "app.js").read_text()
