@@ -250,8 +250,9 @@ class ThePage(Door):
 
 
 class TheConstant(unittest.TestCase):
-    def test_the_owner_is_the_only_player(self):
-        self.assertEqual(server.ISLAND_PLAYERS, {server.OWNER: "owner"})
+    def test_the_owner_and_the_islands_friends_play_as_the_owner(self):
+        # Friends since 2026-10-09 (tests/test_island_friends.py).
+        self.assertEqual(server.ISLAND_PLAYERS, {server.OWNER: "owner", server.ISLAND_GUEST: "owner"})
         for paths in (server.GUEST_PATHS, server.REMOTE_PATHS):
             self.assertFalse([p for p in paths if p.startswith("/island")])
 

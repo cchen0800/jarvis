@@ -241,11 +241,30 @@ REMOTE_PATHS = frozenset({
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
 })
 
+# Friends who may play Smiski Island and reach nothing else (Chris,
+# 2026-10-09: "let them play as me for now"). They are on the gate's own
+# list, as Aaron is, so they are checked before owners in sso_role: taken
+# off this list while still on the gate's they would read as owners.
+# HOMECTL_ISLAND_EMAILS= (empty) in .env shuts them out, and then take
+# them off the gate's list too.
+ISLAND_GUEST = "island_guest"
+ISLAND_GUEST_EMAILS = frozenset(
+    e.strip().lower()
+    for e in config.ENV.get("HOMECTL_ISLAND_EMAILS",
+                            "avivbrook@gmail.com,kianaecourtney@gmail.com").split(",") if e.strip())
+
 # Who may play Smiski Island, and as which player (design/village/game/HOW.md,
-# "The door"). The owner only, until Chris lets a guest in: then this is the
-# one line to change. No /island path is in GUEST_PATHS or REMOTE_PATHS, so a
-# guest is refused at the gate before this is read.
-ISLAND_PLAYERS = {OWNER: "owner"}
+# "The door"). The owner, and the island's friends, who play as the owner
+# until a second player is built. No /island path is in GUEST_PATHS or
+# REMOTE_PATHS, so a living room guest is refused at the gate before this is
+# read.
+ISLAND_PLAYERS = {OWNER: "owner", ISLAND_GUEST: "owner"}
+
+
+def island_guest_path(path: str) -> bool:
+    """The whole of what an island friend may ask for: the island's own
+    routes and the files its page loads. Nothing of either room."""
+    return path == "/island" or path.startswith("/island/") or path.startswith("/games/island")
 
 
 def sso_role(email: str) -> str | None:
@@ -253,6 +272,8 @@ def sso_role(email: str) -> str | None:
     if not email:
         return None
     who = email.strip().lower()
+    if who in ISLAND_GUEST_EMAILS:
+        return ISLAND_GUEST
     if who in TV_GUEST_EMAILS:
         return LIVING_ROOM_AND_TV
     if who in REMOTE_GUEST_EMAILS:
@@ -402,6 +423,8 @@ def api_allowed(path: str, ip: str, sent: str, proxied: bool = False,
             return True
         if role in GUEST_ROLES:
             return path in allowed_paths(role)
+        if role == ISLAND_GUEST:
+            return island_guest_path(path)
         return False
     if device:
         return True
@@ -7699,16 +7722,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def _island_player(self) -> str | None:
         """The island player this caller is (ISLAND_PLAYERS), or None: a
-        person the page rules let in and the island names."""
+        person the page rules let in and the island names. An island
+        friend is let in by name: no page of the house is his."""
+        if self._island_guest():
+            return ISLAND_PLAYERS.get(ISLAND_GUEST)
         if not page_allowed(self.client_address[0], self._sent_token(getattr(self, "_query", {})),
                             self._proxied(), self._sso(), self._by_device()):
             return None
         return ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER)
 
+    def _island_guest(self) -> bool:
+        """Is this a friend of the island, through the public door?"""
+        return self._proxied() and sso_role(self._sso()) == ISLAND_GUEST
+
     def _baked_token(self) -> str:
         """The token a page carries. A page fetched with a device key carries
         none: its requests send the key's cookie instead, so forgetting the
-        device shuts it out, which a copy of the token would not."""
+        device shuts it out, which a copy of the token would not. An island
+        friend's page carries none either: the token opens the whole house,
+        and the gate's own header authorises his requests."""
+        if self._island_guest():
+            return ""
         if self._by_device() and self._sent_token(getattr(self, "_query", {})) != TOKEN:
             return ""
         return TOKEN
@@ -7856,8 +7890,9 @@ class Handler(BaseHTTPRequestHandler):
         # Smiski Island's phone page: the owner's, like the remote, with the
         # token baked in. ISLAND_PLAYERS decides who plays, as on its routes.
         if method == "GET" and path == "/island":
-            if not page_allowed(self.client_address[0], self._sent_token(query),
-                                self._proxied(), self._sso(), self._by_device()):
+            if not self._island_guest() and not page_allowed(
+                    self.client_address[0], self._sent_token(query),
+                    self._proxied(), self._sso(), self._by_device()):
                 return self._page_denied(path)
             if ISLAND_PLAYERS.get(sso_role(self._sso()) if self._proxied() else OWNER) is None:
                 return self._reply(403, {"ok": False, "error": "The island is not open to you yet."})
