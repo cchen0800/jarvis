@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You walked into a place you had only seen from far away.",
         "teach": "Ask what each part does. Nori loves to be asked.",
-        "laugh": "Ninety stairs and counting. Good thing your legs know the mountain."
+        "laugh": "A lighthouse full of stairs. Good thing your legs know the mountain."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Nori is tired. You listened anyway, and that helps.",
         "teach": "When someone yawns a lot, ask how they sleep.",
-        "laugh": "A fish bigger than the far hill. Where does it even swim?"
+        "laugh": "Nori yawns in his own story. That is a very long story."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You saw a problem and went to look. That is what keepers do.",
         "teach": "Old things need checking more, not less.",
-        "laugh": "The lamp winked at you first. Rude lamp."
+        "laugh": "An old lamp and an old keeper. They blink at the same time."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "That switch is big. You pulled it anyway.",
         "teach": "Big switch, slow pull. Lamps like to wake gently.",
-        "laugh": "Every gull left at once. Wasabi will want that on a page."
+        "laugh": "A whole sea lit by you. The fish will want to know why."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You kept the light for Nori. Now he knows it can be kept.",
         "teach": "A long night goes faster if you count the boats.",
-        "laugh": "A lighthouse for the town. Wasabi got free reading light."
+        "laugh": "A whole night awake. The moon kept you company."
       }
     },
     {
@@ -166,7 +166,7 @@
         "oops": "{name} thinks the chat is about the fish and starts with a guess. Nori laughs, then tells it the real news."
       },
       "evening": {
-        "great": "Nori wants to rest, and the light needs a new keeper. He looked at me a long time, and I looked at my feet.",
+        "great": "Me, keeper of the light? I lay awake and counted the beams going round.",
         "ok": "Nori says he wants to rest. He wants to fish off the quay, with no lamp to watch.",
         "oops": "I thought the chat was about the fish. It was about Nori resting, and that is bigger."
       },

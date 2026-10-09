@@ -6972,6 +6972,13 @@ def _island_story(q: dict) -> dict:
     return island_mod.path(isl, q["player"], now)
 
 
+def _island_playback(q: dict) -> dict:
+    """GET /island/playback: the 180 days played back after the feast, scene by scene."""
+    now = _island_now(q)
+    isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
+    return island_mod.playback(isl, q["player"], now)
+
+
 def _island_tv(q: dict) -> dict:
     """GET /island/tv: what theme 78 draws (HOW.md "The message the TV page takes").
 
@@ -7099,6 +7106,7 @@ ROUTES = {
         "/personal": lambda q, b: _personal_task({"action": "list"}),
         "/island/state": lambda q, b: _island(q, None),
         "/island/story": lambda q, b: _island_story(q),
+        "/island/playback": lambda q, b: _island_playback(q),
         "/island/tv": lambda q, b: _island_tv(q),
         # One Smiski on every screen: news of where each one stands (island_live.py).
         "/island/live": lambda q, b: island_live.wait(int(q.get("after") or 0), float(q.get("wait") or 0)),

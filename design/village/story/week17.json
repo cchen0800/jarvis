@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You went to see. Not everyone would.",
         "teach": "Go slow near something new.",
-        "laugh": "A fish bigger than the ferry. It must be very tired."
+        "laugh": "A box on the ferry. Nori will make a tale of it by tonight."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "You were gentle. Tofu heard that.",
         "teach": "Let Tofu talk first. You know how it feels.",
-        "laugh": "A box that hops. You were never that fast."
+        "laugh": "Someone else in a box. You know a lot about that."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You stayed. That is the whole trick.",
         "teach": "Talk about small things. Bread is a good start.",
-        "laugh": "Tofu said sorry for being sat on. Very polite."
+        "laugh": "Tofu says sorry a lot. You said hi a lot, once."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You remembered how it felt. That helps Tofu.",
         "teach": "Show Tofu, do not tell. You did.",
-        "laugh": "Two boxes, both sorry. A very polite beach."
+        "laugh": "Two Smiskis, two boxes. A very small town on the beach."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You did for Tofu what I did for you.",
         "teach": "One eye is a lot. Do not rush the second.",
-        "laugh": "You talked yourself to sleep. Tofu stayed up for it."
+        "laugh": "One eye at a time. Tofu is very careful."
       }
     },
     {
@@ -166,14 +166,14 @@
         "oops": "A spark lands near the box, and Tofu squeaks very loud. Nori moves the fire, not the box."
       },
       "evening": {
-        "great": "Nori said the fish is as big as the island now. Tofu's box squeaked twice, so Tofu laughed.",
+        "great": "My toes are still warm from the fire. I think Tofu liked the tale more than me.",
         "ok": "I turned Tofu's box to face the fire. I watched my first bonfire from a window, too.",
         "oops": "A spark scared Tofu, so Nori moved the whole fire. He is good like that."
       },
       "answers": {
         "comfort": "You made sure Tofu could see. That was thoughtful.",
         "teach": "A fire is better with a story. Ask for one.",
-        "laugh": "The fish is the island now. Nori needs a bigger tale."
+        "laugh": "A bonfire, a beach and a box. A very cosy night."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You waved first, the way Nori waved at your window.",
         "teach": "Wave every day. A hello grows.",
-        "laugh": "TJ picked a new box to sit on. Lucky Tofu."
+        "laugh": "Tofu has a hello now. Next it will want a hat."
       }
     }
   ]

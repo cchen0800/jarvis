@@ -23,7 +23,7 @@
 //                            stick walks (T031d): it stays while `wait()` is
 //                            true, and flies back FOLLOW.stay seconds after
 //                            the last push; `out()` is true once it flies back
-import {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high} from './plan.js';
+import {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt} from './plan.js';
 
 const DEG = Math.PI / 180;
 
@@ -71,6 +71,21 @@ export const BLOCKS = [
   {x: TOWER[0], z: TOWER[1], r: 1.1, top: high(...TOWER) + 7.5},
   {x: LIGHT[0], z: LIGHT[1], r: 1.1, top: high(...LIGHT) + 6.0},
   {x: MILL[0], z: MILL[1], r: 1.1, top: high(...MILL) + 6.5},
+  // The other islands (after the town's houses, so a house's index stays
+  // its index in HOUSES): the banded house, the far village's houses, and
+  // the city's buildings, its tall tower, station hall, crane and big wheel.
+  {x: BANDED.x, z: BANDED.z, r: BANDED.wide * 0.72, top: high(BANDED.x, BANDED.z) + BANDED.tall + 0.3},
+  ...FAR_HOUSES.map(h => ({x: h.x, z: h.z, r: 1.15 * HOUSE * h.size, top: high(h.x, h.z) + (1.6 + 1.5 * h.floors) * h.size})),
+  // A city building is a box, not a circle: a circle round a long block reaches
+  // over the street beside it, and the camera lost a Smiski walking there.
+  // `w` and `d` are half its width and depth.
+  ...CITY.buildings.map(([lx, lz, w, d, floors]) => { const [x, z] = cityAt(lx, lz); return {x, z, w: w / 2, d: d / 2, r: Math.hypot(w, d) / 2, top: high(x, z) + floors * 0.95 + 1.2}; }),
+  (([x, z]) => ({x, z, w: CITY.hall[2] / 2, d: CITY.hall[3] / 2, r: Math.hypot(CITY.hall[2], CITY.hall[3]) / 2, top: high(x, z) + 3.2}))(cityAt(CITY.hall[0], CITY.hall[1])),
+  ...[[...CITY.tower, 1.5, 22.2], [...CITY.crane, 1.8, 6.8]]
+    .map(([lx, lz, r, top]) => { const [x, z] = cityAt(lx, lz); return {x, z, r, top}; }),
+  // The big wheel stands in an upright plane from west to east, so it is a
+  // thin box: its cabins reach 4.6 either side of the axle and 0.8 out.
+  (([x, z]) => ({x, z, w: 4.6, d: 0.8, r: 4.6, top: high(x, z) + 10.2}))(cityAt(...CITY.wheel)),
 ];
 
 // Where the camera is for a pose.
@@ -87,14 +102,35 @@ export function eye({turn, tilt, far, aim}) {
 // needs no `high`, which is most of the cost of a close flight.
 export const ROOF = Math.max(...TIERS.map(t => t.y), KNOLLS.reduce((y, k) => y + k[3], 0), PIER.y, BRIDGE.up);
 
+// The trees the close camera looks round (FD003), as upright round boxes
+// like BLOCKS: the leaves are about 0.95 of a tree's size across and reach
+// 2 above its ground. town.js plants them at random, so the page hands them
+// over with `plant` once the town is built. Until then there are none.
+export const TREES = [];
+export function plant(list) {
+  TREES.length = 0;
+  for (const [x, z, s] of list) TREES.push({x, z, r: 0.95 * s, top: high(x, z) + 2.0 * s});
+}
+
+// Is a point inside block `b`, made `pad` wider and taller? A block with `w`
+// is a box that many units either side of its middle; any other is round.
+const inBlock = (b, x, y, z, pad) => y < b.top + pad && (b.w
+  ? Math.abs(x - b.x) < b.w + pad && Math.abs(z - b.z) < b.d + pad
+  : (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2);
+
 // `skip` is a list of BLOCKS indexes to leave out (a house that has faded).
 export function inside([x, y, z], pad = 0, skip = null) {
   if (y < ROOF + 0.4 && y < high(x, z) + 0.4) return 'under the ground';
   for (let i = 0; i < BLOCKS.length; i++) {
     const b = BLOCKS[i];
-    if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2 && !(skip && skip.includes(i))) return 'in a house';
+    if (inBlock(b, x, y, z, pad) && !(skip && skip.includes(i))) return 'in a house';
   }
   return '';
+}
+
+// Is a point in the leaves of a tree in `near` (a few of TREES)?
+function inTree([x, y, z], near) {
+  return near.some(b => y < b.top && (x - b.x) ** 2 + (z - b.z) ** 2 < b.r ** 2);
 }
 
 // The points the camera looks along, from its eye to 2 units before the
@@ -105,8 +141,32 @@ function sight(pose) {
 }
 
 // Is the camera clear, and the line from it to the Smiski? `skip` as in `inside`.
+// No tree may stand on the line either, up to half a unit from the Smiski's
+// middle, so a tree right beside it counts too. Only trees near the line
+// are tried, so this stays cheap with a hundred trees on the island.
 export function clear(pose, pad = 0, skip = null) {
-  return sight(pose).every(pt => !inside(pt, pad, skip));
+  const pts = sight(pose);
+  if (!pts.every(pt => !inside(pt, pad, skip))) return false;
+  if (!TREES.length) return true;
+  const from = pts[0], to = pose.aim, keep = 1 - 0.5 / pose.far;
+  const reach = pose.far + 1.5, near = TREES.filter(b => (b.x - to[0]) ** 2 + (b.z - to[2]) ** 2 < reach ** 2);
+  if (!near.length) return true;
+  for (let i = 0; i <= 32; i++) {
+    const f = i / 32 * keep;
+    if (inTree(from.map((v, j) => v + (to[j] - v) * f), near)) return false;
+  }
+  return true;
+}
+
+// Is a tree on the line from the camera to the Smiski? For a check.
+export function treeInTheWay(pose) {
+  const saved = TREES.slice();
+  if (!saved.length) return false;
+  if (clear(pose)) return false;
+  TREES.length = 0;
+  const houses = clear(pose);
+  TREES.push(...saved);
+  return houses;
 }
 
 // The houses (indexes into HOUSES) that stand on the line from the camera
@@ -195,6 +255,7 @@ export function makeBack(from, o = PLACE) {
 export function makeClose(spot, o = CLOSE, from = null, wait = null) {
   let t = 0, near = null, low = o.tilt, waited = 0;
   let held = null, go = [0, 0, 0], lift = 0;   // with `smooth`: the aim that glides, its speed, and the tilt's
+  let swing = null;   // the turn the camera is turning round to, kept while it stays clear
   return {
     step(dt, circle) {
       // The clock stops `after` seconds before the end of the stay while the
@@ -228,11 +289,21 @@ export function makeClose(spot, o = CLOSE, from = null, wait = null) {
       if (o.smooth) [tilt, lift] = glide(near.tilt, lift, goal, o.smooth.tilt, dt, o.smooth.rate);
       near = {...near, aim, tilt};
       // Right against a tall wall even the top view is blocked. Up there the
-      // camera is above every roof, so it may turn round to a clear side.
+      // camera is above every roof in the town, so it may turn round to a
+      // clear side. In a city street that side may be clear only low down,
+      // through a gap between two blocks, and the street is narrower than
+      // the unit to spare each side. Then the camera turns to the nearest
+      // side that is clear from where it is, which is down the street. Two
+      // sides can be as near as each other, so the camera keeps the side it
+      // chose while that side stays clear; it does not swing to and fro.
       if (near.tilt >= Math.min(66, top) - 1 && !sees(near.tilt)) {
-        const to = closeAt(at, near.turn, 1, o), d = ((to.turn - near.turn) % 360 + 540) % 360 - 180;
+        if (swing === null || !clear({...near, turn: swing}, 0)) {
+          swing = closeAt(at, near.turn, 1, o).turn;
+          if (!clear({...near, turn: swing}, 0)) find: for (let d = 15; d <= 180; d += 15) for (const s of [d, -d]) if (clear({...near, turn: near.turn + s}, 0)) { swing = near.turn + s; break find; }
+        }
+        const d = ((swing - near.turn) % 360 + 540) % 360 - 180;
         near.turn += Math.max(-most, Math.min(most, d));
-      }
+      } else swing = null;
       // On the way in and out the camera keeps its height until it is near,
       // and if the way still crosses a roof or a hill it goes up over it. A
       // flight that sets off `from` an earlier one starts there, so a second

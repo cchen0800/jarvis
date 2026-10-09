@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Mochi kept your flower. That means something.",
         "teach": "Ask her soon. A question is better than a guess.",
-        "laugh": "You made it snow in the bakery."
+        "laugh": "A quiet Mochi. Even the bread is worried."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You care about Mochi. That is why you asked.",
         "teach": "TJ pointed somewhere. Go and look there.",
-        "laugh": "TJ charges one snack per question."
+        "laugh": "TJ knows everything on this island. TJ will not say so."
       }
     },
     {
@@ -171,9 +171,9 @@
         "oops": "The sheet blew onto me, and everyone laughed. Mochi laughed the most."
       },
       "answers": {
-        "comfort": "She laughed. That is a good sign.",
+        "comfort": "She saw you there. That is a good sign.",
         "teach": "Small steps. You will talk to her soon.",
-        "laugh": "You were the best part of the film."
+        "laugh": "A film, a sheet and a whole town. Mochi was in the crowd too."
       }
     },
     {
@@ -182,7 +182,7 @@
       "with": "neko",
       "at": "square",
       "fits": "curious",
-      "news": "In the night, TJ carried a crust from Mochi's stall to your doormat.",
+      "news": "In the night, TJ carried a crust from Mochi's stall to {name}'s doormat.",
       "moment": "TJ left a crust of the flat roll on my doormat. I want to find out what TJ means.",
       "pep": {
         "curious": "Why that crust? Follow TJ and see.",
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You keep thinking about Mochi. That is kind.",
         "teach": "The word is short. You know it already.",
-        "laugh": "TJ gives the strangest tours."
+        "laugh": "Thinking all day. Your head must be tired."
       }
     }
   ]

@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "You got close to something new. That counts.",
         "teach": "Hide where you can see. Then you learn more.",
-        "laugh": "Mochi did not see you. The bread did."
+        "laugh": "Mochi talks to her bread. One day the bread will talk back."
       }
     },
     {
@@ -84,7 +84,7 @@
         "oops": "They shouted at a leaf, not at me. I found that out from inside a bush."
       },
       "answers": {
-        "comfort": "The guards salute the ones they like. They like you.",
+        "comfort": "The guards are loud, but they like a new face.",
         "teach": "A salute back is enough. Then walk on.",
         "laugh": "Somewhere, Sir Tibb is saying \"Indeed.\""
       }
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "That was your first hi. Mochi will remember it.",
         "teach": "Next time, add her name. Hi, Mochi.",
-        "laugh": "One word, and the whole market heard about it."
+        "laugh": "One small word. Mochi will talk about it all week."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "A week ago the market was just a smell. Now it knows you.",
         "teach": "Next market, say hi to one more person.",
-        "laugh": "You and TJ, napping at a bakery. A good life."
+        "laugh": "A whole day at a bakery. A good life."
       }
     }
   ]

@@ -47,9 +47,9 @@ class WeatherOnTheTv(unittest.TestCase):
 
     def test_the_page_hears_each_change_once(self):
         # fog, then sun; the unknown word is sun, which is no change; rain
-        # is not drawn yet (T027b), so it is sun too; no weather keeps it.
-        self.assertEqual(self.out["said"], ["fog", "sun"])
-        self.assertEqual(self.out["now"], "sun")
+        # is drawn since T027b; no weather keeps it.
+        self.assertEqual(self.out["said"], ["fog", "sun", "rain"])
+        self.assertEqual(self.out["now"], "rain")
 
     def test_fog_is_drawn_and_every_word_of_the_rules_is_known(self):
         rules = (ROOT / "homectl" / "island.py").read_text()

@@ -18,12 +18,13 @@ export const LATE = 0.15;   // a page draws the town this far behind the newest 
 
 const hundredths = v => Math.round(v * 100);
 // What a Smiski shows (life.js `show`) as a short list: x, z, turn (in
-// hundredths), pose, 1 for hidden + 2 for flipped; then, only as far as one
+// hundredths), pose, 1 for hidden + 2 for flipped + 4 for in a seat on the
+// train; then, only as far as one
 // of them is not its usual value: y, lean, roll, squash (hundredths), the
 // bubble, what it carries, and its height in tenths.
 const USUAL = [0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 12];
 export function packOne(s) {
-  const e = [hundredths(s.x), hundredths(s.z), hundredths(s.turn), s.pose, (s.hidden ? 1 : 0) | (s.flip ? 2 : 0),
+  const e = [hundredths(s.x), hundredths(s.z), hundredths(s.turn), s.pose, (s.hidden ? 1 : 0) | (s.flip ? 2 : 0) | (s.ride ? 4 : 0),
     hundredths(s.y), hundredths(s.lean), hundredths(s.roll), hundredths(s.squash), s.bubble || 0, s.carry || 0, Math.round(s.high * 10)];
   let n = e.length;
   while (n > 5 && e[n - 1] === USUAL[n - 1]) n--;
@@ -32,7 +33,7 @@ export function packOne(s) {
 }
 export function unpackOne(e) {
   const at = i => e[i] ?? USUAL[i];
-  return {x: e[0] / 100, z: e[1] / 100, turn: e[2] / 100, pose: e[3], hidden: !!(e[4] & 1), flip: !!(e[4] & 2),
+  return {x: e[0] / 100, z: e[1] / 100, turn: e[2] / 100, pose: e[3], hidden: !!(e[4] & 1), flip: !!(e[4] & 2), ride: !!(e[4] & 4),
     y: at(5) / 100, lean: at(6) / 100, roll: at(7) / 100, squash: at(8) / 100, bubble: at(9) || null, carry: at(10) || null, high: at(11) / 10};
 }
 // The whole town as lists (a whole picture, without `t` and `k`).
@@ -43,6 +44,7 @@ export function pack(life) {
     c: [hundredths(c.x), hundredths(c.z), hundredths(c.y), hundredths(c.turn), c.pose, hundredths(c.step), hundredths(c.tail)],
     b: [hundredths(b.x), hundredths(b.z), hundredths(b.spin), hundredths(b.ax), hundredths(b.az)],
     d: life.doors.map(d => [hundredths(d.open), d.inside]),
+    r: [hundredths(life.train.s), life.train.at],   // the train: how far along the line, and the station it stands at (-1 on the way)
   };
 }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -52,6 +54,7 @@ export function changes(was, now) {
   now.f.forEach((e, i) => { if (!same(e, was.f[i])) out.f[i] = e; });
   if (!same(now.c, was.c)) out.c = now.c;
   if (!same(now.b, was.b)) out.b = now.b;
+  if (!same(now.r, was.r)) out.r = now.r;
   now.d.forEach((e, i) => { if (!same(e, was.d[i])) (out.d ??= {})[i] = e; });
   return out;
 }
@@ -80,7 +83,7 @@ export function makeMirror(life) {
     if (!msg || typeof msg.t !== 'number') return false;
     if (msg.k) {
       if (!Array.isArray(msg.f) || msg.f.length !== life.folk.length) return false;
-      whole = {f: msg.f.slice(), c: msg.c, b: msg.b, d: msg.d.slice()};
+      whole = {f: msg.f.slice(), c: msg.c, b: msg.b, d: msg.d.slice(), r: msg.r};
       seen = whole.f.map(unpackOne);
       if (line.length && msg.t < line[line.length - 1].t) { line.length = 0; lead = null; }   // the town began again
     } else {
@@ -88,9 +91,10 @@ export function makeMirror(life) {
       for (const [i, e] of Object.entries(msg.f || {})) { whole.f[i] = e; seen[i] = unpackOne(e); }
       if (msg.c) whole.c = msg.c;
       if (msg.b) whole.b = msg.b;
+      if (msg.r) whole.r = msg.r;
       for (const [i, e] of Object.entries(msg.d || {})) whole.d[i] = e;
     }
-    line.push({t: msg.t, f: seen.slice(), c: whole.c, b: whole.b, d: whole.d.slice()});
+    line.push({t: msg.t, f: seen.slice(), c: whole.c, b: whole.b, d: whole.d.slice(), r: whole.r});
     if (line.length > 60) line.shift();
     // The fastest news sets the clock; it lets go slowly, so a clock that
     // drifts is followed.
@@ -128,6 +132,11 @@ export function makeMirror(life) {
     const ball = life.ball, ba = a.b, bb = b.b;
     Object.assign(ball, {x: mix(ba[0], bb[0], k) / 100, z: mix(ba[1], bb[1], k) / 100, spin: mix(ba[2], bb[2], k) / 100, ax: bb[3] / 100, az: bb[4] / 100});
     life.doors.forEach((d, i) => { const da = a.d[i], db = b.d[i]; d.open = mix(da[0], db[0], k) / 100; d.inside = db[1]; });
+    // The train goes one way round its ring: the short way from one picture to the next.
+    if (a.r && b.r && life.train) {
+      const ring = life.trainRing * 100, on = ((b.r[0] - a.r[0]) % ring + ring * 1.5) % ring - ring / 2;
+      life.train.s = ((a.r[0] + on * k) / 100 % life.trainRing + life.trainRing) % life.trainRing; life.train.at = (k < 0.5 ? a : b).r[1];
+    }
   }
   return {take, show, fresh, last};
 }

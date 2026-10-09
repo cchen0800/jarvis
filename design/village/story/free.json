@@ -32,9 +32,9 @@
     "oops": "I tripped and fed the ducks six buns. They looked very grateful."
    },
    "answers": {
-    "comfort": "The ducks had a great day because of you.",
+    "comfort": "Mochi had help today. That makes a long day short.",
     "teach": "Carry fewer at once. Two trips beat one tumble.",
-    "laugh": "Six buns to the ducks. They will tell their friends."
+    "laugh": "Mochi made too many buns. Somebody had to eat one."
    }
   },
   {
@@ -63,7 +63,7 @@
    "answers": {
     "comfort": "A fort that falls just gets built again.",
     "teach": "Next time, knock. Then say pickle.",
-    "laugh": "Guard of the pickle fort. What a job."
+    "laugh": "A fort with a password. The twins think of everything."
    }
   },
   {
@@ -90,9 +90,9 @@
     "oops": "I poked it, and it rolled down the hill. Kabu caught it at the bottom."
    },
    "answers": {
-    "comfort": "Kabu got a run, and Gus got a trip. Fine day.",
+    "comfort": "Kabu has a new crop, and a helper to go with it.",
     "teach": "Look first, poke later. Plants roll.",
-    "laugh": "A purple thing named Gus. Best crop yet."
+    "laugh": "A mystery plant on Kabu's farm. Best crop yet."
    }
   },
   {
@@ -121,7 +121,7 @@
    "answers": {
     "comfort": "The star will be there tomorrow. So will a name.",
     "teach": "Pick the name that makes you smile.",
-    "laugh": "Steve the star. He seems nice."
+    "laugh": "Naming a star. A very big job for a small Smiski."
    }
   },
   {
@@ -150,7 +150,7 @@
    "answers": {
     "comfort": "You were there for Tofu, and Tofu was there for you.",
     "teach": "Breathe out in the water, in when your face is up.",
-    "laugh": "Tofu saved you. Tofu will never stop telling it."
+    "laugh": "Tofu swims now. Tofu used to hide in a box."
    }
   },
   {
@@ -178,8 +178,8 @@
    },
    "answers": {
     "comfort": "Sitting with someone is a real gift.",
-    "teach": "A grump has a reason. Today it was a hat.",
-    "laugh": "You lost to Wasabi at grumpy. Nobody beats Wasabi."
+    "teach": "A grump has a reason. Ask, then wait.",
+    "laugh": "A morning with Wasabi. Nobody beats Wasabi at grumpy."
    }
   },
   {
@@ -237,7 +237,7 @@
    "answers": {
     "comfort": "Holding on for an hour is the hard part. You did it.",
     "teach": "Pull slowly. A fish gets tired before you do.",
-    "laugh": "A boot! Next time, the other boot."
+    "laugh": "Nori and the sea. One of them always has a story."
    }
   },
   {
@@ -266,7 +266,7 @@
    "answers": {
     "comfort": "Rail was glad you looked with her, even if she will not say so.",
     "teach": "The answer is often closer than you think.",
-    "laugh": "Blue feet all over town. Now everyone knows where you live."
+    "laugh": "A paint mystery at the skate spot. Very serious work."
    }
   },
   {
@@ -295,7 +295,7 @@
    "answers": {
     "comfort": "You went up the mountain for a friend. That is the whole thing.",
     "teach": "Look before you shake. Kettles are like that.",
-    "laugh": "A kettle with a plate for a lid. Very Yuzu."
+    "laugh": "A kettle up a mountain. Yuzu really needs her tea."
    }
   },
   {
@@ -324,7 +324,7 @@
    "answers": {
     "comfort": "A crowd clapped, and you were part of it. Good day.",
     "teach": "Breathe through your nose near ribbons.",
-    "laugh": "The bin has a ribbon now. Nobody else's bin does."
+    "laugh": "A speech for a bin. Dorbo never misses a chance."
    }
   },
   {
@@ -353,7 +353,7 @@
    "answers": {
     "comfort": "A soft hole is a fine place to fall.",
     "teach": "Feel the board with one foot before you stand on it.",
-    "laugh": "Bridge walker and hole tester. Busy day."
+    "laugh": "A bridge by the twins. Bring a spare board."
    }
   },
   {
@@ -382,7 +382,7 @@
    "answers": {
     "comfort": "The square was safe today, and you helped.",
     "teach": "A guard's best tool is waiting. You are good at it.",
-    "laugh": "Saluted by a knight and ignored by a snail. Fair day."
+    "laugh": "A whole morning guarding a snail. Fair day."
    }
   },
   {
@@ -411,7 +411,7 @@
    "answers": {
     "comfort": "Nobody is lonely with you around. Not even the moon.",
     "teach": "Sometimes keeping company means sitting very still.",
-    "laugh": "A moon choir. The island will talk about it for days."
+    "laugh": "A night with Luna and the moon. Nobody got much said."
    }
   },
   {
@@ -440,7 +440,7 @@
    "answers": {
     "comfort": "Mochi was brave because you were there. That is how it works.",
     "teach": "Counting together makes a scary thing smaller.",
-    "laugh": "Flour ghost. The scariest thing in the market."
+    "laugh": "Mochi and an oven. Only one of them was scared."
    }
   },
   {
@@ -469,7 +469,7 @@
    "answers": {
     "comfort": "The birds have a new home because of you.",
     "teach": "When a thing stops, look for what is stuck.",
-    "laugh": "Round once on a windmill. Most Smiskis never get to."
+    "laugh": "A windmill that stopped. Kabu talked to it, I bet."
    }
   },
   {
@@ -498,7 +498,7 @@
    "answers": {
     "comfort": "Tofu has a friend who stands guard. That is you.",
     "teach": "Give someone what they want, and they stop wanting yours.",
-    "laugh": "Sat on by a duck. Very few Smiskis can say that."
+    "laugh": "A duck and a teacup. Tofu had a very busy day."
    }
   },
   {
@@ -527,7 +527,7 @@
    "answers": {
     "comfort": "Nori got to rest today. You gave him that.",
     "teach": "Small circles and a soft cloth. Glass likes it gentle.",
-    "laugh": "Twice round the lamp. Nori wants to see it again tomorrow."
+    "laugh": "A shiny lamp. The boats will think it is new."
    }
   },
   {
@@ -536,7 +536,7 @@
    "at": "home",
    "level": 6,
    "fits": "curious",
-   "news": "Wasabi left a note on your door last night. It just says come by.",
+   "news": "Wasabi left a note on {name}'s door last night. It just says come by.",
    "moment": "Wasabi wants me to come by. He never asks, so I want to know why.",
    "pep": {
     "curious": "Go and see. Ask what he needs.",
@@ -556,7 +556,7 @@
    "answers": {
     "comfort": "Wasabi asked, and you came. That means a lot to him.",
     "teach": "When someone finally asks, just go.",
-    "laugh": "A whole door of notes. That is a long talk for Wasabi."
+    "laugh": "A visit with Wasabi. He will write about it, kindly."
    }
   },
   {
@@ -585,7 +585,7 @@
    "answers": {
     "comfort": "Rail trusted you to be at the end. That is a big thing for her.",
     "teach": "Eyes open is usually the better way.",
-    "laugh": "Two Smiskis in a net. The best catch of the week."
+    "laugh": "Rail with her eyes shut. Rail is braver than she says."
    }
   },
   {
@@ -614,7 +614,7 @@
    "answers": {
     "comfort": "You made Yuzu feel young today. That is a lovely thing.",
     "teach": "Going first makes it easier for everyone else.",
-    "laugh": "You made Old Yuzu laugh. Nobody else can say that."
+    "laugh": "Old Yuzu in the sea. Nobody will believe it."
    }
   },
   {
@@ -642,8 +642,8 @@
    },
    "answers": {
     "comfort": "You helped the mayor have his big day. He will thank you, at length.",
-    "teach": "When you lose your notes, say what you know.",
-    "laugh": "The mayor gave a speech about losing his speech. Very Dorbo."
+    "teach": "Short is hard. Help him cut one page at a time.",
+    "laugh": "Dorbo and a speech. He was never going to be brief."
    }
   },
   {
@@ -701,7 +701,7 @@
    "answers": {
     "comfort": "TJ chose you to sit with. Cats do not do that lightly.",
     "teach": "Sometimes the best thing to do is look.",
-    "laugh": "Nobody beats TJ at staring. Nobody ever will."
+    "laugh": "A day of looking with TJ. TJ is very good at it."
    }
   },
   {
@@ -730,7 +730,7 @@
    "answers": {
     "comfort": "Nav Nav had the best day ever, and you were there for it.",
     "teach": "Ask the frog before you crown it.",
-    "laugh": "King of the pond. We bow to you."
+    "laugh": "Crowning a frog. The twins have the best ideas."
    }
   },
   {
@@ -759,7 +759,7 @@
    "answers": {
     "comfort": "You knew the way, and you shared it.",
     "teach": "Leave early when the sun is the plan.",
-    "laugh": "A sunrise at lunch. Your tummy was right on time."
+    "laugh": "Up early for the sun. The sun was up earlier."
    }
   },
   {
@@ -817,7 +817,7 @@
    "answers": {
     "comfort": "You and Kabu make a strong team.",
     "teach": "Dig first, then pull. Roots hold tight.",
-    "laugh": "Beaten by a turnip. It happens to the best of us."
+    "laugh": "A turnip that big. Kabu will need a bigger shed."
    }
   }
  ]

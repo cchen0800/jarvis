@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "Your sprouts are a good thing. You grew them yourself.",
         "teach": "Stick, do not twist. One thing is easy to show.",
-        "laugh": "TJ thinks the boot is the thing. TJ may be right."
+        "laugh": "Your first thing at the market. Mochi has a rival now."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Every hello today was a brave one.",
         "teach": "Look at them when you say it. Then they smile back.",
-        "laugh": "The flour sack is shy too. Give it time."
+        "laugh": "One day at the stall, and the market says hello back."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Your sign says you are open. That is a big thing to say.",
         "teach": "Let paint dry before you sit. Count to a hundred.",
-        "laugh": "A walking sign. Nobody else has one of those."
+        "laugh": "A sign with a sprout on it. Very clear about what you sell."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You were kind to McGov. McGov will remember.",
         "teach": "Keep the new sign up high, away from tag games.",
-        "laugh": "Two blue feet. You could start a new look."
+        "laugh": "A sign by McGov and you. It says open, very loudly."
       }
     },
     {
@@ -137,14 +137,14 @@
         "oops": "A visitor asks a question, and {name} hides under the stall. Then it comes out and answers."
       },
       "evening": {
-        "great": "I ran my stall all morning! A visitor in a big hat liked my sprouts best.",
+        "great": "I talked so much that my voice went squeaky. I want to do it all again.",
         "ok": "A visitor bought one sprout for one shell. I said thank you twice, to be sure.",
         "oops": "I hid under the stall for a bit. Then I came out and answered, and she waited."
       },
       "answers": {
         "comfort": "You ran a whole stall. Two months ago you hid in a box.",
         "teach": "When someone asks, start with one word. The rest follows.",
-        "laugh": "Under the stall is the best seat at the market."
+        "laugh": "You ran a stall. Next you will want a hat that says boss."
       }
     },
     {
@@ -166,14 +166,14 @@
         "oops": "Rail skates by to look, sees everyone watching, and falls into the sprouts."
       },
       "evening": {
-        "great": "Rail said whatever, then said my sign is good. She bought a sprout with a shell.",
+        "great": "Rail paid with a shell. That shell sits on my shelf now, right in front.",
         "ok": "Rail said my sign was wonky and kicked it straight. Now it is very straight.",
         "oops": "Rail fell in my sprouts because everyone was watching. The sprouts are fine, and so is Rail."
       },
       "answers": {
         "comfort": "Rail came to see your stall. From Rail, that is a lot.",
         "teach": "Put your sign where skaters cannot reach it.",
-        "laugh": "The ground came up to say hi again."
+        "laugh": "Rail at your stall. The sprouts were very nervous."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You ran a stall on market day. Look at you.",
         "teach": "Save a few shells. Kabu sells good seeds.",
-        "laugh": "TJ had the best market day of anyone."
+        "laugh": "Market day with Mochi. Everyone smells of bread now."
       }
     }
   ]

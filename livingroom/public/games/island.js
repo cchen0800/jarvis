@@ -1188,12 +1188,202 @@ function stairAt(x, z) {
 }
 // The bridge of the main street over the stream: it rises `up` in its middle.
 const BRIDGE = {x0: -8.0, x1: -5.3, z: 1.2, wide: 1.9, up: 0.42};
+
+// ---- more islands, the bridges to them, and the railway ----
+// The banded house on top of Palm Key's hill, as in Chris's picture: a cube
+// in blue and white bands (seven blue, seven white, blue at the foot), with
+// a tall tan arch over a dark glass door on one face and a grey stone frame
+// with a tall barred window on the next. `turn` puts the corner between
+// those two faces at the front. Round it, in the house's own frame (x out of
+// the face opposite the arch, z out of the face with the window): a white
+// terrace off the arch, tan tiles before the window, steps down to a floor
+// in a red and white pattern lower on the hill, a white lounge round a fire
+// pit, two white benches on blue feet, a pile of rocks, and tall palms.
+const BANDED = {x: -57.9, z: 6.9, turn: Math.PI / 4, wide: 3.4, tall: 3.8, bands: 14,
+  terrace: [-4.8, -2.1, -1.7, 3.4], tiles: [-1.7, 1.7, 2.4, 3.4],   // each [x0, z0, x1, z1]
+  steps: [-5.8, -0.7, -4.8, 1.3], floor: [-8.0, -1.8, -5.8, 1.8], floorY: 1.1, lounge: [-4.0, 2.6],
+  rocks: [-57.6, 13.3],
+  // The white benches: [x, z, turn, the two points their seats are reached from].
+  benches: [[-54.9, 9.9, Math.PI / 4, 'pk3', 'pk2'], [-53.1, 8.0, Math.PI / 4, 'pk2', 'pk2']],
+  // The palms round it: [x, z, how tall, the way it leans].
+  palms: [[-61.9, 6.4, 4.6, 0.4], [-60.6, 4.2, 5.4, 0.2], [-59.6, 12.6, 4.4, 0.5], [-56.9, 10.9, 5.6, 0.3], [-54.3, 5.2, 5.8, 0.2], [-53.2, 6.5, 5.0, 0.5], [-52.0, 9.6, 5.4, 0.3], [-51.4, 7.4, 4.6, 0.6]]};
+// A place in the banded house's own frame, on the map.
+const bandedAt = (lx, lz) => [BANDED.x + lx * Math.cos(BANDED.turn) + lz * Math.sin(BANDED.turn), BANDED.z - lx * Math.sin(BANDED.turn) + lz * Math.cos(BANDED.turn)];
+// Chris, 2026-10-08: "make multiple islands with bridges in between and a
+// train that takes everyone places", "not too much forest", and a picture of
+// a house in blue and white bands on a hill of dry grass among palms ("make
+// the house look exactly like that").
+// Two more islands lie off the town's island: Palm Key off its left end, a
+// low hill with the banded house on top, and the far village behind the back
+// beach. A foot bridge joins each to the town's island. A railway on posts
+// runs in one ring over the water, and stops at a platform off each island.
+//
+// Each island: its middle, half its size each way, the wobble of its shore
+// (as LAND.waves), where its grass ends as "how far out" (sand lies beyond,
+// all the way round), and its hills: [x, z, how far each reaches, how high,
+// how wide its flat top is]. `pads` are level floors cut into a hill: [x, z,
+// turn, half its size each way, its height, how wide the bank round it is].
+const padOf = ([x0, z0, x1, z1], y, soft) => [...bandedAt((x0 + x1) / 2, (z0 + z1) / 2), BANDED.turn, (x1 - x0) / 2, (z1 - z0) / 2, y, soft];
+const ISLES = [
+  {name: 'key', x: -56, z: 7, rx: 14, rz: 11, grass: 0.8, waves: [[2, 0.03, 0.4], [3, 0.03, 2.0], [5, 0.012, 1.1]], hills: [[-57.5, 7.5, 8.6, 2.0, 4.4]], pads: [padOf(BANDED.floor, BANDED.floorY, 1.0)]},
+  {name: 'far', x: -2, z: -43, rx: 14.5, rz: 9.5, grass: 0.84, waves: [[2, 0.025, 1.3], [3, 0.03, 0.2], [4, 0.012, 2.6]], hills: [[7.2, -45.0, 4.2, 1.1, 1.2]]},
+  // Chris, 2026-10-09: "another big island the same size as the main one with
+  // different urban features". The city: as big as the town's island, flat,
+  // paved where the town has grass (CITY says what stands on it).
+  {name: 'city', x: 72, z: 4, rx: 28, rz: 18.5, grass: 0.9, urban: true, waves: [[2, 0.012, 0.8], [3, 0.018, 2.4], [5, 0.008, 0.3]], hills: []},
+];
+const isleOf = name => ISLES.find(t => t.name === name);
+const ISLE_WATER = 1.06;   // where the water starts on such an island, as "how far out"
+const isleWobble = (t, a) => t.waves.reduce((w, [n, c, p]) => w + c * Math.sin(n * a + p), 1);
+// The point on an island's edge at angle a (0 is its right end, 90 degrees
+// its front). k under 1 is a point further in.
+function isleShore(t, a, k = 1) {
+  const w = isleWobble(t, a) * k;
+  return [t.x + Math.cos(a) * t.rx * w, t.z + Math.sin(a) * t.rz * w];
+}
+const isleSand = (name, deg, k) => isleShore(isleOf(name), deg * DEG, k);
+// How far out a place is on an island: 1 on its edge, less on it.
+function isleOut(t, x, z) {
+  const lx = (x - t.x) / t.rx, lz = (z - t.z) / t.rz;
+  return Math.hypot(lx, lz) / isleWobble(t, Math.atan2(lz, lx));
+}
+// The island a place is on, or none.
+const isleAt = (x, z) => ISLES.find(t => isleOut(t, x, z) < ISLE_WATER);
+// The ground of one island: level grass, its hills, and an even beach down
+// to the sea all the way round. Under the water it goes on down.
+function isleSoil(t, x, z) {
+  const k = isleOut(t, x, z);
+  if (k >= ISLE_WATER) return SEA - (k - ISLE_WATER) * 6;
+  let y = 0;
+  for (const [hx, hz, reach, up, flat] of t.hills) {
+    const q = Math.max(0, (Math.hypot(x - hx, z - hz) - flat) / (reach - flat));
+    if (q < 1) y += up * (1 - q * q) ** 2;
+  }
+  for (const [px, pz, turn, hu, hv, py, soft] of t.pads || []) {
+    const dx = x - px, dz = z - pz, u = dx * Math.cos(turn) - dz * Math.sin(turn), v = dx * Math.sin(turn) + dz * Math.cos(turn);
+    const d = Math.hypot(Math.max(0, Math.abs(u) - hu), Math.max(0, Math.abs(v) - hv)) / soft;
+    if (d < 1) y = py + (y - py) * d * d * (3 - 2 * d);
+  }
+  return k > t.grass ? y + (SEA - y) * (k - t.grass) / (ISLE_WATER - t.grass) : y;
+}
+// The ground with no deck on it: the town's island or another.
+function landAt(x, z) {
+  let y = Math.max(soil(x, z), tierAt(x, z), stairAt(x, z));
+  for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
+  return y;
+}
+// The wooden decks over the water: the two foot bridges, and at each station
+// a walk from the grass out to the platform. A deck runs straight from `a`
+// to `b`, `wide` across, from the height `ya` to `yb`, and rises `arch` more
+// in its middle. An end on land is at the height of the ground there.
+const PLATFORM = 0.05;   // how high a platform is: level with the low ground
+const deck = (name, a, b, wide, arch = 0, more = {}) => ({name, a, b, wide, arch, long: Math.hypot(b[0] - a[0], b[1] - a[1]), ya: landAt(...a), yb: landAt(...b), ...more});
+const DECKS = [
+  deck('west', [-27.5, 0.2], [-45.2, 6.0], 2.0, 1.0),                                     // the bridge to Palm Key
+  deck('north', sand(-80.5, 0.93), [2.3, -35.8], 2.0, 2.3),                               // the bridge to the far village: high, so the train runs under it
+  deck('townWalk', [-27.5, -1.55], [-38.5, -1.55], 1.6, 0, {yb: PLATFORM}),               // the town's station, off the left end
+  deck('keyWalk', [-56.0, -1.2], [-56.0, -4.2], 1.5, 0, {yb: PLATFORM}),                  // Palm Key's
+  deck('keyPlat', [-58.2, -4.75], [-53.8, -4.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('farWalk', [-12.0, -39.0], [-12.0, -29.4], 1.5, 0, {yb: PLATFORM}),                // the far village's, on its side towards the town
+  deck('farPlat', [-14.2, -28.75], [-9.8, -28.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('east', sand(22, 0.95), [47.2, 5.0], 2.0, 1.0),                                     // the bridge to the city
+  deck('cityWalk', [72.0, -12.3], [72.0, -19.1], 1.6, 0, {yb: PLATFORM}),                  // the city's station, off its back
+  deck('cityPlat', [69.6, -19.75], [74.4, -19.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+];
+const deckOf = name => DECKS.find(d => d.name === name);
+// The height of a deck at a place, or null off it.
+function deckAt(d, x, z) {
+  const dx = d.b[0] - d.a[0], dz = d.b[1] - d.a[1], t = ((x - d.a[0]) * dx + (z - d.a[1]) * dz) / (d.long * d.long);
+  if (t < 0 || t > 1 || Math.abs((x - d.a[0]) * dz - (z - d.a[1]) * dx) / d.long > d.wide / 2) return null;
+  return d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
+}
+// The railway: one ring, on posts over the water. It is given as corners,
+// each [x, z, how wide the curve there is], in the order the train runs:
+// past the town's platform, along Palm Key's back shore, out round the open
+// sea, east behind the far village to beyond the city, back west past the
+// city's platform, under the north bridge, past the far village's platform,
+// and back along the mountain's shore.
+// `y` is the top of its deck: the floor of a car is level with a platform.
+const RAILWAY = {y: PLATFORM - 0.3, speed: 8, push: 3.5, stop: 9,
+  corners: [[-31.6, -2.9, 4], [-41.5, -2.9, 8], [-49.5, -6.0, 8], [-66.0, -6.0, 6], [-62.0, -30.0, 10], [-40.0, -57.5, 10], [90.0, -57.5, 14], [90.0, -21.0, 8],
+    [40.0, -21.0, 10], [12.0, -27.5, 10], [-19.1, -27.5, 8], [-31.6, -16.0, 8]]};
+// The line itself: a point every `step` units along it, straight between the
+// corners and round at each one.
+const TRACK = (() => {
+  const C = RAILWAY.corners, n = C.length, raw = [];
+  for (let i = 0; i < n; i++) {
+    const [px, pz, r] = C[i], [ax, az] = C[(i + n - 1) % n], [bx, bz] = C[(i + 1) % n];
+    const ux = px - ax, uz = pz - az, ul = Math.hypot(ux, uz), vx = bx - px, vz = bz - pz, vl = Math.hypot(vx, vz);
+    const u = [ux / ul, uz / ul], v = [vx / vl, vz / vl], turn = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+    const cut = r * Math.tan(Math.abs(turn) / 2), side = Math.sign(turn) || 1;
+    const from = [px - u[0] * cut, pz - u[1] * cut], mid = [from[0] - u[1] * r * side, from[1] + u[0] * r * side];
+    const a0 = Math.atan2(from[1] - mid[1], from[0] - mid[0]), steps = Math.max(2, Math.ceil(Math.abs(turn) * r / 0.2));
+    for (let k = 0; k <= steps; k++) raw.push([mid[0] + Math.cos(a0 + turn * k / steps) * r, mid[1] + Math.sin(a0 + turn * k / steps) * r]);
+  }
+  // Even steps all the way round.
+  const step = 0.2, pts = [raw[0]];
+  let left = step;
+  for (let i = 0; i < raw.length; i++) {
+    let [x, z] = raw[i];
+    const [bx, bz] = raw[(i + 1) % raw.length];
+    let d = Math.hypot(bx - x, bz - z);
+    while (d >= left) { x += (bx - x) / d * left; z += (bz - z) / d * left; d -= left; left = step; pts.push([x, z]); }
+    left -= d;
+  }
+  if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < step / 2) pts.pop();
+  return {pts, step, long: pts.length * step};
+})();
+// Where the line is `s` units along it: [x, z, the turn a car faces there].
+function railAt(s) {
+  const n = TRACK.pts.length, f = ((s / TRACK.step) % n + n) % n, i = Math.floor(f), t = f - i, a = TRACK.pts[i], b = TRACK.pts[(i + 1) % n];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])];
+}
+// The train: an engine and two open cars. Each is `long`; `gap` is from the
+// middle of one to the middle of the next. A car has four seats, two and
+// two: [to the car's right, towards its front]. `floor` is how high a car's
+// floor is over the deck of the line.
+const TRAIN = {long: 2.3, wide: 1.0, gap: 2.6, cars: 2, floor: 0.3, seats: [[-0.24, 0.5], [0.24, 0.5], [-0.24, -0.45], [0.24, -0.45]]};
+// Is a place on the deck of the line? (A point of the line is near, found
+// through a table of the squares the line crosses.)
+const NEAR_RAIL = new Map(), railCell = (x, z) => Math.floor(x / 2) * 1000 + Math.floor(z / 2);
+TRACK.pts.forEach((p, i) => { const k = railCell(...p); NEAR_RAIL.has(k) ? NEAR_RAIL.get(k).push(i) : NEAR_RAIL.set(k, [i]); });
+function onRail(x, z, wide = 0.62) {
+  for (const dx of [-2, 0, 2]) for (const dz of [-2, 0, 2]) {
+    for (const i of NEAR_RAIL.get(railCell(x + dx, z + dz)) || []) if (Math.hypot(TRACK.pts[i][0] - x, TRACK.pts[i][1] - z) < wide) return true;
+  }
+  return false;
+}
+// The stations, in the order the train stops at them: the named point in
+// the middle of its platform, where that is, and how far along the line the
+// engine stands when the two cars are at the platform.
+const station = (name, node, at) => {
+  let s = 0, best = Infinity;
+  TRACK.pts.forEach(([x, z], i) => { const d = Math.hypot(x - at[0], z - at[1]); if (d < best) { best = d; s = i * TRACK.step; } });
+  return {name, node, at, s: (s + TRAIN.gap * 1.5) % TRACK.long};
+};
+const STATIONS = [station('town', 'st1', [-36.5, -1.55]), station('key', 'st2', [-56.0, -4.75]), station('city', 'st4', [72.0, -19.75]), station('far', 'st3', [-12.0, -28.75])];
+const stationOf = name => STATIONS.find(st => st.name === name);
+// Where seat `n` is when the engine is `s` along the line: [x, y, z, the turn
+// a rider faces]. Seats 0 to 3 are in the first car, 4 to 7 in the second.
+function seatAt(s, n) {
+  const car = Math.floor(n / TRAIN.seats.length), [side, fore] = TRAIN.seats[n % TRAIN.seats.length];
+  const [x, z, turn] = railAt(s - TRAIN.gap * (car + 1) + fore), fx = Math.sin(turn), fz = Math.cos(turn);
+  return [x + fz * side, RAILWAY.y + TRAIN.floor, z - fx * side, turn];
+}
+
 // What a Smiski stands on: the ground, a step of the high ground, a stair,
-// the bridge, or the deck of the pier.
+// the bridge, the deck of the pier, another island, or a deck over the water.
 function high(x, z) {
   let y = Math.max(soil(x, z), tierAt(x, z), stairAt(x, z));
   if (Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1) y = Math.max(y, BRIDGE.up * Math.sin(Math.PI * (x - BRIDGE.x0) / (BRIDGE.x1 - BRIDGE.x0)));
   if (Math.abs(x - PIER.x) < PIER.wide / 2 && z > PIER.z0 && z < PIER.z1) y = Math.max(y, PIER.y);
+  if (x < -24 || z < -14 || x > 24) {   // only out there are there more islands and decks
+    for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
+    for (const d of DECKS) { const h = deckAt(d, x, z); if (h !== null) y = Math.max(y, h); }
+    // The line itself counts as level with a platform, so a rider's height
+    // has no step in it as it gets on or off. Nobody walks there (`wrongAt`).
+    if (y < PLATFORM && onRail(x, z, 0.75)) y = PLATFORM;
+  }
   return y;
 }
 
@@ -1278,6 +1468,10 @@ function extent() {
   pts.push([PIER.x - PIER.wide / 2, PIER.y, PIER.z1 + 0.3], [PIER.x + PIER.wide / 2, PIER.y, PIER.z1 + 0.3]);
   for (const [x, z, r] of ISLETS) pts.push([x - r, SEA, z], [x + r, SEA, z], [x, SEA, z - r], [x, SEA, z + r], [x, SEA + 3.2, z]);
   pts.push([TOWER[0], top('P2') + 7.0, TOWER[1]], [LIGHT[0], top('L1') + 5.5, LIGHT[1]], [PEAK[0], top('M3') + 3.7, PEAK[1]], [MILL[0], 1.5 + 4.9, MILL[1]], [0, 4.8, -9.3]);
+  // The two more islands' waterlines, the top of the banded house's palms, and the railway with a train on it.
+  for (const t of ISLES) for (let i = 0; i < 48; i++) { const [x, z] = isleShore(t, i / 48 * Math.PI * 2, ISLE_WATER); pts.push([x, SEA, z]); }
+  pts.push([BANDED.x, 2.0 + BANDED.tall + 2.6, BANDED.z], [76.4, 22, 0.4]);   // the top of the city's tall tower (CITY.tower, which comes later)
+  for (const [x, z] of RAILWAY.corners) pts.push([x, RAILWAY.y + 1.6, z]);
   return pts;
 }
 // The middle of all that, seen from above: the camera circles this point.
@@ -1344,7 +1538,66 @@ const LAMPS = [
   [-7.8, 14.9], [-1.6, 14.9], [1.6, 14.9], [4.8, 14.9], [10.2, 14.9],                                                                   // the harbour walk
   [7.8, -6.7], [11.4, -6.7], [-15.9, -3.95], [-19.7, -3.95], [-5.4, -13.4],                                                              // the heights and the mountain
   [-6.0, 17.2], [6.0, 17.2],                                                                                                            // the quay
+  [-26.6, -2.6], [-48.6, 6.6], [-55.3, 12.9], [-56.9, 0.4],                                                                             // the town's station, and Palm Key
+  [-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0],                                              // the far village
+  ...[[-14.5, 9.3], [-6, 9.3], [6.6, 9.3], [-19.0, -1.3], [-11.85, -1.3], [-7.0, -1.3], [1.4, -6.4], [7.0, -1.3], [-1.4, -11.6], [1.4, -11.6], [-22.5, -1.4], [-22.5, 1.6], [4.0, 6.2]].map(([x, z]) => [72 + x, 4 + z]),   // the city
 ];
+// The far village's houses. They are closed: nobody lives in them yet, so
+// they are not in HOUSES, and the town's homes stay as they were.
+const FAR_HOUSES = [
+  {x: -8.8, z: -46.4, turn: 0, kind: 'gable', floors: 1, wall: 2, roof: 6, w: 1.7, d: 1.5, size: 1},
+  {x: -5.2, z: -46.5, turn: 0, kind: 'cap', floors: 1, wall: 5, roof: 2, w: 1.4, d: 1.5, size: 1},
+  {x: 1.4, z: -46.6, turn: 0, kind: 'peak', floors: 2, wall: 7, roof: 3, w: 1.7, d: 1.5, size: 1},
+  {x: -8.4, z: -39.9, turn: Math.PI, kind: 'gable', floors: 1, wall: 0, roof: 1, w: 1.7, d: 1.5, size: 1},
+  {x: -3.9, z: -39.7, turn: Math.PI, kind: 'flat', floors: 2, wall: 3, roof: 5, w: 1.7, d: 1.5, size: 1},
+  {x: 5.6, z: -40.4, turn: Math.PI, kind: 'cap', floors: 1, wall: 6, roof: 0, w: 1.4, d: 1.5, size: 1},
+];
+// The far village's own benches, as BENCHES.
+const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']];
+// ---- the city (Chris, 2026-10-09: "another big island the same size as
+// the main one with different urban features") ----
+// Everything here is in the city's own frame: x from its middle to the
+// right, z to the front. `cityAt` puts such a place on the map. Three
+// streets run left to right (the middle one, the avenue, from the bridge to
+// the stadium) and four run front to back. Between them stand the blocks.
+const cityAt = (lx, lz) => [72 + lx, 4 + lz];
+const CITY = {
+  across: [-16, -8, 0, 8], along: [-7, 0, 7],   // the streets: those that run front to back at these x, those left to right at these z (0 is the avenue)
+  street: 1.5, avenue: 2.0,                     // how wide
+  prom: [10.5, -17, 12.5],                      // the walk along the sea: its z, and from x to x
+  // The buildings: [x, z, wide, deep, floors, kind, wall colour]. A kind is
+  // 'flats' (rows of windows and a tank on the roof), 'glass' (an office in
+  // glass, a white line at each floor), 'brick' (a grid of windows), or
+  // 'shop' (low, a big window and an awning, its front to the avenue).
+  buildings: [
+    [-13.4, -3.5, 2.8, 4.6, 6, 'flats', '#f2c9a7'], [-10.4, -3.5, 2.6, 4.6, 8, 'flats', '#cfe0ef'],
+    [-5.3, -4.0, 2.8, 3.4, 13, 'glass', '#6fa8d6'], [-2.3, -3.0, 2.2, 3.6, 9, 'glass', '#89c2b9'],
+    [-13.9, 2.4, 1.9, 2.4, 2, 'shop', '#f6dde0'], [-12.0, 2.4, 1.9, 2.4, 2, 'shop', '#fbefc4'], [-10.1, 2.4, 1.9, 2.4, 2, 'shop', '#e3ecdf'], [-12.0, 5.0, 5.8, 1.6, 4, 'brick', '#c8735a'],
+    [-5.0, 3.5, 3.4, 3.4, 18, 'glass', '#5d93cf'], [-2.0, 2.4, 1.8, 2.4, 10, 'brick', '#d98c6a'], [-2.0, 5.0, 1.8, 1.6, 6, 'flats', '#ece3f3'],
+    [-13.6, -9.8, 3.4, 2.6, 3, 'brick', '#b8664f'], [-9.8, -9.9, 3.2, 2.6, 5, 'flats', '#fbf1dc'], [-5.6, -9.9, 3.2, 2.6, 4, 'flats', '#dfe8f2'],
+    [15.5, 9.4, 3.0, 2.4, 11, 'flats', '#f6f1e6'], [-20.0, -6.8, 3.0, 2.6, 6, 'brick', '#c8735a'], [10.0, -10.6, 3.6, 2.0, 2, 'brick', '#a8b4c0'],
+  ],
+  tower: [4.4, -3.6],                 // the city's tall tower, in the middle of the plaza
+  plaza: [0.9, -6.1, 7.1, -0.9],      // [x0, z0, x1, z1]
+  park: [0.9, 0.9, 7.1, 6.1],
+  hall: [4.2, -9.9, 4.6, 2.8],        // the station hall: x, z, wide, deep
+  stadium: [16.6, 0.3, 6.2, 5.0],     // its middle, and half its size each way
+  yard: [13.4, -10.4, 18.6, -6.4],    // the harbour's yard of containers
+  crane: [16.8, -8.4],
+  wheel: [-11.0, 13.2],               // the big wheel by the sea
+  stop: [-19.6, -1.9],                // the bus stop on the landing from the bridge
+  cafe: [[1.6, 8.8], [3.6, 8.8], [5.6, 8.8]],   // café tables between the street and the walk by the sea
+};
+// The city's ground plan as boxes nobody walks into: [x0, z0, x1, z1, name], on the map.
+const CITY_BLOCKS = (() => {
+  const box = (lx, lz, w, d, name) => [...cityAt(lx - w / 2, lz - d / 2), ...cityAt(lx + w / 2, lz + d / 2), name];
+  const [sx, sz, srx, srz] = CITY.stadium, [y0, y1] = [cityAt(CITY.yard[0], CITY.yard[1]), cityAt(CITY.yard[2], CITY.yard[3])];
+  return [...CITY.buildings.map(([lx, lz, w, d]) => box(lx, lz, w, d, 'building')), box(CITY.hall[0], CITY.hall[1], CITY.hall[2], CITY.hall[3], 'station hall'),
+    [...y0, ...y1, 'container yard'], box(CITY.wheel[0], CITY.wheel[1] - 0.4, 3.4, 2.4, 'big wheel'), box(CITY.stop[0], CITY.stop[1], 1.7, 0.7, 'bus stop'),
+    box(sx, sz, srx * 1.42, srz * 1.42, 'stadium')];   // the stadium's middle box; its round ends are in STADIUM_AT
+})();
+const inStadium = (x, z) => { const [lx, lz, rx, rz] = CITY.stadium, [cx, cz] = cityAt(lx, lz); return ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 < 1; };
+const cityBlockAt = (x, z) => x > 40 && (CITY_BLOCKS.find(([x0, z0, x1, z1, n]) => n !== 'stadium' && x > x0 && x < x1 && z > z0 && z < z1) || (inStadium(x, z) ? [0, 0, 0, 'stadium'] : null));
 // The benches: [x, z, turn, the two points its seats are reached from].
 const BENCHES = [
   [10.2, 3.2, -0.25, 'k4', 'k3'], [-12.3, 7.7, Math.PI, 'w1', 'w1'],            // behind the skate spot, by the playground
@@ -1436,6 +1689,58 @@ const EDGES = [
   ['y0', 'y1', WAY], ['y1', 'y2', WAY], ['y1', 'j1', 0.3], ['j1', 'j2', 0.3], ['j2', 'j3', 0.3],
   ['dw3', 'sl1', LANE], ['sl1', 'sl2', WAY], ['sl2', 'sl3', WAY], ['de4', 'sr1', PATH], ['sr1', 'sr2', WAY], ['sr2', 'sr3', WAY],
 ];
+// The other islands' points, and the ways to them and on them.
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+Object.assign(NODES, {
+  // from the left end of the main street: the bridge to Palm Key, and the walk out to the town's platform
+  wa0: [-25.6, -0.4], wa1: deckOf('west').a, wa2: mid(deckOf('west').a, deckOf('west').b), wa3: deckOf('west').b,
+  ws0: deckOf('townWalk').a, ws1: [-33.0, -1.55], st1: STATIONS[0].at,
+  // Palm Key: up the hill to the banded house, its terrace and its red floor; from its platform; down to its beach
+  pk1: [-49.4, 8.2], pk2: [-52.6, 10.4], pk3: [-56.4, 11.7], pk4: [-60.0, 9.6], pk5: [-62.4, 11.6],
+  ks0: deckOf('keyWalk').a, st2: STATIONS[1].at, ks1: [-53.4, 2.2], ks2: [-51.6, 6.4],
+  kb0: [-56.0, 15.6], kb1: isleSand('key', 70, 0.9), kb2: isleSand('key', 105, 0.9),
+  // from the back beach: the bridge to the far village
+  nb0: deckOf('north').a, nb1: mid(deckOf('north').a, deckOf('north').b), nb2: deckOf('north').b,
+  // the far village: its lane, its small square, its platform, its hill and its beach
+  fv1: [2.2, -38.4], fv2: [2.0, -43.0], fv3: [-2.0, -43.0], fv4: [-6.5, -43.0], fv5: [-10.5, -43.0], fs0: deckOf('farWalk').a, st3: stationOf('far').at,
+  fv6: [5.4, -43.3], fv7: [6.3, -44.5], fb0: [-2.0, -47.6], fb1: isleSand('far', -100, 0.9), fb2: isleSand('far', -72, 0.9),
+});
+// The city: a point where each two streets cross (c, then which street
+// across, then which along), the bridge over from the town's right beach,
+// the landing, the station, the walk by the sea, the stadium's gate, the
+// harbour, the park, and the beach.
+{
+  const N = {};
+  CITY.across.forEach((x, i) => CITY.along.forEach((z, j) => { N[`c${i}${j}`] = cityAt(x, z); }));
+  CITY.across.forEach((x, i) => { N[`cp${i}`] = cityAt(x, CITY.prom[0]); });
+  Object.assign(NODES, N, {
+    eb0: deckOf('east').a, eb1: mid(deckOf('east').a, deckOf('east').b), eb2: deckOf('east').b, cw0: cityAt(-20.5, 0),
+    cn0: cityAt(0, -10.2), ct0: deckOf('cityWalk').a, st4: stationOf('city').at, cp4: cityAt(CITY.prom[2], CITY.prom[0]),
+    cg0: cityAt(9.7, 0), ch0: cityAt(12.2, -8.6), ck0: cityAt(4, 3.5), cb1: cityAt(-6, 16.9), cb2: cityAt(4, 16.9),
+  });
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) EDGES.push([`c${i}${j}`, `c${i + 1}${j}`, WAY]);
+  for (let i = 0; i < 4; i++) EDGES.push([`c${i}0`, `c${i}1`, WAY], [`c${i}1`, `c${i}2`, WAY], [`c${i}2`, `cp${i}`, WAY]);
+  EDGES.push(['cp0', 'cp1', WAY], ['cp1', 'cp2', WAY], ['cp2', 'cp3', WAY], ['cp3', 'cp4', WAY],
+    ['r7', 'eb0', PATH], ['sr3', 'eb0', WAY], ['eb0', 'eb1', 0.25], ['eb1', 'eb2', 0.25], ['eb2', 'cw0', PATH], ['cw0', 'c01', WAY],
+    ['c20', 'cn0', WAY], ['cn0', 'ct0', PATH], ['ct0', 'st4', 0.2],
+    ['c31', 'cg0', WAY], ['c30', 'ch0', PATH], ['c21', 'ck0', PATH], ['ck0', 'c32', PATH], ['cp1', 'cb1', PATH], ['cp2', 'cb2', PATH], ['cb1', 'cb2', WAY]);
+}
+EDGES.push(
+  ['vl', 'wa0', PATH], ['wa0', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa0', 'ws0', PATH], ['ws0', 'ws1', 0.2], ['ws1', 'st1', 0.2],
+  ['wa3', 'pk1', PATH], ['pk1', 'pk2', PATH], ['pk2', 'pk3', PATH], ['pk3', 'pk4', PATH], ['pk4', 'pk5', PATH],
+  ['ks0', 'st2', 0.2], ['ks0', 'ks1', PATH], ['ks1', 'ks2', PATH], ['ks2', 'pk1', PATH],
+  ['pk3', 'kb0', PATH], ['kb0', 'kb1', WAY], ['kb0', 'kb2', WAY], ['kb1', 'kb2', WAY],
+  ['bb2', 'nb0', PATH], ['nb0', 'nb1', 0.25], ['nb1', 'nb2', 0.25],
+  ['nb2', 'fv1', PATH], ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
+  ['fv2', 'fv6', PATH], ['fv6', 'fv7', PATH], ['fv3', 'fb0', PATH], ['fb0', 'fb1', WAY], ['fb0', 'fb2', WAY], ['fb1', 'fb2', WAY],
+);
+// The railway as ways: from each platform to the next one, the way the train
+// runs. [from, to, how far along the line that is]. A walk that is shorter
+// by train takes it (life.js).
+const RAILS = STATIONS.map((st, i) => {
+  const to = STATIONS[(i + 1) % STATIONS.length];
+  return [st.node, to.node, ((to.s - st.s) % TRACK.long + TRACK.long) % TRACK.long];
+});
 // The ways that are streets (painted as streets); the rest are worn paths.
 const STREETS = /^(vl|vr|[lrcqed]\w+) (vl|vr|[lrcqed]\w+)$/;
 // The points a game of tag stays on: the park and the lawn in front.
@@ -1451,12 +1756,13 @@ const PLACES = [];
 const place = p => { PLACES.push({...p, id: PLACES.length, near: p.near || nearest(p.via || p.at)}); return PLACES.length - 1; };
 const pair = (a, b) => { PLACES[a].next = b; PLACES[b].next = a; };
 // The benches: two seats on each, reached around the end of the bench.
-BENCHES.forEach(([x, z, turn, nearA, nearB]) => {
+const benchSeats = ([x, z, turn, nearA, nearB]) => {
   const [fx, fz] = ahead(turn), seat = k => [x + k * fz, z - k * fx];   // k units to the bench's own right
   const side = k => [x + k * fz + 0.2 * fx, z - k * fx + 0.2 * fz];
   pair(place({kind: 'bench', pose: 'perch', at: seat(0.25), turn, via: side(0.85), near: nearA}),
     place({kind: 'bench', pose: 'perch', at: seat(-0.25), turn, via: side(-0.85), near: nearB}));
-});
+};
+BENCHES.forEach(benchSeats);
 // The rim of the fountain: four seats that face out, towards the front.
 const RIM = [-78, -26, 26, 78].map(deg => {
   const [fx, fz] = ahead(deg * DEG);
@@ -1512,8 +1818,40 @@ const LAWNS = [[-2.7, 6.1, 20, 'c3'], [-2.0, 4.5, -25, 'c3'], [-3.5, 10.5, 15, '
   [-2.4, -12.7, 170, 'vc'], [2.3, -8.5, -20, 've'], [-5.6, -12.6, 90, 'm4'], [-7.3, -10.6, -110, 'm4'], [-10.6, -5.6, 10, 'm1'],
   [-11.8, -10.6, 60, 'n2'], [-16.9, -14.4, 150, 'o3'], [15.2, -12.4, 160, 'gv'], [7.4, -6.1, 10, 'e1'], [18.9, -9.7, -20, 'x1'], [27.4, 2.6, 30, 't1']];
 for (const [x, z, deg, near] of LAWNS) place({kind: 'grass', pose: 'hug', at: [x, z], turn: deg * DEG, near});
-// Where a few stand in a ring and talk: the corners of the square.
-const RINGS = [[-2.15, 1.95], [2.15, 1.95], [-2.15, -1.95], [2.15, -1.95]].map(([x, z]) => [SQUARE.x + x, SQUARE.z + z]);
+// The other islands' places come last, so the town's own keep their numbers:
+// the white benches by the banded house and the far village's benches, a look
+// out from the terrace and from the far village's hill, and sand and grass
+// to sit on.
+BANDED.benches.forEach(benchSeats);
+FAR_BENCHES.forEach(benchSeats);
+look(bandedAt(-4.35, -0.5), bandedAt(-4.35, -1.5), -45, 'pk4');   // at the edge of the terrace, over the red floor to the sea
+look([8.6, -46.6], [9.1, -45.5], 90, 'fv7');
+// The city's: benches on the walk by the sea and in the park, and views of
+// the harbour, into the stadium, of the big wheel and of the tower.
+const CITY_BENCHES = [[...cityAt(-14.6, 11.9), 0, 'cp0', 'cp0'], [...cityAt(-4, 11.9), 0, 'cp1', 'cp2'], [...cityAt(4, 11.9), 0, 'cp2', 'cp3'], [...cityAt(10.2, 11.9), 0, 'cp3', 'cp4'],
+  [...cityAt(5.6, 1.6), -40 * DEG, 'ck0', 'ck0'], [...cityAt(2.4, 5.4), 140 * DEG, 'ck0', 'ck0']];
+CITY_BENCHES.forEach(benchSeats);
+look(cityAt(12.6, -9.2), cityAt(12.6, -8.0), 80, 'ch0');
+look(cityAt(9.6, -1.1), cityAt(9.6, 1.1), 90, 'cg0');
+look(cityAt(-11.6, 9.0), cityAt(-10.4, 9.0), 0, 'cp1');
+look(cityAt(2.0, -1.9), cityAt(1.6, -2.7), 125, 'c21');
+// Each is [island, degrees round it, how far out, pose, the point it is reached from].
+const ISLE_SANDS = [['key', 72, 0.95, 'sit', 'kb1'], ['key', 65, 0.94, 'hug', 'kb1'], ['key', 103, 0.95, 'sit', 'kb2'], ['key', 110, 0.96, 'stand', 'kb2'],
+  ['far', -104, 0.96, 'sit', 'fb1'], ['far', -97, 0.95, 'hug', 'fb1'], ['far', -75, 0.96, 'sit', 'fb2'], ['far', -68, 0.96, 'stand', 'fb2'],
+  ['city', 100, 0.95, 'sit', 'cb1'], ['city', 106, 0.95, 'hug', 'cb1'], ['city', 80, 0.95, 'sit', 'cb2'], ['city', 86, 0.96, 'stand', 'cb2']];
+{
+  const ids = ISLE_SANDS.map(([name, deg, k, pose, near]) => {
+    const t = isleOf(name);
+    return place({kind: 'beach', pose, at: isleSand(name, deg, k), turn: Math.atan2(Math.cos(deg * DEG) * t.rx, Math.sin(deg * DEG) * t.rz), near});
+  });
+  for (let i = 0; i < ids.length; i += 2) pair(ids[i], ids[i + 1]);
+}
+const ISLE_LAWNS = [[-50.4, 4.4, 40, 'ks2'], [-58.4, 14.0, -20, 'kb0'], [-48.6, 10.4, 60, 'pk1'], [-11.6, -44.7, 100, 'fv5'], [4.2, -41.5, -30, 'fv2'], [-5.9, -41.6, 20, 'fv4'],
+  [...cityAt(6.0, 5.6), 200, 'ck0'], [...cityAt(1.6, 3.8), 60, 'ck0']];
+for (const [x, z, deg, near] of ISLE_LAWNS) place({kind: 'grass', pose: 'hug', at: [x, z], turn: deg * DEG, near});
+// Where a few stand in a ring and talk: the corners of the square, and two
+// in the city's plaza.
+const RINGS = [[-2.15, 1.95], [2.15, 1.95], [-2.15, -1.95], [2.15, -1.95]].map(([x, z]) => [SQUARE.x + x, SQUARE.z + z]).concat([cityAt(2.4, -5.6), cityAt(6.4, -1.8)]);
 // Where a skater stops for a rest, at the edge of the court: [x, z, turn].
 const RESTS = [[0.9, 1.45, 0], [-2.1, -1.35, 0], [-0.85, -1.35, 0], [0.4, -1.35, 0], [-2.55, 0.2, -90]].map(([x, z, deg]) => [SKATE.x + x, SKATE.z + z, deg]);
 
@@ -1654,11 +1992,16 @@ const inHouseAt = (x, z, m = 0) => HOUSES.findIndex(h => {
 });
 const SOLIDS = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEAK, 1.5, 'peak'], [...MILL, 0.8, 'windmill'], [SQUARE.x, SQUARE.z, 1.14, 'fountain'],
   ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
-  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
-const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r);
+  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  [BANDED.x, BANDED.z, BANDED.wide * 0.72, 'banded house'], [...BANDED.rocks, 0.9, 'rocks'], [...bandedAt(...BANDED.lounge), 0.85, 'lounge'], ...BANDED.benches.map(([x, z]) => [x, z, 0.3, 'bench']),
+  ...FAR_HOUSES.map(h => [h.x, h.z, 1.15 * HOUSE * h.size, 'far house']), ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  [...cityAt(...CITY.tower), 1.35, 'tall tower'], ...CITY.cafe.map(([x, z]) => [...cityAt(x, z), 0.55, 'café table']), ...CITY_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
+const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r) || cityBlockAt(x, z);
 const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
 const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1;
 const dryAt = (x, z) => high(x, z) > SEA + 0.3;
+// On the railway, past the edge of every platform: nobody walks there.
+const onLine = (x, z) => (x < -24 || z < -14) && onRail(x, z, 0.56) && !DECKS.some(d => deckAt(d, x, z) !== null);
 const spotName = (x, z) => `${x.toFixed(1)}, ${z.toFixed(1)}`;
 const STAIR = 0.26;   // the most the ground may rise or fall in one 0.04 step along a way
 // What is wrong with standing here, in words, or null.
@@ -1669,6 +2012,7 @@ function wrongAt(x, z, skip) {
   const s = solidAt(x, z, skip);
   if (s) return `in the ${s[3]}`;
   if (waterAt(x, z) < 0.05 && !onBridge(x, z)) return 'in the stream';
+  if (onLine(x, z)) return 'on the line of the train';
   return inField(x, z) ? 'in a field' : null;
 }
 // What is wrong with walking straight from a to b, in words, or null:
@@ -1683,13 +2027,14 @@ function wayWrong(ax, az, bx, bz, skipHouses = [], skipSolid) {
     const s = solidAt(x, z, skipSolid);
     if (s) return `hits the ${s[3]} at ${spotName(x, z)}`;
     if (inField(x, z)) return `crosses a field at ${spotName(x, z)}`;
+    if (onLine(x, z)) return `steps onto the line of the train at ${spotName(x, z)}`;
     if (Math.abs(y - last) > STAIR) return `has a jump of ${(y - last).toFixed(2)} at ${spotName(x, z)}`;
     last = y;
   }
   return null;
 }
 
-return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, STREETS, PARK, PLACES, SANDS, LAWNS, RINGS, RESTS, PACKS, STARTS, dice, CAST, STAIR, wrongAt, wayWrong};
+return {TALL, SIZE, SEA, QUAY, TOP, LAND, shore, sand, howFarOut, COAST, GRASS, WATER, BOLLARDS, ROCKS, coast, KNOLLS, STEPS, PIER, BOATS, HULL, soil, TIERS, tierOf, inTier, rim, rimAt, tierAt, STAIRS, BRIDGE, BANDED, bandedAt, ISLES, isleOf, ISLE_WATER, isleShore, isleSand, isleOut, isleAt, isleSoil, landAt, PLATFORM, DECKS, deckOf, deckAt, RAILWAY, TRACK, railAt, TRAIN, onRail, STATIONS, stationOf, seatAt, high, POND, RIVER, POOLS, waterAt, TOWER, LIGHT, PEAK, MILL, ISLETS, HILL, HILL_MOVE, hillMove, TILT, ORBIT, extent, MIDDLE, MAIN, CROSS, UPPER, PROM, SQUARE, SKATE, RAMP, RAIL, STALLS, PLAY, FIELDS, FENCES, HOUSES, HALL, HOMES, HOUSE, DOOR, LAMPS, FAR_HOUSES, FAR_BENCHES, cityAt, CITY, CITY_BLOCKS, BENCHES, SEAT, doorOf, DOORS, NODES, EDGES, RAILS, STREETS, PARK, PLACES, SANDS, LAWNS, CITY_BENCHES, ISLE_SANDS, ISLE_LAWNS, RINGS, RESTS, PACKS, STARTS, dice, CAST, STAIR, wrongAt, wayWrong};
 })();
 const close = (() => {
 // The close camera. "Find" on the phone, and later a moment of the day, flies
@@ -1717,7 +2062,7 @@ const close = (() => {
 //                            stick walks (T031d): it stays while `wait()` is
 //                            true, and flies back FOLLOW.stay seconds after
 //                            the last push; `out()` is true once it flies back
-const {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high} = plan;
+const {HOUSES, HOUSE, TOWER, LIGHT, MILL, TIERS, KNOLLS, PIER, BRIDGE, high, BANDED, FAR_HOUSES, CITY, cityAt} = plan;
 
 const DEG = Math.PI / 180;
 
@@ -1765,6 +2110,21 @@ const BLOCKS = [
   {x: TOWER[0], z: TOWER[1], r: 1.1, top: high(...TOWER) + 7.5},
   {x: LIGHT[0], z: LIGHT[1], r: 1.1, top: high(...LIGHT) + 6.0},
   {x: MILL[0], z: MILL[1], r: 1.1, top: high(...MILL) + 6.5},
+  // The other islands (after the town's houses, so a house's index stays
+  // its index in HOUSES): the banded house, the far village's houses, and
+  // the city's buildings, its tall tower, station hall, crane and big wheel.
+  {x: BANDED.x, z: BANDED.z, r: BANDED.wide * 0.72, top: high(BANDED.x, BANDED.z) + BANDED.tall + 0.3},
+  ...FAR_HOUSES.map(h => ({x: h.x, z: h.z, r: 1.15 * HOUSE * h.size, top: high(h.x, h.z) + (1.6 + 1.5 * h.floors) * h.size})),
+  // A city building is a box, not a circle: a circle round a long block reaches
+  // over the street beside it, and the camera lost a Smiski walking there.
+  // `w` and `d` are half its width and depth.
+  ...CITY.buildings.map(([lx, lz, w, d, floors]) => { const [x, z] = cityAt(lx, lz); return {x, z, w: w / 2, d: d / 2, r: Math.hypot(w, d) / 2, top: high(x, z) + floors * 0.95 + 1.2}; }),
+  (([x, z]) => ({x, z, w: CITY.hall[2] / 2, d: CITY.hall[3] / 2, r: Math.hypot(CITY.hall[2], CITY.hall[3]) / 2, top: high(x, z) + 3.2}))(cityAt(CITY.hall[0], CITY.hall[1])),
+  ...[[...CITY.tower, 1.5, 22.2], [...CITY.crane, 1.8, 6.8]]
+    .map(([lx, lz, r, top]) => { const [x, z] = cityAt(lx, lz); return {x, z, r, top}; }),
+  // The big wheel stands in an upright plane from west to east, so it is a
+  // thin box: its cabins reach 4.6 either side of the axle and 0.8 out.
+  (([x, z]) => ({x, z, w: 4.6, d: 0.8, r: 4.6, top: high(x, z) + 10.2}))(cityAt(...CITY.wheel)),
 ];
 
 // Where the camera is for a pose.
@@ -1781,14 +2141,35 @@ function eye({turn, tilt, far, aim}) {
 // needs no `high`, which is most of the cost of a close flight.
 const ROOF = Math.max(...TIERS.map(t => t.y), KNOLLS.reduce((y, k) => y + k[3], 0), PIER.y, BRIDGE.up);
 
+// The trees the close camera looks round (FD003), as upright round boxes
+// like BLOCKS: the leaves are about 0.95 of a tree's size across and reach
+// 2 above its ground. town.js plants them at random, so the page hands them
+// over with `plant` once the town is built. Until then there are none.
+const TREES = [];
+function plant(list) {
+  TREES.length = 0;
+  for (const [x, z, s] of list) TREES.push({x, z, r: 0.95 * s, top: high(x, z) + 2.0 * s});
+}
+
+// Is a point inside block `b`, made `pad` wider and taller? A block with `w`
+// is a box that many units either side of its middle; any other is round.
+const inBlock = (b, x, y, z, pad) => y < b.top + pad && (b.w
+  ? Math.abs(x - b.x) < b.w + pad && Math.abs(z - b.z) < b.d + pad
+  : (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2);
+
 // `skip` is a list of BLOCKS indexes to leave out (a house that has faded).
 function inside([x, y, z], pad = 0, skip = null) {
   if (y < ROOF + 0.4 && y < high(x, z) + 0.4) return 'under the ground';
   for (let i = 0; i < BLOCKS.length; i++) {
     const b = BLOCKS[i];
-    if (y < b.top + pad && (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2 && !(skip && skip.includes(i))) return 'in a house';
+    if (inBlock(b, x, y, z, pad) && !(skip && skip.includes(i))) return 'in a house';
   }
   return '';
+}
+
+// Is a point in the leaves of a tree in `near` (a few of TREES)?
+function inTree([x, y, z], near) {
+  return near.some(b => y < b.top && (x - b.x) ** 2 + (z - b.z) ** 2 < b.r ** 2);
 }
 
 // The points the camera looks along, from its eye to 2 units before the
@@ -1799,8 +2180,32 @@ function sight(pose) {
 }
 
 // Is the camera clear, and the line from it to the Smiski? `skip` as in `inside`.
+// No tree may stand on the line either, up to half a unit from the Smiski's
+// middle, so a tree right beside it counts too. Only trees near the line
+// are tried, so this stays cheap with a hundred trees on the island.
 function clear(pose, pad = 0, skip = null) {
-  return sight(pose).every(pt => !inside(pt, pad, skip));
+  const pts = sight(pose);
+  if (!pts.every(pt => !inside(pt, pad, skip))) return false;
+  if (!TREES.length) return true;
+  const from = pts[0], to = pose.aim, keep = 1 - 0.5 / pose.far;
+  const reach = pose.far + 1.5, near = TREES.filter(b => (b.x - to[0]) ** 2 + (b.z - to[2]) ** 2 < reach ** 2);
+  if (!near.length) return true;
+  for (let i = 0; i <= 32; i++) {
+    const f = i / 32 * keep;
+    if (inTree(from.map((v, j) => v + (to[j] - v) * f), near)) return false;
+  }
+  return true;
+}
+
+// Is a tree on the line from the camera to the Smiski? For a check.
+function treeInTheWay(pose) {
+  const saved = TREES.slice();
+  if (!saved.length) return false;
+  if (clear(pose)) return false;
+  TREES.length = 0;
+  const houses = clear(pose);
+  TREES.push(...saved);
+  return houses;
 }
 
 // The houses (indexes into HOUSES) that stand on the line from the camera
@@ -1889,6 +2294,7 @@ function makeBack(from, o = PLACE) {
 function makeClose(spot, o = CLOSE, from = null, wait = null) {
   let t = 0, near = null, low = o.tilt, waited = 0;
   let held = null, go = [0, 0, 0], lift = 0;   // with `smooth`: the aim that glides, its speed, and the tilt's
+  let swing = null;   // the turn the camera is turning round to, kept while it stays clear
   return {
     step(dt, circle) {
       // The clock stops `after` seconds before the end of the stay while the
@@ -1922,11 +2328,21 @@ function makeClose(spot, o = CLOSE, from = null, wait = null) {
       if (o.smooth) [tilt, lift] = glide(near.tilt, lift, goal, o.smooth.tilt, dt, o.smooth.rate);
       near = {...near, aim, tilt};
       // Right against a tall wall even the top view is blocked. Up there the
-      // camera is above every roof, so it may turn round to a clear side.
+      // camera is above every roof in the town, so it may turn round to a
+      // clear side. In a city street that side may be clear only low down,
+      // through a gap between two blocks, and the street is narrower than
+      // the unit to spare each side. Then the camera turns to the nearest
+      // side that is clear from where it is, which is down the street. Two
+      // sides can be as near as each other, so the camera keeps the side it
+      // chose while that side stays clear; it does not swing to and fro.
       if (near.tilt >= Math.min(66, top) - 1 && !sees(near.tilt)) {
-        const to = closeAt(at, near.turn, 1, o), d = ((to.turn - near.turn) % 360 + 540) % 360 - 180;
+        if (swing === null || !clear({...near, turn: swing}, 0)) {
+          swing = closeAt(at, near.turn, 1, o).turn;
+          if (!clear({...near, turn: swing}, 0)) find: for (let d = 15; d <= 180; d += 15) for (const s of [d, -d]) if (clear({...near, turn: near.turn + s}, 0)) { swing = near.turn + s; break find; }
+        }
+        const d = ((swing - near.turn) % 360 + 540) % 360 - 180;
         near.turn += Math.max(-most, Math.min(most, d));
-      }
+      } else swing = null;
       // On the way in and out the camera keeps its height until it is near,
       // and if the way still crosses a roof or a hill it goes up over it. A
       // flight that sets off `from` an earlier one starts there, so a second
@@ -1943,7 +2359,7 @@ function makeClose(spot, o = CLOSE, from = null, wait = null) {
   };
 }
 
-return {CLOSE, PLACE, FOLLOW, glide, BLOCKS, eye, ROOF, inside, clear, inTheWay, closeAt, blend, closeK, round, makeBack, makeClose};
+return {CLOSE, PLACE, FOLLOW, glide, BLOCKS, eye, ROOF, TREES, plant, inside, clear, treeInTheWay, inTheWay, closeAt, blend, closeK, round, makeBack, makeClose};
 })();
 const orbit = (() => {
 // The camera of the Smiski island. It circles the island, slowly, and looks
@@ -2347,7 +2763,9 @@ const {paint, paintMap, fuse, FALL, SUN, GLOW} = ink;
 const {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
-  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS} = plan;
+  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS, SEAT,
+  ISLES, ISLE_WATER, isleShore, isleOut, isleSoil, DECKS, PLATFORM, RAILWAY, TRACK, TRAIN, STATIONS, railAt, BANDED, bandedAt, FAR_HOUSES, FAR_BENCHES, landAt,
+  CITY, cityAt, CITY_BENCHES, CITY_BLOCKS} = plan;
 
 // Soft colours, so a whole picture of houses stays easy on the eyes.
 const WALLS = ['#fbf1dc', '#f8dfc6', '#e3ecdf', '#c8523f', '#dfe8f2', '#f6dde0', '#ece3f3', '#fbefc4'];   // cream, peach, mint, barn red, pale blue, pink, lilac, butter
@@ -2619,6 +3037,154 @@ function groundMap(pal, patches, wide, trees = []) {
   return map;
 }
 
+// The box the picture of one more island shows (plan.js ISLES).
+const isleBox = t => ({x0: t.x - t.rx * 1.42, x1: t.x + t.rx * 1.42, z0: t.z - t.rz * 1.42, z1: t.z + t.rz * 1.42});
+// The colours of the ground of one more island, as groundMap: sand all
+// round, grass on top (dry and golden on Palm Key, as in Chris's picture),
+// the worn paths, the far village's lane, and the soft shadows.
+function isleMap(pal, t, patches, wide, trees = []) {
+  const c = document.createElement('canvas'), box = isleBox(t), mw = box.x1 - box.x0, md = box.z1 - box.z0;
+  c.width = wide; c.height = Math.round(wide * md / mw);
+  const g = c.getContext('2d'), rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(t.name.length * 7 + 2);
+  g.setTransform(c.width / mw, 0, 0, c.height / md, -box.x0 * c.width / mw, -box.z0 * c.height / md);
+  g.lineCap = g.lineJoin = 'round';
+  const N = 260, ring = k => { g.beginPath(); for (let i = 0; i < N; i++) g.lineTo(...isleShore(t, i / N * TAU, k)); g.closePath(); };
+  const SOFT = [[0, 1], [0.2, 1], [0.4, 0.71], [0.6, 0.25], [0.8, 0.03], [1, 0]];
+  const spot = (x, z, w, d, colour, alpha, stops = SOFT) => {
+    g.save(); g.translate(x, z); g.scale(w / 2, d / 2);
+    const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [r, a] of stops) fade.addColorStop(r, rgba(colour, alpha * a));
+    g.fillStyle = fade; g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fill();
+    g.restore();
+  };
+  const line = (pts, width, colour, alpha = 1) => {
+    g.globalAlpha = alpha; g.lineWidth = width; g.strokeStyle = colour;
+    g.beginPath(); for (const p of pts) g.lineTo(p[0], p[1]); g.stroke();
+    g.globalAlpha = 1;
+  };
+  const dry = t.name === 'key';
+  const G = dry ? {ground: '#d9d08c', light: '#e8e0a2', dark: '#c2bd76', green: '#aacb78', path: '#eee2b6', kerb: '#cdbb86'}
+    : {ground: pal.ground, light: '#a3d982', dark: pal.ground2, green: pal.grass1, path: pal.path, kerb: pal.kerb};
+  // Sand, darker where the sea wets it.
+  g.fillStyle = pal.sand; g.fillRect(box.x0, box.z0, mw, md);
+  ring(ISLE_WATER - 0.025); g.lineWidth = 1.4; g.strokeStyle = pal.wet; g.stroke();
+  if (t.urban) {
+    // The city's ground (plan.js CITY): a green edge, then paving with faint
+    // joints, the walk by the sea in boards, the park, the plaza, the
+    // streets with their kerbs, lines and crossings, the stadium's track and
+    // pitch, and the harbour's yard.
+    const rr = (x0, z0, x1, z1, r) => {
+      g.beginPath(); g.moveTo(x0 + r, z0);
+      g.arcTo(x1, z0, x1, z1, r); g.arcTo(x1, z1, x0, z1, r); g.arcTo(x0, z1, x0, z0, r); g.arcTo(x0, z0, x1, z0, r);
+      g.closePath();
+    };
+    const rect = ([x0, z0, x1, z1], r, colour) => { const [a, b] = cityAt(x0, z0), [c, d] = cityAt(x1, z1); rr(a, b, c, d, r); g.fillStyle = colour; g.fill(); };
+    const PAVE = '#ddd8ce', KERB = '#c3bcae', ROAD = '#868b93';
+    ring(t.grass); g.fillStyle = pal.ground; g.fill();
+    ring(0.84); g.fillStyle = PAVE; g.fill();
+    rect([-26.2, -3.2, -15.5, 3.4], 1.2, PAVE); rect([-1.8, -16.9, 1.8, -10], 0.4, PAVE);   // the landing from the bridge, and the way to the station
+    g.save(); ring(0.84); g.clip();
+    g.globalAlpha = 0.35; g.strokeStyle = '#c9c2b5'; g.lineWidth = 0.025; g.beginPath();
+    for (let x = Math.floor(box.x0); x < box.x1; x += 1.1) { g.moveTo(x, box.z0); g.lineTo(x, box.z1); }
+    for (let z = Math.floor(box.z0); z < box.z1; z += 1.1) { g.moveTo(box.x0, z); g.lineTo(box.x1, z); }
+    g.stroke(); g.globalAlpha = 1;
+    // The walk by the sea, in boards.
+    const [pz, px0, px1] = CITY.prom;
+    rect([px0 - 0.5, pz - 1.05, px1 + 0.5, pz + 1.05], 0.3, '#c9a77a');
+    rect([px0 - 0.4, pz - 0.95, px1 + 0.4, pz + 0.95], 0.25, '#ddbf92');
+    for (let x = px0 - 0.3; x < px1 + 0.3; x += 0.32) line([cityAt(x, pz - 0.92), cityAt(x, pz + 0.92)], 0.025, '#c4a47a', 0.8);
+    // The park: grass, darker in places, its path, and three beds of flowers.
+    rect(CITY.park, 0.6, pal.ground);
+    for (let i = 0; i < 14; i++) {
+      const [x, z] = cityAt(CITY.park[0] + 0.5 + rnd() * 5.2, CITY.park[1] + 0.5 + rnd() * 4.2), r = 0.8 + rnd() * 1.4;
+      spot(x, z, r, r * 0.8, i % 2 ? pal.ground2 : '#a3d982', 0.5);
+    }
+    for (const [x, z, s] of trees) if (isleOut(t, x, z) < 1) spot(x, z, 4.4 * s, 3.8 * s, pal.grass3, 0.5, [[0, 1], [0.5, 1], [0.75, 0.5], [1, 0]]);
+    line([NODES.c21, NODES.ck0, NODES.c32], 0.66, pal.kerb, 0.6);
+    line([NODES.c21, NODES.ck0, NODES.c32], 0.5, pal.path, 1);
+    for (const [lx, lz, c] of [[2.4, 4.6, '#ff8fb3'], [5.6, 2.2, '#ffd15c'], [4.6, 5.6, '#b79cf2']]) {
+      const [x, z] = cityAt(lx, lz);
+      g.save(); g.translate(x, z); g.scale(0.62, 0.4); g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fillStyle = '#a77a52'; g.fill(); g.restore();
+      spot(x, z, 1.1, 0.7, c, 0.95);
+    }
+    // The plaza: pale stone, two rings round the tower.
+    rect(CITY.plaza, 0.4, '#efe6d3');
+    { const [x, z] = cityAt(...CITY.tower); for (const r of [1.8, 2.5]) { g.beginPath(); g.arc(x, z, r, 0, TAU); g.lineWidth = 0.08; g.strokeStyle = '#dccdb0'; g.stroke(); } }
+    // The streets: all the kerbs first, then the roads, then the white lines.
+    const W2 = CITY.street / 2, A2 = CITY.avenue / 2, [Z0, , Z2] = CITY.along, roads = [];
+    for (const x of CITY.across) roads.push([x - W2, Z0 - W2, x + W2, pz - 1.0]);
+    roads.push([-W2, -10.9, W2, Z0]);                                                 // up to the station's square
+    for (const z of [Z0, Z2]) roads.push([CITY.across[0] - W2, z - W2, CITY.across[3] + W2, z + W2]);
+    roads.push([-24.4, -A2, 9.9, A2]);                                                // the avenue, from the bridge to the stadium's gate
+    for (const r of roads) rect([r[0] - 0.12, r[1] - 0.12, r[2] + 0.12, r[3] + 0.12], 0.2, KERB);
+    for (const r of roads) rect(r, 0.12, ROAD);
+    for (let x = -23.5; x < 9; x += 1.2) line([cityAt(x, 0), cityAt(x + 0.6, 0)], 0.07, '#ffffff', 0.85);
+    // A zebra crossing on each side of every corner, where a street goes on.
+    const goesOn = (X, Z, way, s) => way === 'x' ? (Z === 0 || (s < 0 ? X > CITY.across[0] : X < CITY.across[3])) : (s > 0 || Z > Z0 || X === 0);
+    for (const X of CITY.across) for (const Z of CITY.along) {
+      const half = Z === 0 ? A2 : W2;
+      for (const s of [-1, 1]) {
+        if (goesOn(X, Z, 'x', s)) for (let k = 0; k < 5; k++) { const zz = Z - half + 0.2 + k * (2 * half - 0.4) / 4; line([cityAt(X + s * (W2 + 0.25), zz), cityAt(X + s * (W2 + 0.85), zz)], 0.16, '#ffffff', 0.9); }
+        if (goesOn(X, Z, 'z', s)) for (let k = 0; k < 4; k++) { const xx = X - W2 + 0.2 + k * (2 * W2 - 0.4) / 3; line([cityAt(xx, Z + s * (half + 0.25)), cityAt(xx, Z + s * (half + 0.85))], 0.16, '#ffffff', 0.9); }
+      }
+    }
+    // The stadium: a red track round a green pitch, in two greens, with white lines.
+    {
+      const [sx, sz, srx, srz] = CITY.stadium, [cx, cz] = cityAt(sx, sz);
+      g.beginPath(); g.ellipse(cx, cz, srx * 0.69, srz * 0.69, 0, 0, TAU); g.fillStyle = '#c96f4a'; g.fill();
+      rr(cx - 3.0, cz - 1.95, cx + 3.0, cz + 1.95, 0.2); g.fillStyle = '#62b85a'; g.fill();
+      for (let i = 0; i < 6; i += 2) { g.fillStyle = '#70c566'; g.fillRect(cx - 3.0 + i, cz - 1.95, 1, 3.9); }
+      g.strokeStyle = '#ffffff'; g.lineWidth = 0.06; g.globalAlpha = 0.95;
+      g.strokeRect(cx - 2.85, cz - 1.8, 5.7, 3.6);
+      g.beginPath(); g.moveTo(cx, cz - 1.8); g.lineTo(cx, cz + 1.8); g.stroke();
+      g.beginPath(); g.arc(cx, cz, 0.55, 0, TAU); g.stroke();
+      for (const s of [-1, 1]) g.strokeRect(s < 0 ? cx - 2.85 : cx + 2.85 - 0.9, cz - 0.9, 0.9, 1.8);
+      g.globalAlpha = 1;
+    }
+    // The harbour's yard: darker concrete, yellow lines.
+    rect(CITY.yard, 0.2, '#c2bdb2');
+    for (let x = CITY.yard[0] + 0.4; x < CITY.yard[2]; x += 2.5) line([cityAt(x, CITY.yard[1] + 0.2), cityAt(x, CITY.yard[3] - 0.2)], 0.06, '#ecc93e', 0.9);
+    g.restore();
+  } else {
+  // The grass, with a soft edge, and lighter and darker places on it.
+  ring(t.grass); g.lineWidth = 0.5; g.strokeStyle = G.ground; g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1; g.fillStyle = G.ground; g.fill();
+  g.save(); ring(t.grass + 0.012); g.clip();
+  for (let i = 0; i < 110; i++) {
+    const [x, z] = isleShore(t, rnd() * TAU, Math.sqrt(rnd()) * t.grass), r = 1.4 + rnd() * 3.2;
+    spot(x, z, r, r * (0.6 + rnd() * 0.4), i % 3 ? G.dark : G.light, 0.5);
+  }
+  for (let i = 0; i < 16; i++) {
+    const [x, z] = isleShore(t, rnd() * TAU, Math.sqrt(rnd()) * t.grass * 0.9), r = 5 + rnd() * 6;
+    spot(x, z, r, r * (0.55 + rnd() * 0.35), i % 2 ? G.green : G.dark, dry ? 0.45 : 0.7);
+  }
+  // Each hill is lighter on top.
+  for (const [hx, hz, reach] of t.hills) spot(hx - reach * 0.06, hz - reach * 0.06, reach * 1.3, reach * 1.3, G.light, 0.6);
+  // Darker grass under each tree.
+  const UNDER = [[0, 1], [0.5, 1], [0.75, 0.5], [1, 0]];
+  for (const [x, z, s] of trees) if (isleOut(t, x, z) < 1) spot(x, z, 5.6 * s, 4.8 * s, dry ? G.dark : pal.grass3, 0.6, UNDER);
+  // The worn paths: every way on this island's grass. A way to the beach
+  // ends where the grass does. The far village's lane is a street.
+  const on = n => isleOut(t, ...NODES[n]) < ISLE_WATER;
+  const ways = EDGES.filter(([a, b]) => on(a) && on(b)), lane = ([a, b]) => /^fv[2-5]$/.test(a) && /^fv[2-5]$/.test(b);
+  const paths = ways.filter(e => !lane(e)).map(([a, b]) => [NODES[a], NODES[b]]), street = ways.filter(lane).map(([a, b]) => [NODES[a], NODES[b]]);
+  for (const p of paths) line(p, 0.78, G.kerb, 0.6);
+  for (const p of paths) line(p, 0.56, G.path, 1);
+  for (const p of street) line(p, 1.68, pal.kerb, 1);
+  for (const p of street) line(p, 1.5, pal.street, 1);
+  g.restore();
+  }
+  // The soft shadow under each thing that stands, as on the town's island.
+  const CAST = [[0, 1], [0.5, 1], [0.7, 0.75], [0.85, 0.35], [1, 0]];
+  for (const [x, z, w, d] of patches) {
+    if (x < box.x0 - 3 || x > box.x1 + 3 || z < box.z0 - 3 || z > box.z1 + 3) continue;
+    spot(x, z, w * 0.85, d * 0.85, pal.shadow, 0.36, CAST);
+    spot(x + FALL[0] * w * 0.2, z + FALL[1] * d * 0.2, w * 1.15, d * 1.05, pal.shadow, 0.4, CAST);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.anisotropy = 8;
+  return map;
+}
+
 // ---- the sea ----
 // One flat sheet. Its colour comes from how far a point is from the shore:
 // white foam at the shore that comes and goes, pale water over the shallows,
@@ -2631,6 +3197,8 @@ function makeSea(pal) {
   const bump = LAND.bumps.map(([at, wide, by]) => ` + ${f(by)} * bump(a, ${f(at * DEG)}, ${f(wide * DEG)})`).join('');
   const on = ([a0, a1, b0, b1]) => `smoothstep(${f(a0)}, ${f(a1)}, deg) * (1.0 - smoothstep(${f(b0)}, ${f(b1)}, deg))`;
   const isles = ISLETS.map(([x, z, r]) => `d = min(d, length(vAt - vec2(${f(x)}, ${f(z)})) - ${f(r * 0.92)});`).join(' ');
+  // The more islands (plan.js ISLES): each shore worked out as isleOut does.
+  const more = ISLES.map(t => `{ vec2 o = vAt - vec2(${f(t.x)}, ${f(t.z)}), q2 = o / vec2(${f(t.rx)}, ${f(t.rz)}); float a2 = atan(q2.y, q2.x), k2 = length(q2) / (1.0${t.waves.map(([n, c, p]) => ` + ${f(c)} * sin(${n.toFixed(1)} * a2 + ${f(p)})`).join('')}); d = min(d, (k2 - ${f(ISLE_WATER)}) / max(k2, 0.001) * length(o)); }`).join(' ');
   const sea = new THREE.Mesh(new THREE.CircleGeometry(900, 72), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)}, uSun: {value: SUN},
@@ -2649,6 +3217,7 @@ function makeSea(pal) {
         float k = length(q) / wob, edge = ${f(WATER.cliff)} + ${f(WATER.beach - WATER.cliff)} * b + ${f(WATER.quay - WATER.cliff)} * quay;
         float d = (k - edge) / max(k, 0.001) * length(vAt);   // how far out from the shore
         ${isles}
+        ${more}
         float edgeAt = 0.5 * (uFade.x + uFade.y), far = vDeep / edgeAt;   // where the sea meets the sky, and how far to it
         vec3 c = mix(uNear, uMid, smoothstep(0.0, 3.4 + 3.0 * b, d));
         c = mix(c, uFar, smoothstep(4.0, 16.0, d));
@@ -2766,9 +3335,11 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   // the house. The camera goes round the island, so a house has windows on
   // all four sides.
   const parts = [];   // each house's door and lit windows, which hide while it fades
-  function building(b, i) {
+  // `closed`: a house nobody lives in yet (plan.js FAR_HOUSES). Its door
+  // stays shut and its windows dark, so all of it is still.
+  function building(b, i, closed = false) {
     const {x, z, turn, kind, floors, w, d, size} = b;
-    const g = new THREE.Group(), part = new THREE.Group(), k = HOUSE * size;
+    const g = new THREE.Group(), part = closed ? g : new THREE.Group(), k = HOUSE * size;
     const round = kind === 'cap', wallC = pal.walls[b.wall], roofC = pal.roofs[b.roof], wide = w / 1.7;
     const h = 1.25 + (floors - 1) * 1.05, fz = round ? 0.7 : d / 2, dx = round ? 0 : -0.3;
     g.add(round
@@ -2819,18 +3390,18 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     hinge.add(solid(new THREE.SphereGeometry(0.035, 10, 8), M('#e9b83a'), DOOR.w - 0.14, DOOR.h * 0.47, 0.04));
     part.add(hinge);
     const lit = [];
-    town.userData.doors[i] = {hinge, lit};
+    if (!closed) town.userData.doors[i] = {hinge, lit};
     // The windows of one wall. `spin` is the way the wall faces (0 is the
     // front) and `out` how far it is from the middle of the house. The glass
     // is pale; a lit copy in front of it shows while somebody is in.
     const wall = (spin, out, slots, radius = 0.2, low = 0.72) => {
       const face = new THREE.Group(), glow = new THREE.Group();
       face.rotation.y = glow.rotation.y = spin;
-      g.add(face); part.add(glow);
+      g.add(face); if (!closed) part.add(glow);
       for (let f = 0; f < floors; f++) for (const wx of slots) {
         if (spin === 0 && f === 0 && wx < 0.1 && !round) continue;   // the door is there
         const wy = low + f * 1.05;
-        for (const [to, colour, thick] of [[face, pal.pane, 0.06], [glow, pal.glass, 0.075]]) {
+        for (const [to, colour, thick] of closed ? [[face, pal.pane, 0.06]] : [[face, pal.pane, 0.06], [glow, pal.glass, 0.075]]) {
           const pane = solid(new THREE.CylinderGeometry(radius, radius, thick, 24), M(colour), wx, wy, out);
           pane.rotation.x = Math.PI / 2;
           to.add(pane);
@@ -2858,14 +3429,16 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
       }
     }
     const gy = high(x, z);
-    for (const grp of [g, part]) { grp.position.set(x, gy, z); grp.rotation.y = turn; grp.scale.setScalar(k); }
-    g.userData.house = i;   // so fuse() lets this house fade alone (F015b)
+    for (const grp of closed ? [g] : [g, part]) { grp.position.set(x, gy, z); grp.rotation.y = turn; grp.scale.setScalar(k); }
     town.add(g);
-    moving.add(part);
-    parts[i] = part;
+    if (!closed) {
+      g.userData.house = i;   // so fuse() lets this house fade alone (F015b)
+      moving.add(part);
+      parts[i] = part;
+    }
     patch(x, z, (w + 1.7) * k, (d + 1.5) * k);
   }
-  HOUSES.forEach(building);
+  HOUSES.forEach((b, i) => building(b, i));   // not forEach(building): its third argument would say "closed"
   // Stepping stones from the door of each house to its street, and a small
   // letter box beside the door.
   HOUSES.forEach((b, i) => {
@@ -3414,7 +3987,7 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   }
 
   // ---- benches ----
-  for (const [x, z, turn] of BENCHES) {
+  for (const [x, z, turn] of [...BENCHES, ...FAR_BENCHES, ...CITY_BENCHES]) {
     const bench = new THREE.Group();
     bench.add(solid(roundBox(1.0, 0.07, 0.32, 2, 0.03), wood, 0, 0.3, 0), solid(roundBox(1.0, 0.3, 0.06, 2, 0.03), wood, 0, 0.52, -0.15));
     for (const bx of [-0.4, 0.4]) bench.add(solid(new THREE.BoxGeometry(0.06, 0.3, 0.26), wood, bx, 0.15, 0));
@@ -3542,6 +4115,570 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     town.add(stack, top);
   }
 
+
+  // ==== the two more islands, the bridges to them, and the railway ====
+  // Chris, 2026-10-08: "make multiple islands with bridges in between and a
+  // train that takes everyone places", "not too much forest", and a picture
+  // of a house in blue and white bands ("make the house look exactly like
+  // that"). Where each thing is: plan.js ISLES, DECKS, RAILWAY, BANDED.
+  const rnd2 = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(11);   // its own dice, so the town's island stays as it was
+  const white = M(pal.trim);
+
+  // ---- the decks over the water: two foot bridges, and a walk and a platform at each station ----
+  // The side of a deck the railway runs along: 1 to the right of its way, -1
+  // to the left, 0 where no line is near.
+  const lineSide = d => {
+    const mx = (d.a[0] + d.b[0]) / 2, mz = (d.a[1] + d.b[1]) / 2, ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long;
+    let best = Infinity, side = 0;
+    for (const [x, z] of TRACK.pts) { const far = Math.hypot(x - mx, z - mz); if (far < best) { best = far; side = Math.sign((x - mx) * uz - (z - mz) * ux); } }
+    return best < 4.5 ? side : 0;
+  };
+  // A station's board: its colour, and how far along its deck it stands.
+  const BOARDS = {townWalk: ['#e4572e', 0.93], keyPlat: ['#2a6bd6', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
+  for (const d of DECKS) {
+    const ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long, head = Math.atan2(ux, uz), line = lineSide(d);
+    const top = t => d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
+    const rise = t => Math.atan(((d.yb - d.ya) + d.arch * Math.PI * Math.cos(Math.PI * t)) / d.long);
+    // A point `t` along the deck (0 to 1), at its edge on `side`, `off` in from that edge.
+    const at = (t, side = 0, off = 0) => [d.a[0] + ux * d.long * t + uz * side * (d.wide / 2 - off), d.a[1] + uz * d.long * t - ux * side * (d.wide / 2 - off)];
+    const n = Math.round(d.long / 0.46);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, [x, z] = at(t);
+      const plank = solid(roundBox(d.wide, 0.12, d.long / n - 0.03, 1, 0.03), M(i % 2 ? pal.wood : '#c4935f'), x, top(t) - 0.06, z);
+      plank.rotation.set(-rise(t), head, 0, 'YXZ');
+      town.add(plank);
+    }
+    // The rails: a post every step and a half with a white knob, a white
+    // hand rail and a wooden one under it. Every second post goes on down
+    // into the sea. A platform is open on the side of the train, and where
+    // the walk from the land meets it.
+    const plat = /Plat$/.test(d.name);
+    const spans = d.name === 'townWalk' ? [[-line, 0.03, 0.985], [line, 0.03, 0.64]] : plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
+    for (const [side, t0, t1] of spans) {
+      const count = Math.max(1, Math.round((t1 - t0) * d.long / 1.5));
+      let last = null;
+      for (let k = 0; k <= count; k++) {
+        const t = t0 + (t1 - t0) * k / count, [x, z] = at(t, side, 0.07), y = top(t), ground = landAt(x, z);
+        const low = k % 2 === 0 || plat ? (ground > SEA ? Math.min(y, ground) - 0.1 : SEA - 1.4) : y - 0.12;
+        town.add(solid(new THREE.CylinderGeometry(0.06, 0.06, y + 0.62 - low, 8), wood, x, (y + 0.62 + low) / 2, z));
+        town.add(solid(new THREE.SphereGeometry(0.08, 10, 8), white, x, y + 0.64, z));
+        if (last) for (const up of [0.54, 0.3]) {
+          const far = Math.hypot(x - last[0], z - last[2]);
+          const bar = solid(new THREE.BoxGeometry(0.05, 0.05, far), up > 0.4 ? white : wood, (x + last[0]) / 2, (y + last[1]) / 2 + up, (z + last[2]) / 2);
+          bar.rotation.set(-Math.atan((y - last[1]) / far), head, 0, 'YXZ');
+          town.add(bar);
+        }
+        last = [x, y, z];
+      }
+    }
+    // A platform: a yellow line along the edge at the train, and the
+    // station's board on two posts at its back.
+    if (line && BOARDS[d.name]) {
+      const [colour, where] = BOARDS[d.name], t0 = d.name === 'townWalk' ? 0.66 : 0.02, t1 = 0.98;
+      const [ex, ez] = at((t0 + t1) / 2, line, 0.13);
+      const edge = solid(new THREE.BoxGeometry(0.1, 0.02, (t1 - t0) * d.long), M('#f6d86b'), ex, PLATFORM + 0.008, ez);
+      edge.rotation.y = head;
+      town.add(edge);
+      const [bx, bz] = at(where, -line, 0.07);
+      for (const k of [-0.52, 0.52]) town.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.85, 8), white, bx + ux * k, PLATFORM + 0.92, bz + uz * k));
+      for (const [w, h, deep, c] of [[1.3, 0.42, 0.07, colour], [1.06, 0.08, 0.09, pal.trim]]) {
+        const board = solid(roundBox(w, h, deep, 2, 0.03), M(c), bx, PLATFORM + 1.66, bz);
+        board.rotation.y = head - Math.PI / 2;
+        town.add(board);
+      }
+    }
+  }
+
+  // ---- the railway: sleepers, two rails, two beams under them, and posts into the sea ----
+  {
+    const steel = M('#9aa4ae'), tie = M(pal.wood2), beam = M('#8a6748'), P = TRACK.pts, n = P.length;
+    for (let i = 0; i < n; i += 5) {
+      const a = P[i], b = P[(i + 5) % n], far = Math.hypot(b[0] - a[0], b[1] - a[1]), head = Math.atan2(b[0] - a[0], b[1] - a[1]), cx = Math.cos(head), cz = -Math.sin(head);
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      for (const side of [-1, 1]) {
+        const rail = solid(new THREE.BoxGeometry(0.07, 0.07, far + 0.03), steel, mx + cx * 0.3 * side, RAILWAY.y + 0.035, mz + cz * 0.3 * side);
+        const under = solid(new THREE.BoxGeometry(0.14, 0.2, far + 0.05), beam, mx + cx * 0.36 * side, RAILWAY.y - 0.19, mz + cz * 0.36 * side);
+        rail.rotation.y = under.rotation.y = head;
+        town.add(rail, under);
+      }
+    }
+    for (let i = 0; i < n; i += 3) {
+      const [x, z, head] = railAt(i * TRACK.step), sleeper = solid(new THREE.BoxGeometry(1.06, 0.09, 0.2), tie, x, RAILWAY.y - 0.045, z);
+      sleeper.rotation.y = head;
+      town.add(sleeper);
+    }
+    for (let i = 0; i < n; i += 20) {
+      const [x, z, head] = railAt(i * TRACK.step), cx = Math.cos(head), cz = -Math.sin(head), low = SEA - 1.4, topY = RAILWAY.y - 0.29;
+      for (const side of [-1, 1]) town.add(solid(new THREE.CylinderGeometry(0.09, 0.11, topY - low, 8), wood, x + cx * 0.4 * side, (topY + low) / 2, z + cz * 0.4 * side));
+      const cross = solid(new THREE.BoxGeometry(1.12, 0.14, 0.18), wood, x, topY - 0.07, z);
+      cross.rotation.y = head;
+      town.add(cross);
+    }
+  }
+
+  // ---- the banded house on Palm Key (plan.js BANDED), as in Chris's picture ----
+  // Everything here is in the house's own frame: x runs out of the face
+  // opposite the arch, z out of the face with the window, and 0 is the
+  // ground under the house.
+  {
+    const B = BANDED, W = B.wide, H = B.tall, half = W / 2, gy = high(B.x, B.z), g = new THREE.Group();
+    const blue = M('#2166cf'), cream = M('#f5f1e4'), tan = M('#e2b574'), tan2 = M('#b58c63'), stone = M('#cfcbc0'), stone2 = M('#bdb8ac');
+    const glass = M('#1f2733', {rim: 0}), black = M('#23262c'), pane = M('#62788c'), paving = M('#f4f0e3'), joint = M('#ddd6c4');
+    // The bands: blue at the foot, white under the roof.
+    const bh = H / B.bands;
+    for (let i = 0; i < B.bands; i++) g.add(solid(new THREE.BoxGeometry(W, bh, W), i % 2 ? cream : blue, 0, (i + 0.5) * bh, 0));
+    // Thin white joints down each wall, where the panels of a band meet.
+    for (const s of [-half + 0.42, -0.52, 0.6, half - 0.42]) {
+      for (const z of [-1, 1]) g.add(solid(new THREE.BoxGeometry(0.035, H - 0.02, 0.012), cream, s, H / 2, z * (half + 0.004)));
+      for (const x of [-1, 1]) g.add(solid(new THREE.BoxGeometry(0.012, H - 0.02, 0.035), cream, x * (half + 0.004), H / 2, s));
+    }
+    // The roof: a white rim, and at one back corner three small pots and a mast.
+    g.add(solid(roundBox(W + 0.1, 0.12, W + 0.1, 2, 0.04), cream, 0, H + 0.03, 0));
+    for (const [x, z, c] of [[-1.25, -1.3, '#c98f60'], [-1.0, -1.38, '#f5f1e4'], [-0.78, -1.3, '#c98f60']]) g.add(solid(new THREE.CylinderGeometry(0.07, 0.08, 0.24, 10), M(c), x, H + 0.2, z));
+    g.add(solid(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), black, -1.45, H + 0.42, -1.45));
+    // A black wall lamp: a short arm and a can. [nx, nz] is the way the wall looks.
+    const lamp = (x, y, z, nx, nz) => {
+      g.add(solid(new THREE.BoxGeometry(0.05 + Math.abs(nx) * 0.07, 0.05, 0.05 + Math.abs(nz) * 0.07), black, x + nx * 0.05, y, z + nz * 0.05));
+      g.add(solid(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 10), black, x + nx * 0.115, y, z + nz * 0.115));
+    };
+
+    // The face with the arch (it looks out of -x). From the ground up: a tan
+    // foot, a dark glass door of two leaves in a white frame, a pale tan
+    // panel, a darker band, and the arch. White joints fan out round the arch.
+    const c = 0.35, aw = 1.26, r = aw / 2, x0 = -half;
+    const onArch = (w, h, deep, mat, y, dz = 0) => g.add(solid(new THREE.BoxGeometry(deep, h, w), mat, x0 - deep / 2 + 0.01, y, c + dz));
+    onArch(aw, 0.42, 0.08, tan, 0.21);
+    onArch(aw - 0.04, 1.46, 0.04, white, 1.15);
+    for (const s of [-1, 1]) onArch(aw / 2 - 0.1, 1.34, 0.055, glass, 1.13, s * (aw / 4 - 0.01));
+    onArch(aw, 0.3, 0.06, tan, 2.03);
+    onArch(aw + 0.02, 0.26, 0.1, tan2, 2.31);
+    {
+      const s = new THREE.Shape();
+      s.moveTo(-r, 0); s.absarc(0, 0, r, Math.PI, 0, true); s.closePath();
+      const arch = solid(new THREE.ExtrudeGeometry(s, {depth: 0.06, bevelEnabled: false, curveSegments: 20}), tan, x0 + 0.01, 2.44, c);
+      arch.rotation.y = -Math.PI / 2; arch.scale.y = 1.02;
+      g.add(arch);
+      for (const deg of [22, 52, 90, 128, 158]) {
+        const a = deg * DEG, far = r * 1.02 + 0.34;
+        const ray = solid(new THREE.BoxGeometry(0.012, 0.055, 0.62), cream, x0 - 0.005, 2.44 + Math.sin(a) * far, c + Math.cos(a) * far);
+        ray.rotation.x = -a;   // its long side points out from the arch
+        g.add(ray);
+      }
+    }
+    for (const z of [-half + 0.28, c - r - 0.24, c + r + 0.24]) lamp(x0, 1.2, z, -1, 0);
+
+    // The face with the window (it looks out of +z): a wide frame of grey
+    // stone from the ground almost to the roof, and in it a tall window in
+    // two leaves, four panes across and six up, with white bars.
+    const fx = 0.17, fw = 1.64, fh = 3.45, z0 = half;
+    g.add(solid(new THREE.BoxGeometry(fw, fh, 0.12), stone, fx, fh / 2, z0 + 0.05));
+    g.add(solid(new THREE.BoxGeometry(fw + 0.08, 0.1, 0.16), stone2, fx, fh + 0.02, z0 + 0.06));
+    const ww = 0.92, wh = 2.45, wy = 0.14 + wh / 2, wx = fx - 0.04;
+    g.add(solid(new THREE.BoxGeometry(ww + 0.12, wh + 0.1, 0.03), white, wx, wy, z0 + 0.12));
+    g.add(solid(new THREE.BoxGeometry(ww, wh, 0.02), pane, wx, wy, z0 + 0.14));
+    for (const [dx, thick] of [[-ww / 4, 0.03], [0, 0.07], [ww / 4, 0.03]]) g.add(solid(new THREE.BoxGeometry(thick, wh, 0.02), white, wx + dx, wy, z0 + 0.155));
+    for (let k = 1; k < 6; k++) g.add(solid(new THREE.BoxGeometry(ww, 0.03, 0.02), white, wx, 0.14 + wh * k / 6, z0 + 0.155));
+    lamp(fx - fw / 2 + 0.06, 1.25, z0 + 0.11, 0, 1);
+    lamp(fx + fw / 2 + 0.26, 1.25, z0, 0, 1);
+
+    // The paving. A slab: [x0, z0, x1, z1], the height of its top, how thick.
+    const slab = ([ax, az, bx, bz], y, thick, mat, grow = 0) => g.add(solid(new THREE.BoxGeometry(bx - ax + grow * 2, thick, bz - az + grow * 2), mat, (ax + bx) / 2, y - thick / 2, (az + bz) / 2));
+    // The white terrace off the arch: thick, so its far corners stand out of
+    // the slope as white walls. The joints of its slabs.
+    const [tx0, tz0, tx1, tz1] = B.terrace;
+    slab(B.terrace, 0.035, 0.7, paving);
+    for (let x = tx0 + 0.62; x < tx1 - 0.2; x += 0.62) g.add(solid(new THREE.BoxGeometry(0.02, 0.01, tz1 - tz0 - 0.1), joint, x, 0.037, (tz0 + tz1) / 2));
+    for (let z = tz0 + 0.92; z < tz1 - 0.3; z += 0.92) g.add(solid(new THREE.BoxGeometry(tx1 - tx0 - 0.1, 0.01, 0.02), joint, (tx0 + tx1) / 2, 0.037, z));
+    // Tan tiles before the window, with a white kerb.
+    const [ix0, iz0, ix1, iz1] = B.tiles;
+    slab(B.tiles, 0.03, 0.4, M('#e3bd8e'));
+    for (let x = ix0 + 0.5; x < ix1 - 0.2; x += 0.5) g.add(solid(new THREE.BoxGeometry(0.02, 0.01, iz1 - iz0 - 0.06), M('#cfa677'), x, 0.032, (iz0 + iz1) / 2));
+    g.add(solid(new THREE.BoxGeometry(ix1 - ix0 + 0.1, 0.4, 0.1), paving, (ix0 + ix1) / 2 + 0.05, -0.16, iz1 + 0.05), solid(new THREE.BoxGeometry(0.1, 0.4, iz1 - iz0), paving, ix1 + 0.05, -0.16, (iz0 + iz1) / 2));
+    // White steps down the hill to the floor. Each is as high as the ground
+    // a Smiski walks on there.
+    const [sx0, sz0, sx1, sz1] = B.steps, count = 5, run = (sx1 - sx0) / count;
+    for (let i = 0; i < count; i++) {
+      const x = sx1 - (i + 0.5) * run, top = high(...bandedAt(x, (sz0 + sz1) / 2)) - gy + 0.02;
+      g.add(solid(new THREE.BoxGeometry(run + 0.01, 0.8, sz1 - sz0), paving, x, top - 0.4, (sz0 + sz1) / 2));
+    }
+    // The floor lower on the hill: white, with red bars of many lengths.
+    const [qx0, , qx1] = B.floor, fy = B.floorY - gy, red = M('#dc6a70');
+    slab(B.floor, fy + 0.03, 0.6, paving, 0.08);
+    [[[-1.6, 0.9]], [[-1.1, 1.6]], [[-1.6, -0.4], [0.3, 1.6]], [[-0.9, 1.2]], [[-1.6, 0.3], [0.9, 1.6]], [[-1.3, 1.6]]].forEach((row, i) => {
+      const x = qx1 - 0.25 - i * (qx1 - qx0 - 0.5) / 5;
+      for (const [a, b] of row) g.add(solid(new THREE.BoxGeometry(0.17, 0.012, b - a), red, x, fy + 0.036, (a + b) / 2));
+    });
+    // The lounge on the terrace: three low white walls round a fire pit, and two white seats.
+    const [lx, lz] = B.lounge;
+    for (const [w, d, x, z] of [[1.5, 0.14, 0, -0.72], [1.5, 0.14, 0, 0.72], [0.14, 1.58, 0.72, 0]]) g.add(solid(roundBox(w, 0.34, d, 1, 0.03), paving, lx + x, 0.205, lz + z));
+    g.add(solid(roundBox(0.5, 0.26, 0.5, 1, 0.03), paving, lx - 0.1, 0.165, lz), solid(new THREE.BoxGeometry(0.3, 0.02, 0.3), black, lx - 0.1, 0.3, lz));
+    for (const z of [-0.45, 0.45]) g.add(solid(roundBox(0.9, 0.2, 0.2, 1, 0.03), paving, lx - 0.05, 0.135, lz + z));
+    g.position.set(B.x, gy, B.z); g.rotation.y = B.turn;
+    town.add(g);
+    patch(B.x, B.z, W + 2.2, W + 2);
+
+    // The two white benches on blue feet. The seat is as high as any bench's.
+    for (const [x, z, turn] of B.benches) {
+      const bench = new THREE.Group(), navy = M('#234a9f');
+      bench.add(solid(roundBox(1.16, 0.1, 0.42, 2, 0.03), white, 0, SEAT - 0.05, 0));
+      for (const bx of [-0.38, 0.38]) bench.add(solid(roundBox(0.2, SEAT - 0.1, 0.36, 1, 0.03), navy, bx, (SEAT - 0.1) / 2, 0));
+      bench.position.set(x, high(x, z), z); bench.rotation.y = turn;
+      town.add(bench);
+      patch(x, z, 1.6, 0.9);
+    }
+    // The pile of rocks before the house: grey and brown stones, the big ones in the middle.
+    {
+      const [rx, rz] = B.rocks, tones = ['#8f8b86', '#a59d92', '#aa8563', '#c9b59c', '#77736f'];
+      for (let i = 0; i < 30; i++) {
+        const a = rnd2() * TAU, k = Math.sqrt(rnd2()), x = rx + Math.cos(a) * 1.15 * k, z = rz + Math.sin(a) * 0.5 * k, s = 0.13 + rnd2() * 0.17 * (1.2 - k);
+        const rock = solid(new THREE.IcosahedronGeometry(s, 0), M(tones[i % 5]), x, high(x, z) + s * 0.45 + (k < 0.5 ? 0.12 : 0), z);
+        rock.scale.y = 0.7; rock.rotation.set(rnd2() * 3, rnd2() * 3, 0);
+        town.add(rock);
+      }
+      patch(rx, rz, 2.8, 1.5);
+    }
+    // The tall palms: a thin trunk that bends with the wind, and a crown of
+    // long leaves all blown one way. Those that grew into the wind lie back
+    // over the top.
+    const WIND = [0.96, 0.28];   // the way the wind blows on the map: mostly to the right
+    for (const [x, z, tall, lean] of B.palms) {
+      const p = new THREE.Group(), bark = M('#a58c6e'), leaves = [M('#4f9a52'), M('#6db060')], N = 9;
+      let px = 0, py = 0, tilt = 0.04;
+      for (let i = 0; i < N; i++) {
+        const len = tall / N, piece = solid(new THREE.CylinderGeometry(0.085 - i * 0.004, 0.095 - i * 0.004, len + 0.03, 8), bark, px + Math.sin(tilt) * len / 2, py + Math.cos(tilt) * len / 2, 0);
+        piece.rotation.z = -tilt;
+        p.add(piece);
+        px += Math.sin(tilt) * len; py += Math.cos(tilt) * len; tilt += lean * 0.09;
+      }
+      for (let i = 0; i < 11; i++) {
+        const a = i / 11 * TAU + 0.3, bx = Math.cos(a) + 0.85, bz = Math.sin(a), far = Math.hypot(bx, bz) / 1.85;   // far: near 0 for a leaf blown back over the top, 1 straight down the wind
+        const frond = new THREE.Group(), tip = new THREE.Group(), l1 = 0.75 + 0.35 * far, l2 = 0.7 + 0.3 * far;
+        const inner = solid(new THREE.SphereGeometry(1, 8, 5), leaves[i % 2], l1 / 2, 0, 0), outer = solid(new THREE.SphereGeometry(1, 8, 5), leaves[i % 2], l2 / 2, 0, 0);
+        inner.scale.set(l1 / 2 + 0.05, 0.035, 0.15); outer.scale.set(l2 / 2 + 0.04, 0.03, 0.12);
+        tip.add(outer); tip.position.set(l1 - 0.04, 0, 0); tip.rotation.z = -0.75;
+        frond.add(inner, tip);
+        frond.position.set(px, py, 0); frond.rotation.y = Math.atan2(-bz, bx); frond.rotation.z = Math.cos(a) < 0 ? 0.55 : 0.2;
+        p.add(frond);
+      }
+      for (const [dx, dz] of [[0.1, 0.08], [-0.08, 0.06], [0.02, -0.1]]) p.add(solid(new THREE.SphereGeometry(0.085, 8, 6), M('#7a5a3c'), px + dx, py - 0.12, dz));
+      p.position.set(x, high(x, z) - 0.05, z); p.rotation.y = Math.atan2(-WIND[1], WIND[0]) + (lean - 0.35) * 0.9;
+      town.add(p);
+      patch(x + 0.4, z + 0.3, 1.6, 1.2);
+    }
+  }
+
+  // ---- the far village: six closed houses with stones to the lane ----
+  FAR_HOUSES.forEach((b, i) => {
+    building(b, HOUSES.length + i, true);
+    const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
+    for (let z = b.z + way * (front + 0.45); Math.abs(z + 43) > 0.75; z += way * 0.62)
+      town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
+  });
+
+  // ---- on the two islands: a few trees (Chris: "not too much forest"), bushes, flowers, palms at the sand, a sunshade ----
+  const inBanded = (x, z, m) => {
+    const dx = x - BANDED.x, dz = z - BANDED.z, lx = dx * Math.cos(BANDED.turn) - dz * Math.sin(BANDED.turn), lz = dx * Math.sin(BANDED.turn) + dz * Math.cos(BANDED.turn), h = BANDED.wide / 2;
+    const inside = ([ax, az, bx, bz]) => lx > ax - m && lx < bx + m && lz > az - m && lz < bz + m;
+    return inside([-h, -h, h, h]) || inside(BANDED.terrace) || inside(BANDED.tiles) || inside(BANDED.steps) || inside(BANDED.floor)
+      || Math.hypot(x - BANDED.rocks[0], z - BANDED.rocks[1]) < 1.4 + m || BANDED.benches.some(b => Math.hypot(x - b[0], z - b[1]) < 0.9 + m) || BANDED.palms.some(p => Math.hypot(x - p[0], z - p[1]) < 0.5 + m);
+  };
+  const isleFree = (t, x, z, m) => isleOut(t, x, z) < t.grass - 0.05 && !inBanded(x, z, m)
+    && !EDGES.some(([a, b]) => offWay(x, z, NODES[a], NODES[b]) < 0.5 + m)
+    && !PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 0.65 + m || offWay(x, z, p.via || p.at, NODES[p.near]) < 0.4 + m)
+    && !FAR_HOUSES.some(b => Math.abs(x - b.x) < 1.5 + m && Math.abs(z - b.z) < 1.4 + m)
+    && !LAMPS.some(([px, pz]) => Math.hypot(x - px, z - pz) < 0.35 + m) && !FAR_BENCHES.some(b => Math.hypot(x - b[0], z - b[1]) < 0.9 + m);
+  const isleSpot = (t, m, far = 1) => {
+    for (let tries = 0; tries < 200; tries++) {
+      const [x, z] = isleShore(t, rnd2() * TAU, Math.sqrt(rnd2()) * t.grass * far);
+      if (isleFree(t, x, z, m)) return [x, z];
+    }
+    return null;
+  };
+  for (const t of ISLES) {
+    if (t.urban) continue;   // the city's trees and palms stand where its plan puts them
+    const dry = t.name === 'key', grown = [];
+    for (let i = 0; i < (dry ? 3 : 10); i++) {
+      const at = isleSpot(t, 0.9, 0.92);
+      if (!at || grown.some(([x, z]) => Math.hypot(at[0] - x, at[1] - z) < 2.4)) continue;
+      grown.push(at);
+      tree(at[0], at[1], 0.85 + rnd2() * 0.3, dry || i % 3 ? 'round' : i % 2 ? 'pine' : 'apple');
+    }
+    // Bushes: low and olive on the dry key, round and green in the far village.
+    for (let i = 0; i < (dry ? 18 : 12); i++) {
+      const at = isleSpot(t, 0.5), s = 0.7 + rnd2() * 0.35;
+      if (!at) continue;
+      const [x, z] = at, y = high(x, z);
+      for (const [dx, dz, r] of [[0, 0, 0.34], [0.3, 0.08, 0.25], [-0.27, 0.05, 0.23]]) {
+        const b = solid(new THREE.IcosahedronGeometry(r * s, 2), M(dry ? ['#8faa5a', '#a3b866'][i % 2] : pal.leaf[i % 2]), x + dx * s, y + r * s * (dry ? 0.4 : 0.6), z + dz * s);
+        b.scale.y = dry ? 0.6 : 0.8;
+        town.add(b);
+      }
+      patch(x, z, 1.1 * s, 0.9 * s);
+    }
+    // Flowers, a few of one colour together.
+    const stalk = M(pal.leaf[1]);
+    for (let i = 0; i < (dry ? 6 : 18); i++) {
+      const at = isleSpot(t, 0.3), colour = (dry ? ['#ffd15c', '#ffffff'] : ['#ff8fb3', '#ffd15c', '#ffffff', '#b79cf2', '#ff7d6e'])[i % (dry ? 2 : 5)];
+      if (!at) continue;
+      for (let k = 0; k < 5; k++) {
+        const x = at[0] + (rnd2() - 0.5) * 0.6, z = at[1] + (rnd2() - 0.5) * 0.6, y = high(x, z), tall = 0.14 + rnd2() * 0.08;
+        town.add(solid(new THREE.CylinderGeometry(0.012, 0.012, tall, 5), stalk, x, y + tall / 2, z));
+        town.add(solid(new THREE.SphereGeometry(0.06, 8, 6), M(colour), x, y + tall, z));
+      }
+    }
+    // Palms where the grass meets the sand, clear of every way, place and deck.
+    for (const deg of dry ? [18, 52, 86, 126, 158, 200, 246, 318] : [-128, -86, -52, 20, 64, 150, 200]) {
+      const [x, z] = isleShore(t, (deg + rnd2() * 6) * DEG, t.grass + 0.02 + rnd2() * 0.04);
+      if (EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 0.9) || PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 1.0) || DECKS.some(d => offWay(x, z, d.a, d.b) < 1.6)) continue;
+      palm(x, z, 1.0 + rnd2() * 0.4, rnd2() * TAU);
+    }
+    // One sunshade on its beach.
+    const [sx, sz] = isleShore(t, (dry ? 88 : -86) * DEG, 0.965), shade = new THREE.Group(), colour = pal.awnings[dry ? 1 : 0];
+    shade.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.75, 8), white, 0, 0.87, 0));
+    for (let i = 0; i < 8; i++) shade.add(solid(new THREE.ConeGeometry(1.05, 0.36, 3, 1, true, i * TAU / 8, TAU / 8), M(i % 2 ? pal.trim : colour), 0, 1.78, 0));
+    shade.add(solid(new THREE.SphereGeometry(0.06, 10, 8), M(colour), 0, 1.98, 0));
+    shade.position.set(sx, high(sx, sz) - 0.05, sz); shade.rotation.z = dry ? 0.08 : -0.07;
+    town.add(shade);
+    patch(sx + 0.25, sz + 0.2, 2.3, 1.8);
+  }
+
+  // ---- the city (plan.js CITY): buildings, its tall tower, the station, the stadium, the harbour, the big wheel, and what stands in its streets ----
+  // Chris, 2026-10-09: "another big island the same size as the main one with
+  // different urban features". The village has cottages; the city has blocks
+  // of flats, offices in glass, a tower you see from every island, a stadium,
+  // cranes, a big wheel by the sea, traffic lights and a bus stop.
+  const cityWheel = new THREE.Group();   // the big wheel turns, so it is added after the one mesh
+  {
+    const at = cityAt, FLOOR = 0.95, pane = M('#8fb4cf', {rim: 0}), framed = M('#f3ead8'), grey = M('#9aa0a8'), dark = M('#4d4a52');
+    // One building. Its windows go round all four faces, a row on each floor.
+    for (const [lx, lz, w, d, floors, kind, colour] of CITY.buildings) {
+      const [x, z] = at(lx, lz), g = new THREE.Group(), H = floors * FLOOR + 0.25;
+      g.add(solid(roundBox(w, H, d, 2, 0.06), M(colour), 0, H / 2, 0));
+      // [the way the face looks, how far out it is, how long it is]
+      for (const [spin, out, long] of [[0, d / 2, w], [Math.PI, d / 2, w], [Math.PI / 2, w / 2, d], [-Math.PI / 2, w / 2, d]]) {
+        const face = new THREE.Group();
+        face.rotation.y = spin;
+        g.add(face);
+        const shopFront = kind === 'shop' && spin === Math.PI;
+        if (kind === 'glass') {
+          // Glass all over: a thin upright line every 0.8.
+          for (let u = -long / 2 + 0.4; u < long / 2 - 0.2; u += 0.8) face.add(solid(new THREE.BoxGeometry(0.04, H - 0.1, 0.03), M('#e8eef2'), u, H / 2, out + 0.01));
+          continue;
+        }
+        const count = Math.max(1, Math.floor((long - 0.3) / 0.62)), gap = (long - 0.3) / count;
+        for (let f = 0; f < floors; f++) {
+          if (shopFront && f === 0) continue;   // the shop window is there
+          for (let k = 0; k < count; k++) {
+            const u = -long / 2 + 0.15 + gap * (k + 0.5), y = 0.25 + f * FLOOR + 0.5;
+            if (kind === 'brick') face.add(solid(new THREE.BoxGeometry(0.36, 0.52, 0.04), framed, u, y, out + 0.01), solid(new THREE.BoxGeometry(0.26, 0.42, 0.04), pane, u, y, out + 0.025));
+            else face.add(solid(new THREE.BoxGeometry(0.36, 0.44, 0.04), pane, u, y, out + 0.01));
+          }
+        }
+        if (shopFront) {
+          // A big window, a door, a striped awning over them, and a sign.
+          face.add(solid(new THREE.BoxGeometry(long - 0.7, 0.8, 0.04), pane, -0.15, 0.6, out + 0.01), solid(new THREE.BoxGeometry(0.42, 0.85, 0.05), M(pal.door), long / 2 - 0.4, 0.45, out + 0.01));
+          const awning = new THREE.Group();
+          awning.position.set(0, 1.18, out); awning.rotation.x = 0.45;
+          for (let st = 0; st < 5; st++) awning.add(solid(roundBox((long - 0.1) / 5, 0.035, 0.5, 1, 0.012), M(st % 2 ? pal.trim : pal.awnings[Math.round(-lx / 1.9) % 4]), (st - 2) * (long - 0.1) / 5, 0, 0.25));
+          face.add(awning);
+          face.add(solid(roundBox(long * 0.6, 0.24, 0.05, 1, 0.02), M(pal.trim), 0, 1.62, out + 0.02));
+        }
+      }
+      // The roof: a rim, and on a block of flats a water tank on legs.
+      if (kind === 'glass') {
+        for (let f = 1; f < floors; f++) g.add(solid(new THREE.BoxGeometry(w + 0.03, 0.05, d + 0.03), M('#e8eef2'), 0, 0.25 + f * FLOOR, 0));
+        g.add(solid(roundBox(w - 0.5, 0.5, d - 0.5, 1, 0.05), grey, 0, H + 0.25, 0));
+        if (floors > 15) g.add(solid(new THREE.CylinderGeometry(0.03, 0.05, 2.2, 6), grey, 0, H + 1.6, 0), solid(new THREE.SphereGeometry(0.08, 8, 6), M('#ff6f61'), 0, H + 2.7, 0));
+      } else {
+        g.add(solid(roundBox(w + 0.06, 0.12, d + 0.06, 1, 0.04), M(kind === 'brick' ? '#a8573f' : pal.trim), 0, H + 0.02, 0));
+        if (kind === 'flats') {
+          g.add(solid(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 14), M('#b98a5e'), w * 0.2, H + 0.6, -d * 0.2), solid(new THREE.ConeGeometry(0.34, 0.22, 14), M(pal.roofs[2]), w * 0.2, H + 0.96, -d * 0.2));
+          for (const [px, pz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) g.add(solid(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 5), dark, w * 0.2 + px, H + 0.2, -d * 0.2 + pz));
+        } else if (kind === 'brick') g.add(solid(roundBox(0.6, 0.35, 0.5, 1, 0.04), grey, -w * 0.22, H + 0.25, d * 0.15));
+      }
+      g.position.set(x, high(x, z), z);
+      town.add(g);
+      patch(x, z, w + 1.4, d + 1.2);
+    }
+
+    // The tall tower in the plaza: a white shaft that narrows, a round deck of
+    // glass near the top, and a mast with a red light. Every island sees it.
+    {
+      const [x, z] = at(...CITY.tower), y = high(x, z), white = M('#f4f1ea'), blueGlass = M('#6ea6d8', {rim: 0});
+      town.add(solid(new THREE.CylinderGeometry(1.25, 1.35, 0.4, 32), M('#e2d8c4'), x, y + 0.2, z));
+      town.add(solid(new THREE.CylinderGeometry(0.42, 0.95, 14.5, 24), white, x, y + 7.6, z));
+      for (const k of [0.25, 0.5, 0.75]) town.add(solid(new THREE.CylinderGeometry(0.95 - 0.53 * k + 0.04, 0.95 - 0.53 * k + 0.04, 0.12, 24), M('#e4572e'), x, y + 0.35 + 14.5 * k, z));
+      town.add(solid(new THREE.CylinderGeometry(1.45, 1.1, 0.3, 32), white, x, y + 14.7, z));
+      town.add(solid(new THREE.CylinderGeometry(1.42, 1.42, 1.0, 32), blueGlass, x, y + 15.35, z));
+      town.add(solid(new THREE.CylinderGeometry(1.0, 1.5, 0.45, 32), white, x, y + 16.05, z));
+      town.add(solid(new THREE.CylinderGeometry(0.3, 0.4, 2.4, 16), white, x, y + 17.5, z));
+      town.add(solid(new THREE.CylinderGeometry(0.04, 0.08, 3.2, 8), grey, x, y + 20.3, z));
+      const tip = solid(new THREE.SphereGeometry(0.12, 10, 8), M('#ff6f61'), x, y + 22, z);
+      tip.layers.set(GLOW);
+      town.add(tip);
+      patch(x, z, 3.2, 3.2);
+    }
+
+    // The station hall: cream walls, a round roof, tall windows, and a clock tower over the square.
+    {
+      const [hx, hz, w, d] = CITY.hall, [x, z] = at(hx, hz), y = high(x, z), g = new THREE.Group(), cream = M('#f6ead8');
+      g.add(solid(roundBox(w, 2.3, d, 2, 0.08), cream, 0, 1.15, 0));
+      const roof = solid(new THREE.CylinderGeometry(d / 2 + 0.1, d / 2 + 0.1, w + 0.1, 24, 1, false, 0, Math.PI), M('#7f97c6'), 0, 2.3, 0);
+      roof.rotation.z = Math.PI / 2;   // its long side along the hall, its round side up
+      g.add(roof);
+      for (const side of [-1, 1]) for (let k = 0; k < 4; k++) g.add(solid(roundBox(0.5, 1.4, 0.05, 1, 0.02), pane, -w / 2 + 0.75 + k * (w - 1.5) / 3, 1.0, side * (d / 2 + 0.01)));
+      // The clock tower at its left end, its clock to the square.
+      g.add(solid(roundBox(1.0, 4.6, 1.0, 2, 0.06), cream, -w / 2 + 0.2, 2.3, 0), solid(new THREE.ConeGeometry(0.8, 0.9, 4), M('#7f97c6'), -w / 2 + 0.2, 5.05, 0));
+      for (const [face, sx] of [[-Math.PI / 2, -1], [0, 0], [Math.PI, 0]]) {
+        const clock = new THREE.Group();
+        clock.position.set(-w / 2 + 0.2, 3.9, 0); clock.rotation.y = face;
+        clock.add(solid(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 24), M('#fffaf0'), 0, 0, 0.51), solid(new THREE.BoxGeometry(0.04, 0.26, 0.02), dark, 0, 0.1, 0.54), solid(new THREE.BoxGeometry(0.2, 0.035, 0.02), dark, 0.08, 0, 0.54));
+        clock.children[0].rotation.x = Math.PI / 2;
+        g.add(clock);
+      }
+      g.position.set(x, y, z);
+      town.add(g);
+      patch(x, z, w + 1.2, d + 1.2);
+    }
+
+    // The stadium: stands of three steps round an oval, a white wall round
+    // them, an open gate towards the avenue, and four tall lights.
+    {
+      const [sx, sz, rx, rz] = CITY.stadium, [cx, cz] = at(sx, sz), y = high(cx, cz), N = 36, seats = [M('#2a6bd6'), M('#f4f1ea'), M('#e4572e')];
+      const ring = (a, k) => [cx + Math.cos(a) * rx * k, cz + Math.sin(a) * rz * k];
+      for (let i = 0; i < N; i++) {
+        const a = (i + 0.5) / N * TAU;
+        if (Math.cos(a) < -0.93) continue;   // the gate, towards the avenue
+        for (let k = 0; k < 3; k++) {
+          const k0 = 0.68 + k * 0.1, k1 = k0 + 0.1, [x0, z0] = ring(a, (k0 + k1) / 2), [ax, az] = ring(a - TAU / N / 2, k1), [bx, bz] = ring(a + TAU / N / 2, k1);
+          const long = Math.hypot(bx - ax, bz - az) + 0.05, deep = Math.hypot(...[0, 1].map(j => ring(a, k1)[j] - ring(a, k0)[j])) + 0.02;
+          const step = solid(new THREE.BoxGeometry(long, 0.35 * (k + 1), deep), seats[(k + (i % 3 === 0 ? 1 : 0)) % 3], x0, y + 0.175 * (k + 1), z0);
+          step.rotation.y = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+          town.add(step);
+        }
+        const [wx, wz] = ring(a, 0.99), [ax, az] = ring(a - TAU / N / 2, 0.99), [bx, bz] = ring(a + TAU / N / 2, 0.99);
+        const wall = solid(new THREE.BoxGeometry(Math.hypot(bx - ax, bz - az) + 0.05, 1.5, 0.12), M('#f4f1ea'), wx, y + 0.75, wz);
+        wall.rotation.y = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+        town.add(wall);
+      }
+      for (const a of [0.6, 2.54, 3.74, 5.68]) {
+        const [x, z] = ring(a, 1.04);
+        town.add(solid(new THREE.CylinderGeometry(0.07, 0.1, 5.2, 8), grey, x, y + 2.6, z));
+        const lamp = solid(roundBox(0.9, 0.5, 0.12, 1, 0.03), M(pal.lamp[1]), x, y + 5.3, z);
+        lamp.rotation.y = Math.atan2(cx - x, cz - z); lamp.layers.set(GLOW);
+        town.add(lamp);
+      }
+      patch(cx, cz, rx * 2.3, rz * 2.3);
+    }
+
+    // The harbour: containers in stacks, and a crane whose arm reaches out over the water.
+    {
+      const [x0, z0] = at(CITY.yard[0], CITY.yard[1]), [x1, z1] = at(CITY.yard[2], CITY.yard[3]), y = high((x0 + x1) / 2, (z0 + z1) / 2);
+      const boxes = ['#e4572e', '#2a6bd6', '#ecc93e', '#5fa8a0', '#e58aa3', '#7f97c6'];
+      let n = 0;
+      for (const [x, z, tall] of [[x0 + 1.4, z0 + 0.9, 3], [x0 + 1.4, z0 + 2.1, 2], [x0 + 1.4, z0 + 3.3, 1], [x0 + 3.9, z0 + 0.9, 2], [x0 + 3.9, z0 + 2.1, 3], [x0 + 3.9, z0 + 3.3, 2]])
+        for (let k = 0; k < tall; k++) {
+          const c = M(boxes[n++ % boxes.length]);
+          town.add(solid(roundBox(2.3, 0.92, 1.0, 1, 0.03), c, x, y + 0.46 + k * 0.94, z));
+          for (const u of [-0.8, -0.4, 0, 0.4, 0.8]) town.add(solid(new THREE.BoxGeometry(0.05, 0.8, 1.02), c, x + u, y + 0.46 + k * 0.94, z));   // its ribs
+        }
+      const [cx, cz] = at(...CITY.crane), crane = M('#ecc93e'), legs = [[-1.3, -1.1], [1.3, -1.1], [-1.3, 1.1], [1.3, 1.1]];
+      for (const [dx, dz] of legs) town.add(solid(new THREE.BoxGeometry(0.18, 6.2, 0.18), crane, cx + dx, y + 3.1, cz + dz));
+      for (const dz of [-1.1, 1.1]) town.add(solid(new THREE.BoxGeometry(2.8, 0.22, 0.2), crane, cx, y + 6.1, cz + dz), solid(new THREE.BoxGeometry(2.8, 0.15, 0.15), crane, cx, y + 2.6, cz + dz));
+      // The arm: out over the water at the back, and a little way over the yard.
+      for (const dx of [-0.45, 0.45]) town.add(solid(new THREE.BoxGeometry(0.16, 0.3, 11.5), crane, cx + dx, y + 6.4, cz - 3.4));
+      town.add(solid(roundBox(1.0, 0.7, 0.9, 1, 0.05), M('#e4572e'), cx, y + 6.0, cz + 0.2), solid(new THREE.BoxGeometry(0.02, 3.2, 0.02), dark, cx, y + 4.7, cz - 6.6), solid(roundBox(0.5, 0.25, 0.3, 1, 0.03), M('#e4572e'), cx, y + 3.0, cz - 6.6));
+      patch((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0 + 1, z1 - z0 + 1);
+    }
+
+    // The big wheel by the sea: two legs here (still), the wheel itself after the one mesh.
+    {
+      const [x, z] = at(...CITY.wheel), y = high(x, z), white = M('#f4f1ea');
+      for (const side of [-1, 1]) for (const lean of [-1, 1]) {
+        const leg = solid(new THREE.BoxGeometry(0.14, 5.8, 0.14), white, x + lean * 1.35, y + 2.7, z + side * 0.6);
+        leg.rotation.z = lean * 0.26;
+        town.add(leg);
+      }
+      town.add(solid(new THREE.CylinderGeometry(0.12, 0.12, 1.5, 10), grey, x, y + 5.4, z), solid(roundBox(3.4, 0.25, 1.6, 1, 0.05), M('#e2d8c4'), x, y + 0.12, z));
+      town.add(solid(roundBox(0.9, 0.9, 0.7, 1, 0.05), M('#e4572e'), x + 1.9, y + 0.45, z - 1.15));   // the ticket booth, clear of the cabins
+      patch(x, z, 4, 2);
+      cityWheel.position.set(x, y + 5.4, z);
+    }
+
+    // The bus stop on the landing: a glass back, a roof, a bench, and a round sign.
+    {
+      const [x, z] = at(...CITY.stop), y = high(x, z);
+      town.add(solid(new THREE.BoxGeometry(1.6, 1.2, 0.04), M('#bcd9ea', {rim: 0}), x, y + 0.85, z - 0.28), solid(roundBox(1.75, 0.08, 0.7, 1, 0.03), M('#2a6bd6'), x, y + 1.5, z));
+      for (const dx of [-0.75, 0.75]) town.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 8), grey, x + dx, y + 0.75, z + 0.25));
+      town.add(solid(roundBox(1.2, 0.07, 0.3, 1, 0.02), M(pal.wood), x, y + SEAT, z - 0.1));
+      town.add(solid(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 8), grey, x + 1.15, y + 0.95, z + 0.3), solid(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 20), M('#2a6bd6'), x + 1.15, y + 1.85, z + 0.3));
+      town.children[town.children.length - 1].rotation.x = Math.PI / 2;
+      patch(x, z, 2.1, 1.1);
+    }
+
+    // Café tables between the street and the walk by the sea: a parasol over each.
+    CITY.cafe.forEach(([lx, lz], i) => {
+      const [x, z] = at(lx, lz), y = high(x, z), colour = pal.awnings[(i + 1) % 4];
+      town.add(solid(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 18), M(pal.trim), x, y + 0.5, z), solid(new THREE.CylinderGeometry(0.03, 0.05, 0.5, 8), grey, x, y + 0.25, z));
+      for (const side of [-1, 1]) town.add(solid(roundBox(0.24, 0.32, 0.24, 1, 0.03), M(pal.wood), x + side * 0.42, y + 0.16, z));
+      town.add(solid(new THREE.CylinderGeometry(0.02, 0.02, 1.7, 6), M(pal.trim), x, y + 0.85, z));
+      for (let k = 0; k < 8; k++) town.add(solid(new THREE.ConeGeometry(0.75, 0.26, 3, 1, true, k * TAU / 8, TAU / 8), M(k % 2 ? pal.trim : colour), x, y + 1.72, z));
+      patch(x, z, 1.4, 1.2);
+    });
+
+    // Traffic lights at the avenue's two busy crossings: a pole, a dark box, and its three lamps.
+    for (const [lx, lz, turn] of [[-8.9, -1.12, 0], [-7.1, 1.12, Math.PI], [-0.9, -1.12, 0], [0.9, 1.12, Math.PI]]) {
+      const [x, z] = at(lx, lz), y = high(x, z), box = new THREE.Group();
+      town.add(solid(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 8), dark, x, y + 0.95, z));
+      box.add(solid(roundBox(0.18, 0.5, 0.14, 1, 0.03), dark, 0, 0, 0));
+      [['#ff5a4e', 0.15], ['#ffc94a', 0], ['#59d36a', -0.15]].forEach(([c, dy], k) => { const bulb = solid(new THREE.SphereGeometry(0.045, 8, 6), M(k === 2 ? c : '#5a5560'), 0, dy, 0.07); if (k === 2) bulb.layers.set(GLOW); box.add(bulb); });
+      box.position.set(x, y + 1.75, z); box.rotation.y = turn;
+      town.add(box);
+    }
+
+    // Trees: in the park, round the plaza in planters, on the landing; palms along the walk by the sea.
+    for (const [lx, lz, s] of [[1.0, 5.6, 0.95], [6.6, 1.2, 0.85], [3.4, 1.2, 0.75], [1.2, 2.4, 0.8]]) {
+      const [x, z] = at(lx, lz);
+      tree(x, z, s, 'round');
+    }
+    for (const [lx, lz] of [[6.9, -5.7], [-21.5, -3.4], [-23.0, 3.2], [-19.0, 3.4], [-3.0, -11.8]]) {
+      const [x, z] = at(lx, lz), y = high(x, z);
+      town.add(solid(new THREE.CylinderGeometry(0.42, 0.38, 0.32, 16), M('#d9d2c2'), x, y + 0.16, z));
+      tree(x, z, 0.8, 'round');
+    }
+    for (let lx = -16.6; lx < 12.5; lx += 3.6) {
+      const [x, z] = at(lx, 12.6);
+      if (CITY_BENCHES.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 1.0) || Math.abs(lx - CITY.wheel[0]) < 2.4 || EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 0.9)) continue;
+      palm(x, z, 1.15, lx * 1.7);
+    }
+    // Two sunshades on the city's beach.
+    for (const [deg, colour] of [[92, 2], [72, 3]]) {
+      const [x, z] = isleShore(ISLES.find(t => t.urban), deg * DEG, 0.99), shade = new THREE.Group();
+      shade.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.75, 8), M(pal.trim), 0, 0.87, 0));
+      for (let i = 0; i < 8; i++) shade.add(solid(new THREE.ConeGeometry(1.05, 0.36, 3, 1, true, i * TAU / 8, TAU / 8), M(i % 2 ? pal.trim : pal.awnings[colour]), 0, 1.78, 0));
+      shade.position.set(x, high(x, z) - 0.05, z); shade.rotation.z = 0.06;
+      town.add(shade);
+      patch(x + 0.25, z + 0.2, 2.3, 1.8);
+    }
+    // A row of trees on the green edge all round, clear of every way, building and place.
+    {
+      const t = ISLES.find(i => i.urban);
+      for (let deg = 0; deg < 360; deg += 12) {
+        const [x, z] = isleShore(t, deg * DEG, 0.872);
+        if (EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 1.3) || CITY_BLOCKS.some(([x0, z0, x1, z1]) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)
+          || PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 1.2) || LAMPS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 1.0) || DECKS.some(d => offWay(x, z, d.a, d.b) < 1.8)) continue;
+        tree(x, z, 0.75 + (deg % 5) * 0.04, deg % 36 ? 'round' : 'pine');
+      }
+    }
+    // A red sculpture in the park.
+    {
+      const [x, z] = at(6.2, 3.0), y = high(x, z), arch = solid(new THREE.TorusGeometry(0.55, 0.11, 10, 28), M('#e4572e'), x, y + 0.95, z);
+      arch.rotation.y = 0.6;
+      town.add(solid(roundBox(0.7, 0.3, 0.5, 1, 0.04), M('#e2d8c4'), x, y + 0.15, z), arch);
+      patch(x, z, 1.0, 0.8);
+    }
+  }
+
   // Every still shape becomes one mesh. After this, only things that are not
   // plain painted shapes are added.
   fuse(town);
@@ -3589,6 +4726,112 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
   const ground = new THREE.Mesh(land, paintMap(groundMap(pal, patches, map, trees)));
   ground.frustumCulled = false;
   town.add(ground);
+
+  // ---- the ground of each more island: rings from its middle out, coloured by its own picture ----
+  for (const t of ISLES) {
+    const ks = [], box = isleBox(t), N = 220, at = [], uv = [], faces = [];
+    for (let k = 0; k < 1.36; k += 0.015) ks.push(k);
+    for (const k of ks) for (let i = 0; i < N; i++) {
+      const [x, z] = isleShore(t, i / N * TAU, k);
+      at.push(x, isleSoil(t, x, z), z);
+      uv.push((x - box.x0) / (box.x1 - box.x0), 1 - (z - box.z0) / (box.z1 - box.z0));
+    }
+    for (let r = 0; r < ks.length - 1; r++) for (let i = 0; i < N; i++) {
+      const a = r * N + i, b = r * N + (i + 1) % N;
+      faces.push(a, b, a + N, b, b + N, a + N);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(faces);
+    geo.computeVertexNormals();
+    const isle = new THREE.Mesh(geo, paintMap(isleMap(pal, t, patches, Math.round(map * (t.urban ? 0.75 : 0.4)), trees)));   // the city's streets need a sharper picture
+    isle.frustumCulled = false;
+    town.add(isle);
+  }
+
+  // ---- the train: an engine and two open cars (plan.js TRAIN). It runs, so it is not part of the one mesh. ----
+  const train = new THREE.Group();
+  train.userData.alone = true;
+  train.name = 'train';
+  {
+    const dark = M('#4d4a52'), red = M('#e4572e'), gold = M('#ecc93e'), L = TRAIN.long - 0.12;
+    // The wheels stand on the rails, whose tops are 0.07 over the line's deck.
+    const wheels = (g, zs) => {
+      for (const z of zs) for (const x of [-0.4, 0.4]) {
+        const w = solid(new THREE.CylinderGeometry(0.115, 0.115, 0.09, 16), dark, x, 0.185, z);
+        w.rotation.z = Math.PI / 2;
+        g.add(w);
+      }
+    };
+    const engine = new THREE.Group();
+    engine.add(solid(roundBox(0.9, 0.12, L, 1, 0.03), dark, 0, 0.36, 0));
+    const boiler = solid(new THREE.CylinderGeometry(0.34, 0.34, 1.2, 24), red, 0, 0.76, 0.42);
+    boiler.rotation.x = Math.PI / 2;
+    const nose = solid(new THREE.SphereGeometry(0.34, 20, 12, 0, TAU, 0, Math.PI / 2), M('#f6ead8'), 0, 0.76, 1.02);
+    nose.rotation.x = Math.PI / 2; nose.scale.y = 0.35;
+    engine.add(boiler, nose);
+    engine.add(solid(roundBox(0.92, 0.95, 0.82, 3, 0.1), red, 0, 0.9, -0.66), solid(roundBox(1.04, 0.1, 1.0, 2, 0.04), gold, 0, 1.42, -0.66));   // the cab and its roof
+    for (const x of [-0.465, 0.465]) engine.add(solid(roundBox(0.02, 0.32, 0.42, 1, 0.008), M(pal.pane), x, 1.07, -0.66));
+    engine.add(solid(roundBox(0.5, 0.2, 0.02, 1, 0.008), M(pal.pane), 0, 1.22, -0.245));
+    engine.add(solid(new THREE.CylinderGeometry(0.13, 0.09, 0.42, 14), dark, 0, 1.28, 0.78), solid(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 14), gold, 0, 1.5, 0.78));   // the chimney
+    engine.add(solid(new THREE.SphereGeometry(0.13, 14, 10), gold, 0, 1.12, 0.3));
+    engine.add(solid(roundBox(0.9, 0.16, 0.12, 1, 0.03), gold, 0, 0.3, L / 2 + 0.02));
+    const light = solid(new THREE.SphereGeometry(0.08, 12, 8), M(pal.lamp[1]), 0, 0.76, 1.15);
+    light.layers.set(GLOW);   // bright over the night's tint
+    engine.add(light);
+    wheels(engine, [-0.75, 0, 0.75]);
+    // An open car: a wooden floor at the height of a platform, low walls, and
+    // two benches across it. A rider sits SEAT over the floor (plan.js seatAt).
+    const car = colour => {
+      const g = new THREE.Group(), body = M(colour), seat = M(pal.wood2);
+      g.add(solid(roundBox(0.96, 0.1, L, 1, 0.03), M(pal.wood), 0, TRAIN.floor - 0.05, 0));
+      for (const x of [-0.465, 0.465]) g.add(solid(roundBox(0.07, 0.36, L, 1, 0.03), body, x, TRAIN.floor + 0.18, 0), solid(roundBox(0.09, 0.05, L + 0.02, 1, 0.02), white, x, TRAIN.floor + 0.38, 0));
+      for (const z of [-L / 2 + 0.035, L / 2 - 0.035]) g.add(solid(roundBox(0.96, 0.36, 0.07, 1, 0.03), body, 0, TRAIN.floor + 0.18, z));
+      for (const z of [...new Set(TRAIN.seats.map(s => s[1]))]) {
+        g.add(solid(roundBox(0.82, 0.06, 0.3, 1, 0.02), seat, 0, TRAIN.floor + SEAT - 0.03, z - 0.02));
+        g.add(solid(new THREE.BoxGeometry(0.7, SEAT - 0.06, 0.06), seat, 0, TRAIN.floor + (SEAT - 0.06) / 2, z - 0.1));
+      }
+      g.add(solid(new THREE.BoxGeometry(0.1, 0.06, TRAIN.gap - L + 0.12), dark, 0, 0.3, L / 2 + (TRAIN.gap - L) / 2));   // the hook to the one in front
+      wheels(g, [-0.7, 0.7]);
+      return g;
+    };
+    for (const part of [engine, car('#ecc93e'), car('#5fa8a0')]) { fuse(part); train.add(part); }
+  }
+  town.add(train);
+  // Put the train where the engine is `s` units along the line (life.js `train.s`).
+  town.userData.train = s => train.children.forEach((part, k) => {
+    const [x, z, turn] = railAt(s - TRAIN.gap * k);
+    part.position.set(x, RAILWAY.y, z); part.rotation.y = turn;
+  });
+  town.userData.train(STATIONS[0].s);
+
+  // The city's big wheel: two white rims with spokes, and twelve cabins that
+  // stay upright as it turns (once in two minutes).
+  {
+    const white = M('#f4f1ea'), R = 4.2, rim = new THREE.Group(), colours = ['#e4572e', '#2a6bd6', '#ecc93e', '#5fa8a0', '#e58aa3', '#a985b8'];
+    for (const side of [-0.42, 0.42]) rim.add(solid(new THREE.TorusGeometry(R, 0.07, 8, 64), white, 0, 0, side));
+    for (let i = 0; i < 16; i++) for (const side of [-0.42, 0.42]) {
+      const a = i / 16 * TAU, spoke = solid(new THREE.BoxGeometry(0.04, R, 0.04), white, Math.cos(a) * R / 2, Math.sin(a) * R / 2, side);
+      spoke.rotation.z = a - Math.PI / 2;
+      rim.add(spoke);
+    }
+    const hub = solid(new THREE.CylinderGeometry(0.25, 0.25, 1.0, 16), M('#e4572e'));
+    hub.rotation.x = Math.PI / 2;
+    rim.add(hub);
+    fuse(rim);
+    cityWheel.add(rim);
+    const cabins = colours.concat(colours).map((c, i) => {
+      const cabin = new THREE.Group();
+      cabin.add(solid(roundBox(0.62, 0.5, 0.6, 2, 0.12), M(c), 0, -0.45, 0), solid(roundBox(0.66, 0.06, 0.64, 1, 0.03), M(pal.trim), 0, -0.17, 0), solid(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 5), M('#9aa0a8'), 0, -0.05, 0));
+      fuse(cabin);
+      cabin.userData.a = i / 12 * TAU;
+      cityWheel.add(cabin);
+      return cabin;
+    });
+    cityWheel.userData = {alone: true, rim, cabins};
+    town.add(cityWheel);
+  }
 
   // ---- the sky, the sea, and the clouds far out over it ----
   const heaven = makeSky(pal), sea = makeSea(pal);
@@ -3658,6 +4901,22 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     night.userData = {beam, fan};
   }
   town.add(night);
+  // The new arrival's box (T027e): a gift with a red ribbon and a bow on the
+  // right beach, near the water. It is not fused, so it can hide, and it is
+  // hidden until the TV message says `arrival`.
+  const gift = new THREE.Group();
+  {
+    const [x, z] = sand(40, 0.95), red = M('#ff6f61');
+    gift.add(solid(roundBox(0.56, 0.46, 0.56, 1, 0.03), M('#f7f0de'), 0, 0.23, 0));
+    gift.add(solid(new THREE.BoxGeometry(0.12, 0.47, 0.575), red, 0, 0.23, 0), solid(new THREE.BoxGeometry(0.575, 0.47, 0.12), red, 0, 0.23, 0));
+    for (const s of [-1, 1]) { const loop = solid(new THREE.SphereGeometry(0.11, 12, 8), red, s * 0.1, 0.5, 0); loop.scale.set(1, 0.6, 0.6); gift.add(loop); }
+    gift.position.set(x, high(x, z), z);
+    gift.rotation.y = 0.6;
+    gift.scale.setScalar(2);   // twice a Smiski's height, so it reads from the couch
+  }
+  gift.visible = false;
+  town.add(gift);
+  town.userData.arrival = on => { gift.visible = !!on; };
   // How lit the night is, 0 by day and 1 at night, and the time in seconds
   // (the beam turns once in 8 seconds).
   town.userData.lights = (k, t) => {
@@ -3683,12 +4942,16 @@ function buildTown(pal, {clouds = true, map = 3400} = {}) {
     }
     return busy;
   };
+  town.userData.trees = trees;   // [x, z, size] of each tree, for close.js `plant` (FD003)
   town.userData.haze = (from, to) => { sea.material.uniforms.uFade.value.set(from, to); };
   town.userData.sky = row => { heaven.material.uniforms.uRow.value = row; };
   town.userData.tick = t => {
     sea.material.uniforms.uTime.value = t;
     sky.rotation.y = t * 0.003;
     sails.userData.turn.rotation.z = t * 0.7;
+    const spin = -t * TAU / 120;
+    cityWheel.userData.rim.rotation.z = spin;
+    for (const cabin of cityWheel.userData.cabins) cabin.position.set(Math.cos(cabin.userData.a + spin) * 4.2, Math.sin(cabin.userData.a + spin) * 4.2, 0);
     for (const boat of boats) {
       const {y, n} = boat.userData;
       boat.position.y = y + 0.035 * Math.sin(t * 1.3 + n * 2);
@@ -3942,7 +5205,8 @@ const life = (() => {
 // short lists of steps, and a check three times a second for who is near
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
-const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong} = plan;
+const {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
+  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt} = plan;
 const {makeCat} = cat;
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -3963,6 +5227,16 @@ for (const [a, b, w] of EDGES) {
   ROOM[a + ' ' + b] = ROOM[b + ' ' + a] = w;
   NEXT_TO[a].push(b); NEXT_TO[b].push(a);
 }
+// The railway (plan.js RAILS): from each platform to the next, the one way
+// the train runs. A leg counts as a short walk (the wait) and a tenth of its
+// length, so a long way round takes the train and a short one the bridge.
+// RAIL_TO names the station a leg ends at.
+const RAIL_TO = {};
+RAILS.forEach(([a, b, long], k) => {
+  const i = AT[a], j = AT[b], cost = 12 + long * 0.1;
+  if (cost < far[i][j]) { far[i][j] = cost; hopTo[i][j] = j; }
+  RAIL_TO[a + ' ' + b] = (k + 1) % STATIONS.length;
+});
 for (let i = 0; i < N; i++) { far[i][i] = 0; hopTo[i][i] = i; }
 for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
   if (far[i][k] + far[k][j] < far[i][j]) { far[i][j] = far[i][k] + far[k][j]; hopTo[i][j] = hopTo[i][k]; }
@@ -4043,7 +5317,8 @@ const HIDE_WAYS = HOUSES.map((h, i) => {
 const STEER = {dead: 0.15, reach: 0.3, most: 30, speed: GAITS.walk.speed * 2.5};
 // The press (T031c2): how near each thing must be for the press to pick it,
 // how long the wave lasts, and how long it sits.
-const PRESS = {hi: 1.6, sit: 3, pat: 3, kick: 3, wave: 1.6, seconds: 20};
+// `train`: how near the middle of a platform it must stand to wait for the train.
+const PRESS = {hi: 1.6, sit: 3, pat: 3, kick: 3, wave: 1.6, seconds: 20, train: 2.9};
 // The ball in the park (T031c2b): where it lies at first, how far from there
 // it may roll, how big it is, how fast a kick sends it, and how quickly it
 // slows (its speed falls by this share of itself each second). After `wait`
@@ -4110,6 +5385,78 @@ function makeLife({seed = 7} = {}) {
     ball.vx *= k; ball.vz *= k;
   }
 
+  // ---- the train (plan.js RAILWAY) ----
+  // It runs round the ring and stands RAILWAY.stop seconds at each platform.
+  // `s` is how far along the line the engine is, `at` the station it stands
+  // at (-1 on the way), `next` the one it runs to, `left` the seconds it
+  // still stands, and `seats` who sits in each seat.
+  const train = {s: STATIONS[0].s, v: 0, at: 0, next: 1, left: 5, seats: Array(TRAIN.cars * TRAIN.seats.length).fill(null)};
+  function runTrain(dt) {
+    if (train.at >= 0) {
+      train.left -= dt;
+      if (train.left > 0) return;
+      train.next = (train.at + 1) % STATIONS.length; train.at = -1;
+    }
+    const to = STATIONS[train.next].s, togo = ((to - train.s) % TRACK.long + TRACK.long) % TRACK.long;
+    // As fast as the line allows, and slow enough to stop at the platform.
+    train.v = Math.min(RAILWAY.speed, Math.sqrt(2 * RAILWAY.push * togo) + 0.15, train.v + RAILWAY.push * dt);
+    const go = train.v * dt;
+    if (go >= togo) Object.assign(train, {s: to, v: 0, at: train.next, left: RAILWAY.stop});
+    else train.s = (train.s + go) % TRACK.long;
+  }
+  // Where one stands on a platform when it gets off: beside its seat.
+  const alongPlatform = (st, k) => { const turn = railAt(st.s - TRAIN.gap * 1.5)[2]; return [st.at[0] + Math.sin(turn) * k, st.at[1] + Math.cos(turn) * k]; };
+  function platformSpot(st, x, z) {
+    const turn = railAt(st.s - TRAIN.gap * 1.5)[2];
+    return alongPlatform(st, clamp((x - st.at[0]) * Math.sin(turn) + (z - st.at[1]) * Math.cos(turn), -1.6, 1.6));
+  }
+  // Where one waits for the train: its own spot along the platform, so
+  // three who wait do not stand in one another.
+  const waitSpot = (st, who) => alongPlatform(st, ((who.id * 0.618) % 1 - 0.5) * 2.8);
+  // One moment of a ride. `who.rail` is {seat}: -1 while it waits on the
+  // platform of station `from`. It gets on when the train stands there with a
+  // seat free (a short hop, `on` from 0 to 1), sits in its seat as the train
+  // runs, and gets off when the train stands at a station that `leave` says
+  // yes to (a hop down, `off`). true when it stands on that platform.
+  function ride(who, from, leave, dt) {
+    const r = who.rail ??= {seat: -1};
+    who.gait = 'walk';
+    if (r.off) {
+      r.t = Math.min(1, r.t + dt / r.takes);
+      who.x = r.from[0] + (r.to[0] - r.from[0]) * r.t; who.z = r.from[1] + (r.to[1] - r.from[1]) * r.t;
+      who.y = r.up + (PLATFORM - r.up) * r.t + 0.5 * r.t * (1 - r.t) - high(who.x, who.z);
+      if (r.t < 1) return false;
+      who.y = 0; who.rail = null; who.squash = 0.86; who.node = STATIONS[r.at].node;
+      return true;
+    }
+    if (r.seat < 0) {
+      const st = STATIONS[from], n = train.at === from && train.left > 1.2 ? train.seats.indexOf(null) : -1;
+      const [lx, lz] = railAt(st.s - TRAIN.gap * 1.5);
+      who.aim = toward(who, {x: lx, z: lz});   // it looks at the line
+      if (n < 0) return false;
+      train.seats[n] = who.id;
+      const [sx, , sz] = seatAt(train.s, n);
+      Object.assign(r, {seat: n, on: 0, from: [who.x, who.z], up: high(who.x, who.z), takes: hopTime(who.x - sx, who.z - sz)});
+    }
+    const [x, y, z, turn] = seatAt(train.s, r.seat);
+    if (r.on < 1) {
+      r.on = Math.min(1, r.on + dt / r.takes);
+      who.x = r.from[0] + (x - r.from[0]) * r.on; who.z = r.from[1] + (z - r.from[1]) * r.on;
+      who.y = r.up + (y - r.up) * r.on + 0.5 * r.on * (1 - r.on) - high(who.x, who.z);
+      who.aim = turn;
+      return false;
+    }
+    who.x = x; who.z = z; who.y = y - high(x, z); who.aim = who.turn = turn;
+    if (train.at < 0 || !leave(train.at)) return false;
+    train.seats[r.seat] = null;
+    const to = platformSpot(STATIONS[train.at], x, z);
+    Object.assign(r, {off: true, t: 0, seat: -1, at: train.at, from: [x, z], up: y, to, takes: hopTime(to[0] - x, to[1] - z)});
+    return false;
+  }
+  const seated = who => !!who.rail && who.rail.seat >= 0 && who.rail.on >= 1;
+  // A hop on or off takes longer to a far seat, so nobody shoots along the platform.
+  const hopTime = (dx, dz) => Math.max(0.4, Math.hypot(dx, dz) / 3.2);
+
   // ---- the 50 ----
   const folk = CAST.map(c => {
     const who = {
@@ -4118,7 +5465,8 @@ function makeLife({seed = 7} = {}) {
       x: c.x, z: c.z, y: 0, turn: c.turn, aim: c.turn,
       node: nearestNode(c.x, c.z), place: null, rose: -1, in: null, plan: [], step: null, free: false, carry: null, hidden: false,
       side: 0.12 + rnd() * 0.16, pace: 0.88 + rnd() * 0.22, quiet: 0, last: '', phase: rnd(), gait: 'walk', bob: rnd() * 9, squash: 1, push: 0, cheer: 0,
-      show: {pose: 'stand', flip: false, x: c.x, y: 0, z: c.z, turn: c.turn, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, hidden: false, high: 1.2},
+      rail: null,   // on a platform or on the train: {seat, ...} (see `ride`)
+      show: {pose: 'stand', flip: false, x: c.x, y: 0, z: c.z, turn: c.turn, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, hidden: false, high: 1.2, ride: false},
     };
     if (who.job === 'skater') who.sk = {h: c.turn + Math.PI / 2, v: 1.2, vy: 0, air: false, rail: false, spin: 0, lean: 0, land: 0, dir: c.id % 2 ? 1 : -1, stance: 1, lap: 0.72 + rnd() * 0.3};
     return who;
@@ -4140,11 +5488,20 @@ function makeLife({seed = 7} = {}) {
     for (const g of games) g.players = g.players.filter(p => p !== who);
     who.plan = []; who.step = null; who.free = false;
     who.y = 0; who.hidden = false;
+    // One on the train stands on the nearest platform: nobody is left over the water.
+    if (who.rail) {
+      if (who.rail.seat >= 0) {
+        train.seats[who.rail.seat] = null;
+        const st = STATIONS.reduce((a, b) => Math.hypot(a.at[0] - who.x, a.at[1] - who.z) < Math.hypot(b.at[0] - who.x, b.at[1] - who.z) ? a : b);
+        [who.x, who.z] = platformSpot(st, who.x, who.z); who.node = st.node;
+      }
+      who.rail = null;
+    }
   }
   // May a friend stop it, or call it to join in?
   function isOpen(who) {
     const s = who.step;
-    return who.free && !who.hidden && !!s
+    return who.free && !who.hidden && !who.rail && !!s
       && (s.kind === 'walk' ? !s.exact && s.gait === 'walk' && !s.with : s.kind === 'hold' && s.open && who.place === null);
   }
   // Those who can be asked to join: out, alone, walking or standing about.
@@ -4158,9 +5515,27 @@ function makeLife({seed = 7} = {}) {
   function walk(who, from, to, then = [], o = {}) {
     let names = route(from, to);
     // One that is already out on a way does not go back to the point it left.
-    if (o.short && names.length > 1 && gap(who, point(NODES[names[1]])) < howFar(names[0], names[1])) names = names.slice(1);
+    // (Not where the straight way to the next point is no way at all: beside a
+    // bridge it would be over the water.)
+    if (o.short && names.length > 1 && gap(who, point(NODES[names[1]])) < howFar(names[0], names[1]) && !wayWrong(who.x, who.z, ...NODES[names[1]])) names = names.slice(1);
     const side = o.with ? -(0.16 + o.with.side) : o.side ?? who.side;   // two who walk together: one on each side of the way
-    return {kind: 'walk', pts: [...lanePoints(names, side), ...then.map(p => point(p))], i: 0, gait: o.gait || 'walk', with: o.with || null, behind: o.behind ?? 0.35};
+    const lane = lanePoints(names, side), pts = [lane[0]];
+    // A leg by train ends in the middle of the next platform. Before it the
+    // walker goes through the middle of its platform to its own spot to wait
+    // (a straight line from the walk to that spot would cut over the water).
+    for (let k = 1; k < names.length; k++) {
+      const to = RAIL_TO[names[k - 1] + ' ' + names[k]];
+      if (to !== undefined) {
+        const from = STATIONS[(to + STATIONS.length - 1) % STATIONS.length];
+        if (pts[pts.length - 1].rail === undefined) {
+          Object.assign(pts[pts.length - 1], {x: from.at[0], z: from.at[1]});
+          pts.push(point(waitSpot(from, who)));
+        }
+        Object.assign(lane[k], {x: NODES[names[k]][0], z: NODES[names[k]][1], rail: to});
+      }
+      pts.push(lane[k]);
+    }
+    return {kind: 'walk', pts: [...pts, ...then.map(p => point(p))], i: 0, gait: o.gait || 'walk', with: o.with || null, behind: o.behind ?? 0.35};
   }
   const walkTo = (who, to, then, o = {}) => walk(who, who.node, to, then, {short: who.place === null && who.rose !== now, ...o});
   const along = (pts, gait, more) => ({kind: 'walk', pts, i: 0, gait, exact: true, ...more});   // straight through these points, round nobody
@@ -4264,8 +5639,10 @@ function makeLife({seed = 7} = {}) {
   // ---- what to do next ----
   const LEISURE = [
     ['stroll', 3], ['bench', 1.6], ['rim', 1.1], ['pond', 1.2], ['grass', 1.4], ['beach', 1.6], ['view', 1.7], ['watch', 1.3], ['stall', 0.9], ['swing', 0.5], ['home', 2.0],
-    ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5],
+    ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5], ['trip', 1.5],
   ];
+  // Where a ride on the train ends: a few points near each platform.
+  const TRIP_ENDS = {town: ['wa0', 'vl', 'l9', 'l8'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
   const LIKES = {home: 'home', visit: 'talk', ring: 'talk', tag: 'play', deliver: 'work', sweep: 'work'};
   function sitSomewhere(who, kind) {
     const spots = PLACES.filter(p => p.kind === kind && free(p.id) && (!who.link || p.pose === 'stand'));
@@ -4290,6 +5667,16 @@ function makeLife({seed = 7} = {}) {
     },
     bench: who => sitSomewhere(who, 'bench'), rim: who => sitSomewhere(who, 'rim'), pond: who => sitSomewhere(who, 'pond'),
     grass: who => sitSomewhere(who, 'grass'), beach: who => sitSomewhere(who, 'beach'), stall: who => sitSomewhere(who, 'stall'), swing: who => sitSomewhere(who, 'swing'), view: who => sitSomewhere(who, 'view'), watch: who => sitSomewhere(who, 'watch'),
+    // A ride on the train: to the nearest platform, round to another one,
+    // and a look about there.
+    trip(who) {
+      if (who.link) return false;
+      const a = STATIONS.reduce((p, q) => howFar(who.node, p.node) <= howFar(who.node, q.node) ? p : q);
+      if (howFar(who.node, a.node) > 48) return false;
+      const b = pick(STATIONS.filter(st => st !== a));
+      who.plan = [...leave(who), walkTo(who, a.node), walk(who, a.node, b.node), walk(who, b.node, pick(TRIP_ENDS[b.name])), hold('stand', span(2, 6), {look: 'about'})];
+      return true;
+    },
     // Its own home, or now and then the home of a friend.
     home(who) {
       const pals = [...who.friends].map(id => folk[id]).filter(o => o.job === 'folk' && o.home !== who.home);
@@ -4466,6 +5853,10 @@ function makeLife({seed = 7} = {}) {
     if (!who || !who.order || who.hidden) return;
     if (!way) { who.stick = null; return; }
     const k = Math.min(1, Math.hypot(way[0], way[1]));
+    // On the train, or waiting for it: a push says "off at the next platform"
+    // (or "no train after all"). Not in the first second, while the hand that
+    // pressed Do may still hold the stick.
+    if (who.step && who.step.kind === 'train') { if (k >= STEER.dead && now - who.step.since > 1) who.step.leave = true; return; }
     if (!(who.step && who.step.kind === 'steer') && !who.plan.some(s => s.kind === 'steer')) {
       // On its way out of a door (an order woke it at night, F014), it
       // finishes the step out first: steered from inside the walls, every
@@ -4521,6 +5912,18 @@ function makeLife({seed = 7} = {}) {
     const who = folk[i];
     if (!who || !who.order || who.hidden) return null;
     const steered = (who.step && who.step.kind === 'steer') || who.plan.some(s => s.kind === 'steer');
+    // On the train: off at the next platform. On a platform: wait for the
+    // train and get on (it gets off where the stick or Do next says so).
+    if (who.step && who.step.kind === 'train') { who.step.leave = true; return 'train'; }
+    const stop = STATIONS.findIndex(st => Math.hypot(st.at[0] - who.x, st.at[1] - who.z) <= PRESS.train && Math.abs(high(who.x, who.z) - PLATFORM) < 0.06);
+    if (stop >= 0) {
+      if (who.step && who.step.kind === 'steer') { who.node = STATIONS[stop].node; who.stick = null; }
+      const off = leave(who);
+      release(who); clear(who); who.round = null;
+      who.plan = [...off, {kind: 'train', from: stop, since: now}, {kind: 'steer'}];
+      who.free = false;
+      return 'train';
+    }
     const near = [];
     for (const o of folk) if (o !== who && !o.hidden && !o.sk && o.y < 0.3) near.push({kind: 'hi', d: gap(who, o), o});
     for (const p of PLACES) if ((p.pose === 'perch' || p.pose === 'sit') && free(p.id)) near.push({kind: 'sit', d: Math.hypot(p.at[0] - who.x, p.at[1] - who.z), id: p.id});
@@ -4863,6 +6266,8 @@ function makeLife({seed = 7} = {}) {
     let mx = dx - dz * who.push * 1.1, mz = dz + dx * who.push * 1.1;
     const ml = Math.hypot(mx, mz), go = Math.min(d, speed * slow * dt);
     mx /= ml; mz /= ml;
+    // Never round somebody into the water: on a bridge it keeps straight on.
+    if (Math.abs(who.push) > 0.02 && high(who.x + mx * 0.35, who.z + mz * 0.35) <= SEA + 0.3) { mx = dx; mz = dz; }
     who.x += mx * go; who.z += mz * go;
     who.aim = Math.atan2(mx, mz);
     who.phase = (who.phase + go / GAITS[gait].stride) % 1;
@@ -4879,6 +6284,20 @@ function makeLife({seed = 7} = {}) {
     switch (s.kind) {
       case 'walk': {
         const goal = s.pts[s.i], last = s.i === s.pts.length - 1;
+        if (goal.rail !== undefined) {
+          // By train to the next platform. One whose next leg is by train
+          // too keeps its seat there.
+          const to = goal.rail, on = s.pts[s.i + 1];
+          const stays = seated(who) && train.at === to && on && on.rail !== undefined;
+          if (!stays && !ride(who, (to + STATIONS.length - 1) % STATIONS.length, st => st === to, dt)) return false;
+          who.node = goal.node; s.best = undefined;
+          // Off the train: it walks to the middle of the platform first, so
+          // its way on never cuts a corner over the water. (At the end of
+          // this walk the next one starts from that middle by itself.)
+          if (!stays && !last) { goal.rail = undefined; return false; }
+          s.i++;
+          return s.i >= s.pts.length;
+        }
         let speed = GAITS[s.gait].speed * (s.gait === 'ride' ? 1 : who.pace);
         // Keep beside (or a little behind) the one it walks with.
         const lead = s.with && s.with.step && s.with.step.kind === 'walk' ? s.with : null;
@@ -4939,6 +6358,9 @@ function makeLife({seed = 7} = {}) {
       case 'call': s.fn(who); return true;
       case 'tag': return tag(who, s, dt);
       case 'steer': return steerStep(who, s, dt);
+      case 'train':   // a player's ride: off where the stick or Do says so
+        if (s.leave && who.rail && who.rail.seat < 0 && !who.rail.off) { who.rail = null; return true; }   // it waited, and goes after all
+        return ride(who, s.from, () => !!s.leave, dt);
       case 'skate': return skate(who, s, dt);
     }
     return true;
@@ -4951,7 +6373,8 @@ function makeLife({seed = 7} = {}) {
     who.squash += (1 - who.squash) * Math.min(1, 9 * dt);
     who.bob += dt;
     const hopping = 0.13 * Math.abs(Math.sin(who.bob * 9));
-    if (s && (s.kind === 'walk' || ((s.kind === 'tag' || s.kind === 'steer') && s.moving)) && who.gait !== 'ride') {
+    if (who.rail) pose = seated(who) ? 'perch' : 'stand';   // in its seat on the train, or on the platform
+    else if (s && (s.kind === 'walk' || ((s.kind === 'tag' || s.kind === 'steer') && s.moving)) && who.gait !== 'ride') {
       // On foot: the four pictures of a step, a small rise and fall, a lean.
       const G = GAITS[who.gait], f = G.frames[Math.floor(who.phase * 4) % 4];
       pose = f[0]; flip = f[1];
@@ -5005,7 +6428,7 @@ function makeLife({seed = 7} = {}) {
     if (sk) sk.h = wrap(sk.h);
     const pack = packFor(who, pose);
     Object.assign(who.show, {pose: pack, flip: pack === pose && flip, x: who.x, y, z: who.z, turn: who.turn + sway, lean, roll, squash: who.squash,
-      bubble, carry: who.carry, hidden: who.hidden, high: HIGH[pack] || 1.2});
+      bubble, carry: who.carry, hidden: who.hidden, high: HIGH[pack] || 1.2, ride: seated(who)});
   }
 
   // ---- the town opens: each one goes on from its place in the still picture ----
@@ -5038,13 +6461,19 @@ function makeLife({seed = 7} = {}) {
     now += dt;
     events.length = 0;
     tickChats();
+    runTrain(dt);
     for (const who of folk) {
+      const x0 = who.x, z0 = who.z;
       for (let turns = 0; turns < 8; turns++) {
         if (!who.step) {
           if (!who.plan.length) decide(who);
           who.step = who.plan.shift();
           if (!who.step) break;
         }
+        // One move a frame: a walk that ends where the next one starts
+        // (often back the other way) waits for the next frame, so the feet
+        // never show two steps for one.
+        if (turns && who.step.kind === 'walk' && (who.x !== x0 || who.z !== z0)) break;
         if (!run(who, who.step, dt)) break;
         who.step = null;
       }
@@ -5081,8 +6510,10 @@ function makeLife({seed = 7} = {}) {
     cat.tick(dt);
     const who = folk[i];
     if (!who) return;
+    const x0 = who.x, z0 = who.z;
     for (let turns = 0; turns < 8; turns++) {
       if (!who.step) who.step = who.plan.shift();
+      if (turns && who.step && who.step.kind === 'walk' && (who.x !== x0 || who.z !== z0)) break;   // one move a frame, as in `step`
       if (!who.step || !run(who, who.step, dt)) break;
       who.step = null;
     }
@@ -5090,7 +6521,8 @@ function makeLife({seed = 7} = {}) {
   }
 
   return {
-    folk, cat, ball, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
+    folk, cat, ball, train, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
+    trainRing: TRACK.long,   // how long the train's ring is (mirror.js turns the train on it)
     // Is Smiski `i` on its way to the day's moment, or playing it now?
     acting: i => !!folk[i] && [folk[i].step, ...folk[i].plan].some(s => s && s.act),
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
@@ -5100,7 +6532,7 @@ function makeLife({seed = 7} = {}) {
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
     // What each one does now, in a word (for a check of the town).
-    doing: () => folk.map(w => w.hidden ? 'home' : !w.step ? 'none' : w.step.kind !== 'hold' ? (w.step.kind === 'walk' ? w.step.gait : w.step.kind + (w.step.move ? ':' + w.step.move : ''))
+    doing: () => folk.map(w => w.hidden ? 'home' : w.rail ? 'train' : !w.step ? 'none' : w.step.kind !== 'hold' ? (w.step.kind === 'walk' ? w.step.gait : w.step.kind + (w.step.move ? ':' + w.step.move : ''))
       : w.step.chat && w.step.chat.start !== null ? 'talk' : w.step.pose === 'ride' ? 'rest' : w.step.pose),
   };
 }
@@ -5176,7 +6608,7 @@ const LINE = {font: 36, most: 70};
 // The day's weather as the TV draws it (T027): each word of `WEATHERS` in
 // homectl/island.py, and true when the page draws it. A word not drawn yet,
 // or not known, is a sunny day.
-const WEATHER = {sun: true, fog: true, rain: false, storm: false, rainbow: false};
+const WEATHER = {sun: true, fog: true, rain: true, storm: true, rainbow: true};
 
 // A name as the page shows it: a string, 12 letters at most, or ''.
 const named = n => typeof n === 'string' ? n.trim().slice(0, 12) : '';
@@ -5190,6 +6622,7 @@ function makeGame(life, on = {}) {
   let steered = null;   // the body the stick walks now
   let sky = 'sun';      // the weather the page draws now
   let feastKey = 'null';   // the feast the page draws now, as JSON
+  let arrived = false;      // the new arrival's box shows now (T027e)
   function take(island) {
     if (!island || typeof island !== 'object') return;
     // The weather: the page hears it once each time it changes.
@@ -5204,6 +6637,12 @@ function makeGame(life, on = {}) {
       const now = f && typeof f === 'object' && typeof f.at === 'string' ? {at: f.at, last: f.last === true} : null;
       const key = JSON.stringify(now);
       if (key !== feastKey) { feastKey = key; on.feast?.(now); }
+    }
+    // The new arrival's box (T027e): shown while `arrival` is true, heard
+    // once each time it changes. A message with no `arrival` keeps it.
+    if ('arrival' in island) {
+      const a = island.arrival === true;
+      if (a !== arrived) { arrived = a; on.arrival?.(a); }
     }
     // The far hill (FS002c): gone only when the message says `here: false`.
     // `does` is its one move that day (FS002d), or null for none.
@@ -5342,6 +6781,8 @@ function makeFollow(life) {
       if (a.p > (before ?? 0) && (before !== undefined || a.age + since < 2)) todo[key] = true;
       pressed[key] = a.p;
       if (done[id] === a.seq) continue;   // the Do of this report is done: what it does next is the town's
+      // On the train, or waiting for it: the train moves it, not the report. A Do goes straight to it.
+      if (w.rail) { if (todo[key]) { delete todo[key]; life.press?.(s.body); done[id] = a.seq; } continue; }
       // Where it is now: a moving one has gone on since the report.
       const late = Math.min(0.6, a.age + since);
       const dx = a.x + (a.go ? a.vx * late : 0) - w.x, dz = a.z + (a.go ? a.vz * late : 0) - w.z, d = Math.hypot(dx, dz);
@@ -5882,12 +7323,13 @@ const LATE = 0.15;   // a page draws the town this far behind the newest news, i
 
 const hundredths = v => Math.round(v * 100);
 // What a Smiski shows (life.js `show`) as a short list: x, z, turn (in
-// hundredths), pose, 1 for hidden + 2 for flipped; then, only as far as one
+// hundredths), pose, 1 for hidden + 2 for flipped + 4 for in a seat on the
+// train; then, only as far as one
 // of them is not its usual value: y, lean, roll, squash (hundredths), the
 // bubble, what it carries, and its height in tenths.
 const USUAL = [0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 12];
 function packOne(s) {
-  const e = [hundredths(s.x), hundredths(s.z), hundredths(s.turn), s.pose, (s.hidden ? 1 : 0) | (s.flip ? 2 : 0),
+  const e = [hundredths(s.x), hundredths(s.z), hundredths(s.turn), s.pose, (s.hidden ? 1 : 0) | (s.flip ? 2 : 0) | (s.ride ? 4 : 0),
     hundredths(s.y), hundredths(s.lean), hundredths(s.roll), hundredths(s.squash), s.bubble || 0, s.carry || 0, Math.round(s.high * 10)];
   let n = e.length;
   while (n > 5 && e[n - 1] === USUAL[n - 1]) n--;
@@ -5896,7 +7338,7 @@ function packOne(s) {
 }
 function unpackOne(e) {
   const at = i => e[i] ?? USUAL[i];
-  return {x: e[0] / 100, z: e[1] / 100, turn: e[2] / 100, pose: e[3], hidden: !!(e[4] & 1), flip: !!(e[4] & 2),
+  return {x: e[0] / 100, z: e[1] / 100, turn: e[2] / 100, pose: e[3], hidden: !!(e[4] & 1), flip: !!(e[4] & 2), ride: !!(e[4] & 4),
     y: at(5) / 100, lean: at(6) / 100, roll: at(7) / 100, squash: at(8) / 100, bubble: at(9) || null, carry: at(10) || null, high: at(11) / 10};
 }
 // The whole town as lists (a whole picture, without `t` and `k`).
@@ -5907,6 +7349,7 @@ function pack(life) {
     c: [hundredths(c.x), hundredths(c.z), hundredths(c.y), hundredths(c.turn), c.pose, hundredths(c.step), hundredths(c.tail)],
     b: [hundredths(b.x), hundredths(b.z), hundredths(b.spin), hundredths(b.ax), hundredths(b.az)],
     d: life.doors.map(d => [hundredths(d.open), d.inside]),
+    r: [hundredths(life.train.s), life.train.at],   // the train: how far along the line, and the station it stands at (-1 on the way)
   };
 }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -5916,6 +7359,7 @@ function changes(was, now) {
   now.f.forEach((e, i) => { if (!same(e, was.f[i])) out.f[i] = e; });
   if (!same(now.c, was.c)) out.c = now.c;
   if (!same(now.b, was.b)) out.b = now.b;
+  if (!same(now.r, was.r)) out.r = now.r;
   now.d.forEach((e, i) => { if (!same(e, was.d[i])) (out.d ??= {})[i] = e; });
   return out;
 }
@@ -5944,7 +7388,7 @@ function makeMirror(life) {
     if (!msg || typeof msg.t !== 'number') return false;
     if (msg.k) {
       if (!Array.isArray(msg.f) || msg.f.length !== life.folk.length) return false;
-      whole = {f: msg.f.slice(), c: msg.c, b: msg.b, d: msg.d.slice()};
+      whole = {f: msg.f.slice(), c: msg.c, b: msg.b, d: msg.d.slice(), r: msg.r};
       seen = whole.f.map(unpackOne);
       if (line.length && msg.t < line[line.length - 1].t) { line.length = 0; lead = null; }   // the town began again
     } else {
@@ -5952,9 +7396,10 @@ function makeMirror(life) {
       for (const [i, e] of Object.entries(msg.f || {})) { whole.f[i] = e; seen[i] = unpackOne(e); }
       if (msg.c) whole.c = msg.c;
       if (msg.b) whole.b = msg.b;
+      if (msg.r) whole.r = msg.r;
       for (const [i, e] of Object.entries(msg.d || {})) whole.d[i] = e;
     }
-    line.push({t: msg.t, f: seen.slice(), c: whole.c, b: whole.b, d: whole.d.slice()});
+    line.push({t: msg.t, f: seen.slice(), c: whole.c, b: whole.b, d: whole.d.slice(), r: whole.r});
     if (line.length > 60) line.shift();
     // The fastest news sets the clock; it lets go slowly, so a clock that
     // drifts is followed.
@@ -5992,6 +7437,11 @@ function makeMirror(life) {
     const ball = life.ball, ba = a.b, bb = b.b;
     Object.assign(ball, {x: mix(ba[0], bb[0], k) / 100, z: mix(ba[1], bb[1], k) / 100, spin: mix(ba[2], bb[2], k) / 100, ax: bb[3] / 100, az: bb[4] / 100});
     life.doors.forEach((d, i) => { const da = a.d[i], db = b.d[i]; d.open = mix(da[0], db[0], k) / 100; d.inside = db[1]; });
+    // The train goes one way round its ring: the short way from one picture to the next.
+    if (a.r && b.r && life.train) {
+      const ring = life.trainRing * 100, on = ((b.r[0] - a.r[0]) % ring + ring * 1.5) % ring - ring / 2;
+      life.train.s = ((a.r[0] + on * k) / 100 % life.trainRing + life.trainRing) % life.trainRing; life.train.at = (k < 0.5 ? a : b).r[1];
+    }
   }
   return {take, show, fresh, last};
 }
@@ -6030,6 +7480,24 @@ holder.append(canvas);
 const fog = document.createElement('div');
 fog.className = 'sk-fog';
 holder.append(fog);
+// Rain and a storm (T027b): a page layer like the fog, with two sheets of
+// drops and, in a storm, a flash now and then. It is not drawn on a dry day.
+const rain = document.createElement('div');
+rain.className = 'sk-rain';
+rain.innerHTML = '<div class="sk-drops far"></div><div class="sk-drops"></div><div class="sk-flash"></div>';
+holder.append(rain);
+// A rainbow (T027c): a page layer in the band of sky over the sea. Its
+// height follows the sea line only while it shows (`bowRow`, each frame).
+const bow = document.createElement('div');
+bow.className = 'sk-bow';
+bow.innerHTML = '<i></i>';
+holder.append(bow);
+let bowAt = '';
+const bowRow = () => {
+  if (!bow.classList.contains('on')) return;
+  const h = (view.horizon() * 100).toFixed(1) + '%';
+  if (h !== bowAt) bow.style.height = bowAt = h;
+};
 // The month's feast (T066): two strings of lanterns that sag across the top
 // of the picture. Built once, still, and shown only on a feast day.
 const feast = document.createElement('div');
@@ -6072,6 +7540,8 @@ holder.append(feast);
 const scene = new THREE.Scene();
 const land = buildTown(pal);
 scene.add(land);
+// The close camera looks round the trees as well as the houses (FD003).
+close.plant(land.userData.trees);
 // The giant TJ asleep out at sea (folk.js `makeHill`): built once. On his
 // day he does one slow thing about every two minutes (FS002d): `hillDoes` is
 // that thing, from the message. ?hill=tail plays it in the middle of a still
@@ -6096,7 +7566,8 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 let looked = null;
 const play = game.makeGame(world, {
   look: l => view.set((looked ??= game.lookFrom(view.at))(l)),
-  weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; },
+  weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; rain.className = 'sk-rain ' + (w === 'rain' || w === 'storm' ? w : ''); bow.classList.toggle('on', w === 'rainbow'); },
+  arrival: a => land.userData.arrival(a),
   feast: f => { feast.style.opacity = f ? 1 : 0; feast.classList.toggle('last', !!f?.last); },
   fly: f => { const at = game.flyTo(f.to); if (at) { said.textContent = ''; view.fly(at); } },
   // Where the camera looks, flat on the ground: up on the phone's stick
@@ -6226,6 +7697,7 @@ function show(name, fade) {
   moving = LOOKS[name].line < 0.01;
   sky();
   land.userData.tick(clock);
+  land.userData.train(world.train.s);
   people.update(view.camera);
   label();
   skyNow();   // the night's tint goes in the picture or on the page, by the look
@@ -6314,6 +7786,7 @@ function tick(dt) {
   else world.step(dt);
   people.update(view.camera);
   land.userData.tick(clock);
+  land.userData.train(world.train.s);
   label();
   sayLine();
   draw();
@@ -6325,6 +7798,7 @@ Frame.loop((t, dt) => {
   before = start;
   if (moving || view.busy()) tick(dt);
   skyNow();
+  bowRow();
   const s = window.town, k = s.frames++ ? 0.05 : 1;
   s.work += (performance.now() - start - s.work) * k;
   s.gap += (real * 1000 - s.gap) * k;

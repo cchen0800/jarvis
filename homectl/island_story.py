@@ -55,6 +55,15 @@ PEP_MAX = 60
 LINE_MAX = 120
 SENTENCES_MAX = 2
 WORDS_MAX = 14
+# The news talks about the island, and you are the mentor, not the Smiski:
+# a news line names the Smiski's things with {name}, never with "your".
+NEWS_YOUR = re.compile(r"\byours?\b", re.I)
+# A great evening adds a new thing to the great turn, and does not tell it
+# again: the two lines share less than half their words (ECHO_MAX), counted
+# as the words both have over the words either has, with the small words out.
+ECHO_SMALL = frozenset("the a and i it me my to of was is he she at on in his her with said says "
+                       "name then so too".split())
+ECHO_MAX = 0.5
 START_WORDS = 2                        # a day may not start with the same 2 words as the day before
 
 # From the bible's "Words and habits to stay away from". "roll" is left out:
@@ -68,6 +77,12 @@ HARD_PHRASES = ("believe in yourself", "never give up", "the real treasure", "yo
 BAD_STARTS = ("oh,", "well,")
 # No real money: shells are the only money.
 MONEY = re.compile(r"[$€£¥]|\b(dollars?|cents?|euros?|yen|bucks|credit card|cash)\b", re.I)
+# No real brands or real places, in any case: a capital one is already no
+# name in the cast, and this catches "nike" and "disneyland" too.
+BRANDS = re.compile(r"\b(nike|adidas|lego|disney|disneyland|disneyworld|mcdonald'?s|starbucks|"
+                    r"coca-cola|coke|pepsi|walmart|amazon|google|iphone|ipad|netflix|youtube|"
+                    r"tiktok|instagram|nintendo|playstation|xbox|pokemon|barbie|ikea|"
+                    r"hollywood|paris|london|tokyo|new york|california|america|japan)\b", re.I)
 # Words that may carry a capital in the middle of a sentence and are no name.
 NOT_NAMES = frozenset({"I", "I'm", "I'll", "I've", "I'd", "OK", "Smiski", "Smiskis",
                        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"})
@@ -195,6 +210,8 @@ def line_faults(text, limit: int) -> list[str]:
         out.append("starts with 'Oh,' or 'Well,'")
     if MONEY.search(text):
         out.append("names real money (shells are the only money)")
+    for b in sorted({m.lower() for m in BRANDS.findall(text)}):
+        out.append(f"names the real brand or place '{b}'")
     for slot in SLOT.findall(text):
         if slot != "name":
             out.append(f"has the slot {{{slot}}}; only {{name}} is filled in")
@@ -258,6 +275,16 @@ def _starts_in(text: str) -> list[str]:
             if core[:1].isupper() and "'" not in core and not _is_word(core):
                 found.append(core)
     return found
+
+
+def echo(turn, evening) -> float:
+    """How much of a great evening tells its turn again: 0 is all new, 1 is the same words."""
+    def words(t):
+        return {w for w in re.findall(r"[a-z']+", t.lower()) if w not in ECHO_SMALL}
+    if not isinstance(turn, str) or not isinstance(evening, str):
+        return 0.0
+    a, b = words(turn), words(evening)
+    return len(a & b) / len(a | b) if a | b else 0.0
 
 
 # ------------------------------------------------------------ the check
@@ -426,12 +453,18 @@ def check(story_dir: Path = STORY, game_md: Path = GAME_MD, nodes: set[str] | No
             for group, keys in (("turn", TURNS), ("evening", TURNS), ("answers", ANSWERS)):
                 if sorted(day.get(group) or {}) != sorted(keys):
                     faults.append(f"{at}: {group} wants {', '.join(keys)}, has {sorted(day.get(group) or {})}")
+            share = echo((day.get("turn") or {}).get("great"), (day.get("evening") or {}).get("great"))
+            if share >= ECHO_MAX:
+                faults.append(f"{at} evening.great: tells the great turn again "
+                              f"({round(share * 100)}% of the words), say a new thing")
             # each line
             for where_in, text, limit in _day_lines(day):
                 for f in line_faults(text, limit):
                     faults.append(f"{at} {where_in}: {f}")
                 if not isinstance(text, str):
                     continue
+                if where_in == "news" and NEWS_YOUR.search(text):
+                    faults.append(f"{at} news: says 'your', use {{name}} for the Smiski's things")
                 for nm in _names_in(text) + _starts_in(text):
                     if nm in thing_words and nm not in name_words:
                         if thing_words[nm] > wn:
@@ -478,6 +511,8 @@ def check(story_dir: Path = STORY, game_md: Path = GAME_MD, nodes: set[str] | No
                 faults.append(f"{at} {where_in}: {f}")
             if not isinstance(text, str):
                 continue
+            if (where_in == "news" or where_in.startswith("season.")) and NEWS_YOUR.search(text):
+                faults.append(f"{at} {where_in}: says 'your', use {{name}} for the Smiski's things")
             for nm in _names_in(text) + _starts_in(text):
                 if nm not in name_words and nm not in NOT_NAMES and nm not in thing_words:
                     faults.append(f"{at} {where_in}: '{nm}' is not a name in the cast")

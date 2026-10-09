@@ -29,7 +29,7 @@
 // It exits 1 when a check fails, and 2 when this machine cannot run it.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -181,7 +181,10 @@ const open = async (width, scheme) => {
   return {ctx, page, errors, posts};
 };
 
-// Waits for the page to draw a view, after a goto or a tap.
+// Waits for the page to draw a view, after a goto or a tap. After the first
+// load, 'networkidle' is already reached and returns at once, so this does
+// not wait for a tap's POST: a step that reads the island after a tap waits
+// for that answer itself (waitForResponse).
 const settle = async page => {
   await page.waitForFunction(() => ['first', 'today', 'story'].some(id => !document.getElementById(id).hidden));
   await page.waitForLoadState('networkidle').catch(() => {});
@@ -253,6 +256,12 @@ async function wholeDay(width, scheme) {
     await page.locator('#picks .pick').first().tap();
     s = await screen('answer');
     ok(s.acts.includes('Sleep') && s.picks.length === 0, `${tag} an answer leaves Sleep`, s.acts.join(','));
+    const heard = (await state(who, AT.evening)).card.answer || {};
+    const shown = await page.evaluate(() => ({box: !document.getElementById('card-reply').hidden,
+      you: document.getElementById('reply-you').textContent, it: document.getElementById('reply-it').textContent}));
+    ok(heard.reply && shown.box && shown.it === heard.reply && shown.you === 'You: ' + heard.you
+       && await page.locator(`#me-box .fx.${heard.sign}`).count() === 1,
+       `${tag} an answer gets a reply and a sign (F017)`, `${shown.it} / ${heard.reply} / ${heard.sign}`);
     await page.locator('#acts .act', {hasText: 'Sleep'}).tap();
     s = await screen('asleep');
     ok(s.title === 'Asleep', `${tag} Sleep puts it to bed`, s.title);
@@ -315,19 +324,36 @@ for (const width of [320, 375, 430, 768]) for (const scheme of ['light', 'dark']
   await settle(page);
   await page.locator('#acts .act', {hasText: 'Read'}).tap();
   await settle(page);
+  // The pick's POST must be answered before the Snack taps. While it is on
+  // its way the page drops a tap, as it should, so a Snack tapped too soon
+  // sent nothing, and the pick's own late POST was counted as the Snack's:
+  // "1 sent, food 60 to 60" now and then (FL017).
+  const answer = action => page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/island/act')
+    && (!action || (r.request().postData() || '').includes(`"${action}"`)), {timeout: 10000})
+    .then(r => r.status(), () => 'none');
+  const picked = answer();
   await page.locator('#picks .pick').first().tap();
+  ok(await picked === 200, 'the server answers the pick', `status ${await picked}`);
   await settle(page);
   const sent = posts.length;
   const food = (await state(who, AT.morning)).smiski.needs.food;
+  // The food is read only once the server has answered the Snack.
+  const answered = answer('snack');
   await page.evaluate(() => {
     const b = [...document.querySelectorAll('#acts .act')].find(x => x.textContent === 'Snack');
     b.click(); b.click();
   });
+  const reply = await answered;
+  ok(reply === 200, 'the server answers the Snack', `status ${reply}`);
   await settle(page);
   const s = await seen(page);
   ok(posts.length - sent === 1, 'two fast taps on Snack send one action', `${posts.length - sent} sent`);
   const food2 = (await state(who, AT.morning)).smiski.needs.food;
-  ok(food2 > food && !s.error, 'and the snack counts once, with no error', `food ${food} to ${food2}${s.error ? ', ' + s.error : ''}`);
+  // One snack fills food by SNACK_FOOD, read from the rules so the number
+  // keeps one home. "More than before" passed with two snacks counted.
+  const rules = readFileSync(join(ROOT, 'homectl/island.py'), 'utf8');
+  const one = +rules.match(/^SNACK_FOOD = (\d+)/m)[1], top = +rules.match(/^NEED_MAX = (\d+)/m)[1];
+  ok(food2 === Math.min(top, food + one) && !s.error, 'and the snack counts once, with no error', `food ${food} to ${food2}, one snack is ${one}${s.error ? ', ' + s.error : ''}`);
   await page.screenshot({path: join(SHOTS, 'twice-snack.png'), fullPage: true});
   await ctx.close();
 }
@@ -432,6 +458,106 @@ for (const width of [320, 375, 430, 768]) for (const scheme of ['light', 'dark']
   await sleep(300);
   await page.locator('#me-box').screenshot({path: join(SHOTS, 'state-blink.png')});
   await ctx.close();
+}
+
+// ------------------------------------------------------------------ the play-back
+// The last check, since it puts a whole played game in the island file: a
+// player "fin" with all 180 days, on the morning of day 181 (T068b).
+{
+  // Before the feast there is no play-back button.
+  {
+    const {ctx, page} = await open(375, 'light');
+    await page.goto(page_url('states', AT.morning));
+    await settle(page);
+    await page.locator('.tab', {hasText: 'Story'}).tap();
+    await page.waitForSelector('#path .week');
+    await sleep(200);
+    ok(await page.evaluate(() => document.getElementById('replay').hidden), 'before the feast Story has no play-back');
+    await ctx.close();
+  }
+  const SEED = `
+import json, sys
+sys.path.insert(0, '.')
+from tests.test_island_own_way import play
+isl = play('silly', 'laugh', 180)
+isl['players']['fin'] = isl['players'].pop('owner')
+open(sys.argv[1], 'w').write(json.dumps(isl))
+`;
+  const {spawnSync} = await import('node:child_process');
+  const seeded = spawnSync(join(ROOT, '.venv/bin/python'), ['-c', SEED, join(DIR, 'island.dev.json')], {cwd: ROOT, encoding: 'utf8'});
+  ok(seeded.status === 0, 'a whole game of 180 days is ready to play back', (seeded.stderr || '').slice(-200));
+  const DAY181 = '2027-04-07T09:00:00-07:00';
+  const back = await (await fetch(`${BASE}/island/playback?as=fin&at=${encodeURIComponent(DAY181)}`)).json();
+  ok(back.ready && back.scenes.length > 5, 'on day 181 the play-back is ready', `${back.scenes?.length} scenes`);
+  for (const scheme of ['light', 'dark']) {
+    const tag = `playback-375-${scheme}`;
+    const {ctx, page, errors} = await open(375, scheme);
+    try {
+      await page.goto(page_url('fin', DAY181));
+      await settle(page);
+      await page.locator('.tab', {hasText: 'Story'}).tap();
+      await page.waitForSelector('#replay:not([hidden])', {timeout: 3000});
+      await sleep(400);
+      await page.screenshot({path: join(SHOTS, `${tag}-story.png`)});
+      // Only the new row is measured here: closed weeks still report boxes
+      // in Chrome, so the whole Story cannot be measured with all 26 played.
+      const row = await page.evaluate(() => {
+        const r = document.getElementById('replay').getBoundingClientRect();
+        return {w: r.width, h: r.height, left: r.left, right: r.right, W: document.documentElement.clientWidth};
+      });
+      ok(row.h >= 44 && row.left >= 0 && row.right <= row.W, `${tag} the play-back row is big enough to tap and fits`, JSON.stringify(row));
+      await page.locator('#replay').tap();
+      await page.waitForSelector('#film:not([hidden])');
+      await sleep(400);
+      const at = () => page.evaluate(() => ({title: document.getElementById('scene-title').textContent,
+        day: document.getElementById('scene-day').textContent, text: document.getElementById('scene-text').textContent,
+        lines: document.querySelectorAll('#scene-lines li').length,
+        bars: document.querySelectorAll('#film-bars i').length, now: [...document.querySelectorAll('#film-bars i')].findIndex(b => b.className === 'now')}));
+      let s = await at();
+      await page.screenshot({path: join(SHOTS, `${tag}-first.png`)});
+      ok(s.title === 'The first day' && s.day === 'Day 1' && s.text === back.scenes[0].text && s.bars === back.scenes.length,
+         `${tag} it opens on day 1 with a bar for each scene`, JSON.stringify(s));
+      const faults = await layout(page);
+      ok(faults.length === 0, `${tag} a scene lays out clean`, faults.join('; '));
+      // It goes on by itself after the scene's seconds.
+      await sleep(back.scenes[0].seconds * 1000 + 600);
+      s = await at();
+      ok(s.now === 1 && s.day === 'Day ' + back.scenes[1].day, `${tag} the next scene comes after ${back.scenes[0].seconds} seconds`, JSON.stringify(s));
+      // A tap goes on: tap through to the speech.
+      const speech = back.scenes.findIndex(x => x.kind === 'speech');
+      for (let n = 0; n < back.scenes.length && (await at()).now < speech; n++) await page.locator('#scene').tap();
+      await sleep(400);
+      s = await at();
+      await page.screenshot({path: join(SHOTS, `${tag}-speech.png`)});
+      ok(s.title === 'The speech' && s.lines === back.scenes[speech].lines.length && s.lines > 0,
+         `${tag} a tap goes on, and the speech shows your own lines`, JSON.stringify(s));
+      ok((await layout(page)).length === 0, `${tag} the speech lays out clean`, (await layout(page)).join('; '));
+      await page.locator('#scene').tap();
+      await sleep(400);
+      await page.screenshot({path: join(SHOTS, `${tag}-last.png`)});
+      if (await page.locator('#film').isVisible()) await page.locator('#scene').tap();
+      ok(await page.evaluate(() => document.getElementById('film').hidden && !document.getElementById('story').hidden),
+         `${tag} after the last scene the Story is back`);
+      await page.locator('#replay').tap();
+      await page.locator('#film-close').tap();
+      ok(await page.evaluate(() => document.getElementById('film').hidden && !document.getElementById('tabs').hidden),
+         `${tag} Close stops it`);
+      // The phone comes back online while a scene plays: the scene keeps the
+      // screen, and the Story does not draw itself under it.
+      await page.locator('#replay').tap();
+      await page.waitForSelector('#film:not([hidden])');
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await sleep(800);
+      const both = await page.evaluate(() => ({film: !document.getElementById('film').hidden,
+        story: !document.getElementById('story').hidden, now: document.querySelector('#film-bars i.now') ? 1 : 0}));
+      ok(both.film && !both.story && both.now === 1, `${tag} back online, the scene keeps the screen`, JSON.stringify(both));
+      await page.locator('#film-close').tap();
+    } catch (e) {
+      ok(false, `${tag} the play-back stopped`, String(e.message).split('\n')[0]);
+    }
+    ok(errors.length === 0, `${tag} no console error and no failed request`, errors.slice(0, 3).join('; '));
+    await ctx.close();
+  }
 }
 
 await browser.close();

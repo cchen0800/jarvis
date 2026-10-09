@@ -200,12 +200,202 @@ function stairAt(x, z) {
 }
 // The bridge of the main street over the stream: it rises `up` in its middle.
 export const BRIDGE = {x0: -8.0, x1: -5.3, z: 1.2, wide: 1.9, up: 0.42};
+
+// ---- more islands, the bridges to them, and the railway ----
+// The banded house on top of Palm Key's hill, as in Chris's picture: a cube
+// in blue and white bands (seven blue, seven white, blue at the foot), with
+// a tall tan arch over a dark glass door on one face and a grey stone frame
+// with a tall barred window on the next. `turn` puts the corner between
+// those two faces at the front. Round it, in the house's own frame (x out of
+// the face opposite the arch, z out of the face with the window): a white
+// terrace off the arch, tan tiles before the window, steps down to a floor
+// in a red and white pattern lower on the hill, a white lounge round a fire
+// pit, two white benches on blue feet, a pile of rocks, and tall palms.
+export const BANDED = {x: -57.9, z: 6.9, turn: Math.PI / 4, wide: 3.4, tall: 3.8, bands: 14,
+  terrace: [-4.8, -2.1, -1.7, 3.4], tiles: [-1.7, 1.7, 2.4, 3.4],   // each [x0, z0, x1, z1]
+  steps: [-5.8, -0.7, -4.8, 1.3], floor: [-8.0, -1.8, -5.8, 1.8], floorY: 1.1, lounge: [-4.0, 2.6],
+  rocks: [-57.6, 13.3],
+  // The white benches: [x, z, turn, the two points their seats are reached from].
+  benches: [[-54.9, 9.9, Math.PI / 4, 'pk3', 'pk2'], [-53.1, 8.0, Math.PI / 4, 'pk2', 'pk2']],
+  // The palms round it: [x, z, how tall, the way it leans].
+  palms: [[-61.9, 6.4, 4.6, 0.4], [-60.6, 4.2, 5.4, 0.2], [-59.6, 12.6, 4.4, 0.5], [-56.9, 10.9, 5.6, 0.3], [-54.3, 5.2, 5.8, 0.2], [-53.2, 6.5, 5.0, 0.5], [-52.0, 9.6, 5.4, 0.3], [-51.4, 7.4, 4.6, 0.6]]};
+// A place in the banded house's own frame, on the map.
+export const bandedAt = (lx, lz) => [BANDED.x + lx * Math.cos(BANDED.turn) + lz * Math.sin(BANDED.turn), BANDED.z - lx * Math.sin(BANDED.turn) + lz * Math.cos(BANDED.turn)];
+// Chris, 2026-10-08: "make multiple islands with bridges in between and a
+// train that takes everyone places", "not too much forest", and a picture of
+// a house in blue and white bands on a hill of dry grass among palms ("make
+// the house look exactly like that").
+// Two more islands lie off the town's island: Palm Key off its left end, a
+// low hill with the banded house on top, and the far village behind the back
+// beach. A foot bridge joins each to the town's island. A railway on posts
+// runs in one ring over the water, and stops at a platform off each island.
+//
+// Each island: its middle, half its size each way, the wobble of its shore
+// (as LAND.waves), where its grass ends as "how far out" (sand lies beyond,
+// all the way round), and its hills: [x, z, how far each reaches, how high,
+// how wide its flat top is]. `pads` are level floors cut into a hill: [x, z,
+// turn, half its size each way, its height, how wide the bank round it is].
+const padOf = ([x0, z0, x1, z1], y, soft) => [...bandedAt((x0 + x1) / 2, (z0 + z1) / 2), BANDED.turn, (x1 - x0) / 2, (z1 - z0) / 2, y, soft];
+export const ISLES = [
+  {name: 'key', x: -56, z: 7, rx: 14, rz: 11, grass: 0.8, waves: [[2, 0.03, 0.4], [3, 0.03, 2.0], [5, 0.012, 1.1]], hills: [[-57.5, 7.5, 8.6, 2.0, 4.4]], pads: [padOf(BANDED.floor, BANDED.floorY, 1.0)]},
+  {name: 'far', x: -2, z: -43, rx: 14.5, rz: 9.5, grass: 0.84, waves: [[2, 0.025, 1.3], [3, 0.03, 0.2], [4, 0.012, 2.6]], hills: [[7.2, -45.0, 4.2, 1.1, 1.2]]},
+  // Chris, 2026-10-09: "another big island the same size as the main one with
+  // different urban features". The city: as big as the town's island, flat,
+  // paved where the town has grass (CITY says what stands on it).
+  {name: 'city', x: 72, z: 4, rx: 28, rz: 18.5, grass: 0.9, urban: true, waves: [[2, 0.012, 0.8], [3, 0.018, 2.4], [5, 0.008, 0.3]], hills: []},
+];
+export const isleOf = name => ISLES.find(t => t.name === name);
+export const ISLE_WATER = 1.06;   // where the water starts on such an island, as "how far out"
+const isleWobble = (t, a) => t.waves.reduce((w, [n, c, p]) => w + c * Math.sin(n * a + p), 1);
+// The point on an island's edge at angle a (0 is its right end, 90 degrees
+// its front). k under 1 is a point further in.
+export function isleShore(t, a, k = 1) {
+  const w = isleWobble(t, a) * k;
+  return [t.x + Math.cos(a) * t.rx * w, t.z + Math.sin(a) * t.rz * w];
+}
+export const isleSand = (name, deg, k) => isleShore(isleOf(name), deg * DEG, k);
+// How far out a place is on an island: 1 on its edge, less on it.
+export function isleOut(t, x, z) {
+  const lx = (x - t.x) / t.rx, lz = (z - t.z) / t.rz;
+  return Math.hypot(lx, lz) / isleWobble(t, Math.atan2(lz, lx));
+}
+// The island a place is on, or none.
+export const isleAt = (x, z) => ISLES.find(t => isleOut(t, x, z) < ISLE_WATER);
+// The ground of one island: level grass, its hills, and an even beach down
+// to the sea all the way round. Under the water it goes on down.
+export function isleSoil(t, x, z) {
+  const k = isleOut(t, x, z);
+  if (k >= ISLE_WATER) return SEA - (k - ISLE_WATER) * 6;
+  let y = 0;
+  for (const [hx, hz, reach, up, flat] of t.hills) {
+    const q = Math.max(0, (Math.hypot(x - hx, z - hz) - flat) / (reach - flat));
+    if (q < 1) y += up * (1 - q * q) ** 2;
+  }
+  for (const [px, pz, turn, hu, hv, py, soft] of t.pads || []) {
+    const dx = x - px, dz = z - pz, u = dx * Math.cos(turn) - dz * Math.sin(turn), v = dx * Math.sin(turn) + dz * Math.cos(turn);
+    const d = Math.hypot(Math.max(0, Math.abs(u) - hu), Math.max(0, Math.abs(v) - hv)) / soft;
+    if (d < 1) y = py + (y - py) * d * d * (3 - 2 * d);
+  }
+  return k > t.grass ? y + (SEA - y) * (k - t.grass) / (ISLE_WATER - t.grass) : y;
+}
+// The ground with no deck on it: the town's island or another.
+export function landAt(x, z) {
+  let y = Math.max(soil(x, z), tierAt(x, z), stairAt(x, z));
+  for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
+  return y;
+}
+// The wooden decks over the water: the two foot bridges, and at each station
+// a walk from the grass out to the platform. A deck runs straight from `a`
+// to `b`, `wide` across, from the height `ya` to `yb`, and rises `arch` more
+// in its middle. An end on land is at the height of the ground there.
+export const PLATFORM = 0.05;   // how high a platform is: level with the low ground
+const deck = (name, a, b, wide, arch = 0, more = {}) => ({name, a, b, wide, arch, long: Math.hypot(b[0] - a[0], b[1] - a[1]), ya: landAt(...a), yb: landAt(...b), ...more});
+export const DECKS = [
+  deck('west', [-27.5, 0.2], [-45.2, 6.0], 2.0, 1.0),                                     // the bridge to Palm Key
+  deck('north', sand(-80.5, 0.93), [2.3, -35.8], 2.0, 2.3),                               // the bridge to the far village: high, so the train runs under it
+  deck('townWalk', [-27.5, -1.55], [-38.5, -1.55], 1.6, 0, {yb: PLATFORM}),               // the town's station, off the left end
+  deck('keyWalk', [-56.0, -1.2], [-56.0, -4.2], 1.5, 0, {yb: PLATFORM}),                  // Palm Key's
+  deck('keyPlat', [-58.2, -4.75], [-53.8, -4.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('farWalk', [-12.0, -39.0], [-12.0, -29.4], 1.5, 0, {yb: PLATFORM}),                // the far village's, on its side towards the town
+  deck('farPlat', [-14.2, -28.75], [-9.8, -28.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+  deck('east', sand(22, 0.95), [47.2, 5.0], 2.0, 1.0),                                     // the bridge to the city
+  deck('cityWalk', [72.0, -12.3], [72.0, -19.1], 1.6, 0, {yb: PLATFORM}),                  // the city's station, off its back
+  deck('cityPlat', [69.6, -19.75], [74.4, -19.75], 1.3, 0, {ya: PLATFORM, yb: PLATFORM}),
+];
+export const deckOf = name => DECKS.find(d => d.name === name);
+// The height of a deck at a place, or null off it.
+export function deckAt(d, x, z) {
+  const dx = d.b[0] - d.a[0], dz = d.b[1] - d.a[1], t = ((x - d.a[0]) * dx + (z - d.a[1]) * dz) / (d.long * d.long);
+  if (t < 0 || t > 1 || Math.abs((x - d.a[0]) * dz - (z - d.a[1]) * dx) / d.long > d.wide / 2) return null;
+  return d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
+}
+// The railway: one ring, on posts over the water. It is given as corners,
+// each [x, z, how wide the curve there is], in the order the train runs:
+// past the town's platform, along Palm Key's back shore, out round the open
+// sea, east behind the far village to beyond the city, back west past the
+// city's platform, under the north bridge, past the far village's platform,
+// and back along the mountain's shore.
+// `y` is the top of its deck: the floor of a car is level with a platform.
+export const RAILWAY = {y: PLATFORM - 0.3, speed: 8, push: 3.5, stop: 9,
+  corners: [[-31.6, -2.9, 4], [-41.5, -2.9, 8], [-49.5, -6.0, 8], [-66.0, -6.0, 6], [-62.0, -30.0, 10], [-40.0, -57.5, 10], [90.0, -57.5, 14], [90.0, -21.0, 8],
+    [40.0, -21.0, 10], [12.0, -27.5, 10], [-19.1, -27.5, 8], [-31.6, -16.0, 8]]};
+// The line itself: a point every `step` units along it, straight between the
+// corners and round at each one.
+export const TRACK = (() => {
+  const C = RAILWAY.corners, n = C.length, raw = [];
+  for (let i = 0; i < n; i++) {
+    const [px, pz, r] = C[i], [ax, az] = C[(i + n - 1) % n], [bx, bz] = C[(i + 1) % n];
+    const ux = px - ax, uz = pz - az, ul = Math.hypot(ux, uz), vx = bx - px, vz = bz - pz, vl = Math.hypot(vx, vz);
+    const u = [ux / ul, uz / ul], v = [vx / vl, vz / vl], turn = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+    const cut = r * Math.tan(Math.abs(turn) / 2), side = Math.sign(turn) || 1;
+    const from = [px - u[0] * cut, pz - u[1] * cut], mid = [from[0] - u[1] * r * side, from[1] + u[0] * r * side];
+    const a0 = Math.atan2(from[1] - mid[1], from[0] - mid[0]), steps = Math.max(2, Math.ceil(Math.abs(turn) * r / 0.2));
+    for (let k = 0; k <= steps; k++) raw.push([mid[0] + Math.cos(a0 + turn * k / steps) * r, mid[1] + Math.sin(a0 + turn * k / steps) * r]);
+  }
+  // Even steps all the way round.
+  const step = 0.2, pts = [raw[0]];
+  let left = step;
+  for (let i = 0; i < raw.length; i++) {
+    let [x, z] = raw[i];
+    const [bx, bz] = raw[(i + 1) % raw.length];
+    let d = Math.hypot(bx - x, bz - z);
+    while (d >= left) { x += (bx - x) / d * left; z += (bz - z) / d * left; d -= left; left = step; pts.push([x, z]); }
+    left -= d;
+  }
+  if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < step / 2) pts.pop();
+  return {pts, step, long: pts.length * step};
+})();
+// Where the line is `s` units along it: [x, z, the turn a car faces there].
+export function railAt(s) {
+  const n = TRACK.pts.length, f = ((s / TRACK.step) % n + n) % n, i = Math.floor(f), t = f - i, a = TRACK.pts[i], b = TRACK.pts[(i + 1) % n];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])];
+}
+// The train: an engine and two open cars. Each is `long`; `gap` is from the
+// middle of one to the middle of the next. A car has four seats, two and
+// two: [to the car's right, towards its front]. `floor` is how high a car's
+// floor is over the deck of the line.
+export const TRAIN = {long: 2.3, wide: 1.0, gap: 2.6, cars: 2, floor: 0.3, seats: [[-0.24, 0.5], [0.24, 0.5], [-0.24, -0.45], [0.24, -0.45]]};
+// Is a place on the deck of the line? (A point of the line is near, found
+// through a table of the squares the line crosses.)
+const NEAR_RAIL = new Map(), railCell = (x, z) => Math.floor(x / 2) * 1000 + Math.floor(z / 2);
+TRACK.pts.forEach((p, i) => { const k = railCell(...p); NEAR_RAIL.has(k) ? NEAR_RAIL.get(k).push(i) : NEAR_RAIL.set(k, [i]); });
+export function onRail(x, z, wide = 0.62) {
+  for (const dx of [-2, 0, 2]) for (const dz of [-2, 0, 2]) {
+    for (const i of NEAR_RAIL.get(railCell(x + dx, z + dz)) || []) if (Math.hypot(TRACK.pts[i][0] - x, TRACK.pts[i][1] - z) < wide) return true;
+  }
+  return false;
+}
+// The stations, in the order the train stops at them: the named point in
+// the middle of its platform, where that is, and how far along the line the
+// engine stands when the two cars are at the platform.
+const station = (name, node, at) => {
+  let s = 0, best = Infinity;
+  TRACK.pts.forEach(([x, z], i) => { const d = Math.hypot(x - at[0], z - at[1]); if (d < best) { best = d; s = i * TRACK.step; } });
+  return {name, node, at, s: (s + TRAIN.gap * 1.5) % TRACK.long};
+};
+export const STATIONS = [station('town', 'st1', [-36.5, -1.55]), station('key', 'st2', [-56.0, -4.75]), station('city', 'st4', [72.0, -19.75]), station('far', 'st3', [-12.0, -28.75])];
+export const stationOf = name => STATIONS.find(st => st.name === name);
+// Where seat `n` is when the engine is `s` along the line: [x, y, z, the turn
+// a rider faces]. Seats 0 to 3 are in the first car, 4 to 7 in the second.
+export function seatAt(s, n) {
+  const car = Math.floor(n / TRAIN.seats.length), [side, fore] = TRAIN.seats[n % TRAIN.seats.length];
+  const [x, z, turn] = railAt(s - TRAIN.gap * (car + 1) + fore), fx = Math.sin(turn), fz = Math.cos(turn);
+  return [x + fz * side, RAILWAY.y + TRAIN.floor, z - fx * side, turn];
+}
+
 // What a Smiski stands on: the ground, a step of the high ground, a stair,
-// the bridge, or the deck of the pier.
+// the bridge, the deck of the pier, another island, or a deck over the water.
 export function high(x, z) {
   let y = Math.max(soil(x, z), tierAt(x, z), stairAt(x, z));
   if (Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1) y = Math.max(y, BRIDGE.up * Math.sin(Math.PI * (x - BRIDGE.x0) / (BRIDGE.x1 - BRIDGE.x0)));
   if (Math.abs(x - PIER.x) < PIER.wide / 2 && z > PIER.z0 && z < PIER.z1) y = Math.max(y, PIER.y);
+  if (x < -24 || z < -14 || x > 24) {   // only out there are there more islands and decks
+    for (const t of ISLES) if (Math.abs(x - t.x) < t.rx * 1.4 && Math.abs(z - t.z) < t.rz * 1.4) y = Math.max(y, isleSoil(t, x, z));
+    for (const d of DECKS) { const h = deckAt(d, x, z); if (h !== null) y = Math.max(y, h); }
+    // The line itself counts as level with a platform, so a rider's height
+    // has no step in it as it gets on or off. Nobody walks there (`wrongAt`).
+    if (y < PLATFORM && onRail(x, z, 0.75)) y = PLATFORM;
+  }
   return y;
 }
 
@@ -290,6 +480,10 @@ export function extent() {
   pts.push([PIER.x - PIER.wide / 2, PIER.y, PIER.z1 + 0.3], [PIER.x + PIER.wide / 2, PIER.y, PIER.z1 + 0.3]);
   for (const [x, z, r] of ISLETS) pts.push([x - r, SEA, z], [x + r, SEA, z], [x, SEA, z - r], [x, SEA, z + r], [x, SEA + 3.2, z]);
   pts.push([TOWER[0], top('P2') + 7.0, TOWER[1]], [LIGHT[0], top('L1') + 5.5, LIGHT[1]], [PEAK[0], top('M3') + 3.7, PEAK[1]], [MILL[0], 1.5 + 4.9, MILL[1]], [0, 4.8, -9.3]);
+  // The two more islands' waterlines, the top of the banded house's palms, and the railway with a train on it.
+  for (const t of ISLES) for (let i = 0; i < 48; i++) { const [x, z] = isleShore(t, i / 48 * Math.PI * 2, ISLE_WATER); pts.push([x, SEA, z]); }
+  pts.push([BANDED.x, 2.0 + BANDED.tall + 2.6, BANDED.z], [76.4, 22, 0.4]);   // the top of the city's tall tower (CITY.tower, which comes later)
+  for (const [x, z] of RAILWAY.corners) pts.push([x, RAILWAY.y + 1.6, z]);
   return pts;
 }
 // The middle of all that, seen from above: the camera circles this point.
@@ -356,7 +550,66 @@ export const LAMPS = [
   [-7.8, 14.9], [-1.6, 14.9], [1.6, 14.9], [4.8, 14.9], [10.2, 14.9],                                                                   // the harbour walk
   [7.8, -6.7], [11.4, -6.7], [-15.9, -3.95], [-19.7, -3.95], [-5.4, -13.4],                                                              // the heights and the mountain
   [-6.0, 17.2], [6.0, 17.2],                                                                                                            // the quay
+  [-26.6, -2.6], [-48.6, 6.6], [-55.3, 12.9], [-56.9, 0.4],                                                                             // the town's station, and Palm Key
+  [-3.6, -44.5], [-0.4, -44.5], [-8.4, -44.0], [4.0, -44.1], [-13.5, -44.0], [1.2, -37.0],                                              // the far village
+  ...[[-14.5, 9.3], [-6, 9.3], [6.6, 9.3], [-19.0, -1.3], [-11.85, -1.3], [-7.0, -1.3], [1.4, -6.4], [7.0, -1.3], [-1.4, -11.6], [1.4, -11.6], [-22.5, -1.4], [-22.5, 1.6], [4.0, 6.2]].map(([x, z]) => [72 + x, 4 + z]),   // the city
 ];
+// The far village's houses. They are closed: nobody lives in them yet, so
+// they are not in HOUSES, and the town's homes stay as they were.
+export const FAR_HOUSES = [
+  {x: -8.8, z: -46.4, turn: 0, kind: 'gable', floors: 1, wall: 2, roof: 6, w: 1.7, d: 1.5, size: 1},
+  {x: -5.2, z: -46.5, turn: 0, kind: 'cap', floors: 1, wall: 5, roof: 2, w: 1.4, d: 1.5, size: 1},
+  {x: 1.4, z: -46.6, turn: 0, kind: 'peak', floors: 2, wall: 7, roof: 3, w: 1.7, d: 1.5, size: 1},
+  {x: -8.4, z: -39.9, turn: Math.PI, kind: 'gable', floors: 1, wall: 0, roof: 1, w: 1.7, d: 1.5, size: 1},
+  {x: -3.9, z: -39.7, turn: Math.PI, kind: 'flat', floors: 2, wall: 3, roof: 5, w: 1.7, d: 1.5, size: 1},
+  {x: 5.6, z: -40.4, turn: Math.PI, kind: 'cap', floors: 1, wall: 6, roof: 0, w: 1.4, d: 1.5, size: 1},
+];
+// The far village's own benches, as BENCHES.
+export const FAR_BENCHES = [[-2.0, -41.4, Math.PI, 'fv3', 'fv3'], [7.4, -43.6, Math.PI / 2, 'fv7', 'fv6']];
+// ---- the city (Chris, 2026-10-09: "another big island the same size as
+// the main one with different urban features") ----
+// Everything here is in the city's own frame: x from its middle to the
+// right, z to the front. `cityAt` puts such a place on the map. Three
+// streets run left to right (the middle one, the avenue, from the bridge to
+// the stadium) and four run front to back. Between them stand the blocks.
+export const cityAt = (lx, lz) => [72 + lx, 4 + lz];
+export const CITY = {
+  across: [-16, -8, 0, 8], along: [-7, 0, 7],   // the streets: those that run front to back at these x, those left to right at these z (0 is the avenue)
+  street: 1.5, avenue: 2.0,                     // how wide
+  prom: [10.5, -17, 12.5],                      // the walk along the sea: its z, and from x to x
+  // The buildings: [x, z, wide, deep, floors, kind, wall colour]. A kind is
+  // 'flats' (rows of windows and a tank on the roof), 'glass' (an office in
+  // glass, a white line at each floor), 'brick' (a grid of windows), or
+  // 'shop' (low, a big window and an awning, its front to the avenue).
+  buildings: [
+    [-13.4, -3.5, 2.8, 4.6, 6, 'flats', '#f2c9a7'], [-10.4, -3.5, 2.6, 4.6, 8, 'flats', '#cfe0ef'],
+    [-5.3, -4.0, 2.8, 3.4, 13, 'glass', '#6fa8d6'], [-2.3, -3.0, 2.2, 3.6, 9, 'glass', '#89c2b9'],
+    [-13.9, 2.4, 1.9, 2.4, 2, 'shop', '#f6dde0'], [-12.0, 2.4, 1.9, 2.4, 2, 'shop', '#fbefc4'], [-10.1, 2.4, 1.9, 2.4, 2, 'shop', '#e3ecdf'], [-12.0, 5.0, 5.8, 1.6, 4, 'brick', '#c8735a'],
+    [-5.0, 3.5, 3.4, 3.4, 18, 'glass', '#5d93cf'], [-2.0, 2.4, 1.8, 2.4, 10, 'brick', '#d98c6a'], [-2.0, 5.0, 1.8, 1.6, 6, 'flats', '#ece3f3'],
+    [-13.6, -9.8, 3.4, 2.6, 3, 'brick', '#b8664f'], [-9.8, -9.9, 3.2, 2.6, 5, 'flats', '#fbf1dc'], [-5.6, -9.9, 3.2, 2.6, 4, 'flats', '#dfe8f2'],
+    [15.5, 9.4, 3.0, 2.4, 11, 'flats', '#f6f1e6'], [-20.0, -6.8, 3.0, 2.6, 6, 'brick', '#c8735a'], [10.0, -10.6, 3.6, 2.0, 2, 'brick', '#a8b4c0'],
+  ],
+  tower: [4.4, -3.6],                 // the city's tall tower, in the middle of the plaza
+  plaza: [0.9, -6.1, 7.1, -0.9],      // [x0, z0, x1, z1]
+  park: [0.9, 0.9, 7.1, 6.1],
+  hall: [4.2, -9.9, 4.6, 2.8],        // the station hall: x, z, wide, deep
+  stadium: [16.6, 0.3, 6.2, 5.0],     // its middle, and half its size each way
+  yard: [13.4, -10.4, 18.6, -6.4],    // the harbour's yard of containers
+  crane: [16.8, -8.4],
+  wheel: [-11.0, 13.2],               // the big wheel by the sea
+  stop: [-19.6, -1.9],                // the bus stop on the landing from the bridge
+  cafe: [[1.6, 8.8], [3.6, 8.8], [5.6, 8.8]],   // café tables between the street and the walk by the sea
+};
+// The city's ground plan as boxes nobody walks into: [x0, z0, x1, z1, name], on the map.
+export const CITY_BLOCKS = (() => {
+  const box = (lx, lz, w, d, name) => [...cityAt(lx - w / 2, lz - d / 2), ...cityAt(lx + w / 2, lz + d / 2), name];
+  const [sx, sz, srx, srz] = CITY.stadium, [y0, y1] = [cityAt(CITY.yard[0], CITY.yard[1]), cityAt(CITY.yard[2], CITY.yard[3])];
+  return [...CITY.buildings.map(([lx, lz, w, d]) => box(lx, lz, w, d, 'building')), box(CITY.hall[0], CITY.hall[1], CITY.hall[2], CITY.hall[3], 'station hall'),
+    [...y0, ...y1, 'container yard'], box(CITY.wheel[0], CITY.wheel[1] - 0.4, 3.4, 2.4, 'big wheel'), box(CITY.stop[0], CITY.stop[1], 1.7, 0.7, 'bus stop'),
+    box(sx, sz, srx * 1.42, srz * 1.42, 'stadium')];   // the stadium's middle box; its round ends are in STADIUM_AT
+})();
+const inStadium = (x, z) => { const [lx, lz, rx, rz] = CITY.stadium, [cx, cz] = cityAt(lx, lz); return ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 < 1; };
+const cityBlockAt = (x, z) => x > 40 && (CITY_BLOCKS.find(([x0, z0, x1, z1, n]) => n !== 'stadium' && x > x0 && x < x1 && z > z0 && z < z1) || (inStadium(x, z) ? [0, 0, 0, 'stadium'] : null));
 // The benches: [x, z, turn, the two points its seats are reached from].
 export const BENCHES = [
   [10.2, 3.2, -0.25, 'k4', 'k3'], [-12.3, 7.7, Math.PI, 'w1', 'w1'],            // behind the skate spot, by the playground
@@ -448,6 +701,58 @@ export const EDGES = [
   ['y0', 'y1', WAY], ['y1', 'y2', WAY], ['y1', 'j1', 0.3], ['j1', 'j2', 0.3], ['j2', 'j3', 0.3],
   ['dw3', 'sl1', LANE], ['sl1', 'sl2', WAY], ['sl2', 'sl3', WAY], ['de4', 'sr1', PATH], ['sr1', 'sr2', WAY], ['sr2', 'sr3', WAY],
 ];
+// The other islands' points, and the ways to them and on them.
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+Object.assign(NODES, {
+  // from the left end of the main street: the bridge to Palm Key, and the walk out to the town's platform
+  wa0: [-25.6, -0.4], wa1: deckOf('west').a, wa2: mid(deckOf('west').a, deckOf('west').b), wa3: deckOf('west').b,
+  ws0: deckOf('townWalk').a, ws1: [-33.0, -1.55], st1: STATIONS[0].at,
+  // Palm Key: up the hill to the banded house, its terrace and its red floor; from its platform; down to its beach
+  pk1: [-49.4, 8.2], pk2: [-52.6, 10.4], pk3: [-56.4, 11.7], pk4: [-60.0, 9.6], pk5: [-62.4, 11.6],
+  ks0: deckOf('keyWalk').a, st2: STATIONS[1].at, ks1: [-53.4, 2.2], ks2: [-51.6, 6.4],
+  kb0: [-56.0, 15.6], kb1: isleSand('key', 70, 0.9), kb2: isleSand('key', 105, 0.9),
+  // from the back beach: the bridge to the far village
+  nb0: deckOf('north').a, nb1: mid(deckOf('north').a, deckOf('north').b), nb2: deckOf('north').b,
+  // the far village: its lane, its small square, its platform, its hill and its beach
+  fv1: [2.2, -38.4], fv2: [2.0, -43.0], fv3: [-2.0, -43.0], fv4: [-6.5, -43.0], fv5: [-10.5, -43.0], fs0: deckOf('farWalk').a, st3: stationOf('far').at,
+  fv6: [5.4, -43.3], fv7: [6.3, -44.5], fb0: [-2.0, -47.6], fb1: isleSand('far', -100, 0.9), fb2: isleSand('far', -72, 0.9),
+});
+// The city: a point where each two streets cross (c, then which street
+// across, then which along), the bridge over from the town's right beach,
+// the landing, the station, the walk by the sea, the stadium's gate, the
+// harbour, the park, and the beach.
+{
+  const N = {};
+  CITY.across.forEach((x, i) => CITY.along.forEach((z, j) => { N[`c${i}${j}`] = cityAt(x, z); }));
+  CITY.across.forEach((x, i) => { N[`cp${i}`] = cityAt(x, CITY.prom[0]); });
+  Object.assign(NODES, N, {
+    eb0: deckOf('east').a, eb1: mid(deckOf('east').a, deckOf('east').b), eb2: deckOf('east').b, cw0: cityAt(-20.5, 0),
+    cn0: cityAt(0, -10.2), ct0: deckOf('cityWalk').a, st4: stationOf('city').at, cp4: cityAt(CITY.prom[2], CITY.prom[0]),
+    cg0: cityAt(9.7, 0), ch0: cityAt(12.2, -8.6), ck0: cityAt(4, 3.5), cb1: cityAt(-6, 16.9), cb2: cityAt(4, 16.9),
+  });
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) EDGES.push([`c${i}${j}`, `c${i + 1}${j}`, WAY]);
+  for (let i = 0; i < 4; i++) EDGES.push([`c${i}0`, `c${i}1`, WAY], [`c${i}1`, `c${i}2`, WAY], [`c${i}2`, `cp${i}`, WAY]);
+  EDGES.push(['cp0', 'cp1', WAY], ['cp1', 'cp2', WAY], ['cp2', 'cp3', WAY], ['cp3', 'cp4', WAY],
+    ['r7', 'eb0', PATH], ['sr3', 'eb0', WAY], ['eb0', 'eb1', 0.25], ['eb1', 'eb2', 0.25], ['eb2', 'cw0', PATH], ['cw0', 'c01', WAY],
+    ['c20', 'cn0', WAY], ['cn0', 'ct0', PATH], ['ct0', 'st4', 0.2],
+    ['c31', 'cg0', WAY], ['c30', 'ch0', PATH], ['c21', 'ck0', PATH], ['ck0', 'c32', PATH], ['cp1', 'cb1', PATH], ['cp2', 'cb2', PATH], ['cb1', 'cb2', WAY]);
+}
+EDGES.push(
+  ['vl', 'wa0', PATH], ['wa0', 'wa1', PATH], ['wa1', 'wa2', 0.25], ['wa2', 'wa3', 0.25], ['wa0', 'ws0', PATH], ['ws0', 'ws1', 0.2], ['ws1', 'st1', 0.2],
+  ['wa3', 'pk1', PATH], ['pk1', 'pk2', PATH], ['pk2', 'pk3', PATH], ['pk3', 'pk4', PATH], ['pk4', 'pk5', PATH],
+  ['ks0', 'st2', 0.2], ['ks0', 'ks1', PATH], ['ks1', 'ks2', PATH], ['ks2', 'pk1', PATH],
+  ['pk3', 'kb0', PATH], ['kb0', 'kb1', WAY], ['kb0', 'kb2', WAY], ['kb1', 'kb2', WAY],
+  ['bb2', 'nb0', PATH], ['nb0', 'nb1', 0.25], ['nb1', 'nb2', 0.25],
+  ['nb2', 'fv1', PATH], ['fv1', 'fv2', PATH], ['fv2', 'fv3', WAY], ['fv3', 'fv4', WAY], ['fv4', 'fv5', WAY], ['fv5', 'fs0', PATH], ['fs0', 'st3', 0.2],
+  ['fv2', 'fv6', PATH], ['fv6', 'fv7', PATH], ['fv3', 'fb0', PATH], ['fb0', 'fb1', WAY], ['fb0', 'fb2', WAY], ['fb1', 'fb2', WAY],
+);
+// The railway as ways: from each platform to the next one, the way the train
+// runs. [from, to, how far along the line that is]. A walk that is shorter
+// by train takes it (life.js).
+export const RAILS = STATIONS.map((st, i) => {
+  const to = STATIONS[(i + 1) % STATIONS.length];
+  return [st.node, to.node, ((to.s - st.s) % TRACK.long + TRACK.long) % TRACK.long];
+});
 // The ways that are streets (painted as streets); the rest are worn paths.
 export const STREETS = /^(vl|vr|[lrcqed]\w+) (vl|vr|[lrcqed]\w+)$/;
 // The points a game of tag stays on: the park and the lawn in front.
@@ -463,12 +768,13 @@ export const PLACES = [];
 const place = p => { PLACES.push({...p, id: PLACES.length, near: p.near || nearest(p.via || p.at)}); return PLACES.length - 1; };
 const pair = (a, b) => { PLACES[a].next = b; PLACES[b].next = a; };
 // The benches: two seats on each, reached around the end of the bench.
-BENCHES.forEach(([x, z, turn, nearA, nearB]) => {
+const benchSeats = ([x, z, turn, nearA, nearB]) => {
   const [fx, fz] = ahead(turn), seat = k => [x + k * fz, z - k * fx];   // k units to the bench's own right
   const side = k => [x + k * fz + 0.2 * fx, z - k * fx + 0.2 * fz];
   pair(place({kind: 'bench', pose: 'perch', at: seat(0.25), turn, via: side(0.85), near: nearA}),
     place({kind: 'bench', pose: 'perch', at: seat(-0.25), turn, via: side(-0.85), near: nearB}));
-});
+};
+BENCHES.forEach(benchSeats);
 // The rim of the fountain: four seats that face out, towards the front.
 const RIM = [-78, -26, 26, 78].map(deg => {
   const [fx, fz] = ahead(deg * DEG);
@@ -524,8 +830,40 @@ export const LAWNS = [[-2.7, 6.1, 20, 'c3'], [-2.0, 4.5, -25, 'c3'], [-3.5, 10.5
   [-2.4, -12.7, 170, 'vc'], [2.3, -8.5, -20, 've'], [-5.6, -12.6, 90, 'm4'], [-7.3, -10.6, -110, 'm4'], [-10.6, -5.6, 10, 'm1'],
   [-11.8, -10.6, 60, 'n2'], [-16.9, -14.4, 150, 'o3'], [15.2, -12.4, 160, 'gv'], [7.4, -6.1, 10, 'e1'], [18.9, -9.7, -20, 'x1'], [27.4, 2.6, 30, 't1']];
 for (const [x, z, deg, near] of LAWNS) place({kind: 'grass', pose: 'hug', at: [x, z], turn: deg * DEG, near});
-// Where a few stand in a ring and talk: the corners of the square.
-export const RINGS = [[-2.15, 1.95], [2.15, 1.95], [-2.15, -1.95], [2.15, -1.95]].map(([x, z]) => [SQUARE.x + x, SQUARE.z + z]);
+// The other islands' places come last, so the town's own keep their numbers:
+// the white benches by the banded house and the far village's benches, a look
+// out from the terrace and from the far village's hill, and sand and grass
+// to sit on.
+BANDED.benches.forEach(benchSeats);
+FAR_BENCHES.forEach(benchSeats);
+look(bandedAt(-4.35, -0.5), bandedAt(-4.35, -1.5), -45, 'pk4');   // at the edge of the terrace, over the red floor to the sea
+look([8.6, -46.6], [9.1, -45.5], 90, 'fv7');
+// The city's: benches on the walk by the sea and in the park, and views of
+// the harbour, into the stadium, of the big wheel and of the tower.
+export const CITY_BENCHES = [[...cityAt(-14.6, 11.9), 0, 'cp0', 'cp0'], [...cityAt(-4, 11.9), 0, 'cp1', 'cp2'], [...cityAt(4, 11.9), 0, 'cp2', 'cp3'], [...cityAt(10.2, 11.9), 0, 'cp3', 'cp4'],
+  [...cityAt(5.6, 1.6), -40 * DEG, 'ck0', 'ck0'], [...cityAt(2.4, 5.4), 140 * DEG, 'ck0', 'ck0']];
+CITY_BENCHES.forEach(benchSeats);
+look(cityAt(12.6, -9.2), cityAt(12.6, -8.0), 80, 'ch0');
+look(cityAt(9.6, -1.1), cityAt(9.6, 1.1), 90, 'cg0');
+look(cityAt(-11.6, 9.0), cityAt(-10.4, 9.0), 0, 'cp1');
+look(cityAt(2.0, -1.9), cityAt(1.6, -2.7), 125, 'c21');
+// Each is [island, degrees round it, how far out, pose, the point it is reached from].
+export const ISLE_SANDS = [['key', 72, 0.95, 'sit', 'kb1'], ['key', 65, 0.94, 'hug', 'kb1'], ['key', 103, 0.95, 'sit', 'kb2'], ['key', 110, 0.96, 'stand', 'kb2'],
+  ['far', -104, 0.96, 'sit', 'fb1'], ['far', -97, 0.95, 'hug', 'fb1'], ['far', -75, 0.96, 'sit', 'fb2'], ['far', -68, 0.96, 'stand', 'fb2'],
+  ['city', 100, 0.95, 'sit', 'cb1'], ['city', 106, 0.95, 'hug', 'cb1'], ['city', 80, 0.95, 'sit', 'cb2'], ['city', 86, 0.96, 'stand', 'cb2']];
+{
+  const ids = ISLE_SANDS.map(([name, deg, k, pose, near]) => {
+    const t = isleOf(name);
+    return place({kind: 'beach', pose, at: isleSand(name, deg, k), turn: Math.atan2(Math.cos(deg * DEG) * t.rx, Math.sin(deg * DEG) * t.rz), near});
+  });
+  for (let i = 0; i < ids.length; i += 2) pair(ids[i], ids[i + 1]);
+}
+export const ISLE_LAWNS = [[-50.4, 4.4, 40, 'ks2'], [-58.4, 14.0, -20, 'kb0'], [-48.6, 10.4, 60, 'pk1'], [-11.6, -44.7, 100, 'fv5'], [4.2, -41.5, -30, 'fv2'], [-5.9, -41.6, 20, 'fv4'],
+  [...cityAt(6.0, 5.6), 200, 'ck0'], [...cityAt(1.6, 3.8), 60, 'ck0']];
+for (const [x, z, deg, near] of ISLE_LAWNS) place({kind: 'grass', pose: 'hug', at: [x, z], turn: deg * DEG, near});
+// Where a few stand in a ring and talk: the corners of the square, and two
+// in the city's plaza.
+export const RINGS = [[-2.15, 1.95], [2.15, 1.95], [-2.15, -1.95], [2.15, -1.95]].map(([x, z]) => [SQUARE.x + x, SQUARE.z + z]).concat([cityAt(2.4, -5.6), cityAt(6.4, -1.8)]);
 // Where a skater stops for a rest, at the edge of the court: [x, z, turn].
 export const RESTS = [[0.9, 1.45, 0], [-2.1, -1.35, 0], [-0.85, -1.35, 0], [0.4, -1.35, 0], [-2.55, 0.2, -90]].map(([x, z, deg]) => [SKATE.x + x, SKATE.z + z, deg]);
 
@@ -666,11 +1004,16 @@ const inHouseAt = (x, z, m = 0) => HOUSES.findIndex(h => {
 });
 const SOLIDS = [[...TOWER, 0.6, 'tower'], [...LIGHT, 0.8, 'lighthouse'], [...PEAK, 1.5, 'peak'], [...MILL, 0.8, 'windmill'], [SQUARE.x, SQUARE.z, 1.14, 'fountain'],
   ...LAMPS.map(([x, z]) => [x, z, 0.3, 'lamp']), ...STALLS.map(([x, z]) => [x, z, 0.75, 'stall']),
-  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
-const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r);
+  [...PLAY.slide, 0.8, 'slide'], [...PLAY.sand, 0.7, 'sandbox'], ...BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  [BANDED.x, BANDED.z, BANDED.wide * 0.72, 'banded house'], [...BANDED.rocks, 0.9, 'rocks'], [...bandedAt(...BANDED.lounge), 0.85, 'lounge'], ...BANDED.benches.map(([x, z]) => [x, z, 0.3, 'bench']),
+  ...FAR_HOUSES.map(h => [h.x, h.z, 1.15 * HOUSE * h.size, 'far house']), ...FAR_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench']),
+  [...cityAt(...CITY.tower), 1.35, 'tall tower'], ...CITY.cafe.map(([x, z]) => [...cityAt(x, z), 0.55, 'café table']), ...CITY_BENCHES.map(([x, z]) => [x, z, 0.3, 'bench'])];
+const solidAt = (x, z, skip) => SOLIDS.find(([sx, sz, r, n]) => n !== skip && Math.hypot(x - sx, z - sz) < r) || cityBlockAt(x, z);
 const inField = (x, z) => FIELDS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
 const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.wide / 2 && x > BRIDGE.x0 && x < BRIDGE.x1;
 const dryAt = (x, z) => high(x, z) > SEA + 0.3;
+// On the railway, past the edge of every platform: nobody walks there.
+const onLine = (x, z) => (x < -24 || z < -14) && onRail(x, z, 0.56) && !DECKS.some(d => deckAt(d, x, z) !== null);
 const spotName = (x, z) => `${x.toFixed(1)}, ${z.toFixed(1)}`;
 export const STAIR = 0.26;   // the most the ground may rise or fall in one 0.04 step along a way
 // What is wrong with standing here, in words, or null.
@@ -681,6 +1024,7 @@ export function wrongAt(x, z, skip) {
   const s = solidAt(x, z, skip);
   if (s) return `in the ${s[3]}`;
   if (waterAt(x, z) < 0.05 && !onBridge(x, z)) return 'in the stream';
+  if (onLine(x, z)) return 'on the line of the train';
   return inField(x, z) ? 'in a field' : null;
 }
 // What is wrong with walking straight from a to b, in words, or null:
@@ -695,6 +1039,7 @@ export function wayWrong(ax, az, bx, bz, skipHouses = [], skipSolid) {
     const s = solidAt(x, z, skipSolid);
     if (s) return `hits the ${s[3]} at ${spotName(x, z)}`;
     if (inField(x, z)) return `crosses a field at ${spotName(x, z)}`;
+    if (onLine(x, z)) return `steps onto the line of the train at ${spotName(x, z)}`;
     if (Math.abs(y - last) > STAIR) return `has a jump of ${(y - last).toFixed(2)} at ${spotName(x, z)}`;
     last = y;
   }

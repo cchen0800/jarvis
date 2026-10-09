@@ -30,6 +30,32 @@ html,body{margin:0;height:100%;background:#1479f2;overflow:hidden;cursor:none}
 @keyframes sk-pop{0%{opacity:0;transform:rotate(var(--a)) translateY(0) scale(.4)}
   8%{opacity:1}60%{opacity:.9}100%{opacity:0;transform:rotate(var(--a)) translateY(-7vw) scale(.8)}}
 .sk-lantern::before{content:"";position:absolute;left:30%;right:30%;top:-.35vw;height:.4vw;border-radius:.1vw;background:#4a3326}
+/* Rain and a storm (T027b): a grey veil and two sheets of slanted drops that slide down, under the names.
+   Not drawn at all on a dry day; on a wet one only a transform moves, so the page compositor does the work. */
+.sk-rain{position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;background:rgba(70,90,110,.16)}
+.sk-rain.rain,.sk-rain.storm{display:block;animation:sk-wet 4s}
+.sk-rain.storm{background:rgba(30,40,60,.38)}
+.sk-drops{position:absolute;left:-15%;right:-15%;top:-260px;bottom:0;transform:rotate(12deg);will-change:transform;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='130'%3E%3Cg stroke='%23e6f0ff' stroke-width='2.4' stroke-linecap='round' opacity='.7'%3E%3Cpath d='M12 8v26M58 52v24M96 18v28M34 88v22M80 96v24M118 70v20'/%3E%3C/g%3E%3C/svg%3E");
+  animation:sk-fall .55s linear infinite}
+.sk-drops.far{background-size:80px 80px;opacity:.55;animation-duration:.8s}
+.sk-rain.storm .sk-drops{animation-duration:.38s}
+.sk-rain.storm .sk-drops.far{animation-duration:.5s;opacity:.8}
+.sk-flash{position:absolute;inset:0;background:#f4f7ff;opacity:0;display:none}
+.sk-rain.storm .sk-flash{display:block;animation:sk-flash 11s infinite}
+@keyframes sk-fall{from{transform:rotate(12deg) translateY(0)}to{transform:rotate(12deg) translateY(130px)}}
+.sk-drops.far{animation-name:sk-fall-far}
+@keyframes sk-fall-far{from{transform:rotate(12deg) translateY(0)}to{transform:rotate(12deg) translateY(80px)}}
+@keyframes sk-wet{from{opacity:0}to{opacity:1}}
+@keyframes sk-flash{0%,86%,100%{opacity:0}87%{opacity:.55}88%{opacity:.1}90%{opacity:.4}93%{opacity:0}}
+/* A rainbow (T027c): a soft ring that stands on the sea line, in a band as high as the sky, so the sea and
+   the top of the picture cut it. Its feet fade out, as a real one does, so a hill in front of it shows through. Not drawn at all on another day; on a rainbow day nothing in it moves. */
+.sk-bow{position:absolute;left:0;top:0;width:100%;height:30%;overflow:hidden;pointer-events:none;display:none;
+  -webkit-mask-image:linear-gradient(#000 40%,transparent 96%);mask-image:linear-gradient(#000 40%,transparent 96%)}
+.sk-bow.on{display:block;animation:sk-wet 4s}
+.sk-bow i{position:absolute;left:5%;bottom:0;width:30%;aspect-ratio:1;transform:translateY(50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgba(0,0,0,0) 74%,rgba(150,100,230,.4) 78%,rgba(80,140,255,.45) 82%,rgba(80,200,130,.45) 86%,
+  rgba(255,225,90,.5) 90%,rgba(255,150,70,.45) 94%,rgba(235,80,80,.38) 97%,rgba(0,0,0,0) 100%)}
 /* The island app's own style, after the stage's: the web page's hands
    (/island/play, app.js). The TV page has none of these, and hides the
    pointer; the web page shows it. */

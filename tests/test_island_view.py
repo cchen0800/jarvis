@@ -49,6 +49,19 @@ class View(unittest.TestCase):
         self.assertNotIn("{name}", json.dumps(v))
         self.assertEqual(v["can"][0], "answer")
 
+    def test_an_answer_gets_a_reply_and_a_sign(self):
+        isl = play_to(started(), "evening")
+        self.assertNotIn("answer", island.view(isl, "owner", at(18))["card"])
+        words = island.island_story.day_words(island.story(), 1)
+        for pick in island.ANSWERS:
+            done = island.act(isl, "owner", {"action": "answer", "pick": pick}, at(18))
+            card = island.view(done, "owner", at(18))["card"]
+            self.assertEqual(card["answer"]["pick"], pick)
+            self.assertEqual(card["answer"]["you"], island._fill_name(words["answers"][pick], "Pip"))
+            self.assertEqual(card["answer"]["sign"], island.SIGNS[pick])
+            self.assertEqual(card["answer"]["reply"], island.SIGN_WORDS[pick].replace("{name}", "Pip"))
+            self.assertNotIn("{name}", json.dumps(card))
+
     def test_snack_leaves_can_when_it_is_full(self):
         isl = started()
         for _ in range(island.SNACKS_A_DAY):

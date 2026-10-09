@@ -42,7 +42,9 @@ import {paint, paintMap, fuse, FALL, SUN, GLOW} from './ink.js';
 import {shore, sand, coast, soil, high, howFarOut, tierAt, rim, rimAt, tierOf, waterAt, LAND, COAST, WATER, SEA, QUAY, STEPS, PIER, BOATS, HULL, BRIDGE,
   TIERS, STAIRS, RIVER, POOLS, KNOLLS, ISLETS, TOWER, LIGHT, PEAK, MILL, FENCES, FIELDS, SANDS,
   MAIN, CROSS, UPPER, PROM, SQUARE, POND, SKATE, RAMP, RAIL, STALLS, PLAY, HOUSES, HOUSE, DOOR, DOORS,
-  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS} from './plan.js';
+  LAMPS, BENCHES, NODES, EDGES, STREETS, PLACES, STARTS, ROCKS, BOLLARDS, SEAT,
+  ISLES, ISLE_WATER, isleShore, isleOut, isleSoil, DECKS, PLATFORM, RAILWAY, TRACK, TRAIN, STATIONS, railAt, BANDED, bandedAt, FAR_HOUSES, FAR_BENCHES, landAt,
+  CITY, cityAt, CITY_BENCHES, CITY_BLOCKS} from './plan.js';
 
 // Soft colours, so a whole picture of houses stays easy on the eyes.
 const WALLS = ['#fbf1dc', '#f8dfc6', '#e3ecdf', '#c8523f', '#dfe8f2', '#f6dde0', '#ece3f3', '#fbefc4'];   // cream, peach, mint, barn red, pale blue, pink, lilac, butter
@@ -314,6 +316,154 @@ function groundMap(pal, patches, wide, trees = []) {
   return map;
 }
 
+// The box the picture of one more island shows (plan.js ISLES).
+const isleBox = t => ({x0: t.x - t.rx * 1.42, x1: t.x + t.rx * 1.42, z0: t.z - t.rz * 1.42, z1: t.z + t.rz * 1.42});
+// The colours of the ground of one more island, as groundMap: sand all
+// round, grass on top (dry and golden on Palm Key, as in Chris's picture),
+// the worn paths, the far village's lane, and the soft shadows.
+function isleMap(pal, t, patches, wide, trees = []) {
+  const c = document.createElement('canvas'), box = isleBox(t), mw = box.x1 - box.x0, md = box.z1 - box.z0;
+  c.width = wide; c.height = Math.round(wide * md / mw);
+  const g = c.getContext('2d'), rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(t.name.length * 7 + 2);
+  g.setTransform(c.width / mw, 0, 0, c.height / md, -box.x0 * c.width / mw, -box.z0 * c.height / md);
+  g.lineCap = g.lineJoin = 'round';
+  const N = 260, ring = k => { g.beginPath(); for (let i = 0; i < N; i++) g.lineTo(...isleShore(t, i / N * TAU, k)); g.closePath(); };
+  const SOFT = [[0, 1], [0.2, 1], [0.4, 0.71], [0.6, 0.25], [0.8, 0.03], [1, 0]];
+  const spot = (x, z, w, d, colour, alpha, stops = SOFT) => {
+    g.save(); g.translate(x, z); g.scale(w / 2, d / 2);
+    const fade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [r, a] of stops) fade.addColorStop(r, rgba(colour, alpha * a));
+    g.fillStyle = fade; g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fill();
+    g.restore();
+  };
+  const line = (pts, width, colour, alpha = 1) => {
+    g.globalAlpha = alpha; g.lineWidth = width; g.strokeStyle = colour;
+    g.beginPath(); for (const p of pts) g.lineTo(p[0], p[1]); g.stroke();
+    g.globalAlpha = 1;
+  };
+  const dry = t.name === 'key';
+  const G = dry ? {ground: '#d9d08c', light: '#e8e0a2', dark: '#c2bd76', green: '#aacb78', path: '#eee2b6', kerb: '#cdbb86'}
+    : {ground: pal.ground, light: '#a3d982', dark: pal.ground2, green: pal.grass1, path: pal.path, kerb: pal.kerb};
+  // Sand, darker where the sea wets it.
+  g.fillStyle = pal.sand; g.fillRect(box.x0, box.z0, mw, md);
+  ring(ISLE_WATER - 0.025); g.lineWidth = 1.4; g.strokeStyle = pal.wet; g.stroke();
+  if (t.urban) {
+    // The city's ground (plan.js CITY): a green edge, then paving with faint
+    // joints, the walk by the sea in boards, the park, the plaza, the
+    // streets with their kerbs, lines and crossings, the stadium's track and
+    // pitch, and the harbour's yard.
+    const rr = (x0, z0, x1, z1, r) => {
+      g.beginPath(); g.moveTo(x0 + r, z0);
+      g.arcTo(x1, z0, x1, z1, r); g.arcTo(x1, z1, x0, z1, r); g.arcTo(x0, z1, x0, z0, r); g.arcTo(x0, z0, x1, z0, r);
+      g.closePath();
+    };
+    const rect = ([x0, z0, x1, z1], r, colour) => { const [a, b] = cityAt(x0, z0), [c, d] = cityAt(x1, z1); rr(a, b, c, d, r); g.fillStyle = colour; g.fill(); };
+    const PAVE = '#ddd8ce', KERB = '#c3bcae', ROAD = '#868b93';
+    ring(t.grass); g.fillStyle = pal.ground; g.fill();
+    ring(0.84); g.fillStyle = PAVE; g.fill();
+    rect([-26.2, -3.2, -15.5, 3.4], 1.2, PAVE); rect([-1.8, -16.9, 1.8, -10], 0.4, PAVE);   // the landing from the bridge, and the way to the station
+    g.save(); ring(0.84); g.clip();
+    g.globalAlpha = 0.35; g.strokeStyle = '#c9c2b5'; g.lineWidth = 0.025; g.beginPath();
+    for (let x = Math.floor(box.x0); x < box.x1; x += 1.1) { g.moveTo(x, box.z0); g.lineTo(x, box.z1); }
+    for (let z = Math.floor(box.z0); z < box.z1; z += 1.1) { g.moveTo(box.x0, z); g.lineTo(box.x1, z); }
+    g.stroke(); g.globalAlpha = 1;
+    // The walk by the sea, in boards.
+    const [pz, px0, px1] = CITY.prom;
+    rect([px0 - 0.5, pz - 1.05, px1 + 0.5, pz + 1.05], 0.3, '#c9a77a');
+    rect([px0 - 0.4, pz - 0.95, px1 + 0.4, pz + 0.95], 0.25, '#ddbf92');
+    for (let x = px0 - 0.3; x < px1 + 0.3; x += 0.32) line([cityAt(x, pz - 0.92), cityAt(x, pz + 0.92)], 0.025, '#c4a47a', 0.8);
+    // The park: grass, darker in places, its path, and three beds of flowers.
+    rect(CITY.park, 0.6, pal.ground);
+    for (let i = 0; i < 14; i++) {
+      const [x, z] = cityAt(CITY.park[0] + 0.5 + rnd() * 5.2, CITY.park[1] + 0.5 + rnd() * 4.2), r = 0.8 + rnd() * 1.4;
+      spot(x, z, r, r * 0.8, i % 2 ? pal.ground2 : '#a3d982', 0.5);
+    }
+    for (const [x, z, s] of trees) if (isleOut(t, x, z) < 1) spot(x, z, 4.4 * s, 3.8 * s, pal.grass3, 0.5, [[0, 1], [0.5, 1], [0.75, 0.5], [1, 0]]);
+    line([NODES.c21, NODES.ck0, NODES.c32], 0.66, pal.kerb, 0.6);
+    line([NODES.c21, NODES.ck0, NODES.c32], 0.5, pal.path, 1);
+    for (const [lx, lz, c] of [[2.4, 4.6, '#ff8fb3'], [5.6, 2.2, '#ffd15c'], [4.6, 5.6, '#b79cf2']]) {
+      const [x, z] = cityAt(lx, lz);
+      g.save(); g.translate(x, z); g.scale(0.62, 0.4); g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.fillStyle = '#a77a52'; g.fill(); g.restore();
+      spot(x, z, 1.1, 0.7, c, 0.95);
+    }
+    // The plaza: pale stone, two rings round the tower.
+    rect(CITY.plaza, 0.4, '#efe6d3');
+    { const [x, z] = cityAt(...CITY.tower); for (const r of [1.8, 2.5]) { g.beginPath(); g.arc(x, z, r, 0, TAU); g.lineWidth = 0.08; g.strokeStyle = '#dccdb0'; g.stroke(); } }
+    // The streets: all the kerbs first, then the roads, then the white lines.
+    const W2 = CITY.street / 2, A2 = CITY.avenue / 2, [Z0, , Z2] = CITY.along, roads = [];
+    for (const x of CITY.across) roads.push([x - W2, Z0 - W2, x + W2, pz - 1.0]);
+    roads.push([-W2, -10.9, W2, Z0]);                                                 // up to the station's square
+    for (const z of [Z0, Z2]) roads.push([CITY.across[0] - W2, z - W2, CITY.across[3] + W2, z + W2]);
+    roads.push([-24.4, -A2, 9.9, A2]);                                                // the avenue, from the bridge to the stadium's gate
+    for (const r of roads) rect([r[0] - 0.12, r[1] - 0.12, r[2] + 0.12, r[3] + 0.12], 0.2, KERB);
+    for (const r of roads) rect(r, 0.12, ROAD);
+    for (let x = -23.5; x < 9; x += 1.2) line([cityAt(x, 0), cityAt(x + 0.6, 0)], 0.07, '#ffffff', 0.85);
+    // A zebra crossing on each side of every corner, where a street goes on.
+    const goesOn = (X, Z, way, s) => way === 'x' ? (Z === 0 || (s < 0 ? X > CITY.across[0] : X < CITY.across[3])) : (s > 0 || Z > Z0 || X === 0);
+    for (const X of CITY.across) for (const Z of CITY.along) {
+      const half = Z === 0 ? A2 : W2;
+      for (const s of [-1, 1]) {
+        if (goesOn(X, Z, 'x', s)) for (let k = 0; k < 5; k++) { const zz = Z - half + 0.2 + k * (2 * half - 0.4) / 4; line([cityAt(X + s * (W2 + 0.25), zz), cityAt(X + s * (W2 + 0.85), zz)], 0.16, '#ffffff', 0.9); }
+        if (goesOn(X, Z, 'z', s)) for (let k = 0; k < 4; k++) { const xx = X - W2 + 0.2 + k * (2 * W2 - 0.4) / 3; line([cityAt(xx, Z + s * (half + 0.25)), cityAt(xx, Z + s * (half + 0.85))], 0.16, '#ffffff', 0.9); }
+      }
+    }
+    // The stadium: a red track round a green pitch, in two greens, with white lines.
+    {
+      const [sx, sz, srx, srz] = CITY.stadium, [cx, cz] = cityAt(sx, sz);
+      g.beginPath(); g.ellipse(cx, cz, srx * 0.69, srz * 0.69, 0, 0, TAU); g.fillStyle = '#c96f4a'; g.fill();
+      rr(cx - 3.0, cz - 1.95, cx + 3.0, cz + 1.95, 0.2); g.fillStyle = '#62b85a'; g.fill();
+      for (let i = 0; i < 6; i += 2) { g.fillStyle = '#70c566'; g.fillRect(cx - 3.0 + i, cz - 1.95, 1, 3.9); }
+      g.strokeStyle = '#ffffff'; g.lineWidth = 0.06; g.globalAlpha = 0.95;
+      g.strokeRect(cx - 2.85, cz - 1.8, 5.7, 3.6);
+      g.beginPath(); g.moveTo(cx, cz - 1.8); g.lineTo(cx, cz + 1.8); g.stroke();
+      g.beginPath(); g.arc(cx, cz, 0.55, 0, TAU); g.stroke();
+      for (const s of [-1, 1]) g.strokeRect(s < 0 ? cx - 2.85 : cx + 2.85 - 0.9, cz - 0.9, 0.9, 1.8);
+      g.globalAlpha = 1;
+    }
+    // The harbour's yard: darker concrete, yellow lines.
+    rect(CITY.yard, 0.2, '#c2bdb2');
+    for (let x = CITY.yard[0] + 0.4; x < CITY.yard[2]; x += 2.5) line([cityAt(x, CITY.yard[1] + 0.2), cityAt(x, CITY.yard[3] - 0.2)], 0.06, '#ecc93e', 0.9);
+    g.restore();
+  } else {
+  // The grass, with a soft edge, and lighter and darker places on it.
+  ring(t.grass); g.lineWidth = 0.5; g.strokeStyle = G.ground; g.globalAlpha = 0.5; g.stroke(); g.globalAlpha = 1; g.fillStyle = G.ground; g.fill();
+  g.save(); ring(t.grass + 0.012); g.clip();
+  for (let i = 0; i < 110; i++) {
+    const [x, z] = isleShore(t, rnd() * TAU, Math.sqrt(rnd()) * t.grass), r = 1.4 + rnd() * 3.2;
+    spot(x, z, r, r * (0.6 + rnd() * 0.4), i % 3 ? G.dark : G.light, 0.5);
+  }
+  for (let i = 0; i < 16; i++) {
+    const [x, z] = isleShore(t, rnd() * TAU, Math.sqrt(rnd()) * t.grass * 0.9), r = 5 + rnd() * 6;
+    spot(x, z, r, r * (0.55 + rnd() * 0.35), i % 2 ? G.green : G.dark, dry ? 0.45 : 0.7);
+  }
+  // Each hill is lighter on top.
+  for (const [hx, hz, reach] of t.hills) spot(hx - reach * 0.06, hz - reach * 0.06, reach * 1.3, reach * 1.3, G.light, 0.6);
+  // Darker grass under each tree.
+  const UNDER = [[0, 1], [0.5, 1], [0.75, 0.5], [1, 0]];
+  for (const [x, z, s] of trees) if (isleOut(t, x, z) < 1) spot(x, z, 5.6 * s, 4.8 * s, dry ? G.dark : pal.grass3, 0.6, UNDER);
+  // The worn paths: every way on this island's grass. A way to the beach
+  // ends where the grass does. The far village's lane is a street.
+  const on = n => isleOut(t, ...NODES[n]) < ISLE_WATER;
+  const ways = EDGES.filter(([a, b]) => on(a) && on(b)), lane = ([a, b]) => /^fv[2-5]$/.test(a) && /^fv[2-5]$/.test(b);
+  const paths = ways.filter(e => !lane(e)).map(([a, b]) => [NODES[a], NODES[b]]), street = ways.filter(lane).map(([a, b]) => [NODES[a], NODES[b]]);
+  for (const p of paths) line(p, 0.78, G.kerb, 0.6);
+  for (const p of paths) line(p, 0.56, G.path, 1);
+  for (const p of street) line(p, 1.68, pal.kerb, 1);
+  for (const p of street) line(p, 1.5, pal.street, 1);
+  g.restore();
+  }
+  // The soft shadow under each thing that stands, as on the town's island.
+  const CAST = [[0, 1], [0.5, 1], [0.7, 0.75], [0.85, 0.35], [1, 0]];
+  for (const [x, z, w, d] of patches) {
+    if (x < box.x0 - 3 || x > box.x1 + 3 || z < box.z0 - 3 || z > box.z1 + 3) continue;
+    spot(x, z, w * 0.85, d * 0.85, pal.shadow, 0.36, CAST);
+    spot(x + FALL[0] * w * 0.2, z + FALL[1] * d * 0.2, w * 1.15, d * 1.05, pal.shadow, 0.4, CAST);
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.anisotropy = 8;
+  return map;
+}
+
 // ---- the sea ----
 // One flat sheet. Its colour comes from how far a point is from the shore:
 // white foam at the shore that comes and goes, pale water over the shallows,
@@ -326,6 +476,8 @@ function makeSea(pal) {
   const bump = LAND.bumps.map(([at, wide, by]) => ` + ${f(by)} * bump(a, ${f(at * DEG)}, ${f(wide * DEG)})`).join('');
   const on = ([a0, a1, b0, b1]) => `smoothstep(${f(a0)}, ${f(a1)}, deg) * (1.0 - smoothstep(${f(b0)}, ${f(b1)}, deg))`;
   const isles = ISLETS.map(([x, z, r]) => `d = min(d, length(vAt - vec2(${f(x)}, ${f(z)})) - ${f(r * 0.92)});`).join(' ');
+  // The more islands (plan.js ISLES): each shore worked out as isleOut does.
+  const more = ISLES.map(t => `{ vec2 o = vAt - vec2(${f(t.x)}, ${f(t.z)}), q2 = o / vec2(${f(t.rx)}, ${f(t.rz)}); float a2 = atan(q2.y, q2.x), k2 = length(q2) / (1.0${t.waves.map(([n, c, p]) => ` + ${f(c)} * sin(${n.toFixed(1)} * a2 + ${f(p)})`).join('')}); d = min(d, (k2 - ${f(ISLE_WATER)}) / max(k2, 0.001) * length(o)); }`).join(' ');
   const sea = new THREE.Mesh(new THREE.CircleGeometry(900, 72), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: {uTime: {value: 0}, uFade: {value: new THREE.Vector2(80, 90)}, uSun: {value: SUN},
@@ -344,6 +496,7 @@ function makeSea(pal) {
         float k = length(q) / wob, edge = ${f(WATER.cliff)} + ${f(WATER.beach - WATER.cliff)} * b + ${f(WATER.quay - WATER.cliff)} * quay;
         float d = (k - edge) / max(k, 0.001) * length(vAt);   // how far out from the shore
         ${isles}
+        ${more}
         float edgeAt = 0.5 * (uFade.x + uFade.y), far = vDeep / edgeAt;   // where the sea meets the sky, and how far to it
         vec3 c = mix(uNear, uMid, smoothstep(0.0, 3.4 + 3.0 * b, d));
         c = mix(c, uFar, smoothstep(4.0, 16.0, d));
@@ -461,9 +614,11 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   // the house. The camera goes round the island, so a house has windows on
   // all four sides.
   const parts = [];   // each house's door and lit windows, which hide while it fades
-  function building(b, i) {
+  // `closed`: a house nobody lives in yet (plan.js FAR_HOUSES). Its door
+  // stays shut and its windows dark, so all of it is still.
+  function building(b, i, closed = false) {
     const {x, z, turn, kind, floors, w, d, size} = b;
-    const g = new THREE.Group(), part = new THREE.Group(), k = HOUSE * size;
+    const g = new THREE.Group(), part = closed ? g : new THREE.Group(), k = HOUSE * size;
     const round = kind === 'cap', wallC = pal.walls[b.wall], roofC = pal.roofs[b.roof], wide = w / 1.7;
     const h = 1.25 + (floors - 1) * 1.05, fz = round ? 0.7 : d / 2, dx = round ? 0 : -0.3;
     g.add(round
@@ -514,18 +669,18 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     hinge.add(solid(new THREE.SphereGeometry(0.035, 10, 8), M('#e9b83a'), DOOR.w - 0.14, DOOR.h * 0.47, 0.04));
     part.add(hinge);
     const lit = [];
-    town.userData.doors[i] = {hinge, lit};
+    if (!closed) town.userData.doors[i] = {hinge, lit};
     // The windows of one wall. `spin` is the way the wall faces (0 is the
     // front) and `out` how far it is from the middle of the house. The glass
     // is pale; a lit copy in front of it shows while somebody is in.
     const wall = (spin, out, slots, radius = 0.2, low = 0.72) => {
       const face = new THREE.Group(), glow = new THREE.Group();
       face.rotation.y = glow.rotation.y = spin;
-      g.add(face); part.add(glow);
+      g.add(face); if (!closed) part.add(glow);
       for (let f = 0; f < floors; f++) for (const wx of slots) {
         if (spin === 0 && f === 0 && wx < 0.1 && !round) continue;   // the door is there
         const wy = low + f * 1.05;
-        for (const [to, colour, thick] of [[face, pal.pane, 0.06], [glow, pal.glass, 0.075]]) {
+        for (const [to, colour, thick] of closed ? [[face, pal.pane, 0.06]] : [[face, pal.pane, 0.06], [glow, pal.glass, 0.075]]) {
           const pane = solid(new THREE.CylinderGeometry(radius, radius, thick, 24), M(colour), wx, wy, out);
           pane.rotation.x = Math.PI / 2;
           to.add(pane);
@@ -553,14 +708,16 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
       }
     }
     const gy = high(x, z);
-    for (const grp of [g, part]) { grp.position.set(x, gy, z); grp.rotation.y = turn; grp.scale.setScalar(k); }
-    g.userData.house = i;   // so fuse() lets this house fade alone (F015b)
+    for (const grp of closed ? [g] : [g, part]) { grp.position.set(x, gy, z); grp.rotation.y = turn; grp.scale.setScalar(k); }
     town.add(g);
-    moving.add(part);
-    parts[i] = part;
+    if (!closed) {
+      g.userData.house = i;   // so fuse() lets this house fade alone (F015b)
+      moving.add(part);
+      parts[i] = part;
+    }
     patch(x, z, (w + 1.7) * k, (d + 1.5) * k);
   }
-  HOUSES.forEach(building);
+  HOUSES.forEach((b, i) => building(b, i));   // not forEach(building): its third argument would say "closed"
   // Stepping stones from the door of each house to its street, and a small
   // letter box beside the door.
   HOUSES.forEach((b, i) => {
@@ -1109,7 +1266,7 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   }
 
   // ---- benches ----
-  for (const [x, z, turn] of BENCHES) {
+  for (const [x, z, turn] of [...BENCHES, ...FAR_BENCHES, ...CITY_BENCHES]) {
     const bench = new THREE.Group();
     bench.add(solid(roundBox(1.0, 0.07, 0.32, 2, 0.03), wood, 0, 0.3, 0), solid(roundBox(1.0, 0.3, 0.06, 2, 0.03), wood, 0, 0.52, -0.15));
     for (const bx of [-0.4, 0.4]) bench.add(solid(new THREE.BoxGeometry(0.06, 0.3, 0.26), wood, bx, 0.15, 0));
@@ -1237,6 +1394,570 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     town.add(stack, top);
   }
 
+
+  // ==== the two more islands, the bridges to them, and the railway ====
+  // Chris, 2026-10-08: "make multiple islands with bridges in between and a
+  // train that takes everyone places", "not too much forest", and a picture
+  // of a house in blue and white bands ("make the house look exactly like
+  // that"). Where each thing is: plan.js ISLES, DECKS, RAILWAY, BANDED.
+  const rnd2 = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(11);   // its own dice, so the town's island stays as it was
+  const white = M(pal.trim);
+
+  // ---- the decks over the water: two foot bridges, and a walk and a platform at each station ----
+  // The side of a deck the railway runs along: 1 to the right of its way, -1
+  // to the left, 0 where no line is near.
+  const lineSide = d => {
+    const mx = (d.a[0] + d.b[0]) / 2, mz = (d.a[1] + d.b[1]) / 2, ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long;
+    let best = Infinity, side = 0;
+    for (const [x, z] of TRACK.pts) { const far = Math.hypot(x - mx, z - mz); if (far < best) { best = far; side = Math.sign((x - mx) * uz - (z - mz) * ux); } }
+    return best < 4.5 ? side : 0;
+  };
+  // A station's board: its colour, and how far along its deck it stands.
+  const BOARDS = {townWalk: ['#e4572e', 0.93], keyPlat: ['#2a6bd6', 0.14], farPlat: ['#5fa8a0', 0.14], cityPlat: ['#a985b8', 0.14]};
+  for (const d of DECKS) {
+    const ux = (d.b[0] - d.a[0]) / d.long, uz = (d.b[1] - d.a[1]) / d.long, head = Math.atan2(ux, uz), line = lineSide(d);
+    const top = t => d.ya + (d.yb - d.ya) * t + d.arch * Math.sin(Math.PI * t);
+    const rise = t => Math.atan(((d.yb - d.ya) + d.arch * Math.PI * Math.cos(Math.PI * t)) / d.long);
+    // A point `t` along the deck (0 to 1), at its edge on `side`, `off` in from that edge.
+    const at = (t, side = 0, off = 0) => [d.a[0] + ux * d.long * t + uz * side * (d.wide / 2 - off), d.a[1] + uz * d.long * t - ux * side * (d.wide / 2 - off)];
+    const n = Math.round(d.long / 0.46);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, [x, z] = at(t);
+      const plank = solid(roundBox(d.wide, 0.12, d.long / n - 0.03, 1, 0.03), M(i % 2 ? pal.wood : '#c4935f'), x, top(t) - 0.06, z);
+      plank.rotation.set(-rise(t), head, 0, 'YXZ');
+      town.add(plank);
+    }
+    // The rails: a post every step and a half with a white knob, a white
+    // hand rail and a wooden one under it. Every second post goes on down
+    // into the sea. A platform is open on the side of the train, and where
+    // the walk from the land meets it.
+    const plat = /Plat$/.test(d.name);
+    const spans = d.name === 'townWalk' ? [[-line, 0.03, 0.985], [line, 0.03, 0.64]] : plat ? [[-line, 0.02, 0.31], [-line, 0.69, 0.98]] : [[-1, 0.02, 0.98], [1, 0.02, 0.98]];
+    for (const [side, t0, t1] of spans) {
+      const count = Math.max(1, Math.round((t1 - t0) * d.long / 1.5));
+      let last = null;
+      for (let k = 0; k <= count; k++) {
+        const t = t0 + (t1 - t0) * k / count, [x, z] = at(t, side, 0.07), y = top(t), ground = landAt(x, z);
+        const low = k % 2 === 0 || plat ? (ground > SEA ? Math.min(y, ground) - 0.1 : SEA - 1.4) : y - 0.12;
+        town.add(solid(new THREE.CylinderGeometry(0.06, 0.06, y + 0.62 - low, 8), wood, x, (y + 0.62 + low) / 2, z));
+        town.add(solid(new THREE.SphereGeometry(0.08, 10, 8), white, x, y + 0.64, z));
+        if (last) for (const up of [0.54, 0.3]) {
+          const far = Math.hypot(x - last[0], z - last[2]);
+          const bar = solid(new THREE.BoxGeometry(0.05, 0.05, far), up > 0.4 ? white : wood, (x + last[0]) / 2, (y + last[1]) / 2 + up, (z + last[2]) / 2);
+          bar.rotation.set(-Math.atan((y - last[1]) / far), head, 0, 'YXZ');
+          town.add(bar);
+        }
+        last = [x, y, z];
+      }
+    }
+    // A platform: a yellow line along the edge at the train, and the
+    // station's board on two posts at its back.
+    if (line && BOARDS[d.name]) {
+      const [colour, where] = BOARDS[d.name], t0 = d.name === 'townWalk' ? 0.66 : 0.02, t1 = 0.98;
+      const [ex, ez] = at((t0 + t1) / 2, line, 0.13);
+      const edge = solid(new THREE.BoxGeometry(0.1, 0.02, (t1 - t0) * d.long), M('#f6d86b'), ex, PLATFORM + 0.008, ez);
+      edge.rotation.y = head;
+      town.add(edge);
+      const [bx, bz] = at(where, -line, 0.07);
+      for (const k of [-0.52, 0.52]) town.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.85, 8), white, bx + ux * k, PLATFORM + 0.92, bz + uz * k));
+      for (const [w, h, deep, c] of [[1.3, 0.42, 0.07, colour], [1.06, 0.08, 0.09, pal.trim]]) {
+        const board = solid(roundBox(w, h, deep, 2, 0.03), M(c), bx, PLATFORM + 1.66, bz);
+        board.rotation.y = head - Math.PI / 2;
+        town.add(board);
+      }
+    }
+  }
+
+  // ---- the railway: sleepers, two rails, two beams under them, and posts into the sea ----
+  {
+    const steel = M('#9aa4ae'), tie = M(pal.wood2), beam = M('#8a6748'), P = TRACK.pts, n = P.length;
+    for (let i = 0; i < n; i += 5) {
+      const a = P[i], b = P[(i + 5) % n], far = Math.hypot(b[0] - a[0], b[1] - a[1]), head = Math.atan2(b[0] - a[0], b[1] - a[1]), cx = Math.cos(head), cz = -Math.sin(head);
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      for (const side of [-1, 1]) {
+        const rail = solid(new THREE.BoxGeometry(0.07, 0.07, far + 0.03), steel, mx + cx * 0.3 * side, RAILWAY.y + 0.035, mz + cz * 0.3 * side);
+        const under = solid(new THREE.BoxGeometry(0.14, 0.2, far + 0.05), beam, mx + cx * 0.36 * side, RAILWAY.y - 0.19, mz + cz * 0.36 * side);
+        rail.rotation.y = under.rotation.y = head;
+        town.add(rail, under);
+      }
+    }
+    for (let i = 0; i < n; i += 3) {
+      const [x, z, head] = railAt(i * TRACK.step), sleeper = solid(new THREE.BoxGeometry(1.06, 0.09, 0.2), tie, x, RAILWAY.y - 0.045, z);
+      sleeper.rotation.y = head;
+      town.add(sleeper);
+    }
+    for (let i = 0; i < n; i += 20) {
+      const [x, z, head] = railAt(i * TRACK.step), cx = Math.cos(head), cz = -Math.sin(head), low = SEA - 1.4, topY = RAILWAY.y - 0.29;
+      for (const side of [-1, 1]) town.add(solid(new THREE.CylinderGeometry(0.09, 0.11, topY - low, 8), wood, x + cx * 0.4 * side, (topY + low) / 2, z + cz * 0.4 * side));
+      const cross = solid(new THREE.BoxGeometry(1.12, 0.14, 0.18), wood, x, topY - 0.07, z);
+      cross.rotation.y = head;
+      town.add(cross);
+    }
+  }
+
+  // ---- the banded house on Palm Key (plan.js BANDED), as in Chris's picture ----
+  // Everything here is in the house's own frame: x runs out of the face
+  // opposite the arch, z out of the face with the window, and 0 is the
+  // ground under the house.
+  {
+    const B = BANDED, W = B.wide, H = B.tall, half = W / 2, gy = high(B.x, B.z), g = new THREE.Group();
+    const blue = M('#2166cf'), cream = M('#f5f1e4'), tan = M('#e2b574'), tan2 = M('#b58c63'), stone = M('#cfcbc0'), stone2 = M('#bdb8ac');
+    const glass = M('#1f2733', {rim: 0}), black = M('#23262c'), pane = M('#62788c'), paving = M('#f4f0e3'), joint = M('#ddd6c4');
+    // The bands: blue at the foot, white under the roof.
+    const bh = H / B.bands;
+    for (let i = 0; i < B.bands; i++) g.add(solid(new THREE.BoxGeometry(W, bh, W), i % 2 ? cream : blue, 0, (i + 0.5) * bh, 0));
+    // Thin white joints down each wall, where the panels of a band meet.
+    for (const s of [-half + 0.42, -0.52, 0.6, half - 0.42]) {
+      for (const z of [-1, 1]) g.add(solid(new THREE.BoxGeometry(0.035, H - 0.02, 0.012), cream, s, H / 2, z * (half + 0.004)));
+      for (const x of [-1, 1]) g.add(solid(new THREE.BoxGeometry(0.012, H - 0.02, 0.035), cream, x * (half + 0.004), H / 2, s));
+    }
+    // The roof: a white rim, and at one back corner three small pots and a mast.
+    g.add(solid(roundBox(W + 0.1, 0.12, W + 0.1, 2, 0.04), cream, 0, H + 0.03, 0));
+    for (const [x, z, c] of [[-1.25, -1.3, '#c98f60'], [-1.0, -1.38, '#f5f1e4'], [-0.78, -1.3, '#c98f60']]) g.add(solid(new THREE.CylinderGeometry(0.07, 0.08, 0.24, 10), M(c), x, H + 0.2, z));
+    g.add(solid(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), black, -1.45, H + 0.42, -1.45));
+    // A black wall lamp: a short arm and a can. [nx, nz] is the way the wall looks.
+    const lamp = (x, y, z, nx, nz) => {
+      g.add(solid(new THREE.BoxGeometry(0.05 + Math.abs(nx) * 0.07, 0.05, 0.05 + Math.abs(nz) * 0.07), black, x + nx * 0.05, y, z + nz * 0.05));
+      g.add(solid(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 10), black, x + nx * 0.115, y, z + nz * 0.115));
+    };
+
+    // The face with the arch (it looks out of -x). From the ground up: a tan
+    // foot, a dark glass door of two leaves in a white frame, a pale tan
+    // panel, a darker band, and the arch. White joints fan out round the arch.
+    const c = 0.35, aw = 1.26, r = aw / 2, x0 = -half;
+    const onArch = (w, h, deep, mat, y, dz = 0) => g.add(solid(new THREE.BoxGeometry(deep, h, w), mat, x0 - deep / 2 + 0.01, y, c + dz));
+    onArch(aw, 0.42, 0.08, tan, 0.21);
+    onArch(aw - 0.04, 1.46, 0.04, white, 1.15);
+    for (const s of [-1, 1]) onArch(aw / 2 - 0.1, 1.34, 0.055, glass, 1.13, s * (aw / 4 - 0.01));
+    onArch(aw, 0.3, 0.06, tan, 2.03);
+    onArch(aw + 0.02, 0.26, 0.1, tan2, 2.31);
+    {
+      const s = new THREE.Shape();
+      s.moveTo(-r, 0); s.absarc(0, 0, r, Math.PI, 0, true); s.closePath();
+      const arch = solid(new THREE.ExtrudeGeometry(s, {depth: 0.06, bevelEnabled: false, curveSegments: 20}), tan, x0 + 0.01, 2.44, c);
+      arch.rotation.y = -Math.PI / 2; arch.scale.y = 1.02;
+      g.add(arch);
+      for (const deg of [22, 52, 90, 128, 158]) {
+        const a = deg * DEG, far = r * 1.02 + 0.34;
+        const ray = solid(new THREE.BoxGeometry(0.012, 0.055, 0.62), cream, x0 - 0.005, 2.44 + Math.sin(a) * far, c + Math.cos(a) * far);
+        ray.rotation.x = -a;   // its long side points out from the arch
+        g.add(ray);
+      }
+    }
+    for (const z of [-half + 0.28, c - r - 0.24, c + r + 0.24]) lamp(x0, 1.2, z, -1, 0);
+
+    // The face with the window (it looks out of +z): a wide frame of grey
+    // stone from the ground almost to the roof, and in it a tall window in
+    // two leaves, four panes across and six up, with white bars.
+    const fx = 0.17, fw = 1.64, fh = 3.45, z0 = half;
+    g.add(solid(new THREE.BoxGeometry(fw, fh, 0.12), stone, fx, fh / 2, z0 + 0.05));
+    g.add(solid(new THREE.BoxGeometry(fw + 0.08, 0.1, 0.16), stone2, fx, fh + 0.02, z0 + 0.06));
+    const ww = 0.92, wh = 2.45, wy = 0.14 + wh / 2, wx = fx - 0.04;
+    g.add(solid(new THREE.BoxGeometry(ww + 0.12, wh + 0.1, 0.03), white, wx, wy, z0 + 0.12));
+    g.add(solid(new THREE.BoxGeometry(ww, wh, 0.02), pane, wx, wy, z0 + 0.14));
+    for (const [dx, thick] of [[-ww / 4, 0.03], [0, 0.07], [ww / 4, 0.03]]) g.add(solid(new THREE.BoxGeometry(thick, wh, 0.02), white, wx + dx, wy, z0 + 0.155));
+    for (let k = 1; k < 6; k++) g.add(solid(new THREE.BoxGeometry(ww, 0.03, 0.02), white, wx, 0.14 + wh * k / 6, z0 + 0.155));
+    lamp(fx - fw / 2 + 0.06, 1.25, z0 + 0.11, 0, 1);
+    lamp(fx + fw / 2 + 0.26, 1.25, z0, 0, 1);
+
+    // The paving. A slab: [x0, z0, x1, z1], the height of its top, how thick.
+    const slab = ([ax, az, bx, bz], y, thick, mat, grow = 0) => g.add(solid(new THREE.BoxGeometry(bx - ax + grow * 2, thick, bz - az + grow * 2), mat, (ax + bx) / 2, y - thick / 2, (az + bz) / 2));
+    // The white terrace off the arch: thick, so its far corners stand out of
+    // the slope as white walls. The joints of its slabs.
+    const [tx0, tz0, tx1, tz1] = B.terrace;
+    slab(B.terrace, 0.035, 0.7, paving);
+    for (let x = tx0 + 0.62; x < tx1 - 0.2; x += 0.62) g.add(solid(new THREE.BoxGeometry(0.02, 0.01, tz1 - tz0 - 0.1), joint, x, 0.037, (tz0 + tz1) / 2));
+    for (let z = tz0 + 0.92; z < tz1 - 0.3; z += 0.92) g.add(solid(new THREE.BoxGeometry(tx1 - tx0 - 0.1, 0.01, 0.02), joint, (tx0 + tx1) / 2, 0.037, z));
+    // Tan tiles before the window, with a white kerb.
+    const [ix0, iz0, ix1, iz1] = B.tiles;
+    slab(B.tiles, 0.03, 0.4, M('#e3bd8e'));
+    for (let x = ix0 + 0.5; x < ix1 - 0.2; x += 0.5) g.add(solid(new THREE.BoxGeometry(0.02, 0.01, iz1 - iz0 - 0.06), M('#cfa677'), x, 0.032, (iz0 + iz1) / 2));
+    g.add(solid(new THREE.BoxGeometry(ix1 - ix0 + 0.1, 0.4, 0.1), paving, (ix0 + ix1) / 2 + 0.05, -0.16, iz1 + 0.05), solid(new THREE.BoxGeometry(0.1, 0.4, iz1 - iz0), paving, ix1 + 0.05, -0.16, (iz0 + iz1) / 2));
+    // White steps down the hill to the floor. Each is as high as the ground
+    // a Smiski walks on there.
+    const [sx0, sz0, sx1, sz1] = B.steps, count = 5, run = (sx1 - sx0) / count;
+    for (let i = 0; i < count; i++) {
+      const x = sx1 - (i + 0.5) * run, top = high(...bandedAt(x, (sz0 + sz1) / 2)) - gy + 0.02;
+      g.add(solid(new THREE.BoxGeometry(run + 0.01, 0.8, sz1 - sz0), paving, x, top - 0.4, (sz0 + sz1) / 2));
+    }
+    // The floor lower on the hill: white, with red bars of many lengths.
+    const [qx0, , qx1] = B.floor, fy = B.floorY - gy, red = M('#dc6a70');
+    slab(B.floor, fy + 0.03, 0.6, paving, 0.08);
+    [[[-1.6, 0.9]], [[-1.1, 1.6]], [[-1.6, -0.4], [0.3, 1.6]], [[-0.9, 1.2]], [[-1.6, 0.3], [0.9, 1.6]], [[-1.3, 1.6]]].forEach((row, i) => {
+      const x = qx1 - 0.25 - i * (qx1 - qx0 - 0.5) / 5;
+      for (const [a, b] of row) g.add(solid(new THREE.BoxGeometry(0.17, 0.012, b - a), red, x, fy + 0.036, (a + b) / 2));
+    });
+    // The lounge on the terrace: three low white walls round a fire pit, and two white seats.
+    const [lx, lz] = B.lounge;
+    for (const [w, d, x, z] of [[1.5, 0.14, 0, -0.72], [1.5, 0.14, 0, 0.72], [0.14, 1.58, 0.72, 0]]) g.add(solid(roundBox(w, 0.34, d, 1, 0.03), paving, lx + x, 0.205, lz + z));
+    g.add(solid(roundBox(0.5, 0.26, 0.5, 1, 0.03), paving, lx - 0.1, 0.165, lz), solid(new THREE.BoxGeometry(0.3, 0.02, 0.3), black, lx - 0.1, 0.3, lz));
+    for (const z of [-0.45, 0.45]) g.add(solid(roundBox(0.9, 0.2, 0.2, 1, 0.03), paving, lx - 0.05, 0.135, lz + z));
+    g.position.set(B.x, gy, B.z); g.rotation.y = B.turn;
+    town.add(g);
+    patch(B.x, B.z, W + 2.2, W + 2);
+
+    // The two white benches on blue feet. The seat is as high as any bench's.
+    for (const [x, z, turn] of B.benches) {
+      const bench = new THREE.Group(), navy = M('#234a9f');
+      bench.add(solid(roundBox(1.16, 0.1, 0.42, 2, 0.03), white, 0, SEAT - 0.05, 0));
+      for (const bx of [-0.38, 0.38]) bench.add(solid(roundBox(0.2, SEAT - 0.1, 0.36, 1, 0.03), navy, bx, (SEAT - 0.1) / 2, 0));
+      bench.position.set(x, high(x, z), z); bench.rotation.y = turn;
+      town.add(bench);
+      patch(x, z, 1.6, 0.9);
+    }
+    // The pile of rocks before the house: grey and brown stones, the big ones in the middle.
+    {
+      const [rx, rz] = B.rocks, tones = ['#8f8b86', '#a59d92', '#aa8563', '#c9b59c', '#77736f'];
+      for (let i = 0; i < 30; i++) {
+        const a = rnd2() * TAU, k = Math.sqrt(rnd2()), x = rx + Math.cos(a) * 1.15 * k, z = rz + Math.sin(a) * 0.5 * k, s = 0.13 + rnd2() * 0.17 * (1.2 - k);
+        const rock = solid(new THREE.IcosahedronGeometry(s, 0), M(tones[i % 5]), x, high(x, z) + s * 0.45 + (k < 0.5 ? 0.12 : 0), z);
+        rock.scale.y = 0.7; rock.rotation.set(rnd2() * 3, rnd2() * 3, 0);
+        town.add(rock);
+      }
+      patch(rx, rz, 2.8, 1.5);
+    }
+    // The tall palms: a thin trunk that bends with the wind, and a crown of
+    // long leaves all blown one way. Those that grew into the wind lie back
+    // over the top.
+    const WIND = [0.96, 0.28];   // the way the wind blows on the map: mostly to the right
+    for (const [x, z, tall, lean] of B.palms) {
+      const p = new THREE.Group(), bark = M('#a58c6e'), leaves = [M('#4f9a52'), M('#6db060')], N = 9;
+      let px = 0, py = 0, tilt = 0.04;
+      for (let i = 0; i < N; i++) {
+        const len = tall / N, piece = solid(new THREE.CylinderGeometry(0.085 - i * 0.004, 0.095 - i * 0.004, len + 0.03, 8), bark, px + Math.sin(tilt) * len / 2, py + Math.cos(tilt) * len / 2, 0);
+        piece.rotation.z = -tilt;
+        p.add(piece);
+        px += Math.sin(tilt) * len; py += Math.cos(tilt) * len; tilt += lean * 0.09;
+      }
+      for (let i = 0; i < 11; i++) {
+        const a = i / 11 * TAU + 0.3, bx = Math.cos(a) + 0.85, bz = Math.sin(a), far = Math.hypot(bx, bz) / 1.85;   // far: near 0 for a leaf blown back over the top, 1 straight down the wind
+        const frond = new THREE.Group(), tip = new THREE.Group(), l1 = 0.75 + 0.35 * far, l2 = 0.7 + 0.3 * far;
+        const inner = solid(new THREE.SphereGeometry(1, 8, 5), leaves[i % 2], l1 / 2, 0, 0), outer = solid(new THREE.SphereGeometry(1, 8, 5), leaves[i % 2], l2 / 2, 0, 0);
+        inner.scale.set(l1 / 2 + 0.05, 0.035, 0.15); outer.scale.set(l2 / 2 + 0.04, 0.03, 0.12);
+        tip.add(outer); tip.position.set(l1 - 0.04, 0, 0); tip.rotation.z = -0.75;
+        frond.add(inner, tip);
+        frond.position.set(px, py, 0); frond.rotation.y = Math.atan2(-bz, bx); frond.rotation.z = Math.cos(a) < 0 ? 0.55 : 0.2;
+        p.add(frond);
+      }
+      for (const [dx, dz] of [[0.1, 0.08], [-0.08, 0.06], [0.02, -0.1]]) p.add(solid(new THREE.SphereGeometry(0.085, 8, 6), M('#7a5a3c'), px + dx, py - 0.12, dz));
+      p.position.set(x, high(x, z) - 0.05, z); p.rotation.y = Math.atan2(-WIND[1], WIND[0]) + (lean - 0.35) * 0.9;
+      town.add(p);
+      patch(x + 0.4, z + 0.3, 1.6, 1.2);
+    }
+  }
+
+  // ---- the far village: six closed houses with stones to the lane ----
+  FAR_HOUSES.forEach((b, i) => {
+    building(b, HOUSES.length + i, true);
+    const k = HOUSE * b.size, way = Math.cos(b.turn), front = (b.kind === 'cap' ? 0.7 : b.d / 2) * k, dx = (b.kind === 'cap' ? 0 : -0.3) * k * way;
+    for (let z = b.z + way * (front + 0.45); Math.abs(z + 43) > 0.75; z += way * 0.62)
+      town.add(solid(new THREE.CylinderGeometry(0.22, 0.25, 0.06, 16), M(pal.stone, {rim: 0}), b.x + dx + (rnd2() - 0.5) * 0.1, 0.03, z));
+  });
+
+  // ---- on the two islands: a few trees (Chris: "not too much forest"), bushes, flowers, palms at the sand, a sunshade ----
+  const inBanded = (x, z, m) => {
+    const dx = x - BANDED.x, dz = z - BANDED.z, lx = dx * Math.cos(BANDED.turn) - dz * Math.sin(BANDED.turn), lz = dx * Math.sin(BANDED.turn) + dz * Math.cos(BANDED.turn), h = BANDED.wide / 2;
+    const inside = ([ax, az, bx, bz]) => lx > ax - m && lx < bx + m && lz > az - m && lz < bz + m;
+    return inside([-h, -h, h, h]) || inside(BANDED.terrace) || inside(BANDED.tiles) || inside(BANDED.steps) || inside(BANDED.floor)
+      || Math.hypot(x - BANDED.rocks[0], z - BANDED.rocks[1]) < 1.4 + m || BANDED.benches.some(b => Math.hypot(x - b[0], z - b[1]) < 0.9 + m) || BANDED.palms.some(p => Math.hypot(x - p[0], z - p[1]) < 0.5 + m);
+  };
+  const isleFree = (t, x, z, m) => isleOut(t, x, z) < t.grass - 0.05 && !inBanded(x, z, m)
+    && !EDGES.some(([a, b]) => offWay(x, z, NODES[a], NODES[b]) < 0.5 + m)
+    && !PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 0.65 + m || offWay(x, z, p.via || p.at, NODES[p.near]) < 0.4 + m)
+    && !FAR_HOUSES.some(b => Math.abs(x - b.x) < 1.5 + m && Math.abs(z - b.z) < 1.4 + m)
+    && !LAMPS.some(([px, pz]) => Math.hypot(x - px, z - pz) < 0.35 + m) && !FAR_BENCHES.some(b => Math.hypot(x - b[0], z - b[1]) < 0.9 + m);
+  const isleSpot = (t, m, far = 1) => {
+    for (let tries = 0; tries < 200; tries++) {
+      const [x, z] = isleShore(t, rnd2() * TAU, Math.sqrt(rnd2()) * t.grass * far);
+      if (isleFree(t, x, z, m)) return [x, z];
+    }
+    return null;
+  };
+  for (const t of ISLES) {
+    if (t.urban) continue;   // the city's trees and palms stand where its plan puts them
+    const dry = t.name === 'key', grown = [];
+    for (let i = 0; i < (dry ? 3 : 10); i++) {
+      const at = isleSpot(t, 0.9, 0.92);
+      if (!at || grown.some(([x, z]) => Math.hypot(at[0] - x, at[1] - z) < 2.4)) continue;
+      grown.push(at);
+      tree(at[0], at[1], 0.85 + rnd2() * 0.3, dry || i % 3 ? 'round' : i % 2 ? 'pine' : 'apple');
+    }
+    // Bushes: low and olive on the dry key, round and green in the far village.
+    for (let i = 0; i < (dry ? 18 : 12); i++) {
+      const at = isleSpot(t, 0.5), s = 0.7 + rnd2() * 0.35;
+      if (!at) continue;
+      const [x, z] = at, y = high(x, z);
+      for (const [dx, dz, r] of [[0, 0, 0.34], [0.3, 0.08, 0.25], [-0.27, 0.05, 0.23]]) {
+        const b = solid(new THREE.IcosahedronGeometry(r * s, 2), M(dry ? ['#8faa5a', '#a3b866'][i % 2] : pal.leaf[i % 2]), x + dx * s, y + r * s * (dry ? 0.4 : 0.6), z + dz * s);
+        b.scale.y = dry ? 0.6 : 0.8;
+        town.add(b);
+      }
+      patch(x, z, 1.1 * s, 0.9 * s);
+    }
+    // Flowers, a few of one colour together.
+    const stalk = M(pal.leaf[1]);
+    for (let i = 0; i < (dry ? 6 : 18); i++) {
+      const at = isleSpot(t, 0.3), colour = (dry ? ['#ffd15c', '#ffffff'] : ['#ff8fb3', '#ffd15c', '#ffffff', '#b79cf2', '#ff7d6e'])[i % (dry ? 2 : 5)];
+      if (!at) continue;
+      for (let k = 0; k < 5; k++) {
+        const x = at[0] + (rnd2() - 0.5) * 0.6, z = at[1] + (rnd2() - 0.5) * 0.6, y = high(x, z), tall = 0.14 + rnd2() * 0.08;
+        town.add(solid(new THREE.CylinderGeometry(0.012, 0.012, tall, 5), stalk, x, y + tall / 2, z));
+        town.add(solid(new THREE.SphereGeometry(0.06, 8, 6), M(colour), x, y + tall, z));
+      }
+    }
+    // Palms where the grass meets the sand, clear of every way, place and deck.
+    for (const deg of dry ? [18, 52, 86, 126, 158, 200, 246, 318] : [-128, -86, -52, 20, 64, 150, 200]) {
+      const [x, z] = isleShore(t, (deg + rnd2() * 6) * DEG, t.grass + 0.02 + rnd2() * 0.04);
+      if (EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 0.9) || PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 1.0) || DECKS.some(d => offWay(x, z, d.a, d.b) < 1.6)) continue;
+      palm(x, z, 1.0 + rnd2() * 0.4, rnd2() * TAU);
+    }
+    // One sunshade on its beach.
+    const [sx, sz] = isleShore(t, (dry ? 88 : -86) * DEG, 0.965), shade = new THREE.Group(), colour = pal.awnings[dry ? 1 : 0];
+    shade.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.75, 8), white, 0, 0.87, 0));
+    for (let i = 0; i < 8; i++) shade.add(solid(new THREE.ConeGeometry(1.05, 0.36, 3, 1, true, i * TAU / 8, TAU / 8), M(i % 2 ? pal.trim : colour), 0, 1.78, 0));
+    shade.add(solid(new THREE.SphereGeometry(0.06, 10, 8), M(colour), 0, 1.98, 0));
+    shade.position.set(sx, high(sx, sz) - 0.05, sz); shade.rotation.z = dry ? 0.08 : -0.07;
+    town.add(shade);
+    patch(sx + 0.25, sz + 0.2, 2.3, 1.8);
+  }
+
+  // ---- the city (plan.js CITY): buildings, its tall tower, the station, the stadium, the harbour, the big wheel, and what stands in its streets ----
+  // Chris, 2026-10-09: "another big island the same size as the main one with
+  // different urban features". The village has cottages; the city has blocks
+  // of flats, offices in glass, a tower you see from every island, a stadium,
+  // cranes, a big wheel by the sea, traffic lights and a bus stop.
+  const cityWheel = new THREE.Group();   // the big wheel turns, so it is added after the one mesh
+  {
+    const at = cityAt, FLOOR = 0.95, pane = M('#8fb4cf', {rim: 0}), framed = M('#f3ead8'), grey = M('#9aa0a8'), dark = M('#4d4a52');
+    // One building. Its windows go round all four faces, a row on each floor.
+    for (const [lx, lz, w, d, floors, kind, colour] of CITY.buildings) {
+      const [x, z] = at(lx, lz), g = new THREE.Group(), H = floors * FLOOR + 0.25;
+      g.add(solid(roundBox(w, H, d, 2, 0.06), M(colour), 0, H / 2, 0));
+      // [the way the face looks, how far out it is, how long it is]
+      for (const [spin, out, long] of [[0, d / 2, w], [Math.PI, d / 2, w], [Math.PI / 2, w / 2, d], [-Math.PI / 2, w / 2, d]]) {
+        const face = new THREE.Group();
+        face.rotation.y = spin;
+        g.add(face);
+        const shopFront = kind === 'shop' && spin === Math.PI;
+        if (kind === 'glass') {
+          // Glass all over: a thin upright line every 0.8.
+          for (let u = -long / 2 + 0.4; u < long / 2 - 0.2; u += 0.8) face.add(solid(new THREE.BoxGeometry(0.04, H - 0.1, 0.03), M('#e8eef2'), u, H / 2, out + 0.01));
+          continue;
+        }
+        const count = Math.max(1, Math.floor((long - 0.3) / 0.62)), gap = (long - 0.3) / count;
+        for (let f = 0; f < floors; f++) {
+          if (shopFront && f === 0) continue;   // the shop window is there
+          for (let k = 0; k < count; k++) {
+            const u = -long / 2 + 0.15 + gap * (k + 0.5), y = 0.25 + f * FLOOR + 0.5;
+            if (kind === 'brick') face.add(solid(new THREE.BoxGeometry(0.36, 0.52, 0.04), framed, u, y, out + 0.01), solid(new THREE.BoxGeometry(0.26, 0.42, 0.04), pane, u, y, out + 0.025));
+            else face.add(solid(new THREE.BoxGeometry(0.36, 0.44, 0.04), pane, u, y, out + 0.01));
+          }
+        }
+        if (shopFront) {
+          // A big window, a door, a striped awning over them, and a sign.
+          face.add(solid(new THREE.BoxGeometry(long - 0.7, 0.8, 0.04), pane, -0.15, 0.6, out + 0.01), solid(new THREE.BoxGeometry(0.42, 0.85, 0.05), M(pal.door), long / 2 - 0.4, 0.45, out + 0.01));
+          const awning = new THREE.Group();
+          awning.position.set(0, 1.18, out); awning.rotation.x = 0.45;
+          for (let st = 0; st < 5; st++) awning.add(solid(roundBox((long - 0.1) / 5, 0.035, 0.5, 1, 0.012), M(st % 2 ? pal.trim : pal.awnings[Math.round(-lx / 1.9) % 4]), (st - 2) * (long - 0.1) / 5, 0, 0.25));
+          face.add(awning);
+          face.add(solid(roundBox(long * 0.6, 0.24, 0.05, 1, 0.02), M(pal.trim), 0, 1.62, out + 0.02));
+        }
+      }
+      // The roof: a rim, and on a block of flats a water tank on legs.
+      if (kind === 'glass') {
+        for (let f = 1; f < floors; f++) g.add(solid(new THREE.BoxGeometry(w + 0.03, 0.05, d + 0.03), M('#e8eef2'), 0, 0.25 + f * FLOOR, 0));
+        g.add(solid(roundBox(w - 0.5, 0.5, d - 0.5, 1, 0.05), grey, 0, H + 0.25, 0));
+        if (floors > 15) g.add(solid(new THREE.CylinderGeometry(0.03, 0.05, 2.2, 6), grey, 0, H + 1.6, 0), solid(new THREE.SphereGeometry(0.08, 8, 6), M('#ff6f61'), 0, H + 2.7, 0));
+      } else {
+        g.add(solid(roundBox(w + 0.06, 0.12, d + 0.06, 1, 0.04), M(kind === 'brick' ? '#a8573f' : pal.trim), 0, H + 0.02, 0));
+        if (kind === 'flats') {
+          g.add(solid(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 14), M('#b98a5e'), w * 0.2, H + 0.6, -d * 0.2), solid(new THREE.ConeGeometry(0.34, 0.22, 14), M(pal.roofs[2]), w * 0.2, H + 0.96, -d * 0.2));
+          for (const [px, pz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) g.add(solid(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 5), dark, w * 0.2 + px, H + 0.2, -d * 0.2 + pz));
+        } else if (kind === 'brick') g.add(solid(roundBox(0.6, 0.35, 0.5, 1, 0.04), grey, -w * 0.22, H + 0.25, d * 0.15));
+      }
+      g.position.set(x, high(x, z), z);
+      town.add(g);
+      patch(x, z, w + 1.4, d + 1.2);
+    }
+
+    // The tall tower in the plaza: a white shaft that narrows, a round deck of
+    // glass near the top, and a mast with a red light. Every island sees it.
+    {
+      const [x, z] = at(...CITY.tower), y = high(x, z), white = M('#f4f1ea'), blueGlass = M('#6ea6d8', {rim: 0});
+      town.add(solid(new THREE.CylinderGeometry(1.25, 1.35, 0.4, 32), M('#e2d8c4'), x, y + 0.2, z));
+      town.add(solid(new THREE.CylinderGeometry(0.42, 0.95, 14.5, 24), white, x, y + 7.6, z));
+      for (const k of [0.25, 0.5, 0.75]) town.add(solid(new THREE.CylinderGeometry(0.95 - 0.53 * k + 0.04, 0.95 - 0.53 * k + 0.04, 0.12, 24), M('#e4572e'), x, y + 0.35 + 14.5 * k, z));
+      town.add(solid(new THREE.CylinderGeometry(1.45, 1.1, 0.3, 32), white, x, y + 14.7, z));
+      town.add(solid(new THREE.CylinderGeometry(1.42, 1.42, 1.0, 32), blueGlass, x, y + 15.35, z));
+      town.add(solid(new THREE.CylinderGeometry(1.0, 1.5, 0.45, 32), white, x, y + 16.05, z));
+      town.add(solid(new THREE.CylinderGeometry(0.3, 0.4, 2.4, 16), white, x, y + 17.5, z));
+      town.add(solid(new THREE.CylinderGeometry(0.04, 0.08, 3.2, 8), grey, x, y + 20.3, z));
+      const tip = solid(new THREE.SphereGeometry(0.12, 10, 8), M('#ff6f61'), x, y + 22, z);
+      tip.layers.set(GLOW);
+      town.add(tip);
+      patch(x, z, 3.2, 3.2);
+    }
+
+    // The station hall: cream walls, a round roof, tall windows, and a clock tower over the square.
+    {
+      const [hx, hz, w, d] = CITY.hall, [x, z] = at(hx, hz), y = high(x, z), g = new THREE.Group(), cream = M('#f6ead8');
+      g.add(solid(roundBox(w, 2.3, d, 2, 0.08), cream, 0, 1.15, 0));
+      const roof = solid(new THREE.CylinderGeometry(d / 2 + 0.1, d / 2 + 0.1, w + 0.1, 24, 1, false, 0, Math.PI), M('#7f97c6'), 0, 2.3, 0);
+      roof.rotation.z = Math.PI / 2;   // its long side along the hall, its round side up
+      g.add(roof);
+      for (const side of [-1, 1]) for (let k = 0; k < 4; k++) g.add(solid(roundBox(0.5, 1.4, 0.05, 1, 0.02), pane, -w / 2 + 0.75 + k * (w - 1.5) / 3, 1.0, side * (d / 2 + 0.01)));
+      // The clock tower at its left end, its clock to the square.
+      g.add(solid(roundBox(1.0, 4.6, 1.0, 2, 0.06), cream, -w / 2 + 0.2, 2.3, 0), solid(new THREE.ConeGeometry(0.8, 0.9, 4), M('#7f97c6'), -w / 2 + 0.2, 5.05, 0));
+      for (const [face, sx] of [[-Math.PI / 2, -1], [0, 0], [Math.PI, 0]]) {
+        const clock = new THREE.Group();
+        clock.position.set(-w / 2 + 0.2, 3.9, 0); clock.rotation.y = face;
+        clock.add(solid(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 24), M('#fffaf0'), 0, 0, 0.51), solid(new THREE.BoxGeometry(0.04, 0.26, 0.02), dark, 0, 0.1, 0.54), solid(new THREE.BoxGeometry(0.2, 0.035, 0.02), dark, 0.08, 0, 0.54));
+        clock.children[0].rotation.x = Math.PI / 2;
+        g.add(clock);
+      }
+      g.position.set(x, y, z);
+      town.add(g);
+      patch(x, z, w + 1.2, d + 1.2);
+    }
+
+    // The stadium: stands of three steps round an oval, a white wall round
+    // them, an open gate towards the avenue, and four tall lights.
+    {
+      const [sx, sz, rx, rz] = CITY.stadium, [cx, cz] = at(sx, sz), y = high(cx, cz), N = 36, seats = [M('#2a6bd6'), M('#f4f1ea'), M('#e4572e')];
+      const ring = (a, k) => [cx + Math.cos(a) * rx * k, cz + Math.sin(a) * rz * k];
+      for (let i = 0; i < N; i++) {
+        const a = (i + 0.5) / N * TAU;
+        if (Math.cos(a) < -0.93) continue;   // the gate, towards the avenue
+        for (let k = 0; k < 3; k++) {
+          const k0 = 0.68 + k * 0.1, k1 = k0 + 0.1, [x0, z0] = ring(a, (k0 + k1) / 2), [ax, az] = ring(a - TAU / N / 2, k1), [bx, bz] = ring(a + TAU / N / 2, k1);
+          const long = Math.hypot(bx - ax, bz - az) + 0.05, deep = Math.hypot(...[0, 1].map(j => ring(a, k1)[j] - ring(a, k0)[j])) + 0.02;
+          const step = solid(new THREE.BoxGeometry(long, 0.35 * (k + 1), deep), seats[(k + (i % 3 === 0 ? 1 : 0)) % 3], x0, y + 0.175 * (k + 1), z0);
+          step.rotation.y = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+          town.add(step);
+        }
+        const [wx, wz] = ring(a, 0.99), [ax, az] = ring(a - TAU / N / 2, 0.99), [bx, bz] = ring(a + TAU / N / 2, 0.99);
+        const wall = solid(new THREE.BoxGeometry(Math.hypot(bx - ax, bz - az) + 0.05, 1.5, 0.12), M('#f4f1ea'), wx, y + 0.75, wz);
+        wall.rotation.y = Math.atan2(bx - ax, bz - az) - Math.PI / 2;
+        town.add(wall);
+      }
+      for (const a of [0.6, 2.54, 3.74, 5.68]) {
+        const [x, z] = ring(a, 1.04);
+        town.add(solid(new THREE.CylinderGeometry(0.07, 0.1, 5.2, 8), grey, x, y + 2.6, z));
+        const lamp = solid(roundBox(0.9, 0.5, 0.12, 1, 0.03), M(pal.lamp[1]), x, y + 5.3, z);
+        lamp.rotation.y = Math.atan2(cx - x, cz - z); lamp.layers.set(GLOW);
+        town.add(lamp);
+      }
+      patch(cx, cz, rx * 2.3, rz * 2.3);
+    }
+
+    // The harbour: containers in stacks, and a crane whose arm reaches out over the water.
+    {
+      const [x0, z0] = at(CITY.yard[0], CITY.yard[1]), [x1, z1] = at(CITY.yard[2], CITY.yard[3]), y = high((x0 + x1) / 2, (z0 + z1) / 2);
+      const boxes = ['#e4572e', '#2a6bd6', '#ecc93e', '#5fa8a0', '#e58aa3', '#7f97c6'];
+      let n = 0;
+      for (const [x, z, tall] of [[x0 + 1.4, z0 + 0.9, 3], [x0 + 1.4, z0 + 2.1, 2], [x0 + 1.4, z0 + 3.3, 1], [x0 + 3.9, z0 + 0.9, 2], [x0 + 3.9, z0 + 2.1, 3], [x0 + 3.9, z0 + 3.3, 2]])
+        for (let k = 0; k < tall; k++) {
+          const c = M(boxes[n++ % boxes.length]);
+          town.add(solid(roundBox(2.3, 0.92, 1.0, 1, 0.03), c, x, y + 0.46 + k * 0.94, z));
+          for (const u of [-0.8, -0.4, 0, 0.4, 0.8]) town.add(solid(new THREE.BoxGeometry(0.05, 0.8, 1.02), c, x + u, y + 0.46 + k * 0.94, z));   // its ribs
+        }
+      const [cx, cz] = at(...CITY.crane), crane = M('#ecc93e'), legs = [[-1.3, -1.1], [1.3, -1.1], [-1.3, 1.1], [1.3, 1.1]];
+      for (const [dx, dz] of legs) town.add(solid(new THREE.BoxGeometry(0.18, 6.2, 0.18), crane, cx + dx, y + 3.1, cz + dz));
+      for (const dz of [-1.1, 1.1]) town.add(solid(new THREE.BoxGeometry(2.8, 0.22, 0.2), crane, cx, y + 6.1, cz + dz), solid(new THREE.BoxGeometry(2.8, 0.15, 0.15), crane, cx, y + 2.6, cz + dz));
+      // The arm: out over the water at the back, and a little way over the yard.
+      for (const dx of [-0.45, 0.45]) town.add(solid(new THREE.BoxGeometry(0.16, 0.3, 11.5), crane, cx + dx, y + 6.4, cz - 3.4));
+      town.add(solid(roundBox(1.0, 0.7, 0.9, 1, 0.05), M('#e4572e'), cx, y + 6.0, cz + 0.2), solid(new THREE.BoxGeometry(0.02, 3.2, 0.02), dark, cx, y + 4.7, cz - 6.6), solid(roundBox(0.5, 0.25, 0.3, 1, 0.03), M('#e4572e'), cx, y + 3.0, cz - 6.6));
+      patch((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0 + 1, z1 - z0 + 1);
+    }
+
+    // The big wheel by the sea: two legs here (still), the wheel itself after the one mesh.
+    {
+      const [x, z] = at(...CITY.wheel), y = high(x, z), white = M('#f4f1ea');
+      for (const side of [-1, 1]) for (const lean of [-1, 1]) {
+        const leg = solid(new THREE.BoxGeometry(0.14, 5.8, 0.14), white, x + lean * 1.35, y + 2.7, z + side * 0.6);
+        leg.rotation.z = lean * 0.26;
+        town.add(leg);
+      }
+      town.add(solid(new THREE.CylinderGeometry(0.12, 0.12, 1.5, 10), grey, x, y + 5.4, z), solid(roundBox(3.4, 0.25, 1.6, 1, 0.05), M('#e2d8c4'), x, y + 0.12, z));
+      town.add(solid(roundBox(0.9, 0.9, 0.7, 1, 0.05), M('#e4572e'), x + 1.9, y + 0.45, z - 1.15));   // the ticket booth, clear of the cabins
+      patch(x, z, 4, 2);
+      cityWheel.position.set(x, y + 5.4, z);
+    }
+
+    // The bus stop on the landing: a glass back, a roof, a bench, and a round sign.
+    {
+      const [x, z] = at(...CITY.stop), y = high(x, z);
+      town.add(solid(new THREE.BoxGeometry(1.6, 1.2, 0.04), M('#bcd9ea', {rim: 0}), x, y + 0.85, z - 0.28), solid(roundBox(1.75, 0.08, 0.7, 1, 0.03), M('#2a6bd6'), x, y + 1.5, z));
+      for (const dx of [-0.75, 0.75]) town.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 8), grey, x + dx, y + 0.75, z + 0.25));
+      town.add(solid(roundBox(1.2, 0.07, 0.3, 1, 0.02), M(pal.wood), x, y + SEAT, z - 0.1));
+      town.add(solid(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 8), grey, x + 1.15, y + 0.95, z + 0.3), solid(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 20), M('#2a6bd6'), x + 1.15, y + 1.85, z + 0.3));
+      town.children[town.children.length - 1].rotation.x = Math.PI / 2;
+      patch(x, z, 2.1, 1.1);
+    }
+
+    // Café tables between the street and the walk by the sea: a parasol over each.
+    CITY.cafe.forEach(([lx, lz], i) => {
+      const [x, z] = at(lx, lz), y = high(x, z), colour = pal.awnings[(i + 1) % 4];
+      town.add(solid(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 18), M(pal.trim), x, y + 0.5, z), solid(new THREE.CylinderGeometry(0.03, 0.05, 0.5, 8), grey, x, y + 0.25, z));
+      for (const side of [-1, 1]) town.add(solid(roundBox(0.24, 0.32, 0.24, 1, 0.03), M(pal.wood), x + side * 0.42, y + 0.16, z));
+      town.add(solid(new THREE.CylinderGeometry(0.02, 0.02, 1.7, 6), M(pal.trim), x, y + 0.85, z));
+      for (let k = 0; k < 8; k++) town.add(solid(new THREE.ConeGeometry(0.75, 0.26, 3, 1, true, k * TAU / 8, TAU / 8), M(k % 2 ? pal.trim : colour), x, y + 1.72, z));
+      patch(x, z, 1.4, 1.2);
+    });
+
+    // Traffic lights at the avenue's two busy crossings: a pole, a dark box, and its three lamps.
+    for (const [lx, lz, turn] of [[-8.9, -1.12, 0], [-7.1, 1.12, Math.PI], [-0.9, -1.12, 0], [0.9, 1.12, Math.PI]]) {
+      const [x, z] = at(lx, lz), y = high(x, z), box = new THREE.Group();
+      town.add(solid(new THREE.CylinderGeometry(0.035, 0.045, 1.9, 8), dark, x, y + 0.95, z));
+      box.add(solid(roundBox(0.18, 0.5, 0.14, 1, 0.03), dark, 0, 0, 0));
+      [['#ff5a4e', 0.15], ['#ffc94a', 0], ['#59d36a', -0.15]].forEach(([c, dy], k) => { const bulb = solid(new THREE.SphereGeometry(0.045, 8, 6), M(k === 2 ? c : '#5a5560'), 0, dy, 0.07); if (k === 2) bulb.layers.set(GLOW); box.add(bulb); });
+      box.position.set(x, y + 1.75, z); box.rotation.y = turn;
+      town.add(box);
+    }
+
+    // Trees: in the park, round the plaza in planters, on the landing; palms along the walk by the sea.
+    for (const [lx, lz, s] of [[1.0, 5.6, 0.95], [6.6, 1.2, 0.85], [3.4, 1.2, 0.75], [1.2, 2.4, 0.8]]) {
+      const [x, z] = at(lx, lz);
+      tree(x, z, s, 'round');
+    }
+    for (const [lx, lz] of [[6.9, -5.7], [-21.5, -3.4], [-23.0, 3.2], [-19.0, 3.4], [-3.0, -11.8]]) {
+      const [x, z] = at(lx, lz), y = high(x, z);
+      town.add(solid(new THREE.CylinderGeometry(0.42, 0.38, 0.32, 16), M('#d9d2c2'), x, y + 0.16, z));
+      tree(x, z, 0.8, 'round');
+    }
+    for (let lx = -16.6; lx < 12.5; lx += 3.6) {
+      const [x, z] = at(lx, 12.6);
+      if (CITY_BENCHES.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 1.0) || Math.abs(lx - CITY.wheel[0]) < 2.4 || EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 0.9)) continue;
+      palm(x, z, 1.15, lx * 1.7);
+    }
+    // Two sunshades on the city's beach.
+    for (const [deg, colour] of [[92, 2], [72, 3]]) {
+      const [x, z] = isleShore(ISLES.find(t => t.urban), deg * DEG, 0.99), shade = new THREE.Group();
+      shade.add(solid(new THREE.CylinderGeometry(0.035, 0.035, 1.75, 8), M(pal.trim), 0, 0.87, 0));
+      for (let i = 0; i < 8; i++) shade.add(solid(new THREE.ConeGeometry(1.05, 0.36, 3, 1, true, i * TAU / 8, TAU / 8), M(i % 2 ? pal.trim : pal.awnings[colour]), 0, 1.78, 0));
+      shade.position.set(x, high(x, z) - 0.05, z); shade.rotation.z = 0.06;
+      town.add(shade);
+      patch(x + 0.25, z + 0.2, 2.3, 1.8);
+    }
+    // A row of trees on the green edge all round, clear of every way, building and place.
+    {
+      const t = ISLES.find(i => i.urban);
+      for (let deg = 0; deg < 360; deg += 12) {
+        const [x, z] = isleShore(t, deg * DEG, 0.872);
+        if (EDGES.some(([p, q]) => offWay(x, z, NODES[p], NODES[q]) < 1.3) || CITY_BLOCKS.some(([x0, z0, x1, z1]) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1)
+          || PLACES.some(p => Math.hypot(x - p.at[0], z - p.at[1]) < 1.2) || LAMPS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 1.0) || DECKS.some(d => offWay(x, z, d.a, d.b) < 1.8)) continue;
+        tree(x, z, 0.75 + (deg % 5) * 0.04, deg % 36 ? 'round' : 'pine');
+      }
+    }
+    // A red sculpture in the park.
+    {
+      const [x, z] = at(6.2, 3.0), y = high(x, z), arch = solid(new THREE.TorusGeometry(0.55, 0.11, 10, 28), M('#e4572e'), x, y + 0.95, z);
+      arch.rotation.y = 0.6;
+      town.add(solid(roundBox(0.7, 0.3, 0.5, 1, 0.04), M('#e2d8c4'), x, y + 0.15, z), arch);
+      patch(x, z, 1.0, 0.8);
+    }
+  }
+
   // Every still shape becomes one mesh. After this, only things that are not
   // plain painted shapes are added.
   fuse(town);
@@ -1284,6 +2005,112 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
   const ground = new THREE.Mesh(land, paintMap(groundMap(pal, patches, map, trees)));
   ground.frustumCulled = false;
   town.add(ground);
+
+  // ---- the ground of each more island: rings from its middle out, coloured by its own picture ----
+  for (const t of ISLES) {
+    const ks = [], box = isleBox(t), N = 220, at = [], uv = [], faces = [];
+    for (let k = 0; k < 1.36; k += 0.015) ks.push(k);
+    for (const k of ks) for (let i = 0; i < N; i++) {
+      const [x, z] = isleShore(t, i / N * TAU, k);
+      at.push(x, isleSoil(t, x, z), z);
+      uv.push((x - box.x0) / (box.x1 - box.x0), 1 - (z - box.z0) / (box.z1 - box.z0));
+    }
+    for (let r = 0; r < ks.length - 1; r++) for (let i = 0; i < N; i++) {
+      const a = r * N + i, b = r * N + (i + 1) % N;
+      faces.push(a, b, a + N, b, b + N, a + N);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(faces);
+    geo.computeVertexNormals();
+    const isle = new THREE.Mesh(geo, paintMap(isleMap(pal, t, patches, Math.round(map * (t.urban ? 0.75 : 0.4)), trees)));   // the city's streets need a sharper picture
+    isle.frustumCulled = false;
+    town.add(isle);
+  }
+
+  // ---- the train: an engine and two open cars (plan.js TRAIN). It runs, so it is not part of the one mesh. ----
+  const train = new THREE.Group();
+  train.userData.alone = true;
+  train.name = 'train';
+  {
+    const dark = M('#4d4a52'), red = M('#e4572e'), gold = M('#ecc93e'), L = TRAIN.long - 0.12;
+    // The wheels stand on the rails, whose tops are 0.07 over the line's deck.
+    const wheels = (g, zs) => {
+      for (const z of zs) for (const x of [-0.4, 0.4]) {
+        const w = solid(new THREE.CylinderGeometry(0.115, 0.115, 0.09, 16), dark, x, 0.185, z);
+        w.rotation.z = Math.PI / 2;
+        g.add(w);
+      }
+    };
+    const engine = new THREE.Group();
+    engine.add(solid(roundBox(0.9, 0.12, L, 1, 0.03), dark, 0, 0.36, 0));
+    const boiler = solid(new THREE.CylinderGeometry(0.34, 0.34, 1.2, 24), red, 0, 0.76, 0.42);
+    boiler.rotation.x = Math.PI / 2;
+    const nose = solid(new THREE.SphereGeometry(0.34, 20, 12, 0, TAU, 0, Math.PI / 2), M('#f6ead8'), 0, 0.76, 1.02);
+    nose.rotation.x = Math.PI / 2; nose.scale.y = 0.35;
+    engine.add(boiler, nose);
+    engine.add(solid(roundBox(0.92, 0.95, 0.82, 3, 0.1), red, 0, 0.9, -0.66), solid(roundBox(1.04, 0.1, 1.0, 2, 0.04), gold, 0, 1.42, -0.66));   // the cab and its roof
+    for (const x of [-0.465, 0.465]) engine.add(solid(roundBox(0.02, 0.32, 0.42, 1, 0.008), M(pal.pane), x, 1.07, -0.66));
+    engine.add(solid(roundBox(0.5, 0.2, 0.02, 1, 0.008), M(pal.pane), 0, 1.22, -0.245));
+    engine.add(solid(new THREE.CylinderGeometry(0.13, 0.09, 0.42, 14), dark, 0, 1.28, 0.78), solid(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 14), gold, 0, 1.5, 0.78));   // the chimney
+    engine.add(solid(new THREE.SphereGeometry(0.13, 14, 10), gold, 0, 1.12, 0.3));
+    engine.add(solid(roundBox(0.9, 0.16, 0.12, 1, 0.03), gold, 0, 0.3, L / 2 + 0.02));
+    const light = solid(new THREE.SphereGeometry(0.08, 12, 8), M(pal.lamp[1]), 0, 0.76, 1.15);
+    light.layers.set(GLOW);   // bright over the night's tint
+    engine.add(light);
+    wheels(engine, [-0.75, 0, 0.75]);
+    // An open car: a wooden floor at the height of a platform, low walls, and
+    // two benches across it. A rider sits SEAT over the floor (plan.js seatAt).
+    const car = colour => {
+      const g = new THREE.Group(), body = M(colour), seat = M(pal.wood2);
+      g.add(solid(roundBox(0.96, 0.1, L, 1, 0.03), M(pal.wood), 0, TRAIN.floor - 0.05, 0));
+      for (const x of [-0.465, 0.465]) g.add(solid(roundBox(0.07, 0.36, L, 1, 0.03), body, x, TRAIN.floor + 0.18, 0), solid(roundBox(0.09, 0.05, L + 0.02, 1, 0.02), white, x, TRAIN.floor + 0.38, 0));
+      for (const z of [-L / 2 + 0.035, L / 2 - 0.035]) g.add(solid(roundBox(0.96, 0.36, 0.07, 1, 0.03), body, 0, TRAIN.floor + 0.18, z));
+      for (const z of [...new Set(TRAIN.seats.map(s => s[1]))]) {
+        g.add(solid(roundBox(0.82, 0.06, 0.3, 1, 0.02), seat, 0, TRAIN.floor + SEAT - 0.03, z - 0.02));
+        g.add(solid(new THREE.BoxGeometry(0.7, SEAT - 0.06, 0.06), seat, 0, TRAIN.floor + (SEAT - 0.06) / 2, z - 0.1));
+      }
+      g.add(solid(new THREE.BoxGeometry(0.1, 0.06, TRAIN.gap - L + 0.12), dark, 0, 0.3, L / 2 + (TRAIN.gap - L) / 2));   // the hook to the one in front
+      wheels(g, [-0.7, 0.7]);
+      return g;
+    };
+    for (const part of [engine, car('#ecc93e'), car('#5fa8a0')]) { fuse(part); train.add(part); }
+  }
+  town.add(train);
+  // Put the train where the engine is `s` units along the line (life.js `train.s`).
+  town.userData.train = s => train.children.forEach((part, k) => {
+    const [x, z, turn] = railAt(s - TRAIN.gap * k);
+    part.position.set(x, RAILWAY.y, z); part.rotation.y = turn;
+  });
+  town.userData.train(STATIONS[0].s);
+
+  // The city's big wheel: two white rims with spokes, and twelve cabins that
+  // stay upright as it turns (once in two minutes).
+  {
+    const white = M('#f4f1ea'), R = 4.2, rim = new THREE.Group(), colours = ['#e4572e', '#2a6bd6', '#ecc93e', '#5fa8a0', '#e58aa3', '#a985b8'];
+    for (const side of [-0.42, 0.42]) rim.add(solid(new THREE.TorusGeometry(R, 0.07, 8, 64), white, 0, 0, side));
+    for (let i = 0; i < 16; i++) for (const side of [-0.42, 0.42]) {
+      const a = i / 16 * TAU, spoke = solid(new THREE.BoxGeometry(0.04, R, 0.04), white, Math.cos(a) * R / 2, Math.sin(a) * R / 2, side);
+      spoke.rotation.z = a - Math.PI / 2;
+      rim.add(spoke);
+    }
+    const hub = solid(new THREE.CylinderGeometry(0.25, 0.25, 1.0, 16), M('#e4572e'));
+    hub.rotation.x = Math.PI / 2;
+    rim.add(hub);
+    fuse(rim);
+    cityWheel.add(rim);
+    const cabins = colours.concat(colours).map((c, i) => {
+      const cabin = new THREE.Group();
+      cabin.add(solid(roundBox(0.62, 0.5, 0.6, 2, 0.12), M(c), 0, -0.45, 0), solid(roundBox(0.66, 0.06, 0.64, 1, 0.03), M(pal.trim), 0, -0.17, 0), solid(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 5), M('#9aa0a8'), 0, -0.05, 0));
+      fuse(cabin);
+      cabin.userData.a = i / 12 * TAU;
+      cityWheel.add(cabin);
+      return cabin;
+    });
+    cityWheel.userData = {alone: true, rim, cabins};
+    town.add(cityWheel);
+  }
 
   // ---- the sky, the sea, and the clouds far out over it ----
   const heaven = makeSky(pal), sea = makeSea(pal);
@@ -1353,6 +2180,22 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     night.userData = {beam, fan};
   }
   town.add(night);
+  // The new arrival's box (T027e): a gift with a red ribbon and a bow on the
+  // right beach, near the water. It is not fused, so it can hide, and it is
+  // hidden until the TV message says `arrival`.
+  const gift = new THREE.Group();
+  {
+    const [x, z] = sand(40, 0.95), red = M('#ff6f61');
+    gift.add(solid(roundBox(0.56, 0.46, 0.56, 1, 0.03), M('#f7f0de'), 0, 0.23, 0));
+    gift.add(solid(new THREE.BoxGeometry(0.12, 0.47, 0.575), red, 0, 0.23, 0), solid(new THREE.BoxGeometry(0.575, 0.47, 0.12), red, 0, 0.23, 0));
+    for (const s of [-1, 1]) { const loop = solid(new THREE.SphereGeometry(0.11, 12, 8), red, s * 0.1, 0.5, 0); loop.scale.set(1, 0.6, 0.6); gift.add(loop); }
+    gift.position.set(x, high(x, z), z);
+    gift.rotation.y = 0.6;
+    gift.scale.setScalar(2);   // twice a Smiski's height, so it reads from the couch
+  }
+  gift.visible = false;
+  town.add(gift);
+  town.userData.arrival = on => { gift.visible = !!on; };
   // How lit the night is, 0 by day and 1 at night, and the time in seconds
   // (the beam turns once in 8 seconds).
   town.userData.lights = (k, t) => {
@@ -1378,12 +2221,16 @@ export function buildTown(pal, {clouds = true, map = 3400} = {}) {
     }
     return busy;
   };
+  town.userData.trees = trees;   // [x, z, size] of each tree, for close.js `plant` (FD003)
   town.userData.haze = (from, to) => { sea.material.uniforms.uFade.value.set(from, to); };
   town.userData.sky = row => { heaven.material.uniforms.uRow.value = row; };
   town.userData.tick = t => {
     sea.material.uniforms.uTime.value = t;
     sky.rotation.y = t * 0.003;
     sails.userData.turn.rotation.z = t * 0.7;
+    const spin = -t * TAU / 120;
+    cityWheel.userData.rim.rotation.z = spin;
+    for (const cabin of cityWheel.userData.cabins) cabin.position.set(Math.cos(cabin.userData.a + spin) * 4.2, Math.sin(cabin.userData.a + spin) * 4.2, 0);
     for (const boat of boats) {
       const {y, n} = boat.userData;
       boat.position.y = y + 0.035 * Math.sin(t * 1.3 + n * 2);

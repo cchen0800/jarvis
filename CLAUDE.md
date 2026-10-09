@@ -78,9 +78,11 @@ for the last physical inch.
   Since 2026-10-08 a second address, `island.leveragedxlabs.com`, opens
   Smiski Island's phone app, by Chris's choice ("i also want to access the
   smiski at island.leveragedxlabs.com"). It has the same Google login and
-  the same port, and Caddy passes only `/` (sent to `/island`) and paths
-  that start with `/island` or `/games/island`; anything else there is a
-  404. So a file the island's phone app loads needs a path that starts with
+  the same port, and Caddy passes only `/` (which sends the browser to
+  `/island/play`, the island itself) and paths that start with `/island`
+  or `/games/island`; anything else there is a 404. The page knows it is
+  the web island from its address, so `/` must redirect there, not show
+  it in place. So a file the island's phone app loads needs a path that starts with
   `/island`. `ISLAND_PLAYERS` in `server.py` says who may play.
   Jarvis's own `public_url` permission stays `deny`, which is a different
   question and did not change.

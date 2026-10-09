@@ -12,7 +12,7 @@ const faults = [];
 const ok = (yes, what) => { if (!yes) faults.push(what); };
 
 // A Smiski's picture goes through the short list and comes back the same.
-const one = {x: -3.21, z: 14.07, turn: 1.5, pose: 'step', hidden: false, flip: true, y: 0.03, lean: 0.06, roll: -0.04, squash: 0.9, bubble: 'talk', carry: 'box', high: 1.2};
+const one = {x: -3.21, z: 14.07, turn: 1.5, pose: 'step', hidden: false, flip: true, ride: false, y: 0.03, lean: 0.06, roll: -0.04, squash: 0.9, bubble: 'talk', carry: 'box', high: 1.2};
 ok(JSON.stringify(unpackOne(packOne(one))) === JSON.stringify(one), 'a Smiski changed on its way through the list');
 ok(packOne({...one, y: 0, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, flip: false}).length === 5, 'a standing Smiski is not 5 numbers');
 
@@ -22,10 +22,11 @@ const town = makeLife({seed: 7}), screen = makeLife({seed: 99});
 // the cat, the ball or a door shows (life.js `show`, cat.js, folk.js) needs
 // a place in mirror.js too, or a web page will not draw it.
 const names = o => Object.keys(o).sort().join(' ');
-ok(names(town.folk[0].show) === 'bubble carry flip hidden high lean pose roll squash turn x y z', `a Smiski shows something mirror.js does not carry: ${names(town.folk[0].show)}`);
+ok(names(town.folk[0].show) === 'bubble carry flip hidden high lean pose ride roll squash turn x y z', `a Smiski shows something mirror.js does not carry: ${names(town.folk[0].show)}`);
 ok(names(town.cat.show) === 'pose step tail turn x y z', `the cat shows something mirror.js does not carry: ${names(town.cat.show)}`);
 ok(['x', 'z', 'spin', 'ax', 'az'].every(k => k in town.ball), 'the ball lost something mirror.js carries');
 ok('open' in town.doors[0] && 'inside' in town.doors[0], 'a door lost something mirror.js carries');
+ok('s' in town.train && 'at' in town.train && town.trainRing > 0, 'the train lost something mirror.js carries');
 town.skip(60);
 const glass = makeMirror(screen);
 ok(!glass.take({t: 0, f: {0: packOne(one)}}, 0), 'changes were taken before any whole picture');
@@ -67,6 +68,11 @@ ok(calm.fresh(1.95), 'two seconds of steady news were not drawn from');
 const cat = screen.cat.show, real = town.cat.show;
 ok(Math.hypot(cat.x - real.x, cat.z - real.z) < 0.3 && cat.pose === real.pose, 'the cat is not where the town has it');
 ok(screen.doors.every((d, i) => Math.abs(d.open - town.doors[i].open) < 0.3), 'a door is not as the town has it');
+{
+  // The train: where the town had it LATE ago, give or take the way it went in one picture.
+  const ring = town.trainRing, off = Math.abs(((screen.train.s - town.train.s) % ring + ring * 1.5) % ring - ring / 2);
+  ok(off < 8 * (LATE + 0.06) + 0.05, `the train is ${off.toFixed(2)} units from where the town has it`);
+}
 
 // A player's Smiski, walked by reports to where its page says it stands.
 const follow = makeFollow(town), body = 40, w = town.folk[body];

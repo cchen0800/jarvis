@@ -8,7 +8,7 @@
       "with": "tofu",
       "at": "home",
       "fits": "kind",
-      "news": "Nori carried Tofu's box up from the beach last night. It sits by your door now.",
+      "news": "Nori carried Tofu's box up from the beach last night. It sits by {name}'s door now.",
       "moment": "Tofu's box is next to my door. I want to help Tofu come out, a little at a time.",
       "pep": {
         "kind": "Sit by the box and say good morning. That is all.",
@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "A little at a time is the right speed.",
         "teach": "Say the same hello each day. It gets easier.",
-        "laugh": "Two squeaks at once. Wasabi has a new page."
+        "laugh": "A good morning from a box. The box is warming up."
       }
     },
     {
@@ -37,7 +37,7 @@
       "with": "tofu",
       "at": "home",
       "fits": "silly",
-      "news": "TJ slept on your doormat again last night. Tofu's box was right next to TJ.",
+      "news": "TJ slept on {name}'s doormat again last night. Tofu's box was right next to TJ.",
       "moment": "I want to show Tofu my doormat. It is a very good doormat, and TJ agrees.",
       "pep": {
         "silly": "Tell Tofu the doormat is the best seat on the island.",
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "You shared your best spot. That is a lot.",
         "teach": "Leave room for Tofu. Do not fill the space.",
-        "laugh": "TJ wins every doormat. It is the rule."
+        "laugh": "Your doormat is very popular. It needs a waiting list."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You found Tofu without a fuss.",
         "teach": "Hiding places tell you a lot. Tofu picked a warm one.",
-        "laugh": "Tofu with sugar. Mochi would give it a name."
+        "laugh": "Tofu in a teacup. The best hiding place on the island."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You stood up for Tofu. Tofu saw it.",
         "teach": "Asking nicely works more often than you think.",
-        "laugh": "They got you instead. You make a good jump."
+        "laugh": "Nav Nav said sorry. Write down the date."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You gave someone a pep talk. That is my job, and you did it well.",
         "teach": "After a big hi, a small rest. Let Tofu sit.",
-        "laugh": "The fish stall got a hi too. Lucky fish."
+        "laugh": "Tofu said hi to Mochi. Mochi will bake about it."
       }
     },
     {
@@ -166,14 +166,14 @@
         "oops": "{name} shows the swing and swings so high its hat flies off. Tofu catches it."
       },
       "evening": {
-        "great": "Tofu went on the swing! One tiny push, and a squeak of the good kind.",
+        "great": "Tofu wants another go tomorrow. I will push a little less tiny.",
         "ok": "Tofu sat on the swing and did not swing. I said that counts, and it does.",
         "oops": "My hat flew off on the swing, and Tofu caught it. Tofu was very proud."
       },
       "answers": {
         "comfort": "You let Tofu go at Tofu's speed.",
         "teach": "Go first, then let Tofu try. It shows it is safe.",
-        "laugh": "Tofu caught your hat. You have a fan."
+        "laugh": "Tofu on a swing. Next year, Tofu on a skateboard."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You helped McGov say sorry. That is a kind job.",
         "teach": "Help someone make up, then step back.",
-        "laugh": "Upside down is a style. McGov says so."
+        "laugh": "McGov makes a sign for everything. Even for sorry."
       }
     }
   ]

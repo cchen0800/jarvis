@@ -772,9 +772,370 @@ until T078 is done.
   Done when: each of those has a picture or a test, and the phone check
   still passes.
 
-- [ ] T019 PLAY Play days 1 to 28 on the phone, as three people
+- [x] T019 PLAY Play days 1 to 28 on the phone, as three people d3649cb
   Done when: each fault is an item in this list, and the journal has a
   verdict in one line on the question "is a day fun?".
+
+- [x] F016 BUILD P1 A Smiski you care for every day is not Low every morning 9fdb15e
+  Seen 2026-10-08 (T019, `shots/play-low-every-day.jpg`): a player who
+  read, gave a pep talk, a snack, a pat and an answer on each of 28 days
+  had all four needs at 30 and the mood word "Low" from day 2 to day 28,
+  with the sad hug pose each morning. Two causes in `homectl/island.py`:
+  nothing fills rest (`sleep` sets the step only), and a night's fall
+  takes every need down to `SELF_CARE` (30), which is mood -1. A low mood
+  also makes each moment harder, so the best player is punished.
+  Done when: sleep fills rest; a Daily test player who snacks and pats
+  once a day wakes at mood 0 or more on each of days 2 to 28; a Forgetful
+  one still wakes lower; a test fails before the change.
+
+- [x] F017 BUILD P2 Your answer in the evening gets no reply f3f33a6
+  Seen in T019: after you pick Comfort, Teach or Laugh, the card stays the
+  same, the three picks vanish, and Sleep shows. Nothing says your Smiski
+  heard you, so the best moment of the day ends flat.
+  Done when: after an answer the card shows a short reply or a small
+  sign from your Smiski (a heart, a nod, a line), drawn from what the
+  server says, and the phone check has a line for it.
+
+- [x] N003 PLAN Chris's note: # The web island: three fixes the apps lane is making now 83175c8
+  # The web island: three fixes the apps lane is making now
+
+  Chris, 2026-10-08 14:45, after playing the web island (island.leveragedxlabs.com, /island/play) on his phone and his computer:
+  "Make it so that it works on landscape mode on my phone", "It's kinda laggy",
+  and "When I load it up on my computer and my phone and I move [on] my phone,
+  it's two different states. They need to be the same state."
+
+  The apps lane (the session that built /island/play) is building these three now,
+  by hand, and hands them in through `lanes/apps/good.sha` as before:
+
+  1. **One Smiski on every screen.** The page that steers your Smiski sends where it
+     stands to the server, and every other page shows it there.
+     New routes under `/island/` in `server.py`.
+  2. **Landscape on a phone** in the browser.
+  3. **Less lag** on a phone: frame rate and load size.
+
+  Until the apps lane hands them in, leave these alone so the two lanes do not clash:
+  the `if (Frame.web)` block and the web sizing in `Frame` (`design/village/app.js`),
+  `design/village/app.css`, and the `/island/play` route in `server.py`.
+  The other polish in N002 (pinch and two-finger turn, Find, Today inside the
+  page, the Home Screen icon) is still main's. Build it after the hand-in, on
+  top of it.
+
+  **Handed in, 15:35:** the apps lane's `3cb3393` (in `lanes/apps/good.sha`) holds all three, and it is live on the Mini in `6265bd7`. New in the town: `life.put(i, x, z, aim)` and `life.out(i)`; `orbit.shape(aspect)`; `Frame.onShape`. New routes: `POST /island/at`, `GET /island/live` (`homectl/island_live.py`). The rest of N002 is main's again, built on top of this.
+  Done when: the note is turned into changes in HOW.md and items at the top of this list,
+  in the order it asks, and the journal says what changed.
+
+- [x] N004 PLAN Chris's note: ## One town on every screen (apps lane, 2026-10-08 evening) 7640dbf
+  ## One town on every screen (apps lane, 2026-10-08 evening)
+
+  Chris: "yes make the whole town the same on every screen". The Mini now runs
+  the town for the web pages, and a web page draws its picture instead of
+  running its own (`design/village/town_sim.mjs`, `mirror.js`,
+  `homectl/island_town.py`, `GET /island/town`). The TVs still run their own town.
+
+  What a builder must know:
+  - **A new thing the town shows needs a place in `mirror.js`.** A web page
+    draws only what a picture carries: each Smiski's `show`, the cat's `show`,
+    the ball and the doors. `node design/village/mirror_check.mjs` fails when
+    `show` gains a field the picture lacks. Run it after a change to
+    `life.js`, `cat.js` or `folk.js`, and add it to the gate's checks.
+  - **The town's code must still run in Node with no page** (`life.js`,
+    `game.js`, `cycle.js`, `plan.js`, `cat.js`): no `document`, no `window`
+    at the top of a module.
+  - **A web page walks only your own Smiski itself** (`life.stepOne`), while
+    the stick is held. Everything else on a web page comes from the Mini.
+  Done when: the note is turned into changes in HOW.md and items at the top of this list,
+  in the order it asks, and the journal says what changed.
+
+- [x] T084 BUILD The suite fails when the web pages could not draw the town f3873e9
+  From N004: "A new thing the town shows needs a place in `mirror.js`" and
+  "The town's code must still run in Node with no page". See HOW.md
+  "2026-10-08: one town on every screen". The gate's own list of checks
+  lives in `gameloop/`, which no session may touch, so the suite carries
+  them. Start only once `homectl/island_town.py` is in your tree; if it is
+  not, mark this `[?]` "waits for the apps lane's 5029d9f" and take the next
+  item.
+  Done when: a test in `tests/test_island_web.py` runs
+  `node design/village/mirror_check.mjs` and fails on its faults (skipped
+  only where there is no node); a second test imports `life.js`, `game.js`,
+  `cycle.js`, `plan.js`, `cat.js` and `mirror.js` in Node with no
+  `document` and no `window` and steps a town; in a scratch copy, a new
+  field in `show` in `life.js` makes the first fail, and a top-level
+  `document.title` in `cat.js` makes the second fail; HOW.md "Tests" says so.
+
+- [!] T085 BUILD Two web screens show the whole town alike, and only your Smiski walks on the page. Set aside: the check's lines are written (tools/island_web.mjs), but headless Chrome here drew 2 frames a second, so the page read the town's news in bursts and mirror.js never turned the Mini's town on, on either page, in 3 runs
+  From N004: "make the whole town the same on every screen" and "A web page
+  walks only your own Smiski itself, while the stick is held. Everything
+  else on a web page comes from the Mini." Grows `tools/island_web.mjs`
+  (begun by F022). Start only once `homectl/island_town.py` is in your
+  tree; if it is not, mark this `[?]` "waits for the apps lane's 5029d9f".
+  Done when: the check opens `/island/play` at 390 by 844 and 1280 by 800,
+  waits for both to draw the Mini's town (`window.town.mirror.fresh`), and
+  reads every Smiski, the cat and the ball on both: none more than 0.1
+  units apart; with `--no-town` (`GET /island/town` answers nothing, in the
+  check's own server) the same line fails; while the stick is held only
+  your Smiski is stepped by the page (`drive` is its body, and is -1 after
+  it lets go); a page whose news stops runs its own town within 3 s and
+  draws the Mini's again when the news comes back; theme 78 opened without
+  `?web` never asks `/island/town`; a picture of each page is looked at.
+
+- [x] T086 BUILD The Mini's town has a cost and a limit in a check 73d28e6
+  From N004. The Mini runs short of memory (load 14 on 2026-10-02), and
+  `town_sim.mjs` is a Node program that runs 40 steps a second while any
+  page watches. Start only once `homectl/island_town.py` is in your tree;
+  if it is not, mark this `[?]`.
+  Done when: a check (in `design/village/bench.sh` or its own file) runs
+  `node design/village/town_sim.mjs --seed 7` for 30 s with the island's
+  message fed in, and prints and limits its share of one core, its memory
+  and the bytes it writes a second; the limits are the first run's numbers
+  plus a margin, written in HOW.md; the check fails when the limit is set
+  below the number. (That the town stops when nobody watches is already
+  tested in `5029d9f`.)
+
+- [!] F022 BUILD P2 Two screens show your Smiski in one place, and a check proves it (set aside 2026-10-08 19:30: blocked twice for one reason, the test pages draw 2 frames a second on this laptop; the place line passed 0.00 units apart in 3 runs of 3, the Do line failed with both pages on their own towns)
+  Chris's ask from N003: "They need to be the same state." The apps lane
+  built it (`3cb3393`, see HOW.md "2026-10-08: the web island is one
+  island") and proved it by hand only. Start only once `homectl/island_live.py`
+  is in your tree; if it is not, mark this `[?]` "waits for the apps lane's
+  3cb3393" and take the next item. Build the web island's robot check here
+  (`tools/island_web.mjs`, Playwright with no window, against the pretend
+  room), so N002's phone check grows the same file.
+  Done when: the check opens `/island/play` twice (390 by 844 and 1280 by
+  800), holds the stick on the first for 2 s, and sees your Smiski on the
+  second within 2 units of the first's spot 1.5 s after the first stops;
+  a Do on the second is seen on the first; the check fails with
+  `POST /island/at` turned off in a scratch copy; a picture of each page
+  is looked at.
+  2026-10-08 16:41 session: `tools/island_web.mjs` is begun and committed
+  (`--no-at` turns the route off). The place line holds: 0.00 units apart
+  with the news, 1.2 to 1.6 apart without it, so the check asks for 0.5.
+  Still open: the Do line passed 1 run in 3. A page drops the first report
+  from a page it never heard from (`pressed[id] ?? a.p` in `app.js`), and a
+  try at a fix is in the journal. The stick walk is short (0.4 to 2 units
+  in 2 s), so its line flakes under load.
+  2026-10-08 17:30 (N004): once the apps lane's `5029d9f` joins, a Do on a
+  web page is done by the Mini's town, not by the page's count `p`
+  (HOW.md "one town on every screen"). Run the check again on that tree
+  before you fix `pressed[id]` in `app.js`: the fault may be gone, or may
+  have moved.
+  2026-10-08 19:30 session: the Do is now pressed through the button's own
+  click (Playwright never saw the button "stable" at 2 frames a second and
+  hung), and the Do line counts a press seen either in the phone's own town
+  or in the Mini's picture of your Smiski (a new pose, a turn, a step). A
+  page that loads slowly gets 120 s. Run it again on a quiet laptop: if
+  both pages reach 30 frames a second, the Do line is the only open part.
+
+- [x] F023 BUILD P2 Turned on its side, the island fills the phone 0c40c6d
+  Chris's ask from N003: "works on landscape mode on my phone". Built in
+  `3cb3393` (`orbit.shape`, `Frame.onShape`, the short screen in `app.css`)
+  and seen once on a simulated iPhone by hand. Add it to `tools/island_web.mjs`.
+  Done when: the check opens `/island/play` at 390 by 844, turns it to 844
+  by 390 and back with no reload (a mark on `window` survives), the canvas
+  fills the window each time, the stick, Do and Today lie fully inside the
+  window and on no other, the stick still walks your Smiski on its side,
+  and both pictures are looked at and one kept in `shots/`.
+
+- [x] N005 PLAN Chris's note: ## 2026-10-08 evening: game hands and the 3D sun (live, 866f11b) abddf92
+  ## 2026-10-08 evening: game hands and the 3D sun (live, 866f11b)
+  - On the web page a finger moves the camera in the same frame: `orbit.js` `look` and `zoom`. Keep `push` and `set` (the glide) for the TV remote.
+  - While the stick walks a Smiski, the web page's camera is `orbit.js` `ride` (behind it, turned only by the hand, back to the circle 30 s after the last push or look). The TV keeps close.js FOLLOW. theme.html `follow()` picks by `Frame.web`.
+  - `app.js` re-sends a held push when the drawn camera turns (it reads `view.camera.matrixWorld`, because steerWay reads the drawn camera).
+  - On the web page the sun and the moon are in the 3D picture (`cycle.js makeBodies`, on ink.js's GLOW layer). The TV keeps the page discs. A new thing in the sky must not write depth beyond the clouds, or the sun shows through it.
+  Done when: the note is turned into changes in HOW.md and items at the top of this list,
+  in the order it asks, and the journal says what changed.
+
+- [x] F026 STORY P2 Your reply in the evening fits the day, however the moment went 42154eb
+  Seen by the review of 2026-10-08 20:30. A day has three evenings (great,
+  ok, oops) but one set of replies (`answers`), shown after any of them
+  (`homectl/island.py` `card`). Many `laugh` replies, and some others,
+  joke about what happened in one outcome only. After a Great evening the
+  player can tap "Every gull left at once" (day 144), "A fish bigger than
+  the far hill" after an Oops (day 142), or "Rail fell in at a feast" (day
+  140) on a day she stayed dry. The review fixed days 136 and 159. A rough
+  scan (an answer word found in one outcome's turn and evening, and
+  nowhere else that day) flags about 170 replies in weeks 1 to 26; many
+  are fine, so read each by hand.
+  Done when: every reply in `week*.json` and `free.json` reads true after
+  each of the three evenings of its day, a rewritten reply keeps its kind
+  (comfort holds, teach gives a tip, laugh finds the funny side), the
+  story check passes, and the journal lists the days changed.
+
+- [x] T087 BUILD A finger moves the web island's camera in the same frame, and the TV keeps its glide, with a check abffaf8
+  From N005: "On the web page a finger moves the camera in the same frame:
+  `orbit.js` `look` and `zoom`. Keep `push` and `set` (the glide) for the
+  TV remote." Built in `13ed25e`; `TheHands` only reads names. See HOW.md
+  "2026-10-08 evening: game hands".
+  Done when: a test in `tests/test_island_web.py` runs `orbit.js` in Node
+  (with three.js from the page's own copy, or a stub, no page); after one
+  `look(30, 0)` the camera's turn has moved 30 degrees in that same step,
+  and after `zoom(2)` its zoom is doubled in that step; a `push(30, 0)`
+  moves it less than half way in one step and all the way within 3 s of
+  steps; in a scratch copy, `look` that sets only the goal makes the test
+  fail; the TV page's handler for the remote's look still calls `view.set`.
+
+- [ ] T088 BUILD The web island's game camera rides behind your Smiski, with a check
+  From N005: "While the stick walks a Smiski, the web page's camera is
+  `orbit.js` `ride` (behind it, turned only by the hand, back to the circle
+  30 s after the last push or look). The TV keeps close.js FOLLOW.
+  theme.html `follow()` picks by `Frame.web`."
+  Done when: a test runs `orbit.js` in Node: after `ride(spot)` and 0.5 s
+  of steps the camera stands behind the spot at `RIDE.far` (further at a
+  tall aspect), it keeps that place when the spot walks, a `look` turns it
+  and nothing else does, it flies back to the circle 30 s after the last
+  look, and a look at 29 s starts the 30 s again; a second test proves
+  theme 78 with no `?web` never calls `ride` (the TV); a picture of
+  `/island/play` at 390 by 844 after a stick walk is looked at.
+
+- [ ] T089 BUILD A held stick walks the way the turning camera faces, with a check
+  From N005: "`app.js` re-sends a held push when the drawn camera turns
+  (it reads `view.camera.matrixWorld`, because steerWay reads the drawn
+  camera)."
+  Done when: `tools/island_web.mjs` at 390 by 844 holds the stick up, turns
+  the view 90 degrees with a second finger while it is held, and sees your
+  Smiski's walk turn within 1 s to the camera's new way (its heading
+  changes by 60 degrees or more); in a scratch copy with the re-send in
+  `Frame.loop` removed and the theme built, the line fails; run it with
+  `--turn-only`'s way of skipping the town lines, so a slow laptop does
+  not stop it (see F022's notes).
+
+- [ ] T090 BUILD The web island's sun and moon hide behind hills and clouds, with a check
+  From N005: "On the web page the sun and the moon are in the 3D picture
+  (`cycle.js makeBodies`, on ink.js's GLOW layer). The TV keeps the page
+  discs. A new thing in the sky must not write depth beyond the clouds,
+  or the sun shows through it."
+  Done when: a test fails when any mesh in theme 78's sky or clouds writes
+  depth at or beyond the bodies' depth (0.99999), and passes now; a second
+  test proves theme 78 with no `?web` makes no bodies and keeps the page
+  discs; pictures of `/island/play` at dawn (the sun low, a hill or the
+  lighthouse in front of it), noon and night, upright and on its side, are
+  looked at, and the dawn one is kept in `shots/`.
+
+- [ ] F025 BUILD P2 On the phone, a tree never stands between the ride camera and your Smiski
+  Seen by F023's check on 2026-10-08: after a stick walk, the phone page held
+  upright shows Pip from close behind a palm tree, its leaves over most of
+  Pip and the name tag (`shots/web-upright-palm-hides-pip.jpg`). `b571e9d`
+  fixed this for the TV's close camera (`close.js`). Since N005 the web
+  page's camera behind a walking Smiski is `orbit.js` `ride`, not
+  `makeClose` (HOW.md "2026-10-08 evening: game hands"). The ride camera
+  turns only by the hand, so it must not turn away from a tree by itself:
+  it comes closer, past the tree, and goes back out when the tree is gone.
+  Done when: after a stick walk on `/island/play` at 390 by 844, no tree
+  stands between the camera and your Smiski (the tree question `b571e9d`
+  added, asked of the ride camera, fails before the fix), the camera's
+  turn is the same before and after it comes closer, and a picture is
+  looked at.
+
+- [ ] F024 BUILD P2 The web island stays quick on a phone, with numbers in a check
+  Chris's ask from N003: "It's kinda laggy". Built in `3cb3393`: 60 frames
+  on the web, one more sharpness step, a gzipped script with a version tag.
+  No check holds a number for it yet. N002 asks the same for the first load
+  and the frame cost, so this item owns both numbers.
+  Done when: a check (in `tools/island_web.mjs`, or `design/village/bench.sh`
+  for the frame) prints and limits: the script's bytes through the door
+  gzipped (limit 2.5 MB), a second visit's answer (304, no body), and the
+  frame cost on a 390 by 844 canvas at pixel ratio 3 (a limit set from
+  the first run plus a margin, written in HOW.md); `/island/live` is never
+  asked by the TV page (theme 78 with no `?web`); the check fails if the
+  gzip is turned off in a scratch copy.
+
+- [x] N002 PLAN Chris's note: The island on a phone or a computer, away from the TV: make the web page great 6523f7d
+  The island on a phone or a computer, away from the TV: make the web page great
+
+  Chris, 2026-10-08 13:05 to 13:15: "i also want to access the smiski at island.leveragedxlabs.com", "can we make a phone component", "like an app that we can use to visit the islands when we are away from the tv", "i want to see and interact with the island on the website".
+
+  A first version is built and handed in (the apps lane, `4bed07f`): `/island/play` serves the TV's island page to a player. On the web (`location.pathname === '/island/play'`, or `?web`), `design/village/app.js` gives the stage the window's shape and the screen's sharpness, reads `GET /island/tv` every 10 seconds, and adds a stick, Do, the keys (arrows or W A S D, Space or E) and a Today link, which make the same moves the TV takes from the remote. A line says when there is no Smiski yet, or yours is at home and cannot walk. The style is `design/village/app.css`. Tests: `tests/test_island_web.py`. Read those first, and build on them, not beside them.
+
+  Make it great on a phone. What is still missing:
+
+  - A pinch zooms the island, and two fingers turn it. Today only one finger drags, and a pinch fights the drag.
+  - Find: one tap flies the camera to your Smiski, as the remote's Find does.
+  - Today and Story inside this page (a sheet over the island, or tabs), so a player never leaves the island to play the day. Today, the link goes to the separate `/island` page.
+  - The first load: `island.js` is 4.2 MB with `no-store`, so a phone loads it again each visit. Make the second visit cheap (a version in the address and a long cache, as the remote's own files do), and keep a number and a limit for the first load in a check. (Since `3cb3393` the script goes gzipped with a version tag and a second visit gets 304. F024 holds the numbers in a check.)
+  - The Home Screen: the island as an app of its own ("Island"), with a name, an icon and a start address that opens `/island/play`. The remote shows how (`web/manifest.webmanifest`, the head of `web/remote.html`).
+  - A phone check: a robot opens `/island/play` at 390 wide, sees the island drawn, holds the stick and sees your Smiski walk (out in the square, not at its door), presses Do, opens Today and comes back; pictures were looked at; the frame cost on a phone-sized canvas has a number and a limit.
+
+  Facts that hold:
+
+  - The address `island.leveragedxlabs.com` is set up outside the loop. It has the same Google login as the remote, "/" goes to "/island", and it passes only "/" and paths that start with `/island` or `/games/island`. Every file this page loads needs such a path. Do not touch the Caddy file, DNS or the login gate.
+  - Only a player may load it (`ISLAND_PLAYERS`). A guest gets nothing. "We" means more than one person will play; who else is Chris's choice (question C003), and the second player is T048.
+  - The TV's own island page and the TV remote's island face stay as they are.
+  Done when: the note is turned into changes in HOW.md and items at the top of this list,
+  in the order it asks, and the journal says what changed.
+
+- [ ] T079 BUILD Pinch and two fingers turn the web island
+  From N002: "A pinch zooms the island, and two fingers turn it. Today only
+  one finger drags, and a pinch fights the drag." See HOW.md "2026-10-08: the
+  island on a phone". Build on `3cb3393` (it stops the page from zooming);
+  if `homectl/island_live.py` is not in your tree, mark this `[?]`.
+  Since N005 (`13ed25e`) the pinch is built through `view.zoom` in
+  `app.js` `moved()`, so only the turn and the check are left. Use
+  `view.look` for the turn, never `view.push` (N005).
+  Done when: in `tools/island_web.mjs` at 390 by 844, two touches that move
+  apart zoom the camera in (zoom goes up, never past its most), two touches that
+  turn round each other turn it, one finger still drags, and the page itself
+  never zooms; a picture after the pinch is looked at.
+
+- [ ] T080 BUILD Find on the web island
+  From N002: "one tap flies the camera to your Smiski, as the remote's Find
+  does". Use the close camera in `design/village/close.js`, not a copy.
+  Done when: a Find button sits with the stick and Do; one tap flies the
+  camera to your Smiski, out in the square or at its door; the check taps
+  it and sees the camera end near your Smiski; a picture at 390 wide and
+  one on its side are looked at.
+
+- [ ] T081 BUILD Today and Story open over the web island
+  From N002: "Today and Story inside this page, so a player never leaves
+  the island to play the day." Today the link goes to `/island`.
+  Done when: Today opens a sheet over the island with the Today page in it
+  (its Today and Story tabs work), closing it shows the island where it
+  was with no reload, a pep talk made in the sheet shows on the island,
+  and the check opens and closes it at 390 wide and on its side, with
+  pictures looked at.
+
+- [ ] T082 BUILD The island on the Home Screen as its own app
+  From N002: "the island as an app of its own ("Island"), with a name, an
+  icon and a start address that opens `/island/play`". The remote's head
+  in `web/remote.html` and `web/manifest.webmanifest` show how. Every file
+  path starts with `/island`.
+  Done when: `/island/play` names a manifest under `/island/` with the name
+  "Island", `start_url` `/island/play`, `display` `standalone` and an icon,
+  plus an `apple-touch-icon`; a test in `tests/test_island_web.py` reads
+  them through the door as a player and gets a 404 as a guest; the icon is
+  looked at.
+
+- [ ] T083 BUILD The web island's phone check walks a whole visit
+  From N002's last ask. `tools/island_web.mjs` grows from F022 to F024 and
+  T079 to T082.
+  Done when: one run of the check at 390 by 844, light and dark, opens
+  `/island/play`, sees the island drawn, holds the stick and sees your
+  Smiski walk out in the square (not at its door), presses Do, opens Today
+  and closes it, and passes; HOW.md says how to run it; the pictures are
+  looked at and the best one kept in `shots/`.
+
+- [ ] F018 BUILD P2 The word under the name reads like what your Smiski does now
+  Seen in T019 (`shots/play-evening-hides.jpg`): "Hides · Low" while the card says Pip walked to the square
+  and waved at the fountain (day 12), and "Hides" stays for 18 days. A
+  player reads "Hides" as "it is hiding". The step names are GAME.md's,
+  so keep them, and only show them as a step: for example "Step 1: Hides".
+  Done when: the line under the name shows the step as a step, a picture
+  at 375 shows it fits, and the phone check passes.
+
+- [ ] F021 BUILD P2 Back after days away, the card has no words
+  Seen in T019 as the player who forgets (away days 4 to 6, and 10 to
+  16): the view's step is `coax`, then `care`, with `card.text` None, so
+  the phone shows only "Hiding" over Snack, Pat and Walk. Nothing says
+  your Smiski hid while you were gone, or that a pat brings it out. Five
+  pats later it is still `care`, with no line, until the next morning.
+  Done when: `coax` and `care` each have a short line in the view (from
+  the story files, with `{name}`), the care day says when it comes out,
+  and the phone check has a picture of both.
+
+- [ ] F019 BUILD P2 The first visit says nothing of the game and picks a house by number
+  Seen in T019 (`shots/play-first-visit.jpg`): a name box, 22 numbered
+  buttons and Start, under a big empty blue band. No Smiski, no box on the
+  beach, and no hint where house 9 is.
+  Done when: the first visit shows the box on the beach (or your Smiski)
+  in the empty band, one short line of what this is, and each house
+  button says where it is (a place name or a small map); a picture at 375.
 
 - [!] T020 BUILD A way in from the remote (folded into T071 and T072 by Chris's note N001: the Island button is the way in, and Today opens from the controller)
   One entry in `web/remote.html` that opens the island, for the owner only.
@@ -786,6 +1147,13 @@ until T078 is done.
   sits, but with the day's open eyes. `smiski.js` has no closed eyes.
   Done when: the asleep step draws it with its eyes shut, and the TV's
   figure is unchanged (`map_check`, `life_check` pass).
+
+- [ ] F020 BUILD P3 The evening picture is the same wave every day, even with a frown
+  Seen in T019: every evening of 28 days drew the same pose, a wave, with
+  the same frown when the mood was Low (`POSE` in `web/island.js`:
+  `evening` always chats). A sad day and a proud day look alike.
+  Done when: the evening pose follows the mood (a hug when low, a wave at
+  0, a hop or a big wave when happy), and the phone check passes.
 
 ## Step 3. The TV shows it
 
@@ -865,7 +1233,7 @@ game says, and gets a close scene for its moment.
   Done when: the test player opens a box in each of the 60 days past the
   end that a box comes, and no box holds a thing it already has.
 
-- [ ] T026 BUILD The TV's home page hands the island to theme 78
+- [x] T026 BUILD The TV's home page hands the island to theme 78 f0f32ca
   A small `GET /island/tv`, and `tvos/standby.js` passes it on. Only while
   theme 78 is on the screen: one small read every few seconds, and nothing
   at all with another theme.
@@ -873,6 +1241,14 @@ game says, and gets a close scene for its moment.
   lane): use it, do not build a second one.
   Done when: a test proves the read stops with another theme; the message
   is small; nothing a player typed but a name is in it.
+
+- [x] FD002 BUILD P3 The TV message names the town's folk and the day's weather 49a80ca
+  Left from T026: HOW.md promised `named` (each named one with a body, its
+  node or null), `scene` and `weather` in `island.tv()`. The read and the
+  route are built; the message holds `v`, `smiskis`, `hill`, `feast` only.
+  Done when: `island.tv()` holds `named` and `weather`, a test proves the
+  names come from `cast.json` and no typed text but a name is in it, and
+  the message stays under 2 KB.
 
 - [x] T027 BUILD What stays on the TV: fog ec84ce2
   Its outfit. The weather of the day (rain, fog, a rainbow). The lanterns
@@ -882,22 +1258,24 @@ game says, and gets a close scene for its moment.
   Done when: a picture of each was looked at, and the frame cost passes
   with each one on.
 
-- [ ] T027b BUILD What stays on the TV: rain and storm
+- [x] T027b BUILD What stays on the TV: rain and storm 33688bf
   `weather` `rain` or `storm` from the message (`WEATHER` in `game.js`).
   Rain must cost the TV next to nothing: a few drops, or a page layer.
   Done when: a picture of rain and of a storm was looked at, and the frame
   cost passes with each on.
 
-- [ ] T027c BUILD What stays on the TV: a rainbow
+- [x] T027c BUILD What stays on the TV: a rainbow bc9688b
   `weather` `rainbow`: a rainbow in the sky over the sea.
   Done when: a picture was looked at, and the frame cost passes with it on.
 
-- [ ] T027d BUILD What stays on the TV: the lanterns of a feast
+- [x] T027d BUILD What stays on the TV: the lanterns of a feast 99964ff
   `feast` in the message: lanterns over the square.
+  Built in T066 (`.sk-feast`): two strings of lanterns sag across the sky
+  over the whole town on every feast day. Proved again 2026-10-08.
   Done when: a picture was looked at, and the frame cost passes with them
   on.
 
-- [ ] T027e BUILD What stays on the TV: the new arrival's box on the beach
+- [x] T027e BUILD What stays on the TV: the new arrival's box on the beach a2950b1
   `arrival` in the message: a box on the beach.
   Done when: a picture was looked at, and the frame cost passes with it on.
 
@@ -908,9 +1286,31 @@ game says, and gets a close scene for its moment.
   the slope. Needs T024's close camera.
   Done when: a picture of each, made with the close camera, was looked at.
 
-- [ ] T028 PLAY Look at the TV as a person on the couch
+- [x] T028 PLAY Look at the TV as a person on the couch 1aac16e
   Done when: each fault is an item, and the journal has a verdict in one
   line on the question "does it read on the TV?".
+
+- [x] FD003 BUILD P2 A tree never hides your Smiski when the close camera finds it b571e9d
+  Seen 2026-10-08 in `shots/tv-couch-find-tree.jpg` (3840 by 2160, a Find
+  on Pip walking to `t2` by the lighthouse): the close camera stops with a
+  round tree between it and Pip. Captain Nori is in plain sight, but Pip is
+  only two feet under the tree, and the "Pip" tag floats on the leaves. The
+  houses fade for this (F015b), the trees do not.
+  Done when: in the same picture Pip's whole body shows (the tree fades, or
+  the camera picks a side with no tree), and a check fails when a tree
+  stands between the close camera and the player's Smiski at the end of the
+  fly.
+
+- [ ] FD004 BUILD P2 The friend in a great moment cheers, not sleeps
+  Seen 2026-10-08 in `shots/tv-couch-scene.jpg` (a `great` scene with
+  Captain Nori at `t2`, 14 seconds in): the line at the bottom says "Nori
+  tips his hat and grins", but Nori sits on the ground with a "Z" bubble
+  over his head, at midday. Pip is behind the tree (FD003), so it is not
+  clear if the act had started. A couch sees the words and the picture
+  disagree.
+  Done when: a picture made during the act of a `great` scene shows the
+  friend standing and hopping with no "Z", and `life_check.mjs` fails when
+  the friend of a scene is asleep or sitting while the act plays.
 
 - [x] FT002 BUILD P3 A named one keeps its name when the camera looks down 1a0bc10
   Seen 2026-10-07 in `shots/tv-luna-tower.jpg`: the close camera rose
@@ -938,12 +1338,27 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   2026-10-07 after three tries ended with no commit.
   Done when: `life_check.mjs` fails a copy whose walk stride is 30% off
   the drawn step, and passes the real one.
-- [ ] FT003b BUILD P3 A run and a sweep match the drawn legs too
+- [x] FT003b BUILD P3 A run and a sweep match the drawn legs too e6ea36d
   A run has a moment in the air, so its stride may be longer than two
   drawn steps; a sweep shuffles, so it may be shorter. Look at a film of
   each, pick the band that looks right, and add both to FT003's check.
   Done when: `life_check.mjs` holds the run and the sweep to their bands,
   and fails a copy with either one 30% off.
+- [x] FL012 BUILD P1 The phone check fails now and then on the moment's picks e8a3b46
+  `tools/island_rpa.mjs --gate` failed 2 runs of 3 with "430-light moment:
+  layout and words (button.pick brave ... is 358 by 44)". The card slides
+  in with a moving `translateY`, and in that 320 ms a 44 high pick measures
+  43.999996. The gate threw out FT003b's first try for it.
+  Done when: no pick measures under 44 while the card slides in, and the
+  phone check passes.
+- [x] FL017 BUILD P2 The phone check fails now and then on the double Snack tap 822a28b
+  `tools/island_rpa.mjs --gate` failed 1 run of 3 in the review of
+  2026-10-08 11:25 with "and the snack counts once, with no error (food 60
+  to 60)", while "two fast taps on Snack send one action" passed. The check
+  reads the island right after `settle()`, and the one POST may not have
+  landed yet. A gate can throw out good work for it, as it did for FL012.
+  Done when: the check waits for the Snack POST's answer before it reads
+  the food, and the phone check passes 3 runs of 3.
 
 ## Step 5. Friends, work, boxes and shells
 
@@ -1070,11 +1485,11 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   Done when: the play-back runs for the test player's game, and its scenes
   were read as a story. b60fce3
 
-- [ ] T068b BUILD The play-back on the phone
+- [x] T068b BUILD The play-back on the phone
   A route serves `island.playback` (like `/island/story`), and after the
   feast the phone plays the scenes one by one, each for its `seconds`.
   Done when: the island check taps through it at day 181, and pictures of
-  it were looked at at 375 wide, light and dark.
+  it were looked at at 375 wide, light and dark. 47eb04b
 
 - [ ] T068c BUILD The play-back on the TV
   After the feast the TV's island message carries the scenes, and the TV
@@ -1089,17 +1504,62 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   no empty day. (Free days, seasons and room for a second story; the new
   boxes are T069b, since the box itself is T035 and not built.) 1ef2be5
 
-- [ ] T070 PLAY Read all 180 days as a player
+- [x] T070 PLAY Read all 180 days as a player
   Done when: each fault is an item, with a verdict in one line on the
-  question "is this one story?".
+  question "is this one story?". Verdict: yes, one story, from the box on
+  the beach to the lit lighthouse, and it pays off its small things (the
+  fish hat, page four, Yuzu's stick, Toast). Faults FL013 to FL016.
 
-- [ ] F006 BUILD The story check misses a brand in small letters (P3)
+- [x] FL013 STORY The news talks to you as if you were the Smiski (P2) b1a62eb
+  You are the mentor, and the Smiski has its own name. Five news lines say
+  "your": day 32 ("It had your name on it"), 63 ("to your doormat"), 120
+  ("by your door"), 121 ("on your doormat") and 166 ("behind your
+  house"). Every other news line says "the doormat" or uses `{name}`.
+  Done when: no news line says "your" about the Smiski's things (use
+  `{name}`), the story check fails a news line with "your" (a test puts
+  one in and sees the fault), and all 26 weeks pass.
+
+- [x] FL014 STORY The evening often tells the moment's result again (P2) f73e714
+  On a great day the player reads the turn ("Sir Gorran says, Your sorry
+  is accepted, formally. Sir Tibb says, Indeed.") and then, in the
+  evening, almost the same sentence ("Sir Gorran accepted it formally, and
+  Sir Tibb said indeed."). 22 days share half their words or more between
+  `turn.great` and `evening.great`: 36, 42, 54, 55, 66, 73, 84, 98, 103,
+  105, 108, 112, 118, 125, 139, 146, 154, 155, 158, 169, 175, 177. The
+  good evenings add a thing the turn did not say (day 172: "I first saw it
+  with one eye, from my box").
+  Done when: on each of those days the evening adds a new thing (a
+  feeling, a joke, a callback) and shares less than half its words with
+  the turn, counted without small words, and the story check fails a day
+  whose great evening is half the turn's words (a test proves it).
+
+- [x] F006 BUILD The story check misses a brand in small letters (P3) bc5900f
   The review of 2026-10-08 put "Wasabi wore new nike shoes" into a week:
   the check passed it. It finds a brand or a real person only by a capital
   letter that is not in the cast.
   Done when: `island_story.py` holds a short list of brands and real
   places, a test puts "nike" and "disneyland" in a line and sees the
   fault, and all 26 weeks still pass.
+
+- [ ] FL015 STORY Three lines read wrong on the first read (P3)
+  Day 137, turn great: "Tofu peeks out and holds the rail." Rail is a
+  friend, so it reads as Tofu holding Rail; say "the side". Day 61, turn
+  great: "the new roll has its name" reads as the roll's own name, and the
+  reveal is lost; say "{name}'s name". Day 74, turn great: "TJ stays on
+  its doormat", but the evening says "my doormat", and it is the Smiski's.
+  Done when: the three lines say what they mean on one read, and the story
+  check passes.
+
+- [ ] FL016 STORY Two stretches feel sad for more than one day (P3)
+  The bar says never sad for more than one day. Mochi is quiet and cool
+  with your Smiski from day 58 to day 62 ("She still did not talk much",
+  "A nod is not a wave, I think"). TJ is gone from day 162 to day 165 ("It
+  looks too flat, like a bed with nobody in it"). Each day has a joke in
+  its oops line, but a player who has good days reads only the great and
+  ok lines, and those stay low.
+  Done when: from day 59 to 62 and from day 163 to 165, each great or ok
+  evening has a light or funny turn in it, the plan of both weeks is
+  unchanged, and the story check passes.
 
 ## The look: how beautiful the island is (the look lane)
 

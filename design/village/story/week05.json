@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You went somewhere new. That is the hard part.",
         "teach": "Stand by the wall. Nothing rolls into a wall.",
-        "laugh": "Two spins on your first day. You are a natural."
+        "laugh": "First day at the skate spot, and nothing ran you over. A natural."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Watching is how everyone starts.",
         "teach": "Watch one thing at a time. Today the knees, tomorrow the feet.",
-        "laugh": "You did a trick too. It was called the grass."
+        "laugh": "One day at the skate spot, and you have skater knees."
       }
     },
     {
@@ -95,7 +95,7 @@
       "with": "nori",
       "at": "quay",
       "fits": "curious",
-      "news": "The ferry came in late with one box on board. It had your name on it.",
+      "news": "The ferry came in late with one box on board. The label said {name}.",
       "moment": "Captain Nori says the ferry brought me a box. I want to go to the quay and see.",
       "pep": {
         "curious": "A box for you. What could fit in a box?",
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Somebody sent you a helmet. Somebody wants you on that ramp.",
         "teach": "Click the strap. A helmet only helps when it is done up.",
-        "laugh": "Your helmet went for a swim before you even skated."
+        "laugh": "A helmet in the post. Somebody thinks you are very fast."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You went down the ramp. Last month you were in a box.",
         "teach": "Next time, bend your knees. Like you saw Rail do.",
-        "laugh": "The bush wanted to try skating too."
+        "laugh": "Down the ramp in a helmet. Rail had better watch her spot."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "You helped a friend. She noticed.",
         "teach": "Before a big day, small jobs keep the nerves busy.",
-        "laugh": "A tower of seats. Very tall crowd tomorrow."
+        "laugh": "Seats for the whole town. Hope they all bring snacks."
       }
     },
     {
@@ -200,9 +200,9 @@
         "oops": "Rail fell, and her board came to visit me. I gave it back, and she said nice catch."
       },
       "answers": {
-        "comfort": "Rail fell, and got back on. You saw how that goes.",
+        "comfort": "Rail was brave up there. So were you, in the crowd.",
         "teach": "Everyone falls when the whole town watches. Then they go again.",
-        "laugh": "Rail only falls when people watch. So, always at shows."
+        "laugh": "A whole town watched Rail. She loved it, and she will say whatever."
       }
     }
   ]

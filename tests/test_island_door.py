@@ -140,6 +140,27 @@ class TheStory(Door):
         self.assertFalse(v["ok"])
 
 
+class ThePlayback(Door):
+    def test_before_the_feast_there_is_nothing_to_play(self):
+        here(f"/island/act?at={MORNING}", {"action": "start", "name": "Pip", "house": 7})
+        status, v = here(f"/island/playback?at={MORNING}")
+        self.assertEqual((status, v["ok"], v["player"], v["ready"], v["scenes"]), (200, True, "owner", False, []))
+
+    def test_after_the_feast_it_plays_the_180_days_and_writes_nothing(self):
+        from tests.test_island_own_way import play
+        self.file.write_text(json.dumps(play("silly", "laugh", 180)))
+        before = self.file.read_text()
+        status, v = here("/island/playback?at=2027-04-07T09:00:00-07:00")
+        self.assertEqual((status, v["ready"]), (200, True))
+        self.assertEqual([v["scenes"][0]["kind"], v["scenes"][-1]["day"]], ["first", 180])
+        self.assertEqual(self.file.read_text(), before, "a look writes nothing")
+
+    def test_a_guest_gets_no_playback(self):
+        status, v = door("/island/playback", AARON)
+        self.assertEqual(status, 401)
+        self.assertFalse(v["ok"])
+
+
 class TestPlayerAndClock(Door):
     def test_as_names_a_second_player_on_this_machine(self):
         here(f"/island/act?at={MORNING}", {"action": "start", "name": "Pip", "house": 7})

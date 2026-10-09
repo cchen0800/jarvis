@@ -12,7 +12,7 @@
       "moment": "I want to say sorry to Mochi about the flat roll. First I want to practise on you.",
       "pep": {
         "kind": "Think about how Mochi felt. Start there.",
-        "brave": "Say it to me first. I am easy.",
+        "brave": "Say it to me first. I will not mind.",
         "silly": "Try it on me. I promise not to go quiet."
       },
       "turn": {
@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You want to make it right. That is the big part.",
         "teach": "Say what you are sorry for, not just the word.",
-        "laugh": "That spoon has never been so well treated."
+        "laugh": "Three tries at sorry. That is more than most people do."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "TJ listened. TJ does not listen to everyone.",
         "teach": "Look up when you say it. Faces help.",
-        "laugh": "Two sorries in one go. You are getting fast."
+        "laugh": "Sorry to a cat. TJ will want it in writing."
       }
     },
     {
@@ -79,14 +79,14 @@
         "oops": "{name} salutes, then says sorry to the sock by mistake. Sir Gorran accepts it for the sock."
       },
       "evening": {
-        "great": "I said sorry to the guards. Sir Gorran accepted it formally, and Sir Tibb said indeed.",
+        "great": "I feel so light now, like a balloon. I almost floated home.",
         "ok": "I said my sorry too fast. Sir Gorran wanted it again, slower, for the record.",
         "oops": "I said sorry to a sock by mistake. Sir Gorran accepted it for the sock."
       },
       "answers": {
         "comfort": "They never minded. Now they know you remember.",
         "teach": "Slow is good. A slow sorry is easy to hear.",
-        "laugh": "That sock is very well guarded now."
+        "laugh": "Sir Gorran likes a sorry done right. Very slowly."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You did it. Mochi is waving again.",
         "teach": "Go and bake with her tomorrow. That helps too.",
-        "laugh": "The whole market knows you are sorry. Very sorry."
+        "laugh": "Mochi is waving again. The market can breathe out."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You made Sir Tibb's day, and he only needed one word.",
         "teach": "Sir Tibb says a lot with one word. Listen to how.",
-        "laugh": "A salute contest. Sir Tibb never loses."
+        "laugh": "Sir Tibb and a loaf. A very happy guard."
       }
     }
   ]

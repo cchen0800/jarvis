@@ -200,9 +200,9 @@
         "oops": "TJ is in my box and I am on the doormat. We swapped?"
       },
       "answers": {
-        "comfort": "TJ chose your doormat. That means you are safe here.",
+        "comfort": "TJ stays near you. That means you are safe here.",
         "teach": "Blink slowly back. That is cat for hello.",
-        "laugh": "A week here, and you already have a lodger."
+        "laugh": "A week here, and a cat drops by already."
       }
     }
   ]

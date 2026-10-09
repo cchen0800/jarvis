@@ -18,7 +18,10 @@ built to.
 - The bar says every player reaches story day 180 on the 180th day they play, and also that a hide needs a day of care. Built to: a care day has no pep talk, so it is not a day of story play. A Forgetful player opens the game about 6 more times than 180. `_come_out` in `homectl/island.py` changes it.
 - The list's merge (`gameloop/merge_list.py`) keeps the other lane's headings and order. When the main lane then takes that merge whole, a section it moved or added is lost: on 2026-10-07 the tv lane's merge dropped your note N001's "First" section, and T018 would have come before steering. Built to: a review put it back by hand (7755bdf). A fix needs a change in `gameloop/`, which no session may touch.
 
+- On the web island only your own Smiski is shared between screens. Answered by Chris on 2026-10-08 ("yes make the whole town the same on every screen"): the Mini now runs the town for the web pages (`5029d9f`, N004). The TVs still run their own.
+- Your note asks to add `mirror_check.mjs` to the gate's checks. The gate's list lives in `gameloop/`, which no session may touch. Built to: the unit suite runs it (T084), and the gate runs the suite. Add it to `gameloop/` by hand if you want it named on its own.
 - Your note says the far hill (the giant TJ) is gone "on the days of week 24". The week's words, already written, say it comes back at dawn on day 167. Built to: gone on days 162 to 166, back on 167. The `hill` field in `design/village/story/plan.json` changes it.
+- Your note N005 says the web's ride camera is "turned only by the hand", but a palm tree can stand in front of your Smiski (F025). Built to: the camera comes closer past the tree and never turns by itself. If you would rather it swing round the tree, F025 changes.
 
 ## SMOKE
 
@@ -1057,3 +1060,245 @@ Proof:
 Files: web/island.js, web/island.html, web/island.css, design/village/figure.js, design/village/smiski.js, tools/island_rpa.mjs, design/village/game/HOW.md
 Commit: fac98a0, f6e694e, and this one
 For the next session: Measure layout only after `still(page)` in tools/island_rpa.mjs; a check that reads a size during a press reads a shrunk button.
+
+## PLAY T019, 2026-10-08 09:57
+Outcome: Played days 1 to 28 on the phone at 375 wide as a reader, a fast tapper and a forgetful player. Verdict: a day is fun to read but flat to play, because a Smiski you care for every day is Low and frowning every morning, and your evening answer gets no reply. Six faults are in the list: F016 (P1), F017, F018, F019, F021 (P2), F020 (P3).
+Proof:
+- Reader (`var/tmp/play28.mjs reader`, light): 28 days by taps, Read, a pep talk, Snack, Pat, an answer, Sleep each day. No console error, nothing wider than 375. Mood word "Low" from day 2 to day 28; the server says every need is 30 each morning (`/island/state`). The words read well all month, from the box on the beach to the gull at the picnic.
+- Cause of F016, read in `homectl/island.py`: `sleep` fills no need, and the night's fall stops at `SELF_CARE` 30, which `MOOD_BANDS` makes -1.
+- Forgetful (`var/tmp/forget.py`, through the server): away 3 days, then 7. Back, the step is `coax`, then `care`, with no card text (F021). Five pats bring mood to 0, and the story picks up the next morning at the day it left.
+- Fast (dark): the run is not a proof. My script's second tap on a button that had gone waited 30 s each time, and the run was stopped. A single fast double tap by hand sent one action, as `tools/island_rpa.mjs` already checks.
+- Pictures looked at: first visit, day 1 news, day 4 morning, days 5, 12 and 19 evenings, asleep (dark). Kept `shots/play-low-every-day.jpg`, `shots/play-first-visit.jpg`, `shots/play-evening-hides.jpg`.
+- No code changed, so I did not run the whole suite.
+Files: design/village/game/BACKLOG.md, design/village/game/shots/play-*.jpg
+Commit: d3649cb, and the next one (the hash on the list)
+For the next session:
+- The pretend room shares one night clock (`isl["night"]`) across all test players. A test player whose `?at=` is earlier than another's last visit gets no nights at all and stays asleep. Use a date later than any other player's, or a fresh island.
+- Each page open waited 3.5 to 8 s for Playwright's `load` (three.js from the CDN), but the card's words showed in under 20 ms. Wait on `#status` hidden, not on `load`.
+
+## BUILD F016, 2026-10-08 11:00
+Outcome: A Smiski you put to bed wakes rested. A daily player now wakes at mood 0 (no word "Low", no sad pose) every morning; one left up all night, or after days away, still wakes at -1.
+Proof:
+- tests/test_island_rest.py: 5 tests. Three failed before the change (sleep fills rest, rest holds in bed, the daily player's 27 mornings were all Low); all pass after. The Forgetful test passed before too and still does: it guards that care is what lifts the mood.
+- Printed mornings for seed 3: daily is mood 0 on days 0 to 39; forgetful is -1 on the two mornings after its week away, then 0.
+- The first fix lifted every moment by one point (mood 0, not -1), and `tools/island_sim.py --gate` failed "A moment is a real question" (Great 58 in 100 at random). Pep 2/-1 fixed the gate but broke test_each_way_a_moment_can_turn_out (level 4 could no longer be Great), so it went back to 3/0. Ease 0 after an OK left Oops at 9.4. `TRAIT_STEP` 9 (was 7) passes: Great 46.4, OK 41.4, Oops 12.2 at random, fitting 72.5; all clear.
+- Story check: 180 days pass. Whole suite: 3106 ran, 2 failures, the two known ones (wake stream, TV remote script and style).
+Files: homectl/island.py, tests/test_island_rest.py, design/village/game/HOW.md
+Commit: 9fdb15e, and this one
+For the next session: "It is not a grind" now sits at its ceiling (most three-Oops runs 2, the bar allows 2). A rule change that makes moments harder will tip it; look at `TRAIT_STEP` first.
+
+## BUILD F017, 2026-10-08 11:24
+Outcome: Not landed. Built and seen, but not proven in time: after an answer the evening card shows "You:" with your words and a line like "Pip hugs your thumb.", and a heart, a tick or a note rises from your Smiski.
+Proof:
+- tests/test_island_view.py, a new test for `card.answer`: failed before (KeyError), passes after. All island tests pass.
+- `node tools/island_rpa.mjs --gate`: the new line "an answer gets a reply" passed at 320 light, 320 dark and 375 dark. The run hit two page load timeouts (375 light "the day stopped" at the evening page, 430 light at `page.goto`) and was stopped at 20 minutes. Neither is at the new code, but the check is not green.
+- Picture looked at: 320 dark after the answer. The reply sits under the evening line, the heart rises, nothing overlaps.
+- The whole suite was not run for this change.
+Files: homectl/island.py (`SIGNS`, `SIGN_WORDS`, the `answer` in `view`), web/island.js, web/island.html, web/island.css, tools/island_rpa.mjs, tests/test_island_view.py, design/village/game/HOW.md
+Commit: none, out of time; the gate keeps the patch
+For the next session: Take the patch, run `tools/island_rpa.mjs --gate` with nothing else on the laptop (it was slow beside other lanes), then the suite, then commit. The sign words repeat each evening; a STORY item could vary them later.
+
+
+## BUILD F017, 2026-10-08 12:25
+Outcome: After you answer in the evening, the card shows "You:" with your words and a reply like "Pip hugs your thumb.", and a heart, a tick or a note rises from your Smiski. The server picks the reply and the sign; the phone only draws them.
+Proof:
+- The last session's patch was out of reach (the loop's logs sit outside this worktree), so this is a rebuild from its journal notes.
+- tests/test_island_view.py `test_an_answer_gets_a_reply_and_a_sign`: failed before (KeyError on `card.answer`), passes after, for all three answers.
+- `node tools/island_rpa.mjs --gate`: all clear in 8 minutes, with the new line "an answer gets a reply and a sign (F017)" at every width and scheme. Nothing else ran beside it.
+- Pictures looked at: 375 light and 320 dark after the answer. The reply sits under the evening line, the heart rises, nothing overlaps. Kept shots/phone-answer-reply.jpg.
+- Whole suite: 3107 ran, 3 failures: the two known ones (wake stream, TV remote script and style), and the clock test `test_a_wake_in_the_middle_of_coming_up_turns_round_on_the_spot`, which times a real page (0.0795 not less than 0.0795) and failed alone too while the other lanes ran. It imports nothing of the island, and T018b saw it slip the same way.
+- `tools/island_sim.py --gate`: all clear. `tools/island_story_check.py`: 180 days pass. `map_check.mjs`: all clear. Theme 78 did not change, so no TV build.
+Files: homectl/island.py (`SIGNS`, `SIGN_WORDS`, `card.answer` in `view`), web/island.js, web/island.html, web/island.css, tools/island_rpa.mjs, tests/test_island_view.py, design/village/game/HOW.md
+Commit: f3f33a6, and this one
+For the next session: The reply is the same each evening for the same answer. A STORY item could give each week its own reply lines; `SIGN_WORDS` is the one place to change.
+
+## WRAP none, 2026-10-08 13:30
+Outcome: Chris can read what this run built on his phone: weather and night on the TV, a camera that keeps your Smiski in sight, a phone Smiski that breathes and replies, and the 180 day play-back.
+Proof: Each landed hash in the report was matched against a `[x]` line in BACKLOG.md and `git log 0af4c15..HEAD`. Each picture path was listed in `shots/`.
+Files: design/village/game/reports/2026-10-08-0545.md, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: N002 (Chris's note on the web island) is the first open item and is a PLAN item. The apps lane's `4bed07f` is the base it must build on.
+
+## PLAN N003, 2026-10-08 16:20
+Outcome: Chris's note on the web island (one Smiski on every screen, a phone on its side, less lag) is written into HOW.md, and the three checks that prove it are the next items, F022 to F024, before N002.
+Proof: No product code changed. Read the apps lane's `3cb3393` whole (server.py, `homectl/island_live.py`, the `Frame.web` block of `app.js`, `life.js`, its tests) and wrote HOW.md from it, with real request and answer shapes. The waits and reports run only inside `if (Frame.web)`, so the TV does no new work.
+Files: design/village/game/HOW.md (a "Changed by Chris" part for 2026-10-08, three rows in the file table), design/village/game/BACKLOG.md (N003 done, F022 to F024 added, N002's first-load line updated)
+Commit: this one, and the next one (the hash on the list)
+For the next session:
+- `3cb3393` is NOT in island/build yet. It sits on `island/apps` only. F022 to F024 say to mark themselves `[?]` and go on if `homectl/island_live.py` is missing. Do not merge it by hand: the runner brings lanes in.
+- N002 is next after F024. Its first-load ask is half done by `3cb3393` (gzip, 304); F024 owns the numbers, so N002 should not make a second item for them.
+- A review should look at one thing: the web stick calls a Smiski out of its house (`life.out`), and the TV does not (T031). That is a page deciding a rule. HOW.md says so; it may belong in the TV message instead.
+
+## PLAN N002, 2026-10-08 16:30
+Outcome: Chris's note on the island away from the TV is in HOW.md, and its five parts are items T079 to T083, right after F022 to F024: pinch and turn, Find, Today and Story in a sheet over the island, the Home Screen app, and a phone check of a whole visit.
+Proof: No product code changed. Read `4bed07f` and `3cb3393` (the `Frame.web` block of `app.js`), `orbit.js` (`view.push`), `pinch_check.mjs` (zoom 4), the head of `web/remote.html`, and `web/island.html` (it loads `/island.js` and `/island.css`, so it passes the island address).
+Files: design/village/game/HOW.md, design/village/game/BACKLOG.md
+Commit: this one, and the next one (the hash on the list)
+For the next session:
+- N002's "first load" ask is not its own item: `3cb3393` made the second visit a 304, and F024 holds the numbers.
+- All of F022 to F024 and T079 to T083 build on `3cb3393`, which is not in island/build yet. Each says to mark itself `[?]` and go on if `homectl/island_live.py` is missing. The next items without that need are F018, F021 and F019.
+- Every item adds to one check file, `tools/island_web.mjs`, which F022 starts.
+
+
+## BUILD F022, 2026-10-08 17:25
+Outcome: Not landed as done. A check now opens the web island on a phone and a computer, walks your Smiski with the phone's stick, and proves the computer shows it in the same spot. The Do line of the check is not steady yet.
+Proof:
+- `node tools/island_web.mjs --gate`: the place line passed every run, 0.00 units apart. With `--no-at` (POST /island/at answered with nothing done) the two pages ended 1.18 to 1.55 units apart, so the check asks for 0.5, not the bar's 2, and fails without the route.
+- The Do line ("a Do on the computer is done on the phone") passed 1 run in 3. Cause seen in the code: a page sets `pressed[id] = a.p` from the first report it hears, so the first Do from a page that never reported is lost. A fix (key by page, and take one press from a fresh report of a new page) passed once and failed twice, so it is not committed. Its diff was `pressed[id + ' ' + a.c]` with the default `a.age < 2 ? a.p - 1 : a.p`. On the failed runs the computer's Smiski was out of its house, so the report was sent; look next at the phone's side (`w.order`, the `state`/`to` match).
+- The stick line flaked too (0.4 units in 2 s) while the unit suite ran beside it.
+- Picture looked at: var/island-web-shots/web-390-phone.png. Pip stands by the lighthouse with the name tag; Today, the stick and Do sit apart. The 1280 picture was not looked at.
+- The whole suite ran in the background at the end; no product code changed in this commit.
+Files: tools/island_web.mjs, design/village/game/BACKLOG.md
+Commit: this one
+For the next session: Run `tools/island_web.mjs --gate` with nothing else on the laptop. Fix the Do in `design/village/app.js`, rebuild with `python3 design/village/build_theme.py` (it writes `livingroom/public/games/island.js`, not theme 78), and run the check 3 times. Hold the stick 2 s as the bar says, but a longer hold would give a steadier walk line.
+
+## PLAN N004, 2026-10-08 17:35
+Outcome: Chris's note "one town on every screen" is in HOW.md: how the Mini runs the town for the web pages, what a picture line holds, and the three rules a builder must keep. Three items prove it, T084 to T086, now at the top of the list before F022.
+Proof: No product code changed. Read the apps lane's `5029d9f` and `992ab14` (server.py, `homectl/island_town.py`, `town_sim.mjs`, `mirror.js`, `mirror_check.mjs`, the `theme.html` and `app.js` parts, the new tests). `glass` in `theme.html` is `null` unless `Frame.web`, so the TV does no new work.
+Files: design/village/game/HOW.md (a "Changed by Chris" part for N004, four rows in the file table, the `/island/town` route, a line in "Tests"), design/village/game/BACKLOG.md (N004 done, T084 to T086 added, a line in F022), design/village/game/JOURNAL.md
+Commit: this one, and the next one (the hash on the list)
+For the next session:
+- `5029d9f` and `992ab14` are NOT in island/build yet; they sit on `island/apps`. T084 to T086 each mark themselves `[?]` if `homectl/island_town.py` is missing. Do not merge by hand.
+- T084 covers the note's first two rules (mirror check, Node with no page), T085 the third (only your Smiski walks on the page) and the whole town alike, T086 the Mini's cost. The test that the town stops when nobody watches is already in `5029d9f`.
+- F022's Do fault may change once `5029d9f` joins: a Do on the web is then done by the Mini's town. Run the check before fixing `app.js`.
+
+## BUILD T084, 2026-10-08 18:05
+Outcome: The suite now fails when a web page could not draw the Mini's town: a Smiski, the cat or a door shows something `mirror.js` does not carry, or the town's code touches a page when the Mini runs it in Node.
+Proof:
+- New class `TheTownNeedsNoPage` in tests/test_island_web.py, two tests, both pass (0.5 s).
+- The first copies `design/village/*.js` to a scratch folder, runs `mirror_check.mjs` there (passes), adds `wave: 0` to `show` in the copy's `life.js`, and proves the check exits 1 with "mirror.js does not carry".
+- The second loads `life.js`, `game.js`, `cycle.js`, `plan.js`, `cat.js` and `mirror.js` in Node, proves there is no `document` and no `window`, and steps 50 Smiskis for 5 seconds. A top-level `document.title` in the copy's `cat.js` makes it fail with "document is not defined".
+- Whole suite: 3147 ran, the 2 known failures only (wake stream, TV remote script and style).
+- No picture: nothing a person sees changed. Theme 78 did not change, so no TV build.
+Files: tests/test_island_web.py, design/village/game/HOW.md
+Commit: f3873e9, and this one
+For the next session: A file the Mini's town comes to need joins `TOWN_FILES` in the test. T085 is next and grows `tools/island_web.mjs`; F022's notes say to run it with nothing else on the laptop.
+
+## BUILD T085, 2026-10-08 18:20
+Outcome: Not landed as done. `tools/island_web.mjs` now has every line T085 asks for, and `--no-town`, but the town lines fail here, so the item is set aside `[!]`.
+Proof:
+- 3 runs of `node tools/island_web.mjs --gate`. Run 1: the phone drew the Mini's town, the computer did not in 15 s. Run 2 (40 s wait): same. Run 3: neither, and each page drew 2 frames a second.
+- My reading: `mirror.js` turns the Mini's town on only after 1.5 s of news with no gap over 0.6 s. The page reads the stream on its main thread, so a page that draws 2 frames a second reads it in bursts and never turns on. Other lanes likely ran Chrome at the same time. Not proved: on a real phone at 60 frames this may never happen.
+- Lines that passed: your Smiski's `drive` is -1 after the stick; a page off the network runs its own town (3.3 s, one run); theme 78 on the TV never asks for `/island/town` and has no mirror; no page errors.
+- No product code changed, so the suite was not run again after T084's run.
+Files: tools/island_web.mjs, design/village/game/BACKLOG.md
+Commit: this one
+For the next session: Run the check with nothing else on the laptop first; if both pages reach 30 frames a second and the town lines pass, mark T085 done. If the pages are fast and still never draw the Mini's town, that is a real fault in `mirror.js` `fresh` or the `watch` loop in `app.js`. The "its own town within 3 s" line reads 3.3 s because the check counts from going offline; `fresh` turns off 2.5 s after the last picture, plus the poll, so 3 s is tight. Consider whether a slow page should still draw the Mini's town (a question of the burst rule, not of the check).
+
+## REVIEW none, 2026-10-08 18:45
+Outcome: The work since 942dcba holds up. On day 84 your Smiski now says that Toast is the star Luna named, so a player who forgot week 19 still follows the lantern night.
+Proof:
+- Read the 74 commits since 942dcba (the main lane's own, and what the apps, days and look lanes brought in). No em dash was added anywhere.
+- Server: `/island/play`, `/island/tv`, `/island/live`, `/island/at` and `/island/town` all pass the `/island/` gate, so the server names the player and a guest gets 403. `/island/at` checks every number and word. The island's script and style go out through the public door only to a player (`_island_player`). Nothing new reaches outside this machine.
+- TV: `tvos/standby.js` reads `/island/tv` every 5 s only while theme 78 is on and not paused, and stops on any other theme. The Mini's town (`island_town.py`) runs node only while a web page watches, and stops 45 s after the last one leaves. Theme 78 on the TV never asks for `/island/town`.
+- Rules: no game rule moved into a page. The web stick calls a Smiski out of its house (`life.comeOut`), which is where a body stands, not a day's outcome; the saved state does not change. HOW.md says so. Kept as is.
+- Story check against the bar: in a scratch copy I broke 10 things (an em dash, news of 91 letters, a pep talk of 62, a line used twice, "dollars", a missing tone, an evening that tells the turn again, a name not in the cast, "your" in the news, "walmart"). The check failed each one, and passed the clean copy.
+- `tools/island_sim.py --gate`: all clear, 1,000 players in 5.3 s. "Shells make sense" waits honestly: T035 is still open.
+- 20 random story lines read. One weak: day 84's answer "Look at Toast some nights. Luna will be there." Toast is a star named in week 19, and nothing on day 84 said so. Rewrote the moment and the answer; the story check passes.
+- Whole suite after the edit: 3147 ran, 4 failed. Two are the known ones (wake stream, TV remote script and style). The HomePod volume test passes alone (a flake under load). The big clock test fails alone too; it is on the list of tests red on main and flakes under load, and a story file cannot reach it.
+Verdicts:
+- 5029d9f, 992ab14 (one town): good. Tested start, stop and the stop when nobody watches.
+- 03965d4, f3873e9 (mirror check, town needs no page): good. Each test breaks a scratch copy and sees the check fail.
+- 6624c64 (F022 check): good as a check; its Do line is not steady, and the journal says why.
+- 4382d87 (T085 set aside): fair. The cause (slow test pages miss the 1.5 s run of news) is a guess, written as one.
+- 3cb3393, 4bed07f (the web island, gzip and 304): good. The tag match drops Cloudflare's W/ mark.
+- STORY lines across weeks 5 to 26 and free.json: plain, each a small change.
+Files: design/village/story/week12.json, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: T085's question is real for a phone on a slow network: `mirror.js` needs 1.5 s of steady news before it draws the Mini's town. If a real phone never gets there, the page shows its own town and two screens differ again. Measure on a quiet laptop before changing the rule.
+
+## BUILD T086, 2026-10-08 19:05
+Outcome: Chris can run one command to see what the Mini's town costs (a share of one core, memory, bytes a second), and it fails when one goes over its limit.
+Proof:
+- `tools/island_town_cost.py` runs `town_sim.mjs --seed 7` for 30 s with two players in the island's message every 5 s and a Smiski walked by a report every 0.12 s. Three runs here: cpu 0.057, 0.041, 0.055 of one core; memory 73.3, 73.2, 71.7 MB; 11.9 to 12.1 KB a second. Limits 0.12, 100 MB, 16 KB (in HOW.md). The third run passed while the whole suite ran beside it.
+- The first run failed on my first guess at bytes (8 KB): the check does fail over a limit.
+- New `tests/test_island_town_cost.py`, 3 tests, 5 s: each limit set below its number fails alone; a real 3 s run fails with all three halved and passes with all three doubled; `main` exits 1 with `--memory 1`. The test cannot pass without the tool (it imports it).
+- Whole suite: 3150 ran, 3 failed, all known (wake stream, TV remote script and style, the big clock that flakes under load).
+- No picture: nothing a person sees changed.
+Files: tools/island_town_cost.py, tests/test_island_town_cost.py, design/village/game/HOW.md
+Commit: 73d28e6, and this one
+For the next session: The cpu number counts the start (the town skips 90 s of life at once), so a shorter run reads higher. The Mini is slower than this laptop; if Chris wants the Mini's own numbers, he runs the same command there. Each watching page gets about 12 KB a second, which matters through the Cloudflare tunnel on a phone.
+
+## BUILD F022, 2026-10-08 19:30
+Outcome: Not landed as done, set aside `[!]`. The web island's check no longer crashes on a slow page: Do is pressed through the button's own click, and the Do line counts a press seen in either town (the phone's own, or the Mini's picture of your Smiski).
+Proof:
+- 4 runs of `node tools/island_web.mjs --gate`, every one with both pages at 2 frames a second (other lanes ran Chrome; about 85 Chrome processes).
+- The place line passed in all 3 runs that reached it: 0.00 units apart, after a stick walk of 4.0 to 6.7 units.
+- Run 1 hung 30 s on the Do click: Playwright waits for the button to stand still, and at 2 frames a second it never does. Run 2 timed out loading the page (60 s). Run 3 timed out finding the button (5 s, with `force`). Run 4, with the button's own click: the Do line failed, with both pages on their own towns ("on the computer it was out").
+- T085's town lines failed in every run, as in that session: neither page turns on the Mini's town at 2 frames a second.
+- No product code changed, so the suite was not run. No picture: no run reached the end, where the check takes them.
+Files: tools/island_web.mjs, design/village/game/BACKLOG.md
+Commit: this one
+For the next session: This is the second session blocked by slow test pages, so F022 is `[!]`. A new reading of the Do fault, not proved: in `makeFollow` (game.js) a Do waits until the phone's copy stands within 0.12 units of the report, and at 2 frames a second that walk takes longer than the check's 4 s. Run the check on a quiet laptop before changing any code. A Do with nothing in reach does nothing at all, so the Mini's-town half of the Do line can miss a real press.
+
+## BUILD F023, 2026-10-08 19:58
+Outcome: The web island's check now turns the phone page on its side and back. Turned, the island fills the phone, the stick, Do and Today stay inside the window and apart, and the stick still walks your Smiski.
+Proof:
+- `node tools/island_web.mjs --gate --turn-only`: all clear, twice (about 82 Chrome processes ran beside it). On its side the stage is 1920 by 887 and the picture covers 0,0 to 844,390; upright again it is 887 by 1920. The stick walked Pip 25.8 units on its side.
+- Broken on purpose (app.js never takes a new shape, Do moved 330 px from the right), built with `build_theme.py`: 3 lines failed (the shape on its side, Do outside the window upright, stick and Do overlap). Restored and built again; `git status` was clean.
+- Both pictures looked at. On its side: the whole island, stars, Today top left, stick and Do in the lower corners. Upright after the walk: a palm tree stands over Pip. That is new item F025 (P2).
+- Whole suite: 3150 ran, 2 failed, both known (wake stream, TV remote script and style).
+Files: tools/island_web.mjs, design/village/game/HOW.md, design/village/game/shots/web-on-its-side.jpg, design/village/game/shots/web-upright-palm-hides-pip.jpg
+Commit: 0c40c6d, and this one
+For the next session: The turn lines run right after the pages open, before the town lines, so a slow laptop does not stop them. "The picture fills the window" passes even when the shape is not updated (the stage covers the window with `Math.max`); the shape line is the one that catches that. Note `/island/play` loads the built `livingroom/public/games/island.js` and `.css`, not `design/village/app.*`: run `build_theme.py` before a check.
+
+## PLAN N005, 2026-10-08 20:25
+Outcome: Chris's note on the game hands and the sun is in the notes and the list. HOW.md has a new part, "2026-10-08 evening: game hands and the sun in the picture", with a table of how the web page and the TV move the camera, and four new items check what `13ed25e` built by hand.
+Proof:
+- Read `13ed25e` (the same work as Chris's `866f11b`, which is in this repo too): `orbit.js` `look`, `zoom`, `ride` and `RIDE`; `app.js` hands and the re-send in `Frame.loop`; `theme.html` `follow()`; `cycle.js` `makeBodies`. Every fact in the new HOW.md part names the code it came from.
+- The only test for it, `TheHands` in `tests/test_island_web.py`, reads names in the code. It cannot see a camera that glides instead of moving at once.
+- No product code changed, so the suite was not run.
+Files: design/village/game/HOW.md, design/village/game/BACKLOG.md, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: New items, in the note's order: T087 (look and zoom move the camera in the same frame; the TV keeps the glide), T088 (the ride camera), T089 (a held stick follows the turning camera), T090 (the sun behind the hills; nothing in the sky writes depth past it). T087 and T088 need `orbit.js` to run in Node: look at how it gets three.js first. Two items changed: T079's pinch is built, so only the two-finger turn and its check are left, through `view.look`; F025 now starts at `orbit.js` `ride`, not `makeClose`, and must come closer past a tree rather than turn (my reading of "turned only by the hand", in For Chris). T089 needs the stick held at full frame rate, so run it the way `--turn-only` skips the town lines.
+
+## REVIEW none, 2026-10-08 20:30
+Outcome: The work since 79138c7 holds up. Two evening replies no longer joke about a mishap that did not happen, and the web check can no longer pass a Do that nobody pressed.
+Proof:
+- Read the 10 commits since 79138c7 (the town cost check, the hands and the 3D sun, F022, F023, N005). No em dash added.
+- TV: `13ed25e` keeps the TV at 30 frames, its own glide and its page sun. `makeBodies` runs only when `Frame.web`. The slow-TV rule now reads `Math.min(Frame.fps, 60)`, which is 30 on a TV, so the TV is unchanged. Nothing reaches outside this machine: `move` in `app.js` talks to the page's own island, not the network.
+- Rules: no game rule moved into a page. The camera, the stick and the sun are how the picture looks, not how a day turns out.
+- Test player against the bar, broken in memory on 300 players (`var/tmp/rev11_break.py`): with the fitting tone worth nothing, "a moment is a real question" and "the pep talk matters" failed; with Great made impossible, the same two failed. Unbroken, every line passed. "Shells make sense" still waits on T035.
+- 20 random story lines read. Two replies were wrong after two of three evenings: day 136 "Rail fell in" (she falls in only on Oops) and day 159 "Dust in Rail's eye" (only on Great). Rewritten; the story check passes. A rough scan flags about 170 more replies like them, so that is new item F026 (STORY, P2).
+- Whole suite: 3151 ran, 2 failed, both known (wake stream, TV remote script and style).
+Verdicts:
+- 73d28e6 (town cost check): good. Its test sets each limit below the number it saw and sees it fail.
+- 13ed25e (hands, ride camera, 3D sun): good code, read line by line; its only test reads names (T087 to T090 hold the real checks).
+- 932278d (F022 check): weakened by accident. The Do line counted any change in the Mini's picture of your Smiski, so a Smiski that turns or walks on its own passed with no press. Fixed in 25fd898: the check watches the picture for a second first, and counts the Mini's town only if it stood still. Proof is `node --check` only; the check cannot finish here while about 87 Chrome processes run (F022's notes).
+- 0c40c6d (F023 turn check): good. Its scratch break failed 3 lines.
+- 9c288a5, abddf92, 3896d66 (N005): good. Every HOW.md fact names its code.
+Files: tools/island_web.mjs, design/village/story/week20.json, design/village/story/week23.json, design/village/game/BACKLOG.md
+Commit: 25fd898, and this one
+For the next session: F026 sits before T087, so the story lane takes it. A day's replies show after any of its three evenings; a reply must not name what only one outcome did. The scan in this block's proof is easy to write again: for each reply, find a word that is in one outcome's turn and evening and not in the news, the moment, the pep talks or the other outcomes.
+
+## STORY F026, 2026-10-08 20:56
+Outcome: After any evening, great, ok or oops, the three replies now read true. A player who had a good day no longer taps "Every gull left at once" or "Rail fell in at a feast". 154 replies changed: 125 on 121 story days and 29 on 25 free days. Almost all were `laugh` replies; a few `comfort` and one `teach`.
+Proof:
+- Read all 180 story days and all 28 free days with their three evenings beside their three replies. The scan from the review's block (a reply word found in one outcome only) chose the reading order; days it did not flag were read too, and 26 of them were wrong (day 12's fountain, day 121's doormat, free day 21's laugh and more).
+- Days changed: 7, 10, 12, 13, 14, 16, 17, 19, 21 to 27, 29, 30, 32 to 37, 40, 42, 43, 45 to 48, 50 to 56, 59, 60, 62, 63, 64, 66, 67, 69 to 73, 75, 77, 79 to 87, 89 to 91, 93 to 103, 105 to 109, 111, 113 to 126, 128, 133, 137 to 145, 148, 152, 154 to 156, 160, 163 to 165, 169, 172 to 175, 178, 179 (a few in these ranges were read and kept). Free days 1 to 6, 8 to 22, 24 to 26, 28.
+- A rewritten reply keeps its kind: comfort holds, teach gives a tip, laugh finds the funny side in what is true on every outcome.
+- `tools/island_story_check.py`: all 180 days pass. `tools/island_sim.py --gate`: all clear. `tests.test_island_story` and `tests.test_island_after` (they read free.json): OK. Whole suite: 3151 ran, 2 failed, both known (wake stream, TV remote script and style).
+- The commit message says 147 days; it is 146 (121 story days and 25 free days). The reply count, 154, is right.
+Files: design/village/story/week01.json to week26.json, design/village/story/free.json, design/village/game/HOW.md
+Commit: 42154eb, and this one
+A line I am proud of: day 156, after the Smiski writes down every pep talk it got: "A list of everything I said. I should talk less."
+For the next session: HOW.md's story format now says a reply must read true after all three evenings, and its example's laugh no longer jokes about the roll. No check proves this rule: the word scan flags about 180 replies that are fine (a name or a place that only one outcome says again), so it cannot gate. A writer of a new week (or of free days) must read each reply against all three evenings by hand. The pages draw no story text, so the TV page was not built again.
+
+## BUILD T087, 2026-10-08 21:28
+Outcome: The web island's quick camera is now proved, not only named. A finger's look or pinch moves the camera in the same frame, and the TV remote's push still glides there over about a second.
+Proof:
+- New tests in `tests/test_island_web.py` (`TheHands`): `run_orbit` runs the real `orbit.js` in Node with a small three.js stand-in. Seen: look 30 at once and after one step, zoom 2 at once, push 0.01 degrees after one step and 30.00 within 3 s.
+- Broken on purpose inside the test: `look` that sets only the goal gives 0.01 degrees after a step; `zoom` that sets only the goal gives 1.0002. Both fail the check, as the second test asserts.
+- The TV page's remote look still calls `view.set` (asserted).
+- Whole suite: 3153 ran, 3 failed, all known (wake stream, TV remote script and style, the big clock test that flakes under load).
+- No page changed, so no picture and no TV build.
+Files: tests/test_island_web.py, design/village/game/HOW.md
+Commit: abffaf8, and this one
+For the next session: T088 can reuse `run_orbit`: add `ride(spot)` steps to `ORBIT_RUN` (or give `run_orbit` a script argument). The stand-in has no `matrixWorld`; T089 reads it, so add one to `THREE_STUB` if that test needs it.
+
+## WRAP none, 2026-10-08 21:25
+Outcome: Chris can read what this run built: the island on a phone or computer at /island/play, one town on every web screen run by the Mini, game hands, and evening replies that fit the day.
+Proof: the report lists the run's kept commits from `git log 87e4579..HEAD`; the open list and the pictures were read from the repo. No code changed, so no suite ran.
+Files: design/village/game/reports/2026-10-08-1349.md, design/village/game/JOURNAL.md
+Commit: this one
+For the next session: T088 is next. T085 and F022 wait on test pages that draw faster than 2 frames a second here.

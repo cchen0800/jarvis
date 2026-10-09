@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Rail taught you, and you listened. Both of those are good.",
         "teach": "Lean forward, bend your knees. It works on a boat too.",
-        "laugh": "Rail fell in. Somebody must have been watching."
+        "laugh": "Next time, nobody watch Rail. Just in case."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You did not push Tofu. You stayed, and that works.",
         "teach": "A scary thing gets smaller when you name its parts.",
-        "laugh": "Tofu said sorry for being splashed. Classic Tofu."
+        "laugh": "Tofu and the sea met today. Both of them were very polite."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You took Tofu all the way round. That was the real race.",
         "teach": "Next time, start slow and finish fast. Rail does that.",
-        "laugh": "The wrong way round, and still home. Very you."
+        "laugh": "Tofu in a boat race. Nobody saw that coming."
       }
     },
     {
@@ -166,14 +166,14 @@
         "oops": "{name} asks if Nori sent its helmet, long ago. Nori looks at the sea and hums."
       },
       "evening": {
-        "great": "Nori said our boat is ready for the sea. His fish ate a boat in the story, but not ours.",
+        "great": "I knocked on our boat three times for luck. It sounded strong.",
         "ok": "Nori's fish is so big now that only the far hill could eat it. Nori knows about the hill!",
         "oops": "I asked Nori about my helmet, and he hummed at the sea. That is a yes, from Nori."
       },
       "answers": {
         "comfort": "Nori looked after you from the start. Now you look after Tofu.",
         "teach": "Thank people for old things too. It still counts.",
-        "laugh": "A fish only a hill could eat. Nori has outdone himself."
+        "laugh": "Nori's fish gets bigger every week. Soon it needs its own island."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You saw who was alone at the feast. Rail saw you once, too.",
         "teach": "A friend who loses still wants company. Maybe more.",
-        "laugh": "Rail fell in at a feast. That is a tradition now."
+        "laugh": "A feast by the sea. Rail ate like she won."
       }
     }
   ]

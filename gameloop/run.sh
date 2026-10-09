@@ -307,7 +307,9 @@ merge_in() {
   [[ -z "$sha" ]] && return 0
   git -C "$WORK" merge-base --is-ancestor "$sha" HEAD 2>/dev/null && return 0
   [[ "$(cat "$refused" 2>/dev/null)" == "$sha" ]] && return 0
-  if ! git -C "$WORK" merge -q --no-edit -m "The $name lane's work joins the $LANE lane" "$sha" >>"$LOGDIR/runner.log" 2>&1; then
+  # The list keeps main's order on both sides (merge_list.py, ISLAND_LIST_FRAME).
+  local frame=ours; [[ "$name" == main ]] && frame=theirs
+  if ! ISLAND_LIST_FRAME=$frame git -C "$WORK" merge -q --no-edit -m "The $name lane's work joins the $LANE lane" "$sha" >>"$LOGDIR/runner.log" 2>&1; then
     local clash; clash=(${(f)"$(git -C "$WORK" diff --name-only --diff-filter=U)"})
     local built=() src=() f fixed=0
     for f in $clash; do if (( ${BUILT[(Ie)$f]} )); then built+=("$f"); else src+=("$f"); fi; done

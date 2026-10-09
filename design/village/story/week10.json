@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You knocked. That was the brave part.",
         "teach": "Wasabi says no first. Wait for the second answer.",
-        "laugh": "His pot gets more visitors than he does."
+        "laugh": "Wasabi opened his door. Someone write that in his notebook."
       }
     },
     {
@@ -79,14 +79,14 @@
         "oops": "{name} finds Wasabi by stepping on his blanket. He writes it down, then moves over."
       },
       "evening": {
-        "great": "Wasabi was on a rock, counting waves. I sat on the next rock and counted too.",
+        "great": "Wasabi and I got to two hundred. Then a big one came, and we lost count.",
         "ok": "Wasabi said he was busy. Then he told me all the tide times, very kindly.",
         "oops": "I stepped on Wasabi's blanket. He wrote it down, then moved over for me."
       },
       "answers": {
         "comfort": "You found him. I think he wanted to be found.",
         "teach": "Sit quietly. Wasabi talks when it is quiet.",
-        "laugh": "You are in the notebook now. Page twelve."
+        "laugh": "Wasabi knows when every wave comes. A very busy man."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "He ate it all. From Wasabi, that is a thank you.",
         "teach": "A small gift says a lot. You do not need words.",
-        "laugh": "You got mugged off by a cat. The bag still counts."
+        "laugh": "A roll for Wasabi. He will say it was too much bread."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "He came. That was the whole point.",
         "teach": "The edge is still the square. He is in.",
-        "laugh": "Wasabi moved you with the chair. Strong neighbour."
+        "laugh": "Wasabi came out. Somebody tell his notebook."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "You do not have to pick a side.",
         "teach": "Two friends can both be a bit right.",
-        "laugh": "Mochi and Wasabi agreed on something. It was you."
+        "laugh": "A bell, a baker and a grump. Breakfast is loud now."
       }
     }
   ]

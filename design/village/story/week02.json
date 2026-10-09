@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Wasabi grumbles at everyone. It is how he says hello.",
         "teach": "A drop of oil on the hinge, and the squeak is gone.",
-        "laugh": "Page four! You are famous on your street already."
+        "laugh": "One week, and Wasabi knows your door. Famous already."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You walked to the square on your own feet.",
         "teach": "Next time, stop at the bench and look around.",
-        "laugh": "The fountain likes you. It said hi with its whole face."
+        "laugh": "The square is big, and you walked all the way there."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "Watching is how everyone learns tag.",
         "teach": "Tag is easy. Run, touch, say it.",
-        "laugh": "You may be it forever. That is a long game."
+        "laugh": "Nobody knows when this game of tag started. Nobody knows when it ends."
       }
     },
     {
@@ -202,7 +202,7 @@
       "answers": {
         "comfort": "Two weeks ago you lived in a box. Look at you now.",
         "teach": "Next weekend, ask if you can play.",
-        "laugh": "Twins, tag, chalk and a fountain. Big week."
+        "laugh": "Twins, tag and a square full of noise. Big week."
       }
     }
   ]

@@ -21,14 +21,14 @@
         "oops": "{name} hangs the lantern, and Mochi hangs a roll next to it, for luck."
       },
       "evening": {
-        "great": "I hung the last lantern, and Mochi held the ladder. She said she knew it, the day I said hi.",
+        "great": "Mochi remembers my first hi. I hardly do, I was so shy back then.",
         "ok": "My lantern is a bit crooked. Mochi says her best loaves are crooked too, so it is fine.",
         "oops": "Mochi hung a roll next to my lantern. Now the square smells of bread, and so do I."
       },
       "answers": {
         "comfort": "Mochi was there for your first hi. Now she is here for this.",
         "teach": "Say thank you to Mochi. Say it twice.",
-        "laugh": "A lantern and a roll on one hook. Very Mochi."
+        "laugh": "Mochi remembers everything. Mostly the bread."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Nori chose you for the light, and now for the hat.",
         "teach": "Wear it a bit back. Then you can see the sea.",
-        "laugh": "A hat, a fish and a gull. Everything a keeper needs."
+        "laugh": "Nori's hat on you. You will need a bigger head."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You did it alone. Tomorrow you will not be alone.",
         "teach": "Tomorrow, take a breath at the top before you start.",
-        "laugh": "Alone, except for the whole quay. Close enough."
+        "laugh": "A speech to the sea. It is a good crowd, and it never leaves."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "The whole island ate tonight because of you two.",
         "teach": "On a big eve, eat something yourself too.",
-        "laugh": "Rolls everywhere and one round cat. A good eve."
+        "laugh": "Rolls for the whole island. Mochi will sleep for a week."
       }
     },
     {
@@ -195,14 +195,14 @@
         "oops": "{name} asks to see the notebook and drops it. It falls open at page four, about the squeaky door."
       },
       "evening": {
-        "great": "Wasabi's last page says my neighbour lights the light tomorrow. He is saving the rest for after.",
+        "great": "Tomorrow! I put my good scarf out tonight, so I am ready early.",
         "ok": "Wasabi said nothing was wrong. Then he said he is proud, and called it a complaint.",
         "oops": "I dropped Wasabi's notebook, and it opened at page four. My squeaky door, from the very start."
       },
       "answers": {
         "comfort": "Wasabi is proud of you. He cannot say it, so he did not write.",
         "teach": "Some people go quiet when they are happy. Wasabi is one.",
-        "laugh": "Page four, the squeaky door. Wasabi kept everything."
+        "laugh": "Wasabi is proud. He will deny it in writing."
       }
     }
   ]

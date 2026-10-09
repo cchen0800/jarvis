@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You started the biggest climb on the island.",
         "teach": "Climb in the morning. Rest when the sun is high.",
-        "laugh": "Two snacks, one flight. A fair trade."
+        "laugh": "The biggest climb on the island. Pack a third snack."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "You showed Rail something. That is new.",
         "teach": "Lead from one step ahead, not ten.",
-        "laugh": "Rail against the stairs. The stairs won."
+        "laugh": "Rail on the stairs. Somebody take a picture."
       }
     },
     {
@@ -79,14 +79,14 @@
         "oops": "{name} reads Wasabi's notebook out loud by mistake. Page two is about how brave it is."
       },
       "evening": {
-        "great": "Wasabi complained for two whole flights. At the top he said the view was fine.",
+        "great": "Going down was quick. Wasabi did not grumble once, so he liked it.",
         "ok": "Wasabi sat after one flight, so I sat too. He wrote, and I looked at the town.",
         "oops": "I read page two out loud by mistake, and it said I was brave. Wasabi went very red."
       },
       "answers": {
         "comfort": "You got Wasabi up a mountain. Nobody else could.",
         "teach": "Some people say yes by complaining. Listen for it.",
-        "laugh": "Page two is your fan letter."
+        "laugh": "Wasabi on a mountain. He will write a whole page about it."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Resting is part of climbing. You did both.",
         "teach": "Push low, with your legs, not your arms.",
-        "laugh": "The rock won this time. Next time is yours."
+        "laugh": "That rock is big. It has never met you before."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "The guards waited a long time. You brought the water back to them.",
         "teach": "Thank the ones who waited.",
-        "laugh": "The fountain fights back now. Sir Gorran is ready."
+        "laugh": "A puddle into a pond. Sir Gorran will want a medal."
       }
     },
     {
@@ -195,7 +195,7 @@
         "oops": "{name} fills the cup, and the fountain splashes {name}, the guards and Dorbo."
       },
       "evening": {
-        "great": "The fountain splashed both guards! Sir Tibb drank my cup and said, \"Indeed.\"",
+        "great": "Sir Gorran's helmet is still dripping. He pretends it is not.",
         "ok": "I gave Sir Tibb a cup. Then the fountain splashed him from behind, and he saluted it.",
         "oops": "The fountain got me, the guards and Dorbo, all at once. Dorbo cut a ribbon for it."
       },

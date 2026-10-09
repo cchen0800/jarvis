@@ -311,6 +311,35 @@ class StoryCheck(unittest.TestCase):
             w["days"][1]["news"] = "A box floated past the pier at dawn."
         self.assertFault(self.broken(change), "as day 1 does")
 
+    # ------------------------------------------------ the evening says a new thing
+
+    def test_an_evening_that_tells_the_turn_again(self):
+        def change(w):
+            w["days"][2]["turn"]["great"] = "Sir Gorran accepts the sorry, formally."
+            w["days"][2]["evening"]["great"] = "I said sorry. Sir Gorran accepted it formally."
+        self.assertFault(self.broken(change), "day 3 evening.great: tells the great turn again")
+
+    def test_an_evening_with_a_new_thing_passes(self):
+        def change(w):
+            w["days"][2]["turn"]["great"] = "Sir Gorran accepts the sorry, formally."
+            w["days"][2]["evening"]["great"] = "I feel so light now, like a balloon."
+        week = good_week()
+        change(week)
+        self.assertEqual(self.run_check(week), [])
+
+    # ------------------------------------------------ the news is not about you
+
+    def test_news_that_says_your(self):
+        def change(w):
+            w["days"][0]["news"] = "TJ slept on your doormat last night."
+        self.assertFault(self.broken(change), "news: says 'your'")
+
+    def test_free_day_news_that_says_your(self):
+        free = json.loads((STORY / "free.json").read_text())
+        free["days"][0]["news"] = "Wasabi left a note on your door last night."
+        (self.dir / "free.json").write_text(json.dumps(free))
+        self.assertFault(self.run_check(good_week()), "free day 1 news: says 'your'")
+
     # ------------------------------------------------ nothing the game does not have
 
     def test_real_money(self):
@@ -322,6 +351,19 @@ class StoryCheck(unittest.TestCase):
         def change(w):
             w["days"][0]["moment"] = "I want to play with the Lego by the door."
         self.assertFault(self.broken(change), "'Lego' is not a name")
+
+    def test_a_brand_in_small_letters(self):
+        def change(w):
+            w["days"][0]["moment"] = "Wasabi wore new nike shoes."
+            w["days"][1]["moment"] = "I want to go to disneyland one day."
+        self.assertFault(self.broken(change), "real brand or place 'nike'")
+        self.assertFault(self.broken(change), "real brand or place 'disneyland'")
+
+    def test_a_free_day_brand_in_small_letters(self):
+        free = json.loads((STORY / "free.json").read_text())
+        free["days"][0]["news"] = "Wasabi found a lost nike shoe by the pier."
+        (self.dir / "free.json").write_text(json.dumps(free))
+        self.assertFault(self.run_check(good_week()), "free day 1 news: names the real brand or place 'nike'")
 
     def test_a_slot_that_is_not_the_name(self):
         def change(w):

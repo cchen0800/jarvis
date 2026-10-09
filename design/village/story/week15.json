@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "You went all the way up on your own. That is far.",
         "teach": "Short words still mean a lot. Listen to hers.",
-        "laugh": "Your best entrance yet. Face first."
+        "laugh": "All the way up to Yuzu's door. Your legs earned a nap."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Waiting together is a way of talking.",
         "teach": "With hot tea, sip at the edge first.",
-        "laugh": "You hopped, and Yuzu did not. She has seen it all."
+        "laugh": "Tea with Yuzu. Very few words, very good tea."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You asked the right one. She knows this hill.",
         "teach": "Where water stops, look just above it.",
-        "laugh": "Twin mischief got up the mountain. Nowhere is safe."
+        "laugh": "Yuzu knows this hill. She probably knows every stone."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Sitting with someone counts, even with no words.",
         "teach": "Quiet places tell you things. Stay a while.",
-        "laugh": "A stone pillow. Yuzu has seen worse."
+        "laugh": "Listening to stones. Yuzu has very good ears."
       }
     },
     {
@@ -137,14 +137,14 @@
         "oops": "{name} sits down on a big rock to rest. It is the rock that blocks the lake."
       },
       "evening": {
-        "great": "I found it! One big rock sits right where the stream should leave the lake.",
+        "great": "Somebody has to move that rock now. I hope it is not only me.",
         "ok": "We looked all morning. Then I saw it, one big rock, right where the stream starts.",
         "oops": "I sat on a rock to rest, and it was the rock. I found it by sitting on it."
       },
       "answers": {
         "comfort": "You found what the whole town wanted to know.",
         "teach": "A big rock moves with more hands. Count yours.",
-        "laugh": "Found it by sitting on it. A new way to search."
+        "laugh": "One rock, and the whole island is thirsty. Very rude rock."
       }
     },
     {
@@ -195,14 +195,14 @@
         "oops": "{name} does the dance backwards and bumps into Nav Nav. Nav Nav blames McGov, as usual."
       },
       "evening": {
-        "great": "I told McGov about the rock. McGov said the dance was fine, and the mountain was not.",
+        "great": "McGov did one more little dance, just in case. I did one too.",
         "ok": "We did the dance once more, slowly. No rain, but McGov laughed, and that was the point.",
         "oops": "I danced backwards into Nav Nav, and Nav Nav blamed McGov. McGov blamed the sky."
       },
       "answers": {
         "comfort": "You saw McGov was down, and you went over.",
         "teach": "A rock needs hands, not a dance. Ask around.",
-        "laugh": "Blame the sky. It cannot argue back."
+        "laugh": "One more dance, just in case. The sky is a tough crowd."
       }
     }
   ]

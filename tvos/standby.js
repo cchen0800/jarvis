@@ -325,12 +325,32 @@
     return {box,start() {if(running) return;running=true;frame=requestAnimationFrame(step);},stop() {running=false;cancelAnimationFrame(frame);}};
   }
 
+  // Smiski Island (design/village/game/HOW.md, "The message the TV page
+  // takes"). While theme 78 is on the screen, the saved island is read every
+  // ISLAND_EVERY and handed to it. With any other theme, under an app, or in
+  // a room that gives no `read`, nothing is read at all.
+  const ISLAND_THEME='78-smiski-town',ISLAND_EVERY=5000;
+  function islandFeed({read,post,later=setTimeout,stop=clearTimeout}) {
+    let on=null,timer=null,round=0;
+    async function go(mine) {
+      timer=null;
+      try {const m=await read();if(mine===round && m && typeof m==='object') post(m);} catch {}
+      if(mine===round) timer=later(()=>go(mine),ISLAND_EVERY);
+    }
+    return {theme(id) {
+      const next=read && id===ISLAND_THEME?id:null;
+      if(next===on) return;
+      on=next;round++;stop(timer);timer=null;
+      if(on) go(round);
+    }};
+  }
+
   function mount(opts={}) {
     const settings={font:'Condensed bold',night:false,...load()};
     delete settings.layout;
     let data={room:'',weather:null,music:null,photos:[],lights:[],headlines:[]};
     const warm=new Map();
-    let themes=[],frame=null,nameTimer=0;
+    let themes=[],frame=null,nameTimer=0,island=null;
     let shown=false,scene='flow',pinnedScene=null,sceneAt=0,timers=[],pinnedPhoto=null,photoAt=-1,story=0,lastText='';
     // A theme asked for before the list of themes has loaded comes up as
     // soon as the list is here.
@@ -597,8 +617,11 @@
     const LAYOUT=/^(auto(:\d{1,2})?|(glass|poster|serif|fine|block),(rise|fade|wipe|zoom|type)(,(tl|tc|tr|ml|mc|mr|bl|bc|br|off)){5})$/;
     const layoutOf=id=>{const l=data.layouts?.[id];return typeof l==='string' && LAYOUT.test(l)?l:'';};
     function postTheme() {
-      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true},location.origin);
+      const isle=frame?.dataset.id===ISLAND_THEME && island?{island}:{};
+      frame?.contentWindow?.postMessage({room:room(),bare:root.classList.contains('bare'),home:!shown,run:!paused,layout:layoutOf(frame.dataset.id),keys:true,...isle},location.origin);
     }
+    const islandRead=islandFeed({read:opts.islandRead,post(m) {island=m;postTheme();}});
+    const feedIsland=()=>islandRead.theme(frame && !paused?frame.dataset.id:null);
     // A theme may take the remote (a living city, design/screensavers/city.js).
     // It says {keys:'up'}: Up is mine while my words show. Then {keys:'all'}:
     // every arrow, OK and Back are mine, until it says {keys:''} again. It may
@@ -635,13 +658,13 @@
       // The layout goes in the address too, so the theme opens in it and
       // its own layout never shows first.
       frame.src=BASE+id+'.html'+(layoutOf(id)?'?layout='+encodeURIComponent(layoutOf(id)):'');
-      under.append(frame);under.hidden=false;
+      under.append(frame);under.hidden=false;feedIsland();
       try {opts.onUnder?.(id);} catch {}
     }
     function closeTheme() {
       if(!frame) return;
       themeKeys='';
-      frame.remove();frame=null;under.hidden=true;
+      frame.remove();frame=null;under.hidden=true;island=null;feedIsland();
       try {opts.onUnder?.(null);} catch {}
     }
     function announce() {
@@ -881,7 +904,7 @@
       // An app covers the home screen: the theme under it stops drawing.
       pause(on) {
         if(paused===Boolean(on)) return;
-        paused=Boolean(on);postTheme();
+        paused=Boolean(on);feedIsland();postTheme();
       },
       get under() {return frame?.dataset.id||null;},
       // Left and right change the scene and keep it; up and down hide or
@@ -915,5 +938,5 @@
     return api;
   }
 
-  window.JarvisStandby={mount,digits:drawDigits,awayMs:AWAY_MS,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
+  window.JarvisStandby={mount,islandFeed,digits:drawDigits,awayMs:AWAY_MS,fonts:Object.keys(FONTS),scenes:SCENES,base:BASE};
 })();

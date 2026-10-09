@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Looking together is better than looking alone.",
         "teach": "Ask the ones who watch the sea. They see the most.",
-        "laugh": "No cat, one boot. The pier keeps its secrets."
+        "laugh": "No cat yet. The pier keeps its secrets."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You saw that the hill was gone. Not many would.",
         "teach": "When two things go missing at once, they may be together.",
-        "laugh": "An owl answered for TJ. Polite owl."
+        "laugh": "Somewhere, TJ is asleep and has no idea."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Wasabi grafted all night for TJ. He cares more than he says.",
         "teach": "Follow a trail back to where it began. Look there.",
-        "laugh": "You tracked yourself for an hour. Great tracker, wrong animal."
+        "laugh": "Paw prints and Wasabi. A real detective team."
       }
     },
     {
@@ -124,7 +124,7 @@
       "with": "neko",
       "at": "home",
       "fits": "kind",
-      "news": "Something purred inside the old box behind your house all night. It was a very big purr.",
+      "news": "Something purred inside the old box behind {name}'s house all night. It was a big purr.",
       "moment": "There is a purr in my old box. Today I try to wake TJ gently, if it is TJ.",
       "pep": {
         "kind": "Go slowly. Let him wake up on his own.",

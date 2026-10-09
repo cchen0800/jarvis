@@ -195,3 +195,127 @@ Proof: every hash in the report is in `git log 54cfe6c..HEAD`; every picture it 
 Files: `design/village/game/reports/2026-10-07-2351-days.md`
 Commit: this one
 For the next session: the lane has no open item of its own. D002b (night lights) is the next thing for day and night, but its id is outside this lane's pattern, so the main lane takes it unless the runner widens the lane.
+
+## BUILD T026, 2026-10-08 09:30
+Outcome: When theme 78 is the bedroom TV's screensaver, the TV page reads the saved island every 5 seconds and hands it to the theme. With another theme, under an app, or with the theme closed, it reads nothing. The living room page gives no read, so the P3 does no new work.
+Proof:
+- `tests/test_island_tv_read.py` (new, 5 tests): runs `islandFeed` in node on a fake clock. Another theme makes 0 reads; theme 78 makes about one each 5 seconds; a turn or a close stops it and leaves no wait behind. `GET /island/tv` answers `island.tv()`, under 2 KB, with only the name as typed text. It failed before the change (no route, no `islandFeed`) and passes now.
+- `tools/island_rpa.mjs --gate`: all clear. The last try failed this check; on this run it passed with no change to the phone page, so that failure was not this item's.
+- The whole suite: 3,092 tests, 2 failures, both known with no `.env` (the wake stream test, and the token test that finds a zero byte in a font when the token is empty).
+- No picture: the theme draws the same message the door already pushes (T073b), so nothing a person sees changed.
+Files: `server.py` (`_island_tv`), `tvos/standby.js` (`islandFeed`, `feedIsland`), `tvos/os.js` (`islandRead`), HOW.md "The message the TV page takes".
+Commit: f0f32ca
+For the next session: HOW.md promised `named`, `scene` and `weather` in the message as part of T026. The done-when line did not ask for them, so they are FD002 (P3). The read uses the page's own `api()`, so it carries the bedroom token; a fetch of its own from standby.js would get a 401.
+
+## BUILD FD002, 2026-10-08 09:40
+Outcome: On the TV each named Smiski stays near its own home (Mochi by the market, the hall's three by the hall), the friend of the day waits where that day's moment happens, and Tofu is off the island until week 17. The day's weather now rides in the read too.
+Proof:
+- `tests/test_island_tv_read.py` gains 6 tests (`TheTownIsInTheMessage`): names and bodies from `cast.json`, Tofu null then home in week 17, the friend of day 1 at the beach, a day at home puts the friend at `h7`, the weather, under 2 KB. They failed before the change and pass now.
+- `tests/test_island_messages.py` `test_no_smiski_yet_is_an_empty_town` compared the whole message, so its expected value gained `weather` and `named`, plus two new lines (Mochi at `c4`, Tofu null). It lost no check.
+- `tools/island_sim.py --gate`: all clear. The message is 897 bytes with one player.
+- Picture: `design/village/game/shots/fd002-folk-at-home.jpg`, theme 78 after 30 seconds with the message: the folk spread over the town, Pip named, no error. Looked at.
+- The whole suite: 3,098 tests, 3 failures: the two known with no `.env`, and the big clock timing test, which passed alone (14 tests OK).
+Files: `homectl/island.py` (`named`), HOW.md "The message the TV page takes".
+Commit: 49a80ca
+For the next session: `scene` is still not in the message; the TV's moment (T068) may already cover it, so check before you add it. No theme file changed, so the TV page was not rebuilt.
+
+## BUILD T027b, 2026-10-08 11:40
+Outcome: On a day of rain the TV shows slanted drops falling over the whole island under a light grey veil. In a storm the veil is darker, the drops fall faster, and a pale flash of lightning comes about every 11 seconds. "Pip" stays crisp on top. Both fade in over 4 seconds.
+Proof:
+- `tests/test_island_rain_tv.py` (3 tests): rain and storm reach the page once each change; the built page has the rain, the storm and the flash; the layer starts hidden. The first failed before `WEATHER` drew rain (the page heard nothing), the other two failed before the build. All pass now, with `tests/test_island_weather_tv.py` (its expected list now ends in `rain`, since rain is drawn; no line removed).
+- Pictures looked at: `shots/tv-weather-rain.jpg`, `shots/tv-weather-storm.jpg`, and a storm flash at its brightest (scratch). The rain reads as rain, and the island stays clear under it.
+- Frame cost: in the app page with Playwright, frames were the same with sun, rain and storm at 1920 by 1080 and at 3840 by 2160 (33.3 ms, the hidden Chrome's own pace), no page error. `bench.sh 200 2`: draw 3 ms, 95th 4.2 ms at 3840 by 2160. `map_check` all clear, `life_check 600` nothing wrong.
+- `tools/island_rpa.mjs --gate`: all clear. The last try failed only on "the first screen shows in under 1 second"; this change does not touch the phone, and it passed this time.
+- The whole suite: 3,104 tests, 4 failures, none in a file this change touches: the wake stream and big clock tests (known), the HomePod volume test, and `test_the_tv_os_remote` "script and style are served", which finds a zero byte in a served font file.
+Files: `design/village/theme.html` (`.sk-rain`, `.sk-drops`, `.sk-flash`), `design/village/game.js` (`WEATHER`), HOW.md "The day's weather on the TV".
+Commit: 33688bf
+For the next session: the rain is a page layer above the night's tint, so at night the drops stay pale and visible; if that reads too bright, give `.sk-rain` a lower opacity at night. The sun still shows on a rainy day; hiding it is a rule for the sky, not for this layer. The tv_os_remote font failure did not come from this lane; check whether it is in the gate's first run before you chase it.
+
+## BUILD T027c, 2026-10-08 12:10
+Outcome: On a rainbow day the TV shows a soft rainbow standing on the sea on the left of the sky. Its feet fade out, so a hill in front shows through, and it fades in over 4 seconds. "Pip" stays crisp. Close up, with no sky, it is gone.
+Proof:
+- `tests/test_island_rainbow_tv.py` (3 tests): the word reaches the page once each change; theme 78 and the living room's island both draw it and start it hidden. All 3 failed before the change and pass now, with the rain and fog tests.
+- Pictures looked at: `shots/tv-weather-rainbow.jpg` (1920 by 1080) and a couch crop of 3840 by 2160. The first try had its right foot on a hilltop house; the mask now fades the feet.
+- Frame cost (Playwright, Chrome with metal, 180 frames after 9 seconds): 16.7 ms median and 95th at 1920 by 1080 and 3840 by 2160, the same as a sunny day, no page error. `bench.sh 200 2`: draw 3.4 ms, 95th 5.1 ms. `map_check` all clear, `life_check 600` nothing wrong.
+- The whole suite: 3,112 tests, 3 failures, all known (the wake stream test, the big clock test, the font in `test_the_tv_os_remote`).
+Files: `design/village/theme.html` (`.sk-bow`, `bowRow`), `design/village/game.js` (`WEATHER`), HOW.md "The day's weather on the TV".
+Commit: bc9688b
+For the next session: the `?island=` take runs before `view` exists, so a weather handler must not touch `view`; `bowRow` runs in the frame loop instead. The rainbow is a page layer, so it lies over the clouds and can cross land when the camera turns; the mask keeps that soft. T027d (lanterns) may already be true from T066 (`.sk-feast`, `shots/tv-feast.jpg`): check its words "over the square" before building anything new.
+
+## BUILD T027d, 2026-10-08 12:14
+Outcome: Nothing new to see. On every feast day two strings of warm lanterns already sag across the sky over the whole town (built in T066, 99964ff). This session proved it again and marked the item done.
+Proof:
+- Pictures looked at: the built theme 78 with `feast: {at: 'c4', last: false}`, at 1920 by 1080 and at 3840 by 2160, and a couch crop of the 4K one. The lanterns hang over the town and the names stay clear. `shots/tv-feast.jpg` is still a true picture of it.
+- Frame cost (Playwright, Chrome with metal, 180 frames after 9 seconds): 16.7 ms median, 16.8 ms 95th, at both sizes, the same as a day with no feast.
+- `tests/test_island_feast.py` passed inside the whole suite of the last block.
+Files: none changed but the list and this journal.
+Commit: this one
+For the next session: the item said "over the square"; the lanterns hang across the top of the picture, over the whole town, not on the square itself. If Chris wants them strung in the 3D town round `feast.at`, that is new work, and it belongs with T066b (everyone in one place).
+
+## BUILD T027e, 2026-10-08 12:18
+Outcome: Once a night brings a new arrival, the TV shows a gift box with a red ribbon and a bow on the right beach, near the water, twice a Smiski's height. It stays there from then on. Before that it is hidden.
+Proof:
+- `tests/test_island_arrival_tv.py` (3 tests): the message says `arrival` false, then true once `town.arrival` is set; the page hears each change once and anything but `true` is no box; both built pages hide the box until an arrival. All 3 failed before the change and pass now.
+- `tests/test_island_messages.py` (the empty town's whole message) and `tests/test_island_tv_read.py` (the list of the message's keys) each gained `arrival`; neither lost a check. `arrival` holds no typed text.
+- Pictures looked at: theme 78 at 1920 by 1080 (the first box was too small to read, so it is now twice the size) and a crop of 3840 by 2160, `shots/tv-arrival-box.jpg`: the box sits by the beach-goers under the shades.
+- Frame cost (Playwright, Chrome with metal, 180 frames after 9 seconds): 16.7 ms median and 95th at both sizes, with and without the box. `bench.sh 200 2`: draw 4.5 ms, 95th 5.5 ms. `map_check` all clear, `life_check 600` nothing wrong, `island_sim.py --gate` all clear.
+- The whole suite: 3,115 tests, 3 failures, all known (the wake stream test, the big clock test, the font in `test_the_tv_os_remote`).
+Files: `homectl/island.py` (`tv`), `design/village/game.js` (`arrived`), `design/village/town.js` (`gift`), `design/village/theme.html`, HOW.md "The message the TV page takes".
+Commit: a2950b1
+For the next session: `town.arrival` is set by a night's town event and never goes back to false, so the box stays for good. If a second arrival should bring a second box, or the box should open into a new neighbour, that is new work. The box is a hidden 3D group, not a page layer, so it turns with the camera.
+
+## REVIEW none, 2026-10-08 13:20
+Outcome: The phone check now catches a Snack that counts twice. Before, it only asked that food went up, so two snacks from one double tap passed. One pep talk on day 71 reads plainer ("Say it to me first. I will not mind." in place of "I am easy.").
+Proof:
+- Phone check, `tools/island_rpa.mjs`: with the page's double tap guard taken out in a scratch edit, "two fast taps on Snack send one action" failed (2 sent), but "and the snack counts once" passed with food 60 to 100. That line now asks for exactly one snack (`SNACK_FOOD` and `NEED_MAX` read from `homectl/island.py`, so the numbers keep one home): 100 is not 80, so it fails on that run. On the real page it passes (see below).
+- Story check, broken on purpose in `free.json`: a line copied from free day 3 to free day 10, and an em dash in free day 6. It found both (2 faults). Put back; it passes, 180 days, with the new day 71 line.
+- The TV page in git is the page a fresh build gives: `build_theme.py` left no change.
+- Phone check on the real page: "and the snack counts once" passes (food 60 to 80, one snack is 20). The run hit its 10 minute limit in the last play-back screen; its one FAIL is "the browser has been closed", from that stop.
+- The whole suite: 3,115 tests, 3 failures, all known (the wake stream test, the big clock test, the font in `test_the_tv_os_remote`).
+- 20 random lines read (seed 1308): 19 fine. Day 71's "I am easy" could read the wrong way; rewritten. Day 167's "to keep TJ on" reads fine next to its moment (TJ rides on its head).
+Verdicts, days lane commits since 8cf371c:
+- 6ad70af sun stays in the sky, 8f3a2cc pinch over the roofs, bb874d8 side follow: good. TV drawing only, each with a test or a check and a picture.
+- e7eb9fa frame check by whole path: good. The old bar (end point 0.5 from the start) passed or failed by luck because the stick goes round; the whole path with a bar of 4 is the honest measure.
+- dbb7832 night lights, e26d6a5 night steer: good. `night_check.mjs` and a unit test; the steer test fails without the `life.js` change.
+- 9d8a3d2 and 65a6475 house fade: good. `fade_check.mjs` and a picture.
+- 6f82505 breathe and heart, fac98a0 blink and page states: good. The page draws after the server says yes; it decides nothing. Proof is the phone check only.
+- 942dcba own pick not quoted: a guard test, not a fix; the rule held already. Its message says so. It also wrote to the main lane's `JOURNAL.md`; 92ebb98 repaired that.
+- f6e694e phone check waits for still: good, it only waits; no check lost.
+- 33688bf rain and storm, bc9688b rainbow: good. `island.weather` decides; `WEATHER` in `game.js` only says what the page can draw.
+- a2950b1 arrival box: good. `island.tv` sends `arrival` from `town.arrival`, which every new island has; the page only hears it.
+- The other lanes' commits joined here were reviewed in their own lanes. No em dash in any diff.
+Files: `tools/island_rpa.mjs`, `design/village/story/week11.json`.
+Commit: this one
+For the next session: a check that says "more than before" cannot see a thing counted twice. Look for others like it (a pat, a walk) when you next review the phone check.
+
+## PLAY T028, 2026-10-08 15:18
+Verdict: It reads on the TV from the couch, but when the camera flies in to your Smiski, a tree can hide it and its friend can look asleep while the words say it grins.
+Outcome: Two faults are in the list as P2, next for this lane: FD003 (a tree hides your Smiski under the close camera; the "Pip" tag floats on the leaves) and FD004 (Captain Nori sits with a "Z" bubble at midday while the line says he tips his hat and grins).
+Proof: The built theme 78 page at 3840 by 2160 in Playwright (Chrome, metal), with `?skip=150&keep&island=` holding a real `island.tv()` message for one new player, Pip, walking to `t2`. Five pictures, each looked at, whole and at a couch size of 1280 wide:
+- The circle view, sun: the island is bright and clear. The "Pip" tag reads easily; the figure under it is a speck, which is fine for a wide view. `shots/tv-couch-day.jpg`.
+- A Find on Pip after 9 seconds: Captain Nori in plain sight, Pip under a round tree, only its feet show. The line at the bottom reads well. `shots/tv-couch-find-tree.jpg` (FD003).
+- A `great` scene with Nori after 14 seconds: Nori asleep with a "Z", Pip behind the tree, line "Pip peeks out. Nori tips his hat and grins." `shots/tv-couch-scene.jpg` (FD004). After 30 seconds the camera was back on the circle, as it should be.
+- A storm: drops are thick and the town greys, but the tag stays crisp. Not a fault.
+- `&cycle=15` for night did nothing on the screensaver page; night was proved by earlier sessions (`shots/days-sky-midnight.jpg`), so not looked at again.
+No product code changed, so no suite run was needed for this item.
+Files: `design/village/game/BACKLOG.md`, `design/village/game/shots/tv-couch-*.jpg`.
+Commit: 1aac16e
+For the next session: the last try of T028 was thrown out because the phone check timed out taking screenshots ("Unable to capture screenshot", 30 s timeouts at every width). This try changed no page code, so if that fails again, it is the machine under load (other lanes running Chrome), not the game. The scratch script that made these pictures was `var/tmp/t028/tv.mjs`; it is gone after the gate, but its shape is: one message from `island.tv()`, then `find: {n, who, line}` or `scene: {n, who, with, at, turn, line}` added, passed as `?island=`. After the commit the phone check (`node tools/island_rpa.mjs --gate`) ran all clear on this tree, 313 ok, but it took about 12 minutes with the load average at 46.
+
+## BUILD FD003, 2026-10-08 16:05
+Outcome: When the TV's close camera finds your Smiski, it looks from a side with no tree in the way, or rises over it. Pip by the lighthouse now shows whole, beside the round tree, not under it.
+Proof:
+- New check `node design/village/tree_check.mjs`: Pip walks to `t2`, a Find, 25 looks after the flight. With the fix: 89 trees, close 25 of 25, a tree in the way 0, all clear. With the `plant` line taken out of the built page: a tree in the way 25 of 25, it fails.
+- Picture `shots/tv-find-no-tree.jpg`, looked at: Pip whole with its tag, Captain Nori in front, the tree to the side.
+- map_check all clear, fade_check all clear (80 of 80 close), camera_check all clear, life_check 600 nothing wrong, bench 200 2: draw 4.4 ms, 95th 5.7 ms.
+- Whole suite: 3 failures, all known (wake stream, big clock, the TV OS remote's script test).
+Files: `design/village/close.js` (TREES, plant, clear, treeInTheWay), `design/village/town.js` (userData.trees), `design/village/theme.html` (one plant call), `design/village/tree_check.mjs`, the built page and `livingroom/public/games/island.js`.
+Commit: b571e9d
+For the next session: trees do not fade like houses; the camera only avoids them. A Smiski standing right under a tree's leaves has no clear side, so the camera ends looking from above at the steepest tilt. If a couch picture shows that, a tree fade (like `town.userData.fade`) is the next step. FD004 (the friend asleep in a great moment) is next for this lane.
+
+## WRAP none, 2026-10-08 16:35
+Outcome: Chris can read what the days lane built this run: the TV reads the island only while it is the screensaver, the town's folk at home, rain, storm, rainbow, the arrival's box, and a close camera no tree blocks.
+Proof: every hash in the report is in `git log ac22011..HEAD`; every picture it names is in `design/village/game/shots/`.
+Files: `design/village/game/reports/2026-10-08-0836-days.md`
+Commit: this one
+For the next session: FD004 (the friend asleep in a great moment) is the lane's next item, then T066b, T066c and T068c.

@@ -21,14 +21,14 @@
         "oops": "{name} runs up to ask and steps right in Nori's bait bucket."
       },
       "evening": {
-        "great": "Nori gave me a rod, a small one. I go fishing tomorrow, early, with a snack.",
+        "great": "I have a fishing rod now! It sleeps by my bed so I do not forget it.",
         "ok": "I asked, and Nori nodded twice. I think two nods means yes.",
         "oops": "I stepped in the bait bucket. My foot smells of worms, but Nori said yes."
       },
       "answers": {
         "comfort": "You asked for what you wanted. Nori was glad you did.",
         "teach": "Pack the snack tonight, so it is ready early.",
-        "laugh": "The worms got a visit before the fish did."
+        "laugh": "Rod, bait and a snack. The fish do not stand a chance."
       }
     },
     {
@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "The end of the pier is a long way. You went out on it.",
         "teach": "Hold the rail when the sea is loud. Then keep going.",
-        "laugh": "The sea gives very wet hellos."
+        "laugh": "The pier goes a long way. So did you."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "Your first fish. And you sent it home safe.",
         "teach": "Wet your hands before you hold a fish. They like that better.",
-        "laugh": "That fish let itself go. Very polite."
+        "laugh": "Your first fish, and you let it go. It will tell everyone."
       }
     },
     {
@@ -195,14 +195,14 @@
         "oops": "{name}'s line tangles with Nori's, and they pull up one crab together."
       },
       "evening": {
-        "great": "My fish was the size of a spoon, and Nori said best fish. He yawned twice.",
+        "great": "I let the tiny fish swim home. I think it waved.",
         "ok": "I caught nothing, and Nori caught nothing. His story won a prize anyway.",
         "oops": "Our lines got tangled, and we caught one crab together. We let it go."
       },
       "answers": {
         "comfort": "You fished all day with a friend. That is a win.",
         "teach": "Next time, stand further apart. Lines like space.",
-        "laugh": "Nori's fish was the biggest, and nobody saw it."
+        "laugh": "Ask Nori about the one that got away. Bring a chair."
       }
     }
   ]

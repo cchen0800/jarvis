@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "You asked, and Kabu said yes. That gets easier.",
         "teach": "Flatten the paper under a book tonight.",
-        "laugh": "Kabu's boots will be tall by Sunday."
+        "laugh": "Kabu gave you seeds. Kabu does not give seeds to just anyone."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Wasabi helped. He grumbled, but that is how he helps.",
         "teach": "Thank him tomorrow too. He will pretend not to hear.",
-        "laugh": "Wasabi in a lantern. Page thirteen, I hope."
+        "laugh": "Wasabi tied knots for you. He will say it was nothing."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You met someone new and stayed to talk. That is a lot.",
         "teach": "Find Toast again tomorrow, so you know it on Sunday.",
-        "laugh": "A star called Toast. Luna must be hungry."
+        "laugh": "Luna names the stars. Ask her what she calls the moon."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You brought two grumpy friends together. That was big.",
         "teach": "Ask why first. Most fights end at the answer.",
-        "laugh": "You rang the bell yourself. Very bold."
+        "laugh": "Two grumps and one bell. Nobody is grumpy now."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "Wasabi is coming tomorrow. You did that.",
         "teach": "Keep your candle dry tonight. Pockets are good.",
-        "laugh": "A square lantern. It will roll less."
+        "laugh": "Wasabi made a lantern for a party. Who is this new Wasabi?"
       }
     },
     {
@@ -183,7 +183,7 @@
       "at": "pond",
       "fits": "brave",
       "news": "The whole island came to the pond at dusk. The water sat a little low on the stones.",
-      "moment": "It is lantern night! I want to put my lantern on the pond and point it at Toast.",
+      "moment": "It is lantern night! I want to point my lantern at Toast, the star Luna named.",
       "pep": {
         "brave": "Walk to the edge and let go. It knows the way.",
         "kind": "Light Luna's candle with yours. Let them go together.",
@@ -195,14 +195,14 @@
         "oops": "{name}'s lantern bumps Wasabi's square one. They couple up and float off, the odd pair."
       },
       "evening": {
-        "great": "My lantern went right under Toast. Mochi and Wasabi cheered from one bench, one bench!",
+        "great": "I watched my lantern until it was a tiny dot. Then I watched Toast instead.",
         "ok": "My lantern went slowly, then turned to Toast by itself. Luna clapped for it.",
         "oops": "My lantern bumped Wasabi's square one, and they floated off together. Wasabi said, \"Fine.\""
       },
       "answers": {
         "comfort": "You made a lantern from a seed bag and string. And two friends made up.",
-        "teach": "Look at Toast some nights. Luna will be there.",
-        "laugh": "A round lantern and a square one. Like Mochi and Wasabi."
+        "teach": "Find Toast, Luna's star, some nights. She will be looking too.",
+        "laugh": "A sky full of lanterns, and Toast in the middle."
       }
     }
   ]

@@ -66,7 +66,7 @@ export const LINE = {font: 36, most: 70};
 // The day's weather as the TV draws it (T027): each word of `WEATHERS` in
 // homectl/island.py, and true when the page draws it. A word not drawn yet,
 // or not known, is a sunny day.
-export const WEATHER = {sun: true, fog: true, rain: false, storm: false, rainbow: false};
+export const WEATHER = {sun: true, fog: true, rain: true, storm: true, rainbow: true};
 
 // A name as the page shows it: a string, 12 letters at most, or ''.
 const named = n => typeof n === 'string' ? n.trim().slice(0, 12) : '';
@@ -80,6 +80,7 @@ export function makeGame(life, on = {}) {
   let steered = null;   // the body the stick walks now
   let sky = 'sun';      // the weather the page draws now
   let feastKey = 'null';   // the feast the page draws now, as JSON
+  let arrived = false;      // the new arrival's box shows now (T027e)
   function take(island) {
     if (!island || typeof island !== 'object') return;
     // The weather: the page hears it once each time it changes.
@@ -94,6 +95,12 @@ export function makeGame(life, on = {}) {
       const now = f && typeof f === 'object' && typeof f.at === 'string' ? {at: f.at, last: f.last === true} : null;
       const key = JSON.stringify(now);
       if (key !== feastKey) { feastKey = key; on.feast?.(now); }
+    }
+    // The new arrival's box (T027e): shown while `arrival` is true, heard
+    // once each time it changes. A message with no `arrival` keeps it.
+    if ('arrival' in island) {
+      const a = island.arrival === true;
+      if (a !== arrived) { arrived = a; on.arrival?.(a); }
     }
     // The far hill (FS002c): gone only when the message says `here: false`.
     // `does` is its one move that day (FS002d), or null for none.
@@ -232,6 +239,8 @@ export function makeFollow(life) {
       if (a.p > (before ?? 0) && (before !== undefined || a.age + since < 2)) todo[key] = true;
       pressed[key] = a.p;
       if (done[id] === a.seq) continue;   // the Do of this report is done: what it does next is the town's
+      // On the train, or waiting for it: the train moves it, not the report. A Do goes straight to it.
+      if (w.rail) { if (todo[key]) { delete todo[key]; life.press?.(s.body); done[id] = a.seq; } continue; }
       // Where it is now: a moving one has gone on since the report.
       const late = Math.min(0.6, a.age + since);
       const dx = a.x + (a.go ? a.vx * late : 0) - w.x, dz = a.z + (a.go ? a.vz * late : 0) - w.z, d = Math.hypot(dx, dz);

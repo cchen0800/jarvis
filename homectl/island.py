@@ -47,7 +47,8 @@ STEPS = ("Hides", "Peeks", "Says hi", "Joins in", "Has a friend", "Has a thing",
 STEP_DAYS = (0, 14, 42, 56, 70, 91, 105, 126, 154, 180)
 TRAITS_PER_DAY = 0.75
 PEP_FITS, PEP_OTHER = 3, 0
-TRAIT_STEP = 7                 # a trait adds 1 to the score for each TRAIT_STEP points
+TRAIT_STEP = 9                 # a trait adds 1 to the score for each TRAIT_STEP points
+                               # (9, not 7, since F016: a cared-for Smiski meets its moment at mood 0)
 ROLL_MAX = 5
 GREAT_OVER = 4                 # great when score >= level + GREAT_OVER
 OOPS_UNDER = 0                 # oops when score < level - OOPS_UNDER
@@ -65,6 +66,7 @@ MOOD_BANDS = ((20, -2), (40, -1), (60, 0), (80, 1))
 # alone never takes a need below SELF_CARE: only you can fill it higher.
 NEED_FALL = {"rest": 2, "food": 3, "fun": 2, "friends": 1}
 SELF_CARE = 30
+SLEEP_REST = NEED_MAX          # a night in bed fills rest to this, and rest does not fall while asleep
 WALK_MINUTES = 30              # a walk takes this long, then it stands at the place
 WALK_FUN = 10
 # The night. A day played raises trust, a day missed lowers it, never below 0.
@@ -87,6 +89,11 @@ SPEECH_DAYS = (156, 159, 180)
 SPEECH_LINES = 5
 # The tone of each evening answer, so an answer can join the speech in your tone.
 ANSWER_TONE = {"comfort": "kind", "teach": "curious", "laugh": "silly"}
+# How your Smiski shows it heard your evening answer (F017): a sign the phone
+# draws over it, and a short line under your words.
+SIGNS = {"comfort": "heart", "teach": "nod", "laugh": "note"}
+SIGN_WORDS = {"comfort": "{name} hugs your thumb.", "teach": "{name} nods, slowly.",
+              "laugh": "{name} giggles into its hands."}
 
 
 class Refused(ValueError):
@@ -351,14 +358,17 @@ def _end_timers(p: dict, now: dt.datetime) -> None:
 
 
 def _fall(p: dict, now: dt.datetime) -> None:
-    """Needs fall with the whole hours since `since`, never below SELF_CARE by falling."""
+    """Needs fall with the whole hours since `since`, never below SELF_CARE by falling.
+
+    Rest holds while it is asleep: you put it to bed, so it wakes rested (F016).
+    """
     since = dt.datetime.fromisoformat(p["since"])
     hours = int((now - since).total_seconds() // 3600)
     if hours <= 0:
         return
     for need, per_hour in NEED_FALL.items():
         value = p["needs"][need]
-        if value > SELF_CARE:
+        if value > SELF_CARE and not (need == "rest" and p["step"] == "asleep"):
             p["needs"][need] = max(SELF_CARE, value - per_hour * hours)
     p["mood"] = mood_of(p["needs"])
     p["since"] = (since + dt.timedelta(hours=hours)).isoformat()
@@ -589,8 +599,12 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
         card["text"] = say((words.get("turn") or {}).get(turn))
     elif step == "evening":
         card["text"] = say((words.get("evening") or {}).get(turn))
-        if not p["today"].get("answer"):
+        answer = p["today"].get("answer")
+        if not answer:
             picks = [{"pick": a, "text": say((words.get("answers") or {}).get(a))} for a in ANSWERS]
+        elif answer in SIGNS:
+            card["answer"] = {"pick": answer, "you": say((words.get("answers") or {}).get(answer)),
+                              "reply": say(SIGN_WORDS[answer]), "sign": SIGNS[answer]}
     own = own_lines(p, day) if step in ("out", "evening") else None
     if own:
         card["own"] = own
@@ -655,7 +669,31 @@ def tv(isl: dict, now: dt.datetime) -> dict:
         _back(p)
         smiskis.append({"id": player, "name": p["name"], "body": p["body"], "house": p["house"],
                         "wear": list(p["wear"]), "state": p["state"], "to": p["where"]})
-    return {"v": VERSION, "smiskis": smiskis, "hill": hill(isl), "feast": feast(isl)}
+    return {"v": VERSION, "smiskis": smiskis, "named": named(isl), "weather": isl["weather"],
+            "hill": hill(isl), "feast": feast(isl), "arrival": bool(isl["town"]["arrival"])}
+
+
+def named(isl: dict) -> dict:
+    """Where each named one with a body is today, on the owner's story day.
+
+    `at` is the node of its home place, or of the day's place for the friend
+    of the day (the owner's door on a day at home), or None before the week
+    it arrives. TJ has no body: he is
+    `hill` and the cat, not one of these.
+    """
+    owner = isl["players"].get(HILL_DAY_OF)
+    day = owner["day"] if owner else 0
+    places = story()["places"]
+    plan = plan_day(day) if day >= 1 else {}
+    out = {}
+    for key, c in story()["cast"].items():
+        if c.get("body") is None:
+            continue
+        place = plan.get("at") if plan.get("with") == key else c.get("home")
+        here = week_of(max(day, 1)) >= c.get("arrives", 1) and place in places
+        at = (_node(owner, place) if owner else places[place]["node"]) if here else None
+        out[key] = {"body": c["body"], "name": c["name"], "at": None if at == "house" else at}
+    return out
 
 
 def feast(isl: dict) -> dict | None:
@@ -730,5 +768,7 @@ def act_in_place(isl: dict, player: str, body: dict, now: dt.datetime) -> None:
         if not p["today"].get("answer"):
             raise Refused("It wants to hear from you first.")
         p["step"], p["state"], p["where"] = "asleep", "home", f"h{p['house']}"
+        p["needs"]["rest"] = max(p["needs"]["rest"], SLEEP_REST)
+        p["mood"] = mood_of(p["needs"])
         p["timers"] = [t for t in p["timers"] if t["kind"] != "walk"]     # it walks home to bed
     p["seen"] = play_date(now)

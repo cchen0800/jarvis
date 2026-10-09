@@ -123,12 +123,21 @@ input:focus { border-color: var(--sky); }
 .card p { margin: 0; font-size: 17px; }
 .own { list-style: none; margin: 12px 0 0; padding: 0 0 0 12px; border-left: 3px solid var(--sky-2);
        display: grid; gap: 6px; font-size: 15px; font-style: italic; color: var(--ink-2); }
+/* Your evening answer and its reply (F017). */
+.reply { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.reply[hidden] { display: none; }
+.card .reply p { font-size: 15px; color: var(--ink-2); }
+.card .reply #reply-it { font-size: 17px; color: var(--ink); font-weight: 600; }
+.fx.nod { color: #2fa36b; }
+.fx.note { color: #7a5cff; }
 .picks { display: grid; gap: 8px; margin-top: 12px; }
 .picks:empty { display: none; }
 .pick {
   display: flex; gap: 10px; align-items: center; text-align: left; padding: 10px 12px;
-  border: 1.5px solid var(--line); border-radius: 14px; background: transparent; min-height: 44px;
+  border: 1.5px solid var(--line); border-radius: 14px; background: transparent; min-height: 45px;
 }
+/* 45, not 44: while the card slides in, a 44 high pick measures 43.999996
+   and the phone check calls it too small to tap (FL012). */
 .pick em {
   font-style: normal; font-size: 11px; font-weight: 700; color: #fff; border-radius: 8px;
   padding: 3px 7px; min-width: 58px; text-align: center; background: var(--sky);
@@ -175,6 +184,35 @@ input:focus { border-color: var(--sky); }
 .day p b { font-size: 11px; font-weight: 700; color: #fff; background: var(--sky); border-radius: 6px;
            padding: 1px 6px; margin-right: 2px; }
 .day .evening { color: var(--ink-2); font-style: italic; }
+
+/* The play-back (T068b): a button on Story, then one scene at a time over
+   the page, with a bar for each scene that fills for its seconds. */
+.replay { display: flex; align-items: center; justify-content: space-between; width: 100%;
+          min-height: 56px; margin: 8px 0 0; padding: 10px 16px; border-radius: 18px;
+          background: var(--card); box-shadow: 0 4px 14px rgba(20, 60, 110, .1); }
+.replay b { font-size: 17px; }
+.replay span { font-weight: 700; color: #fff; background: var(--sky); border-radius: 12px; padding: 6px 14px; }
+.film { position: fixed; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 16px;
+        padding: var(--top) 18px var(--bottom); background: linear-gradient(var(--sky), var(--sky-2) 70%, var(--bg)); }
+.bars { display: flex; gap: 3px; }
+.bars i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .35); overflow: hidden; }
+.bars i::after { content: ''; display: block; height: 100%; width: 0; background: #fff; }
+.bars i.done::after { width: 100%; }
+.bars i.now::after { animation: fill var(--s, 3s) linear forwards; }
+@keyframes fill { to { width: 100%; } }
+.scene { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center;
+         background: var(--card); border-radius: 26px; padding: 24px 22px; cursor: pointer;
+         box-shadow: 0 10px 30px rgba(20, 60, 110, .18); }
+.scene h2 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--sky); }
+.scene h3 { margin: 4px 0 14px; font-size: 26px; }
+.scene p { margin: 0; font-size: 19px; line-height: 1.4; }
+.scene .own { text-align: left; font-size: 17px; }
+.scene.new { animation: card-in 320ms var(--ease-out); }
+.film .act { align-self: center; }
+@media (prefers-reduced-motion: reduce) {
+  .scene.new { animation: none; }
+  .bars i.now::after { animation: none; width: 50%; }
+}
 
 .error { color: var(--bad); text-align: center; margin-top: 14px; }
 

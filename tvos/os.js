@@ -853,7 +853,9 @@
     // the home screen as one thing, for a picture that is see-through.
     const homeParts=()=>screenNow()?.dataset.screen==='home'?{clock:$('#tv-time'),
       parts:$$('#tv-ampm,.mn-top .date,#tv-now'),whole:$('#screen-home')}:{};
-    saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,onToggleLight(name) {
+    // Theme 78 draws the saved island; the screensaver reads it only while
+    // that theme is on (tvos/standby.js islandFeed).
+    saver=window.JarvisStandby?.mount({onWake:activity,home:homeParts,islandRead:()=>api('/island/tv'),onToggleLight(name) {
       const l=lights.find(x=>x.name===name);if(l) setLight({name,on:!l.on});
     },onUnder(id) {
       // A theme under the page: the page goes see-through where the

@@ -29,7 +29,8 @@
 // short lists of steps, and a check three times a second for who is near
 // whom. It uses a list of numbers that is the same on every run, so the town
 // at a given second is the same every time.
-import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong} from './plan.js';
+import {NODES, EDGES, PLACES, PARK, RINGS, RESTS, DOORS, HOUSES, HOUSE, HOMES, SKATE, RAMP, RAIL, CAST, SEA, SQUARE, high, dice, wrongAt, wayWrong,
+  RAILS, RAILWAY, STATIONS, TRACK, TRAIN, PLATFORM, railAt, seatAt} from './plan.js';
 import {makeCat} from './cat.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -50,6 +51,16 @@ for (const [a, b, w] of EDGES) {
   ROOM[a + ' ' + b] = ROOM[b + ' ' + a] = w;
   NEXT_TO[a].push(b); NEXT_TO[b].push(a);
 }
+// The railway (plan.js RAILS): from each platform to the next, the one way
+// the train runs. A leg counts as a short walk (the wait) and a tenth of its
+// length, so a long way round takes the train and a short one the bridge.
+// RAIL_TO names the station a leg ends at.
+const RAIL_TO = {};
+RAILS.forEach(([a, b, long], k) => {
+  const i = AT[a], j = AT[b], cost = 12 + long * 0.1;
+  if (cost < far[i][j]) { far[i][j] = cost; hopTo[i][j] = j; }
+  RAIL_TO[a + ' ' + b] = (k + 1) % STATIONS.length;
+});
 for (let i = 0; i < N; i++) { far[i][i] = 0; hopTo[i][i] = i; }
 for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
   if (far[i][k] + far[k][j] < far[i][j]) { far[i][j] = far[i][k] + far[k][j]; hopTo[i][j] = hopTo[i][k]; }
@@ -130,7 +141,8 @@ export const HIDE_WAYS = HOUSES.map((h, i) => {
 export const STEER = {dead: 0.15, reach: 0.3, most: 30, speed: GAITS.walk.speed * 2.5};
 // The press (T031c2): how near each thing must be for the press to pick it,
 // how long the wave lasts, and how long it sits.
-export const PRESS = {hi: 1.6, sit: 3, pat: 3, kick: 3, wave: 1.6, seconds: 20};
+// `train`: how near the middle of a platform it must stand to wait for the train.
+export const PRESS = {hi: 1.6, sit: 3, pat: 3, kick: 3, wave: 1.6, seconds: 20, train: 2.9};
 // The ball in the park (T031c2b): where it lies at first, how far from there
 // it may roll, how big it is, how fast a kick sends it, and how quickly it
 // slows (its speed falls by this share of itself each second). After `wait`
@@ -197,6 +209,78 @@ export function makeLife({seed = 7} = {}) {
     ball.vx *= k; ball.vz *= k;
   }
 
+  // ---- the train (plan.js RAILWAY) ----
+  // It runs round the ring and stands RAILWAY.stop seconds at each platform.
+  // `s` is how far along the line the engine is, `at` the station it stands
+  // at (-1 on the way), `next` the one it runs to, `left` the seconds it
+  // still stands, and `seats` who sits in each seat.
+  const train = {s: STATIONS[0].s, v: 0, at: 0, next: 1, left: 5, seats: Array(TRAIN.cars * TRAIN.seats.length).fill(null)};
+  function runTrain(dt) {
+    if (train.at >= 0) {
+      train.left -= dt;
+      if (train.left > 0) return;
+      train.next = (train.at + 1) % STATIONS.length; train.at = -1;
+    }
+    const to = STATIONS[train.next].s, togo = ((to - train.s) % TRACK.long + TRACK.long) % TRACK.long;
+    // As fast as the line allows, and slow enough to stop at the platform.
+    train.v = Math.min(RAILWAY.speed, Math.sqrt(2 * RAILWAY.push * togo) + 0.15, train.v + RAILWAY.push * dt);
+    const go = train.v * dt;
+    if (go >= togo) Object.assign(train, {s: to, v: 0, at: train.next, left: RAILWAY.stop});
+    else train.s = (train.s + go) % TRACK.long;
+  }
+  // Where one stands on a platform when it gets off: beside its seat.
+  const alongPlatform = (st, k) => { const turn = railAt(st.s - TRAIN.gap * 1.5)[2]; return [st.at[0] + Math.sin(turn) * k, st.at[1] + Math.cos(turn) * k]; };
+  function platformSpot(st, x, z) {
+    const turn = railAt(st.s - TRAIN.gap * 1.5)[2];
+    return alongPlatform(st, clamp((x - st.at[0]) * Math.sin(turn) + (z - st.at[1]) * Math.cos(turn), -1.6, 1.6));
+  }
+  // Where one waits for the train: its own spot along the platform, so
+  // three who wait do not stand in one another.
+  const waitSpot = (st, who) => alongPlatform(st, ((who.id * 0.618) % 1 - 0.5) * 2.8);
+  // One moment of a ride. `who.rail` is {seat}: -1 while it waits on the
+  // platform of station `from`. It gets on when the train stands there with a
+  // seat free (a short hop, `on` from 0 to 1), sits in its seat as the train
+  // runs, and gets off when the train stands at a station that `leave` says
+  // yes to (a hop down, `off`). true when it stands on that platform.
+  function ride(who, from, leave, dt) {
+    const r = who.rail ??= {seat: -1};
+    who.gait = 'walk';
+    if (r.off) {
+      r.t = Math.min(1, r.t + dt / r.takes);
+      who.x = r.from[0] + (r.to[0] - r.from[0]) * r.t; who.z = r.from[1] + (r.to[1] - r.from[1]) * r.t;
+      who.y = r.up + (PLATFORM - r.up) * r.t + 0.5 * r.t * (1 - r.t) - high(who.x, who.z);
+      if (r.t < 1) return false;
+      who.y = 0; who.rail = null; who.squash = 0.86; who.node = STATIONS[r.at].node;
+      return true;
+    }
+    if (r.seat < 0) {
+      const st = STATIONS[from], n = train.at === from && train.left > 1.2 ? train.seats.indexOf(null) : -1;
+      const [lx, lz] = railAt(st.s - TRAIN.gap * 1.5);
+      who.aim = toward(who, {x: lx, z: lz});   // it looks at the line
+      if (n < 0) return false;
+      train.seats[n] = who.id;
+      const [sx, , sz] = seatAt(train.s, n);
+      Object.assign(r, {seat: n, on: 0, from: [who.x, who.z], up: high(who.x, who.z), takes: hopTime(who.x - sx, who.z - sz)});
+    }
+    const [x, y, z, turn] = seatAt(train.s, r.seat);
+    if (r.on < 1) {
+      r.on = Math.min(1, r.on + dt / r.takes);
+      who.x = r.from[0] + (x - r.from[0]) * r.on; who.z = r.from[1] + (z - r.from[1]) * r.on;
+      who.y = r.up + (y - r.up) * r.on + 0.5 * r.on * (1 - r.on) - high(who.x, who.z);
+      who.aim = turn;
+      return false;
+    }
+    who.x = x; who.z = z; who.y = y - high(x, z); who.aim = who.turn = turn;
+    if (train.at < 0 || !leave(train.at)) return false;
+    train.seats[r.seat] = null;
+    const to = platformSpot(STATIONS[train.at], x, z);
+    Object.assign(r, {off: true, t: 0, seat: -1, at: train.at, from: [x, z], up: y, to, takes: hopTime(to[0] - x, to[1] - z)});
+    return false;
+  }
+  const seated = who => !!who.rail && who.rail.seat >= 0 && who.rail.on >= 1;
+  // A hop on or off takes longer to a far seat, so nobody shoots along the platform.
+  const hopTime = (dx, dz) => Math.max(0.4, Math.hypot(dx, dz) / 3.2);
+
   // ---- the 50 ----
   const folk = CAST.map(c => {
     const who = {
@@ -205,7 +289,8 @@ export function makeLife({seed = 7} = {}) {
       x: c.x, z: c.z, y: 0, turn: c.turn, aim: c.turn,
       node: nearestNode(c.x, c.z), place: null, rose: -1, in: null, plan: [], step: null, free: false, carry: null, hidden: false,
       side: 0.12 + rnd() * 0.16, pace: 0.88 + rnd() * 0.22, quiet: 0, last: '', phase: rnd(), gait: 'walk', bob: rnd() * 9, squash: 1, push: 0, cheer: 0,
-      show: {pose: 'stand', flip: false, x: c.x, y: 0, z: c.z, turn: c.turn, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, hidden: false, high: 1.2},
+      rail: null,   // on a platform or on the train: {seat, ...} (see `ride`)
+      show: {pose: 'stand', flip: false, x: c.x, y: 0, z: c.z, turn: c.turn, lean: 0, roll: 0, squash: 1, bubble: null, carry: null, hidden: false, high: 1.2, ride: false},
     };
     if (who.job === 'skater') who.sk = {h: c.turn + Math.PI / 2, v: 1.2, vy: 0, air: false, rail: false, spin: 0, lean: 0, land: 0, dir: c.id % 2 ? 1 : -1, stance: 1, lap: 0.72 + rnd() * 0.3};
     return who;
@@ -227,11 +312,20 @@ export function makeLife({seed = 7} = {}) {
     for (const g of games) g.players = g.players.filter(p => p !== who);
     who.plan = []; who.step = null; who.free = false;
     who.y = 0; who.hidden = false;
+    // One on the train stands on the nearest platform: nobody is left over the water.
+    if (who.rail) {
+      if (who.rail.seat >= 0) {
+        train.seats[who.rail.seat] = null;
+        const st = STATIONS.reduce((a, b) => Math.hypot(a.at[0] - who.x, a.at[1] - who.z) < Math.hypot(b.at[0] - who.x, b.at[1] - who.z) ? a : b);
+        [who.x, who.z] = platformSpot(st, who.x, who.z); who.node = st.node;
+      }
+      who.rail = null;
+    }
   }
   // May a friend stop it, or call it to join in?
   function isOpen(who) {
     const s = who.step;
-    return who.free && !who.hidden && !!s
+    return who.free && !who.hidden && !who.rail && !!s
       && (s.kind === 'walk' ? !s.exact && s.gait === 'walk' && !s.with : s.kind === 'hold' && s.open && who.place === null);
   }
   // Those who can be asked to join: out, alone, walking or standing about.
@@ -245,9 +339,27 @@ export function makeLife({seed = 7} = {}) {
   function walk(who, from, to, then = [], o = {}) {
     let names = route(from, to);
     // One that is already out on a way does not go back to the point it left.
-    if (o.short && names.length > 1 && gap(who, point(NODES[names[1]])) < howFar(names[0], names[1])) names = names.slice(1);
+    // (Not where the straight way to the next point is no way at all: beside a
+    // bridge it would be over the water.)
+    if (o.short && names.length > 1 && gap(who, point(NODES[names[1]])) < howFar(names[0], names[1]) && !wayWrong(who.x, who.z, ...NODES[names[1]])) names = names.slice(1);
     const side = o.with ? -(0.16 + o.with.side) : o.side ?? who.side;   // two who walk together: one on each side of the way
-    return {kind: 'walk', pts: [...lanePoints(names, side), ...then.map(p => point(p))], i: 0, gait: o.gait || 'walk', with: o.with || null, behind: o.behind ?? 0.35};
+    const lane = lanePoints(names, side), pts = [lane[0]];
+    // A leg by train ends in the middle of the next platform. Before it the
+    // walker goes through the middle of its platform to its own spot to wait
+    // (a straight line from the walk to that spot would cut over the water).
+    for (let k = 1; k < names.length; k++) {
+      const to = RAIL_TO[names[k - 1] + ' ' + names[k]];
+      if (to !== undefined) {
+        const from = STATIONS[(to + STATIONS.length - 1) % STATIONS.length];
+        if (pts[pts.length - 1].rail === undefined) {
+          Object.assign(pts[pts.length - 1], {x: from.at[0], z: from.at[1]});
+          pts.push(point(waitSpot(from, who)));
+        }
+        Object.assign(lane[k], {x: NODES[names[k]][0], z: NODES[names[k]][1], rail: to});
+      }
+      pts.push(lane[k]);
+    }
+    return {kind: 'walk', pts: [...pts, ...then.map(p => point(p))], i: 0, gait: o.gait || 'walk', with: o.with || null, behind: o.behind ?? 0.35};
   }
   const walkTo = (who, to, then, o = {}) => walk(who, who.node, to, then, {short: who.place === null && who.rose !== now, ...o});
   const along = (pts, gait, more) => ({kind: 'walk', pts, i: 0, gait, exact: true, ...more});   // straight through these points, round nobody
@@ -351,8 +463,10 @@ export function makeLife({seed = 7} = {}) {
   // ---- what to do next ----
   const LEISURE = [
     ['stroll', 3], ['bench', 1.6], ['rim', 1.1], ['pond', 1.2], ['grass', 1.4], ['beach', 1.6], ['view', 1.7], ['watch', 1.3], ['stall', 0.9], ['swing', 0.5], ['home', 2.0],
-    ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5],
+    ['visit', 2.4], ['ring', 1.0], ['tag', 0.9], ['deliver', 0.8], ['sweep', 0.5], ['trip', 1.5],
   ];
+  // Where a ride on the train ends: a few points near each platform.
+  const TRIP_ENDS = {town: ['wa0', 'vl', 'l9', 'l8'], key: ['pk2', 'pk3', 'pk4', 'kb0'], far: ['fv3', 'fv4', 'fv2', 'fb0'], city: ['cp1', 'c21', 'ck0', 'cw0', 'cp3']};
   const LIKES = {home: 'home', visit: 'talk', ring: 'talk', tag: 'play', deliver: 'work', sweep: 'work'};
   function sitSomewhere(who, kind) {
     const spots = PLACES.filter(p => p.kind === kind && free(p.id) && (!who.link || p.pose === 'stand'));
@@ -377,6 +491,16 @@ export function makeLife({seed = 7} = {}) {
     },
     bench: who => sitSomewhere(who, 'bench'), rim: who => sitSomewhere(who, 'rim'), pond: who => sitSomewhere(who, 'pond'),
     grass: who => sitSomewhere(who, 'grass'), beach: who => sitSomewhere(who, 'beach'), stall: who => sitSomewhere(who, 'stall'), swing: who => sitSomewhere(who, 'swing'), view: who => sitSomewhere(who, 'view'), watch: who => sitSomewhere(who, 'watch'),
+    // A ride on the train: to the nearest platform, round to another one,
+    // and a look about there.
+    trip(who) {
+      if (who.link) return false;
+      const a = STATIONS.reduce((p, q) => howFar(who.node, p.node) <= howFar(who.node, q.node) ? p : q);
+      if (howFar(who.node, a.node) > 48) return false;
+      const b = pick(STATIONS.filter(st => st !== a));
+      who.plan = [...leave(who), walkTo(who, a.node), walk(who, a.node, b.node), walk(who, b.node, pick(TRIP_ENDS[b.name])), hold('stand', span(2, 6), {look: 'about'})];
+      return true;
+    },
     // Its own home, or now and then the home of a friend.
     home(who) {
       const pals = [...who.friends].map(id => folk[id]).filter(o => o.job === 'folk' && o.home !== who.home);
@@ -553,6 +677,10 @@ export function makeLife({seed = 7} = {}) {
     if (!who || !who.order || who.hidden) return;
     if (!way) { who.stick = null; return; }
     const k = Math.min(1, Math.hypot(way[0], way[1]));
+    // On the train, or waiting for it: a push says "off at the next platform"
+    // (or "no train after all"). Not in the first second, while the hand that
+    // pressed Do may still hold the stick.
+    if (who.step && who.step.kind === 'train') { if (k >= STEER.dead && now - who.step.since > 1) who.step.leave = true; return; }
     if (!(who.step && who.step.kind === 'steer') && !who.plan.some(s => s.kind === 'steer')) {
       // On its way out of a door (an order woke it at night, F014), it
       // finishes the step out first: steered from inside the walls, every
@@ -608,6 +736,18 @@ export function makeLife({seed = 7} = {}) {
     const who = folk[i];
     if (!who || !who.order || who.hidden) return null;
     const steered = (who.step && who.step.kind === 'steer') || who.plan.some(s => s.kind === 'steer');
+    // On the train: off at the next platform. On a platform: wait for the
+    // train and get on (it gets off where the stick or Do next says so).
+    if (who.step && who.step.kind === 'train') { who.step.leave = true; return 'train'; }
+    const stop = STATIONS.findIndex(st => Math.hypot(st.at[0] - who.x, st.at[1] - who.z) <= PRESS.train && Math.abs(high(who.x, who.z) - PLATFORM) < 0.06);
+    if (stop >= 0) {
+      if (who.step && who.step.kind === 'steer') { who.node = STATIONS[stop].node; who.stick = null; }
+      const off = leave(who);
+      release(who); clear(who); who.round = null;
+      who.plan = [...off, {kind: 'train', from: stop, since: now}, {kind: 'steer'}];
+      who.free = false;
+      return 'train';
+    }
     const near = [];
     for (const o of folk) if (o !== who && !o.hidden && !o.sk && o.y < 0.3) near.push({kind: 'hi', d: gap(who, o), o});
     for (const p of PLACES) if ((p.pose === 'perch' || p.pose === 'sit') && free(p.id)) near.push({kind: 'sit', d: Math.hypot(p.at[0] - who.x, p.at[1] - who.z), id: p.id});
@@ -950,6 +1090,8 @@ export function makeLife({seed = 7} = {}) {
     let mx = dx - dz * who.push * 1.1, mz = dz + dx * who.push * 1.1;
     const ml = Math.hypot(mx, mz), go = Math.min(d, speed * slow * dt);
     mx /= ml; mz /= ml;
+    // Never round somebody into the water: on a bridge it keeps straight on.
+    if (Math.abs(who.push) > 0.02 && high(who.x + mx * 0.35, who.z + mz * 0.35) <= SEA + 0.3) { mx = dx; mz = dz; }
     who.x += mx * go; who.z += mz * go;
     who.aim = Math.atan2(mx, mz);
     who.phase = (who.phase + go / GAITS[gait].stride) % 1;
@@ -966,6 +1108,20 @@ export function makeLife({seed = 7} = {}) {
     switch (s.kind) {
       case 'walk': {
         const goal = s.pts[s.i], last = s.i === s.pts.length - 1;
+        if (goal.rail !== undefined) {
+          // By train to the next platform. One whose next leg is by train
+          // too keeps its seat there.
+          const to = goal.rail, on = s.pts[s.i + 1];
+          const stays = seated(who) && train.at === to && on && on.rail !== undefined;
+          if (!stays && !ride(who, (to + STATIONS.length - 1) % STATIONS.length, st => st === to, dt)) return false;
+          who.node = goal.node; s.best = undefined;
+          // Off the train: it walks to the middle of the platform first, so
+          // its way on never cuts a corner over the water. (At the end of
+          // this walk the next one starts from that middle by itself.)
+          if (!stays && !last) { goal.rail = undefined; return false; }
+          s.i++;
+          return s.i >= s.pts.length;
+        }
         let speed = GAITS[s.gait].speed * (s.gait === 'ride' ? 1 : who.pace);
         // Keep beside (or a little behind) the one it walks with.
         const lead = s.with && s.with.step && s.with.step.kind === 'walk' ? s.with : null;
@@ -1026,6 +1182,9 @@ export function makeLife({seed = 7} = {}) {
       case 'call': s.fn(who); return true;
       case 'tag': return tag(who, s, dt);
       case 'steer': return steerStep(who, s, dt);
+      case 'train':   // a player's ride: off where the stick or Do says so
+        if (s.leave && who.rail && who.rail.seat < 0 && !who.rail.off) { who.rail = null; return true; }   // it waited, and goes after all
+        return ride(who, s.from, () => !!s.leave, dt);
       case 'skate': return skate(who, s, dt);
     }
     return true;
@@ -1038,7 +1197,8 @@ export function makeLife({seed = 7} = {}) {
     who.squash += (1 - who.squash) * Math.min(1, 9 * dt);
     who.bob += dt;
     const hopping = 0.13 * Math.abs(Math.sin(who.bob * 9));
-    if (s && (s.kind === 'walk' || ((s.kind === 'tag' || s.kind === 'steer') && s.moving)) && who.gait !== 'ride') {
+    if (who.rail) pose = seated(who) ? 'perch' : 'stand';   // in its seat on the train, or on the platform
+    else if (s && (s.kind === 'walk' || ((s.kind === 'tag' || s.kind === 'steer') && s.moving)) && who.gait !== 'ride') {
       // On foot: the four pictures of a step, a small rise and fall, a lean.
       const G = GAITS[who.gait], f = G.frames[Math.floor(who.phase * 4) % 4];
       pose = f[0]; flip = f[1];
@@ -1092,7 +1252,7 @@ export function makeLife({seed = 7} = {}) {
     if (sk) sk.h = wrap(sk.h);
     const pack = packFor(who, pose);
     Object.assign(who.show, {pose: pack, flip: pack === pose && flip, x: who.x, y, z: who.z, turn: who.turn + sway, lean, roll, squash: who.squash,
-      bubble, carry: who.carry, hidden: who.hidden, high: HIGH[pack] || 1.2});
+      bubble, carry: who.carry, hidden: who.hidden, high: HIGH[pack] || 1.2, ride: seated(who)});
   }
 
   // ---- the town opens: each one goes on from its place in the still picture ----
@@ -1125,13 +1285,19 @@ export function makeLife({seed = 7} = {}) {
     now += dt;
     events.length = 0;
     tickChats();
+    runTrain(dt);
     for (const who of folk) {
+      const x0 = who.x, z0 = who.z;
       for (let turns = 0; turns < 8; turns++) {
         if (!who.step) {
           if (!who.plan.length) decide(who);
           who.step = who.plan.shift();
           if (!who.step) break;
         }
+        // One move a frame: a walk that ends where the next one starts
+        // (often back the other way) waits for the next frame, so the feet
+        // never show two steps for one.
+        if (turns && who.step.kind === 'walk' && (who.x !== x0 || who.z !== z0)) break;
         if (!run(who, who.step, dt)) break;
         who.step = null;
       }
@@ -1168,8 +1334,10 @@ export function makeLife({seed = 7} = {}) {
     cat.tick(dt);
     const who = folk[i];
     if (!who) return;
+    const x0 = who.x, z0 = who.z;
     for (let turns = 0; turns < 8; turns++) {
       if (!who.step) who.step = who.plan.shift();
+      if (turns && who.step && who.step.kind === 'walk' && (who.x !== x0 || who.z !== z0)) break;   // one move a frame, as in `step`
       if (!who.step || !run(who, who.step, dt)) break;
       who.step = null;
     }
@@ -1177,7 +1345,8 @@ export function makeLife({seed = 7} = {}) {
   }
 
   return {
-    folk, cat, ball, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
+    folk, cat, ball, train, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
+    trainRing: TRACK.long,   // how long the train's ring is (mirror.js turns the train on it)
     // Is Smiski `i` on its way to the day's moment, or playing it now?
     acting: i => !!folk[i] && [folk[i].step, ...folk[i].plan].some(s => s && s.act),
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
@@ -1187,7 +1356,7 @@ export function makeLife({seed = 7} = {}) {
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
     // What each one does now, in a word (for a check of the town).
-    doing: () => folk.map(w => w.hidden ? 'home' : !w.step ? 'none' : w.step.kind !== 'hold' ? (w.step.kind === 'walk' ? w.step.gait : w.step.kind + (w.step.move ? ':' + w.step.move : ''))
+    doing: () => folk.map(w => w.hidden ? 'home' : w.rail ? 'train' : !w.step ? 'none' : w.step.kind !== 'hold' ? (w.step.kind === 'walk' ? w.step.gait : w.step.kind + (w.step.move ? ':' + w.step.move : ''))
       : w.step.chat && w.step.chat.start !== null ? 'talk' : w.step.pose === 'ride' ? 'rest' : w.step.pose),
   };
 }

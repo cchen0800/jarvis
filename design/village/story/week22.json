@@ -28,7 +28,7 @@
       "answers": {
         "comfort": "One day in the box is allowed. You know the way out.",
         "teach": "Hide if you need to. Then come and tell me why.",
-        "laugh": "Your feet stick out now. You grew."
+        "laugh": "A day in the box. The box missed you."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You said yes. You did it the way you did your first hi.",
         "teach": "A big yes needs a small rest after. Go home and sleep.",
-        "laugh": "Your first hi made Mochi drop a spoon. This yes knocked over a mayor."
+        "laugh": "Your first hi was tiny. This yes, the whole island heard."
       }
     },
     {
@@ -195,14 +195,14 @@
         "oops": "{name} tries the salute and bows too low. It ends up sitting on the steps, saluting the sky."
       },
       "evening": {
-        "great": "The new salute is a hand up, a bow and a wave. Sir Tibb said indeed after each part.",
+        "great": "I practised in front of my mirror. My wave is the best part.",
         "ok": "The new salute has three parts. At part two, Sir Gorran's hat fell off, and Sir Tibb caught it.",
         "oops": "I tried the new salute and bowed too low. I ended up on the steps, saluting the sky."
       },
       "answers": {
         "comfort": "They made a salute for you. That is how guards say they are proud.",
         "teach": "Learn their salute. It will mean a lot to them.",
-        "laugh": "Three parts, one hat on the floor. Sir Gorran will practise again."
+        "laugh": "A salute made just for you. Do it in the mirror, with feeling."
       }
     }
   ]

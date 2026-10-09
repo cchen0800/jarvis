@@ -2,7 +2,7 @@
 // that nobody walks into the sea, stands inside a house, or gets stuck.
 //   node design/village/life_check.mjs [seconds]
 import {readFileSync} from 'node:fs';
-import {NODES, HOUSES, HOUSE, HOMES, POND, DOORS, PLACES, CAST, TOWER, LIGHT, PEAK, MILL, SEA, high} from './plan.js';
+import {NODES, HOUSES, HOUSE, HOMES, POND, DOORS, PLACES, CAST, TOWER, LIGHT, PEAK, MILL, SEA, high, isleAt} from './plan.js';
 import {makeLife, route, howFar, HIDE_WAYS, PIER_SPOTS, GAITS} from './life.js';
 import {makeGame, NAMES, LINE} from './game.js';
 import {makeClose, closeK, eye, inside, clear, CLOSE, ROOF} from './close.js';
@@ -48,7 +48,7 @@ function nekoSee(cat, t) {
 // step it went (`phase`) times the ground one whole step covers (`stride`).
 // Call `see()` after each step of the town; `fps` is its steps a second.
 function watchWalks(town, who, fps) {
-  const was = town.folk.map(w => ({x: w.show.x, y: w.show.y, z: w.show.z, hidden: w.show.hidden, phase: w.phase}));
+  const was = town.folk.map(w => ({x: w.show.x, y: w.show.y, z: w.show.z, hidden: w.show.hidden, phase: w.phase, rail: !!w.rail}));
   const legs = town.folk.map(() => ({feet: 0, ground: 0, n: 0}));
   const sum = {worst: 0, seconds: 0, off: 0};
   return {sum, see(t) {
@@ -56,10 +56,10 @@ function watchWalks(town, who, fps) {
       const s = w.show, p = was[i], leg = legs[i];
       if (!s.hidden && !p.hidden) {
         const m = Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z);
-        sum.worst = Math.max(sum.worst, m);
-        if (m > 0.4) fail(`${who} ${i} pops ${m.toFixed(2)} in one frame (${w.step?.kind}, ${s.pose}), t=${t.toFixed(1)}`);
+        if (!s.ride) sum.worst = Math.max(sum.worst, m);   // one in its seat moves as fast as the train
+        if (m > 0.4 && !s.ride) fail(`${who} ${i} pops ${m.toFixed(2)} in one frame (${w.step?.kind}, ${s.pose}), t=${t.toFixed(1)}`);
         const g = GAITS[w.gait];
-        const walking = w.step?.kind === 'walk' || (w.step?.kind === 'steer' && w.step.moving);   // a steered walk too (T031)
+        const walking = (w.step?.kind === 'walk' && !w.rail && !p.rail) || (w.step?.kind === 'steer' && w.step.moving);   // a steered walk too (T031)
         if (walking && w.gait !== 'ride' && g) {
           leg.feet += ((w.phase - p.phase) % 1 + 1) % 1 * g.stride;
           leg.ground += Math.hypot(s.x - p.x, s.z - p.z);
@@ -73,7 +73,7 @@ function watchWalks(town, who, fps) {
           }
         } else leg.feet = leg.ground = leg.n = 0;
       } else leg.feet = leg.ground = leg.n = 0;
-      Object.assign(p, {x: s.x, y: s.y, z: s.z, hidden: s.hidden, phase: w.phase});
+      Object.assign(p, {x: s.x, y: s.y, z: s.z, hidden: s.hidden, phase: w.phase, rail: !!w.rail});
     });
   }};
 }
@@ -82,7 +82,12 @@ function watchWalks(town, who, fps) {
 // gait the feet are this far apart, front to back, in the pose's numbers
 // (POSES in smiski.js) times SIZE. One whole turn of the legs is two steps,
 // so `stride` is two such gaps, within 15%. smiski.js loads the three.js
-// library, which node here does not have, so the check reads its text. Run and sweep wait for FT003b.
+// library, which node here does not have, so the check reads its text.
+// A run has a moment in the air, so a turn of its legs may reach further
+// than two drawn steps; a sweep shuffles, so its turn reaches less (FT003b).
+// Each gait has its own band of `stride` over two drawn steps. Today a run
+// is 1.37 and a sweep 0.72, and either one 30% off falls out of its band.
+const BANDS = {walk: [0.85, 1.15], lug: [0.85, 1.15], march: [0.85, 1.15], run: [1.15, 1.6], sweep: [0.55, 0.9]};
 const POSE_TEXT = readFileSync(new URL('./smiski.js', import.meta.url), 'utf8');
 function feetApart(pose) {
   const body = POSE_TEXT.match(new RegExp(`\\n  ${pose}: \\{([^}]*)\\}`))?.[1] || '';
@@ -90,12 +95,12 @@ function feetApart(pose) {
   return Math.abs(z('L') - z('R')) * SIZE;
 }
 const drawn = {};
-for (const gait of ['walk', 'lug', 'march']) {
+for (const [gait, [lo, hi]] of Object.entries(BANDS)) {
   const pose = PACKS[GAITS[gait].frames[0][0]]?.pose, gap = feetApart(pose);
   if (!(gap > 0.05)) { fail(`the ${gait} pose (${pose}) has no feet apart to measure`); continue; }
   const r = GAITS[gait].stride / (2 * gap);
   drawn[gait] = r;
-  if (Math.abs(r - 1) > 0.15) fail(`a ${gait} turn covers ${GAITS[gait].stride} but the drawn legs reach ${(2 * gap).toFixed(2)}`);
+  if (!(r >= lo && r <= hi)) fail(`a ${gait} turn covers ${GAITS[gait].stride} but the drawn legs reach ${(2 * gap).toFixed(2)} (${r.toFixed(2)}, not ${lo} to ${hi})`);
 }
 
 const seconds = +process.argv[2] || 1200, life = makeLife();
@@ -154,7 +159,8 @@ HOMES.forEach((house, n) => {
   for (const [state, to] of n % 2 ? STATES : [...STATES].reverse()) {
     told.drive(i, {state, to, house, wear: {tee: true, beanie: true}});
     told.drive(i, {state, to, house});   // the same order again changes nothing
-    run(90, i);
+    // One that wandered over a bridge to another island has a long way back.
+    run(isleAt(told.folk[i].x, told.folk[i].z) ? 240 : 90, i);
     const w = told.folk[i], d = (a, b) => Math.hypot(w.x - a, w.z - b);
     const ok = state === 'walk' ? d(...NODES[to]) < 0.4
       : state === 'pier' ? !w.hidden && (PIER_SPOTS.includes(w.place) ? d(...PLACES[w.place].at) < 0.05 : d(0, 23.3) < 0.3)
@@ -301,7 +307,7 @@ console.log('the named ones, seconds of 600 near their place:', named.filter(([i
     }
   }
   // `inside` skips the ground over ROOF, so no ground may be higher.
-  for (let x = -40; x <= 40; x += 0.2) for (let z = -30; z <= 30; z += 0.2) if (high(x, z) > ROOF) { fail(`the ground at ${x.toFixed(1)}, ${z.toFixed(1)} is over the close camera's roof ${ROOF}`); break; }
+  for (let x = -100; x <= 110; x += 0.25) for (let z = -70; z <= 40; z += 0.25) if (high(x, z) > ROOF) { fail(`the ground at ${x.toFixed(1)}, ${z.toFixed(1)} is over the close camera's roof ${ROOF}`); break; }
   if (blind > stayed * 0.03) fail(`a house hid the found Smiski for ${(blind / stayed * 100).toFixed(1)}% of the stay, over 3%`);
   if (nearest < CLOSE.far - 0.01 || worst > CLOSE.far + 0.01) fail(`the close camera was ${nearest.toFixed(1)} to ${worst.toFixed(1)} from the Smiski, not ${CLOSE.far}`);
   // Find acts once for each new counter, and not at all with no message.

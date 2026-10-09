@@ -57,7 +57,7 @@
       "answers": {
         "comfort": "Looking down is the hard part. You did it.",
         "teach": "Watch your feet going down, not the town.",
-        "laugh": "You took a gull's seat. Bold."
+        "laugh": "From up there, the whole town fits in your hand."
       }
     },
     {
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "Slow is still up.",
         "teach": "Rest at each turn. Then go again.",
-        "laugh": "Stuck in a line behind a cat. Very serious."
+        "laugh": "Two flights with a cat. The cat did not carry anything."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "You waved first. That is new for you.",
         "teach": "A light at night means a home. Remember where.",
-        "laugh": "A wave from a mountain. Very long distance."
+        "laugh": "Someone lives up there. Very long walk to the shop."
       }
     },
     {
@@ -144,7 +144,7 @@
       "answers": {
         "comfort": "You went higher than you ever went.",
         "teach": "Look up from there. The hut is next.",
-        "laugh": "Your house is a dot. You live in a dot."
+        "laugh": "Your legs will tell you about those stairs tomorrow."
       }
     },
     {
@@ -173,7 +173,7 @@
       "answers": {
         "comfort": "A long line needs every spot. Yours too.",
         "teach": "Pass with two hands. You spill less.",
-        "laugh": "That bucket got a tour of the island."
+        "laugh": "A line of buckets the whole way. The pond will be so pleased."
       }
     },
     {
@@ -195,14 +195,14 @@
         "oops": "{name} sings so loud it forgets to pass. Six buckets wait behind it."
       },
       "evening": {
-        "great": "I made up a bucket song, and the whole line sang it. Kabu sang the low part!",
+        "great": "That song is still stuck in my head. I sang it in the bath, both parts.",
         "ok": "I started a song. Only the twins sang, but they sang very loud.",
         "oops": "I sang so loud I forgot to pass. Six buckets piled up behind me."
       },
       "answers": {
-        "comfort": "You got the whole line moving. That was you.",
+        "comfort": "You sang, and the line heard you. That was you.",
         "teach": "A song makes a long job go faster.",
-        "laugh": "Six buckets waited for your song. A real crowd."
+        "laugh": "A bucket song. The island has a new hit."
       }
     }
   ]

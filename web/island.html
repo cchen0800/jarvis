@@ -40,6 +40,7 @@
       <h2 id="card-title"></h2>
       <p id="card-text"></p>
       <ul class="own" id="card-own" hidden></ul>
+      <div class="reply" id="card-reply" hidden><p id="reply-you"></p><p id="reply-it"></p></div>
       <div class="picks" id="picks"></div>
     </article>
     <div class="later" id="later" hidden></div>
@@ -48,8 +49,20 @@
 
   <section id="story" hidden>
     <header class="top"><b>Story</b><span id="story-week"></span></header>
+    <button class="replay" id="replay" hidden><b>180 days</b><span>Play</span></button>
     <p class="empty" id="story-empty" hidden>No days yet.</p>
     <ol class="path" id="path"></ol>
+  </section>
+
+  <section class="film" id="film" role="dialog" aria-label="180 days" hidden>
+    <div class="bars" id="film-bars"></div>
+    <article class="scene" id="scene">
+      <h2 id="scene-title"></h2>
+      <h3 id="scene-day"></h3>
+      <p id="scene-text"></p>
+      <ul class="own" id="scene-lines" hidden></ul>
+    </article>
+    <button class="act" id="film-close">Close</button>
   </section>
 
   <p class="error" id="error" role="alert" hidden></p>

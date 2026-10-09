@@ -58,8 +58,12 @@
     busy = true;
     oops(null);
     try {
-      draw(await call('/island/act', body));
+      const v = await call('/island/act', body);
+      draw(v);
       if (FX[body.action]) fx(FX[body.action]);
+      // Your evening answer: the sign the server named for it (F017).
+      const heard = v.card && v.card.answer;
+      if (body.action === 'answer' && heard && SIGN_FX[heard.sign]) fx(SIGN_FX[heard.sign]);
     } catch (e) { oops(e); }
     busy = false;
   }
@@ -67,6 +71,7 @@
   // What a tap shows once the server took it (T018): a heart for a pat, a
   // snack that is eaten. Drawing only: the server already said yes.
   const FX = {pat: ['heart', '♥'], snack: ['snack', '🍙']};
+  const SIGN_FX = {heart: ['heart', '♥'], nod: ['heart nod', '✓'], note: ['heart note', '♪']};
   function fx([kind, mark]) {
     const box = $('me-box'), el = document.createElement('span');
     el.className = 'fx ' + kind;
@@ -135,6 +140,12 @@
       return li;
     }));
     $('card-own').hidden = !(v.card.own || []).length;
+    // Your answer, and how your Smiski took it.
+    const heard = v.card.answer;
+    $('reply-you').textContent = heard && heard.you ? 'You: ' + heard.you : '';
+    $('reply-you').hidden = !(heard && heard.you);
+    $('reply-it').textContent = heard ? heard.reply : '';
+    $('card-reply').hidden = !heard;
     $('picks').replaceChildren(...v.picks.map(p => {
       const key = p.tone || p.pick;
       const b = button('', 'pick ' + key, () => act(p.tone ? {action: 'pep', tone: p.tone} : {action: 'answer', pick: p.pick}));
@@ -200,6 +211,63 @@
     }));
   }
 
+  // The play-back (T068b): after the feast, the Story tab offers the 180
+  // days again, from GET /island/playback. Each scene shows for its
+  // `seconds`; a tap on the scene goes on, Close stops. The scenes, their
+  // order and their time are the server's.
+  const SCENES = {first: 'The first day', friend: 'A new friend', feast: 'A feast', speech: 'The speech'};
+  let film = null;
+
+  function drawReplay(v) {
+    film = v.ready && v.scenes.length ? {scenes: v.scenes, at: 0, timer: 0} : null;
+    $('replay').hidden = !film;
+  }
+
+  function scene(i) {
+    clearTimeout(film.timer);
+    if (i >= film.scenes.length) return closeFilm();
+    film.at = i;
+    const s = film.scenes[i];
+    $('scene-title').textContent = SCENES[s.kind] || '';
+    $('scene-day').textContent = 'Day ' + s.day;
+    $('scene-text').textContent = s.text || '';
+    $('scene-text').hidden = !s.text;
+    $('scene-lines').replaceChildren(...(s.lines || []).map(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }));
+    $('scene-lines').hidden = !(s.lines || []).length;
+    $('film-bars').querySelectorAll('i').forEach((b, k) => {
+      b.className = k < i ? 'done' : k === i ? 'now' : '';
+      b.style.setProperty('--s', (s.seconds || 3) + 's');
+    });
+    $('scene').classList.remove('new');
+    void $('scene').offsetWidth;   // so the slide starts again
+    $('scene').classList.add('new');
+    film.timer = setTimeout(() => scene(i + 1), (s.seconds || 3) * 1000);
+  }
+
+  function openFilm() {
+    if (!film) return;
+    $('film-bars').replaceChildren(...film.scenes.map(() => document.createElement('i')));
+    $('film').hidden = false;
+    $('story').hidden = $('tabs').hidden = true;   // the scene has the screen to itself
+    scene(0);
+  }
+
+  function closeFilm() {
+    if (film) clearTimeout(film.timer);
+    if ($('film').hidden) return;
+    $('film').hidden = true;
+    $('tabs').hidden = false;
+    $('story').hidden = tab !== 'story';
+  }
+
+  $('replay').addEventListener('click', openFilm);
+  $('scene').addEventListener('click', () => film && scene(film.at + 1));
+  $('film-close').addEventListener('click', closeFilm);
+
   let tab = 'today';
   async function show(name) {
     tab = name;
@@ -207,8 +275,13 @@
     $('today').hidden = name !== 'today';
     $('story').hidden = name !== 'story';
     oops(null);
+    if (name !== 'story') closeFilm();
     if (name === 'story') {
-      try { drawStory(await call('/island/story')); } catch (e) { oops(e); }
+      try {
+        const [story, back] = await Promise.all([call('/island/story'), call('/island/playback')]);
+        drawStory(story);
+        drawReplay(back);
+      } catch (e) { oops(e); }
     }
   }
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => show(t.dataset.tab)));
@@ -243,6 +316,7 @@
   addEventListener('online', () => {
     online();
     oops(null);
+    if (!$('film').hidden) return;   // a scene plays: it keeps the screen
     if ($('status').hidden && tab === 'story') show('story');
     else load();
   });

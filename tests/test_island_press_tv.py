@@ -80,8 +80,15 @@ class Press(unittest.TestCase):
         return out
 
     def test_by_a_bench_it_sits(self):
-        # A step from the bench by the guards' hall, with nobody near.
-        out = self.run_node("life => [-5.3, -9.15]")
+        # Where a sitter steps up to a bench on the town's island that has
+        # both seats free and nobody near. (Which bench is free after a
+        # minute of the town depends on everything else the town does: on
+        # 2026-10-09 two Smiskis sat on the one by the guards' hall.)
+        out = self.run_node("life => { const taken = new Set(life.folk.map(w => w.place));"
+                            " const pl = p.PLACES.find((q, k) => q.kind === 'bench' && Math.abs(q.at[0]) < 28 && Math.abs(q.at[1]) < 18"
+                            " && !taken.has(k) && (q.next === undefined || !taken.has(q.next))"
+                            " && life.folk.every(w => w.hidden || Math.hypot(w.x - q.via[0], w.z - q.via[1]) > 1.8));"
+                            " return [pl.via[0], pl.via[1]]; }")
         self.assertEqual(out["kind"], "bench", "it did not sit on the bench")
 
     def test_by_tj_it_pats_him(self):

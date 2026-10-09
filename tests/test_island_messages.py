@@ -132,9 +132,14 @@ class TheBedroom(unittest.TestCase):
 
 class TheSavedIslandsMessage(unittest.TestCase):
     def test_no_smiski_yet_is_an_empty_town(self) -> None:
-        self.assertEqual(island.tv(island.new(7), at(9)),
+        empty = island.new(7)
+        self.assertEqual(island.tv(empty, at(9)),
                          {"v": 1, "smiskis": [], "hill": {"day": 0, "here": True, "does": None},
-                          "feast": None})
+                          "feast": None, "weather": "sun", "named": island.named(empty),
+                          "arrival": False})
+        # FD002: with no owner yet, the folk are at home and Tofu is not here.
+        self.assertEqual(island.named(empty)["mochi"]["at"], "c4")
+        self.assertIsNone(island.named(empty)["tofu"]["at"])
 
     def test_it_holds_the_smiski_and_no_typed_text_but_the_name(self) -> None:
         isl = play_to(started(), "moment")

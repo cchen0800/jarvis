@@ -34,6 +34,32 @@
 @keyframes sk-pop{0%{opacity:0;transform:rotate(var(--a)) translateY(0) scale(.4)}
   8%{opacity:1}60%{opacity:.9}100%{opacity:0;transform:rotate(var(--a)) translateY(-7vw) scale(.8)}}
 .sk-lantern::before{content:"";position:absolute;left:30%;right:30%;top:-.35vw;height:.4vw;border-radius:.1vw;background:#4a3326}
+/* Rain and a storm (T027b): a grey veil and two sheets of slanted drops that slide down, under the names.
+   Not drawn at all on a dry day; on a wet one only a transform moves, so the page compositor does the work. */
+.sk-rain{position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;background:rgba(70,90,110,.16)}
+.sk-rain.rain,.sk-rain.storm{display:block;animation:sk-wet 4s}
+.sk-rain.storm{background:rgba(30,40,60,.38)}
+.sk-drops{position:absolute;left:-15%;right:-15%;top:-260px;bottom:0;transform:rotate(12deg);will-change:transform;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='130' height='130'%3E%3Cg stroke='%23e6f0ff' stroke-width='2.4' stroke-linecap='round' opacity='.7'%3E%3Cpath d='M12 8v26M58 52v24M96 18v28M34 88v22M80 96v24M118 70v20'/%3E%3C/g%3E%3C/svg%3E");
+  animation:sk-fall .55s linear infinite}
+.sk-drops.far{background-size:80px 80px;opacity:.55;animation-duration:.8s}
+.sk-rain.storm .sk-drops{animation-duration:.38s}
+.sk-rain.storm .sk-drops.far{animation-duration:.5s;opacity:.8}
+.sk-flash{position:absolute;inset:0;background:#f4f7ff;opacity:0;display:none}
+.sk-rain.storm .sk-flash{display:block;animation:sk-flash 11s infinite}
+@keyframes sk-fall{from{transform:rotate(12deg) translateY(0)}to{transform:rotate(12deg) translateY(130px)}}
+.sk-drops.far{animation-name:sk-fall-far}
+@keyframes sk-fall-far{from{transform:rotate(12deg) translateY(0)}to{transform:rotate(12deg) translateY(80px)}}
+@keyframes sk-wet{from{opacity:0}to{opacity:1}}
+@keyframes sk-flash{0%,86%,100%{opacity:0}87%{opacity:.55}88%{opacity:.1}90%{opacity:.4}93%{opacity:0}}
+/* A rainbow (T027c): a soft ring that stands on the sea line, in a band as high as the sky, so the sea and
+   the top of the picture cut it. Its feet fade out, as a real one does, so a hill in front of it shows through. Not drawn at all on another day; on a rainbow day nothing in it moves. */
+.sk-bow{position:absolute;left:0;top:0;width:100%;height:30%;overflow:hidden;pointer-events:none;display:none;
+  -webkit-mask-image:linear-gradient(#000 40%,transparent 96%);mask-image:linear-gradient(#000 40%,transparent 96%)}
+.sk-bow.on{display:block;animation:sk-wet 4s}
+.sk-bow i{position:absolute;left:5%;bottom:0;width:30%;aspect-ratio:1;transform:translateY(50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgba(0,0,0,0) 74%,rgba(150,100,230,.4) 78%,rgba(80,140,255,.45) 82%,rgba(80,200,130,.45) 86%,
+  rgba(255,225,90,.5) 90%,rgba(255,150,70,.45) 94%,rgba(235,80,80,.38) 97%,rgba(0,0,0,0) 100%)}
 </style></head><body>
 <script src="frame.js" data-id="78-smiski-town" data-name="Smiski town"></script>
 <script type="module">
@@ -116,6 +142,24 @@ holder.append(canvas);
 const fog = document.createElement('div');
 fog.className = 'sk-fog';
 holder.append(fog);
+// Rain and a storm (T027b): a page layer like the fog, with two sheets of
+// drops and, in a storm, a flash now and then. It is not drawn on a dry day.
+const rain = document.createElement('div');
+rain.className = 'sk-rain';
+rain.innerHTML = '<div class="sk-drops far"></div><div class="sk-drops"></div><div class="sk-flash"></div>';
+holder.append(rain);
+// A rainbow (T027c): a page layer in the band of sky over the sea. Its
+// height follows the sea line only while it shows (`bowRow`, each frame).
+const bow = document.createElement('div');
+bow.className = 'sk-bow';
+bow.innerHTML = '<i></i>';
+holder.append(bow);
+let bowAt = '';
+const bowRow = () => {
+  if (!bow.classList.contains('on')) return;
+  const h = (view.horizon() * 100).toFixed(1) + '%';
+  if (h !== bowAt) bow.style.height = bowAt = h;
+};
 // The month's feast (T066): two strings of lanterns that sag across the top
 // of the picture. Built once, still, and shown only on a feast day.
 const feast = document.createElement('div');
@@ -158,6 +202,8 @@ holder.append(feast);
 const scene = new THREE.Scene();
 const land = buildTown(pal);
 scene.add(land);
+// The close camera looks round the trees as well as the houses (FD003).
+close.plant(land.userData.trees);
 // The giant TJ asleep out at sea (folk.js `makeHill`): built once. On his
 // day he does one slow thing about every two minutes (FS002d): `hillDoes` is
 // that thing, from the message. ?hill=tail plays it in the middle of a still
@@ -182,7 +228,8 @@ const world = life.makeLife({seed: fixed ? 7 : 1 + Math.floor(Date.now() / 60000
 let looked = null;
 const play = game.makeGame(world, {
   look: l => view.set((looked ??= game.lookFrom(view.at))(l)),
-  weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; },
+  weather: w => { fog.style.opacity = w === 'fog' ? 1 : 0; rain.className = 'sk-rain ' + (w === 'rain' || w === 'storm' ? w : ''); bow.classList.toggle('on', w === 'rainbow'); },
+  arrival: a => land.userData.arrival(a),
   feast: f => { feast.style.opacity = f ? 1 : 0; feast.classList.toggle('last', !!f?.last); },
   fly: f => { const at = game.flyTo(f.to); if (at) { said.textContent = ''; view.fly(at); } },
   // Where the camera looks, flat on the ground: up on the phone's stick
@@ -312,6 +359,7 @@ function show(name, fade) {
   moving = LOOKS[name].line < 0.01;
   sky();
   land.userData.tick(clock);
+  land.userData.train(world.train.s);
   people.update(view.camera);
   label();
   skyNow();   // the night's tint goes in the picture or on the page, by the look
@@ -400,6 +448,7 @@ function tick(dt) {
   else world.step(dt);
   people.update(view.camera);
   land.userData.tick(clock);
+  land.userData.train(world.train.s);
   label();
   sayLine();
   draw();
@@ -411,6 +460,7 @@ Frame.loop((t, dt) => {
   before = start;
   if (moving || view.busy()) tick(dt);
   skyNow();
+  bowRow();
   const s = window.town, k = s.frames++ ? 0.05 : 1;
   s.work += (performance.now() - start - s.work) * k;
   s.gap += (real * 1000 - s.gap) * k;

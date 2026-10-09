@@ -50,7 +50,7 @@
         "oops": "{name} walks right into the mischief: a bucket of chalk over its door."
       },
       "evening": {
-        "great": "My doormat moved one inch. Nav Nav said not them, and McGov said a bit them.",
+        "great": "I moved my doormat back one inch. Then one more, just for fun.",
         "ok": "The twins turned one lantern to face my house. That was their mischief, and I liked it.",
         "oops": "A bucket of chalk got me at my door. The twins said sorry, then laughed, and so did I."
       },
@@ -86,7 +86,7 @@
       "answers": {
         "comfort": "You helped Tofu, and now Tofu helps you. It goes round.",
         "teach": "Take the pep talk. You earned it.",
-        "laugh": "A pep talk from a teacup. Only on this island."
+        "laugh": "Tofu gave you a pep talk. The student is the teacher now."
       }
     },
     {
@@ -115,7 +115,7 @@
       "answers": {
         "comfort": "Luna named a star for you. That does not happen to everyone.",
         "teach": "Look at your star tomorrow before you start. It helps.",
-        "laugh": "Wasabi's lamp, again. He will want a star of his own."
+        "laugh": "A star with your name. Wasabi will want one too."
       }
     },
     {
