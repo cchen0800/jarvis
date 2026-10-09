@@ -210,6 +210,42 @@ export function makeGame(life, on = {}) {
   return {take, mine, last, labels, find, spot, steered: () => steered, steering, weather: () => sky};
 }
 
+// One Smiski on every screen (homectl/island_live.py): walk each player's
+// Smiski to where the page that steers it says it stands. `news` is
+// {player id: report}, `bodies` is {player id: {body, state, to}} from the
+// island's message, `since` is how many seconds ago the news came, and
+// `mine(id, report)` names the reports to leave alone (a page's own). A
+// report counts only under the order it was made under: a new order from
+// the game hands that Smiski back to the town's own plan. One far off or out
+// of sight is put there at once, and a Do pressed on that page is done here
+// too (an old one, first seen when this town opens, is not). The town the
+// Mini runs follows every player this way (town_sim.mjs), and so does a
+// page that runs its own town.
+export function makeFollow(life) {
+  const placed = {}, pressed = {}, todo = {}, done = {};
+  return function follow(news, bodies, since, mine = () => false) {
+    for (const [id, a] of Object.entries(news || {})) {
+      const s = bodies[id], w = s && life.folk[s.body];
+      if (!w || !w.order || mine(id, a)) continue;
+      if (a.state !== s.state || a.to !== s.to) continue;   // made under an order that is over
+      const key = id + ' ' + a.c, before = pressed[key];
+      if (a.p > (before ?? 0) && (before !== undefined || a.age + since < 2)) todo[key] = true;
+      pressed[key] = a.p;
+      if (done[id] === a.seq) continue;   // the Do of this report is done: what it does next is the town's
+      // Where it is now: a moving one has gone on since the report.
+      const late = Math.min(0.6, a.age + since);
+      const dx = a.x + (a.go ? a.vx * late : 0) - w.x, dz = a.z + (a.go ? a.vz * late : 0) - w.z, d = Math.hypot(dx, dz);
+      if (w.hidden || d > 6) { life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
+      else if (d > 0.12 && (a.go || since < 2)) {
+        const k = Math.min(1, Math.max(0.2, d / 0.35));   // full speed until it is nearly there, so it does not trail
+        life.steer(s.body, [dx / d * k, dz / d * k]);
+        continue;   // a Do waits until it stands where the page has it
+      } else if (!a.go && placed[id] !== a.seq) { life.steer(s.body, null); life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
+      if (todo[key]) { delete todo[key]; life.press?.(s.body); done[id] = a.seq; }
+    }
+  };
+}
+
 // The names, drawn as words over the picture: a few small boxes, moved on
 // each frame. With no name to show it adds nothing to the page.
 export function makeTags(holder) {

@@ -118,7 +118,8 @@ if (Frame.web) (() => {
   press.type = 'button';
   // A line when the stick has nothing to walk: no Smiski yet, or yours is
   // off on the ferry. One in its house comes out when the stick is pushed
-  // (life.js comeOut), so that needs no line.
+  // (life.js comeOut), so that needs no line. `show` is what the page draws,
+  // from this page's own town or from the Mini's.
   const note = el('div', 'iw-note'), noteText = el('span'), noteGo = Object.assign(el('a'), {href: '/island'});
   note.append(noteText, ' ', noteGo);
   note.hidden = true;
@@ -126,7 +127,7 @@ if (Frame.web) (() => {
   function say() {
     const w = me && window.town?.life?.folk?.[me.body];
     const [text, go] = me === null ? ['No Smiski yet.', 'Start one']
-      : w && w.hidden && w.in === null ? [`${me.name || 'Your Smiski'} is away.`, 'Open Today'] : ['', ''];
+      : w && w.show.hidden && me.state === 'ferry' ? [`${me.name || 'Your Smiski'} is away.`, 'Open Today'] : ['', ''];
     if (noteText.textContent !== text) { noteText.textContent = text; noteGo.textContent = go; }
     note.hidden = !text;
   }
@@ -158,10 +159,32 @@ if (Frame.web) (() => {
   // them. A push is sent when it changes, and again each 2 seconds while it
   // is held, since the town lets go of a push with no news (life.js STEER).
   let held = null, sent = null, sentAt = 0, keep = 0, pushedAt = -1e9;
+  // Does the page draw the Mini's town now (mirror.js)? Then this page's own
+  // town stands still, and only the Smiski it walks moves in it.
+  const glass = () => { const g = window.town?.mirror; return g && g.fresh(performance.now() / 1000) ? g : null; };
+  // `driving`: this page's stick walks your Smiski in this page's own town
+  // now, so the hand feels no wait. Before the first push it is stood where
+  // the screen shows it: one in its house comes out of the door, and one
+  // away on the ferry cannot be walked.
+  let driving = false;
+  function takeOver() {
+    const life = town(), w = me && life?.folk?.[me.body];
+    if (!w) return false;
+    const g = glass(), m = g && g.last(me.body);
+    if (m) {
+      if (m.hidden && me.state === 'ferry') return false;
+      if (m.hidden) life.out(me.body, me.house); else life.put(me.body, m.x, m.z, m.turn);
+    } else if (w.hidden && !life.out(me.body)) return false;
+    return true;
+  }
   function push(x, y) {
     const now = performance.now();
+    if (!driving) {
+      if (!takeOver()) return;
+      driving = true;
+      window.town.drive = me.body;
+    }
     pushedAt = now;
-    if (me && town()?.folk?.[me.body]?.hidden) town().out?.(me.body);   // in its house: out it comes
     if (sent && Math.abs(x - sent[0]) < 0.04 && Math.abs(y - sent[1]) < 0.04 && now - sentAt < 2000) return;
     sent = [x, y]; sentAt = now;
     move('steer', {x: +x.toFixed(2), y: +y.toFixed(2)});
@@ -188,11 +211,16 @@ if (Frame.web) (() => {
     if (e.pointerId !== held) return;
     held = null; stick.classList.remove('held'); knob.style.transform = ''; letGo();
   });
-  let presses = 0;   // how many times Do was pressed here, for the other screens
+  // Do. With the Mini's town on the screen, the Mini's town does it (the
+  // count goes out with where your Smiski stands), and this page stops
+  // walking it a moment later, so the screen shows what the town did. A
+  // page with its own town does it there, and counts it for the others.
+  let presses = 0;
   function doIt() {
     if (!mine) return;
-    move('press');
-    presses++; pushedAt = performance.now();
+    presses++;
+    if (glass()) { if (driving) { letGo(); pushedAt = performance.now() - 1100; } }
+    else { move('press'); pushedAt = performance.now(); }
   }
   press.addEventListener('click', doIt);
 
@@ -217,27 +245,29 @@ if (Frame.web) (() => {
   addEventListener('blur', () => { down.clear(); letGo(); });
 
   // ---- one Smiski on every screen (homectl/island_live.py) ----
-  // Each page runs its own town, so two pages drew two towns (Chris,
-  // 2026-10-08: "They need to be the same state"). The page whose stick
-  // walks your Smiski sends where it stands, up to 8 times a second while it
-  // moves and once when it stops. Every page waits for news of each
-  // player's Smiski and walks it to the same spot in its own town; one far
-  // off or out of sight is put there at once, and a Do pressed there is
-  // done here too. A report counts only under the order it was made under:
-  // a new order from the game hands that Smiski back to the town's own plan.
-  // The rest of the town is each page's own.
+  // The page whose stick walks your Smiski sends where it stands, up to 8
+  // times a second while it moves and once when it stops, with how many times
+  // Do was pressed. The Mini's town walks it to the same spot (town_sim.mjs),
+  // and so does a page that runs its own town (game.js makeFollow). A report
+  // counts only under the order it was made under.
   const page = Math.random().toString(36).slice(2, 10);
   const walkingHere = () => held !== null || down.size > 0 || performance.now() - pushedAt < 1500;
   let last = null, flying = false, before = null;
   setInterval(async () => {
     const w = me && town()?.folk?.[me.body];
-    if (!w || w.hidden || flying || (!walkingHere() && !(last && last.go))) return;
-    const t = performance.now(), go = walkingHere() && !!(w.step && w.step.kind === 'steer' && w.step.moving);
-    const dt = before && t - before.t < 500 ? (t - before.t) / 1000 : 0;
-    const r = {x: +w.x.toFixed(3), z: +w.z.toFixed(3), aim: +(w.aim ?? w.turn ?? 0).toFixed(3),
-      vx: go && dt ? +((w.x - before.x) / dt).toFixed(2) : 0, vz: go && dt ? +((w.z - before.z) / dt).toFixed(2) : 0,
+    if (driving && !walkingHere()) { driving = false; window.town.drive = -1; }
+    if (!w || flying) return;
+    // Where it stands: in this page's own town while the page walks it or
+    // has no other; else where the Mini's town shows it.
+    const g = glass(), own = driving || !g, m = own ? null : g.last(me.body);
+    const at = own ? (w.hidden ? null : {x: w.x, z: w.z, aim: w.aim ?? w.turn ?? 0}) : m && !m.hidden ? {x: m.x, z: m.z, aim: m.turn} : null;
+    if (!at || !(walkingHere() || (last && last.go) || presses !== (last ? last.p : 0))) return;
+    const t = performance.now(), go = own && walkingHere() && !!(w.step && w.step.kind === 'steer' && w.step.moving);
+    const dt = before && t - before.t < 500 ? (t - before.t) / 1000 : 0, fast = v => Math.max(-19, Math.min(19, v));
+    const r = {x: +at.x.toFixed(3), z: +at.z.toFixed(3), aim: +at.aim.toFixed(3),
+      vx: go && dt ? +fast((at.x - before.x) / dt).toFixed(2) : 0, vz: go && dt ? +fast((at.z - before.z) / dt).toFixed(2) : 0,
       go, c: page, state: me.state ?? null, to: me.to ?? null, p: presses};
-    before = {t, x: w.x, z: w.z};
+    before = {t, x: at.x, z: at.z};
     if (last && !go && !last.go && r.p === last.p && Math.abs(r.x - last.x) < 0.01 && Math.abs(r.z - last.z) < 0.01) return;
     last = r; flying = true;
     try {
@@ -247,35 +277,59 @@ if (Frame.web) (() => {
     flying = false;
   }, 120);
 
+  // A page that runs its own town hears where each player's Smiski stands,
+  // and walks it there. With the Mini's town on the screen, the Mini does.
+  const seen = () => new Promise(go => document.addEventListener('visibilitychange', go, {once: true}));
+  const wait = ms => new Promise(go => setTimeout(go, ms));
   let news = {}, heard = 0, after = 0;
-  const placed = {}, pressed = {};   // player id -> the report put in place, and the Do count seen
   (async function listen() {
     for (;;) {
-      if (document.hidden) { await new Promise(go => document.addEventListener('visibilitychange', go, {once: true})); continue; }
+      if (document.hidden) { await seen(); continue; }
+      if (glass()) { await wait(3000); continue; }
       try {
         const r = await fetch(`/island/live?after=${after}&wait=25`, {cache: 'no-store', headers: auth});
         if (!r.ok) throw new Error(r.status);
         const m = await r.json();
         after = m.seq; news = m.at || {}; heard = performance.now();
-      } catch { await new Promise(go => setTimeout(go, 3000)); }
+      } catch { await wait(3000); }
     }
   })();
   setInterval(() => {
-    const life = town();
-    if (!life) return;
-    const t = performance.now();
-    for (const [id, a] of Object.entries(news)) {
-      const s = bodies[id], w = s && life.folk[s.body];
-      if (!w || !w.order || a.c === page || (id === who && walkingHere())) continue;
-      if (a.state !== s.state || a.to !== s.to) continue;   // made under an order that is over
-      if (a.p > (pressed[id] ?? a.p)) life.press?.(s.body);
-      pressed[id] = a.p;
-      // Where it is now: a moving one has gone on since the report.
-      const late = Math.min(0.6, a.age + (t - heard) / 1000);
-      const dx = a.x + (a.go ? a.vx * late : 0) - w.x, dz = a.z + (a.go ? a.vz * late : 0) - w.z, d = Math.hypot(dx, dz);
-      if (w.hidden || d > 6) { life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
-      else if (d > 0.12 && (a.go || t - heard < 2000)) life.steer(s.body, [dx / d * Math.min(1, Math.max(0.2, d / 0.9)), dz / d * Math.min(1, Math.max(0.2, d / 0.9))]);
-      else if (!a.go && placed[id] !== a.seq) { life.steer(s.body, null); life.put(s.body, a.x, a.z, a.aim); placed[id] = a.seq; }
-    }
+    if (glass() || !window.town?.follow) return;
+    window.town.follow(news, bodies, (performance.now() - heard) / 1000, (id, a) => a.c === page || (id === who && walkingHere()));
   }, 50);
+
+  // ---- one town on every screen (mirror.js, homectl/island_town.py) ----
+  // The Mini runs the town while a page watches, and sends how it looks 20
+  // times a second down one open connection (GET /island/town). The page
+  // hands each picture to the mirror, and theme.html draws from it. While
+  // no picture comes (the town could not start, or the line dropped), the
+  // page runs its own town, and asks again.
+  (async function watch() {
+    let tries = 0;
+    for (;;) {
+      if (document.hidden) { await seen(); continue; }
+      const stop = new AbortController(), hide = () => { if (document.hidden) stop.abort(); };
+      document.addEventListener('visibilitychange', hide);
+      let got = 0;
+      try {
+        const r = await fetch('/island/town', {cache: 'no-store', headers: auth, signal: stop.signal});
+        if (!r.ok || !r.body) throw new Error(r.status);
+        const from = r.body.getReader(), text = new TextDecoder();
+        let kept = '';
+        for (;;) {
+          const {value, done} = await from.read();
+          if (done) break;
+          kept += text.decode(value, {stream: true});
+          for (let cut; (cut = kept.indexOf('\n')) >= 0; kept = kept.slice(cut + 1)) {
+            if (!kept.startsWith('data: ')) continue;
+            try { if (window.town?.mirror?.take(JSON.parse(kept.slice(6, cut)), performance.now() / 1000)) got++; } catch { /* a broken line: the next whole picture mends it */ }
+          }
+        }
+      } catch { /* asked again below */ }
+      document.removeEventListener('visibilitychange', hide);
+      tries = got > 20 ? 0 : tries + 1;
+      await wait(Math.min(30000, 1500 * 2 ** Math.min(tries, 5)));
+    }
+  })();
 })();

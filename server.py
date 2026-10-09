@@ -59,7 +59,7 @@ from homectl import devices
 from homectl import rtc
 from homectl import remote_scenes
 from homectl import fx as fx_mod
-from homectl import island as island_mod, island_store, island_live
+from homectl import island as island_mod, island_store, island_live, island_town
 from homectl import fxlights
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
@@ -6958,6 +6958,7 @@ def _island(q: dict, body: dict | None) -> dict:
         if _tvos()._game(_tvos_panel()) in tvos_mod.ISLAND:
             _island_tv_push(isl, now)
         _living_island_push(isl, now)
+        ISLAND_TOWN.tell_island()
     out = island_mod.view(isl, player, now)
     if ISLAND_STORE.broken:
         out["broken"] = ISLAND_STORE.broken.name
@@ -6979,6 +6980,19 @@ def _island_tv(q: dict) -> dict:
     now = _island_now(q)
     isl = ISLAND_STORE.load() or island_mod.new(int(now.timestamp()), now)
     return island_mod.tv(isl, now)
+
+
+# One town for every screen: this machine runs it while a web page watches
+# (homectl/island_town.py), and GET /island/town hands its lines to each page.
+ISLAND_TOWN = island_town.Town(config.APP_DIR / "design" / "village" / "town_sim.mjs",
+                               island=lambda: _island_tv({}), reports=lambda: island_live.wait(-1)["at"])
+
+
+def _island_at(q: dict, body) -> dict:
+    """POST /island/at: where a player's Smiski stands (island_live.py), told to the town too."""
+    out = island_live.put(q["player"], body)
+    ISLAND_TOWN.tell({"at": island_live.wait(-1)["at"]})
+    return out
 
 
 ROUTES = {
@@ -7092,7 +7106,7 @@ ROUTES = {
     "POST": {
         "/dev/reset": lambda q, b: devmode.reset(),
         "/island/act": lambda q, b: _island(q, b),
-        "/island/at": lambda q, b: island_live.put(q["player"], b),
+        "/island/at": lambda q, b: _island_at(q, b),
         "/set":      lambda q, b: lights.set_light(
                         b.get("name", "all"), on=b.get("on"),
                         brightness=b.get("brightness"), color=b.get("color"),
@@ -7285,7 +7299,7 @@ class QuietHTTPServer(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     server_version = "homectl/1.0"
 
-    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/island/live", "/island/at")
+    QUIET_PATHS = ("/tv/state", "/screen", "/dev/room", "/tvos/api/strip/frame", "/island/live", "/island/at", "/island/town")
 
     def log_message(self, fmt, *args):
         # The stage polls a couple of paths several times a second. Logging
@@ -7609,6 +7623,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def _by_device(self) -> bool:
         return self._device() is not None
+
+    def _serve_town(self) -> None:
+        """GET /island/town: the one town as it goes, down one open connection.
+
+        Each line the town writes (homectl/island_town.py) goes out as one
+        server-sent event, so nothing between here and the page holds it
+        back. The connection ends when the town stops, and the page then
+        runs its own town and asks again."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        try:
+            for line in ISLAND_TOWN.watch():
+                self.wfile.write(b"data: " + line + b"\n\n")
+        except OSError:
+            pass   # the page closed, or the phone went to sleep
+        self.close_connection = True
 
     def _island_web_file(self, file: Path, kind: str) -> None:
         """The island's script or style through the public door (/island/play).
@@ -8042,6 +8075,9 @@ class Handler(BaseHTTPRequestHandler):
         # and a canvas may only read pixels from an image it is allowed to:
         # picsum sends no CORS header, so the picture comes through here.
         # Only the photo hosts the deck uses; this is not a proxy.
+        if method == "GET" and path == "/island/town":
+            return self._serve_town()
+
         if method == "GET" and path == "/photo":
             src = str(query.get("src") or "")
             try:

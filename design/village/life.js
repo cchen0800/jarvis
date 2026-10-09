@@ -584,12 +584,16 @@ export function makeLife({seed = 7} = {}) {
   // Smiski `i` comes out of the house it is in, through the door, and stands
   // in front of it ready for the stick: the web page's stick calls it out
   // (app.js). On the TV a Smiski that is in stays in (T031). Gives false for
-  // one that is not in a house, as one away on the ferry is not.
-  function comeOut(i) {
+  // one that is not in a house, as one away on the ferry is not. A page that
+  // draws the server's town (mirror.js) names the `house`, since its own
+  // town does not know who is in.
+  function comeOut(i, house = null) {
     const who = folk[i];
-    if (!who || !who.order || !who.hidden || who.in === null) return false;
-    const inside = who.in;
+    if (!who || !who.order) return false;
+    const inside = house ?? (who.hidden ? who.in : null);
+    if (inside === null || !DOORS[inside]) return false;
     release(who); clear(who); who.round = null;
+    if (house !== null) { who.x = DOORS[inside].inside[0]; who.z = DOORS[inside].inside[1]; who.y = 0; who.stick = null; }
     who.node = 'h' + inside;
     who.plan = [along([point(DOORS[inside].at), point(DOORS[inside].front, {node: 'h' + inside})], 'walk', {door: inside}), {kind: 'steer'}];
     return true;
@@ -1153,6 +1157,24 @@ export function makeLife({seed = 7} = {}) {
     for (const d of doors) d.open = clamp(d.open + (now < d.until ? 4 : -2.5) * dt, 0, 1);
   }
   step(0.001);   // every Smiski has its first step and its first picture before the first frame
+  // Only Smiski `i` moves on by dt seconds, or nobody for an `i` that is no
+  // Smiski: a page that draws the server's town (mirror.js) walks only the
+  // one its own stick pushes, and the rest stand as the news says. The
+  // town's clock goes on, so a bubble still breathes.
+  function stepOne(i, dt) {
+    dt = Math.min(dt, 0.1);
+    now += dt;
+    events.length = 0;
+    cat.tick(dt);
+    const who = folk[i];
+    if (!who) return;
+    for (let turns = 0; turns < 8; turns++) {
+      if (!who.step) who.step = who.plan.shift();
+      if (!who.step || !run(who, who.step, dt)) break;
+      who.step = null;
+    }
+    show(who, dt);
+  }
 
   return {
     folk, cat, ball, step, events, ground, doors, drive, keep, act, steer: stickTo, press: pressFor,
@@ -1161,7 +1183,7 @@ export function makeLife({seed = 7} = {}) {
     // How dark the sky is now (cycle.js `dark`): past BED the town goes to bed.
     night(dark) { bed = dark > BED; },
     time: () => now,
-    put: putAt, out: comeOut,
+    put: putAt, out: comeOut, stepOne,
     // Run the town on by many seconds at once, for a picture of a later moment.
     skip(seconds) { for (let t = 0; t < seconds; t += 1 / 15) step(1 / 15); },
     // What each one does now, in a word (for a check of the town).

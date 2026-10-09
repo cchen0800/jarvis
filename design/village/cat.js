@@ -78,5 +78,7 @@ export function makeCat(seed = 7) {
     show.tail = Math.sin(now * (pose === 'nap' ? 0.8 : 2.2)) * (pose === 'nap' ? 0.1 : 0.35);
   }
   step(0.001);
-  return {show, step, time: () => now, where: () => ({a: wrap(a), r, y})};
+  // `tick` moves only the cat's clock on: a page that draws the server's
+  // town (mirror.js) still has a cat that washes and breathes.
+  return {show, step, tick: dt => { now += dt; }, time: () => now, where: () => ({a: wrap(a), r, y})};
 }

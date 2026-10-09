@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -22,7 +24,7 @@ from tests import support  # noqa: F401  dev profile before actuator imports
 from tests.test_aaron_has_the_living_room_remote import AARON, CHRIS, ask
 from tests.test_the_games_on_the_living_room_tv import get
 import server
-from homectl import island_live
+from homectl import island_live, island_town
 
 ROOT = Path(server.config.APP_DIR)
 STRANGER = "someone@example.org"
@@ -156,6 +158,125 @@ class OneSmiskiOnEveryScreen(Door):
         self.assertLess(time.monotonic() - t, 1.0)
 
 
+# A stand-in for the town's program: a whole picture, then changes, 50 lines
+# a second, and every line it is told goes to stderr's file.
+STAND_IN = """
+import os, sys, time, threading
+heard = open(sys.argv[1], 'a')
+def listen():
+    for line in sys.stdin:
+        heard.write(line); heard.flush()
+    os._exit(0)
+threading.Thread(target=listen, daemon=True).start()
+t = 0
+while True:
+    print('{"t":%d,"k":1,"f":[]}' % t if t % 10 == 0 else '{"t":%d,"f":{}}' % t, flush=True)
+    t += 1
+    time.sleep(0.02)
+"""
+
+
+class OneTownOnEveryScreen(Door):
+    """Chris, 2026-10-08: "make the whole town the same on every screen". This
+    machine runs one town while a page watches (homectl/island_town.py), and
+    every page draws its lines (GET /island/town)."""
+
+    def town(self, cmd=None, idle=0.2) -> island_town.Town:
+        self.heard = Path(self.enterContext(__import__("tempfile").TemporaryDirectory())) / "heard"
+        t = island_town.Town(ROOT / "design" / "village" / "town_sim.mjs", island=lambda: {"smiskis": []},
+                             reports=lambda: {}, cmd=cmd or [sys.executable, "-c", STAND_IN, str(self.heard)], idle=idle)
+        self.addCleanup(t.stop)
+        return t
+
+    def take(self, watch, n: int) -> list[dict]:
+        return [json.loads(next(watch)) for _ in range(n)]
+
+    def test_a_page_starts_at_a_whole_picture_and_two_pages_get_the_same_town(self) -> None:
+        t = self.town()
+        a = t.watch()
+        first = self.take(a, 12)
+        self.assertEqual(first[0].get("k"), 1)
+        self.assertEqual([m["t"] for m in first], list(range(first[0]["t"], first[0]["t"] + 12)))
+        b = t.watch()   # a page that comes later: from the next whole picture, in the same town
+        late = self.take(b, 3)
+        self.assertEqual(late[0].get("k"), 1)
+        self.assertGreater(late[0]["t"], first[0]["t"])
+        self.assertTrue(t.running())
+        a.close(); b.close()
+
+    def test_the_town_hears_the_island_and_each_new_place(self) -> None:
+        t = self.town()
+        w = t.watch()
+        self.take(w, 2)
+        t.tell({"at": {"owner": {"x": 1}}})
+        time.sleep(0.3)
+        told = [json.loads(l) for l in self.heard.read_text().splitlines()]
+        self.assertIn("island", told[0])       # told the island as it starts
+        self.assertIn("at", told[0])
+        self.assertEqual(told[-1], {"at": {"owner": {"x": 1}}})
+        w.close()
+
+    def test_it_stops_when_nobody_watches_and_starts_again_for_the_next_page(self) -> None:
+        with patch.object(island_town, "TELL", 0.1):
+            t = self.town(idle=0.2)
+            w = t.watch()
+            self.take(w, 2)
+            w.close()
+            for _ in range(40):
+                if not t.running():
+                    break
+                time.sleep(0.1)
+            self.assertFalse(t.running())
+            w = t.watch()
+            self.assertEqual(self.take(w, 1)[0].get("k"), 1)
+            w.close()
+
+    def test_a_town_that_cannot_start_ends_the_watch_and_is_not_tried_at_once(self) -> None:
+        t = self.town(cmd=["/nonexistent/node", "x"])
+        self.assertEqual(list(t.watch()), [])
+        with patch.object(subprocess, "Popen", side_effect=AssertionError("tried again at once")):
+            self.assertEqual(list(t.watch()), [])
+
+    def test_a_town_that_stops_by_itself_ends_the_watch(self) -> None:
+        t = self.town(cmd=[sys.executable, "-c", "print('{\"t\":0,\"k\":1,\"f\":[]}', flush=True)"])
+        self.assertEqual([json.loads(l)["t"] for l in t.watch()], [0])
+
+    def test_a_player_gets_the_town_through_the_door_and_nobody_else(self) -> None:
+        lines = [b'{"t":0,"k":1,"f":[]}', b'{"t":1,"f":{}}']
+        with patch.object(server.ISLAND_TOWN, "watch", return_value=iter(lines)):
+            status, head, body = ask("/island/town", CHRIS)
+        self.assertEqual(status, 200)
+        self.assertEqual(head["content-type"], "text/event-stream")
+        self.assertEqual(body, b"".join(b"data: " + l + b"\n\n" for l in lines))
+        with patch.object(server.ISLAND_TOWN, "watch", side_effect=AssertionError("the town was started")):
+            for who in (AARON, STRANGER):
+                self.assertIn(ask("/island/town", who)[0], (401, 403), who)
+
+    def test_a_new_place_is_told_to_the_town(self) -> None:
+        island_live.forget()
+        self.addCleanup(island_live.forget)
+        with patch.object(server.ISLAND_TOWN, "tell") as tell:
+            ask("/island/at", CHRIS, {"x": 2, "z": 3, "c": "p1"})
+        (told,), _ = tell.call_args
+        self.assertEqual((told["at"]["owner"]["x"], told["at"]["owner"]["z"]), (2, 3))
+
+    @unittest.skipUnless(island_town.node(), "no node on this machine")
+    def test_the_real_town_runs_and_the_mirror_draws_what_it_shows(self) -> None:
+        # The town's own program, for one second: whole pictures of 50 Smiskis.
+        t = island_town.Town(ROOT / "design" / "village" / "town_sim.mjs", island=lambda: {"smiskis": []}, reports=lambda: {})
+        self.addCleanup(t.stop)
+        w = t.watch()
+        got = [json.loads(next(w)) for _ in range(20)]
+        w.close()
+        self.assertEqual(got[0].get("k"), 1)
+        self.assertEqual(len(got[0]["f"]), 50)
+        self.assertGreater(got[-1]["t"], got[0]["t"] + 0.8)
+        # And with no browser: a second town that only draws the pictures shows what the first shows.
+        check = subprocess.run([island_town.node(), str(ROOT / "design" / "village" / "mirror_check.mjs")],
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(check.returncode, 0, check.stdout[-800:] + check.stderr[-400:])
+
+
 class TheScriptLoadsOnce(Door):
     def test_a_second_visit_gets_not_changed_and_the_first_gets_it_gzipped(self) -> None:
         status, head, body = ask("/games/island.js", CHRIS, headers={"Accept-Encoding": "gzip, br"})
@@ -176,7 +297,8 @@ class TheHands(unittest.TestCase):
         app = (ROOT / "design" / "village" / "app.js").read_text()
         self.assertIn("location.pathname === '/island/play'", app)
         for part in ("iw-stick", "iw-do", "iw-today", "fetch('/island/tv'", "'steer'", "'let_go'", "'press'", "ArrowUp",
-                     "fetch('/island/at'", "/island/live?after=", "'X-Jarvis-Remote': '1'", "life.put(", "Frame.onShape"):
+                     "fetch('/island/at'", "/island/live?after=", "'X-Jarvis-Remote': '1'", "life.put(", "Frame.onShape",
+                     "fetch('/island/town'", "window.town.follow(", "mirror?.take("):
             self.assertIn(part, app)
         built = (ROOT / "livingroom" / "public" / "games" / "island.js").read_text()
         self.assertIn(app, built)

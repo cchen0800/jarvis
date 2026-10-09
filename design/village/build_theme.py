@@ -36,7 +36,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 APP = True   # also write the island app (step 4)
 APP_DIR = HERE.parent.parent / "livingroom" / "public" / "games"
 PARTS = ["ink", "plan", "close", "orbit", "town", "pack", "cat", "life", "game", "folk"]  # in the order they need each other
-APP_PARTS = PARTS + ["cycle"]   # the app alone has day and night (cycle.js); theme 78 keeps the day
+APP_PARTS = PARTS + ["cycle", "mirror"]   # the app alone has day and night (cycle.js), and draws the Mini's town on the web (mirror.js); theme 78 keeps the day
 
 
 def bake(cells):

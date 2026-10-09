@@ -350,7 +350,12 @@ Frame.onShape = (w, h) => {
 // to the next (33 at 30 frames a second). With ?probe the page waits for the
 // graphics card each frame, so `work` is the whole cost of a frame.
 const probe = q.has('probe'), gl = renderer.getContext();
-window.town = {work: 0, gap: 0, px, frames: 0, eased: 0, life: world, view, land};
+// One town on every screen (mirror.js): on the web the page draws the town
+// the Mini runs, once its picture comes (app.js reads it and hands it to
+// `mirror`), and walks only the Smiski its own stick pushes (`drive`, a
+// body, or -1). With no news it runs its own town, as the TV does.
+const glass = Frame.web && typeof mirror !== 'undefined' ? mirror.makeMirror(world) : null;
+window.town = {work: 0, gap: 0, px, frames: 0, eased: 0, life: world, view, land, follow: game.makeFollow(world), mirror: glass, drive: -1};
 let before = 0, slowFor = 0;
 // A TV that cannot keep up gets a picture with fewer dots: 2 for each dot of
 // the stage, then 1.5, then 1. It happens after 6 slow seconds in a row.
@@ -378,7 +383,9 @@ function tick(dt) {
   view.step(dt);
   fadeHouses(dt);
   sky();
-  world.step(dt);
+  const at = performance.now() / 1000;
+  if (glass && glass.fresh(at)) { world.stepOne(window.town.drive, dt); glass.show(at, window.town.drive); }
+  else world.step(dt);
   people.update(view.camera);
   land.userData.tick(clock);
   label();
