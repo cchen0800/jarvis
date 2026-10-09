@@ -119,6 +119,25 @@
     background: var(--surface-2); border: 1px solid var(--line);
     border-top: none; border-radius: 0 0 3px 3px; }
 
+  /* ---- the living room wall ----
+     The TV, the strip behind it and the two floor lamps, drawn from where
+     each light really sits (data/lamps.json, data/strips.json), so a light
+     show (homectl/wallshow.py) looks here the way it will on the wall. */
+  #wall { position: relative; z-index: 2; width: min(100%, 940px); padding: 0 16px;
+    display: none; flex-direction: column; gap: 12px; }
+  #wall canvas { width: 100%; aspect-ratio: 16 / 9; display: block;
+    border-radius: 10px; background: #0b0b0d; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: flex; align-items: center; gap: 7px; padding: 4px 10px;
+    border: 1px solid var(--line); border-radius: var(--r-pill);
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--surface-2);
+    border: 1px solid var(--line); }
+  body[data-room=living] #scene, body[data-room=living] .floor { display: none; }
+  body[data-room=living] #wall { display: flex; }
+  button[aria-pressed=true] { color: var(--ink); border-color: var(--ink-2); }
+
   /* readout under each fixture */
   .meta { font-family: var(--mono); font-size: 9.5px; color: var(--ink-3);
     letter-spacing: .06em; font-variant-numeric: tabular-nums; }
@@ -173,6 +192,8 @@
   <div class="mark">Jarvis <span>/ room simulator</span></div>
   <div class="pill" id="profile">connecting</div>
   <div class="pill" id="realparts" hidden></div>
+  <button id="show-bedroom" aria-pressed="true">Bedroom</button>
+  <button id="show-living" aria-pressed="false">Living room</button>
   <div class="spacer"></div>
   <div class="pill" id="conn">&mdash;</div>
   <button id="theme">Vellum</button>
@@ -193,6 +214,10 @@
         </div>
         <div class="label" id="striplabel">RGBIC TV Backlight</div>
       </div>
+    </div>
+    <div id="wall">
+      <canvas id="wallcanvas" aria-label="The living room wall"></canvas>
+      <div class="chips" id="wallchips"></div>
     </div>
   </section>
 
@@ -288,7 +313,115 @@ function layoutFloor() {
   floor.forEach((el, i) => { el.style.left = `${(i + 1) / (floor.length + 1) * 100}%`; });
 }
 
-function renderLights(lights) {
+/* ---- the living room wall ----
+   The TV is the ruler, as in data/strips.json: its screen is 0..1 across and
+   0..1 down. A lamp's shade runs from y 0.05 to y 1.77, as in Chris's photo. */
+const LIVING = "living room";
+const SHADE = [0.05, 1.77];
+const level = (l) => l.on ? perceived(l.brightness) : 0;
+const tint = (rgb, p) => rgb.map(c => Math.round(c * (0.22 + 0.78 * p)));
+
+function drawWall(list) {
+  const cv = $("wallcanvas"), w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const U = w * 0.34, V = U * 9 / 16, ox = (w - U) / 2 + U * 0.01, oy = h * 0.13;
+  const X = x => ox + x * U, Y = y => oy + y * V, floor = Y(2.34);
+  g.globalCompositeOperation = "source-over";
+  g.fillStyle = "#0b0b0d"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#0f0f11"; g.fillRect(0, floor, w, h - floor);
+
+  const glow = (x, y, r, rgb, a) => {
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(${rgb.join(",")},${a})`);
+    gr.addColorStop(1, `rgba(${rgb.join(",")},0)`);
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  };
+
+  // Light thrown on the wall: the strip's pieces, then each bulb.
+  g.globalCompositeOperation = "lighter";
+  const lamps = new Map();
+  for (const l of list) {
+    if (l.kind === "strip" && l.on) {
+      if (l.segments && l.points) {
+        l.segments.forEach((c, i) => { const pt = l.points[i]; if (pt) glow(X(pt[0]), Y(pt[1]), U * 0.36, c, 0.5); });
+      } else {
+        const p = level(l), ring = [];
+        for (let i = 0; i < 5; i++) { ring.push([i / 4, -0.03], [i / 4, 1.03]); }
+        ring.push([-0.02, 0.5], [1.02, 0.5]);
+        for (const [x, y] of ring) glow(X(x), Y(y), U * 0.36, l.rgb, 0.42 * p);
+      }
+    } else if (l.lamp) {
+      if (!lamps.has(l.lamp)) lamps.set(l.lamp, []);
+      lamps.get(l.lamp).push(l);
+      if (l.on) glow(X(l.x), Y(l.y), U * 0.62, l.rgb, 0.3 * level(l));
+    } else if (l.kind === "bulb" && l.on) {
+      glow(w - 6, Y(0.2), U * 0.5, l.rgb, 0.35 * level(l));     // a lamp elsewhere in the room
+    }
+  }
+  g.globalCompositeOperation = "source-over";
+
+  // The TV and the console under it.
+  g.fillStyle = "#050506"; g.strokeStyle = "rgba(255,255,255,.09)"; g.lineWidth = 1;
+  g.beginPath(); g.roundRect(X(0), Y(0), U, V, 5); g.fill(); g.stroke();
+  g.fillStyle = "#15110e"; g.fillRect(X(-0.07), Y(1.5), U * 1.14, V * 0.5);
+
+  // Each lamp: three legs, then the shade, lit from inside by its three bulbs.
+  for (const bulbs of lamps.values()) {
+    bulbs.sort((a, b) => a.y - b.y);
+    const cx = X(bulbs[0].x), top = Y(SHADE[0]), bottom = Y(SHADE[1]);
+    const wt = U * 0.07, wb = U * 0.135;
+    g.strokeStyle = "rgba(190,150,105,.75)"; g.lineWidth = 2.2;
+    for (const dx of [-1, 0, 1]) {
+      g.beginPath(); g.moveTo(cx + dx * wb * 0.45, bottom - 4); g.lineTo(cx + dx * wb * 0.95, floor); g.stroke();
+    }
+    g.save();
+    g.beginPath();
+    g.moveTo(cx - wt, top + 10); g.quadraticCurveTo(cx - wt, top, cx, top);
+    g.quadraticCurveTo(cx + wt, top, cx + wt, top + 10);
+    g.lineTo(cx + wb, bottom - 8); g.quadraticCurveTo(cx + wb, bottom, cx + wb - 8, bottom);
+    g.lineTo(cx - wb + 8, bottom); g.quadraticCurveTo(cx - wb, bottom, cx - wb, bottom - 8);
+    g.closePath(); g.clip();
+    const body = g.createLinearGradient(0, top, 0, bottom);
+    const at = y => Math.max(0, Math.min(1, (Y(y) - top) / (bottom - top)));
+    const shade = b => b.on ? `rgb(${tint(b.rgb, level(b)).join(",")})` : "#2b2926";
+    body.addColorStop(0, shade(bulbs[0]));
+    for (const b of bulbs) body.addColorStop(at(b.y), shade(b));
+    body.addColorStop(1, shade(bulbs[bulbs.length - 1]));
+    g.fillStyle = body; g.fillRect(cx - wb, top, wb * 2, bottom - top);
+    g.globalCompositeOperation = "lighter";
+    for (const b of bulbs) if (b.on) {
+      const p = level(b), core = b.rgb.map(c => Math.round(c + (255 - c) * 0.55));
+      glow(cx, Y(b.y), U * 0.13, core, 0.75 * p);
+    }
+    g.globalCompositeOperation = "source-over";
+    g.strokeStyle = "rgba(0,0,0,.13)"; g.lineWidth = 1;         // the pleats
+    for (let k = -8; k <= 8; k++) {
+      g.beginPath(); g.moveTo(cx + k * wt / 8, top); g.lineTo(cx + k * wb / 8, bottom); g.stroke();
+    }
+    g.restore();
+  }
+
+  const chips = $("wallchips");
+  chips.innerHTML = "";
+  for (const l of list) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const dot = document.createElement("i");
+    if (l.on) dot.style.background = `rgb(${(l.kind === "plug" ? [255, 252, 225] : tint(l.rgb, level(l))).join(",")})`;
+    const state = !l.on ? "off" : l.kind === "plug" ? "on" : l.segments ? l.segments.length + " pieces" : l.brightness + "%";
+    chip.append(dot, `${l.name} · ${state}`);
+    chips.appendChild(chip);
+  }
+}
+
+function renderLights(all) {
+  const here = document.body.dataset.room === "living";
+  drawWall(all.filter(l => l.room === LIVING));
+  const lights = all.filter(l => l.room !== LIVING);
   let mixR = 0, mixG = 0, mixB = 0, lit = 0;
   const before = scene.querySelectorAll(".fx.floor-fx").length;
   for (const l of lights) {
@@ -317,7 +450,7 @@ function renderLights(lights) {
 
   // The room's own ambient wash: every lit fixture averaged by contribution.
   const wash = $("wash");
-  if (lit > 0) {
+  if (lit > 0 && !here) {
     const r = Math.round(mixR / lit), g = Math.round(mixG / lit), b = Math.round(mixB / lit);
     const a = Math.min(0.3, 0.07 + lit * 0.075);
     wash.style.background =
@@ -394,7 +527,7 @@ function renderProfile(d) {
   } else { real.hidden = true; }
 }
 
-let since = 0, failures = 0;
+let since = 0, failures = 0, lastLights = [], lastEvent = -1;
 
 async function poll() {
   try {
@@ -407,11 +540,18 @@ async function poll() {
     if (d.version !== since) {
       since = d.version;
       renderProfile(d);
-      renderLights(d.lights || []);
-      renderTV(d.tv || {});
-      renderMusic(d.music || {});
-      renderSaid(d.said || []);
-      renderLog(d.events || []);
+      lastLights = d.lights || [];
+      renderLights(lastLights);
+      // A light show sends twenty frames a second and no event. The side
+      // panels are redrawn only when something new was logged.
+      const newest = (d.events || []).at(-1)?.t || 0;
+      if (newest !== lastEvent) {
+        lastEvent = newest;
+        renderTV(d.tv || {});
+        renderMusic(d.music || {});
+        renderSaid(d.said || []);
+        renderLog(d.events || []);
+      }
     }
     poll();
   } catch (e) {
@@ -421,6 +561,18 @@ async function poll() {
     setTimeout(poll, Math.min(8000, 500 * failures));
   }
 }
+
+function showRoom(which) {
+  document.body.dataset.room = which;
+  $("show-bedroom").setAttribute("aria-pressed", String(which !== "living"));
+  $("show-living").setAttribute("aria-pressed", String(which === "living"));
+  try { history.replaceState(null, "", which === "living" ? "#living" : location.pathname + location.search); } catch (e) {}
+  renderLights(lastLights);
+}
+$("show-bedroom").onclick = () => showRoom("bedroom");
+$("show-living").onclick = () => showRoom("living");
+if (location.hash === "#living") showRoom("living");
+addEventListener("resize", () => renderLights(lastLights));
 
 $("reset").onclick = async () => {
   await fetch("/dev/reset", {method: "POST", headers: H});

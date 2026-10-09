@@ -63,6 +63,33 @@ RETIRED_DEVICES = frozenset({
     "19:08:EF:4C:C3:46:1A:31",      # the first living room strip, H6167
 })
 
+# The two floor lamps beside the living room TV, three colour bulbs in each
+# (Chris, 2026-10-09). data/lamps.json names the six bulbs and says where
+# each one sits. A bulb is in its lamp's room, and a bulb with a device id in
+# that file is known by the id, because six bulbs added to the Govee app in
+# one sitting arrive with whatever names the app gave them.
+LAMPS_FILE = APP_DIR / "data" / "lamps.json"
+
+
+def _read_lamps() -> list[dict]:
+    try:
+        found = json.loads(LAMPS_FILE.read_text()).get("lamps") or []
+    except (OSError, ValueError):
+        return []
+    return [lamp for lamp in found if isinstance(lamp, dict) and lamp.get("name")]
+
+
+def _place_lamps(found: list[dict]) -> None:
+    for lamp in found:
+        for bulb in lamp.get("bulbs") or []:
+            ROOMS[bulb["name"]] = lamp.get("room") or LIVING_ROOM
+            if bulb.get("device"):
+                DEVICE_NAMES[str(bulb["device"]).upper()] = bulb["name"]
+
+
+LAMPS = _read_lamps()
+_place_lamps(LAMPS)
+
 
 def own_devices(rows: list[dict]) -> list[dict]:
     """The Govee account's list as Jarvis reads it: no retired light, and

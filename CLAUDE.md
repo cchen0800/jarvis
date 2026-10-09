@@ -222,6 +222,25 @@ every row in order, `--since 3h` and `--room living` narrow it.
   falls through. `var/jev.jsonl` says what it guessed; `tools/jev_report.py`
   reads it. No `TYPESAFE_API_KEY` in `.env` means it is off.
 
+## The living room lamps and light shows
+
+Since 2026-10-09 the two floor lamps beside the living room TV hold three
+colour bulbs each, and a light show plays one moving picture across both lamps
+and the TV strip. `design/LAMPS.md` has the whole story and the set-up steps.
+
+- **A lamp is three bulbs.** `data/lamps.json` names the six bulbs, their
+  Govee ids and where each sits. "Left lamp" means its three bulbs
+  (`homectl/lamps.py`), in a command, in a look and on the phone.
+- **The plug is the lamp's power now, not a light.** Nothing switches
+  "Living room ikea lamp" off but a press on it. All off and the looks leave
+  it on, because a bulb with no power is off the Wi-Fi (`lights.feeds_lamps`).
+- **A light on Govee's cloud cannot animate.** It gets a colour about every
+  8 seconds and the phone says it "follows slowly". The fix is LAN Control
+  for that light in the Govee app, never a faster cloud call.
+- **Look at a show without the room.** `preview_start remote-preview`, then
+  `/room-sim#living` draws the wall from what the lights were sent.
+- **A show is not a reason to touch the TV.** It moves lights only.
+
 ## Deploying
 
 `git push` goes to two places at once: GitHub, and the Mini's bare repo, whose

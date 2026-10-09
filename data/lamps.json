@@ -1,0 +1,26 @@
+{
+  "_note": "The two floor lamps beside the living room TV. Each lamp holds three Govee colour bulbs (model H600B, the small E12 size), one above the other. Read by homectl/config.py (the names and the room) and homectl/lamps.py (where each bulb sits). Positions use the TV as the ruler, the same way data/strips.json does: the screen is 0..1 across and 0..1 down, so x -0.5 is half a screen to the left of the TV and y 1.3 is below its bottom edge. They come from Chris's photo of the wall on 2026-10-09. `device` is the bulb's Govee id. It is null until the bulb is in its lamp: tools/lamps_setup.py lights each bulb a different colour, and the colour seen in each place says which id goes where.",
+  "model": "H600B",
+  "lamps": [
+    {
+      "name": "Left lamp",
+      "room": "living room",
+      "x": -0.5,
+      "bulbs": [
+        {"name": "Left lamp top", "y": 0.3, "device": null},
+        {"name": "Left lamp middle", "y": 0.8, "device": null},
+        {"name": "Left lamp bottom", "y": 1.3, "device": null}
+      ]
+    },
+    {
+      "name": "Right lamp",
+      "room": "living room",
+      "x": 1.46,
+      "bulbs": [
+        {"name": "Right lamp top", "y": 0.3, "device": null},
+        {"name": "Right lamp middle", "y": 0.8, "device": null},
+        {"name": "Right lamp bottom", "y": 1.3, "device": null}
+      ]
+    }
+  ]
+}

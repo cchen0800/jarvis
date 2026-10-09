@@ -76,6 +76,8 @@ class LivingRoomLooksTests(_OwnStore):
         self.assertNotEqual(scenes.current(), "living_room_chill")
 
     def test_movie_dims_the_strip_and_switches_the_lamps_off(self) -> None:
+        from homectl import lights
+        lights.set_light("all", room=LIVING, on=True, brightness=60)
         presets.apply("movie", room=LIVING)
         strip = devmode._LIGHTS["living room TV light"]
         lamp = devmode._LIGHTS["Living room lamp"]
@@ -83,7 +85,35 @@ class LivingRoomLooksTests(_OwnStore):
         self.assertTrue(strip["on"])
         self.assertEqual(strip["brightness"], 20)
         self.assertFalse(lamp["on"])
-        self.assertFalse(ikea["on"])
+        # The two floor lamps hold colour bulbs since 2026-10-09. Movie turns
+        # all six off, and leaves on the plug that is now their power.
+        self.assertFalse([n for n, d in devmode._LIGHTS.items() if d.get("lamp") and d["on"]])
+        self.assertTrue(ikea["on"])
+
+    def test_a_look_can_give_each_bulb_of_a_lamp_its_own_colour(self) -> None:
+        presets.apply("game", room=LIVING)
+        wearing = {n: tuple(d["rgb"]) for n, d in devmode._LIGHTS.items() if d.get("lamp")}
+        self.assertEqual(wearing["Left lamp top"], wearing["Right lamp top"])
+        self.assertEqual(len({wearing[n] for n in wearing if n.startswith("Left")}), 3)
+
+    def test_a_store_from_before_the_bulbs_gains_the_lamps_and_keeps_his_changes(self) -> None:
+        """Version 3 looks know nothing of the lamps. Each builtin living
+        room look gains them, and what he changed in it stays."""
+        old = [dict(p) for p in presets.seed()]
+        for p in old:
+            p["lights"] = {k: v for k, v in p["lights"].items() if k not in scenes.LAMP_KEYS}
+        movie = next(p for p in old if p["name"] == "living_room_movie")
+        movie["lights"]["living room TV light"] = {"on": True, "brightness": 77, "color": "00ff00"}
+        mine = presets.clean({"name": "living room reading", "room": LIVING,
+                              "lights": {"Living room lamp": {"on": True, "brightness": 50}}})
+        presets.STORE.write_text(json.dumps({"version": 3, "presets": old + [mine]}))
+        looks = {p["name"]: p for p in presets.all_presets(LIVING)}
+        self.assertEqual(looks["living_room_movie"]["lights"]["Left lamp"], {"on": False})
+        self.assertEqual(looks["living_room_movie"]["lights"]["living room TV light"]["brightness"], 77)
+        self.assertEqual(looks["living_room_game"]["lights"]["lamp top"]["color"], "3c32ff")
+        self.assertEqual(list(looks["living_room_reading"]["lights"]), ["Living room lamp"],
+                         "a look he made is his")
+        self.assertEqual(json.loads(presets.STORE.read_text())["version"], presets.STORE_VERSION)
 
     def test_an_old_store_gains_the_living_room_and_keeps_his_own(self) -> None:
         mine = presets.clean({"name": "reading", "lights": {"*": {"on": True}}})

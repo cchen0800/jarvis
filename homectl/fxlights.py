@@ -29,7 +29,7 @@ from __future__ import annotations
 import threading
 import time
 
-from . import config, devmode, express, lan, lights, lightshow
+from . import config, devmode, express, lan, lights, lightshow, wallshow
 
 ROOM = {"bedroom": config.DEFAULT_ROOM, "living": config.LIVING_ROOM}
 FLOOR = 14             # where a hit falls to, in percent
@@ -210,7 +210,7 @@ def prepare(room: str, name: str):
     pattern = PATTERNS.get(name)
     if room not in ROOM or not pattern:
         return no("no light pattern")
-    if lightshow.showing():
+    if lightshow.showing() or wallshow.showing(ROOM[room]):
         return no("a light show or light sync has the lights")
     with _lock:
         if room in _busy:

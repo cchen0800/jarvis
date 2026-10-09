@@ -744,6 +744,21 @@ def light_show(show: str = "", seconds: int = 0, stop: bool = False) -> str:
 
 
 @mcp.tool()
+def wall_show(show: str = "", minutes: int = 0, stop: bool = False) -> str:
+    """A light show on the living room wall, or stop one: the two floor lamps
+    beside the TV and the strip behind it play one moving picture. It runs
+    for two hours (or `minutes`, up to 480), then the lights go back to how
+    they were; a look, "all off" or a light set by hand ends it sooner. The
+    TV itself is not touched. Shows: aurora (default), sunset, ocean, lava,
+    neon, rainbow, fire, storm, party. The answer names any light that only
+    follows slowly (`slow`)."""
+    if stop:
+        return _homectl_post("/wallshow/stop", {"room": "living room"}, timeout=15)
+    return _homectl_post("/wallshow", {"show": show or "", "room": "living room",
+                                       "minutes": minutes or None}, timeout=15)
+
+
+@mcp.tool()
 def tv_glow(on: bool = True) -> str:
     """The light behind the TV takes the colour of the photo on the screen.
     on=True starts it ("match the TV", "glow on"); on=False stops it and puts

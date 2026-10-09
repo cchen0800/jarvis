@@ -22,7 +22,7 @@ import threading
 import time
 from collections import deque
 
-from . import config
+from . import config, lamps
 
 PROFILE = (config.ENV.get("JARVIS_PROFILE")
            or os.environ.get("JARVIS_PROFILE", "")).strip().lower()
@@ -51,7 +51,7 @@ SEED = [
     {"name": "living room TV light", "model": "H6168", "kind": "strip"},
 ]
 KINDS = {"H6056": "bars", "H6167": "strip", "H6168": "strip", "H6008": "bulb",
-         "EP10": "plug"}
+         "H600B": "bulb", "EP10": "plug"}
 
 # Not a Govee device, so it is never in the account cache and has to be added
 # on its own. It switches and nothing else, which is the point of simulating
@@ -61,6 +61,13 @@ PLUGS = [
     {"name": "Living room ikea lamp", "model": "EP10", "kind": "plug",
      "supports": ["turn"], "driver": "kasa"},
 ]
+
+# The six bulbs in the two living room floor lamps (data/lamps.json). Added
+# on their own, like the plug: the simulated room has them whether or not the
+# Govee account's list does yet. `lamp`, `x` and `y` are for the drawing.
+LAMP_BULBS = [{"name": b["name"], "model": "H600B", "kind": "bulb",
+               "lamp": b["lamp"], "x": b["x"], "y": b["y"]}
+              for b in lamps.bulbs()]
 
 _COND = threading.Condition()
 _VERSION = 1
@@ -96,6 +103,11 @@ def _seed() -> None:
         pass
     known = {d["name"] for d in items}
     items = items + [d for d in PLUGS if d["name"] not in known]
+    # A bulb the account already lists keeps its place there, with the
+    # lamp it is in and its spot on the wall added.
+    spots = {d["name"]: d for d in LAMP_BULBS}
+    items = [dict(spots[d["name"]], **d) if d["name"] in spots else d for d in items]
+    items = items + [d for d in LAMP_BULBS if d["name"] not in known]
     items = [d for d in items if not config.light_hidden(d["name"])]
     for i, d in enumerate(items):
         _LIGHTS[d["name"]] = {
@@ -108,15 +120,20 @@ def _seed() -> None:
             "on": False, "brightness": 60, "rgb": [255, 170, 90],
             "kelvin": None,
         }
+        _LIGHTS[d["name"]]["room"] = config.room_of(d["name"]) or config.DEFAULT_ROOM
+        for key in ("lamp", "x", "y"):
+            if key in d:
+                _LIGHTS[d["name"]][key] = d[key]
 
 
 _seed()
 
 
-def _bump(kind: str, detail: dict) -> None:
+def _bump(kind: str, detail: dict, log: bool = True) -> None:
     global _VERSION
     _VERSION += 1
-    _EVENTS.append({"t": time.time(), "kind": kind, **detail})
+    if log:
+        _EVENTS.append({"t": time.time(), "kind": kind, **detail})
     _COND.notify_all()
 
 
@@ -199,6 +216,39 @@ def apply_light(name: str, on=None, brightness=None, color=None,
         _bump("light", {"name": name, "applied": applied})
     return {"light": name, "via": "sim", "applied": applied,
             "errors": [], "ok": True}
+
+
+def show_frame(frame: dict) -> None:
+    """One frame of a light show (homectl/wallshow.py), for every light in it
+    at once: {name: {"rgb": [r, g, b], "brightness": 1..100}} for a bulb, and
+    {name: {"segments": [[r, g, b], ...], "points": [[x, y], ...]}} for a
+    strip that takes a colour per segment (the points say where each segment
+    sits around the TV). The page draws it; the event list is left alone,
+    because twenty frames a second would push everything else out of it."""
+    with _COND:
+        for name, look in frame.items():
+            light = _LIGHTS.get(name)
+            if light is None:
+                continue
+            light["on"] = True
+            if "segments" in look:
+                light["segments"] = [list(c) for c in look["segments"]]
+                if "points" in look:
+                    light["points"] = [list(pt) for pt in look["points"]]
+            if "rgb" in look:
+                light["rgb"], light["kelvin"] = list(look["rgb"]), None
+            if "brightness" in look:
+                light["brightness"] = max(1, min(100, int(look["brightness"])))
+        _bump("show", {}, log=False)
+
+
+def end_segments(names) -> None:
+    """A strip leaves the show: it is one colour again."""
+    with _COND:
+        for name in names:
+            if name in _LIGHTS:
+                _LIGHTS[name].pop("segments", None)
+        _bump("show", {}, log=False)
 
 
 def light_state(name: str) -> dict:
@@ -287,6 +337,7 @@ def reset() -> dict:
     with _COND:
         for d in _LIGHTS.values():
             d.update(on=False, brightness=60, rgb=[255, 170, 90], kelvin=None)
+            d.pop("segments", None)
         _TV.update(power=False, input=None, app=None, page=None, volume=20, muted=False)
         _MUSIC.update(playing=False, track=None, artist=None, art=None)
         _SAID.clear()

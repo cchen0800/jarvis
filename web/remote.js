@@ -107,8 +107,8 @@
   // Per room: the TV's status and power, its lights, and what plays on it.
   // `opening` is an app pressed a moment ago that the status does not show
   // yet; `media` is the video or song the open app is playing.
-  const blank = () => ({status: null, err: '', tv: null, lock: null, lights: [], scene: null,
-    looks: [], pick: null, lightsErr: '', lightsRead: false, pending: null,
+  const blank = () => ({status: null, err: '', tv: null, lock: null, lights: [], rows: [], scene: null,
+    looks: [], shows: null, pick: null, lightsErr: '', lightsRead: false, pending: null,
     opening: null, media: null, mediaAt: 0, mediaMiss: 0, again: false, vol: null});
   const st = {bedroom: blank(), living: blank()};
   if (BOOT.bedroom && typeof BOOT.bedroom === 'object') st.bedroom.status = BOOT.bedroom;
@@ -1026,7 +1026,7 @@
     const boxes = boxesOf(next);
     boxes.forEach(begin);
     if (next === 'lights') {
-      paintLights(); paintLooks();
+      paintLights(); paintLooks(); paintShows();
       loadLights();
       if (!here().looks.length) loadLooks();
     }
@@ -1152,7 +1152,7 @@
     paintStatus();
     shownWall = null;
     paintWall();
-    if (panel === 'lights') { paintLights(); paintLooks(); loadLights(); loadLooks(); }
+    if (panel === 'lights') { paintLights(); paintLooks(); paintShows(); loadLights(); loadLooks(); }
     if (panel === 'settings') { paintSettings(); paintTalk(); }
     poll();
     readTv();
@@ -2765,6 +2765,36 @@
   const lookColour = v => !v || v.on === false ? 'rgba(255,255,255,.24)'
     : v.color ? '#' + v.color : v.color_temp ? '#' + kelvinHex(v.color_temp) : '#fffce1';
 
+  // A floor lamp holds three bulbs, and the list shows it as one light: on
+  // when any bulb is on, as bright as its brightest bulb. A change goes to
+  // the lamp by name, and the room sets all three (homectl/lamps.py).
+  function rowsOf(list) {
+    const out = [], lamps = new Map();
+    for (const l of list) {
+      if (!l.group) { out.push(l); continue; }
+      let row = lamps.get(l.group);
+      if (!row) { row = {name: l.group, room: l.room, supports: l.supports, bulbs: []}; lamps.set(l.group, row); out.push(row); }
+      row.bulbs.push(l);
+    }
+    for (const row of lamps.values()) {
+      const up = row.bulbs.filter(b => b.reachable !== false), lit = up.filter(b => b.on);
+      const first = lit[0] || up[0] || row.bulbs[0];
+      row.reachable = up.length > 0;
+      row.on = lit.length > 0;
+      row.brightness = lit.length ? Math.max(...lit.map(b => b.brightness || 0)) : first.brightness;
+      if (first.color_temp) row.color_temp = first.color_temp;
+      else if (first.color) row.color = first.color;
+    }
+    // The lamps first: they are most of the room's light.
+    return out.sort((a, b) => Boolean(b.bulbs) - Boolean(a.bulbs));
+  }
+  // The colour a row's bar wears: a lamp shows its bulbs side by side.
+  const barColour = l => {
+    const lit = (l.bulbs || []).filter(b => b.on && b.reachable !== false);
+    return lit.length > 1 ? `linear-gradient(90deg, ${lit.map(b => rgba(lightHex(b), 0.66)).join(', ')})` : rgba(lightHex(lit[0] || l), 0.66);
+  };
+  const hasLamps = () => here().rows.some(l => l.bulbs);
+
   const loading = {bedroom: false, living: false};
   async function loadLights(r = room) {
     const s = st[r.key];
@@ -2778,6 +2808,7 @@
     } catch (e) { s.lightsErr = e.message; }
     finally { loading[r.key] = false; s.lightsRead = true; }
     if (r === room && panel === 'lights' && !dragging) { paintLights(); paintLooks(); }
+    loadShows(r);
   }
   async function loadLooks(r = room) {
     const s = st[r.key];
@@ -2793,9 +2824,11 @@
   async function setLight(l, patch) {
     const r = room;
     // Drawn at once, then read back: the room has the last word.
-    Object.assign(l, patch);
-    if (patch.color) delete l.color_temp;
-    if (patch.color_temp) delete l.color;
+    for (const t of [l, ...(l.bulbs || [])]) {
+      Object.assign(t, patch);
+      if (patch.color) delete t.color_temp;
+      if (patch.color_temp) delete t.color;
+    }
     st[r.key].scene = null;
     if (r === room) { paintLights(); paintLooks(); }
     try {
@@ -2807,7 +2840,8 @@
   $('#all-lights').addEventListener('click', async () => {
     haptic();
     const r = room, s = here(), on = !s.lights.some(l => l.on);
-    for (const l of s.lights) if (l.reachable !== false) l.on = on;
+    // The lamp plug stays on: it is the bulbs' power (lights.feeds_lamps).
+    for (const l of s.lights) if (l.reachable !== false && !(hasLamps() && isPlug(l) && !on)) l.on = on;
     s.scene = null;
     paintLights(); paintLooks();
     try {
@@ -2820,7 +2854,7 @@
   let dragging = false;
   function lightRow(l) {
     const s = here(), plug = isPlug(l), on = Boolean(l.on), quiet = l.reachable === false;
-    const name = shortName(l.name), picked = s.pick === l.name;
+    const name = plug && hasLamps() ? 'Lamp plug' : shortName(l.name), picked = s.pick === l.name;
     const val = quiet ? 'Not answering' : !on ? 'Off' : plug || l.brightness == null ? 'On' : l.brightness + '%';
     const pick = () => { s.pick = l.name; paintPicked(); paintSwatches(); };
     if (plug) {
@@ -2832,7 +2866,7 @@
     // The bar is the slider: slide sideways from where it is. A tap picks
     // the light for the colours below, and the bulb switches it.
     const level = on ? (l.brightness ?? 0) : 0;
-    const fill = el('span', {class: 'fill', style: {transform: `scaleX(${level / 100})`, background: rgba(lightHex(l), 0.66)}});
+    const fill = el('span', {class: 'fill', style: {transform: `scaleX(${level / 100})`, background: barColour(l)}});
     const valEl = el('span', {class: 'val'}, val);
     const bulb = el('button', {type: 'button', class: 'bulb', 'aria-pressed': String(on),
       'aria-label': (on ? 'Turn off ' : 'Turn on ') + name,
@@ -2881,7 +2915,7 @@
     for (const n of $$('#light-list [data-light]')) n.classList.toggle('picked', n.dataset.light === here().pick);
   }
   function paintLights() {
-    const s = here(), list = s.lights;
+    const s = here(), list = s.rows = rowsOf(s.lights);
     if (!list.some(l => l.name === s.pick)) s.pick = (list.find(l => !isPlug(l) && l.on) || list.find(l => !isPlug(l)) || list[0])?.name || null;
     // Rows are rebuilt on every read of the room. A level that changed
     // slides from the old one, so a tap on a bulb or All off reads as the
@@ -2903,12 +2937,15 @@
     paintLookLine();
   }
   function paintSwatches() {
-    const s = here(), l = s.lights.find(x => x.name === s.pick);
+    const s = here(), l = s.rows.find(x => x.name === s.pick);
     $('#colour').hidden = !l;
     if (!l) return;
     const plug = isPlug(l);
-    $('#colour-line').textContent = 'Colour · ' + shortName(l.name);
+    $('#colour-line').textContent = 'Colour · ' + (plug && hasLamps() ? 'Lamp plug' : shortName(l.name));
     $('#plug-note').hidden = !plug;
+    // With colour bulbs in the lamps the plug is their power, not a light.
+    $('#plug-note').textContent = hasLamps() ? 'This plug powers a floor lamp. Its bulbs answer only while it is on.'
+      : 'This lamp sits on a smart plug. It turns on and off, and nothing else.';
     $('#swatches').hidden = plug || !canColour(l) && !canWhite(l);
     if (plug) return;
     // The buttons stay put while only the pick changes, so the ring around
@@ -2920,7 +2957,7 @@
       refill(box, list.map(w => el('button', {type: 'button', class: 'swatch', style: {background: '#' + w.hex},
         'aria-label': w.label, data: {hex: w.hex},
         onclick: () => {
-          const cur = here().lights.find(x => x.name === here().pick);
+          const cur = here().rows.find(x => x.name === here().pick);
           if (!cur) return;
           haptic();
           setLight(cur, w.kelvin && canWhite(cur) ? {on: true, color_temp: w.kelvin} : {on: true, color: w.hex});
@@ -2934,11 +2971,55 @@
     }
   }
   function paintLookLine() {
-    const s = here(), list = s.lights, n = list.filter(l => l.on).length;
+    const s = here(), list = s.rows, n = list.filter(l => l.on).length;
     const look = s.looks.find(p => p.name === s.scene);
     const lights = !list.length ? '' : n === 0 ? 'all off' : n + ' of ' + list.length + ' on';
     $('#look-line').textContent = !s.lightsRead ? 'Reading the room…'
-      : [look ? look.label || look.name : 'No look', lights].filter(Boolean).join(' · ');
+      : [showOn(s) ? s.shows.label : look ? look.label || look.name : 'No look', lights].filter(Boolean).join(' · ');
+  }
+
+  // ---------------------------------------------------------- the shows
+  // A light show: the lamps and the strip behind the TV play one moving
+  // picture (homectl/wallshow.py). A tile wears the show's own colours. A
+  // tap starts it and a tap on the one playing stops it; a look, All off or
+  // a light set by hand ends it too, and the room goes back as it was.
+  const showOn = s => Boolean(s.shows && s.shows.running);
+  async function loadShows(r = room) {
+    const s = st[r.key];
+    try { s.shows = await call('/wallshow?room=' + encodeURIComponent(r.lights)); }
+    catch { s.shows = null; }
+    if (r === room && panel === 'lights') { paintShows(); paintLooks(); }
+  }
+  function paintShows() {
+    const s = here(), list = s.shows?.shows || [];
+    $('#shows-block').hidden = !list.length;
+    if (!list.length) return;
+    const on = showOn(s) ? s.shows.show : null;
+    refill($('#shows'), list.map(w => {
+      const tile = el('button', {type: 'button', class: 'show', 'aria-pressed': String(w.name === on), data: {show: w.name},
+        style: {'background-image': `linear-gradient(100deg, ${[...w.colours, ...w.colours.slice(0, 2)].map(c => '#' + c).join(', ')})`},
+        'aria-label': w.name === on ? 'Stop ' + w.label : w.label,
+        onclick: () => runShow(w, tile)}, el('span', {class: 'n'}, w.label), el('i', {class: 'stop'}));
+      return tile;
+    }));
+    // A light that answers only through Govee's cloud takes a colour every
+    // few seconds while the others move. Say which, and the way to fix it.
+    const slow = on ? (s.shows.slow || []).map(shortName) : [];
+    $('#shows-note').hidden = !slow.length && !(on && s.shows.note);
+    $('#shows-note').textContent = on && s.shows.note ? s.shows.note
+      : slow.length ? slow.join(', ') + (slow.length > 1 ? ' follow' : ' follows') + ' slowly. LAN Control in the Govee app makes a light keep up.' : '';
+  }
+  async function runShow(w, tile) {
+    haptic();
+    const r = room, s = st[r.key], stop = showOn(s) && s.shows.show === w.name;
+    tile.classList.add('busy');
+    try {
+      const out = stop ? await call('/wallshow/stop', {room: r.lights}, {timeout: 30000})
+        : await call('/wallshow', {show: w.name, room: r.lights}, {timeout: 30000});
+      if (out.ok === false) say(failed(out, w.label + ' did not start.'), true);
+      else say(stop ? w.label + ' stopped' : w.label + ' is on');
+    } catch (e) { say(e.message, true); }
+    finally { tile.classList.remove('busy'); await loadShows(r); rereadSoon(stop ? 700 : 2500); }
   }
 
   // ---------------------------------------------------------- the looks
@@ -2954,7 +3035,7 @@
     const s = here();
     const tiles = s.looks.map(p => {
       const label = p.label || p.name.replace(/_/g, ' ');
-      const tile = el('button', {type: 'button', class: 'look', 'aria-pressed': String(s.scene === p.name), data: {look: p.name},
+      const tile = el('button', {type: 'button', class: 'look', 'aria-pressed': String(s.scene === p.name && !showOn(s)), data: {look: p.name},
         onclick: () => editing ? openLook(p) : applyLook(p, tile)},
       el('span', {class: 'stripe'}, ...stripe(p).map(c => el('i', {style: {background: c}}))),
       el('span', {class: 'n'}, label), el('span', {class: 'd'}, p.desc || 'no description yet'));

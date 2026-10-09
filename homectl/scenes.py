@@ -55,52 +55,74 @@ SCENES: dict[str, dict] = {
 }
 
 
-# The living room's own looks, seeded once like the bedroom's above. Two Govee
-# lights (the lamp, a colour bulb, and the strip behind the TV) and the IKEA
-# lamp on a plug, which only switches. Keys name each light in full, because
-# "lamp" alone would also match the IKEA lamp.
+# The living room's own looks, seeded once like the bedroom's above. The Arch
+# lamp (a colour bulb), the strip behind the TV, the two floor lamps beside
+# it with three colour bulbs each (2026-10-09, homectl/lamps.py), and the
+# plug one floor lamp is on. Keys name each light in full, because "lamp"
+# alone would match all of them. A key is matched inside a light's name, so
+# "Left lamp" is that lamp's three bulbs and "lamp top" is the top bulb of
+# both lamps.
+#
+# The plug only switches, and since the bulbs went in it is their power: a
+# look that says "off" for it turns nothing off (lights.feeds_lamps).
 _LAMP, _STRIP, _IKEA = "Living room lamp", "living room TV light", "Living room ikea lamp"
+_LEFT, _RIGHT = "Left lamp", "Right lamp"
+_TOP, _MIDDLE, _BOTTOM = "lamp top", "lamp middle", "lamp bottom"
+LAMP_KEYS = (_LEFT, _RIGHT, _TOP, _MIDDLE, _BOTTOM)
 LIVING_ROOM_SCENES: dict[str, dict] = {
     "living_room_movie": {
         "label": "Movie",
         "desc": "a low blue glow behind the TV, lamps off",
         "lights": {_STRIP: {"on": True, "brightness": 20, "color": "3a2cff"},
-                   _LAMP: {"on": False}, _IKEA: {"on": False}},
+                   _LAMP: {"on": False}, _IKEA: {"on": False},
+                   _LEFT: {"on": False}, _RIGHT: {"on": False}},
     },
     "living_room_hangout": {
         "label": "Hangout",
         "desc": "warm and bright enough to talk, for having people over",
         "lights": {_LAMP: {"on": True, "brightness": 70, "color_temp": 2700},
                    _STRIP: {"on": True, "brightness": 45, "color": "ff8a3c"},
-                   _IKEA: {"on": True}},
+                   _IKEA: {"on": True},
+                   _LEFT: {"on": True, "brightness": 65, "color_temp": 2700},
+                   _RIGHT: {"on": True, "brightness": 65, "color_temp": 2700}},
     },
     "living_room_chill": {
         "label": "Chill",
         "desc": "low warm light for winding down on the couch",
         "lights": {_LAMP: {"on": True, "brightness": 25, "color_temp": 2200},
                    _STRIP: {"on": True, "brightness": 15, "color": "ff6a2a"},
-                   _IKEA: {"on": False}},
+                   _IKEA: {"on": False},
+                   _LEFT: {"on": True, "brightness": 22, "color_temp": 2200},
+                   _RIGHT: {"on": True, "brightness": 22, "color_temp": 2200}},
     },
     "living_room_game": {
         "label": "Game",
         "desc": "vivid purple behind the TV, the lamp barely on",
         "lights": {_STRIP: {"on": True, "brightness": 60, "color": "b026ff"},
                    _LAMP: {"on": True, "brightness": 12, "color_temp": 2700},
-                   _IKEA: {"on": False}},
+                   _IKEA: {"on": False},
+                   _TOP: {"on": True, "brightness": 45, "color": "3c32ff"},
+                   _MIDDLE: {"on": True, "brightness": 45, "color": "b026ff"},
+                   _BOTTOM: {"on": True, "brightness": 45, "color": "ff2d95"}},
     },
     "living_room_party": {
         "label": "Party",
         "desc": "pink lamp and blue TV light, colourful and loud",
         "lights": {_LAMP: {"on": True, "brightness": 80, "color": "ff2d95"},
                    _STRIP: {"on": True, "brightness": 80, "color": "00c8ff"},
-                   _IKEA: {"on": True}},
+                   _IKEA: {"on": True},
+                   _TOP: {"on": True, "brightness": 85, "color": "ff2d95"},
+                   _MIDDLE: {"on": True, "brightness": 85, "color": "00c8ff"},
+                   _BOTTOM: {"on": True, "brightness": 85, "color": "b026ff"}},
     },
     "living_room_bright": {
         "label": "Bright",
         "desc": "everything on, bright neutral white, for cleaning or finding things",
         "lights": {_LAMP: {"on": True, "brightness": 100, "color_temp": 4000},
                    _STRIP: {"on": True, "brightness": 100, "color_temp": 4000},
-                   _IKEA: {"on": True}},
+                   _IKEA: {"on": True},
+                   _LEFT: {"on": True, "brightness": 100, "color_temp": 4000},
+                   _RIGHT: {"on": True, "brightness": 100, "color_temp": 4000}},
     },
     "living_room_off": {
         "label": "Off",

@@ -61,7 +61,7 @@ from homectl import rtc
 from homectl import remote_scenes
 from homectl import fx as fx_mod
 from homectl import island as island_mod, island_store, island_live, island_town, island_friends as island_friends_mod
-from homectl import fxlights
+from homectl import fxlights, wallshow
 
 HOST = config.ENV.get("HOMECTL_BIND", "0.0.0.0")   # LAN so the iPhone (Siri
                                                    # shortcut, phone panel) can
@@ -238,6 +238,7 @@ REMOTE_PATHS = frozenset({
     "/wallpapers", "/wallpapers/choose",
     "/feeder", "/feeder/history",
     "/fx", "/fx/stop", "/intercom",   # to the living room TV only
+    "/wallshow", "/wallshow/stop",    # a light show on the living room wall
     "/photo",                 # a wallpaper's colours; the photo hosts only
     "/rtc/offer", "/rtc/status",      # the Wi-Fi line, living room presses only
 })
@@ -6234,6 +6235,12 @@ def _living_after(actions) -> None:
     if any(isinstance(a, dict) and a.get("type") == "game" and a.get("id") in tvos_mod.ISLAND
            for a in actions if isinstance(actions, list)):
         _living_island_push()
+    # Light sync on the living room TV streams to the strip from the P3. A
+    # light show streams to the same strip from here, and two streams on one
+    # strip flicker. The one he pressed last wins: the show ends.
+    if any(isinstance(a, dict) and a.get("type") == "lightsync"
+           for a in actions if isinstance(actions, list)):
+        threading.Thread(target=wallshow.stop, args=(config.LIVING_ROOM,), daemon=True).start()
 
 
 
@@ -6917,6 +6924,33 @@ def _fx_send(spec: dict, to, wav: bytes | None = None) -> dict:
     return fx_mod.summary(results)
 
 
+def _wallshow_status(room: str | None) -> dict:
+    """GET /wallshow: the shows a room has and the one that is on. A room
+    with no floor lamps has none, which is an answer and not an error: the
+    phone asks for whichever room it is showing."""
+    try:
+        return wallshow.status(room)
+    except ValueError:
+        return {"ok": True, "room": config.resolve_room(room), "shows": [],
+                "running": False, "show": None, "lights": [], "slow": []}
+
+
+def _wallshow(b: dict) -> dict:
+    """POST /wallshow {show, room, minutes}: a light show on the living room
+    wall (homectl/wallshow.py). {action: "stop"} ends it."""
+    if (b.get("action") or "").lower() == "stop":
+        return wallshow.stop(b.get("room"))
+    # An effect's light pattern puts the room back when it ends, which would
+    # land on top of the show. End it first; this answers at once when none
+    # is playing.
+    try:
+        fxlights.stop("living")
+    except Exception:
+        pass
+    return wallshow.start(b.get("show") or b.get("name"), room=b.get("room"),
+                          minutes=b.get("minutes"))
+
+
 def _fx_action(b: dict | None = None) -> dict:
     """POST /fx {to, kind, ...}: a typed message, an echo, a burst or a
     sound, on one TV or both."""
@@ -7157,6 +7191,7 @@ ROUTES = {
         "/attention": lambda q, b: attention.status(),
         "/reactive": lambda q, b: audio.status(),
         "/lightshow": lambda q, b: lightshow.status(),
+        "/wallshow": lambda q, b: _wallshow_status(q.get("room")),
         "/echo":     lambda q, b: echo_mod.status(),
         "/glow":     lambda q, b: glow.status(),
         "/feeder":   lambda q, b: feeder.status(),
@@ -7239,6 +7274,8 @@ ROUTES = {
                                     else lightshow.start(b.get("show") or b.get("name"),
                                                          seconds=b.get("seconds"))),
         "/lightshow/stop": lambda q, b: lightshow.stop(),
+        "/wallshow": lambda q, b: _wallshow(b),
+        "/wallshow/stop": lambda q, b: wallshow.stop(b.get("room")),
         "/echo":     lambda q, b: _echo_action(b),
         "/attention/start": lambda q, b: attention.start(b.get("reason", "")),
         "/attention/stop":  lambda q, b: attention.stop(),
@@ -8555,6 +8592,9 @@ def main() -> int:
     threading.Thread(target=echo_mod.prewarm, daemon=True).start()
     threading.Thread(target=_lease_sweeper, daemon=True).start()
     threading.Thread(target=_airmusic_boot, daemon=True).start()
+    # A light show the last server was playing when it stopped: put the
+    # living room back the way it was before the show.
+    threading.Thread(target=wallshow.recover, daemon=True).start()
     # The record of presses: a line for this start, then a look at the
     # bedroom's own stage state every few seconds. No TV is asked anything.
     _ACTIVITY.note("start")

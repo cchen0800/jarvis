@@ -1,0 +1,227 @@
+"""Six bulbs in two floor lamps, read as two lamps.
+
+Chris, 2026-10-09: "I just bought 6 of these Govee lights for the two living
+room lamps by the TV." To the Govee account they are six lights. To Chris
+they are a left lamp and a right lamp, three bulbs in each, so a name means
+the lamp: "Left lamp" is its three bulbs and "the lamps" is all six.
+
+One lamp is on the TP-Link plug. The plug was that lamp's switch while it
+held plain bulbs. With smart bulbs in it the plug is their power, so nothing
+switches it off but a press on the plug itself, and lighting a lamp switches
+it back on.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from . import support  # noqa: F401  (dev profile before any actuator import)
+from homectl import config, devmode, lamps, lights, presets
+
+LIVING = config.LIVING_ROOM
+LEFT = ["Left lamp top", "Left lamp middle", "Left lamp bottom"]
+RIGHT = ["Right lamp top", "Right lamp middle", "Right lamp bottom"]
+PLUG = "Living room ikea lamp"
+
+
+def room(names=None) -> dict:
+    return {d["name"]: (d["on"], d["brightness"], tuple(d["rgb"]))
+            for d in devmode.snapshot()["lights"]
+            if d["name"] in (names or LEFT + RIGHT)}
+
+
+class _DarkRoom(unittest.TestCase):
+    def setUp(self) -> None:
+        devmode.reset()
+        lights._power_seen_on = 0.0
+
+
+class TwoLampsOfThreeTests(_DarkRoom):
+
+    def test_the_six_bulbs_are_in_the_living_room_and_say_their_lamp(self) -> None:
+        living = {d["name"]: d for d in lights.inventory(room=LIVING)}
+        self.assertEqual([living[n]["group"] for n in LEFT + RIGHT],
+                         ["Left lamp"] * 3 + ["Right lamp"] * 3)
+        self.assertNotIn("group", living["Living room lamp"])
+        self.assertFalse({d["name"] for d in lights.inventory()} & set(LEFT + RIGHT),
+                         "the bedroom's lights are the bedroom's")
+
+    def test_a_lamps_name_means_its_three_bulbs(self) -> None:
+        out = lights.set_light("Left lamp", room=LIVING, strict=True,
+                               on=True, brightness=40, color="ff0000")
+        self.assertTrue(out["ok"])
+        self.assertEqual(sorted(r["light"] for r in out["results"]), sorted(LEFT))
+        self.assertEqual(set(room(LEFT).values()), {(True, 40, (255, 0, 0))})
+        self.assertTrue(all(not on for on, *_ in room(RIGHT).values()))
+
+    def test_the_lamps_means_all_six(self) -> None:
+        lights.set_light("the lamps", room=LIVING, on=True, brightness=30)
+        self.assertTrue(all(on for on, *_ in room().values()))
+
+    def test_said_from_the_bedroom_it_is_still_found(self) -> None:
+        lights.set_light("right lamp", on=True, brightness=55)
+        self.assertEqual({b for _, b, _ in room(RIGHT).values()}, {55})
+
+    def test_a_caller_confined_to_the_bedroom_cannot_reach_it(self) -> None:
+        with self.assertRaises(ValueError):
+            lights.set_light("Left lamp", room="bedroom", strict=True, on=True)
+        self.assertTrue(all(not on for on, *_ in room().values()))
+
+    def test_all_but_a_lamp_spares_its_three_bulbs(self) -> None:
+        lights.set_light("all", room=LIVING, on=True, brightness=50)
+        lights.set_light("all", room=LIVING, on=False, keep="Left lamp")
+        self.assertTrue(all(on for on, *_ in room(LEFT).values()))
+        self.assertTrue(all(not on for on, *_ in room(RIGHT).values()))
+
+    def test_the_room_readout_carries_the_lamp(self) -> None:
+        rows = {r["name"]: r for r in lights.snapshot(room=LIVING)}
+        self.assertEqual(rows["Right lamp bottom"]["group"], "Right lamp")
+
+    def test_each_bulb_has_a_place_on_the_wall(self) -> None:
+        left, right = lamps.point("Left lamp top"), lamps.point("Right lamp top")
+        self.assertLess(left[0], 0, "the left lamp stands left of the TV")
+        self.assertGreater(right[0], 1, "and the right lamp right of it")
+        self.assertLess(lamps.point("Left lamp top")[1], lamps.point("Left lamp bottom")[1])
+        self.assertIsNone(lamps.point("Living room lamp"))
+
+    def test_a_bulb_with_an_id_in_the_file_is_known_by_the_id(self) -> None:
+        """Six bulbs added in one sitting arrive under the app's own names."""
+        lamp = {"name": "Left lamp", "room": LIVING, "x": -0.5,
+                "bulbs": [{"name": "Left lamp top", "y": 0.3, "device": "aa:bb:cc:dd:ee:ff:00:11"}]}
+        with mock.patch.dict(config.DEVICE_NAMES), mock.patch.dict(config.ROOMS):
+            config._place_lamps([lamp])
+            rows = config.own_devices([{"deviceName": "Smart LED Bulb", "model": "H600B",
+                                        "device": "AA:BB:CC:DD:EE:FF:00:11"}])
+        self.assertEqual(rows[0]["deviceName"], "Left lamp top")
+
+    def test_the_file_and_the_rooms_agree(self) -> None:
+        self.assertEqual([b["name"] for b in lamps.bulbs()], LEFT + RIGHT)
+        self.assertTrue(all(config.room_of(b["name"]) == LIVING for b in lamps.bulbs()))
+        self.assertFalse(lamps.placed(), "no bulb has an id until tools/lamps_setup.py writes one")
+
+
+class ThePlugIsTheLampsPowerTests(_DarkRoom):
+
+    def setUp(self) -> None:
+        super().setUp()
+        lights.set_light("all", room=LIVING, on=True, brightness=50)
+        lights._power_seen_on = 0.0
+
+    def plug(self) -> bool:
+        return devmode._LIGHTS[PLUG]["on"]
+
+    def test_all_off_leaves_the_plug_on(self) -> None:
+        out = lights.set_light("all", room=LIVING, on=False)
+        self.assertTrue(out["ok"])
+        self.assertTrue(self.plug(), "the bulbs keep their power")
+        self.assertTrue(all(not on for on, *_ in room().values()), "and are off")
+
+    def test_a_press_on_the_plug_itself_switches_it(self) -> None:
+        lights.set_light(PLUG, room=LIVING, strict=True, on=False)
+        self.assertFalse(self.plug())
+
+    def test_a_look_that_says_off_for_the_plug_leaves_it_on(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with mock.patch.object(presets, "STORE", Path(folder.name) / "presets.json"):
+            presets.apply("movie", room=LIVING)
+        self.assertTrue(self.plug())
+        self.assertTrue(all(not on for on, *_ in room().values()), "Movie has the lamps off")
+
+    def test_lighting_a_lamp_switches_the_plug_back_on(self) -> None:
+        lights.set_light(PLUG, room=LIVING, on=False)
+        with mock.patch.object(lights, "BULB_WAKE_S", 0.05), \
+                mock.patch.object(lights, "apply", wraps=lights.apply) as apply:
+            out = lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+            time.sleep(0.4)
+        self.assertTrue(self.plug())
+        self.assertEqual(out["note"], lights.LAMPS_WAKING)
+        sent = [c.args[0]["name"] for c in apply.call_args_list if c.args[0]["name"] in LEFT]
+        self.assertEqual(len(sent), 6, "each bulb gets its look again once it has had time to wake")
+
+    def test_a_bulb_set_again_in_the_meantime_keeps_the_newer_look(self) -> None:
+        lights.set_light(PLUG, room=LIVING, on=False)
+        with mock.patch.object(lights, "BULB_WAKE_S", 0.3):
+            lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+            lights.set_light("Left lamp top", room=LIVING, on=True, brightness=9)
+            time.sleep(0.7)
+        self.assertEqual(room(LEFT)["Left lamp top"][1], 9)
+        self.assertEqual(room(LEFT)["Left lamp middle"][1], 60)
+
+    def test_a_plug_that_does_not_answer_does_not_hold_the_lamp_up(self) -> None:
+        def silent(name, room=None):
+            time.sleep(3)
+            return {}
+        with mock.patch.object(lights, "get_state", side_effect=silent):
+            began = time.time()
+            out = lights.set_light("Left lamp", room=LIVING, on=True, brightness=60)
+        self.assertLess(time.time() - began, 2.0)
+        self.assertTrue(out["ok"])
+        self.assertNotIn("note", out)
+
+    def test_before_the_bulbs_are_in_the_plug_is_the_lamps_switch(self) -> None:
+        """A room with no lamp bulbs: the day before, and any day they are out."""
+        with mock.patch.object(lamps, "lamp_of", return_value=None):
+            lights.set_light("all", room=LIVING, on=False)
+        self.assertFalse(self.plug())
+
+
+class WhichBulbIsWhereTests(unittest.TestCase):
+    """tools/lamps_setup.py: each bulb is lit its own colour, and the colours
+    seen in each place are written down as that place's bulb."""
+
+    def setUp(self) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "lamps_setup", config.APP_DIR / "tools" / "lamps_setup.py")
+        self.tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.tool)
+        self.account = [{"deviceName": f"Smart LED Bulb {i}", "model": "H600B",
+                         "device": f"0{i}:AA:BB:CC:DD:EE:FF:00"} for i in (3, 1, 2, 6, 5, 4)]
+        self.account.append({"deviceName": "Bedroom bulb", "model": "H6008", "device": "6B:E5"})
+        self.account.append({"deviceName": "Bedroom bulb", "model": "H600B", "device": "00:00"})
+
+    def test_only_the_new_bulbs_are_lit_and_always_in_the_same_order(self) -> None:
+        found = self.tool.candidates(self.account, "H600B")
+        self.assertEqual([r["device"][:2] for r in found], ["01", "02", "03", "04", "05", "06"],
+                         "a light that has another room's name is left alone")
+        self.assertEqual([word for _, word, _ in self.tool.painted(found)],
+                         ["red", "yellow", "green", "cyan", "blue", "magenta"])
+
+    def test_the_colours_seen_place_each_bulb(self) -> None:
+        found = self.tool.candidates(self.account, "H600B")
+        placed = self.tool.place(found, "red green blue, yellow cyan magenta")
+        self.assertEqual(placed["Left lamp top"][:2], "01")
+        self.assertEqual(placed["Left lamp bottom"][:2], "05")
+        self.assertEqual(placed["Right lamp top"][:2], "02")
+
+    def test_a_wrong_answer_is_refused(self) -> None:
+        found = self.tool.candidates(self.account, "H600B")
+        for seen in ("red green blue", "red red blue yellow cyan magenta",
+                     "red green blue yellow cyan purple"):
+            with self.assertRaises(ValueError):
+                self.tool.place(found, seen)
+
+    def test_the_ids_are_written_into_the_file_and_nothing_else_moves(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        copy = Path(folder.name) / "lamps.json"
+        shutil.copy(config.LAMPS_FILE, copy)
+        found = self.tool.candidates(self.account, "H600B")
+        with mock.patch.object(config, "LAMPS_FILE", copy):
+            self.tool.write(self.tool.place(found, "red green blue, yellow cyan magenta"))
+        before, after = json.loads(config.LAMPS_FILE.read_text()), json.loads(copy.read_text())
+        self.assertEqual(after["lamps"][1]["bulbs"][2]["device"], "06:AA:BB:CC:DD:EE:FF:00")
+        for lamp in after["lamps"]:
+            for bulb in lamp["bulbs"]:
+                bulb["device"] = None
+        self.assertEqual(before, after)
+
+
+if __name__ == "__main__":
+    unittest.main()

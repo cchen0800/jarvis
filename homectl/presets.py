@@ -10,7 +10,8 @@ a preset Chris made from his phone. The store carries a version so a deploy
 can still correct a builtin: version 2 took standby out of night, because the
 TV is the speaker (SPEECH_ROUTE=system rides HDMI), and a TV in standby left
 Jarvis mute all night. Night is now a black frame on a TV that stays on.
-Version 3 gave the living room looks of its own.
+Version 3 gave the living room looks of its own. Version 4 added the two
+floor lamps to those looks, when the lamps got colour bulbs.
 
 Each room has its own looks. A preset with no `room` belongs to the bedroom,
 because every preset made before 2026-09-30 was made for it. A living room
@@ -28,7 +29,7 @@ import urllib.request
 from . import config, firetv, lights
 
 STORE = config.APP_DIR / "var" / "presets.json"
-STORE_VERSION = 3
+STORE_VERSION = 4
 FIELDS = ("on", "brightness", "color", "color_temp")
 MIN_KELVIN, MAX_KELVIN = 2000, 9000
 
@@ -139,6 +140,22 @@ def _migrate(data: dict) -> dict:
         taken = {p.get("name") for p in data["presets"]}
         data["presets"].extend(p for p in _seeded(_living_room_scenes())
                                if p["name"] not in taken)
+    if int(data.get("version") or 1) < 4:
+        # v4: the two floor lamps got colour bulbs (homectl/lamps.py). Each
+        # builtin living room look gains what the lamps do in it, and
+        # nothing else in the look moves: it may hold a change of his.
+        from . import scenes
+        lamp_keys = {key.lower() for key in scenes.LAMP_KEYS}
+        fresh = {p["name"]: p for p in _seeded(_living_room_scenes())}
+        for preset in data["presets"]:
+            seeded = fresh.get(preset.get("name"))
+            if not seeded or not preset.get("builtin"):
+                continue
+            body = preset.setdefault("lights", {})
+            have = {key.lower() for key in body}
+            for key, entry in seeded["lights"].items():
+                if key.lower() in lamp_keys and key.lower() not in have:
+                    body[key] = entry
     data["version"] = STORE_VERSION
     return data
 
@@ -461,20 +478,41 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     not Chris and the glow goes back on top of whatever it picks.
     """
     preset = get(name, room)
-    results = []
-    for light in lights.inventory(room=config.resolve_room(room)):
+    where = config.resolve_room(room)
+    plan = []
+    for light in lights.inventory(room=where):
         settings = _settings_for(light["name"], preset["lights"])
         if settings is None:
             continue
-        results.append(lights.apply(light, **settings))
+        # The plug is the floor lamp bulbs' power once they are in: a look
+        # turns the bulbs off and leaves the plug on (lights.feeds_lamps).
+        if settings.get("on") is False and lights.feeds_lamps(light):
+            continue
+        plan.append((light, settings))
+    # A look ends the room's light show. The lights this look sets are not
+    # put back first: they would show the old look for a moment.
+    from . import wallshow
+    if where in wallshow.rooms():
+        wallshow.stop(where, leave=[light["name"] for light, _ in plan])
+    woke = (any(light.get("group") and settings.get("on") is not False
+                for light, settings in plan) and lights.power_lamps(where))
+    # Side by side: the living room has nine lights, and one after another
+    # the slowest (a cloud light, a second or more each) sets the pace.
+    results = []
+    if plan:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(plan)) as pool:
+            results = list(pool.map(lambda pair: lights.apply(pair[0], **pair[1]), plan))
+    for light, settings in plan:
         # apply() is the animation path and does not claim. A scene IS a look
         # Chris chose, so claim it here: otherwise "make it night" said during
         # a conversation gets undone when the voice lights hand back.
         lights.claim([light["name"]], look=settings)
+    if woke:
+        lights.again_soon([pair for pair in plan if pair[0].get("group")])
     # Read the preset we are leaving before publishing the new one. The TV
     # half is the bedroom's screen and stage, so a living room look never
     # reaches it.
-    where = config.resolve_room(room)
     tv = _tv_part(preset) if home(room) == config.DEFAULT_ROOM else {}
     # Which look each room is wearing. `scene` stays the bedroom's, because
     # ambient and the TV-restore below have read that one key for months and
@@ -488,6 +526,8 @@ def apply(name: str, chosen: bool = True, room: str | None = None) -> dict:
     out = {"ok": all(r["ok"] for r in results), "scene": preset["name"],
            "label": preset["label"], "desc": preset["desc"],
            "results": results, "tv": tv}
+    if woke:
+        out["note"] = lights.LAMPS_WAKING
     if chosen and where != config.LIVING_ROOM:
         # After the claims above, so the glow sees the look as his. The glow
         # is the bedroom's backlight, so a living room look leaves it alone.

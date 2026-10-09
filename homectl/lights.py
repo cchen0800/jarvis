@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import cloud, config, devmode, kasa, lan
+from . import cloud, config, devmode, kasa, lamps, lan
 
 # The room's own colours, tuned for these bulbs. They win over the CSS name of
 # the same word on purpose: CSS yellow is 255,255,0, which reads sickly green
@@ -338,6 +338,11 @@ def inventory(refresh: bool = False, room: str | None = None) -> list[dict]:
     for item in out:
         item.setdefault("driver", "govee")
         item["room"] = config.room_of(item["name"]) or config.DEFAULT_ROOM
+        # A bulb in one of the floor lamps says which lamp (homectl/lamps.py),
+        # so a page can show the lamp as one light.
+        lamp = lamps.lamp_of(item["name"])
+        if lamp:
+            item["group"] = lamp
     want = config.resolve_room(room)
     if want != config.EVERYWHERE:
         out = [d for d in out if d["room"] == want]
@@ -472,6 +477,26 @@ def _match(name: str, items: list[dict], or_none: bool = False) -> dict | None:
     raise ValueError(f"{name!r} is ambiguous: " + ", ".join(d["name"] for d in hits))
 
 
+def _lamp(word: str, room: str, strict: bool = False) -> list[dict]:
+    """The bulbs of a floor lamp named as one light: "Left lamp" is its three
+    bulbs, "the lamps" is all six (homectl/lamps.py). Empty when the word
+    names no lamp. This room is looked in first and, unless the caller is
+    confined to it, the rest of the apartment second, the way resolve() does.
+    """
+    here = None if room == config.EVERYWHERE else room
+    names = lamps.members(word, here)
+    if not names and not strict:
+        names = lamps.members(word)
+    if not names:
+        return []
+    found = {d["name"]: d for d in inventory(room=config.EVERYWHERE)}
+    bulbs = [found[n] for n in names if n in found]
+    if not bulbs:
+        raise ValueError(f"{word} has no bulbs on the Govee account yet, so "
+                         "Jarvis cannot reach it.")
+    return bulbs
+
+
 def targets(name: str | None, keep: str | list | None = None,
             room: str | None = None, strict: bool = False) -> list[dict]:
     """A single light by name, or every light in one room when name is 'all'.
@@ -497,13 +522,17 @@ def targets(name: str | None, keep: str | list | None = None,
     if name is None or str(name).strip().lower() in ("all", "*", "everything"):
         picked = inventory(room=room)
     else:
-        picked = [resolve(name, room=room, strict=strict)]
+        picked = _lamp(name, room, strict) or [resolve(name, room=room, strict=strict)]
     if not keep:
         return picked
     words = [keep] if isinstance(keep, str) else list(keep)
     spared = set()
     for word in words:
         if not str(word).strip():
+            continue
+        lamp = _lamp(str(word), room, strict)
+        if lamp:
+            spared.update(_norm(d["name"]) for d in lamp)
             continue
         try:
             spared.add(_norm(resolve(str(word), room=room,
@@ -674,6 +703,12 @@ def set_light(name: str | None, claim_look: bool = True,
     command: express._restore passes it so putting a borrowed look back does
     not read as Chris choosing that look."""
     picked = targets(name, keep, room=room, strict=strict)
+    woke = False
+    if len(picked) > 1 and _turns_off(kw):
+        # "All off" leaves the lamp's plug on (see feeds_lamps).
+        picked = [t for t in picked if not feeds_lamps(t)]
+    elif not _turns_off(kw) and any(t.get("group") for t in picked):
+        woke = power_lamps(next(t["room"] for t in picked if t.get("group")))
     if not picked:
         where = config.resolve_room(room)
         if keep:
@@ -702,7 +737,93 @@ def set_light(name: str | None, claim_look: bool = True,
     out = {"ok": all(r["ok"] for r in results), "results": results}
     if observed is not None:
         out["observed"] = observed
+    if woke:
+        again_soon([(t, kw) for t in picked if t.get("group")])
+        out["note"] = LAMPS_WAKING
     return out
+
+
+# ------------------------------------------------------- the lamps' power
+# One floor lamp is plugged into the TP-Link plug ("Living room ikea lamp").
+# The plug was that lamp's only switch while it held plain bulbs. With smart
+# bulbs in it the plug is the bulbs' power: a bulb behind a plug that is off
+# is off the Wi-Fi, takes nothing, and comes back seconds after the power
+# does, wearing a look of its own. So once the lamp bulbs are in the room:
+#
+# - Nothing switches the plug off but a press on the plug itself. "All off"
+#   and a look turn the bulbs off and leave the power on.
+# - Anything that lights a lamp bulb switches the plug on first if it is off,
+#   and sends the bulbs their look again once they have had time to wake.
+
+LAMPS_WAKING = ("The lamp's plug was off. It is on now, and its bulbs take a "
+                "few seconds to wake.")
+POWER_WAIT_S = 0.7      # how long a command waits to hear from the plug
+POWER_TRUST_S = 30.0    # a plug seen on this recently is not asked again
+BULB_WAKE_S = 8.0       # power on to a bulb back on the Wi-Fi
+_power_seen_on = 0.0
+_power_lock = threading.Lock()      # six bulbs set at once ask the plug once
+
+
+def _turns_off(kw: dict) -> bool:
+    level = kw.get("brightness")
+    return kw.get("on") is False or (level is not None and int(level) <= 0)
+
+
+def feeds_lamps(light: dict) -> bool:
+    """True for the plug once smart bulbs are in the room's floor lamps."""
+    if light.get("driver") != "kasa":
+        return False
+    return any(d.get("group") for d in inventory(room=light.get("room")))
+
+
+def power_lamps(room: str | None = None) -> bool:
+    """Switch the lamps' plug on if it is off. True when it had to.
+
+    The plug is asked for its state on the local network and given
+    POWER_WAIT_S to answer. A plug that says nothing in that time is left
+    alone: a lamp command must not wait eight seconds on a plug that is
+    unplugged."""
+    global _power_seen_on
+    plug = next((d for d in inventory(room=room) if feeds_lamps(d)), None)
+    if plug is None:
+        return False
+    with _power_lock:
+        if time.time() - _power_seen_on < POWER_TRUST_S:
+            return False
+        heard: dict = {}
+        ask = threading.Thread(
+            target=lambda: heard.update(get_state(plug["name"], room=plug["room"])),
+            daemon=True)
+        ask.start()
+        ask.join(POWER_WAIT_S)
+        if not heard.get("reachable", False):
+            return False
+        if not heard.get("on") and not apply(plug, on=True)["ok"]:
+            return False
+        _power_seen_on = time.time()
+        return not heard.get("on")
+
+
+def again_soon(looks: list[tuple[dict, dict]], wait: float | None = None) -> None:
+    """Send each bulb its look once more when it has had time to wake.
+
+    A bulb whose power has just come on is not on the Wi-Fi yet, so the
+    command that woke it was lost. A bulb that got a newer command in the
+    meantime keeps the newer one."""
+    stamped = {t["name"]: claimed_at(t["name"]) for t, _ in looks}
+
+    def work() -> None:
+        time.sleep(BULB_WAKE_S if wait is None else wait)
+        for target, look in looks:
+            if claimed_at(target["name"]) > stamped[target["name"]]:
+                continue
+            try:
+                apply(target, **look)
+            except Exception:
+                pass
+
+    if looks:
+        threading.Thread(target=work, daemon=True, name="lamps-wake").start()
 
 
 def snapshot(room: str | None = None) -> list[dict]:
@@ -724,6 +845,8 @@ def snapshot(room: str | None = None) -> list[dict]:
         entry = {"name": target["name"], "id": target["id"],
                  "transport": target["transport"], "room": target["room"],
                  "supports": target.get("supports", [])}
+        if target.get("group"):
+            entry["group"] = target["group"]
         try:
             state = get_state(target["name"], room=target["room"])
         except Exception as e:
