@@ -216,6 +216,16 @@ there is room for a second story.
   shells. It holds one thing: an outfit piece, a snack, a thing for the
   house, or a charm. A charm helps once: "the next Brave talk counts
   double".
+- **Built first, 2026-10-09 (Chris: "rolling for outfits and cool new stuff
+  like skateboards, light sabers", "like 100 of them with different
+  rarities"): the roll.** The Closet tab on the phone has a Roll button. A
+  roll costs 25 shells and gives one of 128 things to wear, carry, ride or
+  keep beside it. There are five rarities: Common, Uncommon, Rare, Epic,
+  Legendary. A new Smiski starts with 100 shells, and a day heard out pays
+  30 to 45. A thing it has already pays 10 to 100 shells back. Ten rolls
+  never pass with nothing Rare or better. The list is
+  `design/village/items.js`. The weekly box on the ferry, snacks, house
+  things and charms are not built.
 
 ## More than one player
 

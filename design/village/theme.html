@@ -245,7 +245,7 @@ const tags = game.makeTags(holder), dot = new THREE.Vector3();
 // Opened at night, the town has already gone to bed.
 if (typeof cycle !== 'undefined') world.night(cycle.phase(num('cycle') === undefined ? Date.now() : num('cycle') * 60000).dark);
 world.skip(num('skip') || (fixed ? 0 : 90));
-const people = folk.makeFolk(Object.fromEntries(Object.entries(BAKED.packs).map(([name, parts]) => [name, pack.stamp(parts)])), world, pal, land);
+const people = folk.makeFolk(Object.fromEntries(Object.entries(BAKED.packs).map(([name, parts]) => [name, pack.stamp(parts)])), world, pal, land, BAKED.anchors);
 scene.add(people.group);
 
 // ---- the camera, and the sky behind the picture ----

@@ -271,12 +271,85 @@
   $('scene').addEventListener('click', () => film && scene(film.at + 1));
   $('film-close').addEventListener('click', closeFilm);
 
+  // ------------------------------------------------------------ the closet
+  // The things it collects (design/village/items.js, written for this page
+  // as /island-items.js with one picture of each on /island-items.webp). A
+  // roll costs shells and gives one. A tap on a thing it has puts it on, in
+  // place of what was in that slot, or takes it off. The server decides all
+  // of it: this draws `closet` of the view.
+  const ITEMS = window.ISLAND_ITEMS || {items: [], rarities: [], slots: [], tile: 112, cols: 12};
+  const SLOT_NAMES = {head: 'Hats', face: 'Faces', neck: 'Necks', top: 'Tops', back: 'Backs', hand: 'Hands', ride: 'Rides', shoes: 'Shoes', friend: 'Friends'};
+  const RARE = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+  const SHEET = [ITEMS.cols, Math.ceil(ITEMS.items.length / ITEMS.cols)];   // tiles across and down the sheet of pictures
+  const picture = (el, n) => {
+    for (const [k, v] of [['--cols', SHEET[0]], ['--rows', SHEET[1]], ['--col', n % ITEMS.cols], ['--row', Math.floor(n / ITEMS.cols)]]) el.style.setProperty(k, v);
+  };
+  let rolled = null, closetNow = null;   // the roll already shown; the closet last drawn
+  function drawCloset(v) {
+    const c = closetNow = v.closet;
+    if (!c) return;
+    const owned = new Set(c.owned), worn = new Set(c.wear);
+    $('closet-count').textContent = `${c.owned.length} of ${c.of}`;
+    $('shells').textContent = c.shells;
+    $('roll').textContent = `Roll ${c.cost}`;
+    $('roll').disabled = c.shells < c.cost;
+    const box = $('items');
+    box.replaceChildren();
+    for (const slot of ITEMS.slots) {
+      const all = ITEMS.items.map((it, n) => ({...it, n})).filter(it => it.slot === slot);
+      if (!all.length) continue;
+      const head = document.createElement('h3');
+      head.textContent = SLOT_NAMES[slot] || slot;
+      const have = document.createElement('span');
+      have.textContent = `${all.filter(it => owned.has(it.id)).length} of ${all.length}`;
+      head.append(have);
+      const grid = document.createElement('div');
+      grid.className = 'things';
+      for (const it of all.sort((a, b) => a.rare - b.rare || a.n - b.n)) {
+        const b = document.createElement('button'), has = owned.has(it.id);
+        b.className = `thing ${RARE[it.rare]}${has ? '' : ' none'}${worn.has(it.id) ? ' on' : ''}`;
+        b.disabled = !has;
+        b.setAttribute('aria-label', has ? `${it.name}, ${ITEMS.rarities[it.rare]}${worn.has(it.id) ? ', on' : ''}` : 'Not found yet');
+        b.setAttribute('aria-pressed', String(worn.has(it.id)));
+        picture(b, it.n);
+        if (has) b.addEventListener('click', () => act({action: 'wear', item: it.id}));
+        grid.append(b);
+      }
+      box.append(head, grid);
+    }
+    // A new roll: show what came out, once.
+    const last = c.last;
+    if (rolled === null) rolled = last ? last.n : 0;
+    else if (last && last.n !== rolled) { rolled = last.n; reveal(last, c); }
+  }
+  function reveal(last, c) {
+    const n = ITEMS.items.findIndex(it => it.id === last.item), it = ITEMS.items[n];
+    if (!it) return;
+    $('prize').className = `prize ${RARE[it.rare]}`;
+    $('reveal-rarity').textContent = ITEMS.rarities[it.rare];
+    picture($('reveal-pic'), n);
+    $('reveal-name').textContent = it.name;
+    $('reveal-note').textContent = last.new ? 'New' : `You have it. ${last.back} shells back.`;
+    $('reveal-wear').hidden = !last.new || c.wear.includes(it.id);
+    $('reveal-wear').onclick = () => { closeReveal(); act({action: 'wear', item: it.id}); };
+    $('reveal-again').hidden = c.shells < c.cost;
+    $('reveal').hidden = false;
+    // The card comes in again for each roll.
+    $('prize').style.animation = 'none'; void $('prize').offsetWidth; $('prize').style.animation = '';
+  }
+  const closeReveal = () => { $('reveal').hidden = true; };
+  $('roll').addEventListener('click', () => act({action: 'roll'}));
+  $('reveal-again').addEventListener('click', () => { closeReveal(); act({action: 'roll'}); });
+  $('reveal-done').addEventListener('click', closeReveal);
+
   let tab = 'today';
   async function show(name) {
     tab = name;
-    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
+    document.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
     $('today').hidden = name !== 'today';
     $('story').hidden = name !== 'story';
+    $('closet').hidden = name !== 'closet';
+    if (name !== 'closet') closeReveal();
     oops(null);
     if (name !== 'story') closeFilm();
     if (name === 'story') {
@@ -287,12 +360,12 @@
       } catch (e) { oops(e); }
     }
   }
-  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => show(t.dataset.tab)));
+  document.querySelectorAll('.tab[data-tab]').forEach(t => t.addEventListener('click', () => show(t.dataset.tab)));
 
   function draw(v) {
     $('status').hidden = true;
     $('tabs').hidden = !v.smiski;
-    if (v.smiski) drawToday(v); else drawFirst(v);
+    if (v.smiski) { drawToday(v); drawCloset(v); } else drawFirst(v);
     if (v.smiski && tab !== 'today') $('today').hidden = true;
   }
 

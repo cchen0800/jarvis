@@ -228,3 +228,46 @@ a.tab[hidden] { display: none; }
   padding: 6px 14px; border-radius: 999px; background: var(--ink); color: var(--bg);
   font-size: 13px; font-weight: 600; }
 .empty { color: #fff; opacity: .9; margin: 8px 0 0; }
+
+/* The closet: shells and Roll, then every thing by where it goes. A thing it
+   has is in colour with its rarity round it; one it has on has a tick; one
+   it has not found is a grey shape. The pictures are one sheet
+   (/island-items.webp), a tile for each thing. */
+.roll-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 4px; padding: 12px 14px;
+            background: var(--card); border-radius: 18px; }
+.roll-bar .shells { color: var(--ink-2); font-size: 15px; }
+.roll-bar .shells b { color: var(--ink); font-size: 24px; margin-right: 2px; font-variant-numeric: tabular-nums; }
+.roll-bar .go { width: auto; min-width: 128px; margin: 0; }
+.go:disabled { opacity: .45; }
+#items h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 2px 8px; font-size: 17px; color: var(--ink); }
+#items h3 span { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.things { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
+.thing { --tile: 74px; --rare: #9aa5b1; position: relative; display: block; aspect-ratio: 1; width: 100%; padding: 0; border-radius: 16px;
+         border: 2px solid var(--rare); background-color: var(--card); background-image: url(/island-items.webp); background-repeat: no-repeat;
+         background-size: calc(var(--cols) * 100%) auto; background-position: calc(var(--col) * 100% / (var(--cols) - 1)) calc(var(--row) * 100% / (var(--rows) - 1)); }
+.thing.uncommon { --rare: #3fa35f; } .thing.rare { --rare: #3f7fd6; } .thing.epic { --rare: #9b5be0; } .thing.legendary { --rare: #e8a517; }
+.thing.epic, .thing.legendary { box-shadow: 0 0 0 2px color-mix(in srgb, var(--rare) 30%, transparent); }
+.thing.none { border-color: var(--line); filter: grayscale(1) brightness(.2) opacity(.16); }
+.thing.on { background-color: var(--pick); border-width: 3px; }
+.thing.on::after { content: '✓'; position: absolute; right: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%;
+                   background: var(--rare); color: #fff; font-size: 13px; font-weight: 800; line-height: 22px; text-align: center; }
+button.thing:not(:disabled):active { transform: scale(.94); }
+
+/* What a roll gave: a card over the page, in the colour of its rarity. */
+.reveal { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px;
+          background: rgba(8, 20, 36, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.reveal[hidden] { display: none; }
+.prize { --rare: #9aa5b1; width: min(320px, 100%); padding: 22px 20px 18px; border-radius: 26px; text-align: center; background: var(--card);
+         border: 3px solid var(--rare); box-shadow: 0 0 0 6px color-mix(in srgb, var(--rare) 28%, transparent), 0 18px 50px rgba(0, 0, 0, .35);
+         animation: prize .5s var(--ease-out); }
+.prize.uncommon { --rare: #3fa35f; } .prize.rare { --rare: #3f7fd6; } .prize.epic { --rare: #9b5be0; } .prize.legendary { --rare: #e8a517; }
+.prize .rarity { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--rare); color: #fff; font-size: 13px; font-weight: 700; }
+.prize .thing.big { width: 168px; margin: 14px auto 6px; border: 0; background-color: transparent; }
+.prize h2 { margin: 4px 0 2px; font-size: 22px; color: var(--ink); }
+.prize p { margin: 0 0 14px; color: var(--ink-2); font-size: 15px; }
+.prize .picks { display: flex; flex-direction: column; gap: 8px; }
+.prize .picks .go, .prize .picks .act { margin: 0; width: 100%; }
+.prize.legendary, .prize.epic { animation: prize .5s var(--ease-out), shine 1.6s ease-in-out .5s 2; }
+@keyframes prize { from { opacity: 0; transform: scale(.6) rotate(-6deg); } 60% { transform: scale(1.05) rotate(1deg); } to { opacity: 1; transform: none; } }
+@keyframes shine { 50% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--rare) 38%, transparent), 0 18px 60px rgba(0, 0, 0, .35); } }
+@media (prefers-reduced-motion: reduce) { .prize, .prize.legendary, .prize.epic { animation: none; } }

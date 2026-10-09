@@ -166,6 +166,12 @@ function joints(name) {
   });
   return P;
 }
+// The joints a thing is hung on (gear.js), as plain numbers, for one pose
+// with the head turned `look`. They are written out with the built figures.
+export function anchors(pose, look = [0, 0]) {
+  const P = joints(pose), r = p => p.map(n => +n.toFixed(4));
+  return {head: r(P.head), look, chest: r(P.chest), up: r(P.up), ha: P.ha.map(r)};
+}
 // How far a point is above the pelvis, measured along the back.
 const along = (P, x, y, z) => (x - P.pelvis[0]) * P.up[0] + (y - P.pelvis[1]) * P.up[1] + (z - P.pelvis[2]) * P.up[2];
 

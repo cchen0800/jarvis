@@ -21,6 +21,9 @@ import {blob, blobs, paint, fuse, FALL} from './ink.js';
 import {SIZE, high, HILL, SEA} from './plan.js';
 import {CAT} from './cat.js';
 import {BALL} from './life.js';
+import {ITEM} from './items.js';
+import {GEAR} from './game.js';
+import {dress} from './gear.js';
 
 // A bubble: a small drawing on a see-through square.
 const INK = '#2d6b3a';   // the green of the Smiski box's pen line
@@ -41,7 +44,9 @@ function bubble(kind) {
   return new THREE.MeshBasicMaterial({map, transparent: true, depthWrite: false});
 }
 
-export function makeFolk(stamps, life, pal, town = null) {
+// `joints` is the joints of each pack's pose (BAKED.anchors), for the things a
+// Smiski collects.
+export function makeFolk(stamps, life, pal, town = null, joints = null) {
   const group = new THREE.Group(), doors = town ? town.userData.doors : [];
   if (town) group.add(town.userData.moving);
   const shade = blobs(pal.shadow, life.folk.length, 0.7);
@@ -75,7 +80,10 @@ export function makeFolk(stamps, life, pal, town = null) {
       }
       if (p.on !== key) {
         if (p.on) p.made[p.on].visible = false;
-        if (!p.made[key]) p.root.add(p.made[key] = stamps[s.pose](holds ? {...p.who.wear, [holds]: true} : p.who.wear));
+        if (!p.made[key]) {
+          const figure = stamps[s.pose](holds ? {...p.who.wear, [holds]: true} : p.who.wear), things = p.who.wear && p.who.wear[GEAR];
+          p.root.add(p.made[key] = things && joints ? dress(figure, joints[s.pose], s.pose, things.map(id => ITEM[id]).filter(Boolean)) : figure);
+        }
         p.made[key].visible = true;
         p.on = key;
       }

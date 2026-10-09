@@ -29,6 +29,7 @@
   <nav class="tabs" id="tabs" hidden>
     <button class="tab on" data-tab="today">Today</button>
     <button class="tab" data-tab="story">Story</button>
+    <button class="tab" data-tab="closet">Closet</button>
     <a class="tab" id="to-island" href="/island/play" hidden>Island</a>
   </nav>
 
@@ -55,6 +56,22 @@
     <ol class="path" id="path"></ol>
   </section>
 
+  <section id="closet" hidden>
+    <header class="top"><b>Closet</b><span id="closet-count"></span></header>
+    <div class="roll-bar"><span class="shells"><b id="shells">0</b> shells</span><button class="go" id="roll">Roll</button></div>
+    <div id="items"></div>
+  </section>
+
+  <section class="reveal" id="reveal" role="dialog" aria-labelledby="reveal-name" hidden>
+    <article class="prize" id="prize">
+      <span class="rarity" id="reveal-rarity"></span>
+      <i class="thing big" id="reveal-pic"></i>
+      <h2 id="reveal-name"></h2>
+      <p id="reveal-note"></p>
+      <div class="picks"><button class="go" id="reveal-wear">Wear</button><button class="act" id="reveal-again">Roll again</button><button class="act" id="reveal-done">Done</button></div>
+    </article>
+  </section>
+
   <section class="film" id="film" role="dialog" aria-label="180 days" hidden>
     <div class="bars" id="film-bars"></div>
     <article class="scene" id="scene">
@@ -77,14 +94,17 @@
   // It paints twice: eyes open on #me, and eyes shut once into a picture,
   // which CSS lays over it for a blink now and then (--shut on #me-box).
   import {show} from '/island-art/figure.js';
+  import {outfitOf} from '/island-art/gear.js';
   let last = '';
   window.drawSmiski = (pose, wear) => {
     const key = pose + '|' + wear.join(',');
     if (key === last) return;
     last = key;
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim();
+    // What it has on (item ids): clothing grows with the figure, the rest hangs on it.
+    const {pieces, gear} = outfitOf(wear);
     const paint = (canvas, shut) =>
-      show(canvas, {look: 'toy', bg, figures: [{pose, wear, turn: -10, look: [0, 10], shut}], room: 1.2});
+      show(canvas, {look: 'toy', bg, figures: [{pose, wear: Object.entries(pieces), gear, turn: -10, look: [0, 10], shut}], room: 1.2});
     const old = document.getElementById('me');
     const canvas = old.cloneNode();
     old.replaceWith(canvas);
@@ -99,6 +119,7 @@
   };
   if (window.smiskiWaiting) window.drawSmiski(...window.smiskiWaiting);
 </script>
+<script src="/island-items.js"></script>
 <script src="/island.js"></script>
 </body>
 </html>

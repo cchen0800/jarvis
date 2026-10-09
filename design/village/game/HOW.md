@@ -1249,7 +1249,8 @@ answers the whole new view (see "What the phone gets"), or a refusal.
 | `pat` | none | not `asleep` | fun and friends up, so mood up; in `coax`, brings it out to a care day | T006 |
 | `walk` | `to`: a place id from `places.json`, open by now | not `asleep`, not on the ferry | a walk timer; `state` `walk` | T006 |
 | `practise` | `at`: `skate`, `pier`, `field` or `market` (the bakery), each open by now | step `out` or later | a 2 hour timer | T034 |
-| `dress` | `wear`: pieces it owns | not `asleep` | changes `wear` | T036 |
+| `roll` | none | always; `ROLL_COST` shells | one thing from `items.json` into `closet`; `last` says which | T035 |
+| `wear` | `item`: the id of a thing in `closet` | always | puts it on in place of what is in its slot, or takes it off | T036 |
 | `find` | none | always | the TV's camera flies to it | T024 |
 | `look` | `turn`, `tilt`, `zoom` | always | moves the TV's camera (newest wins) | T030 |
 | `steer` | `x`, `y` (-1 to 1) | not `asleep`, not away | pushes it on the TV | T031 |
@@ -1837,11 +1838,57 @@ profile). It works on a copy and writes nothing.
   `now` weeks. A `later` week has none. The lines are the words of the
   player's own picks: its `pep`, the `turn` and `evening` of its turn, and
   its `answer` (None when it went to bed untold). `{name}` is filled.
-- **The page** (`web/island.html`) has two tabs, Today and Story, shown
-  once the Smiski exists. Story fetches the path each time it opens. A
+- **The page** (`web/island.html`) has three tabs, Today, Story and Closet,
+  shown once the Smiski exists. Story fetches the path each time it opens. A
   `done` or `now` week with days is a `<details>` (the `now` one open); a
-  week with no days is its number and name only. Friends and Closet join
-  the tab row when T033 and T036 are built.
+  week with no days is its number and name only. Friends joins the tab row
+  when T033 is built.
+
+### The Closet tab and the roll (built 2026-10-09)
+
+Chris, 2026-10-09: "rolling for outfits and cool new stuff like skateboards,
+light sabers, and outfits", then "build all the cool artifacts that we can
+collect i want like 100 of them with different rarities".
+
+- **The list is one file:** `design/village/items.js`. Each row is a thing:
+  its id, its name, its slot (head, face, neck, top, back, hand, ride,
+  shoes, friend), its shape, its rarity (0 Common to 4 Legendary) and its
+  colours. There are 128.
+- **After a change to the list, run two commands.**
+  `python3 design/village/build_theme.py` builds the TV page. Then
+  `node design/village/items_json.mjs --sheet` writes the list for the rules
+  (`story/items.json`), the list for the phone (`web/island-items.js`) and
+  one picture of each thing (`web/island-items.webp`). A test fails when the
+  written lists and `items.js` differ.
+- **The shapes** are `design/village/gear.js`: one small function for each
+  kind of thing. Clothes that grow with the body (tee, hoodie, beanie,
+  shoes, chain) are not there: `smiski.js` grows them, and the item gives
+  the colour. A new kind of thing needs a function in `KINDS`.
+- **Where a thing sits.** `bake.html` writes the joints of each pose (head,
+  chest, hands) beside the built figures. `gear.js dress()` puts each thing
+  on its joint. A ride (a board, a carpet, a cloud) lifts the figure, and
+  only while it stands or walks. A thing in the hand is left out while the
+  hands are busy (carry, hug, pat).
+- **The rules** are the closet part of `homectl/island.py`. A roll costs
+  `ROLL_COST` (25) shells. The dice are the island's own (`rng` with the
+  roll's number), so one island always rolls the same things. `ODDS` in
+  `items.js` sets the chance of each rarity: about 56, 27, 12, 4 and 1 in a
+  hundred. After nine rolls with nothing Rare, the tenth is Rare or better
+  (`PITY`). A thing it has pays shells back (`BACK`: 10 to 100).
+- **Shells.** A new Smiski has 100 (`START_SHELLS`). The evening's answer
+  pays 30, and 5 or 15 more for a day that went Okay or Great. A Smiski
+  from before the closet gets its 100 the first time the closet is read
+  (`closet()`). No money buys shells.
+- **`view()` has `closet`:** `shells`, `cost`, `owned` (ids), `wear` (ids),
+  `rolls`, `last` (`{n, item, new, back}` of the newest roll, or null) and
+  `of` (how many things there are).
+- **The page** (`web/island.js` `drawCloset`) draws every thing by slot. A
+  thing not found yet is a faint tile. A new `last.n` shows the card once.
+- **The town** gets the ids in `wear` of the TV message, as before.
+  `game.js outfit()` turns them into grown clothes with colours and a list
+  of shapes; `folk.js` dresses the player's figure with them.
+- **Names.** A light sword is called a Light Sword. The other name belongs
+  to a film company.
 
 ## The message the TV page takes
 

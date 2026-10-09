@@ -13,6 +13,7 @@
 //   - a second person sees their own Smiski and cannot act for the first
 //   - the first screen shows in under 1 second
 //   - the Story tab: the 26 weeks, and a played day's own lines
+//   - the Closet tab: every thing, a roll, its card, Wear, and off again
 //   - a pat sends up a heart, a snack shows, a new card slides in (T018)
 //   - it blinks; Loading, a failed first view with Try again, Offline, a
 //     Story with no days, and no breath or blink with less motion (T018b)
@@ -186,7 +187,7 @@ const open = async (width, scheme) => {
 // not wait for a tap's POST: a step that reads the island after a tap waits
 // for that answer itself (waitForResponse).
 const settle = async page => {
-  await page.waitForFunction(() => ['first', 'today', 'story'].some(id => !document.getElementById(id).hidden));
+  await page.waitForFunction(() => ['first', 'today', 'story', 'closet'].some(id => !document.getElementById(id).hidden));
   await page.waitForLoadState('networkidle').catch(() => {});
   await sleep(250);
 };
@@ -266,6 +267,46 @@ async function wholeDay(width, scheme) {
     s = await screen('asleep');
     ok(s.title === 'Asleep', `${tag} Sleep puts it to bed`, s.title);
 
+    // The Closet: a roll costs shells and gives one thing, and Wear puts it on.
+    // It is here, on the day's own evening: a tap on the next day would move
+    // the one island's clock on for the test players that start after this one.
+    const closet = () => page.evaluate(() => ({
+      shells: +document.getElementById('shells').textContent, count: document.getElementById('closet-count').textContent,
+      things: document.querySelectorAll('#items .thing').length, have: document.querySelectorAll('#items .thing:not(.none)').length,
+      on: document.querySelectorAll('#items .thing.on').length, cost: +document.getElementById('roll').textContent.replace(/\D/g, ''),
+      off: document.getElementById('roll').disabled, today: !document.getElementById('today').hidden}));
+    await page.locator('.tab', {hasText: 'Closet'}).tap();
+    await page.waitForSelector('#closet:not([hidden]) .thing');
+    await screen('closet');
+    const c0 = await closet();
+    ok(c0.things >= 100 && c0.have === 0 && !c0.today && !c0.off && c0.cost > 0 && c0.shells >= c0.cost && c0.count === `0 of ${c0.things}`,
+       `${tag} the Closet shows every thing, none found yet, and shells for a roll`, JSON.stringify(c0));
+    await page.locator('#roll').tap();
+    await page.waitForSelector('#reveal:not([hidden])');
+    await still(page);
+    await page.screenshot({path: join(SHOTS, `${tag}-${String(++n).padStart(2, '0')}-roll.png`)});
+    const card = await page.evaluate(() => {
+      const r = document.getElementById('prize').getBoundingClientRect(), t = id => document.getElementById(id).textContent;
+      return {name: t('reveal-name'), rarity: t('reveal-rarity'), note: t('reveal-note'), wear: !document.getElementById('reveal-wear').hidden,
+              fits: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1,
+              small: [...document.querySelectorAll('#reveal button')].filter(b => !b.hidden).map(b => b.getBoundingClientRect()).filter(b => b.width < 44 || b.height < 44).length};
+    });
+    ok(card.name && card.rarity && card.note === 'New' && card.wear && card.fits && card.small === 0,
+       `${tag} a roll shows what came out on a card that fits the screen`, JSON.stringify(card));
+    await page.locator('#reveal-wear').tap();
+    await page.waitForSelector('#items .thing.on');
+    await screen('closet-one');
+    const c1 = await closet();
+    ok(c1.shells === c0.shells - c0.cost && c1.have === 1 && c1.on === 1 && c1.count === `1 of ${c0.things}`
+       && await page.evaluate(() => document.getElementById('reveal').hidden),
+       `${tag} the roll costs its shells, the thing is in the Closet, and Wear puts it on`, JSON.stringify(c1));
+    await page.locator('#items .thing.on').tap();
+    await page.waitForFunction(() => !document.querySelector('#items .thing.on'));
+    ok((await closet()).have === 1, `${tag} a tap on a thing it wears takes it off`);
+    await page.locator('.tab', {hasText: 'Today'}).tap();
+    s = await screen('today-after-closet');
+    ok(s.today && s.title === 'Asleep', `${tag} Today comes back from the Closet`, s.title);
+
     await page.goto(page_url(who, AT.next));
     s = await screen('next-morning');
     ok(/Day 2/.test(s.when) && s.title === 'In the night', `${tag} the night runs and day 2 starts with the news`, s.when);
@@ -292,6 +333,7 @@ async function wholeDay(width, scheme) {
     await page.locator('.tab', {hasText: 'Today'}).tap();
     s = await screen('today-again');
     ok(s.today && s.title === 'In the night', `${tag} Today comes back from Story`, s.title);
+
   } catch (e) {
     ok(false, `${tag} the day stopped`, String(e.message).split('\n')[0]);
   }

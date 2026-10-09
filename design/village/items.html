@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Smiski Island: a picture of each thing a Smiski collects</title>
+<!-- Draws every item of items.js on a standing Smiski, one tile each, on one
+     sheet. items_json.mjs opens this page with no window and saves the sheet
+     as web/island-items.webp, for the phone's Closet.
+       ?tile=112   the side of a tile in dots
+       ?cols=12    tiles in a row
+       ?names=1    write each item's name under it (to look them over) -->
+<pre id="err"></pre>
+<canvas id="sheet"></canvas>
+<script>addEventListener('error', e => { document.getElementById('err').textContent += 'ERROR ' + (e.message || e.target.src) + '\n'; }, true);</script>
+<script type="importmap">{"imports": {
+  "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+  import * as THREE from 'three';
+  import baked from './baked.js';
+  import {stamp} from './pack.js';
+  import {GLOW} from './ink.js';
+  import {ITEMS, RARITIES} from './items.js';
+  import {outfit, GEAR} from './game.js';
+  import {dress} from './gear.js';
+  const q = new URLSearchParams(location.search);
+  const tile = +q.get('tile') || 112, cols = +q.get('cols') || 12, names = q.has('names'), label = names ? 34 : 0;
+  try {
+    const rows = Math.ceil(ITEMS.length / cols), sheet = document.getElementById('sheet'), g = sheet.getContext('2d');
+    sheet.width = cols * tile; sheet.height = rows * (tile + label);
+    const gl = new THREE.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: true});
+    gl.setSize(tile * 2, tile * 2, false); gl.setClearColor(0, 0);
+    const stand = stamp(baked.packs.stand), scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
+    cam.layers.enable(1); cam.layers.enable(GLOW);
+    // What each slot's picture looks at: [x, y of the middle, how high the view is, the turn of the figure].
+    const VIEW = {head: [0, 0.93, 0.92, -0.45], face: [0, 0.82, 0.62, -0.3], neck: [0, 0.68, 0.72, -0.4], top: [0, 0.6, 1.0, -0.4], back: [0, 0.62, 1.15, 2.75],
+      hand: [0.1, 0.62, 1.3, -0.45], ride: [0, 0.55, 1.32, -0.75], shoes: [0, 0.2, 0.6, -0.5], friend: [0.14, 0.9, 0.95, -0.35]};
+    const TINT = ['#8a8f98', '#3f9d5a', '#3f7fd6', '#8a4fd0', '#e0a020'];
+    ITEMS.forEach((it, n) => {
+      const wear = outfit([it.id]), figure = stand(wear);
+      const shown = wear[GEAR] ? dress(figure, baked.anchors.stand, 'stand', [it]) : figure;
+      const [x, y, high, turn] = VIEW[it.slot];
+      shown.rotation.y = turn;
+      scene.add(shown);
+      cam.left = -high / 2; cam.right = high / 2; cam.top = high / 2; cam.bottom = -high / 2;
+      cam.position.set(x, y + 0.9, 4); cam.lookAt(x, y, 0); cam.updateProjectionMatrix();
+      gl.render(scene, cam);
+      scene.remove(shown);
+      const cx = (n % cols) * tile, cy = Math.floor(n / cols) * (tile + label);
+      g.drawImage(gl.domElement, cx, cy, tile, tile);
+      if (names) {
+        g.fillStyle = TINT[it.rare]; g.fillRect(cx + 2, cy + tile, tile - 4, 3);
+        g.fillStyle = '#111'; g.font = '11px sans-serif'; g.textAlign = 'center';
+        g.fillText(it.name, cx + tile / 2, cy + tile + 16, tile - 4);
+        g.fillText(n + ' ' + RARITIES[it.rare], cx + tile / 2, cy + tile + 29, tile - 4);
+      }
+    });
+    document.title = 'drawn';
+  } catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }
+</script>

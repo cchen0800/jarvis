@@ -16,7 +16,7 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
   import {PACKS, CAST, TILT} from './plan.js';
-  import {detail, tallFrom} from './smiski.js';
+  import {detail, tallFrom, anchors} from './smiski.js';
   import {grow} from './people.js';
   import {pack} from './pack.js';
   const q = new URLSearchParams(location.search);
@@ -28,7 +28,9 @@
     // Smiskis the town shows. `made` says which packs these are, so a page
     // can tell that a build is out of date.
     const packs = Object.fromEntries(Object.entries(grow(PACKS)).map(([name, figure]) => [name, pack(figure)]));
-    const baked = {cells, tilt, stands: +tallFrom(tilt).toFixed(5), count: CAST.length, made: JSON.stringify(PACKS), packs};
+    const baked = {cells, tilt, stands: +tallFrom(tilt).toFixed(5), count: CAST.length, made: JSON.stringify(PACKS), packs,
+      // The joints of each pack's pose, for the things a Smiski collects (gear.js).
+      anchors: Object.fromEntries(Object.entries(PACKS).map(([name, k]) => [name, anchors(k.pose, k.head)]))};
     document.getElementById('out').textContent = JSON.stringify(baked);
     document.title = 'baked';
   } catch (e) { document.getElementById('err').textContent += 'ERROR ' + e.message + '\n' + e.stack; }

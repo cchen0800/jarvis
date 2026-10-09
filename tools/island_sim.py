@@ -104,6 +104,10 @@ def valid(isl: dict) -> str | None:
             return f"{who}: needs {p['needs']}"
         if p["step"] not in island.NOT_NOW:
             return f"{who}: step {p['step']}"
+        if p["shells"] < 0:
+            return f"{who}: {p['shells']} shells"
+        if len(set(p["closet"])) != len(p["closet"]) or not set(p["wear"]) <= set(p["closet"]):
+            return f"{who}: closet {p['closet']} wear {p['wear']}"
     return None
 
 
@@ -160,6 +164,12 @@ def play(seed: int, kind: str, picker: str) -> dict:
                 do({"action": "pat"}, at(n, 9))
                 do({"action": "answer", "pick": r.choice(island.ANSWERS)}, at(n, 18))
                 do({"action": "sleep"}, at(n, 18))
+                # The Closet: it rolls while it has the shells, and puts on what is new.
+                while isl["players"]["me"]["shells"] >= island.ROLL_COST:
+                    do({"action": "roll"}, at(n, 18))
+                    last = isl["players"]["me"]["last"]
+                    if last["new"]:
+                        do({"action": "wear", "item": last["item"]}, at(n, 18))
                 today = isl["players"]["me"]["today"]
                 peps += 1
                 row.update(pep=tone, fits=today["fits"], turn=today["turn"], friday=(row["story"] - 1) % 7 == 4)
@@ -170,7 +180,9 @@ def play(seed: int, kind: str, picker: str) -> dict:
             raise AssertionError("the island is not JSON")
     except (island.Refused, AssertionError, KeyError, TypeError, ValueError) as e:
         error = f"{type(e).__name__}: {e}"
-    return {"seed": seed, "kind": kind, "picker": picker, "peps": peps, "error": error, "days": days}
+    me = isl["players"].get("me") or {}
+    return {"seed": seed, "kind": kind, "picker": picker, "peps": peps, "error": error, "days": days,
+            "rolls": me.get("rolls", 0), "found": len(me.get("closet", []))}
 
 
 def away_probe(most: int = AWAY_FERRY + 2) -> list[str]:
@@ -324,7 +336,19 @@ def judge(games: list[dict]) -> list[tuple[str, bool, str]]:
     out.append(("It goes on after day 180", not bad, f"{PAST_END} days past the end, {len(bad)} off"
                 + (f"; {bad[0]}" if bad else "")))
 
-    out.append(("Shells make sense", True, "waits: shells are not built yet (T035)"))
+    # Shells: a Daily player rolls one to four times a day (a thing it has
+    # pays some shells back, so late rolls cost less), and at the feast has
+    # found most of the things but not every one.
+    daily = [g for g in games if g["kind"] == "daily"]
+    a_day = [g.get("rolls", 0) / max(1, g["peps"]) for g in daily]
+    found = sorted(g.get("found", 0) for g in daily)
+    of = len(island.items()["items"])
+    low, high, mid = min(a_day, default=0), max(a_day, default=0), found[len(found) // 2] if found else 0
+    all_of_it = sum(1 for n in found if n == of)
+    out.append(("Shells make sense", bool(daily) and low >= 1 and high <= 4 and of * 0.6 <= mid < of
+                and all_of_it * 4 <= len(found),
+                f"{low:.2f} to {high:.2f} rolls a day; a Daily player finds {found[0] if found else 0} to "
+                f"{found[-1] if found else 0} of {of} things (middle {mid}); {all_of_it} of {len(found)} found every one"))
     return out
 
 

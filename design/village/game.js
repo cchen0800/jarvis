@@ -9,13 +9,32 @@
 // (life.js, `drive`). With no message the town lives as it always has.
 
 import {high, NODES} from './plan.js';
+import {ITEM, CLOTH} from './items.js';
 
 // The states the TV knows. Any other word is a walk.
 export const STATES = ['home', 'walk', 'pier', 'hide', 'ferry', 'practise', 'out'];
 
-// An outfit as the town wears it: {piece: true}, which keeps the colour the
-// piece was built in.
-export const outfit = list => Object.fromEntries((Array.isArray(list) ? list : []).filter(p => typeof p === 'string').map(p => [p, true]));
+// An outfit as the town wears it. The island sends the ids of the things a
+// Smiski has on (items.js). A piece of clothing becomes {piece: colour} for
+// the built figure (pack.js); every other thing goes in `GEAR`, a list of
+// item ids that folk.js hangs on the figure (gear.js). A word that is no
+// item is a piece in the colour it was built in, as it was before the items.
+export const GEAR = '+gear';
+const darker = (color, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(color.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+export function outfit(list) {
+  const wear = {}, gear = [];
+  for (const id of Array.isArray(list) ? list : []) {
+    if (typeof id !== 'string') continue;
+    const it = ITEM[id];
+    if (!it) { wear[id] = true; continue; }
+    if (!CLOTH[it.kind]) { gear.push(id); continue; }
+    const [first, second] = CLOTH[it.kind];
+    wear[first] = it.c;
+    if (second) wear[second] = it.c2 || darker(it.c, 0.7);
+  }
+  if (gear.length) wear[GEAR] = gear;
+  return wear;
+}
 
 // The moves from the phone (HOW.md "The message door"). Each has a counter
 // `n`; the page acts on one only when its `n` is new, so a late message

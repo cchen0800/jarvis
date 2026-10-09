@@ -76,6 +76,18 @@ class Judging(unittest.TestCase):
     def line(self, games, name):
         return next(ok for n, ok, _ in sim.judge(games) if n == name)
 
+    def test_no_rolls_or_five_a_day_fail(self):
+        def rolled(rolls, found):
+            g = self.game(["great"] * 180)
+            g["rolls"], g["found"] = rolls, found
+            return self.line([g], "Shells make sense")
+        of = len(sim.island.items()["items"])
+        self.assertTrue(rolled(180 * 3, of - 8))
+        self.assertFalse(rolled(0, 0))
+        self.assertFalse(rolled(180 * 5, of - 8))
+        # Every thing found by the feast leaves nothing to roll for.
+        self.assertFalse(rolled(180 * 3, of))
+
     def test_a_grind_fails(self):
         self.assertFalse(self.line([self.game(["oops"] * 9 + ["great"] * 171)], "It is not a grind"))
 
@@ -135,13 +147,19 @@ class OneGame(unittest.TestCase):
         self.assertIsNone(g["error"])
         self.assertLessEqual(dumps.call_count, 1)
 
+    def test_it_rolls_with_the_shells_of_each_day(self):
+        g = sim.play(5, "daily", "fits")
+        self.assertIsNone(g["error"])
+        self.assertGreaterEqual(g["rolls"], g["peps"])
+        self.assertGreater(g["found"], 60)
+
     def test_an_island_that_is_not_json_stops_the_game(self):
         from homectl import island
         real = island.act_in_place
 
         def with_a_tuple(isl, *a, **k):
             real(isl, *a, **k)
-            isl["players"]["me"]["wear"] = ("hat",)
+            isl["players"]["me"]["charms"] = ("hat",)
         with patch.object(island, "act_in_place", with_a_tuple):
             g = sim.play(5, "daily", "fits")
         self.assertIn("not JSON", g["error"])

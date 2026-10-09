@@ -20,6 +20,7 @@ The rules, each one a thing that is easy to get wrong:
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import random
 
@@ -278,7 +279,82 @@ def _answer(p: dict, pick) -> None:
         raise Refused("Pick one of the three.")
     p["traits"][FEEDS[pick]] += 1
     p["today"]["answer"] = pick
+    # A day heard out pays shells: more when the moment went well.
+    closet(p)["shells"] += DAY_SHELLS + TURN_SHELLS.get(p["today"]["turn"], 0)
     p["log"].append({"day": p["day"], "pep": p["today"]["pep"], "turn": p["today"]["turn"], "answer": pick})
+
+
+# ------------------------------------------------------------ the closet
+# The things a Smiski collects (Chris, 2026-10-09: "rolling for outfits and
+# cool new stuff", "like 100 of them with different rarities"). The list is
+# design/village/items.js, written out for this file as story/items.json
+# (node design/village/items_json.mjs). A roll costs shells and gives one
+# thing. A thing it has already pays some shells back.
+ROLL_COST = 25
+START_SHELLS = 100           # the first visit to the closet: four rolls
+DAY_SHELLS = 30              # for a day heard out (the evening's answer)
+TURN_SHELLS = {"great": 15, "ok": 5}
+BACK = (10, 15, 25, 50, 100)  # shells back for a thing it has, by rarity
+PITY = 10                    # every this many rolls with nothing rare, the next is rare or better
+RARE = 2
+
+
+@functools.lru_cache(maxsize=1)
+def items() -> dict:
+    """The list of things: {"odds": [...], "items": [{id, name, slot, rare}], "by": {id: item}}."""
+    got = json.loads((island_story.STORY / "items.json").read_text())
+    got["by"] = {it["id"]: it for it in got["items"]}
+    return got
+
+
+def closet(p: dict) -> dict:
+    """The player, with the closet's fields. A Smiski from before the closet
+    gets them here, and its first shells."""
+    if "rolls" not in p:
+        p["rolls"], p["dry"], p["last"] = 0, 0, None
+        p["shells"] = p.get("shells", 0) + START_SHELLS
+        p["closet"] = [i for i in p.get("closet", []) if i in items()["by"]]
+        p["wear"] = [i for i in p.get("wear", []) if i in items()["by"]]
+    return p
+
+
+def _roll(isl: dict, player: str, p: dict) -> None:
+    closet(p)
+    if p["shells"] < ROLL_COST:
+        raise Refused(f"A roll is {ROLL_COST} shells. A day with your Smiski pays {DAY_SHELLS}.")
+    all_items = items()
+    r = rng(isl, player, p["rolls"], "roll")
+    odds = list(all_items["odds"])
+    if p["dry"] >= PITY - 1:
+        odds = [0] * RARE + odds[RARE:]
+    rare = r.choices(range(len(odds)), weights=odds)[0]
+    thing = r.choice([it for it in all_items["items"] if it["rare"] == rare])
+    new = thing["id"] not in p["closet"]
+    back = 0 if new else BACK[rare]
+    if new:
+        p["closet"].append(thing["id"])
+    p["shells"] += back - ROLL_COST
+    p["dry"] = 0 if rare >= RARE else p["dry"] + 1
+    p["rolls"] += 1
+    p["last"] = {"n": p["rolls"], "item": thing["id"], "new": new, "back": back}
+
+
+def _wear(p: dict, item) -> None:
+    """Put a thing on, in place of what is in its slot, or take it off."""
+    closet(p)
+    thing = items()["by"].get(item) if isinstance(item, str) else None
+    if thing is None or item not in p["closet"]:
+        raise Refused("It does not have that.")
+    if item in p["wear"]:
+        p["wear"].remove(item)
+        return
+    by = items()["by"]
+    p["wear"] = [i for i in p["wear"] if by[i]["slot"] != thing["slot"]] + [item]
+
+
+def closet_view(p: dict) -> dict:
+    return {"shells": p["shells"], "cost": ROLL_COST, "owned": list(p["closet"]), "wear": list(p["wear"]),
+            "rolls": p["rolls"], "last": p["last"], "of": len(items()["items"])}
 
 
 def confidence_of(p: dict) -> int:
@@ -584,6 +660,7 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
         return {"ok": True, "player": player, "smiski": None, "houses": free_houses(isl), "can": ["start"]}
     _tick(p, now)
     _back(p)
+    closet(p)
     day, step = p["day"], p["step"]
     words = day_words(day) or {}
     plan = plan_day(day)
@@ -619,7 +696,8 @@ def view(isl: dict, player: str, now: dt.datetime) -> dict:
     return {"ok": True, "player": player,
             "smiski": dict({k: p[k] for k in keep}, step_name=step_name(p)),
             "day": day, "week": week, "week_name": plan.get("week_name") or names.get(min(week, len(names) or 1)),
-            "step": step, "card": card, "picks": picks, "can": can, "later": LATER.get(step)}
+            "step": step, "card": card, "picks": picks, "can": can, "later": LATER.get(step),
+            "closet": closet_view(p)}
 
 
 def path(isl: dict, player: str, now: dt.datetime) -> dict:
@@ -746,6 +824,14 @@ def act_in_place(isl: dict, player: str, body: dict, now: dt.datetime) -> None:
         raise Refused("Name your Smiski first.")
     _tick(p, now)
     _back(p)
+    if action in ("roll", "wear"):
+        # The closet is open at any hour, whatever the day's step.
+        if action == "roll":
+            _roll(isl, player, p)
+        else:
+            _wear(p, body.get("item"))
+        p["seen"] = play_date(now)
+        return
     if action not in ALLOWED:
         raise Refused("That is not something it can do.")
     if p["step"] not in ALLOWED[action]:

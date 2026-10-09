@@ -6062,11 +6062,15 @@ REMOTE_ASSETS = {"/remote.js": "text/javascript; charset=utf-8",
 # The island's phone page script and style. Code, no secrets, so open like
 # the remote's; the page itself (GET /island) carries the token.
 ISLAND_ASSETS = {"/island.js": "text/javascript; charset=utf-8",
-                 "/island.css": "text/css; charset=utf-8"}
+                 "/island.css": "text/css; charset=utf-8",
+                 # the things a Smiski collects: the list and a picture of each
+                 # (design/village/items_json.mjs)
+                 "/island-items.js": "text/javascript; charset=utf-8",
+                 "/island-items.webp": "image/webp"}
 # The figure of a Smiski, the same files theme 78 is built from, so the
 # phone draws the Smiski the TV draws. A closed list: the name cannot walk.
 ISLAND_ART = {f"/island-art/{n}": config.APP_DIR / "design" / "village" / n
-              for n in ("figure.js", "ink.js", "smiski.js")}
+              for n in ("figure.js", "ink.js", "smiski.js", "gear.js", "items.js")}
 
 
 def _remote_version() -> str:

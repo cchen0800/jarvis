@@ -1379,12 +1379,22 @@ T029, T030 and T031 moved to Step 1b by Chris's note N001.
   piece, a snack, a thing for the house, or a charm. A charm helps once.
   Done when: tests cover each kind of thing and each charm; the bar's line
   about shells passes.
+  Part built 2026-10-09 outside the loop (Chris asked in chat): shells, the
+  roll and 128 things in five rarities (`design/village/items.js`, the
+  closet part of `homectl/island.py`, `tests/test_island_closet.py`). A day
+  heard out pays shells; walks, work and feasts do not yet. Left to build:
+  the weekly box on the ferry, snacks, house things and charms.
 
 - [ ] T036 BUILD The Closet tab
   The outfits that are built (`OUTFITS` in `design/village/plan.js`) and
   the ones from boxes. Opening a box is a small show.
   Done when: an outfit put on by taps shows on the phone and in the TV
   page's message; the phone check covers the tab.
+  Built 2026-10-09 outside the loop (Chris asked in chat): the Closet tab
+  with Roll, a card for what came out, and a tap to wear or take off
+  (`web/island.*`). The shapes are `design/village/gear.js`; the town and
+  the Today figure draw them. The phone check covers the tab. `OUTFITS` in
+  plan.js is not in the Closet: the townsfolk keep those.
 
 - [x] T037 BUILD The Story tab 2071992
   The 26 weeks as a path. A week that is done keeps its own lines, day by

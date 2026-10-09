@@ -49,8 +49,9 @@ The check passes when all of this is true:
   on the ferry, and it is back the day the player returns. Trust is never
   below zero. No Smiski is ever lost, and the story goes on within 2 days of
   play after any time away.
-- **Shells make sense.** A Daily player can buy about one extra box a week,
-  not five and not none.
+- **Shells make sense.** A Daily player rolls for a thing one to four times
+  a day, not five and not none. Shells never go under zero. After 180 days
+  that player has found most of the things, and not every one.
 - **It is fast.** 1,000 players for 180 days in under 60 seconds.
 
 The check runs on the weeks of the story that exist, and on the plan of each
@@ -102,6 +103,8 @@ The tool starts its own pretend server on a free port, taps the phone page
 - **Each person has their own Smiski.** A second person sees their own, and
   cannot act for the first.
 - **The first screen shows in under 1 second** on this machine.
+- **The Closet.** It shows every thing. A roll shows what came out on a card
+  that fits the screen. Wear puts the thing on, and a tap takes it off.
 - **The words on the page** are one word or a short noun on every button
   and tab. No line tells the player what they can see already.
 - **A picture of every screen** goes to `var/island-shots/`, so a session
